@@ -25,6 +25,8 @@ int main(){
     bool foreign=true;std::thread other([&]{foreign=probe.Arm(MotionPoseCommand{16,1,3,2});});other.join();REQUIRE(!foreign);
     probe.Begin(12);std::thread mutation([&]{probe.ForeignUpdate();});mutation.join();REQUIRE(!probe.CanObserve()&&!probe.Observe(key,read));
     probe.Stop();REQUIRE(!probe.Active());
+    command.sequence=3;command.version=2;REQUIRE(probe.Arm(command));probe.Stop();
+    command.sequence=4;command.version=3;REQUIRE(!probe.Arm(command));
     const char* shader="float4x4 g_VSMainViewProjectionMatrix:register(c12);float4x4 g_WorldMatrix:register(c68);float4 g_SkinningMatrixArray[150]:register(c80);float4 VS(float4 p:POSITION0):POSITION0{return mul(g_VSMainViewProjectionMatrix,mul(g_WorldMatrix,p+g_SkinningMatrixArray[(int)p.w]));}";
     Microsoft::WRL::ComPtr<ID3DBlob> code,error;
     REQUIRE(SUCCEEDED(D3DCompile(shader,std::strlen(shader),"authored-skin-pose",nullptr,nullptr,"VS","vs_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&error)));

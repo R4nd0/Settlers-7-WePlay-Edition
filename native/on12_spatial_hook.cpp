@@ -8,6 +8,7 @@
 #include "on12_native_scope.h"
 #include "on12_projection_jitter.h"
 #include "on12_motion_pose.h"
+#include "on12_doodad_lifetime.h"
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
@@ -64,6 +65,8 @@ On12Graphics::NativeTemporalLink* native_temporal=nullptr;
 DWORD native_jitter_remaining=0;bool native_frame_ended=true;HRESULT native_jitter_hr=E_NOINTERFACE;
 On12Graphics::ProjectionJitter* projection_jitter=nullptr;DWORD projection_jitter_remaining=0;HRESULT projection_jitter_hr=E_NOINTERFACE;
 On12Graphics::MotionPoseProbe* motion_pose=nullptr;
+On12Graphics::DoodadLifetimes* doodad_lifetimes=nullptr;
+std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
 UINT width = 0, height = 0;
 DWORD render_stage = 0, source_present_flags = 0; BOOL source_auto_depth = FALSE;
@@ -105,7 +108,10 @@ void Live() noexcept {
         << ",\"native_jitter_status\":" << (native_temporal?native_temporal->Scope().LastStatus():0)
         << ",\"projection_jitter_hr\":" << static_cast<long>(projection_jitter_hr) << ",\"projection_jitter_remaining\":" << projection_jitter_remaining
         << ",\"motion_pose_ready\":" << (motion_pose?"true":"false") << ",\"motion_pose_sequence\":" << (motion_pose?motion_pose->Sequence():0)
+        << ",\"motion_pose_command_version\":" << (motion_pose?2:0)
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
+        << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
+        << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
         << ",\"applied\":" << stats.applied << ",\"busy\":" << stats.busy
         << ",\"checkouts\":" << stats.checkouts << ",\"returns\":" << stats.returns
         << ",\"failed_returns\":" << stats.failed_returns << ",\"safe_for_d3d9\":" << (!context || context->SafeForD3D9() ? "true" : "false") << "}";
@@ -159,7 +165,10 @@ void MotionPoseCommand() noexcept {
         if(file==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD count=0;
         const bool valid=GetFileInformationByHandle(file,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&GetFileSizeEx(file,&size)&&size.QuadPart==sizeof(command)
             &&ReadFile(file,&command,sizeof(command),&count,nullptr)&&count==sizeof(command);CloseHandle(file);
-        if(valid&&command.sequence>motion_pose->Sequence())motion_pose->Arm(command);
+        if(valid&&command.sequence>motion_pose->Sequence()&&motion_pose->Arm(command)){
+            motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
+            if(command.version==2&&!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
+        }
     }catch(...){motion_pose->Stop();}
 }
 void MotionPoseEnd() noexcept {
@@ -170,7 +179,14 @@ void MotionPoseEnd() noexcept {
         BY_HANDLE_FILE_INFORMATION info{};DWORD bytes=0;const auto& records=motion_pose->Records();const auto data_bytes=static_cast<DWORD>(records.size()*sizeof(On12Graphics::MotionPoseRecord));
         const bool good=GetFileInformationByHandle(file,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&WriteFile(file,&header,sizeof(header),&bytes,nullptr)&&bytes==sizeof(header)
             &&(!data_bytes||(WriteFile(file,records.data(),data_bytes,&bytes,nullptr)&&bytes==data_bytes));CloseHandle(file);
-        if(good)MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING);
+        if(good&&MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING)&&motion_lifetimes.size()==records.size()){
+            const auto identities=directory+L"\\on12-motion-lifetimes-"+std::to_wstring(header.sequence)+L".private.bin",pending=identities+L".tmp";
+            HANDLE output=CreateFileW(pending.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);if(output==INVALID_HANDLE_VALUE)return;
+            const DWORD metadata[]={16,1,header.sequence,header.records};const auto token_bytes=static_cast<DWORD>(motion_lifetimes.size()*sizeof(std::uint64_t));
+            const bool written=GetFileInformationByHandle(output,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&WriteFile(output,metadata,sizeof(metadata),&bytes,nullptr)&&bytes==sizeof(metadata)
+                &&(!token_bytes||(WriteFile(output,motion_lifetimes.data(),token_bytes,&bytes,nullptr)&&bytes==token_bytes));CloseHandle(output);
+            if(written)MoveFileExW(pending.c_str(),identities.c_str(),MOVEFILE_REPLACE_EXISTING);
+        }
     }catch(...){motion_pose->Stop();}
 }
 void TemporalDepthCapture(){
@@ -236,7 +252,7 @@ __declspec(noinline) void ObserveMotionPose(IDirect3DDevice9* d,const On12Graphi
         ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;
         if(FAILED(d->GetVertexShader(&vs))||!motion_pose->Skinning(vs.Get()))return;
         d->GetPixelShader(&ps);key.vertex_shader=reinterpret_cast<std::uintptr_t>(vs.Get());key.pixel_shader=reinterpret_cast<std::uintptr_t>(ps.Get());
-        motion_pose->Observe(key,[&](On12Graphics::MotionPoseRecord& record){
+        std::uint64_t lifetime=0;const bool observed=motion_pose->Observe(key,[&](On12Graphics::MotionPoseRecord& record){
             if(FAILED(projection_jitter->GetConstants(0,record.constants.data(),256))||FAILED(d->GetVertexShaderConstantI(0,record.integers.data(),16))
                 ||FAILED(d->GetVertexShaderConstantB(0,record.booleans.data(),16)))return false;
             ComPtr<IDirect3DVertexBuffer9> vertices;ComPtr<IDirect3DIndexBuffer9> indices;UINT offset=0,stride=0,frequency=0;
@@ -251,8 +267,10 @@ __declspec(noinline) void ObserveMotionPose(IDirect3DDevice9* d,const On12Graphi
                 if(VirtualQuery(reinterpret_cast<void*>(static_cast<std::uintptr_t>(source)),&info,sizeof(info))==sizeof(info))type=info.Type;
                 local=source>=low&&source<high?1u:0u;};
             describe(record.source,record.source_type,record.source_stack);describe(record.bone_source,record.bone_source_type,record.bone_source_stack);
+            if(doodad_lifetimes)lifetime=doodad_lifetimes->Resolve(static_cast<std::uintptr_t>(record.source),record.constants.data()+68*4);
             return true;
         });
+        if(observed)motion_lifetimes.push_back(lifetime);
     }catch(...){motion_pose->Stop();}
 }
 HRESULT NativeUi(){

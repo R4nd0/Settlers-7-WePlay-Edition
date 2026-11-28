@@ -48,7 +48,7 @@ class MotionPoseProbe {
 public:
     void Initialize(){owner_=GetCurrentThreadId();}
     bool Arm(const MotionPoseCommand& command){
-        if(!Own()||command.size!=16||command.version!=1||!command.sequence||command.sequence<=sequence_||command.frames<2||command.frames>4)return false;
+        if(!Own()||command.size!=16||(command.version!=1&&command.version!=2)||!command.sequence||command.sequence<=sequence_||command.frames<2||command.frames>4)return false;
         records_.clear();records_.reserve(command.frames*128);for(auto& item:shaders_)item={};shader_count_=0;
         sequence_=command.sequence;requested_=command.frames;captured_=0;frame_=0;in_frame_=false;frame_records_=0;InvalidateSource();foreign_.store(false);enabled_.store(true,std::memory_order_release);return true;
     }

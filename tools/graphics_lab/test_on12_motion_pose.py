@@ -20,6 +20,10 @@ class Tests(unittest.TestCase):
         self.assertEqual((self.case/'on12-motion-pose.private.command').read_bytes(),struct.pack('<4I',16,1,1,2))
         with self.assertRaises(ValueError):pose.request(self.case,1)
         with self.assertRaises(ValueError):pose.request(self.case,2,1)
+        with self.assertRaises(ValueError):pose.request(self.case,2,2,track_lifetimes=True)
+        value['motion_pose_command_version']=2;live.write_text(json.dumps(value));pose.request(self.case,2,2,track_lifetimes=True)
+        self.assertEqual((self.case/'on12-motion-pose.private.command').read_bytes(),struct.pack('<4I',16,2,2,2))
+        pose.request(self.case,3,2)
 
     def record(self,frame,source,x):
         floats=[0.0]*1024;floats[68*4]=x
@@ -32,6 +36,12 @@ class Tests(unittest.TestCase):
         path=self.case/'on12-motion-pose-1.private.bin';path.write_bytes(data);result=pose.analyze(self.case,1)
         self.assertEqual((result['ambiguous_staging_keys'],result['changing_pose_candidates']),(1,1))
         self.assertFalse(result['identity_verified']);self.assertFalse(result['contains_raw_addresses']);self.assertTrue(result['complete'])
+        sidecar=self.case/'on12-motion-lifetimes-1.private.bin';sidecar.write_bytes(struct.pack('<4I5Q',16,1,1,5,1,2,2,0,0))
+        observed=pose.analyze(self.case,1);self.assertEqual((observed['observed_lifetime_records'],observed['observed_lifetimes']),(3,2))
+        self.assertFalse(observed['identity_verified'])
+        sidecar.write_bytes(struct.pack('<4I',16,1,2,0))
+        with self.assertRaises(ValueError):pose.analyze(self.case,1)
+        sidecar.unlink()
         path.write_bytes(data[:-4])
         with self.assertRaises(ValueError):pose.analyze(self.case,1)
 
