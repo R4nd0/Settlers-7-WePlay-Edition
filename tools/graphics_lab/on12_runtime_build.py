@@ -31,7 +31,7 @@ PACKAGES={
     'atl-x86':('https://download.visualstudio.microsoft.com/download/pr/eef0996f-4334-4b1a-a344-4d13e27ac052/31401fe8b051ce1cde1610fc6e5baec818e9b13ab335f3b71a323b3b8ba96398/Microsoft.VC.14.50.18.0.ATL.X86.base.vsix','31401fe8b051ce1cde1610fc6e5baec818e9b13ab335f3b71a323b3b8ba96398'),
 }
 PROJECT_INPUTS=('native/on12_constant_reuse_gpu.cpp','native/water_on12_identity.h')
-VARIANTS=('stock','water-worker','temporal-worker')
+VARIANTS=('stock','water-worker','temporal-worker','mailbox-worker')
 MANIFEST='on12-runtime-build.json'
 FILES=('d3d9on12.dll','dxbcSigner.dll','on12_runtime_gpu.exe')
 
@@ -61,14 +61,17 @@ def project_inputs(variant):
     if variant=='temporal-worker':
         from . import on12_temporal_patch
         return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_temporal_patch.INPUTS)
+    if variant=='mailbox-worker':
+        from . import on12_mailbox_patch
+        return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS)
     return (*PROJECT_INPUTS,*on12_water_patch.INPUTS)
 
 
 def project_cmake(directory,variant='stock'):
     project_inputs(variant)
-    gpu=(ROOT/('native/on12_native_temporal_gpu.cpp' if variant=='temporal-worker' else PROJECT_INPUTS[0])).as_posix();source=(directory/'sources/D3D9On12').as_posix();binary=(directory/'bin').as_posix()
+    gpu=(ROOT/('native/on12_native_mailbox_gpu.cpp' if variant=='mailbox-worker' else 'native/on12_native_temporal_gpu.cpp' if variant=='temporal-worker' else PROJECT_INPUTS[0])).as_posix();source=(directory/'sources/D3D9On12').as_posix();binary=(directory/'bin').as_posix()
     extra=f'target_include_directories(d3d9on12 PRIVATE "{(ROOT/"native").as_posix()}")\n' if variant!='stock' else ''
-    libraries='bcrypt user32 d3dcompiler d3d12 dxguid' if variant=='temporal-worker' else 'bcrypt user32'
+    libraries='bcrypt user32 d3dcompiler d3d12 dxguid' if variant in('temporal-worker','mailbox-worker') else 'bcrypt user32'
     return f'''cmake_minimum_required(VERSION 3.18)
 project(S7On12LocalRuntime)
 add_subdirectory("{source}" on12)
@@ -107,12 +110,18 @@ def expected_inputs(directory,variant='stock'):
                     if variant=='temporal-worker':
                         from . import on12_temporal_patch
                         if name in on12_temporal_patch.EDITS:raw=on12_temporal_patch.patched(name,raw)
+                    if variant=='mailbox-worker':
+                        from . import on12_mailbox_patch
+                        if name in on12_mailbox_patch.EDITS:raw=on12_mailbox_patch.patched(name,raw)
                 result[key]=hashlib.sha256(raw).hexdigest()
     if variant!='stock':
         for name,path in on12_water_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
     if variant=='temporal-worker':
         from . import on12_temporal_patch
         for name,path in on12_temporal_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
+    if variant=='mailbox-worker':
+        from . import on12_mailbox_patch
+        for name,path in on12_mailbox_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
     return result
 
 def download(url,pin,path):
@@ -175,6 +184,9 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
     if variant=='temporal-worker':
         from . import on12_temporal_patch
         on12_temporal_patch.apply(directory)
+    if variant=='mailbox-worker':
+        from . import on12_mailbox_patch
+        on12_mailbox_patch.apply(directory)
     project=directory/'project';project.mkdir();output=directory/'build'
     output.mkdir();packages=output/'packages';packages.mkdir()
     shutil.copytree(directory/'dependencies/signer',packages/'Microsoft.Direct3D.DxbcSigner.1.0.0')

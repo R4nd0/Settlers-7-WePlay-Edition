@@ -13,6 +13,7 @@ SNAPSHOT='on12-runtime-build.private.json'
 SIGNER='5f291153682f021e88bffcdb350949153188bac22b7342041a489c86455aeb14'
 RUNTIME='da332f721a59dc73f8fdb32acd6755dd0ddae726f78342d8d73c32b14abb21e5'
 LEGACY_WATER_BUILDER='3cefe423addd9a419af053537957f0bb9d4ee3f0fe917adf0aeea1019caa310a'
+PRE_MAILBOX_BUILDER='165f4dd5013266c3f1f1500199c4ea10801f202a6a5f066f0c4c3e43dedcdd88'
 
 def pin(value):
     return isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value) is not None
@@ -33,6 +34,7 @@ def shape(value,*,current=True):
         if parts[0] not in ('sources','dependencies','project') or not pin(p):raise ValueError('Invalid On12 build input.')
     builders={build.digest(Path(build.__file__))}
     if value['variant']=='water-worker':builders.add(LEGACY_WATER_BUILDER)
+    if value['variant']in('stock','water-worker','temporal-worker'):builders.add(PRE_MAILBOX_BUILDER)
     if current and (value['builder_sha256']not in builders
             or any(build.digest(ROOT/name)!=p for name,p in value['project_inputs'].items())):
         raise ValueError('The local On12 builder or GPU fixture changed; rebuild.')
@@ -103,7 +105,7 @@ class Session:
         except (OSError,ValueError):return
         if not report.get('attached'):return
         if report.get('on12_query_hr')!=0 or report.get('failure')!=0:raise RuntimeError('The source-built runtime did not create the admitted On12 device.')
-        if self.manifest['variant']in('water-worker','temporal-worker'):
+        if self.manifest['variant']in('water-worker','temporal-worker','mailbox-worker'):
             if not report.get('snapshot_done'):return
             if (report.get('snapshot_once')is not True or report.get('hooks_detached')is not True
                     or report.get('pow_cap_requested')is not False or report.get('caps_applied')!=0 or report.get('caps_restored')!=0):

@@ -64,6 +64,11 @@ class Tests(unittest.TestCase):
         self.manifest['inputs'][name]=b.digest(path);self.write_manifest()
         with self.assertRaisesRegex(ValueError,'sources or dependencies'):r.verify_build(self.directory)
 
+    def test_pre_mailbox_builder_keeps_all_other_integrity_checks(self):
+        self.manifest['builder_sha256']=r.PRE_MAILBOX_BUILDER;self.write_manifest();r.verify_build(self.directory)
+        self.manifest['builder_sha256']='f'*64;self.write_manifest()
+        with self.assertRaisesRegex(ValueError,'builder or GPU fixture'):r.verify_build(self.directory)
+
     def test_water_variant_remains_bound_to_exact_patch_and_rejects_self_consistent_source_drift(self):
         raw=b'authored source D3D9On12'
         edits={'test.h':(hashlib.sha256(raw).hexdigest(),[(0,'authored','patched')])}
@@ -82,7 +87,7 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'exact pinned'):water.patched('src/9on12Shader.cpp',b'unknown upstream revision')
 
     def test_backend_observation_requires_complete_read_only_detachment(self):
-        session=self.session();session.apply();session.manifest['variant']='water-worker'
+        session=self.session();session.apply();session.manifest['variant']='mailbox-worker'
         owned=SimpleNamespace(pid=17,owned=Mock());report=self.case/'water-probe-live.private.json'
         good=dict(attached=True,on12_query_hr=0,failure=0,snapshot_done=True,snapshot_once=True,
                   hooks_detached=True,pow_cap_requested=False,caps_applied=0,caps_restored=0)
@@ -92,7 +97,7 @@ class Tests(unittest.TestCase):
                 session.observe(owned,[self.exe.with_name('d3d9on12.dll')])
             self.assertFalse(session.observed)
         report.write_text(json.dumps(good));session.observe(owned,[self.exe.with_name('d3d9on12.dll')])
-        self.assertEqual(json.loads((self.case/'on12-runtime-observed.private.json').read_text())['source_variant'],'water-worker')
+        self.assertEqual(json.loads((self.case/'on12-runtime-observed.private.json').read_text())['source_variant'],'mailbox-worker')
 
     def test_unknown_variant_target_and_traversal_are_rejected(self):
         for key,value in [('variant','patched'),('files',{**self.manifest['files'],'../save.s7s':'a'*64}),
