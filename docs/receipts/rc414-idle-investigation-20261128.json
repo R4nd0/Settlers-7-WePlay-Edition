@@ -1,0 +1,321 @@
+{
+  "format": "weplay-idle-investigation-v1",
+  "date": "2026-11-28",
+  "base_commit": "406186af1c84c831759924e84975be4ca1fc4e46",
+  "branch": "codex/rc4.14-stable",
+  "status": "experimental-source-candidate; reported-input-idle-block-not-reproduced",
+  "production_fingerprints_promoted": false,
+  "scope": {
+    "host": "Steam History",
+    "guest": "Ubisoft History",
+    "human_players": 2,
+    "ai_players": 2,
+    "map": "Throne of Tandria",
+    "saved_replay_turn": 44008,
+    "world_initial_residents": "344/383",
+    "world_initial_sausages": 639,
+    "transport": "authenticated loopback, one Windows PC",
+    "windowed": true,
+    "renderer": "DXVK 3.1.1",
+    "device": "AMD Radeon RX 9070 XT"
+  },
+  "candidate_native_sha256": "94dfe4502da3b9ae4873d0b923fe4ec3e1b13598bf82c581655d3305228512ed",
+  "save_sha256": "f826907ffb462646998364d2812fe175b2b470ed68673b9c72f74c7892db94e2",
+  "source_sha256": {
+    "native/crossplay_logistics_binding.h": "1cc415d6b194935561f07130663ad77d411ce9cec280f9f63d2fa137c5e45eb9",
+    "native/crossplay_logistics_policy.h": "060832fccc35bb92fd909e5fca905966ec24e448bd3f753d7c7ee432c437bbf7",
+    "native/crossplay_logistics_read_tests.cpp": "599980d3e3ea65e80cfa30ba0b7c79f6671c7fecc245abd7aae780d200b666f4",
+    "native/build_crossplay_logistics.ps1": "969a045ce9a9815febb2c7ddf417f10c802cc67de36a19df9cf54efbd8ca6464",
+    "tools/multiplayer-resume/runtime.lua": "213119d2a4bccbf9f7e7dbb752683cd2c6c743196ef181da15dd9c6d142c0501",
+    "tools/multiplayer-resume/session_list.lua": "5b0812f110e589742c7c3398eb6d0cead56e157d16e6f0ee4fd58ceab1da90fb",
+    "tools/multiplayer-resume/test_runtime.py": "c634084a14a912a28b1ae31b023f0ac420e7ec968c2d08b9dd396650d2c5c1ae",
+    "tools/multiplayer-resume/test_session_list.py": "46ebfcff9d19dc23e12c31ad6747e38a3db18c3625487e035cd2b54a13cd580c"
+  },
+  "original_rx_host_idle": {
+    "seconds": 25.075,
+    "displayed_fps": 40.29,
+    "max_displayed_ms": 316.98,
+    "network": {
+      "seconds": 25.075,
+      "connected_before": 2,
+      "connected_after": 2,
+      "common_turns_advanced": 86,
+      "crc_mismatches": 0,
+      "rejections_before": 0,
+      "rejections_after": 0,
+      "replay_advance": {
+        "2": 86,
+        "3": 88
+      },
+      "scope": "authenticated game turn delivery over loopback, not Internet latency"
+    },
+    "cpu_core_equivalents": {
+      "2": 0.394,
+      "3": 0.996
+    },
+    "collector": {
+      "recording_started": true,
+      "recording_stopped": true,
+      "privilege_warning": true,
+      "event_overflow_warning": false,
+      "etw_events_lost": 0,
+      "log_truncated": false
+    }
+  },
+  "candidate_phases": {
+    "focused-idle": {
+      "seconds": 25.077,
+      "displayed_fps": 43.95,
+      "max_displayed_ms": 166.8,
+      "network": {
+        "seconds": 25.077,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 126,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 126,
+          "3": 126
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.457,
+        "3": 0.967
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "camera": {
+      "seconds": 25.068,
+      "displayed_fps": 42.4,
+      "max_displayed_ms": 150.14,
+      "network": {
+        "seconds": 25.068,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 143,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 143,
+          "3": 143
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.496,
+        "3": 0.947
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "camera-drag": {
+      "seconds": 25.074,
+      "displayed_fps": 41.86,
+      "max_displayed_ms": 166.77,
+      "network": {
+        "seconds": 25.074,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 106,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 107,
+          "3": 106
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.434,
+        "3": 1.059
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "guest-idle": {
+      "seconds": 25.071,
+      "displayed_fps": 45.03,
+      "max_displayed_ms": 200.16,
+      "network": {
+        "seconds": 25.071,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 78,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 77,
+          "3": 78
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "cpu_core_equivalents": {
+        "2": 1.612,
+        "3": 0.209
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "idle": {
+      "seconds": 25.074,
+      "displayed_fps": 41.73,
+      "max_displayed_ms": 233.51,
+      "network": {
+        "seconds": 25.074,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 103,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 103,
+          "3": 103
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.413,
+        "3": 0.912
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    }
+  },
+  "replay_clock_sampling": {
+    "interval_ms": 20,
+    "original": {
+      "2": {
+        "observed_changes": 55,
+        "mean_change_ms": 363.7,
+        "median_change_ms": 339.83,
+        "p95_change_ms": 720.21,
+        "max_change_ms": 779.8,
+        "changes_over_200ms": 45,
+        "catchup_changes": 0
+      },
+      "3": {
+        "observed_changes": 55,
+        "mean_change_ms": 364.82,
+        "median_change_ms": 350.13,
+        "p95_change_ms": 620.18,
+        "max_change_ms": 660.04,
+        "changes_over_200ms": 48,
+        "catchup_changes": 0
+      }
+    },
+    "candidate": {
+      "2": {
+        "observed_changes": 96,
+        "mean_change_ms": 207.16,
+        "median_change_ms": 200.03,
+        "p95_change_ms": 380.15,
+        "max_change_ms": 459.9,
+        "changes_over_200ms": 49,
+        "catchup_changes": 0
+      },
+      "3": {
+        "observed_changes": 95,
+        "mean_change_ms": 210.0,
+        "median_change_ms": 219.91,
+        "p95_change_ms": 319.94,
+        "max_change_ms": 379.85,
+        "changes_over_200ms": 53,
+        "catchup_changes": 0
+      }
+    }
+  },
+  "native_ubisoft_scheduler_dispatches_per_second": {
+    "foreground": 79.96157606386096,
+    "background": 15.99402767012374
+  },
+  "world": {
+    "matching_consecutive_completed_turns": 1623,
+    "elapsed_seconds": 366.96798449999915,
+    "crc_mismatches": 0,
+    "max_system_input_idle_ms": 147828,
+    "rejections_during_observed_active_world": 0,
+    "rejections_in_final_both_exited_sample": 1
+  },
+  "synthetic_checks": {
+    "bootstrap_patch_checks": 2577,
+    "neo_map_option_checks": 978,
+    "neo_state_checks": 65562,
+    "fifo_policy_checks": 1135923,
+    "shared_policy_checks": 219,
+    "bounded_header_checks": 42,
+    "local_platform_checks": 94,
+    "history_and_gold_bridge_abi": "passed",
+    "native_candidate_sha256": "94dfe4502da3b9ae4873d0b923fe4ec3e1b13598bf82c581655d3305228512ed"
+  },
+  "lua_tests": {
+    "executed": 49,
+    "skipped": 0,
+    "passed": true
+  },
+  "cleanup": {
+    "error": null,
+    "exit_codes": {
+      "2": 0,
+      "3": 0
+    },
+    "shared_changes": {
+      "shared-settlers7": false,
+      "shared-history": false,
+      "shared-gold": false
+    },
+    "private_options_restored": true,
+    "saves_retained": true,
+    "temporary_isolation": {
+      "failures": 0,
+      "active": 0
+    }
+  },
+  "limitations": [
+    "Separate runs, progressing world and differing camera views; not a randomized benchmark.",
+    "Arrow pulses did not establish sustained camera motion; the drag phase visibly changed the view.",
+    "One PC with background-window scheduling and shared affinity; no Internet ping or second-PC measurement.",
+    "No ETW events lost; PresentMon emitted a privilege warning.",
+    "Earlier original-adapter normal close produced access violations in both clients; fresh candidate clients exited zero.",
+    "Gold late-save divergence, three-host-role and final installer qualification remain open.",
+    "Production content/adapter fingerprints intentionally unchanged; no installer built or release published.",
+    "Original input-idle block was not reproduced; this is not proof of its cause or cure."
+  ]
+}

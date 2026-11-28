@@ -1,5 +1,10 @@
 # Experimental native local start, 2026-10-26
 
+For the later two-human/two-AI late-save timing investigation, see
+[idle, focus and logistics measurements](MULTIPLAYER-IDLE-INVESTIGATION.md).
+Its source candidate is not an installer qualification or a demonstrated fix
+for the reported input-idle block.
+
 An installed three-edition startup exposed a 191-second difference between
 the first and last original process start. The first handshake expired
 before the other copies were verified. With the coordinated launcher,

@@ -50,7 +50,12 @@ local function loadSlot(slot)
     G.MapSetup.SetCoopMode(record.coop)
     local function applyResume()
         local loaded = G.Network.ChangeSavegame(savePath)
-        if not loaded or loaded == "" or (not mixedRoomHost and not Resume.applyRoster(record)) then
+        local restored = loaded and loaded ~= ""
+        if restored then
+            if mixedRoomHost then restored = Resume.restoreSavedTeams(record)
+            else restored = Resume.applyRoster(record) end
+        end
+        if not restored then
             G.Network.SessionLeave()
             G.ui.messageBox("WePlay", "Der Mehrspieler-Spielstand konnte nicht wiederhergestellt werden.")
             return false

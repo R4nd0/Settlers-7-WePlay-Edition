@@ -229,6 +229,17 @@ function M.loadedRoster()
     if not record or type(map) ~= "table" or mapKey(map.FilePath) ~= mapKey(record.map) then return nil end
     return record
 end
+function M.restoreSavedTeams(record)
+    if not host() or not N.SessionIsInSession() or not valid(record)
+        or N.GetNbPlayerSlots() ~= #record.players then return false end
+    local map = A.GetCurrentMapData()
+    if type(map) ~= "table" or mapKey(map.FilePath) ~= mapKey(record.map) then return false end
+    -- Creating a cooperative lobby initializes the human teams again. Restore
+    -- the saved choices before the original Start button checks those teams.
+    -- The mixed native loader retains authority over AI, Ready and world start.
+    for i, player in ipairs(record.players) do N.SetTeamID(i, player.team) end
+    return true
+end
 function M.applyRoster(record)
     if not host() or not valid(record) or N.GetNbPlayerSlots() ~= #record.players then return false end
     local active, states = activePlayers(#record.players), N.Services.SessionConfig.PlayerSlotState

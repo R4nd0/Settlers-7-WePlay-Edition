@@ -16,7 +16,8 @@ local C={creates=0,loads=0,leaves=0,messages={},templates={"Mesa 15"},
 C.record={map="Maps/Skirmish/s02_m06_Grassland_Mesa",template="Mesa 15",coop=0,
     players={{role=1},{role=1},{role=2},{role=2}}}
 C.Resume={lookup=function(slot) assert(slot==1002);return C.record end,
-    applyRoster=function(record) assert(record==C.record);C.applied=true;return C.rosterOK end}
+    applyRoster=function(record) assert(record==C.record);C.applied=true;return C.rosterOK end,
+    restoreSavedTeams=function(record) assert(record==C.record);C.teamsRestored=true;return C.rosterOK end}
 C.dialog={setPosition=function() end,destroy=function() C.closed=C.closed+1 end,
     fetchActions=function() return {{actionType=1,data={itemData={data={slot=1002}}}}} end}
 C.Host={weplayPrepareResume=function(callback,record)
@@ -92,6 +93,22 @@ class SessionListTests(unittest.TestCase):
         self.assertTrue(self.c.args[8])
         self.assertEqual(self.c.coop, 1)
         self.assertEqual(self.c.coopAfterCreates, 1)
+
+    def test_mixed_cooperative_reload_restores_saved_teams_without_replacing_native_roles(self):
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        c = lua.execute(BACKEND)
+        c.record.coop = 1
+        c.G.UI.WriteToConsole = lua.eval('function() return "room-host" end')
+        panel = lua.execute((HERE / 'session_list.lua').read_text(encoding='utf8'),
+                            c.G, c.Panel, c.getState)
+        panel.create(lua.table()); c.open(); panel.update()
+        self.assertFalse(c.args[3])
+        self.assertTrue(c.args[8])
+        self.assertIsNone(c.teamsRestored)
+        self.assertTrue(c.deferred())
+        self.assertTrue(c.teamsRestored)
+        self.assertIsNone(c.applied)
+        self.assertEqual(c.leaves, 0)
 
     def test_missing_or_other_map_template_cannot_fall_back_to_standard(self):
         for names in (None, self.lua.table(), self.lua.table_from(['Mesa 16'])):

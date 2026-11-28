@@ -1,0 +1,138 @@
+# Late multiplayer save: idle and simulation timing, 2026-11-28
+
+The reported five-second input-idle block is **not reproduced or established as
+fixed**. A separate cooperative reload error was reproduced and corrected in
+the UI sources. A guarded native read optimization improved simulation timing
+in a local two-client comparison. It is an experimental source candidate, not
+an installer, release qualification or a demonstrated fix for the original
+block. Production adapter and content fingerprints are deliberately unchanged.
+
+[Derived measurements](receipts/rc414-idle-investigation-20261128.json)
+
+## Report and save
+
+The report describes late multiplayer play, roughly 350 residents, stopping
+after input is left idle and resuming with mouse or camera movement. Large
+sausage stocks are an observation, not a demonstrated cause. The supplied
+shutdown log was clarified as an intentional save and exit, not a crash.
+
+The original native player records in the supplied manual save contain two
+human players and two AI opponents. This is not inferred from the lobby picture
+or profile cache. The save resumes at replay turn 44008 on Throne of Tandria
+with NEO metadata. Its bytes were not edited. The host world initially displayed
+344/383 residents and 639 sausages; the second client controlled the other human
+seat. The original save and archive remain private under ignored `work/`.
+
+## Controlled observations
+
+The source base is `406186af1c84c831759924e84975be4ca1fc4e46` on
+`codex/rc4.14-stable`. Steam History hosted Ubisoft History in windowed, isolated
+copies on one Windows PC. The room used authenticated loopback transport and
+the original native saved-file, Ready and world-start paths. An exactly pinned
+private controller allowed this History/History pair; the public mixed-room
+entry still requires Gold. This is not a two-PC or Internet test.
+
+The installed renderer was DXVK 3.1.1. Initially DXVK selected the integrated
+AMD Radeon Graphics device. The original-adapter comparison on that device
+displayed about 22-26 FPS and high observed game 3D utilization. Selecting the
+RX 9070 XT for both child processes raised the original host to 40.29 displayed
+FPS. Observed game 3D utilization then averaged 7.95%, peaking at 9.2%. The
+simulation still advanced unevenly. The earlier system snapshot did not show
+exhausted total CPU, RAM or commit. These measurements do not identify the
+reporter's GPU or prove that the reporter used the same graphics path.
+
+Twenty-millisecond read-only samples of each original replay clock distinguish
+simulation progress from presentation. The stored turn duration remained 100 ms,
+but the original adapter's observed clock changes averaged 363.70 ms on the
+guest and 364.82 ms on the host. All 47 host frame intervals above 50 ms in that
+20-second sample ended within 30 ms of a clock change. This supports game-work
+bursts as a contributor to the jerky presentation; FPS alone misses it.
+
+The candidate was loaded into fresh, fully verified test copies. No loaded
+adapter was overwritten. Its same-scene, host-foreground idle sample displayed
+43.95 FPS and advanced 126 shared completed turns in 25.077 seconds, against
+86 in 25.075 seconds for the original-adapter RX comparison. Clock changes in
+the candidate's separate 20-second sample averaged 207.16/210.00 ms
+(guest/host). This is one comparison between separate runs, not a randomized
+benchmark or a promise of the same speedup on other machines.
+
+The candidate's additional 25-second phases produced:
+
+| Phase | Displayed FPS | Shared completed turns | CRC mismatches |
+| --- | ---: | ---: | ---: |
+| Host idle, initial castle view | 43.95 | 126 | 0 |
+| Short arrow-input pulses | 42.40 | 143 | 0 |
+| Visible intermittent camera drags | 41.86 | 106 | 0 |
+| Guest foreground, idle | 45.03 | 78 | 0 |
+| Host foreground again, idle | 41.73 | 103 | 0 |
+
+The arrow pulses did not establish sustained camera motion. The drag phase
+did visibly change the view. Different views and progressing world state limit
+direct FPS comparisons between these phases. No phase contained a captured
+frame interval exceeding one second. Displayed FPS here uses positive
+`DisplayedTime` values from PID-targeted PresentMon 2.6.0, not its CPU frame-rate
+metric. No ETW events were lost; the collector emitted its privilege warning.
+
+Focus is a separate confounder in this local setup. In a bounded read-only
+sample, the Ubisoft native network scheduler dispatched about 80 times/second
+in the foreground and 16 in the background. Both original clients also use
+the same four-core affinity mask. This can constrain the local pair even with
+spare overall CPU capacity. The original native latency ring had no known
+samples, so there is no defensible ping estimate. Common turns, continuity,
+CRC comparisons and connection state are the available network evidence.
+
+Across the candidate world run, 1,623 consecutive shared completed-turn
+checksums matched over 366.968 seconds. Both clocks continued with measured
+system input-idle reaching 147.828 seconds. No five-second input-idle block was
+observed. There were no broker rejections during the measured gameplay; one
+was recorded only in the final sample after both processes had exited.
+
+## Source corrections and guards
+
+Creating the cooperative host lobby reset the saved human teams. The original
+Start check then refused the otherwise restored save as a same-team room.
+`restoreSavedTeams` reapplies only the validated saved team IDs after the
+original successful `ChangeSavegame`, with host, session, map and slot-count
+guards. AI roles, Ready and world start remain owned by the native mixed-room
+loader. The host restored teams I/III and the original world started in the
+windowed test. The runtime and panel suite executed 49 tests without skips.
+
+Sparse owned-thread samples in the original run repeatedly reached the shared
+NEO comparator and its readable-memory checks. The candidate batches adjacent
+native header fields into bounded reads instead of performing a separate
+`VirtualQuery` for each field. It keeps executable, object type, registry
+generation, inverse binding, player, ownership and parent-chain checks. There
+is no cache across calls or turns and no change to ordering keys or simulation
+state. A split-region fallback retains readable headers spanning different
+page protections and rejects an unreadable page.
+
+The native suite passed 219 shared-policy checks, 42 bounded-read checks with
+real page-protection changes, Gold/History bridge ABI checks and intent checks.
+The candidate build also passed the bootstrap, NEO option/state, FIFO and local
+platform fixtures listed in the receipt. Synthetic checks do not establish
+working multiplayer; the real world run above supplies that narrower evidence.
+
+## Cleanup and remaining limits
+
+The initial original-adapter RX run ended with two access-violation exit codes
+on a normal close. That is recorded separately from the reported idle block.
+Following explicit authorization, the candidate used new independent copies;
+an initial transfer attempt expired before world start and was not counted as
+gameplay verification. Keeping the host foreground for source preparation and
+then the guest foreground for receipt allowed the repeat to finish within the
+unchanged native timeout.
+
+Both candidate clients exited normally with code zero. The isolated options,
+profiles, original adapter/descriptors and interface archive were restored;
+newer diagnostic saves were retained. Shared user profiles were unchanged.
+The temporary isolation helper reported zero active rules and zero cleanup
+failures. No memory-pressure gate was added.
+
+Gold mixed-edition loading of this supplied late save previously diverged at
+world start. This candidate has not qualified that case, all three host roles,
+the final installed package, another renderer, or the original two-PC setup.
+The private candidate hashes must not be admitted as production fingerprints
+on the strength of this one History/History test. Original clips and the
+reporter's exact GPU/renderer remain unavailable. A future investigation must
+first reproduce the input-dependent stop and distinguish its clock/network
+behavior; remaining pauses alone do not establish that original cause.

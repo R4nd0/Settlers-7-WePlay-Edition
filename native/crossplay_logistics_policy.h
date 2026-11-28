@@ -43,14 +43,13 @@ struct Ledger {
   if(!actual.ordinary_request){output=native_key;return true;}
   auto node=actual.task;auto intent=neo_fifo::Intent::Ordinary;bool complete=false,known_bucket=false;
   for(unsigned depth=0;node && depth<32;++depth) {
-   uint32_t id=0,birth=0,bound=0,parent=0,parent_pointer=0,player=0,group=0,bucket=0;
-   if(!CrossplayLogisticsBinding::Word(node+8,id) || !CrossplayLogisticsBinding::Task(world,id,bound) || bound!=node
-    || !CrossplayLogisticsBinding::Word(node+0x2c,birth) || !CrossplayLogisticsBinding::Word(node+0x34,player) || (player&255u)!=actual.player
-    || !CrossplayLogisticsBinding::Word(node+0x1c,group) || group>10 || !CrossplayLogisticsBinding::Word(node+0x20,bucket) || bucket>10
-    || !CrossplayLogisticsBinding::Word(node+0x24,parent) || !CrossplayLogisticsBinding::Word(node+0x38,parent_pointer))return false;
+   std::array<uint32_t,0x3c/4> header{};uint32_t bound=0;
+   if(!CrossplayLogisticsBinding::Words(node,header))return false;
+   const auto id=header[8/4],birth=header[0x2c/4],parent=header[0x24/4],parent_pointer=header[0x38/4];
+   const auto player=header[0x34/4],group=header[0x1c/4],bucket=header[0x20/4];
+   if(!CrossplayLogisticsBinding::Task(world,id,bound) || bound!=node || (player&255u)!=actual.player || group>10 || bucket>10)return false;
    const auto& mark=marks[id&65535u];if(intent==neo_fifo::Intent::Ordinary && mark.Matches(id,birth,node))intent=mark.intent;
-   uint32_t table=0;if(!CrossplayLogisticsBinding::Word(node,table))return false;
-   if(bucket==4 && table==CrossplayLogisticsBinding::pin.production)known_bucket=true;
+   if(bucket==4 && header[0]==CrossplayLogisticsBinding::pin.production)known_bucket=true;
    if(!parent){known_bucket=known_bucket || bucket<8;complete=true;break;}
    uint32_t next=0;if(!CrossplayLogisticsBinding::Task(world,parent,next) || next!=parent_pointer || next==node)return false;
    node=next;

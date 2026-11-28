@@ -13,7 +13,7 @@ foreach($line in $lines){$at=$line.IndexOf('=');if($at -gt 0){[Environment]::Set
 New-Item -ItemType Directory -Path $out | Out-Null
 Push-Location $out
 try{
-    foreach($name in @('model','gold_sort','gold_inline','history_abi','intent','intent_abi')){
+    foreach($name in @('model','read','gold_sort','gold_inline','history_abi','intent','intent_abi')){
         $file='crossplay_logistics_'+$name+'_tests'
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_CRT_SECURE_NO_WARNINGS ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot ($file+'.cpp')) ('/Fe:'+$file+'.exe') /link /DYNAMICBASE /NXCOMPAT
         if($LASTEXITCODE){throw ('Shared logistics fixture did not compile: '+$name)}

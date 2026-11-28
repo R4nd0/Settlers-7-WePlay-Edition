@@ -158,6 +158,34 @@ class ResumeRuntimeTests(unittest.TestCase):
         self.assertFalse(self.runtime.ready(record))
         self.assertEqual(self.context.mutations, before)
 
+    def test_saved_teams_restore_after_cooperative_creation_without_changing_roles_or_ai(self):
+        record = self.runtime.captureLobby()
+        record.players[2].team = 3
+        record.players[3].team = 3
+        record.players[4].team = 4
+        before = [{key: self.context.players[i][key]
+                   for key in ('state', 'position', 'color', 'profile', 'difficulty', 'peaceful')}
+                  for i in range(1, 5)]
+        for i in range(1, 5): self.context.players[i].team = 1
+        self.assertTrue(self.runtime.restoreSavedTeams(record))
+        self.assertEqual([self.context.players[i].team for i in range(1, 5)], [1, 3, 3, 4])
+        self.assertEqual(before, [{key: self.context.players[i][key] for key in before[i-1]}
+                                  for i in range(1, 5)])
+        self.assertEqual(self.context.stores, 0)
+        self.assertEqual(self.context.writes, 0)
+
+    def test_saved_team_restore_rejects_guest_other_map_and_invalid_metadata(self):
+        record = self.runtime.captureLobby()
+        self.context.host = False
+        self.assertFalse(self.runtime.restoreSavedTeams(record))
+        self.context.host = True
+        record.map = 'Maps/Skirmish/other'
+        self.assertFalse(self.runtime.restoreSavedTeams(record))
+        record.map = self.context.map
+        record.players[2].team = 0
+        self.assertFalse(self.runtime.restoreSavedTeams(record))
+        self.assertEqual(self.context.mutations, 0)
+
     def test_unknown_and_singleplayer_modes_cannot_restore_multiplayer_roster(self):
         record = self.runtime.captureLobby()
         for mode in (0, 1, 4, 4294967295):
