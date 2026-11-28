@@ -112,6 +112,7 @@ void Live() noexcept {
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
         << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
         << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
+        << ",\"building_constructions\":" << (doodad_lifetimes?doodad_lifetimes->BuildingConstructions():0)
         << ",\"applied\":" << stats.applied << ",\"busy\":" << stats.busy
         << ",\"checkouts\":" << stats.checkouts << ",\"returns\":" << stats.returns
         << ",\"failed_returns\":" << stats.failed_returns << ",\"safe_for_d3d9\":" << (!context || context->SafeForD3D9() ? "true" : "false") << "}";

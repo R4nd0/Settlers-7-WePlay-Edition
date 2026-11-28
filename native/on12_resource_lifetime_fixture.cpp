@@ -39,7 +39,7 @@ int main(){
     for(size_t n=0;n<all.size();++n)REQUIRE(all[n]==n+1);
     for(size_t n=0;n<results.size();++n)REQUIRE(concurrent.Find(0x10000+n*0x1000)==results[n].back());
     concurrent.Invalidate();REQUIRE(!concurrent.Healthy()&&concurrent.Find(0x10000)==0);
-    DoodadLifetimes exact_game;REQUIRE(!exact_game.Install()&&!exact_game.Healthy()&&exact_game.Constructions()==0);
+    DoodadLifetimes exact_game;REQUIRE(!exact_game.Install()&&!exact_game.Healthy()&&exact_game.Constructions()==0&&exact_game.BuildingConstructions()==0);
     std::array<float,16> world{};REQUIRE(exact_game.Resolve(0x10000,world.data())==0);
     auto* code=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));REQUIRE(code);
     const auto before=CallBlock(code,reinterpret_cast<void*>(&TargetA)),after=CallBlock(code,reinterpret_cast<void*>(&TargetB));
