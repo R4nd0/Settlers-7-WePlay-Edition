@@ -73,6 +73,7 @@ bool motion_binding_ready=false;DWORD motion_binding_sequence=0;HRESULT motion_b
 std::string motion_assets_sha;
 On12Graphics::NativeMailboxLink* native_mailbox=nullptr;
 DWORD mailbox_sequence=0,mailbox_remaining=0,mailbox_frame_markers=0;HRESULT mailbox_hr=E_NOINTERFACE;
+On12NativeMailbox::GeometryQuery mailbox_geometry;bool mailbox_geometry_observed=false;
 std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
 UINT width = 0, height = 0;
@@ -103,6 +104,12 @@ void Live() noexcept {
     const auto missing=motion_bindings?motion_bindings->LastMissingPair():On12Graphics::MotionShaderPairKey{};
     if(native_mailbox&&native_mailbox->Ready())native_mailbox->Snapshot();
     const auto mailbox=native_mailbox?native_mailbox->Last():On12NativeMailbox::Query{};
+    if(native_mailbox&&native_mailbox->Ready()&&mailbox.last_sequence){
+        using Query=DWORD(WINAPI*)(void*);const auto runtime=GetModuleHandleW(L"d3d9on12.dll");
+        const auto query=reinterpret_cast<Query>(GetProcAddress(runtime,"WePlayOn12MailboxGeometry"));
+        On12NativeMailbox::GeometryQuery value;value.device12=mailbox.device12;value.resource12=mailbox.resource12;value.cookie=mailbox.cookie;value.sequence=mailbox.last_sequence;
+        if(query&&WaterOn12Identity::Belongs(reinterpret_cast<void*>(query),runtime)&&query(&value)==1){mailbox_geometry=value;mailbox_geometry_observed=true;}
+    }
     std::ostringstream text;
     text << "{\"format\":\"s7-on12-spatial-live-v1\",\"failure\":" << failure
         << ",\"initialized\":" << (context ? "true" : "false") << ",\"stopped\":" << (stopped ? "true" : "false") << ",\"enabled\":" << settings.enabled
@@ -130,6 +137,13 @@ void Live() noexcept {
         << ",\"native_mailbox_queued\":" << mailbox.queued << ",\"native_mailbox_received\":" << mailbox.received << ",\"native_mailbox_consumed\":" << mailbox.consumed
         << ",\"native_mailbox_dropped\":" << mailbox.dropped << ",\"native_mailbox_last_frame\":" << mailbox.last_frame << ",\"native_mailbox_last_tag\":" << mailbox.last_object
         << ",\"native_mailbox_producer\":" << mailbox.producer << ",\"native_mailbox_consumer\":" << mailbox.consumer << ",\"native_mailbox_rendering\":" << mailbox.rendering_enabled
+        << ",\"native_geometry\":{\"observed\":" << (mailbox_geometry_observed?"true":"false") << ",\"motion_qualified\":false,\"sequence\":" << mailbox_geometry.sequence
+        << ",\"frame\":" << mailbox_geometry.frame << ",\"diagnostic_tag\":" << mailbox_geometry.object << ",\"streams\":" << mailbox_geometry.geometry.streams
+        << ",\"unsupported\":" << mailbox_geometry.geometry.unsupported << ",\"vertices\":[";
+    const auto buffer=[&](const On12NativeMailbox::BufferStamp& value){text<<"{\"lifetime\":"<<value.lifetime<<",\"version\":"<<value.version<<",\"bytes\":"<<value.bytes
+        <<",\"offset\":"<<value.offset<<",\"stride\":"<<value.stride<<",\"unsupported\":"<<value.unsupported<<'}';};
+    for(UINT n=0;n<mailbox_geometry.geometry.streams&&n<16;++n){if(n)text<<',';buffer(mailbox_geometry.geometry.vertices[n]);}
+    text << "],\"index\":";buffer(mailbox_geometry.geometry.index);text << '}'
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
         << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
         << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
@@ -219,7 +233,7 @@ void NativeMailboxCommand()noexcept {
             &&ReadFile(file.value,&command,sizeof(command),&read,nullptr)&&read==sizeof(command)&&command.size==16&&command.version==1&&command.frames>=2&&command.frames<=4;
         if(valid&&command.sequence>mailbox_sequence){mailbox_sequence=command.sequence;
             if(!native_mailbox)native_mailbox=new On12Graphics::NativeMailboxLink;
-            if(!native_mailbox->Ready()){mailbox_hr=native_mailbox->Shutdown();if(SUCCEEDED(mailbox_hr))mailbox_hr=native_mailbox->Initialize(context->NativeDevice(),GetModuleHandleW(L"d3d9on12.dll"));}
+            if(!native_mailbox->Ready()){mailbox_geometry={};mailbox_geometry_observed=false;mailbox_hr=native_mailbox->Shutdown();if(SUCCEEDED(mailbox_hr))mailbox_hr=native_mailbox->Initialize(context->NativeDevice(),GetModuleHandleW(L"d3d9on12.dll"));}
             if(native_mailbox->Ready()){mailbox_remaining=command.frames;mailbox_hr=S_OK;}
         }
     }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
@@ -605,6 +619,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
     }
     if (!Module(GetModuleHandleW(L"d3d9on12.dll"), "24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "e314a71581177c648ce62fae8a199781ef36d9fe6644831f37b6a801e1174342")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "849a0a511392347a410be37af00868f65b41df42bf0d0c416a05bc0bb6a3a042")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
@@ -798,6 +813,7 @@ extern "C" bool On12SpatialFixtureClose() {
     delete motion_pose;motion_pose=nullptr;
     delete motion_bindings;motion_bindings=nullptr;motion_binding_ready=false;motion_binding_sequence=0;motion_binding_hr=S_FALSE;motion_assets_sha.clear();
     delete native_mailbox;native_mailbox=nullptr;mailbox_sequence=mailbox_remaining=mailbox_frame_markers=0;mailbox_hr=E_NOINTERFACE;
+    mailbox_geometry={};mailbox_geometry_observed=false;
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0; return true;
 }

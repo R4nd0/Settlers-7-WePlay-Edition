@@ -36,7 +36,7 @@ int wmain(int argc,wchar_t** argv){
     const auto runtime=GetModuleHandleW(L"d3d9on12.dll");REQUIRE(WaterOn12Identity::Module(runtime,expected.c_str())&&WaterOn12Identity::Module(GetModuleHandleW(L"dxwrapper.dll"),WaterOn12Identity::Wrapper));
     using Call=DWORD(WINAPI*)(void*);const auto registration=reinterpret_cast<Call>(GetProcAddress(runtime,"WePlayOn12MailboxRegister"));
     const auto queue_metadata=reinterpret_cast<Call>(GetProcAddress(runtime,"WePlayOn12MailboxQueue")),query=reinterpret_cast<Call>(GetProcAddress(runtime,"WePlayOn12MailboxQuery"));
-    REQUIRE(registration&&queue_metadata&&query);
+    const auto query_geometry=reinterpret_cast<Call>(GetProcAddress(runtime,"WePlayOn12MailboxGeometry"));REQUIRE(registration&&queue_metadata&&query&&query_geometry);
     ComPtr<IDirect3DDevice9On12> bridge;ComPtr<ID3D12Device> native;REQUIRE(SUCCEEDED(wrapped.As(&bridge))&&SUCCEEDED(bridge.As(&device))&&SUCCEEDED(bridge->GetD3D12Device(IID_PPV_ARGS(&native))));
     ComPtr<ID3D12CommandQueue> queue;D3D12_COMMAND_QUEUE_DESC qd{};qd.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;REQUIRE(SUCCEEDED(native->CreateCommandQueue(&qd,IID_PPV_ARGS(&queue))));
     ComPtr<IDirect3DSurface9> mailbox;REQUIRE(SUCCEEDED(device->CreateRenderTarget(1,1,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&mailbox,nullptr)));
@@ -63,11 +63,50 @@ int wmain(int argc,wchar_t** argv){
         REQUIRE(draw(&message)&&Read(device.Get(),actual)&&actual==baseline);
         REQUIRE(query(&stats)==1&&stats.queued==n+1&&stats.received==n+1&&stats.consumed==n+1&&stats.last_sequence==n+1&&stats.last_frame==100+n&&stats.last_object==1000+n&&!stats.rendering_enabled);
     }
+    On12NativeMailbox::GeometryQuery geometry;geometry.device12=config.device12;geometry.resource12=config.resource12;geometry.cookie=config.cookie;
+    const auto up_query=query_geometry(&geometry);
+    std::fprintf(stderr,"UP native geometry: query=%lu sequence=%llu streams=%lu unsupported=%lu vb=(%llu,%llu,%llu,%lu)\n",up_query,geometry.sequence,geometry.geometry.streams,geometry.geometry.unsupported,
+        geometry.geometry.vertices[0].lifetime,geometry.geometry.vertices[0].version,geometry.geometry.vertices[0].bytes,geometry.geometry.vertices[0].unsupported);
+    REQUIRE(up_query==1&&geometry.sequence==4); // Native UP upload representation is runtime-dependent; the API name is no proof.
+    ComPtr<IDirect3DVertexBuffer9> vb;ComPtr<IDirect3DIndexBuffer9> ib;
+    REQUIRE(SUCCEEDED(device->CreateVertexBuffer(sizeof(vertices),0,D3DFVF_XYZ|D3DFVF_DIFFUSE,D3DPOOL_DEFAULT,&vb,nullptr))
+        &&SUCCEEDED(device->CreateIndexBuffer(6,0,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)));
+    auto fill_vertex=[&](IDirect3DVertexBuffer9* buffer,DWORD flags){void* data=nullptr;if(FAILED(buffer->Lock(0,sizeof(vertices),&data,flags)))return false;
+        std::memcpy(data,vertices,sizeof(vertices));return SUCCEEDED(buffer->Unlock());};
+    auto fill_index=[&]{void* data=nullptr;if(FAILED(ib->Lock(0,6,&data,0)))return false;const WORD indices[]{0,1,2};std::memcpy(data,indices,sizeof(indices));return SUCCEEDED(ib->Unlock());};
+    REQUIRE(fill_vertex(vb.Get(),0)&&fill_index()&&SUCCEEDED(device->SetStreamSource(0,vb.Get(),0,sizeof(Vertex)))&&SUCCEEDED(device->SetIndices(ib.Get())));
+    UINT draw_sequence=4;
+    auto draw_buffer=[&]{
+        On12NativeMailbox::Message message;message.device12=config.device12;message.resource12=config.resource12;message.cookie=config.cookie;
+        message.sequence=++draw_sequence;message.frame=200+draw_sequence;message.object=2000+draw_sequence;
+        if(queue_metadata(&message)!=On12NativeMailbox::Accepted||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0xff010203,1,0))||FAILED(device->BeginScene()))return false;
+        RECT rectangle{0,0,1,1};const auto marker=device->ColorFill(mailbox.Get(),&rectangle,message.token);
+        const auto rendered=device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);const auto ended=device->EndScene();geometry.sequence=0;
+        return SUCCEEDED(marker)&&SUCCEEDED(rendered)&&SUCCEEDED(ended)&&Read(device.Get(),actual)&&actual==baseline&&query_geometry(&geometry)==1&&geometry.sequence==draw_sequence;
+    };
+    const bool buffer_draw=draw_buffer();std::fprintf(stderr,"VB native geometry: draw=%d streams=%lu unsupported=%lu vb=(%llu,%llu,%llu,%lu) ib=(%llu,%llu,%llu,%lu)\n",buffer_draw?1:0,geometry.geometry.streams,geometry.geometry.unsupported,
+        geometry.geometry.vertices[0].lifetime,geometry.geometry.vertices[0].version,geometry.geometry.vertices[0].bytes,geometry.geometry.vertices[0].unsupported,
+        geometry.geometry.index.lifetime,geometry.geometry.index.version,geometry.geometry.index.bytes,geometry.geometry.index.unsupported);
+    REQUIRE(buffer_draw&&!geometry.geometry.unsupported&&geometry.geometry.streams==1);
+    const auto original_geometry=geometry.geometry;
+    REQUIRE(original_geometry.vertices[0].lifetime&&original_geometry.vertices[0].version&&original_geometry.vertices[0].bytes==sizeof(vertices)
+        &&original_geometry.vertices[0].stride==sizeof(Vertex)&&original_geometry.index.lifetime&&original_geometry.index.version&&original_geometry.index.bytes==6&&original_geometry.index.stride==2);
+    REQUIRE(draw_buffer()&&geometry.geometry.vertices[0].version==original_geometry.vertices[0].version&&geometry.geometry.index.version==original_geometry.index.version);
+    REQUIRE(fill_vertex(vb.Get(),0)&&draw_buffer()&&geometry.geometry.vertices[0].lifetime==original_geometry.vertices[0].lifetime
+        &&geometry.geometry.vertices[0].version>original_geometry.vertices[0].version&&geometry.geometry.index.version==original_geometry.index.version);
+    REQUIRE(fill_index()&&draw_buffer()&&geometry.geometry.index.version>original_geometry.index.version);
+    ComPtr<IDirect3DVertexBuffer9> replacement;REQUIRE(SUCCEEDED(device->CreateVertexBuffer(sizeof(vertices),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,D3DFVF_XYZ|D3DFVF_DIFFUSE,D3DPOOL_DEFAULT,&replacement,nullptr))
+        &&fill_vertex(replacement.Get(),D3DLOCK_DISCARD)&&SUCCEEDED(device->SetStreamSource(0,replacement.Get(),0,sizeof(Vertex)))&&draw_buffer());
+    const auto dynamic_geometry=geometry.geometry;
+    REQUIRE(!dynamic_geometry.unsupported&&dynamic_geometry.vertices[0].lifetime!=original_geometry.vertices[0].lifetime);
+    REQUIRE(fill_vertex(replacement.Get(),D3DLOCK_DISCARD)&&draw_buffer()&&geometry.geometry.vertices[0].lifetime==dynamic_geometry.vertices[0].lifetime
+        &&geometry.geometry.vertices[0].version>dynamic_geometry.vertices[0].version);
+    REQUIRE(SUCCEEDED(device->SetStreamSource(0,nullptr,0,0))&&SUCCEEDED(device->SetIndices(nullptr)));replacement.Reset();vb.Reset();ib.Reset();
     config.flags=1;REQUIRE(registration(&config)==On12NativeMailbox::Accepted&&query(&stats)==0);
     On12Graphics::NativeMailboxLink link;REQUIRE(SUCCEEDED(link.Initialize(device.Get(),runtime))&&link.Ready());
     REQUIRE(SUCCEEDED(link.Mark(500))&&draw(nullptr)&&Read(device.Get(),actual)&&actual==baseline);
     REQUIRE(SUCCEEDED(link.Snapshot())&&link.Last().queued==1&&link.Last().received==1&&link.Last().consumed==1&&link.Last().last_frame==500);
     REQUIRE(SUCCEEDED(link.Shutdown())&&!link.Ready()&&link.Last().consumed==1);
-    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_driver_metadata\":true,\"colorfill_inside_scene\":true,\"current_image_unchanged\":true,\"records\":4,\"producer_thread\":%lu,\"consumer_thread\":%lu,\"rendering_enabled\":false}\n",checks,static_cast<unsigned long>(stats.producer),static_cast<unsigned long>(stats.consumer));
+    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_driver_metadata\":true,\"colorfill_inside_scene\":true,\"current_image_unchanged\":true,\"buffer_versions_verified\":true,\"dynamic_discard_verified\":true,\"producer_thread\":%lu,\"consumer_thread\":%lu,\"rendering_enabled\":false}\n",checks,static_cast<unsigned long>(stats.producer),static_cast<unsigned long>(stats.consumer));
     resource.Reset();mailbox.Reset();queue.Reset();native.Reset();device.Reset();bridge.Reset();wrapped.Reset();api.Reset();DestroyWindow(window);return 0;
 }
