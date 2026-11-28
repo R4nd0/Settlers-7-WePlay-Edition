@@ -13,8 +13,10 @@ from . import on12_motion_assets as assets
 ROOT=on12_spatial.ROOT
 SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_motion_assets.h','native/on12_motion_assets_fixture.cpp','native/water_on12_identity.h','tools/graphics_lab/on12_previous_source.py',
          'tools/graphics_lab/on12_motion_program.py','tools/graphics_lab/on12_motion.py','tools/graphics_lab/on12_motion_pixel.py','tools/graphics_lab/on12_motion_assets.py')
+SOURCES+=('native/on12_motion_binding.h','native/on12_motion_binding.cpp','native/on12_motion_binding_fixture.cpp')
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
+ARTIFACTS+=('on12_motion_binding_fixture.exe',)
 MANIFEST='on12-motion-build.json'
 
 DECLARATIONS='''

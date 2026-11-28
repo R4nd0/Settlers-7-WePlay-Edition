@@ -2,6 +2,7 @@
 #include "water_on12_identity.h"
 #include "on12_pose_history.h"
 #include "on12_motion_assets.h"
+#include "on12_motion_binding.h"
 #include <d3d9.h>
 #include <d3d9on12.h>
 #include <wrl/client.h>
@@ -55,10 +56,16 @@ int wmain(int argc,wchar_t** argv){
     const auto* motion_asset=assets.Find(vertex_key,pixel_key);REQUIRE(motion_asset);
     std::array<ComPtr<IDirect3DVertexShader9>,3> vertex;
     const wchar_t* files[]{L"current.vs.bin",L"combined.vs.bin",L"reference.vs.bin"};
-    for(UINT i=0;i<3;++i){const auto code=i==1?motion_asset->vertex:Program(files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreateVertexShader(code.data(),&vertex[i])));}
+    for(UINT i=0;i<3;++i){if(i==1)continue;const auto code=Program(files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreateVertexShader(code.data(),&vertex[i])));}
     std::array<ComPtr<IDirect3DPixelShader9>,4> pixel;
     const wchar_t* pixel_files[]{L"color.ps.bin",L"previous.ps.bin",L"combined.ps.bin",L"motion-reference.ps.bin"};
-    for(UINT i=0;i<4;++i){const auto code=i==2?motion_asset->pixel:Program(pixel_files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreatePixelShader(code.data(),&pixel[i])));}
+    for(UINT i=0;i<4;++i){if(i==2)continue;const auto code=Program(pixel_files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreatePixelShader(code.data(),&pixel[i])));}
+    On12Graphics::MotionShaderBindings bindings;const On12Graphics::MotionShaderBinding* binding=nullptr;
+    REQUIRE(SUCCEEDED(bindings.Initialize(device.Get(),asset_bytes.data(),asset_bytes.size()*4)));
+    REQUIRE(bindings.Resolve(vertex[0].Get(),pixel[0].Get(),binding)==S_OK&&binding);
+    vertex[1]=binding->vertex;pixel[2]=binding->pixel;const auto* first_binding=binding;
+    REQUIRE(bindings.Resolve(vertex[0].Get(),pixel[0].Get(),binding)==S_OK&&binding==first_binding&&bindings.Stats().created_pairs==1&&bindings.Stats().hits==1);
+    REQUIRE(binding->target==motion_asset->target&&binding->raster==motion_asset->raster&&binding->confidence==motion_asset->confidence&&binding->previous_sampler==3);
     std::array<DWORD,3> motion_layout{};FILE* layout_file=nullptr;REQUIRE(!_wfopen_s(&layout_file,L"motion-layout.bin",L"rb")&&layout_file);
     const auto layout_bytes=std::fread(motion_layout.data(),1,sizeof(motion_layout),layout_file);const auto layout_end=std::fgetc(layout_file);std::fclose(layout_file);
     REQUIRE(layout_bytes==sizeof(motion_layout)&&layout_end==EOF&&motion_layout[0]==1&&motion_layout[1]<224&&motion_layout[2]<224);
@@ -140,5 +147,6 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(changed_previous>200&&motion_pixels>200);
     std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"current_image_unchanged\":true,\"previous_reference_matched\":true,\"bone_wind_rigid_perspective\":true,\"motion_pixels_matched\":true,\"static_jitter_excluded\":true,\"invalid_previous_rejected\":true,\"alpha_discard_preserved\":true,\"all_alpha_functions_preserved\":true,\"cases\":6,\"covered_pixels\":%u,\"motion_pixels\":%u,\"changed_previous_pixels\":%u,\"maximum_error\":%.9f,\"maximum_motion_error\":%.9f,\"maximum_static_motion\":%.9f}\n",checks,total_pixels,motion_pixels,changed_previous,maximum_error,maximum_motion_error,maximum_static_motion);
     device->SetTexture(D3DVERTEXTEXTURESAMPLER3,nullptr);device->SetVertexShader(nullptr);device->SetPixelShader(nullptr);previous.Reset();motion_target.Reset();positions.Reset();color.Reset();layout.Reset();
+    REQUIRE(SUCCEEDED(bindings.Shutdown()));
     for(auto& item:vertex)item.Reset();for(auto& item:pixel)item.Reset();device.Reset();bridge.Reset();wrapped.Reset();api.Reset();DestroyWindow(window);return 0;
 }
