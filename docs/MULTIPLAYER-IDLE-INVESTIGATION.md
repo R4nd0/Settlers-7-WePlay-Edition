@@ -178,6 +178,75 @@ This is a measured reduction in comparison work with a small simulation timing
 benefit in this setup. It does not establish smoother camera rendering, resolve
 the original reported input-idle block or qualify a production installer.
 
+## Commit triage: the seven days before this investigation
+
+The audit covers 21 November 2026, 20:42 CET through 28 November, 20:42 CET.
+There are 152 commits in that interval reachable from the reported rc4.14
+source `406186a`; 31 touch the native directory, including laboratory and test
+code. Later investigation commits and later On12 work were excluded as causes
+of the original report. The histories and affected paths were inventoried,
+then the relevant runtime, settings, lease, window and loading diffs inspected.
+[Commit identities and CPU comparison](receipts/rc414-idle-commit-triage-20261128.json)
+
+The evidence does **not** identify a proven culprit among those 152 commits.
+The strongest source lead for the measured logistics cost is older:
+
+- `6b5b41c` (16 November) introduces the shared guarded binding, ledger and
+  comparator component.
+- `5f053af` (16 November) wires its installation into runtime `InstallNeo`
+  and adds the live-world predicate, while still keeping world execution
+  gated. Installation alone is not proof of active gameplay comparison.
+- `d0b6798` (16 November) connects fresh original worlds and native turns;
+  `7cf193d` (18 November) adds the running room-world controller and its
+  `RoomStarted` predicate. `dc17631` (19 November) connects saved room-world
+  restoration. These later gates matter for actual gameplay activation.
+- `897124e` (18 November) adds deterministic consumer-identity tie-breaking
+  and its additional consumer-field reads.
+
+To test whether the comparison cost was newly introduced during the requested
+week, the same synthetic compiled History bridge fixture was built against
+the core headers from `262c1ea` (19 November, the last ancestor before the
+window) and from rc4.14. **Both used 132 readable-region queries per steady
+leaf comparison.** Both passed the fixture's original-call/ABI and next-call
+field/intent checks. The binding, ledger policy, native clock, FIFO policy and
+CPU-affinity source files are byte-identical between those two commits.
+These are synthetic work counts, not a historical game-performance benchmark
+or a reproduction of the reported hang.
+
+The following newer changes were relevant to inspect:
+
+| Commit | What changed | Relation to the report |
+| --- | --- | --- |
+| `3ff3296`, 23 November | Adds the optional +400% model-detail-distance step | A possible load amplifier **if selected**. Existing profiles are not all raised to this value. No evidence establishes that the reporter selected it. |
+| `472d16f`, 23 November | Adds selectable native D3D9 and Async renderer paths | Can change driver/device behavior when selected. The ordinary DXVK 3.1.1 payload hash stays unchanged. The reporter's active renderer is unknown. |
+| `494fe2f`, 24 November | Also strips inherited `DXVK_FILTER_DEVICE_UUID` | Can affect automatic device choice only where that inherited filter mattered. No supplied evidence establishes such an environment on the reporter's PC. |
+| `6626582`, 27 November | Moves lobby deadlines and adds a failed-lobby notice | No new input-idle wait in the running-world pump. The notice is armed for failure during connection/admission, rather than normal late gameplay. |
+| `0d206e9`, 27 November | Changes Gold guest preparation and roster timing at Start | Setup-path changes; weak fit for a late running History world. |
+| `ca5102b`, 27 November | Admits standard-logistics saves and validates replay time at first restoration | The changed restoration branch runs before the resumed world proceeds. The ongoing active-NEO comparison bodies are unchanged. |
+| `aa18b92` / `24b8e46`, 26 November | Retain/retry live Windows peer grants through sharing failures | The five-second lease lifetime already existed. An expired stopped lease is not restored by moving the mouse; the similar duration alone is not evidence of this cause. |
+
+The window changes were also inspected. Their new readiness checks are bounded
+startup checks; placement preserves `NOACTIVATE`. They do not add a perpetual
+mouse-dependent simulation pump. The runtime's 20-ms `SetTimer` integration
+originates in `8f520b4` on 16 November and is present before this window as well
+as in rc4.14. Its age is established; its correctness under the reporter's
+unreproduced condition is not established by this audit.
+
+The many recent On12, supersampling, motion and shader laboratory commits are
+poor candidates for a normal rc4.14 installation. The inspected published
+package fully verifies, declares `native_graphics` false, and has no On12 or
+supersampling payload. In particular, `56d2d80` records accepted recipes behind
+the existing qualification gate; it does not activate those laboratory modules
+in that package. Optional ReShade/alternate-renderer capabilities are a
+separate matter and were not mistaken for native On12 activation.
+
+The older shared NEO integration is therefore the best-supported commit lead
+for the **measured comparison overhead**. Optional newer graphics choices
+remain possible amplifiers. Neither finding proves the source of the
+**input-dependent five-second block**. That attribution still requires an
+observable failing condition for a direct before/after comparison; a blind
+rollback of the newest lobby or save fix is not justified by these findings.
+
 ## Initial-run cleanup and remaining limits
 
 The initial original-adapter RX run ended with two access-violation exit codes

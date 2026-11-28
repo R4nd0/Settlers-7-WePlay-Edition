@@ -1,0 +1,176 @@
+{
+  "format": "weplay-idle-commit-triage-v1",
+  "date": "2026-11-28",
+  "period_start_utc": "2026-11-21T19:42:42Z",
+  "period_end_utc": "2026-11-28T19:42:42Z",
+  "scope": "Commits reachable from the reported rc4.14 source; later investigation commits and later On12 work excluded as causes of the original report.",
+  "reported_source_commit": "406186af1c84c831759924e84975be4ca1fc4e46",
+  "stable_ancestor_commits_in_window": 152,
+  "commits_touching_native_directory": 31,
+  "pre_window_source_commit": "262c1eafd2ef28f4b76f3b97a17bf89c4d447a50",
+  "unchanged_core_source_sha256": {
+    "native/crossplay_logistics_binding.h": "3586bc85d2399fab4ba96f6383f24fcbb67bd2ec0291281c8879d0f74f8c2596",
+    "native/crossplay_logistics_policy.h": "77d123c40d83276bc91a341ed5f83ea0a4e4a43a0fc7e001866ca67667dc6d87",
+    "native/crossplay_native_clock.h": "7156d8c9d57bac8e90efd71c6467fb537e383f84a09a70425f43d1e48340849b",
+    "native/neo_fifo_policy.h": "552a22a54b526aae88e1856f8bf70356a101e7a7f64f6bb9e4d34cb80a7d75c4",
+    "native/cpu_affinity.cpp": "93e3007e1e0ea3f8e380ccaaebf562cee5fbcfc8315abdbbb3fc1faaf455e1d1"
+  },
+  "synthetic_history_bridge": {
+    "queries": {
+      "pre-window": 132,
+      "rc414": 132
+    },
+    "method": "Same current ABI fixture with historical active/binding/policy headers; synthetic clock and objects. Only query-budget assertion relaxed to 512 in detached copies. Both fixtures compiled with W4/WX and passed original-call/GP/flags/FP/error and next-call field/intent checks.",
+    "not_a_live_historical_game_or_idle_hang_bisect": true
+  },
+  "published_package_observation": {
+    "fully_verified": true,
+    "native_graphics": false,
+    "on12_or_supersampling_payload_files": [],
+    "neo_logistics": true,
+    "crossplay_mixed": true,
+    "midsummer_profile": true,
+    "alternate_renderers": true
+  },
+  "candidates": [
+    {
+      "commit": "6b5b41cca05fdc25ec7f19b90eb6429c07a734b0",
+      "date": "2026-11-16T15:52:24+01:00",
+      "subject": "Migrate shared Gold and History logistics components",
+      "classification": "older-component-origin",
+      "assessment": "Defines shared guarded logistics binding, ledger and comparator bridge; not by itself proof of runtime activation."
+    },
+    {
+      "commit": "5f053af369bb6f7beecc0141dd666ba133f9adaa",
+      "date": "2026-11-16T16:36:13+01:00",
+      "subject": "Bind fresh NEO selection and verify original Ready in both History editions",
+      "classification": "older-hook-installation",
+      "assessment": "Wires the shared logistics hook into InstallNeo and its live-world predicate, but still keeps the actual world lifecycle gated. Installation alone is not proof of active gameplay comparison."
+    },
+    {
+      "commit": "d0b6798d57b51161bec154d59c578bbdc6ab8fb5",
+      "date": "2026-11-16T20:41:57+01:00",
+      "subject": "Bridge original mixed fresh worlds and native turns",
+      "classification": "older-fresh-world-connection",
+      "assessment": "Connects original fresh worlds and native turns to the previously installed shared hook and world agreement."
+    },
+    {
+      "commit": "7cf193d00083f7531c909bbc1a9f96360f78f1ec",
+      "date": "2026-11-18T23:49:54+01:00",
+      "subject": "Queue and relay native world startup across the three editions",
+      "classification": "older-room-world-connection",
+      "assessment": "Adds the running room-world controller and the RoomStarted branch of NeoWorldReady; relevant activation provenance for room gameplay, not a demonstrated idle-hang regression."
+    },
+    {
+      "commit": "dc1763110f349582a57e0f464224f81f08c7ae05",
+      "date": "2026-11-19T01:34:31+01:00",
+      "subject": "Restore the native Gold-hosted world on both History guests",
+      "classification": "older-room-reload-connection",
+      "assessment": "Connects the saved room-world restoration and the Advance/begun/restore checks used by the late-save test."
+    },
+    {
+      "commit": "897124e0b7546d14fae6b8f453d055cdf336ba86",
+      "date": "2026-11-18T20:15:28+01:00",
+      "subject": "Make NEO warehouse handoffs and consumer choices deterministic",
+      "classification": "older-consumer-order-change",
+      "assessment": "Adds stable consumer identity tie-breaking and associated consumer-field reads; predates the seven-day interval."
+    },
+    {
+      "commit": "8f520b428c6eb1ae316b953f3fec285343688d04",
+      "date": "2026-11-16T09:46:31+01:00",
+      "subject": "Port guarded native crossplay startup and readonly UI context",
+      "classification": "older-pump-provenance",
+      "assessment": "Introduces the native runtime timer. The 20-ms SetTimer registration remains present before the window and in rc4.14; no proof it is faulty."
+    },
+    {
+      "commit": "3ff3296ee844a7ac71b67716983c02506b3fa1bd",
+      "date": "2026-11-23T22:55:22+01:00",
+      "subject": "Add a 400 percent model detail distance step",
+      "classification": "conditional-load-amplifier",
+      "assessment": "Adds the optional +400-percent detail-distance step. It can raise rendering work if selected; does not raise every profile by default or establish input-dependent freezing."
+    },
+    {
+      "commit": "8625daa171e0c9a509c21c5ef1cac204645641a1",
+      "date": "2026-11-23T17:11:18+01:00",
+      "subject": "Support SMAA in compatibility modes and link stepped visual distances",
+      "classification": "conditional-graphics-setting",
+      "assessment": "Adds stepped detail/shadow distances and compatible SMAA. Existing first enabled detail scale remains 1.5x; no unconditional large-distance increase."
+    },
+    {
+      "commit": "472d16f5b1b0ed2ace82c62ae87c6f055ae09dfe",
+      "date": "2026-11-23T12:08:19+01:00",
+      "subject": "Restore native D3D9 and add DXVK compatibility modes",
+      "classification": "conditional-renderer-change",
+      "assessment": "Adds selectable native/Async renderer paths. Normal DXVK 3.1.1 binary hash remains unchanged; reporter renderer selection is unknown."
+    },
+    {
+      "commit": "494fe2f5421eb6bf721519db123966cff2c63a47",
+      "date": "2026-11-24T11:08:33+01:00",
+      "subject": "Isolate managed graphics from inherited DXVK device UUID filters",
+      "classification": "conditional-device-environment-change",
+      "assessment": "Also strips inherited DXVK_FILTER_DEVICE_UUID. Could affect automatic device selection only where that inherited filter mattered; no evidence it was set on reporter PC."
+    },
+    {
+      "commit": "6626582dff51d567ac282660bc84413dc0e388e6",
+      "date": "2026-11-27T15:12:46+01:00",
+      "subject": "Keep Crossplay lobbies usable during profile and map selection",
+      "classification": "weak-fit-lobby-only",
+      "assessment": "Moves lobby deadlines and adds one failed-lobby notice; does not introduce an idle wait in the running-world pump."
+    },
+    {
+      "commit": "0d206e996426aa292dd07cd62d780b6ee55b8fe4",
+      "date": "2026-11-27T11:42:00+01:00",
+      "subject": "Bind Gold guests before Ready and time History roster at Start",
+      "classification": "weak-fit-setup-only",
+      "assessment": "Changes Gold guest preparation and the start-time roster deadline, not steady History simulation."
+    },
+    {
+      "commit": "ca5102b1f745000eddbf3048660c646d5404d768",
+      "date": "2026-11-27T16:32:46+01:00",
+      "subject": "Restore standard logistics in mixed multiplayer saves",
+      "classification": "weak-fit-save-initialization",
+      "assessment": "Admits disabled NEO0 saves and checks replay turn during first restoration. Active NEO comparison bodies remain unchanged in the running world."
+    },
+    {
+      "commit": "24b8e461279c7430e797195abf149d4a9b85edca",
+      "date": "2026-11-26T23:22:35+01:00",
+      "subject": "Retry Windows peer lease renewal within the existing deadline",
+      "classification": "weak-fit-lease-renewal",
+      "assessment": "Retries transient lease-write failures within the existing five-second lifetime; an expired stopped lease is not restored by mouse movement."
+    },
+    {
+      "commit": "aa18b92d1abed3378ce69ec02ca221071f94a09b",
+      "date": "2026-11-26T23:10:36+01:00",
+      "subject": "Keep live Windows peer grants through transient file sharing",
+      "classification": "weak-fit-lease-renewal",
+      "assessment": "Retains an already validated live grant through transient sharing failures; does not create a cursor-triggered renewal path."
+    },
+    {
+      "commit": "b57dbee235db944dd5c2739ee3d147e8e01c0dfa",
+      "date": "2026-11-27T01:06:33+01:00",
+      "subject": "Fix History loading overlay during board initialization",
+      "classification": "weak-fit-board-initialization",
+      "assessment": "Corrects History loading-overlay board initialization; not a new per-comparison logistics or input-idle loop."
+    },
+    {
+      "commit": "56d2d80fb00f35b3e1d959a6301c2383d0e720cd",
+      "date": "2026-11-26T15:02:31+01:00",
+      "subject": "feat(graphics): pin user-approved release preset",
+      "classification": "unshipped-gated-lab",
+      "assessment": "Records accepted native graphics recipes; the inspected published package has native_graphics false and no On12/supersampling payload."
+    }
+  ],
+  "conclusion": {
+    "input_idle_hang_culprit": "not established",
+    "new_guard_overhead_within_week": "not supported by the unchanged core sources and identical synthetic comparison counts",
+    "measured_logistics_cost_provenance": "Component 6b5b41c and gated hook installation 5f053af on 2026-11-16; fresh-world connection d0b6798 on 2026-11-16; consumer extension 897124e and room-world connection 7cf193d on 2026-11-18; room-reload connection dc17631 on 2026-11-19. This provenance is not a proven regression attribution.",
+    "last_week_possible_amplifiers": "Optional detail-distance/renderer/device-environment selections, conditional on settings absent from the supplied archive."
+  },
+  "limits": [
+    "The exact input-dependent stop remains unreproduced.",
+    "No original clips or reporter GPU/renderer/launcher-choice evidence.",
+    "Synthetic query counts establish comparison work, not whole-game performance or a proven regression.",
+    "A commit touching a relevant file or an adjacent five-second timeout is not proof of causality.",
+    "No historical game sessions launched, no rollback or source behavior changed during this triage."
+  ]
+}
