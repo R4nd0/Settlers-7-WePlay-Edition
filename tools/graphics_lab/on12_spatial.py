@@ -26,6 +26,7 @@ BINARIES += ('on12_motion_pose_fixture.exe',)
 SOURCES += ('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
 SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h')
 SOURCES += ('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
+SOURCES += ('on12_native_mailbox.h','on12_native_mailbox_link.h')
 SOURCES += ('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_temporal_camera.hlsl',
             'on12_temporal_camera_pass.h','on12_temporal_camera_pass.cpp','on12_temporal_pass.h','on12_temporal_pass.cpp',
             'on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')
@@ -33,6 +34,7 @@ MANIFEST = 'on12-spatial-build.json'
 WINDOWS_ON12 = '8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a'
 SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'
 TEMPORAL_ON12 = 'd2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e'
+MAILBOX_ON12 = 'e314a71581177c648ce62fae8a199781ef36d9fe6644831f37b6a801e1174342'
 
 
 def verify_build(directory):
@@ -105,7 +107,7 @@ class Session:
                     raise ValueError('Spatial host deployment identity changed.')
             runtime=self.executable.with_name('d3d9on12.dll')
             self.leases.enter_context(file_lease(runtime))
-            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12):raise ValueError('Spatial host runtime identity changed.')
+            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12):raise ValueError('Spatial host runtime identity changed.')
             verify_build(self.directory)
             self.prepared = True
         except BaseException:
@@ -148,7 +150,7 @@ def gpu(build, package, output, runtime=None):
     if runtime is not None:
         local, local_manifest, _ = on12_runtime.verify_build(runtime)
         on12_runtime.validate_runtime()
-        allowed={'water-worker':SOURCE_ON12,'temporal-worker':TEMPORAL_ON12}
+        allowed={'water-worker':SOURCE_ON12,'temporal-worker':TEMPORAL_ON12,'mailbox-worker':MAILBOX_ON12}
         if allowed.get(local_manifest['variant'])!=local_manifest['files']['d3d9on12.dll']:
             raise ValueError('Use the exact admitted source runtime for spatial GPU tests.')
     payload = {name: dxwrapper.artifacts(package, mode) for name, mode in

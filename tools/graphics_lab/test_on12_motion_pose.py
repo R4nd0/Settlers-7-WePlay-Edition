@@ -31,6 +31,16 @@ class Tests(unittest.TestCase):
         return pose.RECORD.pack(frame,source,0x1000,0x2000,0x3000,0x4000,0x5000,
             2,4,0,0,3,0,1,0,32,1,0,1024,101,0x20000,0,68,4,*floats,*([0]*64),*([0]*16),0,0,source,0,80,150,0x20000,0)
 
+    def test_native_metadata_probe_needs_capability_and_fresh_sequence(self):
+        value=dict(format='s7-on12-spatial-live-v1',initialized=True,stopped=False,scene_only=True,failure=0,motion_pose_ready=True)
+        live=self.case/'on12-spatial-live.private.json';live.write_text(json.dumps(value))
+        with self.assertRaises(ValueError):pose.request(self.case,1,native_mailbox=True)
+        self.assertFalse((self.case/'on12-native-mailbox.private.command').exists())
+        value['native_mailbox_supported']=True;live.write_text(json.dumps(value));pose.request(self.case,1,4,native_mailbox=True)
+        self.assertEqual((self.case/'on12-native-mailbox.private.command').read_bytes(),struct.pack('<4I',16,1,1,4))
+        with self.assertRaises(ValueError):pose.request(self.case,1,4,native_mailbox=True)
+        pose.request(self.case,2,2,native_mailbox=True)
+
     def test_shader_assets_are_capability_checked_pinned_and_immutable(self):
         from . import on12_motion
         raw=on12_motion.authored_programs()['motion-assets.bin'];source=self.case/'prepared.private.bin';source.write_bytes(raw)

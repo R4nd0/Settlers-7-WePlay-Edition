@@ -24,7 +24,7 @@ EDITS={
     ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4')],
 }
 ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','src/on12_native_mailbox.cpp':'native/on12_native_mailbox.cpp'}
-INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp',*ADDED.values())
+INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 
 def patched(name,raw):

@@ -1,5 +1,6 @@
 // Invisible ordered metadata marker; this probe never enables motion rendering.
 #include "on12_native_mailbox.h"
+#include "on12_native_mailbox_link.h"
 #include "water_on12_identity.h"
 #include <d3d9.h>
 #include <d3d9on12.h>
@@ -63,6 +64,10 @@ int wmain(int argc,wchar_t** argv){
         REQUIRE(query(&stats)==1&&stats.queued==n+1&&stats.received==n+1&&stats.consumed==n+1&&stats.last_sequence==n+1&&stats.last_frame==100+n&&stats.last_object==1000+n&&!stats.rendering_enabled);
     }
     config.flags=1;REQUIRE(registration(&config)==On12NativeMailbox::Accepted&&query(&stats)==0);
+    On12Graphics::NativeMailboxLink link;REQUIRE(SUCCEEDED(link.Initialize(device.Get(),runtime))&&link.Ready());
+    REQUIRE(SUCCEEDED(link.Mark(500))&&draw(nullptr)&&Read(device.Get(),actual)&&actual==baseline);
+    REQUIRE(SUCCEEDED(link.Snapshot())&&link.Last().queued==1&&link.Last().received==1&&link.Last().consumed==1&&link.Last().last_frame==500);
+    REQUIRE(SUCCEEDED(link.Shutdown())&&!link.Ready()&&link.Last().consumed==1);
     std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_driver_metadata\":true,\"colorfill_inside_scene\":true,\"current_image_unchanged\":true,\"records\":4,\"producer_thread\":%lu,\"consumer_thread\":%lu,\"rendering_enabled\":false}\n",checks,static_cast<unsigned long>(stats.producer),static_cast<unsigned long>(stats.consumer));
     resource.Reset();mailbox.Reset();queue.Reset();native.Reset();device.Reset();bridge.Reset();wrapped.Reset();api.Reset();DestroyWindow(window);return 0;
 }

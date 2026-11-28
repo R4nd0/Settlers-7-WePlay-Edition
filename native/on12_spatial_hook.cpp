@@ -10,6 +10,7 @@
 #include "on12_motion_pose.h"
 #include "on12_doodad_lifetime.h"
 #include "on12_motion_binding.h"
+#include "on12_native_mailbox_link.h"
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
@@ -70,6 +71,8 @@ On12Graphics::DoodadLifetimes* doodad_lifetimes=nullptr;
 On12Graphics::MotionShaderBindings* motion_bindings=nullptr;
 bool motion_binding_ready=false;DWORD motion_binding_sequence=0;HRESULT motion_binding_hr=S_FALSE;
 std::string motion_assets_sha;
+On12Graphics::NativeMailboxLink* native_mailbox=nullptr;
+DWORD mailbox_sequence=0,mailbox_remaining=0,mailbox_frame_markers=0;HRESULT mailbox_hr=E_NOINTERFACE;
 std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
 UINT width = 0, height = 0;
@@ -98,6 +101,8 @@ void Live() noexcept {
     const auto stats = Stats();
     const auto binding_stats=motion_bindings?motion_bindings->Stats():On12Graphics::MotionBindingStats{};
     const auto missing=motion_bindings?motion_bindings->LastMissingPair():On12Graphics::MotionShaderPairKey{};
+    if(native_mailbox&&native_mailbox->Ready())native_mailbox->Snapshot();
+    const auto mailbox=native_mailbox?native_mailbox->Last():On12NativeMailbox::Query{};
     std::ostringstream text;
     text << "{\"format\":\"s7-on12-spatial-live-v1\",\"failure\":" << failure
         << ",\"initialized\":" << (context ? "true" : "false") << ",\"stopped\":" << (stopped ? "true" : "false") << ",\"enabled\":" << settings.enabled
@@ -120,6 +125,11 @@ void Live() noexcept {
         << ",\"motion_binding_assets_sha256\":\"" << motion_assets_sha << "\",\"motion_binding_pairs\":" << binding_stats.created_pairs
         << ",\"motion_binding_lookups\":" << binding_stats.lookups << ",\"motion_binding_misses\":" << binding_stats.misses
         << ",\"motion_binding_missing_vertex\":\"" << missing.vertex << "\",\"motion_binding_missing_pixel\":\"" << missing.pixel << "\""
+        << ",\"native_mailbox_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MailboxRegister")?"true":"false")
+        << ",\"native_mailbox_hr\":" << static_cast<long>(mailbox_hr) << ",\"native_mailbox_remaining\":" << mailbox_remaining
+        << ",\"native_mailbox_queued\":" << mailbox.queued << ",\"native_mailbox_received\":" << mailbox.received << ",\"native_mailbox_consumed\":" << mailbox.consumed
+        << ",\"native_mailbox_dropped\":" << mailbox.dropped << ",\"native_mailbox_last_frame\":" << mailbox.last_frame << ",\"native_mailbox_last_tag\":" << mailbox.last_object
+        << ",\"native_mailbox_producer\":" << mailbox.producer << ",\"native_mailbox_consumer\":" << mailbox.consumer << ",\"native_mailbox_rendering\":" << mailbox.rendering_enabled
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
         << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
         << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
@@ -200,9 +210,24 @@ void MotionBindingCommand()noexcept {
         if(valid&&command.sequence>motion_binding_sequence){motion_binding_sequence=command.sequence;motion_binding_hr=LoadMotionAssets(command);}
     }catch(...){motion_binding_hr=E_OUTOFMEMORY;}
 }
+void NativeMailboxCommand()noexcept {
+    try{
+        On12Graphics::MotionPoseCommand command;MotionAssetFile file;
+        file.value=CreateFileW((directory+L"\\on12-native-mailbox.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+        const bool valid=GetFileInformationByHandle(file.value,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&GetFileSizeEx(file.value,&size)&&size.QuadPart==sizeof(command)
+            &&ReadFile(file.value,&command,sizeof(command),&read,nullptr)&&read==sizeof(command)&&command.size==16&&command.version==1&&command.frames>=2&&command.frames<=4;
+        if(valid&&command.sequence>mailbox_sequence){mailbox_sequence=command.sequence;
+            if(!native_mailbox)native_mailbox=new On12Graphics::NativeMailboxLink;
+            if(!native_mailbox->Ready()){mailbox_hr=native_mailbox->Shutdown();if(SUCCEEDED(mailbox_hr))mailbox_hr=native_mailbox->Initialize(context->NativeDevice(),GetModuleHandleW(L"d3d9on12.dll"));}
+            if(native_mailbox->Ready()){mailbox_remaining=command.frames;mailbox_hr=S_OK;}
+        }
+    }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
+}
 void MotionPoseCommand() noexcept {
     if(!motion_pose||stopped||failure)return;
     MotionBindingCommand();
+    NativeMailboxCommand();
     try{On12Graphics::MotionPoseCommand command{};
         HANDLE file=CreateFileW((directory+L"\\on12-motion-pose.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD count=0;
@@ -211,7 +236,7 @@ void MotionPoseCommand() noexcept {
         if(valid&&command.sequence>motion_pose->Sequence()){
             // A newly published pose command may arrive after the first asset
             // check in this Present; re-read before arming the short capture.
-            MotionBindingCommand();if(!motion_pose->Arm(command))return;
+            MotionBindingCommand();NativeMailboxCommand();if(!motion_pose->Arm(command))return;
             motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
             if(command.version==2&&!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
         }
@@ -329,11 +354,12 @@ HRESULT NativeUi(){
     HRESULT hr=S_OK;
     if(projection_jitter){projection_jitter_hr=projection_jitter->Ui();if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(native_temporal&&native_temporal->Scope().Ready()){hr=native_temporal->Scope().Ui();native_jitter_hr=hr;}
-    if(!native_frame_ended){native_frame_ended=true;if(native_jitter_remaining)--native_jitter_remaining;if(projection_jitter_remaining)--projection_jitter_remaining;}
+    if(!native_frame_ended){native_frame_ended=true;if(native_jitter_remaining)--native_jitter_remaining;if(projection_jitter_remaining)--projection_jitter_remaining;if(mailbox_remaining)--mailbox_remaining;}
     return hr;
 }
 HRESULT NativeBegin(){
     native_frame_ended=false;
+    mailbox_frame_markers=0;
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
@@ -401,10 +427,22 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     // engine's virtual native view. Physical getters use the raw On12 device.
     if(SUCCEEDED(result))TemporalInputCapture(d,true);return result;
 }
+void NativeMailboxBeforeDraw(IDirect3DDevice9* d)noexcept {
+    if(!mailbox_remaining||!native_mailbox||!native_mailbox->Ready()||!motion_pose||!motion_pose->Enabled()||!motion_pose->CanObserve()
+        ||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry()||mailbox_frame_markers>=128)return;
+    Guard guard;Scope scope;
+    try{auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC description{};ComPtr<IDirect3DVertexShader9> vertex;
+        if(!raw||FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&description))||description.Format!=D3DFMT_R32F||description.Width!=render_width||description.Height!=render_height
+            ||FAILED(raw->GetVertexShader(&vertex))||!motion_pose->Skinning(vertex.Get()))return;
+        mailbox_hr=native_mailbox->Mark(presents+1);++mailbox_frame_markers;
+    }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
+}
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+    NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+    NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
@@ -515,6 +553,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         if (context) { const HRESULT drained = context->Drain(5000); if (FAILED(drained)) { ++errors; last_result = drained; Live(); return D3DERR_DEVICELOST; } }
         native_jitter_remaining=projection_jitter_remaining=0;
         if(motion_pose){motion_pose->Stop();motion_pose->InvalidateSource();}
+        if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr))return D3DERR_DEVICELOST;}mailbox_remaining=0;
         if(projection_jitter&&FAILED(projection_jitter->Stop()))return D3DERR_DEVICELOST;
         if(native_temporal&&FAILED(native_temporal->Scope().Stop()))return D3DERR_DEVICELOST;
         temporal_inputs.Invalidate();
@@ -534,6 +573,7 @@ bool Stop() {
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
     if(motion_pose)motion_pose->Stop();
+    if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr)){failure=508;Live();return false;}}mailbox_remaining=0;
     if(motion_bindings){if(FAILED(motion_bindings->Shutdown())){failure=507;Live();return false;}motion_binding_ready=false;}
     if(projection_jitter&&FAILED(projection_jitter->Stop())){failure=506;Live();return false;}
     if(native_temporal&&FAILED(native_temporal->Shutdown())){failure=505;Live();return false;}
@@ -564,6 +604,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
             || (memory.AllocationBase != wrapper && !(apphelp && memory.AllocationBase == apphelp && (i == 0 || i == 2 || i == 13 || i == 16)))) return E_NOINTERFACE;
     }
     if (!Module(GetModuleHandleW(L"d3d9on12.dll"), "24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "e314a71581177c648ce62fae8a199781ef36d9fe6644831f37b6a801e1174342")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
@@ -756,6 +797,7 @@ extern "C" bool On12SpatialFixtureClose() {
     delete projection_jitter;projection_jitter=nullptr;projection_jitter_remaining=0;scene_mode=false;ui_draw_calls=composite_draw_calls=0;
     delete motion_pose;motion_pose=nullptr;
     delete motion_bindings;motion_bindings=nullptr;motion_binding_ready=false;motion_binding_sequence=0;motion_binding_hr=S_FALSE;motion_assets_sha.clear();
+    delete native_mailbox;native_mailbox=nullptr;mailbox_sequence=mailbox_remaining=mailbox_frame_markers=0;mailbox_hr=E_NOINTERFACE;
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0; return true;
 }
