@@ -35,13 +35,16 @@ inline uintptr_t history_original=0;
 inline uint32_t (*test_decision)(const CrossplayLogisticsBinding::World&,const CrossplayLogisticsBinding::Request&,const CrossplayLogisticsBinding::Request&)=nullptr;
 inline bool (*test_clock)(CrossplayNativeClock::Snapshot&)=nullptr;
 #endif
-inline bool Advance(){
+inline bool Advance(const CrossplayLogisticsBinding::World* captured=nullptr){
  CrossplayLogisticsBinding::ErrorScope error;
  pending_reason=0;pending_turn=UINT32_MAX;
  if(owner!=GetCurrentThreadId()){pending_reason=1;return false;}
  if(!ready || !ready()){pending_reason=2;return false;}
  CrossplayLogisticsBinding::World world{};CrossplayNativeClock::Snapshot clock{};
- if(!CrossplayLogisticsBinding::CaptureWorld(world)){pending_reason=3;return false;}
+ // Reuse only this caller's stack snapshot. Begin/Restore/Advance still check
+ // it against the current native world after the clock read and ready callback.
+ if(captured)world=*captured;
+ else if(!CrossplayLogisticsBinding::CaptureWorld(world)){pending_reason=3;return false;}
  bool read_clock=false;
 #ifdef S7_CROSSPLAY_LOGISTICS_TESTING
  if(test_clock)read_clock=test_clock(clock);else
@@ -64,10 +67,24 @@ inline uint32_t Decide(const CrossplayLogisticsBinding::World& world,const Cross
  if(test_decision)return test_decision(world,left,right);
 #endif
  if(!begun && !resume_armed)return 2;
- if(!Advance()){if(resume_armed && !resume_restored)++resume_unrestored_comparisons;return 2;}
+ if(!Advance(&world)){if(resume_armed && !resume_restored)++resume_unrestored_comparisons;return 2;}
  if(!ledger.enabled)return 2;
  const auto result=ledger.Compare(world,left,right,consumer_sort);if(result>1){++excluded;return 2;}
  ++comparisons;if((result!=0)!=(static_cast<int32_t>(left.priority)<static_cast<int32_t>(right.priority)))++changes;return result;
+}
+inline uint32_t DecideRecords(const CrossplayLogisticsBinding::World& world,uint32_t left,uint32_t right,bool consumer_sort){
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+ if(test_decision){
+  CrossplayLogisticsBinding::Request a{},b{};
+  if(!CrossplayLogisticsBinding::CaptureRecord(world,left,a) || !CrossplayLogisticsBinding::CaptureRecord(world,right,b)){++excluded;return 2;}
+  return test_decision(world,a,b);
+ }
+#endif
+ if(!begun && !resume_armed)return 2;
+ if(!Advance(&world)){if(resume_armed && !resume_restored)++resume_unrestored_comparisons;return 2;}
+ if(!ledger.enabled)return 2;
+ const auto result=ledger.CompareRecords(world,left,right,consumer_sort);if(result.decision>1){++excluded;return 2;}
+ ++comparisons;if((result.decision!=0)!=result.native_before)++changes;return result.decision;
 }
 inline uint32_t CompareGold(const GoldLogisticsBinding::World&,const GoldLogisticsBinding::Request& left,const GoldLogisticsBinding::Request& right,bool consumer_sort){
  CrossplayLogisticsBinding::ErrorScope error;CrossplayLogisticsBinding::World world{};CrossplayLogisticsBinding::Request a{},b{};
@@ -82,11 +99,11 @@ inline void __stdcall PrepareHistory(const uint32_t* frame,uint32_t* output){
  if(owner!=GetCurrentThreadId() || !ready || !ready() || (!begun && !resume_armed))return;
  ULONG_PTR low=0,high=0;GetCurrentThreadStackLimits(&low,&high);
  const auto at=reinterpret_cast<uintptr_t>(frame);if(at<low || at>high-64 || frame[3]!=at+32 || frame[2]!=at+52)return;
- CrossplayLogisticsBinding::World world{};CrossplayLogisticsBinding::Request a{},b{};
- if(!CrossplayLogisticsBinding::CaptureWorld(world) || !CrossplayLogisticsBinding::CaptureRecord(world,frame[6],a) || !CrossplayLogisticsBinding::CaptureRecord(world,frame[5],b)){++excluded;return;}
+ CrossplayLogisticsBinding::World world{};
+ if(!CrossplayLogisticsBinding::CaptureWorld(world)){++excluded;return;}
  const auto* bridge=reinterpret_cast<const uintptr_t*>(frame[2]);
  const bool consumer_sort=neo_consumer_sort::History(edition==Crossplay::Edition::SteamHistory,0x400000,bridge[2],bridge[0],frame[4]);
- *output=Decide(world,a,b,consumer_sort);
+ *output=DecideRecords(world,frame[6],frame[5],consumer_sort);
 }
 __declspec(naked) inline void HistoryReplay(){__asm{
  mov eax,dword ptr [history_global]

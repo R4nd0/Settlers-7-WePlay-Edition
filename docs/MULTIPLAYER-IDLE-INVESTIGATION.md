@@ -9,6 +9,11 @@ block. Production adapter and content fingerprints are deliberately unchanged.
 
 [Derived measurements](receipts/rc414-idle-investigation-20261128.json)
 
+The subsequent per-comparison optimization and its limited camera result are
+recorded in the [follow-up receipt](receipts/rc414-logistics-pair-comparison-20261128.json)
+and the section below. The measurements in the initial sections describe the
+first native candidate, not that follow-up build.
+
 ## Report and save
 
 The report describes late multiplayer play, roughly 350 residents, stopping
@@ -112,7 +117,68 @@ The candidate build also passed the bootstrap, NEO option/state, FIFO and local
 platform fixtures listed in the receipt. Synthetic checks do not establish
 working multiplayer; the real world run above supplies that narrower evidence.
 
-## Cleanup and remaining limits
+## Follow-up: capture each comparison pair once
+
+The next source candidate removes repeated request capture inside one History
+comparison. The ledger captures both original records, validates their complete
+registry identities and task headers, and derives the two keys from those fresh
+values. Its private key helper reuses only the already captured first node;
+parent nodes still undergo the original bounded identity, ownership and cycle
+checks. Public request-based entry points still recapture their inputs and now
+also require the original record pointer to match. Adjacent consumer fields
+are read together. No request, key or permission is cached between comparisons.
+
+The original replay-clock reader and the live-world checks remain. A caller's
+stack-local world snapshot can be reused by `Advance`, whose ledger operations
+still validate it against the current world after the readiness callback and
+clock read. The compiled comparator bridge continues to call the original once
+and preserve its registers, flags, floating-point state and error value.
+
+The same synthetic compiled History bridge used 54 readable-region queries
+with source commit `300c437` and 26 with the new path, using the fixture's
+synthetic clock callback. Both versions passed the same original-call/ABI and
+next-call field/intent changes. The updated suite passed 222 shared-policy
+checks, including both request and direct-record paths, 57 bounded-read checks,
+104 priority/replay cases, and the Gold/History bridge ABI fixtures. The full
+candidate's bootstrap, NEO state, FIFO and local-platform fixtures also passed.
+
+The repeat used the same protected copies, unmodified late save, two human
+seats, two AI opponents, initial castle view and RX 9070 XT/DXVK path. The new
+host's sampled clock changes averaged 191.34 ms, against the previous candidate's
+210.00 ms; the guest averaged 190.96 ms against 207.16 ms. The initial
+25-second idle sample advanced 132 shared turns, against 126 previously.
+These separate single runs suggest a modest simulation improvement, not a
+speedup proportional to the synthetic query reduction.
+
+| Follow-up phase | Displayed FPS | Shared completed turns | CRC mismatches |
+| --- | ---: | ---: | ---: |
+| Host idle, initial castle view | 42.20 | 132 | 0 |
+| Intermittent visible camera drags | 41.96 | 135 | 0 |
+| Host idle after camera movement | 42.64 | 121 | 0 |
+| Guest foreground, idle | 45.30 | 72 | 0 |
+
+The initial same-view displayed FPS did **not** improve over the preceding
+43.95 FPS result. The camera phase still contained a 366.96-ms displayed
+interval. Later camera positions and world state differ, so these phases are
+not a controlled before/after camera benchmark. A three-second sparse thread
+sample still included renderer waits, original game code and the comparator;
+it does not isolate the next bottleneck. The sample saved only module-relative
+code addresses, balanced every brief thread suspension, and was excluded from
+the frame-time measurement phases.
+
+The repeat matched 1,684 consecutive shared completed-turn checksums over
+368.693 seconds, with input-idle reaching 207.422 seconds and no observed idle
+block. There were no broker rejections in the observed active world. One was
+recorded after both clients exited. Both exited zero, restoration verified the
+profiles/options/assets and retained newer saves, and temporary rule cleanup
+reported zero failures and zero active rules. The GPU/desktop slot was then
+released for the separate graphics work; no further graphics series was run.
+
+This is a measured reduction in comparison work with a small simulation timing
+benefit in this setup. It does not establish smoother camera rendering, resolve
+the original reported input-idle block or qualify a production installer.
+
+## Initial-run cleanup and remaining limits
 
 The initial original-adapter RX run ended with two access-violation exit codes
 on a normal close. That is recorded separately from the reported idle block.

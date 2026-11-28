@@ -10,6 +10,7 @@
 // Restore, and supply the genuine owned world's next replay turn.
 namespace CrossplayLogistics {
 using CrossplayLogisticsBinding::World;using CrossplayLogisticsBinding::Request;
+struct Comparison {uint32_t decision=2;bool native_before=false;};
 struct Ledger {
  World world{};neo_fifo::Mark marks[65536]{};bool enabled=false;uint32_t turn=0;
  bool Same(const World& candidate)const {
@@ -36,20 +37,25 @@ struct Ledger {
    || !CrossplayLogisticsBinding::Word(task+0x34,player) || (player&255u)>=25 || (static_cast<int32_t>(birth)>=0 && birth>turn))return false;
   marks[id&65535u]={id,birth,task,intent};return true;
  }
- bool Key(const Request& request,neo_fifo::Key& output)const {
-  Request actual{};
-  if(!CrossplayLogisticsBinding::CaptureRequest(world,request.reservation,actual) || actual.task!=request.task || actual.id!=request.id)return false;
+private:
+ // Only consume a request captured inside this invocation, on the serialized
+ // simulation owner thread. Nothing here is retained for the next comparison.
+ bool KeyCaptured(const Request& actual,neo_fifo::Key& output)const {
   neo_fifo::Key native_key{neo_fifo::Intent::Prefer,static_cast<int32_t>(actual.priority),static_cast<int32_t>(actual.birth),actual.id,actual.reservation,false,0};
   if(!actual.ordinary_request){output=native_key;return true;}
   auto node=actual.task;auto intent=neo_fifo::Intent::Ordinary;bool complete=false,known_bucket=false;
   for(unsigned depth=0;node && depth<32;++depth) {
-   std::array<uint32_t,0x3c/4> header{};uint32_t bound=0;
-   if(!CrossplayLogisticsBinding::Words(node,header))return false;
-   const auto id=header[8/4],birth=header[0x2c/4],parent=header[0x24/4],parent_pointer=header[0x38/4];
-   const auto player=header[0x34/4],group=header[0x1c/4],bucket=header[0x20/4];
-   if(!CrossplayLogisticsBinding::Task(world,id,bound) || bound!=node || (player&255u)!=actual.player || group>10 || bucket>10)return false;
+   uint32_t id=actual.id,birth=actual.birth,parent=actual.parent_id,parent_pointer=actual.parent_pointer,bucket=actual.bucket;
+   bool production=false;
+   if(depth){
+    std::array<uint32_t,0x3c/4> header{};uint32_t bound=0;
+    if(!CrossplayLogisticsBinding::Words(node,header))return false;
+    id=header[8/4];birth=header[0x2c/4];parent=header[0x24/4];parent_pointer=header[0x38/4];bucket=header[0x20/4];
+    if(!CrossplayLogisticsBinding::Task(world,id,bound) || bound!=node || (header[0x34/4]&255u)!=actual.player || header[0x1c/4]>10 || bucket>10)return false;
+    production=header[0]==CrossplayLogisticsBinding::pin.production;
+   }
    const auto& mark=marks[id&65535u];if(intent==neo_fifo::Intent::Ordinary && mark.Matches(id,birth,node))intent=mark.intent;
-   if(bucket==4 && header[0]==CrossplayLogisticsBinding::pin.production)known_bucket=true;
+   if(bucket==4 && production)known_bucket=true;
    if(!parent){known_bucket=known_bucket || bucket<8;complete=true;break;}
    uint32_t next=0;if(!CrossplayLogisticsBinding::Task(world,parent,next) || next!=parent_pointer || next==node)return false;
    node=next;
@@ -60,16 +66,35 @@ struct Ledger {
   // remain equivalent so the native stable sort retains arrival order.
   output={intent,static_cast<int32_t>(actual.priority),static_cast<int32_t>(actual.birth),actual.id,actual.reservation,false,0};return true;
  }
- uint32_t Compare(const World& candidate,const Request& left,const Request& right,bool consumer_sort=false)const {
-  CrossplayLogisticsBinding::ErrorScope error;neo_fifo::Key a{},b{};
-  if(!enabled || !Live(candidate) || !Key(left,a) || !Key(right,b))return 2;
+ uint32_t CompareCaptured(const Request& left,const Request& right,bool consumer_sort)const {
+  neo_fifo::Key a{},b{};
+  if(!KeyCaptured(left,a) || !KeyCaptured(right,b))return 2;
   if(consumer_sort){
-   uint32_t category_a=0,category_b=0,target_a=0,target_b=0;
-   if(!CrossplayLogisticsBinding::Word(left.record+0xc,category_a) || !CrossplayLogisticsBinding::Word(right.record+0xc,category_b)
-      || !CrossplayLogisticsBinding::Word(left.record+0x10,target_a) || !CrossplayLogisticsBinding::Word(right.record+0x10,target_b))return 2;
-   return neo_fifo::BeforeConsumer(a,b,neo_fifo::Consumer(category_a,target_a),neo_fifo::Consumer(category_b,target_b))?1u:0u;
+   std::array<uint32_t,2> consumer_a{},consumer_b{};
+   if(!CrossplayLogisticsBinding::Words(left.record+0xc,consumer_a) || !CrossplayLogisticsBinding::Words(right.record+0xc,consumer_b))return 2;
+   return neo_fifo::BeforeConsumer(a,b,neo_fifo::Consumer(consumer_a[0],consumer_a[1]),neo_fifo::Consumer(consumer_b[0],consumer_b[1]))?1u:0u;
   }
   return neo_fifo::Before(a,b)?1u:0u;
+ }
+public:
+ bool Key(const Request& request,neo_fifo::Key& output)const {
+  CrossplayLogisticsBinding::ErrorScope error;Request actual{};
+  if(!CrossplayLogisticsBinding::CaptureRequest(world,request.reservation,actual)
+   || actual.record!=request.record || actual.task!=request.task || actual.id!=request.id)return false;
+  return KeyCaptured(actual,output);
+ }
+ uint32_t Compare(const World& candidate,const Request& left,const Request& right,bool consumer_sort=false)const {
+  CrossplayLogisticsBinding::ErrorScope error;Request a{},b{};
+  if(!enabled || !Live(candidate)
+   || !CrossplayLogisticsBinding::CaptureRequest(world,left.reservation,a) || a.record!=left.record || a.task!=left.task || a.id!=left.id
+   || !CrossplayLogisticsBinding::CaptureRequest(world,right.reservation,b) || b.record!=right.record || b.task!=right.task || b.id!=right.id)return 2;
+  return CompareCaptured(a,b,consumer_sort);
+ }
+ Comparison CompareRecords(const World& candidate,uint32_t left,uint32_t right,bool consumer_sort=false)const {
+  CrossplayLogisticsBinding::ErrorScope error;Request a{},b{};
+  if(!enabled || !Live(candidate) || !CrossplayLogisticsBinding::CaptureRecord(world,left,a)
+   || !CrossplayLogisticsBinding::CaptureRecord(world,right,b))return {};
+  return {CompareCaptured(a,b,consumer_sort),static_cast<int32_t>(a.priority)<static_cast<int32_t>(b.priority)};
  }
  bool Snapshot(const World& candidate,uint32_t next_turn,neo_logistics::SavedState& output)const {
   CrossplayLogisticsBinding::ErrorScope error;if(!Live(candidate) || next_turn!=turn)return false;

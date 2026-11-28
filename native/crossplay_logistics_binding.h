@@ -60,7 +60,8 @@ inline bool CaptureRequest(const World& world,uint32_t reservation,Request& outp
  if(!Registry(world.transfers+pin.record_registry,world.transfers+pin.record_registry+4,reservation,row.record)
   || !Words(row.record,record) || record[0]!=reservation)return false;
  row.id=record[2];
- if(!Task(world,row.id,row.task) || !Words(row.task,task) || task[2]!=row.id || (task[0]!=pin.request && task[0]!=pin.production)
+ if(!Registry(world.priority+pin.task_registry,world.priority+pin.task_registry+4,row.id,row.task)
+  || !Words(row.task,task) || task[2]!=row.id || (task[0]!=pin.request && task[0]!=pin.production)
   || (task[0]==pin.request && pin.inverse && (!Word(row.task+pin.inverse,bound) || bound!=reservation)))return false;
  row.priority=task[0x14/4];row.birth=task[0x2c/4];row.group=task[0x1c/4];row.bucket=task[0x20/4];
  row.parent_id=task[0x24/4];row.parent_pointer=task[0x38/4];

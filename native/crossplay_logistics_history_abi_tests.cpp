@@ -1,6 +1,14 @@
 #define S7_GOLD_LOGISTICS_BINDING_TESTING
 #define S7_CROSSPLAY_LOGISTICS_TESTING
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+namespace {
+unsigned queries=0;
+SIZE_T WINAPI CountedVirtualQuery(LPCVOID at,PMEMORY_BASIC_INFORMATION info,SIZE_T size){++queries;return ::VirtualQuery(at,info,size);}
+}
+#define VirtualQuery CountedVirtualQuery
 #include "crossplay_logistics_active.h"
+#undef VirtualQuery
 #include <cstdio>
 #include <xmmintrin.h>
 namespace {
@@ -9,12 +17,14 @@ uintptr_t logic_pointer=0,comparator_pointer=0,left_pointer=0,right_pointer=0,in
 uint32_t captured_eax=0,captured_edx=0,captured_right=0,captured_flags=0,captured_error=0,original_calls=0,policy_calls=0,decision=2;
 uint32_t out_eax=0,out_edx=0,out_ecx=0,out_ebx=0,out_esi=0,out_edi=0,out_ebp=0,out_flags=0,before_sp=0,after_sp=0,wanted_ebp=0;
 bool authenticated=true;
+uint32_t replay_turn=400;
 __declspec(align(16)) unsigned char out_fp[512]{};
 __declspec(align(16)) unsigned char original_fp[512]{};
 __declspec(align(16)) float vector[4]={1.25f,2.5f,3.75f,5.f};
 double fp_seed=3.14159;
 void Set(uint32_t* object,unsigned offset,uintptr_t value){object[offset/4]=static_cast<uint32_t>(value);}
 bool Ready(){return authenticated;}
+bool Clock(CrossplayNativeClock::Snapshot& output){output.turn=replay_turn;output.current=output.pending=100;return true;}
 uint32_t Policy(const CrossplayLogisticsBinding::World&,const CrossplayLogisticsBinding::Request& left,const CrossplayLogisticsBinding::Request& right){
  ++policy_calls;if(left.id!=65536 || right.id!=65537)abort();SetLastError(0xdeadbeef);return decision;
 }
@@ -108,5 +118,22 @@ int main(){
  task_registry[0]^=65536;if(!Run(1,false))return 5;task_registry[0]^=65536;
  record_registry[0]^=65536;if(!Run(1,false))return 6;record_registry[0]^=65536;
  tasks[0][0]=0xf4c5ec;if(!Run(1,false))return 7;tasks[0][0]=pin.request;
+ // Exercise the real policy through the compiled bridge, not the decision stub.
+ CrossplayLogisticsActive::test_decision=nullptr;CrossplayLogisticsActive::test_clock=Clock;
+ CrossplayLogisticsActive::edition=Crossplay::Edition::UbisoftHistory;
+ World world{};if(!CaptureWorld(world) || !CrossplayLogisticsActive::ledger.Begin(world,0,true))return 8;
+ queries=0;const auto comparisons=CrossplayLogisticsActive::comparisons;
+ if(!Run(1,false) || queries>26 || CrossplayLogisticsActive::comparisons!=comparisons+1)return 9;
+ const auto steady_queries=queries;
+ // Fresh native fields and explicit marks must affect the very next call.
+ tasks[1][0x2c/4]=199;if(!Run(0,false))return 10;tasks[1][0x2c/4]=201;
+ if(!CrossplayLogisticsActive::ledger.Mark(65537,neo_fifo::Intent::Prefer) || !Run(0,false))return 11;
+ if(!CrossplayLogisticsActive::ledger.Mark(65537,neo_fifo::Intent::Defer) || !Run(1,false))return 12;
+ task_registry[0]^=65536;if(!Run(1,false))return 13;task_registry[0]^=65536;
+ record_registry[0]^=65536;if(!Run(1,false))return 14;record_registry[0]^=65536;
+ logic[0]^=4;if(!Run(1,false))return 15;logic[0]^=4;
+ replay_turn=399;if(!Run(1,false))return 16;replay_turn=400;
+ authenticated=false;if(!Run(1,false))return 17;authenticated=true;
+ printf("PASS live-policy synthetic History bridge: %u readable-region queries per steady leaf comparison; next-call field/intent refresh and stale generation/world/clock rejection.\n",steady_queries);
  puts("PASS compiled History NEO comparator bridge; original called exactly once, AL-only policy override/fallback, authentication/class/generation/binding exclusions; original arguments, stack, all outputs, flags, FP controls and LastError retained. Synthetic only; no game hooks or NEO activation.");return 0;
 }

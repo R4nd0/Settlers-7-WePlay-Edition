@@ -1,0 +1,392 @@
+{
+  "format": "weplay-logistics-pair-comparison-v1",
+  "date": "2026-11-28",
+  "base_commit": "300c43707c8d05e935ada00ff7be57038513ff3e",
+  "branch": "codex/rc4.14-stable",
+  "status": "experimental-source-candidate; modest-simulation-improvement; no-established-camera-fps-gain",
+  "production_fingerprints_promoted": false,
+  "scope": {
+    "host": "Steam History",
+    "guest": "Ubisoft History",
+    "human_players": 2,
+    "ai_players": 2,
+    "save_sha256": "f826907ffb462646998364d2812fe175b2b470ed68673b9c72f74c7892db94e2",
+    "transport": "authenticated loopback on one Windows PC",
+    "windowed": true,
+    "renderer": "DXVK 3.1.1",
+    "device": "AMD Radeon RX 9070 XT"
+  },
+  "previous_native_sha256": "94dfe4502da3b9ae4873d0b923fe4ec3e1b13598bf82c581655d3305228512ed",
+  "candidate_native_sha256": "54a1f7f67676c33d2c5f0e74efd6d478fe833fc41f8db52c339adce36c598c87",
+  "source_bytes_sha256": {
+    "native/crossplay_logistics_active.h": "1ba3e8961ce0890dacd38b2756e555a3ac5f1111395a519500ba3fee7eb9ec3f",
+    "native/crossplay_logistics_binding.h": "49b174168c0aa11d0f3a753001450035438402fcc53211f5039724525844b6a9",
+    "native/crossplay_logistics_policy.h": "d1a805e945f8a9cf61180090afc250daa7a13fd7f6527fe43fba5a535f7f971e",
+    "native/crossplay_logistics_history_abi_tests.cpp": "685235df92e3b6d4e59b6b22111262d14ec0607cab9a0d534815ffbdd4d6f599",
+    "native/crossplay_logistics_model_tests.cpp": "1b5d6cef842ed5f19181dcc1a89d9df7f84361f7102ecbb3f59f8eb4c6897e0e",
+    "native/crossplay_logistics_read_tests.cpp": "29069080daa6a25040296867b435a578f39b19e380b6a6e29ac67aebb0dc2c6c"
+  },
+  "synthetic": {
+    "previous_leaf_bridge_virtual_queries": 54,
+    "candidate_leaf_bridge_virtual_queries": 26,
+    "method": "Identical synthetic compiled History bridge fixture; previous source copied from base_commit, only its query-budget assertion relaxed. Clock callback is synthetic.",
+    "shared_policy_checks": 222,
+    "bounded_read_checks": 57,
+    "priority_saved_replay_checks": 104,
+    "bridge_abis": "Gold sort/inline, History comparator, all three original priority entries passed",
+    "full_candidate_executed_checks": {
+      "bootstrap_patch_tests": {
+        "exit": 0,
+        "output": "PASS 2577 bootstrap patch checks\n"
+      },
+      "neo_logistics_tests": {
+        "exit": 0,
+        "output": "PASS 978 NEO map-option checks (0 failures)\n"
+      },
+      "neo_logistics_state_tests": {
+        "exit": 0,
+        "output": "PASS 65562 NEO saved-state checks (0 failures)\n"
+      },
+      "neo_fifo_policy_tests": {
+        "exit": 0,
+        "output": "PASS 1135923 FIFO policy checks (0 failures)\n"
+      },
+      "local_platform_tests": {
+        "exit": 0,
+        "output": "PASS 94 local platform checks\n"
+      }
+    }
+  },
+  "previous_focused_idle": {
+    "seconds": 25.077,
+    "displayed_fps": 43.95,
+    "max_displayed_ms": 166.8,
+    "cpu_frames": {
+      "status": "frames-observed",
+      "frames": 1397,
+      "swapchains": [
+        {
+          "frames": 1397,
+          "mean_frame_ms": 17.806,
+          "median_frame_ms": 16.127,
+          "p95_frame_ms": 58.665,
+          "max_frame_ms": 165.326,
+          "frames_over_50_ms": 86,
+          "frames_over_1000_ms": 0,
+          "cpu_frame_rate_hz": 56.161
+        }
+      ],
+      "rejected_rows": 0,
+      "metric": "cpu-frame-interval-not-displayed-fps"
+    },
+    "cpu_core_equivalents": {
+      "2": 0.457,
+      "3": 0.967
+    },
+    "network": {
+      "seconds": 25.077,
+      "connected_before": 2,
+      "connected_after": 2,
+      "common_turns_advanced": 126,
+      "crc_mismatches": 0,
+      "rejections_before": 0,
+      "rejections_after": 0,
+      "replay_advance": {
+        "2": 126,
+        "3": 126
+      },
+      "scope": "authenticated game turn delivery over loopback, not Internet latency"
+    },
+    "collector": {
+      "recording_started": true,
+      "recording_stopped": true,
+      "privilege_warning": true,
+      "event_overflow_warning": false,
+      "etw_events_lost": 0,
+      "log_truncated": false
+    }
+  },
+  "candidate_phases": {
+    "focused-idle": {
+      "seconds": 25.076,
+      "displayed_fps": 42.2,
+      "max_displayed_ms": 166.81,
+      "cpu_frames": {
+        "status": "frames-observed",
+        "frames": 1365,
+        "swapchains": [
+          {
+            "frames": 1365,
+            "mean_frame_ms": 18.145,
+            "median_frame_ms": 16.07,
+            "p95_frame_ms": 61.77,
+            "max_frame_ms": 171.411,
+            "frames_over_50_ms": 90,
+            "frames_over_1000_ms": 0,
+            "cpu_frame_rate_hz": 55.112
+          }
+        ],
+        "rejected_rows": 0,
+        "metric": "cpu-frame-interval-not-displayed-fps"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.479,
+        "3": 0.953
+      },
+      "network": {
+        "seconds": 25.076,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 132,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 132,
+          "3": 131
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "camera": {
+      "seconds": 25.095,
+      "displayed_fps": 41.96,
+      "max_displayed_ms": 366.96,
+      "cpu_frames": {
+        "status": "frames-observed",
+        "frames": 1365,
+        "swapchains": [
+          {
+            "frames": 1365,
+            "mean_frame_ms": 18.274,
+            "median_frame_ms": 15.944,
+            "p95_frame_ms": 62.106,
+            "max_frame_ms": 360.346,
+            "frames_over_50_ms": 100,
+            "frames_over_1000_ms": 0,
+            "cpu_frame_rate_hz": 54.722
+          }
+        ],
+        "rejected_rows": 0,
+        "metric": "cpu-frame-interval-not-displayed-fps"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.48,
+        "3": 1.012
+      },
+      "network": {
+        "seconds": 25.095,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 135,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 135,
+          "3": 135
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "idle": {
+      "seconds": 25.089,
+      "displayed_fps": 42.64,
+      "max_displayed_ms": 166.84,
+      "cpu_frames": {
+        "status": "frames-observed",
+        "frames": 1347,
+        "swapchains": [
+          {
+            "frames": 1347,
+            "mean_frame_ms": 18.466,
+            "median_frame_ms": 15.996,
+            "p95_frame_ms": 64.85,
+            "max_frame_ms": 161.507,
+            "frames_over_50_ms": 89,
+            "frames_over_1000_ms": 0,
+            "cpu_frame_rate_hz": 54.153
+          }
+        ],
+        "rejected_rows": 0,
+        "metric": "cpu-frame-interval-not-displayed-fps"
+      },
+      "cpu_core_equivalents": {
+        "2": 0.45,
+        "3": 1.0
+      },
+      "network": {
+        "seconds": 25.089,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 121,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 121,
+          "3": 121
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    },
+    "guest-idle": {
+      "seconds": 25.075,
+      "displayed_fps": 45.3,
+      "max_displayed_ms": 216.88,
+      "cpu_frames": {
+        "status": "frames-observed",
+        "frames": 1295,
+        "swapchains": [
+          {
+            "frames": 1295,
+            "mean_frame_ms": 19.241,
+            "median_frame_ms": 15.421,
+            "p95_frame_ms": 30.762,
+            "max_frame_ms": 212.629,
+            "frames_over_50_ms": 59,
+            "frames_over_1000_ms": 0,
+            "cpu_frame_rate_hz": 51.971
+          }
+        ],
+        "rejected_rows": 0,
+        "metric": "cpu-frame-interval-not-displayed-fps"
+      },
+      "cpu_core_equivalents": {
+        "2": 1.692,
+        "3": 0.229
+      },
+      "network": {
+        "seconds": 25.075,
+        "connected_before": 2,
+        "connected_after": 2,
+        "common_turns_advanced": 72,
+        "crc_mismatches": 0,
+        "rejections_before": 0,
+        "rejections_after": 0,
+        "replay_advance": {
+          "2": 72,
+          "3": 72
+        },
+        "scope": "authenticated game turn delivery over loopback, not Internet latency"
+      },
+      "collector": {
+        "recording_started": true,
+        "recording_stopped": true,
+        "privilege_warning": true,
+        "event_overflow_warning": false,
+        "etw_events_lost": 0,
+        "log_truncated": false
+      }
+    }
+  },
+  "replay_clock_20ms_samples": {
+    "previous": {
+      "2": {
+        "observed_changes": 96,
+        "mean_change_ms": 207.16,
+        "median_change_ms": 200.03,
+        "p95_change_ms": 380.15,
+        "max_change_ms": 459.9,
+        "changes_over_200ms": 49,
+        "catchup_changes": 0
+      },
+      "3": {
+        "observed_changes": 95,
+        "mean_change_ms": 210.0,
+        "median_change_ms": 219.91,
+        "p95_change_ms": 319.94,
+        "max_change_ms": 379.85,
+        "changes_over_200ms": 53,
+        "catchup_changes": 0
+      }
+    },
+    "candidate": {
+      "2": {
+        "observed_changes": 105,
+        "mean_change_ms": 190.96,
+        "median_change_ms": 180.07,
+        "p95_change_ms": 340.25,
+        "max_change_ms": 460.12,
+        "changes_over_200ms": 40,
+        "catchup_changes": 0
+      },
+      "3": {
+        "observed_changes": 105,
+        "mean_change_ms": 191.34,
+        "median_change_ms": 199.76,
+        "p95_change_ms": 299.89,
+        "max_change_ms": 379.7,
+        "changes_over_200ms": 49,
+        "catchup_changes": 0
+      }
+    }
+  },
+  "world": {
+    "matching_consecutive_completed_turns": 1684,
+    "elapsed_seconds": 368.6931095,
+    "crc_mismatches": 0,
+    "max_system_input_idle_ms": 207422,
+    "rejections_during_observed_active_world": 0,
+    "rejections_in_final_both_exited_sample": 1
+  },
+  "sparse_profile": {
+    "seconds": 3,
+    "samples_per_thread": 120,
+    "maximum_suspend_ms": 0.1651,
+    "recorded": "Module-relative code addresses only; not a frame-time capture or timing benchmark."
+  },
+  "native_foreground_network_scheduler_dispatches_per_second": 83.16673912602862,
+  "cleanup": {
+    "error": null,
+    "exit_codes": {
+      "2": 0,
+      "3": 0
+    },
+    "shared_changes": {
+      "shared-settlers7": false,
+      "shared-history": false,
+      "shared-gold": false
+    },
+    "private_options_restored": true,
+    "saves_retained": true,
+    "temporary_isolation": {
+      "failures": 0,
+      "active": 0
+    }
+  },
+  "limitations": [
+    "One run for each source candidate; no randomized or repeated A/B/A benchmark.",
+    "Only the initial focused-idle phase used the same castle view; later camera positions and world state differ.",
+    "Both clients share one desktop and four-core affinity; background scheduling remains a confounder.",
+    "A lower query count does not imply the same percentage FPS or simulation speed improvement.",
+    "Displayed FPS did not improve in the initial same-view measurement; long frame pauses remain.",
+    "No Internet ping estimate, Gold runtime qualification or final installer qualification.",
+    "Production fingerprints remain unchanged; no installer or release published.",
+    "The original five-second input-idle block was not reproduced."
+  ]
+}

@@ -6,12 +6,13 @@ unsigned queries=0,checks=0;
 SIZE_T WINAPI CountedVirtualQuery(LPCVOID at,PMEMORY_BASIC_INFORMATION info,SIZE_T size){++queries;return ::VirtualQuery(at,info,size);}
 }
 #define VirtualQuery CountedVirtualQuery
-#include "crossplay_logistics_binding.h"
+#include "crossplay_logistics_policy.h"
 #undef VirtualQuery
 namespace {
 uint32_t logic[0x200/4]{},main_object[3]{},priority[0x1660/4]{},transfers[0x1b0/4]{};
 uint32_t task[0x100/4]{},record[3]{},tasks[2]{},records[2]{};
 uintptr_t root=0;
+CrossplayLogistics::Ledger ledger{};
 #define REQUIRE(value) do{++checks;if(!(value)){std::printf("FAIL line %u check %u\n",__LINE__,checks);return 1;}}while(0)
 void Set(uint32_t* object,unsigned offset,uintptr_t value){object[offset/4]=static_cast<uint32_t>(value);}
 }
@@ -29,8 +30,14 @@ int main(){
   Set(task,0x1c,9);Set(task,0x20,4);Set(task,0x24,0);Set(task,0x38,0);if(pin.inverse)Set(task,pin.inverse,196608);
   World world{};Request result{};queries=0;REQUIRE(CaptureWorld(world));REQUIRE(queries<=5);
   queries=0;SetLastError(0xabcdef12);REQUIRE(CaptureRequest(world,196608,result));REQUIRE(GetLastError()==0xabcdef12);
-  REQUIRE(queries<=8);REQUIRE(result.id==65536 && result.reservation==196608 && result.priority==17 && result.birth==100);
+  REQUIRE(queries<=(pin.inverse?7u:6u));REQUIRE(result.id==65536 && result.reservation==196608 && result.priority==17 && result.birth==100);
   REQUIRE(result.player==2 && result.group==9 && result.bucket==4 && result.ordinary_request);
+  REQUIRE(ledger.Begin(world,0,true));queries=0;SetLastError(0xabcdef12);
+  const auto comparison=ledger.CompareRecords(world,reinterpret_cast<uint32_t>(record),reinterpret_cast<uint32_t>(record));
+  REQUIRE(comparison.decision==0 && !comparison.native_before && GetLastError()==0xabcdef12);
+  REQUIRE(queries<=(pin.inverse?21u:18u));
+  neo_fifo::Key key{};REQUIRE(ledger.Key(result,key) && key.created==100);
+  task[0x2c/4]=101;REQUIRE(ledger.Key(result,key) && key.created==101);task[0x2c/4]=100;
   tasks[0]^=65536;REQUIRE(!CaptureRequest(world,196608,result));tasks[0]^=65536;
   record[0]^=65536;REQUIRE(!CaptureRequest(world,196608,result));record[0]^=65536;
   task[2]^=65536;REQUIRE(!CaptureRequest(world,196608,result));task[2]^=65536;
