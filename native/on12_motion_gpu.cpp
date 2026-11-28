@@ -1,6 +1,7 @@
 // Authored geometry only: current bytecode plus previous bones/wind/world data.
 #include "water_on12_identity.h"
 #include "on12_pose_history.h"
+#include "on12_motion_assets.h"
 #include <d3d9.h>
 #include <d3d9on12.h>
 #include <wrl/client.h>
@@ -45,15 +46,23 @@ int wmain(int argc,wchar_t** argv){
     ComPtr<IDirect3DDevice9> wrapped,device;REQUIRE(SUCCEEDED(api->CreateDevice(0,D3DDEVTYPE_HAL,window,D3DCREATE_HARDWARE_VERTEXPROCESSING|D3DCREATE_FPU_PRESERVE,&pp,&wrapped)));
     REQUIRE(WaterOn12Identity::Module(GetModuleHandleW(L"dxwrapper.dll"),WaterOn12Identity::Wrapper)&&WaterOn12Identity::Module(GetModuleHandleW(L"d3d9on12.dll"),expected.c_str()));
     ComPtr<IDirect3DDevice9On12> bridge;REQUIRE(SUCCEEDED(wrapped.As(&bridge))&&SUCCEEDED(bridge.As(&device)));
+    const auto original_vertex=Program(L"current.vs.bin"),original_pixel=Program(L"color.ps.bin"),asset_bytes=Program(L"motion-assets.bin");
+    std::string vertex_key,pixel_key;On12Graphics::MotionShaderAssets assets;
+    REQUIRE(!original_vertex.empty()&&!original_pixel.empty()&&!asset_bytes.empty()
+        &&WaterOn12Identity::Hash(original_vertex.data(),static_cast<ULONG>(original_vertex.size()*4),vertex_key)
+        &&WaterOn12Identity::Hash(original_pixel.data(),static_cast<ULONG>(original_pixel.size()*4),pixel_key)
+        &&assets.Load(asset_bytes.data(),asset_bytes.size()*4));
+    const auto* motion_asset=assets.Find(vertex_key,pixel_key);REQUIRE(motion_asset);
     std::array<ComPtr<IDirect3DVertexShader9>,3> vertex;
     const wchar_t* files[]{L"current.vs.bin",L"combined.vs.bin",L"reference.vs.bin"};
-    for(UINT i=0;i<3;++i){const auto code=Program(files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreateVertexShader(code.data(),&vertex[i])));}
+    for(UINT i=0;i<3;++i){const auto code=i==1?motion_asset->vertex:Program(files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreateVertexShader(code.data(),&vertex[i])));}
     std::array<ComPtr<IDirect3DPixelShader9>,4> pixel;
     const wchar_t* pixel_files[]{L"color.ps.bin",L"previous.ps.bin",L"combined.ps.bin",L"motion-reference.ps.bin"};
-    for(UINT i=0;i<4;++i){const auto code=Program(pixel_files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreatePixelShader(code.data(),&pixel[i])));}
+    for(UINT i=0;i<4;++i){const auto code=i==2?motion_asset->pixel:Program(pixel_files[i]);REQUIRE(!code.empty()&&SUCCEEDED(device->CreatePixelShader(code.data(),&pixel[i])));}
     std::array<DWORD,3> motion_layout{};FILE* layout_file=nullptr;REQUIRE(!_wfopen_s(&layout_file,L"motion-layout.bin",L"rb")&&layout_file);
     const auto layout_bytes=std::fread(motion_layout.data(),1,sizeof(motion_layout),layout_file);const auto layout_end=std::fgetc(layout_file);std::fclose(layout_file);
     REQUIRE(layout_bytes==sizeof(motion_layout)&&layout_end==EOF&&motion_layout[0]==1&&motion_layout[1]<224&&motion_layout[2]<224);
+    REQUIRE(motion_layout[0]==motion_asset->target&&motion_layout[1]==motion_asset->raster&&motion_layout[2]==motion_asset->confidence&&motion_asset->previous_sampler==3);
     ComPtr<IDirect3DSurface9> color,positions,motion_target;REQUIRE(SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&color,nullptr))
         &&SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_A32B32G32R32F,D3DMULTISAMPLE_NONE,0,FALSE,&positions,nullptr))
         &&SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_A32B32G32R32F,D3DMULTISAMPLE_NONE,0,FALSE,&motion_target,nullptr)));

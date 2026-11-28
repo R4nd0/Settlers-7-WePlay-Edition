@@ -1,0 +1,35 @@
+"""Authored shader binding assets; no process or GPU starts."""
+import hashlib
+import struct
+import unittest
+from . import on12_motion_assets as assets
+from . import on12_motion
+
+
+class Tests(unittest.TestCase):
+    def test_both_interpolation_layouts_bind_exact_original_pairs(self):
+        for packed in (False,True):
+            with self.subTest(packed=packed):
+                payload=on12_motion.authored_programs(packed=packed);rows=assets.inspect(payload['motion-assets.bin'])
+                self.assertEqual(len(rows),1);row=rows[0]
+                self.assertEqual(row['vertex_sha256'],hashlib.sha256(payload['current.vs.bin']).hexdigest())
+                self.assertEqual(row['pixel_sha256'],hashlib.sha256(payload['color.ps.bin']).hexdigest())
+                self.assertEqual(row['vertex'],payload['combined.vs.bin']);self.assertEqual(row['pixel'],payload['combined.ps.bin'])
+                self.assertEqual((row['target'],row['raster'],row['confidence']),struct.unpack('<3I',payload['motion-layout.bin']))
+                self.assertEqual(row['previous_sampler'],3)
+
+    def test_corrupt_truncated_duplicate_and_invalid_binding_assets_are_rejected(self):
+        payload=on12_motion.authored_programs();row=assets.inspect(payload['motion-assets.bin'])[0]
+        pair=assets.Pair(payload['current.vs.bin'],payload['color.ps.bin'],row['vertex'],row['pixel'],row['target'],row['raster'],row['confidence'])
+        with self.assertRaises(ValueError):assets.assemble([pair,pair])
+        with self.assertRaises(ValueError):assets.assemble([])
+        with self.assertRaises(ValueError):assets.assemble([assets.Pair(pair.vertex,pair.pixel,pair.combined_vertex,pair.combined_pixel,0,pair.raster,pair.confidence)])
+        original=payload['motion-assets.bin']
+        for data in (original[:20],original[:-1],original+b'\0',original[:60]+bytes([original[60]^1])+original[61:]):
+            with self.assertRaises(ValueError):assets.inspect(data)
+        changed=bytearray(original);struct.pack_into('<I',changed,assets.HEADER.size+72,0)
+        changed[20:52]=hashlib.sha256(changed[52:]).digest()
+        with self.assertRaises(ValueError):assets.inspect(changed)
+
+
+if __name__=='__main__':unittest.main()

@@ -8,12 +8,13 @@ import struct
 
 from . import on12_previous_source as source,on12_motion_program as program,on12_spatial,recover,dxwrapper
 from . import on12_motion_pixel as pixel
+from . import on12_motion_assets as assets
 
 ROOT=on12_spatial.ROOT
-SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/water_on12_identity.h','tools/graphics_lab/on12_previous_source.py',
-         'tools/graphics_lab/on12_motion_program.py','tools/graphics_lab/on12_motion.py','tools/graphics_lab/on12_motion_pixel.py')
+SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_motion_assets.h','native/on12_motion_assets_fixture.cpp','native/water_on12_identity.h','tools/graphics_lab/on12_previous_source.py',
+         'tools/graphics_lab/on12_motion_program.py','tools/graphics_lab/on12_motion.py','tools/graphics_lab/on12_motion_pixel.py','tools/graphics_lab/on12_motion_assets.py')
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
-           'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','on12_motion_gpu.exe')
+           'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 MANIFEST='on12-motion-build.json'
 
 DECLARATIONS='''
@@ -81,6 +82,7 @@ float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5
     return {'current.vs.bin':current,'combined.vs.bin':combined.code,'reference.vs.bin':source.compile_vertex(reference,'Reference'),
         'color.ps.bin':color,'previous.ps.bin':source.compile_shader(f'float4 Previous(float4 p:TEXCOORD{combined.texcoord}):COLOR0{{return p;}}','Previous','ps_3_0'),
         'combined.ps.bin':motion.code,'motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
+        'motion-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)]),
         'motion-layout.bin':struct.pack('<3I',motion.target,motion.raster_register,motion.confidence_register)}
 
 
