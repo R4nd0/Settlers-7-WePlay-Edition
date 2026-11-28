@@ -9,6 +9,7 @@
 #include "on12_projection_jitter.h"
 #include "on12_motion_pose.h"
 #include "on12_doodad_lifetime.h"
+#include "on12_motion_binding.h"
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
@@ -66,6 +67,9 @@ DWORD native_jitter_remaining=0;bool native_frame_ended=true;HRESULT native_jitt
 On12Graphics::ProjectionJitter* projection_jitter=nullptr;DWORD projection_jitter_remaining=0;HRESULT projection_jitter_hr=E_NOINTERFACE;
 On12Graphics::MotionPoseProbe* motion_pose=nullptr;
 On12Graphics::DoodadLifetimes* doodad_lifetimes=nullptr;
+On12Graphics::MotionShaderBindings* motion_bindings=nullptr;
+bool motion_binding_ready=false;DWORD motion_binding_sequence=0;HRESULT motion_binding_hr=S_FALSE;
+std::string motion_assets_sha;
 std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
 UINT width = 0, height = 0;
@@ -77,7 +81,7 @@ thread_local bool internal = false;
 bool (*validate_output)(IDirect3DDevice9*, IDirect3DSurface9*) = nullptr;
 bool output_validated = false;
 #endif
-struct Scope { Scope() { internal = true; } ~Scope() { internal = false; } };
+struct Scope {bool previous=internal;Scope(){internal=true;}~Scope(){internal=previous;}};
 
 bool Patch(const Slot& s, bool forward) {
     DWORD previous = 0, unused = 0;
@@ -92,6 +96,8 @@ void Live() noexcept {
     try {
     if (report_path.empty()) return;
     const auto stats = Stats();
+    const auto binding_stats=motion_bindings?motion_bindings->Stats():On12Graphics::MotionBindingStats{};
+    const auto missing=motion_bindings?motion_bindings->LastMissingPair():On12Graphics::MotionShaderPairKey{};
     std::ostringstream text;
     text << "{\"format\":\"s7-on12-spatial-live-v1\",\"failure\":" << failure
         << ",\"initialized\":" << (context ? "true" : "false") << ",\"stopped\":" << (stopped ? "true" : "false") << ",\"enabled\":" << settings.enabled
@@ -109,6 +115,11 @@ void Live() noexcept {
         << ",\"projection_jitter_hr\":" << static_cast<long>(projection_jitter_hr) << ",\"projection_jitter_remaining\":" << projection_jitter_remaining
         << ",\"motion_pose_ready\":" << (motion_pose?"true":"false") << ",\"motion_pose_sequence\":" << (motion_pose?motion_pose->Sequence():0)
         << ",\"motion_pose_command_version\":" << (motion_pose?2:0)
+        << ",\"motion_binding_supported\":" << (motion_pose?"true":"false") << ",\"motion_binding_ready\":" << (motion_binding_ready?"true":"false")
+        << ",\"motion_binding_sequence\":" << motion_binding_sequence << ",\"motion_binding_hr\":" << static_cast<long>(motion_binding_hr)
+        << ",\"motion_binding_assets_sha256\":\"" << motion_assets_sha << "\",\"motion_binding_pairs\":" << binding_stats.created_pairs
+        << ",\"motion_binding_lookups\":" << binding_stats.lookups << ",\"motion_binding_misses\":" << binding_stats.misses
+        << ",\"motion_binding_missing_vertex\":\"" << missing.vertex << "\",\"motion_binding_missing_pixel\":\"" << missing.pixel << "\""
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
         << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
         << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
@@ -159,14 +170,48 @@ void TemporalInputCommand() noexcept {
     }
     }catch(...){temporal_inputs.Invalidate();}
 }
+struct MotionAssetCommand {DWORD size=0,version=0,sequence=0,reserved=0;std::array<unsigned char,32> sha{};};
+static_assert(sizeof(MotionAssetCommand)==48,"Private shader asset command ABI");
+struct MotionAssetFile {HANDLE value=INVALID_HANDLE_VALUE;~MotionAssetFile(){if(value!=INVALID_HANDLE_VALUE)CloseHandle(value);}};
+HRESULT LoadMotionAssets(const MotionAssetCommand& command){
+    const char* digits="0123456789abcdef";std::string expected;for(const auto c:command.sha){expected+=digits[c>>4];expected+=digits[c&15];}
+    if(motion_binding_ready)return expected==motion_assets_sha?S_OK:E_ACCESSDENIED;
+    const auto path=directory+L"\\on12-motion-assets.private.bin";if(!Parents(path))return E_ACCESSDENIED;
+    MotionAssetFile file;file.value=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return HRESULT_FROM_WIN32(GetLastError());
+    BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)
+        ||size.QuadPart<52||size.QuadPart>16*1024*1024)return E_INVALIDARG;
+    std::vector<unsigned char> bytes(static_cast<size_t>(size.QuadPart));DWORD read=0;
+    if(!ReadFile(file.value,bytes.data(),static_cast<DWORD>(bytes.size()),&read,nullptr)||read!=bytes.size())return E_FAIL;
+    std::string actual;if(!Hash(bytes.data(),static_cast<ULONG>(bytes.size()),actual)||actual!=expected)return E_ACCESSDENIED;
+    if(!context||!context->NativeDevice())return E_UNEXPECTED;
+    if(!motion_bindings)motion_bindings=new On12Graphics::MotionShaderBindings;
+    const HRESULT hr=motion_bindings->Initialize(context->NativeDevice(),bytes.data(),bytes.size());
+    if(SUCCEEDED(hr)){motion_binding_ready=true;motion_assets_sha=actual;}return hr;
+}
+void MotionBindingCommand()noexcept {
+    try {
+        MotionAssetCommand command;MotionAssetFile file;
+        file.value=CreateFileW((directory+L"\\on12-motion-assets.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+        const bool valid=GetFileInformationByHandle(file.value,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&GetFileSizeEx(file.value,&size)&&size.QuadPart==sizeof(command)
+            &&ReadFile(file.value,&command,sizeof(command),&read,nullptr)&&read==sizeof(command)&&command.size==sizeof(command)&&command.version==1&&!command.reserved;
+        if(valid&&command.sequence>motion_binding_sequence){motion_binding_sequence=command.sequence;motion_binding_hr=LoadMotionAssets(command);}
+    }catch(...){motion_binding_hr=E_OUTOFMEMORY;}
+}
 void MotionPoseCommand() noexcept {
-    if(!motion_pose)return;
+    if(!motion_pose||stopped||failure)return;
+    MotionBindingCommand();
     try{On12Graphics::MotionPoseCommand command{};
         HANDLE file=CreateFileW((directory+L"\\on12-motion-pose.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD count=0;
         const bool valid=GetFileInformationByHandle(file,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&GetFileSizeEx(file,&size)&&size.QuadPart==sizeof(command)
             &&ReadFile(file,&command,sizeof(command),&count,nullptr)&&count==sizeof(command);CloseHandle(file);
-        if(valid&&command.sequence>motion_pose->Sequence()&&motion_pose->Arm(command)){
+        if(valid&&command.sequence>motion_pose->Sequence()){
+            // A newly published pose command may arrive after the first asset
+            // check in this Present; re-read before arming the short capture.
+            MotionBindingCommand();if(!motion_pose->Arm(command))return;
             motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
             if(command.version==2&&!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
         }
@@ -269,6 +314,11 @@ __declspec(noinline) void ObserveMotionPose(IDirect3DDevice9* d,const On12Graphi
                 local=source>=low&&source<high?1u:0u;};
             describe(record.source,record.source_type,record.source_stack);describe(record.bone_source,record.bone_source_type,record.bone_source_stack);
             if(doodad_lifetimes)lifetime=doodad_lifetimes->Resolve(static_cast<std::uintptr_t>(record.source),record.constants.data()+68*4);
+            if(motion_binding_ready&&motion_bindings){
+                ComPtr<IDirect3DVertexShader9> physical_vertex;ComPtr<IDirect3DPixelShader9> physical_pixel;
+                motion_binding_hr=raw->GetVertexShader(&physical_vertex);if(SUCCEEDED(motion_binding_hr))motion_binding_hr=raw->GetPixelShader(&physical_pixel);
+                if(SUCCEEDED(motion_binding_hr)){const On12Graphics::MotionShaderBinding* candidate=nullptr;motion_binding_hr=motion_bindings->Resolve(physical_vertex.Get(),physical_pixel.Get(),candidate);}
+            }
             return true;
         });
         if(observed)motion_lifetimes.push_back(lifetime);
@@ -484,6 +534,7 @@ bool Stop() {
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
     if(motion_pose)motion_pose->Stop();
+    if(motion_bindings){if(FAILED(motion_bindings->Shutdown())){failure=507;Live();return false;}motion_binding_ready=false;}
     if(projection_jitter&&FAILED(projection_jitter->Stop())){failure=506;Live();return false;}
     if(native_temporal&&FAILED(native_temporal->Shutdown())){failure=505;Live();return false;}
     if(scene&&FAILED(scene->Shutdown())){failure=504;Live();return false;}
@@ -704,6 +755,7 @@ extern "C" bool On12SpatialFixtureClose() {
     delete scene;scene=nullptr;delete boundary;boundary=nullptr;delete native_temporal;native_temporal=nullptr;
     delete projection_jitter;projection_jitter=nullptr;projection_jitter_remaining=0;scene_mode=false;ui_draw_calls=composite_draw_calls=0;
     delete motion_pose;motion_pose=nullptr;
+    delete motion_bindings;motion_bindings=nullptr;motion_binding_ready=false;motion_binding_sequence=0;motion_binding_hr=S_FALSE;motion_assets_sha.clear();
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0; return true;
 }

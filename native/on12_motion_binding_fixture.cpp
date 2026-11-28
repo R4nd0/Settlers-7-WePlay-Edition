@@ -94,6 +94,8 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(vertex->function_calls+pixel->function_calls==calls&&bindings.Stats().hashes==2&&bindings.Stats().created_pairs==1);
     REQUIRE(bindings.Resolve(&vertex->api.vertex,&other_pixel->api.pixel,result)==D3DERR_INVALIDCALL&&!result);
     REQUIRE(bindings.Resolve(&unknown->api.vertex,&pixel->api.pixel,result)==S_FALSE&&!result&&bindings.Stats().misses==1);
+    std::string unknown_key;REQUIRE(WaterOn12Identity::Hash(altered.data(),static_cast<ULONG>(altered.size()*4),unknown_key));
+    REQUIRE(bindings.LastMissingPair().vertex==unknown_key&&bindings.LastMissingPair().pixel==ps_key);
     const auto unknown_calls=unknown->function_calls+pixel->function_calls;
     REQUIRE(bindings.Resolve(&unknown->api.vertex,&pixel->api.pixel,result)==S_FALSE&&!result&&unknown->function_calls+pixel->function_calls==unknown_calls);
     HRESULT wrong_thread=S_OK;std::thread worker([&]{const On12Graphics::MotionShaderBinding* entry=nullptr;wrong_thread=bindings.Resolve(&vertex->api.vertex,&pixel->api.pixel,entry);});worker.join();

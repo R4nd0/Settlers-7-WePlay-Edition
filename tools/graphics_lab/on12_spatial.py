@@ -25,6 +25,7 @@ BINARIES += ('on12_projection_jitter_fixture.exe','on12_projection_jitter_gpu.ex
 BINARIES += ('on12_motion_pose_fixture.exe',)
 SOURCES += ('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
 SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h')
+SOURCES += ('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
 SOURCES += ('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_temporal_camera.hlsl',
             'on12_temporal_camera_pass.h','on12_temporal_camera_pass.cpp','on12_temporal_pass.h','on12_temporal_pass.cpp',
             'on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')

@@ -12,6 +12,7 @@ struct MotionShaderBindings::Impl {
         bool supported=false;
     };
     size_t capacity=0;DWORD owner=0;MotionBindingStats stats;
+    MotionShaderPairKey last_missing;
     MotionShaderAssets assets;ComPtr<IDirect3DDevice9> device;ComPtr<IUnknown> identity;
     std::vector<std::unique_ptr<Entry>> entries;
     template<class Shader> HRESULT Device(Shader* shader){
@@ -35,7 +36,7 @@ HRESULT MotionShaderBindings::Initialize(IDirect3DDevice9* device,const void* as
     if(!device||!impl_->capacity||impl_->capacity>4096||impl_->device)return D3DERR_INVALIDCALL;
     try {
         if(!impl_->assets.Load(assets,bytes))return E_INVALIDARG;ComPtr<IUnknown> identity;HRESULT hr=device->QueryInterface(IID_PPV_ARGS(&identity));if(FAILED(hr))return hr;
-        if(!identity)return E_FAIL;impl_->device=device;impl_->identity=identity;impl_->owner=GetCurrentThreadId();impl_->stats={};return S_OK;
+        if(!identity)return E_FAIL;impl_->device=device;impl_->identity=identity;impl_->owner=GetCurrentThreadId();impl_->stats={};impl_->last_missing={};return S_OK;
     }catch(...){return E_OUTOFMEMORY;}
 }
 HRESULT MotionShaderBindings::Resolve(IDirect3DVertexShader9* vertex,IDirect3DPixelShader9* pixel,const MotionShaderBinding*& output){
@@ -56,7 +57,7 @@ HRESULT MotionShaderBindings::Resolve(IDirect3DVertexShader9* vertex,IDirect3DPi
             hr=impl_->device->CreatePixelShader(asset->pixel.data(),&entry->pixel);if(FAILED(hr))return hr;if(!entry->pixel)return E_FAIL;
             entry->supported=true;entry->binding={entry->vertex.Get(),entry->pixel.Get(),asset->target,asset->raster,asset->confidence,asset->previous_sampler};
             ++impl_->stats.created_pairs;
-        }else ++impl_->stats.misses;
+        }else {impl_->last_missing={vs,ps};++impl_->stats.misses;}
         auto* stable=entry.get();impl_->entries.push_back(std::move(entry));
         if(!stable->supported)return S_FALSE;output=&stable->binding;return S_OK;
     }catch(...){return E_OUTOFMEMORY;}
@@ -66,4 +67,5 @@ HRESULT MotionShaderBindings::Shutdown(){
     WaterOn12Identity::Guard guard;impl_->entries.clear();impl_->identity.Reset();impl_->device.Reset();impl_->assets=MotionShaderAssets{};impl_->owner=0;return S_OK;
 }
 MotionBindingStats MotionShaderBindings::Stats()const {return impl_->stats;}
+MotionShaderPairKey MotionShaderBindings::LastMissingPair()const {return impl_->last_missing;}
 }

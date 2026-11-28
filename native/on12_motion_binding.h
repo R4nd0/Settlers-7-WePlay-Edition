@@ -2,6 +2,7 @@
 #include <d3d9.h>
 #include <memory>
 #include <cstdint>
+#include <string>
 
 namespace On12Graphics {
 struct MotionShaderBinding {
@@ -12,6 +13,7 @@ struct MotionShaderBinding {
     UINT target=0,raster=0,confidence=0,previous_sampler=0;
 };
 struct MotionBindingStats {std::uint64_t lookups=0,hits=0,misses=0,hashes=0,created_pairs=0,capacity_rejections=0;};
+struct MotionShaderPairKey {std::string vertex,pixel;};
 class MotionShaderBindings {
 public:
     explicit MotionShaderBindings(size_t capacity=512);
@@ -22,6 +24,7 @@ public:
     HRESULT Resolve(IDirect3DVertexShader9*,IDirect3DPixelShader9*,const MotionShaderBinding*&);
     HRESULT Shutdown(); // Owner thread, before renderer DLL teardown.
     MotionBindingStats Stats()const;
+    MotionShaderPairKey LastMissingPair()const;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };
