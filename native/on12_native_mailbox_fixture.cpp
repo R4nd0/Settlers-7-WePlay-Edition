@@ -16,6 +16,16 @@ int main(){
     version.External();REQUIRE(!version.Read());version.Changed();REQUIRE(!version.Read());
     On12NativeMailbox::BufferVersion unbalanced;unbalanced.EndMap();REQUIRE(!unbalanced.Read());
     using namespace On12NativeMailbox;State device,alias,foreign;
+    const auto layout_first=NextLayoutIdentity(),layout_next=NextLayoutIdentity();REQUIRE(layout_first&&layout_next>layout_first);
+    Geometry selected;selected.layout=layout_first;selected.streams=7;selected.used_mask=1;selected.index.unsupported=0;selected.vertices[0]={123,7,1024,16,24,0,0};
+    QualifyBuffers(selected);REQUIRE(!selected.unsupported&&selected.vertices[2].unsupported);
+    selected.used_mask|=4;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.used_mask=1;
+    selected.vertices[0].version=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.vertices[0].version=7;
+    selected.instance_mask=1;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.instance_mask=0;
+    selected.draw.instances=2;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.draw.instances=1;
+    selected.layout=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.layout=layout_first;
+    selected.used_mask=0x10000;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.used_mask=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
+    selected.used_mask=1;selected.streams=17;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.streams=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
     REQUIRE(device.Register(reinterpret_cast<void*>(0x123400))&&alias.Register(reinterpret_cast<void*>(0x123400))&&foreign.Register(reinterpret_cast<void*>(0x999900)));
     Registration registration;registration.device12=0x123400;registration.resource12=0x456700;registration.cookie=0x12345678;
     REQUIRE(Register(registration)==Accepted);auto malformed=registration;malformed.reserved=1;REQUIRE(Register(malformed)==Malformed);
@@ -33,7 +43,7 @@ int main(){
     std::thread worker([&]{
         auto message=second;message.sequence=3;message.token=0;producer_status=Queue(message);
         device.ObserveDrawOwner();
-        Geometry geometry;geometry.streams=1;geometry.unsupported=0;geometry.vertices[0]={123,7,1024,16,24,0,0};
+        Geometry geometry;geometry.layout=layout_first;geometry.streams=1;geometry.used_mask=1;geometry.vertices[0]={123,7,1024,16,24,0,0};geometry.index.unsupported=0;QualifyBuffers(geometry);
         ordered=device.Receive(reinterpret_cast<void*>(first.resource12),first.token)&&device.ConsumeDraw(&geometry)==Accepted
             &&!alias.Receive(reinterpret_cast<void*>(second.resource12),second.token)
             &&device.Receive(reinterpret_cast<void*>(second.resource12),second.token)&&device.ConsumeDraw(&geometry)==Accepted;
@@ -42,12 +52,17 @@ int main(){
     REQUIRE(SnapshotGeometry(geometry_query)&&geometry_query.sequence==2&&geometry_query.frame==100&&geometry_query.object==43
         &&geometry_query.geometry.streams==1&&!geometry_query.geometry.unsupported&&geometry_query.geometry.vertices[0].lifetime==123&&geometry_query.geometry.vertices[0].version==7);
     geometry_query.sequence=1;REQUIRE(!SnapshotGeometry(geometry_query));geometry_query.sequence=0;
+    auto legacy_query=geometry_query;legacy_query.version=1;REQUIRE(!SnapshotGeometry(legacy_query));
     Message third=second;third.token=0;third.sequence=3;third.frame=101;third.object=44;REQUIRE(Queue(third)==Accepted);
     Message fourth=third;fourth.token=0;fourth.sequence=4;fourth.object=45;REQUIRE(Queue(fourth)==Accepted);
     std::thread overwrite([&]{device.ObserveDrawOwner();ordered=device.Receive(reinterpret_cast<void*>(third.resource12),third.token)
         &&device.Receive(reinterpret_cast<void*>(fourth.resource12),fourth.token)&&device.ConsumeDraw()==Accepted;});overwrite.join();
     REQUIRE(ordered&&Snapshot(query)&&query.dropped==1&&query.consumed==3&&query.last_sequence==4&&query.last_frame==101);
     REQUIRE(SnapshotGeometry(geometry_query)&&geometry_query.sequence==4&&geometry_query.geometry.unsupported);
+    Message failed=fourth;failed.token=0;failed.sequence=5;failed.frame=102;REQUIRE(Queue(failed)==Accepted);
+    std::thread rejected([&]{device.ObserveDrawOwner();ordered=!device.Pending()&&device.Receive(reinterpret_cast<void*>(failed.resource12),failed.token)
+        &&device.Pending()&&device.DiscardDraw()==Accepted&&!device.Pending()&&device.ConsumeDraw()==NoMessage;});rejected.join();
+    REQUIRE(ordered&&Snapshot(query)&&query.dropped==2&&query.consumed==3&&query.last_sequence==4);
     auto disable=registration;disable.flags=1;REQUIRE(Register(disable)==Accepted&&!Snapshot(query));
     fourth.token=0;fourth.sequence=5;REQUIRE(Queue(fourth)==WrongResource);
     std::thread empty([&]{device.ObserveDrawOwner();ordered=device.ConsumeDraw()==NoMessage;});empty.join();REQUIRE(ordered);

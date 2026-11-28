@@ -139,7 +139,12 @@ void Live() noexcept {
         << ",\"native_mailbox_producer\":" << mailbox.producer << ",\"native_mailbox_consumer\":" << mailbox.consumer << ",\"native_mailbox_rendering\":" << mailbox.rendering_enabled
         << ",\"native_geometry\":{\"observed\":" << (mailbox_geometry_observed?"true":"false") << ",\"motion_qualified\":false,\"sequence\":" << mailbox_geometry.sequence
         << ",\"frame\":" << mailbox_geometry.frame << ",\"diagnostic_tag\":" << mailbox_geometry.object << ",\"streams\":" << mailbox_geometry.geometry.streams
-        << ",\"unsupported\":" << mailbox_geometry.geometry.unsupported << ",\"vertices\":[";
+        << ",\"used_mask\":" << mailbox_geometry.geometry.used_mask << ",\"instance_mask\":" << mailbox_geometry.geometry.instance_mask
+        << ",\"layout\":" << mailbox_geometry.geometry.layout
+        << ",\"unsupported\":" << mailbox_geometry.geometry.unsupported << ",\"draw\":{\"vertex_units\":" << mailbox_geometry.geometry.draw.vertex_units
+        << ",\"vertex_offset\":" << mailbox_geometry.geometry.draw.vertex_offset << ",\"vertices\":" << mailbox_geometry.geometry.draw.vertices
+        << ",\"index_units\":" << mailbox_geometry.geometry.draw.index_units << ",\"index_offset\":" << mailbox_geometry.geometry.draw.index_offset
+        << ",\"indices\":" << mailbox_geometry.geometry.draw.indices << ",\"primitive\":" << mailbox_geometry.geometry.draw.primitive << ",\"instances\":" << mailbox_geometry.geometry.draw.instances << "},\"vertices\":[";
     const auto buffer=[&](const On12NativeMailbox::BufferStamp& value){text<<"{\"lifetime\":"<<value.lifetime<<",\"version\":"<<value.version<<",\"bytes\":"<<value.bytes
         <<",\"offset\":"<<value.offset<<",\"stride\":"<<value.stride<<",\"unsupported\":"<<value.unsupported<<'}';};
     for(UINT n=0;n<mailbox_geometry.geometry.streams&&n<16;++n){if(n)text<<',';buffer(mailbox_geometry.geometry.vertices[n]);}
@@ -620,6 +625,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
     if (!Module(GetModuleHandleW(L"d3d9on12.dll"), "24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "e314a71581177c648ce62fae8a199781ef36d9fe6644831f37b6a801e1174342")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "849a0a511392347a410be37af00868f65b41df42bf0d0c416a05bc0bb6a3a042")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d6466759495af6d2468783e266b5434c384d2deee06248f1d96034b0425ebf37")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

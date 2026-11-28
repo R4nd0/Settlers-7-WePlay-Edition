@@ -5,6 +5,7 @@
 #include <d3d9.h>
 #include <d3d9on12.h>
 #include <d3d12.h>
+#include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <array>
 #include <vector>
@@ -88,6 +89,7 @@ int wmain(int argc,wchar_t** argv){
         geometry.geometry.vertices[0].lifetime,geometry.geometry.vertices[0].version,geometry.geometry.vertices[0].bytes,geometry.geometry.vertices[0].unsupported,
         geometry.geometry.index.lifetime,geometry.geometry.index.version,geometry.geometry.index.bytes,geometry.geometry.index.unsupported);
     REQUIRE(buffer_draw&&!geometry.geometry.unsupported&&geometry.geometry.streams==1);
+    REQUIRE(geometry.geometry.draw.vertices==3&&geometry.geometry.draw.indices==3&&geometry.geometry.draw.primitive==D3DPT_TRIANGLELIST&&geometry.geometry.draw.instances==1);
     const auto original_geometry=geometry.geometry;
     REQUIRE(original_geometry.vertices[0].lifetime&&original_geometry.vertices[0].version&&original_geometry.vertices[0].bytes==sizeof(vertices)
         &&original_geometry.vertices[0].stride==sizeof(Vertex)&&original_geometry.index.lifetime&&original_geometry.index.version&&original_geometry.index.bytes==6&&original_geometry.index.stride==2);
@@ -101,12 +103,31 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(!dynamic_geometry.unsupported&&dynamic_geometry.vertices[0].lifetime!=original_geometry.vertices[0].lifetime);
     REQUIRE(fill_vertex(replacement.Get(),D3DLOCK_DISCARD)&&draw_buffer()&&geometry.geometry.vertices[0].lifetime==dynamic_geometry.vertices[0].lifetime
         &&geometry.geometry.vertices[0].version>dynamic_geometry.vertices[0].version);
+    // Resolve the current input signature after the pipeline/declaration change.
+    // Slot 3 remains bound in all three draws, but only the middle draw reads it.
+    const char shader_source[]="struct O{float4 p:POSITION;float4 c:COLOR0;};O VS(float3 p:POSITION,float4 c:COLOR0){O o;o.p=float4(p,1);o.c=c;return o;}float4 PS(O i):COLOR0{return i.c;}";
+    ComPtr<ID3DBlob> vertex_code,pixel_code,errors;ComPtr<IDirect3DVertexShader9> shader;ComPtr<IDirect3DPixelShader9> pixel;
+    REQUIRE(SUCCEEDED(D3DCompile(shader_source,sizeof(shader_source)-1,nullptr,nullptr,nullptr,"VS","vs_3_0",D3DCOMPILE_ENABLE_STRICTNESS,0,&vertex_code,&errors))
+        &&SUCCEEDED(D3DCompile(shader_source,sizeof(shader_source)-1,nullptr,nullptr,nullptr,"PS","ps_3_0",D3DCOMPILE_ENABLE_STRICTNESS,0,&pixel_code,&errors))
+        &&SUCCEEDED(device->CreateVertexShader(static_cast<const DWORD*>(vertex_code->GetBufferPointer()),&shader))
+        &&SUCCEEDED(device->CreatePixelShader(static_cast<const DWORD*>(pixel_code->GetBufferPointer()),&pixel)));
+    const D3DVERTEXELEMENT9 stream0[]{{0,0,D3DDECLTYPE_FLOAT3,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},{0,12,D3DDECLTYPE_D3DCOLOR,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_COLOR,0},D3DDECL_END()};
+    const D3DVERTEXELEMENT9 stream3[]{{0,0,D3DDECLTYPE_FLOAT3,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},{3,12,D3DDECLTYPE_D3DCOLOR,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_COLOR,0},D3DDECL_END()};
+    ComPtr<IDirect3DVertexDeclaration9> layout0,layout3;
+    REQUIRE(SUCCEEDED(device->CreateVertexDeclaration(stream0,&layout0))&&SUCCEEDED(device->CreateVertexDeclaration(stream3,&layout3))
+        &&SUCCEEDED(device->SetVertexShader(shader.Get()))&&SUCCEEDED(device->SetPixelShader(pixel.Get()))&&SUCCEEDED(device->SetStreamSource(3,vb.Get(),0,sizeof(Vertex))));
+    REQUIRE(SUCCEEDED(device->SetVertexDeclaration(layout0.Get()))&&draw_buffer()&&geometry.geometry.used_mask==1&&!geometry.geometry.unsupported);
+    const auto layout0_id=geometry.geometry.layout;REQUIRE(layout0_id);
+    REQUIRE(SUCCEEDED(device->SetVertexDeclaration(layout3.Get()))&&draw_buffer()&&geometry.geometry.used_mask==9&&!geometry.geometry.unsupported&&geometry.geometry.layout!=layout0_id);
+    REQUIRE(SUCCEEDED(device->SetVertexDeclaration(layout0.Get()))&&draw_buffer()&&geometry.geometry.used_mask==1&&!geometry.geometry.unsupported&&geometry.geometry.layout==layout0_id);
+    REQUIRE(SUCCEEDED(device->SetVertexShader(nullptr))&&SUCCEEDED(device->SetPixelShader(nullptr))&&SUCCEEDED(device->SetStreamSource(3,nullptr,0,0))&&SUCCEEDED(device->SetFVF(D3DFVF_XYZ|D3DFVF_DIFFUSE)));
+    shader.Reset();pixel.Reset();layout0.Reset();layout3.Reset();
     REQUIRE(SUCCEEDED(device->SetStreamSource(0,nullptr,0,0))&&SUCCEEDED(device->SetIndices(nullptr)));replacement.Reset();vb.Reset();ib.Reset();
     config.flags=1;REQUIRE(registration(&config)==On12NativeMailbox::Accepted&&query(&stats)==0);
     On12Graphics::NativeMailboxLink link;REQUIRE(SUCCEEDED(link.Initialize(device.Get(),runtime))&&link.Ready());
     REQUIRE(SUCCEEDED(link.Mark(500))&&draw(nullptr)&&Read(device.Get(),actual)&&actual==baseline);
     REQUIRE(SUCCEEDED(link.Snapshot())&&link.Last().queued==1&&link.Last().received==1&&link.Last().consumed==1&&link.Last().last_frame==500);
     REQUIRE(SUCCEEDED(link.Shutdown())&&!link.Ready()&&link.Last().consumed==1);
-    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_driver_metadata\":true,\"colorfill_inside_scene\":true,\"current_image_unchanged\":true,\"buffer_versions_verified\":true,\"dynamic_discard_verified\":true,\"producer_thread\":%lu,\"consumer_thread\":%lu,\"rendering_enabled\":false}\n",checks,static_cast<unsigned long>(stats.producer),static_cast<unsigned long>(stats.consumer));
+    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_driver_metadata\":true,\"colorfill_inside_scene\":true,\"current_image_unchanged\":true,\"buffer_versions_verified\":true,\"dynamic_discard_verified\":true,\"current_shader_streams_verified\":true,\"producer_thread\":%lu,\"consumer_thread\":%lu,\"rendering_enabled\":false}\n",checks,static_cast<unsigned long>(stats.producer),static_cast<unsigned long>(stats.consumer));
     resource.Reset();mailbox.Reset();queue.Reset();native.Reset();device.Reset();bridge.Reset();wrapped.Reset();api.Reset();DestroyWindow(window);return 0;
 }

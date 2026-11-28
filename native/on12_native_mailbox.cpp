@@ -8,15 +8,23 @@
 #include <mutex>
 #include <vector>
 #include <algorithm>
+#include <atomic>
+#include <limits>
 
 namespace On12NativeMailbox {
 namespace {
 struct Mailbox {Registration registration;DWORD producer=0,next_token=0;std::uint64_t last_queued=0;State* bound=nullptr;std::deque<Message> messages;Query stats;Geometry geometry;};
 std::mutex mutex;std::array<State*,16> states{};std::vector<Mailbox> mailboxes;
 std::vector<std::array<std::uint64_t,3>> used_registrations;
+std::atomic<std::uint64_t> layout_sequence{0};
 Mailbox* Find(std::uint64_t device,std::uint64_t resource,std::uint64_t cookie){
     for(auto& mailbox:mailboxes)if(mailbox.registration.device12==device&&mailbox.registration.resource12==resource&&mailbox.registration.cookie==cookie)return &mailbox;return nullptr;
 }
+}
+std::uint64_t NextLayoutIdentity()noexcept {
+    auto value=layout_sequence.load(std::memory_order_relaxed);
+    while(value!=(std::numeric_limits<std::uint64_t>::max)())if(layout_sequence.compare_exchange_weak(value,value+1,std::memory_order_relaxed))return value+1;
+    return 0;
 }
 State::~State(){std::lock_guard<std::mutex> lock(mutex);for(auto& state:states)if(state==this)state=nullptr;
     const bool last=std::none_of(states.begin(),states.end(),[&](const State* state){return state&&state->key_==key_;});
@@ -66,12 +74,17 @@ DWORD State::ConsumeDraw(const Geometry* geometry){
     ++mailbox->stats.consumed;mailbox->stats.consumer=GetCurrentThreadId();mailbox->stats.last_sequence=pending_.sequence;
     mailbox->stats.last_frame=pending_.frame;mailbox->stats.last_object=pending_.object;mailbox->geometry=geometry?*geometry:Geometry{};pending_valid_=false;return Accepted;
 }
+DWORD State::DiscardDraw(){
+    std::lock_guard<std::mutex> lock(mutex);if(!owner_||owner_!=GetCurrentThreadId())return WrongOwner;if(!pending_valid_)return NoMessage;
+    auto* mailbox=Find(key_,pending_.resource12,pending_.cookie);pending_valid_=false;
+    if(!mailbox||mailbox->bound!=this)return WrongResource;++mailbox->stats.dropped;return Accepted;
+}
 bool Snapshot(Query& query){
     if(query.size!=sizeof(query)||query.version!=1||query.reserved)return false;std::lock_guard<std::mutex> lock(mutex);
     const auto* mailbox=Find(query.device12,query.resource12,query.cookie);if(!mailbox)return false;query=mailbox->stats;return true;
 }
 bool SnapshotGeometry(GeometryQuery& query){
-    if(query.size!=sizeof(query)||query.version!=1)return false;std::lock_guard<std::mutex> lock(mutex);
+    if(query.size!=sizeof(query)||query.version!=2)return false;std::lock_guard<std::mutex> lock(mutex);
     const auto* mailbox=Find(query.device12,query.resource12,query.cookie);
     if(!mailbox||!mailbox->stats.consumed||(query.sequence&&query.sequence!=mailbox->stats.last_sequence))return false;
     query.sequence=mailbox->stats.last_sequence;query.frame=mailbox->stats.last_frame;query.object=mailbox->stats.last_object;query.geometry=mailbox->geometry;return true;
@@ -96,6 +109,8 @@ extern "C" DWORD WINAPI WePlayOn12MailboxQuery(void* opaque){
 }
 extern "C" DWORD WINAPI WePlayOn12MailboxGeometry(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMailbox::GeometryQuery value;SIZE_T bytes=0;
+    DWORD header[2]{};
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=2)return 0;
     if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return 0;
     try{if(!On12NativeMailbox::SnapshotGeometry(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
 }

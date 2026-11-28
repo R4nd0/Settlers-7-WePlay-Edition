@@ -12,12 +12,25 @@ struct Query {
     DWORD producer=0,receiver=0,consumer=0,rendering_enabled=0,supported=0,reserved=0;
 };
 struct BufferStamp {std::uint64_t lifetime=0,version=0,bytes=0;DWORD offset=0,stride=0,unsupported=1,reserved=0;};
-struct Geometry {DWORD streams=0,unsupported=1;BufferStamp index;BufferStamp vertices[16];};
+// Only the converted current shader establishes used streams. A bound but
+// unread stream cannot affect this draw. This still proves neither object
+// identity, material history nor previous vertex textures.
+struct DrawArguments {DWORD vertex_units=0;std::int32_t vertex_offset=0;DWORD vertices=0,index_units=0;std::int32_t index_offset=0;DWORD indices=0,primitive=0,instances=1;};
+std::uint64_t NextLayoutIdentity()noexcept;
+struct Geometry {DWORD streams=0,unsupported=1,used_mask=0,instance_mask=0;std::uint64_t layout=0;DrawArguments draw;BufferStamp index;BufferStamp vertices[16];};
+inline void QualifyBuffers(Geometry& geometry)noexcept {
+    if(!geometry.layout||geometry.streams>16||!geometry.used_mask||(geometry.used_mask&~0xffffu)||geometry.instance_mask||geometry.draw.instances!=1){geometry.unsupported=1;return;}
+    for(DWORD slot=0;slot<16;++slot)if(geometry.used_mask&(1u<<slot)){
+        const auto& buffer=geometry.vertices[slot];
+        if(slot>=geometry.streams||buffer.unsupported||!buffer.lifetime||!buffer.version||!buffer.bytes||!buffer.stride){geometry.unsupported=1;return;}
+    }
+    geometry.unsupported=geometry.index.unsupported;
+}
 struct GeometryQuery {
-    DWORD size=744,version=1;std::uint64_t device12=0,resource12=0,cookie=0;
+    DWORD size=792,version=2;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t sequence=0,frame=0,object=0;Geometry geometry;
 };
-static_assert(sizeof(BufferStamp)==40&&sizeof(GeometryQuery)==744,"Native geometry observation ABI");
+static_assert(sizeof(BufferStamp)==40&&sizeof(DrawArguments)==32&&sizeof(GeometryQuery)==792,"Native geometry observation ABI");
 static_assert(sizeof(Registration)==40&&sizeof(Message)==64&&sizeof(Query)==112,"Deferred metadata ABI");
 // CPU-only submission never changes driver rendering. Receipt is called solely
 // by the actual ColorFill DDI entry. Consumption requires the observed draw owner.
@@ -26,7 +39,7 @@ public:
     State()=default;State(const State&)=delete;State& operator=(const State&)=delete;
     ~State();bool Register(void* device12);
     bool Receive(void* resource12,DWORD token);
-    void ObserveDrawOwner();bool Pending();DWORD ConsumeDraw(const Geometry* geometry=nullptr);
+    void ObserveDrawOwner();bool Pending();DWORD ConsumeDraw(const Geometry* geometry=nullptr);DWORD DiscardDraw();
 private:
     friend DWORD Register(const Registration&);
     std::uint64_t key_=0;DWORD owner_=0;

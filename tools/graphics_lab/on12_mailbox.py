@@ -24,7 +24,7 @@ def gpu(build,package,output):
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode());print(json.dumps(result),flush=True)
     if done.returncode:raise RuntimeError('Native ordered metadata GPU probe failed.')
     value=json.loads(result['stdout'])
-    if any(value.get(key)is not True for key in('passed','synthetic_only','ordered_driver_metadata','colorfill_inside_scene','current_image_unchanged','buffer_versions_verified','dynamic_discard_verified'))or value.get('rendering_enabled')is not False:
+    if any(value.get(key)is not True for key in('passed','synthetic_only','ordered_driver_metadata','colorfill_inside_scene','current_image_unchanged','buffer_versions_verified','dynamic_discard_verified','current_shader_streams_verified'))or value.get('rendering_enabled')is not False:
         raise RuntimeError('Unexpected native metadata GPU result.')
     return result
 
