@@ -105,6 +105,7 @@ bool reconstruction_reset_pending=false;
 On12Graphics::SceneExtent scene_extent_basis;
 std::uint64_t reconstruction_ready_frame=0;
 LONGLONG reconstruction_ui_tick=0;
+float reconstruction_fallback_antialiasing=0;
 std::uint64_t temporal_start_applied=0,temporal_start_reused=0;HRESULT temporal_hr=S_FALSE;
 HRESULT scene_capture_hr=S_FALSE;
 bool scene_sequence_capture=false;DWORD scene_captured_frames=0;
@@ -186,6 +187,7 @@ void Live() noexcept {
         << ",\"reconstruction_reconnect_supported\":true,\"reconstruction_device_generation\":" << reconstruction_device_generation
         << ",\"reconstruction_command_generation\":" << reconstruction_command_generation << ",\"reconstruction_accepted_sequence\":" << reconstruction_accepted_sequence
         << ",\"reconstruction_device_ready\":" << (reconstruction_device_ready?"true":"false")
+        << ",\"reconstruction_fallback_antialiasing\":" << reconstruction_fallback_antialiasing
         << ",\"reconstruction_pipes_consumed\":" << (reconstruction_pipes_consumed?"true":"false") << ",\"reconstruction_desired\":" << (reconstruction_desired?"true":"false")
         << ",\"reconstruction_ready\":" << (context&&context->ReconstructionReady()?"true":"false")
         << ",\"reconstruction_provider\":\"" << reconstruction.provider.data() << "\",\"reconstruction_submitted\":" << reconstruction.submitted
@@ -825,7 +827,7 @@ HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reus
     for(size_t n=0;n<temporal_camera.size();++n)text<<(n?",":"")<<temporal_camera[n];text<<"]";
     if(sdk){const auto stats=context->ReconstructionStats();text<<",\"sdk_applied\":true,\"sdk_submitted\":"<<stats.submitted
         <<",\"sdk_generation\":"<<reconstruction_device_generation<<",\"sdk_command_sequence\":"<<reconstruction_accepted_sequence
-        <<",\"jitter_phases\":"<<phases<<",\"warmup_frames\":"<<(scene_burst.Current(presents+1)?scene_burst.warmup:0)<<",\"sdk_provider\":\"";
+        <<",\"jitter_phases\":"<<phases<<",\"fallback_antialiasing\":"<<reconstruction_fallback_antialiasing<<",\"warmup_frames\":"<<(scene_burst.Current(presents+1)?scene_burst.warmup:0)<<",\"sdk_provider\":\"";
         for(char c:stats.provider){if(!c)break;if(c=='"'||c=='\\')text<<'\\';if(static_cast<unsigned char>(c)>=32)text<<c;}text<<"\"";}
     text<<"}\n";
     const auto bytes=text.str();const auto path=directory+L"\\on12-scene-frame-"+std::to_wstring(SceneCaptureSequence())+L"-"+std::to_wstring(presents+1)+L".private.json";
@@ -870,7 +872,9 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         const bool use_reconstruction=use_temporal&&context->ReconstructionReady()&&frame_ms>0&&frame_ms<=10000
             &&temporal.frame.jitter_phases>=On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height);
         if(use_reconstruction){reconstructed.normalized_depth=temporal.normalized_depth;reconstructed.reactive=temporal.reactive;reconstructed.geometry_motion=temporal.geometry_motion;
-            reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);}
+            reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);
+            reconstructed.fallback_antialiasing=native_aa_last_frame==presents+1?0.f:quality.antialiasing;}
+        reconstruction_fallback_antialiasing=reconstructed.fallback_antialiasing;
         HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr);
         if(use_temporal){temporal_hr=scene->Stats().temporal_result;
             if(temporal_hr==S_OK||(use_reconstruction&&scene->Stats().reconstruction_result==S_OK)){

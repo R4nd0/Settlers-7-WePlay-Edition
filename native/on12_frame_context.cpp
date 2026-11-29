@@ -171,7 +171,8 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         if(!reconstruction->geometry_motion||reconstruction->geometry_motion_frame!=reconstruction->frame.sequence
             ||!Reconstruction::BuildDepth(reconstruction->camera,reconstruction->depth_scale,reconstruction->frame.width,reconstruction->frame.height,reconstruction_depth)
             ||!std::isfinite(reconstruction->frame_ms)||reconstruction->frame_ms<=0||reconstruction->frame_ms>10000
-            ||!std::isfinite(reconstruction->pre_exposure)||reconstruction->pre_exposure<=0)return E_INVALIDARG;}
+            ||!std::isfinite(reconstruction->pre_exposure)||reconstruction->pre_exposure<=0
+            ||!std::isfinite(reconstruction->fallback_antialiasing)||reconstruction->fallback_antialiasing<0||reconstruction->fallback_antialiasing>1)return E_INVALIDARG;}
     if(temporal){
         Temporal::HistoryState gate;
         if(!gate.Prepare(temporal->frame,temporal->quality).dispatch){for(auto& pipeline:p.temporal)if(pipeline)pipeline->Abort();++p.stats.temporal_rejected;return S_FALSE;}
@@ -304,7 +305,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         metadata.jitter_x=reconstruction->frame.jitter_x;metadata.jitter_y=reconstruction->frame.jitter_y;metadata.frame_ms=reconstruction->frame_ms;metadata.pre_exposure=reconstruction->pre_exposure;
         hr=p.reconstruction->Submit(p.queue.Get(),metadata);if(FAILED(hr))return fail_sdk(hr);hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return fail_sdk(hr);
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);
-        hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get());if(FAILED(hr))return fail_sdk(hr);
+        hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get(),reconstruction->fallback_antialiasing);if(FAILED(hr))return fail_sdk(hr);
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);
         hr=f.reconstruction_list->Close();if(FAILED(hr))return fail_sdk(hr);ID3D12CommandList* composition[]{f.reconstruction_list.Get()};p.queue->ExecuteCommandLists(1,composition);f.done=++p.serial;f.signaled=false;
         hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;hr=p.Return(f);if(FAILED(hr)){p.poisoned=true;return hr;}

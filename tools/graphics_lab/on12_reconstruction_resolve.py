@@ -57,8 +57,8 @@ def gpu(build, output):
     if done.returncode: raise RuntimeError('SDK preparation/composition GPU counterexample failed.')
     report = json.loads(result['stdout'])
     if (any(report.get(k) is not v for k, v in dict(passed=True, synthetic_only=True, sdk_executed=False, game_executed=False,
-                                                  legacy_native_alpha_exact=True, fused_depth_reference_exact=True, geometry_coordinates_preserved=True).items())
-            or report.get('cases') != 6 or any(report.get(k, 0) <= 0 for k in ('known_pixels', 'current_pixels', 'partial_pixels', 'nonfinite_sdk_pixels', 'alpha_pixels'))):
+                                                  legacy_native_alpha_exact=True, fused_depth_reference_exact=True, geometry_coordinates_preserved=True,fallback_antialiasing=True,thin_current_details_preserved=True).items())
+            or report.get('cases') != 6 or any(report.get(k, 0) <= 0 for k in ('known_pixels', 'current_pixels', 'partial_pixels', 'nonfinite_sdk_pixels', 'alpha_pixels','antialiased_current_pixels'))):
         raise RuntimeError('Incomplete SDK preparation/composition evidence.')
     return result
 

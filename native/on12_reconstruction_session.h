@@ -32,7 +32,7 @@ public:
     // on the worker fence is issued unless its completion ACK was received.
     HRESULT Submit(ID3D12CommandQueue*,const SessionFrame&);
     HRESULT WaitOutput(ID3D12CommandQueue*);
-    HRESULT Compose(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* target);
+    HRESULT Compose(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing=0);
     HRESULT Shutdown();bool Ready()const;bool Matches(UINT sw,UINT sh,UINT ow,UINT oh,DXGI_FORMAT)const;
     SessionStats Stats()const;
 private:struct Impl;std::unique_ptr<Impl> impl_;

@@ -30,7 +30,7 @@ struct TemporalSceneSettings {
 struct ReconstructionSceneSettings {
     IDirect3DSurface9* normalized_depth=nullptr;IDirect3DSurface9* reactive=nullptr;IDirect3DSurface9* geometry_motion=nullptr;
     std::uint64_t geometry_motion_frame=0;Temporal::Frame frame;Temporal::CameraMatrix camera{};
-    float depth_scale=0,frame_ms=0,pre_exposure=1;
+    float depth_scale=0,frame_ms=0,pre_exposure=1,fallback_antialiasing=0;
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.

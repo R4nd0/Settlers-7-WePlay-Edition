@@ -45,6 +45,8 @@ def metadata(case, sequence):
                 raise ValueError('SDK output lacks an exclusive applied-frame identity.')
             warmup=row.get('warmup_frames',0)
             if type(warmup)is not int or not 0<=warmup<=256 or row['sdk_submitted']<=warmup:raise ValueError('SDK warmup was not completed before capture.')
+            antialiasing=row.get('fallback_antialiasing',0)
+            if type(antialiasing)not in(int,float) or not math.isfinite(antialiasing) or not 0<=antialiasing<=1:raise ValueError('Unknown SDK fallback AA state.')
         if path.name != f'on12-scene-frame-{sequence}-{row["frame"]}.private.json':
             raise ValueError('Frame filename and metadata disagree.')
         for name, length in (('render_size', 2), ('output_size', 2), ('jitter', 2), ('camera', 16), ('depth_threshold', 2)):
@@ -69,6 +71,7 @@ def metadata(case, sequence):
             if not now['taa_reused']:raise ValueError('TAA history was not reused.')
         elif (now['sdk_submitted']!=before['sdk_submitted']+1
                 or now.get('warmup_frames',0)!=before.get('warmup_frames',0)
+                or now.get('fallback_antialiasing',0)!=before.get('fallback_antialiasing',0)
                 or any(now[k]!=before[k] for k in ('sdk_provider','sdk_generation','sdk_command_sequence','jitter_phases'))):
             raise ValueError('SDK frame sequence or reconstruction context changed.')
     return case, rows

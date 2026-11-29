@@ -116,7 +116,7 @@ class Tests(unittest.TestCase):
             case=Path(temporary);self.write_case(case);result=sequence.analyze(case,1)
             self.assertEqual(result['method'],'sdk');self.assertEqual(result['sdk_provider'],'4.1.2');self.assertIsNone(result['quality_pass'])
             path=case/'on12-scene-frame-1-11.private.json'
-            for key,bad in (('sdk_applied',False),('taa_applied',True),('taa_reused',True),('sdk_provider','3.1.6'),('sdk_submitted',103),('sdk_generation',2),('sdk_command_sequence',2),('jitter_phases',8)):
+            for key,bad in (('sdk_applied',False),('taa_applied',True),('taa_reused',True),('sdk_provider','3.1.6'),('sdk_submitted',103),('sdk_generation',2),('sdk_command_sequence',2),('jitter_phases',8),('fallback_antialiasing',1),('fallback_antialiasing',2)):
                 row={**self.now,key:bad};path.write_text(json.dumps(row))
                 with self.subTest(key=key),self.assertRaises(ValueError):sequence.metadata(case,1)
 

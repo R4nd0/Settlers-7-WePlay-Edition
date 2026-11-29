@@ -26,7 +26,7 @@ Reference Reconstruct(const std::vector<unsigned char>& scene,const std::vector<
             if(bx>=1&&bx<=2&&by>=1&&by<=2){lo[c]=(std::min)(lo[c],value);hi[c]=(std::max)(hi[c],value);}}}
     for(unsigned c=0;c<4;++c)r.color[c]=(std::max)(lo[c],(std::min)(hi[c],r.color[c]));return r;
 }
-struct Counters{unsigned known=0,current=0,partial=0,nonfinite=0,alpha=0;};
+struct Counters{unsigned known=0,current=0,partial=0,nonfinite=0,alpha=0,antialiased=0;};
 void Run(ID3D12Device* device,UINT sw,UINT sh,UINT ow,UINT oh,bool bgra,bool half_output,unsigned flags,Counters& totals){
     const auto vs=Read(L"resolve-vs.bin"),prep=Read(L"prepare-ps.bin"),compose=Read(L"compose-ps.bin"),depth_vs=Read(L"depth-vs.bin"),depth_ps=Read(L"depth-ps.bin"),spatial_vs=Read(L"spatial-vs.bin"),spatial_ps=Read(L"spatial-ps.bin");
     const auto native=bgra?DXGI_FORMAT_B8G8R8A8_UNORM:DXGI_FORMAT_R8G8B8A8_UNORM;const auto final_format=half_output?DXGI_FORMAT_R16G16B16A16_FLOAT:native;
@@ -43,6 +43,10 @@ void Run(ID3D12Device* device,UINT sw,UINT sh,UINT ow,UINT oh,bool bgra,bool hal
     for(unsigned x=8;x<12;++x){reactive[3*sw+x]=.25f;expected_mask[3*sw+x]=64;}
     motion[5*sw+3][3]=0;expected_mask[5*sw+3]=255;normalized[5*sw+12]=0;coordinates[5*sw+12]=false;expected_mask[5*sw+12]=255;
     motion[8*sw+2][2]=0;coordinates[8*sw+2]=false;expected_mask[8*sw+2]=255;motion[8*sw+4][3]=.25f;expected_mask[8*sw+4]=255;
+    const bool detail_case=sw==ow&&sh==oh;
+    if(detail_case)for(UINT y=0;y<sh;++y)for(UINT x=0;x<sw;++x){const size_t i=static_cast<size_t>(y)*sw+x;
+        if(y>=sh/2||x<sw/2){reactive[i]=1;expected_mask[i]=255;const unsigned char value=y<sh/2?(x>y?255u:0u):x<sw/2?64u:x==3*sw/4?255u:0u;
+            scene[i*4]=scene[i*4+1]=scene[i*4+2]=value;}}
     std::array<std::vector<unsigned char>,5> input;input[0].resize(count*4);input[1].resize(count*16);input[2].resize(count*4);input[3]=scene;input[4].resize(static_cast<size_t>(ow)*oh*8);
     std::memcpy(input[0].data(),normalized.data(),input[0].size());std::memcpy(input[1].data(),motion.data(),input[1].size());std::memcpy(input[2].data(),reactive.data(),input[2].size());
     const unsigned short colors[]{0x3400,0x3a00,0x3c00};for(UINT y=0;y<oh;++y)for(UINT x=0;x<ow;++x){const size_t i=static_cast<size_t>(y)*ow+x;for(unsigned c=0;c<3;++c)HalfPut(input[4],i*8+c*2,colors[(x+2*y+c)%3]);HalfPut(input[4],i*8+6,0x3000);}
@@ -62,6 +66,7 @@ void Run(ID3D12Device* device,UINT sw,UINT sh,UINT ow,UINT oh,bool bgra,bool hal
     HR(passes.Prepare(gpu.list.Get(),preparation.Get(),prepare_targets,projection.parameters),"prepare native scene inputs");
     const std::array<D3D12_CPU_DESCRIPTOR_HANDLE,2> depth_targets{handles[7],handles[8]};HR(depth_pass.Record(gpu.list.Get(),preparation.Get(),depth_targets,projection.parameters),"committed depth reference");
     Barrier(gpu.list.Get(),targets[3].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);HR(passes.Compose(gpu.list.Get(),composition.Get(),handles[5],{sw,sh,ow,oh}),"compose reconstruction");
+    for(float invalid_strength:{-.1f,1.1f,(std::numeric_limits<float>::quiet_NaN)()})Need(passes.Compose(gpu.list.Get(),composition.Get(),handles[5],{sw,sh,ow,oh},invalid_strength)==E_INVALIDARG,"invalid fallback AA strength accepted");
     HR(spatial.Record(gpu.list.Get(),current.Get(),current->GetGPUDescriptorHandleForHeapStart(),handles[6],sw,sh,ow,oh,0),"legacy alpha reference");
     for(unsigned n=0;n<9;++n){Barrier(gpu.list.Get(),targets[n].Get(),n==3?D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE:D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE);readbacks[n].Copy(gpu.list.Get(),targets[n].Get(),false);}
     gpu.Execute();gpu.Drain();std::array<std::vector<unsigned char>,9> output;for(unsigned n=0;n<9;++n)output[n]=readbacks[n].Read();
@@ -79,12 +84,26 @@ void Run(ID3D12Device* device,UINT sw,UINT sh,UINT ow,UINT oh,bool bgra,bool hal
             else{const unsigned channel=bgra&&c<3?2-c:c;const int actual=output[5][i*4+channel],wanted=static_cast<int>(std::lround(expected*255));Need(std::abs(actual-wanted)<=1,"native reconstruction color/alpha mismatch");
                 if(c==3)Need(output[5][i*4+3]==output[6][i*4+3],"native alpha differs from existing spatial path");if(c<3&&finite&&reference.mask==0)Need(actual==wanted,"qualified native SDK RGB changed");}}
     }
-    Need(known>10&&current_count>10&&partial>0&&invalid==2,"resolve counterexamples did not cover all paths");totals.known+=known;totals.current+=current_count;totals.partial+=partial;totals.nonfinite+=invalid;totals.alpha+=ow*oh;spatial.Reset();
+    Need(known>10&&current_count>10&&partial>0&&invalid==2,"resolve counterexamples did not cover all paths");
+    gpu.Begin();Barrier(gpu.list.Get(),targets[3].Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);Barrier(gpu.list.Get(),targets[5].Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
+    HR(passes.Compose(gpu.list.Get(),composition.Get(),handles[5],{sw,sh,ow,oh},1),"compose current-only fallback AA");
+    Barrier(gpu.list.Get(),targets[5].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE);readbacks[5].Copy(gpu.list.Get(),targets[5].Get(),false);gpu.Execute();gpu.Drain();const auto antialiased=readbacks[5].Read();
+    unsigned changed=0;
+    for(UINT y=0;y<oh;++y)for(UINT x=0;x<ow;++x){const size_t i=static_cast<size_t>(y)*ow+x;const auto reference=Reconstruct(scene,expected_mask,sw,sh,ow,oh,x,y,bgra);bool finite=true;
+        for(unsigned c=0;c<3;++c)finite=finite&&std::isfinite(HalfAt(input[4],i*8+c*2));bool different=false;
+        for(unsigned c=0;c<4;++c){const auto at=i*(half_output?8u:4u)+c*(half_output?2u:1u);const auto bytes=half_output?2u:1u;
+            const bool same=std::memcmp(antialiased.data()+at,output[5].data()+at,bytes)==0;
+            if(c==3||(finite&&reference.mask==0))Need(same,"fallback AA changed alpha or qualified SDK output");
+            if(c<3&&!same)different=true;if(half_output)Need(std::isfinite(HalfAt(antialiased,at)),"fallback AA output nonfinite");}
+        if(different)++changed;
+        if(detail_case&&y==sh-4&&(x==2||x==3*sw/4))Need(std::memcmp(antialiased.data()+i*4,output[5].data()+i*4,4)==0,"fallback AA erased a flat patch or one-pixel feature");}
+    Need(changed>0,"fallback AA did not affect any current-only edge");totals.antialiased+=changed;
+    totals.known+=known;totals.current+=current_count;totals.partial+=partial;totals.nonfinite+=invalid;totals.alpha+=ow*oh;spatial.Reset();
 }
 }
 int wmain(int argc,wchar_t** argv){try{if(argc!=2||wcscmp(argv[1],L"--gpu"))return 2;auto device=Device();Counters counts;
     Run(device.Get(),16,16,16,16,false,false,0,counts);Run(device.Get(),16,16,24,24,true,false,Reversed,counts);
     Run(device.Get(),17,11,34,22,true,false,Infinite,counts);Run(device.Get(),32,22,48,33,false,false,Reversed|Infinite,counts);
     Run(device.Get(),16,16,24,24,false,true,0,counts);Run(device.Get(),17,11,34,22,true,true,0,counts);
-    std::printf("{\"passed\":true,\"synthetic_only\":true,\"sdk_executed\":false,\"game_executed\":false,\"checks\":%u,\"cases\":6,\"known_pixels\":%u,\"current_pixels\":%u,\"partial_pixels\":%u,\"nonfinite_sdk_pixels\":%u,\"alpha_pixels\":%u,\"legacy_native_alpha_exact\":true,\"fused_depth_reference_exact\":true,\"geometry_coordinates_preserved\":true}\n",checks,counts.known,counts.current,counts.partial,counts.nonfinite,counts.alpha);return 0;
+    std::printf("{\"passed\":true,\"synthetic_only\":true,\"sdk_executed\":false,\"game_executed\":false,\"checks\":%u,\"cases\":6,\"known_pixels\":%u,\"current_pixels\":%u,\"partial_pixels\":%u,\"nonfinite_sdk_pixels\":%u,\"alpha_pixels\":%u,\"antialiased_current_pixels\":%u,\"fallback_antialiasing\":true,\"thin_current_details_preserved\":true,\"legacy_native_alpha_exact\":true,\"fused_depth_reference_exact\":true,\"geometry_coordinates_preserved\":true}\n",checks,counts.known,counts.current,counts.partial,counts.nonfinite,counts.alpha,counts.antialiased);return 0;
 }catch(const std::exception& error){std::fprintf(stderr,"resolve GPU fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}

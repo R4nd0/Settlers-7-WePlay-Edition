@@ -9,6 +9,7 @@ Texture2D<float4> Current:register(t3);
 Texture2D<float4> Reconstructed:register(t0);
 Texture2D<float4> Current:register(t1);
 Texture2D<float> CurrentOnly:register(t2);
+SamplerState LinearClamp:register(s0);
 #endif
 cbuffer Parameters:register(b0){uint SourceWidth;uint SourceHeight;uint OutputWidth;uint OutputHeight;float A;float B;float Scale;float Clear;}
 struct Vertex{float4 position:SV_Position;float2 uv:TEXCOORD0;};
@@ -40,9 +41,28 @@ float4 SourceColor(float2 uv,out float fallback){
         if(abs(weight)>0)fallback=max(fallback,CurrentOnly.Load(int3(p,0)));}
     return clamp(color,low,high);
 }
-float4 ComposePS(Vertex v):SV_Target0{float fallback;float4 source=SourceColor(v.uv,fallback);float3 rgb=source.rgb;
-    if(fallback<1){float3 reconstructed=Reconstructed.Load(int3(int2(v.position.xy),0)).rgb;
-        if(all(isfinite(reconstructed)))rgb=fallback<=0?reconstructed:lerp(reconstructed,source.rgb,fallback);}
+float Luma(float3 color){return dot(color,float3(.299,.587,.114));}
+float3 CurrentAntialiasing(float2 uv,float3 center){
+    // The authored spatial edge policy, restricted to current-only RGB.
+    // Thin peaks/troughs and low-contrast details retain cubic reconstruction.
+    float2 inv=float2(A,B);
+    float a=Luma(Current.SampleLevel(LinearClamp,uv+float2(-1,-1)*inv,0).rgb),b=Luma(Current.SampleLevel(LinearClamp,uv+float2(1,-1)*inv,0).rgb);
+    float c=Luma(Current.SampleLevel(LinearClamp,uv+float2(-1,1)*inv,0).rgb),d=Luma(Current.SampleLevel(LinearClamp,uv+float2(1,1)*inv,0).rgb),m=Luma(center);
+    float low=min(m,min(min(a,b),min(c,d))),high=max(m,max(max(a,b),max(c,d)));
+    if(high-low<max(.03125,high*.125))return center;
+    float north=Luma(Current.SampleLevel(LinearClamp,uv+float2(0,-1)*inv,0).rgb),south=Luma(Current.SampleLevel(LinearClamp,uv+float2(0,1)*inv,0).rgb);
+    float west=Luma(Current.SampleLevel(LinearClamp,uv+float2(-1,0)*inv,0).rgb),east=Luma(Current.SampleLevel(LinearClamp,uv+float2(1,0)*inv,0).rgb),thin=max(.03125,high*.0625);
+    if((m>north+thin&&m>south+thin)||(m>west+thin&&m>east+thin)||(m+thin<north&&m+thin<south)||(m+thin<west&&m+thin<east))return center;
+    float2 direction=float2(-((a+b)-(c+d)),(a+c)-(b+d));float reduce=max((a+b+c+d)*.03125,.0078125);
+    direction=clamp(direction/(min(abs(direction.x),abs(direction.y))+reduce),-8,8)*inv;
+    float3 narrow=.5*(Current.SampleLevel(LinearClamp,uv-direction/6,0).rgb+Current.SampleLevel(LinearClamp,uv+direction/6,0).rgb);
+    float3 wide=.5*narrow+.25*(Current.SampleLevel(LinearClamp,uv-direction*.5,0).rgb+Current.SampleLevel(LinearClamp,uv+direction*.5,0).rgb);
+    float value=Luma(wide);return lerp(center,value<low||value>high?narrow:wide,Scale);
+}
+float4 ComposePS(Vertex v):SV_Target0{float fallback;float4 source=SourceColor(v.uv,fallback);float3 reconstructed=0;
+    bool valid=false;if(fallback<1){reconstructed=Reconstructed.Load(int3(int2(v.position.xy),0)).rgb;valid=all(isfinite(reconstructed));}
+    float3 current=source.rgb;if(Scale>0&&(!valid||fallback>0))current=CurrentAntialiasing(v.uv,current);
+    float3 rgb=valid?(fallback<=0?reconstructed:lerp(reconstructed,current,fallback)):current;
     return float4(rgb,source.a);
 }
 #endif
