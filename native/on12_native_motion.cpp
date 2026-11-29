@@ -78,6 +78,16 @@ struct Renderer::Impl {
     std::uint64_t reactive_output=0,reactive_colour=0;
     DWORD frame_width=0,frame_height=0;
     UINT history_trace=0;
+    void Unsupported(DWORD reasons,const On12NativeMailbox::Message& marker,const On12NativeMailbox::Geometry& geometry,
+        On12Graphics::PoseStatus status,const std::string& vertex={},const std::string& pixel={},DWORD vertex_samplers=0,DWORD pixel_samplers=0)noexcept {
+        if(!reasons)reasons=ReasonBit(UnsupportedReason::HistoryRejected);
+        for(UINT n=0;n<history_stats.unsupported_reasons.size();++n)if(reasons&(1u<<n))++history_stats.unsupported_reasons[n];
+        auto& sample=history_stats.unsupported_sample;if(sample.reasons)return;
+        sample.reasons=reasons;sample.pose_status=static_cast<DWORD>(status);sample.frame=marker.frame;sample.geometry=geometry;
+        sample.vertex_samplers=vertex_samplers;sample.pixel_samplers=pixel_samplers;
+        if(vertex.size()==64)std::memcpy(sample.vertex.data(),vertex.c_str(),65);
+        if(pixel.size()==64)std::memcpy(sample.pixel.data(),pixel.c_str(),65);
+    }
     HRESULT Upload(Device& device,const On12Graphics::PackedShaderPose& pose){
         // Only this renderer owns and writes the retained texture. Byte equality
         // allows adjacent draws to share its contents without discard/rename.
@@ -231,7 +241,9 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
     auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!work||!work->automatic||work->automatic->kind!=On12NativeMotion::AutomaticDraw)return E_INVALIDARG;
     const auto& input=*work->automatic;const auto& marker=work->packet.marker;
     Elapsed elapsed(state.history_stats.motion_ticks);
-    const auto failed=[&](HRESULT hr,WORD reason=0){state.frame_valid=false;++state.history_stats.unsupported;state.history_stats.result=SUCCEEDED(hr)&&reason?MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,reason):hr;Report(marker,state.history_stats.result,false,false);return hr;};
+    const auto failed=[&](HRESULT hr,WORD reason=0){state.frame_valid=false;++state.history_stats.unsupported;
+        state.Unsupported(ReasonBit(UnsupportedReason::HistoryRejected),marker,geometry,On12Graphics::PoseStatus::Invalid);
+        state.history_stats.result=SUCCEEDED(hr)&&reason?MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,reason):hr;Report(marker,state.history_stats.result,false,false);return hr;};
     if(state.poisoned||state.active)return failed(E_UNEXPECTED);state.owner=GetCurrentThreadId();
     try {
         const bool stream_changed=state.stream_cookie!=marker.cookie||state.stream_resource!=marker.resource12||state.output_key!=input.output12;
@@ -266,12 +278,17 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         }
         const auto current=globals.Canonical(input.current);On12Graphics::PackedShaderPose packed;
         if(!On12Graphics::PackShaderPose(current,packed))return failed(S_FALSE,29);
-        auto qualified=geometry;On12NativeMailbox::QualifyBuffers(qualified);bool supported=!qualified.unsupported&&!vertex_inputs.samplers;
+        auto qualified=geometry;On12NativeMailbox::QualifyBuffers(qualified);bool supported=!qualified.unsupported&&!vertex_inputs.samplers;DWORD unsupported_reasons=0;
+        if(qualified.unsupported)unsupported_reasons|=ReasonBit(UnsupportedReason::GeometryBuffers);
+        if(geometry.instance_mask||geometry.draw.instances!=1)unsupported_reasons|=ReasonBit(UnsupportedReason::Instancing);
+        if(vertex_inputs.samplers)unsupported_reasons|=ReasonBit(UnsupportedReason::VertexTextures);
         std::vector<unsigned char> material;const auto pixel_current=pixel_globals.Canonical(pixel_pose);On12Graphics::PackedShaderPose pixel_packed;
-        if(!On12Graphics::PackShaderPose(pixel_current,pixel_packed))supported=false;Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);
+        if(!On12Graphics::PackShaderPose(pixel_current,pixel_packed)){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelPose);}
+        Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);
         for(UINT sampler=0;sampler<16;++sampler)if(pixel_inputs.samplers&(1u<<sampler)){
             auto* texture=ps.GetSRV(sampler);On12NativeMailbox::BufferStamp stamp;if(texture)stamp=texture->MotionTextureStamp();
-            if(stamp.unsupported||!stamp.lifetime||!stamp.version)supported=false;Bytes(material,sampler);Bytes(material,stamp);Bytes(material,ps.GetSamplerID(sampler));
+            if(stamp.unsupported||!stamp.lifetime||!stamp.version){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelTextures);}
+            Bytes(material,sampler);Bytes(material,stamp);Bytes(material,ps.GetSamplerID(sampler));
         }
         On12Graphics::PreviousPose previous;
         std::uint64_t geometry_id=0,program_id=0,material_id=0;
@@ -282,12 +299,15 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             std::uint64_t object=marker.object,domain=0;
             if(!object&&input.projection==12){std::vector<unsigned char> placement;
                 if(pair->placement.Key(current,placement)){object=Identity(state.placement_ids,placement,marker.frame,state.identity_sequence);domain=1;}}
+            if(!object)unsupported_reasons|=ReasonBit(UnsupportedReason::Placement);
+            if(!geometry_id||!program_id||!material_id)unsupported_reasons|=ReasonBit(UnsupportedReason::IdentityCapacity);
             if(object&&geometry_id&&program_id&&material_id)previous=state.history.Observe({object,geometry_id,program_id,material_id,domain},current,On12Graphics::AllPoseProofs);
         }
         if(state.history_trace++<16)std::fprintf(stderr,"auto observe frame=%llu object=%llu geometry=%llu program=%llu material=%llu status=%u timer=%.9g\n",marker.frame,marker.object,geometry_id,program_id,material_id,static_cast<UINT>(previous.status),current.floats[63*4]);
         if(previous.status==On12Graphics::PoseStatus::FirstSeen)++state.history_stats.first;
         else if(previous.status==On12Graphics::PoseStatus::Previous||previous.status==On12Graphics::PoseStatus::Duplicate){if(previous.previous)++state.history_stats.previous;else ++state.history_stats.first;}
-        else {++state.history_stats.unsupported;if(previous.status==On12Graphics::PoseStatus::Conflict){++state.history_stats.conflicts;state.frame_valid=false;}}
+        else {++state.history_stats.unsupported;state.Unsupported(unsupported_reasons,marker,geometry,previous.status,vertex_key,pixel_key,vertex_inputs.samplers,pixel_inputs.samplers);
+            if(previous.status==On12Graphics::PoseStatus::Conflict){++state.history_stats.conflicts;state.frame_valid=false;}}
         auto generated=std::make_shared<Work>();generated->assets=work->assets;generated->output=work->output;
         generated->packet.marker=marker;generated->packet.output12=input.output12;generated->packet.width=input.width;generated->packet.height=input.height;
         generated->packet.jitter_x=input.jitter_x;generated->packet.jitter_y=input.jitter_y;generated->packet.expected=geometry;

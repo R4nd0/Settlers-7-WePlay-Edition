@@ -228,7 +228,20 @@ void Live() noexcept {
     const auto buffer=[&](const On12NativeMailbox::BufferStamp& value){text<<"{\"lifetime\":"<<value.lifetime<<",\"version\":"<<value.version<<",\"bytes\":"<<value.bytes
         <<",\"offset\":"<<value.offset<<",\"stride\":"<<value.stride<<",\"unsupported\":"<<value.unsupported<<'}';};
     for(UINT n=0;n<mailbox_geometry.geometry.streams&&n<16;++n){if(n)text<<',';buffer(mailbox_geometry.geometry.vertices[n]);}
-    text << "],\"index\":";buffer(mailbox_geometry.geometry.index);text << '}'
+    text << "],\"index\":";buffer(mailbox_geometry.geometry.index);text << '}';
+    text << ",\"automatic_unsupported_reasons_available\":" << (automatic_history.completed_sequence&&automatic_history.version>=4?"true":"false") << ",\"automatic_unsupported_reasons\":{";
+    const char* reason_names[]{"geometry_buffers","instancing","vertex_textures","pixel_pose","pixel_textures","placement","identity_capacity","history_rejected"};
+    static_assert(sizeof(reason_names)/sizeof(*reason_names)==static_cast<UINT>(On12NativeMotion::UnsupportedReason::Count),"Rejection reason names");
+    for(UINT n=0;n<automatic_history.unsupported_reasons.size();++n){if(n)text<<',';text<<'"'<<reason_names[n]<<"\":"<<automatic_history.unsupported_reasons[n];}
+    const auto& sample=automatic_history.unsupported_sample;const auto& geometry=sample.geometry;
+    text << "},\"automatic_unsupported_sample\":{\"reasons\":" << sample.reasons << ",\"pose_status\":" << sample.pose_status << ",\"frame\":" << sample.frame
+        << ",\"vertex\":\"" << sample.vertex.data() << "\",\"pixel\":\"" << sample.pixel.data() << "\",\"vertex_samplers\":" << sample.vertex_samplers << ",\"pixel_samplers\":" << sample.pixel_samplers
+        << ",\"streams\":" << geometry.streams << ",\"used_mask\":" << geometry.used_mask << ",\"instance_mask\":" << geometry.instance_mask << ",\"layout\":" << geometry.layout
+        << ",\"unsupported\":" << geometry.unsupported << ",\"draw\":{\"vertex_units\":" << geometry.draw.vertex_units << ",\"vertex_offset\":" << geometry.draw.vertex_offset
+        << ",\"vertices\":" << geometry.draw.vertices << ",\"index_units\":" << geometry.draw.index_units << ",\"index_offset\":" << geometry.draw.index_offset
+        << ",\"indices\":" << geometry.draw.indices << ",\"primitive\":" << geometry.draw.primitive << ",\"instances\":" << geometry.draw.instances << "},\"vertices\":[";
+    for(UINT n=0;n<geometry.streams&&n<16;++n){if(n)text<<',';buffer(geometry.vertices[n]);}
+    text << "],\"index\":";buffer(geometry.index);text << '}'
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
         << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
         << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
@@ -1020,6 +1033,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "0f636db927e3ba40d09f5d72258245b8e170fd6f2adac58adbb0cc00000b3669")
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "9ce32ac13b57a390c1010ab1ca922ecb17fdb6d21089e6d6962569356c9168a1")
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d46a69c2a3849a932154209f7b052a1172e29c81716ad3702f0d0c87eabb7abc")
+            && !Module(GetModuleHandleW(L"d3d9on12.dll"), "e1a7b49c3374f19413975d8cbe235b6b8a9587fc61519387df147e092c3eb506")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

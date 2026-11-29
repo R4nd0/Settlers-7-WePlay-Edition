@@ -34,8 +34,15 @@ struct Reactive {
     std::array<unsigned char,32> vertex_key{},pixel_key{};
 };
 static_assert(sizeof(Reactive)==176,"Native reactive submission ABI");
+enum class UnsupportedReason:UINT {GeometryBuffers,Instancing,VertexTextures,PixelPose,PixelTextures,Placement,IdentityCapacity,HistoryRejected,Count};
+constexpr DWORD ReasonBit(UnsupportedReason reason){return 1u<<static_cast<UINT>(reason);}
+struct UnsupportedSample {
+    DWORD reasons=0,pose_status=0;std::uint64_t frame=0;
+    std::array<char,65> vertex{},pixel{};DWORD vertex_samplers=0,pixel_samplers=0;
+    On12NativeMailbox::Geometry geometry;
+};
 struct HistoryStatistics {
-    DWORD size=328,version=3;std::uint64_t device12=0,resource12=0,cookie=0;
+    DWORD size=1288,version=4;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t first=0,previous=0,unsupported=0,conflicts=0,committed=0,aborted=0,ready_frame=0,fence_value=0;
     HRESULT result=S_OK;DWORD owner=0,frame_valid=0,reserved=0;
     std::array<char,65> missing_vertex{},missing_pixel{};
@@ -44,8 +51,14 @@ struct HistoryStatistics {
     // includes upload/resolve; those nested measurements must not be summed.
     std::uint64_t pose_uploads=0,pose_upload_reuses=0,pose_upload_ticks=0;
     std::uint64_t motion_ticks=0,reactive_ticks=0,resolve_ticks=0,restore_ticks=0,qpc_frequency=0;
+    // Reasons may overlap. Retain one bounded sample with logical resource
+    // lifetime/version tokens, never raw geometry contents or staging pointers.
+    std::array<std::uint64_t,static_cast<UINT>(UnsupportedReason::Count)> unsupported_reasons{};
+    UnsupportedSample unsupported_sample;
 };
-static_assert(sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==328&&offsetof(HistoryStatistics,pose_uploads)==264,"Automatic pose history ABI");
+inline bool HistoryLayout(DWORD size,DWORD version){return(size==sizeof(HistoryStatistics)&&version==4)||(size==328&&version==3)||(size==264&&version==2);}
+static_assert(sizeof(UnsupportedSample)==896&&sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==1288
+    &&offsetof(HistoryStatistics,pose_uploads)==264&&offsetof(HistoryStatistics,unsupported_reasons)==328,"Automatic pose history ABI");
 static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5456&&sizeof(Statistics)==80,"Native motion submission ABI");
 struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;std::shared_ptr<const Reactive> reactive;};
 inline bool Valid(const Packet& packet)noexcept {

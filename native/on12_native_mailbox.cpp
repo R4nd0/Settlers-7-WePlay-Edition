@@ -158,7 +158,7 @@ DWORD Queue(Reactive& input){
 bool Snapshot(Statistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=1)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
     const auto keys=query;query=channel->motion_stats;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
-bool Snapshot(HistoryStatistics& query){using namespace On12NativeMailbox;if(!((query.size==sizeof(query)&&query.version==3)||(query.size==264&&query.version==2))||query.reserved)return false;
+bool Snapshot(HistoryStatistics& query){using namespace On12NativeMailbox;if(!HistoryLayout(query.size,query.version)||query.reserved)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
     const auto keys=query;query=channel->history_stats;query.size=keys.size;query.version=keys.version;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
 void ReportHistory(const On12NativeMailbox::Message& marker,const HistoryStatistics& stats){using namespace On12NativeMailbox;
@@ -230,7 +230,7 @@ extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void* opaque){
 extern "C" DWORD WINAPI WePlayOn12MotionHistory(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMotion::HistoryStatistics value;SIZE_T bytes=0;DWORD header[2]{};
     if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)
-        ||!((header[0]==sizeof(value)&&header[1]==3)||(header[0]==264&&header[1]==2))
+        ||!On12NativeMotion::HistoryLayout(header[0],header[1])
         ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)||bytes!=header[0])return 0;
     try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)&&bytes==header[0]?1u:0u;}catch(...){return 0;}
 }

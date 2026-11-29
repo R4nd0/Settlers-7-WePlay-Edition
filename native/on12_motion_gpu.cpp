@@ -270,6 +270,8 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(auto_draw(1009,2,202,auto_d,auto_d)&&auto_draw(1009,2,202,auto_c,auto_c)&&finish_auto(1009,2,false));
     REQUIRE(auto_draw(1010,2,202,auto_c,auto_c)&&draw(0,0,color.Get())&&finish_auto(1010,2,false));
     On12NativeMotion::HistoryStatistics automatic_stats;REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==7&&automatic_stats.aborted==3&&automatic_stats.previous>=2&&automatic_stats.conflicts==1);
+    REQUIRE(automatic_stats.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::HistoryRejected)]>=2);
+    REQUIRE(automatic_stats.unsupported_sample.frame==1007&&automatic_stats.unsupported_sample.reasons==On12NativeMotion::ReasonBit(On12NativeMotion::UnsupportedReason::HistoryRejected));
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     // A new channel on the same device must acknowledge its own final marker,
     // with fresh counters rather than inheriting the previous channel report.
@@ -377,7 +379,7 @@ int wmain(int argc,wchar_t** argv){
         const auto ordered=native_motion.FinishOrdered(frame,5,published);
         if(ordered!=S_OK)std::fprintf(stderr,"ordered history frame=%u result=%08lx completed=%llu ready=%llu\n",frame,ordered,published.completed_frame,published.ready_frame);
         REQUIRE(ordered==S_OK&&published.frame_valid&&published.ready_frame==frame&&published.completed_frame==frame&&published.completed_sequence);}
-    REQUIRE(SUCCEEDED(native_motion.History(upload_after))&&upload_after.version==3&&upload_after.qpc_frequency);
+    REQUIRE(SUCCEEDED(native_motion.History(upload_after))&&upload_after.version==4&&upload_after.qpc_frequency);
     REQUIRE(upload_after.pose_upload_reuses>=upload_before.pose_upload_reuses+30&&upload_after.pose_uploads<=upload_before.pose_uploads+2);
     std::fprintf(stderr,"pose texture reuse: uploads=%llu reused=%llu upload_ms=%.3f motion_ms=%.3f reactive_ms=%.3f resolve_ms=%.3f restore_ms=%.3f\n",
         upload_after.pose_uploads,upload_after.pose_upload_reuses,upload_after.pose_upload_ticks*1000.0/upload_after.qpc_frequency,
@@ -396,6 +398,19 @@ int wmain(int argc,wchar_t** argv){
     std::fprintf(stderr,"streamed changing poses: uploads=%llu upload_ms=%.3f motion_ms=%.3f final motion matched independent reference\n",
         streaming_after.pose_uploads-streaming_before.pose_uploads,(streaming_after.pose_upload_ticks-streaming_before.pose_upload_ticks)*1000.0/streaming_after.qpc_frequency,
         (streaming_after.motion_ticks-streaming_before.motion_ticks)*1000.0/streaming_after.qpc_frequency);
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+    REQUIRE(SUCCEEDED(native_motion.Shutdown()));
+    REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),native_asset_bytes.data(),native_asset_bytes.size()*4,motion_target.Get())));
+    REQUIRE(SUCCEEDED(device->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|2)));
+    REQUIRE(auto_draw(7001,7,404,auto_a,auto_a)&&finish_auto(7001,7,true)&&zero_auto());
+    On12NativeMotion::HistoryStatistics rejected_instances;REQUIRE(SUCCEEDED(native_motion.History(rejected_instances)));
+    REQUIRE(rejected_instances.unsupported==1&&rejected_instances.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::GeometryBuffers)]==1
+        &&rejected_instances.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::Instancing)]==1);
+    REQUIRE(rejected_instances.unsupported_sample.frame==7001&&rejected_instances.unsupported_sample.geometry.draw.instances==2
+        &&rejected_instances.unsupported_sample.vertex[0]&&rejected_instances.unsupported_sample.pixel[0]);
+    REQUIRE(SUCCEEDED(device->SetStreamSourceFreq(0,1)));
+    REQUIRE(auto_draw(7002,7,404,auto_a,auto_a)&&finish_auto(7002,7,true)&&zero_auto());
+#endif
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
@@ -404,6 +419,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"ordered_history_publication\":true,");
     std::printf("\"pose_upload_reuse_verified\":true,");
     std::printf("\"streamed_pose_updates_verified\":true,");
+    std::printf("\"unsupported_reasons_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
 #endif
