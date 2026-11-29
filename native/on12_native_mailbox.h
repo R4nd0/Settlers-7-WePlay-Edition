@@ -28,7 +28,9 @@ inline void QualifyBuffers(Geometry& geometry)noexcept {
         const auto& buffer=geometry.vertices[slot];
         if(slot>=geometry.streams||buffer.unsupported||!buffer.lifetime||!buffer.version||!buffer.bytes||!buffer.stride){geometry.unsupported=1;return;}
     }
-    geometry.unsupported=geometry.index.unsupported;
+    // DrawPrimitive does not read an index buffer, even if one is still bound.
+    // Its absence cannot invalidate the retained vertex streams/topology.
+    geometry.unsupported=geometry.draw.indices?geometry.index.unsupported:0;
 }
 struct GeometryQuery {
     DWORD size=792,version=2;std::uint64_t device12=0,resource12=0,cookie=0;

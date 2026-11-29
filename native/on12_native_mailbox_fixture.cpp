@@ -32,6 +32,13 @@ int main(){
     selected.used_mask=0x10000;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.used_mask=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
     selected.used_mask=1;selected.streams=17;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.streams=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
     selected.streams=7;QualifyBuffers(selected);
+    auto nonindexed=selected;nonindexed.draw.indices=0;nonindexed.index={};QualifyBuffers(nonindexed);
+    REQUIRE(!nonindexed.unsupported&&On12NativeMotion::SameGeometry(nonindexed,nonindexed));
+    auto unused_index=nonindexed;unused_index.index={999,99,1024,0,2,0,0};QualifyBuffers(unused_index);
+    REQUIRE(!unused_index.unsupported&&On12NativeMotion::SameGeometry(nonindexed,unused_index));
+    nonindexed.vertices[0].version=0;QualifyBuffers(nonindexed);REQUIRE(nonindexed.unsupported);
+    auto indexed=selected;indexed.draw.indices=3;indexed.index={};QualifyBuffers(indexed);REQUIRE(indexed.unsupported);
+    indexed.index.unsupported=0;QualifyBuffers(indexed);REQUIRE(!indexed.unsupported);
     On12NativeMotion::Packet packet;packet.output12=1;packet.width=64;packet.height=64;packet.proofs=On12Graphics::AllPoseProofs;packet.expected=selected;
     REQUIRE(On12NativeMotion::Valid(packet)&&On12NativeMotion::SameGeometry(selected,selected));
     auto changed=selected;++changed.vertices[0].version;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
