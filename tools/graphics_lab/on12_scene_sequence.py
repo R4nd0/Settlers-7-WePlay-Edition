@@ -28,12 +28,21 @@ def metadata(case, sequence):
     rows = []
     for path in paths:
         row = json.loads(recover._read(path, 8192)[0])
-        if (row.get('format') != 's7-on12-scene-frame-v1' or row.get('sequence') != sequence
+        if (row.get('format') not in ('s7-on12-scene-frame-v1','s7-on12-scene-frame-v2') or row.get('sequence') != sequence
                 or type(row.get('frame')) is not int or row['frame'] <= 0
                 or type(row.get('epoch')) is not int or row['epoch'] <= 0
                 or type(row.get('previous_frame')) is not int or row['previous_frame'] < 0
-                or row.get('taa_applied') is not True or type(row.get('taa_reused')) is not bool):
-            raise ValueError('Invalid scene frame or unapplied TAA.')
+                or type(row.get('taa_applied')) is not bool or type(row.get('taa_reused')) is not bool):
+            raise ValueError('Invalid scene frame or reconstruction metadata.')
+        if row['format']=='s7-on12-scene-frame-v1':
+            if row['taa_applied'] is not True:raise ValueError('TAA was not applied.')
+        else:
+            provider=row.get('sdk_provider')
+            if (row.get('sdk_applied') is not True or row['taa_applied'] or row['taa_reused']
+                    or not isinstance(provider,str) or not 1<=len(provider)<=63 or any(ord(c)<32 or ord(c)>126 for c in provider)
+                    or any(type(row.get(k)) is not int or row[k]<=0 for k in ('sdk_submitted','sdk_generation','sdk_command_sequence','jitter_phases'))
+                    or not 8<=row['jitter_phases']<=256):
+                raise ValueError('SDK output lacks an exclusive applied-frame identity.')
         if path.name != f'on12-scene-frame-{sequence}-{row["frame"]}.private.json':
             raise ValueError('Frame filename and metadata disagree.')
         for name, length in (('render_size', 2), ('output_size', 2), ('jitter', 2), ('camera', 16), ('depth_threshold', 2)):
@@ -51,9 +60,14 @@ def metadata(case, sequence):
         rows.append(row)
     rows.sort(key=lambda row: row['frame'])
     for before, now in zip(rows, rows[1:]):
-        if (now['frame'] != before['frame'] + 1 or now['previous_frame'] != before['frame'] or not now['taa_reused']
-                or any(now[k] != before[k] for k in ('epoch', 'render_size', 'output_size', 'depth_threshold'))):
+        if (now['frame'] != before['frame'] + 1 or now['previous_frame'] != before['frame']
+                or any(now[k] != before[k] for k in ('format','epoch', 'render_size', 'output_size', 'depth_threshold'))):
             raise ValueError('Scene continuity or history reuse was not demonstrated.')
+        if now['format']=='s7-on12-scene-frame-v1':
+            if not now['taa_reused']:raise ValueError('TAA history was not reused.')
+        elif (now['sdk_submitted']!=before['sdk_submitted']+1
+                or any(now[k]!=before[k] for k in ('sdk_provider','sdk_generation','sdk_command_sequence','jitter_phases'))):
+            raise ValueError('SDK frame sequence or reconstruction context changed.')
     return case, rows
 
 
@@ -148,10 +162,12 @@ def analyze(case, sequence):
         current = {kind: plane(case, now, kind) for kind in KINDS}
         results.append(compare(before, now, previous, current)); previous = current
     return dict(format='s7-on12-scene-sequence-analysis-v1', sequence=sequence, frames=[r['frame'] for r in rows],
+                method='sdk' if rows[0]['format']=='s7-on12-scene-frame-v2' else 'taa',sdk_provider=rows[0].get('sdk_provider'),
                 pairs=results, cpu_only_analysis=True, performance_measured=False, quality_pass=None,
                 limitations=['Displayed RGB is sampled at render-pixel centres; native UI is excluded.',
                              'Reprojection uses motion, actual jitter and all contributing previous-depth taps.',
                              'Lower temporal change can also reflect blur; edge energy is descriptive, not ground truth.',
+                             'SDK dispatch continuity does not establish how much history the vendor model used.',
                              'This short capture does not prove ghosting absence or performance.'])
 
 

@@ -798,14 +798,19 @@ HRESULT CaptureSceneImage(IDirect3DSurface9* surface,const wchar_t* label){
     return output.value!=INVALID_HANDLE_VALUE&&WriteFile(output.value,&header,sizeof(header),&bytes,nullptr)&&bytes==sizeof(header)
         &&WriteFile(output.value,pixels.data(),static_cast<DWORD>(pixels.size()),&bytes,nullptr)&&bytes==pixels.size()?S_OK:E_FAIL;
 }
-HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reused,const std::array<float,2>& jitter,const On12Graphics::Temporal::Parameters& quality){
+HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reused,bool sdk,unsigned phases,const std::array<float,2>& jitter,const On12Graphics::Temporal::Parameters& quality){
     std::ostringstream text;text.imbue(std::locale::classic());text<<std::setprecision(9)
-        <<"{\"format\":\"s7-on12-scene-frame-v1\",\"sequence\":"<<automatic_sequence<<",\"frame\":"<<presents+1
+        <<"{\"format\":\"s7-on12-scene-frame-v"<<(sdk?2:1)<<"\",\"sequence\":"<<automatic_sequence<<",\"frame\":"<<presents+1
         <<",\"epoch\":"<<automatic_epoch<<",\"previous_frame\":"<<previous_frame<<",\"render_size\":["<<render_width<<","<<render_height
         <<"],\"output_size\":["<<output_width<<","<<output_height<<"],\"jitter\":["<<jitter[0]<<","<<jitter[1]
         <<"],\"taa_applied\":"<<(applied?"true":"false")<<",\"taa_reused\":"<<(reused?"true":"false")
         <<",\"depth_scale\":"<<temporal_depth_scale<<",\"depth_threshold\":["<<quality.depth_relative<<","<<quality.depth_absolute<<"],\"camera\":[";
-    for(size_t n=0;n<temporal_camera.size();++n)text<<(n?",":"")<<temporal_camera[n];text<<"]}\n";
+    for(size_t n=0;n<temporal_camera.size();++n)text<<(n?",":"")<<temporal_camera[n];text<<"]";
+    if(sdk){const auto stats=context->ReconstructionStats();text<<",\"sdk_applied\":true,\"sdk_submitted\":"<<stats.submitted
+        <<",\"sdk_generation\":"<<reconstruction_device_generation<<",\"sdk_command_sequence\":"<<reconstruction_accepted_sequence
+        <<",\"jitter_phases\":"<<phases<<",\"sdk_provider\":\"";
+        for(char c:stats.provider){if(!c)break;if(c=='"'||c=='\\')text<<'\\';if(static_cast<unsigned char>(c)>=32)text<<c;}text<<"\"";}
+    text<<"}\n";
     const auto bytes=text.str();const auto path=directory+L"\\on12-scene-frame-"+std::to_wstring(automatic_sequence)+L"-"+std::to_wstring(presents+1)+L".private.json";
     if(!Parents(path.c_str()))return E_ACCESSDENIED;MotionAssetFile output;DWORD written=0;
     output.value=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
@@ -849,13 +854,15 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
             else {++temporal_skipped;temporal_previous_frame=0;}}
         if(SUCCEEDED(hr)&&capture){ComPtr<IDirect3DSurface9> output;scene_capture_hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output);
             if(SUCCEEDED(scene_capture_hr))scene_capture_hr=CaptureSceneImage(output.Get(),L"on12-scene-output");
-            if(use_temporal&&temporal_hr==S_OK&&scene_source){ComPtr<IDirect3DSurface9> reference;
+            const bool sdk_applied=use_reconstruction&&scene->Stats().reconstruction_result==S_OK;
+            if(use_temporal&&(temporal_hr==S_OK||sdk_applied)&&scene_source){ComPtr<IDirect3DSurface9> reference;
                 auto result=context->NativeDevice()->CreateRenderTarget(output_width,output_height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&reference,nullptr);
                 if(SUCCEEDED(result))result=context->Render(scene_source.Get(),reference.Get(),quality);
+                if(result==S_FALSE){result=context->WaitForIdle(5000);if(SUCCEEDED(result))result=context->Render(scene_source.Get(),reference.Get(),quality);}
                 if(result==S_OK)result=CaptureSceneImage(reference.Get(),L"on12-scene-spatial-reference");
                 if(SUCCEEDED(scene_capture_hr)&&result!=S_OK)scene_capture_hr=result;}
             if(scene_sequence_capture&&scene_capture_hr==S_OK){scene_capture_hr=CaptureSceneImage(automatic_depth.Get(),L"on12-scene-depth");
-                if(scene_capture_hr==S_OK)scene_capture_hr=CaptureSceneMetadata(previous_frame,use_temporal&&temporal_hr==S_OK,context->Stats().temporal_reused>previous_reuses,projection_jitter->Jitter(),temporal.quality);
+                if(scene_capture_hr==S_OK)scene_capture_hr=CaptureSceneMetadata(previous_frame,use_temporal&&temporal_hr==S_OK,context->Stats().temporal_reused>previous_reuses,sdk_applied,temporal.frame.jitter_phases,projection_jitter->Jitter(),temporal.quality);
                 if(scene_capture_hr==S_OK)++scene_captured_frames;}}
         if(FAILED(hr)){last_result=hr;failure=405;}return hr;});
     // Outside SceneAccess's internal scope so wrapped getters retain the

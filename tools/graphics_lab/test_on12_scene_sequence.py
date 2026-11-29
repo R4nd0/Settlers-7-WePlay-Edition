@@ -105,6 +105,26 @@ class Tests(unittest.TestCase):
             path.unlink()
             with self.assertRaises(ValueError): sequence.metadata(case, 1)
 
+    def sdk_rows(self):
+        extra=dict(format='s7-on12-scene-frame-v2',taa_applied=False,taa_reused=False,sdk_applied=True,
+                   sdk_provider='4.1.2',sdk_generation=1,sdk_command_sequence=1,jitter_phases=18)
+        self.before.update(extra,sdk_submitted=100);self.now.update(extra,sdk_submitted=101)
+
+    def test_sdk_capture_keeps_applied_method_and_context_identity(self):
+        self.sdk_rows()
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT/'work') as temporary:
+            case=Path(temporary);self.write_case(case);result=sequence.analyze(case,1)
+            self.assertEqual(result['method'],'sdk');self.assertEqual(result['sdk_provider'],'4.1.2');self.assertIsNone(result['quality_pass'])
+            path=case/'on12-scene-frame-1-11.private.json'
+            for key,bad in (('sdk_applied',False),('taa_applied',True),('taa_reused',True),('sdk_provider','3.1.6'),('sdk_submitted',103),('sdk_generation',2),('sdk_command_sequence',2),('jitter_phases',8)):
+                row={**self.now,key:bad};path.write_text(json.dumps(row))
+                with self.subTest(key=key),self.assertRaises(ValueError):sequence.metadata(case,1)
+
+    def test_mixed_taa_and_sdk_capture_is_rejected(self):
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT/'work') as temporary:
+            case=Path(temporary);before=dict(self.before);self.sdk_rows();self.before=before;self.write_case(case)
+            with self.assertRaises(ValueError):sequence.metadata(case,1)
+
 
 if __name__ == '__main__':
     unittest.main()
