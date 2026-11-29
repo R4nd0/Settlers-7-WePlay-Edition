@@ -76,5 +76,16 @@ class Tests(unittest.TestCase):
         payload=(self.case/'on12-auto-motion.private.command').read_bytes();self.assertEqual(struct.unpack_from('<4I',payload),(88,4,1,4));self.assertEqual(struct.unpack_from('<2I',payload,80),(3,0))
         automatic.request(self.case,2,self.asset,4,roles,jitter=True,taa=True)
 
+    def test_continuous_start_and_explicit_stop(self):
+        roles=self.case/'roles.private.bin';roles.write_bytes(on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]))
+        self.live.update(reactive_supported=True,projection_jitter_hr=0,taa_supported=True);self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,0,roles,jitter=True,taa=True,continuous=True)
+        self.live['continuous_taa_supported']=True;self.save_live();automatic.request(self.case,1,self.asset,0,roles,jitter=True,taa=True,continuous=True)
+        command=self.case/'on12-auto-motion.private.command';raw=command.read_bytes();self.assertEqual(struct.unpack_from('<4I',raw),(88,5,1,0));self.assertEqual(struct.unpack_from('<2I',raw,80),(7,0))
+        self.live['automatic_sequence']=1;self.save_live();automatic.stop(self.case,2)
+        self.assertEqual(command.read_bytes(),struct.pack('<4I32s32s2I',88,5,2,0,bytes(32),bytes(32),0,0))
+        with self.assertRaises(ValueError):automatic.stop(self.case,2)
+        with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,4,roles,jitter=True,taa=True,continuous=True)
+
 
 if __name__=='__main__':unittest.main()

@@ -52,8 +52,10 @@ public:
         records_.clear();records_.reserve(command.frames*128);for(auto& item:shaders_)item={};shader_count_=0;
         sequence_=command.sequence;requested_=command.frames;captured_=0;frame_=0;in_frame_=false;frame_records_=0;InvalidateSource();foreign_.store(false);enabled_.store(true,std::memory_order_release);return true;
     }
-    void Begin(std::uint64_t frame){if(!Own()||!Active())return;frame_=frame;frame_records_=0;in_frame_=true;}
-    bool End(){if(!Own()||!Active()||!in_frame_)return false;in_frame_=false;++captured_;if(!Active())enabled_.store(false,std::memory_order_release);return true;}
+    bool Track(bool enabled){if(!Own())return false;tracking_=enabled;InvalidateSource();if(enabled){foreign_.store(false);enabled_.store(true,std::memory_order_release);}
+        else if(!Active())enabled_.store(false,std::memory_order_release);return true;}
+    void Begin(std::uint64_t frame){if(!Own()||!Enabled())return;frame_=frame;frame_records_=0;in_frame_=Active();if(tracking_)InvalidateSource();}
+    bool End(){if(!Own()||!Active()||!in_frame_)return false;in_frame_=false;++captured_;if(!Active()&&!tracking_)enabled_.store(false,std::memory_order_release);return true;}
     bool Enabled()const{return enabled_.load(std::memory_order_acquire);}
     bool Active()const{return requested_&&captured_<requested_;}
     bool CanObserve()const{return Active()&&in_frame_&&frame_records_<128&&!foreign_.load(std::memory_order_acquire);}
@@ -88,14 +90,14 @@ public:
         records_.push_back(record);++frame_records_;return true;
     }
     MotionPoseHeader Header()const{MotionPoseHeader h;h.sequence=sequence_;h.records=static_cast<DWORD>(records_.size());h.frames=captured_;h.requested=requested_;return h;}
-    void Stop(){if(!Own())return;enabled_.store(false,std::memory_order_release);requested_=0;in_frame_=false;for(auto& item:shaders_)item={};shader_count_=0;}
+    void Stop(){if(!Own())return;enabled_.store(false,std::memory_order_release);requested_=0;in_frame_=tracking_=false;InvalidateSource();for(auto& item:shaders_)item={};shader_count_=0;}
 private:
     struct Shader{Microsoft::WRL::ComPtr<IDirect3DVertexShader9> shader;bool skin=false;};
     static std::uint64_t Hash(const void* pointer,size_t bytes){const auto* p=static_cast<const unsigned char*>(pointer);std::uint64_t value=14695981039346656037ull;
         for(size_t i=0;i<bytes;++i)value=(value^p[i])*1099511628211ull;return value;}
     bool Own()const{return owner_&&owner_==GetCurrentThreadId();}
     DWORD owner_=0,sequence_=0,requested_=0,captured_=0;UINT frame_records_=0,first_=0,count_=0,bone_first_=0,bone_count_=0,shader_count_=0;
-    std::uint64_t frame_=0;std::uintptr_t source_=0,caller_=0,bone_source_=0,bone_caller_=0;bool in_frame_=false;
+    std::uint64_t frame_=0;std::uintptr_t source_=0,caller_=0,bone_source_=0,bone_caller_=0;bool in_frame_=false,tracking_=false;
     std::atomic_bool foreign_{false},enabled_{false};
     std::uint64_t world_upload_serial_=0;
     std::vector<MotionPoseRecord> records_;std::array<Shader,64> shaders_{};

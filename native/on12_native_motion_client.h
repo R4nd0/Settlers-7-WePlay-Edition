@@ -75,7 +75,13 @@ public:
         reactive_output_=output;reactive_colour_=colour;
         hr=bridge_->UnwrapUnderlyingResource(output,queue12_.Get(),IID_PPV_ARGS(&reactive_output12_));if(FAILED(hr))return hr;reactive_checked_=true;
         hr=bridge_->ReturnUnderlyingResource(output,0,nullptr,nullptr);if(FAILED(hr))return hr;reactive_checked_=false;
-        hr=bridge_->UnwrapUnderlyingResource(colour,queue12_.Get(),IID_PPV_ARGS(&reactive_colour12_));if(FAILED(hr))return hr;colour_checked_=true;
+        return BindReactiveColour(colour);
+    }
+    HRESULT BindReactiveColour(IDirect3DSurface9* colour){
+        if(!Own()||!bridge_||!reactive_output_||!colour||colour_checked_)return E_UNEXPECTED;D3DSURFACE_DESC desc{};auto hr=colour->GetDesc(&desc);if(FAILED(hr))return hr;
+        if(desc.Width!=width_||desc.Height!=height_||desc.MultiSampleType!=D3DMULTISAMPLE_NONE||(desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8))return E_INVALIDARG;
+        Microsoft::WRL::ComPtr<ID3D12Resource> resource;hr=bridge_->UnwrapUnderlyingResource(colour,queue12_.Get(),IID_PPV_ARGS(&resource));if(FAILED(hr))return hr;
+        reactive_colour_=colour;reactive_colour12_=resource;colour_checked_=true;
         hr=bridge_->ReturnUnderlyingResource(colour,0,nullptr,nullptr);if(FAILED(hr))return hr;colour_checked_=false;return S_OK;
     }
     HRESULT ReactiveDraw(std::uint64_t frame,std::uint64_t epoch,const std::array<unsigned char,32>& vertex,const std::array<unsigned char,32>& pixel,bool explicit_source=false){
@@ -90,6 +96,21 @@ public:
     HRESULT History(On12NativeMotion::HistoryStatistics& output){
         if(!Own())return RPC_E_WRONG_THREAD;if(!history_)return E_NOINTERFACE;output={};output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
         return history_(&output)==1?S_OK:E_FAIL;
+    }
+    // Flush the ordered D3D9 command stream through resource interop. This
+    // publishes CPU completion without a texture readback or GPU event wait.
+    // GPU resource dependencies are still transferred by Unwrap/Return.
+    HRESULT FinishOrdered(std::uint64_t frame,std::uint64_t epoch,On12NativeMotion::HistoryStatistics& output){
+        if(!Own()||checked_out_||!bridge_||!output12_)return E_UNEXPECTED;
+        auto hr=Finish(frame,epoch);if(FAILED(hr))return hr;
+        Microsoft::WRL::ComPtr<ID3D12Resource> current;
+        hr=bridge_->UnwrapUnderlyingResource(output_.Get(),queue12_.Get(),IID_PPV_ARGS(&current));if(FAILED(hr))return hr;checked_out_=true;
+        hr=bridge_->ReturnUnderlyingResource(output_.Get(),0,nullptr,nullptr);if(FAILED(hr))return hr;checked_out_=false;
+        if(current.Get()!=output12_.Get())return E_UNEXPECTED;
+        hr=History(output);if(FAILED(hr))return hr;
+        if(output.completed_sequence>finished_sequence_)return E_UNEXPECTED;
+        return output.completed_sequence==finished_sequence_&&output.completed_frame==finished_frame_
+            &&(!output.frame_valid||output.ready_frame==finished_frame_)?S_OK:S_FALSE;
     }
     // Bounded diagnostic readback only. A GPU query can complete while the
     // driver's other CPU thread has not yet published the history report.

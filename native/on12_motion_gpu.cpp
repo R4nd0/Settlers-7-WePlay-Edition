@@ -346,6 +346,10 @@ int wmain(int argc,wchar_t** argv){
     }
     REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE)));
     std::fprintf(stderr,"native reactive: cases=%u pixels=%u original colour identical; wrong shader/frame/colour resource rejected\n",reactive_cases,reactive_pixels);
+    REQUIRE(SUCCEEDED(native_motion.BindReactiveColour(reactive_other.Get())));
+    REQUIRE(auto_draw(3100,3,202,auto_a,auto_a)&&coverage_draw(3100,D3DCMP_ALWAYS,1,true,3)&&finish_auto(3100,3,true));
+    std::vector<float> rebound_mask;REQUIRE(Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,rebound_mask));UINT rebound_pixels=0;
+    for(const auto value:rebound_mask){REQUIRE(value==0||value==1);if(value==1)++rebound_pixels;}REQUIRE(rebound_pixels>200);
 #endif
     // No application object token: retain the native rendered placement,
     // including geometry lifetime/content and the exact material/program.
@@ -366,11 +370,18 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(auto_draw(4012,4,0,surface_a,surface_a)&&auto_draw(4012,4,0,surface_b,surface_b)&&finish_auto(4012,4,false));
     REQUIRE(SUCCEEDED(native_motion.History(placements_after))&&placements_after.conflicts==placements_before.conflicts+1);
     REQUIRE(auto_draw(4013,4,0,surface_b,surface_b)&&finish_auto(4013,4,true)&&zero_auto());
+    // Sustained publication without per-frame texture readback, event polling
+    // or sleeps. Exact final-marker acknowledgement is required every frame.
+    for(UINT frame=5001;frame<=5032;++frame){REQUIRE(auto_draw(frame,5,0,surface_a,surface_a));On12NativeMotion::HistoryStatistics published;
+        const auto ordered=native_motion.FinishOrdered(frame,5,published);
+        if(ordered!=S_OK)std::fprintf(stderr,"ordered history frame=%u result=%08lx completed=%llu ready=%llu\n",frame,ordered,published.completed_frame,published.ready_frame);
+        REQUIRE(ordered==S_OK&&published.frame_valid&&published.ready_frame==frame&&published.completed_frame==frame&&published.completed_sequence);}
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
     std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,\"automatic_history_verified\":true,");
     std::printf("\"native_surface_history_verified\":true,");
+    std::printf("\"ordered_history_publication\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
 #endif

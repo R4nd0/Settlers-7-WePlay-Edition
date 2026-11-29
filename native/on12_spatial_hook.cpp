@@ -80,6 +80,10 @@ On12NativeMailbox::GeometryQuery mailbox_geometry;bool mailbox_geometry_observed
 On12Graphics::NativeMotionClient* automatic_motion=nullptr;
 IDirect3DTexture9* automatic_texture=nullptr;IDirect3DSurface9* automatic_surface=nullptr;
 DWORD automatic_sequence=0,automatic_remaining=0;bool automatic_queued=false;HRESULT automatic_hr=E_NOINTERFACE;
+bool automatic_continuous=false,automatic_resume_pending=false,automatic_continuous_desired=false;
+std::uint64_t automatic_epoch=0,automatic_ordered_frames=0,automatic_unpublished_frames=0,automatic_pixel_readbacks=0;
+std::uint64_t frame_submitted_start=0,frame_applied_start=0,frame_restored_start=0,frame_rejected_start=0,frame_failures_start=0,frame_dropped_start=0;
+bool AutomaticActive(){return automatic_remaining||automatic_continuous;}
 HRESULT automatic_submission_hr=S_OK;
 On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
 On12Graphics::ProjectionJitterStats automatic_projection_stats;
@@ -114,6 +118,14 @@ bool (*validate_output)(IDirect3DDevice9*, IDirect3DSurface9*) = nullptr;
 bool output_validated = false;
 #endif
 struct Scope {bool previous=internal;Scope(){internal=true;}~Scope(){internal=previous;}};
+
+bool NativeFrameBalanced(){
+    if(!automatic_continuous_desired)return automatic_stats.applied==automatic_stats.restored&&automatic_stats.applied==automatic_submitted+reactive_submitted&&!automatic_stats.rejected&&!automatic_stats.failures&&!automatic_delivery.dropped;
+    const auto submitted=automatic_submitted+reactive_submitted;
+    return submitted>=frame_submitted_start&&automatic_stats.applied>=frame_applied_start&&automatic_stats.restored>=frame_restored_start
+        &&automatic_stats.applied-frame_applied_start==submitted-frame_submitted_start&&automatic_stats.restored-frame_restored_start==submitted-frame_submitted_start
+        &&automatic_stats.rejected==frame_rejected_start&&automatic_stats.failures==frame_failures_start&&automatic_delivery.dropped==frame_dropped_start;
+}
 
 bool Patch(const Slot& s, bool forward) {
     DWORD previous = 0, unused = 0;
@@ -173,6 +185,11 @@ void Live() noexcept {
         << ",\"reactive_submitted\":" << reactive_submitted << ",\"reactive_pixels\":" << reactive_pixels << ",\"reactive_bad_pixels\":" << reactive_bad_pixels
         << ",\"reactive_ready_frame\":" << reactive_ready_frame << ",\"reactive_qualified\":false"
         << ",\"automatic_sequence\":" << automatic_sequence << ",\"automatic_remaining\":" << automatic_remaining << ",\"automatic_hr\":" << static_cast<long>(automatic_hr)
+        << ",\"automatic_continuous\":" << (automatic_continuous?"true":"false") << ",\"automatic_epoch\":" << automatic_epoch
+        << ",\"automatic_ordered_frames\":" << automatic_ordered_frames << ",\"automatic_unpublished_frames\":" << automatic_unpublished_frames
+        << ",\"automatic_pixel_readbacks\":" << automatic_pixel_readbacks
+        << ",\"diagnostic_pixels_observed\":" << (!automatic_continuous_desired&&automatic_pixel_readbacks?"true":"false")
+        << ",\"continuous_taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
         << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
         << ",\"automatic_motion_capture_frame\":" << automatic_motion_capture_frame
@@ -305,6 +322,7 @@ void NativeMailboxCommand()noexcept {
 HRESULT ReleaseAutomatic(){
     if(reactive_probe)reactive_probe->Stop();
     if(automatic_motion){const auto hr=automatic_motion->Shutdown();if(FAILED(hr))return hr;}
+    if(motion_pose)motion_pose->Track(false);automatic_continuous=false;
     automatic_depth.Reset();temporal_static_surface.Reset();temporal_static_texture.Reset();temporal_requested=temporal_frame_active=false;
     temporal_camera_frame=temporal_previous_frame=0;temporal_camera_valid=false;
     if(reactive_surface){reactive_surface->Release();reactive_surface=nullptr;}if(reactive_texture){reactive_texture->Release();reactive_texture=nullptr;}
@@ -330,9 +348,15 @@ void AutomaticCommand()noexcept {
         if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
         if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=48&&size.QuadPart!=80&&size.QuadPart!=88)
             ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read
-            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&(command.version==3||command.version==4)))
-            ||(command.version<4?command.flags>1:command.flags!=3)||command.reserved||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
+            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&(command.version>=3&&command.version<=5)))
+            ||command.reserved||!command.sequence)return;
+        const bool sustained=command.version==5;
+        if(sustained?(command.frames!=0||(command.flags!=0&&command.flags!=7)):(command.frames<2||command.frames>4||(command.version<4?command.flags>1:command.flags!=3)))return;
+        const bool resume=automatic_resume_pending&&sustained&&command.flags==7&&command.sequence==automatic_sequence;
+        if(command.sequence<=automatic_sequence&&!resume)return;automatic_resume_pending=false;
         automatic_sequence=command.sequence;automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return;
+        automatic_continuous_desired=sustained&&command.flags==7;
+        if(sustained&&!command.flags){projection_jitter_remaining=0;automatic_hr=projection_jitter?projection_jitter->Stop():S_OK;return;}
         if(command.flags&&(!projection_jitter||!projection_jitter->Ready()||native_jitter_remaining)){automatic_hr=E_UNEXPECTED;return;}
         if(command.flags&2){automatic_hr=PrepareGameTemporal();if(FAILED(automatic_hr))return;
             automatic_hr=context->NativeDevice()->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_R32F,D3DPOOL_DEFAULT,&temporal_static_texture,nullptr);
@@ -367,21 +391,23 @@ void AutomaticCommand()noexcept {
         automatic_hr=automatic_motion->Initialize(context->NativeDevice(),GetModuleHandleW(L"d3d9on12.dll"),raw.data(),raw.size(),surface.Get());
         if(FAILED(automatic_hr))return;automatic_texture=texture.Detach();automatic_surface=surface.Detach();
         On12Graphics::MotionPoseCommand capture;capture.version=2;capture.sequence=command.sequence;capture.frames=command.frames;
-        if(!motion_pose||!motion_pose->Arm(capture)){automatic_hr=E_INVALIDARG;return;}
+        if(sustained&&motion_pose)motion_pose->Stop();
+        if(!motion_pose||(sustained?!motion_pose->Track(true):!motion_pose->Arm(capture))){automatic_hr=E_INVALIDARG;return;}
         motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
         if(!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
-        automatic_remaining=command.frames;
+        automatic_remaining=command.frames;automatic_continuous=sustained;++automatic_epoch;
         if(command.flags&1)projection_jitter_remaining=command.frames;
         if(!reactive_probe)reactive_probe=new On12Graphics::ReactiveProbe;
-        if(!reactive_probe->Arm(command.sequence,command.frames)){automatic_hr=E_INVALIDARG;automatic_remaining=0;return;}
+        if(!sustained&&!reactive_probe->Arm(command.sequence,command.frames)){automatic_hr=E_INVALIDARG;automatic_remaining=0;return;}
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
         automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
         automatic_motion_capture_frame=0;
         automatic_delivery={};
         automatic_submission_hr=S_OK;
+        automatic_ordered_frames=automatic_unpublished_frames=automatic_pixel_readbacks=0;
         automatic_projection_stats={};
         reactive_submitted=reactive_pixels=reactive_bad_pixels=reactive_ready_frame=0;reactive_hr=reactive_enabled?S_OK:S_FALSE;
-    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
+    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;automatic_continuous=false;}
 }
 void MotionPoseCommand() noexcept {
     if(!motion_pose||stopped||failure)return;
@@ -523,7 +549,7 @@ void ReactiveProbeEnd()noexcept {
 void ReactiveEnd()noexcept {
     reactive_ready_frame=reactive_pixels=reactive_bad_pixels=0;if(!reactive_enabled||!reactive_initialized||!reactive_texture)return;
     try {
-        On12Graphics::R32DepthCapture capture;reactive_hr=On12Graphics::ReadR32Depth(context->NativeDevice(),reactive_texture,capture);
+        ++automatic_pixel_readbacks;On12Graphics::R32DepthCapture capture;reactive_hr=On12Graphics::ReadR32Depth(context->NativeDevice(),reactive_texture,capture);
         if(FAILED(reactive_hr))return;
         for(const auto value:capture.pixels){if(!std::isfinite(value)||(value!=0&&value!=1))++reactive_bad_pixels;else if(value==1)++reactive_pixels;}
         struct Header {DWORD size=32,version=1,width=0,height=0;std::uint64_t frame=0;DWORD sequence=0,reserved=0;};static_assert(sizeof(Header)==32,"Reactive capture ABI");
@@ -540,13 +566,26 @@ void ReactiveEnd()noexcept {
 }
 void AutomaticEnd()noexcept {
     if(!automatic_motion||!automatic_queued||!automatic_surface)return;automatic_queued=false;
-    try {automatic_hr=automatic_motion->Finish(presents+1,automatic_sequence);
+    try {
+        if(automatic_continuous_desired){automatic_hr=automatic_motion->FinishOrdered(presents+1,automatic_epoch,automatic_history);
+            if(FAILED(automatic_hr)){automatic_continuous=false;return;}
+            if(automatic_hr!=S_OK){++automatic_unpublished_frames;reactive_ready_frame=0;return;}
+            ++automatic_ordered_frames;++automatic_finished_frames;
+            const auto delivery=automatic_motion->Delivery(automatic_delivery),stats=automatic_motion->Snapshot(automatic_stats);
+            if(FAILED(delivery)||FAILED(stats)){automatic_hr=FAILED(delivery)?delivery:stats;automatic_continuous=false;return;}
+            reactive_ready_frame=0;
+            if(reactive_selection.Selected()&&automatic_history.frame_valid&&automatic_history.ready_frame==presents+1
+                &&NativeFrameBalanced()
+                &&automatic_delivery.queued==automatic_delivery.consumed)reactive_ready_frame=presents+1;
+            return;}
+        automatic_hr=automatic_motion->Finish(presents+1,automatic_epoch);
         if(SUCCEEDED(automatic_hr))automatic_hr=automatic_motion->WaitHistory(automatic_history);
         const auto delivered=automatic_motion->Delivery(automatic_delivery),native=automatic_motion->Snapshot(automatic_stats);
         if(SUCCEEDED(automatic_hr)&&FAILED(delivered))automatic_hr=delivered;
         if(SUCCEEDED(automatic_hr)&&FAILED(native))automatic_hr=native;
         if(FAILED(automatic_hr)){automatic_remaining=0;return;}
         ++automatic_finished_frames;
+        ++automatic_pixel_readbacks;
         ComPtr<IDirect3DSurface9> copy;auto* raw=context->NativeDevice();
         HRESULT read=raw->CreateOffscreenPlainSurface(render_width,render_height,D3DFMT_A32B32G32R32F,D3DPOOL_SYSTEMMEM,&copy,nullptr);
         if(SUCCEEDED(read))read=raw->GetRenderTargetData(automatic_surface,copy.Get());
@@ -574,7 +613,7 @@ void AutomaticEnd()noexcept {
         const auto stats=automatic_motion->Snapshot(automatic_stats),history=automatic_motion->History(automatic_history);
         if(FAILED(stats))automatic_hr=stats;if(FAILED(history))automatic_hr=history;
         ReactiveEnd();
-    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
+    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;automatic_continuous=false;}
 }
 HRESULT NativeUi(){
     ReactiveProbeEnd();
@@ -591,12 +630,14 @@ HRESULT NativeBegin(){
     native_frame_ended=false;
     mailbox_frame_markers=0;
     automatic_queued=false;
-    temporal_frame_active=temporal_requested&&automatic_remaining;temporal_camera_frame=0;temporal_camera_valid=false;
-    if(reactive_enabled&&automatic_remaining){reactive_selection.Begin(presents+1);reactive_ready_frame=0;
+    frame_submitted_start=automatic_submitted+reactive_submitted;frame_applied_start=automatic_stats.applied;frame_restored_start=automatic_stats.restored;
+    frame_rejected_start=automatic_stats.rejected;frame_failures_start=automatic_stats.failures;frame_dropped_start=automatic_delivery.dropped;
+    temporal_frame_active=temporal_requested&&AutomaticActive();temporal_camera_frame=0;temporal_camera_valid=false;
+    if(reactive_enabled&&AutomaticActive()){reactive_selection.Begin(presents+1);reactive_ready_frame=0;
         if(reactive_surface){reactive_hr=context->NativeDevice()->ColorFill(reactive_surface,nullptr,0);if(FAILED(reactive_hr))reactive_selection.Invalidate();}}
     if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
-    if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
+    if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,automatic_continuous||projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
     native_jitter_hr=native_temporal->Scope().Begin(presents+1,render_width,render_height,native_jitter_remaining!=0);return native_jitter_hr;
 }
@@ -629,7 +670,7 @@ HRESULT STDMETHODCALLTYPE ScenePixel(IDirect3DDevice9* d,IDirect3DPixelShader9* 
 HRESULT STDMETHODCALLTYPE SceneSetConstants(IDirect3DDevice9* d,UINT first,const float* values,UINT count){
     const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     if(SceneOwn(d)&&projection_jitter)return SceneAccess([&]{const auto hr=projection_jitter->SetConstants(first,values,count,scene->Suspended());
-        if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Active()&&!scene->Suspended())motion_pose->Upload(first,values,count,caller);return hr;});
+        if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&!scene->Suspended())motion_pose->Upload(first,values,count,caller);return hr;});
     if(d==admitted&&!internal&&projection_jitter&&GetCurrentThreadId()!=owner)projection_jitter->ForeignMutation();
     if(d==admitted&&!internal&&motion_pose&&GetCurrentThreadId()!=owner)motion_pose->ForeignUpdate();
     return SceneOriginal<On12Graphics::ProjectionJitter::Set>(94)(d,first,values,count);
@@ -644,15 +685,14 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
     const auto reject=[&]{++temporal_skipped;temporal_hr=S_FALSE;return false;};
     if(!automatic_depth||!temporal_static_surface||!reactive_surface||!automatic_surface||!temporal_camera_valid||temporal_camera_frame!=frame
         ||FAILED(automatic_hr)||FAILED(reactive_hr)||automatic_history.ready_frame!=frame||!automatic_history.frame_valid||reactive_ready_frame!=frame
-        ||automatic_stats.applied!=automatic_stats.restored||automatic_stats.applied!=automatic_submitted+reactive_submitted||automatic_stats.rejected||automatic_stats.failures
-        ||automatic_bad_pixels||reactive_bad_pixels||automatic_delivery.dropped||automatic_delivery.queued!=automatic_delivery.consumed
+        ||!NativeFrameBalanced()||(!automatic_continuous_desired&&(automatic_bad_pixels||reactive_bad_pixels))||automatic_delivery.queued!=automatic_delivery.consumed
         ||automatic_projection_stats.verified_frame!=frame||!(automatic_projection_stats.verified_banks&1)||automatic_projection_stats.readback_result!=S_OK
         ||automatic_projection_stats.applied!=automatic_projection_stats.restored)return reject();
     const auto jitter=projection_jitter->Jitter();const bool consecutive=temporal_previous_frame+1==frame;
     if(!On12Graphics::Temporal::BuildCamera(temporal_camera,consecutive?temporal_previous_camera:temporal_camera,temporal_depth_scale,
         render_width,render_height,jitter[0],jitter[1],0,input.camera))return reject();
     input.normalized_depth=automatic_depth.Get();input.static_confidence=temporal_static_surface.Get();input.reactive=reactive_surface;input.geometry_motion=automatic_surface;
-    input.geometry_motion_frame=frame;input.frame.sequence=frame;input.frame.projection_epoch=automatic_sequence;input.frame.width=render_width;input.frame.height=render_height;
+    input.geometry_motion_frame=frame;input.frame.sequence=frame;input.frame.projection_epoch=automatic_epoch;input.frame.width=render_width;input.frame.height=render_height;
     // Unknown geometry explicitly has zero confidence. No camera-static motion
     // is manufactured for it; temporal history is rejected at those pixels.
     input.frame.proofs=On12Graphics::Temporal::AllProofs;input.frame.enabled=true;input.frame.camera_cut=!consecutive;
@@ -665,7 +705,7 @@ HRESULT CaptureSceneColour(IDirect3DSurface9* surface,const wchar_t* label){
     if(!surface)return E_POINTER;auto* native=context->NativeDevice();D3DSURFACE_DESC desc{};auto hr=surface->GetDesc(&desc);if(FAILED(hr))return hr;
     if((desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||!desc.Width||!desc.Height||desc.Width>4096||desc.Height>4096)return E_INVALIDARG;
     ComPtr<IDirect3DSurface9> copy;hr=native->CreateOffscreenPlainSurface(desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr);if(FAILED(hr))return hr;
-    hr=native->GetRenderTargetData(surface,copy.Get());if(FAILED(hr))return hr;D3DLOCKED_RECT lock{};hr=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);if(FAILED(hr))return hr;
+    ++automatic_pixel_readbacks;hr=native->GetRenderTargetData(surface,copy.Get());if(FAILED(hr))return hr;D3DLOCKED_RECT lock{};hr=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);if(FAILED(hr))return hr;
     std::vector<unsigned char> pixels;try{pixels.resize(static_cast<size_t>(desc.Width)*desc.Height*4);}catch(...){copy->UnlockRect();return E_OUTOFMEMORY;}
     if(!lock.pBits||lock.Pitch<static_cast<INT>(desc.Width*4)){copy->UnlockRect();return E_UNEXPECTED;}
     for(UINT y=0;y<desc.Height;++y)std::memcpy(pixels.data()+static_cast<size_t>(y)*desc.Width*4,static_cast<const unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch,desc.Width*4);
@@ -698,7 +738,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(FAILED(NativeUi())){failure=408;return D3DERR_DEVICELOST;}
         ++ui_draw_calls;auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;
         On12Graphics::TemporalSceneSettings temporal;const bool use_temporal=GameTemporalInput(temporal);
-        const bool capture=automatic_finished_frames&&automatic_history.completed_frame==presents+1&&!automatic_remaining;
+        const bool capture=!automatic_continuous_desired&&automatic_finished_frames&&automatic_history.completed_frame==presents+1&&!automatic_remaining;
         ComPtr<IDirect3DSurface9> scene_source;if(capture)context->NativeDevice()->GetRenderTarget(0,&scene_source);
         HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr);
         if(use_temporal){temporal_hr=scene->Stats().temporal_result;
@@ -717,7 +757,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     if(SUCCEEDED(result))TemporalInputCapture(d,true);return result;
 }
 void NativeMailboxBeforeDraw(IDirect3DDevice9* d)noexcept {
-    if(automatic_remaining||!mailbox_remaining||!native_mailbox||!native_mailbox->Ready()||!motion_pose||!motion_pose->Enabled()||!motion_pose->CanObserve()
+    if(AutomaticActive()||!mailbox_remaining||!native_mailbox||!native_mailbox->Ready()||!motion_pose||!motion_pose->Enabled()||!motion_pose->CanObserve()
         ||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry()||mailbox_frame_markers>=128)return;
     Guard guard;Scope scope;
     try{auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC description{};ComPtr<IDirect3DVertexShader9> vertex;
@@ -731,22 +771,23 @@ void ReactiveProbeObserve(IDirect3DDevice9* d)noexcept {
     Guard guard;Scope scope;reactive_probe->Observe(d,context->NativeDevice(),boundary->Geometry(),boundary->ProjectionRegister());
 }
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
-    if(!automatic_remaining||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
+    if(!AutomaticActive()||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
     Guard guard;Scope scope;
     try {auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};
         if(FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&desc))||desc.Format!=D3DFMT_R32F||desc.Width!=render_width||desc.Height!=render_height)return;
         On12Graphics::ShaderPose pose;
-        if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){automatic_hr=E_FAIL;automatic_remaining=0;return;}
+        if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         std::uint64_t object=0;ComPtr<IDirect3DVertexShader9> shader;
         // Object classification needs the application's CTAB metadata; the
         // physical runtime shader may retain only executable instructions.
-        if(motion_pose&&motion_pose->Active()&&doodad_lifetimes&&SUCCEEDED(d->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())){
+        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&SUCCEEDED(d->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())){
             ++automatic_skinned_draws;
             if(motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
         }
         if(object)++automatic_object_tags;
         const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
-        automatic_hr=automatic_motion->Current(presents+1,automatic_sequence,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1]);
+        if(automatic_continuous&&automatic_depth&&automatic_depth.Get()!=target.Get()&&temporal_camera_frame==0){++automatic_epoch;temporal_previous_frame=0;}
+        automatic_hr=automatic_motion->Current(presents+1,automatic_epoch,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1]);
         if(FAILED(automatic_hr))automatic_submission_hr=automatic_hr;
         if(SUCCEEDED(automatic_hr)){automatic_queued=true;++automatic_submitted;
             if(temporal_frame_active&&boundary->ProjectionRegister()==12){On12Graphics::Temporal::CameraMatrix camera;std::memcpy(camera.data(),pose.floats.data()+48,sizeof(camera));
@@ -756,11 +797,11 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
                 else if(automatic_depth.Get()!=target.Get()||std::memcmp(temporal_camera.data(),camera.data(),sizeof(camera))||temporal_depth_scale!=scale)temporal_camera_valid=false;}
             if(reactive_enabled&&boundary->ProjectionRegister()==12){On12Graphics::ReactiveSelection::Camera camera;
                 std::memcpy(camera.data(),pose.floats.data()+12*4,sizeof(camera));reactive_selection.Depth(camera);}
-        }else automatic_remaining=0;
-    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
+        }else {automatic_remaining=0;automatic_continuous=false;}
+    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;automatic_continuous=false;}
 }
 void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
-    if(!reactive_enabled||!automatic_remaining||!automatic_motion||!reactive_probe||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
+    if(!reactive_enabled||!AutomaticActive()||!automatic_motion||!reactive_probe||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
     Guard guard;Scope scope;
     try {
         auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};D3DVIEWPORT9 viewport{};
@@ -777,14 +818,16 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         const bool candidate=reactive_selection.Observe(draw);
         if(reactive_selection.Selected()&&!reactive_initialized){
             reactive_hr=automatic_motion->InitializeReactive(reactive_surface,target.Get());
-            if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_remaining=0;return;}
+            if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;return;}
             reactive_colour=target.Get();reactive_initialized=true;
         }
-        if(reactive_selection.Selected()&&reactive_colour!=target.Get()&&draw.role==On12Graphics::ReactiveSources::MainColourAnchor){reactive_selection.Invalidate();return;}
+        if(reactive_selection.Selected()&&reactive_colour!=target.Get()&&draw.role==On12Graphics::ReactiveSources::MainColourAnchor){
+            if(!automatic_continuous){reactive_selection.Invalidate();return;}
+            reactive_hr=automatic_motion->BindReactiveColour(target.Get());if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_continuous=false;return;}reactive_colour=target.Get();temporal_previous_frame=0;}
         if(!candidate||!reactive_initialized)return;
-        reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_sequence,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water);
-        if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;}
-    }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;}
+        reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_epoch,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water);
+        if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
+    }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
 }
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
@@ -914,7 +957,8 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         ++resets;
     }
     const HRESULT result=original_reset(d,parameters);
-    if(SUCCEEDED(result)&&SceneOwn(d))SceneAccess([&]{if(projection_jitter)projection_jitter->Resume();scene->ResetSucceeded();boundary->Refresh(d);failure=0;last_result=S_OK;return S_OK;});
+    if(SUCCEEDED(result)&&SceneOwn(d))SceneAccess([&]{if(projection_jitter)projection_jitter->Resume();scene->ResetSucceeded();boundary->Refresh(d);
+        automatic_resume_pending=automatic_continuous_desired;failure=0;last_result=S_OK;return S_OK;});
     return result;
 }
 bool Stop() {
@@ -924,6 +968,7 @@ bool Stop() {
     if (FAILED(context->Drain(5000))) { failure = 501; Live(); return false; }
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
+    automatic_continuous_desired=automatic_resume_pending=false;
     automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr)){failure=509;Live();return false;}
     if(motion_pose)motion_pose->Stop();
     if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr)){failure=508;Live();return false;}}mailbox_remaining=0;
