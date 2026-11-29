@@ -10,17 +10,19 @@ struct Configuration {
     DWORD size=56,version=1;std::uint64_t device12=0,resource12=0,cookie=0,assets=0,asset_bytes=0;DWORD flags=0,reserved=0;
 };
 struct Packet {
-    DWORD size=5584,version=2;On12NativeMailbox::Message marker;
+    DWORD size=5744,version=3;On12NativeMailbox::Message marker;
     std::uint64_t output12=0;DWORD width=0,height=0,proofs=0,flags=0;
     float jitter_x=0,jitter_y=0,confidence=0,reserved2=0;
     On12NativeMailbox::Geometry expected;On12Graphics::PackedShaderPose previous{};
 };
-struct LegacyPacket {
-    DWORD size=5456,version=1;On12NativeMailbox::Message marker;
+template<size_t Bytes> struct LegacyPacketBytes {
+    DWORD size=112+Bytes+sizeof(On12Graphics::PackedShaderPose),version=Bytes==736?1:2;On12NativeMailbox::Message marker;
     std::uint64_t output12=0;DWORD width=0,height=0,proofs=0,flags=0;
     float jitter_x=0,jitter_y=0,confidence=0,reserved2=0;
-    std::array<unsigned char,736> expected{};On12Graphics::PackedShaderPose previous{};
+    std::array<unsigned char,Bytes> expected{};On12Graphics::PackedShaderPose previous{};
 };
+using LegacyPacket=LegacyPacketBytes<736>;
+using LegacyPacketV2=LegacyPacketBytes<864>;
 struct Statistics {
     DWORD size=80,version=1;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t applied=0,restored=0,rejected=0,failures=0,last_frame=0;HRESULT result=S_OK;DWORD owner=0;
@@ -48,7 +50,7 @@ struct UnsupportedSample {
     On12NativeMailbox::Geometry geometry;
 };
 struct HistoryStatistics {
-    DWORD size=1416,version=5;std::uint64_t device12=0,resource12=0,cookie=0;
+    DWORD size=1608,version=6;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t first=0,previous=0,unsupported=0,conflicts=0,committed=0,aborted=0,ready_frame=0,fence_value=0;
     HRESULT result=S_OK;DWORD owner=0,frame_valid=0,reserved=0;
     std::array<char,65> missing_vertex{},missing_pixel{};
@@ -61,15 +63,16 @@ struct HistoryStatistics {
     // lifetime/version tokens, never raw geometry contents or staging pointers.
     std::array<std::uint64_t,static_cast<UINT>(UnsupportedReason::Count)> unsupported_reasons{};
     UnsupportedSample unsupported_sample;
+    std::uint64_t instance_capture_attempts=0,instance_capture_bytes=0,instance_capture_ticks=0,instance_cache_hits=0;
 };
-inline bool HistoryLayout(DWORD size,DWORD version){return(size==sizeof(HistoryStatistics)&&version==5)||(size==1288&&version==4)||(size==328&&version==3)||(size==264&&version==2);}
-static_assert(sizeof(UnsupportedSample)==1024&&sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==1416
+inline bool HistoryLayout(DWORD size,DWORD version){return(size==sizeof(HistoryStatistics)&&version==6)||(size==1416&&version==5)||(size==1288&&version==4)||(size==328&&version==3)||(size==264&&version==2);}
+static_assert(sizeof(UnsupportedSample)==1184&&sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==1608
     &&offsetof(HistoryStatistics,pose_uploads)==264&&offsetof(HistoryStatistics,unsupported_reasons)==328,"Automatic pose history ABI");
-static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5584&&sizeof(LegacyPacket)==5456&&sizeof(Statistics)==80
+static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5744&&sizeof(LegacyPacket)==5456&&sizeof(LegacyPacketV2)==5584&&sizeof(Statistics)==80
     &&offsetof(Packet,expected)==112&&offsetof(LegacyPacket,expected)==112,"Native motion submission ABI");
 struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;std::shared_ptr<const Reactive> reactive;};
 inline bool Valid(const Packet& packet)noexcept {
-    if(packet.size!=sizeof(packet)||packet.version!=2||packet.flags>1||packet.reserved2!=0||!packet.output12
+    if(packet.size!=sizeof(packet)||packet.version!=3||packet.flags>1||packet.reserved2!=0||!packet.output12
         ||!packet.width||packet.width>16384||!packet.height||packet.height>16384
         ||(packet.flags==0?packet.proofs!=On12Graphics::AllPoseProofs:(packet.proofs!=0||packet.confidence!=0))
         ||!std::isfinite(packet.jitter_x)||!std::isfinite(packet.jitter_y)||std::fabs(packet.jitter_x)>.5f||std::fabs(packet.jitter_y)>.5f
@@ -80,17 +83,17 @@ inline bool Valid(const Packet& packet)noexcept {
     for(size_t n=1088;n<1152;n+=4)if((packet.previous[n]!=0&&packet.previous[n]!=1)||packet.previous[n+1]!=0||packet.previous[n+2]!=0||packet.previous[n+3]!=0)return false;
     return true;
 }
-inline bool Expand(const LegacyPacket& legacy,Packet& current)noexcept {
-    if(legacy.size!=sizeof(legacy)||legacy.version!=1)return false;current={};
-    std::memcpy(&current,&legacy,offsetof(Packet,expected));current.size=sizeof(current);current.version=2;
+template<size_t Bytes> inline bool Expand(const LegacyPacketBytes<Bytes>& legacy,Packet& current)noexcept {
+    if(legacy.size!=sizeof(legacy)||legacy.version!=(Bytes==736?1u:2u))return false;current={};
+    std::memcpy(&current,&legacy,offsetof(Packet,expected));current.size=sizeof(current);current.version=3;
     std::memcpy(&current.expected,legacy.expected.data(),legacy.expected.size());current.previous=legacy.previous;
     // Old packets cannot prove instance step rates or input bounds.
-    if(!current.flags&&(current.expected.instance_mask||current.expected.draw.instances!=1))return false;
+    if(Bytes==736&&!current.flags&&(current.expected.instance_mask||current.expected.draw.instances!=1))return false;
     return Valid(current);
 }
-inline bool Contract(const Packet& current,LegacyPacket& legacy)noexcept {
-    if(!Valid(current)||current.expected.instance_mask||current.expected.draw.instances!=1)return false;legacy={};
-    std::memcpy(&legacy,&current,offsetof(Packet,expected));legacy.size=sizeof(legacy);legacy.version=1;
+template<size_t Bytes> inline bool Contract(const Packet& current,LegacyPacketBytes<Bytes>& legacy)noexcept {
+    if(!Valid(current)||(Bytes==736&&(current.expected.instance_mask||current.expected.draw.instances!=1)))return false;legacy={};
+    std::memcpy(&legacy,&current,offsetof(Packet,expected));legacy.size=sizeof(legacy);legacy.version=Bytes==736?1:2;
     std::memcpy(legacy.expected.data(),&current.expected,legacy.expected.size());legacy.previous=current.previous;return true;
 }
 inline bool SameGeometry(const On12NativeMailbox::Geometry& before,const On12NativeMailbox::Geometry& now)noexcept {
@@ -100,7 +103,11 @@ inline bool SameGeometry(const On12NativeMailbox::Geometry& before,const On12Nat
     const auto same=[](const On12NativeMailbox::BufferStamp& a,const On12NativeMailbox::BufferStamp& b){return !a.unsupported&&!b.unsupported
         &&a.lifetime==b.lifetime&&a.version==b.version&&a.bytes==b.bytes&&a.offset==b.offset&&a.stride==b.stride;};
     for(DWORD n=0;n<16;++n)if(now.used_mask&(1u<<n)){
-        if(!same(before.vertices[n],now.vertices[n])||before.instance_step_rates[n]!=now.instance_step_rates[n])return false;
+        const auto& a=before.vertices[n];const auto& b=now.vertices[n];
+        const bool content=(now.instance_mask&(1u<<n))&&before.instance_contents[n]&&now.instance_contents[n];
+        if(content){if(before.instance_contents[n]!=now.instance_contents[n]||a.unsupported||!a.version||a.lifetime!=b.lifetime||a.bytes!=b.bytes||a.stride!=b.stride)return false;}
+        else if(!same(a,b))return false;
+        if(before.instance_step_rates[n]!=now.instance_step_rates[n])return false;
         if((now.instance_mask&(1u<<n))&&before.stream_element_bytes[n]!=now.stream_element_bytes[n])return false;
     }
     return !now.draw.indices||same(before.index,now.index);

@@ -232,6 +232,9 @@ void Live() noexcept {
     for(UINT n=0;n<16;++n){if(n)text<<',';text<<mailbox_geometry.geometry.instance_step_rates[n];}
     text << "],\"stream_element_bytes\":[";for(UINT n=0;n<16;++n){if(n)text<<',';text<<mailbox_geometry.geometry.stream_element_bytes[n];}text << "]}";
     text << ",\"automatic_instance_layout_available\":" << (automatic_history.completed_sequence&&automatic_history.version>=5?"true":"false");
+    text << ",\"automatic_instance_content_available\":" << (automatic_history.completed_sequence&&automatic_history.version>=6?"true":"false")
+        << ",\"automatic_instance_capture_attempts\":" << automatic_history.instance_capture_attempts << ",\"automatic_instance_capture_bytes\":" << automatic_history.instance_capture_bytes
+        << ",\"automatic_instance_capture_ticks\":" << automatic_history.instance_capture_ticks << ",\"automatic_instance_cache_hits\":" << automatic_history.instance_cache_hits;
     text << ",\"automatic_unsupported_reasons_available\":" << (automatic_history.completed_sequence&&automatic_history.version>=4?"true":"false") << ",\"automatic_unsupported_reasons\":{";
     const char* reason_names[]{"geometry_buffers","instancing","vertex_textures","pixel_pose","pixel_textures","placement","identity_capacity","history_rejected"};
     static_assert(sizeof(reason_names)/sizeof(*reason_names)==static_cast<UINT>(On12NativeMotion::UnsupportedReason::Count),"Rejection reason names");
@@ -246,7 +249,8 @@ void Live() noexcept {
     for(UINT n=0;n<geometry.streams&&n<16;++n){if(n)text<<',';buffer(geometry.vertices[n]);}
     text << "],\"index\":";buffer(geometry.index);text << ",\"instance_step_rates\":[";
     for(UINT n=0;n<16;++n){if(n)text<<',';text<<geometry.instance_step_rates[n];}
-    text << "],\"stream_element_bytes\":[";for(UINT n=0;n<16;++n){if(n)text<<',';text<<geometry.stream_element_bytes[n];}text << "]}"
+    text << "],\"stream_element_bytes\":[";for(UINT n=0;n<16;++n){if(n)text<<',';text<<geometry.stream_element_bytes[n];}text << "],\"instance_contents\":[";
+    for(UINT n=0;n<16;++n){if(n)text<<',';text<<geometry.instance_contents[n];}text << "]}"
         << ",\"motion_pose_captured\":" << (motion_pose?motion_pose->Captured():0) << ",\"motion_pose_requested\":" << (motion_pose?motion_pose->Requested():0)
         << ",\"doodad_lifetime_ready\":" << (doodad_lifetimes&&doodad_lifetimes->Healthy()?"true":"false")
         << ",\"doodad_constructions\":" << (doodad_lifetimes?doodad_lifetimes->Constructions():0)
@@ -1040,6 +1044,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d46a69c2a3849a932154209f7b052a1172e29c81716ad3702f0d0c87eabb7abc")
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "e1a7b49c3374f19413975d8cbe235b6b8a9587fc61519387df147e092c3eb506")
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "0a9c86933860618b8c0a9f349ff007b1dd47476148a5e1ec59b23f43917a16e0")
+            && !Module(GetModuleHandleW(L"d3d9on12.dll"), "812585ba584bde4bdb1b5a527e4bfd2f83852daac6ed52534e2f436a417a1cc8")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

@@ -23,7 +23,9 @@ struct BufferStamp {std::uint64_t lifetime=0,version=0,bytes=0;DWORD offset=0,st
 struct DrawArguments {DWORD vertex_units=0;std::int32_t vertex_offset=0;DWORD vertices=0,index_units=0;std::int32_t index_offset=0;DWORD indices=0,primitive=0,instances=1;};
 std::uint64_t NextLayoutIdentity()noexcept;
 struct Geometry {DWORD streams=0,unsupported=1,used_mask=0,instance_mask=0;std::uint64_t layout=0;DrawArguments draw;BufferStamp index;BufferStamp vertices[16];
-    std::array<DWORD,16> instance_step_rates{},stream_element_bytes{};};
+    std::array<DWORD,16> instance_step_rates{},stream_element_bytes{};
+    std::array<std::uint64_t,16> instance_contents{};
+    std::uint64_t instance_capture_attempts=0,instance_capture_bytes=0,instance_capture_ticks=0,instance_cache_hits=0;};
 inline bool InstanceLayoutReady(const Geometry& geometry)noexcept {
     if(!geometry.draw.instances||(geometry.instance_mask&~geometry.used_mask))return false;
     for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n)){
@@ -46,12 +48,12 @@ inline void QualifyBuffers(Geometry& geometry)noexcept {
     geometry.unsupported=geometry.draw.indices?geometry.index.unsupported:0;
 }
 struct GeometryQuery {
-    DWORD size=920,version=3;std::uint64_t device12=0,resource12=0,cookie=0;
+    DWORD size=1080,version=4;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t sequence=0,frame=0,object=0;Geometry geometry;
 };
-inline bool GeometryLayout(DWORD size,DWORD version){return(size==sizeof(GeometryQuery)&&version==3)||(size==792&&version==2);}
-static_assert(sizeof(BufferStamp)==40&&sizeof(DrawArguments)==32&&sizeof(Geometry)==864
-    &&offsetof(Geometry,instance_step_rates)==736&&sizeof(GeometryQuery)==920,"Native geometry observation ABI");
+inline bool GeometryLayout(DWORD size,DWORD version){return(size==sizeof(GeometryQuery)&&version==4)||(size==920&&version==3)||(size==792&&version==2);}
+static_assert(sizeof(BufferStamp)==40&&sizeof(DrawArguments)==32&&sizeof(Geometry)==1024
+    &&offsetof(Geometry,instance_step_rates)==736&&offsetof(Geometry,instance_contents)==864&&sizeof(GeometryQuery)==1080,"Native geometry observation ABI");
 static_assert(sizeof(Registration)==40&&sizeof(Message)==64&&sizeof(Query)==112,"Deferred metadata ABI");
 // CPU-only submission never changes driver rendering. Receipt is called solely
 // by the actual ColorFill DDI entry. Draw consumption requires its observed

@@ -105,7 +105,7 @@ int wmain(int argc,wchar_t** argv){
     On12Graphics::NativeMotionClient native_motion;On12NativeMailbox::Geometry native_geometry;On12Graphics::PackedShaderPose native_previous{};
     const auto native_asset_bytes=Program(L"motion-native-assets.bin");REQUIRE(!native_asset_bytes.empty());
     REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),native_asset_bytes.data(),native_asset_bytes.size()*4,motion_target.Get())));
-    bool native_probe=false,native_geometry_ready=false,native_legacy_drawn=false;float native_confidence=0;UINT native_frames=0;
+    bool native_probe=false,native_geometry_ready=false,native_legacy_drawn=false,native_legacy_v2_drawn=false;float native_confidence=0;UINT native_frames=0;
 #endif
     auto draw=[&](UINT vs,UINT ps,IDirect3DSurface9* target,bool mrt=false,int alpha=-1){
 #ifdef S7_NATIVE_DRIVER_MOTION_GPU
@@ -119,9 +119,9 @@ int wmain(int argc,wchar_t** argv){
             ||FAILED(device->SetVertexShader(vertex[vs].Get()))||FAILED(device->SetPixelShader(pixel[ps].Get()))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
 #ifdef S7_NATIVE_DRIVER_MOTION_GPU
         HRESULT queued=S_OK;if(!native_probe&&vs==0&&ps==0){queued=native_motion.Probe(1);native_probe=true;}
-        if(mrt){const bool legacy=!native_legacy_drawn&&native_confidence>0;
+        if(mrt){const DWORD legacy=native_confidence>0?(!native_legacy_drawn?1:!native_legacy_v2_drawn?2:0):0;
             queued=native_motion.Draw(++native_frames+1,1,native_geometry,native_previous,On12Graphics::AllPoseProofs,.25f,-.375f,native_confidence,legacy);
-            if(SUCCEEDED(queued)&&legacy)native_legacy_drawn=true;}
+            if(SUCCEEDED(queued)&&legacy==1)native_legacy_drawn=true;if(SUCCEEDED(queued)&&legacy==2)native_legacy_v2_drawn=true;}
         const auto hr=SUCCEEDED(queued)?
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
             device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1)
@@ -218,7 +218,7 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(Read(device.Get(),motion_target.Get(),D3DFMT_A32B32G32R32F,rejected));for(const auto& sample:rejected)for(const auto value:sample)REQUIRE(value==0);expected_rejected=2;
 #endif
     On12NativeMotion::Statistics native_stats;REQUIRE(SUCCEEDED(native_motion.Snapshot(native_stats))&&native_stats.applied==144&&native_stats.restored==144&&native_stats.rejected==expected_rejected&&!native_stats.failures);
-    REQUIRE(native_legacy_drawn);
+    REQUIRE(native_legacy_drawn&&native_legacy_v2_drawn);
     const auto pose_bank=[&](float translation,float bone,float wind){Bank bank{};Identity(bank,12);Identity(bank,68);bank[14][2]=.3f;bank[71][0]=translation;
         Bones(bank,bone,wind);bank[43]={.08f,0,0,0};bank[63]={wind,0,0,0};return bank;};
     const auto upload_bank=[&](const Bank& logical){auto physical=logical;for(UINT c=0;c<4;++c){physical[12+c][0]+=2*jx/64*physical[12+c][3];physical[12+c][1]-=2*jy/64*physical[12+c][3];}
@@ -382,7 +382,7 @@ int wmain(int argc,wchar_t** argv){
         const auto ordered=native_motion.FinishOrdered(frame,5,published);
         if(ordered!=S_OK)std::fprintf(stderr,"ordered history frame=%u result=%08lx completed=%llu ready=%llu\n",frame,ordered,published.completed_frame,published.ready_frame);
         REQUIRE(ordered==S_OK&&published.frame_valid&&published.ready_frame==frame&&published.completed_frame==frame&&published.completed_sequence);}
-    REQUIRE(SUCCEEDED(native_motion.History(upload_after))&&upload_after.version==5&&upload_after.qpc_frequency);
+    REQUIRE(SUCCEEDED(native_motion.History(upload_after))&&upload_after.version==6&&upload_after.qpc_frequency);
     REQUIRE(upload_after.pose_upload_reuses>=upload_before.pose_upload_reuses+30&&upload_after.pose_uploads<=upload_before.pose_uploads+2);
     std::fprintf(stderr,"pose texture reuse: uploads=%llu reused=%llu upload_ms=%.3f motion_ms=%.3f reactive_ms=%.3f resolve_ms=%.3f restore_ms=%.3f\n",
         upload_after.pose_uploads,upload_after.pose_upload_reuses,upload_after.pose_upload_ticks*1000.0/upload_after.qpc_frequency,
@@ -419,15 +419,16 @@ int wmain(int argc,wchar_t** argv){
     const D3DVERTEXELEMENT9 instance_elements[]{{0,0,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
         {1,0,D3DDECLTYPE_FLOAT2,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_TEXCOORD,1},D3DDECL_END()};
     ComPtr<IDirect3DVertexDeclaration9> instance_layout;ComPtr<IDirect3DVertexBuffer9> instance_buffer;
-    std::array<std::array<float,2>,3> offsets{{{{-.4f,-.1f}},{{.4f,.1f}},{{0,.35f}}}};void* instance_data=nullptr;
+    std::array<std::array<float,2>,6> offsets{{{{-.4f,-.1f}},{{.4f,.1f}},{{0,.35f}},{{-.4f,-.1f}},{{.4f,.1f}},{{0,.35f}}}};void* instance_data=nullptr;
     REQUIRE(SUCCEEDED(device->CreateVertexDeclaration(instance_elements,&instance_layout))&&SUCCEEDED(device->SetVertexDeclaration(instance_layout.Get())));
-    REQUIRE(SUCCEEDED(device->CreateVertexBuffer(sizeof(offsets),0,0,D3DPOOL_DEFAULT,&instance_buffer,nullptr))
-        &&SUCCEEDED(instance_buffer->Lock(0,sizeof(offsets),&instance_data,0)));
+    REQUIRE(SUCCEEDED(device->CreateVertexBuffer(sizeof(offsets),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&instance_buffer,nullptr))
+        &&SUCCEEDED(instance_buffer->Lock(0,sizeof(offsets),&instance_data,D3DLOCK_DISCARD)));
     std::memcpy(instance_data,offsets.data(),sizeof(offsets));REQUIRE(SUCCEEDED(instance_buffer->Unlock()));
     REQUIRE(SUCCEEDED(device->SetStreamSource(1,instance_buffer.Get(),0,sizeof(offsets[0]))));
     REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),instance_assets.data(),instance_assets.size()*4,motion_target.Get())));
-    const auto instance_draw=[&](UINT frame,const Bank& current,const Bank* before,UINT rate=1,UINT instances=2){
-        if(FAILED(device->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|instances))||FAILED(device->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|rate))||!upload_bank(current))return false;
+    const auto instance_draw=[&](UINT frame,const Bank& current,const Bank* before,UINT rate=1,UINT instances=2,UINT offset=0){
+        if(FAILED(device->SetStreamSource(1,instance_buffer.Get(),offset,sizeof(offsets[0])))||FAILED(device->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|instances))
+            ||FAILED(device->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|rate))||!upload_bank(current))return false;
         const auto render=[&](IDirect3DSurface9* target,IDirect3DVertexShader9* vs,IDirect3DPixelShader9* ps,bool automatic){
             if(FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,target))||FAILED(device->SetVertexShader(vs))||FAILED(device->SetPixelShader(ps))
                 ||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
@@ -436,7 +437,13 @@ int wmain(int argc,wchar_t** argv){
             if(SUCCEEDED(hr))hr=device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);
             const auto end=device->EndScene();return SUCCEEDED(hr)&&SUCCEEDED(end);};
         std::vector<DWORD> original,preserved;if(!render(color.Get(),instance_vertex.Get(),instance_pixel.Get(),false)||!Read(device.Get(),color.Get(),color_format,original)
-            ||!render(color.Get(),instance_vertex.Get(),instance_pixel.Get(),true)||FAILED(native_motion.Finish(frame,8)))return false;
+            ||!render(color.Get(),instance_vertex.Get(),instance_pixel.Get(),true))return false;
+        std::vector<V4> diagnostic_pixels;On12NativeMailbox::Geometry diagnostic_geometry;
+        if(!Read(device.Get(),motion_target.Get(),D3DFMT_A32B32G32R32F,diagnostic_pixels)||FAILED(native_motion.Geometry(diagnostic_geometry)))return false;
+        std::fprintf(stderr,"instance input frame=%u content=%llu version=%llu offset=%lu bytes=%llu hits=%llu attempts=%llu mask=%lu step=%lu span=%lu unsupported=%lu\n",frame,diagnostic_geometry.instance_contents[1],
+            diagnostic_geometry.vertices[1].version,diagnostic_geometry.vertices[1].offset,diagnostic_geometry.instance_capture_bytes,diagnostic_geometry.instance_cache_hits,
+            diagnostic_geometry.instance_capture_attempts,diagnostic_geometry.instance_mask,diagnostic_geometry.instance_step_rates[1],diagnostic_geometry.stream_element_bytes[1],diagnostic_geometry.unsupported);
+        if(FAILED(native_motion.Finish(frame,8)))return false;
         On12NativeMotion::HistoryStatistics observed;if(FAILED(native_motion.WaitHistory(observed))||!observed.frame_valid||observed.ready_frame!=frame
             ||!Read(device.Get(),motion_target.Get(),D3DFMT_A32B32G32R32F,automatic_pixels)||!Read(device.Get(),color.Get(),color_format,preserved)||original!=preserved)return false;
         if(!before)return zero_auto();
@@ -445,18 +452,26 @@ int wmain(int argc,wchar_t** argv){
             ||FAILED(device->SetPixelShaderConstantF(200,raster.data(),1))||FAILED(device->SetPixelShaderConstantF(201,confidence.data(),1)))return false;
         std::vector<V4> expected;if(!render(positions.Get(),instance_reference.Get(),instance_reference_pixel.Get(),false)||!Read(device.Get(),positions.Get(),D3DFMT_A32B32G32R32F,expected))return false;
         UINT covered=0;for(size_t n=0;n<expected.size();++n){if(expected[n][3]>0)++covered;for(UINT c=0;c<4;++c)if(!std::isfinite(automatic_pixels[n][c])||std::fabs(automatic_pixels[n][c]-expected[n][c])>=.0002f){
-            std::fprintf(stderr,"instance reference mismatch frame=%u pixel=%zu channel=%u actual=%.9f expected=%.9f\n",frame,n,c,automatic_pixels[n][c],expected[n][c]);return false;}}
+            std::fprintf(stderr,"instance reference mismatch frame=%u pixel=%zu channel=%u actual=%.9f expected=%.9f first=%llu prior=%llu rejected=%llu capture_bytes=%llu hits=%llu\n",frame,n,c,automatic_pixels[n][c],expected[n][c],observed.first,observed.previous,observed.unsupported,observed.instance_capture_bytes,observed.instance_cache_hits);return false;}}
         return covered>100;};
     REQUIRE(instance_draw(8001,auto_a,nullptr)&&instance_draw(8002,auto_b,&auto_a));
-    offsets[0][0]+=.1f;REQUIRE(SUCCEEDED(instance_buffer->Lock(0,sizeof(offsets),&instance_data,0)));
+    REQUIRE(SUCCEEDED(instance_buffer->Lock(0,sizeof(offsets),&instance_data,D3DLOCK_DISCARD)));
     std::memcpy(instance_data,offsets.data(),sizeof(offsets));REQUIRE(SUCCEEDED(instance_buffer->Unlock()));
-    REQUIRE(instance_draw(8003,auto_c,nullptr)&&instance_draw(8004,auto_d,&auto_c));
-    REQUIRE(instance_draw(8005,auto_a,nullptr,2)&&instance_draw(8006,auto_b,&auto_a,2));
-    REQUIRE(instance_draw(8007,auto_c,nullptr)&&instance_draw(8008,auto_d,nullptr,1,3)&&instance_draw(8009,auto_a,&auto_d,1,3));
-    REQUIRE(instance_draw(8010,auto_b,nullptr,1,4));
-    On12NativeMotion::HistoryStatistics instance_stats;REQUIRE(SUCCEEDED(native_motion.History(instance_stats))&&instance_stats.committed==10&&instance_stats.unsupported==1
+    REQUIRE(instance_draw(8003,auto_c,&auto_b)&&instance_draw(8004,auto_d,&auto_c,1,2,24));
+    offsets[3][0]+=.1f;REQUIRE(SUCCEEDED(instance_buffer->Lock(0,sizeof(offsets),&instance_data,D3DLOCK_DISCARD)));
+    std::memcpy(instance_data,offsets.data(),sizeof(offsets));REQUIRE(SUCCEEDED(instance_buffer->Unlock()));
+    REQUIRE(instance_draw(8005,auto_a,nullptr,1,2,24)&&instance_draw(8006,auto_b,&auto_a,1,2,24));
+    offsets[0][0]+=.1f;REQUIRE(SUCCEEDED(instance_buffer->Lock(0,sizeof(offsets),&instance_data,D3DLOCK_DISCARD)));
+    std::memcpy(instance_data,offsets.data(),sizeof(offsets));REQUIRE(SUCCEEDED(instance_buffer->Unlock()));
+    REQUIRE(instance_draw(8007,auto_c,&auto_b,1,2,24));
+    REQUIRE(instance_draw(8008,auto_d,nullptr,2,2,24)&&instance_draw(8009,auto_a,&auto_d,2,2,24));
+    REQUIRE(instance_draw(8010,auto_b,nullptr,1,3,24)&&instance_draw(8011,auto_c,&auto_b,1,3,24));
+    REQUIRE(instance_draw(8012,auto_d,nullptr,1,4,24));
+    On12NativeMotion::HistoryStatistics instance_stats;REQUIRE(SUCCEEDED(native_motion.History(instance_stats))&&instance_stats.committed==12&&instance_stats.unsupported==1
         &&instance_stats.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::GeometryBuffers)]==1);
-    std::fprintf(stderr,"instanced history: two streams, changed contents/step rate/count reset, prior camera/world reference matched; out-of-range instances rejected\n");
+    REQUIRE(instance_stats.instance_capture_bytes>0&&instance_stats.instance_cache_hits>0);
+    std::fprintf(stderr,"instanced history: equal rewritten/relocated ranges reused, relevant data/step/count changes reset; bounds rejected; capture bytes=%llu hits=%llu ticks=%llu\n",
+        instance_stats.instance_capture_bytes,instance_stats.instance_cache_hits,instance_stats.instance_capture_ticks);
     REQUIRE(SUCCEEDED(device->SetStreamSourceFreq(0,1))&&SUCCEEDED(device->SetStreamSourceFreq(1,1))&&SUCCEEDED(device->SetStreamSource(1,nullptr,0,0)));
 #endif
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
@@ -471,6 +486,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"legacy_motion_packet_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
     std::printf("\"instanced_motion_verified\":true,");
+    std::printf("\"instance_range_identity_verified\":true,");
 #endif
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);

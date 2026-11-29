@@ -51,7 +51,7 @@ EDITS={
  'src/9on12InputLayout.cpp':[
     ('    HRESULT InputLayout::Init(_In_ CONST D3DDDIVERTEXELEMENT* pVertexElements, UINT numElements)\r\n    {','    HRESULT InputLayout::Init(_In_ CONST D3DDDIVERTEXELEMENT* pVertexElements, UINT numElements)\r\n    {\r\n        m_motionLayoutId = On12NativeMailbox::NextLayoutIdentity();')],
  'include/9on12Resource.h':[
-    ('#pragma once','#pragma once\r\n#include "on12_native_mailbox.h"\r\n#include "on12_buffer_version.h"'),
+    ('#pragma once','#pragma once\r\n#include "on12_native_mailbox.h"\r\n#include "on12_buffer_version.h"\r\n#include <cstdio>'),
     ('        UINT64 ID(){ return m_ID; }', '''        UINT64 ID(){ return m_ID; }
         void MotionExternal() { m_motionVersion.External(); }
         On12NativeMailbox::BufferStamp MotionBufferStamp()
@@ -64,6 +64,41 @@ EDITS={
             stamp.unsupported = stamp.version ? 0 : 1;
             return stamp;
         }
+        bool MotionCopyInstanceRange(UINT64 version, UINT offset, UINT bytes, const D3D12_HEAP_PROPERTIES& upload, std::vector<unsigned char>& output, bool& changed, UINT64& copied)
+        {
+            changed = false; copied = 0;
+            const auto before = MotionBufferStamp();
+            if (!version || before.unsupported || before.version != version) { changed = true; return false; }
+            static std::atomic<UINT> trace_count{0};
+            if (trace_count.fetch_add(1) < 4 && m_pResource) {
+                D3D12_HEAP_PROPERTIES properties{}; D3D12_HEAP_FLAGS heap_flags{};
+                auto* physical = m_pResource->GetUnderlyingResource();
+                const HRESULT status = physical ? physical->GetHeapProperties(&properties, &heap_flags) : E_POINTER;
+                std::fprintf(stderr, "instance storage: suballocated=%u usage=%u allocator=%u heap_hr=%08lx heap=%u cpu=%u pool=%u offset=%u bytes=%u width=%llu\\n",
+                    m_pResource->UnderlyingResourceIsSuballocated() ? 1u : 0u, static_cast<UINT>(m_pResource->AppDesc()->Usage()), static_cast<UINT>(m_pResource->GetAllocatorHeapType()),
+                    status, static_cast<UINT>(properties.Type), static_cast<UINT>(properties.CPUPageProperty), static_cast<UINT>(properties.MemoryPoolPreference), offset, bytes, before.bytes);
+            }
+            if (!bytes || bytes > 16 * 1024 * 1024 || offset > before.bytes || bytes > before.bytes - offset
+                || !m_pResource || !m_pResource->UnderlyingResourceIsSuballocated()) return false;
+            auto* native = m_pResource->GetUnderlyingResource(); D3D12_HEAP_PROPERTIES heap{}; D3D12_HEAP_FLAGS flags{};
+            if (!native || m_pResource->GetAllocatorHeapType() != D3D12TranslationLayer::AllocatorHeapType::Upload
+                || FAILED(native->GetHeapProperties(&heap, &flags))) return false;
+            // The translation layer creates upload pools with device-specific
+            // CUSTOM properties. Match its upload allocator and those exact
+            // properties, rather than admitting arbitrary CPU-visible heaps.
+            if (heap.Type != upload.Type || heap.CPUPageProperty != upload.CPUPageProperty || heap.MemoryPoolPreference != upload.MemoryPoolPreference
+                || heap.CreationNodeMask != upload.CreationNodeMask || heap.VisibleNodeMask != upload.VisibleNodeMask) return false;
+            auto& allocation = m_pResource->GetIdentity()->m_suballocation;
+            const UINT64 base = allocation.GetOffset(), end = static_cast<UINT64>(offset) + bytes;
+            if (base > SIZE_MAX || end > SIZE_MAX - base || base + end > native->GetDesc().Width) return false;
+            output.resize(bytes); void* data = nullptr; D3D12_RANGE range{offset, static_cast<SIZE_T>(end)}, empty{0,0};
+            if (FAILED(allocation.Map(0, &range, &data))) return false;
+            if (data) { memcpy(output.data(), static_cast<const unsigned char*>(data) + offset, bytes); copied = bytes; }
+            allocation.Unmap(0, &empty);
+            const auto after = MotionBufferStamp();
+            if (after.unsupported || after.version != version) { changed = true; return false; }
+            return data != nullptr;
+        }
         On12NativeMailbox::BufferStamp MotionTextureStamp()
         {
             On12NativeMailbox::BufferStamp stamp; stamp.lifetime = m_ID; stamp.bytes = m_logicalDesc.Width;
@@ -75,14 +110,15 @@ EDITS={
         }'''.replace('\n','\r\n')),
     ('        UINT64 m_ID;','        UINT64 m_ID;\r\n        On12NativeMailbox::BufferVersion m_motionVersion;')],
  'include/9on12InputAssembly.h':[
-    ('#pragma once','#pragma once\r\n#include "on12_native_mailbox.h"'),
+    ('#pragma once','#pragma once\r\n#include "on12_native_mailbox.h"\r\n#include "on12_instance_contents.h"'),
     ('    class Device;','    class Device;\r\n    struct D3D12VertexShader;'),
-    ('        UINT GetNumBoundStreams() { return m_numBoundVBs; }','        UINT GetNumBoundStreams() { return m_numBoundVBs; }\r\n        On12NativeMailbox::Geometry MotionGeometry(const D3D12VertexShader* shader);')],
+    ('        UINT GetNumBoundStreams() { return m_numBoundVBs; }','        UINT GetNumBoundStreams() { return m_numBoundVBs; }\r\n        On12NativeMailbox::Geometry MotionGeometry(Device& device, const D3D12VertexShader* shader, UINT instances);'),
+    ('        UINT m_numBoundVBs;','        UINT m_numBoundVBs;\r\n        On12NativeMailbox::InstanceContents m_motionInstanceContents;\r\n        std::vector<unsigned char> m_motionInstanceScratch;')],
  'src/9on12InputAssembly.cpp':[
-    ('    bool InputAssembly::InputBufferNeedsUpload(UINT streamIndex)', '''    On12NativeMailbox::Geometry InputAssembly::MotionGeometry(const D3D12VertexShader* shader)
+    ('    bool InputAssembly::InputBufferNeedsUpload(UINT streamIndex)', '''    On12NativeMailbox::Geometry InputAssembly::MotionGeometry(Device& device, const D3D12VertexShader* shader, UINT instances)
         {
             On12NativeMailbox::Geometry geometry;
-            geometry.streams = 0; geometry.unsupported = 0;
+            geometry.streams = 0; geometry.unsupported = 0; geometry.draw.instances = instances;
             if (m_pInputLayout) geometry.layout = m_pInputLayout->MotionLayoutId();
             auto capture = [](InputBuffer& input) {
                 On12NativeMailbox::BufferStamp stamp;
@@ -112,6 +148,23 @@ EDITS={
                 else geometry.stream_element_bytes[element.InputSlot] = (std::max)(geometry.stream_element_bytes[element.InputSlot], static_cast<DWORD>(element.AlignedByteOffset + bytes));
             }
             On12NativeMailbox::QualifyBuffers(geometry);
+            if (!geometry.unsupported) for (UINT n = 0; n < 16; ++n) if (geometry.instance_mask & (1u << n)) {
+                auto* resource = m_inputStreams[n].GetAppResource(); if (!resource) continue;
+                auto& stamp = geometry.vertices[n]; const UINT64 last = (instances - 1) / geometry.instance_step_rates[n];
+                const UINT64 bytes = last * stamp.stride + geometry.stream_element_bytes[n];
+                if (bytes > UINT_MAX) continue;
+                LARGE_INTEGER start{}, end{}; const BOOL timed = QueryPerformanceCounter(&start); ++geometry.instance_capture_attempts;
+                bool changed = false, reused = false; UINT64 copied = 0;
+                try {
+                    const auto upload = device.GetContext().GetHeapProperties(D3D12_HEAP_TYPE_UPLOAD);
+                    if (resource->MotionCopyInstanceRange(stamp.version, stamp.offset, static_cast<UINT>(bytes), upload, m_motionInstanceScratch, changed, copied))
+                        geometry.instance_contents[n] = m_motionInstanceContents.Intern(m_motionInstanceScratch, &reused);
+                } catch (...) { /* Missing optional content proof keeps strict buffer identity. */ }
+                geometry.instance_capture_bytes += copied; if (reused) ++geometry.instance_cache_hits;
+                if (timed && QueryPerformanceCounter(&end) && end.QuadPart >= start.QuadPart) geometry.instance_capture_ticks += end.QuadPart - start.QuadPart;
+                if (changed) { stamp.unsupported = 1; stamp.version = 0; }
+            }
+            On12NativeMailbox::QualifyBuffers(geometry);
             return geometry;
         }
 
@@ -136,7 +189,7 @@ EDITS={
     ('        instancesToDraw = (streamFrequence & D3DSTREAMSOURCE_INDEXEDDATA) ? streamFrequence &~D3DSTREAMSOURCE_INDEXEDDATA : 1;', '''        instancesToDraw = (streamFrequence & D3DSTREAMSOURCE_INDEXEDDATA) ? streamFrequence &~D3DSTREAMSOURCE_INDEXEDDATA : 1;
         bool automatic = false;
         if (mailbox.pending && SUCCEEDED(hr)) {
-            auto geometry = ia.MotionGeometry(device.GetPipelineState().GetVertexStage().GetCurrentD3D12VertexShader());
+            auto geometry = ia.MotionGeometry(device, device.GetPipelineState().GetVertexStage().GetCurrentD3D12VertexShader(), instancesToDraw);
             auto offset = [](OffsetArg value, DWORD& units) -> INT {
                 if (value.m_type == OFFSET_IN_BYTES) { units = 3; return value.GetOffsetInBytes(); }
                 if (value.m_type == OFFSET_IN_INDICES) { units = 2; return static_cast<INT>(value.GetOffsetInIndices()); }
@@ -179,6 +232,7 @@ ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/o
     'include/on12_motion_assets.h':'native/on12_motion_assets.h','include/on12_pose_history.h':'native/on12_pose_history.h','include/on12_pose_bindings.h':'native/on12_pose_bindings.h'}
 ADDED['include/on12_reactive_program.h']='native/on12_reactive_program.h'
 ADDED['include/on12_placement_bindings.h']='native/on12_placement_bindings.h'
+ADDED['include/on12_instance_contents.h']='native/on12_instance_contents.h'
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 

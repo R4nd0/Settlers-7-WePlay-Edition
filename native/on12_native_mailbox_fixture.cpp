@@ -1,6 +1,7 @@
 #include "on12_native_mailbox.h"
 #include "on12_buffer_version.h"
 #include "on12_native_motion_packet.h"
+#include "on12_instance_contents.h"
 #include <cstdio>
 #include <thread>
 // Exercise the internal receipt state independently of asset configuration.
@@ -13,6 +14,14 @@ unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::f
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
 }
 int main(){
+    On12NativeMailbox::InstanceContents contents(2,16,0);bool reused=false;
+    const std::vector<unsigned char> a{1,2,3,4},b{4,3,2,1},c{9,8,7,6};
+    const auto first_content=contents.Intern(a,&reused);REQUIRE(first_content&&!reused);
+    const auto second_content=contents.Intern(b,&reused);REQUIRE(second_content&&second_content!=first_content&&!reused);
+    REQUIRE(contents.Intern(a,&reused)==first_content&&reused); // Forced hash collision still compares full contents.
+    const auto third_content=contents.Intern(c);REQUIRE(third_content>second_content&&contents.Intern(a)==first_content);
+    REQUIRE(contents.Intern(b)>third_content); // Evicted IDs cannot alias a later entry.
+    REQUIRE(!contents.Intern({})&&!contents.Intern(std::vector<unsigned char>(17)));
     On12NativeMailbox::BufferVersion version;
     const auto initial=version.Read();REQUIRE(initial);version.BeginMap();REQUIRE(!version.Read());
     version.BeginMap();version.EndMap();REQUIRE(!version.Read());version.EndMap();REQUIRE(version.Read()>initial);
@@ -53,12 +62,19 @@ int main(){
     changed_instance=instanced;changed_instance.draw.instances=3;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
     changed_instance.instance_step_rates[1]=2;QualifyBuffers(changed_instance);REQUIRE(!changed_instance.unsupported);
     changed_instance=instanced;changed_instance.vertices[1].offset=UINT32_MAX;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
+    instanced.instance_contents[1]=first_content;changed_instance=instanced;++changed_instance.vertices[1].version;changed_instance.vertices[1].offset=0;
+    REQUIRE(On12NativeMotion::SameGeometry(instanced,changed_instance));
+    changed_instance.instance_contents[1]=second_content;REQUIRE(!On12NativeMotion::SameGeometry(instanced,changed_instance));
+    changed_instance=instanced;changed_instance.instance_contents[1]=0;++changed_instance.vertices[1].version;REQUIRE(!On12NativeMotion::SameGeometry(instanced,changed_instance));
     On12NativeMotion::Packet packet;packet.output12=1;packet.width=64;packet.height=64;packet.proofs=On12Graphics::AllPoseProofs;packet.expected=selected;
     REQUIRE(On12NativeMotion::Valid(packet)&&On12NativeMotion::SameGeometry(selected,selected));
     On12NativeMotion::LegacyPacket old_packet;On12NativeMotion::Packet expanded;
     REQUIRE(On12NativeMotion::Contract(packet,old_packet)&&On12NativeMotion::Expand(old_packet,expanded)&&On12NativeMotion::SameGeometry(packet.expected,expanded.expected)&&expanded.previous==packet.previous);
     expanded.expected=instanced;REQUIRE(On12NativeMotion::Valid(expanded)&&!On12NativeMotion::Contract(expanded,old_packet));
     REQUIRE(On12NativeMotion::Contract(packet,old_packet));old_packet.version=2;REQUIRE(!On12NativeMotion::Expand(old_packet,expanded));
+    On12NativeMotion::LegacyPacketV2 old_packet2;expanded=packet;expanded.expected=instanced;
+    REQUIRE(On12NativeMotion::Contract(expanded,old_packet2)&&On12NativeMotion::Expand(old_packet2,expanded)&&expanded.expected.instance_contents[1]==0);
+    REQUIRE(expanded.expected.instance_step_rates[1]==1&&expanded.expected.stream_element_bytes[1]==12);
     auto changed=selected;++changed.vertices[0].version;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
     changed=selected;++changed.layout;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
     changed=selected;++changed.draw.vertex_offset;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
@@ -89,7 +105,7 @@ int main(){
     REQUIRE(Queue(first)==Accepted&&first.token);Query query;query.device12=first.device12;query.resource12=first.resource12;query.cookie=first.cookie;
     REQUIRE(Snapshot(query)&&query.queued==1&&query.received==0&&query.consumed==0&&!query.rendering_enabled);
     On12NativeMotion::HistoryStatistics history;history.device12=first.device12;history.resource12=first.resource12;history.cookie=first.cookie;
-    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==5&&history.size==1416&&!history.completed_sequence&&!history.missing_vertex[0]);
+    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==6&&history.size==1608&&!history.completed_sequence&&!history.missing_vertex[0]);
     auto published_history=history;published_history.unsupported_reasons[0]=7;published_history.unsupported_sample.frame=100;published_history.unsupported_sample.reasons=3;
     published_history.unsupported_sample.geometry=selected;On12NativeMotion::ReportHistory(first,published_history);
     REQUIRE(On12NativeMotion::Snapshot(history)&&history.unsupported_reasons[0]==7&&history.unsupported_sample.frame==100&&history.unsupported_sample.geometry.layout==selected.layout);
@@ -107,6 +123,10 @@ int main(){
     std::array<unsigned char,1296> legacy_v4_bytes;legacy_v4_bytes.fill(0x6b);std::memcpy(legacy_v4_bytes.data(),&legacy_v4,1288);
     REQUIRE(WePlayOn12MotionHistory(legacy_v4_bytes.data())==1);
     for(size_t n=1288;n<legacy_v4_bytes.size();++n)REQUIRE(legacy_v4_bytes[n]==0x6b);
+    auto legacy_v5=history;legacy_v5.size=1416;legacy_v5.version=5;
+    std::array<unsigned char,1424> legacy_v5_bytes;legacy_v5_bytes.fill(0x7c);std::memcpy(legacy_v5_bytes.data(),&legacy_v5,1416);
+    REQUIRE(WePlayOn12MotionHistory(legacy_v5_bytes.data())==1);
+    for(size_t n=1416;n<legacy_v5_bytes.size();++n)REQUIRE(legacy_v5_bytes[n]==0x7c);
     legacy_history.version=3;REQUIRE(!On12NativeMotion::Snapshot(legacy_history));
     auto bad_history=history;bad_history.reserved=1;REQUIRE(!On12NativeMotion::Snapshot(bad_history));
     history.version=1;REQUIRE(!On12NativeMotion::Snapshot(history));
@@ -132,6 +152,10 @@ int main(){
     std::array<unsigned char,800> old_geometry_bytes;old_geometry_bytes.fill(0x3c);std::memcpy(old_geometry_bytes.data(),&old_geometry,792);
     REQUIRE(WePlayOn12MailboxGeometry(old_geometry_bytes.data())==1);
     for(size_t n=792;n<old_geometry_bytes.size();++n)REQUIRE(old_geometry_bytes[n]==0x3c);
+    old_geometry=geometry_query;old_geometry.size=920;old_geometry.version=3;
+    std::array<unsigned char,928> old_geometry_v3_bytes;old_geometry_v3_bytes.fill(0x4d);std::memcpy(old_geometry_v3_bytes.data(),&old_geometry,920);
+    REQUIRE(WePlayOn12MailboxGeometry(old_geometry_v3_bytes.data())==1);
+    for(size_t n=920;n<old_geometry_v3_bytes.size();++n)REQUIRE(old_geometry_v3_bytes[n]==0x4d);
     geometry_query.sequence=1;REQUIRE(!SnapshotGeometry(geometry_query));geometry_query.sequence=0;
     auto legacy_query=geometry_query;legacy_query.version=1;REQUIRE(!SnapshotGeometry(legacy_query));
     Message third=second;third.token=0;third.sequence=3;third.frame=101;third.object=44;REQUIRE(Queue(third)==Accepted);

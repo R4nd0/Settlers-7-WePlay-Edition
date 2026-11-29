@@ -49,9 +49,9 @@ template<class Map> void Prune(Map& map,std::uint64_t frame){for(auto at=map.beg
 std::vector<std::uint64_t> GeometryIdentity(const On12NativeMailbox::Geometry& geometry){
     std::vector<std::uint64_t> key{geometry.layout,geometry.used_mask,geometry.instance_mask};
     std::array<DWORD,8> draw{};std::memcpy(draw.data(),&geometry.draw,sizeof(geometry.draw));for(const auto value:draw)key.push_back(value);
-    const auto append=[&](const On12NativeMailbox::BufferStamp& b){key.insert(key.end(),{b.lifetime,b.version,b.bytes,b.offset,b.stride});};
-    for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n)){append(geometry.vertices[n]);key.push_back(geometry.instance_step_rates[n]);key.push_back(geometry.stream_element_bytes[n]);}
-    if(geometry.draw.indices)append(geometry.index);return key;
+    for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n)){const auto& b=geometry.vertices[n];const auto content=(geometry.instance_mask&(1u<<n))?geometry.instance_contents[n]:0;
+        key.insert(key.end(),{b.lifetime,content?1ull:0ull,content?content:b.version,b.bytes,content?0ull:b.offset,b.stride,geometry.instance_step_rates[n],geometry.stream_element_bytes[n]});}
+    if(geometry.draw.indices){const auto& b=geometry.index;key.insert(key.end(),{b.lifetime,b.version,b.bytes,b.offset,b.stride});}return key;
 }
 template<class T> void Bytes(std::vector<unsigned char>& output,const T& value){const auto* bytes=reinterpret_cast<const unsigned char*>(&value);output.insert(output.end(),bytes,bytes+sizeof(value));}
 struct Renderer::Impl {
@@ -259,6 +259,8 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             state.reactive_output=state.reactive_colour=0;
             Prune(state.geometry_ids,marker.frame);Prune(state.program_ids,marker.frame);Prune(state.material_ids,marker.frame);Prune(state.placement_ids,marker.frame);
         }
+        state.history_stats.instance_capture_attempts+=geometry.instance_capture_attempts;state.history_stats.instance_capture_bytes+=geometry.instance_capture_bytes;
+        state.history_stats.instance_capture_ticks+=geometry.instance_capture_ticks;state.history_stats.instance_cache_hits+=geometry.instance_cache_hits;
         if(state.frame!=marker.frame||state.epoch!=input.epoch||state.depth_target!=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource)return failed(S_FALSE,21);
         auto& pipeline=device.GetPipelineState();auto& vs=pipeline.GetVertexStage();auto& ps=pipeline.GetPixelStage();
         std::string vertex_key,pixel_key;const bool executable=work->assets&&work->assets->HasExecutableKeys();
