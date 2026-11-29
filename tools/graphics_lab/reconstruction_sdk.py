@@ -1,0 +1,94 @@
+"""Fetch immutable official reconstruction SDK dependencies below work/."""
+import argparse
+import hashlib
+import json
+import struct
+import urllib.request
+
+from . import recover
+
+AMD_REPOSITORY = 'GPUOpen-LibrariesAndSDKs/FidelityFX-SDK'
+AMD_COMMIT = '7539ae8b6568ad29ed78a753404351daf3b5cca7'
+AMD_FILES = {
+    'Kits/FidelityFX/api/include/ffx_api.h': ('d351c168edad86d0f7851bfd8ff5eb77be3667f0', 10848),
+    'Kits/FidelityFX/api/include/ffx_api_types.h': ('380c4c0a1bcc7eb9bb4097f1046de886f9f4c587', 13637),
+    'Kits/FidelityFX/api/include/ffx_api_loader.h': ('ac05ec4bbd5d338643825d81c0ffccd5fbbd1c3e', 2977),
+    'Kits/FidelityFX/api/include/dx12/ffx_api_dx12.h': ('1b711807c597630f4a8d2dfa2572a845c069829a', 11323),
+    'Kits/FidelityFX/upscalers/include/ffx_upscale.h': ('9d4a3e5f6c60cf601c42bfb9953c6e1a1a481891', 19576),
+    'Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll': ('f1afee09dd3bcded005c722b1e94befb3ee3f9e6', 39184),
+    'Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll': ('6d01d9f52c412fc336350f04e948eb1bee196a38', 57664272),
+    'Kits/FidelityFX/docs/license.md': ('aef7adddbcf121c1f7f1248fe97de0f7f7a3d719', 65770),
+}
+MANIFEST = 'reconstruction-amd-sdk.private.json'
+
+
+def fingerprints(path, expected_size):
+    git = hashlib.sha1(f'blob {expected_size}\0'.encode()); sha = hashlib.sha256(); count = 0
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            count += len(block)
+            if count > expected_size: raise ValueError('SDK file exceeds the official object size.')
+            git.update(block); sha.update(block)
+    if count != expected_size: raise ValueError('SDK file size differs from the official release.')
+    return git.hexdigest(), sha.hexdigest()
+
+
+def pe_machine(path):
+    with path.open('rb') as stream:
+        dos = stream.read(64)
+        if len(dos) != 64 or dos[:2] != b'MZ': raise ValueError('SDK runtime is not a PE image.')
+        offset = struct.unpack_from('<I', dos, 60)[0]
+        if not 64 <= offset <= 1024 * 1024: raise ValueError('SDK runtime PE offset is invalid.')
+        stream.seek(offset); raw = stream.read(6)
+    if len(raw) != 6 or raw[:4] != b'PE\0\0': raise ValueError('SDK runtime PE header is invalid.')
+    return struct.unpack_from('<H', raw, 4)[0]
+
+
+def fetch_amd(output):
+    output = recover.lab(output)
+    if output.exists() or not output.parent.is_dir(): raise ValueError('Use a fresh SDK dependency directory below work/.')
+    output.mkdir(); files = {}
+    for name, (blob, size) in AMD_FILES.items():
+        path = output / name; path.parent.mkdir(parents=True, exist_ok=True)
+        url = f'https://raw.githubusercontent.com/{AMD_REPOSITORY}/{AMD_COMMIT}/{name}'
+        request = urllib.request.Request(url, headers={'User-Agent': 'WePlay-Community-SDK-build'})
+        with urllib.request.urlopen(request, timeout=30) as response, path.open('xb') as stream:
+            count = 0
+            for block in iter(lambda: response.read(1024 * 1024), b''):
+                count += len(block)
+                if count > size: raise ValueError('SDK download exceeds its pinned size.')
+                stream.write(block)
+        actual_blob, sha = fingerprints(path, size)
+        if actual_blob != blob: raise ValueError('SDK download differs from the official Git object.')
+        if name.endswith('.dll') and pe_machine(path) != 0x8664: raise ValueError('Use the official x64 SDK runtime.')
+        files[name] = dict(git_blob=blob, bytes=size, sha256=sha)
+    manifest = dict(format='s7-reconstruction-amd-sdk-v1', repository=AMD_REPOSITORY, commit=AMD_COMMIT, sdk_version='2.4.0', files=files)
+    recover._write_new(output / MANIFEST, json.dumps(manifest, indent=2).encode()); return output
+
+
+def verify_amd(directory):
+    directory = recover.lab(directory); value = json.loads(recover._read(directory / MANIFEST, 16384)[0])
+    if (not isinstance(value, dict) or set(value) != {'format', 'repository', 'commit', 'sdk_version', 'files'}
+            or value['format'] != 's7-reconstruction-amd-sdk-v1' or value['repository'] != AMD_REPOSITORY
+            or value['commit'] != AMD_COMMIT or value['sdk_version'] != '2.4.0'
+            or not isinstance(value['files'], dict) or set(value['files']) != set(AMD_FILES)):
+        raise ValueError('Unknown AMD reconstruction SDK dependency.')
+    for name, (blob, size) in AMD_FILES.items():
+        actual_blob, sha = fingerprints(directory / name, size)
+        if actual_blob != blob or value['files'][name] != dict(git_blob=blob, bytes=size, sha256=sha):
+            raise ValueError('Pinned AMD SDK source or runtime changed.')
+        if name.endswith('.dll') and pe_machine(directory / name) != 0x8664: raise ValueError('SDK runtime architecture changed.')
+    return directory, value
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True); group.add_argument('--fetch-amd'); group.add_argument('--verify-amd'); args = parser.parse_args()
+    if args.fetch_amd:
+        directory = fetch_amd(args.fetch_amd); _, value = verify_amd(directory)
+    else:
+        directory, value = verify_amd(args.verify_amd)
+    print(json.dumps(dict(verified=True, sdk=value['sdk_version'], commit=value['commit'], files=len(value['files']), runtime_executed=False)))
+
+
+if __name__ == '__main__': main()
