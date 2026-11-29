@@ -290,6 +290,23 @@ int wmain(int argc, wchar_t** argv) {
         main.Reset();world_target.Reset();world.Reset();
     }
     REQUIRE(SUCCEEDED(context.Shutdown(5000)));
+    // Native AA still renders into an independent scene surface: the TAA pass
+    // must never read and write the same resource or touch the later UI stroke.
+    REQUIRE(SUCCEEDED(context.Initialize(wrapped_device.Get(),vs->GetBufferPointer(),vs->GetBufferSize(),ps->GetBufferPointer(),ps->GetBufferSize())));
+    {
+        On12Graphics::SceneTargets native_scene;std::array<void*,119> functions{};
+        std::memcpy(functions.data(),*reinterpret_cast<void***>(wrapped_device.Get()),sizeof(functions));
+        REQUIRE(SUCCEEDED(native_scene.Initialize(wrapped_device.Get(),&context,functions,32,32,32,32)));
+        ComPtr<IDirect3DSurface9> native_main;REQUIRE(SUCCEEDED(wrapped_device->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&native_main)));
+        REQUIRE(SUCCEEDED(native_scene.BeginFrame())&&SUCCEEDED(native_scene.SetTarget(0,native_main.Get())));
+        ComPtr<IDirect3DSurface9> native_source;REQUIRE(SUCCEEDED(context.NativeDevice()->GetRenderTarget(0,&native_source)));
+        D3DSURFACE_DESC description{};REQUIRE(SUCCEEDED(native_source->GetDesc(&description))&&description.Width==32&&description.Height==32);
+        ComPtr<IDirect3DSurface9> raw_main;REQUIRE(SUCCEEDED(context.NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&raw_main)));
+        REQUIRE(native_source.Get()!=raw_main.Get());native_source.Reset();raw_main.Reset();
+        REQUIRE(SceneTemporalHandoffGpu(wrapped_device.Get(),context,native_scene,native_main.Get(),32)==0);
+        REQUIRE(SUCCEEDED(context.Drain(5000))&&SUCCEEDED(native_scene.Shutdown()));native_main.Reset();
+    }
+    REQUIRE(SUCCEEDED(context.Shutdown(5000)));
     SetWindowLongPtrW(window, GWL_STYLE, WS_POPUP);
     const HRESULT upscale_attached = On12SpatialFixtureUpscaleAttach(wrapped_device.Get(), ValidateOutput);
     if (FAILED(upscale_attached)) std::fprintf(stderr, "upscale attach=%08lx\n", upscale_attached);

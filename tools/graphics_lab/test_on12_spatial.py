@@ -47,6 +47,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(value[28:].decode('utf-16le').rstrip('\0'), str(report))
             separated=spatial.configuration(report,render_size=(1280,720),output_size=(1920,1080),scene_only=True)
             self.assertEqual(struct.unpack_from('<7I',separated),(1052,3,3,1280,720,1920,1080))
+            native=spatial.configuration(report,render_size=(1920,1080),output_size=(1920,1080),scene_only=True)
+            self.assertEqual(struct.unpack_from('<7I',native),(1052,3,3,1920,1080,1920,1080))
+            for render,output in (((1920,1080),(1280,720)),((1920,1080),(1920,1200))):
+                with self.assertRaises(ValueError):spatial.configuration(report,render_size=render,output_size=output,scene_only=True)
             with self.assertRaises(ValueError):spatial.configuration(report,scene_only=1)
             with self.assertRaises(ValueError):spatial.configuration(report,scene_only=True)
             for render, output in ((None, (1920, 1080)), ((1280, 720), None), ((1280, 720), (1920, 1200)),

@@ -5,8 +5,13 @@
 #pragma warning(pop)
 
 namespace On12Graphics::Reconstruction {
+inline bool DlssQualityMatchesExtent(const BackendConfig& c,NVSDK_NGX_PerfQuality_Value quality)noexcept {
+    const bool native=c.render_width==c.output_width&&c.render_height==c.output_height;
+    return ValidBackendConfig(c)&&quality>=NVSDK_NGX_PerfQuality_Value_MaxPerf&&quality<=NVSDK_NGX_PerfQuality_Value_DLAA
+        &&native==(quality==NVSDK_NGX_PerfQuality_Value_DLAA);
+}
 inline bool DlssCreateParameters(const BackendConfig& c,NVSDK_NGX_PerfQuality_Value quality,NVSDK_NGX_DLSS_Create_Params& out)noexcept {
-    if(!ValidBackendConfig(c)||quality<NVSDK_NGX_PerfQuality_Value_MaxPerf||quality>NVSDK_NGX_PerfQuality_Value_DLAA)return false;
+    if(!DlssQualityMatchesExtent(c,quality))return false;
     out={};out.Feature.InWidth=c.render_width;out.Feature.InHeight=c.render_height;out.Feature.InTargetWidth=c.output_width;out.Feature.InTargetHeight=c.output_height;out.Feature.InPerfQualityValue=quality;
     out.InFeatureCreateFlags=NVSDK_NGX_DLSS_Feature_Flags_MVLowRes|NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
     if(c.color==ColorEncoding::Linear)out.InFeatureCreateFlags|=NVSDK_NGX_DLSS_Feature_Flags_IsHDR;

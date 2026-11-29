@@ -1349,7 +1349,7 @@ extern "C" DWORD WINAPI WePlayOn12UpscaleInitialize(void* opaque) {
 extern "C" DWORD WINAPI WePlayOn12SceneInitialize(void* opaque) {
     Guard guard; UpscaleConfig c{}; SIZE_T read=0;
     if(original_getter||!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&c,sizeof(c),&read)||read!=sizeof(c)
-        ||c.size!=sizeof(c)||c.version!=3||c.flags!=3||c.sw<640||c.sh<360||c.ow<=c.sw||c.oh<=c.sh
+        ||c.size!=sizeof(c)||c.version!=3||c.flags!=3||c.sw<640||c.sh<360||c.ow<c.sw||c.oh<c.sh
         ||c.ow>4096||c.oh>4096||c.ow>c.sw*2||c.oh>c.sh*2||static_cast<UINT64>(c.sw)*c.oh!=static_cast<UINT64>(c.sh)*c.ow)return 0;
     scene_mode=true;render_width=c.sw;render_height=c.sh;output_width=c.ow;output_height=c.oh;scene_extent_basis={c.sw,c.sh,c.ow,c.oh};
     Config legacy{sizeof(Config),1,1,{}};memcpy(legacy.report,c.report,sizeof(c.report));return WePlayOn12SpatialInitialize(&legacy);

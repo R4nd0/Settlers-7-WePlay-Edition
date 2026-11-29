@@ -85,8 +85,9 @@ def configuration(report, *, render_size=None, output_size=None, scene_only=Fals
         raise ValueError('Upscaling requires explicit integer render and output extents.')
     sw, sh = render_size
     ow, oh = output_size
-    if not (640 <= sw < ow <= 4096 and 360 <= sh < oh <= 4096 and ow <= sw * 2 and oh <= sh * 2 and sw * oh == sh * ow):
-        raise ValueError('Use an aspect-matched upscale of at most twice the internal resolution.')
+    if not (640 <= sw <= ow <= 4096 and 360 <= sh <= oh <= 4096 and ow <= sw * 2 and oh <= sh * 2 and sw * oh == sh * ow
+            and (scene_only or sw < ow and sh < oh)):
+        raise ValueError('Use native scene AA or an aspect-matched upscale of at most twice the internal resolution.')
     version = 3 if scene_only else 2
     return struct.pack('<7I', 1052, version, version, sw, sh, ow, oh) + raw.ljust(1024, b'\0')
 

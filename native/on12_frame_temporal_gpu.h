@@ -63,8 +63,8 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
     std::fprintf(stderr,"temporal handoff: frames=%llu checkouts=%llu returns=%llu geometry/camera/reactive/in-place/failed-PSO passed\n",static_cast<unsigned long long>(stats.temporal_applied),static_cast<unsigned long long>(stats.checkouts),static_cast<unsigned long long>(stats.returns));return 0;
 }
 
-int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12Graphics::SceneTargets& scene,IDirect3DSurface9* main){
-    constexpr UINT w=16,h=16;std::array<ComPtr<ID3DBlob>,4> programs;ComPtr<ID3DBlob> errors;
+int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12Graphics::SceneTargets& scene,IDirect3DSurface9* main,UINT w=16){
+    const UINT h=w;std::array<ComPtr<ID3DBlob>,4> programs;ComPtr<ID3DBlob> errors;
     for(UINT n=0;n<4;++n){errors.Reset();REQUIRE(SUCCEEDED(D3DCompileFromFile(n<2?L"on12_temporal.hlsl":L"on12_temporal_camera.hlsl",nullptr,nullptr,n%2?"PS":"VS",n%2?"ps_5_0":"vs_5_0",
         D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&programs[n],&errors)));}
     REQUIRE(SUCCEEDED(context.PrepareTemporal(programs[0]->GetBufferPointer(),programs[0]->GetBufferSize(),programs[1]->GetBufferPointer(),programs[1]->GetBufferSize(),
@@ -72,7 +72,7 @@ int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12
     auto* native=context.NativeDevice();std::array<ComPtr<IDirect3DTexture9>,4> textures;std::array<ComPtr<IDirect3DSurface9>,4> surfaces;
     for(UINT n=0;n<4;++n){REQUIRE(SUCCEEDED(native->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,n==3?D3DFMT_A32B32G32R32F:D3DFMT_R32F,D3DPOOL_DEFAULT,&textures[n],nullptr))
         &&SUCCEEDED(textures[n]->GetSurfaceLevel(0,&surfaces[n]))&&SUCCEEDED(native->ColorFill(surfaces[n].Get(),nullptr,n==0?0xff190000:n==3?0xff000019:0)));}
-    const RECT unstable{12,0,16,16};REQUIRE(SUCCEEDED(native->ColorFill(surfaces[2].Get(),&unstable,0xffff0000)));
+    const RECT unstable{static_cast<LONG>(w*3/4),0,static_cast<LONG>(w),static_cast<LONG>(h)};REQUIRE(SUCCEEDED(native->ColorFill(surfaces[2].Get(),&unstable,0xffff0000)));
     ComPtr<IDirect3DSurface9> baseline_target;REQUIRE(SUCCEEDED(native->CreateRenderTarget(32,32,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&baseline_target,nullptr)));
     On12Graphics::TemporalSceneSettings input;input.normalized_depth=surfaces[0].Get();input.static_confidence=surfaces[1].Get();input.reactive=surfaces[2].Get();input.geometry_motion=surfaces[3].Get();
     input.frame.enabled=true;input.frame.projection_epoch=7;input.frame.width=w;input.frame.height=h;input.frame.proofs=On12Graphics::Temporal::AllProofs;
@@ -95,5 +95,5 @@ int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12
     REQUIRE(SUCCEEDED(scene.BeginFrame())&&SUCCEEDED(scene.SetTarget(0,main))&&SUCCEEDED(scene.Clear(0,nullptr,D3DCLEAR_TARGET,0xff307020,1,0)));
     input.frame.proofs&=~On12Graphics::Temporal::DynamicMotionAndReactive;REQUIRE(scene.BeginUi(quality,&input)==S_OK&&scene.Safe()&&context.SafeForD3D9()
         &&scene.Stats().temporal_fallbacks==1&&scene.Stats().temporal_result==S_FALSE);
-    std::fprintf(stderr,"scene temporal handoff: frames4 history_reuse3 changed_pixels=%u native UI exact and missing-proof fallback preserved\n",changed);return 0;
+    std::fprintf(stderr,"scene temporal handoff: render=%u output=32 frames4 history_reuse3 changed_pixels=%u native UI exact and missing-proof fallback preserved\n",w,changed);return 0;
 }

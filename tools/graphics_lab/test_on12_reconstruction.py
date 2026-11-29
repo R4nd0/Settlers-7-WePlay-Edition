@@ -57,6 +57,13 @@ class Configuration(unittest.TestCase):
             with self.assertRaises(ValueError): sdk.configuration(self.source, self.worker, handles, '1'*32, (1280,720), (1920,1080), **self.arguments)
         with self.assertRaises(ValueError): sdk.configuration(self.source, self.worker, (12,16), '1'*32, (1280,720), (1920,1200), **self.arguments)
 
+    def test_native_aa_preserves_connection_identity_and_rejects_downscaling(self):
+        packet=sdk.configuration(self.source,self.worker,(12,16),'1'*32,(1920,1080),(1920,1080),device_generation=3,**self.arguments)
+        self.assertEqual(len(packet),128)
+        self.assertEqual(sdk.CONNECTION.unpack_from(packet,16)[12:16],(1920,1080,1920,1080))
+        for render,output in (((1920,1080),(1280,720)),((1920,1080),(1920,1200))):
+            with self.assertRaises(ValueError):sdk.configuration(self.source,self.worker,(12,16),'1'*32,render,output,**self.arguments)
+
 
 class Acknowledgement(unittest.TestCase):
     def session(self):

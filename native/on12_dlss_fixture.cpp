@@ -27,6 +27,11 @@ int main(){
         ||!Check(DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_MaxQuality,create)&&!(create.InFeatureCreateFlags&NVSDK_NGX_DLSS_Feature_Flags_IsHDR)))return 1;
     for(unsigned n=0;n<8;++n){auto bad=f;switch(n){case 0:bad.sequence=0;break;case 1:bad.epoch=0;break;case 2:bad.jitter_x=.6f;break;case 3:bad.jitter_y=std::numeric_limits<float>::quiet_NaN();break;case 4:bad.frame_ms=0;break;case 5:bad.pre_exposure=0;break;case 6:bad.view_units_to_meters=0;break;default:bad.projection.parameters.width=639;break;}
         if(!Check(!DlssEvaluationParameters(c,bad,evaluated)))return 1;}
+    if(!Check(!DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_DLAA,create)))return 1;
+    c.output_width=c.render_width;c.output_height=c.render_height;
+    if(!Check(DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_DLAA,create))
+        ||!Check(create.Feature.InPerfQualityValue==NVSDK_NGX_PerfQuality_Value_DLAA&&create.Feature.InWidth==create.Feature.InTargetWidth&&create.Feature.InHeight==create.Feature.InTargetHeight)
+        ||!Check(!DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_MaxQuality,create)))return 1;
     c.color=ColorEncoding::Unknown;if(!Check(!DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_MaxQuality,create)))return 1;
     DlssBackend backend;if(!Check(backend.Initialize(nullptr,L"invalid",L"invalid",c)==E_INVALIDARG)||!Check(backend.Record(nullptr,f)==E_INVALIDARG)||!Check(backend.Commit(nullptr,1)==E_INVALIDARG)||!Check(backend.Shutdown()==S_OK))return 1;
     std::printf("{\"passed\":true,\"cpu_only\":true,\"gpu_created\":false,\"checks\":%u,\"alpha_external\":true,\"reactive_not_reinterpreted\":true}\n",checks);return 0;

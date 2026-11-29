@@ -132,7 +132,7 @@ struct SceneTargets::Impl {
 SceneTargets::SceneTargets():impl_(new Impl){}
 SceneTargets::~SceneTargets(){if(impl_&&FAILED(Shutdown()))(void)impl_.release();}
 HRESULT SceneTargets::Initialize(IDirect3DDevice9* device,FrameContext* context,const std::array<void*,119>& functions,UINT sw,UINT sh,UINT nw,UINT nh){
-    auto& p=*impl_;if(p.wrapped||!device||!context||!context->NativeDevice()||!sw||!sh||sw>=nw||sh>=nh||nw>4096||nh>4096||static_cast<UINT64>(sw)*nh!=static_cast<UINT64>(sh)*nw)return E_INVALIDARG;
+    auto& p=*impl_;if(p.wrapped||!device||!context||!context->NativeDevice()||!sw||!sh||sw>nw||sh>nh||nw>4096||nh>4096||static_cast<UINT64>(sw)*nh!=static_cast<UINT64>(sh)*nw)return E_INVALIDARG;
     p.wrapped=device;p.context=context;p.functions=functions;p.sw=sw;p.sh=sh;p.nw=nw;p.nh=nh;p.thread=GetCurrentThreadId();p.targets.reserve(64);
     HRESULT hr=device->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&p.main);if(FAILED(hr))return hr;
     D3DSURFACE_DESC desc{};hr=p.main->GetDesc(&desc);if(FAILED(hr))return hr;
@@ -177,7 +177,7 @@ HRESULT SceneTargets::Shutdown(){if(!impl_->wrapped)return S_OK;HRESULT hr=Relea
 void SceneTargets::ResetSucceeded(){impl_->unsafe=false;impl_->stats.failure=S_OK;}
 HRESULT SceneTargets::ResizeAfterReset(UINT sw,UINT sh,UINT nw,UINT nh){
     auto& p=*impl_;if(GetCurrentThreadId()!=p.thread)return RPC_E_WRONG_THREAD;
-    if(!p.wrapped||p.active||!p.targets.empty()||p.main||!sw||!sh||sw>=nw||sh>=nh||nw>4096||nh>4096||static_cast<UINT64>(sw)*nh!=static_cast<UINT64>(sh)*nw)return E_INVALIDARG;
+    if(!p.wrapped||p.active||!p.targets.empty()||p.main||!sw||!sh||sw>nw||sh>nh||nw>4096||nh>4096||static_cast<UINT64>(sw)*nh!=static_cast<UINT64>(sh)*nw)return E_INVALIDARG;
     ComPtr<IDirect3DSurface9> main;D3DSURFACE_DESC desc{};auto hr=p.wrapped->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&main);if(FAILED(hr))return hr;
     hr=main->GetDesc(&desc);if(FAILED(hr))return hr;if(desc.Width!=nw||desc.Height!=nh||desc.MultiSampleType!=D3DMULTISAMPLE_NONE)return E_INVALIDARG;
     p.sw=sw;p.sh=sh;p.nw=nw;p.nh=nh;p.stats.ui_width=p.stats.ui_height=0;return S_OK;

@@ -55,6 +55,7 @@ HRESULT DlssBackend::Initialize(ID3D12Device* device,const std::wstring& runtime
     const std::array<NVSDK_NGX_PerfQuality_Value,5> qualities{NVSDK_NGX_PerfQuality_Value_MaxQuality,NVSDK_NGX_PerfQuality_Value_Balanced,NVSDK_NGX_PerfQuality_Value_MaxPerf,NVSDK_NGX_PerfQuality_Value_UltraPerformance,NVSDK_NGX_PerfQuality_Value_DLAA};
     bool matched=false;
     for(const auto quality:qualities){unsigned ow=0,oh=0,maxw=0,maxh=0,minw=0,minh=0;float sharpness=0;
+        if(!DlssQualityMatchesExtent(config,quality))continue;
         const auto result=NGX_DLSS_GET_OPTIMAL_SETTINGS(s.capabilities,config.output_width,config.output_height,quality,&ow,&oh,&maxw,&maxh,&minw,&minh,&sharpness);info_.last_result=static_cast<std::uint32_t>(result);
         if(NVSDK_NGX_FAILED(result)||!ow||!oh||!minw||!minh||minw>maxw||minh>maxh||config.render_width<minw||config.render_width>maxw||config.render_height<minh||config.render_height>maxh)continue;
         if(!DlssCreateParameters(config,quality,s.creation))return E_INVALIDARG;

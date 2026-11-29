@@ -7,9 +7,11 @@ struct SceneExtent {std::uint32_t render_width=0,render_height=0,output_width=0,
 // Keep the configured scale across resets, while preserving exact aspect and
 // even SDK input dimensions. The runtime backbuffer determines the output.
 inline bool ResizeSceneExtent(const SceneExtent& basis,std::uint32_t width,std::uint32_t height,SceneExtent& out)noexcept {
-    if(!basis.render_width||!basis.render_height||basis.render_width>=basis.output_width||basis.render_height>=basis.output_height
+    if(!basis.render_width||!basis.render_height||basis.render_width>basis.output_width||basis.render_height>basis.output_height
         ||basis.output_width>4096||basis.output_height>4096||static_cast<std::uint64_t>(basis.render_width)*basis.output_height!=static_cast<std::uint64_t>(basis.render_height)*basis.output_width
         ||!width||!height||width>4096||height>4096)return false;
+    // Native AA retains a 1:1 scene on every reset, including odd dimensions.
+    if(basis.render_width==basis.output_width&&basis.render_height==basis.output_height){out={width,height,width,height};return true;}
     const auto common=std::gcd(width,height),aw=width/common,ah=height/common;
     const auto numerator=static_cast<std::uint64_t>(common)*basis.render_width,denominator=static_cast<std::uint64_t>(basis.output_width);
     auto count=static_cast<std::uint32_t>(2*((numerator+denominator)/(2*denominator)));

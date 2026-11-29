@@ -37,7 +37,7 @@ def configuration(source, peer, handles, nonce, render_size, output_size, *, enc
             or any(type(n) is not int for n in (*render_size, *output_size))):
         raise ValueError('SDK connection requires explicit integer extents.')
     sw, sh = render_size; ow, oh = output_size
-    if not (640 <= sw < ow <= 4096 and 360 <= sh < oh <= 4096 and sw * oh == sh * ow and ow <= sw * 2 and oh <= sh * 2):
+    if not (640 <= sw <= ow <= 4096 and 360 <= sh <= oh <= 4096 and sw * oh == sh * ow and ow <= sw * 2 and oh <= sh * 2):
         raise ValueError('Unsupported SDK scene extent.')
     packet = CONNECTION.pack(CONNECTION.size, 1, source['pid'], peer['pid'], source['creation'], peer['creation'], *handles,
                              *(int(nonce[n:n+8], 16) for n in range(0, 32, 8)), sw, sh, ow, oh, depth_flags, encoding, MODES[mode], 0, units_to_meters, 0)

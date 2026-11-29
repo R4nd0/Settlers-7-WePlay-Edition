@@ -23,6 +23,11 @@ int main(){
     if(!ResizeSceneExtent(basis,800,600,out)||out.render_width!=640||out.render_height!=480)return 4;
     if(ResizeSceneExtent(basis,0,1080,out)||ResizeSceneExtent(basis,8192,4320,out)||ResizeSceneExtent(basis,1921,1081,out))return 5;
     if(!ResizeSceneExtent({16,16,32,32},64,64,out)||out.render_width!=32||out.render_height!=32)return 6;
+    const SceneExtent native{1920,1080,1920,1080};
+    for(const auto extent:{SceneExtent{1600,900,1600,900},SceneExtent{800,600,800,600},SceneExtent{1921,1081,1921,1081}}){
+        if(!ResizeSceneExtent(native,extent.output_width,extent.output_height,out)||out.render_width!=extent.render_width||out.render_height!=extent.render_height)return 15;
+    }
+    if(ResizeSceneExtent(native,0,1080,out)||ResizeSceneExtent(native,8192,4320,out)||ResizeSceneExtent({1920,1080,1280,720},800,600,out))return 16;
     On12Graphics::SceneCaptureBurst burst;On12Graphics::SceneCaptureCommand capture;capture.sequence=2;capture.frames=4;capture.warmup=64;
     if(!burst.Arm(capture,1)||burst.Begin(100,1,63)||burst.remaining!=4||burst.Current(100))return 7;
     for(unsigned n=0;n<4;++n){if(!burst.Begin(101+n,1,64+n)||!burst.Current(101+n))return 8;burst.Complete(101+n);burst.Complete(101+n);if(burst.remaining!=3-n)return 9;}
@@ -31,5 +36,5 @@ int main(){
     ++capture.sequence;if(!burst.Arm(capture,2)||!burst.Begin(107,2,100)||burst.Begin(108,2,101)||burst.remaining)return 12;
     for(unsigned frames:{0u,1u,5u}){++capture.sequence;capture.frames=frames;if(burst.Arm(capture,2))return 13;}
     capture.frames=4;capture.warmup=257;++capture.sequence;if(burst.Arm(capture,2))return 14;
-    std::puts("{\"passed\":true,\"sdk_abi_checks\":32,\"extent_checks\":8,\"warm_capture_plan\":true,\"synthetic_only\":true}");
+    std::puts("{\"passed\":true,\"sdk_abi_checks\":32,\"extent_checks\":14,\"native_aa_extents\":true,\"warm_capture_plan\":true,\"synthetic_only\":true}");
 }
