@@ -38,7 +38,7 @@ MANIFEST = 'on12-spatial-build.json'
 WINDOWS_ON12 = '8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a'
 SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'
 TEMPORAL_ON12 = 'd2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e'
-MAILBOX_ON12 = '48eafb25697b29cc809eb62f93b43dd9c4f5131fc531cd851c798317d29d23bb'
+MAILBOX_ON12 = '5d4aded05a3196629f2a89c4e90eede673fbfd4acadc0870cef04d5a3664fa59'
 
 
 def verify_build(directory):
@@ -207,7 +207,8 @@ def projection_gpu(build,package,output,runtime):
     from . import dxwrapper,on12_runtime
     directory,manifest=verify_build(build)
     local,local_manifest,_=on12_runtime.verify_build(runtime)
-    if local_manifest['variant']!='water-worker' or local_manifest['files']['d3d9on12.dll']!=SOURCE_ON12:
+    admitted={'water-worker':SOURCE_ON12,'mailbox-worker':MAILBOX_ON12}
+    if admitted.get(local_manifest['variant'])!=local_manifest['files']['d3d9on12.dll']:
         raise ValueError('Use the exact optimized source runtime for ordered projection tests.')
     output=recover.lab(output)
     if (output.exists() or not output.parent.is_dir() or output.is_relative_to(directory) or directory.is_relative_to(output)
@@ -226,13 +227,13 @@ def projection_gpu(build,package,output,runtime):
         shutil.copyfile(local/name,output/name)
         if loader.digest(output/name)!=local_manifest['files'][name]:raise RuntimeError('Projection runtime changed.')
     verify_build(directory);on12_runtime.verify_build(local);recover._no_games()
-    done=subprocess.run([str(output/executable),SOURCE_ON12],cwd=output,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    done=subprocess.run([str(output/executable),local_manifest['files']['d3d9on12.dll']],cwd=output,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
     result=dict(exit_code=done.returncode,stdout=done.stdout.decode(errors='replace'),stderr=done.stderr.decode(errors='replace'),synthetic_only=True,game_taa_enabled=False)
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode())
     print(json.dumps(result),flush=True)
     if done.returncode:raise RuntimeError('Ordered projection GPU test failed.')
     parsed=json.loads(result['stdout'])
-    if any(parsed.get(name)is not True for name in ('passed','synthetic_only','ordered_projection','reference_matched','ui_unchanged','shadow_unchanged','logical_constants_unchanged','stateblock_restored')):
+    if any(parsed.get(name)is not True for name in ('passed','synthetic_only','ordered_projection','decal_projections_verified','reference_matched','ui_unchanged','shadow_unchanged','logical_constants_unchanged','stateblock_restored')):
         raise RuntimeError('Unexpected ordered projection GPU result.')
     return result
 

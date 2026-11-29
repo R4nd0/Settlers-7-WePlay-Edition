@@ -26,8 +26,10 @@ inline bool PackShaderPose(const ShaderPose& input,PackedShaderPose& output)noex
 struct PoseKey {
     // Tokens represent retained resource lifetimes and content versions, not
     // raw staging addresses. Geometry includes draw range and stream layout.
-    std::uint64_t object=0,geometry=0,program=0,material=0;
-    bool operator==(const PoseKey& other)const noexcept {return object==other.object&&geometry==other.geometry&&program==other.program&&material==other.material;}
+    // Domain0 uses application lifetime tokens; domain1 uses independently
+    // retained native placement identities. Equal numeric tokens never alias.
+    std::uint64_t object=0,geometry=0,program=0,material=0,domain=0;
+    bool operator==(const PoseKey& other)const noexcept {return object==other.object&&geometry==other.geometry&&program==other.program&&material==other.material&&domain==other.domain;}
     explicit operator bool()const noexcept {return object&&geometry&&program&&material;}
 };
 enum PoseProof : std::uint32_t { StableVertices=1,StableIndices=2,StableVertexTextures=4,StableTopology=8,AllPoseProofs=15 };
@@ -91,7 +93,7 @@ public:
 private:
     struct Hash {size_t operator()(const PoseKey& key)const noexcept {
         std::uint64_t value=14695981039346656037ull;
-        for(const auto part:{key.object,key.geometry,key.program,key.material})value=(value^part)*1099511628211ull;
+        for(const auto part:{key.object,key.geometry,key.program,key.material,key.domain})value=(value^part)*1099511628211ull;
         return static_cast<size_t>(value^(value>>32));
     }};
     struct Entry {std::array<PackedShaderPose,2> banks{};std::array<std::uint64_t,2> frames{};std::array<bool,2> valid{};};

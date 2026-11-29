@@ -32,7 +32,8 @@ inline bool Bindings(const unsigned char* data,size_t bytes,std::array<bool,256>
         size_t end=name;while(end<bytes&&end-name<128&&data[end])++end;if(end==bytes||end-name==128)return false;
         if(set==2){if(start>=256||size>256-start)return false;const UINT end_register=static_cast<UINT>(start)+size;for(UINT c=start;c<end_register;++c)constants[c]=true;}
         const auto equal=[&](const char* text){const size_t n=std::strlen(text);return n==end-name&&!std::memcmp(data+name,text,n);};
-        const bool projection=(start==12&&equal("g_VSMainViewProjectionMatrix"))||(start==64&&equal("g_View2ClipTM"));
+        const bool projection=(start==12&&equal("g_VSMainViewProjectionMatrix"))||(start==64&&equal("g_View2ClipTM"))
+            ||((start==70||start==72||start==96)&&equal("g_VSDecalViewProjMatrix"));
         if(projection){if(set!=2||size!=4||u16(type)!=3||u16(type+2)!=3||u16(type+4)!=4||u16(type+6)!=4||u16(type+8)!=1||u16(type+10)!=0)return false;scene=true;}
     }return true;
 }

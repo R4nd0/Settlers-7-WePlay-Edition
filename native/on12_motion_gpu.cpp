@@ -347,9 +347,30 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE)));
     std::fprintf(stderr,"native reactive: cases=%u pixels=%u original colour identical; wrong shader/frame/colour resource rejected\n",reactive_cases,reactive_pixels);
 #endif
+    // No application object token: retain the native rendered placement,
+    // including geometry lifetime/content and the exact material/program.
+    REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE))&&SUCCEEDED(device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE)));
+    const auto surface_a=pose_bank(.25f,-.04f,.2f),surface_b=pose_bank(.25f,.01f,.4f),surface_c=pose_bank(.5f,.06f,.8f),surface_d=pose_bank(.5f,.08f,1.1f);
+    REQUIRE(auto_draw(4001,4,0,surface_a,surface_a)&&finish_auto(4001,4,true)&&zero_auto());
+    REQUIRE(auto_draw(4002,4,0,surface_b,surface_b)&&finish_auto(4002,4,true)&&reference_auto(surface_a));
+    REQUIRE(auto_draw(4003,4,0,surface_c,surface_c)&&finish_auto(4003,4,true)&&zero_auto());
+    REQUIRE(auto_draw(4004,4,0,surface_d,surface_d)&&finish_auto(4004,4,true)&&reference_auto(surface_c));
+    auto surface_camera=surface_d;surface_camera[15][0]=.08f;
+    REQUIRE(auto_draw(4005,4,0,surface_camera,surface_camera)&&finish_auto(4005,4,true)&&reference_auto(surface_d));
+    REQUIRE(SUCCEEDED(native_vertices->Lock(0,sizeof(triangles),&native_vertex_data,0)));std::memcpy(native_vertex_data,triangles,sizeof(triangles));REQUIRE(SUCCEEDED(native_vertices->Unlock()));
+    REQUIRE(auto_draw(4006,4,0,surface_camera,surface_camera)&&finish_auto(4006,4,true)&&zero_auto());
+    REQUIRE(auto_draw(4010,4,0,surface_a,surface_a)&&auto_draw(4010,4,0,surface_c,surface_c)&&finish_auto(4010,4,true)&&zero_auto());
+    On12NativeMotion::HistoryStatistics placements_before,placements_after;REQUIRE(SUCCEEDED(native_motion.History(placements_before)));
+    REQUIRE(auto_draw(4011,4,0,surface_b,surface_b)&&auto_draw(4011,4,0,surface_d,surface_d)&&finish_auto(4011,4,true));
+    REQUIRE(SUCCEEDED(native_motion.History(placements_after))&&placements_after.previous==placements_before.previous+2&&placements_after.conflicts==placements_before.conflicts);
+    REQUIRE(auto_draw(4012,4,0,surface_a,surface_a)&&auto_draw(4012,4,0,surface_b,surface_b)&&finish_auto(4012,4,false));
+    REQUIRE(SUCCEEDED(native_motion.History(placements_after))&&placements_after.conflicts==placements_before.conflicts+1);
+    REQUIRE(auto_draw(4013,4,0,surface_b,surface_b)&&finish_auto(4013,4,true)&&zero_auto());
+    std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
     std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,\"automatic_history_verified\":true,");
+    std::printf("\"native_surface_history_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
 #endif

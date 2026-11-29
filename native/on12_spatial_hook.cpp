@@ -82,6 +82,7 @@ IDirect3DTexture9* automatic_texture=nullptr;IDirect3DSurface9* automatic_surfac
 DWORD automatic_sequence=0,automatic_remaining=0;bool automatic_queued=false;HRESULT automatic_hr=E_NOINTERFACE;
 HRESULT automatic_submission_hr=S_OK;
 On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
+On12Graphics::ProjectionJitterStats automatic_projection_stats;
 On12NativeMailbox::Query automatic_delivery;
 On12Graphics::ReactiveProbe* reactive_probe=nullptr;
 On12Graphics::ReactiveSources reactive_sources;On12Graphics::ReactiveSelection reactive_selection;
@@ -91,6 +92,7 @@ std::uint64_t reactive_submitted=0,reactive_pixels=0,reactive_bad_pixels=0,react
 HRESULT reactive_hr=S_FALSE;
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
 std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0;
+std::uint64_t automatic_motion_capture_frame=0;
 std::uint64_t automatic_world_upload=0;
 std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
@@ -164,7 +166,11 @@ void Live() noexcept {
         << ",\"automatic_sequence\":" << automatic_sequence << ",\"automatic_remaining\":" << automatic_remaining << ",\"automatic_hr\":" << static_cast<long>(automatic_hr)
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
         << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
+        << ",\"automatic_motion_capture_frame\":" << automatic_motion_capture_frame
         << ",\"automatic_submission_hr\":" << static_cast<long>(automatic_submission_hr)
+        << ",\"automatic_projection_applied\":" << automatic_projection_stats.applied << ",\"automatic_projection_restored\":" << automatic_projection_stats.restored
+        << ",\"automatic_projection_frame\":" << automatic_projection_stats.verified_frame << ",\"automatic_projection_banks\":" << automatic_projection_stats.verified_banks
+        << ",\"automatic_projection_hr\":" << static_cast<long>(automatic_projection_stats.readback_result)
         << ",\"automatic_submission_status\":" << (automatic_motion?automatic_motion->LastSubmissionStatus():On12NativeMailbox::NoMessage)
         << ",\"automatic_submission_stalls\":" << (automatic_motion?automatic_motion->SubmissionStalls():0)
         << ",\"automatic_submission_wait_ms\":" << (automatic_motion?automatic_motion->SubmissionWaitMilliseconds():0)
@@ -292,19 +298,22 @@ HRESULT ReleaseAutomatic(){
     automatic_remaining=0;automatic_queued=false;return S_OK;
 }
 void AutomaticCommand()noexcept {
-    struct Command {DWORD size=80,version=2,sequence=0,frames=0;std::array<unsigned char,32> hash{},reactive_hash{};};
+    struct Command {DWORD size=88,version=3,sequence=0,frames=0;std::array<unsigned char,32> hash{},reactive_hash{};DWORD flags=0,reserved=0;};
+    static_assert(sizeof(Command)==88,"Joint history/jitter command ABI");
     try{Command command;MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-auto-motion.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
-        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=48&&size.QuadPart!=80)
+        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=48&&size.QuadPart!=80&&size.QuadPart!=88)
             ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read
-            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2))||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
+            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&command.version==3))
+            ||command.flags>1||command.reserved||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
         automatic_sequence=command.sequence;automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return;
+        if(command.flags&&(!projection_jitter||!projection_jitter->Ready()||native_jitter_remaining)){automatic_hr=E_UNEXPECTED;return;}
         const char* digits="0123456789abcdef";std::string expected;for(const auto c:command.hash){expected+=digits[c>>4];expected+=digits[c&15];}
         MotionAssetFile assets;assets.value=CreateFileW((directory+L"\\on12-motion-native-assets.private.bin").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(assets.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(assets.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(assets.value,&size)||size.QuadPart<52||size.QuadPart>16*1024*1024){automatic_hr=E_INVALIDARG;return;}
         std::vector<unsigned char> raw(static_cast<size_t>(size.QuadPart));std::string actual;
         if(!ReadFile(assets.value,raw.data(),static_cast<DWORD>(raw.size()),&read,nullptr)||read!=raw.size()||!Hash(raw.data(),static_cast<ULONG>(raw.size()),actual)||actual!=expected){automatic_hr=E_ACCESSDENIED;return;}
-        if(command.version==2){
+        if(command.version>=2){
             MotionAssetFile roles;roles.value=CreateFileW((directory+L"\\on12-reactive-sources.private.bin").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
             if(roles.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(roles.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)
                 ||!GetFileSizeEx(roles.value,&size)||size.QuadPart<52||size.QuadPart>52+1024*68){automatic_hr=E_INVALIDARG;return;}
@@ -329,12 +338,15 @@ void AutomaticCommand()noexcept {
         motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
         if(!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
         automatic_remaining=command.frames;
+        if(command.flags&1)projection_jitter_remaining=command.frames;
         if(!reactive_probe)reactive_probe=new On12Graphics::ReactiveProbe;
         if(!reactive_probe->Arm(command.sequence,command.frames)){automatic_hr=E_INVALIDARG;automatic_remaining=0;return;}
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
         automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
+        automatic_motion_capture_frame=0;
         automatic_delivery={};
         automatic_submission_hr=S_OK;
+        automatic_projection_stats={};
         reactive_submitted=reactive_pixels=reactive_bad_pixels=reactive_ready_frame=0;reactive_hr=reactive_enabled?S_OK:S_FALSE;
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
@@ -506,12 +518,25 @@ void AutomaticEnd()noexcept {
         HRESULT read=raw->CreateOffscreenPlainSurface(render_width,render_height,D3DFMT_A32B32G32R32F,D3DPOOL_SYSTEMMEM,&copy,nullptr);
         if(SUCCEEDED(read))read=raw->GetRenderTargetData(automatic_surface,copy.Get());
         automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;
+        std::vector<unsigned char> captured;if(automatic_remaining==1)captured.resize(static_cast<size_t>(render_width)*render_height*16);
         if(SUCCEEDED(read)){D3DLOCKED_RECT lock{};read=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);
-            if(SUCCEEDED(read)){for(UINT y=0;y<render_height;++y)for(UINT x=0;x<render_width;++x){std::array<float,4> value{};
+            if(SUCCEEDED(read)){for(UINT y=0;y<render_height;++y){
+                if(!captured.empty())std::memcpy(captured.data()+static_cast<size_t>(y)*render_width*16,static_cast<const unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch,render_width*16);
+                for(UINT x=0;x<render_width;++x){std::array<float,4> value{};
                 std::memcpy(value.data(),static_cast<const unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch+x*16,16);
                 if(!std::all_of(value.begin(),value.end(),[](float n){return std::isfinite(n);}))++automatic_bad_pixels;
-                else if(value[3]>0){++automatic_confidence_pixels;if(std::fabs(value[0])>.0001f||std::fabs(value[1])>.0001f)++automatic_moving_pixels;}}
+                else if(value[3]>0){++automatic_confidence_pixels;if(std::fabs(value[0])>.0001f||std::fabs(value[1])>.0001f)++automatic_moving_pixels;}}}
                 read=copy->UnlockRect();}}
+        if(SUCCEEDED(read)&&!captured.empty()){
+            struct Header{DWORD size=32,version=1,width=0,height=0;std::uint64_t frame=0;DWORD sequence=0,format=static_cast<DWORD>(D3DFMT_A32B32G32R32F);};static_assert(sizeof(Header)==32,"Automatic motion capture ABI");
+            Header header;header.width=render_width;header.height=render_height;header.frame=presents+1;header.sequence=automatic_sequence;
+            const auto path=directory+L"\\on12-geometry-motion-"+std::to_wstring(automatic_sequence)+L"-"+std::to_wstring(header.frame)+L".private.bin";
+            if(!Parents(path.c_str()))read=E_ACCESSDENIED;else{MotionAssetFile output;DWORD bytes=0;
+                output.value=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+                if(output.value==INVALID_HANDLE_VALUE||!WriteFile(output.value,&header,sizeof(header),&bytes,nullptr)||bytes!=sizeof(header)
+                    ||!WriteFile(output.value,captured.data(),static_cast<DWORD>(captured.size()),&bytes,nullptr)||bytes!=captured.size())read=E_FAIL;
+                else automatic_motion_capture_frame=header.frame;}
+        }
         if(FAILED(read))automatic_hr=read;
         const auto stats=automatic_motion->Snapshot(automatic_stats),history=automatic_motion->History(automatic_history);
         if(FAILED(stats))automatic_hr=stats;if(FAILED(history))automatic_hr=history;
@@ -524,6 +549,7 @@ HRESULT NativeUi(){
     MotionPoseEnd();
     HRESULT hr=S_OK;
     if(projection_jitter){projection_jitter_hr=projection_jitter->Ui();if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
+    if(projection_jitter&&automatic_history.completed_frame==presents+1)automatic_projection_stats=projection_jitter->Stats();
     if(native_temporal&&native_temporal->Scope().Ready()){hr=native_temporal->Scope().Ui();native_jitter_hr=hr;}
     if(!native_frame_ended){native_frame_ended=true;if(native_jitter_remaining)--native_jitter_remaining;if(projection_jitter_remaining)--projection_jitter_remaining;if(mailbox_remaining)--mailbox_remaining;if(automatic_remaining)--automatic_remaining;}
     return hr;
@@ -847,6 +873,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f813e8d9d1dcb9002b305bb491372c0d223c846d28de5d7ed68b49e4fcd2e797")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "7b6d79c57cf74c9efa2bd45af00b210c7c6bc7a669db865457dd93b0fa7f662f")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "48eafb25697b29cc809eb62f93b43dd9c4f5131fc531cd851c798317d29d23bb")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "5d4aded05a3196629f2a89c4e90eede673fbfd4acadc0870cef04d5a3664fa59")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

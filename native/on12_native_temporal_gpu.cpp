@@ -92,7 +92,23 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(SUCCEEDED(ordered.BeforeDraw(12,64,64))&&SUCCEEDED(ordered.Stop()));
     REQUIRE(SUCCEEDED(device->GetVertexShaderConstantF(12,logical,4))&&!std::memcmp(matrix,logical,sizeof(matrix)));
     const auto stats=ordered.Stats();REQUIRE(stats.applied==stats.restored&&stats.applied==3);
-    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_projection\":true,\"reference_matched\":true,\"ui_unchanged\":true,\"shadow_unchanged\":true,\"logical_constants_unchanged\":true,\"stateblock_restored\":true,\"shifted_pixels\":%u}\n",checks,differences);
+    for(const UINT slot:{64u,70u,72u,96u}){
+        auto variant_source=std::string(vs_source);const char* name=slot==64?"g_View2ClipTM":"g_VSDecalViewProjMatrix";
+        for(auto at=variant_source.find("g_VSMainViewProjectionMatrix");at!=std::string::npos;at=variant_source.find("g_VSMainViewProjectionMatrix"))variant_source.replace(at,std::strlen("g_VSMainViewProjectionMatrix"),name);
+        const auto binding_at=variant_source.find("register(c12)");REQUIRE(binding_at!=std::string::npos);variant_source.replace(binding_at,std::strlen("register(c12)"),"register(c"+std::to_string(slot)+")");
+        const auto variant_code=Compile(variant_source.c_str(),"VS","vs_3_0");REQUIRE(variant_code&&On12Graphics::SceneProjectionRegister(variant_code->GetBufferPointer(),variant_code->GetBufferSize())==slot);
+        On12Graphics::JitterProgram variant_patch;REQUIRE(On12Graphics::MakeJitterProgram(variant_code->GetBufferPointer(),variant_code->GetBufferSize(),variant_patch));
+        ComPtr<IDirect3DVertexShader9> variant,variant_reference;
+        REQUIRE(SUCCEEDED(device->CreateVertexShader(static_cast<const DWORD*>(variant_code->GetBufferPointer()),&variant))&&SUCCEEDED(device->CreateVertexShader(variant_patch.words.data(),&variant_reference)));
+        REQUIRE(SUCCEEDED(device->SetVertexShader(variant.Get()))&&SUCCEEDED(device->SetVertexShaderConstantF(slot,matrix,4))&&draw(baseline));
+        REQUIRE(SUCCEEDED(ordered.Begin(10+slot,64,64,true))&&SUCCEEDED(ordered.BeforeDraw(slot,64,64))&&draw(shifted));
+        REQUIRE(SUCCEEDED(ordered.GetConstants(slot,logical,4))&&!std::memcmp(matrix,logical,sizeof(matrix))&&SUCCEEDED(ordered.Ui()));
+        const auto variant_offset=ordered.Jitter();const float variant_jitter[]{2*variant_offset[0]/64,-2*variant_offset[1]/64,0,0};
+        REQUIRE(SUCCEEDED(device->SetVertexShader(variant_reference.Get()))&&SUCCEEDED(device->SetVertexShaderConstantF(variant_patch.constant,variant_jitter,1))&&draw(comparison)&&comparison==shifted);
+        REQUIRE(shifted!=baseline&&SUCCEEDED(device->GetVertexShaderConstantF(slot,logical,4))&&!std::memcmp(matrix,logical,sizeof(matrix)));
+    }
+    REQUIRE(SUCCEEDED(ordered.Stop())&&ordered.Stats().applied==ordered.Stats().restored);
+    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_projection\":true,\"decal_projections_verified\":true,\"reference_matched\":true,\"ui_unchanged\":true,\"shadow_unchanged\":true,\"logical_constants_unchanged\":true,\"stateblock_restored\":true,\"shifted_pixels\":%u}\n",checks,differences);
     device->SetVertexShader(nullptr);device->SetPixelShader(nullptr);block.Reset();original.Reset();reference.Reset();ui.Reset();pixel.Reset();declaration.Reset();device.Reset();bridge.Reset();wrapped.Reset();d12.Reset();api.Reset();DestroyWindow(window);return 0;
 #else
     auto scope_for=[&](IDirect3DVertexShader9* shader,DWORD sequence){

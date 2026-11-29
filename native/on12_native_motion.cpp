@@ -3,9 +3,24 @@
 #include "water_on12_identity.h"
 #include "on12_pose_bindings.h"
 #include "on12_reactive_program.h"
+#include "on12_placement_bindings.h"
 #include <map>
 #include <mutex>
 
+namespace D3D9on12 {
+// The constructor owns an immutable bytecode copy. Keep cryptographic keys in
+// that same shader lifetime, never in a pointer-keyed global cache. All callers
+// hold this device's motion-renderer lock through the original draw.
+bool Shader::MotionKey(bool executable,std::string& output){
+    auto& cached=m_motionKeys[executable?1:0];
+    if(cached.empty()){
+        const auto& code=GetLegacyByteCode();if(!code.m_ptr||code.m_size<16||code.m_size>65536)return false;std::string prepared;
+        if(!(executable?On12Graphics::ExecutableShaderKey(code.m_ptr,code.m_size,prepared):WaterOn12Identity::Hash(code.m_ptr,static_cast<ULONG>(code.m_size),prepared)))return false;
+        cached=std::move(prepared);
+    }
+    output=cached;return true;
+}
+}
 namespace On12NativeMotion {
 using namespace D3D9on12;
 namespace {
@@ -19,8 +34,7 @@ template<class Stage> void WritePose(Stage& values,const On12Graphics::ShaderPos
     values.GetConstantBufferData(ShaderConv::CB_INT).SetData(pose.integers.data(),0,16);
     values.GetConstantBufferData(ShaderConv::CB_BOOL).SetData(pose.booleans.data(),0,16);
 }
-bool ShaderKey(Shader* shader,std::string& key,bool executable){if(!shader)return false;const auto& code=shader->GetLegacyByteCode();
-    return code.m_ptr&&code.m_size>=16&&code.m_size<=65536&&(executable?On12Graphics::ExecutableShaderKey(code.m_ptr,code.m_size,key):WaterOn12Identity::Hash(code.m_ptr,static_cast<ULONG>(code.m_size),key));}
+bool ShaderKey(Shader* shader,std::string& key,bool executable){return shader&&shader->MotionKey(executable,key);}
 }
 template<class Map,class Key> std::uint64_t Identity(Map& map,const Key& key,std::uint64_t frame,std::uint64_t& sequence){
     const auto found=map.find(key);if(found!=map.end()){found->second.second=frame;return found->second.first;}
@@ -38,7 +52,8 @@ struct Renderer::Impl {
     // D3D9 may hand sequential DDI calls between the producer and its worker.
     // Retain exclusive ownership through the original draw and restoration.
     std::recursive_mutex mutex;std::unique_lock<std::recursive_mutex> draw_lock;
-    struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;};
+    struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;
+        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;bool metadata_ready=false;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true;
     struct Coverage {std::string key;bool water=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
@@ -47,10 +62,11 @@ struct Renderer::Impl {
     BoundRenderTarget old_target;Resource* old_texture=nullptr;SamplerStateID old_sampler;BlendStateID old_blend;bool old_srgb=false;
     On12Graphics::ShaderPose old_vs,old_ps;UINT sampler=0,target=0;
     OffsetArg vertex_offset=OffsetArg::AsOffsetInVertices(0),index_offset=OffsetArg::AsOffsetInIndices(0);
-    On12Graphics::PoseHistory history;HistoryStatistics history_stats;
+    On12Graphics::PoseHistory history{8192};HistoryStatistics history_stats;
     std::map<std::vector<std::uint64_t>,std::pair<std::uint64_t,std::uint64_t>> geometry_ids;
     std::map<std::string,std::pair<std::uint64_t,std::uint64_t>> program_ids;
     std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> material_ids;
+    std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> placement_ids;
     std::uint64_t identity_sequence=0,frame=0,epoch=0,stream_cookie=0,stream_resource=0,output_key=0,signal=0;
     bool frame_active=false,frame_valid=false;Resource* depth_target=nullptr;CComPtr<ID3D12Fence> fence;
     std::uint64_t reactive_output=0,reactive_colour=0;
@@ -64,13 +80,17 @@ struct Renderer::Impl {
         const bool valid=data&&pitch>=sizeof(pose);if(valid)std::memcpy(data,pose.data(),sizeof(pose));
         previous->Unlock(device,0,D3DDDI_UNLOCKFLAGS{},false);return valid?S_OK:E_FAIL;
     }
-    Pair* Resolve(Device& device,const On12Graphics::MotionShaderAsset& asset,const std::string& assets_key){
+    Pair* Resolve(Device& device,const On12Graphics::MotionShaderAsset& asset,const std::string& assets_key,VertexShader* original_vertex,PixelShader* original_pixel){
         for(auto& pair:pairs)if(pair.assets_key==assets_key&&pair.vertex_key==asset.vertex_key&&pair.pixel_key==asset.pixel_key)return &pair;
         if(pairs.size()>=256)return nullptr;Pair pair;pair.vertex_key=asset.vertex_key;pair.pixel_key=asset.pixel_key;pair.assets_key=assets_key;
         const auto vb=asset.vertex.size()*sizeof(DWORD),pb=asset.pixel.size()*sizeof(DWORD);
         pair.vertex=std::make_unique<VertexShader>(device,*reinterpret_cast<const byte*>(asset.vertex.data()),vb,HashData(asset.vertex.data(),vb));
         pair.pixel=std::make_unique<PixelShader>(device,*reinterpret_cast<const byte*>(asset.pixel.data()),pb,HashData(asset.pixel.data(),pb));
         pair.target=asset.target;pair.raster=asset.raster;pair.confidence=asset.confidence;pair.sampler=VERTEX_SAMPLER0+asset.previous_sampler;
+        if(original_vertex&&original_pixel){const auto& original_vs=original_vertex->GetLegacyByteCode();const auto& original_ps=original_pixel->GetLegacyByteCode();
+            pair.metadata_ready=pair.globals.Load(asset.vertex.data(),vb)&&pair.pixel_globals.Load(asset.pixel.data(),pb)
+                &&pair.vertex_inputs.Load(original_vs.m_ptr,original_vs.m_size,false)&&pair.pixel_inputs.Load(original_ps.m_ptr,original_ps.m_size,false);
+            pair.placement.Load(asset.vertex.data(),vb);}
         pairs.push_back(std::move(pair));return &pairs.back();
     }
     Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key){
@@ -107,7 +127,7 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
         const bool executable=work->assets->HasExecutableKeys();
         if(!ShaderKey(vs.GetCurrentD3D9VertexShader(),vertex_key,executable)||!ShaderKey(ps.GetCurrentD3D9PixelShader(),pixel_key,executable))return reject(S_FALSE,11);
         const auto* asset=work->assets->Find(vertex_key,pixel_key,executable);if(!asset)return reject(S_FALSE,12);
-        auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint());if(!pair)return reject(E_OUTOFMEMORY);
+        auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint(),vs.GetCurrentD3D9VertexShader(),ps.GetCurrentD3D9PixelShader());if(!pair)return reject(E_OUTOFMEMORY);
         const auto uploaded=state.Upload(device,packet.previous);if(FAILED(uploaded))return reject(uploaded);
         if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps))return reject(E_FAIL);
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=ps.GetCurrentD3D9PixelShader();
@@ -196,7 +216,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
     try {
         const bool stream_changed=state.stream_cookie!=marker.cookie||state.stream_resource!=marker.resource12||state.output_key!=input.output12;
         if(state.frame_active&&(state.frame!=marker.frame||stream_changed)){state.history.Abort();state.frame_active=false;++state.history_stats.aborted;}
-        if(stream_changed){state.history.Abort();state.geometry_ids.clear();state.program_ids.clear();state.material_ids.clear();state.history_stats={};}
+        if(stream_changed){state.history.Abort();state.geometry_ids.clear();state.program_ids.clear();state.material_ids.clear();state.placement_ids.clear();state.history_stats={};}
         if(!state.frame_active){
             state.frame=marker.frame;state.epoch=input.epoch;state.stream_cookie=marker.cookie;state.stream_resource=marker.resource12;state.output_key=input.output12;
             state.frame_width=input.width;state.frame_height=input.height;
@@ -204,7 +224,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             state.frame_active=true;state.frame_valid=state.history.Begin(marker.frame,input.epoch);state.history_stats.ready_frame=0;state.history_stats.frame_valid=0;state.history_stats.result=S_OK;
             state.history_stats.missing_vertex={};state.history_stats.missing_pixel={};
             state.reactive_output=state.reactive_colour=0;
-            Prune(state.geometry_ids,marker.frame);Prune(state.program_ids,marker.frame);Prune(state.material_ids,marker.frame);
+            Prune(state.geometry_ids,marker.frame);Prune(state.program_ids,marker.frame);Prune(state.material_ids,marker.frame);Prune(state.placement_ids,marker.frame);
         }
         if(state.frame!=marker.frame||state.epoch!=input.epoch||state.depth_target!=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource)return failed(S_FALSE,21);
         auto& pipeline=device.GetPipelineState();auto& vs=pipeline.GetVertexStage();auto& ps=pipeline.GetPixelStage();
@@ -213,11 +233,9 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         const auto* asset=work->assets->Find(vertex_key,pixel_key,executable);if(!asset){
             if(!state.history_stats.missing_vertex[0]){std::memcpy(state.history_stats.missing_vertex.data(),vertex_key.c_str(),65);std::memcpy(state.history_stats.missing_pixel.data(),pixel_key.c_str(),65);}
             return failed(S_FALSE,23);}
-        On12Graphics::PoseBindings globals,vertex_inputs,pixel_globals,pixel_inputs;
-        const auto& native_vs=vs.GetCurrentD3D9VertexShader()->GetLegacyByteCode();const auto& native_ps=ps.GetCurrentD3D9PixelShader()->GetLegacyByteCode();
-        if(!globals.Load(asset->vertex.data(),asset->vertex.size()*4))return failed(S_FALSE,24);
-        if(!pixel_globals.Load(asset->pixel.data(),asset->pixel.size()*4))return failed(S_FALSE,25);
-        if(!vertex_inputs.Load(native_vs.m_ptr,native_vs.m_size,false)||!pixel_inputs.Load(native_ps.m_ptr,native_ps.m_size,false))return failed(S_FALSE,26);
+        auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint(),vs.GetCurrentD3D9VertexShader(),ps.GetCurrentD3D9PixelShader());
+        if(!pair)return failed(E_OUTOFMEMORY);if(!pair->metadata_ready)return failed(S_FALSE,24);
+        const auto& globals=pair->globals;const auto& pixel_globals=pair->pixel_globals;const auto& vertex_inputs=pair->vertex_inputs;const auto& pixel_inputs=pair->pixel_inputs;
         On12Graphics::ShaderPose physical,pixel_pose;
         if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),physical)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),pixel_pose))return failed(S_FALSE,27);
         if(!globals.Matches(input.current,physical,input.projection,input.jitter_x,input.jitter_y,input.width,input.height)){
@@ -237,11 +255,14 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         }
         On12Graphics::PreviousPose previous;
         std::uint64_t geometry_id=0,program_id=0,material_id=0;
-        if(supported&&marker.object){
+        if(supported){
             geometry_id=Identity(state.geometry_ids,GeometryIdentity(geometry),marker.frame,state.identity_sequence);
             program_id=Identity(state.program_ids,work->assets->Fingerprint()+vertex_key+pixel_key,marker.frame,state.identity_sequence);
             material_id=Identity(state.material_ids,material,marker.frame,state.identity_sequence);
-            if(geometry_id&&program_id&&material_id)previous=state.history.Observe({marker.object,geometry_id,program_id,material_id},current,On12Graphics::AllPoseProofs);
+            std::uint64_t object=marker.object,domain=0;
+            if(!object&&input.projection==12){std::vector<unsigned char> placement;
+                if(pair->placement.Key(current,placement)){object=Identity(state.placement_ids,placement,marker.frame,state.identity_sequence);domain=1;}}
+            if(object&&geometry_id&&program_id&&material_id)previous=state.history.Observe({object,geometry_id,program_id,material_id,domain},current,On12Graphics::AllPoseProofs);
         }
         if(state.history_trace++<16)std::fprintf(stderr,"auto observe frame=%llu object=%llu geometry=%llu program=%llu material=%llu status=%u timer=%.9g\n",marker.frame,marker.object,geometry_id,program_id,material_id,static_cast<UINT>(previous.status),current.floats[63*4]);
         if(previous.status==On12Graphics::PoseStatus::FirstSeen)++state.history_stats.first;

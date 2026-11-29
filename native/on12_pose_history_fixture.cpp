@@ -44,5 +44,10 @@ int main(){
     REQUIRE(history.Begin(112,8)&&!history.Begin(113,8)&&!history.Commit());
     REQUIRE(history.Begin(114,8)&&history.Observe(new_key,now,AllPoseProofs).status==PoseStatus::FirstSeen);history.Abort();
     REQUIRE(history.Begin(115,8)&&history.Observe(new_key,now,AllPoseProofs).status==PoseStatus::FirstSeen&&history.Commit());
+    PoseHistory domains(4);auto surface=key;surface.domain=1;
+    REQUIRE(domains.Begin(1,1)&&domains.Observe(key,before,AllPoseProofs).status==PoseStatus::FirstSeen
+        &&domains.Observe(surface,now,AllPoseProofs).status==PoseStatus::FirstSeen&&domains.Entries()==2&&domains.Commit());
+    REQUIRE(domains.Begin(2,1));const auto original=domains.Observe(key,now,AllPoseProofs),placed=domains.Observe(surface,before,AllPoseProofs);
+    REQUIRE(original.status==PoseStatus::Previous&&placed.status==PoseStatus::Previous&&original.previous&&placed.previous&&*original.previous!=*placed.previous&&domains.Commit());
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"complete_banks\":true,\"exact_integer_guard\":true,\"address_reuse_rejected\":true,\"duplicate_conflict_aborts_frame\":true,\"geometry_version_required\":true,\"game_taa_enabled\":false}\n",checks);
 }

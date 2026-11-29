@@ -25,7 +25,7 @@ public:
     HRESULT BeforeDraw(UINT projection,UINT physical_width,UINT physical_height){
         if(Foreign())return RPC_E_WRONG_THREAD;if(!enabled_&&applied_<0)return S_OK;
         if(foreign_.load(std::memory_order_acquire))return E_UNEXPECTED;
-        const int index=projection==12?0:projection==64?1:-1;
+        const int index=Index(projection);
         if(!enabled_||ui_||suspended_||physical_width!=width_||physical_height!=height_||index<0)return Restore();
         if(applied_==index)return S_OK;
         auto hr=Restore();if(FAILED(hr))return hr;auto& bank=banks_[index];
@@ -56,7 +56,7 @@ public:
             for(UINT n=0;n<count;++n)if(first+n>=slot&&first+n<slot+4){physical[n*4]+=2*jitter_[0]/width_*values[n*4+3];physical[n*4+1]-=2*jitter_[1]/height_*values[n*4+3];}
         }
         const auto hr=set_(device_,first,overlap&&!recording?physical.data():values,count);if(FAILED(hr))return hr;
-        for(int index=0;index<2;++index)if(Intersects(first,count,Slot(index))){
+        for(int index=0;index<5;++index)if(Intersects(first,count,Slot(index))){
             if(index==applied_&&!recording){const UINT slot=Slot(index);
                 for(UINT n=0;n<count;++n)if(first+n>=slot&&first+n<slot+4)std::memcpy(banks_[index].logical.data()+(first+n-slot)*4,values+n*4,16);
             }else banks_[index].known=false;
@@ -85,11 +85,12 @@ public:
     void ForeignMutation(){if(armed_.load(std::memory_order_acquire))foreign_.store(true,std::memory_order_release);}
 private:
     struct Bank{std::array<float,16> logical{};bool known=false;};
-    static UINT Slot(int index){return index==0?12u:64u;}
+    static UINT Slot(int index){const UINT slots[]{12,64,70,72,96};return slots[index];}
+    static int Index(UINT slot){for(int n=0;n<5;++n)if(Slot(n)==slot)return n;return -1;}
     static bool Intersects(UINT first,UINT count,UINT slot){return first<slot+4&&first+count>slot;}
     bool Foreign()const{return owner_&&owner_!=GetCurrentThreadId();}
     IDirect3DDevice9* device_=nullptr;Set set_=nullptr;Get get_=nullptr;DWORD owner_=0;
-    std::uint64_t frame_=0;UINT width_=0,height_=0;std::array<float,2> jitter_{};std::array<Bank,2> banks_{};
+    std::uint64_t frame_=0;UINT width_=0,height_=0;std::array<float,2> jitter_{};std::array<Bank,5> banks_{};
     int applied_=-1;bool enabled_=false,ui_=true,suspended_=false;std::atomic_bool foreign_{false},armed_{false};ProjectionJitterStats stats_;
 };
 }

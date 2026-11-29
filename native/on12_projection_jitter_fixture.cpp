@@ -41,8 +41,8 @@ int main(){
     REQUIRE(SUCCEEDED(jitter.BeforeDraw(12,1280,720))&&SUCCEEDED(jitter.Stop()));
     HRESULT foreign=S_OK;std::thread other([&]{foreign=jitter.BeforeDraw(12,1280,720);});other.join();REQUIRE(foreign==RPC_E_WRONG_THREAD);
     REQUIRE(!std::memcmp(device.values.data()+48,changed.data(),64));
-    for(unsigned slot:{12u,64u}){
-        const char* name=slot==12?"g_VSMainViewProjectionMatrix":"g_View2ClipTM";
+    for(unsigned slot:{12u,64u,70u,72u,96u}){
+        const char* name=slot==12?"g_VSMainViewProjectionMatrix":slot==64?"g_View2ClipTM":"g_VSDecalViewProjMatrix";
         const auto source=std::string("float4x4 ")+name+":register(c"+std::to_string(slot)+");float4 VS(float4 p:POSITION0):POSITION0{return mul("+name+",p);}";
         Microsoft::WRL::ComPtr<ID3DBlob> code,error;
         REQUIRE(SUCCEEDED(D3DCompile(source.data(),source.size(),"authored-projection-binding",nullptr,nullptr,"VS","vs_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&error)));
@@ -59,5 +59,17 @@ int main(){
     REQUIRE(!std::memcmp(device.values.data()+128,palette.data()+128,(palette.size()-128)*sizeof(float)));
     REQUIRE(SUCCEEDED(jitter.GetConstants(12,logical.data(),4))&&!std::memcmp(logical.data(),palette.data()+48,64));
     REQUIRE(SUCCEEDED(jitter.Stop())&&device.values==palette);
+    // The decal banks overlap at70/72. Alternating them and updating a shared
+    // column must restore the complete logical state, including state blocks.
+    REQUIRE(SUCCEEDED(jitter.Begin(6,1280,720,true)));
+    for(unsigned slot:{70u,72u,96u,70u,12u,72u}){
+        REQUIRE(SUCCEEDED(jitter.BeforeDraw(slot,1280,720))&&SUCCEEDED(jitter.GetConstants(slot,logical.data(),4))&&!std::memcmp(logical.data(),palette.data()+slot*4,64));
+    }
+    REQUIRE(SUCCEEDED(jitter.SetConstants(72,update,1,false)));std::memcpy(palette.data()+72*4,update,16);
+    REQUIRE(SUCCEEDED(jitter.BeforeDraw(70,1280,720))&&SUCCEEDED(jitter.GetConstants(70,logical.data(),4))&&!std::memcmp(logical.data(),palette.data()+70*4,64));
+    REQUIRE(SUCCEEDED(jitter.BeforeDraw(96,1280,720))&&SUCCEEDED(jitter.Ui())&&device.values==palette);
+    REQUIRE(jitter.Stats().verified_frame==6&&(jitter.Stats().verified_banks&29)==29);
+    REQUIRE(SUCCEEDED(jitter.Begin(7,1280,720,true))&&SUCCEEDED(jitter.BeforeDraw(70,1280,720))&&SUCCEEDED(jitter.Suspend()));
+    REQUIRE(SUCCEEDED(Set(raw,0,palette.data(),256))&&SUCCEEDED(jitter.Resume())&&SUCCEEDED(jitter.BeforeDraw(72,1280,720))&&SUCCEEDED(jitter.Stop())&&device.values==palette);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"gpu_device_created\":false,\"logical_projection_preserved\":true,\"repeated_draws\":1000,\"redundant_uploads\":0}\n",checks);return 0;
 }

@@ -55,5 +55,16 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles)
         self.assertFalse((self.case/'on12-auto-motion.private.command').exists())
 
+    def test_joint_jitter_is_atomic_and_requires_the_ready_projection_path(self):
+        roles=self.case/'roles.private.bin';roles.write_bytes(on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]))
+        self.live['reactive_supported']=True;self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles,jitter=True)
+        self.live['projection_jitter_hr']=0;self.save_live();automatic.request(self.case,1,self.asset,4,roles,jitter=True)
+        payload=(self.case/'on12-auto-motion.private.command').read_bytes();self.assertEqual(struct.unpack_from('<4I',payload),(88,3,1,4));self.assertEqual(struct.unpack_from('<2I',payload,80),(1,0))
+        automatic.request(self.case,2,self.asset,2,roles,jitter=True)
+        self.live['native_jitter_remaining']=2;self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,2,roles,jitter=True)
+        with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,2,jitter=True)
+
 
 if __name__=='__main__':unittest.main()

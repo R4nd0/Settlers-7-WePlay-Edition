@@ -22,6 +22,8 @@ PINS={
 }
 EDITS={
  'include/9on12Shader.h':[
+    ('        const SizedBuffer& GetLegacyByteCode() { return m_d3d9ByteCode; }','        const SizedBuffer& GetLegacyByteCode() { return m_d3d9ByteCode; }\r\n        bool MotionKey(bool executable, std::string& output);'),
+    ('        SizedBuffer m_d3d9ByteCode;','        SizedBuffer m_d3d9ByteCode;\r\n        std::string m_motionKeys[2];'),
     ('        bool IsWaterCompat() const { return m_waterCompat; }','        bool IsWaterCompat() const { return m_waterCompat; }\r\n        void MotionWaterCompat(bool value) { m_waterCompat = value; }',2)],
  'include/9on12PipelineStateStructures.h':[
     ('                UINT BlendOpAlpha : 3;','                UINT BlendOpAlpha : 3;\r\n                UINT ReactiveTarget : 3;'),
@@ -167,6 +169,7 @@ ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/o
     'include/on12_native_motion_packet.h':'native/on12_native_motion_packet.h','include/on12_native_motion.h':'native/on12_native_motion.h','src/on12_native_motion.cpp':'native/on12_native_motion.cpp',
     'include/on12_motion_assets.h':'native/on12_motion_assets.h','include/on12_pose_history.h':'native/on12_pose_history.h','include/on12_pose_bindings.h':'native/on12_pose_bindings.h'}
 ADDED['include/on12_reactive_program.h']='native/on12_reactive_program.h'
+ADDED['include/on12_placement_bindings.h']='native/on12_placement_bindings.h'
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 
