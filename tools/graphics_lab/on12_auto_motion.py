@@ -6,8 +6,9 @@ import struct
 from . import recover,on12_motion_assets,on12_reactive_sources
 
 
-def request(case,sequence,assets,frames=4,reactive_sources=None,*,jitter=False,taa=False,continuous=False):
+def request(case,sequence,assets,frames=4,reactive_sources=None,*,jitter=False,taa=False,continuous=False,capture_sequence=False):
     if type(continuous)is not bool:raise ValueError('Explicit continuous mode is required.')
+    if type(capture_sequence)is not bool or capture_sequence and (continuous or not taa):raise ValueError('Scene sequence capture requires bounded TAA.')
     if type(sequence)is not int or not 1<=sequence<=0xffffffff or type(frames)is not int or (frames!=0 if continuous else not 2<=frames<=4):
         raise ValueError('Use two to four frames and a fresh positive sequence.')
     if continuous and not(taa and jitter and reactive_sources is not None):raise ValueError('Continuous mode requires explicit TAA, jitter and native reactive inputs.')
@@ -24,6 +25,7 @@ def request(case,sequence,assets,frames=4,reactive_sources=None,*,jitter=False,t
     if jitter and(value.get('projection_jitter_hr')!=0 or value.get('native_jitter_remaining',0)!=0):raise ValueError('An exclusive ordered projection-jitter path is required.')
     if taa and value.get('taa_supported')is not True:raise ValueError('This host does not support the bounded TAA pilot.')
     if continuous and value.get('continuous_taa_supported')is not True:raise ValueError('This host does not support continuous TAA.')
+    if capture_sequence and value.get('scene_sequence_capture_supported')is not True:raise ValueError('This host does not support bounded scene sequence capture.')
     raw,pin=recover._read(recover.lab(assets),on12_motion_assets.MAX_BYTES)
     rows=on12_motion_assets.inspect(raw)
     if not all(row['executable_keys']for row in rows):raise ValueError('Use exact native executable shader keys.')
@@ -37,9 +39,9 @@ def request(case,sequence,assets,frames=4,reactive_sources=None,*,jitter=False,t
     command=case/'on12-auto-motion.private.command';target=case/'on12-motion-native-assets.private.bin'
     if command.exists():
         old=recover._read(command,88)[0]
-        shape=(len(old),struct.unpack_from('<2I',old)if len(old)>=8 else None)in ((48,(48,1)),(80,(80,2)),(88,(88,3)),(88,(88,4)),(88,(88,5)))
+        shape=(len(old),struct.unpack_from('<2I',old)if len(old)>=8 else None)in ((48,(48,1)),(80,(80,2)),(88,(88,3)),(88,(88,4)),(88,(88,5)),(88,(88,6)))
         version=struct.unpack_from('<I',old,4)[0]if len(old)>=8 else 0
-        valid_flags=len(old)!=88 or struct.unpack_from('<2I',old,80)in(((0,0),(7,0))if version==5 else((3,0),)if version==4 else((0,0),(1,0)))
+        valid_flags=len(old)!=88 or struct.unpack_from('<2I',old,80)in(((11,0),)if version==6 else((0,0),(7,0))if version==5 else((3,0),)if version==4 else((0,0),(1,0)))
         if not shape or not valid_flags or struct.unpack_from('<I',old,8)[0]>=sequence:
             raise ValueError('Use a fresh automatic-history command sequence.')
     if target.exists():
@@ -52,7 +54,7 @@ def request(case,sequence,assets,frames=4,reactive_sources=None,*,jitter=False,t
             _,current=recover._read(sources,52+1024*68)
             if current['sha256']!=roles_pin['sha256']:raise ValueError('Keep reactive source roles immutable within one game case.')
         else:recover._write_new(sources,roles)
-        payload=(struct.pack('<4I32s32s2I',88,5 if continuous else 4 if taa else 3,sequence,frames,bytes.fromhex(pin['sha256']),bytes.fromhex(roles_pin['sha256']),7 if continuous else 3 if taa else 1,0) if jitter else
+        payload=(struct.pack('<4I32s32s2I',88,6 if capture_sequence else 5 if continuous else 4 if taa else 3,sequence,frames,bytes.fromhex(pin['sha256']),bytes.fromhex(roles_pin['sha256']),11 if capture_sequence else 7 if continuous else 3 if taa else 1,0) if jitter else
                  struct.pack('<4I32s32s',80,2,sequence,frames,bytes.fromhex(pin['sha256']),bytes.fromhex(roles_pin['sha256'])))
     else:payload=struct.pack('<4I32s',48,1,sequence,frames,bytes.fromhex(pin['sha256']))
     recover._atomic(command,payload)
@@ -72,12 +74,12 @@ def stop(case,sequence):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--case',type=Path,required=True);parser.add_argument('--assets',type=Path)
-    parser.add_argument('--sequence',type=int,default=1);parser.add_argument('--frames',type=int,default=4);parser.add_argument('--reactive-sources',type=Path);parser.add_argument('--jitter',action='store_true');parser.add_argument('--taa',action='store_true');parser.add_argument('--continuous',action='store_true');parser.add_argument('--stop',action='store_true');args=parser.parse_args()
+    parser.add_argument('--sequence',type=int,default=1);parser.add_argument('--frames',type=int,default=4);parser.add_argument('--reactive-sources',type=Path);parser.add_argument('--jitter',action='store_true');parser.add_argument('--taa',action='store_true');parser.add_argument('--continuous',action='store_true');parser.add_argument('--capture-sequence',action='store_true');parser.add_argument('--stop',action='store_true');args=parser.parse_args()
     if args.stop:
-        if args.assets or args.reactive_sources or args.continuous or args.jitter or args.taa:parser.error('--stop only needs --case and --sequence')
+        if args.assets or args.reactive_sources or args.continuous or args.jitter or args.taa or args.capture_sequence:parser.error('--stop only needs --case and --sequence')
         stop(args.case,args.sequence);print(json.dumps(dict(automatic_stop_requested=True)));return
     if args.assets is None:parser.error('--assets is required to start')
-    request(args.case,args.sequence,args.assets,0 if args.continuous else args.frames,args.reactive_sources,jitter=args.jitter,taa=args.taa,continuous=args.continuous);print(json.dumps(dict(automatic_history_requested=True,reactive_requested=args.reactive_sources is not None,jitter_requested=args.jitter,taa_requested=args.taa,continuous=args.continuous,frames=0 if args.continuous else args.frames)))
+    request(args.case,args.sequence,args.assets,0 if args.continuous else args.frames,args.reactive_sources,jitter=args.jitter,taa=args.taa,continuous=args.continuous,capture_sequence=args.capture_sequence);print(json.dumps(dict(automatic_history_requested=True,reactive_requested=args.reactive_sources is not None,jitter_requested=args.jitter,taa_requested=args.taa,continuous=args.continuous,capture_sequence=args.capture_sequence,frames=0 if args.continuous else args.frames)))
 
 
 if __name__=='__main__':main()

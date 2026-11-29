@@ -76,6 +76,21 @@ class Tests(unittest.TestCase):
         payload=(self.case/'on12-auto-motion.private.command').read_bytes();self.assertEqual(struct.unpack_from('<4I',payload),(88,4,1,4));self.assertEqual(struct.unpack_from('<2I',payload,80),(3,0))
         automatic.request(self.case,2,self.asset,4,roles,jitter=True,taa=True)
 
+    def test_scene_sequence_is_explicit_bounded_and_capability_checked(self):
+        roles=self.case/'roles.private.bin';roles.write_bytes(on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]))
+        self.live.update(reactive_supported=True,projection_jitter_hr=0,taa_supported=True);self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles,jitter=True,taa=True,capture_sequence=True)
+        self.live['scene_sequence_capture_supported']=True;self.save_live()
+        for kwargs in ({'taa':False,'capture_sequence':True},{'taa':True,'capture_sequence':1},{'taa':True,'capture_sequence':True,'continuous':True}):
+            with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles,jitter=True,**kwargs)
+        automatic.request(self.case,1,self.asset,4,roles,jitter=True,taa=True,capture_sequence=True)
+        command=self.case/'on12-auto-motion.private.command';raw=command.read_bytes()
+        self.assertEqual(struct.unpack_from('<4I',raw),(88,6,1,4));self.assertEqual(struct.unpack_from('<2I',raw,80),(11,0))
+        automatic.request(self.case,2,self.asset,2,roles,jitter=True,taa=True,capture_sequence=True)
+        corrupted=bytearray(command.read_bytes());struct.pack_into('<I',corrupted,80,7);command.write_bytes(corrupted)
+        with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,4,roles,jitter=True,taa=True,capture_sequence=True)
+        self.assertEqual(command.read_bytes(),bytes(corrupted))
+
     def test_continuous_start_and_explicit_stop(self):
         roles=self.case/'roles.private.bin';roles.write_bytes(on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]))
         self.live.update(reactive_supported=True,projection_jitter_hr=0,taa_supported=True);self.save_live()

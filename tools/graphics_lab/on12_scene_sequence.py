@@ -1,0 +1,165 @@
+"""Read-only reprojection analysis of two to four pre-UI scene captures.
+
+Requires NumPy. Metrics use displayed RGB sampled at render-pixel centres.
+They describe temporal change and edge energy, not ground-truth image quality,
+ghosting absence or performance. Diagnostic readbacks perturb frame pacing.
+"""
+import argparse
+import json
+import math
+import struct
+
+import numpy as np
+
+from . import recover
+
+HEADER = struct.Struct('<4IQ2I')
+KINDS = {'output': (21, 22), 'spatial-reference': (21, 22),
+         'depth': (114,), 'geometry-motion': (116,), 'reactive-mask': (0,)}
+
+
+def metadata(case, sequence):
+    if type(sequence) is not int or not 1 <= sequence <= 0xffffffff:
+        raise ValueError('Use a positive capture sequence.')
+    case = recover.lab(case)
+    paths = list(case.glob(f'on12-scene-frame-{sequence}-*.private.json'))
+    if not 2 <= len(paths) <= 4:
+        raise ValueError('A complete bounded sequence of two to four frames is required.')
+    rows = []
+    for path in paths:
+        row = json.loads(recover._read(path, 8192)[0])
+        if (row.get('format') != 's7-on12-scene-frame-v1' or row.get('sequence') != sequence
+                or type(row.get('frame')) is not int or row['frame'] <= 0
+                or type(row.get('epoch')) is not int or row['epoch'] <= 0
+                or type(row.get('previous_frame')) is not int or row['previous_frame'] < 0
+                or row.get('taa_applied') is not True or type(row.get('taa_reused')) is not bool):
+            raise ValueError('Invalid scene frame or unapplied TAA.')
+        if path.name != f'on12-scene-frame-{sequence}-{row["frame"]}.private.json':
+            raise ValueError('Frame filename and metadata disagree.')
+        for name, length in (('render_size', 2), ('output_size', 2), ('jitter', 2), ('camera', 16), ('depth_threshold', 2)):
+            values = row.get(name)
+            if (not isinstance(values, list) or len(values) != length
+                    or any(type(x) not in (int, float) or not math.isfinite(x) for x in values)):
+                raise ValueError('Invalid finite scene metadata.')
+        if (any(type(x) is not int or not 1 <= x <= 4096 for x in row['render_size'] + row['output_size'])
+                or row['render_size'][0] * row['output_size'][1] != row['render_size'][1] * row['output_size'][0]
+                or any(abs(x) > .5 for x in row['jitter'])
+                or type(row.get('depth_scale')) not in (int, float)
+                or not math.isfinite(row['depth_scale']) or row['depth_scale'] <= 0
+                or not 0 <= row['depth_threshold'][0] <= .25 or not 0 <= row['depth_threshold'][1] <= 100):
+            raise ValueError('Unsupported scene extents, jitter or depth scale.')
+        rows.append(row)
+    rows.sort(key=lambda row: row['frame'])
+    for before, now in zip(rows, rows[1:]):
+        if (now['frame'] != before['frame'] + 1 or now['previous_frame'] != before['frame'] or not now['taa_reused']
+                or any(now[k] != before[k] for k in ('epoch', 'render_size', 'output_size', 'depth_threshold'))):
+            raise ValueError('Scene continuity or history reuse was not demonstrated.')
+    return case, rows
+
+
+def plane(case, row, kind):
+    prefix = 'on12-' + kind if kind in ('geometry-motion', 'reactive-mask') else 'on12-scene-' + kind
+    path = case / f'{prefix}-{row["sequence"]}-{row["frame"]}.private.bin'
+    size = row['output_size'] if kind in ('output', 'spatial-reference') else row['render_size']
+    width, height = size
+    stride = 16 if kind == 'geometry-motion' else 4
+    raw, _ = recover._read(path, HEADER.size + width * height * stride)
+    if (len(raw) != HEADER.size + width * height * stride
+            or HEADER.unpack_from(raw)[:6] != (32, 1, width, height, row['frame'], row['sequence'])
+            or HEADER.unpack_from(raw)[6] not in KINDS[kind]):
+        raise ValueError('Scene plane identity, shape or format differs.')
+    if kind in ('output', 'spatial-reference'):
+        bgra = np.frombuffer(raw, np.uint8, offset=32).reshape(height, width, 4)
+        return bgra[:, :, [2, 1, 0]].astype(np.float32) / 255
+    shape = (height, width, 4) if kind == 'geometry-motion' else (height, width)
+    values = np.frombuffer(raw, '<f4', offset=32).reshape(shape)
+    if not np.isfinite(values).all():
+        raise ValueError('Scene plane contains nonfinite values.')
+    if kind == 'reactive-mask' and not np.isin(values, (0, 1)).all():
+        raise ValueError('Reactive mask is not binary.')
+    return values
+
+
+def taps(image, x, y):
+    """Coordinates are zero-based texel centres; unused taps have zero weight."""
+    height, width = image.shape[:2]
+    ix, iy = np.floor(x).astype(np.int32), np.floor(y).astype(np.int32)
+    fx, fy = x - ix, y - iy
+    for by in range(2):
+        for bx in range(2):
+            weight = (fx if bx else 1 - fx) * (fy if by else 1 - fy)
+            yield weight, image[np.clip(iy + by, 0, height - 1), np.clip(ix + bx, 0, width - 1)]
+
+
+def sample(image, x, y):
+    result = np.zeros(x.shape + image.shape[2:], np.float64)
+    for weight, value in taps(image, x, y):
+        result += value * (weight[:, :, None] if image.ndim == 3 else weight)
+    return result
+
+
+def statistics(values):
+    return (dict(count=int(values.size), mean=float(values.mean()), p95=float(np.percentile(values, 95)),
+                 maximum=float(values.max())) if values.size else dict(count=0, mean=None, p95=None, maximum=None))
+
+
+def compare(before, now, previous, current):
+    """Separate depth-qualified stationary and moving samples without a quality verdict."""
+    width, height = now['render_size']; ow, oh = now['output_size']
+    y, x = np.mgrid[:height, :width].astype(np.float64)
+    motion = current['geometry-motion']
+    px = x + motion[:, :, 0] + before['jitter'][0] - now['jitter'][0]
+    py = y + motion[:, :, 1] + before['jitter'][1] - now['jitter'][1]
+    valid = ((motion[:, :, 3] >= .999) & (motion[:, :, 2] > 0) & (current['reactive-mask'] == 0)
+             & (current['depth'] > 0) & (current['depth'] < 1) & (px >= 0) & (py >= 0) & (px <= width - 1) & (py <= height - 1))
+    threshold = np.maximum(now['depth_threshold'][1], now['depth_threshold'][0] * motion[:, :, 2])
+    px, py = np.clip(px, 0, width - 1), np.clip(py, 0, height - 1)
+    for weight, old_depth in taps(previous['depth'], px, py):
+        valid &= (weight == 0) | ((old_depth > 0) & (old_depth < 1) & (abs(old_depth * before['depth_scale'] - motion[:, :, 2]) <= threshold))
+    for kind in ('reactive-mask', 'geometry-motion'):
+        for weight, old in taps(previous[kind], px, py):
+            valid &= (weight == 0) | ((old == 0) if kind == 'reactive-mask' else (old[:, :, 3] >= .999))
+    ox, oy = (x + .5) * ow / width - .5, (y + .5) * oh / height - .5
+    old_x, old_y = (px + .5) * ow / width - .5, (py + .5) * oh / height - .5
+    luma = np.array([.2126, .7152, .0722])
+    current_luma = {}; errors = {}
+    for kind in ('output', 'spatial-reference'):
+        current_luma[kind] = sample(current[kind], ox, oy) @ luma
+        errors[kind] = abs(current_luma[kind] - sample(previous[kind], old_x, old_y) @ luma) * 255
+    speed = np.linalg.norm(motion[:, :, :2], axis=2)
+    groups = {}
+    for label, mask in (('all', valid), ('stationary', valid & (speed <= .05)), ('moving', valid & (speed > .05))):
+        groups[label] = {kind: statistics(values[mask]) for kind, values in errors.items()}
+        reference = groups[label]['spatial-reference']['mean']; resolved = groups[label]['output']['mean']
+        groups[label]['temporal_change_ratio'] = resolved / reference if reference is not None and reference > 0 else None
+    edges = {}
+    for kind, values in current_luma.items():
+        horizontal = valid[:, 1:] & valid[:, :-1]; vertical = valid[1:] & valid[:-1]
+        edges[kind] = statistics(np.concatenate((abs(np.diff(values, axis=1))[horizontal], abs(np.diff(values, axis=0))[vertical])) * 255)
+    return dict(frame=now['frame'], previous_frame=before['frame'], render_pixels=width * height,
+                camera_changed=now['camera'] != before['camera'], depth_and_reactive_qualified=int(valid.sum()),
+                groups=groups, edge_energy=edges)
+
+
+def analyze(case, sequence):
+    case, rows = metadata(case, sequence)
+    results = []; previous = {kind: plane(case, rows[0], kind) for kind in KINDS}
+    for before, now in zip(rows, rows[1:]):
+        current = {kind: plane(case, now, kind) for kind in KINDS}
+        results.append(compare(before, now, previous, current)); previous = current
+    return dict(format='s7-on12-scene-sequence-analysis-v1', sequence=sequence, frames=[r['frame'] for r in rows],
+                pairs=results, cpu_only_analysis=True, performance_measured=False, quality_pass=None,
+                limitations=['Displayed RGB is sampled at render-pixel centres; native UI is excluded.',
+                             'Reprojection uses motion, actual jitter and all contributing previous-depth taps.',
+                             'Lower temporal change can also reflect blur; edge energy is descriptive, not ground truth.',
+                             'This short capture does not prove ghosting absence or performance.'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--case', required=True)
+    parser.add_argument('--sequence', type=int, default=1); args = parser.parse_args()
+    print(json.dumps(analyze(args.case, args.sequence), indent=2, allow_nan=False))
+
+
+if __name__ == '__main__':
+    main()

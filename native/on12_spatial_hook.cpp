@@ -20,6 +20,8 @@
 #include <wrl/client.h>
 #include <vector>
 #include <sstream>
+#include <iomanip>
+#include <locale>
 #include <atomic>
 
 namespace {
@@ -95,6 +97,7 @@ float temporal_depth_scale=0;bool temporal_camera_valid=false,temporal_requested
 bool temporal_shaders_ready=false;
 std::uint64_t temporal_start_applied=0,temporal_start_reused=0;HRESULT temporal_hr=S_FALSE;
 HRESULT scene_capture_hr=S_FALSE;
+bool scene_sequence_capture=false;DWORD scene_captured_frames=0;
 On12NativeMailbox::Query automatic_delivery;
 On12Graphics::ReactiveProbe* reactive_probe=nullptr;
 On12Graphics::ReactiveSources reactive_sources;On12Graphics::ReactiveSelection reactive_selection;
@@ -197,6 +200,7 @@ void Live() noexcept {
         << ",\"taa_reused_frames\":" << (stats.temporal_reused>=temporal_start_reused?stats.temporal_reused-temporal_start_reused:0) << ",\"taa_skipped_frames\":" << temporal_skipped
         << ",\"taa_ready_frame\":" << temporal_ready_frame << ",\"taa_hr\":" << static_cast<long>(temporal_hr)
         << ",\"scene_capture_hr\":" << static_cast<long>(scene_capture_hr)
+        << ",\"scene_sequence_capture_supported\":true,\"scene_sequence_capture\":" << (scene_sequence_capture?"true":"false") << ",\"scene_captured_frames\":" << scene_captured_frames
         << ",\"automatic_submission_hr\":" << static_cast<long>(automatic_submission_hr)
         << ",\"automatic_projection_applied\":" << automatic_projection_stats.applied << ",\"automatic_projection_restored\":" << automatic_projection_stats.restored
         << ",\"automatic_projection_frame\":" << automatic_projection_stats.verified_frame << ",\"automatic_projection_banks\":" << automatic_projection_stats.verified_banks
@@ -348,7 +352,7 @@ void NativeMailboxCommand()noexcept {
 HRESULT ReleaseAutomatic(){
     if(reactive_probe)reactive_probe->Stop();
     if(automatic_motion){const auto hr=automatic_motion->Shutdown();if(FAILED(hr))return hr;}
-    if(motion_pose)motion_pose->Track(false);automatic_continuous=false;
+    if(motion_pose)motion_pose->Track(false);automatic_continuous=false;scene_sequence_capture=false;
     automatic_depth.Reset();temporal_static_surface.Reset();temporal_static_texture.Reset();temporal_requested=temporal_frame_active=false;
     temporal_camera_frame=temporal_previous_frame=0;temporal_camera_valid=false;
     if(reactive_surface){reactive_surface->Release();reactive_surface=nullptr;}if(reactive_texture){reactive_texture->Release();reactive_texture=nullptr;}
@@ -374,10 +378,10 @@ void AutomaticCommand()noexcept {
         if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
         if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=48&&size.QuadPart!=80&&size.QuadPart!=88)
             ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read
-            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&(command.version>=3&&command.version<=5)))
+            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&(command.version>=3&&command.version<=6)))
             ||command.reserved||!command.sequence)return;
         const bool sustained=command.version==5;
-        if(sustained?(command.frames!=0||(command.flags!=0&&command.flags!=7)):(command.frames<2||command.frames>4||(command.version<4?command.flags>1:command.flags!=3)))return;
+        if(sustained?(command.frames!=0||(command.flags!=0&&command.flags!=7)):(command.frames<2||command.frames>4||(command.version==6?command.flags!=11:command.version<4?command.flags>1:command.flags!=3)))return;
         const bool resume=automatic_resume_pending&&sustained&&command.flags==7&&command.sequence==automatic_sequence;
         if(command.sequence<=automatic_sequence&&!resume)return;automatic_resume_pending=false;
         automatic_sequence=command.sequence;automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return;
@@ -428,6 +432,7 @@ void AutomaticCommand()noexcept {
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
         automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
         automatic_motion_capture_frame=0;
+        scene_sequence_capture=command.version==6;scene_captured_frames=0;scene_capture_hr=S_FALSE;
         automatic_delivery={};
         automatic_submission_hr=S_OK;
         automatic_ordered_frames=automatic_unpublished_frames=automatic_pixel_readbacks=0;
@@ -616,7 +621,7 @@ void AutomaticEnd()noexcept {
         HRESULT read=raw->CreateOffscreenPlainSurface(render_width,render_height,D3DFMT_A32B32G32R32F,D3DPOOL_SYSTEMMEM,&copy,nullptr);
         if(SUCCEEDED(read))read=raw->GetRenderTargetData(automatic_surface,copy.Get());
         automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;
-        std::vector<unsigned char> captured;if(automatic_remaining==1)captured.resize(static_cast<size_t>(render_width)*render_height*16);
+        std::vector<unsigned char> captured;if(automatic_remaining==1||scene_sequence_capture)captured.resize(static_cast<size_t>(render_width)*render_height*16);
         if(SUCCEEDED(read)){D3DLOCKED_RECT lock{};read=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);
             if(SUCCEEDED(read)){for(UINT y=0;y<render_height;++y){
                 if(!captured.empty())std::memcpy(captured.data()+static_cast<size_t>(y)*render_width*16,static_cast<const unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch,render_width*16);
@@ -727,9 +732,9 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
     // correction LUT. Do not guess an additional sRGB transfer function.
     input.quality.color_srgb=0;return true;
 }
-HRESULT CaptureSceneColour(IDirect3DSurface9* surface,const wchar_t* label){
+HRESULT CaptureSceneImage(IDirect3DSurface9* surface,const wchar_t* label){
     if(!surface)return E_POINTER;auto* native=context->NativeDevice();D3DSURFACE_DESC desc{};auto hr=surface->GetDesc(&desc);if(FAILED(hr))return hr;
-    if((desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||!desc.Width||!desc.Height||desc.Width>4096||desc.Height>4096)return E_INVALIDARG;
+    if((desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8&&desc.Format!=D3DFMT_R32F)||!desc.Width||!desc.Height||desc.Width>4096||desc.Height>4096)return E_INVALIDARG;
     ComPtr<IDirect3DSurface9> copy;hr=native->CreateOffscreenPlainSurface(desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr);if(FAILED(hr))return hr;
     ++automatic_pixel_readbacks;hr=native->GetRenderTargetData(surface,copy.Get());if(FAILED(hr))return hr;D3DLOCKED_RECT lock{};hr=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);if(FAILED(hr))return hr;
     std::vector<unsigned char> pixels;try{pixels.resize(static_cast<size_t>(desc.Width)*desc.Height*4);}catch(...){copy->UnlockRect();return E_OUTOFMEMORY;}
@@ -743,6 +748,19 @@ HRESULT CaptureSceneColour(IDirect3DSurface9* surface,const wchar_t* label){
     output.value=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     return output.value!=INVALID_HANDLE_VALUE&&WriteFile(output.value,&header,sizeof(header),&bytes,nullptr)&&bytes==sizeof(header)
         &&WriteFile(output.value,pixels.data(),static_cast<DWORD>(pixels.size()),&bytes,nullptr)&&bytes==pixels.size()?S_OK:E_FAIL;
+}
+HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reused,const std::array<float,2>& jitter,const On12Graphics::Temporal::Parameters& quality){
+    std::ostringstream text;text.imbue(std::locale::classic());text<<std::setprecision(9)
+        <<"{\"format\":\"s7-on12-scene-frame-v1\",\"sequence\":"<<automatic_sequence<<",\"frame\":"<<presents+1
+        <<",\"epoch\":"<<automatic_epoch<<",\"previous_frame\":"<<previous_frame<<",\"render_size\":["<<render_width<<","<<render_height
+        <<"],\"output_size\":["<<output_width<<","<<output_height<<"],\"jitter\":["<<jitter[0]<<","<<jitter[1]
+        <<"],\"taa_applied\":"<<(applied?"true":"false")<<",\"taa_reused\":"<<(reused?"true":"false")
+        <<",\"depth_scale\":"<<temporal_depth_scale<<",\"depth_threshold\":["<<quality.depth_relative<<","<<quality.depth_absolute<<"],\"camera\":[";
+    for(size_t n=0;n<temporal_camera.size();++n)text<<(n?",":"")<<temporal_camera[n];text<<"]}\n";
+    const auto bytes=text.str();const auto path=directory+L"\\on12-scene-frame-"+std::to_wstring(automatic_sequence)+L"-"+std::to_wstring(presents+1)+L".private.json";
+    if(!Parents(path.c_str()))return E_ACCESSDENIED;MotionAssetFile output;DWORD written=0;
+    output.value=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    return output.value!=INVALID_HANDLE_VALUE&&WriteFile(output.value,bytes.data(),static_cast<DWORD>(bytes.size()),&written,nullptr)&&written==bytes.size()?S_OK:E_FAIL;
 }
 HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     if(!SceneOwn(d)||!scene->Active()||scene->Suspended())return S_OK;
@@ -764,19 +782,23 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(FAILED(NativeUi())){failure=408;return D3DERR_DEVICELOST;}
         ++ui_draw_calls;auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;
         On12Graphics::TemporalSceneSettings temporal;const bool use_temporal=GameTemporalInput(temporal);
-        const bool capture=!automatic_continuous_desired&&automatic_finished_frames&&automatic_history.completed_frame==presents+1&&!automatic_remaining;
+        const bool capture=!automatic_continuous_desired&&automatic_finished_frames&&automatic_finished_frames<=4&&automatic_history.completed_frame==presents+1&&(!automatic_remaining||scene_sequence_capture);
         ComPtr<IDirect3DSurface9> scene_source;if(capture)context->NativeDevice()->GetRenderTarget(0,&scene_source);
+        const auto previous_frame=temporal_previous_frame;const auto previous_reuses=context->Stats().temporal_reused;
         HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr);
         if(use_temporal){temporal_hr=scene->Stats().temporal_result;
             if(temporal_hr==S_OK){temporal_ready_frame=presents+1;temporal_previous_camera=temporal_camera;temporal_previous_frame=presents+1;}
             else {++temporal_skipped;temporal_previous_frame=0;}}
         if(SUCCEEDED(hr)&&capture){ComPtr<IDirect3DSurface9> output;scene_capture_hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output);
-            if(SUCCEEDED(scene_capture_hr))scene_capture_hr=CaptureSceneColour(output.Get(),L"on12-scene-output");
+            if(SUCCEEDED(scene_capture_hr))scene_capture_hr=CaptureSceneImage(output.Get(),L"on12-scene-output");
             if(use_temporal&&temporal_hr==S_OK&&scene_source){ComPtr<IDirect3DSurface9> reference;
                 auto result=context->NativeDevice()->CreateRenderTarget(output_width,output_height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&reference,nullptr);
                 if(SUCCEEDED(result))result=context->Render(scene_source.Get(),reference.Get(),quality);
-                if(result==S_OK)result=CaptureSceneColour(reference.Get(),L"on12-scene-spatial-reference");
-                if(SUCCEEDED(scene_capture_hr)&&result!=S_OK)scene_capture_hr=result;}}
+                if(result==S_OK)result=CaptureSceneImage(reference.Get(),L"on12-scene-spatial-reference");
+                if(SUCCEEDED(scene_capture_hr)&&result!=S_OK)scene_capture_hr=result;}
+            if(scene_sequence_capture&&scene_capture_hr==S_OK){scene_capture_hr=CaptureSceneImage(automatic_depth.Get(),L"on12-scene-depth");
+                if(scene_capture_hr==S_OK)scene_capture_hr=CaptureSceneMetadata(previous_frame,use_temporal&&temporal_hr==S_OK,context->Stats().temporal_reused>previous_reuses,projection_jitter->Jitter(),temporal.quality);
+                if(scene_capture_hr==S_OK)++scene_captured_frames;}}
         if(FAILED(hr)){last_result=hr;failure=405;}return hr;});
     // Outside SceneAccess's internal scope so wrapped getters retain the
     // engine's virtual native view. Physical getters use the raw On12 device.

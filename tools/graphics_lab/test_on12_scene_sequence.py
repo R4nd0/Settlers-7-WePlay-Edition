@@ -1,0 +1,110 @@
+"""Numerical capture counterexamples; no game or GPU starts."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+
+from . import on12_scene_sequence as sequence
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.before = dict(format='s7-on12-scene-frame-v1', sequence=1, frame=10, previous_frame=0, epoch=1,
+                           render_size=[8, 8], output_size=[8, 8], jitter=[0, 0], camera=[0] * 16,
+                           taa_applied=True, taa_reused=False, depth_scale=10, depth_threshold=[.01, .01])
+        self.now = dict(self.before, frame=11, previous_frame=10, taa_reused=True)
+        self.previous = self.planes(); self.current = self.planes()
+
+    @staticmethod
+    def planes():
+        motion = np.zeros((8, 8, 4), np.float32); motion[:, :, 2:] = [5, 1]
+        color = np.full((8, 8, 3), .5, np.float32)
+        return {'geometry-motion': motion, 'depth': np.full((8, 8), .5, np.float32),
+                'reactive-mask': np.zeros((8, 8), np.float32), 'output': color.copy(), 'spatial-reference': color.copy()}
+
+    def result(self):
+        return sequence.compare(self.before, self.now, self.previous, self.current)
+
+    def test_unchanged_scene_has_zero_difference_without_quality_claim(self):
+        result = self.result(); self.assertEqual(result['depth_and_reactive_qualified'], 64)
+        self.assertEqual(result['groups']['stationary']['output']['mean'], 0)
+        self.assertIsNone(result['groups']['all']['temporal_change_ratio'])
+
+    def test_motion_direction_and_render_pixel_units(self):
+        ramp = np.broadcast_to(np.arange(8)[None, :, None] / 8, (8, 8, 3)).copy()
+        for kind in ('output', 'spatial-reference'):
+            self.previous[kind] = ramp; self.current[kind] = np.minimum(ramp + 1 / 8, 1)
+        self.current['geometry-motion'][:, :, 0] = 1
+        result = self.result(); self.assertEqual(result['groups']['moving']['output']['count'], 56)
+        self.assertAlmostEqual(result['groups']['moving']['output']['maximum'], 0)
+
+    def test_jitter_difference_uses_previous_minus_current(self):
+        self.before['jitter'] = [.25, 0]; self.now['jitter'] = [-.25, 0]
+        ramp = np.broadcast_to(np.arange(8)[None, :, None] / 8, (8, 8, 3)).copy()
+        for kind in ('output', 'spatial-reference'):
+            self.previous[kind] = ramp; self.current[kind] = ramp + .5 / 8
+        self.assertAlmostEqual(self.result()['groups']['stationary']['output']['maximum'], 0)
+
+    def test_upscale_preserves_motion_units_and_texel_centres(self):
+        self.before['output_size'] = [12, 12]; self.now['output_size'] = [12, 12]
+        ramp = np.broadcast_to(np.arange(12)[None, :, None] / 12, (12, 12, 3)).copy()
+        for kind in ('output', 'spatial-reference'):
+            self.previous[kind] = ramp; self.current[kind] = np.minimum(ramp + 1.5 / 12, 1)
+        self.current['geometry-motion'][:, :, 0] = 1
+        result = self.result(); self.assertEqual(result['groups']['moving']['output']['count'], 56)
+        self.assertAlmostEqual(result['groups']['moving']['output']['maximum'], 0)
+
+    def test_occlusion_and_reactive_taps_reject_only_contributors(self):
+        self.previous['depth'][0, 0] = .8
+        self.assertEqual(self.result()['depth_and_reactive_qualified'], 63)
+        self.previous['reactive-mask'][1, 1] = 1
+        self.assertEqual(self.result()['depth_and_reactive_qualified'], 62)
+        self.current['geometry-motion'][2, 2, 3] = 0
+        self.assertEqual(self.result()['depth_and_reactive_qualified'], 61)
+        self.current['geometry-motion'][:, :, 0] = .5
+        # Fractional reprojection must reject both samples touching the changed depth/reactive texel.
+        self.assertLess(self.result()['depth_and_reactive_qualified'], 56)
+
+    def test_reduced_change_is_descriptive_and_zero_mask_is_not_success(self):
+        self.previous['spatial-reference'][:] = .4; self.current['spatial-reference'][:] = .6
+        self.assertEqual(self.result()['groups']['all']['temporal_change_ratio'], 0)
+        self.current['reactive-mask'][:] = 1
+        result = self.result(); self.assertEqual(result['depth_and_reactive_qualified'], 0)
+        self.assertIsNone(result['groups']['all']['output']['mean'])
+
+    def write_case(self, case):
+        for row, planes in ((self.before, self.previous), (self.now, self.current)):
+            frame = row['frame']; (case / f'on12-scene-frame-1-{frame}.private.json').write_text(json.dumps(row))
+            for kind, values in planes.items():
+                if kind in ('output', 'spatial-reference'):
+                    bgra = np.full((8, 8, 4), 128, np.uint8); bgra[:, :, 3] = 255; payload = bgra.tobytes(); fmt = 21
+                else:
+                    payload = values.astype('<f4').tobytes(); fmt = sequence.KINDS[kind][0]
+                prefix = 'on12-' + kind if kind in ('geometry-motion', 'reactive-mask') else 'on12-scene-' + kind
+                (case / f'{prefix}-1-{frame}.private.bin').write_bytes(sequence.HEADER.pack(32, 1, 8, 8, frame, 1, fmt) + payload)
+
+    def test_complete_capture_and_truncated_or_mismatched_plane(self):
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT / 'work') as temporary:
+            case = Path(temporary); self.write_case(case); result = sequence.analyze(case, 1)
+            self.assertEqual(result['frames'], [10, 11]); self.assertIsNone(result['quality_pass'])
+            path = case / 'on12-scene-depth-1-11.private.bin'; raw = path.read_bytes()
+            path.write_bytes(raw[:-1])
+            with self.assertRaises(ValueError): sequence.analyze(case, 1)
+            bad = bytearray(raw); bad[24] = 2; path.write_bytes(bad)
+            with self.assertRaises(ValueError): sequence.analyze(case, 1)
+
+    def test_missing_frame_epoch_change_and_nonfinite_metadata_rejected(self):
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT / 'work') as temporary:
+            case = Path(temporary); self.write_case(case)
+            path = case / 'on12-scene-frame-1-11.private.json'
+            for key, value in (('epoch', 2), ('previous_frame', 9), ('jitter', [float('nan'), 0]), ('taa_reused', False)):
+                row = dict(self.now); row[key] = value; path.write_text(json.dumps(row))
+                with self.assertRaises(ValueError): sequence.metadata(case, 1)
+            path.unlink()
+            with self.assertRaises(ValueError): sequence.metadata(case, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
