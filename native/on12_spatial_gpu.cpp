@@ -2,6 +2,7 @@
 #include "on12_frame_context.h"
 #include "on12_scene_targets.h"
 #include "on12_depth_capture.h"
+#include "on12_reactive_probe.h"
 #include "water_on12_identity.h"
 #include <d3dcompiler.h>
 #include <d3d9on12.h>
@@ -91,6 +92,17 @@ int wmain(int argc, wchar_t** argv) {
         D3DVIEWPORT9 previous_viewport{};
         REQUIRE(SUCCEEDED(device->CreateTexture(8,8,1,D3DUSAGE_RENDERTARGET,D3DFMT_R32F,D3DPOOL_DEFAULT,&float_texture,nullptr)));
         REQUIRE(SUCCEEDED(float_texture->GetSurfaceLevel(0,&float_target))&&SUCCEEDED(device->GetRenderTarget(0,&previous_target)));
+        {
+            On12Graphics::ReactiveProbe probe;ComPtr<IDirect3DTexture9> other_texture;
+            REQUIRE(SUCCEEDED(device->CreateTexture(8,8,1,D3DUSAGE_RENDERTARGET,D3DFMT_R32F,D3DPOOL_DEFAULT,&other_texture,nullptr)));
+            ComPtr<IUnknown> alias;REQUIRE(SUCCEEDED(float_texture.As(&alias))&&probe.Arm(1,2));probe.Begin(1);
+            const DWORD identity=probe.TextureIdentity(float_texture.Get()),other=probe.TextureIdentity(other_texture.Get());HRESULT container=E_FAIL;
+            REQUIRE(identity&&other&&identity!=other&&probe.TextureIdentity(alias.Get())==identity);
+            REQUIRE(probe.TargetTextureIdentity(float_target.Get(),container)==identity&&container==S_OK);
+            REQUIRE(!probe.TargetTextureIdentity(previous_target.Get(),container)&&FAILED(container));
+            REQUIRE(!probe.End());probe.Begin(2);REQUIRE(probe.TextureIdentity(float_texture.Get())==identity&&probe.End());
+            REQUIRE(!probe.TextureIdentity(float_texture.Get()));
+        }
         REQUIRE(SUCCEEDED(device->GetDepthStencilSurface(&previous_depth))&&SUCCEEDED(device->GetViewport(&previous_viewport)));
         REQUIRE(SUCCEEDED(device->SetDepthStencilSurface(nullptr))&&SUCCEEDED(device->SetRenderTarget(0,float_target.Get())));
         REQUIRE(SUCCEEDED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0xff400000,1,0)));

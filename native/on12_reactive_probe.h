@@ -5,27 +5,46 @@
 #include <array>
 #include <vector>
 #include <ostream>
+#include <unordered_map>
 
 namespace On12Graphics {
 // Read-only bounded capture. It establishes no reactive or temporal proof.
 class ReactiveProbe {
 public:
+    static constexpr DWORD MaxTextureIdentities=2048;
+    static constexpr size_t MaxReportBytes=8*1024*1024;
     struct Entry {
         std::string vertex,pixel;
         // Target identity, dimensions/format, viewport, geometry/projection,
         // then alpha/blend/color/depth states in the order emitted by Json.
         std::array<DWORD,18> state{};
         // bound, type, width, height, depth, format, usage, pool, levels.
-        std::array<std::array<DWORD,9>,16> textures{};
+        std::array<std::array<DWORD,10>,16> textures{};
+        DWORD target_texture=0;HRESULT target_texture_result=E_NOINTERFACE;
         std::uint64_t count=0,first_frame=0,last_frame=0,first_draw=0,last_draw=0;
     };
     ReactiveProbe():owner_(GetCurrentThreadId()){}
     bool Arm(DWORD sequence,DWORD frames){
         if(!Own()||sequence<=sequence_||frames<2||frames>4)return false;
-        DropReferences();rows_.clear();sequence_=sequence;requested_=frames;captured_=0;draws_=failures_=dropped_=0;in_frame_=false;return true;
+        DropReferences();rows_.clear();sequence_=sequence;requested_=frames;captured_=0;draws_=failures_=dropped_=0;texture_identity_count_=texture_identity_overflow_=0;in_frame_=false;return true;
     }
     bool Active()const{return requested_&&captured_<requested_;}
     DWORD Sequence()const{return sequence_;}
+    DWORD TextureIdentity(IUnknown* object){
+        if(!Own()||!Active()||!in_frame_||!object)return 0;
+        Microsoft::WRL::ComPtr<IUnknown> identity;if(FAILED(object->QueryInterface(IID_PPV_ARGS(&identity)))||!identity)return 0;
+        const auto found=texture_ids_.find(identity.Get());if(found!=texture_ids_.end())return found->second;
+        if(texture_objects_.size()>=MaxTextureIdentities){++texture_identity_overflow_;return 0;}
+        const DWORD id=static_cast<DWORD>(texture_objects_.size()+1);const auto inserted=texture_ids_.emplace(identity.Get(),id);
+        try{texture_objects_.push_back(std::move(identity));}catch(...){texture_ids_.erase(inserted.first);throw;}
+        texture_identity_count_=id;return id;
+    }
+    DWORD TargetTextureIdentity(IDirect3DSurface9* surface,HRESULT& result){
+        result=S_FALSE;if(!Own()||!Active()||!in_frame_||!surface)return 0;
+        Microsoft::WRL::ComPtr<IUnknown> container;result=surface->GetContainer(IID_PPV_ARGS(&container));if(FAILED(result)||!container)return 0;
+        Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> texture;result=container.As(&texture);if(FAILED(result)||!texture)return 0;
+        const DWORD identity=TextureIdentity(texture.Get());if(!identity)result=E_FAIL;return identity;
+    }
     bool Keys(IDirect3DDevice9* device,std::string& vertex,std::string& pixel){
         Microsoft::WRL::ComPtr<IDirect3DVertexShader9> vs;Microsoft::WRL::ComPtr<IDirect3DPixelShader9> ps;
         return Own()&&device&&SUCCEEDED(device->GetVertexShader(&vs))&&SUCCEEDED(device->GetPixelShader(&ps))&&vs&&ps
@@ -35,7 +54,8 @@ public:
     template<class Read> void Observe(Read read){
         if(!Own()||!Active()||!in_frame_)return;++draws_;if(++frame_draws_>32768){++dropped_;return;}
         try{Entry entry;if(!read(entry)||!Key(entry.vertex)||!Key(entry.pixel)){++failures_;return;}
-            for(auto& row:rows_)if(row.vertex==entry.vertex&&row.pixel==entry.pixel&&row.state==entry.state&&row.textures==entry.textures){++row.count;row.last_frame=frame_;row.last_draw=draws_;return;}
+            for(auto& row:rows_)if(row.vertex==entry.vertex&&row.pixel==entry.pixel&&row.state==entry.state&&row.textures==entry.textures
+                &&row.target_texture==entry.target_texture&&row.target_texture_result==entry.target_texture_result){++row.count;row.last_frame=frame_;row.last_draw=draws_;return;}
             if(rows_.size()>=1024){++dropped_;return;}entry.count=1;entry.first_frame=entry.last_frame=frame_;entry.first_draw=entry.last_draw=draws_;rows_.push_back(std::move(entry));
         }catch(...){++failures_;}
     }
@@ -52,9 +72,10 @@ public:
             entry.state={id,desc.Width,desc.Height,static_cast<DWORD>(desc.Format),viewport.Width,viewport.Height,geometry?1u:0u,projection,0,0,0,0,0,0,0,0,viewport.X,viewport.Y};
             const D3DRENDERSTATETYPE states[]{D3DRS_ALPHABLENDENABLE,D3DRS_SRCBLEND,D3DRS_DESTBLEND,D3DRS_BLENDOP,D3DRS_COLORWRITEENABLE,D3DRS_ZWRITEENABLE,D3DRS_ALPHATESTENABLE,D3DRS_ALPHAFUNC};
             for(UINT n=0;n<8;++n)if(FAILED(logical->GetRenderState(states[n],&entry.state[8+n])))return false;
+            entry.target_texture=TargetTextureIdentity(target.Get(),entry.target_texture_result);
             for(UINT slot=0;slot<entry.textures.size();++slot){auto& info=entry.textures[slot];
             Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> texture;if(FAILED(physical->GetTexture(slot,&texture)))return false;
-            if(texture){info[0]=1;info[1]=texture->GetType();info[4]=1;info[8]=texture->GetLevelCount();D3DSURFACE_DESC description{};
+            if(texture){info[0]=1;info[1]=texture->GetType();info[4]=1;info[8]=texture->GetLevelCount();info[9]=TextureIdentity(texture.Get());if(!info[9])return false;D3DSURFACE_DESC description{};
                 if(texture->GetType()==D3DRTYPE_TEXTURE){Microsoft::WRL::ComPtr<IDirect3DTexture9> value;if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&description)))return false;}
                 else if(texture->GetType()==D3DRTYPE_CUBETEXTURE){Microsoft::WRL::ComPtr<IDirect3DCubeTexture9> value;if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&description)))return false;}
                 else if(texture->GetType()==D3DRTYPE_VOLUMETEXTURE){Microsoft::WRL::ComPtr<IDirect3DVolumeTexture9> value;D3DVOLUME_DESC volume{};
@@ -69,14 +90,17 @@ public:
     void Stop(){if(Own()){in_frame_=false;requested_=0;DropReferences();}}
     void Json(std::ostream& out)const{
         out<<"{\"format\":\"s7-on12-reactive-inputs-v1\",\"sequence\":"<<sequence_<<",\"requested\":"<<requested_<<",\"captured\":"<<captured_
-            <<",\"draws\":"<<draws_<<",\"failures\":"<<failures_<<",\"dropped\":"<<dropped_<<",\"rendering_changed\":false,\"reactive_qualified\":false,\"rows\":[";
+            <<",\"draws\":"<<draws_<<",\"failures\":"<<failures_<<",\"dropped\":"<<dropped_
+            <<",\"texture_identities\":"<<texture_identity_count_<<",\"texture_identity_overflow\":"<<texture_identity_overflow_
+            <<",\"rendering_changed\":false,\"reactive_qualified\":false,\"rows\":[";
         const char* names[]{"target","width","height","format","viewport_width","viewport_height","geometry","projection","blend","src","dst","op","write","zwrite","alpha_test","alpha_func","viewport_x","viewport_y"};
         const char* legacy[]{"texture7_bound","texture7_type","texture7_width","texture7_height","texture7_format","texture7_usage","texture7_pool","texture7_levels"};
         const UINT legacy_indices[]{0,1,2,3,5,6,7,8};
-        const char* texture_names[]{"bound","type","width","height","depth","format","usage","pool","levels"};
+        const char* texture_names[]{"bound","type","width","height","depth","format","usage","pool","levels","identity"};
         bool comma=false;for(const auto& row:rows_){if(comma)out<<',';comma=true;out<<"{\"vertex\":\""<<row.vertex<<"\",\"pixel\":\""<<row.pixel<<"\",\"count\":"<<row.count
                 <<",\"first_frame\":"<<row.first_frame<<",\"last_frame\":"<<row.last_frame<<",\"first_draw\":"<<row.first_draw<<",\"last_draw\":"<<row.last_draw;
             for(UINT n=0;n<row.state.size();++n)out<<",\""<<names[n]<<"\":"<<row.state[n];
+            out<<",\"target_texture\":"<<row.target_texture<<",\"target_texture_result\":"<<static_cast<long>(row.target_texture_result);
             for(UINT n=0;n<8;++n)out<<",\""<<legacy[n]<<"\":"<<row.textures[7][legacy_indices[n]];
             out<<",\"textures\":[";for(UINT slot=0;slot<row.textures.size();++slot){if(slot)out<<',';out<<"{\"slot\":"<<slot;
                 for(UINT n=0;n<row.textures[slot].size();++n)out<<",\""<<texture_names[n]<<"\":"<<row.textures[slot][n];out<<'}';}out<<"]}";}out<<"]}";
@@ -91,9 +115,11 @@ private:
         std::vector<unsigned char> code(bytes);if(FAILED(shader->GetFunction(code.data(),&bytes))||bytes!=code.size()||!ExecutableShaderKey(code.data(),bytes,key))return false;
         Shader value;value.object=shader;value.vertex=vertex;value.key=key;shaders_.push_back(std::move(value));return true;
     }
-    void DropReferences(){shaders_.clear();targets_.clear();}
+    void DropReferences(){shaders_.clear();targets_.clear();texture_ids_.clear();texture_objects_.clear();}
     DWORD owner_=0,sequence_=0,requested_=0,captured_=0,frame_draws_=0;
     std::uint64_t frame_=0,draws_=0,failures_=0,dropped_=0;bool in_frame_=false;
     std::vector<Entry> rows_;std::vector<Shader> shaders_;std::vector<Microsoft::WRL::ComPtr<IDirect3DSurface9>> targets_;
+    std::unordered_map<IUnknown*,DWORD> texture_ids_;std::vector<Microsoft::WRL::ComPtr<IUnknown>> texture_objects_;
+    DWORD texture_identity_count_=0,texture_identity_overflow_=0;
 };
 }

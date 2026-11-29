@@ -563,7 +563,7 @@ __declspec(noinline) void ObserveMotionPose(IDirect3DDevice9* d,const On12Graphi
 }
 void ReactiveProbeEnd()noexcept {
     if(!reactive_probe||!reactive_probe->End())return;
-    try{std::ostringstream report;reactive_probe->Json(report);const auto data=report.str();if(data.size()>1024*1024)return;
+    try{std::ostringstream report;reactive_probe->Json(report);const auto data=report.str();if(data.size()>On12Graphics::ReactiveProbe::MaxReportBytes)return;
         const auto path=directory+L"\\on12-reactive-inputs-"+std::to_wstring(reactive_probe->Sequence())+L".private.json",temporary=path+L".tmp";
         if(!Parents(temporary.c_str()))return;HANDLE file=CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};DWORD bytes=0;
