@@ -19,6 +19,7 @@ SOURCES+=('native/on12_pose_bindings.h',)
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 ARTIFACTS+=('on12_motion_binding_fixture.exe',)
+ARTIFACTS+=('instancing.vs.bin','instancing-reference.vs.bin','instancing-color.ps.bin','instancing-motion-reference.ps.bin','instancing-native-assets.bin')
 MANIFEST='on12-motion-build.json'
 
 DECLARATIONS='''
@@ -38,6 +39,28 @@ BODY='''
     Output output;output.position=mul(g_VSMainViewProjectionMatrix,mul(g_World,p));output.uv=p.xy;return output;
 '''
 CURRENT=DECLARATIONS+'Output Scene(Input input){'+BODY+'}\n'
+
+
+def instancing_programs():
+    declarations='''float4x4 g_VSMainViewProjectionMatrix:register(c12);float4x4 g_WorldMatrix:register(c68);
+struct Input {float4 position:POSITION0;float2 offset:TEXCOORD1;};
+struct Output {float4 position:POSITION0;float2 uv:TEXCOORD0;};\n'''
+    body='float4 p=input.position;p.xy=p.xy*.4+input.offset;Output o;o.position=mul(g_VSMainViewProjectionMatrix,mul(g_WorldMatrix,p));o.uv=p.xy;return o;'
+    current=declarations+'Output Scene(Input input){'+body+'}\n'
+    vertex=source.compile_vertex(current,'Scene');generated,_=source.prepare(current,'Scene');prior=source.compile_previous(generated)
+    color=source.compile_shader('float4 Color(float2 uv:TEXCOORD0):COLOR0{clip(uv.x+.6);return float4(saturate(uv*.1+.5),.6,128.0/255.0);}','Color','ps_3_0')
+    merged=program.merge_vertex(vertex,prior);motion=pixel.merge_pixel(color,merged.texcoord,merged.current_components)
+    if merged.texcoord!=1 or merged.current_components!=((2,0),(2,1),(2,3)):raise RuntimeError('Unexpected instance reference layout.')
+    before=body.replace('g_VSMainViewProjectionMatrix','p_Projection').replace('g_WorldMatrix','p_World')
+    reference=current+'float4x4 p_Projection:register(c232);float4x4 p_World:register(c236);Output Before(Input input){'+before+'}\n'+'''
+struct Both {float4 position:POSITION0;float2 uv:TEXCOORD0;float4 previous:TEXCOORD1;float4 current:TEXCOORD2;};
+Both Reference(Input input){Output now=Scene(input);Both o;o.position=now.position;o.current=now.position;o.uv=now.uv;o.previous=Before(input).position;return o;}'''
+    reference_pixel='''float4 Raster:register(c200);float Confidence:register(c201);
+float4 Reference(float4 p:TEXCOORD1,float2 uv:TEXCOORD0,float4 c:TEXCOORD2):COLOR0{
+clip(uv.x+.6);if(p.w<=1e-6||Confidence<=0)return 0;return float4((p.xy/p.w-c.xy/c.w)*Raster.xy+Raster.zw,p.w,Confidence);}'''
+    return {'instancing.vs.bin':vertex,'instancing-reference.vs.bin':source.compile_vertex(reference,'Reference'),
+        'instancing-color.ps.bin':color,'instancing-motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
+        'instancing-native-assets.bin':assets.assemble([assets.Pair(vertex,color,merged.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True)}
 
 
 def authored_programs(*,packed=False):
@@ -88,7 +111,7 @@ float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5
         'combined.ps.bin':motion.code,'motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
         'motion-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)]),
         'motion-native-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True),
-        'motion-layout.bin':struct.pack('<3I',motion.target,motion.raster_register,motion.confidence_register)}
+        'motion-layout.bin':struct.pack('<3I',motion.target,motion.raster_register,motion.confidence_register),**instancing_programs()}
 
 
 def prepare(output,*,packed=False):
@@ -141,7 +164,8 @@ def gpu(build,package,output,runtime=None):
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode());print(json.dumps(result),flush=True)
     if done.returncode:raise RuntimeError('Previous deformation GPU test failed.')
     report=json.loads(result['stdout'])
-    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication','pose_upload_reuse_verified','streamed_pose_updates_verified','unsupported_reasons_verified')):raise RuntimeError('Native driver motion, rejection attribution and ordered object/placement history were not executed.')
+    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication','pose_upload_reuse_verified','streamed_pose_updates_verified','unsupported_reasons_verified','legacy_motion_packet_verified')):raise RuntimeError('Native driver motion, rejection attribution and ordered object/placement history were not executed.')
+    if manifest['indexed'] and report.get('instanced_motion_verified')is not True:raise RuntimeError('Instanced motion, data/step/count changes and buffer bounds were not verified.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
                                              'motion_pixels_matched','static_jitter_excluded','invalid_previous_rejected','alpha_discard_preserved','all_alpha_functions_preserved')):

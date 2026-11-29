@@ -50,7 +50,8 @@ std::vector<std::uint64_t> GeometryIdentity(const On12NativeMailbox::Geometry& g
     std::vector<std::uint64_t> key{geometry.layout,geometry.used_mask,geometry.instance_mask};
     std::array<DWORD,8> draw{};std::memcpy(draw.data(),&geometry.draw,sizeof(geometry.draw));for(const auto value:draw)key.push_back(value);
     const auto append=[&](const On12NativeMailbox::BufferStamp& b){key.insert(key.end(),{b.lifetime,b.version,b.bytes,b.offset,b.stride});};
-    for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n))append(geometry.vertices[n]);if(geometry.draw.indices)append(geometry.index);return key;
+    for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n)){append(geometry.vertices[n]);key.push_back(geometry.instance_step_rates[n]);key.push_back(geometry.stream_element_bytes[n]);}
+    if(geometry.draw.indices)append(geometry.index);return key;
 }
 template<class T> void Bytes(std::vector<unsigned char>& output,const T& value){const auto* bytes=reinterpret_cast<const unsigned char*>(&value);output.insert(output.end(),bytes,bytes+sizeof(value));}
 struct Renderer::Impl {
@@ -280,7 +281,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         if(!On12Graphics::PackShaderPose(current,packed))return failed(S_FALSE,29);
         auto qualified=geometry;On12NativeMailbox::QualifyBuffers(qualified);bool supported=!qualified.unsupported&&!vertex_inputs.samplers;DWORD unsupported_reasons=0;
         if(qualified.unsupported)unsupported_reasons|=ReasonBit(UnsupportedReason::GeometryBuffers);
-        if(geometry.instance_mask||geometry.draw.instances!=1)unsupported_reasons|=ReasonBit(UnsupportedReason::Instancing);
+        if(!On12NativeMailbox::InstanceLayoutReady(geometry))unsupported_reasons|=ReasonBit(UnsupportedReason::Instancing);
         if(vertex_inputs.samplers)unsupported_reasons|=ReasonBit(UnsupportedReason::VertexTextures);
         std::vector<unsigned char> material;const auto pixel_current=pixel_globals.Canonical(pixel_pose);On12Graphics::PackedShaderPose pixel_packed;
         if(!On12Graphics::PackShaderPose(pixel_current,pixel_packed)){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelPose);}

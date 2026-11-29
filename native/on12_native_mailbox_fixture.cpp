@@ -7,6 +7,7 @@
 // The production export still validates Automatic and its configured assets.
 namespace On12NativeMailbox {DWORD Enqueue(Message&,std::shared_ptr<On12NativeMotion::Work>,bool);}
 extern "C" DWORD WINAPI WePlayOn12MotionHistory(void*);
+extern "C" DWORD WINAPI WePlayOn12MailboxGeometry(void*);
 namespace {
 unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"native mailbox check failed at %u\n",line);return value;}
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
@@ -27,7 +28,7 @@ int main(){
     selected.used_mask|=4;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.used_mask=1;
     selected.vertices[0].version=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.vertices[0].version=7;
     selected.instance_mask=1;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.instance_mask=0;
-    selected.draw.instances=2;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.draw.instances=1;
+    selected.draw.instances=2;QualifyBuffers(selected);REQUIRE(!selected.unsupported);selected.draw.instances=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.draw.instances=1;
     selected.layout=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.layout=layout_first;
     selected.used_mask=0x10000;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.used_mask=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
     selected.used_mask=1;selected.streams=17;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.streams=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
@@ -39,8 +40,25 @@ int main(){
     nonindexed.vertices[0].version=0;QualifyBuffers(nonindexed);REQUIRE(nonindexed.unsupported);
     auto indexed=selected;indexed.draw.indices=3;indexed.index={};QualifyBuffers(indexed);REQUIRE(indexed.unsupported);
     indexed.index.unsupported=0;QualifyBuffers(indexed);REQUIRE(!indexed.unsupported);
+    auto instanced=selected;instanced.used_mask=3;instanced.instance_mask=2;instanced.draw.instances=2;
+    instanced.vertices[1]={124,9,24,0,12,0,0};instanced.instance_step_rates[1]=1;instanced.stream_element_bytes[1]=12;
+    QualifyBuffers(instanced);REQUIRE(!instanced.unsupported&&On12NativeMotion::SameGeometry(instanced,instanced));
+    auto changed_instance=instanced;changed_instance.instance_step_rates[1]=2;QualifyBuffers(changed_instance);
+    REQUIRE(!changed_instance.unsupported&&!On12NativeMotion::SameGeometry(instanced,changed_instance));
+    changed_instance=instanced;changed_instance.stream_element_bytes[1]=8;QualifyBuffers(changed_instance);
+    REQUIRE(!changed_instance.unsupported&&!On12NativeMotion::SameGeometry(instanced,changed_instance));
+    changed_instance=instanced;changed_instance.instance_step_rates[1]=0;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
+    changed_instance=instanced;changed_instance.instance_step_rates[0]=1;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
+    changed_instance=instanced;changed_instance.vertices[1].version=0;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
+    changed_instance=instanced;changed_instance.draw.instances=3;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
+    changed_instance.instance_step_rates[1]=2;QualifyBuffers(changed_instance);REQUIRE(!changed_instance.unsupported);
+    changed_instance=instanced;changed_instance.vertices[1].offset=UINT32_MAX;QualifyBuffers(changed_instance);REQUIRE(changed_instance.unsupported);
     On12NativeMotion::Packet packet;packet.output12=1;packet.width=64;packet.height=64;packet.proofs=On12Graphics::AllPoseProofs;packet.expected=selected;
     REQUIRE(On12NativeMotion::Valid(packet)&&On12NativeMotion::SameGeometry(selected,selected));
+    On12NativeMotion::LegacyPacket old_packet;On12NativeMotion::Packet expanded;
+    REQUIRE(On12NativeMotion::Contract(packet,old_packet)&&On12NativeMotion::Expand(old_packet,expanded)&&On12NativeMotion::SameGeometry(packet.expected,expanded.expected)&&expanded.previous==packet.previous);
+    expanded.expected=instanced;REQUIRE(On12NativeMotion::Valid(expanded)&&!On12NativeMotion::Contract(expanded,old_packet));
+    REQUIRE(On12NativeMotion::Contract(packet,old_packet));old_packet.version=2;REQUIRE(!On12NativeMotion::Expand(old_packet,expanded));
     auto changed=selected;++changed.vertices[0].version;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
     changed=selected;++changed.layout;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
     changed=selected;++changed.draw.vertex_offset;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
@@ -71,7 +89,7 @@ int main(){
     REQUIRE(Queue(first)==Accepted&&first.token);Query query;query.device12=first.device12;query.resource12=first.resource12;query.cookie=first.cookie;
     REQUIRE(Snapshot(query)&&query.queued==1&&query.received==0&&query.consumed==0&&!query.rendering_enabled);
     On12NativeMotion::HistoryStatistics history;history.device12=first.device12;history.resource12=first.resource12;history.cookie=first.cookie;
-    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==4&&history.size==1288&&!history.completed_sequence&&!history.missing_vertex[0]);
+    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==5&&history.size==1416&&!history.completed_sequence&&!history.missing_vertex[0]);
     auto published_history=history;published_history.unsupported_reasons[0]=7;published_history.unsupported_sample.frame=100;published_history.unsupported_sample.reasons=3;
     published_history.unsupported_sample.geometry=selected;On12NativeMotion::ReportHistory(first,published_history);
     REQUIRE(On12NativeMotion::Snapshot(history)&&history.unsupported_reasons[0]==7&&history.unsupported_sample.frame==100&&history.unsupported_sample.geometry.layout==selected.layout);
@@ -85,6 +103,10 @@ int main(){
     REQUIRE(WePlayOn12MotionHistory(legacy_v3_bytes.data())==1);
     for(size_t n=328;n<legacy_v3_bytes.size();++n)REQUIRE(legacy_v3_bytes[n]==0x5a);
     REQUIRE(On12NativeMotion::Snapshot(legacy_v3)&&legacy_v3.version==3&&legacy_v3.size==328);
+    auto legacy_v4=history;legacy_v4.size=1288;legacy_v4.version=4;
+    std::array<unsigned char,1296> legacy_v4_bytes;legacy_v4_bytes.fill(0x6b);std::memcpy(legacy_v4_bytes.data(),&legacy_v4,1288);
+    REQUIRE(WePlayOn12MotionHistory(legacy_v4_bytes.data())==1);
+    for(size_t n=1288;n<legacy_v4_bytes.size();++n)REQUIRE(legacy_v4_bytes[n]==0x6b);
     legacy_history.version=3;REQUIRE(!On12NativeMotion::Snapshot(legacy_history));
     auto bad_history=history;bad_history.reserved=1;REQUIRE(!On12NativeMotion::Snapshot(bad_history));
     history.version=1;REQUIRE(!On12NativeMotion::Snapshot(history));
@@ -106,6 +128,10 @@ int main(){
     REQUIRE(Snapshot(query)&&query.queued==2&&query.received==2&&query.consumed==2&&query.last_sequence==2&&query.last_object==43&&query.consumer!=query.producer&&!query.rendering_enabled);
     REQUIRE(SnapshotGeometry(geometry_query)&&geometry_query.sequence==2&&geometry_query.frame==100&&geometry_query.object==43
         &&geometry_query.geometry.streams==1&&!geometry_query.geometry.unsupported&&geometry_query.geometry.vertices[0].lifetime==123&&geometry_query.geometry.vertices[0].version==7);
+    auto old_geometry=geometry_query;old_geometry.size=792;old_geometry.version=2;
+    std::array<unsigned char,800> old_geometry_bytes;old_geometry_bytes.fill(0x3c);std::memcpy(old_geometry_bytes.data(),&old_geometry,792);
+    REQUIRE(WePlayOn12MailboxGeometry(old_geometry_bytes.data())==1);
+    for(size_t n=792;n<old_geometry_bytes.size();++n)REQUIRE(old_geometry_bytes[n]==0x3c);
     geometry_query.sequence=1;REQUIRE(!SnapshotGeometry(geometry_query));geometry_query.sequence=0;
     auto legacy_query=geometry_query;legacy_query.version=1;REQUIRE(!SnapshotGeometry(legacy_query));
     Message third=second;third.token=0;third.sequence=3;third.frame=101;third.object=44;REQUIRE(Queue(third)==Accepted);

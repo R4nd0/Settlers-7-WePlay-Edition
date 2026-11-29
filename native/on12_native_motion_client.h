@@ -33,17 +33,23 @@ public:
     }
     HRESULT Geometry(On12NativeMailbox::Geometry& output){
         if(!Own())return RPC_E_WRONG_THREAD;On12NativeMailbox::GeometryQuery value;value.device12=configuration_.device12;value.resource12=configuration_.resource12;value.cookie=configuration_.cookie;
-        if(geometry_(&value)!=1)return E_FAIL;output=value.geometry;return S_OK;
+        if(geometry_(&value)!=1){value={};value.size=792;value.version=2;value.device12=configuration_.device12;value.resource12=configuration_.resource12;value.cookie=configuration_.cookie;
+            if(geometry_(&value)!=1)return E_FAIL;}
+        output=value.geometry;return S_OK;
     }
     HRESULT Delivery(On12NativeMailbox::Query& output){if(!Own())return RPC_E_WRONG_THREAD;const auto hr=link_.Snapshot();if(SUCCEEDED(hr))output=link_.Last();return hr;}
     DWORD LastSubmissionStatus()const{return submission_status_;}
     std::uint64_t SubmissionStalls()const{return submission_stalls_;}
     std::uint64_t SubmissionWaitMilliseconds()const{return submission_wait_ms_;}
-    HRESULT Draw(std::uint64_t frame,std::uint64_t object,const On12NativeMailbox::Geometry& expected,const PackedShaderPose& previous,DWORD proofs,float jitter_x,float jitter_y,float confidence){
+    HRESULT Draw(std::uint64_t frame,std::uint64_t object,const On12NativeMailbox::Geometry& expected,const PackedShaderPose& previous,DWORD proofs,float jitter_x,float jitter_y,float confidence,bool legacy_format=false){
         if(!Own())return RPC_E_WRONG_THREAD;On12NativeMotion::Packet packet;Keys(packet.marker);packet.marker.sequence=++sequence_;packet.marker.frame=frame;packet.marker.object=object;
         packet.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());packet.width=width_;packet.height=height_;packet.proofs=proofs;
         packet.expected=expected;packet.previous=previous;packet.jitter_x=jitter_x;packet.jitter_y=jitter_y;packet.confidence=confidence;
-        if(queue_(&packet)!=On12NativeMailbox::Accepted)return E_FAIL;
+        On12NativeMotion::LegacyPacket old;DWORD status;
+        if(legacy_format){if(!On12NativeMotion::Contract(packet,old))return E_INVALIDARG;status=queue_(&old);if(status==On12NativeMailbox::Accepted)packet.marker=old.marker;}
+        else status=queue_(&packet);
+        if(status==On12NativeMailbox::Malformed){On12NativeMotion::LegacyPacket legacy;if(On12NativeMotion::Contract(packet,legacy)){status=queue_(&legacy);if(status==On12NativeMailbox::Accepted)packet.marker=legacy.marker;}}
+        if(status!=On12NativeMailbox::Accepted)return E_FAIL;
         auto hr=device_->ColorFill(output_.Get(),nullptr,0);if(FAILED(hr))return hr;return link_.Marker(packet.marker.token);
     }
     HRESULT Snapshot(On12NativeMotion::Statistics& output){
@@ -95,7 +101,7 @@ public:
     }
     HRESULT History(On12NativeMotion::HistoryStatistics& output){
         if(!Own())return RPC_E_WRONG_THREAD;if(!history_)return E_NOINTERFACE;
-        const DWORD layouts[][2]{{sizeof(output),4},{328,3},{264,2}};
+        const DWORD layouts[][2]{{sizeof(output),5},{1288,4},{328,3},{264,2}};
         for(const auto& layout:layouts){output={};output.size=layout[0];output.version=layout[1];output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
             if(history_(&output)==1)return S_OK;}
         return E_FAIL;

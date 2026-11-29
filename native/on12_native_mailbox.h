@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <atomic>
+#include <array>
 
 namespace On12NativeMotion {struct Work;}
 
@@ -21,22 +22,36 @@ struct BufferStamp {std::uint64_t lifetime=0,version=0,bytes=0;DWORD offset=0,st
 // identity, material history nor previous vertex textures.
 struct DrawArguments {DWORD vertex_units=0;std::int32_t vertex_offset=0;DWORD vertices=0,index_units=0;std::int32_t index_offset=0;DWORD indices=0,primitive=0,instances=1;};
 std::uint64_t NextLayoutIdentity()noexcept;
-struct Geometry {DWORD streams=0,unsupported=1,used_mask=0,instance_mask=0;std::uint64_t layout=0;DrawArguments draw;BufferStamp index;BufferStamp vertices[16];};
+struct Geometry {DWORD streams=0,unsupported=1,used_mask=0,instance_mask=0;std::uint64_t layout=0;DrawArguments draw;BufferStamp index;BufferStamp vertices[16];
+    std::array<DWORD,16> instance_step_rates{},stream_element_bytes{};};
+inline bool InstanceLayoutReady(const Geometry& geometry)noexcept {
+    if(!geometry.draw.instances||(geometry.instance_mask&~geometry.used_mask))return false;
+    for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n)){
+        if(geometry.instance_mask&(1u<<n)){if(!geometry.instance_step_rates[n]||!geometry.stream_element_bytes[n])return false;}
+        else if(geometry.instance_step_rates[n])return false;
+    }return true;
+}
 inline void QualifyBuffers(Geometry& geometry)noexcept {
-    if(!geometry.layout||geometry.streams>16||!geometry.used_mask||(geometry.used_mask&~0xffffu)||geometry.instance_mask||geometry.draw.instances!=1){geometry.unsupported=1;return;}
+    if(!geometry.layout||geometry.streams>16||!geometry.used_mask||(geometry.used_mask&~0xffffu)||!InstanceLayoutReady(geometry)){geometry.unsupported=1;return;}
     for(DWORD slot=0;slot<16;++slot)if(geometry.used_mask&(1u<<slot)){
         const auto& buffer=geometry.vertices[slot];
         if(slot>=geometry.streams||buffer.unsupported||!buffer.lifetime||!buffer.version||!buffer.bytes||!buffer.stride){geometry.unsupported=1;return;}
+        if(geometry.instance_mask&(1u<<slot)){
+            const std::uint64_t span=geometry.stream_element_bytes[slot],last=(geometry.draw.instances-1)/geometry.instance_step_rates[slot];
+            if(buffer.offset>buffer.bytes||span>buffer.bytes-buffer.offset||last>(buffer.bytes-buffer.offset-span)/buffer.stride){geometry.unsupported=1;return;}
+        }
     }
     // DrawPrimitive does not read an index buffer, even if one is still bound.
     // Its absence cannot invalidate the retained vertex streams/topology.
     geometry.unsupported=geometry.draw.indices?geometry.index.unsupported:0;
 }
 struct GeometryQuery {
-    DWORD size=792,version=2;std::uint64_t device12=0,resource12=0,cookie=0;
+    DWORD size=920,version=3;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t sequence=0,frame=0,object=0;Geometry geometry;
 };
-static_assert(sizeof(BufferStamp)==40&&sizeof(DrawArguments)==32&&sizeof(GeometryQuery)==792,"Native geometry observation ABI");
+inline bool GeometryLayout(DWORD size,DWORD version){return(size==sizeof(GeometryQuery)&&version==3)||(size==792&&version==2);}
+static_assert(sizeof(BufferStamp)==40&&sizeof(DrawArguments)==32&&sizeof(Geometry)==864
+    &&offsetof(Geometry,instance_step_rates)==736&&sizeof(GeometryQuery)==920,"Native geometry observation ABI");
 static_assert(sizeof(Registration)==40&&sizeof(Message)==64&&sizeof(Query)==112,"Deferred metadata ABI");
 // CPU-only submission never changes driver rendering. Receipt is called solely
 // by the actual ColorFill DDI entry. Draw consumption requires its observed

@@ -99,8 +99,17 @@ EDITS={
             geometry.index = capture(CurrentIndexBuffer());
             if (shader) for (const auto& element : shader->m_inputElementDescs) {
                 if (element.InputSlot >= 16) { geometry.used_mask |= 0x10000; continue; }
-                geometry.used_mask |= 1u << element.InputSlot;
-                if (element.InputSlotClass != D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA) geometry.instance_mask |= 1u << element.InputSlot;
+                const DWORD bit = 1u << element.InputSlot;
+                const bool instanced = element.InputSlotClass == D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA;
+                if (!instanced && element.InputSlotClass != D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA) geometry.used_mask |= 0x10000;
+                if ((geometry.used_mask & bit) && (((geometry.instance_mask & bit) != 0) != instanced
+                    || geometry.instance_step_rates[element.InputSlot] != element.InstanceDataStepRate)) geometry.used_mask |= 0x10000;
+                geometry.used_mask |= bit;
+                if (instanced) geometry.instance_mask |= bit;
+                geometry.instance_step_rates[element.InputSlot] = element.InstanceDataStepRate;
+                const UINT bytes = GetBytesPerUnit(element.Format);
+                if (!bytes || element.AlignedByteOffset > UINT_MAX - bytes) geometry.used_mask |= 0x10000;
+                else geometry.stream_element_bytes[element.InputSlot] = (std::max)(geometry.stream_element_bytes[element.InputSlot], static_cast<DWORD>(element.AlignedByteOffset + bytes));
             }
             On12NativeMailbox::QualifyBuffers(geometry);
             return geometry;

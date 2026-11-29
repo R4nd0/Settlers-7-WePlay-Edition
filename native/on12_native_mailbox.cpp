@@ -121,10 +121,11 @@ bool Snapshot(Query& query){
     const auto* mailbox=Find(query.device12,query.resource12,query.cookie);if(!mailbox)return false;query=mailbox->stats;return true;
 }
 bool SnapshotGeometry(GeometryQuery& query){
-    if(query.size!=sizeof(query)||query.version!=2)return false;std::lock_guard<std::mutex> lock(mutex);
+    if(!GeometryLayout(query.size,query.version))return false;std::lock_guard<std::mutex> lock(mutex);
     const auto* mailbox=Find(query.device12,query.resource12,query.cookie);
     if(!mailbox||!mailbox->stats.consumed||(query.sequence&&query.sequence!=mailbox->stats.last_sequence))return false;
-    query.sequence=mailbox->stats.last_sequence;query.frame=mailbox->stats.last_frame;query.object=mailbox->stats.last_object;query.geometry=mailbox->geometry;return true;
+    query.sequence=mailbox->stats.last_sequence;query.frame=mailbox->stats.last_frame;query.object=mailbox->stats.last_object;query.geometry=mailbox->geometry;
+    if(query.version==2&&(query.geometry.instance_mask||query.geometry.draw.instances!=1))query.geometry.unsupported=1;return true;
 }
 }
 namespace On12NativeMotion {
@@ -190,9 +191,9 @@ extern "C" DWORD WINAPI WePlayOn12MailboxQuery(void* opaque){
 extern "C" DWORD WINAPI WePlayOn12MailboxGeometry(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMailbox::GeometryQuery value;SIZE_T bytes=0;
     DWORD header[2]{};
-    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=2)return 0;
-    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return 0;
-    try{if(!On12NativeMailbox::SnapshotGeometry(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||!On12NativeMailbox::GeometryLayout(header[0],header[1]))return 0;
+    if(!ReadProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)||bytes!=header[0])return 0;
+    try{if(!On12NativeMailbox::SnapshotGeometry(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)&&bytes==header[0]?1u:0u;}catch(...){return 0;}
 }
 extern "C" DWORD WINAPI WePlayOn12MotionConfigure(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMotion::Configuration value;SIZE_T bytes=0;
@@ -208,9 +209,12 @@ extern "C" DWORD WINAPI WePlayOn12MotionConfigure(void* opaque){
 }
 extern "C" DWORD WINAPI WePlayOn12MotionQueue(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMotion::Packet value;SIZE_T bytes=0;DWORD header[2]{};
-    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=1
-        ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return On12NativeMailbox::Malformed;
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header))return On12NativeMailbox::Malformed;
+    On12NativeMotion::LegacyPacket legacy;const bool old=header[0]==sizeof(legacy)&&header[1]==1;
+    if(old){if(!ReadProcessMemory(GetCurrentProcess(),opaque,&legacy,sizeof(legacy),&bytes)||bytes!=sizeof(legacy)||!On12NativeMotion::Expand(legacy,value))return On12NativeMailbox::Malformed;}
+    else if(header[0]!=sizeof(value)||header[1]!=2||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return On12NativeMailbox::Malformed;
     try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
+        if(old){legacy.marker=value.marker;return WriteProcessMemory(GetCurrentProcess(),opaque,&legacy,sizeof(legacy),&bytes)&&bytes==sizeof(legacy)?status:On12NativeMailbox::Malformed;}
         return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
     }catch(...){return On12NativeMailbox::Full;}
 }
