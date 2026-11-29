@@ -154,7 +154,7 @@ def compare(before, now, previous, current):
     ox, oy = (x + .5) * ow / width - .5, (y + .5) * oh / height - .5
     old_x, old_y = (px + .5) * ow / width - .5, (py + .5) * oh / height - .5
     luma = np.array([.2126, .7152, .0722])
-    current_luma = {}; errors = {}
+    current_luma = {}; current_rgb = {}; errors = {}
     for kind in ('output', 'spatial-reference'):
         cx,cy,previous_x,previous_y=ox,oy,old_x,old_y
         if kind=='output' and now.get('format')=='s7-on12-scene-frame-v2':
@@ -165,7 +165,8 @@ def compare(before, now, previous, current):
             valid&=(cx>=0)&(cy>=0)&(cx<=ow-1)&(cy<=oh-1)&(previous_x>=0)&(previous_y>=0)&(previous_x<=ow-1)&(previous_y<=oh-1)
             for row,planes,sx,sy in ((now,current,cx,cy),(before,previous,previous_x,previous_y)):
                 for weight,covered in taps(sdk_output_coverage(row,planes),sx,sy):valid&=(weight==0)|covered
-        current_luma[kind] = sample(current[kind], cx, cy) @ luma
+        current_rgb[kind] = sample(current[kind], cx, cy)
+        current_luma[kind] = current_rgb[kind] @ luma
         errors[kind] = abs(current_luma[kind] - sample(previous[kind], previous_x, previous_y) @ luma) * 255
     speed = np.linalg.norm(motion[:, :, :2], axis=2)
     groups = {}
@@ -177,9 +178,18 @@ def compare(before, now, previous, current):
     for kind, values in current_luma.items():
         horizontal = valid[:, 1:] & valid[:, :-1]; vertical = valid[1:] & valid[:-1]
         edges[kind] = statistics(np.concatenate((abs(np.diff(values, axis=1))[horizontal], abs(np.diff(values, axis=0))[vertical])) * 255)
+    known = (motion[:, :, 3] >= .999) & (motion[:, :, 2] > 0)
+    qualified_speed = speed[valid]
+    motion_summary = dict(units='render_pixels_per_frame', known=statistics(speed[known]),
+                          qualified=statistics(qualified_speed),
+                          qualified_median=float(np.median(qualified_speed)) if qualified_speed.size else None,
+                          qualified_over_one_pixel=int((qualified_speed > 1).sum()))
     return dict(frame=now['frame'], previous_frame=before['frame'], render_pixels=width * height,
                 camera_changed=now['camera'] != before['camera'], depth_and_reactive_qualified=int(valid.sum()),
-                groups=groups, edge_energy=edges)
+                qualified_fraction=float(valid.mean()), motion=motion_summary,
+                groups=groups, edge_energy=edges,
+                current_reference_difference=statistics((abs(current_luma['output'] - current_luma['spatial-reference']) * 255)[valid]),
+                current_reference_rgb_difference=statistics((abs(current_rgb['output'] - current_rgb['spatial-reference']).mean(axis=2) * 255)[valid]))
 
 
 def analyze(case, sequence):
@@ -195,6 +205,8 @@ def analyze(case, sequence):
                              'Reprojection uses motion, actual jitter and all contributing previous-depth taps.',
                              'SDK output uses its unjittered grid and excludes current-only compositor footprints.',
                              'Lower temporal change can also reflect blur; edge energy is descriptive, not ground truth.',
+                             'A changed camera matrix alone does not establish a meaningful camera pan; inspect motion magnitudes and qualified coverage.',
+                             'Current-reference differences compare against a spatial reconstruction, not a native-resolution ground truth; luma and mean absolute RGB use 0..255 units.',
                              'SDK dispatch continuity does not establish how much history the vendor model used.',
                              'This short capture does not prove ghosting absence or performance.'])
 

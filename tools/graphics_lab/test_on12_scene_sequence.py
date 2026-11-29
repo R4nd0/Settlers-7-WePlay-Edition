@@ -145,6 +145,44 @@ class Tests(unittest.TestCase):
         self.sdk_rows();self.current['reactive-mask'][3,3]=1
         self.assertLess(self.result()['depth_and_reactive_qualified'],63)
 
+    def test_stable_wrong_color_is_not_mistaken_for_matching_current_content(self):
+        self.previous['output'][:]=.25;self.current['output'][:]=.25
+        result=self.result();self.assertEqual(result['groups']['all']['output']['mean'],0)
+        self.assertAlmostEqual(result['current_reference_difference']['mean'],63.75)
+        self.assertAlmostEqual(result['current_reference_rgb_difference']['mean'],63.75)
+
+    def test_matrix_change_with_negligible_motion_is_not_reported_as_a_pan(self):
+        self.now['camera'] = self.before['camera'].copy(); self.now['camera'][12] = .001
+        self.current['geometry-motion'][:, :, 0] = .002
+        result = self.result()
+        self.assertTrue(result['camera_changed'])
+        self.assertAlmostEqual(result['motion']['qualified_median'], .002)
+        self.assertEqual(result['motion']['qualified_over_one_pixel'], 0)
+        self.assertEqual(result['motion']['units'], 'render_pixels_per_frame')
+        self.assertAlmostEqual(result['qualified_fraction'], 56 / 64)
+
+    def test_motion_statistics_do_not_treat_unknown_or_rejected_pixels_as_stable(self):
+        self.current['geometry-motion'][:4, :, 0] = 2
+        self.current['geometry-motion'][4:, :, 3] = 0
+        self.current['reactive-mask'][0, :] = 1
+        result = self.result()
+        self.assertEqual(result['motion']['known']['count'], 32)
+        self.assertEqual(result['motion']['qualified']['count'], 18)
+        self.assertEqual(result['motion']['qualified_median'], 2)
+        self.assertEqual(result['motion']['qualified_over_one_pixel'], 18)
+        self.assertAlmostEqual(result['qualified_fraction'], 18 / 64)
+        self.current['reactive-mask'][:] = 1
+        result = self.result()
+        self.assertIsNone(result['motion']['qualified_median'])
+        self.assertIsNone(result['current_reference_rgb_difference']['mean'])
+
+    def test_constant_chroma_error_cannot_hide_behind_matching_luminance(self):
+        color = [.5 + .1, .5 - .1 * .2126 / .7152, .5]
+        self.previous['output'][:] = color; self.current['output'][:] = color
+        result = self.result()
+        self.assertAlmostEqual(result['current_reference_difference']['mean'], 0, places=5)
+        self.assertGreater(result['current_reference_rgb_difference']['mean'], 10)
+
 
 if __name__ == '__main__':
     unittest.main()
