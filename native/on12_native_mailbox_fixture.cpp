@@ -1,5 +1,6 @@
 #include "on12_native_mailbox.h"
 #include "on12_buffer_version.h"
+#include "on12_native_motion_packet.h"
 #include <cstdio>
 #include <thread>
 namespace {
@@ -26,6 +27,18 @@ int main(){
     selected.layout=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.layout=layout_first;
     selected.used_mask=0x10000;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.used_mask=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
     selected.used_mask=1;selected.streams=17;QualifyBuffers(selected);REQUIRE(selected.unsupported);selected.streams=0;QualifyBuffers(selected);REQUIRE(selected.unsupported);
+    selected.streams=7;QualifyBuffers(selected);
+    On12NativeMotion::Packet packet;packet.output12=1;packet.width=64;packet.height=64;packet.proofs=On12Graphics::AllPoseProofs;packet.expected=selected;
+    REQUIRE(On12NativeMotion::Valid(packet)&&On12NativeMotion::SameGeometry(selected,selected));
+    auto changed=selected;++changed.vertices[0].version;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
+    changed=selected;++changed.layout;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
+    changed=selected;++changed.draw.vertex_offset;REQUIRE(!On12NativeMotion::SameGeometry(selected,changed));
+    changed=selected;++changed.vertices[2].version;REQUIRE(On12NativeMotion::SameGeometry(selected,changed));
+    packet.proofs=0;REQUIRE(!On12NativeMotion::Valid(packet));packet.proofs=On12Graphics::AllPoseProofs;
+    packet.previous[1024]=.5f;REQUIRE(!On12NativeMotion::Valid(packet));packet.previous[1024]=0;
+    packet.previous[1089]=1;REQUIRE(!On12NativeMotion::Valid(packet));packet.previous[1089]=0;
+    packet.confidence=2;REQUIRE(!On12NativeMotion::Valid(packet));packet.confidence=1;
+    packet.jitter_x=.6f;REQUIRE(!On12NativeMotion::Valid(packet));packet.jitter_x=.25f;REQUIRE(On12NativeMotion::Valid(packet));
     REQUIRE(device.Register(reinterpret_cast<void*>(0x123400))&&alias.Register(reinterpret_cast<void*>(0x123400))&&foreign.Register(reinterpret_cast<void*>(0x999900)));
     Registration registration;registration.device12=0x123400;registration.resource12=0x456700;registration.cookie=0x12345678;
     REQUIRE(Register(registration)==Accepted);auto malformed=registration;malformed.reserved=1;REQUIRE(Register(malformed)==Malformed);

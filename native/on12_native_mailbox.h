@@ -1,6 +1,10 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
+#include <memory>
+#include <atomic>
+
+namespace On12NativeMotion {struct Work;}
 
 namespace On12NativeMailbox {
 enum Status:DWORD {Accepted,Malformed,NoDevice,WrongProducer,WrongOwner,Stale,Full,NoMessage,WrongResource};
@@ -39,14 +43,17 @@ public:
     State()=default;State(const State&)=delete;State& operator=(const State&)=delete;
     ~State();bool Register(void* device12);
     bool Receive(void* resource12,DWORD token);
-    void ObserveDrawOwner();bool Pending();DWORD ConsumeDraw(const Geometry* geometry=nullptr);DWORD DiscardDraw();
+    void ObserveDrawOwner();bool Pending();DWORD ConsumeDraw(const Geometry* geometry=nullptr,Message* message=nullptr,std::shared_ptr<On12NativeMotion::Work>* motion=nullptr);DWORD DiscardDraw();
+    void OfferOutput(void* resource12,void* resource9);
 private:
     friend DWORD Register(const Registration&);
-    std::uint64_t key_=0;DWORD owner_=0;
+    std::uint64_t key_=0;std::atomic<DWORD> owner_{0};std::atomic<bool> enabled_{false};
     Message pending_{};bool pending_valid_=false;
+    std::shared_ptr<On12NativeMotion::Work> pending_motion_;
 };
 DWORD Register(const Registration&);
 DWORD Queue(Message&);
 bool Snapshot(Query&);
 bool SnapshotGeometry(GeometryQuery&);
+void ForgetOutput(void* resource9);
 }

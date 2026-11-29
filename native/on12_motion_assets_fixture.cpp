@@ -11,19 +11,22 @@ bool Sign(std::vector<unsigned char>& data){std::string hash;if(!WaterOn12Identi
     auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};for(size_t n=0;n<32;++n)data[20+n]=static_cast<unsigned char>((digit(hash[n*2])<<4)|digit(hash[n*2+1]));return true;}
 }
 int wmain(int argc,wchar_t** argv){
-    if(argc!=4&&argc!=5)return 1;const auto expected_count=argc==5?wcstoul(argv[4],nullptr,10):1ul;if(!expected_count||expected_count>256)return 1;
+    if(argc!=4&&argc!=5&&argc!=6)return 1;const auto expected_count=argc>=5?wcstoul(argv[4],nullptr,10):1ul;if(!expected_count||expected_count>256)return 1;
+    const bool native=argc==6&&!wcscmp(argv[5],L"native");if(argc==6&&!native)return 1;
     const auto data=Read(argv[1]),vertex=Read(argv[2]),pixel=Read(argv[3]);REQUIRE(!data.empty()&&!vertex.empty()&&!pixel.empty());
-    std::string vs,ps;REQUIRE(WaterOn12Identity::Hash(vertex.data(),static_cast<ULONG>(vertex.size()),vs)&&WaterOn12Identity::Hash(pixel.data(),static_cast<ULONG>(pixel.size()),ps));
+    std::string vs,ps;REQUIRE(native?(On12Graphics::ExecutableShaderKey(vertex.data(),vertex.size(),vs)&&On12Graphics::ExecutableShaderKey(pixel.data(),pixel.size(),ps))
+        :(WaterOn12Identity::Hash(vertex.data(),static_cast<ULONG>(vertex.size()),vs)&&WaterOn12Identity::Hash(pixel.data(),static_cast<ULONG>(pixel.size()),ps)));
     On12Graphics::MotionShaderAssets assets;REQUIRE(assets.Load(data.data(),data.size())&&assets.Size()==expected_count);
-    const auto* found=assets.Find(vs,ps);REQUIRE(found&&found->target==1&&found->previous_sampler==3&&found->raster!=found->confidence);
-    REQUIRE(!assets.Find(ps,vs)&&!assets.Find(vs,std::string(64,'0')));
+    const auto identity=assets.Fingerprint();REQUIRE(identity.size()==64);
+    const auto* found=assets.Find(vs,ps,native);REQUIRE(found&&found->target==1&&found->previous_sampler==3&&found->raster!=found->confidence);
+    REQUIRE(!assets.Find(ps,vs,native)&&!assets.Find(vs,std::string(64,'0'),native)&&!assets.Find(vs,ps,!native));
     for(size_t size=0;size<data.size();size+=7)REQUIRE(!assets.Load(data.data(),size)&&assets.Size()==0);
-    auto corrupt=data;corrupt.back()^=1;REQUIRE(!assets.Load(corrupt.data(),corrupt.size())&&assets.Size()==0);
+    auto corrupt=data;corrupt.back()^=1;REQUIRE(!assets.Load(corrupt.data(),corrupt.size())&&assets.Size()==0&&assets.Fingerprint().empty());
     corrupt=data;Set(corrupt,52+72,0);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     corrupt=data;Set(corrupt,52+64,0xffffffff);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     corrupt=data;Set(corrupt,52+96,0xffff0300);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     corrupt=data;corrupt.insert(corrupt.end(),data.begin()+52,data.end());Set(corrupt,12,2);Set(corrupt,16,static_cast<DWORD>(corrupt.size()-52));
     REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
-    REQUIRE(assets.Load(data.data(),data.size())&&assets.Find(vs,ps)&&assets.Size()==expected_count);
+    REQUIRE(assets.Load(data.data(),data.size())&&assets.Find(vs,ps,native)&&assets.Size()==expected_count&&assets.Fingerprint()==identity);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"exact_shader_pair\":true,\"corrupt_assets_rejected\":true,\"duplicate_pairs_rejected\":true,\"game_taa_enabled\":false}\n",checks);
 }

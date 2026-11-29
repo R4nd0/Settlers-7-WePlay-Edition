@@ -15,8 +15,14 @@ PINS={
     'src/9on12Device.cpp':'7809e2911db7d87ee0a031b81552fd02ee15208d82499942b4448af714a571b9',
     'src/9on12Resource.cpp':'d9d4ee771fde98d5c9380558dbc997007fb5e0d1af292adbf10a67ad429c1633',
     'src/d3d9on12.def':'dcc565accc8ee9c56b14d77e124ba39be23da6c72147b945c0eb98ddbdaa3b37',
+    'include/9on12PixelStage.h':'8d662405e3666a6725e262182dc92a4ea0982b7217598dbbf70e9b146542706d',
+    'include/9on12VertexStage.h':'f65f6a8196caebd29470b2e278a09a527f5390331dfec5a052eb30f54b65849b',
 }
 EDITS={
+ 'include/9on12PixelStage.h':[
+    ('        SamplerStateID& GetSamplerID(DWORD dwStage){ return m_samplerStateIDs[dwStage]; }','        SamplerStateID& GetSamplerID(DWORD dwStage){ return m_samplerStateIDs[dwStage]; }\r\n        const BlendStateID& MotionBlend() const { return m_blendStateID; }\r\n        void MotionBlend(const BlendStateID& value) { m_blendStateID = value; m_dirtyFlags.BlendState = true; }\r\n        void MotionSampler(UINT stage, const SamplerStateID& value) { m_samplerStateIDs[stage] = value; m_dirtyFlags.Samplers |= BIT(stage); }\r\n        bool MotionSRGB(UINT stage) const { return m_SRGBTexture[stage]; }')],
+ 'include/9on12VertexStage.h':[
+    ('        void ResolveViewPort(Device& device);','        void ResolveViewPort(Device& device);\r\n        const D3D12_VIEWPORT& MotionViewport() const { return m_currentViewPort; }')],
  'include/9on12InputLayout.h':[
     ('#pragma once','#pragma once\r\n#include "on12_native_mailbox.h"'),
     ('        WeakHash GetHash();','        WeakHash GetHash();\r\n        std::uint64_t MotionLayoutId() const { return m_motionLayoutId; }'),
@@ -72,11 +78,12 @@ EDITS={
 
     bool InputAssembly::InputBufferNeedsUpload(UINT streamIndex)'''.replace('\n','\r\n'))],
  'include/9on12Device.h':[
-    ('#include "SharedResourceHelpers.hpp"','#include "SharedResourceHelpers.hpp"\r\n#include "on12_native_mailbox.h"'),
-    ('        ConstantsManager &GetConstantsManager() { return m_constantsManager; }','        ConstantsManager &GetConstantsManager() { return m_constantsManager; }\r\n        On12NativeMailbox::State& GetMotionMailbox() { return m_motionMailbox; }'),
-    ('        ConstantsManager m_constantsManager;','        ConstantsManager m_constantsManager;\r\n        On12NativeMailbox::State m_motionMailbox;')],
+    ('#include "SharedResourceHelpers.hpp"','#include "SharedResourceHelpers.hpp"\r\n#include "on12_native_mailbox.h"\r\n#include "on12_native_motion.h"'),
+    ('        ConstantsManager &GetConstantsManager() { return m_constantsManager; }','        ConstantsManager &GetConstantsManager() { return m_constantsManager; }\r\n        On12NativeMailbox::State& GetMotionMailbox() { return m_motionMailbox; }\r\n        On12NativeMotion::Renderer& GetMotionRenderer() { if (!m_motionRenderer) m_motionRenderer = std::make_unique<On12NativeMotion::Renderer>(); return *m_motionRenderer; }\r\n        On12NativeMotion::Renderer* PeekMotionRenderer() { return m_motionRenderer.get(); }'),
+    ('        ConstantsManager m_constantsManager;','        ConstantsManager m_constantsManager;\r\n        On12NativeMailbox::State m_motionMailbox;\r\n        std::unique_ptr<On12NativeMotion::Renderer> m_motionRenderer;')],
  'src/9on12Device.cpp':[
     ('        On12WaterCompat::DeviceReady();','        On12WaterCompat::DeviceReady();\r\n        m_motionMailbox.Register(&GetDevice());'),
+    ('        m_constantsManager.Destroy();','        m_motionRenderer.reset();\r\n        m_constantsManager.Destroy();'),
     ('                hr = pTranslationLayerResource->GetUnderlyingResource()->QueryInterface(riid, ppv);','                pResource->MotionExternal();\r\n                hr = pTranslationLayerResource->GetUnderlyingResource()->QueryInterface(riid, ppv);')],
  'include/9on12draw.inl':[
     ('\r\n        if ((device.GetPipelineState().GetPixelStage().GetNumBoundRenderTargets()', '''
@@ -85,6 +92,7 @@ EDITS={
             explicit MailboxGuard(On12NativeMailbox::State& value) : state(value), pending(false) { state.ObserveDrawOwner(); pending = state.Pending(); }
             ~MailboxGuard() { if (pending) state.DiscardDraw(); }
         } mailbox(device.GetMotionMailbox());
+        if (auto* renderer = device.PeekMotionRenderer()) if (!renderer->Safe()) { skipDraw = true; return E_FAIL; }
         if ((device.GetPipelineState().GetPixelStage().GetNumBoundRenderTargets()'''.replace('\n','\r\n')),
     ('        instancesToDraw = (streamFrequence & D3DSTREAMSOURCE_INDEXEDDATA) ? streamFrequence &~D3DSTREAMSOURCE_INDEXEDDATA : 1;', '''        instancesToDraw = (streamFrequence & D3DSTREAMSOURCE_INDEXEDDATA) ? streamFrequence &~D3DSTREAMSOURCE_INDEXEDDATA : 1;
         if (mailbox.pending && SUCCEEDED(hr)) {
@@ -98,11 +106,20 @@ EDITS={
             geometry.draw.index_offset = offset(baseIndexLocation, geometry.draw.index_units); geometry.draw.indices = indexCount;
             geometry.draw.primitive = primitiveType; geometry.draw.instances = instancesToDraw;
             On12NativeMailbox::QualifyBuffers(geometry);
-            if (mailbox.state.ConsumeDraw(&geometry) == On12NativeMailbox::Accepted) mailbox.pending = false;
-        }'''.replace('\n','\r\n'))],
+            On12NativeMailbox::Message message; std::shared_ptr<On12NativeMotion::Work> motion;
+            if (mailbox.state.ConsumeDraw(&geometry, &message, &motion) == On12NativeMailbox::Accepted) {
+                mailbox.pending = false;
+                if (motion) { const auto extended = device.GetMotionRenderer().Begin(device, geometry, std::move(motion), BaseVertexStart, baseIndexLocation); if (FAILED(extended)) hr = extended; }
+            }
+        }'''.replace('\n','\r\n')),
+    ('    static HRESULT DrawEpilogue(Device& device)\r\n    {','    static HRESULT DrawEpilogue(Device& device)\r\n    {\r\n        if (auto* renderer = device.PeekMotionRenderer()) { const auto restored = renderer->End(device); if (FAILED(restored)) return restored; }'),
+    ('            pDevice->GetContext().DrawInstanced','            On12NativeMotion::RestoreGuard motionRestore(*pDevice);\r\n            pDevice->GetContext().DrawInstanced',2),
+    ('                pDevice->GetContext().DrawIndexedInstanced','                On12NativeMotion::RestoreGuard motionRestore(*pDevice);\r\n                pDevice->GetContext().DrawIndexedInstanced',2),
+    ('            GetContext().DrawIndexedInstanced','            On12NativeMotion::RestoreGuard motionRestore(*this);\r\n            GetContext().DrawIndexedInstanced',3)],
  'src/9on12Resource.cpp':[
     ('        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);',
-     '        auto* mailboxResource = pResource->GetUnderlyingResource();\r\n        if (mailboxResource && pColorFill->SubResourceIndex == 0 && pColorFill->DstRect.left == 0 && pColorFill->DstRect.top == 0 && pColorFill->DstRect.right == 1 && pColorFill->DstRect.bottom == 1)\r\n        {\r\n            auto* native = mailboxResource->GetUnderlyingResource();\r\n            const auto description = native->GetDesc();\r\n            if (description.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && description.Width == 1 && description.Height == 1 && description.Format == DXGI_FORMAT_B8G8R8A8_UNORM && description.SampleDesc.Count == 1 && pDevice->GetMotionMailbox().Receive(native, pColorFill->Color)) return S_OK;\r\n        }\r\n        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);'),
+     '        auto* mailboxResource = pResource->GetUnderlyingResource();\r\n        if (mailboxResource && pColorFill->SubResourceIndex == 0) pDevice->GetMotionMailbox().OfferOutput(mailboxResource->GetUnderlyingResource(), pResource);\r\n        if (mailboxResource && pColorFill->SubResourceIndex == 0 && pColorFill->DstRect.left == 0 && pColorFill->DstRect.top == 0 && pColorFill->DstRect.right == 1 && pColorFill->DstRect.bottom == 1)\r\n        {\r\n            auto* native = mailboxResource->GetUnderlyingResource();\r\n            const auto description = native->GetDesc();\r\n            if (description.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && description.Width == 1 && description.Height == 1 && description.Format == DXGI_FORMAT_B8G8R8A8_UNORM && description.SampleDesc.Count == 1 && pDevice->GetMotionMailbox().Receive(native, pColorFill->Color)) return S_OK;\r\n        }\r\n        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);'),
+    ('    Resource::~Resource()\r\n    {','    Resource::~Resource()\r\n    {\r\n        On12NativeMailbox::ForgetOutput(this);'),
     ('        m_lockData[subresourceIndex].m_LockCount++;','        m_lockData[subresourceIndex].m_LockCount++;\r\n        m_motionVersion.BeginMap();'),
     ('            device.GetContext().Unmap(pResourceToUnmap, subresourceIndex, mapType, pReadWriteBox);\r\n        }\r\n    }','            device.GetContext().Unmap(pResourceToUnmap, subresourceIndex, mapType, pReadWriteBox);\r\n        }\r\n        m_motionVersion.EndMap();\r\n    }'),
     ('    void Resource::NotifyResourceChanged()\r\n    {','    void Resource::NotifyResourceChanged()\r\n    {\r\n        m_motionVersion.Changed();'),
@@ -113,18 +130,21 @@ EDITS={
     ('    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();'),
     ('    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();')],
  'src/d3d9on12.def':[
-    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4')],
+    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4')],
 }
-ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/on12_buffer_version.h':'native/on12_buffer_version.h','src/on12_native_mailbox.cpp':'native/on12_native_mailbox.cpp'}
+ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/on12_buffer_version.h':'native/on12_buffer_version.h','src/on12_native_mailbox.cpp':'native/on12_native_mailbox.cpp',
+    'include/on12_native_motion_packet.h':'native/on12_native_motion_packet.h','include/on12_native_motion.h':'native/on12_native_motion.h','src/on12_native_motion.cpp':'native/on12_native_motion.cpp',
+    'include/on12_motion_assets.h':'native/on12_motion_assets.h','include/on12_pose_history.h':'native/on12_pose_history.h'}
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 
 def patched(name,raw):
     if hashlib.sha256(raw).hexdigest()!=PINS[name]:raise ValueError('Mailbox probe requires the exact water/worker source.')
     value=raw.decode('utf-8')
-    for before,after in EDITS[name]:
-        if value.count(before)!=1:raise ValueError('Mailbox source context is missing or ambiguous.')
-        value=value.replace(before,after,1)
+    for edit in EDITS[name]:
+        before,after=edit[:2];count=edit[2]if len(edit)==3 else 1
+        if value.count(before)!=count:raise ValueError('Mailbox source context is missing or ambiguous.')
+        value=value.replace(before,after,count)
     return value.encode('utf-8')
 
 

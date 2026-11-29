@@ -7,6 +7,17 @@ from . import on12_motion
 
 
 class Tests(unittest.TestCase):
+    def test_native_keys_ignore_comments_but_preserve_every_executable_word(self):
+        payload=on12_motion.authored_programs();code=payload['current.vs.bin'];canonical=assets.executable(code)
+        comment=struct.pack('<2I',0x0001fffe,0xdeadbeef)
+        self.assertEqual(assets.executable(code[:4]+comment+code[4:]),canonical)
+        self.assertNotEqual(assets.executable(code[:4]+bytes(4)+code[4:]),canonical)
+        row=assets.inspect(payload['motion-native-assets.bin'])[0]
+        self.assertTrue(row['executable_keys']);self.assertEqual(row['vertex_sha256'],hashlib.sha256(canonical).hexdigest())
+        self.assertEqual(row['pixel_sha256'],hashlib.sha256(assets.executable(payload['color.ps.bin'])).hexdigest())
+        with self.assertRaises(ValueError):assets.executable(code[:4]+struct.pack('<I',0x7ffffffe)+code[4:])
+        with self.assertRaises(ValueError):assets.executable(code+bytes(4)+code[-4:])
+
     def test_both_interpolation_layouts_bind_exact_original_pairs(self):
         for packed in (False,True):
             with self.subTest(packed=packed):

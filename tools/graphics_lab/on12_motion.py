@@ -14,8 +14,9 @@ ROOT=on12_spatial.ROOT
 SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_motion_assets.h','native/on12_motion_assets_fixture.cpp','native/water_on12_identity.h','tools/graphics_lab/on12_previous_source.py',
          'tools/graphics_lab/on12_motion_program.py','tools/graphics_lab/on12_motion.py','tools/graphics_lab/on12_motion_pixel.py','tools/graphics_lab/on12_motion_assets.py')
 SOURCES+=('native/on12_motion_binding.h','native/on12_motion_binding.cpp','native/on12_motion_binding_fixture.cpp')
+SOURCES+=('native/on12_native_motion_client.h','native/on12_native_motion_packet.h','native/on12_native_mailbox.h','native/on12_native_mailbox_link.h')
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
-           'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
+           'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 ARTIFACTS+=('on12_motion_binding_fixture.exe',)
 MANIFEST='on12-motion-build.json'
 
@@ -85,6 +86,7 @@ float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5
         'color.ps.bin':color,'previous.ps.bin':source.compile_shader(f'float4 Previous(float4 p:TEXCOORD{combined.texcoord}):COLOR0{{return p;}}','Previous','ps_3_0'),
         'combined.ps.bin':motion.code,'motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
         'motion-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)]),
+        'motion-native-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True),
         'motion-layout.bin':struct.pack('<3I',motion.target,motion.raster_register,motion.confidence_register)}
 
 
@@ -99,7 +101,7 @@ def prepare(output,*,packed=False):
 def verify_build(directory):
     directory=recover.lab(directory);raw,_=recover._read(directory/MANIFEST,32768);value=json.loads(raw.decode('utf-8-sig'))
     expected={*SOURCES,*ARTIFACTS}
-    if (not isinstance(value,dict)or set(value)!={'format','build_sha256','files','gpu_executed','packed'}or value['format']!='s7-on12-motion-build-v1'or type(value['packed'])is not bool
+    if (not isinstance(value,dict)or set(value)!={'format','build_sha256','files','gpu_executed','packed','native_driver','indexed','depth_target'}or value['format']!='s7-on12-motion-build-v1'or any(type(value[k])is not bool for k in('packed','native_driver','indexed','depth_target'))or(value['indexed']or value['depth_target'])and not value['native_driver']
             or value['gpu_executed']is not False or value['build_sha256']!=on12_spatial.loader.digest(ROOT/'native/on12_motion_build.ps1')
             or not isinstance(value['files'],dict)or set(value['files'])!=expected):raise ValueError('Unknown or stale motion GPU preparation.')
     for name,pin in value['files'].items():
@@ -109,9 +111,17 @@ def verify_build(directory):
     return directory,value
 
 
-def gpu(build,package,output):
+def gpu(build,package,output,runtime=None):
     directory,manifest=verify_build(build);output=recover.lab(output)
     if output.exists()or not output.parent.is_dir()or output.is_relative_to(directory)or directory.is_relative_to(output):raise ValueError('Use a fresh separate motion GPU result below work/.')
+    expected=on12_spatial.WINDOWS_ON12;local=local_manifest=None
+    if manifest['native_driver']:
+        from . import on12_runtime
+        if runtime is None:raise ValueError('Native driver motion needs the pinned source runtime.')
+        local,local_manifest,_=on12_runtime.verify_build(runtime)
+        if local_manifest['variant']!='mailbox-worker':raise ValueError('Use the ordered source runtime for native motion.')
+        expected=local_manifest['files']['d3d9on12.dll']
+    elif runtime is not None:raise ValueError('This fixture uses Windows On12; rebuild with NativeDriver for a source runtime.')
     payload=dxwrapper.artifacts(package,'dxwrapper-d3d9on12');recover._no_games();output.mkdir()
     for name in ARTIFACTS:
         shutil.copyfile(directory/name,output/name)
@@ -119,12 +129,18 @@ def gpu(build,package,output):
     for name,raw in payload.items():
         if name=='dxwrapper.ini':raw=raw.replace(b'IncludeProcess=Settlers7R.exe',b'IncludeProcess=on12_motion_gpu.exe')
         recover._write_new(output/name,raw)
+    if local is not None:
+        for name in on12_runtime.PAYLOAD:
+            shutil.copyfile(local/name,output/name)
+            if on12_spatial.loader.digest(output/name)!=local_manifest['files'][name]:raise RuntimeError('Native motion runtime changed during copying.')
+        on12_runtime.verify_build(local)
     verify_build(directory);recover._no_games()
-    done=subprocess.run([str(output/'on12_motion_gpu.exe'),on12_spatial.WINDOWS_ON12],cwd=output,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
-    result=dict(exit_code=done.returncode,stdout=done.stdout.decode(errors='replace'),stderr=done.stderr.decode(errors='replace'),synthetic_only=True,game_taa_enabled=False,packed=manifest['packed'])
+    done=subprocess.run([str(output/'on12_motion_gpu.exe'),expected],cwd=output,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    result=dict(exit_code=done.returncode,stdout=done.stdout.decode(errors='replace'),stderr=done.stderr.decode(errors='replace'),synthetic_only=True,game_taa_enabled=False,packed=manifest['packed'],native_driver=manifest['native_driver'],indexed=manifest['indexed'],depth_target=manifest['depth_target'])
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode());print(json.dumps(result),flush=True)
     if done.returncode:raise RuntimeError('Previous deformation GPU test failed.')
     report=json.loads(result['stdout'])
+    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected')):raise RuntimeError('Native driver motion and its history invalidation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
                                              'motion_pixels_matched','static_jitter_excluded','invalid_previous_rejected','alpha_discard_preserved','all_alpha_functions_preserved')):
         raise RuntimeError('Incomplete previous deformation GPU result.')
@@ -133,12 +149,12 @@ def gpu(build,package,output):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--prepare',type=Path);parser.add_argument('--build',type=Path)
-    parser.add_argument('--package',type=Path);parser.add_argument('--output',type=Path);parser.add_argument('--packed',action='store_true');args=parser.parse_args()
+    parser.add_argument('--package',type=Path);parser.add_argument('--output',type=Path);parser.add_argument('--runtime',type=Path);parser.add_argument('--packed',action='store_true');args=parser.parse_args()
     if args.prepare is not None:
-        if any(x is not None for x in(args.build,args.package,args.output)):parser.error('--prepare only compiles authored shaders on the CPU')
+        if any(x is not None for x in(args.build,args.package,args.output,args.runtime)):parser.error('--prepare only compiles authored shaders on the CPU')
         print(prepare(args.prepare,packed=args.packed))
     elif args.packed:parser.error('--packed requires --prepare')
-    elif all(x is not None for x in(args.build,args.package,args.output)):gpu(args.build,args.package,args.output)
+    elif all(x is not None for x in(args.build,args.package,args.output)):gpu(args.build,args.package,args.output,args.runtime)
     else:parser.error('Use --prepare, or --build --package --output for an explicit GPU test')
 
 

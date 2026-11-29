@@ -28,12 +28,16 @@ public:
         return registered_?S_OK:E_FAIL;
     }
     bool Ready()const{return registered_;}
+    HRESULT Marker(DWORD token){
+        if(!registered_||GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;if(!token)return E_INVALIDARG;
+        RECT rectangle{0,0,1,1};return device_->ColorFill(surface_.Get(),&rectangle,token);
+    }
     HRESULT Mark(std::uint64_t frame){
         if(!registered_||GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;
         On12NativeMailbox::Message message;message.device12=config_.device12;message.resource12=config_.resource12;message.cookie=config_.cookie;
         message.sequence=++sequence_;message.frame=frame;message.object=sequence_; // Diagnostic draw tag, never an entity proof.
         status_=queue_(&message);if(status_!=On12NativeMailbox::Accepted)return E_FAIL;
-        RECT rectangle{0,0,1,1};return device_->ColorFill(surface_.Get(),&rectangle,message.token);
+        return Marker(message.token);
     }
     HRESULT Snapshot(){
         if(!registered_||GetCurrentThreadId()!=owner_)return E_UNEXPECTED;
