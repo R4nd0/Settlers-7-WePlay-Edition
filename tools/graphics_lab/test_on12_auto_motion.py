@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from . import on12_auto_motion as automatic,on12_motion
+from . import on12_auto_motion as automatic,on12_motion,on12_reactive_sources
 
 
 class Tests(unittest.TestCase):
@@ -36,6 +36,24 @@ class Tests(unittest.TestCase):
         changed=bytearray(self.asset.read_bytes());struct.pack_into('<I',changed,52+72,2);changed[20:52]=hashlib.sha256(changed[52:]).digest();self.asset.write_bytes(changed)
         with self.assertRaises(ValueError):automatic.request(self.case,2,self.asset)
         self.assertEqual(struct.unpack_from('<I',(self.case/'on12-auto-motion.private.command').read_bytes(),8)[0],1)
+
+    def test_reactive_sources_require_export_and_immutable_exact_roles(self):
+        roles=self.case/'roles.private.bin';payload=on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]);roles.write_bytes(payload)
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles)
+        self.live['reactive_supported']=True;self.save_live();automatic.request(self.case,1,self.asset,4,roles)
+        self.assertEqual((self.case/'on12-auto-motion.private.command').read_bytes(),struct.pack('<4I32s32s',80,2,1,4,hashlib.sha256(self.asset.read_bytes()).digest(),hashlib.sha256(payload).digest()))
+        automatic.request(self.case,2,self.asset,2,roles)
+        roles.write_bytes(on12_reactive_sources.assemble([(b'x'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]))
+        with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,2,roles)
+        self.assertEqual(struct.unpack_from('<I',(self.case/'on12-auto-motion.private.command').read_bytes(),8)[0],2)
+
+    def test_reactive_sources_need_both_roles_and_reject_corruption(self):
+        self.live['reactive_supported']=True;self.save_live();roles=self.case/'roles.private.bin'
+        roles.write_bytes(on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1)]))
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles)
+        roles.write_bytes(b'corrupt')
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles)
+        self.assertFalse((self.case/'on12-auto-motion.private.command').exists())
 
 
 if __name__=='__main__':unittest.main()

@@ -21,6 +21,7 @@ $names+=@('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.
 $names+=@('on12_native_mailbox.h','on12_native_mailbox_link.h')
 $names+=@('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')
 $names+=@('on12_reactive_probe.h','on12_reactive_probe_fixture.cpp')
+$names+=@('on12_reactive_sources.h')
 $temporalSources=@('on12_temporal_camera.cpp','on12_temporal_camera_pass.cpp','on12_temporal_pass.cpp','on12_temporal_graph.cpp','on12_temporal_pipeline.cpp')
 $temporalSources+='on12_motion_binding.cpp'
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}

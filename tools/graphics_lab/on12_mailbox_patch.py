@@ -4,6 +4,8 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[2]
 PINS={
+    'include/9on12PipelineStateStructures.h':'c5506755aea80248daebdb2db9f730598da06bb820c6c4edd17b2a3ff0ac0407',
+    'include/9on12Shader.h':'fe6548aed53e7e581ef5241a4a3fd180068cf4e485619bad4c2c66ceb97922cb',
     'include/9on12Resource.h':'a2e64bb3a672d4baac2129674873d40c60ba7aaeb1a58bb89f8b0c33fc01a3e1',
     'include/9on12InputAssembly.h':'c2286734bafb56d783fba79800144d9e7407c1e9632af91e0726cb8e16815883',
     'src/9on12InputAssembly.cpp':'e486cb9c7ea0ad57a6a1a6ab73b448e6f567b2e8aa589f83f7935b6e6b27dde7',
@@ -19,6 +21,23 @@ PINS={
     'include/9on12VertexStage.h':'f65f6a8196caebd29470b2e278a09a527f5390331dfec5a052eb30f54b65849b',
 }
 EDITS={
+ 'include/9on12Shader.h':[
+    ('        bool IsWaterCompat() const { return m_waterCompat; }','        bool IsWaterCompat() const { return m_waterCompat; }\r\n        void MotionWaterCompat(bool value) { m_waterCompat = value; }',2)],
+ 'include/9on12PipelineStateStructures.h':[
+    ('                UINT BlendOpAlpha : 3;','                UINT BlendOpAlpha : 3;\r\n                UINT ReactiveTarget : 3;'),
+    ('        return blendDesc;','''        // A private coverage attachment has independent MAX blending. Its
+        // selection participates in BlendStateID/PSO equality and hashing.
+        if (blendID.ReactiveTarget > 1 && blendID.ReactiveTarget <= MAX_RENDER_TARGETS)
+        {
+            auto& coverage = blendDesc.RenderTarget[blendID.ReactiveTarget - 1];
+            coverage.BlendEnable = TRUE;
+            coverage.SrcBlend = coverage.DestBlend = D3D12_BLEND_ONE;
+            coverage.BlendOp = D3D12_BLEND_OP_MAX;
+            coverage.SrcBlendAlpha = coverage.DestBlendAlpha = D3D12_BLEND_ONE;
+            coverage.BlendOpAlpha = D3D12_BLEND_OP_MAX;
+            coverage.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED;
+        }
+        return blendDesc;'''.replace('\n','\r\n'))],
  'include/9on12PixelStage.h':[
     ('        SamplerStateID& GetSamplerID(DWORD dwStage){ return m_samplerStateIDs[dwStage]; }','        SamplerStateID& GetSamplerID(DWORD dwStage){ return m_samplerStateIDs[dwStage]; }\r\n        const BlendStateID& MotionBlend() const { return m_blendStateID; }\r\n        void MotionBlend(const BlendStateID& value) { m_blendStateID = value; m_dirtyFlags.BlendState = true; }\r\n        void MotionSampler(UINT stage, const SamplerStateID& value) { m_samplerStateIDs[stage] = value; m_dirtyFlags.Samplers |= BIT(stage); }\r\n        bool MotionSRGB(UINT stage) const { return m_SRGBTexture[stage]; }\r\n        std::array<DWORD,3> MotionAlpha() const { std::array<DWORD,3> value{{m_computedRasterStates.m_alphaTestEnable,m_computedRasterStates.m_alphaFunc,0}}; memcpy(&value[2],&m_PSExtension.fAlphaRef,4); return value; }')],
  'include/9on12VertexStage.h':[
@@ -119,7 +138,7 @@ EDITS={
             On12NativeMailbox::Message message; std::shared_ptr<On12NativeMotion::Work> motion;
             if (mailbox.state.ConsumeDraw(&geometry, &message, &motion) == On12NativeMailbox::Accepted) {
                 mailbox.pending = false;
-                if (motion) { automatic = motion->automatic != nullptr; const auto extended = automatic ? device.GetMotionRenderer().AutomaticDraw(device, geometry, std::move(motion), BaseVertexStart, baseIndexLocation) : device.GetMotionRenderer().Begin(device, geometry, std::move(motion), BaseVertexStart, baseIndexLocation); if (FAILED(extended)) { skipDraw = true; return extended; } }
+                if (motion) { automatic = motion->automatic != nullptr; const auto extended = motion->reactive ? device.GetMotionRenderer().BeginReactive(device, std::move(motion), BaseVertexStart, baseIndexLocation) : automatic ? device.GetMotionRenderer().AutomaticDraw(device, geometry, std::move(motion), BaseVertexStart, baseIndexLocation) : device.GetMotionRenderer().Begin(device, geometry, std::move(motion), BaseVertexStart, baseIndexLocation); if (FAILED(extended)) { skipDraw = true; return extended; } }
             }
         }
         if (!automatic) if (auto* renderer = device.PeekMotionRenderer()) renderer->Untracked(device);'''.replace('\n','\r\n')),
@@ -142,11 +161,12 @@ EDITS={
     ('    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();'),
     ('    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();')],
  'src/d3d9on12.def':[
-    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4')],
+    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4\r\n    WePlayOn12MotionReactive=_WePlayOn12MotionReactive@4')],
 }
 ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/on12_buffer_version.h':'native/on12_buffer_version.h','src/on12_native_mailbox.cpp':'native/on12_native_mailbox.cpp',
     'include/on12_native_motion_packet.h':'native/on12_native_motion_packet.h','include/on12_native_motion.h':'native/on12_native_motion.h','src/on12_native_motion.cpp':'native/on12_native_motion.cpp',
     'include/on12_motion_assets.h':'native/on12_motion_assets.h','include/on12_pose_history.h':'native/on12_pose_history.h','include/on12_pose_bindings.h':'native/on12_pose_bindings.h'}
+ADDED['include/on12_reactive_program.h']='native/on12_reactive_program.h'
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 

@@ -142,6 +142,7 @@ def gpu(build,package,output,runtime=None):
     if done.returncode:raise RuntimeError('Previous deformation GPU test failed.')
     report=json.loads(result['stdout'])
     if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified')):raise RuntimeError('Native driver motion and its automatic history were not executed.')
+    if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
                                              'motion_pixels_matched','static_jitter_excluded','invalid_previous_rejected','alpha_discard_preserved','all_alpha_functions_preserved')):
         raise RuntimeError('Incomplete previous deformation GPU result.')

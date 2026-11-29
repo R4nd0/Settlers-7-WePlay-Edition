@@ -13,6 +13,7 @@
 #include "on12_native_mailbox_link.h"
 #include "on12_native_motion_client.h"
 #include "on12_reactive_probe.h"
+#include "on12_reactive_sources.h"
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
@@ -83,6 +84,11 @@ HRESULT automatic_submission_hr=S_OK;
 On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
 On12NativeMailbox::Query automatic_delivery;
 On12Graphics::ReactiveProbe* reactive_probe=nullptr;
+On12Graphics::ReactiveSources reactive_sources;On12Graphics::ReactiveSelection reactive_selection;
+IDirect3DTexture9* reactive_texture=nullptr;IDirect3DSurface9* reactive_surface=nullptr;IDirect3DSurface9* reactive_colour=nullptr;
+bool reactive_enabled=false,reactive_initialized=false;
+std::uint64_t reactive_submitted=0,reactive_pixels=0,reactive_bad_pixels=0,reactive_ready_frame=0;
+HRESULT reactive_hr=S_FALSE;
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
 std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0;
 std::uint64_t automatic_world_upload=0;
@@ -151,6 +157,10 @@ void Live() noexcept {
         << ",\"native_mailbox_producer\":" << mailbox.producer << ",\"native_mailbox_consumer\":" << mailbox.consumer << ",\"native_mailbox_rendering\":" << mailbox.rendering_enabled
         << ",\"native_mailbox_receiver\":" << mailbox.receiver
         << ",\"automatic_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionAutomatic")?"true":"false")
+        << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
+        << ",\"reactive_enabled\":" << (reactive_enabled?"true":"false") << ",\"reactive_hr\":" << static_cast<long>(reactive_hr)
+        << ",\"reactive_submitted\":" << reactive_submitted << ",\"reactive_pixels\":" << reactive_pixels << ",\"reactive_bad_pixels\":" << reactive_bad_pixels
+        << ",\"reactive_ready_frame\":" << reactive_ready_frame << ",\"reactive_qualified\":false"
         << ",\"automatic_sequence\":" << automatic_sequence << ",\"automatic_remaining\":" << automatic_remaining << ",\"automatic_hr\":" << static_cast<long>(automatic_hr)
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
         << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
@@ -276,21 +286,38 @@ void NativeMailboxCommand()noexcept {
 HRESULT ReleaseAutomatic(){
     if(reactive_probe)reactive_probe->Stop();
     if(automatic_motion){const auto hr=automatic_motion->Shutdown();if(FAILED(hr))return hr;}
+    if(reactive_surface){reactive_surface->Release();reactive_surface=nullptr;}if(reactive_texture){reactive_texture->Release();reactive_texture=nullptr;}
+    reactive_colour=nullptr;reactive_enabled=reactive_initialized=false;reactive_selection.Begin(0);reactive_sources.Load(nullptr,0);
     if(automatic_surface){automatic_surface->Release();automatic_surface=nullptr;}if(automatic_texture){automatic_texture->Release();automatic_texture=nullptr;}
     automatic_remaining=0;automatic_queued=false;return S_OK;
 }
 void AutomaticCommand()noexcept {
-    struct Command {DWORD size=48,version=1,sequence=0,frames=0;std::array<unsigned char,32> hash{};};
+    struct Command {DWORD size=80,version=2,sequence=0,frames=0;std::array<unsigned char,32> hash{},reactive_hash{};};
     try{Command command;MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-auto-motion.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
-        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
-            ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=48||command.version!=1||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
+        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=48&&size.QuadPart!=80)
+            ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read
+            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2))||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
         automatic_sequence=command.sequence;automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return;
         const char* digits="0123456789abcdef";std::string expected;for(const auto c:command.hash){expected+=digits[c>>4];expected+=digits[c&15];}
         MotionAssetFile assets;assets.value=CreateFileW((directory+L"\\on12-motion-native-assets.private.bin").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(assets.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(assets.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(assets.value,&size)||size.QuadPart<52||size.QuadPart>16*1024*1024){automatic_hr=E_INVALIDARG;return;}
         std::vector<unsigned char> raw(static_cast<size_t>(size.QuadPart));std::string actual;
         if(!ReadFile(assets.value,raw.data(),static_cast<DWORD>(raw.size()),&read,nullptr)||read!=raw.size()||!Hash(raw.data(),static_cast<ULONG>(raw.size()),actual)||actual!=expected){automatic_hr=E_ACCESSDENIED;return;}
+        if(command.version==2){
+            MotionAssetFile roles;roles.value=CreateFileW((directory+L"\\on12-reactive-sources.private.bin").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+            if(roles.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(roles.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)
+                ||!GetFileSizeEx(roles.value,&size)||size.QuadPart<52||size.QuadPart>52+1024*68){automatic_hr=E_INVALIDARG;return;}
+            std::vector<unsigned char> payload(static_cast<size_t>(size.QuadPart));std::string wanted;
+            for(const auto c:command.reactive_hash){wanted+=digits[c>>4];wanted+=digits[c&15];}
+            if(!ReadFile(roles.value,payload.data(),static_cast<DWORD>(payload.size()),&read,nullptr)||read!=payload.size()
+                ||!Hash(payload.data(),static_cast<ULONG>(payload.size()),actual)||actual!=wanted||!reactive_sources.Load(payload.data(),payload.size())
+                ||!reactive_sources.Has(On12Graphics::ReactiveSources::Water)||!reactive_sources.Has(On12Graphics::ReactiveSources::MainColourAnchor)){automatic_hr=E_ACCESSDENIED;return;}
+            ComPtr<IDirect3DTexture9> mask;ComPtr<IDirect3DSurface9> mask_surface;
+            automatic_hr=context->NativeDevice()->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_R32F,D3DPOOL_DEFAULT,&mask,nullptr);
+            if(SUCCEEDED(automatic_hr))automatic_hr=mask->GetSurfaceLevel(0,&mask_surface);if(FAILED(automatic_hr))return;
+            reactive_texture=mask.Detach();reactive_surface=mask_surface.Detach();reactive_enabled=true;
+        }
         ComPtr<IDirect3DTexture9> texture;ComPtr<IDirect3DSurface9> surface;
         automatic_hr=context->NativeDevice()->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_A32B32G32R32F,D3DPOOL_DEFAULT,&texture,nullptr);
         if(SUCCEEDED(automatic_hr))automatic_hr=texture->GetSurfaceLevel(0,&surface);if(FAILED(automatic_hr))return;
@@ -308,6 +335,7 @@ void AutomaticCommand()noexcept {
         automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
         automatic_delivery={};
         automatic_submission_hr=S_OK;
+        reactive_submitted=reactive_pixels=reactive_bad_pixels=reactive_ready_frame=0;reactive_hr=reactive_enabled?S_OK:S_FALSE;
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
 void MotionPoseCommand() noexcept {
@@ -447,6 +475,24 @@ void ReactiveProbeEnd()noexcept {
         if(valid)MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING);
     }catch(...){reactive_probe->Stop();}
 }
+void ReactiveEnd()noexcept {
+    reactive_ready_frame=reactive_pixels=reactive_bad_pixels=0;if(!reactive_enabled||!reactive_initialized||!reactive_texture)return;
+    try {
+        On12Graphics::R32DepthCapture capture;reactive_hr=On12Graphics::ReadR32Depth(context->NativeDevice(),reactive_texture,capture);
+        if(FAILED(reactive_hr))return;
+        for(const auto value:capture.pixels){if(!std::isfinite(value)||(value!=0&&value!=1))++reactive_bad_pixels;else if(value==1)++reactive_pixels;}
+        struct Header {DWORD size=32,version=1,width=0,height=0;std::uint64_t frame=0;DWORD sequence=0,reserved=0;};static_assert(sizeof(Header)==32,"Reactive capture ABI");
+        Header header;header.width=render_width;header.height=render_height;header.frame=presents+1;header.sequence=automatic_sequence;
+        const auto path=directory+L"\\on12-reactive-mask-"+std::to_wstring(automatic_sequence)+L"-"+std::to_wstring(header.frame)+L".private.bin";
+        if(!Parents(path.c_str())){reactive_hr=E_ACCESSDENIED;return;}MotionAssetFile output;
+        output.value=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);DWORD bytes=0;
+        if(output.value==INVALID_HANDLE_VALUE||!WriteFile(output.value,&header,sizeof(header),&bytes,nullptr)||bytes!=sizeof(header)
+            ||!WriteFile(output.value,capture.pixels.data(),static_cast<DWORD>(capture.pixels.size()*4),&bytes,nullptr)||bytes!=capture.pixels.size()*4){reactive_hr=E_FAIL;return;}
+        if(reactive_selection.Selected()&&!reactive_bad_pixels&&automatic_history.frame_valid&&automatic_history.ready_frame==header.frame
+            &&automatic_stats.applied==automatic_submitted+reactive_submitted&&automatic_stats.applied==automatic_stats.restored
+            &&!automatic_stats.rejected&&!automatic_stats.failures)reactive_ready_frame=header.frame;
+    }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();}
+}
 void AutomaticEnd()noexcept {
     if(!automatic_motion||!automatic_queued||!automatic_surface)return;automatic_queued=false;
     try {automatic_hr=automatic_motion->Finish(presents+1,automatic_sequence);
@@ -469,6 +515,7 @@ void AutomaticEnd()noexcept {
         if(FAILED(read))automatic_hr=read;
         const auto stats=automatic_motion->Snapshot(automatic_stats),history=automatic_motion->History(automatic_history);
         if(FAILED(stats))automatic_hr=stats;if(FAILED(history))automatic_hr=history;
+        ReactiveEnd();
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
 HRESULT NativeUi(){
@@ -485,6 +532,8 @@ HRESULT NativeBegin(){
     native_frame_ended=false;
     mailbox_frame_markers=0;
     automatic_queued=false;
+    if(reactive_enabled&&automatic_remaining){reactive_selection.Begin(presents+1);reactive_ready_frame=0;
+        if(reactive_surface){reactive_hr=context->NativeDevice()->ColorFill(reactive_surface,nullptr,0);if(FAILED(reactive_hr))reactive_selection.Invalidate();}}
     if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
@@ -585,22 +634,52 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
         automatic_hr=automatic_motion->Current(presents+1,automatic_sequence,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1]);
         if(FAILED(automatic_hr))automatic_submission_hr=automatic_hr;
-        if(SUCCEEDED(automatic_hr)){automatic_queued=true;++automatic_submitted;}else automatic_remaining=0;
+        if(SUCCEEDED(automatic_hr)){automatic_queued=true;++automatic_submitted;
+            if(reactive_enabled&&boundary->ProjectionRegister()==12){On12Graphics::ReactiveSelection::Camera camera;
+                std::memcpy(camera.data(),pose.floats.data()+12*4,sizeof(camera));reactive_selection.Depth(camera);}
+        }else automatic_remaining=0;
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
+void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
+    if(!reactive_enabled||!automatic_remaining||!automatic_motion||!reactive_probe||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
+    Guard guard;Scope scope;
+    try {
+        auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};D3DVIEWPORT9 viewport{};
+        if(FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&desc))||FAILED(raw->GetViewport(&viewport))){reactive_selection.Invalidate();return;}
+        if((desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||desc.Width!=render_width||desc.Height!=render_height
+            ||desc.MultiSampleType!=D3DMULTISAMPLE_NONE||viewport.X||viewport.Y||viewport.Width!=render_width||viewport.Height!=render_height)return;
+        std::string vk,pk;if(!reactive_probe->Keys(d,vk,pk)){reactive_selection.Invalidate();return;}
+        const auto key=[](const std::string& text){std::array<unsigned char,32> out{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
+            for(size_t n=0;n<32;++n)out[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return out;};
+        const auto vertex=key(vk),pixel=key(pk);DWORD blend=0;if(FAILED(d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))){reactive_selection.Invalidate();return;}
+        On12Graphics::ReactiveSelection::Draw draw;draw.resource=reinterpret_cast<std::uintptr_t>(target.Get());draw.role=reactive_sources.Find(vertex,pixel);
+        draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
+        if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
+        const bool candidate=reactive_selection.Observe(draw);
+        if(reactive_selection.Selected()&&!reactive_initialized){
+            reactive_hr=automatic_motion->InitializeReactive(reactive_surface,target.Get());
+            if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_remaining=0;return;}
+            reactive_colour=target.Get();reactive_initialized=true;
+        }
+        if(reactive_selection.Selected()&&reactive_colour!=target.Get()&&draw.role==On12Graphics::ReactiveSources::MainColourAnchor){reactive_selection.Invalidate();return;}
+        if(!candidate||!reactive_initialized)return;
+        reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_sequence,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water);
+        if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;}
+    }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;}
+}
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(count){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}
+    if(count){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(count&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}
+    if(count&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
-HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
-HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
+HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
+HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
 using BlockCall=HRESULT(STDMETHODCALLTYPE*)(IDirect3DStateBlock9*);
 BlockCall block_capture=nullptr,block_apply=nullptr;
 bool SceneBlockOwn(IDirect3DStateBlock9* block){if(!scene||internal||stopped||GetCurrentThreadId()!=owner)return false;
@@ -767,6 +846,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "fe79ae1df33d3776031a866fe65b371e25476aeef2bb03a70be4a84a6247cdc5")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f813e8d9d1dcb9002b305bb491372c0d223c846d28de5d7ed68b49e4fcd2e797")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "7b6d79c57cf74c9efa2bd45af00b210c7c6bc7a669db865457dd93b0fa7f662f")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "48eafb25697b29cc809eb62f93b43dd9c4f5131fc531cd851c798317d29d23bb")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

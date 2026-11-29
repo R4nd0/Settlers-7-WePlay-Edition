@@ -25,6 +25,7 @@ BINARIES += ('on12_projection_jitter_fixture.exe','on12_projection_jitter_gpu.ex
 BINARIES += ('on12_motion_pose_fixture.exe',)
 BINARIES += ('on12_reactive_probe_fixture.exe',)
 SOURCES += ('on12_reactive_probe.h','on12_reactive_probe_fixture.cpp')
+SOURCES += ('on12_reactive_sources.h',)
 SOURCES += ('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
 SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h')
 SOURCES += ('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
@@ -37,7 +38,7 @@ MANIFEST = 'on12-spatial-build.json'
 WINDOWS_ON12 = '8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a'
 SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'
 TEMPORAL_ON12 = 'd2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e'
-MAILBOX_ON12 = '7b6d79c57cf74c9efa2bd45af00b210c7c6bc7a669db865457dd93b0fa7f662f'
+MAILBOX_ON12 = '48eafb25697b29cc809eb62f93b43dd9c4f5131fc531cd851c798317d29d23bb'
 
 
 def verify_build(directory):

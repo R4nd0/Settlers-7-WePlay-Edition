@@ -7,6 +7,7 @@ public:
     Renderer();~Renderer();
     HRESULT Begin(D3D9on12::Device&,const On12NativeMailbox::Geometry&,std::shared_ptr<Work>,D3D9on12::OffsetArg,D3D9on12::OffsetArg)noexcept;
     HRESULT AutomaticDraw(D3D9on12::Device&,const On12NativeMailbox::Geometry&,std::shared_ptr<Work>,D3D9on12::OffsetArg,D3D9on12::OffsetArg)noexcept;
+    HRESULT BeginReactive(D3D9on12::Device&,std::shared_ptr<Work>,D3D9on12::OffsetArg,D3D9on12::OffsetArg)noexcept;
     HRESULT Finish(D3D9on12::Device&,std::shared_ptr<Work>)noexcept;
     void Untracked(D3D9on12::Device&)noexcept;
     HRESULT End(D3D9on12::Device&)noexcept;

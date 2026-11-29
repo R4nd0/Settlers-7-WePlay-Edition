@@ -293,9 +293,66 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==2&&automatic_stats.aborted==0&&automatic_stats.previous==1536);
     On12NativeMailbox::Query burst_delivery;REQUIRE(SUCCEEDED(native_motion.Delivery(burst_delivery))&&burst_delivery.queued==burst_delivery.received&&burst_delivery.received==burst_delivery.consumed&&!burst_delivery.dropped);
     std::fprintf(stderr,"automatic burst: draws=1536 stalls=%llu wait_ms=%llu\n",native_motion.SubmissionStalls(),native_motion.SubmissionWaitMilliseconds());
+#ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
+    // Preserve the original colour draw, its alpha test and its blend equation.
+    // The additional attachment accumulates coverage with independent MAX.
+    ComPtr<IDirect3DSurface9> reactive_colour,reactive_mask,reactive_other;
+    REQUIRE(SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&reactive_colour,nullptr))
+        &&SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_R32F,D3DMULTISAMPLE_NONE,0,FALSE,&reactive_mask,nullptr))
+        &&SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&reactive_other,nullptr)));
+    REQUIRE(SUCCEEDED(native_motion.InitializeReactive(reactive_mask.Get(),reactive_colour.Get())));
+    std::string reactive_vk,reactive_pk;REQUIRE(On12Graphics::ExecutableShaderKey(original_vertex.data(),original_vertex.size()*4,reactive_vk)
+        &&On12Graphics::ExecutableShaderKey(original_pixel.data(),original_pixel.size()*4,reactive_pk));
+    const auto raw_key=[](const std::string& text){std::array<unsigned char,32> result{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
+        for(size_t n=0;n<32;++n)result[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return result;};
+    const auto reactive_vertex=raw_key(reactive_vk),reactive_pixel=raw_key(reactive_pk);
+    UINT reactive_cases=0,reactive_pixels=0;UINT reactive_frame=3000;
+    const auto coverage_draw=[&](UINT frame,int alpha,UINT mode,bool submit,UINT invalid=0){
+        if(FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,invalid==3?reactive_other.Get():reactive_colour.Get()))
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(pixel[0].Get()))
+            ||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,TRUE))||FAILED(device->SetRenderState(D3DRS_ALPHAFUNC,alpha))
+            ||FAILED(device->SetRenderState(D3DRS_ALPHAREF,128))||FAILED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,mode?TRUE:FALSE))
+            ||FAILED(device->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA))||FAILED(device->SetRenderState(D3DRS_DESTBLEND,mode==2?D3DBLEND_ONE:D3DBLEND_INVSRCALPHA))
+            ||FAILED(device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,mode==3?TRUE:FALSE))
+            ||FAILED(device->SetRenderState(D3DRS_SRCBLENDALPHA,D3DBLEND_ZERO))||FAILED(device->SetRenderState(D3DRS_DESTBLENDALPHA,D3DBLEND_ONE))
+            ||FAILED(device->SetRenderState(D3DRS_BLENDOPALPHA,D3DBLENDOP_ADD))
+            ||FAILED(device->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+        for(UINT n=0;n<2;++n){auto pk=reactive_pixel;if(invalid==1)pk[0]^=1;
+            if(submit&&FAILED(native_motion.ReactiveDraw(frame+(invalid==2?1:0),3,reactive_vertex,pk,mode==0)))return false;
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+            if(FAILED(device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1)))return false;
+#else
+            if(FAILED(device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1)))return false;
+#endif
+        }
+        return SUCCEEDED(device->EndScene());
+    };
+    for(UINT mode=0;mode<4;++mode)for(int alpha=D3DCMP_NEVER;alpha<=D3DCMP_ALWAYS;++alpha){
+        ++reactive_frame;REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE))&&auto_draw(reactive_frame,3,202,auto_a,auto_a));
+        std::vector<DWORD> reactive_reference,preserved;std::vector<float> mask;
+        REQUIRE(coverage_draw(reactive_frame,alpha,mode,false)&&Read(device.Get(),reactive_colour.Get(),D3DFMT_A8R8G8B8,reactive_reference));
+        REQUIRE(coverage_draw(reactive_frame,alpha,mode,true)&&finish_auto(reactive_frame,3,true));
+        REQUIRE(Read(device.Get(),reactive_colour.Get(),D3DFMT_A8R8G8B8,preserved)&&preserved==reactive_reference&&Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,mask));
+        for(size_t n=0;n<mask.size();++n){REQUIRE(std::isfinite(mask[n])&&mask[n]==(reactive_reference[n]?1.f:0.f));if(mask[n])++reactive_pixels;}
+        ++reactive_cases;
+    }
+    REQUIRE(reactive_cases==32&&reactive_pixels>1000);
+    for(UINT invalid=1;invalid<=3;++invalid){++reactive_frame;REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE))&&auto_draw(reactive_frame,3,202,auto_a,auto_a));
+        // Complete the preceding automatic draw before comparing CPU counters.
+        std::vector<DWORD> completed_depth;REQUIRE(Read(device.Get(),color.Get(),color_format,completed_depth));
+        On12NativeMotion::Statistics before,after;REQUIRE(SUCCEEDED(native_motion.Snapshot(before)));
+        REQUIRE(coverage_draw(reactive_frame,D3DCMP_ALWAYS,1,true,invalid)&&finish_auto(reactive_frame,3,false));
+        REQUIRE(SUCCEEDED(native_motion.Snapshot(after))&&after.applied==before.applied&&after.rejected==before.rejected+2&&!after.failures);
+    }
+    REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE)));
+    std::fprintf(stderr,"native reactive: cases=%u pixels=%u original colour identical; wrong shader/frame/colour resource rejected\n",reactive_cases,reactive_pixels);
+#endif
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
     std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,\"automatic_history_verified\":true,");
+#ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
+    std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
+#endif
 #else
     std::printf("{");
 #endif

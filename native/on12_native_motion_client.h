@@ -13,6 +13,7 @@ public:
         configure_=Resolve(runtime,"WePlayOn12MotionConfigure");queue_=Resolve(runtime,"WePlayOn12MotionQueue");query_=Resolve(runtime,"WePlayOn12MotionQuery");
         metadata_=Resolve(runtime,"WePlayOn12MailboxQueue");geometry_=Resolve(runtime,"WePlayOn12MailboxGeometry");
         automatic_=Resolve(runtime,"WePlayOn12MotionAutomatic");history_=Resolve(runtime,"WePlayOn12MotionHistory");
+        reactive_=Resolve(runtime,"WePlayOn12MotionReactive");
         if(!configure_||!queue_||!query_||!metadata_||!geometry_)return E_NOINTERFACE;
         auto hr=link_.Initialize(device,runtime);if(FAILED(hr))return hr;hr=link_.Snapshot();if(FAILED(hr))return hr;
         const auto& key=link_.Last();configuration_.device12=key.device12;configuration_.resource12=key.resource12;configuration_.cookie=key.cookie;
@@ -65,6 +66,27 @@ public:
         const auto submitted=Submit(automatic_,&input);if(FAILED(submitted))return submitted;const auto hr=link_.Marker(input.marker.token);
         if(SUCCEEDED(hr)){finished_sequence_=input.marker.sequence;finished_frame_=frame;}return hr;
     }
+    HRESULT InitializeReactive(IDirect3DSurface9* output,IDirect3DSurface9* colour){
+        if(!Own())return RPC_E_WRONG_THREAD;if(!reactive_||!bridge_||!output||!colour||output==colour||reactive_output_)return E_INVALIDARG;
+        D3DSURFACE_DESC mask{},source{};auto hr=output->GetDesc(&mask);if(FAILED(hr))return hr;hr=colour->GetDesc(&source);if(FAILED(hr))return hr;
+        if(mask.Format!=D3DFMT_R32F||mask.Width!=width_||mask.Height!=height_||source.Width!=width_||source.Height!=height_
+            ||mask.MultiSampleType!=D3DMULTISAMPLE_NONE||source.MultiSampleType!=D3DMULTISAMPLE_NONE
+            ||(source.Format!=D3DFMT_A8R8G8B8&&source.Format!=D3DFMT_X8R8G8B8))return E_INVALIDARG;
+        reactive_output_=output;reactive_colour_=colour;
+        hr=bridge_->UnwrapUnderlyingResource(output,queue12_.Get(),IID_PPV_ARGS(&reactive_output12_));if(FAILED(hr))return hr;reactive_checked_=true;
+        hr=bridge_->ReturnUnderlyingResource(output,0,nullptr,nullptr);if(FAILED(hr))return hr;reactive_checked_=false;
+        hr=bridge_->UnwrapUnderlyingResource(colour,queue12_.Get(),IID_PPV_ARGS(&reactive_colour12_));if(FAILED(hr))return hr;colour_checked_=true;
+        hr=bridge_->ReturnUnderlyingResource(colour,0,nullptr,nullptr);if(FAILED(hr))return hr;colour_checked_=false;return S_OK;
+    }
+    HRESULT ReactiveDraw(std::uint64_t frame,std::uint64_t epoch,const std::array<unsigned char,32>& vertex,const std::array<unsigned char,32>& pixel,bool explicit_source=false){
+        if(!Own())return RPC_E_WRONG_THREAD;if(!reactive_||!reactive_output12_||!reactive_colour12_||reactive_checked_||colour_checked_)return E_UNEXPECTED;
+        On12NativeMotion::Reactive input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.epoch=epoch;
+        input.output12=reinterpret_cast<std::uintptr_t>(reactive_output12_.Get());input.colour12=reinterpret_cast<std::uintptr_t>(reactive_colour12_.Get());
+        input.width=width_;input.height=height_;input.vertex_key=vertex;input.pixel_key=pixel;input.flags=explicit_source?1u:0u;
+        const auto hr=Submit(reactive_,&input);if(FAILED(hr))return hr;
+        if(reactive_cleared_!=frame){const auto cleared=device_->ColorFill(reactive_output_.Get(),nullptr,0);if(FAILED(cleared))return cleared;reactive_cleared_=frame;}
+        return link_.Marker(input.marker.token);
+    }
     HRESULT History(On12NativeMotion::HistoryStatistics& output){
         if(!Own())return RPC_E_WRONG_THREAD;if(!history_)return E_NOINTERFACE;output={};output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
         return history_(&output)==1?S_OK:E_FAIL;
@@ -85,7 +107,10 @@ public:
     HRESULT Shutdown(){
         if(!owner_)return S_OK;if(!Own())return RPC_E_WRONG_THREAD;
         if(checked_out_){const auto hr=bridge_->ReturnUnderlyingResource(output_.Get(),0,nullptr,nullptr);if(FAILED(hr))return hr;checked_out_=false;}
+        if(reactive_checked_){const auto hr=bridge_->ReturnUnderlyingResource(reactive_output_.Get(),0,nullptr,nullptr);if(FAILED(hr))return hr;reactive_checked_=false;}
+        if(colour_checked_){const auto hr=bridge_->ReturnUnderlyingResource(reactive_colour_.Get(),0,nullptr,nullptr);if(FAILED(hr))return hr;colour_checked_=false;}
         const auto hr=link_.Shutdown();if(FAILED(hr))return hr;
+        reactive_output12_.Reset();reactive_colour12_.Reset();reactive_output_.Reset();reactive_colour_.Reset();reactive_cleared_=0;
         output12_.Reset();output_.Reset();queue12_.Reset();bridge_.Reset();device_.Reset();owner_=0;finished_sequence_=finished_frame_=cleared_frame_=0;return S_OK;
     }
 private:
@@ -111,6 +136,8 @@ private:
     DWORD owner_=0;UINT width_=0,height_=0;bool checked_out_=false;std::uint64_t sequence_=0,cleared_frame_=0,finished_sequence_=0,finished_frame_=0;NativeMailboxLink link_;On12NativeMotion::Configuration configuration_;
     Call configure_=nullptr,queue_=nullptr,query_=nullptr,metadata_=nullptr,geometry_=nullptr;
     Call automatic_=nullptr,history_=nullptr;
+    Call reactive_=nullptr;bool reactive_checked_=false,colour_checked_=false;std::uint64_t reactive_cleared_=0;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> reactive_output_,reactive_colour_;Microsoft::WRL::ComPtr<ID3D12Resource> reactive_output12_,reactive_colour12_;
     DWORD submission_status_=On12NativeMailbox::NoMessage;std::uint64_t submission_stalls_=0,submission_wait_ms_=0;
     Microsoft::WRL::ComPtr<IDirect3DDevice9> device_;Microsoft::WRL::ComPtr<IDirect3DSurface9> output_;Microsoft::WRL::ComPtr<ID3D12Resource> output12_;
     Microsoft::WRL::ComPtr<IDirect3DDevice9On12> bridge_;Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue12_;

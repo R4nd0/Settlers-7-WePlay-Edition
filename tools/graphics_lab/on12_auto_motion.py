@@ -3,10 +3,10 @@ import argparse
 import json
 from pathlib import Path
 import struct
-from . import recover,on12_motion_assets
+from . import recover,on12_motion_assets,on12_reactive_sources
 
 
-def request(case,sequence,assets,frames=4):
+def request(case,sequence,assets,frames=4,reactive_sources=None):
     if type(sequence)is not int or not 1<=sequence<=0xffffffff or type(frames)is not int or not 2<=frames<=4:
         raise ValueError('Use two to four frames and a fresh positive sequence.')
     case=recover.lab(case)
@@ -20,22 +20,37 @@ def request(case,sequence,assets,frames=4):
     raw,pin=recover._read(recover.lab(assets),on12_motion_assets.MAX_BYTES)
     rows=on12_motion_assets.inspect(raw)
     if not all(row['executable_keys']for row in rows):raise ValueError('Use exact native executable shader keys.')
+    roles=roles_pin=None
+    if reactive_sources is not None:
+        if value.get('reactive_supported')is not True:raise ValueError('Native reactive coverage is not supported by this host.')
+        roles,roles_pin=recover._read(recover.lab(reactive_sources),52+1024*68)
+        checked=on12_reactive_sources.inspect(roles)
+        if not all(any(row[2]==role for row in checked)for role in (on12_reactive_sources.WATER,on12_reactive_sources.ANCHOR)):
+            raise ValueError('Water and main-colour anchor shader roles are required.')
     command=case/'on12-auto-motion.private.command';target=case/'on12-motion-native-assets.private.bin'
     if command.exists():
-        old=recover._read(command,48)[0]
-        if len(old)!=48 or struct.unpack_from('<2I',old)!=(48,1)or struct.unpack_from('<I',old,8)[0]>=sequence:
+        old=recover._read(command,80)[0]
+        if (len(old),struct.unpack_from('<2I',old)if len(old)>=8 else None)not in ((48,(48,1)),(80,(80,2)))or struct.unpack_from('<I',old,8)[0]>=sequence:
             raise ValueError('Use a fresh automatic-history command sequence.')
     if target.exists():
         _,current=recover._read(target,on12_motion_assets.MAX_BYTES)
         if current['sha256']!=pin['sha256']:raise ValueError('Keep native shader assets immutable within one game case.')
     else:recover._write_new(target,raw)
-    recover._atomic(command,struct.pack('<4I32s',48,1,sequence,frames,bytes.fromhex(pin['sha256'])))
+    if roles is not None:
+        sources=case/'on12-reactive-sources.private.bin'
+        if sources.exists():
+            _,current=recover._read(sources,52+1024*68)
+            if current['sha256']!=roles_pin['sha256']:raise ValueError('Keep reactive source roles immutable within one game case.')
+        else:recover._write_new(sources,roles)
+        payload=struct.pack('<4I32s32s',80,2,sequence,frames,bytes.fromhex(pin['sha256']),bytes.fromhex(roles_pin['sha256']))
+    else:payload=struct.pack('<4I32s',48,1,sequence,frames,bytes.fromhex(pin['sha256']))
+    recover._atomic(command,payload)
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--case',type=Path,required=True);parser.add_argument('--assets',type=Path,required=True)
-    parser.add_argument('--sequence',type=int,default=1);parser.add_argument('--frames',type=int,default=4);args=parser.parse_args()
-    request(args.case,args.sequence,args.assets,args.frames);print(json.dumps(dict(automatic_history_requested=True,frames=args.frames,game_taa_enabled=False)))
+    parser.add_argument('--sequence',type=int,default=1);parser.add_argument('--frames',type=int,default=4);parser.add_argument('--reactive-sources',type=Path);args=parser.parse_args()
+    request(args.case,args.sequence,args.assets,args.frames,args.reactive_sources);print(json.dumps(dict(automatic_history_requested=True,reactive_requested=args.reactive_sources is not None,frames=args.frames,game_taa_enabled=False)))
 
 
 if __name__=='__main__':main()

@@ -24,6 +24,11 @@ public:
     }
     bool Active()const{return requested_&&captured_<requested_;}
     DWORD Sequence()const{return sequence_;}
+    bool Keys(IDirect3DDevice9* device,std::string& vertex,std::string& pixel){
+        Microsoft::WRL::ComPtr<IDirect3DVertexShader9> vs;Microsoft::WRL::ComPtr<IDirect3DPixelShader9> ps;
+        return Own()&&device&&SUCCEEDED(device->GetVertexShader(&vs))&&SUCCEEDED(device->GetPixelShader(&ps))&&vs&&ps
+            &&ShaderKey(vs.Get(),true,vertex)&&ShaderKey(ps.Get(),false,pixel);
+    }
     void Begin(std::uint64_t frame){if(Own()&&Active()&&frame){frame_=frame;frame_draws_=0;in_frame_=true;}}
     template<class Read> void Observe(Read read){
         if(!Own()||!Active()||!in_frame_)return;++draws_;if(++frame_draws_>32768){++dropped_;return;}

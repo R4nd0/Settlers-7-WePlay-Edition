@@ -148,6 +148,13 @@ DWORD Queue(Automatic& input){
         if(!channel||!channel->assets)return WrongResource;if(channel->producer!=GetCurrentThreadId())return WrongProducer;work->assets=channel->assets;}
     return Enqueue(input.marker,std::move(work),true);
 }
+DWORD Queue(Reactive& input){
+    using namespace On12NativeMailbox;if(!Valid(input))return Malformed;auto work=std::make_shared<Work>();work->reactive=std::make_shared<Reactive>(input);
+    work->packet.marker=input.marker;work->packet.output12=input.output12;work->packet.width=input.width;work->packet.height=input.height;
+    {std::lock_guard<std::mutex> lock(mutex);auto* channel=Find(input.marker.device12,input.marker.resource12,input.marker.cookie);
+        if(!channel||!channel->assets)return WrongResource;if(channel->producer!=GetCurrentThreadId())return WrongProducer;work->assets=channel->assets;}
+    return Enqueue(input.marker,std::move(work),true);
+}
 bool Snapshot(Statistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=1)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
     const auto keys=query;query=channel->motion_stats;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
@@ -224,4 +231,12 @@ extern "C" DWORD WINAPI WePlayOn12MotionHistory(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMotion::HistoryStatistics value;SIZE_T bytes=0;
     if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return 0;
     try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
+}
+extern "C" DWORD WINAPI WePlayOn12MotionReactive(void* opaque){
+    WaterOn12Identity::Guard guard;On12NativeMotion::Reactive value;SIZE_T bytes=0;DWORD header[2]{};
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=1
+        ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return On12NativeMailbox::Malformed;
+    try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
+        return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
+    }catch(...){return On12NativeMailbox::Full;}
 }

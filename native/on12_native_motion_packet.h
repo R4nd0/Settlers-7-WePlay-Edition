@@ -25,6 +25,15 @@ struct Automatic {
     DWORD width=0,height=0,projection=0,kind=AutomaticDraw;float jitter_x=0,jitter_y=0,confidence=1,reserved=0;
     On12Graphics::ShaderPose current;
 };
+// Exact shader and colour-resource identity accompany every coverage draw.
+// This is a diagnostic input; it does not establish complete scene coverage.
+struct Reactive {
+    DWORD size=176,version=1;On12NativeMailbox::Message marker;
+    std::uint64_t output12=0,colour12=0,epoch=0;
+    DWORD width=0,height=0,flags=0,reserved=0;
+    std::array<unsigned char,32> vertex_key{},pixel_key{};
+};
+static_assert(sizeof(Reactive)==176,"Native reactive submission ABI");
 struct HistoryStatistics {
     DWORD size=264,version=2;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t first=0,previous=0,unsupported=0,conflicts=0,committed=0,aborted=0,ready_frame=0,fence_value=0;
@@ -34,7 +43,7 @@ struct HistoryStatistics {
 };
 static_assert(sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==264,"Automatic pose history ABI");
 static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5456&&sizeof(Statistics)==80,"Native motion submission ABI");
-struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;};
+struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;std::shared_ptr<const Reactive> reactive;};
 inline bool Valid(const Packet& packet)noexcept {
     if(packet.size!=sizeof(packet)||packet.version!=1||packet.flags>1||packet.reserved2!=0||!packet.output12
         ||!packet.width||packet.width>16384||!packet.height||packet.height>16384
@@ -59,6 +68,12 @@ inline bool SameGeometry(const On12NativeMailbox::Geometry& before,const On12Nat
 DWORD Configure(const Configuration&,std::shared_ptr<const On12Graphics::MotionShaderAssets>);
 DWORD Queue(Packet&);
 DWORD Queue(Automatic&);
+DWORD Queue(Reactive&);
+inline bool Valid(const Reactive& input)noexcept {
+    const auto key=[](const auto& bytes){for(const auto value:bytes)if(value)return true;return false;};
+    return input.size==sizeof(input)&&input.version==1&&input.output12&&input.colour12&&input.output12!=input.colour12&&input.epoch
+        &&input.width&&input.width<=16384&&input.height&&input.height<=16384&&input.flags<=1&&!input.reserved&&key(input.vertex_key)&&key(input.pixel_key);
+}
 inline bool Valid(const Automatic& input)noexcept {
     return input.size==sizeof(input)&&input.version==1&&(input.kind==AutomaticDraw||input.kind==AutomaticEnd)&&input.output12&&input.epoch
         &&input.width&&input.width<=16384&&input.height&&input.height<=16384&&(input.projection==0||input.projection==12||input.projection==64)

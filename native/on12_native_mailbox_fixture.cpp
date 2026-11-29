@@ -46,6 +46,15 @@ int main(){
     On12NativeMotion::Automatic automatic;automatic.output12=1;automatic.epoch=1;automatic.width=64;automatic.height=64;
     REQUIRE(On12NativeMotion::Valid(automatic));automatic.kind=On12NativeMotion::AutomaticEnd;REQUIRE(On12NativeMotion::Valid(automatic));
     automatic.kind=3;REQUIRE(!On12NativeMotion::Valid(automatic));automatic.kind=On12NativeMotion::AutomaticDraw;automatic.epoch=0;REQUIRE(!On12NativeMotion::Valid(automatic));
+    On12NativeMotion::Reactive reactive;REQUIRE(!On12NativeMotion::Valid(reactive));reactive.output12=1;reactive.colour12=2;reactive.epoch=1;
+    reactive.width=reactive.height=64;reactive.vertex_key[0]=reactive.pixel_key[0]=1;REQUIRE(On12NativeMotion::Valid(reactive));
+    auto bad_reactive=reactive;bad_reactive.colour12=1;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.pixel_key={};REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.flags=2;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.reserved=1;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.size--;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.version++;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.width=16385;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     REQUIRE(device.Register(reinterpret_cast<void*>(0x123400))&&alias.Register(reinterpret_cast<void*>(0x123400))&&foreign.Register(reinterpret_cast<void*>(0x999900)));
     Registration registration;registration.device12=0x123400;registration.resource12=0x456700;registration.cookie=0x12345678;
     REQUIRE(Register(registration)==Accepted);auto malformed=registration;malformed.reserved=1;REQUIRE(Register(malformed)==Malformed);
