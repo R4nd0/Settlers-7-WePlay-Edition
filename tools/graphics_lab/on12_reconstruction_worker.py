@@ -1,0 +1,137 @@
+"""Source-bound SDK worker and x86 client; explicit end-to-end GPU fixture."""
+from contextlib import ExitStack
+import argparse
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import time
+
+from . import recover, on12_fsr as fsr, on12_reconstruction_resolve as resolve
+from .capture_bootstrap import digest
+from .on12_reconstruction_transport import process_identity
+
+ROOT = recover.ROOT
+SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protocol.h', 'on12_reconstruction_link.h', 'on12_reconstruction_worker_fixture.cpp',
+           'on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h', 'on12_reconstruction_transport_gpu.h',
+           'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
+           'on12_reconstruction_backend.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
+SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
+RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt')
+MANIFEST = 'on12-reconstruction-worker-build.json'
+BUILDER = ROOT / 'native/on12_reconstruction_worker_build.ps1'
+
+
+def program(role): return 'on12_reconstruction_worker.exe' if role == 'worker' else 'on12_reconstruction_client_gpu.exe'
+
+
+def verify_build(build):
+    build = recover.lab(build); value = json.loads(recover._read(build / MANIFEST, 16384)[0].decode('utf-8-sig'))
+    if (not isinstance(value, dict) or set(value) != {'format', 'role', 'architecture', 'cpu_only', 'wire_bytes', 'build_sha256', 'resolve_build', 'resolve_manifest_sha256', 'fsr_build', 'fsr_manifest_sha256', 'files'}
+            or value['format'] != 's7-on12-reconstruction-worker-build-v1' or value['role'] not in ('producer', 'worker')
+            or value['architecture'] != ('x64' if value['role'] == 'worker' else 'x86') or value['cpu_only'] is not True
+            or value['wire_bytes'] != [160, 168, 128] or value['build_sha256'] != digest(BUILDER)):
+        raise ValueError('Unknown or stale SDK worker/client preparation.')
+    expected = {*SOURCES, *SHADERS, 'on12_reconstruction_worker_fixture.exe', 'cpu-result.private.json', program(value['role'])}
+    if value['role'] == 'worker': expected.update(RUNTIME)
+    if not isinstance(value['files'], dict) or set(value['files']) != expected: raise ValueError('Incomplete SDK worker payload.')
+    resolved, rm = resolve.verify_build(ROOT / value['resolve_build']); sdk, sm = fsr.verify_build(ROOT / value['fsr_build'])
+    if digest(resolved / resolve.MANIFEST) != value['resolve_manifest_sha256'] or digest(sdk / fsr.MANIFEST) != value['fsr_manifest_sha256']:
+        raise ValueError('A verified SDK worker dependency changed.')
+    for name, pin in value['files'].items():
+        if digest(build / name) != pin or name in SOURCES and digest(ROOT / 'native' / name) != pin:
+            raise ValueError('SDK worker source or artifact changed.')
+    for name in SHADERS:
+        if value['files'][name] != rm['files'][name]: raise ValueError('SDK preparation/composition shader changed.')
+    if value['role'] == 'worker':
+        for name in RUNTIME:
+            source = 'sdk/Kits/FidelityFX/docs/license.md' if name.endswith('.txt') else 'sdk/Kits/FidelityFX/signedbin/' + name
+            if value['files'][name] != sm['files'][source]: raise ValueError('Official SDK runtime or license changed.')
+    cpu = json.loads(recover._read(build / 'cpu-result.private.json', 4096)[0].decode('utf-8-sig'))
+    if (cpu.get('passed') is not True or cpu.get('cpu_only') is not True or cpu.get('legacy_abi_unchanged') is not True
+            or cpu.get('pointer_bytes') != (8 if value['role'] == 'worker' else 4)
+            or [cpu.get(k) for k in ('bind_bytes', 'frame_bytes', 'status_bytes')] != value['wire_bytes']):
+        raise ValueError('SDK worker ABI checks did not complete.')
+    return build, value
+
+
+def gpu(producer_build, worker_build, output, selection='auto', disconnect=False):
+    modes = dict(auto=1, fsr31=2, fsr41=3)
+    if selection not in modes or type(disconnect) is not bool: raise ValueError('Unknown SDK worker selection/close mode.')
+    producer_build, pm = verify_build(producer_build); worker_build, wm = verify_build(worker_build)
+    if pm['role'] != 'producer' or wm['role'] != 'worker': raise ValueError('Use the x86 client and x64 runtime worker.')
+    output = recover.lab(output)
+    if output.exists() or not output.parent.is_dir() or any(output.is_relative_to(p) or p.is_relative_to(output) for p in (producer_build, worker_build)):
+        raise ValueError('Use a fresh separate SDK-worker GPU result below work/.')
+    recover._no_games(); output.mkdir(); pins = {}
+    for name, source, manifest in ((program('producer'), producer_build, pm), (program('worker'), worker_build, wm)):
+        shutil.copyfile(source / name, output / name); pins[name] = manifest['files'][name]
+    for name in (*SHADERS, *RUNTIME):
+        shutil.copyfile(worker_build / name, output / name); pins[name] = wm['files'][name]
+    result = dict(synthetic_only=True, game_executed=False, requested=selection, disconnect=disconnect, parent_launched_siblings=True, processes={}, exit_codes={}, cleanup_errors=[])
+    processes = []; fds = []; error = None; nonce = secrets.token_hex(16)
+    from .load_hook import file_lease
+    with ExitStack() as leases:
+        for name, pin in pins.items():
+            leases.enter_context(file_lease(output / name))
+            if digest(output / name) != pin: raise RuntimeError('SDK worker payload changed while copying.')
+        worker_errors = leases.enter_context((output / 'worker-errors.private.txt').open('wb')); producer_errors = leases.enter_context((output / 'producer-errors.private.txt').open('wb'))
+        try:
+            ar, aw = os.pipe(); fds.extend((ar, aw)); br, bw = os.pipe(); fds.extend((br, bw))
+            verify_build(producer_build); verify_build(worker_build); recover._no_games()
+            worker = subprocess.Popen([str(output / program('worker')), '--worker', nonce], cwd=output, stdin=ar, stdout=bw, stderr=worker_errors,
+                                      close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            processes.append(('worker', worker, output / program('worker'), pins[program('worker')]))
+            identity = process_identity(worker, output / program('worker'), pins[program('worker')]); result['processes']['worker'] = identity
+            producer_args = [str(output / program('producer')), '--producer', str(worker.pid), str(identity['creation']), nonce, str(modes[selection])]
+            if disconnect: producer_args.append('--disconnect')
+            producer = subprocess.Popen(producer_args,
+                                        cwd=output, stdin=br, stdout=aw, stderr=producer_errors, close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            processes.append(('producer', producer, output / program('producer'), pins[program('producer')]))
+            result['processes']['producer'] = process_identity(producer, output / program('producer'), pins[program('producer')])
+            for fd in fds: os.close(fd)
+            fds.clear(); deadline = time.monotonic() + 45
+            for label, proc, _, _ in processes: result['exit_codes'][label] = proc.wait(timeout=max(.1, deadline - time.monotonic()))
+        except Exception as failure:
+            error = failure; result['error_type'] = type(failure).__name__
+        finally:
+            for fd in fds: os.close(fd)
+            for label, proc, executable, pin in processes:
+                if proc.poll() is None:
+                    try:
+                        process_identity(proc, executable, pin); proc.terminate(); proc.wait(timeout=10)
+                    except Exception as failure:
+                        result['cleanup_errors'].append(dict(process=label, error_type=type(failure).__name__))
+                result['exit_codes'][label] = proc.poll()
+    for label in ('producer', 'worker'):
+        path = output / f'{label}-result.private.json'
+        if path.exists(): result[label] = json.loads(recover._read(path, 16384)[0])
+    recover._write_new(output / 'result.private.json', json.dumps(result, indent=2).encode())
+    if error is not None: raise error
+    if result['exit_codes'] != dict(worker=0, producer=0) or result['cleanup_errors']:
+        raise RuntimeError('SDK worker/client GPU chain failed; retain private results.')
+    p, w = result.get('producer', {}), result.get('worker', {})
+    if (any(r.get('passed') is not True or r.get('sdk_executed') is not True or r.get('frames') != 4 or r.get('epochs') != 2 for r in (p, w))
+            or p.get('producer_x86') is not True or p.get('no_child_process_creation') is not True or p.get('native_alpha_exact') is not True
+            or w.get('worker_x64') is not True or w.get('pixel_readbacks') != 0 or w.get('resets') != 2 or w.get('committed') != 4 or w.get('recorded') != 4
+            or w.get('peer_disconnected') is not disconnect or p.get('closed_without_stop') is not disconnect or not w.get('selected') or w['selected'] != p.get('selected')
+            or p.get('alpha_pixels') != 4*960*540 or any(p.get(k, 0) <= 100 for k in ('known_pixels', 'current_pixels', 'changed_rgb_pixels'))):
+        raise RuntimeError('Incomplete SDK worker/alpha/fallback evidence.')
+    if selection != 'auto' and ('3.1.' if selection == 'fsr31' else '4.1.') not in w['selected']:
+        raise RuntimeError('SDK worker selected a different provider.')
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--producer-build', required=True); parser.add_argument('--worker-build', required=True)
+    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=('auto', 'fsr31', 'fsr41'), default='auto'); parser.add_argument('--disconnect', action='store_true'); args = parser.parse_args()
+    if args.gpu:
+        if not args.output: parser.error('--gpu requires a fresh --output')
+        print(json.dumps(gpu(args.producer_build, args.worker_build, args.output, args.selection, args.disconnect)))
+    else:
+        if args.output or args.selection != 'auto' or args.disconnect: parser.error('Runtime options require explicit --gpu')
+        verify_build(args.producer_build); verify_build(args.worker_build); print(json.dumps(dict(verified=True, sdk_executed=False, gpu_created=False)))
+
+
+if __name__ == '__main__': main()
