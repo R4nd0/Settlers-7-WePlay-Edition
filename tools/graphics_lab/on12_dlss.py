@@ -36,10 +36,17 @@ def verify_build(build):
     return build,value
 
 
-def validate_result(report):
+def validate_result(report, *, adapter_luid=None, require_inference=False):
+    if type(require_inference) is not bool:
+        raise ValueError('An explicit inference requirement is needed.')
     if (not isinstance(report,dict) or any(report.get(k) is not v for k,v in dict(passed=True,availability_probe=True,sdk_executed=True,game_executed=False,synthetic_only=True,shutdown_passed=True).items())
             or type(report.get('available')) is not bool or type(report.get('inference_executed')) is not bool):
         raise ValueError('Incomplete real DLSS SDK result.')
+    if (type(report.get('adapter_luid')) is not int or not 0 < report['adapter_luid'] <= 0xffffffffffffffff
+            or report.get('software') is not False
+            or any(type(report.get(k)) is not int or not 0 <= report[k] <= 0xffffffff for k in ('vendor_id', 'device_id'))
+            or adapter_luid is not None and report['adapter_luid'] != adapter_luid):
+        raise ValueError('The DLSS result does not identify the requested hardware adapter.')
     if not report['available']:
         known = (0xbad00001,0xbad00002,0xbad0000b,0xbad0000c,0xbad00012)
         if (report['inference_executed'] or report.get('frames') != 0 or report.get('initialize_hr') not in (-2005270524,-2147467259)
@@ -48,15 +55,20 @@ def validate_result(report):
     elif (report['inference_executed'] is not True or report.get('frames') != 4 or report.get('recorded') != 4 or report.get('changed_rgb_pixels',0) <= 100
             or any(type(report.get(k)) not in (int,float) or not math.isfinite(report[k]) for k in ('minimum','maximum')) or report['maximum']-report['minimum'] <= .1):
         raise ValueError('DLSS inference output was not verified.')
+    if require_inference and not report['inference_executed']:
+        raise ValueError('DLSS was unavailable; no inference was executed on this hardware.')
 
 
-def gpu(build,output):
+def gpu(build,output,*,adapter_luid=None,require_inference=False):
+    if adapter_luid is not None and (type(adapter_luid)is not int or not 0 < adapter_luid <= 0xffffffffffffffff):
+        raise ValueError('Use a nonzero unsigned 64-bit adapter LUID.')
+    if type(require_inference)is not bool:raise ValueError('An explicit inference requirement is needed.')
     build,manifest = verify_build(build); output = recover.lab(output)
     if output.exists() or not output.parent.is_dir() or output.is_relative_to(build) or build.is_relative_to(output): raise ValueError('Use a fresh separate DLSS GPU result below work/.')
     recover._no_games(); output.mkdir(); pins = {}
     for name,key in (('on12_dlss_gpu.exe','on12_dlss_gpu.exe'),('nvngx_dlss.dll','sdk/lib/Windows_x86_64/rel/nvngx_dlss.dll'),('NVIDIA-DLSS-LICENSE.txt','sdk/LICENSE.txt')):
         shutil.copyfile(build/key,output/name); pins[name] = manifest['files'][key]
-    result = dict(game_executed=False,synthetic_only=True,cleanup_errors=[]); process = None; failure = None
+    result = dict(game_executed=False,synthetic_only=True,cleanup_errors=[],adapter_luid=adapter_luid,require_inference=require_inference); process = None; failure = None
     from .load_hook import file_lease
     with ExitStack() as leases:
         for name,pin in pins.items():
@@ -65,7 +77,7 @@ def gpu(build,output):
         logs = leases.enter_context((output/'stdout.private.txt').open('xb')); errors = leases.enter_context((output/'stderr.private.txt').open('xb'))
         try:
             verify_build(build); recover._no_games()
-            process = subprocess.Popen([str(output/'on12_dlss_gpu.exe'),'--gpu'],cwd=output,stdout=logs,stderr=errors,creationflags=subprocess.CREATE_NO_WINDOW)
+            process = subprocess.Popen([str(output/'on12_dlss_gpu.exe'),'--gpu',*(['--adapter-luid',str(adapter_luid)]if adapter_luid is not None else []),*(['--require-inference']if require_inference else [])],cwd=output,stdout=logs,stderr=errors,creationflags=subprocess.CREATE_NO_WINDOW)
             result['process'] = process_identity(process,output/'on12_dlss_gpu.exe',pins['on12_dlss_gpu.exe']); result['exit_code'] = process.wait(timeout=45)
         except Exception as error:
             failure = error; result['error_type'] = type(error).__name__
@@ -80,16 +92,16 @@ def gpu(build,output):
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode())
     if failure is not None: raise failure
     if result.get('exit_code') != 0 or result['cleanup_errors']: raise RuntimeError('DLSS availability/inference run failed; retain private diagnostics.')
-    validate_result(result.get('native')); return result
+    validate_result(result.get('native'),adapter_luid=adapter_luid,require_inference=require_inference); return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--build',required=True); parser.add_argument('--gpu',action='store_true'); parser.add_argument('--output'); args = parser.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--build',required=True); parser.add_argument('--gpu',action='store_true'); parser.add_argument('--output');parser.add_argument('--adapter-luid',type=int);parser.add_argument('--require-inference',action='store_true'); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')
-        print(json.dumps(gpu(args.build,args.output)))
+        print(json.dumps(gpu(args.build,args.output,adapter_luid=args.adapter_luid,require_inference=args.require_inference)))
     else:
-        if args.output: parser.error('--output requires explicit --gpu')
+        if args.output or args.adapter_luid is not None or args.require_inference: parser.error('Runtime options require explicit --gpu')
         verify_build(args.build); print(json.dumps(dict(verified=True,gpu_created=False,sdk_executed=False)))
 
 

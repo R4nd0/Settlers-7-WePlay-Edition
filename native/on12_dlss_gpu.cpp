@@ -6,13 +6,16 @@ using namespace On12Graphics::Reconstruction;
 namespace {
 float Half(unsigned short value){const unsigned e=(value>>10)&31,m=value&1023;const float result=e==0?std::ldexp(static_cast<float>(m),-24):e==31?(m?NAN:INFINITY):std::ldexp(1.f+static_cast<float>(m)/1024,static_cast<int>(e)-15);return value&0x8000?-result:result;}
 struct Guard{Queue& queue;DlssBackend& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
-int Run(){
+int Run(std::uint64_t adapter_luid=0,bool require_inference=false){
     constexpr UINT width=640,height=360;wchar_t directory[32768]{};const auto length=GetCurrentDirectoryW(32768,directory);Need(length&&length<32768,"DLSS fixture directory");const std::wstring cache=std::wstring(directory)+L"\\cache";Need(CreateDirectoryW(cache.c_str(),nullptr)!=FALSE,"fresh DLSS cache");
-    auto device=Device();Queue queue(device.Get());BackendConfig config;config.render_width=width;config.render_height=height;config.output_width=960;config.output_height=540;config.color=ColorEncoding::Linear;
+    auto device=Device(adapter_luid);Need(!adapter_luid||Luid(device->GetAdapterLuid())==adapter_luid,"requested DLSS adapter identity");
+    ComPtr<IDXGIFactory4> factory;ComPtr<IDXGIAdapter1> adapter;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"DLSS adapter factory");HR(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&adapter)),"DLSS fixture adapter");DXGI_ADAPTER_DESC1 adapter_desc{};HR(adapter->GetDesc1(&adapter_desc),"DLSS adapter metadata");Need(!(adapter_desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE),"hardware adapter required for DLSS evidence");
+    std::ostringstream identity;identity<<",\"adapter_luid\":"<<Luid(device->GetAdapterLuid())<<",\"vendor_id\":"<<adapter_desc.VendorId<<",\"device_id\":"<<adapter_desc.DeviceId<<",\"software\":false";
+    Queue queue(device.Get());BackendConfig config;config.render_width=width;config.render_height=height;config.output_width=960;config.output_height=540;config.color=ColorEncoding::Linear;
     DlssBackend backend;const auto initialized=backend.Initialize(device.Get(),directory,cache,config);const auto queried=backend.Info();
     std::fprintf(stderr,"DLSS init=%08lx requirements=%08x support=%08x NGX=%08x\n",initialized,queried.requirements_result,queried.support,queried.init_result);
-    if(initialized!=S_OK){Need(!queried.retire_required&&backend.Shutdown()==S_OK,"unsupported DLSS did not shut down safely");std::ostringstream out;out<<"{\"passed\":true,\"availability_probe\":true,\"available\":false,\"sdk_executed\":true,\"inference_executed\":false,\"game_executed\":false,\"synthetic_only\":true,\"initialize_hr\":"<<static_cast<long>(initialized)<<",\"requirements_result\":"<<queried.requirements_result<<",\"support\":"<<queried.support<<",\"init_result\":"<<queried.init_result<<",\"frames\":0,\"shutdown_passed\":true}\n";
-        Report(L"dlss-result.private.json",out.str());std::fputs(out.str().c_str(),stdout);return 0;}
+    if(initialized!=S_OK){Need(!queried.retire_required&&backend.Shutdown()==S_OK,"unsupported DLSS did not shut down safely");std::ostringstream out;out<<"{\"passed\":true,\"availability_probe\":true,\"available\":false,\"sdk_executed\":true,\"inference_executed\":false,\"game_executed\":false,\"synthetic_only\":true,\"initialize_hr\":"<<static_cast<long>(initialized)<<",\"requirements_result\":"<<queried.requirements_result<<",\"support\":"<<queried.support<<",\"init_result\":"<<queried.init_result<<",\"frames\":0,\"shutdown_passed\":true"<<identity.str()<<"}\n";
+        Report(L"dlss-result.private.json",out.str());std::fputs(out.str().c_str(),stdout);return require_inference?3:0;}
     std::array<ComPtr<ID3D12Resource>,5> resources;std::array<Transfer,4> uploads;Transfer readback;
     const DXGI_FORMAT formats[]{DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R16G16_FLOAT,DXGI_FORMAT_R8_UNORM,DXGI_FORMAT_R16G16B16A16_FLOAT};const unsigned pixel_bytes[]{8,4,4,1,8};
     constexpr auto readable=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -30,8 +33,12 @@ int Run(){
         queue.Execute();HR(backend.Commit(queue.local.Get(),queue.serial),"DLSS fixture publication");queue.Drain();const auto output=readback.Read();
         for(size_t n=0;n<output.size()/2;++n){unsigned short bits=0;std::memcpy(&bits,output.data()+n*2,2);const auto value=Half(bits);Need(std::isfinite(value),"nonfinite DLSS output");if(n%4<3){minimum=(std::min)(minimum,value);maximum=(std::max)(maximum,value);}}
         if(!previous.empty())for(size_t n=0;n<output.size();n+=8)if(std::memcmp(output.data()+n,previous.data()+n,6))++changed;previous=output;}
-    Need(changed>100&&maximum-minimum>.1f,"DLSS output did not respond to source frames");queue.Drain();HR(backend.Shutdown(),"DLSS normal shutdown");const auto& info=backend.Info();std::ostringstream out;out<<std::setprecision(9)<<"{\"passed\":true,\"availability_probe\":true,\"available\":true,\"sdk_executed\":true,\"inference_executed\":true,\"game_executed\":false,\"synthetic_only\":true,\"frames\":"<<info.committed<<",\"recorded\":"<<info.recorded<<",\"changed_rgb_pixels\":"<<changed<<",\"minimum\":"<<minimum<<",\"maximum\":"<<maximum<<",\"checks\":"<<checks<<",\"shutdown_passed\":true}\n";
+    Need(changed>100&&maximum-minimum>.1f,"DLSS output did not respond to source frames");queue.Drain();HR(backend.Shutdown(),"DLSS normal shutdown");const auto& info=backend.Info();std::ostringstream out;out<<std::setprecision(9)<<"{\"passed\":true,\"availability_probe\":true,\"available\":true,\"sdk_executed\":true,\"inference_executed\":true,\"game_executed\":false,\"synthetic_only\":true,\"frames\":"<<info.committed<<",\"recorded\":"<<info.recorded<<",\"changed_rgb_pixels\":"<<changed<<",\"minimum\":"<<minimum<<",\"maximum\":"<<maximum<<",\"checks\":"<<checks<<",\"shutdown_passed\":true"<<identity.str()<<"}\n";
     Report(L"dlss-result.private.json",out.str());std::fputs(out.str().c_str(),stdout);return 0;
 }
 }
-int wmain(int argc,wchar_t** argv){try{if(argc!=2||wcscmp(argv[1],L"--gpu"))return 2;return Run();}catch(const std::exception& error){std::fprintf(stderr,"DLSS fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}
+int wmain(int argc,wchar_t** argv){try{if(argc<2||wcscmp(argv[1],L"--gpu"))return 2;std::uint64_t luid=0;bool require_inference=false;
+    for(int n=2;n<argc;++n){if(!wcscmp(argv[n],L"--require-inference")&&!require_inference)require_inference=true;
+        else if(!wcscmp(argv[n],L"--adapter-luid")&&!luid&&n+1<argc){const auto* text=argv[++n];luid=Number(text);Need(std::to_wstring(luid)==text,"canonical DLSS adapter LUID");}
+        else return 2;}return Run(luid,require_inference);
+}catch(const std::exception& error){std::fprintf(stderr,"DLSS fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}
