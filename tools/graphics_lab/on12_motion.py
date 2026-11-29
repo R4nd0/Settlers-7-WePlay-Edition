@@ -189,6 +189,7 @@ def gpu(build,package,output,runtime=None):
     if manifest['native_driver'] and report.get('native_alpha_snapshot_verified')is not True:raise RuntimeError('Native GPU alpha snapshot lifecycle was not verified.')
     if manifest['indexed'] and any(report.get(k)is not True for k in('instanced_motion_verified','instance_range_identity_verified')):raise RuntimeError('Instanced motion, exact range identity, data/step/count changes and buffer bounds were not verified.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
+    if manifest['depth_target'] and (report.get('zero_alpha_reactive_verified')is not True or report.get('zero_alpha_cases')!=40 or report.get('zero_alpha_recovered_pixels',0)<=1000):raise RuntimeError('Transparent no-op coverage and conservative visible/additive/nonfinite cases were not verified.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
                                              'motion_pixels_matched','static_jitter_excluded','invalid_previous_rejected','alpha_discard_preserved','all_alpha_functions_preserved')):
         raise RuntimeError('Incomplete previous deformation GPU result.')

@@ -62,7 +62,7 @@ struct Renderer::Impl {
     struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;
         On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;bool metadata_ready=false,alpha_history=false;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true;
-    struct Coverage {std::string key;bool water=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
+    struct Coverage {std::string key;bool water=false,zero_alpha_noop=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
     std::vector<Pair> pairs;std::unique_ptr<Resource> previous;
     On12Graphics::PackedShaderPose uploaded_pose{};bool uploaded_pose_valid=false;
@@ -161,11 +161,11 @@ struct Renderer::Impl {
         if(pair.alpha_history&&(!(pair.pixel_inputs.samplers&1u)||(pair.pixel_inputs.samplers&(1u<<15))||pair.vertex_inputs.samplers))pair.metadata_ready=false;
         pairs.push_back(std::move(pair));return &pairs.back();
     }
-    Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key){
-        for(auto& item:coverage)if(item.key==key&&item.water==original.IsWaterCompat())return &item;
+    Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key,bool zero_alpha_noop){
+        for(auto& item:coverage)if(item.key==key&&item.water==original.IsWaterCompat()&&item.zero_alpha_noop==zero_alpha_noop)return &item;
         if(coverage.size()>=256)return nullptr;On12Graphics::ReactivePixelProgram program;const auto& code=original.GetLegacyByteCode();
-        if(!On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program))return nullptr;
-        Coverage item;item.key=key;item.water=original.IsWaterCompat();item.target=program.target;const auto bytes=program.code.size()*4;
+        if(!(zero_alpha_noop?On12Graphics::BuildReactivePixelIgnoringZeroAlpha(code.m_ptr,code.m_size,program):On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program)))return nullptr;
+        Coverage item;item.key=key;item.water=original.IsWaterCompat();item.zero_alpha_noop=zero_alpha_noop;item.target=program.target;const auto bytes=program.code.size()*4;
         item.pixel=std::make_unique<PixelShader>(device,*reinterpret_cast<const byte*>(program.code.data()),bytes,HashData(program.code.data(),bytes));
         item.pixel->MotionWaterCompat(item.water);coverage.push_back(std::move(item));return &coverage.back();
     }
@@ -266,7 +266,10 @@ HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,Offset
         const auto matches=[](const auto& bytes,const std::string& key){const char hex[]="0123456789abcdef";if(key.size()!=64)return false;
             for(size_t n=0;n<bytes.size();++n)if(key[n*2]!=hex[bytes[n]>>4]||key[n*2+1]!=hex[bytes[n]&15])return false;return true;};
         if(!matches(input.vertex_key,vk)||!matches(input.pixel_key,pk))return reject(S_FALSE,46);
-        auto* coverage=state.ResolveCoverage(device,*original,pk);if(!coverage)return reject(S_FALSE,47);
+        const auto blend_state=ps.MotionBlend();
+        const bool zero_alpha_noop=!input.flags&&!original->IsWaterCompat()&&blend_state.AlphaBlendEnable
+            &&On12Graphics::ZeroAlphaRgbNoop(blend_state.SrcBlend,blend_state.DstBlend,blend_state.BlendOp);
+        auto* coverage=state.ResolveCoverage(device,*original,pk,zero_alpha_noop);if(!coverage)return reject(S_FALSE,47);
         state.reactive_output=input.output12;state.reactive_colour=input.colour12;
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=original;state.target=coverage->target;
         state.old_target=ps.GetRenderTarget(state.target);state.old_blend=ps.MotionBlend();state.vertex_offset=vertex;state.index_offset=index;

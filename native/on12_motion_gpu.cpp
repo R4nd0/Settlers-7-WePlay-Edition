@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <cmath>
 #include <algorithm>
+#include <d3dcompiler.h>
+#include <limits>
 
 using Microsoft::WRL::ComPtr;
 namespace {
@@ -311,18 +313,19 @@ int wmain(int argc,wchar_t** argv){
         &&On12Graphics::ExecutableShaderKey(original_pixel.data(),original_pixel.size()*4,reactive_pk));
     const auto raw_key=[](const std::string& text){std::array<unsigned char,32> result{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
         for(size_t n=0;n<32;++n)result[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return result;};
-    const auto reactive_vertex=raw_key(reactive_vk),reactive_pixel=raw_key(reactive_pk);
+    const auto reactive_vertex=raw_key(reactive_vk);auto reactive_pixel=raw_key(reactive_pk);
+    IDirect3DPixelShader9* reactive_shader=pixel[0].Get();DWORD reactive_background=0;
     UINT reactive_cases=0,reactive_pixels=0;UINT reactive_frame=3000;
     const auto coverage_draw=[&](UINT frame,int alpha,UINT mode,bool submit,UINT invalid=0){
         if(FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,invalid==3?reactive_other.Get():reactive_colour.Get()))
-            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(pixel[0].Get()))
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(reactive_shader))
             ||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,TRUE))||FAILED(device->SetRenderState(D3DRS_ALPHAFUNC,alpha))
             ||FAILED(device->SetRenderState(D3DRS_ALPHAREF,128))||FAILED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,mode?TRUE:FALSE))
             ||FAILED(device->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA))||FAILED(device->SetRenderState(D3DRS_DESTBLEND,mode==2?D3DBLEND_ONE:D3DBLEND_INVSRCALPHA))
             ||FAILED(device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,mode==3?TRUE:FALSE))
             ||FAILED(device->SetRenderState(D3DRS_SRCBLENDALPHA,D3DBLEND_ZERO))||FAILED(device->SetRenderState(D3DRS_DESTBLENDALPHA,D3DBLEND_ONE))
             ||FAILED(device->SetRenderState(D3DRS_BLENDOPALPHA,D3DBLENDOP_ADD))
-            ||FAILED(device->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+            ||FAILED(device->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,reactive_background,1,0))||FAILED(device->BeginScene()))return false;
         for(UINT n=0;n<2;++n){auto pk=reactive_pixel;if(invalid==1)pk[0]^=1;
             if(submit&&FAILED(native_motion.ReactiveDraw(frame+(invalid==2?1:0),3,reactive_vertex,pk,mode==0)))return false;
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
@@ -352,6 +355,29 @@ int wmain(int argc,wchar_t** argv){
     }
     REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE)));
     std::fprintf(stderr,"native reactive: cases=%u pixels=%u original colour identical; wrong shader/frame/colour resource rejected\n",reactive_cases,reactive_pixels);
+    constexpr char zero_source[]="float4 Value:register(c202);float4 Main():COLOR0{return Value;}";
+    ComPtr<ID3DBlob> zero_program,zero_error;REQUIRE(SUCCEEDED(D3DCompile(zero_source,sizeof(zero_source)-1,nullptr,nullptr,nullptr,"Main","ps_3_0",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS,0,&zero_program,&zero_error)));
+    ComPtr<IDirect3DPixelShader9> zero_shader;REQUIRE(SUCCEEDED(device->CreatePixelShader(static_cast<const DWORD*>(zero_program->GetBufferPointer()),&zero_shader)));
+    std::string zero_key;REQUIRE(On12Graphics::ExecutableShaderKey(zero_program->GetBufferPointer(),zero_program->GetBufferSize(),zero_key));
+    reactive_shader=zero_shader.Get();reactive_pixel=raw_key(zero_key);reactive_background=0x99406080;
+    std::vector<float> covered;UINT zero_cases=0,zero_pixels=0;
+    const float nan=(std::numeric_limits<float>::quiet_NaN)(),inf=(std::numeric_limits<float>::infinity)();
+    const V4 zero_values[]{{.7f,.2f,.4f,1},{.7f,.2f,.4f,0},{.7f,.2f,.4f,-0.f},{.7f,.2f,.4f,1.f/255},{.7f,.2f,.4f,.5f},
+        {.7f,.2f,.4f,-1},{.7f,.2f,.4f,nan},{.7f,.2f,.4f,inf},{nan,.2f,.4f,0},{inf,.2f,.4f,0}};
+    for(UINT mode:{1u,2u,3u,0u})for(const auto& value:zero_values){
+        ++reactive_frame;REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE))&&auto_draw(reactive_frame,3,202,auto_a,auto_a));
+        REQUIRE(SUCCEEDED(device->SetPixelShaderConstantF(202,value.data(),1)));
+        std::vector<DWORD> reference,preserved;std::vector<float> mask;
+        REQUIRE(coverage_draw(reactive_frame,D3DCMP_ALWAYS,mode,false)&&Read(device.Get(),reactive_colour.Get(),D3DFMT_A8R8G8B8,reference));
+        REQUIRE(coverage_draw(reactive_frame,D3DCMP_ALWAYS,mode,true)&&finish_auto(reactive_frame,3,true));
+        REQUIRE(Read(device.Get(),reactive_colour.Get(),D3DFMT_A8R8G8B8,preserved)&&reference==preserved&&Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,mask));
+        if(covered.empty())covered=mask;
+        const bool skip=(mode==1||mode==3)&&value[3]==0&&std::isfinite(value[0])&&std::isfinite(value[1])&&std::isfinite(value[2]);
+        for(size_t n=0;n<mask.size();++n){REQUIRE(mask[n]==(skip?0:covered[n]));if(skip&&covered[n])++zero_pixels;}
+        ++zero_cases;
+    }
+    REQUIRE(zero_cases==40&&zero_pixels>1000);std::fprintf(stderr,"zero-alpha reactive: cases=%u recovered_pixels=%u original RGBA identical; visible/additive/explicit/nonfinite remain reactive\n",zero_cases,zero_pixels);
+    reactive_shader=pixel[0].Get();reactive_pixel=raw_key(reactive_pk);reactive_background=0;
     REQUIRE(SUCCEEDED(native_motion.BindReactiveColour(reactive_other.Get())));
     REQUIRE(auto_draw(3100,3,202,auto_a,auto_a)&&coverage_draw(3100,D3DCMP_ALWAYS,1,true,3)&&finish_auto(3100,3,true));
     std::vector<float> rebound_mask;REQUIRE(Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,rebound_mask));UINT rebound_pixels=0;
@@ -652,6 +678,7 @@ int wmain(int argc,wchar_t** argv){
 #endif
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
+    std::printf("\"zero_alpha_reactive_verified\":true,\"zero_alpha_cases\":%u,\"zero_alpha_recovered_pixels\":%u,",zero_cases,zero_pixels);
 #endif
 #else
     std::printf("{");

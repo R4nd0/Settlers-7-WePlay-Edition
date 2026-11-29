@@ -44,7 +44,7 @@ try {
     $defines=@();if($NativeDriver){$defines+='/DS7_NATIVE_DRIVER_MOTION_GPU'}
     if($Indexed){$defines+='/DS7_NATIVE_DRIVER_MOTION_INDEXED'}
     if($DepthTarget){$defines+='/DS7_NATIVE_DRIVER_MOTION_DEPTH_TARGET'}
-    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict @defines on12_motion_gpu.cpp on12_motion_binding.cpp /Fe:on12_motion_gpu.exe /link bcrypt.lib user32.lib dxguid.lib uuid.lib d3d12.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict @defines on12_motion_gpu.cpp on12_motion_binding.cpp /Fe:on12_motion_gpu.exe /link bcrypt.lib user32.lib dxguid.lib uuid.lib d3d12.lib d3dcompiler.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Motion GPU fixture preparation failed.'}
     foreach($name in $names){if((Get-FileHash -LiteralPath (Join-Path $repository $name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $files[$name]){throw 'Motion source changed during compilation.'}}
     foreach($name in @('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin','combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}

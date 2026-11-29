@@ -12,7 +12,7 @@ import zipfile
 from . import recover
 
 ROOT=Path(__file__).resolve().parents[2]
-CONFIG=dict(platform='Win32',configuration='Release',sdk='10.0.26100.0',toolset='14.50.35717')
+CONFIG=dict(platform='Win32',configuration='Release',sdk='10.0.26100.0',toolset='14.50.35717',host='x64')
 REVISIONS={
     'D3D9On12':'9543ac633c8c73b31f6a630869bc769b89dbdebc',
     'D3D12TranslationLayer':'4b9c8f8a49c9b68df19be817d56f123d65704fd2',
@@ -197,7 +197,7 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
     wdk=directory/'dependencies/wdk/c/Include/10.0.26100.0'
     before=inputs(directory);project_pins={name:digest(ROOT/name) for name in project_inputs(variant)}
     if before!=expected_inputs(directory,variant):raise RuntimeError('Extracted build inputs differ from their pinned archives and exact variant.')
-    arguments=[str(cmake),'-S',str(project),'-B',str(output),'-G','Visual Studio 18 2026','-A','Win32','-T','version='+CONFIG['toolset'],
+    arguments=[str(cmake),'-S',str(project),'-B',str(output),'-G','Visual Studio 18 2026','-A','Win32','-T','version='+CONFIG['toolset']+',host='+CONFIG['host'],
         '-DCMAKE_SYSTEM_VERSION='+CONFIG['sdk'],f'-DFETCHCONTENT_SOURCE_DIR_D3D12TRANSLATIONLAYER={(directory/"sources/D3D12TranslationLayer").as_posix()}',
         f'-DFETCHCONTENT_SOURCE_DIR_DIRECTX-HEADERS={(directory/"sources/DirectX-Headers").as_posix()}',
         f'-DCMAKE_CXX_FLAGS=/EHsc /I"{wdk.as_posix()}/um" /I"{wdk.as_posix()}/shared" /I"{include.as_posix()}"',

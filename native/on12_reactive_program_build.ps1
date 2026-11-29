@@ -30,6 +30,12 @@ try {
         $result=& .\on12_reactive_program_fixture.exe $original.FullName $expected
         if($LASTEXITCODE){throw "Reactive shader fixture failed for $($original.Name)."}
         $rows+=@{key=$original.Name.Replace('.original.private.bin','');result=($result | ConvertFrom-Json);original_sha256=(Get-FileHash -LiteralPath $original.FullName -Algorithm SHA256).Hash.ToLowerInvariant();coverage_sha256=(Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash.ToLowerInvariant()}
+        $zeroExpected=$original.FullName.Replace('.original.private.bin','.zero-alpha.private.bin')
+        if(Test-Path -LiteralPath $zeroExpected){
+            $zeroResult=& .\on12_reactive_program_fixture.exe $original.FullName $zeroExpected zero-alpha
+            if($LASTEXITCODE){throw "Zero-alpha reactive shader fixture failed for $($original.Name)."}
+            $rows+=@{key=$original.Name.Replace('.original.private.bin','')+'-zero-alpha';result=($zeroResult | ConvertFrom-Json);original_sha256=(Get-FileHash -LiteralPath $original.FullName -Algorithm SHA256).Hash.ToLowerInvariant();coverage_sha256=(Get-FileHash -LiteralPath $zeroExpected -Algorithm SHA256).Hash.ToLowerInvariant()}
+        }
     }
     $sourcesResult=$null
     if($SourcesFile){
