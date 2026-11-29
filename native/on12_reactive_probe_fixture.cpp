@@ -7,7 +7,7 @@ namespace {unsigned checks=0;bool Check(bool value,UINT line){++checks;if(!value
 }
 int main(){using On12Graphics::ReactiveProbe;ReactiveProbe probe;REQUIRE(probe.Arm(1,2));
     ReactiveProbe::Entry entry;entry.vertex=std::string(64,'a');entry.pixel=std::string(64,'b');entry.state[0]=1;entry.state[8]=1;
-    entry.state[18]=1;entry.state[19]=D3DRTYPE_TEXTURE;entry.state[20]=64;entry.state[21]=64;entry.state[22]=D3DFMT_L8;entry.state[23]=D3DUSAGE_RENDERTARGET;entry.state[25]=1;
+    entry.textures[7]={1,D3DRTYPE_TEXTURE,64,64,1,D3DFMT_L8,D3DUSAGE_RENDERTARGET,D3DPOOL_DEFAULT,1};
     unsigned reads=0;auto read=[&](ReactiveProbe::Entry& value){++reads;value=entry;return true;};
     probe.Observe(read);REQUIRE(reads==0);probe.Begin(10);probe.Observe(read);probe.Observe(read);
     std::thread foreign([&]{probe.Observe(read);});foreign.join();REQUIRE(reads==2&&!probe.End());
@@ -26,5 +26,16 @@ int main(){using On12Graphics::ReactiveProbe;ReactiveProbe probe;REQUIRE(probe.A
     REQUIRE(probe.Arm(4,2));probe.Begin(14);reads=0;
     for(UINT n=0;n<32769;++n)probe.Observe(read);
     std::ostringstream draw_bound;probe.Json(draw_bound);REQUIRE(reads==32768&&draw_bound.str().find("\"dropped\":1")!=std::string::npos);probe.Stop();
+    REQUIRE(probe.Arm(5,2));probe.Begin(15);
+    entry.textures[0]={1,D3DRTYPE_TEXTURE,256,128,1,D3DFMT_A8R8G8B8,D3DUSAGE_RENDERTARGET,D3DPOOL_DEFAULT,1};
+    entry.textures[2]={1,D3DRTYPE_VOLUMETEXTURE,64,32,16,D3DFMT_L8,0,D3DPOOL_MANAGED,1};
+    probe.Observe(read);probe.Observe(read);entry.textures[0][6]=0;probe.Observe(read);
+    entry.textures[2][4]=32;probe.Observe(read);entry.textures[15]={1,D3DRTYPE_CUBETEXTURE,16,16,1,D3DFMT_A8R8G8B8,0,D3DPOOL_MANAGED,1};probe.Observe(read);
+    REQUIRE(!probe.End());probe.Begin(16);entry.textures[15]={};probe.Observe(read);REQUIRE(probe.End());
+    std::ostringstream textures;probe.Json(textures);const auto captured=textures.str();
+    REQUIRE(captured.find("\"count\":2")!=std::string::npos&&captured.find("\"count\":1")!=std::string::npos);
+    REQUIRE(captured.find("\"slot\":0,\"bound\":1,\"type\":3,\"width\":256,\"height\":128,\"depth\":1,\"format\":21,\"usage\":1")!=std::string::npos);
+    REQUIRE(captured.find("\"slot\":2,\"bound\":1,\"type\":4,\"width\":64,\"height\":32,\"depth\":16")!=std::string::npos&&captured.find("\"depth\":32")!=std::string::npos);
+    REQUIRE(captured.find("\"slot\":15,\"bound\":1,\"type\":5")!=std::string::npos&&captured.find("\"slot\":15,\"bound\":0")!=std::string::npos);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"rendering_changed\":false,\"reactive_qualified\":false}\n",checks);return 0;
 }

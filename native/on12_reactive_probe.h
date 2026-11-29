@@ -14,7 +14,9 @@ public:
         std::string vertex,pixel;
         // Target identity, dimensions/format, viewport, geometry/projection,
         // then alpha/blend/color/depth states in the order emitted by Json.
-        std::array<DWORD,26> state{};
+        std::array<DWORD,18> state{};
+        // bound, type, width, height, depth, format, usage, pool, levels.
+        std::array<std::array<DWORD,9>,16> textures{};
         std::uint64_t count=0,first_frame=0,last_frame=0,first_draw=0,last_draw=0;
     };
     ReactiveProbe():owner_(GetCurrentThreadId()){}
@@ -33,7 +35,7 @@ public:
     template<class Read> void Observe(Read read){
         if(!Own()||!Active()||!in_frame_)return;++draws_;if(++frame_draws_>32768){++dropped_;return;}
         try{Entry entry;if(!read(entry)||!Key(entry.vertex)||!Key(entry.pixel)){++failures_;return;}
-            for(auto& row:rows_)if(row.vertex==entry.vertex&&row.pixel==entry.pixel&&row.state==entry.state){++row.count;row.last_frame=frame_;row.last_draw=draws_;return;}
+            for(auto& row:rows_)if(row.vertex==entry.vertex&&row.pixel==entry.pixel&&row.state==entry.state&&row.textures==entry.textures){++row.count;row.last_frame=frame_;row.last_draw=draws_;return;}
             if(rows_.size()>=1024){++dropped_;return;}entry.count=1;entry.first_frame=entry.last_frame=frame_;entry.first_draw=entry.last_draw=draws_;rows_.push_back(std::move(entry));
         }catch(...){++failures_;}
     }
@@ -50,15 +52,16 @@ public:
             entry.state={id,desc.Width,desc.Height,static_cast<DWORD>(desc.Format),viewport.Width,viewport.Height,geometry?1u:0u,projection,0,0,0,0,0,0,0,0,viewport.X,viewport.Y};
             const D3DRENDERSTATETYPE states[]{D3DRS_ALPHABLENDENABLE,D3DRS_SRCBLEND,D3DRS_DESTBLEND,D3DRS_BLENDOP,D3DRS_COLORWRITEENABLE,D3DRS_ZWRITEENABLE,D3DRS_ALPHATESTENABLE,D3DRS_ALPHAFUNC};
             for(UINT n=0;n<8;++n)if(FAILED(logical->GetRenderState(states[n],&entry.state[8+n])))return false;
-            Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> texture;if(FAILED(physical->GetTexture(7,&texture)))return false;
-            if(texture){entry.state[18]=1;entry.state[19]=texture->GetType();entry.state[25]=texture->GetLevelCount();D3DSURFACE_DESC description{};
+            for(UINT slot=0;slot<entry.textures.size();++slot){auto& info=entry.textures[slot];
+            Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> texture;if(FAILED(physical->GetTexture(slot,&texture)))return false;
+            if(texture){info[0]=1;info[1]=texture->GetType();info[4]=1;info[8]=texture->GetLevelCount();D3DSURFACE_DESC description{};
                 if(texture->GetType()==D3DRTYPE_TEXTURE){Microsoft::WRL::ComPtr<IDirect3DTexture9> value;if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&description)))return false;}
                 else if(texture->GetType()==D3DRTYPE_CUBETEXTURE){Microsoft::WRL::ComPtr<IDirect3DCubeTexture9> value;if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&description)))return false;}
                 else if(texture->GetType()==D3DRTYPE_VOLUMETEXTURE){Microsoft::WRL::ComPtr<IDirect3DVolumeTexture9> value;D3DVOLUME_DESC volume{};
                     if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&volume)))return false;
-                    description.Width=volume.Width;description.Height=volume.Height;description.Format=volume.Format;description.Usage=volume.Usage;description.Pool=volume.Pool;}
+                    description.Width=volume.Width;description.Height=volume.Height;description.Format=volume.Format;description.Usage=volume.Usage;description.Pool=volume.Pool;info[4]=volume.Depth;}
                 else return false;
-                entry.state[20]=description.Width;entry.state[21]=description.Height;entry.state[22]=description.Format;entry.state[23]=description.Usage;entry.state[24]=description.Pool;}
+                info[2]=description.Width;info[3]=description.Height;info[5]=description.Format;info[6]=description.Usage;info[7]=description.Pool;}}
             return true;
         });
     }
@@ -67,11 +70,16 @@ public:
     void Json(std::ostream& out)const{
         out<<"{\"format\":\"s7-on12-reactive-inputs-v1\",\"sequence\":"<<sequence_<<",\"requested\":"<<requested_<<",\"captured\":"<<captured_
             <<",\"draws\":"<<draws_<<",\"failures\":"<<failures_<<",\"dropped\":"<<dropped_<<",\"rendering_changed\":false,\"reactive_qualified\":false,\"rows\":[";
-        const char* names[]{"target","width","height","format","viewport_width","viewport_height","geometry","projection","blend","src","dst","op","write","zwrite","alpha_test","alpha_func","viewport_x","viewport_y",
-            "texture7_bound","texture7_type","texture7_width","texture7_height","texture7_format","texture7_usage","texture7_pool","texture7_levels"};
+        const char* names[]{"target","width","height","format","viewport_width","viewport_height","geometry","projection","blend","src","dst","op","write","zwrite","alpha_test","alpha_func","viewport_x","viewport_y"};
+        const char* legacy[]{"texture7_bound","texture7_type","texture7_width","texture7_height","texture7_format","texture7_usage","texture7_pool","texture7_levels"};
+        const UINT legacy_indices[]{0,1,2,3,5,6,7,8};
+        const char* texture_names[]{"bound","type","width","height","depth","format","usage","pool","levels"};
         bool comma=false;for(const auto& row:rows_){if(comma)out<<',';comma=true;out<<"{\"vertex\":\""<<row.vertex<<"\",\"pixel\":\""<<row.pixel<<"\",\"count\":"<<row.count
                 <<",\"first_frame\":"<<row.first_frame<<",\"last_frame\":"<<row.last_frame<<",\"first_draw\":"<<row.first_draw<<",\"last_draw\":"<<row.last_draw;
-            for(UINT n=0;n<row.state.size();++n)out<<",\""<<names[n]<<"\":"<<row.state[n];out<<'}';}out<<"]}";
+            for(UINT n=0;n<row.state.size();++n)out<<",\""<<names[n]<<"\":"<<row.state[n];
+            for(UINT n=0;n<8;++n)out<<",\""<<legacy[n]<<"\":"<<row.textures[7][legacy_indices[n]];
+            out<<",\"textures\":[";for(UINT slot=0;slot<row.textures.size();++slot){if(slot)out<<',';out<<"{\"slot\":"<<slot;
+                for(UINT n=0;n<row.textures[slot].size();++n)out<<",\""<<texture_names[n]<<"\":"<<row.textures[slot][n];out<<'}';}out<<"]}";}out<<"]}";
     }
 private:
     struct Shader {Microsoft::WRL::ComPtr<IUnknown> object;bool vertex=false;std::string key;};

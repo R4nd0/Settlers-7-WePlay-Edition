@@ -171,6 +171,7 @@ def gpu(build,package,output,runtime=None):
     report=json.loads(result['stdout'])
     if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication','pose_upload_reuse_verified','streamed_pose_updates_verified','unsupported_reasons_verified','legacy_motion_packet_verified')):raise RuntimeError('Native driver motion, rejection attribution and ordered object/placement history were not executed.')
     if manifest['native_driver'] and report.get('sampled_autogen_history_verified')is not True:raise RuntimeError('Sampled autogen history and texture mutation guards were not verified.')
+    if manifest['native_driver'] and report.get('rendered_texture_history_verified')is not True:raise RuntimeError('Rendered texture writes, reuse and external-exposure rejection were not verified.')
     if manifest['indexed'] and any(report.get(k)is not True for k in('instanced_motion_verified','instance_range_identity_verified')):raise RuntimeError('Instanced motion, exact range identity, data/step/count changes and buffer bounds were not verified.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',

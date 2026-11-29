@@ -476,8 +476,8 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(SUCCEEDED(device->SetStreamSourceFreq(0,1))&&SUCCEEDED(device->SetStreamSourceFreq(1,1))&&SUCCEEDED(device->SetStreamSource(1,nullptr,0,0)));
 #endif
     // Autogen textures have a native RTV solely for generating hidden mips.
-    // Track their sampled content, while actual application render targets
-    // remain unsupported. Verify current clipping/color independently as well.
+    // Track their sampled content and explicitly version writes to rendered
+    // atlases. Verify current clipping/color independently as well.
     REQUIRE(SUCCEEDED(native_motion.Shutdown())&&SUCCEEDED(device->SetVertexDeclaration(layout.Get()))
         &&SUCCEEDED(device->SetStreamSource(0,native_vertices.Get(),0,sizeof(Vertex))));
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
@@ -530,12 +530,31 @@ int wmain(int argc,wchar_t** argv){
     noise->GenerateMipSubLevels();REQUIRE(sampled_draw(false)&&sampled_draw(true));
     REQUIRE(SUCCEEDED(device->SetSamplerState(7,D3DSAMP_SRGBTEXTURE,TRUE))&&sampled_draw(false)&&sampled_draw(true));
     REQUIRE(SUCCEEDED(device->SetSamplerState(7,D3DSAMP_MINFILTER,D3DTEXF_LINEAR))&&sampled_draw(false)&&sampled_draw(true));
-    REQUIRE(SUCCEEDED(device->SetTexture(7,rendered_noise.Get()))&&sampled_draw(false,true)&&sampled_draw(false,true));
-    REQUIRE(SUCCEEDED(device->SetTexture(7,rendered_autogen.Get()))&&sampled_draw(false,true)&&sampled_draw(false,true));
+    REQUIRE(SUCCEEDED(device->SetSamplerState(7,D3DSAMP_SRGBTEXTURE,FALSE)));
+    for(auto* atlas:{rendered_noise.Get(),rendered_autogen.Get()}){
+        REQUIRE(SUCCEEDED(device->SetTexture(7,atlas))&&sampled_draw(false)&&sampled_draw(true));
+        ComPtr<IDirect3DSurface9> surface;REQUIRE(SUCCEEDED(atlas->GetSurfaceLevel(0,&surface)));
+        REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr))&&SUCCEEDED(device->ColorFill(surface.Get(),nullptr,0xffdfdfdf))
+            &&SUCCEEDED(device->SetTexture(7,atlas))&&sampled_draw(false)&&sampled_draw(true));
+        REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr))&&draw(0,0,surface.Get())
+            &&SUCCEEDED(device->SetTexture(7,atlas))&&sampled_draw(false)&&sampled_draw(true));
+    }
+    // Copies must invalidate the destination independently of draw/clear.
+    ComPtr<IDirect3DSurface9> atlas_source,atlas_destination;
+    REQUIRE(SUCCEEDED(rendered_noise->GetSurfaceLevel(0,&atlas_source))&&SUCCEEDED(rendered_autogen->GetSurfaceLevel(0,&atlas_destination)));
+    REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr))&&SUCCEEDED(device->StretchRect(atlas_source.Get(),nullptr,atlas_destination.Get(),nullptr,D3DTEXF_NONE))
+        &&SUCCEEDED(device->SetTexture(7,rendered_autogen.Get()))&&sampled_draw(false)&&sampled_draw(true));
+    // Returning an externally exposed atlas does not restore content proof.
+    ComPtr<ID3D12Device> exposed_device;ComPtr<ID3D12CommandQueue> exposed_queue;ComPtr<ID3D12Resource> exposed_resource;D3D12_COMMAND_QUEUE_DESC queue_description{};
+    REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr))&&SUCCEEDED(bridge->GetD3D12Device(IID_PPV_ARGS(&exposed_device)))
+        &&SUCCEEDED(exposed_device->CreateCommandQueue(&queue_description,IID_PPV_ARGS(&exposed_queue)))
+        &&SUCCEEDED(bridge->UnwrapUnderlyingResource(rendered_autogen.Get(),exposed_queue.Get(),IID_PPV_ARGS(&exposed_resource)))
+        &&SUCCEEDED(bridge->ReturnUnderlyingResource(rendered_autogen.Get(),0,nullptr,nullptr))
+        &&SUCCEEDED(device->SetTexture(7,rendered_autogen.Get()))&&sampled_draw(false,true)&&sampled_draw(false,true));
     REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr))&&sampled_draw(false,true));
     REQUIRE(SUCCEEDED(device->SetTexture(7,noise.Get()))&&sampled_draw(false)&&sampled_draw(true));
     REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr)));
-    std::fprintf(stderr,"sampled autogen history: original clipping/color exact; texture writes/mip generation/sRGB/filter reset; true RT/RT-autogen/null rejected\n");
+    std::fprintf(stderr,"sampled texture history: original clipping/color exact; CPU writes/mips/sRGB/filter and rendered atlas clear/draw/copy reset; exposed atlas/null rejected\n");
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
@@ -547,6 +566,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"unsupported_reasons_verified\":true,");
     std::printf("\"legacy_motion_packet_verified\":true,");
     std::printf("\"sampled_autogen_history_verified\":true,");
+    std::printf("\"rendered_texture_history_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
     std::printf("\"instanced_motion_verified\":true,");
     std::printf("\"instance_range_identity_verified\":true,");

@@ -290,6 +290,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);
         for(UINT sampler=0;sampler<16;++sampler)if(pixel_inputs.samplers&(1u<<sampler)){
             auto* texture=ps.GetSRV(sampler);On12NativeMailbox::BufferStamp stamp;if(texture)stamp=texture->MotionTextureStamp();
+            if(texture)for(UINT target=0;target<ps.GetNumBoundRenderTargets();++target)if(ps.GetRenderTarget(target).m_pResource==texture)stamp.unsupported=1;
             if(stamp.unsupported||!stamp.lifetime||!stamp.version){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelTextures);}
             Bytes(material,sampler);Bytes(material,stamp);Bytes(material,ps.GetSamplerID(sampler));
             const DWORD srgb=ps.MotionSRGB(sampler)?1u:0u;Bytes(material,srgb);
