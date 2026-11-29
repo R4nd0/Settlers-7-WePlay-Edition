@@ -20,6 +20,7 @@ int wmain(int argc,wchar_t** argv){
     On12Graphics::MotionShaderAssets assets;REQUIRE(assets.Load(data.data(),data.size())&&assets.Size()==expected_count);
     const auto identity=assets.Fingerprint();REQUIRE(identity.size()==64);
     const auto* found=assets.Find(vs,ps,native);REQUIRE(found&&found->target==1&&found->previous_sampler==3&&found->raster!=found->confidence);
+    const bool alpha_enabled=found->alpha_history;
     if(expected_count==1){On12Graphics::PoseBindings pixel_bindings;REQUIRE(pixel_bindings.Load(found->pixel.data(),found->pixel.size()*4));
         On12Graphics::PoseBindings bindings;REQUIRE(bindings.Load(found->vertex.data(),found->vertex.size()*4)&&bindings.floats[12]&&bindings.floats[68]&&bindings.floats[80]);
         On12Graphics::ShaderPose logical,physical;logical.floats[12*4+3]=1;physical=logical;
@@ -33,6 +34,10 @@ int wmain(int argc,wchar_t** argv){
     auto corrupt=data;corrupt.back()^=1;REQUIRE(!assets.Load(corrupt.data(),corrupt.size())&&assets.Size()==0&&assets.Fingerprint().empty());
     corrupt=data;Set(corrupt,52+72,0);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     corrupt=data;Set(corrupt,52+64,0xffffffff);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
+    corrupt=data;Set(corrupt,8,2);Set(corrupt,52+92,0);REQUIRE(Sign(corrupt)&&assets.Load(corrupt.data(),corrupt.size())&&!assets.Find(vs,ps,native)->alpha_history);
+    Set(corrupt,52+92,1);Set(corrupt,8,1);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
+    Set(corrupt,8,2);Set(corrupt,52+92,2);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
+    if(!alpha_enabled){corrupt=data;Set(corrupt,8,2);Set(corrupt,52+92,1);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));}
     corrupt=data;Set(corrupt,52+96,0xffff0300);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     corrupt=data;corrupt.insert(corrupt.end(),data.begin()+52,data.end());Set(corrupt,12,2);Set(corrupt,16,static_cast<DWORD>(corrupt.size()-52));
     REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));

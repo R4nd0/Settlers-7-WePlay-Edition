@@ -2,11 +2,23 @@
 import hashlib
 import struct
 import unittest
+from dataclasses import replace
 from . import on12_motion_assets as assets
 from . import on12_motion
 
 
 class Tests(unittest.TestCase):
+    def test_optional_alpha_policy_requires_version_two_and_keeps_v1_reserved_zero(self):
+        payload=on12_motion.authored_programs();row=assets.inspect(payload['motion-assets.bin'])[0]
+        pair=assets.Pair(payload['current.vs.bin'],payload['color.ps.bin'],row['vertex'],row['pixel'],row['target'],row['raster'],row['confidence'])
+        original=assets.assemble([pair]);self.assertEqual(assets.HEADER.unpack_from(original)[1],1)
+        enabled=assets.assemble([replace(pair,alpha_history=True)]);self.assertEqual(assets.HEADER.unpack_from(enabled)[1],2)
+        self.assertTrue(assets.inspect(enabled)[0]['alpha_history']);self.assertFalse(assets.inspect(original)[0]['alpha_history'])
+        for version,policy in ((1,1),(2,2),(3,0)):
+            changed=bytearray(enabled);struct.pack_into('<I',changed,8,version);struct.pack_into('<I',changed,assets.HEADER.size+92,policy)
+            changed[20:52]=hashlib.sha256(changed[52:]).digest()
+            with self.assertRaises(ValueError):assets.inspect(changed)
+
     def test_native_keys_ignore_comments_but_preserve_every_executable_word(self):
         payload=on12_motion.authored_programs();code=payload['current.vs.bin'];canonical=assets.executable(code)
         comment=struct.pack('<2I',0x0001fffe,0xdeadbeef)

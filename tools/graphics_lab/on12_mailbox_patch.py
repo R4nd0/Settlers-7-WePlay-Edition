@@ -255,6 +255,8 @@ ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/o
 ADDED['include/on12_reactive_program.h']='native/on12_reactive_program.h'
 ADDED['include/on12_placement_bindings.h']='native/on12_placement_bindings.h'
 ADDED['include/on12_instance_contents.h']='native/on12_instance_contents.h'
+ADDED['include/on12_alpha_history_state.h']='native/on12_alpha_history_state.h'
+ADDED['include/on12_alpha_history_policy.h']='native/on12_alpha_history_policy.h'
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 

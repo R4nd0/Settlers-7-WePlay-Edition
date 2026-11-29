@@ -9,6 +9,8 @@ $names=@('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_
 $names+=@('native/on12_motion_binding.h','native/on12_motion_binding.cpp','native/on12_motion_binding_fixture.cpp')
 $names+=@('native/on12_native_motion_client.h','native/on12_native_motion_packet.h','native/on12_native_mailbox.h','native/on12_native_mailbox_link.h')
 $names+='native/on12_pose_bindings.h'
+$names+='tools/graphics_lab/on12_alpha_history_program.py'
+$names+='native/on12_alpha_history_policy.h'
 $files=@{}
 foreach($name in $names){$files[$name]=(Get-FileHash -LiteralPath (Join-Path $repository $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 $arguments=@('--prepare',$output);if($Packed){$arguments+='--packed'}
@@ -32,6 +34,8 @@ try {
     $nativeResult=& .\on12_motion_assets_fixture.exe motion-native-assets.bin current.vs.bin color.ps.bin 1 native
     if($LASTEXITCODE){throw 'Native executable shader-key fixture failed.'}
     $nativeResult | Set-Content -LiteralPath 'motion-native-assets-cpu.private.json' -Encoding utf8
+    & .\on12_motion_assets_fixture.exe alpha-native-assets.bin current.vs.bin alpha-color.ps.bin 1 native
+    if($LASTEXITCODE){throw 'Alpha-history policy CPU fixture failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict on12_motion_binding.cpp on12_motion_binding_fixture.cpp /Fe:on12_motion_binding_fixture.exe /link bcrypt.lib dxguid.lib uuid.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Motion shader binding fixture compile failed.'}
     $binding=& .\on12_motion_binding_fixture.exe motion-assets.bin current.vs.bin color.ps.bin
@@ -47,6 +51,7 @@ try {
     $files['on12_motion_binding_fixture.exe']=(Get-FileHash -LiteralPath 'on12_motion_binding_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     foreach($name in @('instancing.vs.bin','instancing-reference.vs.bin','instancing-color.ps.bin','instancing-motion-reference.ps.bin','instancing-native-assets.bin')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     foreach($name in @('sampled-color.ps.bin','sampled-native-assets.bin')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
+    foreach($name in @('alpha-color.ps.bin','alpha-native-assets.bin','alpha-motion-reference.ps.bin','alpha-restore.ps.bin')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     $manifest=@{format='s7-on12-motion-build-v1';build_sha256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();files=$files;gpu_executed=$false;packed=[bool]$Packed;native_driver=[bool]$NativeDriver;indexed=[bool]$Indexed;depth_target=[bool]$DepthTarget}
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-motion-build.json' -Encoding utf8
     Write-Output 'Authored motion GPU fixture prepared without creating a GPU device.'

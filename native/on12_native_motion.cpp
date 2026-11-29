@@ -4,6 +4,7 @@
 #include "on12_pose_bindings.h"
 #include "on12_reactive_program.h"
 #include "on12_placement_bindings.h"
+#include "on12_alpha_history_state.h"
 #include <map>
 #include <mutex>
 
@@ -59,7 +60,7 @@ struct Renderer::Impl {
     // Retain exclusive ownership through the original draw and restoration.
     std::recursive_mutex mutex;std::unique_lock<std::recursive_mutex> draw_lock;
     struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;
-        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;bool metadata_ready=false;};
+        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;bool metadata_ready=false,alpha_history=false;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true;
     struct Coverage {std::string key;bool water=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
@@ -67,6 +68,7 @@ struct Renderer::Impl {
     On12Graphics::PackedShaderPose uploaded_pose{};bool uploaded_pose_valid=false;
     std::shared_ptr<Work> work;VertexShader* old_vertex=nullptr;PixelShader* old_pixel=nullptr;
     BoundRenderTarget old_target;Resource* old_texture=nullptr;SamplerStateID old_sampler;BlendStateID old_blend;bool old_srgb=false;
+    Resource* old_alpha_texture=nullptr;SamplerStateID old_alpha_sampler;bool old_alpha_srgb=false,alpha_bound=false;
     On12Graphics::ShaderPose old_vs,old_ps;UINT sampler=0,target=0;
     OffsetArg vertex_offset=OffsetArg::AsOffsetInVertices(0),index_offset=OffsetArg::AsOffsetInIndices(0);
     On12Graphics::PoseHistory history{8192};HistoryStatistics history_stats;
@@ -79,6 +81,41 @@ struct Renderer::Impl {
     std::uint64_t reactive_output=0,reactive_colour=0;
     DWORD frame_width=0,frame_height=0;
     UINT history_trace=0;
+    struct AlphaAtlas {std::array<std::unique_ptr<Resource>,2> images;On12Graphics::AlphaHistoryState state;
+        UINT64 bytes=0,last_frame=0,last_epoch=0;D3D12_RESOURCE_DESC description{};};
+    std::map<UINT64,AlphaAtlas> alpha_atlases;UINT64 alpha_bytes=0;
+    struct AlphaRead {Resource* image=nullptr;bool normalized=false,ready=false;};
+    AlphaRead AlphaSnapshot(Device& device,Resource& source,UINT64 frame_number,UINT64 frame_epoch,UINT64 version){
+        AlphaRead fallback{&source,false,true};auto* underlying=source.GetUnderlyingResource();
+        auto* native=underlying?underlying->GetUnderlyingResource():nullptr;if(!native||source.GetD3DFormat()!=D3DFMT_A8R8G8B8)return fallback;
+        const auto desc=native->GetDesc();if(desc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||desc.DepthOrArraySize!=1||desc.SampleDesc.Count!=1
+            ||!desc.MipLevels||desc.MipLevels>15||!(desc.Flags&D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))return fallback;
+        constexpr UINT64 budget=64ull*1024*1024;if(desc.Width>16384||desc.Height>16384)return fallback;
+        auto allocation_desc=desc;allocation_desc.Flags=D3D12_RESOURCE_FLAG_NONE;allocation_desc.Alignment=0;allocation_desc.Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        const auto allocation=device.GetDevice().GetResourceAllocationInfo(0,1,&allocation_desc);
+        if(!allocation.SizeInBytes||allocation.SizeInBytes>budget/2)return fallback;const UINT64 bytes=allocation.SizeInBytes*2;
+        const auto id=source.ID();auto found=alpha_atlases.find(id);
+        try{
+            if(found==alpha_atlases.end()){
+                while(alpha_atlases.size()>=8||alpha_bytes>budget-bytes){auto oldest=alpha_atlases.end();
+                    for(auto it=alpha_atlases.begin();it!=alpha_atlases.end();++it)if((it->second.last_frame!=frame_number||it->second.last_epoch!=frame_epoch)
+                        &&(oldest==alpha_atlases.end()||it->second.last_frame<oldest->second.last_frame))oldest=it;
+                    if(oldest==alpha_atlases.end())return fallback;alpha_bytes-=oldest->second.bytes;alpha_atlases.erase(oldest);}
+                AlphaAtlas atlas;atlas.bytes=bytes;atlas.description=desc;D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.NotLockable=1;
+                for(auto& image:atlas.images){image=std::make_unique<Resource>(nullptr,&device);
+                    if(FAILED(image->Init(static_cast<UINT>(desc.Width),desc.Height,D3DFMT_A8R8G8B8,flags,desc.MipLevels)))return fallback;
+                    const auto& copy=image->GetDesc();if(copy.Width!=desc.Width||copy.Height!=desc.Height||copy.MipLevels!=desc.MipLevels||copy.Format!=desc.Format)return fallback;}
+                found=alpha_atlases.emplace(id,std::move(atlas)).first;alpha_bytes+=bytes;
+            }
+            auto& atlas=found->second;const auto& shape=atlas.description;
+            if(shape.Width!=desc.Width||shape.Height!=desc.Height||shape.MipLevels!=desc.MipLevels||shape.Format!=desc.Format)return fallback;
+            const auto read=atlas.state.Observe(frame_number,frame_epoch,id,version);atlas.last_frame=frame_number;atlas.last_epoch=frame_epoch;
+            if(read.copy){device.GetContext().ResourceCopy(atlas.images[read.current_slot]->GetUnderlyingResource(),underlying);
+                if(!atlas.state.CopyRecorded(frame_number,frame_epoch,id,version))return fallback;}
+            return {read.previous?atlas.images[read.previous_slot].get():&source,true,read.previous};
+        }catch(...){if(found!=alpha_atlases.end())found->second.state.Reset();
+            if(FAILED(device.GetDevice().GetDeviceRemovedReason()))throw;return fallback;}
+    }
     void Unsupported(DWORD reasons,const On12NativeMailbox::Message& marker,const On12NativeMailbox::Geometry& geometry,
         On12Graphics::PoseStatus status,const std::string& vertex={},const std::string& pixel={},DWORD vertex_samplers=0,DWORD pixel_samplers=0)noexcept {
         if(!reasons)reasons=ReasonBit(UnsupportedReason::HistoryRejected);
@@ -116,10 +153,12 @@ struct Renderer::Impl {
         pair.vertex=std::make_unique<VertexShader>(device,*reinterpret_cast<const byte*>(asset.vertex.data()),vb,HashData(asset.vertex.data(),vb));
         pair.pixel=std::make_unique<PixelShader>(device,*reinterpret_cast<const byte*>(asset.pixel.data()),pb,HashData(asset.pixel.data(),pb));
         pair.target=asset.target;pair.raster=asset.raster;pair.confidence=asset.confidence;pair.sampler=VERTEX_SAMPLER0+asset.previous_sampler;
+        pair.alpha_history=asset.alpha_history;
         if(original_vertex&&original_pixel){const auto& original_vs=original_vertex->GetLegacyByteCode();const auto& original_ps=original_pixel->GetLegacyByteCode();
             pair.metadata_ready=pair.globals.Load(asset.vertex.data(),vb)&&pair.pixel_globals.Load(asset.pixel.data(),pb)
                 &&pair.vertex_inputs.Load(original_vs.m_ptr,original_vs.m_size,false)&&pair.pixel_inputs.Load(original_ps.m_ptr,original_ps.m_size,false);
             pair.placement.Load(asset.vertex.data(),vb);}
+        if(pair.alpha_history&&(!(pair.pixel_inputs.samplers&1u)||(pair.pixel_inputs.samplers&(1u<<15))||pair.vertex_inputs.samplers))pair.metadata_ready=false;
         pairs.push_back(std::move(pair));return &pairs.back();
     }
     Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key){
@@ -162,13 +201,17 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=ps.GetCurrentD3D9PixelShader();
         state.target=pair->target;state.sampler=pair->sampler;state.old_target=ps.GetRenderTarget(pair->target);
         state.old_texture=ps.GetSRV(pair->sampler);state.old_sampler=ps.GetSamplerID(pair->sampler);state.old_srgb=ps.MotionSRGB(pair->sampler);state.old_blend=ps.MotionBlend();
+        state.alpha_bound=pair->alpha_history;
+        if(state.alpha_bound){state.old_alpha_texture=ps.GetSRV(15);state.old_alpha_sampler=ps.GetSamplerID(15);state.old_alpha_srgb=ps.MotionSRGB(15);}
         state.vertex_offset=vertex;state.index_offset=index;state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=true;
         vs.SetVertexShader(pair->vertex.get());ps.SetPixelShader(pair->pixel.get());ps.SetRenderTarget(pair->target,BoundRenderTarget(output,0));
         auto blend=state.old_blend;blend.ColorWriteMasks[pair->target]=0xf;ps.MotionBlend(blend);
         auto hr=ps.SetSRV(device,state.previous.get(),pair->sampler);if(FAILED(hr)){End(device);return reject(hr);}
         SamplerStateID sampler;sampler.MinFilter=sampler.MagFilter=D3DTEXF_POINT;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3DTADDRESS_CLAMP;sampler.MaxAnisotropy=1;
         ps.MotionSampler(pair->sampler,sampler);ps.SetSRGBTexture(pair->sampler,false);
-        const float raster[]{packet.width*.5f,-static_cast<float>(packet.height)*.5f,packet.jitter_x,packet.jitter_y},confidence[]{packet.confidence,0,0,0};
+        if(state.alpha_bound){auto* image=static_cast<Resource*>(work->alpha_previous);if(!image)image=ps.GetSRV(0);
+            hr=ps.SetSRV(device,image,15);if(FAILED(hr)){End(device);return reject(hr);}ps.MotionSampler(15,ps.GetSamplerID(0));ps.SetSRGBTexture(15,ps.MotionSRGB(0));}
+        const float raster[]{packet.width*.5f,-static_cast<float>(packet.height)*.5f,packet.jitter_x,packet.jitter_y},confidence[]{packet.confidence,state.alpha_bound&&work->alpha_material?1.f:0.f,0,0};
         auto& constants=device.GetConstantsManager().GetPixelShaderConstants().GetConstantBufferData(ShaderConv::CB_FLOAT);
         constants.SetData(raster,pair->raster,1);constants.SetData(confidence,pair->confidence,1);
         {Elapsed elapsed(state.history_stats.resolve_ticks);hr=device.ResolveDeferredState(vertex,index);}if(FAILED(hr)){End(device);return reject(hr);}
@@ -185,10 +228,11 @@ HRESULT Renderer::End(Device& device)noexcept {
         pipeline.GetVertexStage().SetVertexShader(state.old_vertex);ps.SetPixelShader(state.old_pixel);ps.SetRenderTarget(state.target,state.old_target);
         hr=S_OK;ps.MotionBlend(state.old_blend);
         if(state.restore_pose){hr=ps.SetSRV(device,state.old_texture,state.sampler);ps.MotionSampler(state.sampler,state.old_sampler);ps.SetSRGBTexture(state.sampler,state.old_srgb);
+            if(state.alpha_bound){const auto alpha_hr=ps.SetSRV(device,state.old_alpha_texture,15);if(SUCCEEDED(hr))hr=alpha_hr;ps.MotionSampler(15,state.old_alpha_sampler);ps.SetSRGBTexture(15,state.old_alpha_srgb);}
             WritePose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs);WritePose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps);}
         if(SUCCEEDED(hr)){Elapsed elapsed(state.history_stats.restore_ticks);hr=device.ResolveDeferredState(state.vertex_offset,state.index_offset);}
     }catch(const _com_error& error){hr=error.Error();}catch(...){hr=E_OUTOFMEMORY;}
-    if(SUCCEEDED(hr)){state.active=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
+        if(SUCCEEDED(hr)){state.active=false;state.alpha_bound=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
     else {state.poisoned=true;Report(state.work->packet.marker,hr,false,false);}
     if(state.draw_lock.owns_lock())state.draw_lock.unlock();return hr;
 }
@@ -287,12 +331,15 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         if(vertex_inputs.samplers)unsupported_reasons|=ReasonBit(UnsupportedReason::VertexTextures);
         std::vector<unsigned char> material;const auto pixel_current=pixel_globals.Canonical(pixel_pose);On12Graphics::PackedShaderPose pixel_packed;
         if(!On12Graphics::PackShaderPose(pixel_current,pixel_packed)){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelPose);}
-        Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);
+        Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);Impl::AlphaRead alpha_image;
         for(UINT sampler=0;sampler<16;++sampler)if(pixel_inputs.samplers&(1u<<sampler)){
             auto* texture=ps.GetSRV(sampler);On12NativeMailbox::BufferStamp stamp;if(texture)stamp=texture->MotionTextureStamp();
             if(texture)for(UINT target=0;target<ps.GetNumBoundRenderTargets();++target)if(ps.GetRenderTarget(target).m_pResource==texture)stamp.unsupported=1;
             if(stamp.unsupported||!stamp.lifetime||!stamp.version){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelTextures);}
-            Bytes(material,sampler);Bytes(material,stamp);Bytes(material,ps.GetSamplerID(sampler));
+            DWORD guarded=0;if(pair->alpha_history&&sampler==0&&texture&&!stamp.unsupported&&stamp.lifetime&&stamp.version){
+                alpha_image=state.AlphaSnapshot(device,*texture,marker.frame,input.epoch,stamp.version);guarded=alpha_image.normalized?1u:0u;}
+            auto material_stamp=stamp;if(guarded)material_stamp.version=1;
+            Bytes(material,sampler);Bytes(material,guarded);Bytes(material,material_stamp);Bytes(material,ps.GetSamplerID(sampler));
             const DWORD srgb=ps.MotionSRGB(sampler)?1u:0u;Bytes(material,srgb);
         }
         On12Graphics::PreviousPose previous;
@@ -314,6 +361,14 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         else {++state.history_stats.unsupported;state.Unsupported(unsupported_reasons,marker,geometry,previous.status,vertex_key,pixel_key,vertex_inputs.samplers,pixel_inputs.samplers);
             if(previous.status==On12Graphics::PoseStatus::Conflict){++state.history_stats.conflicts;state.frame_valid=false;}}
         auto generated=std::make_shared<Work>();generated->assets=work->assets;generated->output=work->output;
+        if(pair->alpha_history){generated->alpha_previous=alpha_image.image;bool stable_uv=false;
+            if(previous.previous){auto before=*previous.previous,now=packed;
+                // The opted-in billboard's main VP affects position/depth only;
+                // all other observed vertex inputs, including view selection,
+                // remain an exact material-coordinate/coverage qualifier.
+                for(UINT n=12*4;n<16*4;++n)before[n]=now[n]=0;
+                stable_uv=!std::memcmp(before.data(),now.data(),sizeof(now));}
+            generated->alpha_material=alpha_image.ready&&stable_uv;}
         generated->packet.marker=marker;generated->packet.output12=input.output12;generated->packet.width=input.width;generated->packet.height=input.height;
         generated->packet.jitter_x=input.jitter_x;generated->packet.jitter_y=input.jitter_y;generated->packet.expected=geometry;
         if(previous.previous){generated->packet.previous=*previous.previous;generated->packet.proofs=On12Graphics::AllPoseProofs;generated->packet.confidence=input.confidence;}

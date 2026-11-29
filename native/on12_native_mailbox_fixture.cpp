@@ -2,6 +2,7 @@
 #include "on12_buffer_version.h"
 #include "on12_native_motion_packet.h"
 #include "on12_instance_contents.h"
+#include "on12_alpha_history_state.h"
 #include <cstdio>
 #include <thread>
 // Exercise the internal receipt state independently of asset configuration.
@@ -14,6 +15,16 @@ unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::f
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
 }
 int main(){
+    On12Graphics::AlphaHistoryState images;auto image=images.Observe(1,1,10,5);REQUIRE(image.copy&&!image.previous);
+    REQUIRE(images.CopyRecorded(1,1,10,5));const auto first_slot=image.current_slot;
+    image=images.Observe(1,1,10,5);REQUIRE(!image.copy&&!image.previous);
+    image=images.Observe(2,1,10,9);REQUIRE(image.copy&&image.previous&&image.previous_slot==first_slot&&image.current_slot!=first_slot);
+    REQUIRE(images.CopyRecorded(2,1,10,9));image=images.Observe(2,1,10,10);REQUIRE(!image.copy&&image.previous);
+    image=images.Observe(3,1,10,10);REQUIRE(image.copy&&!image.previous);REQUIRE(!images.CopyRecorded(2,1,10,9));REQUIRE(images.CopyRecorded(3,1,10,10));
+    image=images.Observe(5,1,10,10);REQUIRE(image.copy&&!image.previous);REQUIRE(images.CopyRecorded(5,1,10,10));
+    image=images.Observe(6,2,10,10);REQUIRE(image.copy&&!image.previous);REQUIRE(images.CopyRecorded(6,2,10,10));
+    image=images.Observe(7,2,11,10);REQUIRE(image.copy&&!image.previous);REQUIRE(images.CopyRecorded(7,2,11,10));
+    image=images.Observe(8,2,11,0);REQUIRE(!image.copy&&!image.previous);image=images.Observe(9,2,11,11);REQUIRE(image.copy&&!image.previous);
     On12NativeMailbox::InstanceContents contents(2,16,0);bool reused=false;
     const std::vector<unsigned char> a{1,2,3,4},b{4,3,2,1},c{9,8,7,6};
     const auto first_content=contents.Intern(a,&reused);REQUIRE(first_content&&!reused);

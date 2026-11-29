@@ -555,6 +555,84 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(SUCCEEDED(device->SetTexture(7,noise.Get()))&&sampled_draw(false)&&sampled_draw(true));
     REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr)));
     std::fprintf(stderr,"sampled texture history: original clipping/color exact; CPU writes/mips/sRGB/filter and rendered atlas clear/draw/copy reset; exposed atlas/null rejected\n");
+    REQUIRE(SUCCEEDED(native_motion.Shutdown()));
+    const auto alpha_code=Program(L"alpha-color.ps.bin"),alpha_assets=Program(L"alpha-native-assets.bin"),alpha_reference_code=Program(L"alpha-motion-reference.ps.bin");
+    ComPtr<IDirect3DPixelShader9> alpha_shader,alpha_reference;
+    REQUIRE(!alpha_code.empty()&&!alpha_assets.empty()&&!alpha_reference_code.empty()&&SUCCEEDED(device->CreatePixelShader(alpha_code.data(),&alpha_shader))
+        &&SUCCEEDED(device->CreatePixelShader(alpha_reference_code.data(),&alpha_reference)));
+    REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),alpha_assets.data(),alpha_assets.size()*4,motion_target.Get())));
+    automatic_pixel=alpha_shader.Get();ComPtr<IDirect3DTexture9> atlas,atlas_before;ComPtr<IDirect3DSurface9> atlas_surface,atlas_before_surface;
+    REQUIRE(device->CreateTexture(64,64,0,D3DUSAGE_RENDERTARGET|D3DUSAGE_AUTOGENMIPMAP,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&atlas,nullptr)==S_OK
+        &&device->CreateTexture(64,64,0,D3DUSAGE_RENDERTARGET|D3DUSAGE_AUTOGENMIPMAP,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&atlas_before,nullptr)==S_OK);
+    REQUIRE(SUCCEEDED(atlas->GetSurfaceLevel(0,&atlas_surface))&&SUCCEEDED(atlas_before->GetSurfaceLevel(0,&atlas_before_surface)));
+    const auto paint=[&](bool rgb){for(LONG y=0;y<8;++y)for(LONG x=0;x<8;++x){const RECT rectangle{x*8,y*8,x*8+8,y*8+8};
+        const DWORD a=((x+y)%3)?255u:0u;if(FAILED(device->ColorFill(atlas_surface.Get(),&rectangle,(a<<24)|(rgb?0x00d02030:0x0010b0c0))))return false;}return true;};
+    const auto save_alpha=[&]{return SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(device->SetTexture(14,nullptr))
+        &&SUCCEEDED(device->StretchRect(atlas_surface.Get(),nullptr,atlas_before_surface.Get(),nullptr,D3DTEXF_NONE));};
+    REQUIRE(paint(false)&&save_alpha());
+    for(UINT slot:{0u,14u})for(auto setting:{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER})REQUIRE(SUCCEEDED(device->SetSamplerState(slot,setting,D3DTEXF_POINT)));
+    const auto restore_code=Program(L"alpha-restore.ps.bin");ComPtr<IDirect3DPixelShader9> restore_shader;
+    REQUIRE(!restore_code.empty()&&SUCCEEDED(device->CreatePixelShader(restore_code.data(),&restore_shader))&&SUCCEEDED(device->SetTexture(15,noise.Get())));
+    const std::pair<D3DSAMPLERSTATETYPE,DWORD> sentinel_states[]{{D3DSAMP_ADDRESSU,D3DTADDRESS_BORDER},{D3DSAMP_ADDRESSV,D3DTADDRESS_BORDER},
+        {D3DSAMP_MINFILTER,D3DTEXF_LINEAR},{D3DSAMP_MAGFILTER,D3DTEXF_POINT},{D3DSAMP_MIPFILTER,D3DTEXF_LINEAR},
+        {D3DSAMP_MIPMAPLODBIAS,0x3f800000},{D3DSAMP_BORDERCOLOR,0xff30a0c0},{D3DSAMP_SRGBTEXTURE,1}};
+    for(const auto& setting:sentinel_states)REQUIRE(SUCCEEDED(device->SetSamplerState(15,setting.first,setting.second)));
+    std::vector<DWORD> sentinel_pixels;
+    const auto restored_alpha_state=[&]{ComPtr<IDirect3DBaseTexture9> saved;if(FAILED(device->GetTexture(15,&saved))||saved.Get()!=noise.Get())return false;
+        for(const auto& setting:sentinel_states){DWORD value=0;if(FAILED(device->GetSamplerState(15,setting.first,&value))||value!=setting.second)return false;}
+        if(!upload_bank(auto_a)||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(restore_shader.Get()))
+            ||FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,color.Get()))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+        const auto rendered=device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);
+#else
+        const auto rendered=device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1);
+#endif
+        if(FAILED(rendered)||FAILED(device->EndScene()))return false;std::vector<DWORD> pixels;if(!Read(device.Get(),color.Get(),color_format,pixels))return false;
+        if(sentinel_pixels.empty()){sentinel_pixels=pixels;return std::count_if(pixels.begin(),pixels.end(),[](DWORD p){return p!=0;})>100;}return pixels==sentinel_pixels;
+    };
+    REQUIRE(restored_alpha_state());
+    const auto alpha_check=[&](UINT frame,const Bank& logical,const Bank& before,bool geometry_ready,bool material_ready,UINT epoch=10){
+        if(FAILED(device->SetTexture(0,atlas.Get()))||FAILED(device->SetTexture(14,atlas_before.Get()))||!upload_bank(logical)
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(alpha_shader.Get()))
+            ||FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,color.Get()))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+        const auto plain=device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);
+#else
+        const auto plain=device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1);
+#endif
+        if(FAILED(plain)||FAILED(device->EndScene()))return false;std::vector<DWORD> original,preserved;
+        if(!Read(device.Get(),color.Get(),color_format,original)||!auto_draw(frame,epoch,707,logical,logical)||!finish_auto(frame,epoch,true)
+            ||!Read(device.Get(),color.Get(),color_format,preserved)||original!=preserved)return false;
+        const V4 raster{32,-32,jx,jy},confidence{geometry_ready?1.f:0.f,0,0,0},material{material_ready?1.f:0.f,0,0,0};
+        if(FAILED(device->SetVertexShaderConstantF(232,before[12].data(),4))||FAILED(device->SetVertexShaderConstantF(236,before[68].data(),4))
+            ||FAILED(device->SetVertexShaderConstantF(240,before[80].data(),6))||FAILED(device->SetVertexShaderConstantF(246,before[43].data(),1))||FAILED(device->SetVertexShaderConstantF(247,before[63].data(),1))
+            ||FAILED(device->SetPixelShaderConstantF(200,raster.data(),1))||FAILED(device->SetPixelShaderConstantF(201,confidence.data(),1))||FAILED(device->SetPixelShaderConstantF(202,material.data(),1))
+            ||FAILED(device->SetVertexShader(vertex[2].Get()))||FAILED(device->SetPixelShader(alpha_reference.Get()))
+            ||FAILED(device->SetRenderTarget(0,positions.Get()))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+        const auto reference_draw=device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);
+#else
+        const auto reference_draw=device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1);
+#endif
+        if(FAILED(reference_draw)||FAILED(device->EndScene()))return false;std::vector<V4> expected;
+        if(!Read(device.Get(),positions.Get(),D3DFMT_A32B32G32R32F,expected))return false;
+        UINT eligible=0;for(size_t n=0;n<expected.size();++n){if(expected[n][3]>0)++eligible;for(UINT c=0;c<4;++c)if(!std::isfinite(automatic_pixels[n][c])||std::fabs(automatic_pixels[n][c]-expected[n][c])>.0002f){
+            std::fprintf(stderr,"native alpha snapshot mismatch frame=%u pixel=%zu channel=%u actual=%.9g expected=%.9g\n",frame,n,c,automatic_pixels[n][c],expected[n][c]);return false;}}
+        return (!geometry_ready||!material_ready||eligible>100)&&restored_alpha_state();
+    };
+    REQUIRE(alpha_check(10001,auto_a,auto_a,false,false));REQUIRE(paint(true)&&alpha_check(10002,auto_a,auto_a,true,true));
+    REQUIRE(save_alpha());const RECT changed_alpha{24,24,32,40};REQUIRE(SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(device->ColorFill(atlas_surface.Get(),&changed_alpha,0xff804010)));
+    REQUIRE(alpha_check(10003,auto_a,auto_a,true,true)&&save_alpha());
+    const RECT late_alpha{32,24,40,40};REQUIRE(SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(device->ColorFill(atlas_surface.Get(),&late_alpha,0x00804010)));
+    REQUIRE(alpha_check(10004,auto_a,auto_a,true,true)&&save_alpha());
+    REQUIRE(alpha_check(10005,auto_b,auto_a,true,false)&&save_alpha());
+    REQUIRE(alpha_check(10006,auto_b,auto_b,true,true));
+    REQUIRE(alpha_check(10008,auto_b,auto_b,false,false));
+    REQUIRE(save_alpha()&&alpha_check(10009,auto_b,auto_b,false,false,11)&&alpha_check(10010,auto_b,auto_b,true,true,11));
+    REQUIRE(SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(bridge->UnwrapUnderlyingResource(atlas.Get(),exposed_queue.Get(),IID_PPV_ARGS(&exposed_resource)))
+        &&SUCCEEDED(bridge->ReturnUnderlyingResource(atlas.Get(),0,nullptr,nullptr))&&alpha_check(10011,auto_b,auto_b,false,false,11));
+    REQUIRE(SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(device->SetTexture(14,nullptr))&&SUCCEEDED(device->SetTexture(15,nullptr)));
+    std::fprintf(stderr,"native alpha snapshots: RGB-only rewrite reused, local alpha and late writes matched independent image, UV changes gated, skipped frame/epoch reset/external exposure rejected; original color and saved sampler15 draw exact\n");
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
@@ -567,6 +645,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"legacy_motion_packet_verified\":true,");
     std::printf("\"sampled_autogen_history_verified\":true,");
     std::printf("\"rendered_texture_history_verified\":true,");
+    std::printf("\"native_alpha_snapshot_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
     std::printf("\"instanced_motion_verified\":true,");
     std::printf("\"instance_range_identity_verified\":true,");

@@ -9,6 +9,7 @@ import struct
 from . import on12_previous_source as source,on12_motion_program as program,on12_spatial,recover,dxwrapper
 from . import on12_motion_pixel as pixel
 from . import on12_motion_assets as assets
+from . import on12_alpha_history_program as alpha_history
 
 ROOT=on12_spatial.ROOT
 SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_motion_assets.h','native/on12_motion_assets_fixture.cpp','native/water_on12_identity.h','tools/graphics_lab/on12_previous_source.py',
@@ -16,11 +17,14 @@ SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_
 SOURCES+=('native/on12_motion_binding.h','native/on12_motion_binding.cpp','native/on12_motion_binding_fixture.cpp')
 SOURCES+=('native/on12_native_motion_client.h','native/on12_native_motion_packet.h','native/on12_native_mailbox.h','native/on12_native_mailbox_link.h')
 SOURCES+=('native/on12_pose_bindings.h',)
+SOURCES+=('tools/graphics_lab/on12_alpha_history_program.py',)
+SOURCES+=('native/on12_alpha_history_policy.h',)
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 ARTIFACTS+=('on12_motion_binding_fixture.exe',)
 ARTIFACTS+=('instancing.vs.bin','instancing-reference.vs.bin','instancing-color.ps.bin','instancing-motion-reference.ps.bin','instancing-native-assets.bin')
 ARTIFACTS+=('sampled-color.ps.bin','sampled-native-assets.bin')
+ARTIFACTS+=('alpha-color.ps.bin','alpha-native-assets.bin','alpha-motion-reference.ps.bin','alpha-restore.ps.bin')
 MANIFEST='on12-motion-build.json'
 
 DECLARATIONS='''
@@ -109,6 +113,12 @@ float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5
     if(previous.w<=1e-6||Confidence<=0)return 0;
     return float4((previous.xy/previous.w-current.xy/current.w)*Raster.xy+Raster.zw,previous.w,Confidence);
 }'''
+    alpha_color=source.compile_shader('sampler2D Atlas:register(s0);float4 Color(float2 uv:TEXCOORD0):COLOR0{float a=tex2D(Atlas,uv*.1+.5).a;clip(a-.25);clip(uv.x+.6);return float4(saturate(uv*.1+.5),.6,a);}','Color','ps_3_0')
+    alpha_motion=pixel.merge_pixel(alpha_color,combined.texcoord,combined.current_components)
+    guarded_alpha=alpha_history.guard_alpha_history(alpha_motion.code,alpha_motion.target,material_qualifier=(alpha_motion.confidence_register,1))
+    alpha_reference='sampler2D CurrentAtlas:register(s0);sampler2D PreviousAtlas:register(s14);float MaterialProof:register(c202);\n'+reference_pixel
+    alpha_reference=alpha_reference.replace('clip(uv.x+0.6);','float ca=tex2D(CurrentAtlas,uv*.1+.5).a;float pa=tex2D(PreviousAtlas,uv*.1+.5).a;clip(ca-.25);clip(uv.x+0.6);')
+    alpha_reference=alpha_reference.replace('previous.w,Confidence);','previous.w,Confidence*(MaterialProof==1&&ca==pa?1:0));')
     return {'current.vs.bin':current,'combined.vs.bin':combined.code,'reference.vs.bin':source.compile_vertex(reference,'Reference'),
         'color.ps.bin':color,'previous.ps.bin':source.compile_shader(f'float4 Previous(float4 p:TEXCOORD{combined.texcoord}):COLOR0{{return p;}}','Previous','ps_3_0'),
         'combined.ps.bin':motion.code,'motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
@@ -116,6 +126,10 @@ float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5
         'motion-native-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True),
         'sampled-color.ps.bin':sampled_color,
         'sampled-native-assets.bin':assets.assemble([assets.Pair(current,sampled_color,combined.code,sampled_motion.code,sampled_motion.target,sampled_motion.raster_register,sampled_motion.confidence_register)],native_keys=True),
+        'alpha-color.ps.bin':alpha_color,
+        'alpha-native-assets.bin':assets.assemble([assets.Pair(current,alpha_color,combined.code,guarded_alpha.code,alpha_motion.target,alpha_motion.raster_register,alpha_motion.confidence_register,alpha_history=True)],native_keys=True),
+        'alpha-motion-reference.ps.bin':source.compile_shader(alpha_reference,'Reference','ps_3_0'),
+        'alpha-restore.ps.bin':source.compile_shader('sampler2D Saved:register(s15);float4 Color(float2 uv:TEXCOORD0):COLOR0{return tex2D(Saved,uv*1.8+.5);}','Color','ps_3_0'),
         'motion-layout.bin':struct.pack('<3I',motion.target,motion.raster_register,motion.confidence_register),**instancing_programs()}
 
 
@@ -172,6 +186,7 @@ def gpu(build,package,output,runtime=None):
     if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication','pose_upload_reuse_verified','streamed_pose_updates_verified','unsupported_reasons_verified','legacy_motion_packet_verified')):raise RuntimeError('Native driver motion, rejection attribution and ordered object/placement history were not executed.')
     if manifest['native_driver'] and report.get('sampled_autogen_history_verified')is not True:raise RuntimeError('Sampled autogen history and texture mutation guards were not verified.')
     if manifest['native_driver'] and report.get('rendered_texture_history_verified')is not True:raise RuntimeError('Rendered texture writes, reuse and external-exposure rejection were not verified.')
+    if manifest['native_driver'] and report.get('native_alpha_snapshot_verified')is not True:raise RuntimeError('Native GPU alpha snapshot lifecycle was not verified.')
     if manifest['indexed'] and any(report.get(k)is not True for k in('instanced_motion_verified','instance_range_identity_verified')):raise RuntimeError('Instanced motion, exact range identity, data/step/count changes and buffer bounds were not verified.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
