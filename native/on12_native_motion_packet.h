@@ -35,13 +35,17 @@ struct Reactive {
 };
 static_assert(sizeof(Reactive)==176,"Native reactive submission ABI");
 struct HistoryStatistics {
-    DWORD size=264,version=2;std::uint64_t device12=0,resource12=0,cookie=0;
+    DWORD size=328,version=3;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t first=0,previous=0,unsupported=0,conflicts=0,committed=0,aborted=0,ready_frame=0,fence_value=0;
     HRESULT result=S_OK;DWORD owner=0,frame_valid=0,reserved=0;
     std::array<char,65> missing_vertex{},missing_pixel{};
     std::uint64_t completed_sequence=0,completed_frame=0;
+    // QPC elapsed ticks, including driver waits, not thread CPU time. Motion
+    // includes upload/resolve; those nested measurements must not be summed.
+    std::uint64_t pose_uploads=0,pose_upload_reuses=0,pose_upload_ticks=0;
+    std::uint64_t motion_ticks=0,reactive_ticks=0,resolve_ticks=0,restore_ticks=0,qpc_frequency=0;
 };
-static_assert(sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==264,"Automatic pose history ABI");
+static_assert(sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==328&&offsetof(HistoryStatistics,pose_uploads)==264,"Automatic pose history ABI");
 static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5456&&sizeof(Statistics)==80,"Native motion submission ABI");
 struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;std::shared_ptr<const Reactive> reactive;};
 inline bool Valid(const Packet& packet)noexcept {

@@ -158,9 +158,9 @@ DWORD Queue(Reactive& input){
 bool Snapshot(Statistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=1)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
     const auto keys=query;query=channel->motion_stats;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
-bool Snapshot(HistoryStatistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=2||query.reserved)return false;
+bool Snapshot(HistoryStatistics& query){using namespace On12NativeMailbox;if(!((query.size==sizeof(query)&&query.version==3)||(query.size==264&&query.version==2))||query.reserved)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
-    const auto keys=query;query=channel->history_stats;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
+    const auto keys=query;query=channel->history_stats;query.size=keys.size;query.version=keys.version;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
 void ReportHistory(const On12NativeMailbox::Message& marker,const HistoryStatistics& stats){using namespace On12NativeMailbox;
     std::lock_guard<std::mutex> lock(mutex);if(auto* channel=Find(marker.device12,marker.resource12,marker.cookie))channel->history_stats=stats;}
 void Report(const On12NativeMailbox::Message& marker,HRESULT result,bool applied,bool restored){using namespace On12NativeMailbox;
@@ -228,9 +228,11 @@ extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void* opaque){
     }catch(...){return On12NativeMailbox::Full;}
 }
 extern "C" DWORD WINAPI WePlayOn12MotionHistory(void* opaque){
-    WaterOn12Identity::Guard guard;On12NativeMotion::HistoryStatistics value;SIZE_T bytes=0;
-    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return 0;
-    try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
+    WaterOn12Identity::Guard guard;On12NativeMotion::HistoryStatistics value;SIZE_T bytes=0;DWORD header[2]{};
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)
+        ||!((header[0]==sizeof(value)&&header[1]==3)||(header[0]==264&&header[1]==2))
+        ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)||bytes!=header[0])return 0;
+    try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)&&bytes==header[0]?1u:0u;}catch(...){return 0;}
 }
 extern "C" DWORD WINAPI WePlayOn12MotionReactive(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMotion::Reactive value;SIZE_T bytes=0;DWORD header[2]{};

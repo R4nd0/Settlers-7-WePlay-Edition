@@ -95,6 +95,9 @@ public:
     }
     HRESULT History(On12NativeMotion::HistoryStatistics& output){
         if(!Own())return RPC_E_WRONG_THREAD;if(!history_)return E_NOINTERFACE;output={};output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
+        if(history_(&output)==1)return S_OK;
+        // Older pinned runtimes publish the original 264-byte v2 prefix.
+        output={};output.size=264;output.version=2;output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
         return history_(&output)==1?S_OK:E_FAIL;
     }
     // Flush the ordered D3D9 command stream through resource interop. This

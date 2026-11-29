@@ -24,6 +24,11 @@ bool Shader::MotionKey(bool executable,std::string& output){
 namespace On12NativeMotion {
 using namespace D3D9on12;
 namespace {
+struct Elapsed {
+    std::uint64_t& ticks;LARGE_INTEGER start{};
+    explicit Elapsed(std::uint64_t& value):ticks(value){QueryPerformanceCounter(&start);}
+    ~Elapsed(){LARGE_INTEGER end{};if(start.QuadPart&&QueryPerformanceCounter(&end)&&end.QuadPart>=start.QuadPart)ticks+=static_cast<std::uint64_t>(end.QuadPart-start.QuadPart);}
+};
 template<class Stage> bool ReadPose(Stage& values,On12Graphics::ShaderPose& pose){
     return values.GetConstantBufferData(ShaderConv::CB_FLOAT).Read(0,pose.floats.data(),256)
         &&values.GetConstantBufferData(ShaderConv::CB_INT).Read(0,pose.integers.data(),16)
@@ -58,6 +63,7 @@ struct Renderer::Impl {
     struct Coverage {std::string key;bool water=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
     std::vector<Pair> pairs;std::unique_ptr<Resource> previous;
+    On12Graphics::PackedShaderPose uploaded_pose{};bool uploaded_pose_valid=false;
     std::shared_ptr<Work> work;VertexShader* old_vertex=nullptr;PixelShader* old_pixel=nullptr;
     BoundRenderTarget old_target;Resource* old_texture=nullptr;SamplerStateID old_sampler;BlendStateID old_blend;bool old_srgb=false;
     On12Graphics::ShaderPose old_vs,old_ps;UINT sampler=0,target=0;
@@ -73,12 +79,18 @@ struct Renderer::Impl {
     DWORD frame_width=0,frame_height=0;
     UINT history_trace=0;
     HRESULT Upload(Device& device,const On12Graphics::PackedShaderPose& pose){
+        // Only this renderer owns and writes the retained texture. Byte equality
+        // allows adjacent draws to share its contents without discard/rename.
+        // Command ordering and resource lifetime remain unchanged.
+        if(previous&&uploaded_pose_valid&&!std::memcmp(uploaded_pose.data(),pose.data(),sizeof(pose))){++history_stats.pose_upload_reuses;return S_OK;}
+        uploaded_pose_valid=false;Elapsed elapsed(history_stats.pose_upload_ticks);
         if(!previous){auto resource=std::make_unique<Resource>(nullptr,&device);D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.Dynamic=1;
             const auto hr=resource->Init(288,1,D3DFMT_A32B32G32R32F,flags);if(FAILED(hr))return hr;previous=std::move(resource);}
         D3DDDI_LOCKFLAGS flags{};flags.Discard=1;flags.WriteOnly=1;D3DDDIARG_LOCK argument{};LockRange range(argument);
         void* data=nullptr;UINT pitch=0,slice=0;const auto hr=previous->Lock(device,0,flags,range,false,data,pitch,slice);if(FAILED(hr))return hr;
         const bool valid=data&&pitch>=sizeof(pose);if(valid)std::memcpy(data,pose.data(),sizeof(pose));
-        previous->Unlock(device,0,D3DDDI_UNLOCKFLAGS{},false);return valid?S_OK:E_FAIL;
+        previous->Unlock(device,0,D3DDDI_UNLOCKFLAGS{},false);
+        if(valid){uploaded_pose=pose;uploaded_pose_valid=true;++history_stats.pose_uploads;}return valid?S_OK:E_FAIL;
     }
     Pair* Resolve(Device& device,const On12Graphics::MotionShaderAsset& asset,const std::string& assets_key,VertexShader* original_vertex,PixelShader* original_pixel){
         for(auto& pair:pairs)if(pair.assets_key==assets_key&&pair.vertex_key==asset.vertex_key&&pair.pixel_key==asset.pixel_key)return &pair;
@@ -142,7 +154,7 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
         const float raster[]{packet.width*.5f,-static_cast<float>(packet.height)*.5f,packet.jitter_x,packet.jitter_y},confidence[]{packet.confidence,0,0,0};
         auto& constants=device.GetConstantsManager().GetPixelShaderConstants().GetConstantBufferData(ShaderConv::CB_FLOAT);
         constants.SetData(raster,pair->raster,1);constants.SetData(confidence,pair->confidence,1);
-        hr=device.ResolveDeferredState(vertex,index);if(FAILED(hr)){End(device);return reject(hr);}
+        {Elapsed elapsed(state.history_stats.resolve_ticks);hr=device.ResolveDeferredState(vertex,index);}if(FAILED(hr)){End(device);return reject(hr);}
         state.applied=true;Report(packet.marker,S_OK,true,false);return S_OK;
     }catch(const _com_error& error){if(state.active)End(device);return reject(error.Error());}
     catch(...){if(state.active)End(device);return reject(E_OUTOFMEMORY);}
@@ -157,7 +169,7 @@ HRESULT Renderer::End(Device& device)noexcept {
         hr=S_OK;ps.MotionBlend(state.old_blend);
         if(state.restore_pose){hr=ps.SetSRV(device,state.old_texture,state.sampler);ps.MotionSampler(state.sampler,state.old_sampler);ps.SetSRGBTexture(state.sampler,state.old_srgb);
             WritePose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs);WritePose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps);}
-        if(SUCCEEDED(hr))hr=device.ResolveDeferredState(state.vertex_offset,state.index_offset);
+        if(SUCCEEDED(hr)){Elapsed elapsed(state.history_stats.restore_ticks);hr=device.ResolveDeferredState(state.vertex_offset,state.index_offset);}
     }catch(const _com_error& error){hr=error.Error();}catch(...){hr=E_OUTOFMEMORY;}
     if(SUCCEEDED(hr)){state.active=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
     else {state.poisoned=true;Report(state.work->packet.marker,hr,false,false);}
@@ -166,6 +178,7 @@ HRESULT Renderer::End(Device& device)noexcept {
 HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,OffsetArg vertex,OffsetArg index)noexcept {
     auto& state=*impl_;std::unique_lock<std::recursive_mutex> lock(state.mutex);if(!work||!work->reactive)return E_INVALIDARG;
     const auto& input=*work->reactive;const auto& marker=work->packet.marker;
+    Elapsed elapsed(state.history_stats.reactive_ticks);
     const auto reject=[&](HRESULT hr,WORD reason=0){state.frame_valid=false;const auto status=SUCCEEDED(hr)&&reason?MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,reason):hr;
         state.history_stats.result=status;Report(marker,status,false,false);return hr;};
     if(state.poisoned||state.active)return reject(E_UNEXPECTED);state.owner=GetCurrentThreadId();
@@ -199,7 +212,7 @@ HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,Offset
         state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=false;
         ps.SetPixelShader(coverage->pixel.get());ps.SetRenderTarget(state.target,BoundRenderTarget(output,0));
         auto blend=state.old_blend;blend.ColorWriteMasks[state.target]=1;blend.ReactiveTarget=state.target+1;ps.MotionBlend(blend);
-        const auto hr=device.ResolveDeferredState(vertex,index);if(FAILED(hr)){End(device);return reject(hr);}
+        HRESULT hr;{Elapsed resolve(state.history_stats.resolve_ticks);hr=device.ResolveDeferredState(vertex,index);}if(FAILED(hr)){End(device);return reject(hr);}
         state.applied=true;Report(marker,S_OK,true,false);return S_OK;
     }catch(const _com_error& error){if(state.active)End(device);return reject(error.Error());}
     catch(...){if(state.active)End(device);return reject(E_OUTOFMEMORY);}
@@ -211,6 +224,7 @@ void Renderer::Untracked(Device& device)noexcept {
 HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry& geometry,std::shared_ptr<Work> work,OffsetArg vertex,OffsetArg index)noexcept {
     auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!work||!work->automatic||work->automatic->kind!=On12NativeMotion::AutomaticDraw)return E_INVALIDARG;
     const auto& input=*work->automatic;const auto& marker=work->packet.marker;
+    Elapsed elapsed(state.history_stats.motion_ticks);
     const auto failed=[&](HRESULT hr,WORD reason=0){state.frame_valid=false;++state.history_stats.unsupported;state.history_stats.result=SUCCEEDED(hr)&&reason?MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,reason):hr;Report(marker,state.history_stats.result,false,false);return hr;};
     if(state.poisoned||state.active)return failed(E_UNEXPECTED);state.owner=GetCurrentThreadId();
     try {
@@ -291,6 +305,7 @@ HRESULT Renderer::Finish(Device& device,std::shared_ptr<Work> work)noexcept {
     }catch(const _com_error& error){result=error.Error();}catch(...){result=E_OUTOFMEMORY;}
     if(result!=S_OK){state.history.Abort();++state.history_stats.aborted;state.history_stats.ready_frame=0;state.history_stats.frame_valid=0;}
     state.frame_active=false;if(result==S_OK||state.history_stats.result==S_OK)state.history_stats.result=result;state.history_stats.owner=GetCurrentThreadId();
+    LARGE_INTEGER frequency{};if(QueryPerformanceFrequency(&frequency))state.history_stats.qpc_frequency=frequency.QuadPart;
     state.history_stats.completed_sequence=marker.sequence;state.history_stats.completed_frame=marker.frame;ReportHistory(marker,state.history_stats);return result;
 }
 }

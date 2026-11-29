@@ -6,6 +6,7 @@
 // Exercise the internal receipt state independently of asset configuration.
 // The production export still validates Automatic and its configured assets.
 namespace On12NativeMailbox {DWORD Enqueue(Message&,std::shared_ptr<On12NativeMotion::Work>,bool);}
+extern "C" DWORD WINAPI WePlayOn12MotionHistory(void*);
 namespace {
 unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"native mailbox check failed at %u\n",line);return value;}
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
@@ -63,7 +64,14 @@ int main(){
     REQUIRE(Queue(first)==Accepted&&first.token);Query query;query.device12=first.device12;query.resource12=first.resource12;query.cookie=first.cookie;
     REQUIRE(Snapshot(query)&&query.queued==1&&query.received==0&&query.consumed==0&&!query.rendering_enabled);
     On12NativeMotion::HistoryStatistics history;history.device12=first.device12;history.resource12=first.resource12;history.cookie=first.cookie;
-    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==2&&history.size==264&&!history.completed_sequence&&!history.missing_vertex[0]);
+    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==3&&history.size==328&&!history.completed_sequence&&!history.missing_vertex[0]);
+    auto legacy_history=history;legacy_history.size=264;legacy_history.version=2;
+    REQUIRE(On12NativeMotion::Snapshot(legacy_history)&&legacy_history.size==264&&legacy_history.version==2);
+    std::array<unsigned char,272> legacy_bytes;legacy_bytes.fill(0xa5);std::memcpy(legacy_bytes.data(),&legacy_history,264);
+    REQUIRE(WePlayOn12MotionHistory(legacy_bytes.data())==1);
+    for(size_t n=264;n<legacy_bytes.size();++n)REQUIRE(legacy_bytes[n]==0xa5);
+    legacy_history.version=3;REQUIRE(!On12NativeMotion::Snapshot(legacy_history));
+    auto bad_history=history;bad_history.reserved=1;REQUIRE(!On12NativeMotion::Snapshot(bad_history));
     history.version=1;REQUIRE(!On12NativeMotion::Snapshot(history));
     GeometryQuery geometry_query;geometry_query.device12=first.device12;geometry_query.resource12=first.resource12;geometry_query.cookie=first.cookie;
     REQUIRE(!SnapshotGeometry(geometry_query));

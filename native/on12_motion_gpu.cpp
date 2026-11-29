@@ -372,16 +372,24 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(auto_draw(4013,4,0,surface_b,surface_b)&&finish_auto(4013,4,true)&&zero_auto());
     // Sustained publication without per-frame texture readback, event polling
     // or sleeps. Exact final-marker acknowledgement is required every frame.
+    On12NativeMotion::HistoryStatistics upload_before,upload_after;REQUIRE(SUCCEEDED(native_motion.History(upload_before)));
     for(UINT frame=5001;frame<=5032;++frame){REQUIRE(auto_draw(frame,5,0,surface_a,surface_a));On12NativeMotion::HistoryStatistics published;
         const auto ordered=native_motion.FinishOrdered(frame,5,published);
         if(ordered!=S_OK)std::fprintf(stderr,"ordered history frame=%u result=%08lx completed=%llu ready=%llu\n",frame,ordered,published.completed_frame,published.ready_frame);
         REQUIRE(ordered==S_OK&&published.frame_valid&&published.ready_frame==frame&&published.completed_frame==frame&&published.completed_sequence);}
+    REQUIRE(SUCCEEDED(native_motion.History(upload_after))&&upload_after.version==3&&upload_after.qpc_frequency);
+    REQUIRE(upload_after.pose_upload_reuses>=upload_before.pose_upload_reuses+30&&upload_after.pose_uploads<=upload_before.pose_uploads+2);
+    std::fprintf(stderr,"pose texture reuse: uploads=%llu reused=%llu upload_ms=%.3f motion_ms=%.3f reactive_ms=%.3f resolve_ms=%.3f restore_ms=%.3f\n",
+        upload_after.pose_uploads,upload_after.pose_upload_reuses,upload_after.pose_upload_ticks*1000.0/upload_after.qpc_frequency,
+        upload_after.motion_ticks*1000.0/upload_after.qpc_frequency,upload_after.reactive_ticks*1000.0/upload_after.qpc_frequency,
+        upload_after.resolve_ticks*1000.0/upload_after.qpc_frequency,upload_after.restore_ticks*1000.0/upload_after.qpc_frequency);
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
     std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,\"automatic_history_verified\":true,");
     std::printf("\"native_surface_history_verified\":true,");
     std::printf("\"ordered_history_publication\":true,");
+    std::printf("\"pose_upload_reuse_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
 #endif

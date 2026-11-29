@@ -211,6 +211,10 @@ void Live() noexcept {
         << ",\"automatic_conflicts\":" << automatic_history.conflicts << ",\"automatic_committed\":" << automatic_history.committed << ",\"automatic_aborted\":" << automatic_history.aborted
         << ",\"automatic_ready_frame\":" << automatic_history.ready_frame << ",\"automatic_frame_valid\":" << automatic_history.frame_valid << ",\"automatic_history_hr\":" << static_cast<long>(automatic_history.result)
         << ",\"automatic_completed_sequence\":" << automatic_history.completed_sequence << ",\"automatic_completed_frame\":" << automatic_history.completed_frame
+        << ",\"automatic_pose_uploads\":" << automatic_history.pose_uploads << ",\"automatic_pose_upload_reuses\":" << automatic_history.pose_upload_reuses
+        << ",\"automatic_pose_upload_ticks\":" << automatic_history.pose_upload_ticks << ",\"automatic_motion_ticks\":" << automatic_history.motion_ticks
+        << ",\"automatic_reactive_ticks\":" << automatic_history.reactive_ticks << ",\"automatic_resolve_ticks\":" << automatic_history.resolve_ticks
+        << ",\"automatic_restore_ticks\":" << automatic_history.restore_ticks << ",\"automatic_qpc_frequency\":" << automatic_history.qpc_frequency
         << ",\"automatic_missing_vertex\":\"" << automatic_history.missing_vertex.data() << "\",\"automatic_missing_pixel\":\"" << automatic_history.missing_pixel.data() << "\""
         << ",\"automatic_confidence_pixels\":" << automatic_confidence_pixels << ",\"automatic_moving_pixels\":" << automatic_moving_pixels << ",\"automatic_bad_pixels\":" << automatic_bad_pixels
         << ",\"native_geometry\":{\"observed\":" << (mailbox_geometry_observed?"true":"false") << ",\"motion_qualified\":false,\"sequence\":" << mailbox_geometry.sequence
@@ -1013,6 +1017,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "7b6d79c57cf74c9efa2bd45af00b210c7c6bc7a669db865457dd93b0fa7f662f")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "48eafb25697b29cc809eb62f93b43dd9c4f5131fc531cd851c798317d29d23bb")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "5d4aded05a3196629f2a89c4e90eede673fbfd4acadc0870cef04d5a3664fa59")
+            && !Module(GetModuleHandleW(L"d3d9on12.dll"), "0f636db927e3ba40d09f5d72258245b8e170fd6f2adac58adbb0cc00000b3669")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

@@ -141,7 +141,7 @@ def gpu(build,package,output,runtime=None):
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode());print(json.dumps(result),flush=True)
     if done.returncode:raise RuntimeError('Previous deformation GPU test failed.')
     report=json.loads(result['stdout'])
-    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication')):raise RuntimeError('Native driver motion and its ordered object/placement history were not executed.')
+    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication','pose_upload_reuse_verified')):raise RuntimeError('Native driver motion, upload reuse and ordered object/placement history were not executed.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
                                              'motion_pixels_matched','static_jitter_excluded','invalid_previous_rejected','alpha_discard_preserved','all_alpha_functions_preserved')):
