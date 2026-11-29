@@ -83,6 +83,14 @@ DWORD automatic_sequence=0,automatic_remaining=0;bool automatic_queued=false;HRE
 HRESULT automatic_submission_hr=S_OK;
 On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
 On12Graphics::ProjectionJitterStats automatic_projection_stats;
+ComPtr<IDirect3DSurface9> automatic_depth,temporal_static_surface;
+ComPtr<IDirect3DTexture9> temporal_static_texture;
+On12Graphics::Temporal::CameraMatrix temporal_camera{},temporal_previous_camera{};
+std::uint64_t temporal_camera_frame=0,temporal_previous_frame=0,temporal_ready_frame=0,temporal_skipped=0;
+float temporal_depth_scale=0;bool temporal_camera_valid=false,temporal_requested=false,temporal_frame_active=false;
+bool temporal_shaders_ready=false;
+std::uint64_t temporal_start_applied=0,temporal_start_reused=0;HRESULT temporal_hr=S_FALSE;
+HRESULT scene_capture_hr=S_FALSE;
 On12NativeMailbox::Query automatic_delivery;
 On12Graphics::ReactiveProbe* reactive_probe=nullptr;
 On12Graphics::ReactiveSources reactive_sources;On12Graphics::ReactiveSelection reactive_selection;
@@ -159,6 +167,7 @@ void Live() noexcept {
         << ",\"native_mailbox_producer\":" << mailbox.producer << ",\"native_mailbox_consumer\":" << mailbox.consumer << ",\"native_mailbox_rendering\":" << mailbox.rendering_enabled
         << ",\"native_mailbox_receiver\":" << mailbox.receiver
         << ",\"automatic_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionAutomatic")?"true":"false")
+        << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_enabled\":" << (reactive_enabled?"true":"false") << ",\"reactive_hr\":" << static_cast<long>(reactive_hr)
         << ",\"reactive_submitted\":" << reactive_submitted << ",\"reactive_pixels\":" << reactive_pixels << ",\"reactive_bad_pixels\":" << reactive_bad_pixels
@@ -167,6 +176,10 @@ void Live() noexcept {
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
         << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
         << ",\"automatic_motion_capture_frame\":" << automatic_motion_capture_frame
+        << ",\"taa_requested\":" << (temporal_requested?"true":"false") << ",\"taa_applied_frames\":" << (stats.temporal_applied>=temporal_start_applied?stats.temporal_applied-temporal_start_applied:0)
+        << ",\"taa_reused_frames\":" << (stats.temporal_reused>=temporal_start_reused?stats.temporal_reused-temporal_start_reused:0) << ",\"taa_skipped_frames\":" << temporal_skipped
+        << ",\"taa_ready_frame\":" << temporal_ready_frame << ",\"taa_hr\":" << static_cast<long>(temporal_hr)
+        << ",\"scene_capture_hr\":" << static_cast<long>(scene_capture_hr)
         << ",\"automatic_submission_hr\":" << static_cast<long>(automatic_submission_hr)
         << ",\"automatic_projection_applied\":" << automatic_projection_stats.applied << ",\"automatic_projection_restored\":" << automatic_projection_stats.restored
         << ",\"automatic_projection_frame\":" << automatic_projection_stats.verified_frame << ",\"automatic_projection_banks\":" << automatic_projection_stats.verified_banks
@@ -292,10 +305,23 @@ void NativeMailboxCommand()noexcept {
 HRESULT ReleaseAutomatic(){
     if(reactive_probe)reactive_probe->Stop();
     if(automatic_motion){const auto hr=automatic_motion->Shutdown();if(FAILED(hr))return hr;}
+    automatic_depth.Reset();temporal_static_surface.Reset();temporal_static_texture.Reset();temporal_requested=temporal_frame_active=false;
+    temporal_camera_frame=temporal_previous_frame=0;temporal_camera_valid=false;
     if(reactive_surface){reactive_surface->Release();reactive_surface=nullptr;}if(reactive_texture){reactive_texture->Release();reactive_texture=nullptr;}
     reactive_colour=nullptr;reactive_enabled=reactive_initialized=false;reactive_selection.Begin(0);reactive_sources.Load(nullptr,0);
     if(automatic_surface){automatic_surface->Release();automatic_surface=nullptr;}if(automatic_texture){automatic_texture->Release();automatic_texture=nullptr;}
     automatic_remaining=0;automatic_queued=false;return S_OK;
+}
+HRESULT PrepareGameTemporal(){
+    if(temporal_shaders_ready)return S_OK;
+    std::array<ComPtr<ID3DBlob>,4> shaders;ComPtr<ID3DBlob> compile_errors;
+    const UINT flags=D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3;
+    for(UINT n=0;n<4;++n){const char* source=n<2?On12TemporalShader:On12TemporalCameraShader;compile_errors.Reset();
+        const auto hr=D3DCompile(source,std::strlen(source),"on12-temporal-host",nullptr,nullptr,n%2?"PS":"VS",n%2?"ps_5_0":"vs_5_0",flags,0,&shaders[n],&compile_errors);
+        if(FAILED(hr))return hr;}
+    const auto hr=context->PrepareTemporal(shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),
+        shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),shaders[3]->GetBufferPointer(),shaders[3]->GetBufferSize());
+    if(SUCCEEDED(hr))temporal_shaders_ready=true;return hr;
 }
 void AutomaticCommand()noexcept {
     struct Command {DWORD size=88,version=3,sequence=0,frames=0;std::array<unsigned char,32> hash{},reactive_hash{};DWORD flags=0,reserved=0;};
@@ -304,10 +330,17 @@ void AutomaticCommand()noexcept {
         if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
         if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=48&&size.QuadPart!=80&&size.QuadPart!=88)
             ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read
-            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&command.version==3))
-            ||command.flags>1||command.reserved||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
+            ||!((command.size==48&&command.version==1)||(command.size==80&&command.version==2)||(command.size==88&&(command.version==3||command.version==4)))
+            ||(command.version<4?command.flags>1:command.flags!=3)||command.reserved||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
         automatic_sequence=command.sequence;automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return;
         if(command.flags&&(!projection_jitter||!projection_jitter->Ready()||native_jitter_remaining)){automatic_hr=E_UNEXPECTED;return;}
+        if(command.flags&2){automatic_hr=PrepareGameTemporal();if(FAILED(automatic_hr))return;
+            automatic_hr=context->NativeDevice()->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_R32F,D3DPOOL_DEFAULT,&temporal_static_texture,nullptr);
+            if(SUCCEEDED(automatic_hr))automatic_hr=temporal_static_texture->GetSurfaceLevel(0,&temporal_static_surface);
+            if(SUCCEEDED(automatic_hr))automatic_hr=context->NativeDevice()->ColorFill(temporal_static_surface.Get(),nullptr,0);
+            if(FAILED(automatic_hr))return;temporal_requested=true;temporal_ready_frame=temporal_skipped=0;temporal_hr=S_OK;
+            temporal_start_applied=context->Stats().temporal_applied;temporal_start_reused=context->Stats().temporal_reused;
+            temporal_inputs.Invalidate();}
         const char* digits="0123456789abcdef";std::string expected;for(const auto c:command.hash){expected+=digits[c>>4];expected+=digits[c&15];}
         MotionAssetFile assets;assets.value=CreateFileW((directory+L"\\on12-motion-native-assets.private.bin").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(assets.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(assets.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(assets.value,&size)||size.QuadPart<52||size.QuadPart>16*1024*1024){automatic_hr=E_INVALIDARG;return;}
@@ -558,6 +591,7 @@ HRESULT NativeBegin(){
     native_frame_ended=false;
     mailbox_frame_markers=0;
     automatic_queued=false;
+    temporal_frame_active=temporal_requested&&automatic_remaining;temporal_camera_frame=0;temporal_camera_valid=false;
     if(reactive_enabled&&automatic_remaining){reactive_selection.Begin(presents+1);reactive_ready_frame=0;
         if(reactive_surface){reactive_hr=context->NativeDevice()->ColorFill(reactive_surface,nullptr,0);if(FAILED(reactive_hr))reactive_selection.Invalidate();}}
     if(reactive_probe)reactive_probe->Begin(presents+1);
@@ -604,6 +638,46 @@ HRESULT STDMETHODCALLTYPE SceneGetConstants(IDirect3DDevice9* d,UINT first,float
     if(SceneOwn(d)&&projection_jitter)return SceneAccess([&]{return projection_jitter->GetConstants(first,values,count);});
     return SceneOriginal<On12Graphics::ProjectionJitter::Get>(95)(d,first,values,count);
 }
+bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
+    const auto frame=presents+1;
+    if(!temporal_frame_active)return false;
+    const auto reject=[&]{++temporal_skipped;temporal_hr=S_FALSE;return false;};
+    if(!automatic_depth||!temporal_static_surface||!reactive_surface||!automatic_surface||!temporal_camera_valid||temporal_camera_frame!=frame
+        ||FAILED(automatic_hr)||FAILED(reactive_hr)||automatic_history.ready_frame!=frame||!automatic_history.frame_valid||reactive_ready_frame!=frame
+        ||automatic_stats.applied!=automatic_stats.restored||automatic_stats.applied!=automatic_submitted+reactive_submitted||automatic_stats.rejected||automatic_stats.failures
+        ||automatic_bad_pixels||reactive_bad_pixels||automatic_delivery.dropped||automatic_delivery.queued!=automatic_delivery.consumed
+        ||automatic_projection_stats.verified_frame!=frame||!(automatic_projection_stats.verified_banks&1)||automatic_projection_stats.readback_result!=S_OK
+        ||automatic_projection_stats.applied!=automatic_projection_stats.restored)return reject();
+    const auto jitter=projection_jitter->Jitter();const bool consecutive=temporal_previous_frame+1==frame;
+    if(!On12Graphics::Temporal::BuildCamera(temporal_camera,consecutive?temporal_previous_camera:temporal_camera,temporal_depth_scale,
+        render_width,render_height,jitter[0],jitter[1],0,input.camera))return reject();
+    input.normalized_depth=automatic_depth.Get();input.static_confidence=temporal_static_surface.Get();input.reactive=reactive_surface;input.geometry_motion=automatic_surface;
+    input.geometry_motion_frame=frame;input.frame.sequence=frame;input.frame.projection_epoch=automatic_sequence;input.frame.width=render_width;input.frame.height=render_height;
+    // Unknown geometry explicitly has zero confidence. No camera-static motion
+    // is manufactured for it; temporal history is rejected at those pixels.
+    input.frame.proofs=On12Graphics::Temporal::AllProofs;input.frame.enabled=true;input.frame.camera_cut=!consecutive;
+    input.frame.jitter_x=jitter[0];input.frame.jitter_y=jitter[1];
+    // The input is the game's displayed LDR composite, including its colour
+    // correction LUT. Do not guess an additional sRGB transfer function.
+    input.quality.color_srgb=0;return true;
+}
+HRESULT CaptureSceneColour(IDirect3DSurface9* surface,const wchar_t* label){
+    if(!surface)return E_POINTER;auto* native=context->NativeDevice();D3DSURFACE_DESC desc{};auto hr=surface->GetDesc(&desc);if(FAILED(hr))return hr;
+    if((desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||!desc.Width||!desc.Height||desc.Width>4096||desc.Height>4096)return E_INVALIDARG;
+    ComPtr<IDirect3DSurface9> copy;hr=native->CreateOffscreenPlainSurface(desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr);if(FAILED(hr))return hr;
+    hr=native->GetRenderTargetData(surface,copy.Get());if(FAILED(hr))return hr;D3DLOCKED_RECT lock{};hr=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);if(FAILED(hr))return hr;
+    std::vector<unsigned char> pixels;try{pixels.resize(static_cast<size_t>(desc.Width)*desc.Height*4);}catch(...){copy->UnlockRect();return E_OUTOFMEMORY;}
+    if(!lock.pBits||lock.Pitch<static_cast<INT>(desc.Width*4)){copy->UnlockRect();return E_UNEXPECTED;}
+    for(UINT y=0;y<desc.Height;++y)std::memcpy(pixels.data()+static_cast<size_t>(y)*desc.Width*4,static_cast<const unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch,desc.Width*4);
+    hr=copy->UnlockRect();if(FAILED(hr))return hr;
+    struct Header{DWORD size=32,version=1,width=0,height=0;std::uint64_t frame=0;DWORD sequence=0,format=0;};static_assert(sizeof(Header)==32,"Scene colour capture ABI");
+    Header header;header.width=desc.Width;header.height=desc.Height;header.frame=presents+1;header.sequence=automatic_sequence;header.format=static_cast<DWORD>(desc.Format);
+    const auto path=directory+L"\\"+label+L"-"+std::to_wstring(automatic_sequence)+L"-"+std::to_wstring(header.frame)+L".private.bin";
+    if(!Parents(path.c_str()))return E_ACCESSDENIED;MotionAssetFile output;DWORD bytes=0;
+    output.value=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    return output.value!=INVALID_HANDLE_VALUE&&WriteFile(output.value,&header,sizeof(header),&bytes,nullptr)&&bytes==sizeof(header)
+        &&WriteFile(output.value,pixels.data(),static_cast<DWORD>(pixels.size()),&bytes,nullptr)&&bytes==pixels.size()?S_OK:E_FAIL;
+}
 HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     if(!SceneOwn(d)||!scene->Active()||scene->Suspended())return S_OK;
     if(!scene->Safe()||!context->SafeForD3D9())return D3DERR_DEVICELOST;
@@ -623,7 +697,21 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     const HRESULT result=SceneAccess([&]{if(!boundary->NativeUi(d,output_width,output_height)){failure=404;return D3DERR_INVALIDCALL;}
         if(FAILED(NativeUi())){failure=408;return D3DERR_DEVICELOST;}
         ++ui_draw_calls;auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;
-        HRESULT hr=scene->BeginUi(quality);if(FAILED(hr)){last_result=hr;failure=405;}return hr;});
+        On12Graphics::TemporalSceneSettings temporal;const bool use_temporal=GameTemporalInput(temporal);
+        const bool capture=automatic_finished_frames&&automatic_history.completed_frame==presents+1&&!automatic_remaining;
+        ComPtr<IDirect3DSurface9> scene_source;if(capture)context->NativeDevice()->GetRenderTarget(0,&scene_source);
+        HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr);
+        if(use_temporal){temporal_hr=scene->Stats().temporal_result;
+            if(temporal_hr==S_OK){temporal_ready_frame=presents+1;temporal_previous_camera=temporal_camera;temporal_previous_frame=presents+1;}
+            else {++temporal_skipped;temporal_previous_frame=0;}}
+        if(SUCCEEDED(hr)&&capture){ComPtr<IDirect3DSurface9> output;scene_capture_hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output);
+            if(SUCCEEDED(scene_capture_hr))scene_capture_hr=CaptureSceneColour(output.Get(),L"on12-scene-output");
+            if(use_temporal&&temporal_hr==S_OK&&scene_source){ComPtr<IDirect3DSurface9> reference;
+                auto result=context->NativeDevice()->CreateRenderTarget(output_width,output_height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&reference,nullptr);
+                if(SUCCEEDED(result))result=context->Render(scene_source.Get(),reference.Get(),quality);
+                if(result==S_OK)result=CaptureSceneColour(reference.Get(),L"on12-scene-spatial-reference");
+                if(SUCCEEDED(scene_capture_hr)&&result!=S_OK)scene_capture_hr=result;}}
+        if(FAILED(hr)){last_result=hr;failure=405;}return hr;});
     // Outside SceneAccess's internal scope so wrapped getters retain the
     // engine's virtual native view. Physical getters use the raw On12 device.
     if(SUCCEEDED(result))TemporalInputCapture(d,true);return result;
@@ -661,6 +749,11 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         automatic_hr=automatic_motion->Current(presents+1,automatic_sequence,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1]);
         if(FAILED(automatic_hr))automatic_submission_hr=automatic_hr;
         if(SUCCEEDED(automatic_hr)){automatic_queued=true;++automatic_submitted;
+            if(temporal_frame_active&&boundary->ProjectionRegister()==12){On12Graphics::Temporal::CameraMatrix camera;std::memcpy(camera.data(),pose.floats.data()+48,sizeof(camera));
+                const float scale=pose.floats[17*4+3];
+                if(!temporal_camera_frame){temporal_camera_frame=presents+1;temporal_camera=camera;temporal_depth_scale=scale;automatic_depth=target;
+                    On12Graphics::Temporal::CameraParameters checked;temporal_camera_valid=On12Graphics::Temporal::BuildCamera(camera,camera,scale,render_width,render_height,jitter[0],jitter[1],0,checked);}
+                else if(automatic_depth.Get()!=target.Get()||std::memcmp(temporal_camera.data(),camera.data(),sizeof(camera))||temporal_depth_scale!=scale)temporal_camera_valid=false;}
             if(reactive_enabled&&boundary->ProjectionRegister()==12){On12Graphics::ReactiveSelection::Camera camera;
                 std::memcpy(camera.data(),pose.floats.data()+12*4,sizeof(camera));reactive_selection.Depth(camera);}
         }else automatic_remaining=0;
@@ -841,6 +934,7 @@ bool Stop() {
     temporal_inputs.Invalidate();if(boundary)boundary->Reset();
     DropOutput();
     if (context && FAILED(context->Shutdown(5000))) { failure = 502; Live(); return false; }
+    temporal_shaders_ready=false;
     if (output_width&&!scene_mode && FAILED(output_window.Shutdown())) { failure = 503; Live(); return false; }
     stopped = true; stop_pending.store(false, std::memory_order_release); Live(); return true;
 }

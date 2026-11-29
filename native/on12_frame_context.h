@@ -15,7 +15,7 @@ static_assert(sizeof(SpatialSettings) == 16, "On12 spatial settings ABI");
 struct FrameStats {
     std::uint64_t applied = 0, disabled = 0, busy = 0, unsupported = 0;
     std::uint64_t checkouts = 0, returns = 0, failed_returns = 0;
-    std::uint64_t temporal_applied=0,temporal_rejected=0;
+    std::uint64_t temporal_applied=0,temporal_rejected=0,temporal_reused=0;
 };
 struct TemporalSceneSettings {
     IDirect3DSurface9* normalized_depth=nullptr;

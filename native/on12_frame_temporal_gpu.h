@@ -54,11 +54,46 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
         }history=std::move(next);
     }
     REQUIRE(SUCCEEDED(context.Drain(5000)));const auto stats=context.Stats();
-    REQUIRE(stats.temporal_applied==4&&stats.temporal_rejected==1&&stats.checkouts==21&&stats.returns==21&&!stats.failed_returns);
+    REQUIRE(stats.temporal_applied==4&&stats.temporal_reused==2&&stats.temporal_rejected==1&&stats.checkouts==21&&stats.returns==21&&!stats.failed_returns);
     REQUIRE(SUCCEEDED(context.Shutdown(5000)));
     FrameContext bad;REQUIRE(SUCCEEDED(bad.Initialize(device,spatial_vs->GetBufferPointer(),spatial_vs->GetBufferSize(),spatial_ps->GetBufferPointer(),spatial_ps->GetBufferSize()))&&SUCCEEDED(prepare(bad,true)));
     REQUIRE(FAILED(bad.RenderTemporal(color.Get(),target.Get(),spatial,in))&&bad.SafeForD3D9()&&bad.Stats().checkouts==6&&bad.Stats().returns==6&&SUCCEEDED(bad.Shutdown(5000)));
     D3DVIEWPORT9 after{};ComPtr<IDirect3DSurface9> current;
     REQUIRE(SUCCEEDED(device->GetViewport(&after))&&!std::memcmp(&after,&viewport,sizeof(viewport))&&SUCCEEDED(device->GetRenderTarget(0,&current))&&current.Get()==previous.Get());
     std::fprintf(stderr,"temporal handoff: frames=%llu checkouts=%llu returns=%llu geometry/camera/reactive/in-place/failed-PSO passed\n",static_cast<unsigned long long>(stats.temporal_applied),static_cast<unsigned long long>(stats.checkouts),static_cast<unsigned long long>(stats.returns));return 0;
+}
+
+int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12Graphics::SceneTargets& scene,IDirect3DSurface9* main){
+    constexpr UINT w=16,h=16;std::array<ComPtr<ID3DBlob>,4> programs;ComPtr<ID3DBlob> errors;
+    for(UINT n=0;n<4;++n){errors.Reset();REQUIRE(SUCCEEDED(D3DCompileFromFile(n<2?L"on12_temporal.hlsl":L"on12_temporal_camera.hlsl",nullptr,nullptr,n%2?"PS":"VS",n%2?"ps_5_0":"vs_5_0",
+        D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&programs[n],&errors)));}
+    REQUIRE(SUCCEEDED(context.PrepareTemporal(programs[0]->GetBufferPointer(),programs[0]->GetBufferSize(),programs[1]->GetBufferPointer(),programs[1]->GetBufferSize(),
+        programs[2]->GetBufferPointer(),programs[2]->GetBufferSize(),programs[3]->GetBufferPointer(),programs[3]->GetBufferSize())));
+    auto* native=context.NativeDevice();std::array<ComPtr<IDirect3DTexture9>,4> textures;std::array<ComPtr<IDirect3DSurface9>,4> surfaces;
+    for(UINT n=0;n<4;++n){REQUIRE(SUCCEEDED(native->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,n==3?D3DFMT_A32B32G32R32F:D3DFMT_R32F,D3DPOOL_DEFAULT,&textures[n],nullptr))
+        &&SUCCEEDED(textures[n]->GetSurfaceLevel(0,&surfaces[n]))&&SUCCEEDED(native->ColorFill(surfaces[n].Get(),nullptr,n==0?0xff190000:n==3?0xff000019:0)));}
+    const RECT unstable{12,0,16,16};REQUIRE(SUCCEEDED(native->ColorFill(surfaces[2].Get(),&unstable,0xffff0000)));
+    ComPtr<IDirect3DSurface9> baseline_target;REQUIRE(SUCCEEDED(native->CreateRenderTarget(32,32,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&baseline_target,nullptr)));
+    On12Graphics::TemporalSceneSettings input;input.normalized_depth=surfaces[0].Get();input.static_confidence=surfaces[1].Get();input.reactive=surfaces[2].Get();input.geometry_motion=surfaces[3].Get();
+    input.frame.enabled=true;input.frame.projection_epoch=7;input.frame.width=w;input.frame.height=h;input.frame.proofs=On12Graphics::Temporal::AllProofs;
+    On12Graphics::Temporal::CameraMatrix camera{};camera[0]=1.5f;camera[5]=2;camera[10]=100.f/99.9f;camera[11]=1;camera[14]=-.1f*camera[10];
+    SpatialSettings quality;quality.enabled=1;quality.antialiasing=0;UINT changed=0;
+    for(UINT frame=100;frame<104;++frame){
+        REQUIRE(SUCCEEDED(scene.BeginFrame())&&SUCCEEDED(scene.SetTarget(0,main)));ComPtr<IDirect3DSurface9> source,output;
+        REQUIRE(SUCCEEDED(native->GetRenderTarget(0,&source))&&SUCCEEDED(native->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output)));
+        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const RECT pixel{static_cast<LONG>(x),static_cast<LONG>(y),static_cast<LONG>(x+1),static_cast<LONG>(y+1)};
+            REQUIRE(SUCCEEDED(native->ColorFill(source.Get(),&pixel,(x+y+frame)&1?0xffffffff:0xff000000)));}
+        std::vector<DWORD> baseline,before_ui,after_ui;REQUIRE(context.Render(source.Get(),baseline_target.Get(),quality)==S_OK&&Read(native,baseline_target.Get(),32,32,baseline));
+        input.frame.sequence=frame;input.geometry_motion_frame=frame;const auto jitter=On12Graphics::Temporal::Jitter(frame);input.frame.jitter_x=jitter[0];input.frame.jitter_y=jitter[1];
+        REQUIRE(On12Graphics::Temporal::BuildCamera(camera,camera,1,w,h,jitter[0],jitter[1],0,input.camera));
+        REQUIRE(SUCCEEDED(wrapped->BeginScene())&&scene.BeginUi(quality,&input)==S_OK&&Read(native,output.Get(),32,32,before_ui));
+        if(frame>100)for(size_t n=0;n<baseline.size();++n)if(baseline[n]!=before_ui[n])++changed;
+        const D3DRECT stroke{21,3,22,28};REQUIRE(SUCCEEDED(scene.Clear(1,&stroke,D3DCLEAR_TARGET,0xffffffff,1,0))&&SUCCEEDED(wrapped->EndScene())&&Read(native,output.Get(),32,32,after_ui));
+        for(UINT y=0;y<32;++y)for(UINT x=0;x<32;++x)REQUIRE(after_ui[y*32+x]==(x==21&&y>=3&&y<28?0xffffffff:before_ui[y*32+x]));
+    }
+    REQUIRE(changed>100&&context.Stats().temporal_applied==4&&context.Stats().temporal_reused==3&&scene.Stats().temporal_frames==4);
+    REQUIRE(SUCCEEDED(scene.BeginFrame())&&SUCCEEDED(scene.SetTarget(0,main))&&SUCCEEDED(scene.Clear(0,nullptr,D3DCLEAR_TARGET,0xff307020,1,0)));
+    input.frame.proofs&=~On12Graphics::Temporal::DynamicMotionAndReactive;REQUIRE(scene.BeginUi(quality,&input)==S_OK&&scene.Safe()&&context.SafeForD3D9()
+        &&scene.Stats().temporal_fallbacks==1&&scene.Stats().temporal_result==S_FALSE);
+    std::fprintf(stderr,"scene temporal handoff: frames4 history_reuse3 changed_pixels=%u native UI exact and missing-proof fallback preserved\n",changed);return 0;
 }

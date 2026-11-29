@@ -48,6 +48,11 @@ try {
     $shader=[IO.File]::ReadAllText((Join-Path $output 'on12_spatial_pass.hlsl'))
     if($shader.Contains(')WEPLAY"')){throw 'Shader contains the embedding delimiter.'}
     [IO.File]::WriteAllText((Join-Path $output 'on12_spatial_shader.generated.h'),'constexpr char On12SpatialShader[]=R"WEPLAY('+$shader+')WEPLAY";')
+    foreach($entry in @(@('on12_temporal.hlsl','On12TemporalShader'),@('on12_temporal_camera.hlsl','On12TemporalCameraShader'))){
+        $shader=[IO.File]::ReadAllText((Join-Path $output $entry[0]))
+        if($shader.Contains(')WEPLAY"')){throw 'Temporal shader contains the embedding delimiter.'}
+        [IO.File]::AppendAllText((Join-Path $output 'on12_spatial_shader.generated.h'),"`nconstexpr char "+$entry[1]+'[]=R"WEPLAY('+$shader+')WEPLAY";')
+    }
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_scene_abi_fixture.cpp /Fe:on12_scene_abi_fixture.exe /link /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'On12 scene SDK ABI fixture compile failed.'}
     & .\on12_scene_abi_fixture.exe

@@ -198,7 +198,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     hr = p.bridge->UnwrapUnderlyingResource(source, p.queue.Get(), IID_PPV_ARGS(&f.source12));
     if (FAILED(hr)) { f.list->Close(); return hr; }
     f.source_out = true; ++p.stats.checkouts;
-    TemporalPipeline* processor=nullptr;
+    TemporalPipeline* processor=nullptr;std::uint64_t reused_before=0;
     auto finish_error = [&](HRESULT error) {
         if(processor)processor->Abort();
         f.list->Close(); HRESULT returned = p.Return(f); if (FAILED(returned)) { p.poisoned = true; return returned; } return error;
@@ -239,7 +239,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
             auto pipeline=std::make_unique<TemporalPipeline>();const auto& s=p.temporal_shaders;
             hr=pipeline->Initialize(p.device.Get(),p.fence.Get(),input_desc.Format,s[0].data(),s[0].size(),s[1].data(),s[1].size(),s[2].data(),s[2].size(),s[3].data(),s[3].size());
             if(FAILED(hr))return finish_error(hr);p.temporal[source_index]=std::move(pipeline);
-        }processor=p.temporal[source_index].get();
+        }processor=p.temporal[source_index].get();reused_before=processor->Stats().reused;
     }
     auto scratch = input_desc; scratch.Alignment = 0; scratch.Flags = D3D12_RESOURCE_FLAG_NONE; scratch.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     bool create = !f.input;
@@ -305,7 +305,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     f.signaled = true;
     if(processor&&!processor->Commit(temporal->frame,f.done)){p.poisoned=true;return E_UNEXPECTED;}
     hr = p.Return(f); if (FAILED(hr)) { p.poisoned = true; return hr; }
-    if(temporal)++p.stats.temporal_applied;
+    if(temporal){++p.stats.temporal_applied;p.stats.temporal_reused+=processor->Stats().reused-reused_before;}
     ++p.stats.applied; p.next = (p.next + 1) % static_cast<UINT>(p.frames.size()); return S_OK;
 }
 

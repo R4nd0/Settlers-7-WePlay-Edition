@@ -66,5 +66,15 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,2,roles,jitter=True)
         with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,2,jitter=True)
 
+    def test_taa_pilot_requires_all_inputs_and_explicit_capability(self):
+        roles=self.case/'roles.private.bin';roles.write_bytes(on12_reactive_sources.assemble([(b'w'*32,b'p'*32,1),(b'a'*32,b'p'*32,2)]))
+        self.live.update(reactive_supported=True,projection_jitter_hr=0);self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles,jitter=True,taa=True)
+        self.live['taa_supported']=True;self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset,4,roles,taa=True)
+        automatic.request(self.case,1,self.asset,4,roles,jitter=True,taa=True)
+        payload=(self.case/'on12-auto-motion.private.command').read_bytes();self.assertEqual(struct.unpack_from('<4I',payload),(88,4,1,4));self.assertEqual(struct.unpack_from('<2I',payload,80),(3,0))
+        automatic.request(self.case,2,self.asset,4,roles,jitter=True,taa=True)
+
 
 if __name__=='__main__':unittest.main()
