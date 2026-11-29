@@ -112,6 +112,9 @@ bool scene_sequence_capture=false;DWORD scene_captured_frames=0;
 On12Graphics::SceneCaptureBurst scene_burst;
 std::uint64_t native_aa_observed_draws=0,native_aa_last_frame=0,native_aa_sample_generation=0;
 HRESULT native_aa_sample_hr=S_FALSE;float native_aa_kernel=0;UINT native_aa_width=0,native_aa_height=0;
+On12Graphics::Temporal::CameraMatrix pacing_camera{};
+std::uint64_t pacing_camera_frame=0,pacing_camera_changes=0,pacing_camera_invalid_frames=0;
+bool pacing_camera_seen=false,pacing_camera_valid=false;
 On12NativeMailbox::Query automatic_delivery;
 On12Graphics::ReactiveProbe* reactive_probe=nullptr;
 On12Graphics::ReactiveSources reactive_sources;On12Graphics::ReactiveSelection reactive_selection;
@@ -234,6 +237,7 @@ void Live() noexcept {
         << ",\"sdk_warm_capture_supported\":true,\"scene_capture_sequence\":" << scene_burst.sequence << ",\"scene_capture_remaining\":" << scene_burst.remaining << ",\"scene_capture_warmup\":" << scene_burst.warmup
         << ",\"native_aa_observed_draws\":" << native_aa_observed_draws << ",\"native_aa_last_frame\":" << native_aa_last_frame << ",\"native_aa_sample_hr\":" << static_cast<long>(native_aa_sample_hr)
         << ",\"native_aa_kernel\":" << native_aa_kernel << ",\"native_aa_width\":" << native_aa_width << ",\"native_aa_height\":" << native_aa_height
+        << ",\"pacing_camera_frame\":" << pacing_camera_frame << ",\"pacing_camera_changes\":" << pacing_camera_changes << ",\"pacing_camera_invalid_frames\":" << pacing_camera_invalid_frames << ",\"pacing_camera_valid\":" << (pacing_camera_valid?"true":"false")
         << ",\"automatic_submission_hr\":" << static_cast<long>(automatic_submission_hr)
         << ",\"automatic_projection_applied\":" << automatic_projection_stats.applied << ",\"automatic_projection_restored\":" << automatic_projection_stats.restored
         << ",\"automatic_projection_frame\":" << automatic_projection_stats.verified_frame << ",\"automatic_projection_banks\":" << automatic_projection_stats.verified_banks
@@ -716,6 +720,9 @@ HRESULT NativeUi(){
     ReactiveProbeEnd();
     AutomaticEnd();
     MotionPoseEnd();
+    if(pacing_camera_frame!=presents+1){pacing_camera_frame=presents+1;pacing_camera_valid=temporal_camera_valid&&temporal_camera_frame==presents+1;
+        if(pacing_camera_valid){if(pacing_camera_seen&&pacing_camera!=temporal_camera)++pacing_camera_changes;pacing_camera=temporal_camera;pacing_camera_seen=true;}
+        else ++pacing_camera_invalid_frames;}
     HRESULT hr=S_OK;
     if(projection_jitter){projection_jitter_hr=projection_jitter->Ui();if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(projection_jitter&&automatic_history.completed_frame==presents+1)automatic_projection_stats=projection_jitter->Stats();
@@ -1379,7 +1386,8 @@ extern "C" bool On12SpatialFixtureClose() {
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0;scene_extent_basis={};scene_extent_ready=reconstruction_device_ready=true;
     reconstruction_device_generation=1;reconstruction_command_generation=0;reconstruction_sequence=reconstruction_accepted_sequence=0;reconstruction_desired=reconstruction_pipes_consumed=reconstruction_reset_pending=false;scene_burst={};
-    native_aa_observed_draws=native_aa_last_frame=native_aa_sample_generation=0;native_aa_sample_hr=S_FALSE;native_aa_kernel=0;native_aa_width=native_aa_height=0;return true;
+    native_aa_observed_draws=native_aa_last_frame=native_aa_sample_generation=0;native_aa_sample_hr=S_FALSE;native_aa_kernel=0;native_aa_width=native_aa_height=0;
+    pacing_camera={};pacing_camera_frame=pacing_camera_changes=pacing_camera_invalid_frames=0;pacing_camera_seen=pacing_camera_valid=false;return true;
 }
 extern "C" HRESULT On12SpatialFixtureUpscaleAttach(IDirect3DDevice9* device, bool (*validate)(IDirect3DDevice9*, IDirect3DSurface9*)) {
     Guard guard; render_width = render_height = 32; output_width = output_height = 64; validate_output = validate;
