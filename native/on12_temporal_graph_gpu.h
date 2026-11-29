@@ -26,14 +26,16 @@ int GraphGpu(ID3D12Device* device){
     REQUIRE(SUCCEEDED(graph.Initialize(device,fence.Get(),DXGI_FORMAT_R8G8B8A8_UNORM,vs.data(),vs.size(),ps.data(),ps.size())));
     auto wait=[&](UINT64 value){HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!event)return false;const auto hr=fence->SetEventOnCompletion(value,event);const auto result=SUCCEEDED(hr)?WaitForSingleObject(event,10000):WAIT_FAILED;CloseHandle(event);return result==WAIT_OBJECT_0;};
     std::vector<float> filtered;
-    for(UINT frame=1;frame<=38;++frame){const UINT slot=(frame-1)%3;auto* list=lists[slot].Get();
+    for(UINT frame=1;frame<=41;++frame){const UINT slot=(frame-1)%3;auto* list=lists[slot].Get();
         if(frame==36||frame==37){w=frame==36?5:9;h=frame==36?7:9;REQUIRE(resize());}
         REQUIRE(SUCCEEDED(allocators[slot]->Reset())&&SUCCEEDED(list->Reset(allocators[slot].Get(),nullptr)));
         for(UINT input=0;input<4;++input){void* mapped=nullptr;D3D12_RANGE empty{};REQUIRE(SUCCEEDED(uploads[input]->Map(0,&empty,&mapped)));
             for(UINT y=0;y<h;++y){auto* row=static_cast<unsigned char*>(mapped)+footprints[input].Offset+y*footprints[input].Footprint.RowPitch;
-                for(UINT x=0;x<w;++x){if(input==0){const unsigned char value=frame>=35?128:((x+y+frame)&1?255:0);const unsigned char color[]{value,value,value,static_cast<unsigned char>(frame>=35?77:255)};std::memcpy(row+x*4,color,4);}
-                    if(input==1){const float motion[]{0,0,10,1};std::memcpy(row+x*16,motion,16);}
-                    if(input>=2){const float value=input==2?10.0f:0.0f;std::memcpy(row+x*4,&value,4);}}
+                for(UINT x=0;x<w;++x){const bool center=x==w/2&&y==h/2;
+                    if(input==0){const unsigned char value=frame>=39?(center?(frame==39?179:frame==40?76:102):((x+y)&1?26:230)):frame>=35?128:((x+y+frame)&1?255:0);
+                        const unsigned char color[]{value,value,value,static_cast<unsigned char>(frame>=35?77:255)};std::memcpy(row+x*4,color,4);}
+                    if(input==1){const auto now=Temporal::Jitter(frame),before=Temporal::Jitter(frame-1);const float motion[]{frame>=39?now[0]-before[0]:0,frame>=39?now[1]-before[1]:0,10,1};std::memcpy(row+x*16,motion,16);}
+                    if(input>=2){const float value=input==2?10.f:frame==39&&center?1.f:0.f;std::memcpy(row+x*4,&value,4);}}
             }uploads[input]->Unmap(0,nullptr);
             Barrier(list,inputs[input].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION from{};from.pResource=uploads[input].Get();from.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;from.PlacedFootprint=footprints[input];
@@ -62,12 +64,16 @@ int GraphGpu(ID3D12Device* device){
         REQUIRE(wait(frame));void* mapped=nullptr;REQUIRE(SUCCEEDED(readback->Map(0,nullptr,&mapped)));
         const auto* center=static_cast<const unsigned char*>(mapped)+out_footprint.Offset+(h/2)*out_footprint.Footprint.RowPitch+(w/2)*4;
         if(frame>=9&&frame<35)filtered.push_back(center[0]/255.0f);
-        if(frame>=35)REQUIRE(center[0]==128&&center[1]==128&&center[2]==128&&center[3]==77);
+        if(frame>=35&&frame<=38)REQUIRE(center[0]==128&&center[1]==128&&center[2]==128&&center[3]==77);
+        if(frame==39)REQUIRE(center[0]==179&&center[1]==179&&center[2]==179&&center[3]==77);
+        if(frame==40)REQUIRE(center[0]==76&&center[1]==76&&center[2]==76&&center[3]==77);
+        if(frame==41)REQUIRE(center[0]>76&&center[0]<102&&center[1]==center[0]&&center[2]==center[0]&&center[3]==77);
         readback->Unmap(0,nullptr);
     }
     float mean=0,variance=0;for(float value:filtered)mean+=value/static_cast<float>(filtered.size());for(float value:filtered)variance+=(value-mean)*(value-mean)/static_cast<float>(filtered.size());
-    const auto stats=graph.Stats();REQUIRE(stats.committed==38&&stats.reused==33&&stats.resets==5&&stats.aborted==1&&stats.busy==1);
+    const auto stats=graph.Stats();REQUIRE(stats.committed==41&&stats.reused==36&&stats.resets==5&&stats.aborted==1&&stats.busy==1);
     REQUIRE(variance<0.25f*0.55f);
     std::fprintf(stderr,"temporal graph: committed=%llu reused=%llu aborted=%llu variance=%f\n",static_cast<unsigned long long>(stats.committed),static_cast<unsigned long long>(stats.reused),static_cast<unsigned long long>(stats.aborted),variance);
+    std::fputs("reactive reveal: excluded overlay stayed current, revealed background exact, temporal reuse resumed after recovery\n",stderr);
     REQUIRE(SUCCEEDED(graph.Shutdown()));return 0;
 }

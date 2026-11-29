@@ -23,11 +23,12 @@ Result PS(Vertex v){
     int2 pixel=int2(v.position.xy),size=int2(Width,Height);
     float4 current=Current.Load(int3(pixel,0));float3 current_linear=Decode(current.rgb),resolved=current_linear;
     float z=Depth.Load(int3(pixel,0));
+    float4 motion=Motion.Load(int3(pixel,0));float reactive=Reactive.Load(int3(pixel,0));
+    bool source_valid=isfinite(z)&&z>0&&all(isfinite(motion))&&motion.z>0&&motion.w>0&&motion.w<=1
+        &&isfinite(reactive)&&reactive>=0&&reactive<=1;
     if(HistoryValid){
-        float4 motion=Motion.Load(int3(pixel,0));float reactive=Reactive.Load(int3(pixel,0));
         float2 previous=v.position.xy+motion.xy+PreviousJitter-Jitter;
-        bool valid=isfinite(z)&&z>0&&all(isfinite(motion))&&motion.z>0&&motion.w>0&&isfinite(reactive)
-            &&all(previous>=0.5)&&all(previous<=float2(size)-0.5);
+        bool valid=source_valid&&all(previous>=0.5)&&all(previous<=float2(size)-0.5);
         if(valid){
             int2 base=int2(floor(previous-0.5));float2 fraction=frac(previous-0.5);float4 history=0;
             [unroll]for(int by=0;by<2;++by)[unroll]for(int bx=0;bx<2;++bx){
@@ -53,5 +54,7 @@ Result PS(Vertex v){
             }
         }
     }
-    Result output;output.color=float4(Encode(resolved),current.a);output.history=float4(resolved,current.a);output.depth=isfinite(z)&&z>0?z:0;return output;
+    Result output;output.color=float4(Encode(resolved),current.a);output.history=float4(resolved,current.a);
+    // Excluded current colors must also be excluded from later reprojection.
+    output.depth=source_valid&&saturate(reactive*ReactiveScale)==0?z:0;return output;
 }

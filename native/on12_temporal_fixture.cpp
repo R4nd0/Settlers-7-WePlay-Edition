@@ -64,6 +64,26 @@ int wmain(){
     history.depth[40]=1;REQUIRE(Resolve(changing,history,p,out,next)&&out.color[40].r==0.5f);
     history.depth[40]=12;history.depth[41]=1;changing.motion[40].x=0;
     REQUIRE(Resolve(changing,history,p,out,next)&&out.color[40].r>0.5f);history.depth[41]=12;
+    // A transparent/unknown overlay has the background depth but a different
+    // color. Once it moves away, its excluded color must not become history.
+    Image background=Solid(9,9,{.3f,.3f,.3f,.4f});
+    for(unsigned y=0;y<9;++y)for(unsigned x=0;x<9;++x)if(x!=4||y!=4){const float v=(x+y)&1?.1f:.9f;background.color[y*9+x]={v,v,v,.4f};}
+    Parameters reveal;reveal.width=reveal.height=9;
+    for(unsigned reason=0;reason<8;++reason){auto overlay=background;overlay.color[40]={.7f,.7f,.7f,.4f};
+        switch(reason){case 0:overlay.reactive[40]=1;break;case 1:overlay.motion[40].confidence=0;break;
+            case 2:overlay.reactive[40]=(std::numeric_limits<float>::quiet_NaN)();break;case 3:overlay.motion[40].x=(std::numeric_limits<float>::quiet_NaN)();break;
+            case 4:overlay.motion[40].previous_depth=0;break;case 5:overlay.motion[40].confidence=(std::numeric_limits<float>::quiet_NaN)();break;
+            case 6:overlay.reactive[40]=-1;break;default:overlay.reactive[40]=2;break;}
+        History excluded,recovered;reveal.history_valid=0;REQUIRE(Resolve(overlay,{},reveal,out,excluded));
+        reveal.history_valid=1;REQUIRE(Resolve(background,excluded,reveal,out,recovered));
+        if(!Near(out.color[40].r,.3f))std::fprintf(stderr,"revealed background reason=%u current=.3 resolved=%.9f old_depth=%.9f\n",reason,out.color[40].r,excluded.depth[40]);
+        REQUIRE(Near(out.color[40].r,.3f)&&out.color[40].a==.4f&&excluded.depth[40]==0&&recovered.depth[40]==10);
+        auto noisy=background;noisy.color[40]={.4f,.4f,.4f,.4f};
+        REQUIRE(Resolve(noisy,recovered,reveal,out,excluded)&&out.color[40].r>.3f&&out.color[40].r<.4f);
+    }
+    auto overlay=background;overlay.color[41]={.7f,.7f,.7f,.4f};overlay.reactive[41]=1;History excluded,recovered;
+    reveal.history_valid=0;REQUIRE(Resolve(overlay,{},reveal,out,excluded));auto fractional=background;fractional.motion[40].x=.5f;
+    reveal.history_valid=1;REQUIRE(Resolve(fractional,excluded,reveal,out,recovered)&&Near(out.color[40].r,.3f));
     // A moving sharp edge must stay sharp after reprojection, without a trail.
     p.history_valid=0;Image moving=Solid(16,8,{0,0,0,1});p.width=16;p.height=8;
     for(unsigned frame=0;frame<6;++frame){const unsigned boundary=3+frame;

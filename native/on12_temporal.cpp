@@ -79,9 +79,10 @@ bool Resolve(const Image& image,const History& history,const Parameters& p,Image
     output={};output.width=p.width;output.height=p.height;output.color.resize(count);next.color.resize(count);next.depth.resize(count);
     for(unsigned y=0;y<p.height;++y)for(unsigned x=0;x<p.width;++x){const size_t i=static_cast<size_t>(y)*p.width+x;const Color current=image.color[i];const auto linear=Decode(current,p.color_srgb!=0);auto result=linear;
         const auto motion=image.motion[i];const float reactive=image.reactive[i],depth=image.depth[i];float weight=0;
+        const bool source_valid=Finite(depth)&&depth>0&&Finite(motion.x)&&Finite(motion.y)&&Finite(motion.previous_depth)&&motion.previous_depth>0
+            &&Finite(motion.confidence)&&motion.confidence>0&&motion.confidence<=1&&Finite(reactive)&&reactive>=0&&reactive<=1;
         const float px=x+0.5f+motion.x+p.previous_jitter_x-p.jitter_x,py=y+0.5f+motion.y+p.previous_jitter_y-p.jitter_y;
-        if(p.history_valid&&Finite(depth)&&depth>0&&Finite(motion.x)&&Finite(motion.y)&&Finite(motion.previous_depth)&&motion.previous_depth>0&&Finite(motion.confidence)&&motion.confidence>0
-            &&Finite(reactive)&&px>=0.5f&&py>=0.5f&&px<=p.width-0.5f&&py<=p.height-0.5f){
+        if(p.history_valid&&source_valid&&px>=0.5f&&py>=0.5f&&px<=p.width-0.5f&&py<=p.height-0.5f){
             const float threshold=(std::max)(p.depth_absolute,p.depth_relative*motion.previous_depth);
             Color previous;
             if(Bilinear(history,p.width,p.height,px,py,motion.previous_depth,threshold,previous)){
@@ -98,7 +99,9 @@ bool Resolve(const Image& image,const History& history,const Parameters& p,Image
                 const auto rgb=Rgb(clipped);for(unsigned c=0;c<3;++c)result[c]=Clamp(linear[c]*(1-weight)+rgb[c]*weight,0,1);
             }
         }
-        next.color[i]={result[0],result[1],result[2],current.a};next.depth[i]=Finite(depth)&&depth>0?depth:0;
+        // A reactive overlay can carry the background depth. Preserve its
+        // displayed color, but never lend it a valid depth in future history.
+        next.color[i]={result[0],result[1],result[2],current.a};next.depth[i]=source_valid&&Clamp(reactive*p.reactive_scale,0,1)==0?depth:0;
         output.color[i]={p.color_srgb?Encoded(result[0]):result[0],p.color_srgb?Encoded(result[1]):result[1],p.color_srgb?Encoded(result[2]):result[2],current.a};
     }return true;
 }

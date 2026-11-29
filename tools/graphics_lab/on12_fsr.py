@@ -36,8 +36,9 @@ def verify_build(build):
     return build, value
 
 
-def gpu(build, output, selection='auto', render_size=(640, 360)):
+def gpu(build, output, selection='auto', render_size=(640, 360),*,reactive_ab=False):
     if selection not in ('auto', 'fsr31', 'fsr41'): raise ValueError('Unknown FSR version selection.')
+    if type(reactive_ab)is not bool:raise ValueError('Reactivity observation requires explicit boolean intent.')
     if (type(render_size) is not tuple or len(render_size) != 2 or any(type(v) is not int or v%2 for v in render_size)
             or not 64 <= render_size[0] <= 1920 or not 64 <= render_size[1] <= 1080): raise ValueError('Use bounded even fixture extents.')
     build, manifest = verify_build(build); output = recover.lab(output)
@@ -54,7 +55,7 @@ def gpu(build, output, selection='auto', render_size=(640, 360)):
             leases.enter_context(file_lease(output / name))
             if digest(output / name) != pin: raise RuntimeError('Frozen SDK runtime changed.')
         verify_build(build); recover._no_games()
-        done = subprocess.run([str(output / 'on12_fsr_gpu.exe'), '--gpu', selection, *map(str, render_size)], cwd=output,
+        done = subprocess.run([str(output / 'on12_fsr_gpu.exe'), '--gpu', selection, *map(str, render_size),*(['--reactive-ab']if reactive_ab else [])], cwd=output,
                               capture_output=True, timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
     result = dict(exit_code=done.returncode, stdout=done.stdout.decode(errors='replace'), stderr=done.stderr.decode(errors='replace'),
                   requested=selection, render_size=list(render_size), game_executed=False, synthetic_only=True)
@@ -62,23 +63,24 @@ def gpu(build, output, selection='auto', render_size=(640, 360)):
     if done.returncode: raise RuntimeError('Official FSR GPU run failed; inspect private results.')
     report = json.loads(result['stdout'])
     if (report.get('passed') is not True or report.get('sdk_executed') is not True or report.get('game_executed') is not False
-            or report.get('frames') != 4 or report.get('recorded') != 4 or report.get('render_size') != list(render_size)
+            or report.get('frames') != (270 if reactive_ab else 4) or report.get('recorded') != (270 if reactive_ab else 4) or report.get('render_size') != list(render_size)
             or report.get('output_size') != [v*3//2 for v in render_size] or not report.get('selected') or report.get('changed_rgb_pixels', 0) <= 100):
         raise RuntimeError('Official FSR dispatch was not verified.')
     if selection != 'auto' and ('3.1.' if selection == 'fsr31' else '4.1.') not in report['selected']:
         raise RuntimeError('SDK did not select the requested FSR provider.')
+    if reactive_ab and (report.get('reactive_ab')is not True or report.get('control_color_stream_identical')is not True or report.get('warmup_frames')!=64 or report.get('readback_frames')!=78):raise RuntimeError('Controlled reactivity observation did not complete.')
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--build', required=True); parser.add_argument('--gpu', action='store_true')
     parser.add_argument('--output'); parser.add_argument('--selection', choices=('auto', 'fsr31', 'fsr41'), default='auto')
-    parser.add_argument('--render-width', type=int, default=640); parser.add_argument('--render-height', type=int, default=360); args = parser.parse_args()
+    parser.add_argument('--render-width', type=int, default=640); parser.add_argument('--render-height', type=int, default=360);parser.add_argument('--reactive-ab',action='store_true'); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')
-        print(json.dumps(gpu(args.build, args.output, args.selection, (args.render_width, args.render_height))))
+        print(json.dumps(gpu(args.build, args.output, args.selection, (args.render_width, args.render_height),reactive_ab=args.reactive_ab)))
     else:
-        if args.output or args.selection != 'auto' or (args.render_width, args.render_height) != (640, 360): parser.error('Runtime options require explicit --gpu')
+        if args.output or args.selection != 'auto' or args.reactive_ab or (args.render_width, args.render_height) != (640, 360): parser.error('Runtime options require explicit --gpu')
         verify_build(args.build); print(json.dumps(dict(verified=True, sdk_executed=False, gpu_created=False)))
 
 

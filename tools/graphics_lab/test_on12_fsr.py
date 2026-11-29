@@ -50,6 +50,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError): fsr.gpu(self.build, self.build)
             with self.assertRaises(ValueError): fsr.gpu(self.build, self.build, render_size=(640, 361))
             with self.assertRaises(ValueError): fsr.gpu(self.build, self.build, 'unknown')
+            with self.assertRaises(ValueError): fsr.gpu(self.build, self.build, reactive_ab=1)
             run.assert_not_called()
 
 

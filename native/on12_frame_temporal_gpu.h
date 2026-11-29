@@ -24,7 +24,7 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
     ComPtr<IDirect3DSurface9> previous,depth;D3DVIEWPORT9 viewport{};
     REQUIRE(SUCCEEDED(device->GetRenderTarget(0,&previous))&&SUCCEEDED(device->GetDepthStencilSurface(&depth))&&SUCCEEDED(device->GetViewport(&viewport))&&SUCCEEDED(device->SetDepthStencilSurface(nullptr)));
     for(UINT i=0;i<4;++i){REQUIRE(SUCCEEDED(device->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,i==3?D3DFMT_A32B32G32R32F:D3DFMT_R32F,D3DPOOL_DEFAULT,&textures[i],nullptr))&&SUCCEEDED(textures[i]->GetSurfaceLevel(0,&data[i])));
-        REQUIRE(SUCCEEDED(device->SetRenderTarget(0,data[i].Get()))&&SUCCEEDED(device->Clear(0,nullptr,D3DCLEAR_TARGET,i==0?0xff190000:i==1?0xffffffff:i==3?0xff400019:0xff000000,1,0)));
+        REQUIRE(SUCCEEDED(device->SetRenderTarget(0,data[i].Get()))&&SUCCEEDED(device->Clear(0,nullptr,D3DCLEAR_TARGET,i==0?0xff400000:i==1?0xffffffff:i==3?0xffff0040:0xff000000,1,0)));
         const D3DRECT area{static_cast<LONG>(i==1?0:6),0,static_cast<LONG>(i==1?2:8),8};
         if(i==1||i==2)REQUIRE(SUCCEEDED(device->Clear(1,&area,D3DCLEAR_TARGET,i==1?0xff000000:0xffffffff,1,0)));
     }
@@ -38,13 +38,13 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
         in.geometry_motion=frame>=3?data[3].Get():nullptr;
         in.geometry_motion_frame=in.geometry_motion?frame:0;
         On12Graphics::Temporal::Image image;image.width=w;image.height=h;image.color.resize(n);image.depth.resize(n);image.motion.resize(n);image.reactive.resize(n);
-        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const auto i=y*w+x;const bool white=((x+y+frame)&1)!=0;const RECT pixel{static_cast<LONG>(x),static_cast<LONG>(y),static_cast<LONG>(x+1),static_cast<LONG>(y+1)};
+        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const auto i=y*w+x;const bool white=((x+frame)&1)!=0;const RECT pixel{static_cast<LONG>(x),static_cast<LONG>(y),static_cast<LONG>(x+1),static_cast<LONG>(y+1)};
             REQUIRE(SUCCEEDED(device->ColorFill(color.Get(),&pixel,white?0x4dffffff:0x4d000000)));const float value=white?1.0f:0.0f;
             image.color[i]={value,value,value,77.0f/255};image.reactive[i]=x>=6?1.0f:0.0f;
-            REQUIRE(On12Graphics::Temporal::CameraMotion(in.camera,x,y,25.0f/255,x<2?0.0f:1.0f,image.motion[i],image.depth[i]));
+            REQUIRE(On12Graphics::Temporal::CameraMotion(in.camera,x,y,64.0f/255,x<2?0.0f:1.0f,image.motion[i],image.depth[i]));
         }
         auto camera_only=image;
-        if(in.geometry_motion)for(auto& motion:image.motion)motion={64.0f/255,0,25.0f/255,1};
+        if(in.geometry_motion)for(auto& motion:image.motion)motion={1,0,64.0f/255,1};
         if(frame==1){auto invalid=in;invalid.normalized_depth=color.Get();REQUIRE(context.RenderTemporal(color.Get(),target.Get(),spatial,invalid)==E_INVALIDARG&&!context.Stats().checkouts);}
         if(frame==3){auto invalid=in;invalid.geometry_motion=data[0].Get();const auto before=context.Stats().checkouts;
             REQUIRE(context.RenderTemporal(color.Get(),target.Get(),spatial,invalid)==E_INVALIDARG&&context.Stats().checkouts==before);
@@ -54,8 +54,13 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
         const auto decision=state.Prepare(in.frame,in.quality);On12Graphics::Temporal::Image expected;On12Graphics::Temporal::History next;
         REQUIRE(decision.dispatch&&On12Graphics::Temporal::Resolve(image,history,decision.parameters,expected,next));
         if(frame==3){On12Graphics::Temporal::Image wrong;On12Graphics::Temporal::History ignored;
-            REQUIRE(On12Graphics::Temporal::Resolve(camera_only,history,decision.parameters,wrong,ignored));unsigned different=0;
-            for(UINT i=0;i<n;++i)if(std::fabs(expected.color[i].r-wrong.color[i].r)>.01f)++different;REQUIRE(different>0);}
+            REQUIRE(On12Graphics::Temporal::Resolve(camera_only,history,decision.parameters,wrong,ignored));unsigned different=0;float maximum_delta=0;
+            // Compare within the known, nonreactive interior; neither motion
+            // path may borrow a sample previously excluded at the boundary.
+            for(UINT y=1;y<7;++y)for(UINT x=2;x<4;++x){const auto i=y*w+x;
+                REQUIRE(history.depth[i]>0&&history.depth[i+1]>0&&history.depth[i+2]>0);
+                const float delta=std::fabs(expected.color[i].r-wrong.color[i].r);maximum_delta=(std::max)(maximum_delta,delta);if(delta>.01f)++different;}
+            std::fprintf(stderr,"known geometry-motion counterexample: pixels=%u maximum_delta=%.9g\n",different,maximum_delta);REQUIRE(different>0);}
         auto* output=frame==2?color.Get():target.Get();const auto result=context.RenderTemporal(color.Get(),output,spatial,in);
         if(result!=S_OK)std::fprintf(stderr,"temporal handoff=%08lx frame=%u\n",result,frame);REQUIRE(result==S_OK&&context.SafeForD3D9()&&state.Commit(in.frame));
         std::vector<DWORD> pixels;REQUIRE(Read(device,output,w,h,pixels));
@@ -102,7 +107,7 @@ int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12
         programs[2]->GetBufferPointer(),programs[2]->GetBufferSize(),programs[3]->GetBufferPointer(),programs[3]->GetBufferSize())));
     auto* native=context.NativeDevice();std::array<ComPtr<IDirect3DTexture9>,4> textures;std::array<ComPtr<IDirect3DSurface9>,4> surfaces;
     for(UINT n=0;n<4;++n){REQUIRE(SUCCEEDED(native->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,n==3?D3DFMT_A32B32G32R32F:D3DFMT_R32F,D3DPOOL_DEFAULT,&textures[n],nullptr))
-        &&SUCCEEDED(textures[n]->GetSurfaceLevel(0,&surfaces[n]))&&SUCCEEDED(native->ColorFill(surfaces[n].Get(),nullptr,n==0?0xff190000:n==3?0xff000019:0)));}
+        &&SUCCEEDED(textures[n]->GetSurfaceLevel(0,&surfaces[n]))&&SUCCEEDED(native->ColorFill(surfaces[n].Get(),nullptr,n==0?0xff400000:n==3?0xff000040:0)));}
     const RECT unstable{static_cast<LONG>(w*3/4),0,static_cast<LONG>(w),static_cast<LONG>(h)};REQUIRE(SUCCEEDED(native->ColorFill(surfaces[2].Get(),&unstable,0xffff0000)));
     ComPtr<IDirect3DSurface9> baseline_target;REQUIRE(SUCCEEDED(native->CreateRenderTarget(32,32,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&baseline_target,nullptr)));
     On12Graphics::TemporalSceneSettings input;input.normalized_depth=surfaces[0].Get();input.static_confidence=surfaces[1].Get();input.reactive=surfaces[2].Get();input.geometry_motion=surfaces[3].Get();
