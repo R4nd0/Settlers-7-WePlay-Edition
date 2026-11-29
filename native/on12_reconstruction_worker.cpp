@@ -35,7 +35,7 @@ int Run(const W::Nonce& nonce){
     }
     queue.Drain();L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
     std::ostringstream result;result<<"{\"passed\":true,\"worker_x64\":true,\"sdk_executed\":true,\"game_started_by_worker\":false,\"frames\":"<<timeline.Sequence()<<",\"epochs\":"<<timeline.Epoch()<<",\"resets\":"<<resets
-        <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)
+        <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)<<",\"color_encoding\":"<<bind.color_encoding
         <<",\"dlss_attempted\":"<<(backend.Info().dlss_attempted?"true":"false")<<",\"dlss_initialize_hr\":"<<static_cast<long>(backend.Info().dlss_result)<<",\"dlss_requirements_result\":"<<backend.Info().dlss_requirements<<",\"dlss_init_result\":"<<backend.Info().dlss_init
         <<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
     L::Report(L"worker-result.private.json",result.str());return 0;

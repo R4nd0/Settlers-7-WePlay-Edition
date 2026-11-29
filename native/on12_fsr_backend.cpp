@@ -1,4 +1,5 @@
 #include "on12_fsr_backend.h"
+#include "on12_fsr_parameters.h"
 #include <wrl/client.h>
 #include <limits>
 #include <cstring>
@@ -53,9 +54,7 @@ HRESULT FsrBackend::Initialize(ID3D12Device* device,const std::wstring& loader,c
     if(info_.sdk_result!=FFX_API_RETURN_OK)return E_FAIL;if(!count||count>capacity)return E_UNEXPECTED;
     for(size_t n=0;n<count;++n){if(!names[n]||strnlen_s(names[n],512)>=512)return E_UNEXPECTED;info_.available.emplace_back(names[n]);}
     auto& c=state->create_desc;c.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;c.maxRenderSize={config.render_width,config.render_height};c.maxUpscaleSize={config.output_width,config.output_height};
-    c.flags=FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;if(config.debug){c.flags|=FFX_UPSCALE_ENABLE_DEBUG_CHECKING;c.fpMessage=Message;}
-    if(config.depth_flags&Reversed)c.flags|=FFX_UPSCALE_ENABLE_DEPTH_INVERTED;if(config.depth_flags&Infinite)c.flags|=FFX_UPSCALE_ENABLE_DEPTH_INFINITE;
-    if(config.color==ColorEncoding::Srgb)c.flags|=FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE;
+    c.flags=FsrCreateFlags(config);if(config.debug)c.fpMessage=Message;
     auto& b=state->backend_desc;b.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;b.device=device;c.header.pNext=&b.header;
     auto& a=state->api_desc;a.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION;a.version=FFX_UPSCALER_VERSION;b.header.pNext=&a.header;
     if(selection!=FsrSelection::Automatic){const char* required=selection==FsrSelection::Analytic31?"3.1.":"4.1.";size_t selected=info_.available.size();
@@ -85,7 +84,7 @@ HRESULT FsrBackend::Record(ID3D12GraphicsCommandList* list,const BackendFrame& f
     d.output=ffxApiGetResourceDX12(f.output,FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);d.jitterOffset={f.jitter_x,f.jitter_y};d.motionVectorScale={1,1};
     d.renderSize={c.render_width,c.render_height};d.upscaleSize={c.output_width,c.output_height};d.frameTimeDelta=f.frame_ms;d.preExposure=f.pre_exposure;d.reset=f.reset;
     d.cameraNear=static_cast<float>(f.projection.near_plane);d.cameraFar=(c.depth_flags&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(f.projection.far_plane);
-    d.cameraFovAngleVertical=f.fov_y;d.viewSpaceToMetersFactor=f.view_units_to_meters;d.flags=c.color==ColorEncoding::Srgb?FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB:0;
+    d.cameraFovAngleVertical=f.fov_y;d.viewSpaceToMetersFactor=f.view_units_to_meters;d.flags=FsrDispatchFlags(c);
     info_.sdk_result=s.dispatch(&s.context,&d.header);
     if(info_.sdk_result!=FFX_API_RETURN_OK){info_.retire_required=true;return E_FAIL;}s.pending=f;s.pending_valid=true;++info_.recorded;return S_OK;
 }

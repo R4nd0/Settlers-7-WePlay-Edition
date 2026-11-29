@@ -22,7 +22,7 @@ COMMAND = struct.Struct('<4I')
 
 def configuration(source, peer, handles, nonce, render_size, output_size, *, encoding, units_to_meters, mode='auto', sequence=1, depth_flags=0,device_generation=None):
     if (type(sequence) is not int or not 1 <= sequence <= 0xffffffff or mode not in MODES
-            or type(encoding) is not int or encoding not in (1, 2) or type(depth_flags) is not int or not 0 <= depth_flags <= 3
+            or type(encoding) is not int or encoding not in (1, 2, 3) or type(depth_flags) is not int or not 0 <= depth_flags <= 3
             or type(units_to_meters) not in (int, float) or not math.isfinite(units_to_meters) or not 0 < units_to_meters <= 1e9
             or not isinstance(nonce, str) or len(nonce) != 32 or any(c not in '0123456789abcdef' for c in nonce)
             or type(handles) is not tuple or len(handles) != 2 or any(type(h) is not int or not 0 < h < 0xfffffffc or h % 4 for h in handles) or handles[0] == handles[1]):
@@ -135,7 +135,7 @@ class Session:
             packet = configuration(source, self.identity, tuple(self.remote), nonce, self.render_size, self.output_size,
                                    encoding=self.encoding, units_to_meters=self.units, mode=self.mode, depth_flags=self.depth_flags,sequence=self.command_sequence,device_generation=generation)
             for key in ('worker_exit_code','worker_result','ready','applied','fallback','config_hr','acknowledged'):self.report.pop(key,None)
-            self.report.update(source=source,worker=self.identity,cpu_affinity_mask=source_mask.value,priority_class=priority,command_published=False,command_sequence=self.command_sequence,device_generation=generation,render_size=list(self.render_size),output_size=list(self.output_size))
+            self.report.update(source=source,worker=self.identity,cpu_affinity_mask=source_mask.value,priority_class=priority,command_published=False,command_sequence=self.command_sequence,device_generation=generation,render_size=list(self.render_size),output_size=list(self.output_size),color_encoding=self.encoding)
             recover._atomic(self.case / 'on12-reconstruction.private.command', packet)
             self.report['command_published'] = True; self.publish()
         finally:

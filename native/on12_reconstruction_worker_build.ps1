@@ -17,7 +17,7 @@ foreach($line in $lines){$at=$line.IndexOf('=');if($at -gt 0){[Environment]::Set
 $names=@('on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_link.h','on12_reconstruction_worker_fixture.cpp',
     'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_depth_cases.h','on12_reconstruction_transport_gpu.h',
     'on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp',
-    'on12_reconstruction_backend.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp','on12_reconstruction_client_gpu.cpp')
+    'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp','on12_reconstruction_client_gpu.cpp')
 $names+=@('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}

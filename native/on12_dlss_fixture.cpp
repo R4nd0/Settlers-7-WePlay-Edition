@@ -23,6 +23,8 @@ int main(){
         ||!Check(evaluated.InReset==1&&evaluated.InPreExposure==2&&evaluated.InExposureScale==1)||!Check(evaluated.InRenderSubrectDimensions.Width==640&&evaluated.InRenderSubrectDimensions.Height==360)
         ||!Check(evaluated.pInBiasCurrentColorMask==nullptr&&evaluated.pInTransparencyMask==nullptr&&evaluated.pInExposureTexture==nullptr)||!Check(evaluated.Feature.InSharpness==0&&evaluated.InFrameTimeDeltaInMsec==f.frame_ms))return 1;
     c.color=ColorEncoding::Srgb;if(!Check(DlssEvaluationParameters(c,f,evaluated)&&evaluated.InPreExposure==1))return 1;
+    c.color=ColorEncoding::Perceptual;if(!Check(DlssEvaluationParameters(c,f,evaluated)&&evaluated.InPreExposure==1)
+        ||!Check(DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_MaxQuality,create)&&!(create.InFeatureCreateFlags&NVSDK_NGX_DLSS_Feature_Flags_IsHDR)))return 1;
     for(unsigned n=0;n<8;++n){auto bad=f;switch(n){case 0:bad.sequence=0;break;case 1:bad.epoch=0;break;case 2:bad.jitter_x=.6f;break;case 3:bad.jitter_y=std::numeric_limits<float>::quiet_NaN();break;case 4:bad.frame_ms=0;break;case 5:bad.pre_exposure=0;break;case 6:bad.view_units_to_meters=0;break;default:bad.projection.parameters.width=639;break;}
         if(!Check(!DlssEvaluationParameters(c,bad,evaluated)))return 1;}
     c.color=ColorEncoding::Unknown;if(!Check(!DlssCreateParameters(c,NVSDK_NGX_PerfQuality_Value_MaxQuality,create)))return 1;

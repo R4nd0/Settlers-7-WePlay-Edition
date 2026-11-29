@@ -16,11 +16,12 @@ ROOT = recover.ROOT
 SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protocol.h', 'on12_reconstruction_link.h', 'on12_reconstruction_worker_fixture.cpp',
            'on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h', 'on12_reconstruction_transport_gpu.h',
            'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
-           'on12_reconstruction_backend.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
+           'on12_reconstruction_backend.h','on12_fsr_parameters.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
 SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
 SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
 RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt')
 MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5)
+ENCODINGS = dict(linear=1,srgb=2,perceptual=3)
 MANIFEST = 'on12-reconstruction-worker-build.json'
 BUILDER = ROOT / 'native/on12_reconstruction_worker_build.ps1'
 
@@ -63,9 +64,9 @@ def verify_build(build):
     return build, value
 
 
-def gpu(producer_build, worker_build, output, selection='auto', disconnect=False,delayed_bind=False):
+def gpu(producer_build, worker_build, output, selection='auto', disconnect=False,delayed_bind=False,encoding='linear'):
     modes = MODES
-    if selection not in modes or type(disconnect) is not bool or type(delayed_bind) is not bool: raise ValueError('Unknown SDK worker selection/close mode.')
+    if selection not in modes or type(disconnect) is not bool or type(delayed_bind) is not bool or encoding not in ENCODINGS: raise ValueError('Unknown SDK worker selection/close/color mode.')
     producer_build, pm = verify_build(producer_build); worker_build, wm = verify_build(worker_build)
     if pm['role'] != 'producer' or wm['role'] != 'worker': raise ValueError('Use the x86 client and x64 runtime worker.')
     output = recover.lab(output)
@@ -76,7 +77,7 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
         shutil.copyfile(source / name, output / name); pins[name] = manifest['files'][name]
     for name in (*SHADERS, *RUNTIME):
         shutil.copyfile(worker_build / name, output / name); pins[name] = wm['files'][name]
-    result = dict(synthetic_only=True, game_executed=False, requested=selection, disconnect=disconnect,delayed_bind=delayed_bind, parent_launched_siblings=True, processes={}, exit_codes={}, cleanup_errors=[])
+    result = dict(synthetic_only=True, game_executed=False, requested=selection, disconnect=disconnect,delayed_bind=delayed_bind,color_encoding=ENCODINGS[encoding], parent_launched_siblings=True, processes={}, exit_codes={}, cleanup_errors=[])
     processes = []; fds = []; error = None; nonce = secrets.token_hex(16)
     from .load_hook import file_lease
     with ExitStack() as leases:
@@ -96,6 +97,7 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
                 if worker.poll() is not None:raise RuntimeError('The idle worker exited before its delayed source bind.')
                 result['alive_after_delayed_bind_seconds']=12
             producer_args = [str(output / program('producer')), '--producer', str(worker.pid), str(identity['creation']), nonce, str(modes[selection])]
+            producer_args.extend(('--color-encoding',str(ENCODINGS[encoding])))
             if disconnect: producer_args.append('--disconnect')
             producer = subprocess.Popen(producer_args,
                                         cwd=output, stdin=br, stdout=aw, stderr=producer_errors, close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -123,7 +125,7 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
     if result['exit_codes'] != dict(worker=0, producer=0) or result['cleanup_errors']:
         raise RuntimeError('SDK worker/client GPU chain failed; retain private results.')
     p, w = result.get('producer', {}), result.get('worker', {})
-    if (any(r.get('passed') is not True or r.get('sdk_executed') is not True or r.get('frames') != 4 or r.get('epochs') != 2 for r in (p, w))
+    if (any(r.get('passed') is not True or r.get('sdk_executed') is not True or r.get('frames') != 4 or r.get('epochs') != 2 or r.get('color_encoding')!=ENCODINGS[encoding] for r in (p, w))
             or p.get('producer_x86') is not True or p.get('no_child_process_creation') is not True or p.get('native_alpha_exact') is not True
             or w.get('worker_x64') is not True or w.get('pixel_readbacks') != 0 or w.get('resets') != 2 or w.get('committed') != 4 or w.get('recorded') != 4
             or w.get('peer_disconnected') is not disconnect or p.get('closed_without_stop') is not disconnect or not w.get('selected') or w['selected'] != p.get('selected')
@@ -151,12 +153,12 @@ def validate_provider(value,selection):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--producer-build', required=True); parser.add_argument('--worker-build', required=True)
-    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); parser.add_argument('--delayed-bind',action='store_true'); args = parser.parse_args()
+    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); parser.add_argument('--delayed-bind',action='store_true'); parser.add_argument('--encoding',choices=tuple(ENCODINGS),default='linear'); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')
-        print(json.dumps(gpu(args.producer_build,args.worker_build,args.output,args.selection,args.disconnect,args.delayed_bind)))
+        print(json.dumps(gpu(args.producer_build,args.worker_build,args.output,args.selection,args.disconnect,args.delayed_bind,args.encoding)))
     else:
-        if args.output or args.selection != 'auto' or args.disconnect or args.delayed_bind: parser.error('Runtime options require explicit --gpu')
+        if args.output or args.selection != 'auto' or args.disconnect or args.delayed_bind or args.encoding!='linear': parser.error('Runtime options require explicit --gpu')
         verify_build(args.producer_build); verify_build(args.worker_build); print(json.dumps(dict(verified=True, sdk_executed=False, gpu_created=False)))
 
 

@@ -57,6 +57,7 @@ class Tests(unittest.TestCase):
         with patch.object(worker.subprocess, 'Popen') as start:
             with self.assertRaises(ValueError): worker.gpu(self.build, self.build, self.root / 'result')
             with self.assertRaises(ValueError): worker.gpu(self.build, self.build, self.root / 'result', disconnect=1)
+            with self.assertRaises(ValueError): worker.gpu(self.build, self.build, self.root / 'result', encoding='assumed-gamma')
             start.assert_not_called()
 
     def test_automatic_fallback_requires_failed_dlss_attempt(self):

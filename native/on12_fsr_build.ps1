@@ -15,7 +15,7 @@ $lines=& $env:ComSpec /d /c "call `"$setup`" amd64 >nul && set"
 if($LASTEXITCODE){throw 'Cannot initialize the x64 compiler.'}
 foreach($line in $lines){$at=$line.IndexOf('=');if($at -gt 0){[Environment]::SetEnvironmentVariable($line.Substring(0,$at),$line.Substring($at+1),'Process')}}
 $names=@('on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_depth_cases.h','on12_reconstruction_protocol.h','on12_reconstruction_transport_gpu.h',
-    'on12_reconstruction_backend.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_fsr_fixture.cpp','on12_fsr_gpu.cpp')
+    'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_fsr_fixture.cpp','on12_fsr_gpu.cpp')
 New-Item -ItemType Directory -Path $output | Out-Null
 $files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}

@@ -37,8 +37,12 @@ class Configuration(unittest.TestCase):
             with self.assertRaises(ValueError):self.packet(device_generation=invalid)
 
     def test_unknown_encoding_units_or_provider_rejected(self):
-        for values in (dict(encoding=0), dict(encoding=True), dict(units_to_meters=0), dict(units_to_meters=float('nan')), dict(units_to_meters=True), dict(mode='unknown'), dict(depth_flags=4), dict(sequence=0)):
+        for values in (dict(encoding=0),dict(encoding=4), dict(encoding=True), dict(units_to_meters=0), dict(units_to_meters=float('nan')), dict(units_to_meters=True), dict(mode='unknown'), dict(depth_flags=4), dict(sequence=0)):
             with self.subTest(values=values), self.assertRaises(ValueError): self.packet(**values)
+
+    def test_perceptual_input_keeps_wire_offsets(self):
+        packet=self.packet(encoding=3,device_generation=1)
+        self.assertEqual(len(packet),128);self.assertEqual(sdk.CONNECTION.unpack_from(packet,16)[17],3)
 
     def test_foreign_parent_and_reused_identity_rejected(self):
         self.worker['parent'] += 1

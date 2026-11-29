@@ -4,7 +4,9 @@
 #include <d3d12.h>
 
 namespace On12Graphics::Reconstruction {
-enum class ColorEncoding:std::uint32_t {Unknown=0,Linear=1,Srgb=2};
+// Perceptual carries display-encoded LDR without asserting a specific transfer
+// curve. Use Srgb only when the source's exact sRGB transfer is established.
+enum class ColorEncoding:std::uint32_t {Unknown=0,Linear=1,Srgb=2,Perceptual=3};
 struct BackendConfig {
     std::uint32_t render_width=0,render_height=0,output_width=0,output_height=0,depth_flags=0;
     ColorEncoding color=ColorEncoding::Unknown;bool debug=false;
@@ -24,7 +26,7 @@ struct BackendFrame {
 inline bool ValidBackendConfig(const BackendConfig& c)noexcept {
     return c.render_width&&c.render_height&&c.output_width>=c.render_width&&c.output_height>=c.render_height
         &&c.output_width<=16384&&c.output_height<=16384&&static_cast<std::uint64_t>(c.render_width)*c.output_height==static_cast<std::uint64_t>(c.render_height)*c.output_width
-        &&c.depth_flags<=3&&(c.color==ColorEncoding::Linear||c.color==ColorEncoding::Srgb);
+        &&c.depth_flags<=3&&(c.color==ColorEncoding::Linear||c.color==ColorEncoding::Srgb||c.color==ColorEncoding::Perceptual);
 }
 inline bool ProjectionFovY(const std::array<float,16>& matrix,float& output)noexcept {
     output=0;for(float value:matrix)if(!std::isfinite(value))return false;double norm=0,dot=0,vertical=0;

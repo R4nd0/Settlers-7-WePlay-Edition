@@ -11,7 +11,7 @@ from .capture_bootstrap import digest
 ROOT = recover.ROOT
 SOURCES = ('on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h',
            'on12_reconstruction_protocol.h', 'on12_reconstruction_transport_gpu.h', 'on12_reconstruction_backend.h',
-           'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_fsr_fixture.cpp', 'on12_fsr_gpu.cpp')
+           'on12_fsr_parameters.h','on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_fsr_fixture.cpp', 'on12_fsr_gpu.cpp')
 ARTIFACTS = ('on12_fsr_fixture.exe', 'on12_fsr_gpu.exe', 'cpu-result.private.json', sdk.MANIFEST)
 MANIFEST = 'on12-fsr-build.json'
 BUILDER = ROOT / 'native/on12_fsr_build.ps1'
