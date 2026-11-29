@@ -63,9 +63,9 @@ def verify_build(build):
     return build, value
 
 
-def gpu(producer_build, worker_build, output, selection='auto', disconnect=False):
+def gpu(producer_build, worker_build, output, selection='auto', disconnect=False,delayed_bind=False):
     modes = MODES
-    if selection not in modes or type(disconnect) is not bool: raise ValueError('Unknown SDK worker selection/close mode.')
+    if selection not in modes or type(disconnect) is not bool or type(delayed_bind) is not bool: raise ValueError('Unknown SDK worker selection/close mode.')
     producer_build, pm = verify_build(producer_build); worker_build, wm = verify_build(worker_build)
     if pm['role'] != 'producer' or wm['role'] != 'worker': raise ValueError('Use the x86 client and x64 runtime worker.')
     output = recover.lab(output)
@@ -76,7 +76,7 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
         shutil.copyfile(source / name, output / name); pins[name] = manifest['files'][name]
     for name in (*SHADERS, *RUNTIME):
         shutil.copyfile(worker_build / name, output / name); pins[name] = wm['files'][name]
-    result = dict(synthetic_only=True, game_executed=False, requested=selection, disconnect=disconnect, parent_launched_siblings=True, processes={}, exit_codes={}, cleanup_errors=[])
+    result = dict(synthetic_only=True, game_executed=False, requested=selection, disconnect=disconnect,delayed_bind=delayed_bind, parent_launched_siblings=True, processes={}, exit_codes={}, cleanup_errors=[])
     processes = []; fds = []; error = None; nonce = secrets.token_hex(16)
     from .load_hook import file_lease
     with ExitStack() as leases:
@@ -91,6 +91,10 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
                                       close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
             processes.append(('worker', worker, output / program('worker'), pins[program('worker')]))
             identity = process_identity(worker, output / program('worker'), pins[program('worker')]); result['processes']['worker'] = identity
+            if delayed_bind:
+                time.sleep(12)
+                if worker.poll() is not None:raise RuntimeError('The idle worker exited before its delayed source bind.')
+                result['alive_after_delayed_bind_seconds']=12
             producer_args = [str(output / program('producer')), '--producer', str(worker.pid), str(identity['creation']), nonce, str(modes[selection])]
             if disconnect: producer_args.append('--disconnect')
             producer = subprocess.Popen(producer_args,
@@ -147,12 +151,12 @@ def validate_provider(value,selection):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--producer-build', required=True); parser.add_argument('--worker-build', required=True)
-    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); args = parser.parse_args()
+    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); parser.add_argument('--delayed-bind',action='store_true'); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')
-        print(json.dumps(gpu(args.producer_build, args.worker_build, args.output, args.selection, args.disconnect)))
+        print(json.dumps(gpu(args.producer_build,args.worker_build,args.output,args.selection,args.disconnect,args.delayed_bind)))
     else:
-        if args.output or args.selection != 'auto' or args.disconnect: parser.error('Runtime options require explicit --gpu')
+        if args.output or args.selection != 'auto' or args.disconnect or args.delayed_bind: parser.error('Runtime options require explicit --gpu')
         verify_build(args.producer_build); verify_build(args.worker_build); print(json.dumps(dict(verified=True, sdk_executed=False, gpu_created=False)))
 
 

@@ -8,14 +8,17 @@ namespace {
 struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
 std::string Quote(const std::string& value){std::string out="\"";for(char c:value){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
 int Run(const W::Nonce& nonce){
-    L::Need(sizeof(void*)==8,"SDK worker must be x64");const auto bind=L::Receive<W::Bind>(W::Type::Bind,nonce);
+    // The parent may publish while the source is inside a video-mode dialog.
+    // No GPU state exists yet; block on the private pipe until Bind or EOF.
+    L::Need(sizeof(void*)==8,"SDK worker must be x64");const auto bind=L::Receive<W::Bind>(W::Type::Bind,nonce,INFINITE);
     L::Need(W::Valid(bind,nonce)&&bind.worker==GetCurrentProcessId()&&bind.worker_started==L::Started(GetCurrentProcess()),"SDK worker bind identity");L::Sibling(bind.producer);
     L::Handle producer(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,bind.producer));L::Need(!!producer.value&&L::Started(producer.value)==bind.producer_started,"SDK producer identity");
     auto device=L::Device(bind.adapter);L::Need(L::Luid(device->GetAdapterLuid())==bind.adapter,"SDK adapter identity");L::SharedFrames shared;shared.Import(device.Get(),bind);L::Queue queue(device.Get());
     BackendConfig config;config.render_width=bind.width;config.render_height=bind.height;config.output_width=bind.output_width;config.output_height=bind.output_height;config.depth_flags=bind.depth_flags;config.color=static_cast<ColorEncoding>(bind.color_encoding);
-    wchar_t directory[32768]{};const auto length=GetCurrentDirectoryW(32768,directory);L::Need(length&&length<32768,"SDK working directory");const auto cache=std::wstring(directory)+L"\\ngx-cache";
+    wchar_t directory[32768]{},image[32768]{};const auto length=GetCurrentDirectoryW(32768,directory);L::Need(length&&length<32768,"SDK working directory");const auto cache=std::wstring(directory)+L"\\ngx-cache";
+    const auto image_length=GetModuleFileNameW(nullptr,image,32768);L::Need(image_length&&image_length<32768,"SDK image directory");const std::wstring image_path(image);const auto split=image_path.find_last_of(L"\\/");L::Need(split!=std::wstring::npos,"SDK image path");const auto runtime=image_path.substr(0,split);
     if(bind.backend==W::Automatic||bind.backend==W::Dlss)L::Need(CreateDirectoryW(cache.c_str(),nullptr)!=FALSE,"fresh SDK cache");
-    Provider backend;L::HR(backend.Initialize(device.Get(),directory,cache,config,static_cast<ProviderChoice>(bind.backend)),"SDK backend initialization");Guard guard{queue,backend};
+    Provider backend;L::HR(backend.Initialize(device.Get(),runtime,cache,config,static_cast<ProviderChoice>(bind.backend)),"SDK backend initialization");Guard guard{queue,backend};
     W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().selected);
     for(;;){W::Header header;if(!L::ReadHeader(header)){disconnected=true;break;}if(W::Valid(header,W::Type::Stop,sizeof(header),nonce))break;
         L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");W::Frame packet;packet.header=header;

@@ -25,6 +25,7 @@ public:
     HRESULT AfterApply();
     HRESULT ReleaseForReset();
     void ResetSucceeded();
+    HRESULT ResizeAfterReset(UINT scene_width,UINT scene_height,UINT native_width,UINT native_height);
     HRESULT Shutdown();
     bool Active() const;
     bool Ui() const;

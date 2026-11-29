@@ -2,6 +2,7 @@
 #include "on12_frame_context.h"
 #include "on12_output_window.h"
 #include "on12_scene_targets.h"
+#include "on12_scene_extent.h"
 #include "on12_scene_boundary.h"
 #include "on12_temporal_inputs.h"
 #include "on12_depth_capture.h"
@@ -97,6 +98,10 @@ float temporal_depth_scale=0;bool temporal_camera_valid=false,temporal_requested
 bool temporal_shaders_ready=false;
 DWORD reconstruction_sequence=0;HRESULT reconstruction_hr=S_FALSE;bool reconstruction_pipes_consumed=false,reconstruction_desired=false;
 bool reconstruction_config_complete=true;
+std::uint64_t reconstruction_device_generation=1,reconstruction_command_generation=0;
+DWORD reconstruction_accepted_sequence=0;bool reconstruction_device_ready=true,scene_extent_ready=true;
+bool reconstruction_reset_pending=false;
+On12Graphics::SceneExtent scene_extent_basis;
 std::uint64_t reconstruction_ready_frame=0;
 LONGLONG reconstruction_ui_tick=0;
 std::uint64_t temporal_start_applied=0,temporal_start_reused=0;HRESULT temporal_hr=S_FALSE;
@@ -168,10 +173,14 @@ void Live() noexcept {
         << ",\"render_stage\":" << render_stage << ",\"source_present_flags\":" << source_present_flags << ",\"source_auto_depth\":" << (source_auto_depth ? "true" : "false")
         << ",\"scene_only\":" << (scene_mode ? "true" : "false") << ",\"scene_width\":" << render_width << ",\"scene_height\":" << render_height
         << ",\"ui_draw_calls\":" << ui_draw_calls << ",\"composite_draw_calls\":" << composite_draw_calls
-        << ",\"native_ui_width\":" << (scene?scene->Stats().ui_width:0) << ",\"native_ui_height\":" << (scene?scene->Stats().ui_height:0)
+        << ",\"native_ui_width\":" << (scene&&scene_extent_ready?scene->Stats().ui_width:0) << ",\"native_ui_height\":" << (scene&&scene_extent_ready?scene->Stats().ui_height:0)
+        << ",\"scene_extent_ready\":" << (scene_extent_ready?"true":"false")
         << ",\"scene_resources\":" << (scene?scene->Stats().resources:0) << ",\"scene_failure\":" << static_cast<long>(scene?scene->Stats().failure:S_OK)
         << ",\"reconstruction_sequence\":" << reconstruction_sequence << ",\"reconstruction_hr\":" << static_cast<long>(reconstruction_hr)
         << ",\"reconstruction_config_complete\":" << (reconstruction_config_complete?"true":"false")
+        << ",\"reconstruction_reconnect_supported\":true,\"reconstruction_device_generation\":" << reconstruction_device_generation
+        << ",\"reconstruction_command_generation\":" << reconstruction_command_generation << ",\"reconstruction_accepted_sequence\":" << reconstruction_accepted_sequence
+        << ",\"reconstruction_device_ready\":" << (reconstruction_device_ready?"true":"false")
         << ",\"reconstruction_pipes_consumed\":" << (reconstruction_pipes_consumed?"true":"false") << ",\"reconstruction_desired\":" << (reconstruction_desired?"true":"false")
         << ",\"reconstruction_ready\":" << (context&&context->ReconstructionReady()?"true":"false")
         << ",\"reconstruction_provider\":\"" << reconstruction.provider.data() << "\",\"reconstruction_submitted\":" << reconstruction.submitted
@@ -387,13 +396,17 @@ HRESULT PrepareGameTemporal(){
 }
 void ReconstructionCommand()noexcept {
     if(!scene_mode||!context||stopped||failure)return;
-    try{On12Graphics::Reconstruction::ConnectionCommand command;MotionAssetFile file;
+    try{On12Graphics::Reconstruction::ConnectionCommandV2 packet;auto& command=packet.command;MotionAssetFile file;
         file.value=CreateFileW((directory+L"\\on12-reconstruction.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER length{};DWORD read=0;
-        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&length)||length.QuadPart!=sizeof(command)
-            ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||!command.sequence||command.sequence<=reconstruction_sequence||command.enabled>1)return;
+        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&length)||(length.QuadPart!=sizeof(command)&&length.QuadPart!=sizeof(packet))
+            ||!ReadFile(file.value,&packet,static_cast<DWORD>(length.QuadPart),&read,nullptr)||read!=length.QuadPart||command.size!=read
+            ||!((command.version==1&&read==sizeof(command))||(command.version==2&&read==sizeof(packet)&&packet.device_generation))||!command.sequence||command.sequence<=reconstruction_sequence||command.enabled>1)return;
         struct Complete{Complete(){reconstruction_config_complete=false;}~Complete(){reconstruction_config_complete=true;}} complete;
-        reconstruction_sequence=command.sequence;reconstruction_pipes_consumed=false;reconstruction_desired=command.enabled!=0;reconstruction_ui_tick=0;reconstruction_ready_frame=0;
+        reconstruction_sequence=command.sequence;reconstruction_command_generation=command.version==1?1:packet.device_generation;reconstruction_pipes_consumed=false;
+        if(reconstruction_command_generation!=reconstruction_device_generation){reconstruction_hr=HRESULT_FROM_WIN32(ERROR_RETRY);return;}
+        if(command.enabled&&!reconstruction_device_ready){reconstruction_hr=DXGI_ERROR_WAS_STILL_DRAWING;return;}
+        reconstruction_accepted_sequence=command.sequence;reconstruction_desired=command.enabled!=0;reconstruction_ui_tick=0;reconstruction_ready_frame=0;
         reconstruction_hr=context->Drain(5000);if(FAILED(reconstruction_hr))return;temporal_previous_frame=0;
         if(!command.enabled){reconstruction_hr=S_OK;return;}
         const auto& c=command.connection;
@@ -965,7 +978,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
             Guard guard; Scope scope; ++presents;
             try {
                 if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();}
-                if(scene_mode&&scene&&!stopped&&!failure){
+                if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
                 } else if (!scene_mode && context && !stopped && !failure && (settings.enabled || output_width)) {
@@ -1029,7 +1042,8 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     // Exactly one presentation per frame, including fallback when the native
     // queue's optional slot is busy. Never present a stale output texture.
     const HRESULT presented=use_output?output_chain->Present(nullptr,nullptr,nullptr,nullptr,0):original_present(d,a,b,window,region);
-    if(SUCCEEDED(presented)&&SceneOwn(d)&&!failure)SceneAccess([&]{last_result=scene->BeginFrame();if(SUCCEEDED(last_result))last_result=NativeBegin();if(FAILED(last_result))failure=407;return last_result;});
+    if(SUCCEEDED(presented)&&SceneOwn(d)&&scene_extent_ready&&!failure)SceneAccess([&]{last_result=scene->BeginFrame();if(SUCCEEDED(last_result))last_result=NativeBegin();if(FAILED(last_result))failure=407;
+        else if(reconstruction_reset_pending){reconstruction_reset_pending=false;reconstruction_device_ready=true;Live();}return last_result;});
     return presented;
 }
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* parameters) {
@@ -1037,7 +1051,9 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
     if (!internal && d == admitted) {
         Guard guard; Scope scope;
         if (GetCurrentThreadId() != owner) return D3DERR_INVALIDCALL;
+        reconstruction_device_ready=false;
         if (context) { const HRESULT drained = context->Drain(5000); if (FAILED(drained)) { ++errors; last_result = drained; Live(); return D3DERR_DEVICELOST; } }
+        ++reconstruction_device_generation;reconstruction_reset_pending=true;reconstruction_ready_frame=0;reconstruction_ui_tick=0;
         native_jitter_remaining=projection_jitter_remaining=0;
         automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return D3DERR_DEVICELOST;
         if(motion_pose){motion_pose->Stop();motion_pose->InvalidateSource();}
@@ -1051,7 +1067,15 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
     }
     const HRESULT result=original_reset(d,parameters);
     if(SUCCEEDED(result)&&SceneOwn(d))SceneAccess([&]{if(projection_jitter)projection_jitter->Resume();scene->ResetSucceeded();boundary->Refresh(d);
-        automatic_resume_pending=automatic_continuous_desired;failure=0;last_result=S_OK;return S_OK;});
+        ComPtr<IDirect3DSurface9> buffer;D3DSURFACE_DESC desc{};auto extent=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&buffer);
+        if(SUCCEEDED(extent))extent=buffer->GetDesc(&desc);
+        On12Graphics::SceneExtent resized;scene_extent_ready=SUCCEEDED(extent)&&On12Graphics::ResizeSceneExtent(scene_extent_basis,desc.Width,desc.Height,resized);
+        if(scene_extent_ready){extent=scene->ResizeAfterReset(resized.render_width,resized.render_height,resized.output_width,resized.output_height);scene_extent_ready=SUCCEEDED(extent);}
+        if(SUCCEEDED(extent)){output_width=desc.Width;output_height=desc.Height;}
+        if(scene_extent_ready){render_width=resized.render_width;render_height=resized.render_height;}else render_width=render_height=0;
+        reconstruction_device_ready=false;automatic_resume_pending=automatic_continuous_desired&&scene_extent_ready;
+        failure=0;last_result=scene_extent_ready?S_OK:DXGI_ERROR_UNSUPPORTED;return S_OK;});
+    if(!internal&&d==admitted&&GetCurrentThreadId()==owner){Guard guard;Live();}
     return result;
 }
 bool Stop() {
@@ -1179,7 +1203,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
     original_present = reinterpret_cast<Present>(table[17]); original_reset = reinterpret_cast<Reset>(table[16]);
     size_t patched = 0;
     for (const auto& slot : device_slots) { if (!Patch(slot, true)) { while (patched) Patch(device_slots[--patched], false); device_slots.clear(); if (output_width&&!scene_mode) output_window.Shutdown(); return E_FAIL; } ++patched; }
-    admitted = device; owner = GetCurrentThreadId(); context = candidate.release(); settings.enabled = 1;
+    admitted = device; owner = GetCurrentThreadId(); context = candidate.release(); settings.enabled = 1;reconstruction_device_ready=scene_extent_ready=true;
     scene=next_scene.release();boundary=next_boundary.release();
     if(scene_mode){native_temporal=new On12Graphics::NativeTemporalLink;native_jitter_hr=native_temporal->Initialize(context->NativeDevice(),GetModuleHandleW(L"d3d9on12.dll"));
         projection_jitter=new On12Graphics::ProjectionJitter;projection_jitter_hr=projection_jitter->Initialize(admitted,SceneOriginal<On12Graphics::ProjectionJitter::Set>(94),SceneOriginal<On12Graphics::ProjectionJitter::Get>(95));
@@ -1283,7 +1307,7 @@ extern "C" DWORD WINAPI WePlayOn12SceneInitialize(void* opaque) {
     if(original_getter||!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&c,sizeof(c),&read)||read!=sizeof(c)
         ||c.size!=sizeof(c)||c.version!=3||c.flags!=3||c.sw<640||c.sh<360||c.ow<=c.sw||c.oh<=c.sh
         ||c.ow>4096||c.oh>4096||c.ow>c.sw*2||c.oh>c.sh*2||static_cast<UINT64>(c.sw)*c.oh!=static_cast<UINT64>(c.sh)*c.ow)return 0;
-    scene_mode=true;render_width=c.sw;render_height=c.sh;output_width=c.ow;output_height=c.oh;
+    scene_mode=true;render_width=c.sw;render_height=c.sh;output_width=c.ow;output_height=c.oh;scene_extent_basis={c.sw,c.sh,c.ow,c.oh};
     Config legacy{sizeof(Config),1,1,{}};memcpy(legacy.report,c.report,sizeof(c.report));return WePlayOn12SpatialInitialize(&legacy);
 }
 
@@ -1294,12 +1318,12 @@ extern "C" HRESULT On12SpatialFixtureAttach(IDirect3DDevice9* device) {
     apphelp = GetModuleHandleW(L"apphelp.dll"); return Attach(device);
 }
 extern "C" bool On12SpatialFixtureClose() {
-    Guard guard; const UINT64 expected_presents=scene_mode?2u:1u;
+    Guard guard; const UINT64 expected_presents=scene_mode?4u:1u,expected_resets=scene_mode?4u:1u,expected_applied=scene_mode?3u:1u;
     if(scene_mode)std::fprintf(stderr,"scene close: presents=%llu original=%llu output=%llu resets=%llu failure=%lu errors=%llu applied=%llu ui_calls=%llu upscaled=%llu ui_width=%u scene_hr=%08lx\n",
         presents,original_calls,output_calls,resets,failure,errors,Stats().applied,ui_draw_calls,scene?scene->Stats().upscaled:0,scene?scene->Stats().ui_width:0,scene?scene->Stats().failure:E_FAIL);
-    if (!context || presents != expected_presents || original_calls + output_calls != expected_presents || resets != 1 || failure || errors || Stats().applied != 1
+    if (!context || presents != expected_presents || original_calls + output_calls != expected_presents || resets != expected_resets || failure || errors || Stats().applied != expected_applied
         || (output_width&&!scene_mode && (output_calls != 1 || !output_validated))
-        || (scene_mode&&(!scene||scene->Stats().upscaled!=1||scene->Stats().ui_width!=32||!ui_draw_calls))) return false;
+        || (scene_mode&&(!scene||scene->Stats().upscaled!=3||scene->Stats().ui_width!=32||ui_draw_calls!=3))) return false;
     if (!Stop()) return false;
     for (auto it = device_slots.rbegin(); it != device_slots.rend(); ++it) if (!Patch(*it, false)) return false;
     delete context; context = nullptr; admitted = nullptr; owner = 0; presents = original_calls = output_calls = resets = 0; stopped = false;
@@ -1316,14 +1340,15 @@ extern "C" bool On12SpatialFixtureClose() {
     automatic_delivery={};
     automatic_submission_hr=S_OK;
     retired_valid = false; retired_stats = {}; stop_pending = false;
-    render_width = render_height = output_width = output_height = 0; return true;
+    render_width = render_height = output_width = output_height = 0;scene_extent_basis={};scene_extent_ready=reconstruction_device_ready=true;
+    reconstruction_device_generation=1;reconstruction_command_generation=0;reconstruction_sequence=reconstruction_accepted_sequence=0;reconstruction_desired=reconstruction_pipes_consumed=reconstruction_reset_pending=false;return true;
 }
 extern "C" HRESULT On12SpatialFixtureUpscaleAttach(IDirect3DDevice9* device, bool (*validate)(IDirect3DDevice9*, IDirect3DSurface9*)) {
     Guard guard; render_width = render_height = 32; output_width = output_height = 64; validate_output = validate;
     return Attach(device);
 }
 extern "C" HRESULT On12SpatialFixtureSceneAttach(IDirect3DDevice9* device,IDirect3DVertexShader9* v,IDirect3DPixelShader9* p){
-    Guard guard;scene_mode=true;render_width=render_height=16;output_width=output_height=32;
+    Guard guard;scene_mode=true;render_width=render_height=16;output_width=output_height=32;scene_extent_basis={16,16,32,32};
     const HRESULT hr=Attach(device);if(SUCCEEDED(hr))boundary->FixtureUi(v,p);return hr;
 }
 extern "C" bool On12SpatialFixtureTemporalRead(bool ui){
@@ -1331,10 +1356,13 @@ extern "C" bool On12SpatialFixtureTemporalRead(bool ui){
     Guard guard;
     const auto logical=On12Graphics::ReadTemporalDeviceInputs(admitted);
     const auto physical=On12Graphics::ReadTemporalDeviceInputs(context->NativeDevice());
-    const UINT expected=ui?32u:16u;
+    const UINT expected=ui?output_width:render_width;
     return SUCCEEDED(logical.viewport_result)&&SUCCEEDED(physical.viewport_result)
-        &&logical.viewport.Width==32&&physical.viewport.Width==expected
+        &&logical.viewport.Width==output_width&&physical.viewport.Width==expected
         &&SUCCEEDED(logical.targets[0].result)&&SUCCEEDED(physical.targets[0].result)
-        &&logical.targets[0].width==32&&physical.targets[0].width==expected;
+        &&logical.targets[0].width==output_width&&physical.targets[0].width==expected;
+}
+extern "C" bool On12SpatialFixtureSdkDeviceState(std::uint64_t* generation,bool* ready){
+    if(!generation||!ready||GetCurrentThreadId()!=owner)return false;*generation=reconstruction_device_generation;*ready=reconstruction_device_ready;return true;
 }
 #endif

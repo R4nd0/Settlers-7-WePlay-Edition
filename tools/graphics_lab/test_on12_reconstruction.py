@@ -28,6 +28,14 @@ class Configuration(unittest.TestCase):
         self.assertEqual(values[12:20], (1280, 720, 1920, 1080, 0, 2, 4, 0))
         self.assertAlmostEqual(values[20], .01)
 
+    def test_generation_packet_preserves_connection_offsets(self):
+        packet=self.packet(sequence=9,device_generation=0x1122334455667788)
+        self.assertEqual(len(packet),128);self.assertEqual(struct.unpack_from('<4I',packet),(128,2,9,1))
+        self.assertEqual(sdk.CONNECTION.unpack_from(packet,16)[:8],(104,1,100,200,12345,23456,12,16))
+        self.assertEqual(struct.unpack_from('<Q',packet,120)[0],0x1122334455667788)
+        for invalid in (0,-1,True,1<<64):
+            with self.assertRaises(ValueError):self.packet(device_generation=invalid)
+
     def test_unknown_encoding_units_or_provider_rejected(self):
         for values in (dict(encoding=0), dict(encoding=True), dict(units_to_meters=0), dict(units_to_meters=float('nan')), dict(units_to_meters=True), dict(mode='unknown'), dict(depth_flags=4), dict(sequence=0)):
             with self.subTest(values=values), self.assertRaises(ValueError): self.packet(**values)
@@ -52,6 +60,8 @@ class Acknowledgement(unittest.TestCase):
         session.failed = session.acknowledged = False; session.started = True; session.started_at = 100
         session.case = Path('unused'); session.remote = [12, 16]; session.report = dict(errors=[])
         session.publish = Mock(); session.close_unconsumed = Mock()
+        session.command_sequence=1;session.generation=1;session.wanted=True;session.attempted_generations={1};session.process=Mock();session.process.poll.return_value=None
+        session.current=None;session.runs=[];session.discarded_before_bind=False;session.retire_current=Mock()
         return session
 
     def observe(self, session, state, now=101):
@@ -59,7 +69,10 @@ class Acknowledgement(unittest.TestCase):
             session.observe(Mock())
 
     def state(self, consumed=True):
-        return dict(reconstruction_sequence=1, reconstruction_config_complete=True, reconstruction_pipes_consumed=consumed, reconstruction_hr=0, reconstruction_ready=True)
+        return dict(reconstruction_sequence=1,reconstruction_config_complete=True,reconstruction_pipes_consumed=consumed,reconstruction_hr=0,reconstruction_ready=True,
+                    reconstruction_device_generation=1,reconstruction_command_generation=1,reconstruction_accepted_sequence=1,reconstruction_desired=True,
+                    reconstruction_reconnect_supported=True,reconstruction_device_ready=True,initialized=True,scene_only=True,stopped=False,failure=0,
+                    scene_width=1280,scene_height=720,output_width=1920,output_height=1080)
 
     def test_consumed_endpoints_are_never_closed_by_parent(self):
         session = self.session(); self.observe(session, self.state())
@@ -91,7 +104,7 @@ class Acknowledgement(unittest.TestCase):
 
     def test_explicit_later_disable_updates_runtime_state(self):
         session = self.session(); self.observe(session, self.state())
-        state = self.state(False); state.update(reconstruction_sequence=2,reconstruction_ready=False,reconstruction_applied=962)
+        state = self.state(False); state.update(reconstruction_sequence=2,reconstruction_ready=False,reconstruction_applied=962,reconstruction_accepted_sequence=2,reconstruction_desired=False)
         self.observe(session, state)
         self.assertFalse(session.failed); self.assertFalse(session.report['ready']); self.assertEqual(session.report['applied'],962)
         session.close_unconsumed.assert_not_called()
@@ -106,6 +119,33 @@ class Acknowledgement(unittest.TestCase):
         with patch.object(sdk.recover,'_atomic',side_effect=PermissionError('diagnostic output unavailable')):
             self.assertFalse(sdk.Session.publish(session))
         self.assertEqual(session.report['report_io_failed'],'PermissionError')
+
+    def test_reset_rebind_waits_for_owned_worker_exit(self):
+        session=self.session();session.start=Mock();self.observe(session,self.state())
+        state=self.state();state.update(reconstruction_device_generation=2,reconstruction_ready=False)
+        self.observe(session,state);session.start.assert_not_called()
+        session.process.poll.return_value=0;self.observe(session,state)
+        session.retire_current.assert_called_once();session.start.assert_called_once()
+
+    def test_failed_reset_or_explicit_disable_never_spawns(self):
+        for disabled in (False,True):
+            session=self.session();session.start=Mock();self.observe(session,self.state());session.process.poll.return_value=0
+            state=self.state();state.update(reconstruction_device_generation=2,reconstruction_ready=False)
+            if disabled:state.update(reconstruction_desired=False,reconstruction_accepted_sequence=2,reconstruction_sequence=2)
+            else:state['reconstruction_device_ready']=False
+            self.observe(session,state);session.start.assert_not_called()
+
+    def test_stale_generation_rejection_can_rebind_after_unconsumed_ack(self):
+        for result in (-2147023659,-2147467259):
+            session=self.session();session.start=Mock();session.process.poll.return_value=20
+            state=self.state(False);state.update(reconstruction_device_generation=2,reconstruction_ready=False,reconstruction_hr=result,reconstruction_accepted_sequence=0,reconstruction_desired=False)
+            self.observe(session,state)
+            self.assertFalse(session.failed);session.close_unconsumed.assert_called_once();session.start.assert_called_once()
+
+    def test_unacknowledged_reset_never_duplicates_worker(self):
+        session=self.session();session.start=Mock();session.process.poll.return_value=0
+        state=self.state();state.update(reconstruction_device_generation=2,reconstruction_ready=False,reconstruction_config_complete=False)
+        self.observe(session,state);session.start.assert_not_called();self.assertEqual(session.remote,[12,16])
 
 
 if __name__ == '__main__': unittest.main()

@@ -14,9 +14,11 @@ struct Connection {
 struct ConnectionCommand {
     std::uint32_t size=sizeof(ConnectionCommand),version=1,sequence=0,enabled=0;Connection connection;
 };
+struct ConnectionCommandV2 {ConnectionCommand command;std::uint64_t device_generation=0;};
 #pragma pack(pop)
 static_assert(sizeof(Connection)==104,"Native SDK connection ABI");
 static_assert(sizeof(ConnectionCommand)==120,"Owner-thread SDK command ABI");
+static_assert(sizeof(ConnectionCommandV2)==128,"Generation-bound SDK command ABI");
 struct SessionFrame {std::array<float,16> camera{};float depth_scale=0,jitter_x=0,jitter_y=0,frame_ms=0,pre_exposure=1;std::uint64_t frame=0,epoch=0;bool reset=false;};
 struct SessionStats {std::uint64_t submitted=0,applied=0,failed=0;HRESULT result=S_FALSE;std::array<char,64> provider{};};
 // One owner thread. The parent duplicates private pipe endpoints into this

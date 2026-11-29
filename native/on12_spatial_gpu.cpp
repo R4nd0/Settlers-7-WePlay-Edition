@@ -22,6 +22,7 @@ extern "C" bool On12SpatialFixtureClose();
 extern "C" HRESULT On12SpatialFixtureUpscaleAttach(IDirect3DDevice9*, bool (*)(IDirect3DDevice9*, IDirect3DSurface9*));
 extern "C" HRESULT On12SpatialFixtureSceneAttach(IDirect3DDevice9*,IDirect3DVertexShader9*,IDirect3DPixelShader9*);
 extern "C" bool On12SpatialFixtureTemporalRead(bool);
+extern "C" bool On12SpatialFixtureSdkDeviceState(std::uint64_t*,bool*);
 namespace {
 LRESULT CALLBACK FixtureWindow(HWND window, UINT message, WPARAM w, LPARAM l) { return DefWindowProcW(window, message, w, l); }
 unsigned checks = 0;
@@ -328,8 +329,31 @@ int wmain(int argc, wchar_t** argv) {
     for(UINT y=3;y<28;++y)REQUIRE(Color(hooked_pixels[y*32+21],0xffffffff)&&Color(hooked_pixels[y*32+20],0xff206080)&&Color(hooked_pixels[y*32+22],0xff206080));
     REQUIRE(SUCCEEDED(wrapped_device->Present(nullptr,nullptr,nullptr,nullptr)));
     REQUIRE(SUCCEEDED(wrapped_device->Reset(&pp)));
+    std::uint64_t generation=0;bool reset_ready=false;REQUIRE(On12SpatialFixtureSdkDeviceState(&generation,&reset_ready)&&!reset_ready);
+    const auto initial_generation=generation;
+    pp.BackBufferWidth=pp.BackBufferHeight=64;REQUIRE(SUCCEEDED(wrapped_device->Reset(&pp)));
+    REQUIRE(On12SpatialFixtureSdkDeviceState(&generation,&reset_ready)&&!reset_ready&&generation>initial_generation);
+    REQUIRE(SUCCEEDED(wrapped_device->Present(nullptr,nullptr,nullptr,nullptr))&&On12SpatialFixtureTemporalRead(false)&&On12SpatialFixtureSdkDeviceState(&generation,&reset_ready)&&reset_ready);
+    REQUIRE(SUCCEEDED(wrapped_device->Clear(0,nullptr,D3DCLEAR_TARGET,0xff305070,1,0))&&SUCCEEDED(wrapped_device->BeginScene()));
+    const float resized_projection[]{2.0f/64,0,0,0,0,-2.0f/64,0,0,0,0,1,0,0,0,0,1};
+    REQUIRE(SUCCEEDED(wrapped_device->SetRenderState(D3DRS_ZENABLE,FALSE))&&SUCCEEDED(wrapped_device->SetFVF(D3DFVF_XYZ))&&SUCCEEDED(wrapped_device->SetVertexShader(ui_vertex.Get()))&&SUCCEEDED(wrapped_device->SetPixelShader(ui_pixel.Get())));
+    REQUIRE(SUCCEEDED(wrapped_device->SetVertexShaderConstantF(64,resized_projection,4))&&SUCCEEDED(wrapped_device->DrawPrimitiveUP(D3DPT_POINTLIST,1,clipped_ui,sizeof(clipped_ui)))&&On12SpatialFixtureTemporalRead(true));
+    const D3DRECT resized_stroke{41,3,42,60};REQUIRE(SUCCEEDED(wrapped_device->Clear(1,&resized_stroke,D3DCLEAR_TARGET,0xffffffff,1,0))&&SUCCEEDED(wrapped_device->EndScene()));
+    REQUIRE(SUCCEEDED(wrapped_device->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&full_ui))&&Read(wrapped_device.Get(),full_ui.Get(),64,64,hooked_pixels));
+    for(UINT y=3;y<60;++y)REQUIRE(Color(hooked_pixels[y*64+41],0xffffffff)&&Color(hooked_pixels[y*64+40],0xff305070)&&Color(hooked_pixels[y*64+42],0xff305070));
+    const auto resized_generation=generation;pp.BackBufferWidth=pp.BackBufferHeight=32;
+    const auto rejected_reset=wrapped_device->Reset(&pp);REQUIRE(FAILED(rejected_reset));
+    REQUIRE(On12SpatialFixtureSdkDeviceState(&generation,&reset_ready)&&!reset_ready&&generation>resized_generation);
+    full_ui.Reset();REQUIRE(SUCCEEDED(wrapped_device->Reset(&pp))&&On12SpatialFixtureSdkDeviceState(&generation,&reset_ready)&&!reset_ready);
+    REQUIRE(SUCCEEDED(wrapped_device->Present(nullptr,nullptr,nullptr,nullptr))&&On12SpatialFixtureTemporalRead(false)&&On12SpatialFixtureSdkDeviceState(&generation,&reset_ready)&&reset_ready);
+    REQUIRE(SUCCEEDED(wrapped_device->Clear(0,nullptr,D3DCLEAR_TARGET,0xff305070,1,0))&&SUCCEEDED(wrapped_device->BeginScene()));
+    REQUIRE(SUCCEEDED(wrapped_device->SetRenderState(D3DRS_ZENABLE,FALSE))&&SUCCEEDED(wrapped_device->SetFVF(D3DFVF_XYZ))&&SUCCEEDED(wrapped_device->SetVertexShader(ui_vertex.Get()))&&SUCCEEDED(wrapped_device->SetPixelShader(ui_pixel.Get())));
+    REQUIRE(SUCCEEDED(wrapped_device->SetVertexShaderConstantF(64,projection,4))&&SUCCEEDED(wrapped_device->DrawPrimitiveUP(D3DPT_POINTLIST,1,clipped_ui,sizeof(clipped_ui)))&&On12SpatialFixtureTemporalRead(true));
+    REQUIRE(SUCCEEDED(wrapped_device->Clear(1,&native_stroke,D3DCLEAR_TARGET,0xffffffff,1,0))&&SUCCEEDED(wrapped_device->EndScene()));
+    REQUIRE(SUCCEEDED(wrapped_device->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&full_ui))&&Read(wrapped_device.Get(),full_ui.Get(),32,32,hooked_pixels));full_ui.Reset();
+    for(UINT y=3;y<28;++y)REQUIRE(Color(hooked_pixels[y*32+21],0xffffffff)&&Color(hooked_pixels[y*32+20],0xff305070)&&Color(hooked_pixels[y*32+22],0xff305070));
     REQUIRE(On12SpatialFixtureClose());ui_vertex.Reset();ui_pixel.Reset();
-    std::printf("{\"passed\":true,\"checks\":%u,\"native_d3d12_frames\":%llu,\"checkouts\":%llu,\"returns\":%llu,\"antialiased_pixels\":%u,\"scale_2x\":true,\"aa_before_upscale\":true,\"native_ui_one_pixel\":true,\"scene_targets_smaller\":true,\"state_block_mapping\":true,\"in_place\":true,\"reset\":true,\"host_present_reset\":true,\"host_upscaling\":true,\"temporal_handoff\":true,\"geometry_motion_handoff\":true,\"scene_temporal_handoff\":true,\"synthetic_only\":true}\n",
+    std::printf("{\"passed\":true,\"checks\":%u,\"native_d3d12_frames\":%llu,\"checkouts\":%llu,\"returns\":%llu,\"antialiased_pixels\":%u,\"scale_2x\":true,\"aa_before_upscale\":true,\"native_ui_one_pixel\":true,\"scene_targets_smaller\":true,\"state_block_mapping\":true,\"in_place\":true,\"reset\":true,\"host_present_reset\":true,\"host_upscaling\":true,\"temporal_handoff\":true,\"geometry_motion_handoff\":true,\"scene_temporal_handoff\":true,\"resized_native_ui\":true,\"failed_reset_ready_blocked\":true,\"reset_retry\":true,\"synthetic_only\":true}\n",
         checks, static_cast<unsigned long long>(stats.applied), static_cast<unsigned long long>(stats.checkouts), static_cast<unsigned long long>(stats.returns), softened);
     wrapped_device.Reset(); api.Reset(); DestroyWindow(window); return 0;
 }
