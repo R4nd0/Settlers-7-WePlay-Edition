@@ -20,6 +20,7 @@ ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 ARTIFACTS+=('on12_motion_binding_fixture.exe',)
 ARTIFACTS+=('instancing.vs.bin','instancing-reference.vs.bin','instancing-color.ps.bin','instancing-motion-reference.ps.bin','instancing-native-assets.bin')
+ARTIFACTS+=('sampled-color.ps.bin','sampled-native-assets.bin')
 MANIFEST='on12-motion-build.json'
 
 DECLARATIONS='''
@@ -95,6 +96,8 @@ struct Both {float4 position:POSITION0;float2 uv:TEXCOORD0;float4 previous:TEXCO
 Both Reference(Input input){Output now=Scene(input);Both output;output.position=now.position;output.current=now.position;output.uv=now.uv;output.previous=Before(input).position;return output;}
 '''
     motion=pixel.merge_pixel(color,combined.texcoord,combined.current_components)
+    sampled_color=source.compile_shader('sampler2D Noise:register(s7);float4 Color(float2 uv:TEXCOORD0):COLOR0{clip(uv.x+.6);float n=tex2D(Noise,uv*.1+.5).r;clip(n-.25);return float4(n,.4,.6,1);}','Color','ps_3_0')
+    sampled_motion=pixel.merge_pixel(sampled_color,combined.texcoord,combined.current_components)
     reference_pixel='float4 Raster:register(c200);float Confidence:register(c201);\n'
     if packed:reference_pixel+='''
 float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5,float4 c:TEXCOORD7,float2 uv:TEXCOORD0):COLOR0{
@@ -111,6 +114,8 @@ float4 Reference(float4 previous:TEXCOORD4,float4 a:TEXCOORD1,float4 b:TEXCOORD5
         'combined.ps.bin':motion.code,'motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
         'motion-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)]),
         'motion-native-assets.bin':assets.assemble([assets.Pair(current,color,combined.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True),
+        'sampled-color.ps.bin':sampled_color,
+        'sampled-native-assets.bin':assets.assemble([assets.Pair(current,sampled_color,combined.code,sampled_motion.code,sampled_motion.target,sampled_motion.raster_register,sampled_motion.confidence_register)],native_keys=True),
         'motion-layout.bin':struct.pack('<3I',motion.target,motion.raster_register,motion.confidence_register),**instancing_programs()}
 
 
@@ -165,6 +170,7 @@ def gpu(build,package,output,runtime=None):
     if done.returncode:raise RuntimeError('Previous deformation GPU test failed.')
     report=json.loads(result['stdout'])
     if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified','native_surface_history_verified','ordered_history_publication','pose_upload_reuse_verified','streamed_pose_updates_verified','unsupported_reasons_verified','legacy_motion_packet_verified')):raise RuntimeError('Native driver motion, rejection attribution and ordered object/placement history were not executed.')
+    if manifest['native_driver'] and report.get('sampled_autogen_history_verified')is not True:raise RuntimeError('Sampled autogen history and texture mutation guards were not verified.')
     if manifest['indexed'] and any(report.get(k)is not True for k in('instanced_motion_verified','instance_range_identity_verified')):raise RuntimeError('Instanced motion, exact range identity, data/step/count changes and buffer bounds were not verified.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',

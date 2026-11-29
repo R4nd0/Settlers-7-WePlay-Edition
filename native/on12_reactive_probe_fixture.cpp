@@ -7,12 +7,14 @@ namespace {unsigned checks=0;bool Check(bool value,UINT line){++checks;if(!value
 }
 int main(){using On12Graphics::ReactiveProbe;ReactiveProbe probe;REQUIRE(probe.Arm(1,2));
     ReactiveProbe::Entry entry;entry.vertex=std::string(64,'a');entry.pixel=std::string(64,'b');entry.state[0]=1;entry.state[8]=1;
+    entry.state[18]=1;entry.state[19]=D3DRTYPE_TEXTURE;entry.state[20]=64;entry.state[21]=64;entry.state[22]=D3DFMT_L8;entry.state[23]=D3DUSAGE_RENDERTARGET;entry.state[25]=1;
     unsigned reads=0;auto read=[&](ReactiveProbe::Entry& value){++reads;value=entry;return true;};
     probe.Observe(read);REQUIRE(reads==0);probe.Begin(10);probe.Observe(read);probe.Observe(read);
     std::thread foreign([&]{probe.Observe(read);});foreign.join();REQUIRE(reads==2&&!probe.End());
     probe.Begin(11);probe.Observe(read);entry.state[8]=0;probe.Observe(read);REQUIRE(probe.End()&&!probe.Active());
     std::ostringstream report;probe.Json(report);const auto text=report.str();REQUIRE(text.find("\"count\":3")!=std::string::npos&&text.find("\"count\":1")!=std::string::npos);
     REQUIRE(text.find("\"captured\":2")!=std::string::npos&&text.find("\"failures\":0")!=std::string::npos&&text.find("\"dropped\":0")!=std::string::npos);
+    REQUIRE(text.find("\"texture7_bound\":1")!=std::string::npos&&text.find("\"texture7_width\":64")!=std::string::npos&&text.find("\"texture7_usage\":1")!=std::string::npos);
     REQUIRE(!probe.Arm(1,2)&&!probe.Arm(2,5)&&probe.Arm(2,2));probe.Begin(12);
     probe.Observe([](ReactiveProbe::Entry&){return false;});probe.Observe([](ReactiveProbe::Entry&)->bool{throw 1;});
     probe.Observe([](ReactiveProbe::Entry& value){value.vertex="untrusted\"text";return true;});

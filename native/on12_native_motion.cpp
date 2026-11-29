@@ -292,6 +292,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             auto* texture=ps.GetSRV(sampler);On12NativeMailbox::BufferStamp stamp;if(texture)stamp=texture->MotionTextureStamp();
             if(stamp.unsupported||!stamp.lifetime||!stamp.version){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelTextures);}
             Bytes(material,sampler);Bytes(material,stamp);Bytes(material,ps.GetSamplerID(sampler));
+            const DWORD srgb=ps.MotionSRGB(sampler)?1u:0u;Bytes(material,srgb);
         }
         On12Graphics::PreviousPose previous;
         std::uint64_t geometry_id=0,program_id=0,material_id=0;

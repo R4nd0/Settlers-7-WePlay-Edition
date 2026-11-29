@@ -103,12 +103,13 @@ EDITS={
         {
             On12NativeMailbox::BufferStamp stamp; stamp.lifetime = m_ID; stamp.bytes = m_logicalDesc.Width;
             const bool local = m_logicalDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER && !IsSystemMemory()
-                && !(m_logicalDesc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+                && !(m_logicalDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
+                && (!(m_logicalDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || m_motionAutogenOnly)
                 && !(m_TranslationLayerCreateArgs.m_flags11.MiscFlags & (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))
                 && m_dx9Format != D3DFMT_P8 && m_dx9Format != D3DFMT_A8P8;
             stamp.version = local ? m_motionVersion.Read() : 0; stamp.unsupported = stamp.version ? 0 : 1; return stamp;
         }'''.replace('\n','\r\n')),
-    ('        UINT64 m_ID;','        UINT64 m_ID;\r\n        On12NativeMailbox::BufferVersion m_motionVersion;')],
+    ('        UINT64 m_ID;','        UINT64 m_ID;\r\n        On12NativeMailbox::BufferVersion m_motionVersion;\r\n        bool m_motionAutogenOnly = false;')],
  'include/9on12InputAssembly.h':[
     ('#pragma once','#pragma once\r\n#include "on12_native_mailbox.h"\r\n#include "on12_instance_contents.h"'),
     ('    class Device;','    class Device;\r\n    struct D3D12VertexShader;'),
@@ -211,6 +212,13 @@ EDITS={
     ('                pDevice->GetContext().DrawIndexedInstanced','                On12NativeMotion::RestoreGuard motionRestore(*pDevice);\r\n                pDevice->GetContext().DrawIndexedInstanced',2),
     ('            GetContext().DrawIndexedInstanced','            On12NativeMotion::RestoreGuard motionRestore(*this);\r\n            GetContext().DrawIndexedInstanced',3)],
  'src/9on12Resource.cpp':[
+    ('        m_mipMapsHiddenFromApp = createArgs.Flags.AutogenMipmap;', '''        m_mipMapsHiddenFromApp = createArgs.Flags.AutogenMipmap;
+        // Mipmap generation needs an internal RTV even for sampled-only D3D9
+        // textures. Admit only that creation path; application render targets
+        // and decoder/video outputs still cannot establish sampled history.
+        m_motionAutogenOnly = createArgs.Flags.AutogenMipmap && createArgs.Flags.Texture
+            && !createArgs.Flags.RenderTarget && !createArgs.Flags.ZBuffer
+            && !createArgs.Flags.DecodeRenderTarget && !createArgs.Flags.VideoProcessRenderTarget;'''.replace('\n','\r\n')),
     ('        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);',
      '        auto* mailboxResource = pResource->GetUnderlyingResource();\r\n        if (mailboxResource && pColorFill->SubResourceIndex == 0) pDevice->GetMotionMailbox().OfferOutput(mailboxResource->GetUnderlyingResource(), pResource);\r\n        if (mailboxResource && pColorFill->SubResourceIndex == 0 && pColorFill->DstRect.left == 0 && pColorFill->DstRect.top == 0 && pColorFill->DstRect.right == 1 && pColorFill->DstRect.bottom == 1)\r\n        {\r\n            auto* native = mailboxResource->GetUnderlyingResource();\r\n            const auto description = native->GetDesc();\r\n            bool control = false;\r\n            if (description.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && description.Width == 1 && description.Height == 1 && description.Format == DXGI_FORMAT_B8G8R8A8_UNORM && description.SampleDesc.Count == 1 && pDevice->GetMotionMailbox().Receive(native, pColorFill->Color, &control)) {\r\n                if (control) { std::shared_ptr<On12NativeMotion::Work> work; if (pDevice->GetMotionMailbox().ConsumeControl(&work) != On12NativeMailbox::Accepted) return RPC_E_WRONG_THREAD; return pDevice->GetMotionRenderer().Finish(*pDevice, std::move(work)); }\r\n                return S_OK;\r\n            }\r\n        }\r\n        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);'),
     ('    HRESULT Resource::GenerateMips(D3DDDITEXTUREFILTERTYPE filterType)\r\n    {','    HRESULT Resource::GenerateMips(D3DDDITEXTUREFILTERTYPE filterType)\r\n    {\r\n        m_motionVersion.Changed();'),

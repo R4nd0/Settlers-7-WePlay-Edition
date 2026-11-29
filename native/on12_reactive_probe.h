@@ -14,7 +14,7 @@ public:
         std::string vertex,pixel;
         // Target identity, dimensions/format, viewport, geometry/projection,
         // then alpha/blend/color/depth states in the order emitted by Json.
-        std::array<DWORD,18> state{};
+        std::array<DWORD,26> state{};
         std::uint64_t count=0,first_frame=0,last_frame=0,first_draw=0,last_draw=0;
     };
     ReactiveProbe():owner_(GetCurrentThreadId()){}
@@ -49,7 +49,17 @@ public:
             if(!id){if(targets_.size()>=64)return false;targets_.push_back(target);id=static_cast<DWORD>(targets_.size());}
             entry.state={id,desc.Width,desc.Height,static_cast<DWORD>(desc.Format),viewport.Width,viewport.Height,geometry?1u:0u,projection,0,0,0,0,0,0,0,0,viewport.X,viewport.Y};
             const D3DRENDERSTATETYPE states[]{D3DRS_ALPHABLENDENABLE,D3DRS_SRCBLEND,D3DRS_DESTBLEND,D3DRS_BLENDOP,D3DRS_COLORWRITEENABLE,D3DRS_ZWRITEENABLE,D3DRS_ALPHATESTENABLE,D3DRS_ALPHAFUNC};
-            for(UINT n=0;n<8;++n)if(FAILED(logical->GetRenderState(states[n],&entry.state[8+n])))return false;return true;
+            for(UINT n=0;n<8;++n)if(FAILED(logical->GetRenderState(states[n],&entry.state[8+n])))return false;
+            Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> texture;if(FAILED(physical->GetTexture(7,&texture)))return false;
+            if(texture){entry.state[18]=1;entry.state[19]=texture->GetType();entry.state[25]=texture->GetLevelCount();D3DSURFACE_DESC description{};
+                if(texture->GetType()==D3DRTYPE_TEXTURE){Microsoft::WRL::ComPtr<IDirect3DTexture9> value;if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&description)))return false;}
+                else if(texture->GetType()==D3DRTYPE_CUBETEXTURE){Microsoft::WRL::ComPtr<IDirect3DCubeTexture9> value;if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&description)))return false;}
+                else if(texture->GetType()==D3DRTYPE_VOLUMETEXTURE){Microsoft::WRL::ComPtr<IDirect3DVolumeTexture9> value;D3DVOLUME_DESC volume{};
+                    if(FAILED(texture.As(&value))||FAILED(value->GetLevelDesc(0,&volume)))return false;
+                    description.Width=volume.Width;description.Height=volume.Height;description.Format=volume.Format;description.Usage=volume.Usage;description.Pool=volume.Pool;}
+                else return false;
+                entry.state[20]=description.Width;entry.state[21]=description.Height;entry.state[22]=description.Format;entry.state[23]=description.Usage;entry.state[24]=description.Pool;}
+            return true;
         });
     }
     bool End(){if(!Own()||!Active()||!in_frame_)return false;in_frame_=false;++captured_;if(!Active())DropReferences();return captured_==requested_;}
@@ -57,7 +67,8 @@ public:
     void Json(std::ostream& out)const{
         out<<"{\"format\":\"s7-on12-reactive-inputs-v1\",\"sequence\":"<<sequence_<<",\"requested\":"<<requested_<<",\"captured\":"<<captured_
             <<",\"draws\":"<<draws_<<",\"failures\":"<<failures_<<",\"dropped\":"<<dropped_<<",\"rendering_changed\":false,\"reactive_qualified\":false,\"rows\":[";
-        const char* names[]{"target","width","height","format","viewport_width","viewport_height","geometry","projection","blend","src","dst","op","write","zwrite","alpha_test","alpha_func","viewport_x","viewport_y"};
+        const char* names[]{"target","width","height","format","viewport_width","viewport_height","geometry","projection","blend","src","dst","op","write","zwrite","alpha_test","alpha_func","viewport_x","viewport_y",
+            "texture7_bound","texture7_type","texture7_width","texture7_height","texture7_format","texture7_usage","texture7_pool","texture7_levels"};
         bool comma=false;for(const auto& row:rows_){if(comma)out<<',';comma=true;out<<"{\"vertex\":\""<<row.vertex<<"\",\"pixel\":\""<<row.pixel<<"\",\"count\":"<<row.count
                 <<",\"first_frame\":"<<row.first_frame<<",\"last_frame\":"<<row.last_frame<<",\"first_draw\":"<<row.first_draw<<",\"last_draw\":"<<row.last_draw;
             for(UINT n=0;n<row.state.size();++n)out<<",\""<<names[n]<<"\":"<<row.state[n];out<<'}';}out<<"]}";

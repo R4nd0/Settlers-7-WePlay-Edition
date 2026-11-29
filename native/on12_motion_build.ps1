@@ -46,6 +46,7 @@ try {
     foreach($name in @('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin','combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     $files['on12_motion_binding_fixture.exe']=(Get-FileHash -LiteralPath 'on12_motion_binding_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     foreach($name in @('instancing.vs.bin','instancing-reference.vs.bin','instancing-color.ps.bin','instancing-motion-reference.ps.bin','instancing-native-assets.bin')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
+    foreach($name in @('sampled-color.ps.bin','sampled-native-assets.bin')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     $manifest=@{format='s7-on12-motion-build-v1';build_sha256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();files=$files;gpu_executed=$false;packed=[bool]$Packed;native_driver=[bool]$NativeDriver;indexed=[bool]$Indexed;depth_target=[bool]$DepthTarget}
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-motion-build.json' -Encoding utf8
     Write-Output 'Authored motion GPU fixture prepared without creating a GPU device.'

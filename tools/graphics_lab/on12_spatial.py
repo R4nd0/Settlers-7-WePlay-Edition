@@ -45,6 +45,7 @@ MAILBOX_NONINDEXED_ON12 = 'd46a69c2a3849a932154209f7b052a1172e29c81716ad3702f0d0
 MAILBOX_REJECTION_ON12 = 'e1a7b49c3374f19413975d8cbe235b6b8a9587fc61519387df147e092c3eb506'
 MAILBOX_INSTANCE_ON12 = '0a9c86933860618b8c0a9f349ff007b1dd47476148a5e1ec59b23f43917a16e0'
 MAILBOX_INSTANCE_CONTENT_ON12 = '812585ba584bde4bdb1b5a527e4bfd2f83852daac6ed52534e2f436a417a1cc8'
+MAILBOX_AUTOGEN_ON12 = 'ead5e7b1296061f27294db9a01ae752ea45baafc4e0b339c772a7706dfc71774'
 
 
 def verify_build(directory):
@@ -117,7 +118,7 @@ class Session:
                     raise ValueError('Spatial host deployment identity changed.')
             runtime=self.executable.with_name('d3d9on12.dll')
             self.leases.enter_context(file_lease(runtime))
-            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12):raise ValueError('Spatial host runtime identity changed.')
+            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12):raise ValueError('Spatial host runtime identity changed.')
             verify_build(self.directory)
             self.prepared = True
         except BaseException:
@@ -160,7 +161,7 @@ def gpu(build, package, output, runtime=None):
     if runtime is not None:
         local, local_manifest, _ = on12_runtime.verify_build(runtime)
         on12_runtime.validate_runtime()
-        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12)}
+        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12)}
         if local_manifest['files']['d3d9on12.dll'] not in allowed.get(local_manifest['variant'],()):
             raise ValueError('Use the exact admitted source runtime for spatial GPU tests.')
     payload = {name: dxwrapper.artifacts(package, mode) for name, mode in

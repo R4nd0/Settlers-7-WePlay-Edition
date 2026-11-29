@@ -225,10 +225,11 @@ int wmain(int argc,wchar_t** argv){
         const std::array<int,64> ints{};const std::array<BOOL,16> bools{};return SUCCEEDED(device->SetVertexShaderConstantF(0,physical[0].data(),256))
             &&SUCCEEDED(device->SetVertexShaderConstantI(0,ints.data(),16))&&SUCCEEDED(device->SetVertexShaderConstantB(0,bools.data(),16));};
     UINT automatic_cleared_frame=0;
+    IDirect3DPixelShader9* automatic_pixel=pixel[0].Get();
     const auto auto_draw=[&](UINT frame,UINT epoch,UINT object,const Bank& logical,const Bank& physical_source){
         On12Graphics::ShaderPose pose;std::memcpy(pose.floats.data(),logical.data(),sizeof(logical));
         if(!upload_bank(physical_source)||FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,color.Get()))
-            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(pixel[0].Get()))||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE)))return false;
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(automatic_pixel))||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE)))return false;
         if(automatic_cleared_frame!=frame){if(FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0)))return false;automatic_cleared_frame=frame;}
         if(FAILED(device->BeginScene()))return false;
         const auto queued=native_motion.Current(frame,epoch,object,pose,12,jx,jy);
@@ -474,6 +475,67 @@ int wmain(int argc,wchar_t** argv){
         instance_stats.instance_capture_bytes,instance_stats.instance_cache_hits,instance_stats.instance_capture_ticks);
     REQUIRE(SUCCEEDED(device->SetStreamSourceFreq(0,1))&&SUCCEEDED(device->SetStreamSourceFreq(1,1))&&SUCCEEDED(device->SetStreamSource(1,nullptr,0,0)));
 #endif
+    // Autogen textures have a native RTV solely for generating hidden mips.
+    // Track their sampled content, while actual application render targets
+    // remain unsupported. Verify current clipping/color independently as well.
+    REQUIRE(SUCCEEDED(native_motion.Shutdown())&&SUCCEEDED(device->SetVertexDeclaration(layout.Get()))
+        &&SUCCEEDED(device->SetStreamSource(0,native_vertices.Get(),0,sizeof(Vertex))));
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+    REQUIRE(SUCCEEDED(device->SetIndices(native_indices.Get())));
+#endif
+    const auto sampled_code=Program(L"sampled-color.ps.bin"),sampled_assets=Program(L"sampled-native-assets.bin");
+    ComPtr<IDirect3DPixelShader9> sampled_shader;
+    REQUIRE(!sampled_code.empty()&&!sampled_assets.empty()&&SUCCEEDED(device->CreatePixelShader(sampled_code.data(),&sampled_shader)));
+    REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),sampled_assets.data(),sampled_assets.size()*4,motion_target.Get())));
+    automatic_pixel=sampled_shader.Get();
+    ComPtr<IDirect3DTexture9> noise,rendered_noise,rendered_autogen;
+    REQUIRE(device->CreateTexture(64,64,0,D3DUSAGE_AUTOGENMIPMAP,D3DFMT_L8,D3DPOOL_MANAGED,&noise,nullptr)==S_OK);
+    REQUIRE(SUCCEEDED(device->CreateTexture(64,64,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&rendered_noise,nullptr)));
+    REQUIRE(device->CreateTexture(64,64,0,D3DUSAGE_RENDERTARGET|D3DUSAGE_AUTOGENMIPMAP,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&rendered_autogen,nullptr)==S_OK);
+    for(auto* texture:{rendered_noise.Get(),rendered_autogen.Get()}){ComPtr<IDirect3DSurface9> surface;
+        REQUIRE(SUCCEEDED(texture->GetSurfaceLevel(0,&surface))&&SUCCEEDED(device->ColorFill(surface.Get(),nullptr,0xffffffff)));}
+    const auto fill_noise=[&](unsigned char bright){D3DLOCKED_RECT lock{};if(FAILED(noise->LockRect(0,&lock,nullptr,0)))return false;
+        for(UINT y=0;y<64;++y)for(UINT x=0;x<64;++x)static_cast<unsigned char*>(lock.pBits)[y*lock.Pitch+x]=((x/4+y/4)%2)?bright:0;
+        return SUCCEEDED(noise->UnlockRect(0));};
+    REQUIRE(fill_noise(255)&&SUCCEEDED(device->SetTexture(7,noise.Get())));
+    for(auto filter:{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER})REQUIRE(SUCCEEDED(device->SetSamplerState(7,filter,D3DTEXF_POINT)));
+    REQUIRE(SUCCEEDED(device->SetSamplerState(7,D3DSAMP_SRGBTEXTURE,FALSE)));
+    UINT sampled_frame=9000;
+    const auto sampled_draw=[&](bool history,bool unsupported=false){
+        // Draw the original program without the motion attachment first.
+        if(!upload_bank(auto_a)||FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,color.Get()))
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(sampled_shader.Get()))
+            ||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+        const auto drawn=device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);
+#else
+        const auto drawn=device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1);
+#endif
+        if(FAILED(drawn)||FAILED(device->EndScene()))return false;
+        std::vector<DWORD> original,preserved;if(!Read(device.Get(),color.Get(),color_format,original))return false;
+        On12NativeMotion::HistoryStatistics before,after;if(FAILED(native_motion.History(before)))return false;
+        if(!auto_draw(++sampled_frame,9,707,auto_a,auto_a)||!finish_auto(sampled_frame,9,true)
+            ||!Read(device.Get(),color.Get(),color_format,preserved)||original!=preserved||FAILED(native_motion.History(after)))return false;
+        if(after.unsupported!=before.unsupported+(unsupported?1:0)
+            ||after.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::PixelTextures)]!=before.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::PixelTextures)]+(unsupported?1:0))return false;
+        UINT covered=0;for(size_t n=0;n<automatic_pixels.size();++n){const bool valid=history&&original[n]!=0;
+            for(UINT c=0;c<4;++c)if(!std::isfinite(automatic_pixels[n][c]))return false;
+            if(valid){++covered;if(automatic_pixels[n][3]!=1||std::fabs(automatic_pixels[n][0])>.0002f||std::fabs(automatic_pixels[n][1])>.0002f)return false;}
+            else for(const auto value:automatic_pixels[n])if(value!=0)return false;}
+        return !history||covered>100;
+    };
+    REQUIRE(sampled_draw(false)&&sampled_draw(true));
+    REQUIRE(fill_noise(224)&&sampled_draw(false)&&sampled_draw(true));
+    REQUIRE(SUCCEEDED(noise->SetAutoGenFilterType(D3DTEXF_POINT)));
+    noise->GenerateMipSubLevels();REQUIRE(sampled_draw(false)&&sampled_draw(true));
+    REQUIRE(SUCCEEDED(device->SetSamplerState(7,D3DSAMP_SRGBTEXTURE,TRUE))&&sampled_draw(false)&&sampled_draw(true));
+    REQUIRE(SUCCEEDED(device->SetSamplerState(7,D3DSAMP_MINFILTER,D3DTEXF_LINEAR))&&sampled_draw(false)&&sampled_draw(true));
+    REQUIRE(SUCCEEDED(device->SetTexture(7,rendered_noise.Get()))&&sampled_draw(false,true)&&sampled_draw(false,true));
+    REQUIRE(SUCCEEDED(device->SetTexture(7,rendered_autogen.Get()))&&sampled_draw(false,true)&&sampled_draw(false,true));
+    REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr))&&sampled_draw(false,true));
+    REQUIRE(SUCCEEDED(device->SetTexture(7,noise.Get()))&&sampled_draw(false)&&sampled_draw(true));
+    REQUIRE(SUCCEEDED(device->SetTexture(7,nullptr)));
+    std::fprintf(stderr,"sampled autogen history: original clipping/color exact; texture writes/mip generation/sRGB/filter reset; true RT/RT-autogen/null rejected\n");
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
@@ -484,6 +546,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"streamed_pose_updates_verified\":true,");
     std::printf("\"unsupported_reasons_verified\":true,");
     std::printf("\"legacy_motion_packet_verified\":true,");
+    std::printf("\"sampled_autogen_history_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
     std::printf("\"instanced_motion_verified\":true,");
     std::printf("\"instance_range_identity_verified\":true,");
