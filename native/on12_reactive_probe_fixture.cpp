@@ -1,0 +1,28 @@
+#include "on12_reactive_probe.h"
+#include <thread>
+#include <sstream>
+#include <cstdio>
+namespace {unsigned checks=0;bool Check(bool value,UINT line){++checks;if(!value)std::fprintf(stderr,"reactive probe check failed at %u\n",line);return value;}
+#define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
+}
+int main(){using On12Graphics::ReactiveProbe;ReactiveProbe probe;REQUIRE(probe.Arm(1,2));
+    ReactiveProbe::Entry entry;entry.vertex=std::string(64,'a');entry.pixel=std::string(64,'b');entry.state[0]=1;entry.state[8]=1;
+    unsigned reads=0;auto read=[&](ReactiveProbe::Entry& value){++reads;value=entry;return true;};
+    probe.Observe(read);REQUIRE(reads==0);probe.Begin(10);probe.Observe(read);probe.Observe(read);
+    std::thread foreign([&]{probe.Observe(read);});foreign.join();REQUIRE(reads==2&&!probe.End());
+    probe.Begin(11);probe.Observe(read);entry.state[8]=0;probe.Observe(read);REQUIRE(probe.End()&&!probe.Active());
+    std::ostringstream report;probe.Json(report);const auto text=report.str();REQUIRE(text.find("\"count\":3")!=std::string::npos&&text.find("\"count\":1")!=std::string::npos);
+    REQUIRE(text.find("\"captured\":2")!=std::string::npos&&text.find("\"failures\":0")!=std::string::npos&&text.find("\"dropped\":0")!=std::string::npos);
+    REQUIRE(!probe.Arm(1,2)&&!probe.Arm(2,5)&&probe.Arm(2,2));probe.Begin(12);
+    probe.Observe([](ReactiveProbe::Entry&){return false;});probe.Observe([](ReactiveProbe::Entry&)->bool{throw 1;});
+    probe.Observe([](ReactiveProbe::Entry& value){value.vertex="untrusted\"text";return true;});
+    std::ostringstream failed;probe.Json(failed);REQUIRE(failed.str().find("\"failures\":3")!=std::string::npos);
+    probe.Stop();REQUIRE(!probe.Active());
+    REQUIRE(probe.Arm(3,2));probe.Begin(13);
+    for(UINT n=0;n<1025;++n){entry.state[1]=n+1;probe.Observe([&](ReactiveProbe::Entry& value){value=entry;return true;});}
+    std::ostringstream bounded;probe.Json(bounded);REQUIRE(bounded.str().find("\"dropped\":1")!=std::string::npos);probe.Stop();
+    REQUIRE(probe.Arm(4,2));probe.Begin(14);reads=0;
+    for(UINT n=0;n<32769;++n)probe.Observe(read);
+    std::ostringstream draw_bound;probe.Json(draw_bound);REQUIRE(reads==32768&&draw_bound.str().find("\"dropped\":1")!=std::string::npos);probe.Stop();
+    std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"rendering_changed\":false,\"reactive_qualified\":false}\n",checks);return 0;
+}

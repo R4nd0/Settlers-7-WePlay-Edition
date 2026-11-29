@@ -12,6 +12,7 @@
 #include "on12_motion_binding.h"
 #include "on12_native_mailbox_link.h"
 #include "on12_native_motion_client.h"
+#include "on12_reactive_probe.h"
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
@@ -81,6 +82,7 @@ DWORD automatic_sequence=0,automatic_remaining=0;bool automatic_queued=false;HRE
 HRESULT automatic_submission_hr=S_OK;
 On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
 On12NativeMailbox::Query automatic_delivery;
+On12Graphics::ReactiveProbe* reactive_probe=nullptr;
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
 std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0;
 std::uint64_t automatic_world_upload=0;
@@ -272,6 +274,7 @@ void NativeMailboxCommand()noexcept {
     }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
 }
 HRESULT ReleaseAutomatic(){
+    if(reactive_probe)reactive_probe->Stop();
     if(automatic_motion){const auto hr=automatic_motion->Shutdown();if(FAILED(hr))return hr;}
     if(automatic_surface){automatic_surface->Release();automatic_surface=nullptr;}if(automatic_texture){automatic_texture->Release();automatic_texture=nullptr;}
     automatic_remaining=0;automatic_queued=false;return S_OK;
@@ -299,6 +302,8 @@ void AutomaticCommand()noexcept {
         motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
         if(!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
         automatic_remaining=command.frames;
+        if(!reactive_probe)reactive_probe=new On12Graphics::ReactiveProbe;
+        if(!reactive_probe->Arm(command.sequence,command.frames)){automatic_hr=E_INVALIDARG;automatic_remaining=0;return;}
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
         automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
         automatic_delivery={};
@@ -431,6 +436,17 @@ __declspec(noinline) void ObserveMotionPose(IDirect3DDevice9* d,const On12Graphi
         if(observed)motion_lifetimes.push_back(lifetime);
     }catch(...){motion_pose->Stop();}
 }
+void ReactiveProbeEnd()noexcept {
+    if(!reactive_probe||!reactive_probe->End())return;
+    try{std::ostringstream report;reactive_probe->Json(report);const auto data=report.str();if(data.size()>1024*1024)return;
+        const auto path=directory+L"\\on12-reactive-inputs-"+std::to_wstring(reactive_probe->Sequence())+L".private.json",temporary=path+L".tmp";
+        if(!Parents(temporary.c_str()))return;HANDLE file=CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};DWORD bytes=0;
+        const bool valid=GetFileInformationByHandle(file,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)
+            &&WriteFile(file,data.data(),static_cast<DWORD>(data.size()),&bytes,nullptr)&&bytes==data.size();CloseHandle(file);
+        if(valid)MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING);
+    }catch(...){reactive_probe->Stop();}
+}
 void AutomaticEnd()noexcept {
     if(!automatic_motion||!automatic_queued||!automatic_surface)return;automatic_queued=false;
     try {automatic_hr=automatic_motion->Finish(presents+1,automatic_sequence);
@@ -456,6 +472,7 @@ void AutomaticEnd()noexcept {
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
 HRESULT NativeUi(){
+    ReactiveProbeEnd();
     AutomaticEnd();
     MotionPoseEnd();
     HRESULT hr=S_OK;
@@ -468,6 +485,7 @@ HRESULT NativeBegin(){
     native_frame_ended=false;
     mailbox_frame_markers=0;
     automatic_queued=false;
+    if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
@@ -545,6 +563,10 @@ void NativeMailboxBeforeDraw(IDirect3DDevice9* d)noexcept {
         mailbox_hr=native_mailbox->Mark(presents+1);++mailbox_frame_markers;
     }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
 }
+void ReactiveProbeObserve(IDirect3DDevice9* d)noexcept {
+    if(!reactive_probe||!reactive_probe->Active()||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
+    Guard guard;Scope scope;reactive_probe->Observe(d,context->NativeDevice(),boundary->Geometry(),boundary->ProjectionRegister());
+}
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!automatic_remaining||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
     Guard guard;Scope scope;
@@ -567,18 +589,18 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(count)AutomaticBeforeDraw(d);
+    if(count){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(count&&vertices)AutomaticBeforeDraw(d);
+    if(count&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
-HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n)AutomaticBeforeDraw(d);return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
-HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n&&vertices)AutomaticBeforeDraw(d);return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
+HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
+HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);}return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
 using BlockCall=HRESULT(STDMETHODCALLTYPE*)(IDirect3DStateBlock9*);
 BlockCall block_capture=nullptr,block_apply=nullptr;
 bool SceneBlockOwn(IDirect3DStateBlock9* block){if(!scene||internal||stopped||GetCurrentThreadId()!=owner)return false;
@@ -940,6 +962,7 @@ extern "C" bool On12SpatialFixtureClose() {
     delete native_mailbox;native_mailbox=nullptr;mailbox_sequence=mailbox_remaining=mailbox_frame_markers=0;mailbox_hr=E_NOINTERFACE;
     mailbox_geometry={};mailbox_geometry_observed=false;
     delete automatic_motion;automatic_motion=nullptr;automatic_sequence=automatic_remaining=0;automatic_queued=false;automatic_hr=E_NOINTERFACE;automatic_stats={};automatic_history={};
+    delete reactive_probe;reactive_probe=nullptr;
     automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=automatic_world_upload=0;
     automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
     automatic_delivery={};

@@ -20,11 +20,16 @@ $names+=@('on12_resource_lifetime.h','on12_doodad_lifetime.h')
 $names+=@('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
 $names+=@('on12_native_mailbox.h','on12_native_mailbox_link.h')
 $names+=@('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')
+$names+=@('on12_reactive_probe.h','on12_reactive_probe_fixture.cpp')
 $temporalSources=@('on12_temporal_camera.cpp','on12_temporal_camera_pass.cpp','on12_temporal_pass.cpp','on12_temporal_graph.cpp','on12_temporal_pipeline.cpp')
 $temporalSources+='on12_motion_binding.cpp'
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 Push-Location $output
 try {
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_reactive_probe_fixture.cpp /Fe:on12_reactive_probe_fixture.exe /link bcrypt.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    if($LASTEXITCODE){throw 'Reactive input probe fixture compile failed.'}
+    & .\on12_reactive_probe_fixture.exe
+    if($LASTEXITCODE){throw 'Reactive input probe fixture failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_motion_pose_fixture.cpp /Fe:on12_motion_pose_fixture.exe /link d3dcompiler.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Motion pose fixture compile failed.'}
     & .\on12_motion_pose_fixture.exe
@@ -67,6 +72,7 @@ try {
     $files['on12_native_scope_fixture.exe']=(Get-FileHash -LiteralPath 'on12_native_scope_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     foreach($name in @('on12_projection_jitter_fixture.exe','on12_projection_jitter_gpu.exe')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     $files['on12_motion_pose_fixture.exe']=(Get-FileHash -LiteralPath 'on12_motion_pose_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+    $files['on12_reactive_probe_fixture.exe']=(Get-FileHash -LiteralPath 'on12_reactive_probe_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     $manifest=@{format='s7-on12-spatial-build-v1';settings_bytes=16;build_sha256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();files=$files}
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-spatial-build.json' -Encoding utf8
     $manifest | ConvertTo-Json -Depth 4 -Compress
