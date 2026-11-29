@@ -383,6 +383,19 @@ int wmain(int argc,wchar_t** argv){
         upload_after.pose_uploads,upload_after.pose_upload_reuses,upload_after.pose_upload_ticks*1000.0/upload_after.qpc_frequency,
         upload_after.motion_ticks*1000.0/upload_after.qpc_frequency,upload_after.reactive_ticks*1000.0/upload_after.qpc_frequency,
         upload_after.resolve_ticks*1000.0/upload_after.qpc_frequency,upload_after.restore_ticks*1000.0/upload_after.qpc_frequency);
+    // Changing poses must remain ordered even when the CPU gets ahead of the
+    // GPU. No intervening texture readback can hide an upload lifetime error.
+    On12NativeMotion::HistoryStatistics streaming_before,streaming_after;REQUIRE(SUCCEEDED(native_motion.History(streaming_before)));
+    Bank streaming_previous{};
+    for(UINT n=0;n<32;++n){const auto current=pose_bank(.01f+n*.001f,-.02f+n*.0005f,.3f+n*.01f);
+        if(n==30)streaming_previous=current;
+        REQUIRE(auto_draw(6001+n,6,303,current,current));On12NativeMotion::HistoryStatistics published;
+        REQUIRE(native_motion.FinishOrdered(6001+n,6,published)==S_OK&&published.frame_valid&&published.ready_frame==6001+n);}
+    REQUIRE(SUCCEEDED(native_motion.History(streaming_after))&&streaming_after.pose_uploads>=streaming_before.pose_uploads+30);
+    REQUIRE(Read(device.Get(),motion_target.Get(),D3DFMT_A32B32G32R32F,automatic_pixels)&&reference_auto(streaming_previous));
+    std::fprintf(stderr,"streamed changing poses: uploads=%llu upload_ms=%.3f motion_ms=%.3f final motion matched independent reference\n",
+        streaming_after.pose_uploads-streaming_before.pose_uploads,(streaming_after.pose_upload_ticks-streaming_before.pose_upload_ticks)*1000.0/streaming_after.qpc_frequency,
+        (streaming_after.motion_ticks-streaming_before.motion_ticks)*1000.0/streaming_after.qpc_frequency);
     std::fprintf(stderr,"native placement history: no application token, bones/wind/camera reference matched; moved placement/buffer version reset and ambiguous pose rejected\n");
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
@@ -390,6 +403,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"native_surface_history_verified\":true,");
     std::printf("\"ordered_history_publication\":true,");
     std::printf("\"pose_upload_reuse_verified\":true,");
+    std::printf("\"streamed_pose_updates_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     std::printf("\"reactive_mask_verified\":true,\"reactive_colour_unchanged\":true,\"reactive_cases\":%u,\"reactive_pixels\":%u,",reactive_cases,reactive_pixels);
 #endif

@@ -40,6 +40,7 @@ SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'
 TEMPORAL_ON12 = 'd2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e'
 MAILBOX_ON12 = '5d4aded05a3196629f2a89c4e90eede673fbfd4acadc0870cef04d5a3664fa59'
 MAILBOX_CACHED_ON12 = '0f636db927e3ba40d09f5d72258245b8e170fd6f2adac58adbb0cc00000b3669'
+MAILBOX_WRITE_ONLY_ON12 = '9ce32ac13b57a390c1010ab1ca922ecb17fdb6d21089e6d6962569356c9168a1'
 
 
 def verify_build(directory):
@@ -112,7 +113,7 @@ class Session:
                     raise ValueError('Spatial host deployment identity changed.')
             runtime=self.executable.with_name('d3d9on12.dll')
             self.leases.enter_context(file_lease(runtime))
-            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12):raise ValueError('Spatial host runtime identity changed.')
+            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12):raise ValueError('Spatial host runtime identity changed.')
             verify_build(self.directory)
             self.prepared = True
         except BaseException:
@@ -155,7 +156,7 @@ def gpu(build, package, output, runtime=None):
     if runtime is not None:
         local, local_manifest, _ = on12_runtime.verify_build(runtime)
         on12_runtime.validate_runtime()
-        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12)}
+        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12)}
         if local_manifest['files']['d3d9on12.dll'] not in allowed.get(local_manifest['variant'],()):
             raise ValueError('Use the exact admitted source runtime for spatial GPU tests.')
     payload = {name: dxwrapper.artifacts(package, mode) for name, mode in

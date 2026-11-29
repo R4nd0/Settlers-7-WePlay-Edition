@@ -84,8 +84,14 @@ struct Renderer::Impl {
         // Command ordering and resource lifetime remain unchanged.
         if(previous&&uploaded_pose_valid&&!std::memcmp(uploaded_pose.data(),pose.data(),sizeof(pose))){++history_stats.pose_upload_reuses;return S_OK;}
         uploaded_pose_valid=false;Elapsed elapsed(history_stats.pose_upload_ticks);
-        if(!previous){auto resource=std::make_unique<Resource>(nullptr,&device);D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.Dynamic=1;
-            const auto hr=resource->Init(288,1,D3DFMT_A32B32G32R32F,flags);if(FAILED(hr))return hr;previous=std::move(resource);}
+        if(!previous){auto resource=std::make_unique<Resource>(nullptr,&device);D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.Dynamic=1;flags.WriteOnly=1;
+            const auto hr=resource->Init(288,1,D3DFMT_A32B32G32R32F,flags);if(FAILED(hr))return hr;
+            // Creation flags determine GetMapTypeFlag's result. The lock's
+            // WriteOnly flag alone is ignored by On12; CPU-readable textures
+            // demote DISCARD to READWRITE and trigger a GPU readback per draw.
+            const auto access=resource->GetUnderlyingResource()->AppDesc()->CPUAccessFlags();
+            if((access&D3D12TranslationLayer::RESOURCE_CPU_ACCESS_READ)||!(access&D3D12TranslationLayer::RESOURCE_CPU_ACCESS_WRITE))return E_UNEXPECTED;
+            previous=std::move(resource);}
         D3DDDI_LOCKFLAGS flags{};flags.Discard=1;flags.WriteOnly=1;D3DDDIARG_LOCK argument{};LockRange range(argument);
         void* data=nullptr;UINT pitch=0,slice=0;const auto hr=previous->Lock(device,0,flags,range,false,data,pitch,slice);if(FAILED(hr))return hr;
         const bool valid=data&&pitch>=sizeof(pose);if(valid)std::memcpy(data,pose.data(),sizeof(pose));
