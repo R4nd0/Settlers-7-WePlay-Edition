@@ -8,6 +8,7 @@ struct SceneStats {
     std::uint64_t frames = 0, upscaled = 0, ui_draws = 0, mapped_targets = 0, mapped_textures = 0;
     HRESULT failure = S_OK;
     std::uint64_t temporal_frames=0,temporal_fallbacks=0;HRESULT temporal_result=S_FALSE;
+    std::uint64_t reconstruction_frames=0,reconstruction_fallbacks=0;HRESULT reconstruction_result=S_FALSE;
 };
 // Virtual D3D9 state keeps the engine's native dimensions and resource identity.
 // Physical world targets are smaller; UI is drawn into the native backbuffer.
@@ -18,7 +19,7 @@ public:
     HRESULT Initialize(IDirect3DDevice9* wrapped, FrameContext*, const std::array<void*,119>&,
                        UINT scene_width, UINT scene_height, UINT native_width, UINT native_height);
     HRESULT BeginFrame();
-    HRESULT BeginUi(const SpatialSettings&,const TemporalSceneSettings* temporal=nullptr);
+    HRESULT BeginUi(const SpatialSettings&,const TemporalSceneSettings* temporal=nullptr,const ReconstructionSceneSettings* reconstruction=nullptr);
     HRESULT BeforeCapture();
     HRESULT AfterCapture();
     HRESULT AfterApply();

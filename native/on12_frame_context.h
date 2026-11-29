@@ -48,6 +48,8 @@ public:
     HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb);
     HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
     bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
+    // Wait for current publication without destroying temporal/SDK history.
+    HRESULT WaitForIdle(DWORD timeout_ms);
     HRESULT Drain(DWORD timeout_ms);
     HRESULT Shutdown(DWORD timeout_ms);
     // Borrowed native D3D9 interface from the On12 COM identity. Obtain render

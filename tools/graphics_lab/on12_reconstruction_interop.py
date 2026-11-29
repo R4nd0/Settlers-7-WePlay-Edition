@@ -93,6 +93,7 @@ def gpu(build, worker_build, package, output, selection='auto'):
     p, w = result.get('producer', {}), result.get('worker', {})
     if (p.get('passed') is not True or p.get('sdk_executed') is not True or p.get('native_alpha_exact') is not True or p.get('frames') != 4
             or p.get('rejected_inputs') != 15 or p.get('spatial_fallback_exact') is not True
+            or p.get('scene_sdk_routing') is not True or p.get('native_ui_pixels') != 4*960*540
             or p.get('alpha_pixels') != 4*960*540 or p.get('checkouts') != p.get('returns') or p.get('changed_rgb_pixels', 0) <= 100
             or w.get('passed') is not True or w.get('frames') != 4 or w.get('committed') != 4 or w.get('pixel_readbacks') != 0 or w.get('selected') != p.get('selected')):
         raise RuntimeError('Incomplete D3D9 SDK checkout/publication evidence.')

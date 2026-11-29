@@ -357,18 +357,24 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     ++p.stats.applied; p.next = (p.next + 1) % static_cast<UINT>(p.frames.size()); return S_OK;
 }
 
-HRESULT FrameContext::Drain(DWORD timeout_ms) {
+HRESULT FrameContext::WaitForIdle(DWORD timeout_ms) {
     ControlState control; auto& p = *impl_; if (!p.original) return S_OK;
     if (GetCurrentThreadId() != p.owner) return RPC_E_WRONG_THREAD;
     if (!p.Safe()) return E_UNEXPECTED;
     UINT64 maximum = 0; for (const auto& f : p.frames) if (f.signaled && f.done > maximum) maximum = f.done;
-    if (p.fence->GetCompletedValue() < maximum) {
+    const auto completed=p.fence->GetCompletedValue();if(completed==UINT64_MAX)return DXGI_ERROR_DEVICE_REMOVED;
+    if (completed < maximum) {
         HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr); if (!event) return HRESULT_FROM_WIN32(GetLastError());
         HRESULT hr = p.fence->SetEventOnCompletion(maximum, event);
         DWORD waited = SUCCEEDED(hr) ? WaitForSingleObject(event, timeout_ms) : WAIT_FAILED; CloseHandle(event);
         if (FAILED(hr)) return hr;
         if (waited != WAIT_OBJECT_0) return waited == WAIT_TIMEOUT ? DXGI_ERROR_WAS_STILL_DRAWING : E_FAIL;
+        if(p.fence->GetCompletedValue()==UINT64_MAX)return DXGI_ERROR_DEVICE_REMOVED;
     }
+    return S_OK;
+}
+HRESULT FrameContext::Drain(DWORD timeout_ms) {
+    ControlState control;auto& p=*impl_;const auto idle=WaitForIdle(timeout_ms);if(FAILED(idle)||!p.original)return idle;
     if(p.reconstruction){const auto hr=p.reconstruction->Shutdown();if(FAILED(hr))return hr;p.reconstruction.reset();}
     for(auto& pipeline:p.temporal)if(pipeline){const auto hr=pipeline->Shutdown();if(FAILED(hr))return hr;pipeline.reset();}
     for (auto& f : p.frames) { f.source12.Reset(); f.target12.Reset(); f.source9.Reset(); f.target9.Reset(); f.input.Reset(); f.antialiased.Reset(); f.done = 0;for(auto& e:f.extra){e.resource.Reset();e.surface.Reset();} }
