@@ -8,13 +8,22 @@ namespace {
 float Half(unsigned short value){const unsigned e=(value>>10)&31,m=value&1023;const float result=e==0?std::ldexp(static_cast<float>(m),-24):e==31?(m?NAN:INFINITY):std::ldexp(1.f+static_cast<float>(m)/1024,static_cast<int>(e)-15);return value&0x8000?-result:result;}
 struct BackendGuard {Queue& gpu;FsrBackend& backend;~BackendGuard(){try{gpu.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
 std::string Quote(const std::string& text){std::string out="\"";for(char c:text){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
-int Run(const wchar_t* selection,UINT width,UINT height,bool reactive_ab=false){
+int Adapters(){
+    ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"adapter inventory factory");
+    std::ostringstream out;out<<"{\"format\":\"s7-on12-adapters-v1\",\"gpu_created\":false,\"sdk_loaded\":false,\"adapters\":[";unsigned count=0;
+    for(UINT index=0;;++index){ComPtr<IDXGIAdapter1> adapter;const auto found=factory->EnumAdapters1(index,&adapter);if(found==DXGI_ERROR_NOT_FOUND)break;HR(found,"adapter inventory enumeration");
+        DXGI_ADAPTER_DESC1 desc{};HR(adapter->GetDesc1(&desc),"adapter inventory description");
+        out<<(count++?",":"")<<"{\"luid\":"<<Luid(desc.AdapterLuid)<<",\"vendor_id\":"<<desc.VendorId<<",\"device_id\":"<<desc.DeviceId<<",\"software\":"<<((desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)?"true":"false")<<"}";}
+    out<<"]}\n";std::fputs(out.str().c_str(),stdout);return 0;
+}
+int Run(const wchar_t* selection,UINT width,UINT height,bool reactive_ab=false,std::uint64_t adapter_luid=0){
     const FsrSelection mode=!wcscmp(selection,L"auto")?FsrSelection::Automatic:!wcscmp(selection,L"fsr31")?FsrSelection::Analytic31:FsrSelection::MachineLearning41;
     Need(!wcscmp(selection,L"auto")||!wcscmp(selection,L"fsr31")||!wcscmp(selection,L"fsr41"),"FSR selection argument");
     wchar_t current[32768]{};const auto length=GetCurrentDirectoryW(32768,current);Need(length&&length<32768,"fixture directory");const std::wstring loader=std::wstring(current)+L"\\amd_fidelityfx_loader_dx12.dll";
     Need(width>=64&&height>=64&&width<=1920&&height<=1080&&width%2==0&&height%2==0,"fixture extents");
-    auto device=Device();Queue gpu(device.Get());FsrBackend backend;BackendConfig config;config.render_width=width;config.render_height=height;config.output_width=width*3/2;config.output_height=height*3/2;config.color=ColorEncoding::Linear;config.debug=true;
+    auto device=Device(adapter_luid);Need(!adapter_luid||Luid(device->GetAdapterLuid())==adapter_luid,"requested adapter identity");Queue gpu(device.Get());FsrBackend backend;BackendConfig config;config.render_width=width;config.render_height=height;config.output_width=width*3/2;config.output_height=height*3/2;config.color=ColorEncoding::Linear;config.debug=true;
     ComPtr<IDXGIFactory4> factory;ComPtr<IDXGIAdapter1> adapter;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"adapter factory");HR(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&adapter)),"fixture adapter");DXGI_ADAPTER_DESC1 adapter_desc{};HR(adapter->GetDesc1(&adapter_desc),"adapter metadata");
+    Need(!(adapter_desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE),"hardware adapter required for SDK evidence");
     std::fprintf(stderr,"FSR GPU vendor=%04x device=%04x\n",adapter_desc.VendorId,adapter_desc.DeviceId);
     const auto init=backend.Initialize(device.Get(),loader,config,mode);
     std::fprintf(stderr,"FSR initialize hr=%08lx SDK=%u selected=%s\n",init,backend.Info().sdk_result,backend.Info().selected.c_str());
@@ -70,7 +79,8 @@ int Run(const wchar_t* selection,UINT width,UINT height,bool reactive_ab=false){
     const auto& info=backend.Info();std::ostringstream out;out<<std::setprecision(9)<<"{\"passed\":true,\"sdk_executed\":true,\"game_executed\":false,\"synthetic_only\":true,\"frames\":"<<info.committed
         <<",\"recorded\":"<<info.recorded<<",\"render_size\":["<<width<<","<<height<<"],\"output_size\":["<<config.output_width<<","<<config.output_height<<"],\"selected\":"<<Quote(info.selected)<<",\"available\":[";
     for(size_t n=0;n<info.available.size();++n)out<<(n?",":"")<<Quote(info.available[n]);out<<"],\"checks\":"<<checks<<",\"changed_bytes\":"<<changed<<",\"changed_rgb_pixels\":"<<changed_rgb<<",\"minimum\":"<<minimum<<",\"maximum\":"<<maximum
-        <<",\"alpha_minimum\":"<<alpha_minimum<<",\"alpha_maximum\":"<<alpha_maximum<<",\"cpu_readbacks_for_verification_only\":true";
+        <<",\"alpha_minimum\":"<<alpha_minimum<<",\"alpha_maximum\":"<<alpha_maximum<<",\"cpu_readbacks_for_verification_only\":true"
+        <<",\"adapter_luid\":"<<Luid(device->GetAdapterLuid())<<",\"vendor_id\":"<<adapter_desc.VendorId<<",\"device_id\":"<<adapter_desc.DeviceId<<",\"software\":false";
     if(reactive_ab){out<<",\"reactive_ab\":true,\"variant_frames\":90,\"warmup_frames\":64,\"readback_frames\":78,\"control_color_stream_identical\":true,\"mask_changed_rgb_pixels\":"<<ab_pixels
         <<",\"control_replay_changed_rgb_pixels\":"<<aa_pixels<<",\"mask_maximum_rgb_difference\":"<<ab_maximum<<",\"control_maximum_rgb_difference\":"<<aa_maximum
         <<",\"control_replay_exact\":"<<(aa_pixels?"false":"true")<<",\"resource_requirements_result\":"<<info.requirements_result<<",\"required_resources\":"<<info.required_resources<<",\"optional_resources\":"<<info.optional_resources
@@ -81,6 +91,12 @@ int Run(const wchar_t* selection,UINT width,UINT height,bool reactive_ab=false){
     Report(L"fsr-result.private.json",out.str());std::fputs(out.str().c_str(),stdout);return 0;
 }
 }
-int wmain(int argc,wchar_t** argv){try{if((argc!=3&&argc!=5&&argc!=6)||wcscmp(argv[1],L"--gpu"))return 2;
-    if(argc>=5){const auto width=Number(argv[3]),height=Number(argv[4]);Need(width<=1920&&height<=1080,"fixture extent range");if(argc==6&&wcscmp(argv[5],L"--reactive-ab"))return 2;return Run(argv[2],static_cast<UINT>(width),static_cast<UINT>(height),argc==6);}return Run(argv[2],640,360);
+int wmain(int argc,wchar_t** argv){try{
+    if(argc==2&&!wcscmp(argv[1],L"--adapters"))return Adapters();
+    if(argc<3||wcscmp(argv[1],L"--gpu"))return 2;if(argc==3)return Run(argv[2],640,360);if(argc<5)return 2;
+    const auto width=Number(argv[3]),height=Number(argv[4]);Need(width<=1920&&height<=1080,"fixture extent range");bool reactive_ab=false;std::uint64_t adapter_luid=0;
+    for(int n=5;n<argc;++n){if(!wcscmp(argv[n],L"--reactive-ab")&&!reactive_ab)reactive_ab=true;
+        else if(!wcscmp(argv[n],L"--adapter-luid")&&!adapter_luid&&n+1<argc){const auto* text=argv[++n];adapter_luid=Number(text);Need(std::to_wstring(adapter_luid)==text,"canonical adapter LUID");}
+        else return 2;}
+    return Run(argv[2],static_cast<UINT>(width),static_cast<UINT>(height),reactive_ab,adapter_luid);
 }catch(const std::exception& error){std::fprintf(stderr,"FSR fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}
