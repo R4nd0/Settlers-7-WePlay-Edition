@@ -20,6 +20,23 @@ AMD_FILES = {
     'Kits/FidelityFX/docs/license.md': ('aef7adddbcf121c1f7f1248fe97de0f7f7a3d719', 65770),
 }
 MANIFEST = 'reconstruction-amd-sdk.private.json'
+DLSS_REPOSITORY = 'NVIDIA/DLSS'
+DLSS_COMMIT = '9981c6350dc58c0ce21f024fd65e31e851c31689'
+DLSS_FILES = {
+    'include/nvsdk_ngx.h': ('ae6b49174049eed69cc377b2fffd3c901651f764', 40289),
+    'include/nvsdk_ngx_defs.h': ('807fa2475e90214f6846b9b4840be92e7bd66b5b', 44313),
+    'include/nvsdk_ngx_params.h': ('014d9f4adec600ea3677947b7f98258da9f9c7fc', 7744),
+    'include/nvsdk_ngx_helpers.h': ('e6a0f2581e1586240821afa7523a65a75654e847', 5317),
+    'include/nvsdk_ngx_helpers_cuda.h': ('251ba9d5fcf0800bbc3fbb5e8870c61739c6d98a', 3593),
+    'include/nvsdk_ngx_helpers_d3d.h': ('664f99d95d3f8375304dc558ec601a66635ade7b', 31976),
+    'include/nvsdk_ngx_loader.h': ('13756a449673327b08dfc9e6715937636de4ca48', 13252),
+    'include/nvsdk_ngx_standalone_common.h': ('e765305ff16f92714269410a76c2bac3ffdb76f8', 12985),
+    'lib/Windows_x86_64/x64/nvsdk_ngx_s.lib': ('dc416cf7c8c863dd2b3f0edc5f701fcd85c3f4f9', 3782490),
+    'lib/Windows_x86_64/rel/nvngx_dlss.dll': ('23c4672e4a31ef303e8f98ff4f0d146bd1718ccf', 58956912),
+    'doc/DLSS_Programming_Guide_Release.pdf': ('2a7895c2692e6515900f6499d5228dd74987f81a', 6207258),
+    'LICENSE.txt': ('80756566d773cdac55179c5ae16c4495df7f73b5', 26620),
+}
+DLSS_MANIFEST = 'reconstruction-dlss-sdk.private.json'
 
 
 def fingerprints(path, expected_size):
@@ -81,13 +98,54 @@ def verify_amd(directory):
     return directory, value
 
 
+def fetch_dlss(output):
+    output = recover.lab(output)
+    if output.exists() or not output.parent.is_dir(): raise ValueError('Use a fresh SDK dependency directory below work/.')
+    output.mkdir(); files = {}
+    for name, (blob, size) in DLSS_FILES.items():
+        path = output / name; path.parent.mkdir(parents=True, exist_ok=True)
+        url = f'https://raw.githubusercontent.com/{DLSS_REPOSITORY}/{DLSS_COMMIT}/{name}'
+        request = urllib.request.Request(url, headers={'User-Agent': 'WePlay-Community-SDK-build'})
+        with urllib.request.urlopen(request, timeout=30) as response, path.open('xb') as stream:
+            count = 0
+            for block in iter(lambda: response.read(1024 * 1024), b''):
+                count += len(block)
+                if count > size: raise ValueError('SDK download exceeds its pinned size.')
+                stream.write(block)
+        actual_blob, sha = fingerprints(path, size)
+        if actual_blob != blob: raise ValueError('SDK download differs from the official Git object.')
+        if name.endswith('.dll') and pe_machine(path) != 0x8664: raise ValueError('Use the official x64 DLSS runtime.')
+        files[name] = dict(git_blob=blob, bytes=size, sha256=sha)
+    manifest = dict(format='s7-reconstruction-dlss-sdk-v1', repository=DLSS_REPOSITORY, commit=DLSS_COMMIT, sdk_version='310.9.16', files=files)
+    recover._write_new(output / DLSS_MANIFEST, json.dumps(manifest, indent=2).encode()); return output
+
+
+def verify_dlss(directory):
+    directory = recover.lab(directory); value = json.loads(recover._read(directory / DLSS_MANIFEST, 16384)[0])
+    if (not isinstance(value, dict) or set(value) != {'format', 'repository', 'commit', 'sdk_version', 'files'}
+            or value['format'] != 's7-reconstruction-dlss-sdk-v1' or value['repository'] != DLSS_REPOSITORY
+            or value['commit'] != DLSS_COMMIT or value['sdk_version'] != '310.9.16'
+            or not isinstance(value['files'], dict) or set(value['files']) != set(DLSS_FILES)):
+        raise ValueError('Unknown DLSS reconstruction SDK dependency.')
+    for name, (blob, size) in DLSS_FILES.items():
+        actual_blob, sha = fingerprints(directory / name, size)
+        if actual_blob != blob or value['files'][name] != dict(git_blob=blob, bytes=size, sha256=sha):
+            raise ValueError('Pinned DLSS SDK source or runtime changed.')
+        if name.endswith('.dll') and pe_machine(directory / name) != 0x8664: raise ValueError('DLSS runtime architecture changed.')
+    return directory, value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    group = parser.add_mutually_exclusive_group(required=True); group.add_argument('--fetch-amd'); group.add_argument('--verify-amd'); args = parser.parse_args()
+    group = parser.add_mutually_exclusive_group(required=True); group.add_argument('--fetch-amd'); group.add_argument('--verify-amd'); group.add_argument('--fetch-dlss'); group.add_argument('--verify-dlss'); args = parser.parse_args()
     if args.fetch_amd:
         directory = fetch_amd(args.fetch_amd); _, value = verify_amd(directory)
-    else:
+    elif args.verify_amd:
         directory, value = verify_amd(args.verify_amd)
+    elif args.fetch_dlss:
+        directory = fetch_dlss(args.fetch_dlss); _, value = verify_dlss(directory)
+    else:
+        directory, value = verify_dlss(args.verify_dlss)
     print(json.dumps(dict(verified=True, sdk=value['sdk_version'], commit=value['commit'], files=len(value['files']), runtime_executed=False)))
 
 

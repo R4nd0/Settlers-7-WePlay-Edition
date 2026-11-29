@@ -181,6 +181,7 @@ void Live() noexcept {
         << ",\"native_jitter_hr\":" << static_cast<long>(native_jitter_hr) << ",\"native_jitter_remaining\":" << native_jitter_remaining
         << ",\"native_jitter_status\":" << (native_temporal?native_temporal->Scope().LastStatus():0)
         << ",\"projection_jitter_hr\":" << static_cast<long>(projection_jitter_hr) << ",\"projection_jitter_remaining\":" << projection_jitter_remaining
+        << ",\"projection_jitter_phases\":" << (projection_jitter?projection_jitter->Phases():0)
         << ",\"motion_pose_ready\":" << (motion_pose?"true":"false") << ",\"motion_pose_sequence\":" << (motion_pose?motion_pose->Sequence():0)
         << ",\"motion_pose_command_version\":" << (motion_pose?2:0)
         << ",\"motion_binding_supported\":" << (motion_pose?"true":"false") << ",\"motion_binding_ready\":" << (motion_binding_ready?"true":"false")
@@ -701,7 +702,8 @@ HRESULT NativeBegin(){
         if(reactive_surface){reactive_hr=context->NativeDevice()->ColorFill(reactive_surface,nullptr,0);if(FAILED(reactive_hr))reactive_selection.Invalidate();}}
     if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
-    if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,automatic_continuous||projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
+    if(projection_jitter){const auto phases=context&&context->ReconstructionReady()?On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height):8u;
+        projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,automatic_continuous||projection_jitter_remaining!=0,phases);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
     native_jitter_hr=native_temporal->Scope().Begin(presents+1,render_width,render_height,native_jitter_remaining!=0);return native_jitter_hr;
 }
@@ -757,6 +759,7 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
         render_width,render_height,jitter[0],jitter[1],0,input.camera))return reject();
     input.normalized_depth=automatic_depth.Get();input.static_confidence=temporal_static_surface.Get();input.reactive=reactive_surface;input.geometry_motion=automatic_surface;
     input.geometry_motion_frame=frame;input.frame.sequence=frame;input.frame.projection_epoch=automatic_epoch;input.frame.width=render_width;input.frame.height=render_height;
+    input.frame.jitter_phases=projection_jitter->Phases();
     // Unknown geometry explicitly has zero confidence. No camera-static motion
     // is manufactured for it; temporal history is rejected at those pixels.
     input.frame.proofs=On12Graphics::Temporal::AllProofs;input.frame.enabled=true;input.frame.camera_cut=!consecutive;
@@ -821,7 +824,8 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         On12Graphics::ReconstructionSceneSettings reconstructed;LARGE_INTEGER now{},frequency{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&frequency);
         const double frame_ms=reconstruction_ui_tick&&frequency.QuadPart>0?1000.0*static_cast<double>(now.QuadPart-reconstruction_ui_tick)/static_cast<double>(frequency.QuadPart):0;
         reconstruction_ui_tick=now.QuadPart;
-        const bool use_reconstruction=use_temporal&&context->ReconstructionReady()&&frame_ms>0&&frame_ms<=10000;
+        const bool use_reconstruction=use_temporal&&context->ReconstructionReady()&&frame_ms>0&&frame_ms<=10000
+            &&temporal.frame.jitter_phases>=On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height);
         if(use_reconstruction){reconstructed.normalized_depth=temporal.normalized_depth;reconstructed.reactive=temporal.reactive;reconstructed.geometry_motion=temporal.geometry_motion;
             reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);}
         HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr);

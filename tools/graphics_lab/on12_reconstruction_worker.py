@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import time
 
-from . import recover, on12_fsr as fsr, on12_reconstruction_resolve as resolve
+from . import recover, on12_fsr as fsr, on12_dlss as dlss, on12_reconstruction_resolve as resolve
 from .capture_bootstrap import digest
 from .on12_reconstruction_transport import process_identity
 
@@ -17,8 +17,10 @@ SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protoco
            'on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h', 'on12_reconstruction_transport_gpu.h',
            'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
            'on12_reconstruction_backend.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
+SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
 SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
-RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt')
+RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt')
+MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5)
 MANIFEST = 'on12-reconstruction-worker-build.json'
 BUILDER = ROOT / 'native/on12_reconstruction_worker_build.ps1'
 
@@ -28,8 +30,8 @@ def program(role): return 'on12_reconstruction_worker.exe' if role == 'worker' e
 
 def verify_build(build):
     build = recover.lab(build); value = json.loads(recover._read(build / MANIFEST, 16384)[0].decode('utf-8-sig'))
-    if (not isinstance(value, dict) or set(value) != {'format', 'role', 'architecture', 'cpu_only', 'wire_bytes', 'build_sha256', 'resolve_build', 'resolve_manifest_sha256', 'fsr_build', 'fsr_manifest_sha256', 'files'}
-            or value['format'] != 's7-on12-reconstruction-worker-build-v1' or value['role'] not in ('producer', 'worker')
+    if (not isinstance(value, dict) or set(value) != {'format', 'role', 'architecture', 'cpu_only', 'wire_bytes', 'build_sha256', 'resolve_build', 'resolve_manifest_sha256', 'fsr_build', 'fsr_manifest_sha256','dlss_build','dlss_manifest_sha256', 'files'}
+            or value['format'] != 's7-on12-reconstruction-worker-build-v2' or value['role'] not in ('producer', 'worker')
             or value['architecture'] != ('x64' if value['role'] == 'worker' else 'x86') or value['cpu_only'] is not True
             or value['wire_bytes'] != [160, 168, 128] or value['build_sha256'] != digest(BUILDER)):
         raise ValueError('Unknown or stale SDK worker/client preparation.')
@@ -37,7 +39,8 @@ def verify_build(build):
     if value['role'] == 'worker': expected.update(RUNTIME)
     if not isinstance(value['files'], dict) or set(value['files']) != expected: raise ValueError('Incomplete SDK worker payload.')
     resolved, rm = resolve.verify_build(ROOT / value['resolve_build']); sdk, sm = fsr.verify_build(ROOT / value['fsr_build'])
-    if digest(resolved / resolve.MANIFEST) != value['resolve_manifest_sha256'] or digest(sdk / fsr.MANIFEST) != value['fsr_manifest_sha256']:
+    nvidia,nm = dlss.verify_build(ROOT/value['dlss_build'])
+    if digest(resolved / resolve.MANIFEST) != value['resolve_manifest_sha256'] or digest(sdk / fsr.MANIFEST) != value['fsr_manifest_sha256'] or digest(nvidia/dlss.MANIFEST) != value['dlss_manifest_sha256']:
         raise ValueError('A verified SDK worker dependency changed.')
     for name, pin in value['files'].items():
         if digest(build / name) != pin or name in SOURCES and digest(ROOT / 'native' / name) != pin:
@@ -46,6 +49,10 @@ def verify_build(build):
         if value['files'][name] != rm['files'][name]: raise ValueError('SDK preparation/composition shader changed.')
     if value['role'] == 'worker':
         for name in RUNTIME:
+            if name in ('nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt'):
+                source='sdk/LICENSE.txt' if name.endswith('.txt') else 'sdk/lib/Windows_x86_64/rel/nvngx_dlss.dll'
+                if value['files'][name] != nm['files'][source]:raise ValueError('Official NVIDIA runtime or license changed.')
+                continue
             source = 'sdk/Kits/FidelityFX/docs/license.md' if name.endswith('.txt') else 'sdk/Kits/FidelityFX/signedbin/' + name
             if value['files'][name] != sm['files'][source]: raise ValueError('Official SDK runtime or license changed.')
     cpu = json.loads(recover._read(build / 'cpu-result.private.json', 4096)[0].decode('utf-8-sig'))
@@ -57,7 +64,7 @@ def verify_build(build):
 
 
 def gpu(producer_build, worker_build, output, selection='auto', disconnect=False):
-    modes = dict(auto=1, fsr31=2, fsr41=3)
+    modes = MODES
     if selection not in modes or type(disconnect) is not bool: raise ValueError('Unknown SDK worker selection/close mode.')
     producer_build, pm = verify_build(producer_build); worker_build, wm = verify_build(worker_build)
     if pm['role'] != 'producer' or wm['role'] != 'worker': raise ValueError('Use the x86 client and x64 runtime worker.')
@@ -118,14 +125,29 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
             or w.get('peer_disconnected') is not disconnect or p.get('closed_without_stop') is not disconnect or not w.get('selected') or w['selected'] != p.get('selected')
             or p.get('alpha_pixels') != 4*960*540 or any(p.get(k, 0) <= 100 for k in ('known_pixels', 'current_pixels', 'changed_rgb_pixels'))):
         raise RuntimeError('Incomplete SDK worker/alpha/fallback evidence.')
-    if selection != 'auto' and ('3.1.' if selection == 'fsr31' else '4.1.') not in w['selected']:
+    if selection in ('fsr31','fsr41') and ('3.1.' if selection == 'fsr31' else '4.1.') not in w['selected']:
         raise RuntimeError('SDK worker selected a different provider.')
+    validate_provider(w,selection)
     return result
+
+
+def validate_provider(value,selection):
+    selected=value.get('selected','');nvidia=selected.startswith('DLSS ')
+    if selection=='auto':
+        if value.get('dlss_attempted') is not True or value.get('fallback_used') is not (not nvidia):
+            raise ValueError('Automatic selection did not verify DLSS or its fallback.')
+        if not nvidia and (type(value.get('dlss_initialize_hr')) is not int or value['dlss_initialize_hr']>=0):
+            raise ValueError('FSR fallback lacks a rejected DLSS initialization.')
+    elif selection=='dlss':
+        if not nvidia or value.get('fallback_used') is not False:raise ValueError('Explicit DLSS was silently replaced.')
+    elif selection in ('fsr','fsr31','fsr41'):
+        if nvidia or value.get('dlss_attempted') is not False or value.get('fallback_used') is not False:raise ValueError('Explicit FSR did not retain its backend.')
+    else:raise ValueError('Unknown provider selection.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--producer-build', required=True); parser.add_argument('--worker-build', required=True)
-    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=('auto', 'fsr31', 'fsr41'), default='auto'); parser.add_argument('--disconnect', action='store_true'); args = parser.parse_args()
+    parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(MODES), default='auto'); parser.add_argument('--disconnect', action='store_true'); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')
         print(json.dumps(gpu(args.producer_build, args.worker_build, args.output, args.selection, args.disconnect)))

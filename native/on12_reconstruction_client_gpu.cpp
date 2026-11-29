@@ -66,5 +66,5 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
 }
 }
 int wmain(int argc,wchar_t** argv){try{if((argc!=6&&argc!=7)||wcscmp(argv[1],L"--producer"))return 2;const bool disconnect=argc==7;T::Need(!disconnect||!wcscmp(argv[6],L"--disconnect"),"SDK client close mode");
-    const auto pid=T::Number(argv[2]),backend=T::Number(argv[5]);T::Need(pid<=UINT32_MAX&&backend>=W::FsrAutomatic&&backend<=W::Fsr41,"SDK client process/mode arguments");return Run(static_cast<DWORD>(pid),T::Number(argv[3]),L::Nonce(argv[4]),static_cast<std::uint32_t>(backend),disconnect);
+    const auto pid=T::Number(argv[2]),backend=T::Number(argv[5]);T::Need(pid<=UINT32_MAX&&backend>=W::FsrAutomatic&&backend<=W::Dlss,"SDK client process/mode arguments");return Run(static_cast<DWORD>(pid),T::Number(argv[3]),L::Nonce(argv[4]),static_cast<std::uint32_t>(backend),disconnect);
 }catch(const std::exception& error){std::fprintf(stderr,"SDK client fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}

@@ -25,11 +25,11 @@ class Configuration(unittest.TestCase):
         values = sdk.CONNECTION.unpack_from(packet, 16)
         self.assertEqual(values[:8], (104, 1, 100, 200, 12345, 23456, 12, 16))
         self.assertEqual(values[8:12], (0x01234567, 0x89abcdef, 0x01234567, 0x89abcdef))
-        self.assertEqual(values[12:20], (1280, 720, 1920, 1080, 0, 2, 1, 0))
+        self.assertEqual(values[12:20], (1280, 720, 1920, 1080, 0, 2, 4, 0))
         self.assertAlmostEqual(values[20], .01)
 
     def test_unknown_encoding_units_or_provider_rejected(self):
-        for values in (dict(encoding=0), dict(encoding=True), dict(units_to_meters=0), dict(units_to_meters=float('nan')), dict(units_to_meters=True), dict(mode='dlss'), dict(depth_flags=4), dict(sequence=0)):
+        for values in (dict(encoding=0), dict(encoding=True), dict(units_to_meters=0), dict(units_to_meters=float('nan')), dict(units_to_meters=True), dict(mode='unknown'), dict(depth_flags=4), dict(sequence=0)):
             with self.subTest(values=values), self.assertRaises(ValueError): self.packet(**values)
 
     def test_foreign_parent_and_reused_identity_rejected(self):

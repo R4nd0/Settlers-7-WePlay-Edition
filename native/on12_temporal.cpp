@@ -16,7 +16,7 @@ Triple YCoCg(Triple c){return{0.25f*c[0]+0.5f*c[1]+0.25f*c[2],0.5f*c[0]-0.5f*c[2
 Triple Rgb(Triple c){return{c[0]+c[1]-c[2],c[0]+c[2],c[0]-c[1]-c[2]};}
 bool ValidColor(Color c){return Finite(c.r)&&Finite(c.g)&&Finite(c.b)&&Finite(c.a)&&c.r>=0&&c.r<=1&&c.g>=0&&c.g<=1&&c.b>=0&&c.b<=1&&c.a>=0&&c.a<=1;}
 float Radical(unsigned index,unsigned base){float value=0,factor=1;while(index){factor/=base;value+=factor*(index%base);index/=base;}return value;}
-bool SameFrame(const Frame& a,const Frame& b){return a.sequence==b.sequence&&a.projection_epoch==b.projection_epoch&&a.width==b.width&&a.height==b.height&&a.proofs==b.proofs&&a.jitter_x==b.jitter_x&&a.jitter_y==b.jitter_y&&a.enabled==b.enabled&&a.camera_cut==b.camera_cut;}
+bool SameFrame(const Frame& a,const Frame& b){return a.sequence==b.sequence&&a.projection_epoch==b.projection_epoch&&a.width==b.width&&a.height==b.height&&a.proofs==b.proofs&&a.jitter_x==b.jitter_x&&a.jitter_y==b.jitter_y&&a.enabled==b.enabled&&a.camera_cut==b.camera_cut&&a.jitter_phases==b.jitter_phases;}
 bool Bilinear(const History& history,unsigned w,unsigned h,float px,float py,float expected,float threshold,Color& result){
     const float x=px-0.5f,y=py-0.5f;const int ix=static_cast<int>(std::floor(x)),iy=static_cast<int>(std::floor(y));const float fx=x-std::floor(x),fy=y-std::floor(y);
     result={0,0,0,0};for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){const auto sx=static_cast<unsigned>((std::max)(0,(std::min)(static_cast<int>(w)-1,ix+dx)));
@@ -28,7 +28,16 @@ bool Bilinear(const History& history,unsigned w,unsigned h,float px,float py,flo
         result.r+=c.r*weight;result.g+=c.g*weight;result.b+=c.b*weight;result.a+=c.a*weight;}return true;
 }
 }
-std::array<float,2> Jitter(std::uint64_t sequence){const unsigned phase=static_cast<unsigned>(sequence%8)+1;return{Radical(phase,2)-0.5f,Radical(phase,3)-0.5f};}
+bool ValidJitterPhases(std::uint32_t phases){return phases>=8&&phases<=256;}
+std::uint32_t UpscaleJitterPhases(std::uint32_t rw,std::uint32_t rh,std::uint32_t ow,std::uint32_t oh){
+    if(!rw||!rh||rw>16384||rh>16384||ow<rw||oh<rh||ow>16384||oh>16384||static_cast<std::uint64_t>(rw)*oh!=static_cast<std::uint64_t>(rh)*ow)return 0;
+    const auto denominator=static_cast<std::uint64_t>(rw)*rw;const auto numerator=8ULL*ow*ow;const auto count=(numerator+denominator-1)/denominator;
+    return count<=256?static_cast<std::uint32_t>(count):0;
+}
+std::array<float,2> Jitter(std::uint64_t sequence,std::uint32_t phases){
+    if(!ValidJitterPhases(phases)){const auto invalid=(std::numeric_limits<float>::quiet_NaN)();return{invalid,invalid};}
+    const unsigned phase=static_cast<unsigned>(sequence%phases)+1;return{Radical(phase,2)-0.5f,Radical(phase,3)-0.5f};
+}
 bool Valid(const Parameters& p){
     return p.width&&p.height&&p.width<=16384&&p.height<=16384&&p.history_valid<=1&&p.color_srgb<=1
         &&Finite(p.jitter_x)&&Finite(p.jitter_y)&&Finite(p.previous_jitter_x)&&Finite(p.previous_jitter_y)
@@ -41,14 +50,15 @@ bool Valid(const Parameters& p){
 Decision HistoryState::Prepare(const Frame& frame,const Parameters& quality){
     Decision d;pending_valid_=false;d.parameters=quality;d.parameters.width=frame.width;d.parameters.height=frame.height;
     if(!frame.enabled||(frame.proofs&AllProofs)!=AllProofs||(frame.proofs&~AllProofs)){valid_=false;invalidation_=d.reset=Reset::MissingInputs;return d;}
-    const auto jitter=Jitter(frame.sequence);
-    if(!frame.sequence||!frame.projection_epoch||!Finite(frame.jitter_x)||!Finite(frame.jitter_y)||std::fabs(frame.jitter_x-jitter[0])>1e-6f||std::fabs(frame.jitter_y-jitter[1])>1e-6f||!Valid(d.parameters)){
+    const auto jitter=Jitter(frame.sequence,frame.jitter_phases);
+    if(!frame.sequence||!frame.projection_epoch||!ValidJitterPhases(frame.jitter_phases)||!Finite(frame.jitter_x)||!Finite(frame.jitter_y)||std::fabs(frame.jitter_x-jitter[0])>1e-6f||std::fabs(frame.jitter_y-jitter[1])>1e-6f||!Valid(d.parameters)){
         valid_=false;invalidation_=d.reset=Reset::InvalidFrame;return d;}
     d.dispatch=true;d.reset=valid_?Reset::None:invalidation_;
     if(valid_){
         if(frame.camera_cut)d.reset=Reset::CameraCut;
         else if(frame.width!=previous_.width||frame.height!=previous_.height)d.reset=Reset::Extent;
         else if(frame.projection_epoch!=previous_.projection_epoch)d.reset=Reset::Projection;
+        else if(frame.jitter_phases!=previous_.jitter_phases)d.reset=Reset::Settings;
         else if(previous_.sequence==(std::numeric_limits<std::uint64_t>::max)()||frame.sequence!=previous_.sequence+1)d.reset=Reset::Sequence;
         else if(std::memcmp(&quality,&quality_,sizeof(quality)))d.reset=Reset::Settings;
     }

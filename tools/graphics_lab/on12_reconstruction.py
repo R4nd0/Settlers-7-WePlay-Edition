@@ -16,7 +16,7 @@ from . import recover, on12_reconstruction_worker as worker
 from .capture_bootstrap import digest
 from .on12_reconstruction_transport import process_identity
 
-MODES = dict(auto=1, fsr31=2, fsr41=3)
+MODES = worker.MODES
 CONNECTION = struct.Struct('<4I4Q4I8IfI')
 COMMAND = struct.Struct('<4I')
 

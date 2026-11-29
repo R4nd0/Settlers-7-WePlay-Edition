@@ -71,5 +71,25 @@ int main(){
     REQUIRE(jitter.Stats().verified_frame==6&&(jitter.Stats().verified_banks&29)==29);
     REQUIRE(SUCCEEDED(jitter.Begin(7,1280,720,true))&&SUCCEEDED(jitter.BeforeDraw(70,1280,720))&&SUCCEEDED(jitter.Suspend()));
     REQUIRE(SUCCEEDED(Set(raw,0,palette.data(),256))&&SUCCEEDED(jitter.Resume())&&SUCCEEDED(jitter.BeforeDraw(72,1280,720))&&SUCCEEDED(jitter.Stop())&&device.values==palette);
+    REQUIRE(On12Graphics::Temporal::UpscaleJitterPhases(1280,720,1920,1080)==18);
+    REQUIRE(On12Graphics::Temporal::UpscaleJitterPhases(960,540,1920,1080)==32&&On12Graphics::Temporal::UpscaleJitterPhases(1920,1080,1920,1080)==8);
+    REQUIRE(!On12Graphics::Temporal::UpscaleJitterPhases(1280,720,1920,1200)&&!On12Graphics::Temporal::UpscaleJitterPhases(0,720,1920,1080));
+    REQUIRE(SUCCEEDED(Set(raw,12,matrix.data(),4)));
+    for(unsigned frame=8;frame<44;++frame){
+        REQUIRE(SUCCEEDED(jitter.Begin(frame,1280,720,true,18))&&jitter.Phases()==18&&jitter.Jitter()==On12Graphics::Temporal::Jitter(frame,18));
+        REQUIRE(jitter.Jitter()==On12Graphics::Temporal::Jitter(frame+18,18));
+        REQUIRE(SUCCEEDED(jitter.BeforeDraw(12,1280,720))&&SUCCEEDED(jitter.GetConstants(12,logical.data(),4))&&logical==matrix);
+        REQUIRE(SUCCEEDED(jitter.Stop())&&!std::memcmp(device.values.data()+48,matrix.data(),64));
+    }
+    REQUIRE(On12Graphics::Temporal::Jitter(9,18)!=On12Graphics::Temporal::Jitter(9));
+    for(unsigned phases:{0u,7u,257u})REQUIRE(jitter.Begin(44,1280,720,true,phases)==E_INVALIDARG);
+    On12Graphics::Temporal::HistoryState history;On12Graphics::Temporal::Parameters quality;On12Graphics::Temporal::Frame frame;
+    frame.enabled=true;frame.sequence=100;frame.projection_epoch=1;frame.width=1280;frame.height=720;frame.proofs=On12Graphics::Temporal::AllProofs;frame.jitter_phases=18;
+    auto offset=On12Graphics::Temporal::Jitter(frame.sequence,frame.jitter_phases);frame.jitter_x=offset[0];frame.jitter_y=offset[1];
+    REQUIRE(history.Prepare(frame,quality).dispatch&&history.Commit(frame));
+    ++frame.sequence;offset=On12Graphics::Temporal::Jitter(frame.sequence,18);frame.jitter_x=offset[0];frame.jitter_y=offset[1];REQUIRE(history.Prepare(frame,quality).reuse&&history.Commit(frame));
+    ++frame.sequence;frame.jitter_phases=8;offset=On12Graphics::Temporal::Jitter(frame.sequence);frame.jitter_x=offset[0];frame.jitter_y=offset[1];const auto changed_phase=history.Prepare(frame,quality);
+    REQUIRE(changed_phase.dispatch&&!changed_phase.reuse&&changed_phase.reset==On12Graphics::Temporal::Reset::Settings);
+    auto wrong_phase=frame;wrong_phase.jitter_phases=18;REQUIRE(!history.Commit(wrong_phase)&&history.Commit(frame));
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"gpu_device_created\":false,\"logical_projection_preserved\":true,\"repeated_draws\":1000,\"redundant_uploads\":0}\n",checks);return 0;
 }

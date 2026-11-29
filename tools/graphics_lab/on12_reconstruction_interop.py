@@ -39,7 +39,7 @@ def verify_build(build):
 
 
 def gpu(build, worker_build, package, output, selection='auto'):
-    modes = dict(auto=1, fsr31=2, fsr41=3)
+    modes = worker.MODES
     if selection not in modes: raise ValueError('Unknown interop provider selection.')
     build, manifest = verify_build(build); worker_build, wm = worker.verify_build(worker_build)
     if wm['role'] != 'worker': raise ValueError('Use the real x64 runtime worker.')
@@ -92,16 +92,17 @@ def gpu(build, worker_build, package, output, selection='auto'):
     if result['exit_codes'] != dict(worker=0, producer=0) or result['cleanup_errors']: raise RuntimeError('D3D9 SDK interop failed; retain private results.')
     p, w = result.get('producer', {}), result.get('worker', {})
     if (p.get('passed') is not True or p.get('sdk_executed') is not True or p.get('native_alpha_exact') is not True or p.get('frames') != 4
-            or p.get('rejected_inputs') != 15 or p.get('spatial_fallback_exact') is not True
+            or p.get('rejected_inputs') != 16 or p.get('spatial_fallback_exact') is not True
             or p.get('scene_sdk_routing') is not True or p.get('native_ui_pixels') != 4*960*540
             or p.get('alpha_pixels') != 4*960*540 or p.get('checkouts') != p.get('returns') or p.get('changed_rgb_pixels', 0) <= 100
             or w.get('passed') is not True or w.get('frames') != 4 or w.get('committed') != 4 or w.get('pixel_readbacks') != 0 or w.get('selected') != p.get('selected')):
         raise RuntimeError('Incomplete D3D9 SDK checkout/publication evidence.')
+    worker.validate_provider(w,selection)
     return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--build', required=True); parser.add_argument('--worker-build'); parser.add_argument('--package'); parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=('auto', 'fsr31', 'fsr41'), default='auto'); args = parser.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--build', required=True); parser.add_argument('--worker-build'); parser.add_argument('--package'); parser.add_argument('--gpu', action='store_true'); parser.add_argument('--output'); parser.add_argument('--selection', choices=tuple(worker.MODES), default='auto'); args = parser.parse_args()
     if args.gpu:
         if not all((args.worker_build, args.package, args.output)): parser.error('--gpu needs --worker-build, --package and a fresh --output')
         print(json.dumps(gpu(args.build, args.worker_build, args.package, args.output, args.selection)))

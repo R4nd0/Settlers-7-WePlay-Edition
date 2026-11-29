@@ -3,7 +3,7 @@
 namespace On12Graphics::Reconstruction::WorkerWire {
 using Header=Wire::Header;using Type=Wire::Type;using Nonce=Wire::Nonce;
 enum Role:std::size_t {Color,Depth,Motion,Reactive,Output,ResourceCount};
-enum Backend:std::uint32_t {FsrAutomatic=1,Fsr31=2,Fsr41=3};
+enum Backend:std::uint32_t {FsrAutomatic=1,Fsr31=2,Fsr41=3,Automatic=4,Dlss=5};
 #pragma pack(push,8)
 struct Bind {Header header;std::uint32_t producer=0,worker=0;std::uint64_t producer_started=0,worker_started=0,adapter=0;
     std::uint32_t width=0,height=0,output_width=0,output_height=0,depth_flags=0,color_encoding=0,backend=0,reserved=0;
@@ -20,7 +20,7 @@ inline bool Valid(const Bind& b,const Nonce& nonce)noexcept{
     if(!WorkerWire::Valid(b.header,Type::Bind,sizeof(b),nonce)||!b.producer||!b.worker||b.producer==b.worker||!b.producer_started||!b.worker_started||!b.adapter
         ||!b.width||!b.height||b.output_width<b.width||b.output_height<b.height||b.output_width>16384||b.output_height>16384
         ||static_cast<std::uint64_t>(b.width)*b.output_height!=static_cast<std::uint64_t>(b.height)*b.output_width
-        ||b.depth_flags>3||(b.color_encoding!=1&&b.color_encoding!=2)||b.backend<FsrAutomatic||b.backend>Fsr41||b.reserved)return false;
+        ||b.depth_flags>3||(b.color_encoding!=1&&b.color_encoding!=2)||b.backend<FsrAutomatic||b.backend>Dlss||b.reserved)return false;
     std::array<std::uint64_t,ResourceCount+2> handles{};for(std::size_t n=0;n<ResourceCount;++n)handles[n]=b.resources[n];handles[ResourceCount]=b.ready_fence;handles[ResourceCount+1]=b.done_fence;
     for(std::size_t n=0;n<handles.size();++n){if(!Wire::Handle(handles[n]))return false;for(std::size_t p=0;p<n;++p)if(handles[n]==handles[p])return false;}return true;
 }

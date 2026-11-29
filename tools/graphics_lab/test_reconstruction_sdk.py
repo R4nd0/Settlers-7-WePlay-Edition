@@ -30,6 +30,7 @@ class Tests(unittest.TestCase):
     def test_existing_destination_never_downloads(self):
         with patch.object(sdk.urllib.request, 'urlopen') as download:
             with self.assertRaises(ValueError): sdk.fetch_amd(self.directory)
+            with self.assertRaises(ValueError): sdk.fetch_dlss(self.directory)
             download.assert_not_called()
 
 

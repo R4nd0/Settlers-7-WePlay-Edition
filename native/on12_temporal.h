@@ -32,6 +32,7 @@ struct Frame {
     std::uint32_t width=0,height=0,proofs=0;
     float jitter_x=0,jitter_y=0;
     bool camera_cut=false,enabled=false;
+    std::uint32_t jitter_phases=8;
 };
 struct Decision {bool dispatch=false,reuse=false;Reset reset=Reset::MissingInputs;Parameters parameters;};
 // Prepare never makes unfinished GPU data valid. Commit only after successful
@@ -45,7 +46,9 @@ private:
     Frame previous_{},pending_{};Parameters quality_{},pending_quality_{};
     bool valid_=false,pending_valid_=false;Reset invalidation_=Reset::FirstFrame;
 };
-std::array<float,2> Jitter(std::uint64_t sequence);
+bool ValidJitterPhases(std::uint32_t phases);
+std::uint32_t UpscaleJitterPhases(std::uint32_t render_width,std::uint32_t render_height,std::uint32_t output_width,std::uint32_t output_height);
+std::array<float,2> Jitter(std::uint64_t sequence,std::uint32_t phases=8);
 bool Valid(const Parameters&);
 bool Resolve(const Image&,const History&,const Parameters&,Image& output,History& next);
 }

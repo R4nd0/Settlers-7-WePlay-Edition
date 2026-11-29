@@ -32,7 +32,7 @@ int Run(DWORD worker_pid,std::uint64_t started,const On12Graphics::Reconstructio
         for(UINT y=0;y<360;++y)for(UINT x=0;x<640;++x){const bool white=std::fmod(x+.5f-jitter[frame-1][0],7.f)<.45f||std::fmod(y+.5f-jitter[frame-1][1],11.f)<.45f;const DWORD value=(static_cast<DWORD>((x+13*y+frame)&255)<<24)|(white?0x00ffffff:0x00404040);
             std::memcpy(static_cast<unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch+x*4,&value,4);}HR(upload->UnlockRect(),"interop upload unlock");HR(native->UpdateSurface(upload.Get(),nullptr,source.Get(),nullptr),"interop source update");
         ReconstructionSceneSettings input;input.normalized_depth=surfaces[0].Get();input.reactive=surfaces[1].Get();input.geometry_motion=surfaces[2].Get();input.geometry_motion_frame=frame;
-        input.frame.sequence=frame;input.frame.projection_epoch=frame==4?2:1;input.frame.width=640;input.frame.height=360;input.frame.proofs=Temporal::AllProofs;input.frame.enabled=true;input.frame.camera_cut=frame==1||frame==4;input.frame.jitter_x=jitter[frame-1][0];input.frame.jitter_y=jitter[frame-1][1];input.camera=DepthFixture::Camera(.001,1000,false,false,0,0,0);input.depth_scale=1;input.frame_ms=16.667f;
+        input.frame.sequence=frame;input.frame.projection_epoch=frame==4?2:1;input.frame.width=640;input.frame.height=360;input.frame.proofs=Temporal::AllProofs;input.frame.enabled=true;input.frame.jitter_phases=18;input.frame.camera_cut=frame==1||frame==4;input.frame.jitter_x=jitter[frame-1][0];input.frame.jitter_y=jitter[frame-1][1];input.camera=DepthFixture::Camera(.001,1000,false,false,0,0,0);input.depth_scale=1;input.frame_ms=16.667f;
         if(frame==1){
             HR(native->ColorFill(target.Get(),nullptr,0x7f231145),"interop rejection sentinel");const auto sentinel=Pixels(native.Get(),target.Get(),960,540);
             auto reject=[&](const ReconstructionSceneSettings& bad,HRESULT expected){const auto before=context.Stats();const auto submitted=context.ReconstructionStats().submitted;
@@ -44,6 +44,7 @@ int Run(DWORD worker_pid,std::uint64_t started,const On12Graphics::Reconstructio
             bad=input;bad.frame.jitter_x=std::numeric_limits<float>::quiet_NaN();reject(bad,S_FALSE);bad=input;bad.geometry_motion_frame=0;reject(bad,E_INVALIDARG);
             bad=input;bad.frame.width=639;reject(bad,E_INVALIDARG);bad=input;bad.reactive=source.Get();reject(bad,E_INVALIDARG);
             bad=input;bad.pre_exposure=0;reject(bad,E_INVALIDARG);bad=input;bad.pre_exposure=std::numeric_limits<float>::infinity();reject(bad,E_INVALIDARG);
+            bad=input;bad.frame.jitter_phases=8;reject(bad,S_FALSE);
         }
         const auto rendered=scene.BeginUi(quality,nullptr,&input);const auto observed=context.Stats();std::fprintf(stderr,"interop frame=%u result=%08lx applied=%llu fallback=%llu checkouts=%llu returns=%llu\n",frame,rendered,observed.reconstruction_applied,observed.reconstruction_fallbacks,observed.checkouts,observed.returns);
         Need(scene.Stats().reconstruction_result==S_OK&&scene.Stats().temporal_result==S_FALSE,"SDK scene routing did not select exactly one temporal pass");
@@ -64,4 +65,4 @@ int Run(DWORD worker_pid,std::uint64_t started,const On12Graphics::Reconstructio
         <<",\"checkouts\":"<<stats.checkouts<<",\"returns\":"<<stats.returns<<",\"native_alpha_exact\":true,\"selected\":\""<<sdk.provider.data()<<"\",\"checks\":"<<checks<<"}\n";Report(L"producer-result.private.json",result.str());DestroyWindow(window);return 0;
 }
 }
-int wmain(int argc,wchar_t** argv){try{if(argc!=7||wcscmp(argv[1],L"--producer"))return 2;const auto pid=Number(argv[2]),backend=Number(argv[5]);Need(pid<=UINT32_MAX&&backend>=1&&backend<=3,"interop PID/backend");return Run(static_cast<DWORD>(pid),Number(argv[3]),Nonce(argv[4]),static_cast<UINT>(backend),argv[6]);}catch(const std::exception& error){std::fprintf(stderr,"SDK D3D9 interop: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}
+int wmain(int argc,wchar_t** argv){try{if(argc!=7||wcscmp(argv[1],L"--producer"))return 2;const auto pid=Number(argv[2]),backend=Number(argv[5]);Need(pid<=UINT32_MAX&&backend>=1&&backend<=5,"interop PID/backend");return Run(static_cast<DWORD>(pid),Number(argv[3]),Nonce(argv[4]),static_cast<UINT>(backend),argv[6]);}catch(const std::exception& error){std::fprintf(stderr,"SDK D3D9 interop: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}

@@ -108,7 +108,15 @@ int wmain(int argc,wchar_t** argv){
         REQUIRE(shifted!=baseline&&SUCCEEDED(device->GetVertexShaderConstantF(slot,logical,4))&&!std::memcmp(matrix,logical,sizeof(matrix)));
     }
     REQUIRE(SUCCEEDED(ordered.Stop())&&ordered.Stats().applied==ordered.Stats().restored);
-    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_projection\":true,\"decal_projections_verified\":true,\"reference_matched\":true,\"ui_unchanged\":true,\"shadow_unchanged\":true,\"logical_constants_unchanged\":true,\"stateblock_restored\":true,\"shifted_pixels\":%u}\n",checks,differences);
+    for(unsigned frame=200;frame<218;++frame){
+        REQUIRE(SUCCEEDED(device->SetVertexShader(original.Get()))&&SUCCEEDED(device->SetVertexShaderConstantF(12,matrix,4))&&draw(baseline));
+        REQUIRE(SUCCEEDED(ordered.Begin(frame,64,64,true,18))&&ordered.Phases()==18&&SUCCEEDED(ordered.BeforeDraw(12,64,64))&&draw(shifted));
+        const auto sdk_offset=ordered.Jitter();const float sdk_jitter[]{2*sdk_offset[0]/64,-2*sdk_offset[1]/64,0,0};
+        REQUIRE(SUCCEEDED(ordered.Ui())&&SUCCEEDED(device->SetVertexShader(reference.Get()))&&SUCCEEDED(device->SetVertexShaderConstantF(patch.constant,sdk_jitter,1))&&draw(comparison));
+        REQUIRE(shifted==comparison&&SUCCEEDED(ordered.GetConstants(12,logical,4))&&!std::memcmp(matrix,logical,sizeof(matrix)));
+    }
+    REQUIRE(SUCCEEDED(ordered.Stop())&&ordered.Stats().applied==ordered.Stats().restored);
+    std::printf("{\"passed\":true,\"checks\":%u,\"synthetic_only\":true,\"ordered_projection\":true,\"decal_projections_verified\":true,\"reference_matched\":true,\"ui_unchanged\":true,\"shadow_unchanged\":true,\"logical_constants_unchanged\":true,\"stateblock_restored\":true,\"sdk_jitter_phases\":18,\"sdk_phase_frames\":18,\"shifted_pixels\":%u}\n",checks,differences);
     device->SetVertexShader(nullptr);device->SetPixelShader(nullptr);block.Reset();original.Reset();reference.Reset();ui.Reset();pixel.Reset();declaration.Reset();device.Reset();bridge.Reset();wrapped.Reset();d12.Reset();api.Reset();DestroyWindow(window);return 0;
 #else
     auto scope_for=[&](IDirect3DVertexShader9* shader,DWORD sequence){

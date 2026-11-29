@@ -165,7 +165,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     if(reconstruction){const auto& frame=reconstruction->frame;
         // The caller verifies the physically applied projection for this frame.
         // SDKs may use a different jitter phase count than the native TAA pilot.
-        if(!ReconstructionReady()||!frame.enabled||frame.proofs!=Temporal::AllProofs||!frame.sequence||!frame.projection_epoch
+        if(!ReconstructionReady()||!frame.enabled||frame.proofs!=Temporal::AllProofs||!frame.sequence||!frame.projection_epoch||!Temporal::ValidJitterPhases(frame.jitter_phases)
             ||!std::isfinite(frame.jitter_x)||!std::isfinite(frame.jitter_y)||std::fabs(frame.jitter_x)>.5f||std::fabs(frame.jitter_y)>.5f
             ||(frame.jitter_x==0&&frame.jitter_y==0)){++p.stats.reconstruction_fallbacks;return S_FALSE;}
         if(!reconstruction->geometry_motion||reconstruction->geometry_motion_frame!=reconstruction->frame.sequence
@@ -186,6 +186,8 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     D3DSURFACE_DESC source_desc{}, target_desc{};
     hr = source->GetDesc(&source_desc); if (FAILED(hr)) return hr;
     hr = target->GetDesc(&target_desc); if (FAILED(hr)) return hr;
+    if(reconstruction){const auto phases=Temporal::UpscaleJitterPhases(source_desc.Width,source_desc.Height,target_desc.Width,target_desc.Height);
+        if(!phases||reconstruction->frame.jitter_phases<phases){++p.stats.reconstruction_fallbacks;return S_FALSE;}}
     auto supported9 = [](const D3DSURFACE_DESC& d) {
         return d.Pool == D3DPOOL_DEFAULT && d.MultiSampleType == D3DMULTISAMPLE_NONE
             && d.Width && d.Width <= 16384 && d.Height && d.Height <= 16384

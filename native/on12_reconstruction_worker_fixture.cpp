@@ -10,6 +10,7 @@ int main(){const W::Nonce nonce{1,2,3,4};W::Bind bind;W::Stamp(bind,W::Type::Bin
     for(size_t n=0;n<W::ResourceCount;++n)bind.resources[n]=100+n;bind.ready_fence=200;bind.done_fence=201;REQUIRE(W::Valid(bind,nonce));
     auto bad=bind;bad.output_height=541;REQUIRE(!W::Valid(bad,nonce));bad=bind;bad.header.version=1;REQUIRE(!W::Valid(bad,nonce));bad=bind;bad.color_encoding=0;REQUIRE(!W::Valid(bad,nonce));
     bad=bind;bad.resources[1]=bad.resources[0];REQUIRE(!W::Valid(bad,nonce));bad=bind;bad.done_fence=bad.ready_fence;REQUIRE(!W::Valid(bad,nonce));
+    for(unsigned mode=1;mode<=5;++mode){bad=bind;bad.backend=mode;REQUIRE(W::Valid(bad,nonce));}bad=bind;bad.backend=6;REQUIRE(!W::Valid(bad,nonce));
     W::Timeline timeline;W::Frame f;W::Stamp(f,W::Type::Frame,nonce);f.sequence=f.epoch=f.ready_value=f.done_value=1;f.flags=1;f.depth_scale=2000;f.frame_ms=16.667f;f.units_to_meters=1;
     REQUIRE(timeline.Commit(f,nonce)&&!timeline.Accept(f,nonce));f.sequence=2;f.ready_value=3;f.done_value=2;f.flags=0;REQUIRE(timeline.Accept(f,nonce));
     auto wrong=f;wrong.jitter_x=.6f;REQUIRE(!timeline.Accept(wrong,nonce));wrong=f;wrong.frame_ms=0;REQUIRE(!timeline.Accept(wrong,nonce));wrong=f;wrong.units_to_meters=0;REQUIRE(!timeline.Accept(wrong,nonce));

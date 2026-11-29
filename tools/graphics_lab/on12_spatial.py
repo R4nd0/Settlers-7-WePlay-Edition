@@ -219,8 +219,8 @@ def projection_gpu(build,package,output,runtime):
     from . import dxwrapper,on12_runtime
     directory,manifest=verify_build(build)
     local,local_manifest,_=on12_runtime.verify_build(runtime)
-    admitted={'water-worker':SOURCE_ON12,'mailbox-worker':MAILBOX_ON12}
-    if admitted.get(local_manifest['variant'])!=local_manifest['files']['d3d9on12.dll']:
+    admitted={'water-worker':(SOURCE_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12)}
+    if local_manifest['files']['d3d9on12.dll'] not in admitted.get(local_manifest['variant'],()):
         raise ValueError('Use the exact optimized source runtime for ordered projection tests.')
     output=recover.lab(output)
     if (output.exists() or not output.parent.is_dir() or output.is_relative_to(directory) or directory.is_relative_to(output)
@@ -247,6 +247,8 @@ def projection_gpu(build,package,output,runtime):
     parsed=json.loads(result['stdout'])
     if any(parsed.get(name)is not True for name in ('passed','synthetic_only','ordered_projection','decal_projections_verified','reference_matched','ui_unchanged','shadow_unchanged','logical_constants_unchanged','stateblock_restored')):
         raise RuntimeError('Unexpected ordered projection GPU result.')
+    if parsed.get('sdk_jitter_phases')!=18 or parsed.get('sdk_phase_frames')!=18:
+        raise RuntimeError('SDK projection phase coverage was not verified.')
     return result
 
 
