@@ -46,6 +46,7 @@ struct FrameContext::Impl {
         struct Extra {ComPtr<IDirect3DSurface9> surface;ComPtr<ID3D12Resource> resource;bool out=false;};
         ComPtr<ID3D12CommandAllocator> allocator;
         ComPtr<ID3D12GraphicsCommandList> list;
+        ComPtr<ID3D12CommandAllocator> reconstruction_allocator;ComPtr<ID3D12GraphicsCommandList> reconstruction_list;
         ComPtr<ID3D12Resource> input, antialiased, source12, target12;
         ComPtr<IDirect3DSurface9> source9, target9;
         ComPtr<ID3D12DescriptorHeap> srv, rtv, aa_srv, aa_rtv;
@@ -66,6 +67,7 @@ struct FrameContext::Impl {
     std::vector<unsigned char> vertex, pixel;
     std::array<std::vector<unsigned char>,4> temporal_shaders;
     std::array<std::unique_ptr<TemporalPipeline>,3> temporal;
+    std::unique_ptr<Reconstruction::Session> reconstruction;
     FrameStats stats;
     bool Safe() const { for (const auto& f : frames) {if (f.source_out || f.target_out) return false;for(const auto& e:f.extra)if(e.out)return false;} return true; }
     HRESULT Return(Frame& f) {
@@ -139,15 +141,36 @@ HRESULT FrameContext::PrepareTemporal(const void* vs,size_t vb,const void* ps,si
         try{const auto* data=static_cast<const unsigned char*>(shaders[i]);next[i].assign(data,data+sizes[i]);}catch(...){return E_OUTOFMEMORY;}}
     p.temporal_shaders=std::move(next);return S_OK;
 }
-HRESULT FrameContext::Render(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config){return RenderScene(source,target,config,nullptr);}
-HRESULT FrameContext::RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const TemporalSceneSettings& temporal){return RenderScene(source,target,config,&temporal);}
-HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings& config,const TemporalSceneSettings* temporal) {
+HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb){
+    ControlState control;auto& p=*impl_;if(!p.original||p.poisoned||!p.Safe()||p.reconstruction)return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
+    ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC d{};auto hr=p.native->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&target);if(FAILED(hr))return hr;hr=target->GetDesc(&d);if(FAILED(hr))return hr;
+    const auto format=d.Format==D3DFMT_A8R8G8B8?DXGI_FORMAT_B8G8R8A8_UNORM:d.Format==D3DFMT_X8R8G8B8?DXGI_FORMAT_B8G8R8X8_UNORM:d.Format==D3DFMT_A8B8G8R8?DXGI_FORMAT_R8G8B8A8_UNORM:DXGI_FORMAT_UNKNOWN;
+    if(d.Width!=c.output_width||d.Height!=c.output_height||format==DXGI_FORMAT_UNKNOWN)return E_INVALIDARG;
+    auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
+}
+bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
+Reconstruction::SessionStats FrameContext::ReconstructionStats()const{return impl_->reconstruction?impl_->reconstruction->Stats():Reconstruction::SessionStats{};}
+HRESULT FrameContext::Render(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config){return RenderScene(source,target,config,nullptr,nullptr);}
+HRESULT FrameContext::RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const TemporalSceneSettings& temporal){return RenderScene(source,target,config,&temporal,nullptr);}
+HRESULT FrameContext::RenderReconstruction(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const ReconstructionSceneSettings& r){return RenderScene(source,target,config,nullptr,&r);}
+HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings& config,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction) {
     ControlState control; auto& p = *impl_;
     if (config.size != sizeof(config) || config.version != 1 || config.enabled > 1 || !std::isfinite(config.antialiasing)
         || config.antialiasing < 0 || config.antialiasing > 1) return E_INVALIDARG;
     if (p.owner && GetCurrentThreadId() != p.owner) return RPC_E_WRONG_THREAD;
     if (!config.enabled) { ++p.stats.disabled; return S_FALSE; }
     if (!p.original || !source || !target || p.poisoned || !p.Safe()) return E_UNEXPECTED;
+    Reconstruction::DepthProjection reconstruction_depth;
+    if(reconstruction){const auto& frame=reconstruction->frame;
+        // The caller verifies the physically applied projection for this frame.
+        // SDKs may use a different jitter phase count than the native TAA pilot.
+        if(!ReconstructionReady()||!frame.enabled||frame.proofs!=Temporal::AllProofs||!frame.sequence||!frame.projection_epoch
+            ||!std::isfinite(frame.jitter_x)||!std::isfinite(frame.jitter_y)||std::fabs(frame.jitter_x)>.5f||std::fabs(frame.jitter_y)>.5f
+            ||(frame.jitter_x==0&&frame.jitter_y==0)){++p.stats.reconstruction_fallbacks;return S_FALSE;}
+        if(!reconstruction->geometry_motion||reconstruction->geometry_motion_frame!=reconstruction->frame.sequence
+            ||!Reconstruction::BuildDepth(reconstruction->camera,reconstruction->depth_scale,reconstruction->frame.width,reconstruction->frame.height,reconstruction_depth)
+            ||!std::isfinite(reconstruction->frame_ms)||reconstruction->frame_ms<=0||reconstruction->frame_ms>10000
+            ||!std::isfinite(reconstruction->pre_exposure)||reconstruction->pre_exposure<=0)return E_INVALIDARG;}
     if(temporal){
         Temporal::HistoryState gate;
         if(!gate.Prepare(temporal->frame,temporal->quality).dispatch){for(auto& pipeline:p.temporal)if(pipeline)pipeline->Abort();++p.stats.temporal_rejected;return S_FALSE;}
@@ -171,10 +194,11 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         ++p.stats.unsupported; return DXGI_ERROR_UNSUPPORTED;
     }
     std::array<IDirect3DSurface9*,4> extra{};
-    if(temporal){
-        if(temporal->frame.width!=source_desc.Width||temporal->frame.height!=source_desc.Height)return E_INVALIDARG;
-        extra={temporal->normalized_depth,temporal->static_confidence,temporal->reactive,temporal->geometry_motion};
-        for(UINT i=0;i<4;++i){auto* surface=extra[i];if(i==3&&!surface)continue;if(!surface||surface==source||surface==target||InterfaceModule(surface,3)!=p.native_module)return E_INVALIDARG;
+    if(temporal||reconstruction){
+        const auto& frame=temporal?temporal->frame:reconstruction->frame;if(frame.width!=source_desc.Width||frame.height!=source_desc.Height)return E_INVALIDARG;
+        extra=temporal?std::array<IDirect3DSurface9*,4>{temporal->normalized_depth,temporal->static_confidence,temporal->reactive,temporal->geometry_motion}:
+            std::array<IDirect3DSurface9*,4>{reconstruction->normalized_depth,nullptr,reconstruction->reactive,reconstruction->geometry_motion};
+        for(UINT i=0;i<4;++i){auto* surface=extra[i];if(!surface&&((i==3&&temporal)||(i==1&&reconstruction)))continue;if(!surface||surface==source||surface==target||InterfaceModule(surface,3)!=p.native_module)return E_INVALIDARG;
             for(UINT j=0;j<i;++j)if(surface==extra[j])return E_INVALIDARG;
             D3DSURFACE_DESC d{};ComPtr<IDirect3DDevice9> owner;
             hr=surface->GetDevice(&owner);if(FAILED(hr))return hr;if(owner.Get()!=p.native.Get())return E_INVALIDARG;
@@ -209,7 +233,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         f.target_out = true; ++p.stats.checkouts;
         if (f.target12.Get() == f.source12.Get()) return finish_error(E_INVALIDARG);
     }
-    if(temporal)for(auto& e:f.extra){
+    if(temporal||reconstruction)for(auto& e:f.extra){
         if(!e.surface)continue;
         hr=p.bridge->UnwrapUnderlyingResource(e.surface.Get(),p.queue.Get(),IID_PPV_ARGS(&e.resource));if(FAILED(hr))return finish_error(hr);
         e.out=true;++p.stats.checkouts;
@@ -226,13 +250,14 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     if (source_device.Get() != p.device.Get() || target_device.Get() != p.device.Get()) return finish_error(E_INVALIDARG);
     const auto index = [](DXGI_FORMAT format) { return format == DXGI_FORMAT_R8G8B8A8_UNORM ? 0u : format == DXGI_FORMAT_B8G8R8A8_UNORM ? 1u : 2u; };
     const unsigned format_index = index(output_desc.Format), source_index = index(input_desc.Format);
-    const bool separate_aa = temporal || (config.antialiasing > 0 && (input_desc.Width != output_desc.Width || input_desc.Height != output_desc.Height));
+    if(reconstruction&&!p.reconstruction->Matches(static_cast<UINT>(input_desc.Width),input_desc.Height,static_cast<UINT>(output_desc.Width),output_desc.Height,output_desc.Format))return finish_error(S_FALSE);
+    const bool separate_aa = !reconstruction&&(temporal || (config.antialiasing > 0 && (input_desc.Width != output_desc.Width || input_desc.Height != output_desc.Height)));
     auto prepare_pass = [&](DXGI_FORMAT format) {
         const auto i = index(format); if (p.pass_ready[i]) return S_OK;
         const HRESULT result = p.passes[i].Initialize(p.device.Get(), format, p.vertex.data(), p.vertex.size(), p.pixel.data(), p.pixel.size());
         if (SUCCEEDED(result)) p.pass_ready[i] = true; return result;
     };
-    hr = prepare_pass(output_desc.Format); if (FAILED(hr)) return finish_error(hr);
+    if(!reconstruction){hr = prepare_pass(output_desc.Format); if (FAILED(hr)) return finish_error(hr);}
     if (separate_aa) { hr = prepare_pass(input_desc.Format); if (FAILED(hr)) return finish_error(hr); }
     if(temporal){
         if(!p.temporal[source_index]){
@@ -258,6 +283,29 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
             hr = p.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &aa_desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&f.antialiased));
             if (FAILED(hr)) return finish_error(hr);
         }
+    }
+    if(reconstruction){
+        if(!f.reconstruction_allocator){hr=p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&f.reconstruction_allocator));if(FAILED(hr))return finish_error(hr);
+            hr=p.device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,f.reconstruction_allocator.Get(),nullptr,IID_PPV_ARGS(&f.reconstruction_list));if(FAILED(hr))return finish_error(hr);hr=f.reconstruction_list->Close();if(FAILED(hr))return finish_error(hr);}
+        hr=f.reconstruction_allocator->Reset();if(FAILED(hr))return finish_error(hr);hr=f.reconstruction_list->Reset(f.reconstruction_allocator.Get(),nullptr);if(FAILED(hr))return finish_error(hr);
+        auto fail_sdk=[&](HRESULT error){f.reconstruction_list->Close();if(!f.submitted)f.list->Close();const auto returned=p.Return(f);++p.stats.reconstruction_fallbacks;if(FAILED(returned)){p.poisoned=true;return returned;}return error;};
+        Transition(f.list.Get(),f.source12.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);Transition(f.list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_DEST);
+        f.list->CopyResource(f.input.Get(),f.source12.Get());Transition(f.list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        for(auto& e:f.extra)if(e.resource)Transition(f.list.Get(),e.resource.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        hr=p.reconstruction->Prepare(f.list.Get(),p.next,f.input.Get(),f.extra[0].resource.Get(),f.extra[3].resource.Get(),f.extra[2].resource.Get(),reconstruction_depth.parameters);if(FAILED(hr))return fail_sdk(hr);
+        for(auto& e:f.extra)if(e.resource)Transition(f.list.Get(),e.resource.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
+        Transition(f.list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.list.Get(),f.source12.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
+        hr=f.list->Close();if(FAILED(hr))return fail_sdk(hr);ID3D12CommandList* preparation[]{f.list.Get()};p.queue->ExecuteCommandLists(1,preparation);f.submitted=true;f.done=++p.serial;f.signaled=false;
+        hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;
+        Reconstruction::SessionFrame metadata;metadata.camera=reconstruction->camera;metadata.depth_scale=reconstruction->depth_scale;metadata.frame=reconstruction->frame.sequence;metadata.epoch=reconstruction->frame.projection_epoch;metadata.reset=reconstruction->frame.camera_cut;
+        metadata.jitter_x=reconstruction->frame.jitter_x;metadata.jitter_y=reconstruction->frame.jitter_y;metadata.frame_ms=reconstruction->frame_ms;metadata.pre_exposure=reconstruction->pre_exposure;
+        hr=p.reconstruction->Submit(p.queue.Get(),metadata);if(FAILED(hr))return fail_sdk(hr);hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return fail_sdk(hr);
+        Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get());if(FAILED(hr))return fail_sdk(hr);
+        Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);
+        hr=f.reconstruction_list->Close();if(FAILED(hr))return fail_sdk(hr);ID3D12CommandList* composition[]{f.reconstruction_list.Get()};p.queue->ExecuteCommandLists(1,composition);f.done=++p.serial;f.signaled=false;
+        hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;hr=p.Return(f);if(FAILED(hr)){p.poisoned=true;return hr;}
+        ++p.stats.applied;++p.stats.reconstruction_applied;p.next=(p.next+1)%static_cast<UINT>(p.frames.size());return S_OK;
     }
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Format = input_desc.Format; srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; srv.Texture2D.MipLevels = 1;
@@ -321,6 +369,7 @@ HRESULT FrameContext::Drain(DWORD timeout_ms) {
         if (FAILED(hr)) return hr;
         if (waited != WAIT_OBJECT_0) return waited == WAIT_TIMEOUT ? DXGI_ERROR_WAS_STILL_DRAWING : E_FAIL;
     }
+    if(p.reconstruction){const auto hr=p.reconstruction->Shutdown();if(FAILED(hr))return hr;p.reconstruction.reset();}
     for(auto& pipeline:p.temporal)if(pipeline){const auto hr=pipeline->Shutdown();if(FAILED(hr))return hr;pipeline.reset();}
     for (auto& f : p.frames) { f.source12.Reset(); f.target12.Reset(); f.source9.Reset(); f.target9.Reset(); f.input.Reset(); f.antialiased.Reset(); f.done = 0;for(auto& e:f.extra){e.resource.Reset();e.surface.Reset();} }
     return S_OK;

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include "on12_temporal_camera.h"
+#include "on12_reconstruction_session.h"
 
 namespace On12Graphics {
 struct SpatialSettings {
@@ -16,6 +17,7 @@ struct FrameStats {
     std::uint64_t applied = 0, disabled = 0, busy = 0, unsupported = 0;
     std::uint64_t checkouts = 0, returns = 0, failed_returns = 0;
     std::uint64_t temporal_applied=0,temporal_rejected=0,temporal_reused=0;
+    std::uint64_t reconstruction_applied=0,reconstruction_fallbacks=0;
 };
 struct TemporalSceneSettings {
     IDirect3DSurface9* normalized_depth=nullptr;
@@ -24,6 +26,11 @@ struct TemporalSceneSettings {
     IDirect3DSurface9* geometry_motion=nullptr;
     std::uint64_t geometry_motion_frame=0;
     Temporal::Frame frame;Temporal::CameraParameters camera;Temporal::Parameters quality;
+};
+struct ReconstructionSceneSettings {
+    IDirect3DSurface9* normalized_depth=nullptr;IDirect3DSurface9* reactive=nullptr;IDirect3DSurface9* geometry_motion=nullptr;
+    std::uint64_t geometry_motion_frame=0;Temporal::Frame frame;Temporal::CameraMatrix camera{};
+    float depth_scale=0,frame_ms=0,pre_exposure=1;
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.
@@ -38,6 +45,9 @@ public:
     HRESULT PrepareTemporal(const void* vs,size_t vs_bytes,const void* ps,size_t ps_bytes,
         const void* camera_vs,size_t camera_vs_bytes,const void* camera_ps,size_t camera_ps_bytes);
     HRESULT RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings&,const TemporalSceneSettings&);
+    HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb);
+    HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
+    bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
     HRESULT Drain(DWORD timeout_ms);
     HRESULT Shutdown(DWORD timeout_ms);
     // Borrowed native D3D9 interface from the On12 COM identity. Obtain render
@@ -46,7 +56,7 @@ public:
     bool SafeForD3D9() const;
     FrameStats Stats() const;
 private:
-    HRESULT RenderScene(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const TemporalSceneSettings*);
+    HRESULT RenderScene(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const TemporalSceneSettings*,const ReconstructionSceneSettings*);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
