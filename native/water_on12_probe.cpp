@@ -7,6 +7,7 @@
 #include <d3d9.h>
 #include <d3d12.h>
 #include <d3d9on12.h>
+#include <intrin.h>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -26,13 +27,29 @@ using Getter=IDirect3DDevice9* (__cdecl*)();
 using DrawIndexed=HRESULT (STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT);
 using Present=HRESULT (STDMETHODCALLTYPE*)(IDirect3DDevice9*,const RECT*,const RECT*,HWND,const RGNDATA*);
 using Reset=HRESULT (STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRESENT_PARAMETERS*);
+using Cooperative=HRESULT (STDMETHODCALLTYPE*)(IDirect3DDevice9*);
 template<class T> struct Ref {T* value=nullptr;~Ref(){if(value)value->Release();}};
 struct Slot {void** address;void* original;void* replacement;};
 std::vector<Slot> once_device_slots,once_getter_slots;
 bool hooks_detached=false;
 Getter original_getter=nullptr;DrawIndexed original_draw=nullptr;Present original_present=nullptr;
 Reset original_reset=nullptr;
+Cooperative original_cooperative=nullptr;
 HMODULE wrapper=nullptr,apphelp=nullptr;IDirect3DDevice9* admitted=nullptr;DWORD owner=0;
+HMODULE cooperative_vision=nullptr,cooperative_game=nullptr;
+struct CooperativeSample {const void* caller=nullptr;HRESULT result=S_OK;DWORD module=0,rva=0;std::uint64_t calls=0;};
+std::array<CooperativeSample,16> cooperative_samples{};
+unsigned cooperative_count=0;std::uint64_t cooperative_dropped=0,cooperative_errors=0;
+bool ObserveCooperative(const void* caller,HRESULT result){
+    for(unsigned n=0;n<cooperative_count;++n){auto& sample=cooperative_samples[n];if(sample.caller==caller&&sample.result==result){++sample.calls;return false;}}
+    if(cooperative_count==cooperative_samples.size()){++cooperative_dropped;return false;}
+    auto& sample=cooperative_samples[cooperative_count++];sample.caller=caller;sample.result=result;sample.calls=1;
+    // These module identities are verified by the production entry point.
+    // Keep absolute addresses in memory only, report module-relative locations.
+    if(cooperative_vision&&Belongs(caller,cooperative_vision)){sample.module=1;sample.rva=static_cast<DWORD>(reinterpret_cast<std::uintptr_t>(caller)-reinterpret_cast<std::uintptr_t>(cooperative_vision));}
+    else if(cooperative_game&&Belongs(caller,cooperative_game)){sample.module=2;sample.rva=static_cast<DWORD>(reinterpret_cast<std::uintptr_t>(caller)-reinterpret_cast<std::uintptr_t>(cooperative_game));}
+    return true;
+}
 thread_local bool internal=false;
 thread_local std::uint64_t getter_calls=0,getter_guard_calls=0,getter_samples=0,getter_ticks=0;
 struct Scope {bool previous=internal;Scope(){internal=true;}~Scope(){internal=previous;}};
@@ -238,7 +255,10 @@ void Live() {
         <<",\"presentation_interval\":"<<device_info.presentation.PresentationInterval<<",\"swap_effect\":"<<device_info.presentation.SwapEffect
         <<",\"backbuffer_count\":"<<device_info.presentation.BackBufferCount<<",\"windowed\":"<<(device_info.presentation.Windowed?"true":"false")
         <<",\"ex_query_hr\":"<<static_cast<long>(device_info.ex_hr)<<",\"latency_hr\":"<<static_cast<long>(device_info.latency_hr)<<",\"maximum_frame_latency\":"<<device_info.latency<<"}"
-        <<",\"pow_cap_requested\":"<<((config.flags&1)?"true":"false")<<",\"snapshot_once\":"<<(config.flags==4?"true":"false")<<",\"hooks_detached\":"<<(hooks_detached?"true":"false")<<",\"caps_applied\":"<<caps_applied<<",\"caps_restored\":"<<caps_restored
+        <<",\"cooperative\":{\"dropped\":"<<cooperative_dropped<<",\"errors\":"<<cooperative_errors<<",\"samples\":[";
+    for(unsigned n=0;n<cooperative_count;++n){if(n)text<<',';const auto& sample=cooperative_samples[n];
+        text<<"{\"module\":"<<sample.module<<",\"rva\":"<<sample.rva<<",\"result\":"<<static_cast<long>(sample.result)<<",\"calls\":"<<sample.calls<<"}";}
+    text<<"]},\"pow_cap_requested\":"<<((config.flags&1)?"true":"false")<<",\"snapshot_once\":"<<(config.flags==4?"true":"false")<<",\"hooks_detached\":"<<(hooks_detached?"true":"false")<<",\"caps_applied\":"<<caps_applied<<",\"caps_restored\":"<<caps_restored
         <<",\"world_frames\":"<<world_frames<<",\"pixel_gets\":"<<pixel_gets<<",\"pixel_gets_avoided\":"<<pixel_gets_avoided<<",\"passthrough_draws\":"<<passthrough_draws<<",\"pixel_program_reads\":"<<pixel_reads
         <<",\"pixel_hashes\":"<<pixel_hashes<<",\"vertex_program_reads\":"<<vertex_reads<<",\"vertex_hashes\":"<<vertex_hashes
         <<",\"vertex_staging_allocations\":"<<vertex_allocations<<",\"getter_calls\":"<<getter_calls<<",\"getter_guard_calls\":"<<getter_guard_calls
@@ -497,6 +517,14 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d,const RECT* a,const RE
     if(!internal&&d==admitted&&GetCurrentThreadId()==owner){Guard guard;Scope scope;++presents;if(draws!=last_present_draws){++world_frames;last_present_draws=draws;}if(presents==1||presents%60==0){BenchmarkCommand();Live();}}
     return original_present(d,a,b,w,r);
 }
+HRESULT STDMETHODCALLTYPE HookCooperative(IDirect3DDevice9* d){
+    const void* caller=_ReturnAddress();const HRESULT result=original_cooperative(d);
+    // Preserve the original HRESULT, LastError and FP state. Publish only a
+    // newly observed (caller,result) pair, even if the engine spins forever.
+    if(!internal&&d==admitted){Guard guard;Scope scope;if(GetCurrentThreadId()==owner){
+        try{if(ObserveCooperative(caller,result)&&!directory.empty())Live();}catch(...){++cooperative_errors;}}}
+    return result;
+}
 void Attach(IDirect3DDevice9* device) {
     if(!device||admitted||failure)return;
     if(!Range(device,sizeof(void*)))return;auto** table=*reinterpret_cast<void***>(device);
@@ -509,8 +537,9 @@ void Attach(IDirect3DDevice9* device) {
             ||(page.AllocationBase!=wrapper&&!(apphelp&&page.AllocationBase==apphelp&&(slot==0||slot==2||slot==13||slot==16)))){failure=205;return;}
     }
     std::vector<Slot> slots{{&table[82],table[82],reinterpret_cast<void*>(HookDraw)},{&table[17],table[17],reinterpret_cast<void*>(HookPresent)},
-                           {&table[16],table[16],reinterpret_cast<void*>(HookReset)}};
+                           {&table[16],table[16],reinterpret_cast<void*>(HookReset)},{&table[3],table[3],reinterpret_cast<void*>(HookCooperative)}};
     original_draw=reinterpret_cast<DrawIndexed>(table[82]);original_present=reinterpret_cast<Present>(table[17]);original_reset=reinterpret_cast<Reset>(table[16]);
+    original_cooperative=reinterpret_cast<Cooperative>(table[3]);
     if(config.flags==4)once_device_slots=slots;
     if(config.flags==3) {
         if(!InitializeCriticalSectionAndSpinCount(&constants_lock,0)){failure=207;return;}constants_lock_ready=true;
@@ -573,6 +602,7 @@ extern "C" DWORD WINAPI WePlayWaterOn12ProbeInitialize(void* opaque) {
     apphelp=GetModuleHandleW(L"apphelp.dll");
     if(apphelp&&!Module(apphelp,"34655b97cbcaa5b93733da1d9118e0663735c442eb0016671a98389f3cde863e"))return 109;
     config=c;directory=std::wstring(c.report).substr(0,std::wstring(c.report).find_last_of(L'\\'));
+    cooperative_vision=GetModuleHandleW(L"vision90.dll");cooperative_game=GetModuleHandleW(nullptr);
     original_getter=reinterpret_cast<Getter>(GetProcAddress(GetModuleHandleW(L"vbase90.dll"),GetterName));if(!original_getter)return 104;
     std::vector<Slot> slots;
     if(!Import(GetModuleHandleW(nullptr),slots)||!Import(GetModuleHandleW(L"vision90.dll"),slots)||slots.empty())return 105;
@@ -590,6 +620,8 @@ HRESULT fixture_pixel_result=D3D_OK,fixture_draw_result=D3D_OK;unsigned fixture_
 HRESULT STDMETHODCALLTYPE FixturePixel(IDirect3DDevice9*,IDirect3DPixelShader9*){SetLastError(0x4321);return fixture_pixel_result;}
 HRESULT STDMETHODCALLTYPE FixtureDraw(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT){++fixture_draws;SetLastError(0x1492);return fixture_draw_result;}
 HRESULT STDMETHODCALLTYPE FixtureReset(IDirect3DDevice9*,D3DPRESENT_PARAMETERS*){return D3DERR_DEVICELOST;}
+HRESULT fixture_cooperative_result=S_OK;unsigned fixture_cooperative_calls=0;
+HRESULT STDMETHODCALLTYPE FixtureCooperative(IDirect3DDevice9*){++fixture_cooperative_calls;SetLastError(0x7135);return fixture_cooperative_result;}
 float fixture_constants[1024]{};unsigned fixture_uploads=0;
 HRESULT STDMETHODCALLTYPE FixtureUpload(IDirect3DDevice9*,UINT start,const float* data,UINT count){
     ++fixture_uploads;if(!WaterOn12Constants::Valid(start,data,count))return D3DERR_INVALIDCALL;
@@ -620,6 +652,20 @@ int main(){Config c{};c.size=sizeof(c);c.version=1;wcscpy_s(c.report,L"C:\\work\
     for(unsigned n=0;n<10000;++n)if(HookGetter()!=admitted)std::exit(1);
     _fxsave(after);check(!std::memcmp(before,after,sizeof(before)));check(GetLastError()==0x2468);
     check(getter_calls==10000&&!getter_guard_calls);admitted=nullptr;original_getter=nullptr;
+    admitted=reinterpret_cast<IDirect3DDevice9*>(0x12340000);owner=GetCurrentThreadId();original_cooperative=FixtureCooperative;
+    for(const HRESULT result:{S_OK,D3DERR_DEVICELOST,D3DERR_DEVICENOTRESET,D3DERR_DRIVERINTERNALERROR}){
+        fixture_cooperative_result=result;_fxsave(before);SetLastError(0x2468);const auto forwarded=HookCooperative(admitted);_fxsave(after);
+        check(forwarded==result&&GetLastError()==0x7135&&!std::memcmp(before,after,sizeof(before)));}
+    check(fixture_cooperative_calls==4&&cooperative_count==4&&!cooperative_errors);
+    const auto observed=cooperative_count;{Scope scope;check(HookCooperative(admitted)==fixture_cooperative_result);}check(cooperative_count==observed);
+    owner=0;check(HookCooperative(admitted)==fixture_cooperative_result&&cooperative_count==observed);owner=GetCurrentThreadId();
+    check(HookCooperative(nullptr)==fixture_cooperative_result&&cooperative_count==observed);
+    cooperative_samples={};cooperative_count=0;
+    const auto* caller=reinterpret_cast<const void*>(0x1000);check(ObserveCooperative(caller,S_OK));
+    for(unsigned n=0;n<10000;++n)check(!ObserveCooperative(caller,S_OK));check(cooperative_count==1&&cooperative_samples[0].calls==10001);
+    for(unsigned n=1;n<16;++n)check(ObserveCooperative(reinterpret_cast<const void*>(0x1000+n),D3DERR_DEVICELOST));
+    check(!ObserveCooperative(reinterpret_cast<const void*>(0x2000),S_OK)&&cooperative_count==16&&cooperative_dropped==1);
+    cooperative_samples={};cooperative_count=0;cooperative_dropped=0;admitted=nullptr;original_cooperative=nullptr;
     alignas(16) unsigned char original_fp[512]{},inside[512]{};_fxsave(original_fp);unsigned ignored=0;
     _controlfp_s(&ignored,_MCW_EM|_RC_NEAR,_MCW_EM|_MCW_RC);
     const auto reused=fp_modes_reused;{Guard guard;_fxsave(inside);check(SafeControlState(inside));}check(fp_modes_reused==reused+1);

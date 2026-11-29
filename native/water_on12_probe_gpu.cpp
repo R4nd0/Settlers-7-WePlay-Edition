@@ -63,14 +63,17 @@ int wmain(int argc,wchar_t** argv) {
         const HRESULT unlock=staging->UnlockRect();return matched&&SUCCEEDED(unlock);
     };
     if(once&&okay){
+        const HRESULT cooperative_before=d->TestCooperativeLevel();
         config.flags=4;Attach(d);okay=admitted==d&&!failure;auto** table=*reinterpret_cast<void***>(d);
+        if(okay)okay=d->TestCooperativeLevel()==cooperative_before&&cooperative_count==1;
         // Authored non-target scene: mark the capture complete to exercise the
         // same detach transition as the exact input capture in a real game.
         snapshot=true;alignas(16) unsigned char before[512]{},after[512]{};
         if(okay)okay=SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_TARGET,0xff000000,1,0))&&SUCCEEDED(d->BeginScene());
         SetLastError(0x1357);_fxsave(before);const HRESULT first=d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1);_fxsave(after);
         const DWORD error=GetLastError();okay=okay&&SUCCEEDED(first)&&error==0x1357&&!std::memcmp(before,after,4)&&!std::memcmp(before+24,after+24,4)
-            &&hooks_detached&&draws==1&&table[82]==reinterpret_cast<void*>(original_draw)&&table[17]==reinterpret_cast<void*>(original_present)&&table[16]==reinterpret_cast<void*>(original_reset);
+            &&hooks_detached&&draws==1&&table[82]==reinterpret_cast<void*>(original_draw)&&table[17]==reinterpret_cast<void*>(original_present)&&table[16]==reinterpret_cast<void*>(original_reset)
+            &&table[3]==reinterpret_cast<void*>(original_cooperative);
         if(okay)okay=SUCCEEDED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1))&&draws==1;
         const HRESULT ended=d->EndScene();okay=okay&&SUCCEEDED(ended)&&sample();
         std::printf("{\"once_detached_original_slots\":%s,\"hooked_draws\":%llu,\"pixels_and_fp_preserved\":%s,\"synthetic_only\":true}\n",okay?"true":"false",static_cast<unsigned long long>(draws),okay?"true":"false");
@@ -86,7 +89,8 @@ int wmain(int argc,wchar_t** argv) {
         stage=100+phase*100;
         if(phase==1){Ref<IDirect3DDevice9On12> bridge;
             if(d->QueryInterface(__uuidof(IDirect3DDevice9On12),reinterpret_cast<void**>(&bridge.value))==S_OK)config.flags=3;
-            Attach(d);okay=admitted==d&&!failure;
+            const HRESULT cooperative_before=d->TestCooperativeLevel();Attach(d);okay=admitted==d&&!failure;
+            if(okay)okay=d->TestCooperativeLevel()==cooperative_before&&cooperative_count==1;
             const float zeros[4]{};
             if(okay)okay=SUCCEEDED(d->SetRenderState(D3DRS_ZENABLE,FALSE))&&SUCCEEDED(d->SetTexture(0,nullptr))
                 &&SUCCEEDED(d->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_POINT))&&SUCCEEDED(d->SetVertexShaderConstantF(0,zeros,1))
