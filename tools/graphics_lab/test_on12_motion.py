@@ -16,12 +16,13 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.temporary=tempfile.TemporaryDirectory(dir=motion.ROOT/'work');self.addCleanup(self.temporary.cleanup)
         self.case=Path(self.temporary.name);self.build=motion.prepare(self.case/'build')
-        (self.build/'on12_motion_gpu.exe').write_bytes(b'never execute this fake binary')
+        for name in motion.ARTIFACTS:
+            if name.endswith('.exe'):(self.build/name).write_bytes(b'never execute this fake binary')
         files={}
         for name in motion.SOURCES:
             raw=(motion.ROOT/name).read_bytes();(self.build/Path(name).name).write_bytes(raw);files[name]=motion.on12_spatial.loader.digest(motion.ROOT/name)
         for name in motion.ARTIFACTS:files[name]=motion.on12_spatial.loader.digest(self.build/name)
-        value=dict(format='s7-on12-motion-build-v1',gpu_executed=False,packed=False,
+        value=dict(format='s7-on12-motion-build-v1',gpu_executed=False,packed=False,native_driver=False,indexed=False,depth_target=False,
             build_sha256=motion.on12_spatial.loader.digest(motion.ROOT/'native/on12_motion_build.ps1'),files=files)
         (self.build/motion.MANIFEST).write_text(json.dumps(value))
 

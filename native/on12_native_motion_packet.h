@@ -11,7 +11,7 @@ struct Configuration {
 };
 struct Packet {
     DWORD size=5456,version=1;On12NativeMailbox::Message marker;
-    std::uint64_t output12=0;DWORD width=0,height=0,proofs=0,reserved=0;
+    std::uint64_t output12=0;DWORD width=0,height=0,proofs=0,flags=0;
     float jitter_x=0,jitter_y=0,confidence=0,reserved2=0;
     On12NativeMailbox::Geometry expected;On12Graphics::PackedShaderPose previous{};
 };
@@ -19,14 +19,29 @@ struct Statistics {
     DWORD size=80,version=1;std::uint64_t device12=0,resource12=0,cookie=0;
     std::uint64_t applied=0,restored=0,rejected=0,failures=0,last_frame=0;HRESULT result=S_OK;DWORD owner=0;
 };
+enum AutomaticKind:DWORD {AutomaticDraw=1,AutomaticEnd=2};
+struct Automatic {
+    DWORD size=4536,version=1;On12NativeMailbox::Message marker;std::uint64_t output12=0,epoch=0;
+    DWORD width=0,height=0,projection=0,kind=AutomaticDraw;float jitter_x=0,jitter_y=0,confidence=1,reserved=0;
+    On12Graphics::ShaderPose current;
+};
+struct HistoryStatistics {
+    DWORD size=264,version=2;std::uint64_t device12=0,resource12=0,cookie=0;
+    std::uint64_t first=0,previous=0,unsupported=0,conflicts=0,committed=0,aborted=0,ready_frame=0,fence_value=0;
+    HRESULT result=S_OK;DWORD owner=0,frame_valid=0,reserved=0;
+    std::array<char,65> missing_vertex{},missing_pixel{};
+    std::uint64_t completed_sequence=0,completed_frame=0;
+};
+static_assert(sizeof(Automatic)==4536&&sizeof(HistoryStatistics)==264,"Automatic pose history ABI");
 static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5456&&sizeof(Statistics)==80,"Native motion submission ABI");
-struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;};
+struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;};
 inline bool Valid(const Packet& packet)noexcept {
-    if(packet.size!=sizeof(packet)||packet.version!=1||packet.reserved||packet.reserved2!=0||!packet.output12
-        ||!packet.width||packet.width>16384||!packet.height||packet.height>16384||packet.proofs!=On12Graphics::AllPoseProofs
+    if(packet.size!=sizeof(packet)||packet.version!=1||packet.flags>1||packet.reserved2!=0||!packet.output12
+        ||!packet.width||packet.width>16384||!packet.height||packet.height>16384
+        ||(packet.flags==0?packet.proofs!=On12Graphics::AllPoseProofs:(packet.proofs!=0||packet.confidence!=0))
         ||!std::isfinite(packet.jitter_x)||!std::isfinite(packet.jitter_y)||std::fabs(packet.jitter_x)>.5f||std::fabs(packet.jitter_y)>.5f
         ||!std::isfinite(packet.confidence)||packet.confidence<0||packet.confidence>1)return false;
-    auto geometry=packet.expected;On12NativeMailbox::QualifyBuffers(geometry);if(geometry.unsupported)return false;
+    if(!packet.flags){auto geometry=packet.expected;On12NativeMailbox::QualifyBuffers(geometry);if(geometry.unsupported)return false;}
     for(const auto value:packet.previous)if(!std::isfinite(value))return false;
     for(size_t n=1024;n<1088;++n)if(packet.previous[n]<-16777216||packet.previous[n]>16777216||std::trunc(packet.previous[n])!=packet.previous[n])return false;
     for(size_t n=1088;n<1152;n+=4)if((packet.previous[n]!=0&&packet.previous[n]!=1)||packet.previous[n+1]!=0||packet.previous[n+2]!=0||packet.previous[n+3]!=0)return false;
@@ -43,6 +58,15 @@ inline bool SameGeometry(const On12NativeMailbox::Geometry& before,const On12Nat
 }
 DWORD Configure(const Configuration&,std::shared_ptr<const On12Graphics::MotionShaderAssets>);
 DWORD Queue(Packet&);
+DWORD Queue(Automatic&);
+inline bool Valid(const Automatic& input)noexcept {
+    return input.size==sizeof(input)&&input.version==1&&(input.kind==AutomaticDraw||input.kind==AutomaticEnd)&&input.output12&&input.epoch
+        &&input.width&&input.width<=16384&&input.height&&input.height<=16384&&(input.projection==0||input.projection==12||input.projection==64)
+        &&std::isfinite(input.jitter_x)&&std::isfinite(input.jitter_y)&&std::fabs(input.jitter_x)<=.5f&&std::fabs(input.jitter_y)<=.5f
+        &&std::isfinite(input.confidence)&&input.confidence>=0&&input.confidence<=1&&input.reserved==0;
+}
 bool Snapshot(Statistics&);
+bool Snapshot(HistoryStatistics&);
 void Report(const On12NativeMailbox::Message&,HRESULT,bool applied,bool restored);
+void ReportHistory(const On12NativeMailbox::Message&,const HistoryStatistics&);
 }

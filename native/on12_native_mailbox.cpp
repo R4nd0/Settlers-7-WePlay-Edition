@@ -16,7 +16,7 @@ namespace On12NativeMailbox {
 namespace {
 struct Queued {Message message;std::shared_ptr<On12NativeMotion::Work> motion;};
 struct Mailbox {Registration registration;DWORD producer=0,next_token=0;std::uint64_t last_queued=0;State* bound=nullptr;std::deque<Queued> messages;Query stats;Geometry geometry;
-    std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;std::vector<std::pair<std::uint64_t,void*>> outputs;On12NativeMotion::Statistics motion_stats;};
+    std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;std::vector<std::pair<std::uint64_t,void*>> outputs;On12NativeMotion::Statistics motion_stats;On12NativeMotion::HistoryStatistics history_stats;};
 std::mutex mutex;std::array<State*,16> states{};std::vector<Mailbox> mailboxes;
 std::vector<std::array<std::uint64_t,3>> used_registrations;
 std::atomic<std::uint64_t> layout_sequence{0};
@@ -58,8 +58,8 @@ DWORD Register(const Registration& input){
     used_registrations.push_back(key);mailboxes.push_back(std::move(value));channel_count.store(mailboxes.size(),std::memory_order_release);
     for(auto* state:states)if(state&&state->key_==input.device12)state->enabled_.store(true,std::memory_order_release);return Accepted;
 }
-DWORD Enqueue(Message& message,std::shared_ptr<On12NativeMotion::Work> motion){
-    if(message.size!=sizeof(message)||message.version!=1||!message.sequence||!message.frame||!message.object||message.token||message.reserved)return Malformed;
+DWORD Enqueue(Message& message,std::shared_ptr<On12NativeMotion::Work> motion,bool no_object=false){
+    if(message.size!=sizeof(message)||message.version!=1||!message.sequence||!message.frame||(!message.object&&!no_object)||message.token||message.reserved)return Malformed;
     std::lock_guard<std::mutex> lock(mutex);auto* mailbox=Find(message.device12,message.resource12,message.cookie);if(!mailbox)return WrongResource;
     if(mailbox->producer!=GetCurrentThreadId())return WrongProducer;if(message.sequence<=mailbox->last_queued)return Stale;
     if(mailbox->messages.size()>=1024)return Full;
@@ -80,12 +80,14 @@ void State::OfferOutput(void* resource12,void* resource9){
 }
 void ForgetOutput(void* resource9){if(!channel_count.load(std::memory_order_acquire))return;std::lock_guard<std::mutex> lock(mutex);for(auto& mailbox:mailboxes)
     mailbox.outputs.erase(std::remove_if(mailbox.outputs.begin(),mailbox.outputs.end(),[&](const auto& value){return value.second==resource9;}),mailbox.outputs.end());}
-bool State::Receive(void* resource,DWORD token){
+bool State::Receive(void* resource,DWORD token,bool* control){
+    if(control)*control=false;
     const auto key=reinterpret_cast<std::uintptr_t>(resource);std::lock_guard<std::mutex> lock(mutex);
     for(auto& mailbox:mailboxes)if(mailbox.registration.device12==key_&&mailbox.registration.resource12==key&&(!mailbox.bound||mailbox.bound==this)){
         if(mailbox.messages.empty()||mailbox.messages.front().message.token!=token)return false;
         if(pending_valid_){auto* previous=Find(key_,pending_.resource12,pending_.cookie);if(previous)++previous->stats.dropped;}
         mailbox.bound=this;pending_=mailbox.messages.front().message;pending_motion_=mailbox.messages.front().motion;pending_valid_=true;mailbox.messages.pop_front();
+        if(control)*control=pending_motion_&&pending_motion_->automatic&&pending_motion_->automatic->kind==On12NativeMotion::AutomaticEnd;
         ++mailbox.stats.received;mailbox.stats.receiver=GetCurrentThreadId();return true;
     }return false;
 }
@@ -128,11 +130,23 @@ DWORD Queue(Packet& packet){
     using namespace On12NativeMailbox;if(!Valid(packet))return Malformed;auto work=std::make_shared<Work>();work->packet=packet;
     {std::lock_guard<std::mutex> lock(mutex);auto* channel=Find(packet.marker.device12,packet.marker.resource12,packet.marker.cookie);
         if(!channel||!channel->assets)return WrongResource;if(channel->producer!=GetCurrentThreadId())return WrongProducer;work->assets=channel->assets;}
-    return Enqueue(packet.marker,std::move(work));
+    return Enqueue(packet.marker,std::move(work),packet.flags==1);
+}
+DWORD Queue(Automatic& input){
+    using namespace On12NativeMailbox;if(!Valid(input))return Malformed;auto work=std::make_shared<Work>();work->automatic=std::make_shared<Automatic>(input);
+    work->packet.marker=input.marker;work->packet.output12=input.output12;work->packet.width=input.width;work->packet.height=input.height;
+    {std::lock_guard<std::mutex> lock(mutex);auto* channel=Find(input.marker.device12,input.marker.resource12,input.marker.cookie);
+        if(!channel||!channel->assets)return WrongResource;if(channel->producer!=GetCurrentThreadId())return WrongProducer;work->assets=channel->assets;}
+    return Enqueue(input.marker,std::move(work),true);
 }
 bool Snapshot(Statistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=1)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
     const auto keys=query;query=channel->motion_stats;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
+bool Snapshot(HistoryStatistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=2||query.reserved)return false;
+    std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
+    const auto keys=query;query=channel->history_stats;query.device12=keys.device12;query.resource12=keys.resource12;query.cookie=keys.cookie;return true;}
+void ReportHistory(const On12NativeMailbox::Message& marker,const HistoryStatistics& stats){using namespace On12NativeMailbox;
+    std::lock_guard<std::mutex> lock(mutex);if(auto* channel=Find(marker.device12,marker.resource12,marker.cookie))channel->history_stats=stats;}
 void Report(const On12NativeMailbox::Message& marker,HRESULT result,bool applied,bool restored){using namespace On12NativeMailbox;
     std::lock_guard<std::mutex> lock(mutex);auto* channel=Find(marker.device12,marker.resource12,marker.cookie);if(!channel)return;
     auto& stats=channel->motion_stats;stats.result=result;stats.owner=GetCurrentThreadId();stats.last_frame=marker.frame;
@@ -186,6 +200,19 @@ extern "C" DWORD WINAPI WePlayOn12MotionQueue(void* opaque){
 }
 extern "C" DWORD WINAPI WePlayOn12MotionQuery(void* opaque){
     WaterOn12Identity::Guard guard;On12NativeMotion::Statistics value;SIZE_T bytes=0;
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return 0;
+    try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
+}
+extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void* opaque){
+    WaterOn12Identity::Guard guard;On12NativeMotion::Automatic value;SIZE_T bytes=0;DWORD header[2]{};
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=1
+        ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return On12NativeMailbox::Malformed;
+    try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
+        return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
+    }catch(...){return On12NativeMailbox::Full;}
+}
+extern "C" DWORD WINAPI WePlayOn12MotionHistory(void* opaque){
+    WaterOn12Identity::Guard guard;On12NativeMotion::HistoryStatistics value;SIZE_T bytes=0;
     if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return 0;
     try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
 }

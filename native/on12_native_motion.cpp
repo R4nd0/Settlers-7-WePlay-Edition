@@ -1,6 +1,9 @@
 #include "pch.h"
 #include "on12_native_motion.h"
 #include "water_on12_identity.h"
+#include "on12_pose_bindings.h"
+#include <map>
+#include <mutex>
 
 namespace On12NativeMotion {
 using namespace D3D9on12;
@@ -18,7 +21,22 @@ template<class Stage> void WritePose(Stage& values,const On12Graphics::ShaderPos
 bool ShaderKey(Shader* shader,std::string& key,bool executable){if(!shader)return false;const auto& code=shader->GetLegacyByteCode();
     return code.m_ptr&&code.m_size>=16&&code.m_size<=65536&&(executable?On12Graphics::ExecutableShaderKey(code.m_ptr,code.m_size,key):WaterOn12Identity::Hash(code.m_ptr,static_cast<ULONG>(code.m_size),key));}
 }
+template<class Map,class Key> std::uint64_t Identity(Map& map,const Key& key,std::uint64_t frame,std::uint64_t& sequence){
+    const auto found=map.find(key);if(found!=map.end()){found->second.second=frame;return found->second.first;}
+    if(map.size()>=8192||sequence==UINT64_MAX)return 0;const auto value=++sequence;map.emplace(key,std::make_pair(value,frame));return value;
+}
+template<class Map> void Prune(Map& map,std::uint64_t frame){for(auto at=map.begin();at!=map.end();)if(at->second.second<frame&&frame-at->second.second>2)at=map.erase(at);else ++at;}
+std::vector<std::uint64_t> GeometryIdentity(const On12NativeMailbox::Geometry& geometry){
+    std::vector<std::uint64_t> key{geometry.layout,geometry.used_mask,geometry.instance_mask};
+    std::array<DWORD,8> draw{};std::memcpy(draw.data(),&geometry.draw,sizeof(geometry.draw));for(const auto value:draw)key.push_back(value);
+    const auto append=[&](const On12NativeMailbox::BufferStamp& b){key.insert(key.end(),{b.lifetime,b.version,b.bytes,b.offset,b.stride});};
+    for(UINT n=0;n<16;++n)if(geometry.used_mask&(1u<<n))append(geometry.vertices[n]);if(geometry.draw.indices)append(geometry.index);return key;
+}
+template<class T> void Bytes(std::vector<unsigned char>& output,const T& value){const auto* bytes=reinterpret_cast<const unsigned char*>(&value);output.insert(output.end(),bytes,bytes+sizeof(value));}
 struct Renderer::Impl {
+    // D3D9 may hand sequential DDI calls between the producer and its worker.
+    // Retain exclusive ownership through the original draw and restoration.
+    std::recursive_mutex mutex;std::unique_lock<std::recursive_mutex> draw_lock;
     struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false;
     std::vector<Pair> pairs;std::unique_ptr<Resource> previous;
@@ -26,6 +44,13 @@ struct Renderer::Impl {
     BoundRenderTarget old_target;Resource* old_texture=nullptr;SamplerStateID old_sampler;BlendStateID old_blend;bool old_srgb=false;
     On12Graphics::ShaderPose old_vs,old_ps;UINT sampler=0,target=0;
     OffsetArg vertex_offset=OffsetArg::AsOffsetInVertices(0),index_offset=OffsetArg::AsOffsetInIndices(0);
+    On12Graphics::PoseHistory history;HistoryStatistics history_stats;
+    std::map<std::vector<std::uint64_t>,std::pair<std::uint64_t,std::uint64_t>> geometry_ids;
+    std::map<std::string,std::pair<std::uint64_t,std::uint64_t>> program_ids;
+    std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> material_ids;
+    std::uint64_t identity_sequence=0,frame=0,epoch=0,stream_cookie=0,stream_resource=0,output_key=0,signal=0;
+    bool frame_active=false,frame_valid=false;Resource* depth_target=nullptr;CComPtr<ID3D12Fence> fence;
+    UINT history_trace=0;
     HRESULT Upload(Device& device,const On12Graphics::PackedShaderPose& pose){
         if(!previous){auto resource=std::make_unique<Resource>(nullptr,&device);D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.Dynamic=1;
             const auto hr=resource->Init(288,1,D3DFMT_A32B32G32R32F,flags);if(FAILED(hr))return hr;previous=std::move(resource);}
@@ -46,15 +71,15 @@ struct Renderer::Impl {
 };
 Renderer::Renderer():impl_(std::make_unique<Impl>()){}
 Renderer::~Renderer()=default;
-bool Renderer::Safe()const noexcept{return !impl_->poisoned;}
+bool Renderer::Safe()const noexcept{std::lock_guard<std::recursive_mutex> lock(impl_->mutex);return !impl_->poisoned;}
 HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geometry,std::shared_ptr<Work> work,OffsetArg vertex,OffsetArg index)noexcept {
-    auto& state=*impl_;if(!work)return E_INVALIDARG;
+    auto& state=*impl_;std::unique_lock<std::recursive_mutex> lock(state.mutex);if(!work)return E_INVALIDARG;
     const auto reject=[&](HRESULT hr,WORD reason=0){Report(work->packet.marker,SUCCEEDED(hr)&&reason?MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,reason):hr,false,false);return hr;};
     if(state.poisoned||state.active)return reject(E_UNEXPECTED);
-    if(!state.owner)state.owner=GetCurrentThreadId();if(state.owner!=GetCurrentThreadId())return reject(RPC_E_WRONG_THREAD);
+    state.owner=GetCurrentThreadId();
     try {
         const auto& packet=work->packet;auto* output=static_cast<Resource*>(work->output);
-        if(!Valid(packet))return reject(S_FALSE,1);if(!SameGeometry(packet.expected,geometry))return reject(S_FALSE,2);
+        if(!Valid(packet))return reject(S_FALSE,1);if(!packet.flags&&!SameGeometry(packet.expected,geometry))return reject(S_FALSE,2);
         if(!work->assets)return reject(S_FALSE,3);if(!output)return reject(S_FALSE,4);if(output->GetParent()!=&device)return reject(S_FALSE,5);
         const auto& desc=output->GetLogicalDesc();auto& pipeline=device.GetPipelineState();auto& ps=pipeline.GetPixelStage();auto& vs=pipeline.GetVertexStage();
         const auto& viewport=vs.MotionViewport();auto* color=ps.GetRenderTarget(0).m_pResource;
@@ -75,7 +100,7 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=ps.GetCurrentD3D9PixelShader();
         state.target=pair->target;state.sampler=pair->sampler;state.old_target=ps.GetRenderTarget(pair->target);
         state.old_texture=ps.GetSRV(pair->sampler);state.old_sampler=ps.GetSamplerID(pair->sampler);state.old_srgb=ps.MotionSRGB(pair->sampler);state.old_blend=ps.MotionBlend();
-        state.vertex_offset=vertex;state.index_offset=index;state.active=true;state.applied=false;
+        state.vertex_offset=vertex;state.index_offset=index;state.draw_lock=std::move(lock);state.active=true;state.applied=false;
         vs.SetVertexShader(pair->vertex.get());ps.SetPixelShader(pair->pixel.get());ps.SetRenderTarget(pair->target,BoundRenderTarget(output,0));
         auto blend=state.old_blend;blend.ColorWriteMasks[pair->target]=0xf;ps.MotionBlend(blend);
         auto hr=ps.SetSRV(device,state.previous.get(),pair->sampler);if(FAILED(hr)){End(device);return reject(hr);}
@@ -90,7 +115,7 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
     catch(...){if(state.active)End(device);return reject(E_OUTOFMEMORY);}
 }
 HRESULT Renderer::End(Device& device)noexcept {
-    auto& state=*impl_;if(!state.active)return state.poisoned?E_FAIL:S_OK;
+    auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!state.active)return state.poisoned?E_FAIL:S_OK;
     if(state.owner!=GetCurrentThreadId()){state.poisoned=true;return RPC_E_WRONG_THREAD;}
     HRESULT hr=E_FAIL;
     try {
@@ -102,7 +127,92 @@ HRESULT Renderer::End(Device& device)noexcept {
     }catch(const _com_error& error){hr=error.Error();}catch(...){hr=E_OUTOFMEMORY;}
     if(SUCCEEDED(hr)){state.active=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
     else {state.poisoned=true;Report(state.work->packet.marker,hr,false,false);}
-    return hr;
+    if(state.draw_lock.owns_lock())state.draw_lock.unlock();return hr;
 }
 RestoreGuard::~RestoreGuard(){if(auto* renderer=device_.PeekMotionRenderer())renderer->End(device_);}
+void Renderer::Untracked(Device& device)noexcept {
+    auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(state.frame_active&&device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource==state.depth_target)state.frame_valid=false;
+}
+HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry& geometry,std::shared_ptr<Work> work,OffsetArg vertex,OffsetArg index)noexcept {
+    auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!work||!work->automatic||work->automatic->kind!=On12NativeMotion::AutomaticDraw)return E_INVALIDARG;
+    const auto& input=*work->automatic;const auto& marker=work->packet.marker;
+    const auto failed=[&](HRESULT hr,WORD reason=0){state.frame_valid=false;++state.history_stats.unsupported;state.history_stats.result=SUCCEEDED(hr)&&reason?MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,reason):hr;Report(marker,state.history_stats.result,false,false);return hr;};
+    if(state.poisoned||state.active)return failed(E_UNEXPECTED);state.owner=GetCurrentThreadId();
+    try {
+        const bool stream_changed=state.stream_cookie!=marker.cookie||state.stream_resource!=marker.resource12||state.output_key!=input.output12;
+        if(state.frame_active&&(state.frame!=marker.frame||stream_changed)){state.history.Abort();state.frame_active=false;++state.history_stats.aborted;}
+        if(stream_changed){state.history.Abort();state.geometry_ids.clear();state.program_ids.clear();state.material_ids.clear();state.history_stats={};}
+        if(!state.frame_active){
+            state.frame=marker.frame;state.epoch=input.epoch;state.stream_cookie=marker.cookie;state.stream_resource=marker.resource12;state.output_key=input.output12;
+            state.depth_target=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource;
+            state.frame_active=true;state.frame_valid=state.history.Begin(marker.frame,input.epoch);state.history_stats.ready_frame=0;state.history_stats.frame_valid=0;state.history_stats.result=S_OK;
+            state.history_stats.missing_vertex={};state.history_stats.missing_pixel={};
+            Prune(state.geometry_ids,marker.frame);Prune(state.program_ids,marker.frame);Prune(state.material_ids,marker.frame);
+        }
+        if(state.frame!=marker.frame||state.epoch!=input.epoch||state.depth_target!=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource)return failed(S_FALSE,21);
+        auto& pipeline=device.GetPipelineState();auto& vs=pipeline.GetVertexStage();auto& ps=pipeline.GetPixelStage();
+        std::string vertex_key,pixel_key;const bool executable=work->assets&&work->assets->HasExecutableKeys();
+        if(!work->assets||!ShaderKey(vs.GetCurrentD3D9VertexShader(),vertex_key,executable)||!ShaderKey(ps.GetCurrentD3D9PixelShader(),pixel_key,executable))return failed(S_FALSE,22);
+        const auto* asset=work->assets->Find(vertex_key,pixel_key,executable);if(!asset){
+            if(!state.history_stats.missing_vertex[0]){std::memcpy(state.history_stats.missing_vertex.data(),vertex_key.c_str(),65);std::memcpy(state.history_stats.missing_pixel.data(),pixel_key.c_str(),65);}
+            return failed(S_FALSE,23);}
+        On12Graphics::PoseBindings globals,vertex_inputs,pixel_globals,pixel_inputs;
+        const auto& native_vs=vs.GetCurrentD3D9VertexShader()->GetLegacyByteCode();const auto& native_ps=ps.GetCurrentD3D9PixelShader()->GetLegacyByteCode();
+        if(!globals.Load(asset->vertex.data(),asset->vertex.size()*4))return failed(S_FALSE,24);
+        if(!pixel_globals.Load(asset->pixel.data(),asset->pixel.size()*4))return failed(S_FALSE,25);
+        if(!vertex_inputs.Load(native_vs.m_ptr,native_vs.m_size,false)||!pixel_inputs.Load(native_ps.m_ptr,native_ps.m_size,false))return failed(S_FALSE,26);
+        On12Graphics::ShaderPose physical,pixel_pose;
+        if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),physical)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),pixel_pose))return failed(S_FALSE,27);
+        if(!globals.Matches(input.current,physical,input.projection,input.jitter_x,input.jitter_y,input.width,input.height)){
+            if(state.history_stats.unsupported<4){auto expected=globals.Canonical(input.current);const auto actual=globals.Canonical(physical);
+                if(input.projection)for(UINT c=0;c<4;++c){const auto r=input.projection+c;if(input.jitter_x)expected.floats[r*4]+=2*input.jitter_x/static_cast<float>(input.width)*expected.floats[r*4+3];if(input.jitter_y)expected.floats[r*4+1]-=2*input.jitter_y/static_cast<float>(input.height)*expected.floats[r*4+3];}
+                for(UINT n=0;n<1024;++n)if(std::memcmp(&expected.floats[n],&actual.floats[n],4)){std::fprintf(stderr,"auto pose mismatch frame=%llu register=%u component=%u expected=%.9g actual=%.9g\n",marker.frame,n/4,n%4,expected.floats[n],actual.floats[n]);break;}}
+            return failed(S_FALSE,28);
+        }
+        const auto current=globals.Canonical(input.current);On12Graphics::PackedShaderPose packed;
+        if(!On12Graphics::PackShaderPose(current,packed))return failed(S_FALSE,29);
+        auto qualified=geometry;On12NativeMailbox::QualifyBuffers(qualified);bool supported=!qualified.unsupported&&!vertex_inputs.samplers;
+        std::vector<unsigned char> material;const auto pixel_current=pixel_globals.Canonical(pixel_pose);On12Graphics::PackedShaderPose pixel_packed;
+        if(!On12Graphics::PackShaderPose(pixel_current,pixel_packed))supported=false;Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);
+        for(UINT sampler=0;sampler<16;++sampler)if(pixel_inputs.samplers&(1u<<sampler)){
+            auto* texture=ps.GetSRV(sampler);On12NativeMailbox::BufferStamp stamp;if(texture)stamp=texture->MotionTextureStamp();
+            if(stamp.unsupported||!stamp.lifetime||!stamp.version)supported=false;Bytes(material,sampler);Bytes(material,stamp);Bytes(material,ps.GetSamplerID(sampler));
+        }
+        On12Graphics::PreviousPose previous;
+        std::uint64_t geometry_id=0,program_id=0,material_id=0;
+        if(supported&&marker.object){
+            geometry_id=Identity(state.geometry_ids,GeometryIdentity(geometry),marker.frame,state.identity_sequence);
+            program_id=Identity(state.program_ids,work->assets->Fingerprint()+vertex_key+pixel_key,marker.frame,state.identity_sequence);
+            material_id=Identity(state.material_ids,material,marker.frame,state.identity_sequence);
+            if(geometry_id&&program_id&&material_id)previous=state.history.Observe({marker.object,geometry_id,program_id,material_id},current,On12Graphics::AllPoseProofs);
+        }
+        if(state.history_trace++<16)std::fprintf(stderr,"auto observe frame=%llu object=%llu geometry=%llu program=%llu material=%llu status=%u timer=%.9g\n",marker.frame,marker.object,geometry_id,program_id,material_id,static_cast<UINT>(previous.status),current.floats[63*4]);
+        if(previous.status==On12Graphics::PoseStatus::FirstSeen)++state.history_stats.first;
+        else if(previous.status==On12Graphics::PoseStatus::Previous||previous.status==On12Graphics::PoseStatus::Duplicate){if(previous.previous)++state.history_stats.previous;else ++state.history_stats.first;}
+        else {++state.history_stats.unsupported;if(previous.status==On12Graphics::PoseStatus::Conflict){++state.history_stats.conflicts;state.frame_valid=false;}}
+        auto generated=std::make_shared<Work>();generated->assets=work->assets;generated->output=work->output;
+        generated->packet.marker=marker;generated->packet.output12=input.output12;generated->packet.width=input.width;generated->packet.height=input.height;
+        generated->packet.jitter_x=input.jitter_x;generated->packet.jitter_y=input.jitter_y;generated->packet.expected=geometry;
+        if(previous.previous){generated->packet.previous=*previous.previous;generated->packet.proofs=On12Graphics::AllPoseProofs;generated->packet.confidence=input.confidence;}
+        else {generated->packet.previous=packed;generated->packet.flags=1;generated->packet.proofs=0;generated->packet.confidence=0;}
+        const auto result=Begin(device,geometry,std::move(generated),vertex,index);if(result!=S_OK){state.frame_valid=false;state.history_stats.result=MAKE_HRESULT(SEVERITY_SUCCESS,FACILITY_ITF,30);}return result;
+    }catch(const _com_error& error){return failed(error.Error());}catch(...){return failed(E_OUTOFMEMORY);}
+}
+HRESULT Renderer::Finish(Device& device,std::shared_ptr<Work> work)noexcept {
+    auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!work||!work->automatic||work->automatic->kind!=AutomaticEnd)return E_INVALIDARG;const auto& marker=work->packet.marker;
+    if(state.active&&state.owner!=GetCurrentThreadId()){Report(marker,RPC_E_WRONG_THREAD,false,false);return RPC_E_WRONG_THREAD;}state.owner=GetCurrentThreadId();
+    HRESULT result=S_FALSE;
+    try {
+        if(state.frame_active&&state.frame==marker.frame&&state.stream_cookie==marker.cookie&&state.stream_resource==marker.resource12
+            &&state.epoch==work->automatic->epoch&&state.frame_valid&&state.history.Healthy()&&SUCCEEDED(End(device))){
+            if(!state.fence){result=device.GetDevice().CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&state.fence));if(FAILED(result))throw _com_error(result);}
+            result=device.FlushWork(false);if(SUCCEEDED(result))result=device.GetCommandQueue().Signal(state.fence,++state.signal);
+            if(SUCCEEDED(result)&&state.history.Commit()){++state.history_stats.committed;state.history_stats.ready_frame=marker.frame;state.history_stats.frame_valid=1;state.history_stats.fence_value=state.signal;}
+            else result=FAILED(result)?result:E_FAIL;
+        }
+    }catch(const _com_error& error){result=error.Error();}catch(...){result=E_OUTOFMEMORY;}
+    if(result!=S_OK){state.history.Abort();++state.history_stats.aborted;state.history_stats.ready_frame=0;state.history_stats.frame_valid=0;}
+    state.frame_active=false;if(result==S_OK||state.history_stats.result==S_OK)state.history_stats.result=result;state.history_stats.owner=GetCurrentThreadId();
+    state.history_stats.completed_sequence=marker.sequence;state.history_stats.completed_frame=marker.frame;ReportHistory(marker,state.history_stats);return result;
+}
 }

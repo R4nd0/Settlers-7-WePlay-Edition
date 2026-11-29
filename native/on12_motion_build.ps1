@@ -8,6 +8,7 @@ if(!$output.StartsWith((Join-Path $repository 'work')+[IO.Path]::DirectorySepara
 $names=@('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_motion_assets.h','native/on12_motion_assets_fixture.cpp','native/water_on12_identity.h','tools/graphics_lab/on12_previous_source.py','tools/graphics_lab/on12_motion_program.py','tools/graphics_lab/on12_motion.py','tools/graphics_lab/on12_motion_pixel.py','tools/graphics_lab/on12_motion_assets.py')
 $names+=@('native/on12_motion_binding.h','native/on12_motion_binding.cpp','native/on12_motion_binding_fixture.cpp')
 $names+=@('native/on12_native_motion_client.h','native/on12_native_motion_packet.h','native/on12_native_mailbox.h','native/on12_native_mailbox_link.h')
+$names+='native/on12_pose_bindings.h'
 $files=@{}
 foreach($name in $names){$files[$name]=(Get-FileHash -LiteralPath (Join-Path $repository $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 $arguments=@('--prepare',$output);if($Packed){$arguments+='--packed'}

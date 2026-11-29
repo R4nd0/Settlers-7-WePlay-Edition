@@ -4,14 +4,15 @@
 
 namespace On12Graphics {
 // The caller retains the output through Shutdown's D3D9 event-query drain.
-// Previous pose and all stability proofs must already be established by the
-// caller. This client never promotes an unknown pose into valid history.
+// Explicit packets require caller-established previous poses. Automatic packets
+// require a current pose; the native renderer qualifies and commits its history.
 class NativeMotionClient {
 public:
     HRESULT Initialize(IDirect3DDevice9* device,HMODULE runtime,const void* assets,size_t bytes,IDirect3DSurface9* output){
         if(!device||!output||owner_)return E_INVALIDARG;owner_=GetCurrentThreadId();device_=device;output_=output;
         configure_=Resolve(runtime,"WePlayOn12MotionConfigure");queue_=Resolve(runtime,"WePlayOn12MotionQueue");query_=Resolve(runtime,"WePlayOn12MotionQuery");
         metadata_=Resolve(runtime,"WePlayOn12MailboxQueue");geometry_=Resolve(runtime,"WePlayOn12MailboxGeometry");
+        automatic_=Resolve(runtime,"WePlayOn12MotionAutomatic");history_=Resolve(runtime,"WePlayOn12MotionHistory");
         if(!configure_||!queue_||!query_||!metadata_||!geometry_)return E_NOINTERFACE;
         auto hr=link_.Initialize(device,runtime);if(FAILED(hr))return hr;hr=link_.Snapshot();if(FAILED(hr))return hr;
         const auto& key=link_.Last();configuration_.device12=key.device12;configuration_.resource12=key.resource12;configuration_.cookie=key.cookie;
@@ -33,6 +34,7 @@ public:
         if(!Own())return RPC_E_WRONG_THREAD;On12NativeMailbox::GeometryQuery value;value.device12=configuration_.device12;value.resource12=configuration_.resource12;value.cookie=configuration_.cookie;
         if(geometry_(&value)!=1)return E_FAIL;output=value.geometry;return S_OK;
     }
+    HRESULT Delivery(On12NativeMailbox::Query& output){if(!Own())return RPC_E_WRONG_THREAD;const auto hr=link_.Snapshot();if(SUCCEEDED(hr))output=link_.Last();return hr;}
     HRESULT Draw(std::uint64_t frame,std::uint64_t object,const On12NativeMailbox::Geometry& expected,const PackedShaderPose& previous,DWORD proofs,float jitter_x,float jitter_y,float confidence){
         if(!Own())return RPC_E_WRONG_THREAD;On12NativeMotion::Packet packet;Keys(packet.marker);packet.marker.sequence=++sequence_;packet.marker.frame=frame;packet.marker.object=object;
         packet.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());packet.width=width_;packet.height=height_;packet.proofs=proofs;
@@ -44,11 +46,44 @@ public:
         if(!Own())return RPC_E_WRONG_THREAD;output={};output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
         return query_(&output)==1?S_OK:E_FAIL;
     }
+    HRESULT Current(std::uint64_t frame,std::uint64_t epoch,std::uint64_t object,const ShaderPose& pose,UINT projection,float jitter_x,float jitter_y,float confidence=1){
+        if(!Own())return RPC_E_WRONG_THREAD;if(!automatic_)return E_NOINTERFACE;
+        On12NativeMotion::Automatic input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.marker.object=object;
+        input.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());input.epoch=epoch;input.width=width_;input.height=height_;input.projection=projection;
+        input.current=pose;input.jitter_x=jitter_x;input.jitter_y=jitter_y;input.confidence=confidence;
+        if(automatic_(&input)!=On12NativeMailbox::Accepted)return E_FAIL;
+        if(cleared_frame_!=frame){const auto hr=device_->ColorFill(output_.Get(),nullptr,0);if(FAILED(hr))return hr;cleared_frame_=frame;}
+        return link_.Marker(input.marker.token);
+    }
+    HRESULT Finish(std::uint64_t frame,std::uint64_t epoch){
+        if(!Own())return RPC_E_WRONG_THREAD;if(!automatic_)return E_NOINTERFACE;
+        On12NativeMotion::Automatic input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.kind=On12NativeMotion::AutomaticEnd;
+        input.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());input.epoch=epoch;input.width=width_;input.height=height_;
+        if(automatic_(&input)!=On12NativeMailbox::Accepted)return E_FAIL;const auto hr=link_.Marker(input.marker.token);
+        if(SUCCEEDED(hr)){finished_sequence_=input.marker.sequence;finished_frame_=frame;}return hr;
+    }
+    HRESULT History(On12NativeMotion::HistoryStatistics& output){
+        if(!Own())return RPC_E_WRONG_THREAD;if(!history_)return E_NOINTERFACE;output={};output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
+        return history_(&output)==1?S_OK:E_FAIL;
+    }
+    // Bounded diagnostic readback only. A GPU query can complete while the
+    // driver's other CPU thread has not yet published the history report.
+    HRESULT WaitHistory(On12NativeMotion::HistoryStatistics& output,DWORD milliseconds=5000){
+        if(!Own()||!finished_frame_)return E_UNEXPECTED;
+        Microsoft::WRL::ComPtr<IDirect3DQuery9> event;auto hr=device_->CreateQuery(D3DQUERYTYPE_EVENT,&event);if(FAILED(hr))return hr;
+        hr=event->Issue(D3DISSUE_END);if(FAILED(hr))return hr;const auto start=GetTickCount64();
+        do{BOOL ready=FALSE;hr=event->GetData(&ready,sizeof(ready),D3DGETDATA_FLUSH);if(FAILED(hr))return hr;
+            hr=History(output);if(FAILED(hr))return hr;
+            if(output.completed_sequence>finished_sequence_)return E_UNEXPECTED;
+            if(output.completed_sequence==finished_sequence_&&output.completed_frame==finished_frame_&&(!output.frame_valid||output.ready_frame==finished_frame_))return S_OK;
+            if(GetTickCount64()-start>=milliseconds)return HRESULT_FROM_WIN32(WAIT_TIMEOUT);Sleep(1);
+        }while(true);
+    }
     HRESULT Shutdown(){
         if(!owner_)return S_OK;if(!Own())return RPC_E_WRONG_THREAD;
         if(checked_out_){const auto hr=bridge_->ReturnUnderlyingResource(output_.Get(),0,nullptr,nullptr);if(FAILED(hr))return hr;checked_out_=false;}
         const auto hr=link_.Shutdown();if(FAILED(hr))return hr;
-        output12_.Reset();output_.Reset();queue12_.Reset();bridge_.Reset();device_.Reset();owner_=0;return S_OK;
+        output12_.Reset();output_.Reset();queue12_.Reset();bridge_.Reset();device_.Reset();owner_=0;finished_sequence_=finished_frame_=cleared_frame_=0;return S_OK;
     }
 private:
     using Call=DWORD(WINAPI*)(void*);
@@ -56,8 +91,9 @@ private:
         return value&&WaterOn12Identity::Belongs(reinterpret_cast<void*>(value),runtime)?value:nullptr;}
     bool Own()const{return owner_&&owner_==GetCurrentThreadId();}
     void Keys(On12NativeMailbox::Message& message){message.device12=configuration_.device12;message.resource12=configuration_.resource12;message.cookie=configuration_.cookie;}
-    DWORD owner_=0;UINT width_=0,height_=0;bool checked_out_=false;std::uint64_t sequence_=0;NativeMailboxLink link_;On12NativeMotion::Configuration configuration_;
+    DWORD owner_=0;UINT width_=0,height_=0;bool checked_out_=false;std::uint64_t sequence_=0,cleared_frame_=0,finished_sequence_=0,finished_frame_=0;NativeMailboxLink link_;On12NativeMotion::Configuration configuration_;
     Call configure_=nullptr,queue_=nullptr,query_=nullptr,metadata_=nullptr,geometry_=nullptr;
+    Call automatic_=nullptr,history_=nullptr;
     Microsoft::WRL::ComPtr<IDirect3DDevice9> device_;Microsoft::WRL::ComPtr<IDirect3DSurface9> output_;Microsoft::WRL::ComPtr<ID3D12Resource> output12_;
     Microsoft::WRL::ComPtr<IDirect3DDevice9On12> bridge_;Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue12_;
 };

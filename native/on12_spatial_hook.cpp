@@ -11,6 +11,7 @@
 #include "on12_doodad_lifetime.h"
 #include "on12_motion_binding.h"
 #include "on12_native_mailbox_link.h"
+#include "on12_native_motion_client.h"
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
@@ -74,6 +75,12 @@ std::string motion_assets_sha;
 On12Graphics::NativeMailboxLink* native_mailbox=nullptr;
 DWORD mailbox_sequence=0,mailbox_remaining=0,mailbox_frame_markers=0;HRESULT mailbox_hr=E_NOINTERFACE;
 On12NativeMailbox::GeometryQuery mailbox_geometry;bool mailbox_geometry_observed=false;
+On12Graphics::NativeMotionClient* automatic_motion=nullptr;
+IDirect3DTexture9* automatic_texture=nullptr;IDirect3DSurface9* automatic_surface=nullptr;
+DWORD automatic_sequence=0,automatic_remaining=0;bool automatic_queued=false;HRESULT automatic_hr=E_NOINTERFACE;
+On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
+std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
+std::uint64_t automatic_world_upload=0;
 std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
 UINT width = 0, height = 0;
@@ -137,6 +144,17 @@ void Live() noexcept {
         << ",\"native_mailbox_queued\":" << mailbox.queued << ",\"native_mailbox_received\":" << mailbox.received << ",\"native_mailbox_consumed\":" << mailbox.consumed
         << ",\"native_mailbox_dropped\":" << mailbox.dropped << ",\"native_mailbox_last_frame\":" << mailbox.last_frame << ",\"native_mailbox_last_tag\":" << mailbox.last_object
         << ",\"native_mailbox_producer\":" << mailbox.producer << ",\"native_mailbox_consumer\":" << mailbox.consumer << ",\"native_mailbox_rendering\":" << mailbox.rendering_enabled
+        << ",\"native_mailbox_receiver\":" << mailbox.receiver
+        << ",\"automatic_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionAutomatic")?"true":"false")
+        << ",\"automatic_sequence\":" << automatic_sequence << ",\"automatic_remaining\":" << automatic_remaining << ",\"automatic_hr\":" << static_cast<long>(automatic_hr)
+        << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
+        << ",\"automatic_rejected\":" << automatic_stats.rejected << ",\"automatic_failures\":" << automatic_stats.failures
+        << ",\"automatic_first\":" << automatic_history.first << ",\"automatic_previous\":" << automatic_history.previous << ",\"automatic_unsupported\":" << automatic_history.unsupported
+        << ",\"automatic_conflicts\":" << automatic_history.conflicts << ",\"automatic_committed\":" << automatic_history.committed << ",\"automatic_aborted\":" << automatic_history.aborted
+        << ",\"automatic_ready_frame\":" << automatic_history.ready_frame << ",\"automatic_frame_valid\":" << automatic_history.frame_valid << ",\"automatic_history_hr\":" << static_cast<long>(automatic_history.result)
+        << ",\"automatic_completed_sequence\":" << automatic_history.completed_sequence << ",\"automatic_completed_frame\":" << automatic_history.completed_frame
+        << ",\"automatic_missing_vertex\":\"" << automatic_history.missing_vertex.data() << "\",\"automatic_missing_pixel\":\"" << automatic_history.missing_pixel.data() << "\""
+        << ",\"automatic_confidence_pixels\":" << automatic_confidence_pixels << ",\"automatic_moving_pixels\":" << automatic_moving_pixels << ",\"automatic_bad_pixels\":" << automatic_bad_pixels
         << ",\"native_geometry\":{\"observed\":" << (mailbox_geometry_observed?"true":"false") << ",\"motion_qualified\":false,\"sequence\":" << mailbox_geometry.sequence
         << ",\"frame\":" << mailbox_geometry.frame << ",\"diagnostic_tag\":" << mailbox_geometry.object << ",\"streams\":" << mailbox_geometry.geometry.streams
         << ",\"used_mask\":" << mailbox_geometry.geometry.used_mask << ",\"instance_mask\":" << mailbox_geometry.geometry.instance_mask
@@ -243,10 +261,42 @@ void NativeMailboxCommand()noexcept {
         }
     }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
 }
+HRESULT ReleaseAutomatic(){
+    if(automatic_motion){const auto hr=automatic_motion->Shutdown();if(FAILED(hr))return hr;}
+    if(automatic_surface){automatic_surface->Release();automatic_surface=nullptr;}if(automatic_texture){automatic_texture->Release();automatic_texture=nullptr;}
+    automatic_remaining=0;automatic_queued=false;return S_OK;
+}
+void AutomaticCommand()noexcept {
+    struct Command {DWORD size=48,version=1,sequence=0,frames=0;std::array<unsigned char,32> hash{};};
+    try{Command command;MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-auto-motion.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+            ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=48||command.version!=1||command.frames<2||command.frames>4||command.sequence<=automatic_sequence)return;
+        automatic_sequence=command.sequence;automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return;
+        const char* digits="0123456789abcdef";std::string expected;for(const auto c:command.hash){expected+=digits[c>>4];expected+=digits[c&15];}
+        MotionAssetFile assets;assets.value=CreateFileW((directory+L"\\on12-motion-native-assets.private.bin").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(assets.value==INVALID_HANDLE_VALUE||!GetFileInformationByHandle(assets.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(assets.value,&size)||size.QuadPart<52||size.QuadPart>16*1024*1024){automatic_hr=E_INVALIDARG;return;}
+        std::vector<unsigned char> raw(static_cast<size_t>(size.QuadPart));std::string actual;
+        if(!ReadFile(assets.value,raw.data(),static_cast<DWORD>(raw.size()),&read,nullptr)||read!=raw.size()||!Hash(raw.data(),static_cast<ULONG>(raw.size()),actual)||actual!=expected){automatic_hr=E_ACCESSDENIED;return;}
+        ComPtr<IDirect3DTexture9> texture;ComPtr<IDirect3DSurface9> surface;
+        automatic_hr=context->NativeDevice()->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_A32B32G32R32F,D3DPOOL_DEFAULT,&texture,nullptr);
+        if(SUCCEEDED(automatic_hr))automatic_hr=texture->GetSurfaceLevel(0,&surface);if(FAILED(automatic_hr))return;
+        if(!automatic_motion)automatic_motion=new On12Graphics::NativeMotionClient;
+        automatic_hr=automatic_motion->Initialize(context->NativeDevice(),GetModuleHandleW(L"d3d9on12.dll"),raw.data(),raw.size(),surface.Get());
+        if(FAILED(automatic_hr))return;automatic_texture=texture.Detach();automatic_surface=surface.Detach();
+        On12Graphics::MotionPoseCommand capture;capture.version=2;capture.sequence=command.sequence;capture.frames=command.frames;
+        if(!motion_pose||!motion_pose->Arm(capture)){automatic_hr=E_INVALIDARG;return;}
+        motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
+        if(!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
+        automatic_remaining=command.frames;
+        automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
+    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
+}
 void MotionPoseCommand() noexcept {
     if(!motion_pose||stopped||failure)return;
     MotionBindingCommand();
     NativeMailboxCommand();
+    AutomaticCommand();
     try{On12Graphics::MotionPoseCommand command{};
         HANDLE file=CreateFileW((directory+L"\\on12-motion-pose.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(file==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD count=0;
@@ -255,7 +305,7 @@ void MotionPoseCommand() noexcept {
         if(valid&&command.sequence>motion_pose->Sequence()){
             // A newly published pose command may arrive after the first asset
             // check in this Present; re-read before arming the short capture.
-            MotionBindingCommand();NativeMailboxCommand();if(!motion_pose->Arm(command))return;
+            MotionBindingCommand();NativeMailboxCommand();AutomaticCommand();if(!motion_pose->Arm(command))return;
             motion_lifetimes.clear();motion_lifetimes.reserve(command.frames*128);
             if(command.version==2&&!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
         }
@@ -368,17 +418,39 @@ __declspec(noinline) void ObserveMotionPose(IDirect3DDevice9* d,const On12Graphi
         if(observed)motion_lifetimes.push_back(lifetime);
     }catch(...){motion_pose->Stop();}
 }
+void AutomaticEnd()noexcept {
+    if(!automatic_motion||!automatic_queued||!automatic_surface)return;automatic_queued=false;
+    try {automatic_hr=automatic_motion->Finish(presents+1,automatic_sequence);
+        if(SUCCEEDED(automatic_hr))automatic_hr=automatic_motion->WaitHistory(automatic_history);
+        if(FAILED(automatic_hr)){automatic_remaining=0;return;}
+        ComPtr<IDirect3DSurface9> copy;auto* raw=context->NativeDevice();
+        HRESULT read=raw->CreateOffscreenPlainSurface(render_width,render_height,D3DFMT_A32B32G32R32F,D3DPOOL_SYSTEMMEM,&copy,nullptr);
+        if(SUCCEEDED(read))read=raw->GetRenderTargetData(automatic_surface,copy.Get());
+        automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;
+        if(SUCCEEDED(read)){D3DLOCKED_RECT lock{};read=copy->LockRect(&lock,nullptr,D3DLOCK_READONLY);
+            if(SUCCEEDED(read)){for(UINT y=0;y<render_height;++y)for(UINT x=0;x<render_width;++x){std::array<float,4> value{};
+                std::memcpy(value.data(),static_cast<const unsigned char*>(lock.pBits)+static_cast<size_t>(y)*lock.Pitch+x*16,16);
+                if(!std::all_of(value.begin(),value.end(),[](float n){return std::isfinite(n);}))++automatic_bad_pixels;
+                else if(value[3]>0){++automatic_confidence_pixels;if(std::fabs(value[0])>.0001f||std::fabs(value[1])>.0001f)++automatic_moving_pixels;}}
+                read=copy->UnlockRect();}}
+        if(FAILED(read))automatic_hr=read;
+        const auto stats=automatic_motion->Snapshot(automatic_stats),history=automatic_motion->History(automatic_history);
+        if(FAILED(stats))automatic_hr=stats;if(FAILED(history))automatic_hr=history;
+    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
+}
 HRESULT NativeUi(){
+    AutomaticEnd();
     MotionPoseEnd();
     HRESULT hr=S_OK;
     if(projection_jitter){projection_jitter_hr=projection_jitter->Ui();if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(native_temporal&&native_temporal->Scope().Ready()){hr=native_temporal->Scope().Ui();native_jitter_hr=hr;}
-    if(!native_frame_ended){native_frame_ended=true;if(native_jitter_remaining)--native_jitter_remaining;if(projection_jitter_remaining)--projection_jitter_remaining;if(mailbox_remaining)--mailbox_remaining;}
+    if(!native_frame_ended){native_frame_ended=true;if(native_jitter_remaining)--native_jitter_remaining;if(projection_jitter_remaining)--projection_jitter_remaining;if(mailbox_remaining)--mailbox_remaining;if(automatic_remaining)--automatic_remaining;}
     return hr;
 }
 HRESULT NativeBegin(){
     native_frame_ended=false;
     mailbox_frame_markers=0;
+    automatic_queued=false;
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,projection_jitter_remaining!=0);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
@@ -447,7 +519,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
     if(SUCCEEDED(result))TemporalInputCapture(d,true);return result;
 }
 void NativeMailboxBeforeDraw(IDirect3DDevice9* d)noexcept {
-    if(!mailbox_remaining||!native_mailbox||!native_mailbox->Ready()||!motion_pose||!motion_pose->Enabled()||!motion_pose->CanObserve()
+    if(automatic_remaining||!mailbox_remaining||!native_mailbox||!native_mailbox->Ready()||!motion_pose||!motion_pose->Enabled()||!motion_pose->CanObserve()
         ||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry()||mailbox_frame_markers>=128)return;
     Guard guard;Scope scope;
     try{auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC description{};ComPtr<IDirect3DVertexShader9> vertex;
@@ -456,17 +528,34 @@ void NativeMailboxBeforeDraw(IDirect3DDevice9* d)noexcept {
         mailbox_hr=native_mailbox->Mark(presents+1);++mailbox_frame_markers;
     }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
 }
+void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
+    if(!automatic_remaining||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
+    Guard guard;Scope scope;
+    try {auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};
+        if(FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&desc))||desc.Format!=D3DFMT_R32F||desc.Width!=render_width||desc.Height!=render_height)return;
+        On12Graphics::ShaderPose pose;
+        if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){automatic_hr=E_FAIL;automatic_remaining=0;return;}
+        std::uint64_t object=0;ComPtr<IDirect3DVertexShader9> shader;
+        if(motion_pose&&motion_pose->Active()&&doodad_lifetimes&&SUCCEEDED(raw->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())
+            &&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
+        const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
+        automatic_hr=automatic_motion->Current(presents+1,automatic_sequence,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1]);
+        if(SUCCEEDED(automatic_hr)){automatic_queued=true;++automatic_submitted;}else automatic_remaining=0;
+    }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
+}
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+    if(count)AutomaticBeforeDraw(d);
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
+    if(count&&vertices)AutomaticBeforeDraw(d);
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
-HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
-HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
+HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n)AutomaticBeforeDraw(d);return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);}
+HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;if(n&&vertices)AutomaticBeforeDraw(d);return SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);}
 using BlockCall=HRESULT(STDMETHODCALLTYPE*)(IDirect3DStateBlock9*);
 BlockCall block_capture=nullptr,block_apply=nullptr;
 bool SceneBlockOwn(IDirect3DStateBlock9* block){if(!scene||internal||stopped||GetCurrentThreadId()!=owner)return false;
@@ -571,6 +660,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         if (GetCurrentThreadId() != owner) return D3DERR_INVALIDCALL;
         if (context) { const HRESULT drained = context->Drain(5000); if (FAILED(drained)) { ++errors; last_result = drained; Live(); return D3DERR_DEVICELOST; } }
         native_jitter_remaining=projection_jitter_remaining=0;
+        automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return D3DERR_DEVICELOST;
         if(motion_pose){motion_pose->Stop();motion_pose->InvalidateSource();}
         if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr))return D3DERR_DEVICELOST;}mailbox_remaining=0;
         if(projection_jitter&&FAILED(projection_jitter->Stop()))return D3DERR_DEVICELOST;
@@ -591,6 +681,7 @@ bool Stop() {
     if (FAILED(context->Drain(5000))) { failure = 501; Live(); return false; }
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
+    automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr)){failure=509;Live();return false;}
     if(motion_pose)motion_pose->Stop();
     if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr)){failure=508;Live();return false;}}mailbox_remaining=0;
     if(motion_bindings){if(FAILED(motion_bindings->Shutdown())){failure=507;Live();return false;}motion_binding_ready=false;}
@@ -627,6 +718,9 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "849a0a511392347a410be37af00868f65b41df42bf0d0c416a05bc0bb6a3a042")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d6466759495af6d2468783e266b5434c384d2deee06248f1d96034b0425ebf37")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "079dc9a9d0896713b61d62d460b50aa143c2ee717cbb32f454177ad16512879d")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "05f9a4983573df3e2007ebb0009e3326f26b1c1bc718c6b5e3c433cde3a42172")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "fe79ae1df33d3776031a866fe65b371e25476aeef2bb03a70be4a84a6247cdc5")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f813e8d9d1dcb9002b305bb491372c0d223c846d28de5d7ed68b49e4fcd2e797")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
@@ -821,6 +915,8 @@ extern "C" bool On12SpatialFixtureClose() {
     delete motion_bindings;motion_bindings=nullptr;motion_binding_ready=false;motion_binding_sequence=0;motion_binding_hr=S_FALSE;motion_assets_sha.clear();
     delete native_mailbox;native_mailbox=nullptr;mailbox_sequence=mailbox_remaining=mailbox_frame_markers=0;mailbox_hr=E_NOINTERFACE;
     mailbox_geometry={};mailbox_geometry_observed=false;
+    delete automatic_motion;automatic_motion=nullptr;automatic_sequence=automatic_remaining=0;automatic_queued=false;automatic_hr=E_NOINTERFACE;automatic_stats={};automatic_history={};
+    automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=automatic_world_upload=0;
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0; return true;
 }

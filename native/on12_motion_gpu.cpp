@@ -216,9 +216,67 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(Read(device.Get(),motion_target.Get(),D3DFMT_A32B32G32R32F,rejected));for(const auto& sample:rejected)for(const auto value:sample)REQUIRE(value==0);expected_rejected=2;
 #endif
     On12NativeMotion::Statistics native_stats;REQUIRE(SUCCEEDED(native_motion.Snapshot(native_stats))&&native_stats.applied==144&&native_stats.restored==144&&native_stats.rejected==expected_rejected&&!native_stats.failures);
+    const auto pose_bank=[&](float translation,float bone,float wind){Bank bank{};Identity(bank,12);Identity(bank,68);bank[14][2]=.3f;bank[71][0]=translation;
+        Bones(bank,bone,wind);bank[43]={.08f,0,0,0};bank[63]={wind,0,0,0};return bank;};
+    const auto upload_bank=[&](const Bank& logical){auto physical=logical;for(UINT c=0;c<4;++c){physical[12+c][0]+=2*jx/64*physical[12+c][3];physical[12+c][1]-=2*jy/64*physical[12+c][3];}
+        const std::array<int,64> ints{};const std::array<BOOL,16> bools{};return SUCCEEDED(device->SetVertexShaderConstantF(0,physical[0].data(),256))
+            &&SUCCEEDED(device->SetVertexShaderConstantI(0,ints.data(),16))&&SUCCEEDED(device->SetVertexShaderConstantB(0,bools.data(),16));};
+    const auto auto_draw=[&](UINT frame,UINT epoch,UINT object,const Bank& logical,const Bank& physical_source){
+        On12Graphics::ShaderPose pose;std::memcpy(pose.floats.data(),logical.data(),sizeof(logical));
+        if(!upload_bank(physical_source)||FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,color.Get()))
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(pixel[0].Get()))||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE))
+            ||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+        const auto queued=native_motion.Current(frame,epoch,object,pose,12,jx,jy);
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+        const auto rendered=SUCCEEDED(queued)?device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1):queued;
+#else
+        const auto rendered=SUCCEEDED(queued)?device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1):queued;
+#endif
+        const auto ended=device->EndScene();return SUCCEEDED(rendered)&&SUCCEEDED(ended);
+    };
+    std::vector<V4> automatic_pixels;
+    const auto finish_auto=[&](UINT frame,UINT epoch,bool valid){if(FAILED(native_motion.Finish(frame,epoch)))return false;
+        On12NativeMotion::HistoryStatistics stats;const auto waited=native_motion.WaitHistory(stats);
+        if(FAILED(waited)){std::fprintf(stderr,"auto completion failed frame=%u result=%08lx completed=%llu history_owner=%lu producer=%lu\n",frame,waited,stats.committed+stats.aborted,stats.owner,GetCurrentThreadId());
+                On12NativeMotion::Statistics motion;if(SUCCEEDED(native_motion.Snapshot(motion)))std::fprintf(stderr,"motion owner=%lu result=%08lx frame=%llu failures=%llu\n",motion.owner,motion.result,motion.last_frame,motion.failures);
+                On12NativeMailbox::Query delivery;if(SUCCEEDED(native_motion.Delivery(delivery)))std::fprintf(stderr,"delivery queued=%llu received=%llu consumed=%llu dropped=%llu producer=%lu receiver=%lu consumer=%lu\n",delivery.queued,delivery.received,delivery.consumed,delivery.dropped,delivery.producer,delivery.receiver,delivery.consumer);
+                return false;}
+        if(!Read(device.Get(),motion_target.Get(),D3DFMT_A32B32G32R32F,automatic_pixels))return false;
+        if((stats.frame_valid!=0)!=valid||stats.ready_frame!=(valid?frame:0)){std::fprintf(stderr,"auto frame=%u valid=%lu ready=%llu first=%llu previous=%llu unsupported=%llu conflicts=%llu result=%08lx\n",frame,stats.frame_valid,stats.ready_frame,stats.first,stats.previous,stats.unsupported,stats.conflicts,stats.result);
+            On12NativeMailbox::Query delivery;if(SUCCEEDED(native_motion.Delivery(delivery)))std::fprintf(stderr,"delivery queued=%llu received=%llu consumed=%llu dropped=%llu producer=%lu receiver=%lu consumer=%lu\n",delivery.queued,delivery.received,delivery.consumed,delivery.dropped,delivery.producer,delivery.receiver,delivery.consumer);
+            return false;}return !valid||stats.fence_value!=0;};
+    const auto zero_auto=[&]{for(const auto& sample:automatic_pixels)for(const auto value:sample)if(value!=0)return false;return true;};
+    const auto reference_auto=[&](const Bank& before){
+        const V4 raster{32,-32,jx,jy},confidence{1,0,0,0};
+        if(FAILED(device->SetVertexShaderConstantF(232,before[12].data(),4))||FAILED(device->SetVertexShaderConstantF(236,before[68].data(),4))
+            ||FAILED(device->SetVertexShaderConstantF(240,before[80].data(),6))||FAILED(device->SetVertexShaderConstantF(246,before[43].data(),1))||FAILED(device->SetVertexShaderConstantF(247,before[63].data(),1))
+            ||FAILED(device->SetPixelShaderConstantF(200,raster.data(),1))||FAILED(device->SetPixelShaderConstantF(201,confidence.data(),1)))return false;
+        std::vector<V4> expected;if(!draw(2,3,positions.Get())||!Read(device.Get(),positions.Get(),D3DFMT_A32B32G32R32F,expected))return false;
+        UINT coverage=0;for(size_t n=0;n<expected.size();++n){if(expected[n][3]>0)++coverage;for(UINT c=0;c<4;++c)if(std::fabs(automatic_pixels[n][c]-expected[n][c])>=.0002f){
+            std::fprintf(stderr,"auto reference pixel=%zu channel=%u actual=%.9f expected=%.9f\n",n,c,automatic_pixels[n][c],expected[n][c]);return false;}}return coverage>200;
+    };
+    const auto auto_a=pose_bank(-.1f,-.04f,.2f),auto_b=pose_bank(.02f,.01f,.4f),auto_c=pose_bank(.17f,.06f,.8f),auto_d=pose_bank(.21f,.08f,1.1f);
+    REQUIRE(auto_draw(1001,1,101,auto_a,auto_a)&&finish_auto(1001,1,true)&&zero_auto());
+    REQUIRE(auto_draw(1002,1,202,auto_b,auto_b)&&finish_auto(1002,1,true)&&zero_auto());
+    REQUIRE(auto_draw(1003,1,202,auto_c,auto_c)&&finish_auto(1003,1,true)&&reference_auto(auto_b));
+    REQUIRE(SUCCEEDED(native_vertices->Lock(0,sizeof(triangles),&native_vertex_data,0)));std::memcpy(native_vertex_data,triangles,sizeof(triangles));REQUIRE(SUCCEEDED(native_vertices->Unlock()));
+    REQUIRE(auto_draw(1004,1,202,auto_d,auto_d)&&finish_auto(1004,1,true)&&zero_auto());
+    REQUIRE(auto_draw(1005,1,202,auto_c,auto_c)&&finish_auto(1005,1,true)&&reference_auto(auto_d));
+    REQUIRE(auto_draw(1006,2,202,auto_c,auto_c)&&finish_auto(1006,2,true)&&zero_auto());
+    REQUIRE(auto_draw(1007,2,202,auto_c,auto_d)&&finish_auto(1007,2,false)&&zero_auto());
+    REQUIRE(auto_draw(1008,2,202,auto_d,auto_d)&&finish_auto(1008,2,true)&&zero_auto());
+    REQUIRE(auto_draw(1009,2,202,auto_d,auto_d)&&auto_draw(1009,2,202,auto_c,auto_c)&&finish_auto(1009,2,false));
+    REQUIRE(auto_draw(1010,2,202,auto_c,auto_c)&&draw(0,0,color.Get())&&finish_auto(1010,2,false));
+    On12NativeMotion::HistoryStatistics automatic_stats;REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==7&&automatic_stats.aborted==3&&automatic_stats.previous>=2&&automatic_stats.conflicts==1);
+    REQUIRE(SUCCEEDED(native_motion.Shutdown()));
+    // A new channel on the same device must acknowledge its own final marker,
+    // with fresh counters rather than inheriting the previous channel report.
+    REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),native_asset_bytes.data(),native_asset_bytes.size()*4,motion_target.Get())));
+    REQUIRE(auto_draw(2001,3,202,auto_a,auto_a)&&finish_auto(2001,3,true)&&zero_auto());
+    REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==1&&automatic_stats.aborted==0&&automatic_stats.completed_frame==2001&&automatic_stats.completed_sequence);
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
-    std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,");
+    std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,\"automatic_history_verified\":true,");
 #else
     std::printf("{");
 #endif

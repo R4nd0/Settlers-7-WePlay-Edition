@@ -39,6 +39,10 @@ int main(){
     packet.previous[1089]=1;REQUIRE(!On12NativeMotion::Valid(packet));packet.previous[1089]=0;
     packet.confidence=2;REQUIRE(!On12NativeMotion::Valid(packet));packet.confidence=1;
     packet.jitter_x=.6f;REQUIRE(!On12NativeMotion::Valid(packet));packet.jitter_x=.25f;REQUIRE(On12NativeMotion::Valid(packet));
+    packet.proofs=0;packet.confidence=0;packet.flags=1;REQUIRE(On12NativeMotion::Valid(packet));packet.confidence=1;REQUIRE(!On12NativeMotion::Valid(packet));
+    On12NativeMotion::Automatic automatic;automatic.output12=1;automatic.epoch=1;automatic.width=64;automatic.height=64;
+    REQUIRE(On12NativeMotion::Valid(automatic));automatic.kind=On12NativeMotion::AutomaticEnd;REQUIRE(On12NativeMotion::Valid(automatic));
+    automatic.kind=3;REQUIRE(!On12NativeMotion::Valid(automatic));automatic.kind=On12NativeMotion::AutomaticDraw;automatic.epoch=0;REQUIRE(!On12NativeMotion::Valid(automatic));
     REQUIRE(device.Register(reinterpret_cast<void*>(0x123400))&&alias.Register(reinterpret_cast<void*>(0x123400))&&foreign.Register(reinterpret_cast<void*>(0x999900)));
     Registration registration;registration.device12=0x123400;registration.resource12=0x456700;registration.cookie=0x12345678;
     REQUIRE(Register(registration)==Accepted);auto malformed=registration;malformed.reserved=1;REQUIRE(Register(malformed)==Malformed);
@@ -46,6 +50,9 @@ int main(){
     Message first;first.device12=registration.device12;first.resource12=registration.resource12;first.cookie=registration.cookie;first.sequence=1;first.frame=100;first.object=42;
     REQUIRE(Queue(first)==Accepted&&first.token);Query query;query.device12=first.device12;query.resource12=first.resource12;query.cookie=first.cookie;
     REQUIRE(Snapshot(query)&&query.queued==1&&query.received==0&&query.consumed==0&&!query.rendering_enabled);
+    On12NativeMotion::HistoryStatistics history;history.device12=first.device12;history.resource12=first.resource12;history.cookie=first.cookie;
+    REQUIRE(On12NativeMotion::Snapshot(history)&&history.version==2&&history.size==264&&!history.completed_sequence&&!history.missing_vertex[0]);
+    history.version=1;REQUIRE(!On12NativeMotion::Snapshot(history));
     GeometryQuery geometry_query;geometry_query.device12=first.device12;geometry_query.resource12=first.resource12;geometry_query.cookie=first.cookie;
     REQUIRE(!SnapshotGeometry(geometry_query));
     auto stale=first;stale.token=0;REQUIRE(Queue(stale)==Stale);

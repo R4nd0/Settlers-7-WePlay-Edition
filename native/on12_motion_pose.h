@@ -59,12 +59,14 @@ public:
     bool CanObserve()const{return Active()&&in_frame_&&frame_records_<128&&!foreign_.load(std::memory_order_acquire);}
     DWORD Sequence()const{return sequence_;}
     DWORD Captured()const{return captured_;}DWORD Requested()const{return requested_;}
+    std::uintptr_t WorldSource()const{return Own()&&!foreign_.load(std::memory_order_acquire)?source_:0;}
+    std::uint64_t WorldUploadSerial()const{return Own()?world_upload_serial_:0;}
     const std::vector<MotionPoseRecord>& Records()const{return records_;}
     void InvalidateSource(){if(Own()){source_=caller_=bone_source_=bone_caller_=0;first_=count_=bone_first_=bone_count_=0;}}
     void ForeignUpdate(){foreign_.store(true,std::memory_order_release);}
     void Upload(UINT first,const float* values,UINT count,std::uintptr_t caller){
         if(!Own()||!count||first>=256||count>256-first)return;
-        if(first<72&&first+count>68){source_=0;caller_=caller;first_=first;count_=count;
+        if(first<72&&first+count>68){++world_upload_serial_;source_=0;caller_=caller;first_=first;count_=count;
             if(values&&first<=68&&first+count>=72)source_=reinterpret_cast<std::uintptr_t>(values)+static_cast<size_t>(68-first)*16;}
         if(first<230&&first+count>80){bone_caller_=caller;bone_first_=first;bone_count_=count;
             if(values&&first<=80)bone_source_=reinterpret_cast<std::uintptr_t>(values)+static_cast<size_t>(80-first)*16;
@@ -95,6 +97,7 @@ private:
     DWORD owner_=0,sequence_=0,requested_=0,captured_=0;UINT frame_records_=0,first_=0,count_=0,bone_first_=0,bone_count_=0,shader_count_=0;
     std::uint64_t frame_=0;std::uintptr_t source_=0,caller_=0,bone_source_=0,bone_caller_=0;bool in_frame_=false;
     std::atomic_bool foreign_{false},enabled_{false};
+    std::uint64_t world_upload_serial_=0;
     std::vector<MotionPoseRecord> records_;std::array<Shader,64> shaders_{};
 };
 }

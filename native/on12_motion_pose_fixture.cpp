@@ -9,6 +9,8 @@ unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::f
 int main(){
     using namespace On12Graphics;MotionPoseProbe probe;probe.Initialize();MotionPoseCommand command;command.sequence=1;command.frames=2;
     REQUIRE(probe.Arm(command));probe.Upload(68,reinterpret_cast<const float*>(0x123400),4,0x567800);probe.Upload(80,reinterpret_cast<const float*>(0x987600),48,0x567900);probe.Begin(10);
+    const auto first_upload=probe.WorldUploadSerial();REQUIRE(first_upload&&probe.WorldSource()==0x123400);
+    probe.Upload(80,reinterpret_cast<const float*>(0x987600),48,0x567900);REQUIRE(probe.WorldUploadSerial()==first_upload);
     MotionPoseRecord key;key.kind=2;key.primitives=3;
     unsigned reads=0;auto read=[&](MotionPoseRecord& record){++reads;record.constants[68*4]=static_cast<float>(reads);record.constants[80*4]=.5f;return true;};
     for(UINT n=0;n<128;++n)REQUIRE(probe.Observe(key,read));
@@ -16,6 +18,7 @@ int main(){
     REQUIRE(probe.Records()[0].source==0x123400&&probe.Records()[0].caller==0x567800&&probe.Records()[0].world_hash!=probe.Records()[1].world_hash);
     REQUIRE(probe.Records()[0].bone_source==0x987600&&probe.Records()[0].bone_caller==0x567900);
     probe.Begin(11);probe.Upload(69,reinterpret_cast<const float*>(0x222200),1,0x567800);
+    REQUIRE(probe.WorldUploadSerial()>first_upload&&probe.WorldSource()==0);
     probe.Upload(128,reinterpret_cast<const float*>(0x987900),30,0x567900);
     REQUIRE(probe.Observe(key,read)&&probe.Records().back().source==0&&probe.Records().back().bone_source==0x987600);
     probe.Upload(140,reinterpret_cast<const float*>(0x111100),10,0x567900);
@@ -24,6 +27,7 @@ int main(){
     REQUIRE(!probe.Arm(command));command.sequence=2;command.frames=5;REQUIRE(!probe.Arm(command));command.frames=2;REQUIRE(probe.Arm(command));
     bool foreign=true;std::thread other([&]{foreign=probe.Arm(MotionPoseCommand{16,1,3,2});});other.join();REQUIRE(!foreign);
     probe.Begin(12);std::thread mutation([&]{probe.ForeignUpdate();});mutation.join();REQUIRE(!probe.CanObserve()&&!probe.Observe(key,read));
+    REQUIRE(probe.WorldSource()==0);
     probe.Stop();REQUIRE(!probe.Active());
     command.sequence=3;command.version=2;REQUIRE(probe.Arm(command));probe.Stop();
     command.sequence=4;command.version=3;REQUIRE(!probe.Arm(command));

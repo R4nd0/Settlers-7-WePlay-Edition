@@ -27,6 +27,7 @@ SOURCES += ('on12_motion_pose.h','on12_motion_pose_fixture.cpp')
 SOURCES += ('on12_resource_lifetime.h','on12_doodad_lifetime.h')
 SOURCES += ('on12_motion_binding.h','on12_motion_binding.cpp','on12_motion_assets.h')
 SOURCES += ('on12_native_mailbox.h','on12_native_mailbox_link.h')
+SOURCES += ('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')
 SOURCES += ('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_temporal_camera.hlsl',
             'on12_temporal_camera_pass.h','on12_temporal_camera_pass.cpp','on12_temporal_pass.h','on12_temporal_pass.cpp',
             'on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')
@@ -34,7 +35,7 @@ MANIFEST = 'on12-spatial-build.json'
 WINDOWS_ON12 = '8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a'
 SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'
 TEMPORAL_ON12 = 'd2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e'
-MAILBOX_ON12 = '079dc9a9d0896713b61d62d460b50aa143c2ee717cbb32f454177ad16512879d'
+MAILBOX_ON12 = 'f813e8d9d1dcb9002b305bb491372c0d223c846d28de5d7ed68b49e4fcd2e797'
 
 
 def verify_build(directory):

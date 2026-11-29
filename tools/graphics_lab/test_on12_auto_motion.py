@@ -1,0 +1,41 @@
+"""Automatic history commands remain bounded and source-pinned; no game starts."""
+import hashlib
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from . import on12_auto_motion as automatic,on12_motion
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        temporary=tempfile.TemporaryDirectory(dir=automatic.recover.ROOT/'work');self.addCleanup(temporary.cleanup);self.case=Path(temporary.name)
+        self.live=dict(format='s7-on12-spatial-live-v1',initialized=True,stopped=False,scene_only=True,failure=0,automatic_supported=True,automatic_sequence=0,motion_pose_sequence=0)
+        self.save_live();self.payload=on12_motion.authored_programs();self.asset=self.case/'prepared.private.bin';self.asset.write_bytes(self.payload['motion-native-assets.bin'])
+
+    def save_live(self):
+        (self.case/'on12-spatial-live.private.json').write_text(json.dumps(self.live))
+
+    def test_ready_native_host_and_fresh_bounded_command(self):
+        self.live['automatic_supported']=False;self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset)
+        self.live['automatic_supported']=True;self.save_live();automatic.request(self.case,1,self.asset)
+        self.assertEqual((self.case/'on12-auto-motion.private.command').read_bytes(),struct.pack('<4I32s',48,1,1,4,hashlib.sha256(self.asset.read_bytes()).digest()))
+        self.assertFalse((self.case/'on12-motion-pose.private.command').exists())
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset)
+        with self.assertRaises(ValueError):automatic.request(self.case,2,self.asset,5)
+        self.live['motion_pose_sequence']=3;self.save_live()
+        with self.assertRaises(ValueError):automatic.request(self.case,2,self.asset)
+        automatic.request(self.case,4,self.asset,2)
+
+    def test_full_shader_keys_and_changed_native_assets_are_rejected(self):
+        self.asset.write_bytes(self.payload['motion-assets.bin'])
+        with self.assertRaises(ValueError):automatic.request(self.case,1,self.asset)
+        self.asset.write_bytes(self.payload['motion-native-assets.bin']);automatic.request(self.case,1,self.asset)
+        changed=bytearray(self.asset.read_bytes());struct.pack_into('<I',changed,52+72,2);changed[20:52]=hashlib.sha256(changed[52:]).digest();self.asset.write_bytes(changed)
+        with self.assertRaises(ValueError):automatic.request(self.case,2,self.asset)
+        self.assertEqual(struct.unpack_from('<I',(self.case/'on12-auto-motion.private.command').read_bytes(),8)[0],1)
+
+
+if __name__=='__main__':unittest.main()

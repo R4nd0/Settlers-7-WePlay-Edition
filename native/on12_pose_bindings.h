@@ -1,0 +1,44 @@
+#pragma once
+#include "on12_pose_history.h"
+#include <d3d9.h>
+#include <vector>
+
+namespace On12Graphics {
+struct PoseBindings {
+    std::array<bool,256> floats{};std::array<bool,16> integers{},booleans{};DWORD samplers=0;
+    bool Load(const void* opaque,size_t bytes,bool require_table=true){
+        *this={};if(!opaque||bytes<16||bytes>65536||bytes%4)return false;const auto* data=static_cast<const unsigned char*>(opaque);
+        auto u32=[&](size_t at){DWORD v=0;std::memcpy(&v,data+at,4);return v;};auto u16=[&](size_t at){WORD v=0;std::memcpy(&v,data+at,2);return v;};
+        const auto version=u32(0);if(version!=D3DVS_VERSION(3,0)&&version!=D3DPS_VERSION(3,0))return false;bool table=false;
+        for(size_t at=4;at<bytes;){const auto token=u32(at),op=token&0xffff;if(token==0xffff)return at==bytes-4&&(!require_table||table);
+            const size_t count=op==D3DSIO_COMMENT?(token>>16)&0x7fff:(token>>24)&15;if(count>(bytes-at-4)/4)return false;
+            if(op==D3DSIO_COMMENT&&count&&u32(at+4)==0x42415443){
+                if(table||count<8)return false;table=true;const size_t base=at+8,length=(count-1)*4;
+                if(u32(base)!=28||u32(base+8)!=version)return false;const auto n=u32(base+12),offset=u32(base+16);
+                if(n>256||(n&&(offset<28||offset>length||n>(length-offset)/20)))return false;
+                for(DWORD i=0;i<n;++i){const size_t item=base+offset+i*20;const auto set=u16(item+4),start=u16(item+6),size=u16(item+8);
+                    if(!size||set>3)return false;const UINT capacity=set==2?256:16;if(start>=capacity||size>capacity-start)return false;
+                    for(UINT r=start;r<static_cast<UINT>(start)+size;++r){if(set==2)floats[r]=true;else if(set==1)integers[r]=true;else if(set==0)booleans[r]=true;}
+                }
+            }else if(op==D3DSIO_DCL&&count==2){const auto reg=u32(at+8),type=((reg&D3DSP_REGTYPE_MASK)>>D3DSP_REGTYPE_SHIFT)|((reg&D3DSP_REGTYPE_MASK2)>>D3DSP_REGTYPE_SHIFT2);
+                if(type==D3DSPR_SAMPLER){const auto index=reg&D3DSP_REGNUM_MASK;if(index>=16)return false;samplers|=1u<<index;}}
+            at+=(count+1)*4;
+        }return false;
+    }
+    ShaderPose Canonical(const ShaderPose& input)const {
+        ShaderPose result;for(UINT r=0;r<256;++r)if(floats[r])std::memcpy(result.floats.data()+r*4,input.floats.data()+r*4,16);
+        for(UINT r=0;r<16;++r){if(integers[r])std::memcpy(result.integers.data()+r*4,input.integers.data()+r*4,16);if(booleans[r])result.booleans[r]=input.booleans[r]?1:0;}return result;
+    }
+    bool Matches(const ShaderPose& logical,const ShaderPose& physical,UINT projection,float jitter_x,float jitter_y,UINT width,UINT height)const {
+        auto expected=Canonical(logical);const auto actual=Canonical(physical);
+        if(projection){if((projection!=12&&projection!=64)||!width||!height)return false;
+            for(UINT c=0;c<4;++c){const auto r=projection+c;if(!floats[r])return false;
+                if(jitter_x)expected.floats[r*4]+=2*jitter_x/static_cast<float>(width)*expected.floats[r*4+3];
+                if(jitter_y)expected.floats[r*4+1]-=2*jitter_y/static_cast<float>(height)*expected.floats[r*4+3];}}
+        else if(jitter_x||jitter_y)return false;
+        return !std::memcmp(expected.floats.data(),actual.floats.data(),sizeof(expected.floats))
+            &&!std::memcmp(expected.integers.data(),actual.integers.data(),sizeof(expected.integers))
+            &&expected.booleans==actual.booleans;
+    }
+};
+}

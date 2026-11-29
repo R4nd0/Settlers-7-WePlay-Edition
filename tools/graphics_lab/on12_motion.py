@@ -15,6 +15,7 @@ SOURCES=('native/on12_motion_gpu.cpp','native/on12_pose_history.h','native/on12_
          'tools/graphics_lab/on12_motion_program.py','tools/graphics_lab/on12_motion.py','tools/graphics_lab/on12_motion_pixel.py','tools/graphics_lab/on12_motion_assets.py')
 SOURCES+=('native/on12_motion_binding.h','native/on12_motion_binding.cpp','native/on12_motion_binding_fixture.cpp')
 SOURCES+=('native/on12_native_motion_client.h','native/on12_native_motion_packet.h','native/on12_native_mailbox.h','native/on12_native_mailbox_link.h')
+SOURCES+=('native/on12_pose_bindings.h',)
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 ARTIFACTS+=('on12_motion_binding_fixture.exe',)
@@ -140,7 +141,7 @@ def gpu(build,package,output,runtime=None):
     recover._write_new(output/'result.private.json',json.dumps(result,indent=2).encode());print(json.dumps(result),flush=True)
     if done.returncode:raise RuntimeError('Previous deformation GPU test failed.')
     report=json.loads(result['stdout'])
-    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected')):raise RuntimeError('Native driver motion and its history invalidation were not executed.')
+    if manifest['native_driver'] and any(report.get(k)is not True for k in('native_driver_motion','stale_geometry_rejected','automatic_history_verified')):raise RuntimeError('Native driver motion and its automatic history were not executed.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
                                              'motion_pixels_matched','static_jitter_excluded','invalid_previous_rejected','alpha_discard_preserved','all_alpha_functions_preserved')):
         raise RuntimeError('Incomplete previous deformation GPU result.')

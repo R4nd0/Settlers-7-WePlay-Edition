@@ -1,4 +1,5 @@
 #include "on12_motion_assets.h"
+#include "on12_pose_bindings.h"
 #include <cstdio>
 namespace {
 unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"motion assets check failed at %u\n",line);return value;}
@@ -19,6 +20,14 @@ int wmain(int argc,wchar_t** argv){
     On12Graphics::MotionShaderAssets assets;REQUIRE(assets.Load(data.data(),data.size())&&assets.Size()==expected_count);
     const auto identity=assets.Fingerprint();REQUIRE(identity.size()==64);
     const auto* found=assets.Find(vs,ps,native);REQUIRE(found&&found->target==1&&found->previous_sampler==3&&found->raster!=found->confidence);
+    if(expected_count==1){On12Graphics::PoseBindings pixel_bindings;REQUIRE(pixel_bindings.Load(found->pixel.data(),found->pixel.size()*4));
+        On12Graphics::PoseBindings bindings;REQUIRE(bindings.Load(found->vertex.data(),found->vertex.size()*4)&&bindings.floats[12]&&bindings.floats[68]&&bindings.floats[80]);
+        On12Graphics::ShaderPose logical,physical;logical.floats[12*4+3]=1;physical=logical;
+        REQUIRE(bindings.Matches(logical,physical,0,0,0,64,64));physical.floats[12*4]+=.25f;
+        REQUIRE(!bindings.Matches(logical,physical,0,0,0,64,64));physical=logical;
+        physical.floats[12*4]+=2*.25f/64;physical.floats[12*4+1]-=2*-.375f/64;
+        REQUIRE(bindings.Matches(logical,physical,12,.25f,-.375f,64,64));physical.floats[68*4]=1;
+        REQUIRE(!bindings.Matches(logical,physical,12,.25f,-.375f,64,64));}
     REQUIRE(!assets.Find(ps,vs,native)&&!assets.Find(vs,std::string(64,'0'),native)&&!assets.Find(vs,ps,!native));
     for(size_t size=0;size<data.size();size+=7)REQUIRE(!assets.Load(data.data(),size)&&assets.Size()==0);
     auto corrupt=data;corrupt.back()^=1;REQUIRE(!assets.Load(corrupt.data(),corrupt.size())&&assets.Size()==0&&assets.Fingerprint().empty());

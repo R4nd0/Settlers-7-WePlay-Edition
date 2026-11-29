@@ -42,7 +42,7 @@ class State {
 public:
     State()=default;State(const State&)=delete;State& operator=(const State&)=delete;
     ~State();bool Register(void* device12);
-    bool Receive(void* resource12,DWORD token);
+    bool Receive(void* resource12,DWORD token,bool* control=nullptr);
     void ObserveDrawOwner();bool Pending();DWORD ConsumeDraw(const Geometry* geometry=nullptr,Message* message=nullptr,std::shared_ptr<On12NativeMotion::Work>* motion=nullptr);DWORD DiscardDraw();
     void OfferOutput(void* resource12,void* resource9);
 private:
