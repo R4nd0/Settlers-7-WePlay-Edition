@@ -16,7 +16,7 @@ public:
     HRESULT Record(ID3D12GraphicsCommandList* list, ID3D12DescriptorHeap* input_heap,
                    D3D12_GPU_DESCRIPTOR_HANDLE input, D3D12_CPU_DESCRIPTOR_HANDLE output,
                    UINT source_width, UINT source_height, UINT output_width, UINT output_height,
-                   float antialiasing);
+                   float antialiasing, float jitter_x=0, float jitter_y=0);
     void Reset();
 private:
     Microsoft::WRL::ComPtr<ID3D12Device> device_;

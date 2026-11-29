@@ -119,6 +119,8 @@ class Tests(unittest.TestCase):
             for key,bad in (('sdk_applied',False),('taa_applied',True),('taa_reused',True),('sdk_provider','3.1.6'),('sdk_submitted',103),('sdk_generation',2),('sdk_command_sequence',2),('jitter_phases',8),('fallback_antialiasing',1),('fallback_antialiasing',2)):
                 row={**self.now,key:bad};path.write_text(json.dumps(row))
                 with self.subTest(key=key),self.assertRaises(ValueError):sequence.metadata(case,1)
+            path.write_text(json.dumps({**self.now,'output_unjittered':False}))
+            with self.assertRaises(ValueError):sequence.metadata(case,1)
 
     def test_mixed_taa_and_sdk_capture_is_rejected(self):
         with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT/'work') as temporary:
@@ -144,6 +146,20 @@ class Tests(unittest.TestCase):
     def test_sdk_current_only_footprint_is_excluded_from_quality_samples(self):
         self.sdk_rows();self.current['reactive-mask'][3,3]=1
         self.assertLess(self.result()['depth_and_reactive_qualified'],63)
+
+    def test_unjittered_taa_grid_is_explicit_and_legacy_captures_keep_their_grid(self):
+        self.before['output_unjittered']=self.now['output_unjittered']=True
+        self.before['jitter']=[.25,0];self.now['jitter']=[-.25,0]
+        ramp=np.broadcast_to(np.arange(8)[None,:,None]/8,(8,8,3)).copy()
+        self.previous['spatial-reference']=ramp;self.current['spatial-reference']=ramp+.5/8
+        self.previous['output']=ramp.copy();self.current['output']=ramp.copy()
+        result=self.result();self.assertAlmostEqual(result['groups']['all']['output']['maximum'],0)
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT/'work') as temporary:
+            case=Path(temporary);self.write_case(case);sequence.metadata(case,1)
+            path=case/'on12-scene-frame-1-11.private.json'
+            for value in (False,1,'true'):
+                path.write_text(json.dumps({**self.now,'output_unjittered':value}))
+                with self.assertRaises(ValueError):sequence.metadata(case,1)
 
     def test_stable_wrong_color_is_not_mistaken_for_matching_current_content(self):
         self.previous['output'][:]=.25;self.current['output'][:]=.25

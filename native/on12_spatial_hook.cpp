@@ -829,7 +829,7 @@ HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reus
         <<"{\"format\":\"s7-on12-scene-frame-v"<<(sdk?2:1)<<"\",\"sequence\":"<<SceneCaptureSequence()<<",\"frame\":"<<presents+1
         <<",\"epoch\":"<<automatic_epoch<<",\"previous_frame\":"<<previous_frame<<",\"render_size\":["<<render_width<<","<<render_height
         <<"],\"output_size\":["<<output_width<<","<<output_height<<"],\"jitter\":["<<jitter[0]<<","<<jitter[1]
-        <<"],\"taa_applied\":"<<(applied?"true":"false")<<",\"taa_reused\":"<<(reused?"true":"false")
+        <<"],\"output_unjittered\":true,\"taa_applied\":"<<(applied?"true":"false")<<",\"taa_reused\":"<<(reused?"true":"false")
         <<",\"depth_scale\":"<<temporal_depth_scale<<",\"depth_threshold\":["<<quality.depth_relative<<","<<quality.depth_absolute<<"],\"camera\":[";
     for(size_t n=0;n<temporal_camera.size();++n)text<<(n?",":"")<<temporal_camera[n];text<<"]";
     if(sdk){const auto stats=context->ReconstructionStats();text<<",\"sdk_applied\":true,\"sdk_submitted\":"<<stats.submitted

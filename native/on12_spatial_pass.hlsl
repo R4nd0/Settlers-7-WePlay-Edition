@@ -1,7 +1,7 @@
 // Native D3D12 spatial AA and resampling. No original game shader code.
 Texture2D<float4> Scene : register(t0);
 SamplerState LinearClamp : register(s0);
-cbuffer Parameters : register(b0) { float2 InvSourceSize; float Strength; float Reconstruct; }
+cbuffer Parameters : register(b0) { float2 InvSourceSize; float Strength; float Reconstruct; float2 PresentationJitter; }
 struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; };
 Vertex VS(uint id : SV_VertexID) {
     Vertex result;
@@ -34,7 +34,9 @@ float4 ReconstructColor(float2 uv) {
     return clamp(result, low, high);
 }
 float4 PS(Vertex input) : SV_Target {
-    if (Reconstruct != 0) return ReconstructColor(input.uv);
+    // History remains on the jittered render grid. Remove its geometry
+    // displacement only when sampling the final unjittered presentation grid.
+    if (Reconstruct != 0) return ReconstructColor(input.uv + PresentationJitter * InvSourceSize);
     float4 center = Scene.SampleLevel(LinearClamp, input.uv, 0);
     if (Strength == 0) return center;
     float3 nw = Scene.SampleLevel(LinearClamp, input.uv + float2(-1, -1) * InvSourceSize, 0).rgb;

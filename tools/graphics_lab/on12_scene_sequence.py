@@ -36,7 +36,9 @@ def metadata(case, sequence):
             raise ValueError('Invalid scene frame or reconstruction metadata.')
         if row['format']=='s7-on12-scene-frame-v1':
             if row['taa_applied'] is not True:raise ValueError('TAA was not applied.')
-        else:
+        if type(row.get('output_unjittered',False))is not bool:raise ValueError('Unknown scene output grid.')
+        if row['format']=='s7-on12-scene-frame-v2':
+            if row.get('output_unjittered',True)is not True:raise ValueError('SDK output must use its unjittered grid.')
             provider=row.get('sdk_provider')
             if (row.get('sdk_applied') is not True or row['taa_applied'] or row['taa_reused']
                     or not isinstance(provider,str) or not 1<=len(provider)<=63 or any(ord(c)<32 or ord(c)>126 for c in provider)
@@ -64,6 +66,7 @@ def metadata(case, sequence):
         rows.append(row)
     rows.sort(key=lambda row: row['frame'])
     for before, now in zip(rows, rows[1:]):
+        if now.get('output_unjittered',False)!=before.get('output_unjittered',False):raise ValueError('Scene output grid changed.')
         if (now['frame'] != before['frame'] + 1 or now['previous_frame'] != before['frame']
                 or any(now[k] != before[k] for k in ('format','epoch', 'render_size', 'output_size', 'depth_threshold'))):
             raise ValueError('Scene continuity or history reuse was not demonstrated.')
@@ -157,14 +160,15 @@ def compare(before, now, previous, current):
     current_luma = {}; current_rgb = {}; errors = {}
     for kind in ('output', 'spatial-reference'):
         cx,cy,previous_x,previous_y=ox,oy,old_x,old_y
-        if kind=='output' and now.get('format')=='s7-on12-scene-frame-v2':
-            # SDK reconstruction resolves to an unjittered presentation grid.
+        if kind=='output' and (now.get('format')=='s7-on12-scene-frame-v2' or now.get('output_unjittered',False)):
+            # Reconstruction resolves to an unjittered presentation grid.
             # Depth/motion still describe the jittered render-pixel locations.
             cx=ox-now['jitter'][0]*ow/width;cy=oy-now['jitter'][1]*oh/height
             previous_x=old_x-before['jitter'][0]*ow/width;previous_y=old_y-before['jitter'][1]*oh/height
             valid&=(cx>=0)&(cy>=0)&(cx<=ow-1)&(cy<=oh-1)&(previous_x>=0)&(previous_y>=0)&(previous_x<=ow-1)&(previous_y<=oh-1)
-            for row,planes,sx,sy in ((now,current,cx,cy),(before,previous,previous_x,previous_y)):
-                for weight,covered in taps(sdk_output_coverage(row,planes),sx,sy):valid&=(weight==0)|covered
+            if now.get('format')=='s7-on12-scene-frame-v2':
+                for row,planes,sx,sy in ((now,current,cx,cy),(before,previous,previous_x,previous_y)):
+                    for weight,covered in taps(sdk_output_coverage(row,planes),sx,sy):valid&=(weight==0)|covered
         current_rgb[kind] = sample(current[kind], cx, cy)
         current_luma[kind] = current_rgb[kind] @ luma
         errors[kind] = abs(current_luma[kind] - sample(previous[kind], previous_x, previous_y) @ luma) * 255
@@ -200,6 +204,7 @@ def analyze(case, sequence):
         results.append(compare(before, now, previous, current)); previous = current
     return dict(format='s7-on12-scene-sequence-analysis-v1', sequence=sequence, frames=[r['frame'] for r in rows],
                 method='sdk' if rows[0]['format']=='s7-on12-scene-frame-v2' else 'taa',sdk_provider=rows[0].get('sdk_provider'),warmup_frames=rows[0].get('warmup_frames',0),
+                output_unjittered=rows[0].get('output_unjittered',rows[0]['format']=='s7-on12-scene-frame-v2'),
                 pairs=results, cpu_only_analysis=True, performance_measured=False, quality_pass=None,
                 limitations=['Displayed RGB is sampled at render-pixel centres; native UI is excluded.',
                              'Reprojection uses motion, actual jitter and all contributing previous-depth taps.',

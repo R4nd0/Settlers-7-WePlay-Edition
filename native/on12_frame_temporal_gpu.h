@@ -1,5 +1,16 @@
 #pragma once
 // Authored end-to-end D3D9 -> shared native queue -> TAA -> D3D9 checks.
+unsigned PresentedGray(const On12Graphics::Temporal::Image& image,UINT x,UINT y,float jitter_x,float jitter_y){
+    const double sx=x+static_cast<double>(jitter_x),sy=y+static_cast<double>(jitter_y);
+    const int ix=static_cast<int>(std::floor(sx)),iy=static_cast<int>(std::floor(sy));
+    auto pixel=[&](int xx,int yy){xx=(std::max)(0,(std::min)(xx,static_cast<int>(image.width)-1));yy=(std::max)(0,(std::min)(yy,static_cast<int>(image.height)-1));
+        return static_cast<double>(std::lround(image.color[yy*image.width+xx].r*255));};
+    auto kernel=[](double d){d=std::fabs(d);return d<=1?1.5*d*d*d-2.5*d*d+1:d<2?-.5*d*d*d+2.5*d*d-4*d+2:0;};
+    double value=0,low=255,high=0;
+    for(int dy=-1;dy<=2;++dy)for(int dx=-1;dx<=2;++dx){const double sample=pixel(ix+dx,iy+dy);value+=sample*kernel(sx-ix-dx)*kernel(sy-iy-dy);
+        if(dx>=0&&dx<=1&&dy>=0&&dy<=1){low=(std::min)(low,sample);high=(std::max)(high,sample);}}
+    return static_cast<unsigned>(std::lround((std::max)(low,(std::min)(value,high))));
+}
 int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* spatial_ps){
     constexpr UINT w=8,h=8,n=w*h;constexpr UINT compile=D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3;
     std::array<ComPtr<ID3DBlob>,4> shaders;ComPtr<ID3DBlob> error;
@@ -48,9 +59,8 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
         auto* output=frame==2?color.Get():target.Get();const auto result=context.RenderTemporal(color.Get(),output,spatial,in);
         if(result!=S_OK)std::fprintf(stderr,"temporal handoff=%08lx frame=%u\n",result,frame);REQUIRE(result==S_OK&&context.SafeForD3D9()&&state.Commit(in.frame));
         std::vector<DWORD> pixels;REQUIRE(Read(device,output,w,h,pixels));
-        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const auto i=y*w+x;const auto value=static_cast<unsigned>(std::lround(expected.color[i].r*255));
+        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const auto i=y*w+x;const auto value=PresentedGray(expected,x,y,jitter[0],jitter[1]);
             REQUIRE(Color(pixels[i],0xff000000|value*0x010101,2)&&((pixels[i]>>24)&255)==77);
-            if((!in.geometry_motion&&x<2)||x>=6)REQUIRE((pixels[i]&255)==static_cast<unsigned>(image.color[i].r*255));
         }history=std::move(next);
     }
     REQUIRE(SUCCEEDED(context.Drain(5000)));const auto stats=context.Stats();
@@ -58,6 +68,27 @@ int TemporalHandoffGpu(IDirect3DDevice9* device,ID3DBlob* spatial_vs,ID3DBlob* s
     REQUIRE(SUCCEEDED(context.Shutdown(5000)));
     FrameContext bad;REQUIRE(SUCCEEDED(bad.Initialize(device,spatial_vs->GetBufferPointer(),spatial_vs->GetBufferSize(),spatial_ps->GetBufferPointer(),spatial_ps->GetBufferSize()))&&SUCCEEDED(prepare(bad,true)));
     REQUIRE(FAILED(bad.RenderTemporal(color.Get(),target.Get(),spatial,in))&&bad.SafeForD3D9()&&bad.Stats().checkouts==6&&bad.Stats().returns==6&&SUCCEEDED(bad.Shutdown(5000)));
+    // An analytically jittered planar ramp must land back on the same screen
+    // coordinates, in both axes, at native resolution and after 2x scaling.
+    // Reactive=current-only isolates presentation from the history model.
+    FrameContext presentation;REQUIRE(SUCCEEDED(presentation.Initialize(device,spatial_vs->GetBufferPointer(),spatial_vs->GetBufferSize(),spatial_ps->GetBufferPointer(),spatial_ps->GetBufferSize()))&&SUCCEEDED(prepare(presentation,false)));
+    REQUIRE(SUCCEEDED(device->ColorFill(data[2].Get(),nullptr,0xffff0000)));
+    ComPtr<IDirect3DSurface9> doubled;REQUIRE(SUCCEEDED(device->CreateRenderTarget(16,16,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&doubled,nullptr)));
+    unsigned ramp_checks=0;in.frame.proofs=On12Graphics::Temporal::AllProofs;in.geometry_motion=nullptr;in.geometry_motion_frame=0;
+    for(UINT scale:{1u,2u})for(UINT phase=1;phase<=8;++phase){
+        const auto jitter=On12Graphics::Temporal::Jitter(phase);in.frame.sequence=(scale-1)*8+phase;in.frame.jitter_x=jitter[0];in.frame.jitter_y=jitter[1];
+        REQUIRE(On12Graphics::Temporal::BuildCamera(camera,camera,1,w,h,jitter[0],jitter[1],0,in.camera));
+        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const auto value=static_cast<DWORD>(std::lround(64+12*x+8*y-12*jitter[0]-8*jitter[1]));
+            const RECT pixel{static_cast<LONG>(x),static_cast<LONG>(y),static_cast<LONG>(x+1),static_cast<LONG>(y+1)};
+            REQUIRE(SUCCEEDED(device->ColorFill(color.Get(),&pixel,0x4d000000|value*0x010101)));}
+        auto* output=scale==1?target.Get():doubled.Get();const auto presented=presentation.RenderTemporal(color.Get(),output,spatial,in);
+        if(presented!=S_OK)std::fprintf(stderr,"ramp presentation=%08lx scale=%u phase=%u\n",presented,scale,phase);REQUIRE(presented==S_OK);
+        std::vector<DWORD> pixels;REQUIRE(Read(device,output,w*scale,h*scale,pixels));
+        for(UINT y=2*scale;y<(h-2)*scale;++y)for(UINT x=2*scale;x<(w-2)*scale;++x){
+            const auto expected=static_cast<DWORD>(std::lround(64+12*((x+.5)/scale-.5)+8*((y+.5)/scale-.5)));
+            REQUIRE(Color(pixels[y*w*scale+x],0xff000000|expected*0x010101,2)&&((pixels[y*w*scale+x]>>24)&255)==77);++ramp_checks;}
+    }
+    REQUIRE(SUCCEEDED(presentation.Shutdown(5000)));std::fprintf(stderr,"unjittered TAA presentation: %u analytical ramp pixels across 8 phases at 1x/2x; alpha exact\n",ramp_checks);
     D3DVIEWPORT9 after{};ComPtr<IDirect3DSurface9> current;
     REQUIRE(SUCCEEDED(device->GetViewport(&after))&&!std::memcmp(&after,&viewport,sizeof(viewport))&&SUCCEEDED(device->GetRenderTarget(0,&current))&&current.Get()==previous.Get());
     std::fprintf(stderr,"temporal handoff: frames=%llu checkouts=%llu returns=%llu geometry/camera/reactive/in-place/failed-PSO passed\n",static_cast<unsigned long long>(stats.temporal_applied),static_cast<unsigned long long>(stats.checkouts),static_cast<unsigned long long>(stats.returns));return 0;
