@@ -102,5 +102,19 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):automatic.stop(self.case,2)
         with self.assertRaises(ValueError):automatic.request(self.case,3,self.asset,4,roles,jitter=True,taa=True,continuous=True)
 
+    def test_warm_sdk_burst_preserves_the_active_render_command(self):
+        render=self.case/'on12-auto-motion.private.command';render.write_bytes(b'unchanged-continuous-command')
+        with self.assertRaises(ValueError):automatic.capture_live(self.case,2)
+        self.live.update(automatic_continuous=True,reconstruction_ready=True,sdk_warm_capture_supported=True,automatic_sequence=1,scene_capture_sequence=0,scene_capture_remaining=0)
+        self.save_live();automatic.capture_live(self.case,2)
+        self.assertEqual((self.case/'on12-scene-capture.private.command').read_bytes(),struct.pack('<5I',20,1,2,4,64))
+        self.assertEqual(render.read_bytes(),b'unchanged-continuous-command')
+        with self.assertRaises(ValueError):automatic.capture_live(self.case,2)
+        self.live['scene_capture_remaining']=4;self.save_live()
+        with self.assertRaises(ValueError):automatic.capture_live(self.case,3)
+        self.live['scene_capture_remaining']=0;self.save_live();automatic.capture_live(self.case,3,2,128)
+        for kwargs in (dict(frames=5),dict(frames=True),dict(warmup_frames=0),dict(warmup_frames=257),dict(warmup_frames=True)):
+            with self.assertRaises(ValueError):automatic.capture_live(self.case,4,**kwargs)
+
 
 if __name__=='__main__':unittest.main()

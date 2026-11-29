@@ -60,6 +60,27 @@ def request(case,sequence,assets,frames=4,reactive_sources=None,*,jitter=False,t
     recover._atomic(command,payload)
 
 
+def capture_live(case,sequence,frames=4,warmup_frames=64):
+    """Capture a bounded burst after SDK warmup without replacing rendering commands."""
+    if (type(sequence)is not int or not 1<=sequence<=0xffffffff or type(frames)is not int or not 2<=frames<=4
+            or type(warmup_frames)is not int or not 8<=warmup_frames<=256):raise ValueError('Use a fresh sequence, two to four captures and eight to 256 warmup frames.')
+    case=recover.lab(case)
+    if(case/'result.private.json').exists():raise ValueError('The game diagnostic already finished.')
+    live=json.loads(recover._read(case/'on12-spatial-live.private.json',32768)[0])
+    if (live.get('format')!='s7-on12-spatial-live-v1' or live.get('initialized')is not True or live.get('scene_only')is not True
+            or live.get('stopped')is not False or live.get('failure')!=0 or live.get('automatic_continuous')is not True
+            or live.get('reconstruction_ready')is not True or live.get('sdk_warm_capture_supported')is not True
+            or sequence<=max(live.get('automatic_sequence',0),live.get('scene_capture_sequence',0))
+            or live.get('scene_capture_remaining',0)!=0):raise ValueError('Use an active continuous SDK path with no pending capture.')
+    command=case/'on12-scene-capture.private.command'
+    if command.exists():
+        raw=recover._read(command,20)[0]
+        if len(raw)!=20:raise ValueError('Unknown previous capture command.')
+        size,version,old,count,warmup=struct.unpack('<5I',raw)
+        if size!=20 or version!=1 or not 2<=count<=4 or not 8<=warmup<=256 or sequence<=old:raise ValueError('Do not replace a newer or invalid capture command.')
+    recover._atomic(command,struct.pack('<5I',20,1,sequence,frames,warmup_frames))
+
+
 def stop(case,sequence):
     case=recover.lab(case)
     if type(sequence)is not int or not 1<=sequence<=0xffffffff or(case/'result.private.json').exists():raise ValueError('Use a live case and fresh stop sequence.')

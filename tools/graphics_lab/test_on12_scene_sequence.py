@@ -125,6 +125,26 @@ class Tests(unittest.TestCase):
             case=Path(temporary);before=dict(self.before);self.sdk_rows();self.before=before;self.write_case(case)
             with self.assertRaises(ValueError):sequence.metadata(case,1)
 
+    def test_sdk_warmup_and_sequence_are_both_required(self):
+        self.sdk_rows();self.before.update(warmup_frames=64,sdk_submitted=65);self.now.update(warmup_frames=64,sdk_submitted=66)
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT/'work') as temporary:
+            case=Path(temporary);self.write_case(case);self.assertEqual(sequence.analyze(case,1)['warmup_frames'],64)
+            path=case/'on12-scene-frame-1-10.private.json';row={**self.before,'sdk_submitted':64};path.write_text(json.dumps(row))
+            with self.assertRaises(ValueError):sequence.metadata(case,1)
+
+    def test_sdk_output_is_compared_on_its_unjittered_grid(self):
+        self.sdk_rows();self.before['jitter']=[.25,0];self.now['jitter']=[-.25,0]
+        ramp=np.broadcast_to(np.arange(8)[None,:,None]/8,(8,8,3)).copy()
+        self.previous['spatial-reference']=ramp;self.current['spatial-reference']=np.minimum(ramp+.5/8,1)
+        self.previous['output']=ramp.copy();self.current['output']=ramp.copy()
+        result=self.result();self.assertGreater(result['depth_and_reactive_qualified'],0)
+        self.assertAlmostEqual(result['groups']['all']['output']['maximum'],0)
+        self.assertAlmostEqual(result['groups']['all']['spatial-reference']['maximum'],0)
+
+    def test_sdk_current_only_footprint_is_excluded_from_quality_samples(self):
+        self.sdk_rows();self.current['reactive-mask'][3,3]=1
+        self.assertLess(self.result()['depth_and_reactive_qualified'],63)
+
 
 if __name__ == '__main__':
     unittest.main()

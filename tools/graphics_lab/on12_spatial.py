@@ -27,6 +27,7 @@ BINARIES += ('on12_reactive_probe_fixture.exe',)
 SOURCES += ('on12_reactive_probe.h','on12_reactive_probe_fixture.cpp')
 SOURCES += ('on12_alpha_history_policy.h',)
 SOURCES += ('on12_scene_extent.h',)
+SOURCES += ('on12_scene_capture.h',)
 SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)

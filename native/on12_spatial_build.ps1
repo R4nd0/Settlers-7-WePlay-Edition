@@ -15,6 +15,7 @@ $names=@('on12_frame_context.h','on12_frame_context.cpp','on12_spatial_pass.h','
 $files=@{}
 $names+='on12_alpha_history_policy.h'
 $names+='on12_scene_extent.h'
+$names+='on12_scene_capture.h'
 $names+=@('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
     'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 $names+=@('on12_projection_binding.h','on12_projection_jitter.h','on12_projection_jitter_fixture.cpp','on12_native_temporal_gpu.cpp','on12_jitter_program.h')

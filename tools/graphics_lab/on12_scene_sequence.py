@@ -43,6 +43,8 @@ def metadata(case, sequence):
                     or any(type(row.get(k)) is not int or row[k]<=0 for k in ('sdk_submitted','sdk_generation','sdk_command_sequence','jitter_phases'))
                     or not 8<=row['jitter_phases']<=256):
                 raise ValueError('SDK output lacks an exclusive applied-frame identity.')
+            warmup=row.get('warmup_frames',0)
+            if type(warmup)is not int or not 0<=warmup<=256 or row['sdk_submitted']<=warmup:raise ValueError('SDK warmup was not completed before capture.')
         if path.name != f'on12-scene-frame-{sequence}-{row["frame"]}.private.json':
             raise ValueError('Frame filename and metadata disagree.')
         for name, length in (('render_size', 2), ('output_size', 2), ('jitter', 2), ('camera', 16), ('depth_threshold', 2)):
@@ -66,6 +68,7 @@ def metadata(case, sequence):
         if now['format']=='s7-on12-scene-frame-v1':
             if not now['taa_reused']:raise ValueError('TAA history was not reused.')
         elif (now['sdk_submitted']!=before['sdk_submitted']+1
+                or now.get('warmup_frames',0)!=before.get('warmup_frames',0)
                 or any(now[k]!=before[k] for k in ('sdk_provider','sdk_generation','sdk_command_sequence','jitter_phases'))):
             raise ValueError('SDK frame sequence or reconstruction context changed.')
     return case, rows
@@ -117,6 +120,18 @@ def statistics(values):
                  maximum=float(values.max())) if values.size else dict(count=0, mean=None, p95=None, maximum=None))
 
 
+def sdk_output_coverage(row, planes):
+    """Conservatively exclude the compositor's current-only cubic footprint."""
+    width,height=row['render_size'];ow,oh=row['output_size'];motion=planes['geometry-motion']
+    known=((motion[:,:,3]==1)&(motion[:,:,2]>0)&(planes['reactive-mask']==0)
+           &(planes['depth']>0)&(planes['depth']<1)&(abs(motion[:,:,0])<=width)&(abs(motion[:,:,1])<=height))
+    y,x=np.mgrid[:oh,:ow];ix=np.floor((x+.5)*width/ow-.5).astype(np.int32);iy=np.floor((y+.5)*height/oh-.5).astype(np.int32)
+    covered=np.ones((oh,ow),bool)
+    for by in range(-1,3):
+        for bx in range(-1,3):covered&=known[np.clip(iy+by,0,height-1),np.clip(ix+bx,0,width-1)]
+    return covered
+
+
 def compare(before, now, previous, current):
     """Separate depth-qualified stationary and moving samples without a quality verdict."""
     width, height = now['render_size']; ow, oh = now['output_size']
@@ -138,8 +153,17 @@ def compare(before, now, previous, current):
     luma = np.array([.2126, .7152, .0722])
     current_luma = {}; errors = {}
     for kind in ('output', 'spatial-reference'):
-        current_luma[kind] = sample(current[kind], ox, oy) @ luma
-        errors[kind] = abs(current_luma[kind] - sample(previous[kind], old_x, old_y) @ luma) * 255
+        cx,cy,previous_x,previous_y=ox,oy,old_x,old_y
+        if kind=='output' and now.get('format')=='s7-on12-scene-frame-v2':
+            # SDK reconstruction resolves to an unjittered presentation grid.
+            # Depth/motion still describe the jittered render-pixel locations.
+            cx=ox-now['jitter'][0]*ow/width;cy=oy-now['jitter'][1]*oh/height
+            previous_x=old_x-before['jitter'][0]*ow/width;previous_y=old_y-before['jitter'][1]*oh/height
+            valid&=(cx>=0)&(cy>=0)&(cx<=ow-1)&(cy<=oh-1)&(previous_x>=0)&(previous_y>=0)&(previous_x<=ow-1)&(previous_y<=oh-1)
+            for row,planes,sx,sy in ((now,current,cx,cy),(before,previous,previous_x,previous_y)):
+                for weight,covered in taps(sdk_output_coverage(row,planes),sx,sy):valid&=(weight==0)|covered
+        current_luma[kind] = sample(current[kind], cx, cy) @ luma
+        errors[kind] = abs(current_luma[kind] - sample(previous[kind], previous_x, previous_y) @ luma) * 255
     speed = np.linalg.norm(motion[:, :, :2], axis=2)
     groups = {}
     for label, mask in (('all', valid), ('stationary', valid & (speed <= .05)), ('moving', valid & (speed > .05))):
@@ -162,10 +186,11 @@ def analyze(case, sequence):
         current = {kind: plane(case, now, kind) for kind in KINDS}
         results.append(compare(before, now, previous, current)); previous = current
     return dict(format='s7-on12-scene-sequence-analysis-v1', sequence=sequence, frames=[r['frame'] for r in rows],
-                method='sdk' if rows[0]['format']=='s7-on12-scene-frame-v2' else 'taa',sdk_provider=rows[0].get('sdk_provider'),
+                method='sdk' if rows[0]['format']=='s7-on12-scene-frame-v2' else 'taa',sdk_provider=rows[0].get('sdk_provider'),warmup_frames=rows[0].get('warmup_frames',0),
                 pairs=results, cpu_only_analysis=True, performance_measured=False, quality_pass=None,
                 limitations=['Displayed RGB is sampled at render-pixel centres; native UI is excluded.',
                              'Reprojection uses motion, actual jitter and all contributing previous-depth taps.',
+                             'SDK output uses its unjittered grid and excludes current-only compositor footprints.',
                              'Lower temporal change can also reflect blur; edge energy is descriptive, not ground truth.',
                              'SDK dispatch continuity does not establish how much history the vendor model used.',
                              'This short capture does not prove ghosting absence or performance.'])
