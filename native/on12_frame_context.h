@@ -45,7 +45,7 @@ public:
     HRESULT PrepareTemporal(const void* vs,size_t vs_bytes,const void* ps,size_t ps_bytes,
         const void* camera_vs,size_t camera_vs_bytes,const void* camera_ps,size_t camera_ps_bytes);
     HRESULT RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings&,const TemporalSceneSettings&);
-    HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb);
+    HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed=nullptr);
     HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
     bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
     // Wait for current publication without destroying temporal/SDK history.

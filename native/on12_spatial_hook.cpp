@@ -95,6 +95,10 @@ On12Graphics::Temporal::CameraMatrix temporal_camera{},temporal_previous_camera{
 std::uint64_t temporal_camera_frame=0,temporal_previous_frame=0,temporal_ready_frame=0,temporal_skipped=0;
 float temporal_depth_scale=0;bool temporal_camera_valid=false,temporal_requested=false,temporal_frame_active=false;
 bool temporal_shaders_ready=false;
+DWORD reconstruction_sequence=0;HRESULT reconstruction_hr=S_FALSE;bool reconstruction_pipes_consumed=false,reconstruction_desired=false;
+bool reconstruction_config_complete=true;
+std::uint64_t reconstruction_ready_frame=0;
+LONGLONG reconstruction_ui_tick=0;
 std::uint64_t temporal_start_applied=0,temporal_start_reused=0;HRESULT temporal_hr=S_FALSE;
 HRESULT scene_capture_hr=S_FALSE;
 bool scene_sequence_capture=false;DWORD scene_captured_frames=0;
@@ -143,6 +147,7 @@ void Live() noexcept {
     try {
     if (report_path.empty()) return;
     const auto stats = Stats();
+    const auto reconstruction=context?context->ReconstructionStats():On12Graphics::Reconstruction::SessionStats{};
     const auto binding_stats=motion_bindings?motion_bindings->Stats():On12Graphics::MotionBindingStats{};
     const auto missing=motion_bindings?motion_bindings->LastMissingPair():On12Graphics::MotionShaderPairKey{};
     if(native_mailbox&&native_mailbox->Ready())native_mailbox->Snapshot();
@@ -165,6 +170,14 @@ void Live() noexcept {
         << ",\"ui_draw_calls\":" << ui_draw_calls << ",\"composite_draw_calls\":" << composite_draw_calls
         << ",\"native_ui_width\":" << (scene?scene->Stats().ui_width:0) << ",\"native_ui_height\":" << (scene?scene->Stats().ui_height:0)
         << ",\"scene_resources\":" << (scene?scene->Stats().resources:0) << ",\"scene_failure\":" << static_cast<long>(scene?scene->Stats().failure:S_OK)
+        << ",\"reconstruction_sequence\":" << reconstruction_sequence << ",\"reconstruction_hr\":" << static_cast<long>(reconstruction_hr)
+        << ",\"reconstruction_config_complete\":" << (reconstruction_config_complete?"true":"false")
+        << ",\"reconstruction_pipes_consumed\":" << (reconstruction_pipes_consumed?"true":"false") << ",\"reconstruction_desired\":" << (reconstruction_desired?"true":"false")
+        << ",\"reconstruction_ready\":" << (context&&context->ReconstructionReady()?"true":"false")
+        << ",\"reconstruction_provider\":\"" << reconstruction.provider.data() << "\",\"reconstruction_submitted\":" << reconstruction.submitted
+        << ",\"reconstruction_applied\":" << stats.reconstruction_applied << ",\"reconstruction_fallbacks\":" << stats.reconstruction_fallbacks
+        << ",\"reconstruction_failed\":" << reconstruction.failed << ",\"reconstruction_last_hr\":" << static_cast<long>(reconstruction.result)
+        << ",\"reconstruction_ready_frame\":" << reconstruction_ready_frame
         << ",\"native_jitter_hr\":" << static_cast<long>(native_jitter_hr) << ",\"native_jitter_remaining\":" << native_jitter_remaining
         << ",\"native_jitter_status\":" << (native_temporal?native_temporal->Scope().LastStatus():0)
         << ",\"projection_jitter_hr\":" << static_cast<long>(projection_jitter_hr) << ",\"projection_jitter_remaining\":" << projection_jitter_remaining
@@ -370,6 +383,26 @@ HRESULT PrepareGameTemporal(){
     const auto hr=context->PrepareTemporal(shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),
         shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),shaders[3]->GetBufferPointer(),shaders[3]->GetBufferSize());
     if(SUCCEEDED(hr))temporal_shaders_ready=true;return hr;
+}
+void ReconstructionCommand()noexcept {
+    if(!scene_mode||!context||stopped||failure)return;
+    try{On12Graphics::Reconstruction::ConnectionCommand command;MotionAssetFile file;
+        file.value=CreateFileW((directory+L"\\on12-reconstruction.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER length{};DWORD read=0;
+        if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&length)||length.QuadPart!=sizeof(command)
+            ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||!command.sequence||command.sequence<=reconstruction_sequence||command.enabled>1)return;
+        struct Complete{Complete(){reconstruction_config_complete=false;}~Complete(){reconstruction_config_complete=true;}} complete;
+        reconstruction_sequence=command.sequence;reconstruction_pipes_consumed=false;reconstruction_desired=command.enabled!=0;reconstruction_ui_tick=0;reconstruction_ready_frame=0;
+        reconstruction_hr=context->Drain(5000);if(FAILED(reconstruction_hr))return;temporal_previous_frame=0;
+        if(!command.enabled){reconstruction_hr=S_OK;return;}
+        const auto& c=command.connection;
+        if(c.width!=render_width||c.height!=render_height||c.output_width!=output_width||c.output_height!=output_height){reconstruction_hr=E_INVALIDARG;return;}
+        std::array<ComPtr<ID3DBlob>,3> shaders;ComPtr<ID3DBlob> compile_errors;const char* entries[]{"VS","PreparePS","ComposePS"};
+        const D3D_SHADER_MACRO macros[]{{"PREPARE","1"},{nullptr,nullptr}};
+        for(UINT n=0;n<3;++n){compile_errors.Reset();reconstruction_hr=D3DCompile(On12ReconstructionResolveShader,std::strlen(On12ReconstructionResolveShader),"on12-reconstruction-host",n==1?macros:nullptr,nullptr,entries[n],n?"ps_5_0":"vs_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shaders[n],&compile_errors);if(FAILED(reconstruction_hr))return;}
+        reconstruction_hr=context->PrepareReconstruction(c,shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),&reconstruction_pipes_consumed);
+    }catch(...){reconstruction_hr=E_OUTOFMEMORY;}
 }
 void AutomaticCommand()noexcept {
     struct Command {DWORD size=88,version=3,sequence=0,frames=0;std::array<unsigned char,32> hash{},reactive_hash{};DWORD flags=0,reserved=0;};
@@ -785,9 +818,17 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         const bool capture=!automatic_continuous_desired&&automatic_finished_frames&&automatic_finished_frames<=4&&automatic_history.completed_frame==presents+1&&(!automatic_remaining||scene_sequence_capture);
         ComPtr<IDirect3DSurface9> scene_source;if(capture)context->NativeDevice()->GetRenderTarget(0,&scene_source);
         const auto previous_frame=temporal_previous_frame;const auto previous_reuses=context->Stats().temporal_reused;
-        HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr);
+        On12Graphics::ReconstructionSceneSettings reconstructed;LARGE_INTEGER now{},frequency{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&frequency);
+        const double frame_ms=reconstruction_ui_tick&&frequency.QuadPart>0?1000.0*static_cast<double>(now.QuadPart-reconstruction_ui_tick)/static_cast<double>(frequency.QuadPart):0;
+        reconstruction_ui_tick=now.QuadPart;
+        const bool use_reconstruction=use_temporal&&context->ReconstructionReady()&&frame_ms>0&&frame_ms<=10000;
+        if(use_reconstruction){reconstructed.normalized_depth=temporal.normalized_depth;reconstructed.reactive=temporal.reactive;reconstructed.geometry_motion=temporal.geometry_motion;
+            reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);}
+        HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr);
         if(use_temporal){temporal_hr=scene->Stats().temporal_result;
-            if(temporal_hr==S_OK){temporal_ready_frame=presents+1;temporal_previous_camera=temporal_camera;temporal_previous_frame=presents+1;}
+            if(temporal_hr==S_OK||(use_reconstruction&&scene->Stats().reconstruction_result==S_OK)){
+                if(temporal_hr==S_OK)temporal_ready_frame=presents+1;else reconstruction_ready_frame=presents+1;
+                temporal_previous_camera=temporal_camera;temporal_previous_frame=presents+1;}
             else {++temporal_skipped;temporal_previous_frame=0;}}
         if(SUCCEEDED(hr)&&capture){ComPtr<IDirect3DSurface9> output;scene_capture_hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output);
             if(SUCCEEDED(scene_capture_hr))scene_capture_hr=CaptureSceneImage(output.Get(),L"on12-scene-output");
@@ -919,7 +960,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
         {
             Guard guard; Scope scope; ++presents;
             try {
-                if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();}
+                if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();}
                 if(scene_mode&&scene&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;

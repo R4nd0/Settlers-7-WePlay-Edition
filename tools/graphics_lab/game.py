@@ -195,10 +195,16 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
         observer_sha256=None, material_capture=None, material_capture_sha256=None,
         high_quality=False, material_effects=(), effects_initially_off=False,detailed_shadows=False,comparison_uv=False,
         crash_watch=False,material_config_version=1,baseline_crash_watch=False,water_program=False,water_variant='A',terrain_macro=False,shadow_filter=False,ambient_occlusion=False,ambient_profile='A',leaf_hemisphere=False,baseline_metric_profile=False,leaf_wrapped=False,leaf_palette=False,water_palette=False,shader_overlay=False,shader_profile=None,
-        laboratory_renderer=None,dxwrapper_package=None,water_probe=None,water_pow_cap=False,water_benchmark=False,water_worker_priority=None,on12_runtime_build=None,water_backend=False,on12_spatial_build=None,on12_spatial_output=None,on12_scene_size=None):
+        laboratory_renderer=None,dxwrapper_package=None,water_probe=None,water_pow_cap=False,water_benchmark=False,water_worker_priority=None,on12_runtime_build=None,water_backend=False,on12_spatial_build=None,on12_spatial_output=None,on12_scene_size=None,on12_reconstruction=None):
     renderer_session = None
     if on12_spatial_build is not None and not water_backend:
         raise ValueError('Native spatial AA requires the source-built On12 path and detached water capture.')
+    if on12_reconstruction is not None:
+        from .on12_reconstruction import Session as ReconstructionSession
+        if (not isinstance(on12_reconstruction, ReconstructionSession) or on12_scene_size is None
+                or on12_reconstruction.case != lab_path(output) or on12_reconstruction.render_size != on12_scene_size
+                or on12_reconstruction.output_size != (width, height)):
+            raise ValueError('SDK reconstruction requires its matching isolated scene session.')
     if on12_spatial_output is not None and on12_spatial_build is None:
         raise ValueError('Native upscaling requires its explicit spatial build.')
     if on12_scene_size is not None and (on12_spatial_build is None or on12_spatial_output is not None):
@@ -470,6 +476,12 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
                 checkpoint[source.relative_to(ROOT).as_posix()]=digest(source)
     if baseline_crash_watch:
         checkpoint={name:digest(ROOT/name)for name in baseline_watcher.baseline_source_paths(metric=baseline_metric_profile)}
+    if on12_reconstruction is not None:
+        from . import on12_reconstruction_worker as sdk_worker
+        for source in (ROOT/'tools/graphics_lab/on12_reconstruction.py',ROOT/'tools/graphics_lab/on12_reconstruction_worker.py',sdk_worker.BUILDER,
+                       *(ROOT/'native'/name for name in sdk_worker.SOURCES)):
+            checkpoint[source.relative_to(ROOT).as_posix()]=digest(source)
+        recovery._write_new(output/'on12-reconstruction-worker-build.private.json',json.dumps(on12_reconstruction.manifest,indent=2).encode())
     for name, pin in checkpoint.items():
         source = ROOT / name
         target = output / 'source' / name
@@ -491,6 +503,7 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
         shader_overlay_requested=shader_overlay,
         shader_profile_requested=shader_profile,
         laboratory_renderer_requested=laboratory_renderer,
+        sdk_reconstruction_requested=on12_reconstruction is not None,
         read_only_water_probe_requested=water_probe is not None and not water_pow_cap,
         water_pow_cap_requested=water_pow_cap,
         water_backend_requested=water_backend,
@@ -514,6 +527,7 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
     try:
         if renderer_session is not None:
             renderer_session.apply()
+        if on12_reconstruction is not None:on12_reconstruction.prepare()
         options.parent.mkdir(parents=True, exist_ok=True)
         option_bytes = display_settings.windowed_options(previous_options or b'')
         if high_quality:
@@ -616,6 +630,7 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
                     # Optional read-only evidence must not discard live gameplay.
                     (output/'renderer-observation-error.private.json').write_text(json.dumps(
                         dict(type=type(error).__name__,message=str(error)[:512])),encoding='utf-8')
+            if on12_reconstruction is not None:on12_reconstruction.observe(game)
             if preset_recorder is not None:preset_recorder.update()
             if measurement_budget_expired(time.monotonic(), deadline, budget_expired):
                 budget_expired = True
@@ -694,6 +709,7 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
                    ('game-stop', stop_game),
                    ('memory-close', lambda: sentinel.close() if sentinel else None),
                    ('game-close', close_game), ('service-stop', stop_service)]
+        if on12_reconstruction is not None:cleanup.insert(2,('reconstruction-close',on12_reconstruction.close))
         # The durable journal restores only private lab configuration, never saves.
         if renderer_session is not None:
             cleanup.append(('renderer-restoration', renderer_session.restore))

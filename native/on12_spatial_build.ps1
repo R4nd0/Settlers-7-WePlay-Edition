@@ -52,7 +52,7 @@ try {
     $shader=[IO.File]::ReadAllText((Join-Path $output 'on12_spatial_pass.hlsl'))
     if($shader.Contains(')WEPLAY"')){throw 'Shader contains the embedding delimiter.'}
     [IO.File]::WriteAllText((Join-Path $output 'on12_spatial_shader.generated.h'),'constexpr char On12SpatialShader[]=R"WEPLAY('+$shader+')WEPLAY";')
-    foreach($entry in @(@('on12_temporal.hlsl','On12TemporalShader'),@('on12_temporal_camera.hlsl','On12TemporalCameraShader'))){
+    foreach($entry in @(@('on12_temporal.hlsl','On12TemporalShader'),@('on12_temporal_camera.hlsl','On12TemporalCameraShader'),@('on12_reconstruction_resolve.hlsl','On12ReconstructionResolveShader'))){
         $shader=[IO.File]::ReadAllText((Join-Path $output $entry[0]))
         if($shader.Contains(')WEPLAY"')){throw 'Temporal shader contains the embedding delimiter.'}
         [IO.File]::AppendAllText((Join-Path $output 'on12_spatial_shader.generated.h'),"`nconstexpr char "+$entry[1]+'[]=R"WEPLAY('+$shader+')WEPLAY";')

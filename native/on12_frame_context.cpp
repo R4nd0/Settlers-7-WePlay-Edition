@@ -141,12 +141,13 @@ HRESULT FrameContext::PrepareTemporal(const void* vs,size_t vb,const void* ps,si
         try{const auto* data=static_cast<const unsigned char*>(shaders[i]);next[i].assign(data,data+sizes[i]);}catch(...){return E_OUTOFMEMORY;}}
     p.temporal_shaders=std::move(next);return S_OK;
 }
-HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb){
+HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed){
+    if(pipes_consumed)*pipes_consumed=false;
     ControlState control;auto& p=*impl_;if(!p.original||p.poisoned||!p.Safe()||p.reconstruction)return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
     ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC d{};auto hr=p.native->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&target);if(FAILED(hr))return hr;hr=target->GetDesc(&d);if(FAILED(hr))return hr;
     const auto format=d.Format==D3DFMT_A8R8G8B8?DXGI_FORMAT_B8G8R8A8_UNORM:d.Format==D3DFMT_X8R8G8B8?DXGI_FORMAT_B8G8R8X8_UNORM:d.Format==D3DFMT_A8B8G8R8?DXGI_FORMAT_R8G8B8A8_UNORM:DXGI_FORMAT_UNKNOWN;
     if(d.Width!=c.output_width||d.Height!=c.output_height||format==DXGI_FORMAT_UNKNOWN)return E_INVALIDARG;
-    auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
+    auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb,pipes_consumed);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
 }
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
 Reconstruction::SessionStats FrameContext::ReconstructionStats()const{return impl_->reconstruction?impl_->reconstruction->Stats():Reconstruction::SessionStats{};}

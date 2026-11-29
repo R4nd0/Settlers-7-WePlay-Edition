@@ -24,13 +24,15 @@ struct Session::Impl {
 Session::Session()=default;Session::~Session()=default;
 bool Session::Ready()const{return impl_&&!impl_->failed;}SessionStats Session::Stats()const{return impl_?impl_->stats:SessionStats{};}
 bool Session::Matches(UINT sw,UINT sh,UINT ow,UINT oh,DXGI_FORMAT format)const{return Ready()&&impl_->config.width==sw&&impl_->config.height==sh&&impl_->config.output_width==ow&&impl_->config.output_height==oh&&impl_->format==format;}
-HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connection& c,const void* vs,size_t vb,const void* prep,size_t pb,const void* compose,size_t cb){
+HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connection& c,const void* vs,size_t vb,const void* prep,size_t pb,const void* compose,size_t cb,bool* pipes_consumed){
+    if(pipes_consumed)*pipes_consumed=false;
     if(impl_||!device||c.size!=sizeof(c)||c.version!=1||c.source_pid!=GetCurrentProcessId()||!c.worker_pid||c.reserved||c.reserved2||!Wire::Handle(c.read_pipe)||!Wire::Handle(c.write_pipe)||c.read_pipe==c.write_pipe
         ||!std::isfinite(c.units_to_meters)||c.units_to_meters<=0)return E_INVALIDARG;
     auto p=std::make_unique<Impl>();p->device=device;p->owner=GetCurrentThreadId();p->config=c;p->format=format;
     try{if(L::Started(GetCurrentProcess())!=c.source_started)return E_ACCESSDENIED;L::Sibling(c.worker_pid);p->worker.value=OpenProcess(PROCESS_DUP_HANDLE|PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,c.worker_pid);
         if(!p->worker.value)return HRESULT_FROM_WIN32(GetLastError());if(L::Started(p->worker.value)!=c.worker_started)return E_ACCESSDENIED;
         p->input.value=reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(c.read_pipe));p->output.value=reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(c.write_pipe));
+        if(pipes_consumed)*pipes_consumed=true;
         if(GetFileType(p->input.value)!=FILE_TYPE_PIPE||GetFileType(p->output.value)!=FILE_TYPE_PIPE)return E_INVALIDARG;
         W::Bind b;W::Stamp(b,W::Type::Bind,c.nonce);b.producer=c.source_pid;b.worker=c.worker_pid;b.producer_started=c.source_started;b.worker_started=c.worker_started;b.adapter=L::Luid(device->GetAdapterLuid());
         b.width=c.width;b.height=c.height;b.output_width=c.output_width;b.output_height=c.output_height;b.depth_flags=c.depth_flags;b.color_encoding=c.color_encoding;b.backend=c.backend;
