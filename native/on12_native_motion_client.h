@@ -35,6 +35,9 @@ public:
         if(geometry_(&value)!=1)return E_FAIL;output=value.geometry;return S_OK;
     }
     HRESULT Delivery(On12NativeMailbox::Query& output){if(!Own())return RPC_E_WRONG_THREAD;const auto hr=link_.Snapshot();if(SUCCEEDED(hr))output=link_.Last();return hr;}
+    DWORD LastSubmissionStatus()const{return submission_status_;}
+    std::uint64_t SubmissionStalls()const{return submission_stalls_;}
+    std::uint64_t SubmissionWaitMilliseconds()const{return submission_wait_ms_;}
     HRESULT Draw(std::uint64_t frame,std::uint64_t object,const On12NativeMailbox::Geometry& expected,const PackedShaderPose& previous,DWORD proofs,float jitter_x,float jitter_y,float confidence){
         if(!Own())return RPC_E_WRONG_THREAD;On12NativeMotion::Packet packet;Keys(packet.marker);packet.marker.sequence=++sequence_;packet.marker.frame=frame;packet.marker.object=object;
         packet.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());packet.width=width_;packet.height=height_;packet.proofs=proofs;
@@ -51,7 +54,7 @@ public:
         On12NativeMotion::Automatic input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.marker.object=object;
         input.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());input.epoch=epoch;input.width=width_;input.height=height_;input.projection=projection;
         input.current=pose;input.jitter_x=jitter_x;input.jitter_y=jitter_y;input.confidence=confidence;
-        if(automatic_(&input)!=On12NativeMailbox::Accepted)return E_FAIL;
+        const auto submitted=Submit(automatic_,&input);if(FAILED(submitted))return submitted;
         if(cleared_frame_!=frame){const auto hr=device_->ColorFill(output_.Get(),nullptr,0);if(FAILED(hr))return hr;cleared_frame_=frame;}
         return link_.Marker(input.marker.token);
     }
@@ -59,7 +62,7 @@ public:
         if(!Own())return RPC_E_WRONG_THREAD;if(!automatic_)return E_NOINTERFACE;
         On12NativeMotion::Automatic input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.kind=On12NativeMotion::AutomaticEnd;
         input.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());input.epoch=epoch;input.width=width_;input.height=height_;
-        if(automatic_(&input)!=On12NativeMailbox::Accepted)return E_FAIL;const auto hr=link_.Marker(input.marker.token);
+        const auto submitted=Submit(automatic_,&input);if(FAILED(submitted))return submitted;const auto hr=link_.Marker(input.marker.token);
         if(SUCCEEDED(hr)){finished_sequence_=input.marker.sequence;finished_frame_=frame;}return hr;
     }
     HRESULT History(On12NativeMotion::HistoryStatistics& output){
@@ -87,6 +90,20 @@ public:
     }
 private:
     using Call=DWORD(WINAPI*)(void*);
+    HRESULT Submit(Call call,void* packet){
+        submission_status_=call(packet);if(submission_status_!=On12NativeMailbox::Full)return submission_status_==On12NativeMailbox::Accepted?S_OK:E_FAIL;
+        // The bounded CPU mailbox can fill before D3D9 submits its deferred DDI
+        // batch. Flush that batch and wait for CPU receipt, without growing the
+        // mailbox or requiring the GPU event itself to finish.
+        ++submission_stalls_;const auto start=GetTickCount64();
+        struct Elapsed{std::uint64_t& total;ULONGLONG start;~Elapsed(){total+=GetTickCount64()-start;}} elapsed{submission_wait_ms_,start};
+        Microsoft::WRL::ComPtr<IDirect3DQuery9> event;auto hr=device_->CreateQuery(D3DQUERYTYPE_EVENT,&event);if(FAILED(hr))return hr;
+        hr=event->Issue(D3DISSUE_END);if(FAILED(hr))return hr;
+        do{BOOL complete=FALSE;hr=event->GetData(&complete,sizeof(complete),D3DGETDATA_FLUSH);if(FAILED(hr))return hr;
+            submission_status_=call(packet);if(submission_status_!=On12NativeMailbox::Full)return submission_status_==On12NativeMailbox::Accepted?S_OK:E_FAIL;
+            if(GetTickCount64()-start>=5000)return HRESULT_FROM_WIN32(WAIT_TIMEOUT);Sleep(1);
+        }while(true);
+    }
     static Call Resolve(HMODULE runtime,const char* name){const auto value=reinterpret_cast<Call>(GetProcAddress(runtime,name));
         return value&&WaterOn12Identity::Belongs(reinterpret_cast<void*>(value),runtime)?value:nullptr;}
     bool Own()const{return owner_&&owner_==GetCurrentThreadId();}
@@ -94,6 +111,7 @@ private:
     DWORD owner_=0;UINT width_=0,height_=0;bool checked_out_=false;std::uint64_t sequence_=0,cleared_frame_=0,finished_sequence_=0,finished_frame_=0;NativeMailboxLink link_;On12NativeMotion::Configuration configuration_;
     Call configure_=nullptr,queue_=nullptr,query_=nullptr,metadata_=nullptr,geometry_=nullptr;
     Call automatic_=nullptr,history_=nullptr;
+    DWORD submission_status_=On12NativeMailbox::NoMessage;std::uint64_t submission_stalls_=0,submission_wait_ms_=0;
     Microsoft::WRL::ComPtr<IDirect3DDevice9> device_;Microsoft::WRL::ComPtr<IDirect3DSurface9> output_;Microsoft::WRL::ComPtr<ID3D12Resource> output12_;
     Microsoft::WRL::ComPtr<IDirect3DDevice9On12> bridge_;Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue12_;
 };

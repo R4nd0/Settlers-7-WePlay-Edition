@@ -37,18 +37,21 @@ struct GeometryQuery {
 static_assert(sizeof(BufferStamp)==40&&sizeof(DrawArguments)==32&&sizeof(GeometryQuery)==792,"Native geometry observation ABI");
 static_assert(sizeof(Registration)==40&&sizeof(Message)==64&&sizeof(Query)==112,"Deferred metadata ABI");
 // CPU-only submission never changes driver rendering. Receipt is called solely
-// by the actual ColorFill DDI entry. Consumption requires the observed draw owner.
+// by the actual ColorFill DDI entry. Draw consumption requires its observed
+// owner; a typed end marker is consumed only by its current DDI receiver.
 class State {
 public:
     State()=default;State(const State&)=delete;State& operator=(const State&)=delete;
     ~State();bool Register(void* device12);
     bool Receive(void* resource12,DWORD token,bool* control=nullptr);
     void ObserveDrawOwner();bool Pending();DWORD ConsumeDraw(const Geometry* geometry=nullptr,Message* message=nullptr,std::shared_ptr<On12NativeMotion::Work>* motion=nullptr);DWORD DiscardDraw();
+    DWORD ConsumeControl(std::shared_ptr<On12NativeMotion::Work>* motion);
     void OfferOutput(void* resource12,void* resource9);
 private:
     friend DWORD Register(const Registration&);
+    DWORD ConsumeLocked(const Geometry*,Message*,std::shared_ptr<On12NativeMotion::Work>*);
     std::uint64_t key_=0;std::atomic<DWORD> owner_{0};std::atomic<bool> enabled_{false};
-    Message pending_{};bool pending_valid_=false;
+    Message pending_{};bool pending_valid_=false;DWORD pending_receiver_=0;
     std::shared_ptr<On12NativeMotion::Work> pending_motion_;
 };
 DWORD Register(const Registration&);

@@ -3,6 +3,9 @@
 #include "on12_native_motion_packet.h"
 #include <cstdio>
 #include <thread>
+// Exercise the internal receipt state independently of asset configuration.
+// The production export still validates Automatic and its configured assets.
+namespace On12NativeMailbox {DWORD Enqueue(Message&,std::shared_ptr<On12NativeMotion::Work>,bool);}
 namespace {
 unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"native mailbox check failed at %u\n",line);return value;}
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
@@ -83,6 +86,18 @@ int main(){
     std::thread rejected([&]{device.ObserveDrawOwner();ordered=!device.Pending()&&device.Receive(reinterpret_cast<void*>(failed.resource12),failed.token)
         &&device.Pending()&&device.DiscardDraw()==Accepted&&!device.Pending()&&device.ConsumeDraw()==NoMessage;});rejected.join();
     REQUIRE(ordered&&Snapshot(query)&&query.dropped==2&&query.consumed==3&&query.last_sequence==4);
+    Message ordinary=fourth;ordinary.sequence=6;ordinary.frame=103;ordinary.token=0;REQUIRE(Queue(ordinary)==Accepted);
+    std::shared_ptr<On12NativeMotion::Work> control_work;
+    REQUIRE(device.Receive(reinterpret_cast<void*>(ordinary.resource12),ordinary.token)&&device.ConsumeControl(&control_work)==Malformed);
+    std::thread ordinary_owner([&]{device.ObserveDrawOwner();ordered=device.ConsumeDraw()==Accepted;});ordinary_owner.join();REQUIRE(ordered);
+    Message completion=ordinary;completion.sequence=7;completion.frame=104;completion.object=0;completion.token=0;
+    auto work=std::make_shared<On12NativeMotion::Work>();auto end=std::make_shared<On12NativeMotion::Automatic>();end->kind=On12NativeMotion::AutomaticEnd;
+    work->automatic=end;bool received_control=false;
+    REQUIRE(Enqueue(completion,work,true)==Accepted&&device.Receive(reinterpret_cast<void*>(completion.resource12),completion.token,&received_control)&&received_control);
+    REQUIRE(device.ConsumeDraw()==WrongOwner);
+    DWORD foreign_control=Accepted;std::thread wrong_receiver([&]{foreign_control=device.ConsumeControl(&control_work);});wrong_receiver.join();REQUIRE(foreign_control==WrongOwner);
+    REQUIRE(device.ConsumeControl(&control_work)==Accepted&&control_work==work&&control_work->automatic->kind==On12NativeMotion::AutomaticEnd);
+    REQUIRE(Snapshot(query)&&query.queued==7&&query.received==7&&query.consumed==5&&query.dropped==2&&query.last_sequence==7&&query.last_frame==104&&query.last_object==0);
     auto disable=registration;disable.flags=1;REQUIRE(Register(disable)==Accepted&&!Snapshot(query));
     fourth.token=0;fourth.sequence=5;REQUIRE(Queue(fourth)==WrongResource);
     std::thread empty([&]{device.ObserveDrawOwner();ordered=device.ConsumeDraw()==NoMessage;});empty.join();REQUIRE(ordered);

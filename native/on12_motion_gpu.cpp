@@ -221,11 +221,13 @@ int wmain(int argc,wchar_t** argv){
     const auto upload_bank=[&](const Bank& logical){auto physical=logical;for(UINT c=0;c<4;++c){physical[12+c][0]+=2*jx/64*physical[12+c][3];physical[12+c][1]-=2*jy/64*physical[12+c][3];}
         const std::array<int,64> ints{};const std::array<BOOL,16> bools{};return SUCCEEDED(device->SetVertexShaderConstantF(0,physical[0].data(),256))
             &&SUCCEEDED(device->SetVertexShaderConstantI(0,ints.data(),16))&&SUCCEEDED(device->SetVertexShaderConstantB(0,bools.data(),16));};
+    UINT automatic_cleared_frame=0;
     const auto auto_draw=[&](UINT frame,UINT epoch,UINT object,const Bank& logical,const Bank& physical_source){
         On12Graphics::ShaderPose pose;std::memcpy(pose.floats.data(),logical.data(),sizeof(logical));
         if(!upload_bank(physical_source)||FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,color.Get()))
-            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(pixel[0].Get()))||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE))
-            ||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0))||FAILED(device->BeginScene()))return false;
+            ||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(pixel[0].Get()))||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE)))return false;
+        if(automatic_cleared_frame!=frame){if(FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0)))return false;automatic_cleared_frame=frame;}
+        if(FAILED(device->BeginScene()))return false;
         const auto queued=native_motion.Current(frame,epoch,object,pose,12,jx,jy);
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
         const auto rendered=SUCCEEDED(queued)?device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1):queued;
@@ -274,6 +276,23 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(SUCCEEDED(native_motion.Initialize(device.Get(),GetModuleHandleW(L"d3d9on12.dll"),native_asset_bytes.data(),native_asset_bytes.size()*4,motion_target.Get())));
     REQUIRE(auto_draw(2001,3,202,auto_a,auto_a)&&finish_auto(2001,3,true)&&zero_auto());
     REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==1&&automatic_stats.aborted==0&&automatic_stats.completed_frame==2001&&automatic_stats.completed_sequence);
+    // More draws than the mailbox capacity, with no intervening readback.
+    // Every duplicate pose must reach the native owner before the final marker.
+    REQUIRE(auto_draw(2002,3,202,auto_a,auto_a));
+    On12Graphics::ShaderPose burst_pose;std::memcpy(burst_pose.floats.data(),auto_a.data(),sizeof(auto_a));
+    REQUIRE(SUCCEEDED(device->BeginScene()));
+    for(UINT n=1;n<1536;++n){REQUIRE(SUCCEEDED(native_motion.Current(2002,3,202,burst_pose,12,jx,jy)));
+#ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
+        REQUIRE(SUCCEEDED(device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1)));
+#else
+        REQUIRE(SUCCEEDED(device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1)));
+#endif
+    }
+    REQUIRE(SUCCEEDED(device->EndScene()));
+    REQUIRE(finish_auto(2002,3,true));
+    REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==2&&automatic_stats.aborted==0&&automatic_stats.previous==1536);
+    On12NativeMailbox::Query burst_delivery;REQUIRE(SUCCEEDED(native_motion.Delivery(burst_delivery))&&burst_delivery.queued==burst_delivery.received&&burst_delivery.received==burst_delivery.consumed&&!burst_delivery.dropped);
+    std::fprintf(stderr,"automatic burst: draws=1536 stalls=%llu wait_ms=%llu\n",native_motion.SubmissionStalls(),native_motion.SubmissionWaitMilliseconds());
     REQUIRE(SUCCEEDED(native_motion.Shutdown()));
     std::fprintf(stderr,"native driver motion: applied=%llu restored=%llu owner=%lu\n",native_stats.applied,native_stats.restored,native_stats.owner);
     std::printf("{\"native_driver_motion\":true,\"stale_geometry_rejected\":true,\"automatic_history_verified\":true,");

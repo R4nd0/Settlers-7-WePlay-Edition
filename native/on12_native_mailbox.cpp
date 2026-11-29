@@ -86,7 +86,7 @@ bool State::Receive(void* resource,DWORD token,bool* control){
     for(auto& mailbox:mailboxes)if(mailbox.registration.device12==key_&&mailbox.registration.resource12==key&&(!mailbox.bound||mailbox.bound==this)){
         if(mailbox.messages.empty()||mailbox.messages.front().message.token!=token)return false;
         if(pending_valid_){auto* previous=Find(key_,pending_.resource12,pending_.cookie);if(previous)++previous->stats.dropped;}
-        mailbox.bound=this;pending_=mailbox.messages.front().message;pending_motion_=mailbox.messages.front().motion;pending_valid_=true;mailbox.messages.pop_front();
+        mailbox.bound=this;pending_=mailbox.messages.front().message;pending_motion_=mailbox.messages.front().motion;pending_valid_=true;pending_receiver_=GetCurrentThreadId();mailbox.messages.pop_front();
         if(control)*control=pending_motion_&&pending_motion_->automatic&&pending_motion_->automatic->kind==On12NativeMotion::AutomaticEnd;
         ++mailbox.stats.received;mailbox.stats.receiver=GetCurrentThreadId();return true;
     }return false;
@@ -95,6 +95,15 @@ void State::ObserveDrawOwner(){owner_.store(GetCurrentThreadId(),std::memory_ord
 bool State::Pending(){if(!enabled_.load(std::memory_order_acquire))return false;std::lock_guard<std::mutex> lock(mutex);return owner_==GetCurrentThreadId()&&pending_valid_;}
 DWORD State::ConsumeDraw(const Geometry* geometry,Message* message,std::shared_ptr<On12NativeMotion::Work>* motion){
     std::lock_guard<std::mutex> lock(mutex);if(!owner_||owner_!=GetCurrentThreadId())return WrongOwner;if(!pending_valid_)return NoMessage;
+    if(pending_motion_&&pending_motion_->automatic&&pending_motion_->automatic->kind==On12NativeMotion::AutomaticEnd)return Malformed;
+    return ConsumeLocked(geometry,message,motion);
+}
+DWORD State::ConsumeControl(std::shared_ptr<On12NativeMotion::Work>* motion){
+    std::lock_guard<std::mutex> lock(mutex);if(!pending_valid_)return NoMessage;if(pending_receiver_!=GetCurrentThreadId())return WrongOwner;
+    if(!pending_motion_||!pending_motion_->automatic||pending_motion_->automatic->kind!=On12NativeMotion::AutomaticEnd)return Malformed;
+    return ConsumeLocked(nullptr,nullptr,motion);
+}
+DWORD State::ConsumeLocked(const Geometry* geometry,Message* message,std::shared_ptr<On12NativeMotion::Work>* motion){
     auto* mailbox=Find(key_,pending_.resource12,pending_.cookie);if(!mailbox||mailbox->bound!=this){pending_valid_=false;pending_motion_.reset();return WrongResource;}
     ++mailbox->stats.consumed;mailbox->stats.consumer=GetCurrentThreadId();mailbox->stats.last_sequence=pending_.sequence;
     mailbox->stats.last_frame=pending_.frame;mailbox->stats.last_object=pending_.object;mailbox->geometry=geometry?*geometry:Geometry{};

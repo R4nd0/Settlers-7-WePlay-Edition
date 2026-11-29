@@ -78,8 +78,11 @@ On12NativeMailbox::GeometryQuery mailbox_geometry;bool mailbox_geometry_observed
 On12Graphics::NativeMotionClient* automatic_motion=nullptr;
 IDirect3DTexture9* automatic_texture=nullptr;IDirect3DSurface9* automatic_surface=nullptr;
 DWORD automatic_sequence=0,automatic_remaining=0;bool automatic_queued=false;HRESULT automatic_hr=E_NOINTERFACE;
+HRESULT automatic_submission_hr=S_OK;
 On12NativeMotion::Statistics automatic_stats;On12NativeMotion::HistoryStatistics automatic_history;
+On12NativeMailbox::Query automatic_delivery;
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
+std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0;
 std::uint64_t automatic_world_upload=0;
 std::vector<std::uint64_t> motion_lifetimes;
 DWORD failure = 0, sequence = 0; HRESULT last_result = S_OK;
@@ -148,6 +151,13 @@ void Live() noexcept {
         << ",\"automatic_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionAutomatic")?"true":"false")
         << ",\"automatic_sequence\":" << automatic_sequence << ",\"automatic_remaining\":" << automatic_remaining << ",\"automatic_hr\":" << static_cast<long>(automatic_hr)
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
+        << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
+        << ",\"automatic_submission_hr\":" << static_cast<long>(automatic_submission_hr)
+        << ",\"automatic_submission_status\":" << (automatic_motion?automatic_motion->LastSubmissionStatus():On12NativeMailbox::NoMessage)
+        << ",\"automatic_submission_stalls\":" << (automatic_motion?automatic_motion->SubmissionStalls():0)
+        << ",\"automatic_submission_wait_ms\":" << (automatic_motion?automatic_motion->SubmissionWaitMilliseconds():0)
+        << ",\"automatic_queued\":" << automatic_delivery.queued << ",\"automatic_received\":" << automatic_delivery.received << ",\"automatic_consumed\":" << automatic_delivery.consumed << ",\"automatic_dropped\":" << automatic_delivery.dropped
+        << ",\"automatic_producer\":" << automatic_delivery.producer << ",\"automatic_receiver\":" << automatic_delivery.receiver << ",\"automatic_consumer\":" << automatic_delivery.consumer << ",\"automatic_last_sequence\":" << automatic_delivery.last_sequence
         << ",\"automatic_rejected\":" << automatic_stats.rejected << ",\"automatic_failures\":" << automatic_stats.failures
         << ",\"automatic_first\":" << automatic_history.first << ",\"automatic_previous\":" << automatic_history.previous << ",\"automatic_unsupported\":" << automatic_history.unsupported
         << ",\"automatic_conflicts\":" << automatic_history.conflicts << ",\"automatic_committed\":" << automatic_history.committed << ",\"automatic_aborted\":" << automatic_history.aborted
@@ -290,6 +300,9 @@ void AutomaticCommand()noexcept {
         if(!doodad_lifetimes){doodad_lifetimes=new On12Graphics::DoodadLifetimes;doodad_lifetimes->Install();}
         automatic_remaining=command.frames;
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
+        automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
+        automatic_delivery={};
+        automatic_submission_hr=S_OK;
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
 void MotionPoseCommand() noexcept {
@@ -422,7 +435,11 @@ void AutomaticEnd()noexcept {
     if(!automatic_motion||!automatic_queued||!automatic_surface)return;automatic_queued=false;
     try {automatic_hr=automatic_motion->Finish(presents+1,automatic_sequence);
         if(SUCCEEDED(automatic_hr))automatic_hr=automatic_motion->WaitHistory(automatic_history);
+        const auto delivered=automatic_motion->Delivery(automatic_delivery),native=automatic_motion->Snapshot(automatic_stats);
+        if(SUCCEEDED(automatic_hr)&&FAILED(delivered))automatic_hr=delivered;
+        if(SUCCEEDED(automatic_hr)&&FAILED(native))automatic_hr=native;
         if(FAILED(automatic_hr)){automatic_remaining=0;return;}
+        ++automatic_finished_frames;
         ComPtr<IDirect3DSurface9> copy;auto* raw=context->NativeDevice();
         HRESULT read=raw->CreateOffscreenPlainSurface(render_width,render_height,D3DFMT_A32B32G32R32F,D3DPOOL_SYSTEMMEM,&copy,nullptr);
         if(SUCCEEDED(read))read=raw->GetRenderTargetData(automatic_surface,copy.Get());
@@ -536,10 +553,16 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         On12Graphics::ShaderPose pose;
         if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){automatic_hr=E_FAIL;automatic_remaining=0;return;}
         std::uint64_t object=0;ComPtr<IDirect3DVertexShader9> shader;
-        if(motion_pose&&motion_pose->Active()&&doodad_lifetimes&&SUCCEEDED(raw->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())
-            &&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
+        // Object classification needs the application's CTAB metadata; the
+        // physical runtime shader may retain only executable instructions.
+        if(motion_pose&&motion_pose->Active()&&doodad_lifetimes&&SUCCEEDED(d->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())){
+            ++automatic_skinned_draws;
+            if(motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
+        }
+        if(object)++automatic_object_tags;
         const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
         automatic_hr=automatic_motion->Current(presents+1,automatic_sequence,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1]);
+        if(FAILED(automatic_hr))automatic_submission_hr=automatic_hr;
         if(SUCCEEDED(automatic_hr)){automatic_queued=true;++automatic_submitted;}else automatic_remaining=0;
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;}
 }
@@ -721,6 +744,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "05f9a4983573df3e2007ebb0009e3326f26b1c1bc718c6b5e3c433cde3a42172")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "fe79ae1df33d3776031a866fe65b371e25476aeef2bb03a70be4a84a6247cdc5")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f813e8d9d1dcb9002b305bb491372c0d223c846d28de5d7ed68b49e4fcd2e797")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "7b6d79c57cf74c9efa2bd45af00b210c7c6bc7a669db865457dd93b0fa7f662f")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
@@ -917,6 +941,9 @@ extern "C" bool On12SpatialFixtureClose() {
     mailbox_geometry={};mailbox_geometry_observed=false;
     delete automatic_motion;automatic_motion=nullptr;automatic_sequence=automatic_remaining=0;automatic_queued=false;automatic_hr=E_NOINTERFACE;automatic_stats={};automatic_history={};
     automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=automatic_world_upload=0;
+    automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
+    automatic_delivery={};
+    automatic_submission_hr=S_OK;
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0; return true;
 }
