@@ -109,6 +109,8 @@ std::uint64_t temporal_start_applied=0,temporal_start_reused=0;HRESULT temporal_
 HRESULT scene_capture_hr=S_FALSE;
 bool scene_sequence_capture=false;DWORD scene_captured_frames=0;
 On12Graphics::SceneCaptureBurst scene_burst;
+std::uint64_t native_aa_observed_draws=0,native_aa_last_frame=0,native_aa_sample_generation=0;
+HRESULT native_aa_sample_hr=S_FALSE;float native_aa_kernel=0;UINT native_aa_width=0,native_aa_height=0;
 On12NativeMailbox::Query automatic_delivery;
 On12Graphics::ReactiveProbe* reactive_probe=nullptr;
 On12Graphics::ReactiveSources reactive_sources;On12Graphics::ReactiveSelection reactive_selection;
@@ -228,6 +230,8 @@ void Live() noexcept {
         << ",\"scene_capture_hr\":" << static_cast<long>(scene_capture_hr)
         << ",\"scene_sequence_capture_supported\":true,\"scene_sequence_capture\":" << (scene_sequence_capture?"true":"false") << ",\"scene_captured_frames\":" << scene_captured_frames
         << ",\"sdk_warm_capture_supported\":true,\"scene_capture_sequence\":" << scene_burst.sequence << ",\"scene_capture_remaining\":" << scene_burst.remaining << ",\"scene_capture_warmup\":" << scene_burst.warmup
+        << ",\"native_aa_observed_draws\":" << native_aa_observed_draws << ",\"native_aa_last_frame\":" << native_aa_last_frame << ",\"native_aa_sample_hr\":" << static_cast<long>(native_aa_sample_hr)
+        << ",\"native_aa_kernel\":" << native_aa_kernel << ",\"native_aa_width\":" << native_aa_width << ",\"native_aa_height\":" << native_aa_height
         << ",\"automatic_submission_hr\":" << static_cast<long>(automatic_submission_hr)
         << ",\"automatic_projection_applied\":" << automatic_projection_stats.applied << ",\"automatic_projection_restored\":" << automatic_projection_stats.restored
         << ",\"automatic_projection_frame\":" << automatic_projection_stats.verified_frame << ",\"automatic_projection_banks\":" << automatic_projection_stats.verified_banks
@@ -842,6 +846,13 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(FAILED(native_jitter_hr)){failure=408;return D3DERR_DEVICELOST;}
     }
     const auto role=boundary->Current();
+    if(role==On12Graphics::SceneBoundary::Role::NativeAntialiasing&&!scene->Ui()){
+        ++native_aa_observed_draws;native_aa_last_frame=presents+1;
+        if(native_aa_sample_generation!=reconstruction_device_generation){native_aa_sample_generation=reconstruction_device_generation;
+            std::array<float,4> kernel{};auto* raw=context->NativeDevice();native_aa_sample_hr=raw->GetPixelShaderConstantF(34,kernel.data(),1);
+            if(SUCCEEDED(native_aa_sample_hr)){if(std::isfinite(kernel[0]))native_aa_kernel=kernel[0];else native_aa_sample_hr=E_UNEXPECTED;}
+            ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};if(SUCCEEDED(raw->GetRenderTarget(0,&target))&&SUCCEEDED(target->GetDesc(&desc))){native_aa_width=desc.Width;native_aa_height=desc.Height;}}
+        return S_OK;}
     if(role==On12Graphics::SceneBoundary::Role::Composite){TemporalInputCapture(d,false);return S_OK;}
     if(role!=On12Graphics::SceneBoundary::Role::Ui)return S_OK;
     if(scene->Ui()){++ui_draw_calls;return S_OK;}
@@ -1363,7 +1374,8 @@ extern "C" bool On12SpatialFixtureClose() {
     automatic_submission_hr=S_OK;
     retired_valid = false; retired_stats = {}; stop_pending = false;
     render_width = render_height = output_width = output_height = 0;scene_extent_basis={};scene_extent_ready=reconstruction_device_ready=true;
-    reconstruction_device_generation=1;reconstruction_command_generation=0;reconstruction_sequence=reconstruction_accepted_sequence=0;reconstruction_desired=reconstruction_pipes_consumed=reconstruction_reset_pending=false;scene_burst={};return true;
+    reconstruction_device_generation=1;reconstruction_command_generation=0;reconstruction_sequence=reconstruction_accepted_sequence=0;reconstruction_desired=reconstruction_pipes_consumed=reconstruction_reset_pending=false;scene_burst={};
+    native_aa_observed_draws=native_aa_last_frame=native_aa_sample_generation=0;native_aa_sample_hr=S_FALSE;native_aa_kernel=0;native_aa_width=native_aa_height=0;return true;
 }
 extern "C" HRESULT On12SpatialFixtureUpscaleAttach(IDirect3DDevice9* device, bool (*validate)(IDirect3DDevice9*, IDirect3DSurface9*)) {
     Guard guard; render_width = render_height = 32; output_width = output_height = 64; validate_output = validate;
