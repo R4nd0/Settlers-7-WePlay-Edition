@@ -151,13 +151,14 @@ HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,
 }
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
 Reconstruction::SessionStats FrameContext::ReconstructionStats()const{return impl_->reconstruction?impl_->reconstruction->Stats():Reconstruction::SessionStats{};}
-HRESULT FrameContext::Render(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config){return RenderScene(source,target,config,nullptr,nullptr);}
+HRESULT FrameContext::Render(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,float jitter_x,float jitter_y){return RenderScene(source,target,config,nullptr,nullptr,jitter_x,jitter_y);}
 HRESULT FrameContext::RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const TemporalSceneSettings& temporal){return RenderScene(source,target,config,&temporal,nullptr);}
 HRESULT FrameContext::RenderReconstruction(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const ReconstructionSceneSettings& r){return RenderScene(source,target,config,nullptr,&r);}
-HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings& config,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction) {
+HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings& config,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction,float jitter_x,float jitter_y) {
     ControlState control; auto& p = *impl_;
     if (config.size != sizeof(config) || config.version != 1 || config.enabled > 1 || !std::isfinite(config.antialiasing)
-        || config.antialiasing < 0 || config.antialiasing > 1) return E_INVALIDARG;
+        || config.antialiasing < 0 || config.antialiasing > 1||!std::isfinite(jitter_x)||!std::isfinite(jitter_y)
+        ||std::fabs(jitter_x)>.5f||std::fabs(jitter_y)>.5f) return E_INVALIDARG;
     if (p.owner && GetCurrentThreadId() != p.owner) return RPC_E_WRONG_THREAD;
     if (!config.enabled) { ++p.stats.disabled; return S_FALSE; }
     if (!p.original || !source || !target || p.poisoned || !p.Safe()) return E_UNEXPECTED;
@@ -346,7 +347,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     auto* sample_heap = separate_aa ? f.aa_srv.Get() : f.srv.Get();
     hr = p.passes[format_index].Record(f.list.Get(), sample_heap, sample_heap->GetGPUDescriptorHandleForHeapStart(), f.rtv->GetCPUDescriptorHandleForHeapStart(),
         static_cast<UINT>(input_desc.Width), input_desc.Height, static_cast<UINT>(output_desc.Width), output_desc.Height, separate_aa ? 0.0f : config.antialiasing,
-        temporal?temporal->frame.jitter_x:0,temporal?temporal->frame.jitter_y:0);
+        temporal?temporal->frame.jitter_x:jitter_x,temporal?temporal->frame.jitter_y:jitter_y);
     if (FAILED(hr)) return finish_error(hr);
     Transition(f.list.Get(), f.target12.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
     Transition(f.list.Get(), f.input.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);

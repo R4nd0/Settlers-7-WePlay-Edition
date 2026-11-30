@@ -883,7 +883,15 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
             reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);
             reconstructed.fallback_antialiasing=native_aa_last_frame==presents+1?0.f:quality.antialiasing;}
         reconstruction_fallback_antialiasing=reconstructed.fallback_antialiasing;
-        HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr);
+        // Projection provenance is independent of motion/reactive eligibility.
+        // A spatial fallback must remove the same shift even when those inputs
+        // are unavailable; it must never reuse their rejected temporal history.
+        std::array<float,2> spatial_jitter{};
+        if(projection_jitter&&projection_jitter->Enabled()){
+            const auto proof=projection_jitter->Stats();
+            if(proof.verified_frame==presents+1&&(proof.verified_banks&1)&&proof.readback_result==S_OK&&proof.applied==proof.restored)
+                spatial_jitter=projection_jitter->Jitter();}
+        HRESULT hr=scene->BeginUi(quality,use_temporal?&temporal:nullptr,use_reconstruction?&reconstructed:nullptr,spatial_jitter[0],spatial_jitter[1]);
         if(use_temporal){temporal_hr=scene->Stats().temporal_result;
             if(temporal_hr==S_OK||(use_reconstruction&&scene->Stats().reconstruction_result==S_OK)){
                 if(temporal_hr==S_OK)temporal_ready_frame=presents+1;else reconstruction_ready_frame=presents+1;

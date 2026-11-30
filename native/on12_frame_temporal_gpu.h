@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 // Authored end-to-end D3D9 -> shared native queue -> TAA -> D3D9 checks.
 unsigned PresentedGray(const On12Graphics::Temporal::Image& image,UINT x,UINT y,float jitter_x,float jitter_y){
     const double sx=x+static_cast<double>(jitter_x),sy=y+static_cast<double>(jitter_y);
@@ -131,5 +132,30 @@ int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12
     REQUIRE(SUCCEEDED(scene.BeginFrame())&&SUCCEEDED(scene.SetTarget(0,main))&&SUCCEEDED(scene.Clear(0,nullptr,D3DCLEAR_TARGET,0xff307020,1,0)));
     input.frame.proofs&=~On12Graphics::Temporal::DynamicMotionAndReactive;REQUIRE(scene.BeginUi(quality,&input)==S_OK&&scene.Safe()&&context.SafeForD3D9()
         &&scene.Stats().temporal_fallbacks==1&&scene.Stats().temporal_result==S_FALSE);
+    // Missing scene inputs, rejected TAA proofs and an unavailable SDK all take
+    // the spatial path. The source was still jittered: keep its screen position
+    // fixed while retaining every history rejection and native-resolution UI.
+    UINT fallback_checks=0;On12Graphics::ReconstructionSceneSettings unavailable;
+    for(UINT mode=0;mode<3;++mode)for(UINT phase=1;phase<=8;++phase){
+        REQUIRE(SUCCEEDED(scene.BeginFrame())&&SUCCEEDED(scene.SetTarget(0,main)));ComPtr<IDirect3DSurface9> source,output;
+        REQUIRE(SUCCEEDED(native->GetRenderTarget(0,&source))&&SUCCEEDED(native->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output)));
+        const auto jitter=On12Graphics::Temporal::Jitter(phase);
+        for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){const DWORD value=static_cast<DWORD>(std::lround(16+4*x+3*y-4*jitter[0]-3*jitter[1]));
+            const RECT pixel{static_cast<LONG>(x),static_cast<LONG>(y),static_cast<LONG>(x+1),static_cast<LONG>(y+1)};
+            REQUIRE(SUCCEEDED(native->ColorFill(source.Get(),&pixel,0x4d000000|value*0x010101)));}
+        const auto before=context.Stats();
+        REQUIRE(SUCCEEDED(wrapped->BeginScene())&&scene.BeginUi(quality,mode==1?&input:nullptr,mode==2?&unavailable:nullptr,jitter[0],jitter[1])==S_OK);
+        REQUIRE(context.Stats().temporal_applied==before.temporal_applied&&context.Stats().reconstruction_applied==before.reconstruction_applied);
+        std::vector<DWORD> pixels,ui;REQUIRE(Read(native,output.Get(),32,32,pixels));
+        for(UINT y=4;y<28;++y)for(UINT x=4;x<28;++x){const DWORD expected=static_cast<DWORD>(std::lround(16+4*((x+.5)*w/32-.5)+3*((y+.5)*h/32-.5)));
+            REQUIRE(Color(pixels[y*32+x],0xff000000|expected*0x010101,2)&&((pixels[y*32+x]>>24)&255)==77);++fallback_checks;}
+        const D3DRECT stroke{21,3,22,28};REQUIRE(SUCCEEDED(scene.Clear(1,&stroke,D3DCLEAR_TARGET,0xffffffff,1,0))&&SUCCEEDED(wrapped->EndScene())&&Read(native,output.Get(),32,32,ui));
+        for(UINT y=0;y<32;++y)for(UINT x=0;x<32;++x)REQUIRE(ui[y*32+x]==(x==21&&y>=3&&y<28?0xffffffff:pixels[y*32+x]));
+    }
+    const auto checkouts=context.Stats().checkouts;
+    REQUIRE(context.Render(main,baseline_target.Get(),quality,.51f,0)==E_INVALIDARG&&context.Stats().checkouts==checkouts);
+    REQUIRE(context.Render(main,baseline_target.Get(),quality,0,std::numeric_limits<float>::quiet_NaN())==E_INVALIDARG&&context.Stats().checkouts==checkouts);
+    REQUIRE(context.Stats().checkouts==context.Stats().returns&&!context.Stats().failed_returns);
+    std::fprintf(stderr,"unjittered spatial fallback: %u ramp pixels, 8 phases, absent/rejected TAA and unavailable SDK; native UI exact\n",fallback_checks);
     std::fprintf(stderr,"scene temporal handoff: render=%u output=32 frames4 history_reuse3 changed_pixels=%u native UI exact and missing-proof fallback preserved\n",w,changed);return 0;
 }

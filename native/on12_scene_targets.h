@@ -19,7 +19,7 @@ public:
     HRESULT Initialize(IDirect3DDevice9* wrapped, FrameContext*, const std::array<void*,119>&,
                        UINT scene_width, UINT scene_height, UINT native_width, UINT native_height);
     HRESULT BeginFrame();
-    HRESULT BeginUi(const SpatialSettings&,const TemporalSceneSettings* temporal=nullptr,const ReconstructionSceneSettings* reconstruction=nullptr);
+    HRESULT BeginUi(const SpatialSettings&,const TemporalSceneSettings* temporal=nullptr,const ReconstructionSceneSettings* reconstruction=nullptr,float jitter_x=0,float jitter_y=0);
     HRESULT BeforeCapture();
     HRESULT AfterCapture();
     HRESULT AfterApply();

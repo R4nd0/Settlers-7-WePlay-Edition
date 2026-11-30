@@ -41,7 +41,9 @@ public:
     FrameContext(const FrameContext&) = delete;
     FrameContext& operator=(const FrameContext&) = delete;
     HRESULT Initialize(IDirect3DDevice9*, const void* vs, size_t vs_bytes, const void* ps, size_t ps_bytes);
-    HRESULT Render(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings&);
+    // A rejected temporal frame still contains the verified projection jitter.
+    // Remove it in the spatial fallback without accepting unproven history.
+    HRESULT Render(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings&,float jitter_x=0,float jitter_y=0);
     HRESULT PrepareTemporal(const void* vs,size_t vs_bytes,const void* ps,size_t ps_bytes,
         const void* camera_vs,size_t camera_vs_bytes,const void* camera_ps,size_t camera_ps_bytes);
     HRESULT RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings&,const TemporalSceneSettings&);
@@ -58,7 +60,7 @@ public:
     bool SafeForD3D9() const;
     FrameStats Stats() const;
 private:
-    HRESULT RenderScene(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const TemporalSceneSettings*,const ReconstructionSceneSettings*);
+    HRESULT RenderScene(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const TemporalSceneSettings*,const ReconstructionSceneSettings*,float jitter_x=0,float jitter_y=0);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

@@ -148,7 +148,7 @@ D3DVIEWPORT9 SceneTargets::PhysicalViewport()const{return impl_->physical_viewpo
 HRESULT SceneTargets::BeginFrame(){auto& p=*impl_;if(GetCurrentThreadId()!=p.thread)return RPC_E_WRONG_THREAD;if(p.unsafe)return p.stats.failure;
     if(!p.main){HRESULT hr=p.wrapped->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&p.main);if(FAILED(hr))return p.Fail(hr);}
     Impl::Bindings b;HRESULT hr=p.Read(b);if(FAILED(hr))return p.Fail(hr);p.ui=false;p.active=true;hr=p.Bind(b,true);if(SUCCEEDED(hr))hr=p.Textures(true);if(SUCCEEDED(hr))++p.stats.frames;return hr;}
-HRESULT SceneTargets::BeginUi(const SpatialSettings& settings,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction){auto& p=*impl_;if(GetCurrentThreadId()!=p.thread)return RPC_E_WRONG_THREAD;if(!p.active||p.ui)return S_FALSE;if(p.unsafe)return p.stats.failure;
+HRESULT SceneTargets::BeginUi(const SpatialSettings& settings,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction,float jitter_x,float jitter_y){auto& p=*impl_;if(GetCurrentThreadId()!=p.thread)return RPC_E_WRONG_THREAD;if(!p.active||p.ui)return S_FALSE;if(p.unsafe)return p.stats.failure;
     Impl::Bindings b;HRESULT hr=p.Read(b);if(FAILED(hr))return p.Fail(hr);auto* scene=p.FindHigh(p.main.Get());
     if(!Same(b.targets[0].Get(),p.main.Get()))return p.Fail(D3DERR_INVALIDCALL);
     hr=p.Bind(b,false);if(FAILED(hr))return hr;p.ui=true;
@@ -158,8 +158,8 @@ HRESULT SceneTargets::BeginUi(const SpatialSettings& settings,const TemporalScen
             if(applied)++p.stats.reconstruction_frames;else{++p.stats.reconstruction_fallbacks;if(!p.context->SafeForD3D9())return p.Fail(FAILED(hr)?hr:E_UNEXPECTED);}}
         if(output_ready&&!applied&&temporal){hr=p.context->RenderTemporal(scene->low_raw.Get(),output.Get(),settings,*temporal);p.stats.temporal_result=hr;applied=hr==S_OK;
             if(hr==S_OK)++p.stats.temporal_frames;else{++p.stats.temporal_fallbacks;if(!p.context->SafeForD3D9())return p.Fail(FAILED(hr)?hr:E_UNEXPECTED);}}
-        if(output_ready&&!applied)hr=p.context->Render(scene->low_raw.Get(),output.Get(),settings);
-        if(hr==S_FALSE){hr=p.context->WaitForIdle(5000);if(SUCCEEDED(hr))hr=p.context->Render(scene->low_raw.Get(),output.Get(),settings);}
+        if(output_ready&&!applied)hr=p.context->Render(scene->low_raw.Get(),output.Get(),settings,jitter_x,jitter_y);
+        if(hr==S_FALSE){hr=p.context->WaitForIdle(5000);if(SUCCEEDED(hr))hr=p.context->Render(scene->low_raw.Get(),output.Get(),settings,jitter_x,jitter_y);}
         if(hr!=S_OK)return p.Fail(FAILED(hr)?hr:E_PENDING);++p.stats.upscaled;}
     p.stats.ui_width=p.nw;p.stats.ui_height=p.nh;++p.stats.ui_draws;return S_OK;}
 HRESULT SceneTargets::BeforeCapture(){auto& p=*impl_;if(!p.active)return S_FALSE;Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))hr=p.Bind(b,false);if(SUCCEEDED(hr))hr=p.Textures(false);if(SUCCEEDED(hr))p.suspended=true;return hr;}
