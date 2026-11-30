@@ -90,6 +90,24 @@ class Acknowledgement(unittest.TestCase):
         self.assertTrue(session.acknowledged); self.assertEqual(session.remote, [])
         session.close_unconsumed.assert_not_called()
 
+    def test_replaced_live_snapshot_keeps_handles_until_stable_ack(self):
+        session = self.session(); session.start = Mock()
+        with patch.object(sdk.recover, '_read', side_effect=RuntimeError('Recovery input changed during its read.')):
+            session.observe(Mock())
+        self.assertFalse(session.failed); self.assertFalse(session.acknowledged)
+        self.assertEqual(session.remote, [12,16]); self.assertEqual(session.report['live_snapshot_retries'], 1)
+        session.close_unconsumed.assert_not_called(); session.start.assert_not_called()
+        self.observe(session, self.state())
+        self.assertTrue(session.acknowledged); self.assertEqual(session.remote, [])
+        self.assertEqual(session.report['errors'], [])
+
+    def test_other_read_errors_and_invalid_json_remain_failures(self):
+        for error in (RuntimeError('Untrusted input'), ValueError('invalid JSON')):
+            session = self.session()
+            with patch.object(sdk.recover, '_read', side_effect=error): session.observe(Mock())
+            self.assertTrue(session.failed); self.assertEqual(session.remote, [12,16])
+            session.close_unconsumed.assert_not_called()
+
     def test_rejected_unconsumed_endpoints_close_only_after_terminal_ack(self):
         session = self.session(); state = self.state(False); state['reconstruction_hr'] = -1
         self.observe(session, state)

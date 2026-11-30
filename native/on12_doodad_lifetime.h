@@ -56,8 +56,10 @@ public:
     std::uint64_t Constructions()const noexcept {return doodad_count_.load(std::memory_order_relaxed);}
     std::uint64_t BuildingConstructions()const noexcept {return building_count_.load(std::memory_order_relaxed);}
     std::uint64_t Resolve(std::uintptr_t matrix,const float* expected_world)const noexcept {
-        if(!expected_world||matrix<0x10128||matrix>=0xffff0000||!Healthy())return 0;
-        const auto object=matrix-0x128;const auto token=registry_.Find(object);if(!token)return 0;
+        if(!expected_world||matrix<0x10128||matrix>=0xffff0000)return 0;
+        // Unknown addresses cannot acquire a lifetime. Avoid reading both code
+        // sites for these misses; every candidate still passes the full guards.
+        const auto object=matrix-0x128;const auto token=registry_.Find(object);if(!token||!Healthy())return 0;
         std::array<unsigned char,0x198> value{};SIZE_T count=0;
         if(!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(object),value.data(),value.size(),&count)||count!=value.size())return 0;
         DWORD primary=0,secondary=0;std::memcpy(&primary,value.data(),4);std::memcpy(&secondary,value.data()+4,4);
@@ -68,6 +70,9 @@ public:
         return token;
     }
 private:
+#ifdef S7_DOODAD_LIFETIME_CPU_FIXTURE
+    friend struct DoodadLifetimeFixture;
+#endif
     using Allocate=void* (__thiscall*)(void*);
     struct Site {unsigned char* block=nullptr;Allocate original=nullptr;std::uint64_t before=0,after=0;};
     bool Prepare(size_t index,DWORD block_rva,DWORD constructor_rva,void* callback){

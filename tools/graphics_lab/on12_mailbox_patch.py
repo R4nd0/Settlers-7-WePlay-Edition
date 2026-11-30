@@ -249,6 +249,12 @@ EDITS={
  'src/d3d9on12.def':[
     ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4\r\n    WePlayOn12MotionReactive=_WePlayOn12MotionReactive@4')],
 }
+# A validated 1x1 metadata marker cannot be a motion/reactive output texture.
+# Consume it before scanning queued work for an output registration. Actual
+# colour fills and invalid markers retain the original output lookup path.
+_OFFER_OUTPUT='        if (mailboxResource && pColorFill->SubResourceIndex == 0) pDevice->GetMotionMailbox().OfferOutput(mailboxResource->GetUnderlyingResource(), pResource);\r\n'
+_COLOR_FILL_COPY='        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);'
+EDITS['src/9on12Resource.cpp'] += [(_OFFER_OUTPUT,''),(_COLOR_FILL_COPY,_OFFER_OUTPUT+_COLOR_FILL_COPY)]
 ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/on12_buffer_version.h':'native/on12_buffer_version.h','src/on12_native_mailbox.cpp':'native/on12_native_mailbox.cpp',
     'include/on12_native_motion_packet.h':'native/on12_native_motion_packet.h','include/on12_native_motion.h':'native/on12_native_motion.h','src/on12_native_motion.cpp':'native/on12_native_motion.cpp',
     'include/on12_motion_assets.h':'native/on12_motion_assets.h','include/on12_pose_history.h':'native/on12_pose_history.h','include/on12_pose_bindings.h':'native/on12_pose_bindings.h'}

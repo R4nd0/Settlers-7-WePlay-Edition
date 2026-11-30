@@ -185,6 +185,7 @@ void Live() noexcept {
         << ",\"native_ui_width\":" << (scene&&scene_extent_ready?scene->Stats().ui_width:0) << ",\"native_ui_height\":" << (scene&&scene_extent_ready?scene->Stats().ui_height:0)
         << ",\"scene_extent_ready\":" << (scene_extent_ready?"true":"false")
         << ",\"scene_resources\":" << (scene?scene->Stats().resources:0) << ",\"scene_failure\":" << static_cast<long>(scene?scene->Stats().failure:S_OK)
+        << ",\"native_retained_resources\":" << (scene?scene->Stats().retained_native_resources:0)
         << ",\"reconstruction_sequence\":" << reconstruction_sequence << ",\"reconstruction_hr\":" << static_cast<long>(reconstruction_hr)
         << ",\"reconstruction_config_complete\":" << (reconstruction_config_complete?"true":"false")
         << ",\"reconstruction_reconnect_supported\":true,\"reconstruction_device_generation\":" << reconstruction_device_generation
@@ -1198,6 +1199,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "3554f58722ef9b77dcf93eca4c2c0b793aedd2f9435a157924bf1265f01d3bbb")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "4d705276c4a2395f76ac89087c36d1c9b7f39a7d7a65185cd52b80885912d8be")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "02cbf232bb4e063f9913df62258daeaa284ee3ea1d072fd1f852d5da1cf6c58d")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f13c43e3de444c68b094d8c6cf632d463a110e266b64f31ce15956d1bff40996")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

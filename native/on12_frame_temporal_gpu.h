@@ -162,6 +162,7 @@ int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12
         ComPtr<IDirect3DTexture9> texture;ComPtr<IDirect3DSurface9> surface,depth,old_depth,bound,bound_depth;
         REQUIRE(SUCCEEDED(wrapped->CreateTexture(16,16,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&texture,nullptr))
             &&SUCCEEDED(texture->GetSurfaceLevel(0,&surface))&&SUCCEEDED(wrapped->CreateDepthStencilSurface(16,16,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,&depth,nullptr)));
+        const auto references_before=surface->AddRef();surface->Release();
         REQUIRE(SUCCEEDED(scene.BeginFrame()));scene.GetDepth(&old_depth);
         REQUIRE(SUCCEEDED(scene.SetDepth(nullptr))&&SUCCEEDED(scene.SetTarget(0,surface.Get()))&&SUCCEEDED(scene.SetDepth(depth.Get())));
         constexpr GUID real{0x00000000,0x1c77,0x4d40,{0xb0,0xcf,0x98,0xfe,0xfd,0xff,0xff,0xff}};
@@ -174,6 +175,10 @@ int SceneTemporalHandoffGpu(IDirect3DDevice9* wrapped,FrameContext& context,On12
             &&scene.PhysicalViewport().Width==16&&scene.PhysicalViewport().Height==16);
         REQUIRE(SUCCEEDED(scene.SetDepth(old_depth.Get()))&&SUCCEEDED(scene.SetTarget(0,main))&&SUCCEEDED(scene.GetViewport(&actual))
             &&actual.Width==32&&actual.Height==32&&scene.PhysicalViewport().Width==32);
+        bound.Reset();bound_depth.Reset();ComPtr<IDirect3DSurface9> staging;
+        REQUIRE(SUCCEEDED(native->CreateOffscreenPlainSurface(16,16,D3DFMT_A8R8G8B8,D3DPOOL_SYSTEMMEM,&staging,nullptr))
+            &&SUCCEEDED(native->GetRenderTargetData(original,staging.Get())));
+        const auto references_retained=surface->AddRef();surface->Release();REQUIRE(references_retained>references_before);
         std::fprintf(stderr,"native AA offscreen targets: original colour/depth identities and automatic viewport restoration preserved\n");
     }
     std::fprintf(stderr,"unjittered spatial fallback: %u ramp pixels, 8 phases, absent/rejected TAA and unavailable SDK; native UI exact\n",fallback_checks);

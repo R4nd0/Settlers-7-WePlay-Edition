@@ -5,6 +5,7 @@
 namespace On12Graphics {
 struct SceneStats {
     UINT resources = 0, ui_width = 0, ui_height = 0;
+    UINT retained_native_resources=0;
     std::uint64_t frames = 0, upscaled = 0, ui_draws = 0, mapped_targets = 0, mapped_textures = 0;
     HRESULT failure = S_OK;
     std::uint64_t temporal_frames=0,temporal_fallbacks=0;HRESULT temporal_result=S_FALSE;

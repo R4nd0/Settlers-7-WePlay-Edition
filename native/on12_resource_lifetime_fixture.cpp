@@ -7,6 +7,31 @@
 #include <algorithm>
 #include <atomic>
 
+namespace On12Graphics {
+// CPU fixture only: never patches or admits a game executable. Synthetic object
+// memory lets Resolve exercise each acceptance guard without running the game.
+struct DoodadLifetimeFixture {
+    DoodadLifetimes value;
+    alignas(16) std::array<unsigned char,0x198> object{};
+    std::array<std::uint64_t,2> sites{{0x12345678,0x87654321}};
+    std::array<float,16> world{};
+    DoodadLifetimeFixture(){
+        value.base_=0x400000;
+        for(size_t n=0;n<sites.size();++n){value.sites_[n].block=reinterpret_cast<unsigned char*>(&sites[n]);value.sites_[n].after=sites[n];}
+        DoodadLifetimes::installed_=&value;
+        const DWORD primary=0x1131d08,secondary=0x1131cfc;
+        std::memcpy(object.data(),&primary,4);std::memcpy(object.data()+4,&secondary,4);object[0x194]=1;
+        world[0]=world[5]=world[10]=world[15]=1;
+        std::memcpy(object.data()+0x128,world.data(),64);
+    }
+    ~DoodadLifetimeFixture(){DoodadLifetimes::installed_=nullptr;}
+    std::uintptr_t Address()const{return reinterpret_cast<std::uintptr_t>(object.data());}
+    std::uint64_t Construct(){return value.registry_.Constructed(Address());}
+    std::uint64_t Resolve()const{return value.Resolve(Address()+0x128,world.data());}
+    void Invalidate(){value.registry_.Invalidate();}
+};
+}
+
 namespace {
 unsigned checks=0;
 bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"resource lifetime check failed at %u\n",line);return value;}
@@ -41,6 +66,22 @@ int main(){
     concurrent.Invalidate();REQUIRE(!concurrent.Healthy()&&concurrent.Find(0x10000)==0);
     DoodadLifetimes exact_game;REQUIRE(!exact_game.Install()&&!exact_game.Healthy()&&exact_game.Constructions()==0&&exact_game.BuildingConstructions()==0);
     std::array<float,16> world{};REQUIRE(exact_game.Resolve(0x10000,world.data())==0);
+    {
+        DoodadLifetimeFixture fixture;
+        REQUIRE(fixture.value.Healthy()&&!fixture.Resolve());
+        const auto token=fixture.Construct();REQUIRE(token&&fixture.Resolve()==token);
+        REQUIRE(!fixture.value.Resolve(fixture.Address()+0x128,nullptr));
+        REQUIRE(!fixture.value.Resolve(0x10127,fixture.world.data())&&!fixture.value.Resolve(0xffff0000,fixture.world.data()));
+        fixture.sites[0]^=1;REQUIRE(!fixture.Resolve());fixture.sites[0]^=1;
+        fixture.sites[1]^=1;REQUIRE(!fixture.Resolve());fixture.sites[1]^=1;
+        fixture.object[0]^=1;REQUIRE(!fixture.Resolve());fixture.object[0]^=1;
+        fixture.object[4]^=1;REQUIRE(!fixture.Resolve());fixture.object[4]^=1;
+        fixture.object[0x194]=0;REQUIRE(!fixture.Resolve());fixture.object[0x194]=1;
+        fixture.world[12]=1;REQUIRE(!fixture.Resolve());fixture.world[12]=0;
+        REQUIRE(!fixture.value.Resolve(fixture.Address()+0x12c,fixture.world.data()));
+        const auto newer=fixture.Construct();REQUIRE(newer>token&&fixture.Resolve()==newer);
+        fixture.Invalidate();REQUIRE(!fixture.Resolve());
+    }
     auto* code=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));REQUIRE(code);
     const auto before=CallBlock(code,reinterpret_cast<void*>(&TargetA)),after=CallBlock(code,reinterpret_cast<void*>(&TargetB));
     std::memcpy(code,&before,8);code[8]=0xc3;DWORD old=0;REQUIRE(VirtualProtect(code,4096,PAGE_EXECUTE_READ,&old)&&FlushInstructionCache(GetCurrentProcess(),code,9));

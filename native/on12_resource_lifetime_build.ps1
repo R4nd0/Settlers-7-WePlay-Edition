@@ -13,7 +13,7 @@ $names=@('on12_resource_lifetime.h','on12_resource_lifetime_fixture.cpp','on12_d
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 Push-Location $output
 try {
-    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_resource_lifetime_fixture.cpp /Fe:on12_resource_lifetime_fixture.exe /link bcrypt.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /DS7_DOODAD_LIFETIME_CPU_FIXTURE on12_resource_lifetime_fixture.cpp /Fe:on12_resource_lifetime_fixture.exe /link bcrypt.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Resource lifetime fixture compile failed.'}
     $result=& .\on12_resource_lifetime_fixture.exe
     if($LASTEXITCODE){throw 'Resource lifetime fixture failed.'}

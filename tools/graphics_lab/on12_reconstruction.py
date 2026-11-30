@@ -158,6 +158,13 @@ class Session:
         try:
             try: state = json.loads(recover._read(self.case / 'on12-spatial-live.private.json', 131072)[0])
             except FileNotFoundError: return
+            except RuntimeError as error:
+                # The renderer atomically replaces this telemetry file. A
+                # concurrent replacement grants no ACK and changes no handles;
+                # observe the next stable snapshot on the next owner poll.
+                if str(error) != 'Recovery input changed during its read.': raise
+                self.report['live_snapshot_retries'] = self.report.get('live_snapshot_retries', 0) + 1
+                return
             generation=state.get('reconstruction_device_generation')
             device_ready=(state.get('initialized') is True and state.get('scene_only') is True and state.get('stopped') is False and state.get('failure')==0
                           and state.get('reconstruction_reconnect_supported') is True and state.get('reconstruction_device_ready') is True

@@ -18,6 +18,7 @@ public:
         // Target identity, dimensions/format, viewport, geometry/projection,
         // then alpha/blend/color/depth states in the order emitted by Json.
         std::array<DWORD,18> state{};
+        std::array<DWORD,4> separate_alpha{};
         // bound, type, width, height, depth, format, usage, pool, levels.
         std::array<std::array<DWORD,10>,16> textures{};
         DWORD target_texture=0;HRESULT target_texture_result=E_NOINTERFACE;
@@ -55,7 +56,7 @@ public:
         if(!Own()||!Active()||!in_frame_)return;++draws_;if(++frame_draws_>32768){++dropped_;return;}
         try{Entry entry;if(!read(entry)||!Key(entry.vertex)||!Key(entry.pixel)){++failures_;return;}
             for(auto& row:rows_)if(row.vertex==entry.vertex&&row.pixel==entry.pixel&&row.state==entry.state&&row.textures==entry.textures
-                &&row.target_texture==entry.target_texture&&row.target_texture_result==entry.target_texture_result){++row.count;row.last_frame=frame_;row.last_draw=draws_;return;}
+                &&row.separate_alpha==entry.separate_alpha&&row.target_texture==entry.target_texture&&row.target_texture_result==entry.target_texture_result){++row.count;row.last_frame=frame_;row.last_draw=draws_;return;}
             if(rows_.size()>=1024){++dropped_;return;}entry.count=1;entry.first_frame=entry.last_frame=frame_;entry.first_draw=entry.last_draw=draws_;rows_.push_back(std::move(entry));
         }catch(...){++failures_;}
     }
@@ -72,6 +73,8 @@ public:
             entry.state={id,desc.Width,desc.Height,static_cast<DWORD>(desc.Format),viewport.Width,viewport.Height,geometry?1u:0u,projection,0,0,0,0,0,0,0,0,viewport.X,viewport.Y};
             const D3DRENDERSTATETYPE states[]{D3DRS_ALPHABLENDENABLE,D3DRS_SRCBLEND,D3DRS_DESTBLEND,D3DRS_BLENDOP,D3DRS_COLORWRITEENABLE,D3DRS_ZWRITEENABLE,D3DRS_ALPHATESTENABLE,D3DRS_ALPHAFUNC};
             for(UINT n=0;n<8;++n)if(FAILED(logical->GetRenderState(states[n],&entry.state[8+n])))return false;
+            const D3DRENDERSTATETYPE alpha_states[]{D3DRS_SEPARATEALPHABLENDENABLE,D3DRS_SRCBLENDALPHA,D3DRS_DESTBLENDALPHA,D3DRS_BLENDOPALPHA};
+            for(UINT n=0;n<4;++n)if(FAILED(logical->GetRenderState(alpha_states[n],&entry.separate_alpha[n])))return false;
             entry.target_texture=TargetTextureIdentity(target.Get(),entry.target_texture_result);
             for(UINT slot=0;slot<entry.textures.size();++slot){auto& info=entry.textures[slot];
             Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> texture;if(FAILED(physical->GetTexture(slot,&texture)))return false;
@@ -100,6 +103,7 @@ public:
         bool comma=false;for(const auto& row:rows_){if(comma)out<<',';comma=true;out<<"{\"vertex\":\""<<row.vertex<<"\",\"pixel\":\""<<row.pixel<<"\",\"count\":"<<row.count
                 <<",\"first_frame\":"<<row.first_frame<<",\"last_frame\":"<<row.last_frame<<",\"first_draw\":"<<row.first_draw<<",\"last_draw\":"<<row.last_draw;
             for(UINT n=0;n<row.state.size();++n)out<<",\""<<names[n]<<"\":"<<row.state[n];
+            out<<",\"separate_alpha\":"<<row.separate_alpha[0]<<",\"src_alpha\":"<<row.separate_alpha[1]<<",\"dst_alpha\":"<<row.separate_alpha[2]<<",\"op_alpha\":"<<row.separate_alpha[3];
             out<<",\"target_texture\":"<<row.target_texture<<",\"target_texture_result\":"<<static_cast<long>(row.target_texture_result);
             for(UINT n=0;n<8;++n)out<<",\""<<legacy[n]<<"\":"<<row.textures[7][legacy_indices[n]];
             out<<",\"textures\":[";for(UINT slot=0;slot<row.textures.size();++slot){if(slot)out<<',';out<<"{\"slot\":"<<slot;
