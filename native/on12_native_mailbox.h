@@ -8,6 +8,8 @@
 namespace On12NativeMotion {struct Work;}
 
 namespace On12NativeMailbox {
+// Bounded pending CPU work; completed frames still drain at the ordered handoff.
+constexpr UINT MaxQueuedMessages=4096;
 enum Status:DWORD {Accepted,Malformed,NoDevice,WrongProducer,WrongOwner,Stale,Full,NoMessage,WrongResource};
 struct Registration {DWORD size=40,version=1;std::uint64_t device12=0,resource12=0,cookie=0;DWORD flags=0,reserved=0;};
 struct Message {DWORD size=64,version=1;std::uint64_t device12=0,resource12=0,cookie=0,sequence=0,frame=0,object=0;DWORD token=0,reserved=0;};

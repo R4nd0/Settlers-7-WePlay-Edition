@@ -309,9 +309,10 @@ int wmain(int argc,wchar_t** argv){
     // More draws than the mailbox capacity, with no intervening readback.
     // Every duplicate pose must reach the native owner before the final marker.
     REQUIRE(auto_draw(2002,3,202,auto_a,auto_a));
+    constexpr UINT burst_draws=On12NativeMailbox::MaxQueuedMessages+512;
     On12Graphics::ShaderPose burst_pose;std::memcpy(burst_pose.floats.data(),auto_a.data(),sizeof(auto_a));
     REQUIRE(SUCCEEDED(device->BeginScene()));
-    for(UINT n=1;n<1536;++n){REQUIRE(SUCCEEDED(native_motion.Current(2002,3,202,burst_pose,12,jx,jy)));
+    for(UINT n=1;n<burst_draws;++n){REQUIRE(SUCCEEDED(native_motion.Current(2002,3,202,burst_pose,12,jx,jy)));
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
         REQUIRE(SUCCEEDED(device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,3,0,1)));
 #else
@@ -320,9 +321,9 @@ int wmain(int argc,wchar_t** argv){
     }
     REQUIRE(SUCCEEDED(device->EndScene()));
     REQUIRE(finish_auto(2002,3,true));
-    REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==2&&automatic_stats.aborted==0&&automatic_stats.previous==1536);
+    REQUIRE(SUCCEEDED(native_motion.History(automatic_stats))&&automatic_stats.committed==2&&automatic_stats.aborted==0&&automatic_stats.previous==burst_draws);
     On12NativeMailbox::Query burst_delivery;REQUIRE(SUCCEEDED(native_motion.Delivery(burst_delivery))&&burst_delivery.queued==burst_delivery.received&&burst_delivery.received==burst_delivery.consumed&&!burst_delivery.dropped);
-    std::fprintf(stderr,"automatic burst: draws=1536 stalls=%llu wait_ms=%llu\n",native_motion.SubmissionStalls(),native_motion.SubmissionWaitMilliseconds());
+    std::fprintf(stderr,"automatic burst: draws=%u stalls=%llu wait_ms=%llu\n",burst_draws,native_motion.SubmissionStalls(),native_motion.SubmissionWaitMilliseconds());
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET
     // Preserve the original colour draw, its alpha test and its blend equation.
     // The additional attachment accumulates coverage with independent MAX.

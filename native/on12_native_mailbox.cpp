@@ -71,10 +71,10 @@ DWORD Enqueue(Message& message,std::shared_ptr<On12NativeMotion::Work> motion,bo
     if(message.size!=sizeof(message)||message.version!=1||!message.sequence||!message.frame||(!message.object&&!no_object)||message.token||message.reserved)return Malformed;
     std::lock_guard<std::mutex> lock(mutex);auto* mailbox=Find(message.device12,message.resource12,message.cookie);if(!mailbox)return WrongResource;
     if(mailbox->producer!=GetCurrentThreadId())return WrongProducer;if(message.sequence<=mailbox->last_queued)return Stale;
-    if(mailbox->messages.size()>=1024)return Full;
+    if(mailbox->messages.size()>=MaxQueuedMessages)return Full;
     // Successful tokens form a consecutive nonzero DWORD cycle. Receipt only
-    // removes the FIFO head, and at most 1024 tokens can be queued, so the next
-    // token cannot collide even across wrap. Commit it only after allocation
+    // removes the FIFO head. The capacity is below the nonzero DWORD cycle,
+    // so the next token cannot collide even across wrap. Commit it only after allocation
     // succeeds: failed submissions must not introduce gaps in that invariant.
     DWORD next=mailbox->next_token+1;if(!next)next=1;
     Message accepted=message;accepted.token=next;if(motion)motion->packet.marker=accepted;

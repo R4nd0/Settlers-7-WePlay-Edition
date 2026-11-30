@@ -278,21 +278,21 @@ int main(){
     REQUIRE(Register(registration)==Stale);registration.cookie+=1;
     REQUIRE(Register(registration)==Accepted);Registration other=registration;other.cookie+=1;REQUIRE(Register(other)==WrongResource);
     REQUIRE(FixtureSeedToken(registration,UINT32_MAX-2));
-    std::vector<Message> wrapped(1024);bool allocation_failed=false;
+    std::vector<Message> wrapped(MaxQueuedMessages);bool allocation_failed=false;
     Message retry;retry.device12=registration.device12;retry.resource12=registration.resource12;retry.cookie=registration.cookie;
     retry.sequence=1;retry.frame=9000;retry.object=55;FixtureFailNextEnqueue();
     try{Queue(retry);}catch(const std::bad_alloc&){allocation_failed=true;}
     REQUIRE(allocation_failed&&!retry.token);
     for(UINT n=0;n<wrapped.size();++n){wrapped[n]=retry;wrapped[n].sequence=n+1;REQUIRE(Queue(wrapped[n])==Accepted&&wrapped[n].token);}
-    REQUIRE(wrapped[0].token==UINT32_MAX-1&&wrapped[1].token==UINT32_MAX&&wrapped[2].token==1&&wrapped.back().token==1022);
-    auto overflow=retry;overflow.sequence=1025;REQUIRE(Queue(overflow)==Full&&!overflow.token);
+    REQUIRE(wrapped[0].token==UINT32_MAX-1&&wrapped[1].token==UINT32_MAX&&wrapped[2].token==1&&wrapped.back().token==MaxQueuedMessages-2);
+    auto overflow=retry;overflow.sequence=MaxQueuedMessages+1;REQUIRE(Queue(overflow)==Full&&!overflow.token);
     device.ObserveDrawOwner();
     REQUIRE(!device.Receive(reinterpret_cast<void*>(registration.resource12),wrapped[1].token));
     for(const auto& item:wrapped)REQUIRE(device.Receive(reinterpret_cast<void*>(item.resource12),item.token)&&device.ConsumeDraw()==Accepted);
-    REQUIRE(Queue(overflow)==Accepted&&overflow.token==1023);
+    REQUIRE(Queue(overflow)==Accepted&&overflow.token==MaxQueuedMessages-1);
     REQUIRE(device.Receive(reinterpret_cast<void*>(overflow.resource12),overflow.token)&&device.ConsumeDraw()==Accepted);
     query={};query.device12=registration.device12;query.resource12=registration.resource12;query.cookie=registration.cookie;
-    REQUIRE(Snapshot(query)&&query.queued==1025&&query.consumed==1025&&!query.dropped);
+    REQUIRE(Snapshot(query)&&query.queued==MaxQueuedMessages+1&&query.consumed==MaxQueuedMessages+1&&!query.dropped);
     disable=registration;disable.flags=1;REQUIRE(Register(disable)==Accepted);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"ordered_metadata\":true,\"draw_owner_required\":true,\"foreign_producer_rejected\":true,\"rendering_enabled\":false}\n",checks);
 }
