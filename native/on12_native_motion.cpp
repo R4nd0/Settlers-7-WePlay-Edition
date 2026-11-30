@@ -224,6 +224,7 @@ HRESULT Renderer::End(Device& device)noexcept {
     auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!state.active)return state.poisoned?E_FAIL:S_OK;
     if(state.owner!=GetCurrentThreadId()){state.poisoned=true;return RPC_E_WRONG_THREAD;}
     HRESULT hr=E_FAIL;
+    Elapsed elapsed(state.history_stats.restore_ticks);
     try {
         auto& pipeline=device.GetPipelineState();auto& ps=pipeline.GetPixelStage();
         pipeline.GetVertexStage().SetVertexShader(state.old_vertex);ps.SetPixelShader(state.old_pixel);ps.SetRenderTarget(state.target,state.old_target);
@@ -231,7 +232,10 @@ HRESULT Renderer::End(Device& device)noexcept {
         if(state.restore_pose){hr=ps.SetSRV(device,state.old_texture,state.sampler);ps.MotionSampler(state.sampler,state.old_sampler);ps.SetSRGBTexture(state.sampler,state.old_srgb);
             if(state.alpha_bound){const auto alpha_hr=ps.SetSRV(device,state.old_alpha_texture,15);if(SUCCEEDED(hr))hr=alpha_hr;ps.MotionSampler(15,state.old_alpha_sampler);ps.SetSRGBTexture(15,state.old_alpha_srgb);}
             WritePose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs);WritePose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps);}
-        if(SUCCEEDED(hr)){Elapsed elapsed(state.history_stats.restore_ticks);hr=device.ResolveDeferredState(state.vertex_offset,state.index_offset);}
+        // Setters restore the complete original logical state and mark its
+        // deferred bindings dirty. DrawProlog resolves those bindings before
+        // every subsequent original draw. Resolving here would upload/bind the
+        // same state once more even when the next DDI changes it immediately.
     }catch(const _com_error& error){hr=error.Error();}catch(...){hr=E_OUTOFMEMORY;}
         if(SUCCEEDED(hr)){state.active=false;state.alpha_bound=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
     else {state.poisoned=true;Report(state.work->packet.marker,hr,false,false);}

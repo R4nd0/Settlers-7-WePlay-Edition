@@ -243,9 +243,11 @@ extern "C" DWORD WINAPI WePlayOn12MotionQuery(void* opaque){
     try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?1u:0u;}catch(...){return 0;}
 }
 extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void* opaque){
-    WaterOn12Identity::Guard guard;On12NativeMotion::Automatic value;SIZE_T bytes=0;DWORD header[2]{};
-    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=1
-        ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return On12NativeMailbox::Malformed;
+    WaterOn12Identity::Guard guard;On12NativeMotion::Automatic value;SIZE_T bytes=0;
+    // This ABI has one fixed extent. Read its bounded snapshot once, then
+    // validate that same snapshot instead of reading its header separately.
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value)
+        ||value.size!=sizeof(value)||value.version!=1)return On12NativeMailbox::Malformed;
     try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
         return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
     }catch(...){return On12NativeMailbox::Full;}
@@ -258,9 +260,9 @@ extern "C" DWORD WINAPI WePlayOn12MotionHistory(void* opaque){
     try{if(!On12NativeMotion::Snapshot(value))return 0;return WriteProcessMemory(GetCurrentProcess(),opaque,&value,header[0],&bytes)&&bytes==header[0]?1u:0u;}catch(...){return 0;}
 }
 extern "C" DWORD WINAPI WePlayOn12MotionReactive(void* opaque){
-    WaterOn12Identity::Guard guard;On12NativeMotion::Reactive value;SIZE_T bytes=0;DWORD header[2]{};
-    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,header,sizeof(header),&bytes)||bytes!=sizeof(header)||header[0]!=sizeof(value)||header[1]!=1
-        ||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value))return On12NativeMailbox::Malformed;
+    WaterOn12Identity::Guard guard;On12NativeMotion::Reactive value;SIZE_T bytes=0;
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value)
+        ||value.size!=sizeof(value)||value.version!=1)return On12NativeMailbox::Malformed;
     try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
         return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
     }catch(...){return On12NativeMailbox::Full;}

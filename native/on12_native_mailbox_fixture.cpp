@@ -11,11 +11,30 @@
 namespace On12NativeMailbox {DWORD Enqueue(Message&,std::shared_ptr<On12NativeMotion::Work>,bool);bool FixtureSeedToken(const Registration&,DWORD);void FixtureFailNextEnqueue();}
 extern "C" DWORD WINAPI WePlayOn12MotionHistory(void*);
 extern "C" DWORD WINAPI WePlayOn12MailboxGeometry(void*);
+extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void*);
+extern "C" DWORD WINAPI WePlayOn12MotionReactive(void*);
 namespace {
 unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"native mailbox check failed at %u\n",line);return value;}
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
 }
 int main(){
+    // Fixed-size entry points must reject unreadable/truncated snapshots and
+    // malformed ABI headers without touching caller memory or queueing work.
+    for(const auto call:{&WePlayOn12MotionAutomatic,&WePlayOn12MotionReactive}){
+        REQUIRE(call(nullptr)==On12NativeMailbox::Malformed);
+        REQUIRE(call(reinterpret_cast<void*>(1))==On12NativeMailbox::Malformed);
+        SYSTEM_INFO info{};GetSystemInfo(&info);
+        auto* guarded=static_cast<unsigned char*>(VirtualAlloc(nullptr,info.dwPageSize*3,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));REQUIRE(guarded);
+        DWORD before=0;REQUIRE(VirtualProtect(guarded+info.dwPageSize*2,info.dwPageSize,PAGE_NOACCESS,&before));
+        const DWORD header[]{call==&WePlayOn12MotionAutomatic?sizeof(On12NativeMotion::Automatic):sizeof(On12NativeMotion::Reactive),1};
+        auto* truncated=guarded+info.dwPageSize*2-sizeof(header);std::memcpy(truncated,header,sizeof(header));
+        REQUIRE(call(truncated)==On12NativeMailbox::Malformed);
+        On12NativeMotion::Automatic automatic;On12NativeMotion::Reactive reactive;
+        const size_t size=header[0];std::memcpy(guarded,call==&WePlayOn12MotionAutomatic?static_cast<void*>(&automatic):static_cast<void*>(&reactive),size);
+        reinterpret_cast<DWORD*>(guarded)[1]=2;REQUIRE(call(guarded)==On12NativeMailbox::Malformed);
+        reinterpret_cast<DWORD*>(guarded)[1]=1;reinterpret_cast<DWORD*>(guarded)[0]=UINT32_MAX;REQUIRE(call(guarded)==On12NativeMailbox::Malformed);
+        REQUIRE(VirtualFree(guarded,0,MEM_RELEASE));
+    }
     On12Graphics::AlphaHistoryState images;auto image=images.Observe(1,1,10,5);REQUIRE(image.copy&&!image.previous);
     REQUIRE(images.CopyRecorded(1,1,10,5));const auto first_slot=image.current_slot;
     image=images.Observe(1,1,10,5);REQUIRE(!image.copy&&!image.previous);
