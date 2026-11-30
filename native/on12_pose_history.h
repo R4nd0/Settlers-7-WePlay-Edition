@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
+#if defined(_M_IX86) || defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace On12Graphics {
 struct ShaderPose {
@@ -14,8 +17,26 @@ struct ShaderPose {
     std::array<std::int32_t,16> booleans{};
 };
 using PackedShaderPose=std::array<float,288*4>;
+inline std::uint32_t PoseFloatBits(const float& value)noexcept {std::uint32_t bits;std::memcpy(&bits,&value,sizeof(bits));return bits;}
+inline bool FinitePoseFloats(const float* values,size_t count)noexcept {
+    size_t n=0;
+#if defined(_M_IX86) || defined(_M_X64) || defined(__SSE2__)
+    const auto exponent=_mm_set1_epi32(0x7f800000);
+    for(;n+4<=count;n+=4){__m128i bits;std::memcpy(&bits,values+n,sizeof(bits));
+        if(_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_and_si128(bits,exponent),exponent)))return false;}
+#endif
+    for(;n<count;++n)if((PoseFloatBits(values[n])&0x7f800000u)==0x7f800000u)return false;
+    return true;
+}
+inline bool PackedPoseInteger(const float& value)noexcept {
+    // Exact integer representability, without a scalar CRT truncation call or
+    // dependence on the caller's denormal/rounding mode. Both zero signs pass.
+    const auto bits=PoseFloatBits(value)&0x7fffffffu;if(!bits)return true;
+    if(bits>0x4b800000u)return false;const int exponent=static_cast<int>(bits>>23)-127;
+    return exponent>=0&&(exponent>=23||!(bits&((1u<<(23-exponent))-1u)));
+}
 inline bool PackShaderPose(const ShaderPose& input,PackedShaderPose& output)noexcept {
-    for(const auto value:input.floats)if(!std::isfinite(value))return false;
+    if(!FinitePoseFloats(input.floats.data(),input.floats.size()))return false;
     for(const auto value:input.integers)if(value < -16777216||value > 16777216)return false;
     std::memcpy(output.data(),input.floats.data(),sizeof(input.floats));
     for(size_t n=0;n<input.integers.size();++n)output[1024+n]=static_cast<float>(input.integers[n]);

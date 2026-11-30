@@ -80,9 +80,11 @@ inline bool Valid(const Packet& packet)noexcept {
         ||!std::isfinite(packet.jitter_x)||!std::isfinite(packet.jitter_y)||std::fabs(packet.jitter_x)>.5f||std::fabs(packet.jitter_y)>.5f
         ||!std::isfinite(packet.confidence)||packet.confidence<0||packet.confidence>1)return false;
     if(!packet.flags){auto geometry=packet.expected;On12NativeMailbox::QualifyBuffers(geometry);if(geometry.unsupported)return false;}
-    for(const auto value:packet.previous)if(!std::isfinite(value))return false;
-    for(size_t n=1024;n<1088;++n)if(packet.previous[n]<-16777216||packet.previous[n]>16777216||std::trunc(packet.previous[n])!=packet.previous[n])return false;
-    for(size_t n=1088;n<1152;n+=4)if((packet.previous[n]!=0&&packet.previous[n]!=1)||packet.previous[n+1]!=0||packet.previous[n+2]!=0||packet.previous[n+3]!=0)return false;
+    if(!On12Graphics::FinitePoseFloats(packet.previous.data(),packet.previous.size()))return false;
+    for(size_t n=1024;n<1088;++n)if(!On12Graphics::PackedPoseInteger(packet.previous[n]))return false;
+    for(size_t n=1088;n<1152;n+=4){const auto first=On12Graphics::PoseFloatBits(packet.previous[n]);
+        if(((first&0x7fffffffu)!=0&&first!=0x3f800000u)||(On12Graphics::PoseFloatBits(packet.previous[n+1])&0x7fffffffu)
+            ||(On12Graphics::PoseFloatBits(packet.previous[n+2])&0x7fffffffu)||(On12Graphics::PoseFloatBits(packet.previous[n+3])&0x7fffffffu))return false;}
     return true;
 }
 template<size_t Bytes> inline bool Expand(const LegacyPacketBytes<Bytes>& legacy,Packet& current)noexcept {

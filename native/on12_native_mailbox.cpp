@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <limits>
+#include <new>
 
 namespace On12NativeMailbox {
 namespace {
@@ -25,6 +26,14 @@ Mailbox* Find(std::uint64_t device,std::uint64_t resource,std::uint64_t cookie){
     for(auto& mailbox:mailboxes)if(mailbox.registration.device12==device&&mailbox.registration.resource12==resource&&mailbox.registration.cookie==cookie)return &mailbox;return nullptr;
 }
 }
+#ifdef S7_NATIVE_MAILBOX_CPU_FIXTURE
+namespace {bool fail_next_enqueue=false;}
+bool FixtureSeedToken(const Registration& input,DWORD token){
+    std::lock_guard<std::mutex> lock(mutex);auto* mailbox=Find(input.device12,input.resource12,input.cookie);
+    if(!mailbox||mailbox->stats.queued||!mailbox->messages.empty())return false;mailbox->next_token=token;return true;
+}
+void FixtureFailNextEnqueue(){std::lock_guard<std::mutex> lock(mutex);fail_next_enqueue=true;}
+#endif
 std::uint64_t NextLayoutIdentity()noexcept {
     auto value=layout_sequence.load(std::memory_order_relaxed);
     while(value!=(std::numeric_limits<std::uint64_t>::max)())if(layout_sequence.compare_exchange_weak(value,value+1,std::memory_order_relaxed))return value+1;
@@ -63,9 +72,16 @@ DWORD Enqueue(Message& message,std::shared_ptr<On12NativeMotion::Work> motion,bo
     std::lock_guard<std::mutex> lock(mutex);auto* mailbox=Find(message.device12,message.resource12,message.cookie);if(!mailbox)return WrongResource;
     if(mailbox->producer!=GetCurrentThreadId())return WrongProducer;if(message.sequence<=mailbox->last_queued)return Stale;
     if(mailbox->messages.size()>=1024)return Full;
-    do{++mailbox->next_token;}while(!mailbox->next_token||std::any_of(mailbox->messages.begin(),mailbox->messages.end(),[&](const Queued& queued){return queued.message.token==mailbox->next_token;}));
-    Message accepted=message;accepted.token=mailbox->next_token;if(motion)motion->packet.marker=accepted;
-    mailbox->messages.push_back({accepted,std::move(motion)});mailbox->last_queued=message.sequence;++mailbox->stats.queued;
+    // Successful tokens form a consecutive nonzero DWORD cycle. Receipt only
+    // removes the FIFO head, and at most 1024 tokens can be queued, so the next
+    // token cannot collide even across wrap. Commit it only after allocation
+    // succeeds: failed submissions must not introduce gaps in that invariant.
+    DWORD next=mailbox->next_token+1;if(!next)next=1;
+    Message accepted=message;accepted.token=next;if(motion)motion->packet.marker=accepted;
+#ifdef S7_NATIVE_MAILBOX_CPU_FIXTURE
+    if(fail_next_enqueue){fail_next_enqueue=false;throw std::bad_alloc();}
+#endif
+    mailbox->messages.push_back({accepted,std::move(motion)});mailbox->next_token=next;mailbox->last_queued=message.sequence;++mailbox->stats.queued;
     message.token=accepted.token;return Accepted;
 }
 DWORD Queue(Message& message){return Enqueue(message,nullptr);}

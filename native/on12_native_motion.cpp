@@ -132,19 +132,20 @@ struct Renderer::Impl {
         // Command ordering and resource lifetime remain unchanged.
         if(previous&&uploaded_pose_valid&&!std::memcmp(uploaded_pose.data(),pose.data(),sizeof(pose))){++history_stats.pose_upload_reuses;return S_OK;}
         uploaded_pose_valid=false;Elapsed elapsed(history_stats.pose_upload_ticks);
-        if(!previous){auto resource=std::make_unique<Resource>(nullptr,&device);D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.Dynamic=1;flags.WriteOnly=1;
+        if(!previous){auto resource=std::make_unique<Resource>(nullptr,&device);D3DDDI_RESOURCEFLAGS flags{};flags.Texture=1;flags.NotLockable=1;
             const auto hr=resource->Init(288,1,D3DFMT_A32B32G32R32F,flags);if(FAILED(hr))return hr;
-            // Creation flags determine GetMapTypeFlag's result. The lock's
-            // WriteOnly flag alone is ignored by On12; CPU-readable textures
-            // demote DISCARD to READWRITE and trigger a GPU readback per draw.
             const auto access=resource->GetUnderlyingResource()->AppDesc()->CPUAccessFlags();
-            if((access&D3D12TranslationLayer::RESOURCE_CPU_ACCESS_READ)||!(access&D3D12TranslationLayer::RESOURCE_CPU_ACCESS_WRITE))return E_UNEXPECTED;
+            if(access)return E_UNEXPECTED;
             previous=std::move(resource);}
-        D3DDDI_LOCKFLAGS flags{};flags.Discard=1;flags.WriteOnly=1;D3DDDIARG_LOCK argument{};LockRange range(argument);
-        void* data=nullptr;UINT pitch=0,slice=0;const auto hr=previous->Lock(device,0,flags,range,false,data,pitch,slice);if(FAILED(hr))return hr;
-        const bool valid=data&&pitch>=sizeof(pose);if(valid)std::memcpy(data,pose.data(),sizeof(pose));
-        previous->Unlock(device,0,D3DDDI_UNLOCKFLAGS{},false);
-        if(valid){uploaded_pose=pose;uploaded_pose_valid=true;++history_stats.pose_uploads;}return valid?S_OK:E_FAIL;
+        // Copy through the translation layer's fence-retained upload allocator.
+        // Each update owns its source bytes until GPU consumption, while the
+        // sampled texture keeps its identity instead of being renamed per draw.
+        // This is internal data and must not inherit the game's predication.
+        auto* resource=previous->GetUnderlyingResource();
+        const D3D11_SUBRESOURCE_DATA data{pose.data(),static_cast<UINT>(sizeof(pose)),static_cast<UINT>(sizeof(pose))};
+        device.GetContext().UpdateSubresources(resource,resource->GetFullSubresourceSubset(),&data,nullptr,
+            D3D12TranslationLayer::ImmediateContext::UpdateSubresourcesFlags::ScenarioImmediateContextInternalOp);
+        uploaded_pose=pose;uploaded_pose_valid=true;++history_stats.pose_uploads;return S_OK;
     }
     Pair* Resolve(Device& device,const On12Graphics::MotionShaderAsset& asset,const std::string& assets_key,VertexShader* original_vertex,PixelShader* original_pixel){
         for(auto& pair:pairs)if(pair.assets_key==assets_key&&pair.vertex_key==asset.vertex_key&&pair.pixel_key==asset.pixel_key)return &pair;
@@ -363,7 +364,10 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         else if(previous.status==On12Graphics::PoseStatus::Previous||previous.status==On12Graphics::PoseStatus::Duplicate){if(previous.previous)++state.history_stats.previous;else ++state.history_stats.first;}
         else {++state.history_stats.unsupported;state.Unsupported(unsupported_reasons,marker,geometry,previous.status,vertex_key,pixel_key,vertex_inputs.samplers,pixel_inputs.samplers);
             if(previous.status==On12Graphics::PoseStatus::Conflict){++state.history_stats.conflicts;state.frame_valid=false;}}
-        auto generated=std::make_shared<Work>();generated->assets=work->assets;generated->output=work->output;
+        // ConsumeDraw has removed this work item from the mailbox. The render
+        // worker owns it until End, so reuse its packet rather than allocating
+        // and clearing another 5 KiB packet for every depth draw.
+        auto generated=std::move(work);
         if(pair->alpha_history){generated->alpha_previous=alpha_image.image;bool stable_uv=false;
             if(previous.previous){auto before=*previous.previous,now=packed;
                 // The opted-in billboard's main VP affects position/depth only;

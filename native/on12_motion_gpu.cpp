@@ -264,7 +264,29 @@ int wmain(int argc,wchar_t** argv){
             std::fprintf(stderr,"auto reference pixel=%zu channel=%u actual=%.9f expected=%.9f\n",n,c,automatic_pixels[n][c],expected[n][c]);return false;}}return coverage>200;
     };
     const auto auto_a=pose_bank(-.1f,-.04f,.2f),auto_b=pose_bank(.02f,.01f,.4f),auto_c=pose_bank(.17f,.06f,.8f),auto_d=pose_bank(.21f,.08f,1.1f);
+    const V4 saved_raster{.125f,.25f,.375f,.5f},saved_confidence{.625f,.75f,.875f,1};
+    REQUIRE(SUCCEEDED(device->SetPixelShaderConstantF(motion_layout[1],saved_raster.data(),1))
+        &&SUCCEEDED(device->SetPixelShaderConstantF(motion_layout[2],saved_confidence.data(),1)));
     REQUIRE(auto_draw(1001,1,101,auto_a,auto_a)&&finish_auto(1001,1,true)&&zero_auto());
+    // Querying D3D9's logical constants cannot detect a leak in the native DDI
+    // banks. A subsequent GPU draw must see the exact saved scratch registers.
+    const char probe_vertex_source[]="float4 Main(float4 p:POSITION0):POSITION0{return p;}";
+    char probe_pixel_source[256]{};std::snprintf(probe_pixel_source,sizeof(probe_pixel_source),
+        "float4 A:register(c%u);float4 B:register(c%u);float4 Main(float2 p:VPOS):COLOR0{return p.x<32?A:B;}",motion_layout[1],motion_layout[2]);
+    ComPtr<ID3DBlob> probe_vertex_code,probe_pixel_code,probe_errors;
+    REQUIRE(SUCCEEDED(D3DCompile(probe_vertex_source,sizeof(probe_vertex_source)-1,nullptr,nullptr,nullptr,"Main","vs_3_0",D3DCOMPILE_ENABLE_STRICTNESS,0,&probe_vertex_code,&probe_errors)));
+    probe_errors.Reset();REQUIRE(SUCCEEDED(D3DCompile(probe_pixel_source,std::strlen(probe_pixel_source),nullptr,nullptr,nullptr,"Main","ps_3_0",D3DCOMPILE_ENABLE_STRICTNESS,0,&probe_pixel_code,&probe_errors)));
+    ComPtr<IDirect3DVertexShader9> probe_vertex;ComPtr<IDirect3DPixelShader9> probe_pixel;
+    REQUIRE(SUCCEEDED(device->CreateVertexShader(static_cast<const DWORD*>(probe_vertex_code->GetBufferPointer()),&probe_vertex))
+        &&SUCCEEDED(device->CreatePixelShader(static_cast<const DWORD*>(probe_pixel_code->GetBufferPointer()),&probe_pixel)));
+    const Vertex quad[]{{-1,1,0,1,0},{1,1,0,1,0},{-1,-1,0,1,0},{1,-1,0,1,0}};
+    REQUIRE(SUCCEEDED(device->SetRenderTarget(0,positions.Get()))&&SUCCEEDED(device->SetVertexShader(probe_vertex.Get()))
+        &&SUCCEEDED(device->SetPixelShader(probe_pixel.Get()))&&SUCCEEDED(device->BeginScene())
+        &&SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(Vertex)))&&SUCCEEDED(device->EndScene()));
+    std::vector<V4> restored_constants;REQUIRE(Read(device.Get(),positions.Get(),D3DFMT_A32B32G32R32F,restored_constants));
+    for(UINT y=0;y<64;++y)for(UINT x=0;x<64;++x)REQUIRE(restored_constants[y*64+x]==(x<32?saved_raster:saved_confidence));
+    REQUIRE(SUCCEEDED(device->SetStreamSource(0,native_vertices.Get(),0,sizeof(Vertex))));
+    std::fprintf(stderr,"native scratch constants: 4096 GPU pixels match exact pre-replay values\n");
     REQUIRE(auto_draw(1002,1,202,auto_b,auto_b)&&finish_auto(1002,1,true)&&zero_auto());
     REQUIRE(auto_draw(1003,1,202,auto_c,auto_c)&&finish_auto(1003,1,true)&&reference_auto(auto_b));
     REQUIRE(SUCCEEDED(native_vertices->Lock(0,sizeof(triangles),&native_vertex_data,0)));std::memcpy(native_vertex_data,triangles,sizeof(triangles));REQUIRE(SUCCEEDED(native_vertices->Unlock()));

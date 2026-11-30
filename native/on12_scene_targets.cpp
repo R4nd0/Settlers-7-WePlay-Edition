@@ -62,6 +62,7 @@ struct SceneTargets::Impl {
     HRESULT GetSC(RECT* r){return Fn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,RECT*)>(76)(wrapped.Get(),r);}
     Target* FindHigh(IDirect3DSurface9* s)const{for(const auto& t:targets)if(t->high.Get()==s)return t.get();return nullptr;}
     Target* FindLow(IDirect3DSurface9* s)const{for(const auto& t:targets)if(t->low.Get()==s)return t.get();return nullptr;}
+    bool NativeExtent()const{return sw==nw&&sh==nh;}
     bool Extent(const D3DSURFACE_DESC& d,UINT& w,UINT& h)const{
         if(d.Pool!=D3DPOOL_DEFAULT||d.MultiSampleType!=D3DMULTISAMPLE_NONE)return false;
         for(UINT shift=0;shift<5;++shift)if(d.Width==(nw>>shift)&&d.Height==(nh>>shift)){
@@ -71,6 +72,9 @@ struct SceneTargets::Impl {
     HRESULT Fail(HRESULT hr){if(SUCCEEDED(stats.failure))stats.failure=hr;unsafe=true;return hr;}
     Target* Map(IDirect3DSurface9* s){
         if(!s)return nullptr;if(auto* existing=FindHigh(s))return existing;
+        // Native AA only redirects the final scene away from its UI. Existing
+        // offscreen colour/depth targets already have the requested dimensions.
+        if(NativeExtent()&&!Same(s,main.Get()))return nullptr;
         D3DSURFACE_DESC d{};UINT w=0,h=0;
         if(FAILED(s->GetDesc(&d))||!Extent(d,w,h)||!(d.Usage&(D3DUSAGE_RENDERTARGET|D3DUSAGE_DEPTHSTENCIL)))return nullptr;
         if(targets.size()>=64){Fail(E_OUTOFMEMORY);return nullptr;}
@@ -184,15 +188,19 @@ HRESULT SceneTargets::ResizeAfterReset(UINT sw,UINT sh,UINT nw,UINT nh){
 }
 HRESULT SceneTargets::GetTarget(DWORD i,IDirect3DSurface9** s){auto& p=*impl_;HRESULT hr=p.GetRT(i,s);if(SUCCEEDED(hr)&&s&&*s)if(auto* t=p.FindLow(*s)){(*s)->Release();*s=t->high.Get();(*s)->AddRef();}return hr;}
 HRESULT SceneTargets::GetDepth(IDirect3DSurface9** s){auto& p=*impl_;HRESULT hr=p.GetDS(s);if(SUCCEEDED(hr)&&s&&*s)if(auto* t=p.FindLow(*s)){(*s)->Release();*s=t->high.Get();(*s)->AddRef();}return hr;}
-HRESULT SceneTargets::SetTarget(DWORD i,IDirect3DSurface9* s){auto& p=*impl_;if(!p.active||p.suspended)return p.SetRT(i,s);Impl::Bindings before;HRESULT hr=p.Read(before);if(FAILED(hr))return p.Fail(hr);
+HRESULT SceneTargets::SetTarget(DWORD i,IDirect3DSurface9* s){auto& p=*impl_;if(!p.active||p.suspended)return p.SetRT(i,s);
+    if(p.NativeExtent()){if(auto* logical=p.FindLow(s))s=logical->high.Get();auto* mapped=!p.ui?p.Map(s):nullptr;if(p.unsafe)return p.stats.failure;
+        const auto hr=p.SetRT(i,mapped?mapped->low.Get():s);if(SUCCEEDED(hr)&&i==0){D3DVIEWPORT9 viewport{};const auto read=p.GetVP(&viewport);if(FAILED(read))return p.Fail(read);p.physical_viewport=viewport;}
+        ++p.stats.mapped_targets;return hr;}
+    Impl::Bindings before;HRESULT hr=p.Read(before);if(FAILED(hr))return p.Fail(hr);
     hr=p.Bind(before,false);if(FAILED(hr))return hr;const HRESULT original=p.SetRT(i,s);Impl::Bindings after;hr=p.Read(after);if(SUCCEEDED(hr))hr=p.Bind(after,!p.ui);if(FAILED(hr))return hr;++p.stats.mapped_targets;return original;}
-HRESULT SceneTargets::SetDepth(IDirect3DSurface9* s){auto& p=*impl_;if(!p.active||p.suspended)return p.SetDS(s);Impl::Bindings before;HRESULT hr=p.Read(before);if(FAILED(hr))return p.Fail(hr);
+HRESULT SceneTargets::SetDepth(IDirect3DSurface9* s){auto& p=*impl_;if(!p.active||p.suspended||p.NativeExtent())return p.SetDS(s);Impl::Bindings before;HRESULT hr=p.Read(before);if(FAILED(hr))return p.Fail(hr);
     hr=p.Bind(before,false);if(FAILED(hr))return hr;const HRESULT original=p.SetDS(s);Impl::Bindings after;hr=p.Read(after);if(SUCCEEDED(hr))hr=p.Bind(after,!p.ui);return FAILED(hr)?hr:original;}
-HRESULT SceneTargets::SetViewport(const D3DVIEWPORT9* v){auto& p=*impl_;if(!v||!p.active||p.ui||p.suspended)return p.SetVP(v);auto adjusted=*v;ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;
+HRESULT SceneTargets::SetViewport(const D3DVIEWPORT9* v){auto& p=*impl_;if(!v||!p.active||p.ui||p.suspended||p.NativeExtent())return p.SetVP(v);auto adjusted=*v;ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;
     if(auto* t=p.FindLow(rt.Get())){adjusted.X=static_cast<DWORD>(static_cast<UINT64>(v->X)*t->width/t->desc.Width);adjusted.Y=static_cast<DWORD>(static_cast<UINT64>(v->Y)*t->height/t->desc.Height);adjusted.Width=static_cast<DWORD>(static_cast<UINT64>(v->Width)*t->width/t->desc.Width);adjusted.Height=static_cast<DWORD>(static_cast<UINT64>(v->Height)*t->height/t->desc.Height);}return p.SetVP(&adjusted);}
-HRESULT SceneTargets::GetViewport(D3DVIEWPORT9* v){auto& p=*impl_;if(!v)return p.GetVP(v);Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))*v=b.viewport;return hr;}
-HRESULT SceneTargets::SetScissor(const RECT* r){auto& p=*impl_;if(!r||!p.active||p.ui||p.suspended)return p.SetSC(r);ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;auto scaled=*r;if(auto* t=p.FindLow(rt.Get()))scaled=p.Rectangle(*r,*t);return p.SetSC(&scaled);}
-HRESULT SceneTargets::GetScissor(RECT* r){auto& p=*impl_;if(!r)return p.GetSC(r);Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))*r=b.scissor;return hr;}
+HRESULT SceneTargets::GetViewport(D3DVIEWPORT9* v){auto& p=*impl_;if(!v||p.NativeExtent())return p.GetVP(v);Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))*v=b.viewport;return hr;}
+HRESULT SceneTargets::SetScissor(const RECT* r){auto& p=*impl_;if(!r||!p.active||p.ui||p.suspended||p.NativeExtent())return p.SetSC(r);ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;auto scaled=*r;if(auto* t=p.FindLow(rt.Get()))scaled=p.Rectangle(*r,*t);return p.SetSC(&scaled);}
+HRESULT SceneTargets::GetScissor(RECT* r){auto& p=*impl_;if(!r||p.NativeExtent())return p.GetSC(r);Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))*r=b.scissor;return hr;}
 HRESULT SceneTargets::SetTexture(DWORD i,IDirect3DBaseTexture9* t){auto& p=*impl_;if(p.active&&!p.suspended)for(const auto& row:p.targets)if(row->high_texture.Get()==t){++p.stats.mapped_textures;return p.SetTX(i,row->low_texture.Get());}return p.SetTX(i,t);}
 HRESULT SceneTargets::GetTexture(DWORD i,IDirect3DBaseTexture9** t){auto& p=*impl_;HRESULT hr=p.GetTX(i,t);if(SUCCEEDED(hr)&&t&&*t)for(const auto& row:p.targets)if(row->low_texture.Get()==*t){(*t)->Release();*t=row->high_texture.Get();(*t)->AddRef();break;}return hr;}
 HRESULT SceneTargets::Stretch(IDirect3DSurface9* s,const RECT* sr,IDirect3DSurface9* d,const RECT* dr,D3DTEXTUREFILTERTYPE f){auto& p=*impl_;auto* a=p.active?p.FindHigh(s):nullptr;auto* b=p.active&&!p.ui?p.Map(d):nullptr;RECT x{},y{};
@@ -201,7 +209,7 @@ HRESULT SceneTargets::Stretch(IDirect3DSurface9* s,const RECT* sr,IDirect3DSurfa
 HRESULT SceneTargets::Fill(IDirect3DSurface9* s,const RECT* r,D3DCOLOR c){auto& p=*impl_;auto* t=p.active&&!p.ui?p.Map(s):nullptr;RECT x{};if(t&&r)x=p.Rectangle(*r,*t);
     return p.Fn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,D3DCOLOR)>(35)(p.wrapped.Get(),t?t->low.Get():s,t&&r?&x:r,c);}
 HRESULT SceneTargets::Clear(DWORD count,const D3DRECT* rectangles,DWORD flags,D3DCOLOR color,float z,DWORD stencil){auto& p=*impl_;std::array<D3DRECT,64> scaled{};const D3DRECT* selected=rectangles;
-    if(p.active&&!p.ui&&rectangles&&count){if(count>scaled.size())return D3DERR_INVALIDCALL;ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;
+    if(p.active&&!p.ui&&!p.NativeExtent()&&rectangles&&count){if(count>scaled.size())return D3DERR_INVALIDCALL;ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;
         if(auto* t=p.FindLow(rt.Get())){for(DWORD i=0;i<count;++i){RECT r{rectangles[i].x1,rectangles[i].y1,rectangles[i].x2,rectangles[i].y2};r=p.Rectangle(r,*t);scaled[i]={r.left,r.top,r.right,r.bottom};}selected=scaled.data();}}
     return p.Fn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,const D3DRECT*,DWORD,D3DCOLOR,float,DWORD)>(43)(p.wrapped.Get(),count,selected,flags,color,z,stencil);}
 }

@@ -1195,6 +1195,9 @@ HRESULT Attach(IDirect3DDevice9* device) {
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8417ad5b57473e3510aebc3fe74e5381d8debbf9c2b4713a0080f0e4c69fe272")
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "4eea29aafb14b173c9190565754264cf92f98943dada37a560bb45588e08f4c0")
             && !Module(GetModuleHandleW(L"d3d9on12.dll"), "2b60bfad8ab70db15108859cd0f4e52efae234cb29273e1a977e93d29723d3c2")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "3554f58722ef9b77dcf93eca4c2c0b793aedd2f9435a157924bf1265f01d3bbb")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "4d705276c4a2395f76ac89087c36d1c9b7f39a7d7a65185cd52b80885912d8be")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "02cbf232bb4e063f9913df62258daeaa284ee3ea1d072fd1f852d5da1cf6c58d")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
