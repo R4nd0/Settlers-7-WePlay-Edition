@@ -195,8 +195,11 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
         observer_sha256=None, material_capture=None, material_capture_sha256=None,
         high_quality=False, material_effects=(), effects_initially_off=False,detailed_shadows=False,comparison_uv=False,
         crash_watch=False,material_config_version=1,baseline_crash_watch=False,water_program=False,water_variant='A',terrain_macro=False,shadow_filter=False,ambient_occlusion=False,ambient_profile='A',leaf_hemisphere=False,baseline_metric_profile=False,leaf_wrapped=False,leaf_palette=False,water_palette=False,shader_overlay=False,shader_profile=None,
-        laboratory_renderer=None,dxwrapper_package=None,water_probe=None,water_pow_cap=False,water_benchmark=False,water_worker_priority=None,on12_runtime_build=None,water_backend=False,on12_spatial_build=None,on12_spatial_output=None,on12_scene_size=None,on12_reconstruction=None,on12_temporal_control=None):
+        laboratory_renderer=None,dxwrapper_package=None,water_probe=None,water_pow_cap=False,water_benchmark=False,water_worker_priority=None,on12_runtime_build=None,water_backend=False,on12_spatial_build=None,on12_spatial_output=None,on12_scene_size=None,on12_reconstruction=None,on12_temporal_control=None,on12_original_aa=None):
     renderer_session = None
+    if on12_original_aa is not None and (type(on12_original_aa) is not bool or high_quality is not True
+            or on12_scene_size is None or on12_spatial_build is None):
+        raise ValueError('Original scene AA override requires the matching High-quality On12 scene.')
     if on12_spatial_build is not None and not water_backend:
         raise ValueError('Native spatial AA requires the source-built On12 path and detached water capture.')
     if on12_reconstruction is not None:
@@ -515,6 +518,7 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
         shader_profile_requested=shader_profile,
         laboratory_renderer_requested=laboratory_renderer,
         sdk_reconstruction_requested=on12_reconstruction is not None,
+        original_scene_aa_override=on12_original_aa,
         temporal_control_requested=on12_temporal_control.mode if on12_temporal_control is not None else None,
         read_only_water_probe_requested=water_probe is not None and not water_pow_cap,
         water_pow_cap_requested=water_pow_cap,
@@ -549,6 +553,7 @@ def run(root, output, *, width=1920, height=1080, seconds=900, on_initialized=No
             quality.update(dict.fromkeys(lab_settings.LEVELS, 2))
             quality.update(dict.fromkeys(lab_settings.EFFECTS, 1))
             quality['DepthOfField'] = 0
+            if on12_original_aa is not None:quality['AA']='standard' if on12_original_aa else 'off'
             option_bytes = lab_settings.replace_game_values(option_bytes, quality)
         options.write_bytes(option_bytes)
         config_file.write_bytes(graphics_profile.CONFIG + b'd3d9.floatEmulation = Strict\n')

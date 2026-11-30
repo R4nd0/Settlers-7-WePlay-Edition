@@ -158,6 +158,26 @@ class ControllerTests(unittest.TestCase):
                     on12_temporal_control=controller)
             load.assert_not_called()
 
+    def test_original_aa_override_is_explicit_and_stays_on_the_sdk_scene(self):
+        for value, expected in (('preserve',None),('on',True),('off',False)):
+            with self.subTest(value=value),patch.object(on12_game.game,'run',return_value={'exit_code':0}) as start, \
+                    patch.object(on12_game.on12_reconstruction,'Session') as session:
+                session.return_value.failed=False
+                on12_game.main(self.arguments(mode='fsr41',worker_build=self.root/'worker',original_aa=value))
+                self.assertIs(start.call_args.kwargs['on12_original_aa'],expected)
+        with patch.object(on12_game.game,'run',return_value={'exit_code':0}) as start:
+            on12_game.main(self.arguments(original_aa='off'))
+            self.assertIs(start.call_args.kwargs['on12_original_aa'],False)
+            self.assertIsNone(start.call_args.kwargs['on12_reconstruction'])
+
+    def test_original_aa_override_rejects_unmatched_modes_before_loading(self):
+        for changed in (dict(on12_original_aa=0),dict(on12_original_aa=False),
+                        dict(on12_original_aa=False,high_quality=True,on12_scene_size=(1920,1080))):
+            with self.subTest(changed=changed),patch.object(game.platform,'load') as load:
+                with self.assertRaisesRegex(ValueError,'Original scene AA override'):
+                    game.run(self.root/'bundle',self.root/'unused',**changed)
+                load.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

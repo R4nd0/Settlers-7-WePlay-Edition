@@ -20,6 +20,8 @@ def parser():
     result.add_argument('--mode', choices=('taa', *on12_reconstruction.MODES), default='auto')
     result.add_argument('--worker-build', type=Path,
                         help='Source-verified x64 SDK worker; required for every SDK mode')
+    result.add_argument('--original-aa', choices=('preserve','on','off'), default='preserve',
+                        help='Private original scene AA; temporal scene reconstruction stays independently selected')
     result.add_argument('--width', type=int, default=1920)
     result.add_argument('--height', type=int, default=1080)
     result.add_argument('--render-width', type=int)
@@ -54,7 +56,8 @@ def main(argv=None):
         laboratory_renderer='dxwrapper-d3d9on12', dxwrapper_package=args.dxwrapper_package,
         water_probe=args.probe_build, water_backend=True, on12_runtime_build=args.runtime_build,
         on12_spatial_build=args.host_build, on12_scene_size=render_size,
-        on12_reconstruction=sdk, on12_temporal_control=controller)
+        on12_reconstruction=sdk, on12_temporal_control=controller,
+        on12_original_aa=None if args.original_aa=='preserve' else args.original_aa=='on')
     if controller.failed or sdk is not None and sdk.failed:
         raise RuntimeError('Scene activation failed; the isolated game has closed and restoration has finished. Retain the case reports.')
     return result
