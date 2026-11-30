@@ -41,4 +41,36 @@ struct PoseBindings {
             &&expected.booleans==actual.booleans;
     }
 };
+
+// Compile an immutable shader declaration once. Material identity retains every
+// declared application value and its numeric guards, without storing the zero
+// padding of unused register banks in every ordered-map key.
+class MaterialPoseBindings {
+public:
+    explicit MaterialPoseBindings(const PoseBindings& bindings){
+        for(UINT n=0;n<256;++n)if(bindings.floats[n]){
+            masks_[n/32]|=1u<<(n%32);bytes_+=16;
+            if(float_count_&&floats_[float_count_-1].first+floats_[float_count_-1].count==n)++floats_[float_count_-1].count;
+            else floats_[float_count_++]={n,1};
+        }
+        for(UINT n=0;n<16;++n){
+            if(bindings.integers[n]){masks_[8]|=1u<<n;integers_[integer_count_++]=n;bytes_+=16;}
+            if(bindings.booleans[n]){masks_[8]|=1u<<(n+16);booleans_[boolean_count_++]=n;bytes_+=4;}
+        }
+    }
+    bool Key(const ShaderPose& pose,std::vector<unsigned char>& output)const {
+        output.clear();
+        for(UINT n=0;n<float_count_;++n)if(!FinitePoseFloats(pose.floats.data()+floats_[n].first*4,floats_[n].count*4))return false;
+        for(UINT n=0;n<integer_count_;++n)for(UINT c=0;c<4;++c){const auto value=pose.integers[integers_[n]*4+c];if(value<-16777216||value>16777216)return false;}
+        output.resize(bytes_);auto* cursor=output.data();std::memcpy(cursor,masks_.data(),sizeof(masks_));cursor+=sizeof(masks_);
+        for(UINT n=0;n<float_count_;++n){const auto bytes=floats_[n].count*16;std::memcpy(cursor,pose.floats.data()+floats_[n].first*4,bytes);cursor+=bytes;}
+        for(UINT n=0;n<integer_count_;++n){std::memcpy(cursor,pose.integers.data()+integers_[n]*4,16);cursor+=16;}
+        for(UINT n=0;n<boolean_count_;++n){const std::uint32_t value=pose.booleans[booleans_[n]]?1:0;std::memcpy(cursor,&value,4);cursor+=4;}
+        return true;
+    }
+private:
+    struct Range{UINT first=0,count=0;};
+    std::array<Range,256> floats_{};std::array<UINT,16> integers_{},booleans_{};std::array<std::uint32_t,9> masks_{};
+    UINT float_count_=0,integer_count_=0,boolean_count_=0;size_t bytes_=sizeof(masks_);
+};
 }

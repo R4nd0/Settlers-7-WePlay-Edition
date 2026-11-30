@@ -59,6 +59,7 @@ MAILBOX_FIFO_ON12 = '4d705276c4a2395f76ac89087c36d1c9b7f39a7d7a65185cd52b8088591
 MAILBOX_SIMD_ON12 = '02cbf232bb4e063f9913df62258daeaa284ee3ea1d072fd1f852d5da1cf6c58d'
 MAILBOX_RECEIPT_ON12 = 'f13c43e3de444c68b094d8c6cf632d463a110e266b64f31ce15956d1bff40996'
 MAILBOX_DEFERRED_ON12 = 'b10628513bc721aa300cc5e6d482c4bd5491ca164a959312ca2e36a0ef5810ce'
+MAILBOX_MATERIAL_ON12 = '12bfa205dd20c96e75708b0e2ac35ae33fd101609ec6e7f81d0c69ff72741d5f'
 
 
 def verify_build(directory):
@@ -132,7 +133,7 @@ class Session:
                     raise ValueError('Spatial host deployment identity changed.')
             runtime=self.executable.with_name('d3d9on12.dll')
             self.leases.enter_context(file_lease(runtime))
-            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12):raise ValueError('Spatial host runtime identity changed.')
+            if loader.digest(runtime)not in(SOURCE_ON12,TEMPORAL_ON12,MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12):raise ValueError('Spatial host runtime identity changed.')
             verify_build(self.directory)
             self.prepared = True
         except BaseException:
@@ -175,7 +176,7 @@ def gpu(build, package, output, runtime=None):
     if runtime is not None:
         local, local_manifest, _ = on12_runtime.verify_build(runtime)
         on12_runtime.validate_runtime()
-        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12)}
+        allowed={'water-worker':(SOURCE_ON12,),'temporal-worker':(TEMPORAL_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_CACHED_ON12,MAILBOX_WRITE_ONLY_ON12,MAILBOX_NONINDEXED_ON12,MAILBOX_REJECTION_ON12,MAILBOX_INSTANCE_ON12,MAILBOX_INSTANCE_CONTENT_ON12,MAILBOX_AUTOGEN_ON12,MAILBOX_ATLAS_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12)}
         if local_manifest['files']['d3d9on12.dll'] not in allowed.get(local_manifest['variant'],()):
             raise ValueError('Use the exact admitted source runtime for spatial GPU tests.')
     payload = {name: dxwrapper.artifacts(package, mode) for name, mode in
@@ -228,7 +229,7 @@ def projection_gpu(build,package,output,runtime):
     from . import dxwrapper,on12_runtime
     directory,manifest=verify_build(build)
     local,local_manifest,_=on12_runtime.verify_build(runtime)
-    admitted={'water-worker':(SOURCE_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12)}
+    admitted={'water-worker':(SOURCE_ON12,),'mailbox-worker':(MAILBOX_ON12,MAILBOX_ALPHA_SNAPSHOT_ON12,MAILBOX_ZERO_ALPHA_ON12,MAILBOX_UPLOAD_ON12,MAILBOX_FIFO_ON12,MAILBOX_SIMD_ON12,MAILBOX_RECEIPT_ON12,MAILBOX_DEFERRED_ON12,MAILBOX_MATERIAL_ON12)}
     if local_manifest['files']['d3d9on12.dll'] not in admitted.get(local_manifest['variant'],()):
         raise ValueError('Use the exact optimized source runtime for ordered projection tests.')
     output=recover.lab(output)

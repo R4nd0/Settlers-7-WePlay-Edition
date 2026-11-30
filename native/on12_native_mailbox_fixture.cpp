@@ -3,6 +3,7 @@
 #include "on12_native_motion_packet.h"
 #include "on12_instance_contents.h"
 #include "on12_alpha_history_state.h"
+#include "on12_pose_bindings.h"
 #include <cstdio>
 #include <thread>
 #include <limits>
@@ -18,6 +19,39 @@ unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::f
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
 }
 int main(){
+    {
+        // Independent legacy serialization is the equivalence oracle. Random
+        // masks include unobserved poison values, signed zeros and invalid
+        // observed integers; nonzero booleans retain their canonical identity.
+        const auto reference=[](const On12Graphics::PoseBindings& bindings,const On12Graphics::ShaderPose& pose,std::vector<unsigned char>& output){
+            output.clear();On12Graphics::PackedShaderPose packed;
+            if(!On12Graphics::PackShaderPose(bindings.Canonical(pose),packed))return false;
+            const auto* begin=reinterpret_cast<const unsigned char*>(packed.data());output.assign(begin,begin+sizeof(packed));return true;};
+        std::uint32_t random_state=0x98187432;
+        const auto random=[&](){random_state^=random_state<<13;random_state^=random_state>>17;return random_state^=random_state<<5;};
+        std::vector<unsigned char> old_a,old_b,new_a,new_b;
+        for(UINT test=0;test<8192;++test){
+            On12Graphics::PoseBindings bindings;On12Graphics::ShaderPose a,b;
+            for(UINT r=0;r<256;++r)bindings.floats[r]=(random()&7)==0;
+            for(UINT r=0;r<16;++r){bindings.integers[r]=(random()&3)==0;bindings.booleans[r]=(random()&3)==0;}
+            for(auto& value:a.floats){const auto bits=random();std::memcpy(&value,&bits,4);}
+            for(auto& value:a.integers)value=static_cast<int>(random()%33554433)-16777216;
+            for(auto& value:a.booleans)value=static_cast<int>(random());
+            b=a;const auto selected=random()%3;
+            if(selected==0){const auto index=random()%1024,bits=random();std::memcpy(&b.floats[index],&bits,4);}
+            if(selected==1)b.integers[random()%64]=static_cast<int>(random());
+            if(selected==2)b.booleans[random()%16]=static_cast<int>(random());
+            const On12Graphics::MaterialPoseBindings compiled(bindings);
+            const bool oa=reference(bindings,a,old_a),na=compiled.Key(a,new_a),ob=reference(bindings,b,old_b),nb=compiled.Key(b,new_b);
+            REQUIRE(oa==na&&ob==nb);if(oa&&ob)REQUIRE((old_a==old_b)==(new_a==new_b));
+        }
+        On12Graphics::PoseBindings bindings;bindings.floats[0]=bindings.integers[0]=bindings.booleans[0]=true;
+        const On12Graphics::MaterialPoseBindings compiled(bindings);On12Graphics::ShaderPose a,b;
+        a.floats[4]=std::numeric_limits<float>::quiet_NaN();a.integers[4]=INT32_MAX;
+        REQUIRE(compiled.Key(a,new_a));b=a;b.floats[0]=-0.f;REQUIRE(compiled.Key(b,new_b)&&new_a!=new_b);
+        a.booleans[0]=1;b=a;b.booleans[0]=-99;REQUIRE(compiled.Key(a,new_a)&&compiled.Key(b,new_b)&&new_a==new_b);
+        for(const auto value:{-16777217,-16777216,16777216,16777217}){a.integers[0]=value;REQUIRE(reference(bindings,a,old_a)==compiled.Key(a,new_a));}
+    }
     // Fixed-size entry points must reject unreadable/truncated snapshots and
     // malformed ABI headers without touching caller memory or queueing work.
     for(const auto call:{&WePlayOn12MotionAutomatic,&WePlayOn12MotionReactive}){

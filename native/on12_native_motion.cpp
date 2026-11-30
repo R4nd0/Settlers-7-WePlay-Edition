@@ -60,7 +60,8 @@ struct Renderer::Impl {
     // Retain exclusive ownership through the original draw and restoration.
     std::recursive_mutex mutex;std::unique_lock<std::recursive_mutex> draw_lock;
     struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;
-        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;bool metadata_ready=false,alpha_history=false;};
+        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;
+        std::unique_ptr<On12Graphics::MaterialPoseBindings> material_pose;bool metadata_ready=false,alpha_history=false;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true;
     struct Coverage {std::string key;bool water=false,zero_alpha_noop=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
@@ -160,6 +161,7 @@ struct Renderer::Impl {
                 &&pair.vertex_inputs.Load(original_vs.m_ptr,original_vs.m_size,false)&&pair.pixel_inputs.Load(original_ps.m_ptr,original_ps.m_size,false);
             pair.placement.Load(asset.vertex.data(),vb);}
         if(pair.alpha_history&&(!(pair.pixel_inputs.samplers&1u)||(pair.pixel_inputs.samplers&(1u<<15))||pair.vertex_inputs.samplers))pair.metadata_ready=false;
+        if(pair.metadata_ready)pair.material_pose=std::make_unique<On12Graphics::MaterialPoseBindings>(pair.pixel_globals);
         pairs.push_back(std::move(pair));return &pairs.back();
     }
     Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key,bool zero_alpha_noop){
@@ -321,8 +323,8 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             if(!state.history_stats.missing_vertex[0]){std::memcpy(state.history_stats.missing_vertex.data(),vertex_key.c_str(),65);std::memcpy(state.history_stats.missing_pixel.data(),pixel_key.c_str(),65);}
             return failed(S_FALSE,23);}
         auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint(),vs.GetCurrentD3D9VertexShader(),ps.GetCurrentD3D9PixelShader());
-        if(!pair)return failed(E_OUTOFMEMORY);if(!pair->metadata_ready)return failed(S_FALSE,24);
-        const auto& globals=pair->globals;const auto& pixel_globals=pair->pixel_globals;const auto& vertex_inputs=pair->vertex_inputs;const auto& pixel_inputs=pair->pixel_inputs;
+        if(!pair)return failed(E_OUTOFMEMORY);if(!pair->metadata_ready||!pair->material_pose)return failed(S_FALSE,24);
+        const auto& globals=pair->globals;const auto& vertex_inputs=pair->vertex_inputs;const auto& pixel_inputs=pair->pixel_inputs;
         On12Graphics::ShaderPose physical,pixel_pose;
         if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),physical)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),pixel_pose))return failed(S_FALSE,27);
         if(!globals.Matches(input.current,physical,input.projection,input.jitter_x,input.jitter_y,input.width,input.height)){
@@ -337,9 +339,9 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         if(qualified.unsupported)unsupported_reasons|=ReasonBit(UnsupportedReason::GeometryBuffers);
         if(!On12NativeMailbox::InstanceLayoutReady(geometry))unsupported_reasons|=ReasonBit(UnsupportedReason::Instancing);
         if(vertex_inputs.samplers)unsupported_reasons|=ReasonBit(UnsupportedReason::VertexTextures);
-        std::vector<unsigned char> material;const auto pixel_current=pixel_globals.Canonical(pixel_pose);On12Graphics::PackedShaderPose pixel_packed;
-        if(!On12Graphics::PackShaderPose(pixel_current,pixel_packed)){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelPose);}
-        Bytes(material,pixel_packed);const auto alpha=ps.MotionAlpha();Bytes(material,alpha);Impl::AlphaRead alpha_image;
+        std::vector<unsigned char> material;
+        if(!pair->material_pose->Key(pixel_pose,material)){supported=false;unsupported_reasons|=ReasonBit(UnsupportedReason::PixelPose);}
+        const auto alpha=ps.MotionAlpha();Bytes(material,alpha);Impl::AlphaRead alpha_image;
         for(UINT sampler=0;sampler<16;++sampler)if(pixel_inputs.samplers&(1u<<sampler)){
             auto* texture=ps.GetSRV(sampler);On12NativeMailbox::BufferStamp stamp;if(texture)stamp=texture->MotionTextureStamp();
             if(texture)for(UINT target=0;target<ps.GetNumBoundRenderTargets();++target)if(ps.GetRenderTarget(target).m_pResource==texture)stamp.unsupported=1;
