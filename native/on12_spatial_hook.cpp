@@ -824,12 +824,13 @@ HRESULT CaptureSceneImage(IDirect3DSurface9* surface,const wchar_t* label){
     return output.value!=INVALID_HANDLE_VALUE&&WriteFile(output.value,&header,sizeof(header),&bytes,nullptr)&&bytes==sizeof(header)
         &&WriteFile(output.value,pixels.data(),static_cast<DWORD>(pixels.size()),&bytes,nullptr)&&bytes==pixels.size()?S_OK:E_FAIL;
 }
-HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reused,bool sdk,unsigned phases,const std::array<float,2>& jitter,const On12Graphics::Temporal::Parameters& quality){
+HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reused,bool sdk,unsigned phases,const std::array<float,2>& jitter,const On12Graphics::Temporal::Parameters& quality,bool current_source_captured,float reference_antialiasing){
     std::ostringstream text;text.imbue(std::locale::classic());text<<std::setprecision(9)
         <<"{\"format\":\"s7-on12-scene-frame-v"<<(sdk?2:1)<<"\",\"sequence\":"<<SceneCaptureSequence()<<",\"frame\":"<<presents+1
         <<",\"epoch\":"<<automatic_epoch<<",\"previous_frame\":"<<previous_frame<<",\"render_size\":["<<render_width<<","<<render_height
         <<"],\"output_size\":["<<output_width<<","<<output_height<<"],\"jitter\":["<<jitter[0]<<","<<jitter[1]
-        <<"],\"output_unjittered\":true,\"taa_applied\":"<<(applied?"true":"false")<<",\"taa_reused\":"<<(reused?"true":"false")
+        <<"],\"output_unjittered\":true,\"current_source_captured\":"<<(current_source_captured?"true":"false")<<",\"spatial_reference_antialiasing\":"<<reference_antialiasing
+        <<",\"taa_applied\":"<<(applied?"true":"false")<<",\"taa_reused\":"<<(reused?"true":"false")
         <<",\"depth_scale\":"<<temporal_depth_scale<<",\"depth_threshold\":["<<quality.depth_relative<<","<<quality.depth_absolute<<"],\"camera\":[";
     for(size_t n=0;n<temporal_camera.size();++n)text<<(n?",":"")<<temporal_camera[n];text<<"]";
     if(sdk){const auto stats=context->ReconstructionStats();text<<",\"sdk_applied\":true,\"sdk_submitted\":"<<stats.submitted
@@ -891,6 +892,8 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(SUCCEEDED(hr)&&capture){ComPtr<IDirect3DSurface9> output;scene_capture_hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&output);
             if(SUCCEEDED(scene_capture_hr))scene_capture_hr=CaptureSceneImage(output.Get(),L"on12-scene-output");
             const bool sdk_applied=use_reconstruction&&scene->Stats().reconstruction_result==S_OK;
+            bool current_source_captured=false;
+            if(scene_capture_hr==S_OK&&scene_source){scene_capture_hr=CaptureSceneImage(scene_source.Get(),L"on12-scene-current-source");current_source_captured=scene_capture_hr==S_OK;}
             if(use_temporal&&(temporal_hr==S_OK||sdk_applied)&&scene_source){ComPtr<IDirect3DSurface9> reference;
                 auto result=context->NativeDevice()->CreateRenderTarget(output_width,output_height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&reference,nullptr);
                 if(SUCCEEDED(result))result=context->Render(scene_source.Get(),reference.Get(),quality);
@@ -898,7 +901,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
                 if(result==S_OK)result=CaptureSceneImage(reference.Get(),L"on12-scene-spatial-reference");
                 if(SUCCEEDED(scene_capture_hr)&&result!=S_OK)scene_capture_hr=result;}
             if((scene_sequence_capture||burst)&&scene_capture_hr==S_OK){scene_capture_hr=CaptureSceneImage(automatic_depth.Get(),L"on12-scene-depth");
-                if(scene_capture_hr==S_OK)scene_capture_hr=CaptureSceneMetadata(previous_frame,use_temporal&&temporal_hr==S_OK,context->Stats().temporal_reused>previous_reuses,sdk_applied,temporal.frame.jitter_phases,projection_jitter->Jitter(),temporal.quality);
+                if(scene_capture_hr==S_OK)scene_capture_hr=CaptureSceneMetadata(previous_frame,use_temporal&&temporal_hr==S_OK,context->Stats().temporal_reused>previous_reuses,sdk_applied,temporal.frame.jitter_phases,projection_jitter->Jitter(),temporal.quality,current_source_captured,quality.antialiasing);
                 if(scene_capture_hr==S_OK)++scene_captured_frames;}}
         if(burst)scene_burst.Complete(presents+1);
         if(FAILED(hr)){last_result=hr;failure=405;}return hr;});

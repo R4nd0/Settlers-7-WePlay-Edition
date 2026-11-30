@@ -79,7 +79,7 @@ HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resourc
     auto& f=s.slots[slot];auto h=f.compose->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);for(auto* r:{s.shared.textures[W::Output].Get(),color,s.mask.Get()}){View(s.device.Get(),r,h);h.ptr+=step;}
     auto out=f.rtv->GetCPUDescriptorHandleForHeapStart();out.ptr+=static_cast<SIZE_T>(5)*s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);s.device->CreateRenderTargetView(target,nullptr,out);
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing);if(FAILED(hr))return hr;
+    const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
 }
 HRESULT Session::Shutdown(){if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;

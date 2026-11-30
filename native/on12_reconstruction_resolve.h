@@ -14,10 +14,11 @@ public:
     // RTVs: R32 device depth, RG16 motion, R8 reactive, R8 current-only, RGBA16 scene.
     HRESULT Prepare(ID3D12GraphicsCommandList*,ID3D12DescriptorHeap*,const std::array<D3D12_CPU_DESCRIPTOR_HANDLE,5>&,const DepthParameters&);
     // SRVs: SDK output at output extent, original scene RGBA, current-only mask.
-    // Restore original cubic-resampled alpha and use current color on fallback.
-    HRESULT Compose(ID3D12GraphicsCommandList*,ID3D12DescriptorHeap*,D3D12_CPU_DESCRIPTOR_HANDLE,const ResolveExtent&,float fallback_antialiasing=0);
+    // The SDK is already unjittered. Remove the current geometry displacement
+    // only from the source color/mask sampling, including source alpha.
+    HRESULT Compose(ID3D12GraphicsCommandList*,ID3D12DescriptorHeap*,D3D12_CPU_DESCRIPTOR_HANDLE,const ResolveExtent&,float fallback_antialiasing=0,float jitter_x=0,float jitter_y=0);
 private:
-    HRESULT Record(ID3D12GraphicsCommandList*,ID3D12DescriptorHeap*,const D3D12_CPU_DESCRIPTOR_HANDLE*,UINT count,const ResolveExtent&,const DepthParameters*,float fallback_antialiasing=0);
+    HRESULT Record(ID3D12GraphicsCommandList*,ID3D12DescriptorHeap*,const D3D12_CPU_DESCRIPTOR_HANDLE*,UINT count,const ResolveExtent&,const DepthParameters*,float fallback_antialiasing=0,float jitter_x=0,float jitter_y=0);
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> prepare_signature_,compose_signature_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> prepare_pipeline_,compose_pipeline_;DWORD owner_=0;

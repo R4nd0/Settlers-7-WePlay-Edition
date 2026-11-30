@@ -11,7 +11,7 @@ Texture2D<float4> Current:register(t1);
 Texture2D<float> CurrentOnly:register(t2);
 SamplerState LinearClamp:register(s0);
 #endif
-cbuffer Parameters:register(b0){uint SourceWidth;uint SourceHeight;uint OutputWidth;uint OutputHeight;float A;float B;float Scale;float Clear;}
+cbuffer Parameters:register(b0){uint SourceWidth;uint SourceHeight;uint OutputWidth;uint OutputHeight;float A;float B;float Scale;float Clear;float2 SourceJitter;float2 SourcePerOutput;}
 struct Vertex{float4 position:SV_Position;float2 uv:TEXCOORD0;};
 Vertex VS(uint id:SV_VertexID){Vertex v;v.uv=float2((id<<1)&2,id&2);v.position=float4(v.uv*float2(2,-2)+float2(-1,1),0,1);return v;}
 #ifdef PREPARE
@@ -30,10 +30,10 @@ Prepared PreparePS(Vertex v){int2 pixel=int2(v.position.xy);Prepared result;resu
 }
 #else
 float4 Cubic(float t){float t2=t*t,t3=t2*t;return float4(-.5*t+t2-.5*t3,1-2.5*t2+1.5*t3,.5*t+2*t2-1.5*t3,-.5*t2+.5*t3);}
-float4 SourceColor(float2 uv,out float fallback){
+float4 SourceColor(float2 position,out float fallback){
     // CPU reciprocal and multiplication order match the existing spatial pass,
     // including alpha rounding for non-power-of-two scene sizes.
-    float2 position=uv/float2(A,B)-.5;int2 base=int2(floor(position));float2 phase=position-floor(position);
+    int2 base=int2(floor(position));float2 phase=position-floor(position);
     float4 wx=Cubic(phase.x),wy=Cubic(phase.y),color=0,low=3.402823e38,high=-3.402823e38;fallback=0;
     [unroll]for(int y=0;y<4;++y)[unroll]for(int x=0;x<4;++x){int2 p=clamp(base+int2(x-1,y-1),int2(0,0),int2(SourceWidth,SourceHeight)-1);
         float4 value=Current.Load(int3(p,0));float weight=wx[x]*wy[y];color+=value*wx[x]*wy[y];
@@ -59,9 +59,15 @@ float3 CurrentAntialiasing(float2 uv,float3 center){
     float3 wide=.5*narrow+.25*(Current.SampleLevel(LinearClamp,uv-direction*.5,0).rgb+Current.SampleLevel(LinearClamp,uv+direction*.5,0).rgb);
     float value=Luma(wide);return lerp(center,value<low||value>high?narrow:wide,Scale);
 }
-float4 ComposePS(Vertex v):SV_Target0{float fallback;float4 source=SourceColor(v.uv,fallback);float3 reconstructed=0;
+float4 ComposePS(Vertex v):SV_Target0{
+    // Both branches must use the same unjittered presentation grid. The SDK
+    // removes jitter itself; only current source color/coverage need this offset.
+    precise float2 source_position=v.position.xy*SourcePerOutput-.5;
+    source_position+=SourceJitter;
+    float2 source_uv=(source_position+.5)*float2(A,B);
+    float fallback;float4 source=SourceColor(source_position,fallback);float3 reconstructed=0;
     bool valid=false;if(fallback<1){reconstructed=Reconstructed.Load(int3(int2(v.position.xy),0)).rgb;valid=all(isfinite(reconstructed));}
-    float3 current=source.rgb;if(Scale>0&&(!valid||fallback>0))current=CurrentAntialiasing(v.uv,current);
+    float3 current=source.rgb;if(Scale>0&&(!valid||fallback>0))current=CurrentAntialiasing(source_uv,current);
     float3 rgb=valid?(fallback<=0?reconstructed:lerp(reconstructed,current,fallback)):current;
     return float4(rgb,source.a);
 }

@@ -4,11 +4,11 @@
 namespace On12Graphics::Reconstruction {
 using Microsoft::WRL::ComPtr;
 namespace {
-struct Parameters {ResolveExtent extent;float a=0,b=0,scale=0,clear=0;};static_assert(sizeof(Parameters)==32,"Resolve constants ABI");
+struct Parameters {ResolveExtent extent;float a=0,b=0,scale=0,clear=0,jitter_x=0,jitter_y=0,source_per_output_x=0,source_per_output_y=0;};static_assert(sizeof(Parameters)==48,"Resolve constants ABI");
 HRESULT Signature(ID3D12Device* device,UINT count,ID3D12RootSignature** result){
     D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=count;
     D3D12_ROOT_PARAMETER roots[2]{};roots[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;roots[0].DescriptorTable={1,&range};roots[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
-    roots[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;roots[1].Constants={0,0,8};roots[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+    roots[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;roots[1].Constants={0,0,12};roots[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC desc{};desc.NumParameters=2;desc.pParameters=roots;
     D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler.MaxAnisotropy=1;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
@@ -39,21 +39,22 @@ HRESULT ResolvePasses::Initialize(ID3D12Device* device,DXGI_FORMAT format,const 
     ComPtr<ID3D12PipelineState> p,c;hr=Pipeline(device,a.Get(),vs,vb,prepare,pb,prepared,5,&p);if(FAILED(hr))return hr;hr=Pipeline(device,b.Get(),vs,vb,compose,cb,&format,1,&c);if(FAILED(hr))return hr;
     device_=device;prepare_signature_=a;compose_signature_=b;prepare_pipeline_=p;compose_pipeline_=c;owner_=GetCurrentThreadId();return S_OK;
 }
-HRESULT ResolvePasses::Record(ID3D12GraphicsCommandList* list,ID3D12DescriptorHeap* heap,const D3D12_CPU_DESCRIPTOR_HANDLE* targets,UINT count,const ResolveExtent& extent,const DepthParameters* depth,float fallback_antialiasing){
-    if(!device_||!list||!heap||!targets||!ValidResolveExtent(extent)||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1)return E_INVALIDARG;if(GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;
+HRESULT ResolvePasses::Record(ID3D12GraphicsCommandList* list,ID3D12DescriptorHeap* heap,const D3D12_CPU_DESCRIPTOR_HANDLE* targets,UINT count,const ResolveExtent& extent,const DepthParameters* depth,float fallback_antialiasing,float jitter_x,float jitter_y){
+    if(!device_||!list||!heap||!targets||!ValidResolveExtent(extent)||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1
+        ||!std::isfinite(jitter_x)||!std::isfinite(jitter_y)||std::fabs(jitter_x)>.5f||std::fabs(jitter_y)>.5f)return E_INVALIDARG;if(GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;
     for(UINT n=0;n<count;++n)if(!targets[n].ptr)return E_INVALIDARG;const auto hd=heap->GetDesc();
     if(hd.Type!=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV||!(hd.Flags&D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE)||hd.NumDescriptors<(depth?4u:3u)||list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT)return E_INVALIDARG;
     ComPtr<ID3D12Device> ld,dd;auto hr=list->GetDevice(IID_PPV_ARGS(&ld));if(FAILED(hr))return hr;hr=heap->GetDevice(IID_PPV_ARGS(&dd));if(FAILED(hr))return hr;if(ld.Get()!=device_.Get()||dd.Get()!=device_.Get())return E_INVALIDARG;
     Parameters p;p.extent=extent;if(depth){p.a=depth->a;p.b=depth->b;p.scale=depth->scale;p.clear=depth->clear;}
-    else{p.a=1.f/extent.source_width;p.b=1.f/extent.source_height;p.scale=fallback_antialiasing;}
+    else{p.a=1.f/extent.source_width;p.b=1.f/extent.source_height;p.scale=fallback_antialiasing;p.jitter_x=jitter_x;p.jitter_y=jitter_y;p.source_per_output_x=static_cast<float>(extent.source_width)/extent.output_width;p.source_per_output_y=static_cast<float>(extent.source_height)/extent.output_height;}
     const UINT width=depth?extent.source_width:extent.output_width,height=depth?extent.source_height:extent.output_height;
     D3D12_VIEWPORT viewport{0,0,static_cast<float>(width),static_cast<float>(height),0,1};D3D12_RECT scissor{0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
     list->SetPipelineState(depth?prepare_pipeline_.Get():compose_pipeline_.Get());list->SetGraphicsRootSignature(depth?prepare_signature_.Get():compose_signature_.Get());list->SetDescriptorHeaps(1,&heap);
-    list->SetGraphicsRootDescriptorTable(0,heap->GetGPUDescriptorHandleForHeapStart());list->SetGraphicsRoot32BitConstants(1,8,&p,0);list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
+    list->SetGraphicsRootDescriptorTable(0,heap->GetGPUDescriptorHandleForHeapStart());list->SetGraphicsRoot32BitConstants(1,12,&p,0);list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
     list->OMSetRenderTargets(count,targets,FALSE,nullptr);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(3,1,0,0);return S_OK;
 }
 HRESULT ResolvePasses::Prepare(ID3D12GraphicsCommandList* list,ID3D12DescriptorHeap* heap,const std::array<D3D12_CPU_DESCRIPTOR_HANDLE,5>& targets,const DepthParameters& depth){
     if(!ValidDepth(depth))return E_INVALIDARG;return Record(list,heap,targets.data(),5,{depth.width,depth.height,depth.width,depth.height},&depth);
 }
-HRESULT ResolvePasses::Compose(ID3D12GraphicsCommandList* list,ID3D12DescriptorHeap* heap,D3D12_CPU_DESCRIPTOR_HANDLE target,const ResolveExtent& extent,float fallback_antialiasing){return Record(list,heap,&target,1,extent,nullptr,fallback_antialiasing);}
+HRESULT ResolvePasses::Compose(ID3D12GraphicsCommandList* list,ID3D12DescriptorHeap* heap,D3D12_CPU_DESCRIPTOR_HANDLE target,const ResolveExtent& extent,float fallback_antialiasing,float jitter_x,float jitter_y){return Record(list,heap,&target,1,extent,nullptr,fallback_antialiasing,jitter_x,jitter_y);}
 }

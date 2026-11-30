@@ -1,7 +1,7 @@
 // Native D3D12 spatial AA and resampling. No original game shader code.
 Texture2D<float4> Scene : register(t0);
 SamplerState LinearClamp : register(s0);
-cbuffer Parameters : register(b0) { float2 InvSourceSize; float Strength; float Reconstruct; float2 PresentationJitter; }
+cbuffer Parameters : register(b0) { float2 InvSourceSize; float Strength; float Reconstruct; float2 PresentationJitter; float2 SourcePerOutput; }
 struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; };
 Vertex VS(uint id : SV_VertexID) {
     Vertex result;
@@ -15,11 +15,10 @@ float4 CubicWeights(float t) {
     return float4(-0.5 * t + t2 - 0.5 * t3, 1 - 2.5 * t2 + 1.5 * t3,
                   0.5 * t + 2 * t2 - 1.5 * t3, -0.5 * t2 + 0.5 * t3);
 }
-float4 ReconstructColor(float2 uv) {
+float4 ReconstructColor(float2 position) {
     // Cubic reconstruction with a local range clamp. The clamp prevents
     // negative-lobe ringing at hard edges and preserves flat-color regions.
     int2 dimensions = int2(round(1.0 / InvSourceSize));
-    float2 position = uv / InvSourceSize - 0.5;
     int2 base = int2(floor(position));
     float2 phase = position - floor(position);
     float4 wx = CubicWeights(phase.x), wy = CubicWeights(phase.y);
@@ -36,7 +35,14 @@ float4 ReconstructColor(float2 uv) {
 float4 PS(Vertex input) : SV_Target {
     // History remains on the jittered render grid. Remove its geometry
     // displacement only when sampling the final unjittered presentation grid.
-    if (Reconstruct != 0) return ReconstructColor(input.uv + PresentationJitter * InvSourceSize);
+    if (Reconstruct != 0) {
+        // UV interpolation and reciprocal round-trips can straddle an exact
+        // texel centre and change the local clamp neighborhood. Pixel-space
+        // mapping preserves native/2x centres, including zero jitter phases.
+        precise float2 position = input.position.xy * SourcePerOutput - 0.5;
+        position += PresentationJitter;
+        return ReconstructColor(position);
+    }
     float4 center = Scene.SampleLevel(LinearClamp, input.uv, 0);
     if (Strength == 0) return center;
     float3 nw = Scene.SampleLevel(LinearClamp, input.uv + float2(-1, -1) * InvSourceSize, 0).rgb;

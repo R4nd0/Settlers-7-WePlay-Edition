@@ -57,9 +57,14 @@ def gpu(build, output):
     if done.returncode: raise RuntimeError('SDK preparation/composition GPU counterexample failed.')
     report = json.loads(result['stdout'])
     if (any(report.get(k) is not v for k, v in dict(passed=True, synthetic_only=True, sdk_executed=False, game_executed=False,
-                                                  legacy_native_alpha_exact=True, fused_depth_reference_exact=True, geometry_coordinates_preserved=True,fallback_antialiasing=True,thin_current_details_preserved=True).items())
+                                                  legacy_native_alpha_exact=True, fused_depth_reference_exact=True, geometry_coordinates_preserved=True,fallback_antialiasing=True,thin_current_details_preserved=True,
+                                                  source_jitter_removed=True,jitter_current_rgb_exact=True,jitter_alpha_exact=True,jitter_sdk_exact=True).items())
             or report.get('cases') != 6 or any(report.get(k, 0) <= 0 for k in ('known_pixels', 'current_pixels', 'partial_pixels', 'nonfinite_sdk_pixels', 'alpha_pixels','antialiased_current_pixels'))):
         raise RuntimeError('Incomplete SDK preparation/composition evidence.')
+    if (report.get('jitter_cases')!=4 or report.get('jitter_phases')!=18 or report.get('jitter_pixels',0)<=0
+            or not 0<=report.get('jitter_linear_max_error',float('inf'))<=1.5/255
+            or not 0<=report.get('jitter_fence_rms',float('inf'))<.006):
+        raise RuntimeError('Source-only jitter correction was not verified.')
     return result
 
 

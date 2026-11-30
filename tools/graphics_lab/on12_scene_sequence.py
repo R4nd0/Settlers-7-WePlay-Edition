@@ -37,6 +37,11 @@ def metadata(case, sequence):
         if row['format']=='s7-on12-scene-frame-v1':
             if row['taa_applied'] is not True:raise ValueError('TAA was not applied.')
         if type(row.get('output_unjittered',False))is not bool:raise ValueError('Unknown scene output grid.')
+        if type(row.get('current_source_captured',False)) is not bool:
+            raise ValueError('Unknown raw current-source capture status.')
+        if 'spatial_reference_antialiasing' in row and (type(row['spatial_reference_antialiasing']) not in (int,float)
+                or not math.isfinite(row['spatial_reference_antialiasing']) or not 0<=row['spatial_reference_antialiasing']<=1):
+            raise ValueError('Unknown spatial-reference filtering.')
         if row['format']=='s7-on12-scene-frame-v2':
             if row.get('output_unjittered',True)is not True:raise ValueError('SDK output must use its unjittered grid.')
             provider=row.get('sdk_provider')
@@ -81,6 +86,11 @@ def metadata(case, sequence):
 
 
 def plane(case, row, kind):
+    raw_source = kind == 'current-source'
+    if kind not in KINDS and not raw_source:
+        raise ValueError('Unknown scene plane kind.')
+    if raw_source and row.get('current_source_captured') is not True:
+        raise ValueError('This capture does not contain the raw current source.')
     prefix = 'on12-' + kind if kind in ('geometry-motion', 'reactive-mask') else 'on12-scene-' + kind
     path = case / f'{prefix}-{row["sequence"]}-{row["frame"]}.private.bin'
     size = row['output_size'] if kind in ('output', 'spatial-reference') else row['render_size']
@@ -89,9 +99,9 @@ def plane(case, row, kind):
     raw, _ = recover._read(path, HEADER.size + width * height * stride)
     if (len(raw) != HEADER.size + width * height * stride
             or HEADER.unpack_from(raw)[:6] != (32, 1, width, height, row['frame'], row['sequence'])
-            or HEADER.unpack_from(raw)[6] not in KINDS[kind]):
+            or HEADER.unpack_from(raw)[6] not in (KINDS['spatial-reference'] if raw_source else KINDS[kind])):
         raise ValueError('Scene plane identity, shape or format differs.')
-    if kind in ('output', 'spatial-reference'):
+    if kind in ('output', 'spatial-reference', 'current-source'):
         bgra = np.frombuffer(raw, np.uint8, offset=32).reshape(height, width, 4)
         return bgra[:, :, [2, 1, 0]].astype(np.float32) / 255
     shape = (height, width, 4) if kind == 'geometry-motion' else (height, width)
@@ -127,14 +137,20 @@ def statistics(values):
 
 
 def sdk_output_coverage(row, planes):
-    """Conservatively exclude the compositor's current-only cubic footprint."""
+    """Exclude current-only footprints on both legacy and corrected source grids.
+
+    Five taps around the nearest centre cover the four cubic taps even when a
+    reciprocal UV round-trip straddled an integer in older capture runtimes.
+    """
     width,height=row['render_size'];ow,oh=row['output_size'];motion=planes['geometry-motion']
     known=((motion[:,:,3]==1)&(motion[:,:,2]>0)&(planes['reactive-mask']==0)
            &(planes['depth']>0)&(planes['depth']<1)&(abs(motion[:,:,0])<=width)&(abs(motion[:,:,1])<=height))
-    y,x=np.mgrid[:oh,:ow];ix=np.floor((x+.5)*width/ow-.5).astype(np.int32);iy=np.floor((y+.5)*height/oh-.5).astype(np.int32)
+    y,x=np.mgrid[:oh,:ow];sx=(x+.5)*width/ow-.5;sy=(y+.5)*height/oh-.5
     covered=np.ones((oh,ow),bool)
-    for by in range(-1,3):
-        for bx in range(-1,3):covered&=known[np.clip(iy+by,0,height-1),np.clip(ix+bx,0,width-1)]
+    for jx,jy in ((0,0),row['jitter']):
+        ix=np.rint(sx+jx).astype(np.int32);iy=np.rint(sy+jy).astype(np.int32)
+        for by in range(-2,3):
+            for bx in range(-2,3):covered&=known[np.clip(iy+by,0,height-1),np.clip(ix+bx,0,width-1)]
     return covered
 
 

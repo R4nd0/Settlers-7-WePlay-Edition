@@ -85,6 +85,44 @@ class Tests(unittest.TestCase):
                 prefix = 'on12-' + kind if kind in ('geometry-motion', 'reactive-mask') else 'on12-scene-' + kind
                 (case / f'{prefix}-1-{frame}.private.bin').write_bytes(sequence.HEADER.pack(32, 1, 8, 8, frame, 1, fmt) + payload)
 
+    def test_raw_source_is_optional_explicit_and_uses_render_dimensions(self):
+        with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT / 'work') as temporary:
+            case=Path(temporary);self.write_case(case)
+            row={**self.before,'output_size':[12,12]}
+            path=case/'on12-scene-current-source-1-10.private.bin'
+            pixels=np.empty((8,8,4),np.uint8);pixels[:]=[25,50,75,255]
+            path.write_bytes(sequence.HEADER.pack(32,1,8,8,10,1,21)+pixels.tobytes())
+            with self.assertRaisesRegex(ValueError,'raw current source'):sequence.plane(case,row,'current-source')
+            row['current_source_captured']=True
+            source=sequence.plane(case,row,'current-source')
+            self.assertEqual(source.shape,(8,8,3))
+            np.testing.assert_allclose(source[0,0],np.array([75,50,25])/255)
+            path.write_bytes(sequence.HEADER.pack(32,1,8,8,11,1,21)+pixels.tobytes())
+            with self.assertRaisesRegex(ValueError,'identity'):sequence.plane(case,row,'current-source')
+
+    def test_sdk_coverage_excludes_shifted_and_integer_boundary_current_only_taps(self):
+        row={**self.before,'jitter':[-.375,.25]}
+        planes=self.planes()
+        self.assertTrue(sequence.sdk_output_coverage(row,planes).all())
+        # This lies outside the old unshifted 4x4 support of output (4,4),
+        # but inside the corrected negative-jitter source footprint.
+        planes['reactive-mask'][4,2]=1
+        coverage=sequence.sdk_output_coverage(row,planes)
+        self.assertFalse(coverage[4,4])
+        self.assertTrue(coverage[0,7])
+        row['jitter']=[0,0]
+        # Older UV division could floor an exact centre one ULP to the left.
+        self.assertFalse(sequence.sdk_output_coverage(row,planes)[4,4])
+
+    def test_raw_source_and_reference_filter_metadata_cannot_be_ambiguous(self):
+        for fields in ({'current_source_captured':1},{'spatial_reference_antialiasing':True},
+                       {'spatial_reference_antialiasing':float('nan')},{'spatial_reference_antialiasing':2}):
+            with self.subTest(fields=fields),tempfile.TemporaryDirectory(dir=sequence.recover.ROOT/'work') as temporary:
+                case=Path(temporary);self.write_case(case)
+                row={**self.before,**fields}
+                (case/'on12-scene-frame-1-10.private.json').write_text(json.dumps(row))
+                with self.assertRaises(ValueError):sequence.metadata(case,1)
+
     def test_complete_capture_and_truncated_or_mismatched_plane(self):
         with tempfile.TemporaryDirectory(dir=sequence.recover.ROOT / 'work') as temporary:
             case = Path(temporary); self.write_case(case); result = sequence.analyze(case, 1)

@@ -23,7 +23,7 @@ HRESULT SpatialPass::Initialize(ID3D12Device* device, DXGI_FORMAT format,
     roots[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     roots[0].DescriptorTable = {1, &range}; roots[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     roots[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    roots[1].Constants = {0, 0, 6}; roots[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    roots[1].Constants = {0, 0, 8}; roots[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_STATIC_SAMPLER_DESC sampler{}; sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler.MaxAnisotropy = 1; sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
@@ -78,12 +78,12 @@ HRESULT SpatialPass::Record(ID3D12GraphicsCommandList* list, ID3D12DescriptorHea
     HRESULT hr = list->GetDevice(IID_PPV_ARGS(&list_device)); if (FAILED(hr)) return hr;
     hr = heap->GetDevice(IID_PPV_ARGS(&heap_device)); if (FAILED(hr)) return hr;
     if (list_device.Get() != device_.Get() || heap_device.Get() != device_.Get()) return E_INVALIDARG;
-    const float values[]{1.0f / sw, 1.0f / sh, aa, sw != ow || sh != oh || jitter_x!=0 || jitter_y!=0 ? 1.0f : 0.0f,jitter_x,jitter_y};
+    const float values[]{1.0f / sw, 1.0f / sh, aa, sw != ow || sh != oh || jitter_x!=0 || jitter_y!=0 ? 1.0f : 0.0f,jitter_x,jitter_y,static_cast<float>(sw)/ow,static_cast<float>(sh)/oh};
     D3D12_VIEWPORT viewport{0, 0, static_cast<float>(ow), static_cast<float>(oh), 0, 1};
     D3D12_RECT scissor{0, 0, static_cast<LONG>(ow), static_cast<LONG>(oh)};
     list->SetPipelineState(pipeline_.Get()); list->SetGraphicsRootSignature(signature_.Get());
     list->SetDescriptorHeaps(1, &heap); list->SetGraphicsRootDescriptorTable(0, input);
-    list->SetGraphicsRoot32BitConstants(1, 6, values, 0);
+    list->SetGraphicsRoot32BitConstants(1, 8, values, 0);
     list->RSSetViewports(1, &viewport); list->RSSetScissorRects(1, &scissor);
     list->OMSetRenderTargets(1, &output, FALSE, nullptr);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); list->DrawInstanced(3, 1, 0, 0);
