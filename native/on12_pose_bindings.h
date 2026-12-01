@@ -42,6 +42,47 @@ struct PoseBindings {
     }
 };
 
+// Freeze the declared register ranges once per shader pair. Compare observed
+// values directly instead of constructing two padded 4 KiB canonical poses for
+// every draw. Projection arithmetic and bitwise equality remain identical.
+class CompiledPoseBindings {
+public:
+    explicit CompiledPoseBindings(const PoseBindings& bindings):observed_(bindings.floats){
+        for(UINT n=0;n<256;++n)if(bindings.floats[n]){
+            if(float_count_&&floats_[float_count_-1].first+floats_[float_count_-1].count==n)++floats_[float_count_-1].count;
+            else floats_[float_count_++]={n,1};
+        }
+        for(UINT n=0;n<16;++n){if(bindings.integers[n])integers_[integer_count_++]=n;if(bindings.booleans[n])booleans_[boolean_count_++]=n;}
+    }
+    ShaderPose Canonical(const ShaderPose& input)const {
+        ShaderPose result;
+        for(UINT n=0;n<float_count_;++n){const auto r=floats_[n];std::memcpy(result.floats.data()+r.first*4,input.floats.data()+r.first*4,r.count*16);}
+        for(UINT n=0;n<integer_count_;++n){const auto r=integers_[n];std::memcpy(result.integers.data()+r*4,input.integers.data()+r*4,16);}
+        for(UINT n=0;n<boolean_count_;++n){const auto r=booleans_[n];result.booleans[r]=input.booleans[r]?1:0;}
+        return result;
+    }
+    bool Matches(const ShaderPose& logical,const ShaderPose& physical,UINT projection,float jx,float jy,UINT width,UINT height)const {
+        if(projection){if((projection!=12&&projection!=64)||!width||!height)return false;for(UINT r=projection;r<projection+4;++r)if(!observed_[r])return false;}
+        else if(jx||jy)return false;
+        for(UINT n=0;n<float_count_;++n){const auto span=floats_[n];const UINT end=span.first+span.count;
+            if(!projection||end<=projection||span.first>=projection+4){if(std::memcmp(logical.floats.data()+span.first*4,physical.floats.data()+span.first*4,span.count*16))return false;continue;}
+            if(span.first<projection&&std::memcmp(logical.floats.data()+span.first*4,physical.floats.data()+span.first*4,(projection-span.first)*16))return false;
+            if(end>projection+4&&std::memcmp(logical.floats.data()+(projection+4)*4,physical.floats.data()+(projection+4)*4,(end-projection-4)*16))return false;
+        }
+        if(projection)for(UINT r=projection;r<projection+4;++r){std::array<float,4> expected;std::memcpy(expected.data(),logical.floats.data()+r*4,16);
+            if(jx)expected[0]+=2*jx/static_cast<float>(width)*expected[3];
+            if(jy)expected[1]-=2*jy/static_cast<float>(height)*expected[3];
+            if(std::memcmp(expected.data(),physical.floats.data()+r*4,16))return false;
+        }
+        for(UINT n=0;n<integer_count_;++n){const auto r=integers_[n];if(std::memcmp(logical.integers.data()+r*4,physical.integers.data()+r*4,16))return false;}
+        for(UINT n=0;n<boolean_count_;++n){const auto r=booleans_[n];if(!!logical.booleans[r]!=!!physical.booleans[r])return false;}
+        return true;
+    }
+private:
+    struct Range{UINT first=0,count=0;};std::array<Range,256> floats_{};std::array<bool,256> observed_{};
+    std::array<UINT,16> integers_{},booleans_{};UINT float_count_=0,integer_count_=0,boolean_count_=0;
+};
+
 // Compile an immutable shader declaration once. Material identity retains every
 // declared application value and its numeric guards, without storing the zero
 // padding of unused register banks in every ordered-map key.
