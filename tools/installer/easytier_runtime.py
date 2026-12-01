@@ -79,8 +79,64 @@ def verify_runtime(root):
     return verify_directory(directory)
 
 
+class RuntimeInventoryMismatch(InternetError):
+    """The runtime folder differs from the pinned lock.
+
+    Diagnostics get counts and fixed hint categories only, never entry names:
+    a stray user file name must not leave the computer in a shared report.
+    """
+
+    def __init__(self, missing, modified, unexpected, areas):
+        super().__init__('internet_runtime_invalid')
+        self.inventory = {'missing': missing, 'modified': modified, 'unexpected': unexpected,
+                          'areas': ['easytier_runtime', *sorted(areas)]}
+
+
+HIDDEN_OR_SYSTEM = 0x2 | 0x4  # FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
+
+
+def runtime_differences(directory, files):
+    """Count every difference instead of stopping at the first one."""
+    entries = {p.name: p for p in directory.iterdir()}
+    folded = {}
+    for name in entries:
+        folded.setdefault(name.casefold(), []).append(name)
+    missing = modified = unexpected = 0
+    areas = set()
+    matched = set()
+    for name, digest in files.items():
+        if name in entries:
+            matched.add(name)
+            path = compatibility.plain(entries[name])
+            if not path.is_file() or compatibility.digest(path) != digest:
+                modified += 1
+            continue
+        variants = [other for other in folded.get(name.casefold(), ()) if other not in files]
+        if variants:
+            # Windows opens the file anyway; only the stored spelling differs.
+            matched.update(variants)
+            modified += 1
+            areas.add('easytier_name_case')
+        else:
+            missing += 1
+    for name, path in entries.items():
+        if name in matched:
+            continue
+        unexpected += 1
+        try:
+            info = path.lstat()
+            if path.is_dir():
+                areas.add('easytier_subfolder')
+            if getattr(info, 'st_file_attributes', 0) & HIDDEN_OR_SYSTEM or name.startswith('.'):
+                areas.add('easytier_hidden_file')
+        except OSError:
+            pass
+    return missing, modified, unexpected, areas
+
+
 def verify_directory(directory):
     directory = compatibility.plain(directory)
+    differences = None
     try:
         linux = (directory / 'easytier-core').is_file()
         manifest = json.loads((LINUX_LOCK if linux else LOCK).read_text(encoding='utf-8'))
@@ -90,17 +146,16 @@ def verify_directory(directory):
                 or not required.issubset(files) or
                 any('/' in name or '\\' in name or ':' in name or name in ('.', '..') for name in files)):
             raise ValueError()
-        if {p.name for p in directory.iterdir()} != set(files):
-            raise ValueError()
-        for name, digest in files.items():
-            path = compatibility.plain(directory / name)
-            if not path.is_file() or compatibility.digest(path) != digest:
-                raise ValueError()
         binaries = {'easytier-core', 'easytier-cli'} if linux else {'easytier-core.exe', 'easytier-cli.exe', 'wintun.dll'}
         if not binaries <= set(files):
             raise ValueError()
+        differences = runtime_differences(directory, files)
     except (OSError, ValueError, KeyError, TypeError):
         raise InternetError('internet_runtime_invalid') from None
+    if any(differences[:3]):
+        # Raised outside the handler so the report keeps this kind, not a
+        # chained ValueError.
+        raise RuntimeInventoryMismatch(*differences)
     return directory
 
 

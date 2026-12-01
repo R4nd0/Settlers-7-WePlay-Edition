@@ -161,7 +161,7 @@ internal static partial class Tests
             var inventory=fault.GetProperty("inventory");
             Check(inventory.GetProperty("missing").GetInt32()==1&&inventory.GetProperty("modified").GetInt32()==2
                 &&inventory.GetProperty("unexpected").GetInt32()==3,"keeps bounded inventory counts");
-            Check(inventory.GetProperty("areas").EnumerateArray().Select(item=>item.GetString()).SequenceEqual(["renderer","game_data"]),
+            Check(inventory.GetProperty("areas").EnumerateArray().Select(item=>item.GetString()).SequenceEqual(["renderer","game_data","easytier_hidden_file"]),
                 "only known inventory categories are exported");
             var displays=report.RootElement.GetProperty("display_preferences");
             Check(displays.GetProperty("selected").GetProperty("width").GetInt32()==3840,"keeps the attempted display width");
@@ -192,7 +192,7 @@ internal static partial class Tests
         }
         if(mode=="diagnostic-inventory") {
             Console.WriteLine("""{"kind":"progress","phase":"verify"}""");
-            Console.WriteLine("""{"kind":"error","code":"game_copy_changed","detail":"C:/private-path","diagnostic":{"kind":"inventory_mismatch","component":"compatibility","line":175,"inventory":{"missing":1,"modified":2,"unexpected":3,"areas":["renderer","private-filename","game_data"]}}}""");
+            Console.WriteLine("""{"kind":"error","code":"game_copy_changed","detail":"C:/private-path","diagnostic":{"kind":"inventory_mismatch","component":"compatibility","line":175,"inventory":{"missing":1,"modified":2,"unexpected":3,"areas":["renderer","private-filename","game_data","easytier_hidden_file"]}}}""");
             return 2;
         }
         if(mode=="normal"){Result();return 0;}

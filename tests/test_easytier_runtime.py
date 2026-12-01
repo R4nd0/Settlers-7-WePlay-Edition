@@ -344,6 +344,40 @@ class RuntimeTests(unittest.TestCase):
                 (directory / 'wintun.dll').write_bytes(b'modified')
                 with self.assertRaises(InternetError): runtime.verify_runtime(root)
 
+    def test_runtime_mismatch_reports_only_counts_and_fixed_hints(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); directory = root / 'Runtime/easytier'; directory.mkdir(parents=True)
+            files = {}
+            for name in ('easytier-core.exe', 'easytier-cli.exe', 'wintun.dll', *runtime.REQUIRED_NOTICES):
+                data = name.encode(); (directory / name).write_bytes(data)
+                files[name] = hashlib.sha256(data).hexdigest()
+            lock = root / 'lock.json'; lock.write_text(json.dumps(dict(format='weplay-easytier-runtime-v1', files=files)))
+            def mismatch():
+                with self.assertRaises(runtime.RuntimeInventoryMismatch) as error:
+                    runtime.verify_runtime(root)
+                self.assertEqual(error.exception.code, 'internet_runtime_invalid')
+                self.assertIsNone(error.exception.__context__)
+                return error.exception.inventory
+            with patch.object(runtime, 'LOCK', lock):
+                (directory / 'private-player-hashes.txt').write_bytes(b'x')
+                self.assertEqual(mismatch(), {'missing': 0, 'modified': 0, 'unexpected': 1,
+                                              'areas': ['easytier_runtime']})
+                (directory / 'private-player-hashes.txt').unlink()
+                (directory / '.hidden').write_bytes(b'x'); (directory / 'nested').mkdir()
+                self.assertEqual(mismatch(), {'missing': 0, 'modified': 0, 'unexpected': 2,
+                    'areas': ['easytier_runtime', 'easytier_hidden_file', 'easytier_subfolder']})
+                (directory / '.hidden').unlink(); (directory / 'nested').rmdir()
+                (directory / 'wintun.dll').rename(directory / 'tmp.dll')
+                (directory / 'tmp.dll').rename(directory / 'Wintun.dll')
+                self.assertEqual(mismatch(), {'missing': 0, 'modified': 1, 'unexpected': 0,
+                                              'areas': ['easytier_runtime', 'easytier_name_case']})
+                (directory / 'Wintun.dll').rename(directory / 'tmp.dll')
+                (directory / 'tmp.dll').rename(directory / 'wintun.dll')
+                (directory / 'GPL-3.0.txt').unlink(); (directory / 'easytier-cli.exe').write_bytes(b'changed')
+                self.assertEqual(mismatch(), {'missing': 1, 'modified': 1, 'unexpected': 0,
+                                              'areas': ['easytier_runtime']})
+                self.assertNotIn('private', json.dumps(mismatch()))
+
     def test_incomplete_notice_set_cannot_be_redefined_as_a_valid_runtime(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);directory=root/'Runtime/easytier';directory.mkdir(parents=True)

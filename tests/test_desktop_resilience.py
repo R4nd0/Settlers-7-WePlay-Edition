@@ -492,6 +492,16 @@ class DesktopResilienceTests(unittest.TestCase):
         self.assertNotIn('private-player', json.dumps(diagnostic))
         self.assertEqual(settings.current_graphics(self.desktop, self.root), previous)
 
+    def test_runtime_mismatch_is_reported_as_inventory_with_component_line(self):
+        import easytier_runtime
+        error = easytier_runtime.RuntimeInventoryMismatch(0, 1, 2, {'easytier_name_case'})
+        try: raise error
+        except easytier_runtime.RuntimeInventoryMismatch as raised: info = backend.diagnostic_failure(raised)
+        self.assertEqual(info['kind'], 'inventory_mismatch')
+        self.assertEqual(info['inventory'], {'missing': 0, 'modified': 1, 'unexpected': 2,
+                                             'areas': ['easytier_runtime', 'easytier_name_case']})
+        self.assertEqual(backend.error_code(error), 'internet_runtime_invalid')
+
     def test_diagnostic_failure_keeps_native_start_and_socket_details(self):
         from lan_hub import LanHubError
         from standalone_entry import FAILURE_EXIT_BASE, NETWORK_PROBE_EXIT_PREFIX, NativeStartupError

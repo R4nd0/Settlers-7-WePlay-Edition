@@ -1869,7 +1869,8 @@ def diagnostic_failure(error):
         elif isinstance(error,(TimeoutError,subprocess.TimeoutExpired)):kind='timeout'
         elif isinstance(error,http.client.HTTPException):kind='http_error'
         elif isinstance(error,OSError):kind='os_error'
-        elif isinstance(error,content.InventoryMismatch):
+        elif isinstance(error,content.InventoryMismatch) or (
+                isinstance(error,ValueError) and isinstance(getattr(error,'inventory',None),dict)):
             kind='inventory_mismatch'
             result['inventory']=error.inventory
         elif isinstance(error,(ValueError,KeyError,TypeError)):kind='invalid_input'

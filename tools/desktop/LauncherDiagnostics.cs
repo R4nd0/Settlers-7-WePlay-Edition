@@ -66,7 +66,8 @@ internal static class LauncherDiagnostics
             if(Missing is <0 or >20000||Modified is <0 or >20000||Unexpected is <0 or >20000
                 ||Missing+Modified+Unexpected==0)return null;
             string[] areas=(Areas??[]).Where(area=>area is "game_executable" or "game_adapter" or "renderer"
-                or "game_binaries" or "game_data" or "runtime_output" or "server" or "launcher")
+                or "game_binaries" or "game_data" or "runtime_output" or "server" or "launcher"
+                or "easytier_runtime" or "easytier_name_case" or "easytier_subfolder" or "easytier_hidden_file")
                 .Distinct(StringComparer.Ordinal).ToArray();
             return new InventoryStatus(Missing,Modified,Unexpected,areas);
         }
