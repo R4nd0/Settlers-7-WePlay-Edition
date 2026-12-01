@@ -163,6 +163,35 @@ The four reconstruction build scripts used `[IO.Path]::GetRelativePath`
 (PowerShell 7 only); they now compute the path below the repository directly
 so they run under Windows PowerShell 5.1.
 
+## Player test and fixes on Whitewater Falls (2026-12-01/02)
+
+The user played `tools/graphics_lab/s7_play.py`
+(`outputs/On12-TAA-Test-20261201/Start-On12-TAA.cmd`), which switches on
+the graded mask and camera motion once the world is loaded.
+
+- **Camera motion:** confirmed by the player while panning (no flicker).
+- **Anchor selection:** on Whitewater Falls water and waterfalls are drawn
+  before the terrain anchor; the selection rejected every frame (TAA never
+  ran, jitter remained: heavy shimmer). Transparency before the anchor is
+  now left out of the mask instead of invalidating the frame (`e7e6717`).
+  Safety net: after 120 rejected frames the projection jitter stops, with
+  a 16-frame retry every 240 frames.
+- **Soft particles:** `Particle.SoftParticleShader` (found with the
+  per-shader exclusion switch `on12-reactive-exclude.private.command`)
+  emits NaN/inf colour over large areas and HDR additive glow. Both made the
+  mask fully reactive. Graded particle coverage is now
+  `saturate(base) * scale` and non-finite colour counts as `scale` (0 for
+  zero alpha); default scale 128/255. Same session, still camera:
+  fully reactive 3.1–3.2 % → 0 %, full-frame flicker 8.5–9.6 % → 4.3–4.5 %
+  (`a3f47fe`). The player reported smoke, fire and rock shadows calmer.
+- Blended tree billboards outside the colour-motion path no longer write
+  the mask.
+- `on12_motion_gpu.cpp` verifies graded coverage on the GPU (40 cases, with
+  and without alpha test, conflicting application constant in `c223`).
+
+Open: TAA cost on Whitewater (≈24 FPS with TAA, map with many water and
+tree draws); wind-moving tree shadows still wobble (real motion).
+
 ## Tooling
 
 - `s7_measure --variant taa:on|taa:off` (off is final within a session: the
