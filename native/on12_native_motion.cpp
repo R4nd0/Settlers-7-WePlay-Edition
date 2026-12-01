@@ -60,9 +60,9 @@ struct Renderer::Impl {
     // Retain exclusive ownership through the original draw and restoration.
     std::recursive_mutex mutex;std::unique_lock<std::recursive_mutex> draw_lock;
     struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;
-        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;
+        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;On12Graphics::PreviousPoseConstants previous_constants;bool direct_constants=false;
         std::unique_ptr<On12Graphics::MaterialPoseBindings> material_pose;std::unique_ptr<On12Graphics::CompiledPoseBindings> canonical_pose;bool metadata_ready=false,alpha_history=false;};
-    DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true;
+    DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true,pose_texture_bound=false;
     struct Coverage {std::string key;bool water=false,zero_alpha_noop=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
     std::vector<Pair> pairs;std::unique_ptr<Resource> previous;
@@ -152,7 +152,8 @@ struct Renderer::Impl {
         for(auto& pair:pairs)if(pair.assets_key==assets_key&&pair.vertex_key==asset.vertex_key&&pair.pixel_key==asset.pixel_key)return &pair;
         if(pairs.size()>=256)return nullptr;Pair pair;pair.vertex_key=asset.vertex_key;pair.pixel_key=asset.pixel_key;pair.assets_key=assets_key;
         const auto vb=asset.vertex.size()*sizeof(DWORD),pb=asset.pixel.size()*sizeof(DWORD);
-        pair.vertex=std::make_unique<VertexShader>(device,*reinterpret_cast<const byte*>(asset.vertex.data()),vb,HashData(asset.vertex.data(),vb));
+        std::vector<DWORD> direct;pair.direct_constants=pair.previous_constants.Build(asset.vertex,direct);const auto& vertex_code=pair.direct_constants?direct:asset.vertex;const auto vertex_bytes=vertex_code.size()*4;
+        pair.vertex=std::make_unique<VertexShader>(device,*reinterpret_cast<const byte*>(vertex_code.data()),vertex_bytes,HashData(vertex_code.data(),vertex_bytes));
         pair.pixel=std::make_unique<PixelShader>(device,*reinterpret_cast<const byte*>(asset.pixel.data()),pb,HashData(asset.pixel.data(),pb));
         pair.target=asset.target;pair.raster=asset.raster;pair.confidence=asset.confidence;pair.sampler=VERTEX_SAMPLER0+asset.previous_sampler;
         pair.alpha_history=asset.alpha_history;
@@ -199,19 +200,21 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
         if(!ShaderKey(vs.GetCurrentD3D9VertexShader(),vertex_key,executable)||!ShaderKey(ps.GetCurrentD3D9PixelShader(),pixel_key,executable))return reject(S_FALSE,11);
         const auto* asset=work->assets->Find(vertex_key,pixel_key,executable);if(!asset)return reject(S_FALSE,12);
         auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint(),vs.GetCurrentD3D9VertexShader(),ps.GetCurrentD3D9PixelShader());if(!pair)return reject(E_OUTOFMEMORY);
-        const auto uploaded=state.Upload(device,packet.previous);if(FAILED(uploaded))return reject(uploaded);
+        if(!pair->direct_constants){const auto uploaded=state.Upload(device,packet.previous);if(FAILED(uploaded))return reject(uploaded);}
         if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps))return reject(E_FAIL);
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=ps.GetCurrentD3D9PixelShader();
         state.target=pair->target;state.sampler=pair->sampler;state.old_target=ps.GetRenderTarget(pair->target);
         state.old_texture=ps.GetSRV(pair->sampler);state.old_sampler=ps.GetSamplerID(pair->sampler);state.old_srgb=ps.MotionSRGB(pair->sampler);state.old_blend=ps.MotionBlend();
         state.alpha_bound=pair->alpha_history;
         if(state.alpha_bound){state.old_alpha_texture=ps.GetSRV(15);state.old_alpha_sampler=ps.GetSamplerID(15);state.old_alpha_srgb=ps.MotionSRGB(15);}
-        state.vertex_offset=vertex;state.index_offset=index;state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=true;
+        state.vertex_offset=vertex;state.index_offset=index;state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=true;state.pose_texture_bound=!pair->direct_constants;
         vs.SetVertexShader(pair->vertex.get());ps.SetPixelShader(pair->pixel.get());ps.SetRenderTarget(pair->target,BoundRenderTarget(output,0));
         auto blend=state.old_blend;blend.ColorWriteMasks[pair->target]=0xf;ps.MotionBlend(blend);
-        auto hr=ps.SetSRV(device,state.previous.get(),pair->sampler);if(FAILED(hr)){End(device);return reject(hr);}
+        auto hr=S_OK;if(pair->direct_constants){auto& values=device.GetConstantsManager().GetVertexShaderConstants().GetConstantBufferData(ShaderConv::CB_FLOAT);
+            for(const auto& binding:pair->previous_constants.Bindings())values.SetData(packet.previous.data()+binding.texel*4,binding.constant,1);
+        }else hr=ps.SetSRV(device,state.previous.get(),pair->sampler);if(FAILED(hr)){End(device);return reject(hr);}
         SamplerStateID sampler;sampler.MinFilter=sampler.MagFilter=D3DTEXF_POINT;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3DTADDRESS_CLAMP;sampler.MaxAnisotropy=1;
-        ps.MotionSampler(pair->sampler,sampler);ps.SetSRGBTexture(pair->sampler,false);
+        if(state.pose_texture_bound){ps.MotionSampler(pair->sampler,sampler);ps.SetSRGBTexture(pair->sampler,false);}
         if(state.alpha_bound){auto* image=static_cast<Resource*>(work->alpha_previous);if(!image)image=ps.GetSRV(0);
             hr=ps.SetSRV(device,image,15);if(FAILED(hr)){End(device);return reject(hr);}ps.MotionSampler(15,ps.GetSamplerID(0));ps.SetSRGBTexture(15,ps.MotionSRGB(0));}
         const float raster[]{packet.width*.5f,-static_cast<float>(packet.height)*.5f,packet.jitter_x,packet.jitter_y},confidence[]{packet.confidence,state.alpha_bound&&work->alpha_material?1.f:0.f,0,0};
@@ -231,7 +234,7 @@ HRESULT Renderer::End(Device& device)noexcept {
         auto& pipeline=device.GetPipelineState();auto& ps=pipeline.GetPixelStage();
         pipeline.GetVertexStage().SetVertexShader(state.old_vertex);ps.SetPixelShader(state.old_pixel);ps.SetRenderTarget(state.target,state.old_target);
         hr=S_OK;ps.MotionBlend(state.old_blend);
-        if(state.restore_pose){hr=ps.SetSRV(device,state.old_texture,state.sampler);ps.MotionSampler(state.sampler,state.old_sampler);ps.SetSRGBTexture(state.sampler,state.old_srgb);
+        if(state.restore_pose){if(state.pose_texture_bound){hr=ps.SetSRV(device,state.old_texture,state.sampler);ps.MotionSampler(state.sampler,state.old_sampler);ps.SetSRGBTexture(state.sampler,state.old_srgb);}
             if(state.alpha_bound){const auto alpha_hr=ps.SetSRV(device,state.old_alpha_texture,15);if(SUCCEEDED(hr))hr=alpha_hr;ps.MotionSampler(15,state.old_alpha_sampler);ps.SetSRGBTexture(15,state.old_alpha_srgb);}
             WritePose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs);WritePose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps);}
         // Setters restore the complete original logical state and mark its

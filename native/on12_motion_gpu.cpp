@@ -520,6 +520,8 @@ int wmain(int argc,wchar_t** argv){
     On12NativeMotion::HistoryStatistics instance_stats;REQUIRE(SUCCEEDED(native_motion.History(instance_stats))&&instance_stats.committed==12&&instance_stats.unsupported==1
         &&instance_stats.unsupported_reasons[static_cast<UINT>(On12NativeMotion::UnsupportedReason::GeometryBuffers)]==1);
     REQUIRE(instance_stats.instance_capture_bytes>0&&instance_stats.instance_cache_hits>0);
+    REQUIRE(instance_stats.pose_uploads==0&&instance_stats.pose_upload_reuses==0&&instance_stats.pose_upload_ticks==0);
+    std::fprintf(stderr,"literal previous pose constants: 12 instanced frames matched independent motion reference; zero pose texture uploads\n");
     std::fprintf(stderr,"instanced history: equal rewritten/relocated ranges reused, relevant data/step/count changes reset; bounds rejected; capture bytes=%llu hits=%llu ticks=%llu\n",
         instance_stats.instance_capture_bytes,instance_stats.instance_cache_hits,instance_stats.instance_capture_ticks);
     REQUIRE(SUCCEEDED(device->SetStreamSourceFreq(0,1))&&SUCCEEDED(device->SetStreamSourceFreq(1,1))&&SUCCEEDED(device->SetStreamSource(1,nullptr,0,0)));
@@ -697,6 +699,7 @@ int wmain(int argc,wchar_t** argv){
     std::printf("\"native_alpha_snapshot_verified\":true,");
 #ifdef S7_NATIVE_DRIVER_MOTION_INDEXED
     std::printf("\"instanced_motion_verified\":true,");
+    std::printf("\"direct_pose_constants_verified\":true,");
     std::printf("\"instance_range_identity_verified\":true,");
 #endif
 #ifdef S7_NATIVE_DRIVER_MOTION_DEPTH_TARGET

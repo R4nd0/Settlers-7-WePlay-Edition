@@ -14,6 +14,7 @@ import re
 
 from tools.material_shaders import inventory,shaderlib
 from . import recover,on12_previous_source as previous,on12_motion_program as vertex,on12_motion_pixel as pixel,on12_motion_assets as assets,on12_alpha_history_program as alpha
+from . import on12_pose_constants as pose_constants
 
 ASSETS='motion-native-assets.private.bin'
 REPORT='motion-scene.private.json'
@@ -22,6 +23,7 @@ SOURCES=('tools/graphics_lab/on12_motion_scene.py','tools/graphics_lab/on12_prev
     'tools/material_shaders/inventory.py','tools/material_shaders/shaderlib.py','tools/material_shaders/bytecode.py',
     'tools/material_shaders/semantics.py','tools/lan/bba.py')
 SOURCES+=('tools/graphics_lab/on12_alpha_history_program.py',)
+SOURCES+=('tools/graphics_lab/on12_pose_constants.py',)
 
 
 class Family:
@@ -152,7 +154,7 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,alpha_histor
     if any(hashlib.sha256((recover.ROOT/name).read_bytes()).hexdigest()!=pin for name,pin in source_pins.items()):raise RuntimeError('Shader preparation source changed.')
     chosen=unique(pairs)
     if not chosen or len(chosen)>256 or first is None:raise ValueError('The native shader package exceeds its supported pair bound.')
-    payload=assets.assemble(chosen,native_keys=True);assets.inspect(payload)
+    payload=pose_constants.opt_in(assets.assemble(chosen,native_keys=True));assets.inspect(payload)
     report=dict(format='s7-on12-motion-scene-v1',archive_sha256=expected_sha256,flavor=flavor,families=families,
         pairs=len(chosen),asset_bytes=len(payload),asset_sha256=hashlib.sha256(payload).hexdigest(),resources=resources,sources=source_pins,
         rejected=rejected,cpu_only=True,gpu_verified=False,game_taa_enabled=False,alpha_history_pairs=sum(pair.alpha_history for pair in chosen))

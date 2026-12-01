@@ -1,6 +1,7 @@
 #include "on12_pose_bindings.h"
 #include <cstdio>
 #include <limits>
+#include <fstream>
 using namespace On12Graphics;
 namespace {
 unsigned checks=0;
@@ -8,7 +9,17 @@ bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"com
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
 bool Same(const ShaderPose& a,const ShaderPose& b){return !std::memcmp(a.floats.data(),b.floats.data(),sizeof(a.floats))&&!std::memcmp(a.integers.data(),b.integers.data(),sizeof(a.integers))&&a.booleans==b.booleans;}
 }
-int main(){
+int main(int argc,char** argv){
+    if(argc==2){std::ifstream file(argv[1],std::ios::binary);std::vector<char> bytes((std::istreambuf_iterator<char>(file)),{});
+        REQUIRE(!bytes.empty()&&bytes.size()%4==0);std::vector<DWORD> code(bytes.size()/4),converted;std::memcpy(code.data(),bytes.data(),bytes.size());
+        PreviousPoseConstants compiler;REQUIRE(!compiler.Build(code,converted)&&converted.empty());
+        code.insert(code.begin()+1,{0x0003fffeu,0x43503753u,1,1});const bool ready=compiler.Build(code,converted);
+        if(ready){REQUIRE(!converted.empty()&&!compiler.Bindings().empty());std::array<bool,256> used{};
+            for(const auto& binding:compiler.Bindings()){REQUIRE(binding.texel<288&&binding.constant<256&&!used[binding.constant]);used[binding.constant]=true;}
+            // A malformed opt-in can never activate an optimized shader.
+            auto invalid=code;invalid[3]=2;std::vector<DWORD> rejected;PreviousPoseConstants bad;REQUIRE(!bad.Build(invalid,rejected)&&rejected.empty());}
+        std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"direct_constants\":%s,\"bindings\":%zu}\n",checks,ready?"true":"false",ready?compiler.Bindings().size():0);return 0;}
+    REQUIRE(argc==1);
     std::uint32_t seed=192837465;const auto next=[&](){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed;};
     for(unsigned iteration=0;iteration<16384;++iteration){
         PoseBindings bindings;for(auto& b:bindings.floats)b=(next()%3)!=0;for(auto& b:bindings.integers)b=(next()&1)!=0;for(auto& b:bindings.booleans)b=(next()&1)!=0;

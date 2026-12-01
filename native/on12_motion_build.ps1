@@ -11,6 +11,7 @@ $names+=@('native/on12_native_motion_client.h','native/on12_native_motion_packet
 $names+='native/on12_pose_bindings.h'
 $names+='tools/graphics_lab/on12_alpha_history_program.py'
 $names+='native/on12_alpha_history_policy.h'
+$names+='tools/graphics_lab/on12_pose_constants.py'
 $files=@{}
 foreach($name in $names){$files[$name]=(Get-FileHash -LiteralPath (Join-Path $repository $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 $arguments=@('--prepare',$output);if($Packed){$arguments+='--packed'}

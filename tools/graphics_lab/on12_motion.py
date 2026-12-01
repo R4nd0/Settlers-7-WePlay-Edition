@@ -19,6 +19,7 @@ SOURCES+=('native/on12_native_motion_client.h','native/on12_native_motion_packet
 SOURCES+=('native/on12_pose_bindings.h',)
 SOURCES+=('tools/graphics_lab/on12_alpha_history_program.py',)
 SOURCES+=('native/on12_alpha_history_policy.h',)
+SOURCES+=('tools/graphics_lab/on12_pose_constants.py',)
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')
 ARTIFACTS+=('on12_motion_binding_fixture.exe',)
@@ -47,6 +48,7 @@ CURRENT=DECLARATIONS+'Output Scene(Input input){'+BODY+'}\n'
 
 
 def instancing_programs():
+    from .on12_pose_constants import opt_in
     declarations='''float4x4 g_VSMainViewProjectionMatrix:register(c12);float4x4 g_WorldMatrix:register(c68);
 struct Input {float4 position:POSITION0;float2 offset:TEXCOORD1;};
 struct Output {float4 position:POSITION0;float2 uv:TEXCOORD0;};\n'''
@@ -65,7 +67,7 @@ float4 Reference(float4 p:TEXCOORD1,float2 uv:TEXCOORD0,float4 c:TEXCOORD2):COLO
 clip(uv.x+.6);if(p.w<=1e-6||Confidence<=0)return 0;return float4((p.xy/p.w-c.xy/c.w)*Raster.xy+Raster.zw,p.w,Confidence);}'''
     return {'instancing.vs.bin':vertex,'instancing-reference.vs.bin':source.compile_vertex(reference,'Reference'),
         'instancing-color.ps.bin':color,'instancing-motion-reference.ps.bin':source.compile_shader(reference_pixel,'Reference','ps_3_0'),
-        'instancing-native-assets.bin':assets.assemble([assets.Pair(vertex,color,merged.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True)}
+        'instancing-native-assets.bin':opt_in(assets.assemble([assets.Pair(vertex,color,merged.code,motion.code,motion.target,motion.raster_register,motion.confidence_register)],native_keys=True))}
 
 
 def authored_programs(*,packed=False):
@@ -187,7 +189,7 @@ def gpu(build,package,output,runtime=None):
     if manifest['native_driver'] and report.get('sampled_autogen_history_verified')is not True:raise RuntimeError('Sampled autogen history and texture mutation guards were not verified.')
     if manifest['native_driver'] and report.get('rendered_texture_history_verified')is not True:raise RuntimeError('Rendered texture writes, reuse and external-exposure rejection were not verified.')
     if manifest['native_driver'] and report.get('native_alpha_snapshot_verified')is not True:raise RuntimeError('Native GPU alpha snapshot lifecycle was not verified.')
-    if manifest['indexed'] and any(report.get(k)is not True for k in('instanced_motion_verified','instance_range_identity_verified')):raise RuntimeError('Instanced motion, exact range identity, data/step/count changes and buffer bounds were not verified.')
+    if manifest['indexed'] and any(report.get(k)is not True for k in('instanced_motion_verified','instance_range_identity_verified','direct_pose_constants_verified')):raise RuntimeError('Instanced motion, direct pose constants, exact range identity, data/step/count changes and buffer bounds were not verified.')
     if manifest['depth_target'] and any(report.get(k)is not True for k in('reactive_mask_verified','reactive_colour_unchanged')):raise RuntimeError('Native reactive coverage and colour preservation were not executed.')
     if manifest['depth_target'] and (report.get('zero_alpha_reactive_verified')is not True or report.get('zero_alpha_cases')!=40 or report.get('zero_alpha_recovered_pixels',0)<=1000):raise RuntimeError('Transparent no-op coverage and conservative visible/additive/nonfinite cases were not verified.')
     if any(report.get(k)is not True for k in ('passed','synthetic_only','current_image_unchanged','previous_reference_matched','bone_wind_rigid_perspective',
