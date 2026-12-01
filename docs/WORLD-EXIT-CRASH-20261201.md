@@ -44,9 +44,48 @@ load, FPS capture, scene burst, 10 further minutes in the world, then
 `WM_CLOSE` like Alt+F4) also exited with code 0 and full restoration, so the
 crash did not reproduce in 23 attempts today.
 
+## Root cause (Ubisoft History, verified 2026-12-01 evening)
+
+The existing CDB logs of real occurrences (`c30`, `c46` Steam; `c42`
+Ubisoft) all fault in StormMM `free` (`D351D0` → unlink `D35AA0`,
+`mov [edx+30h],eax` with `edx = 0`) with the same caller chain:
+
+main loop `EC7289` → `675177` → `C8BECF` → OnlineCore shutdown sequence
+(`EB73E3…EB7438`) → registry shutdown `E6E7F0` → `E580F0` → `D351D0`.
+
+`E6E7F0` drains the OnlineCore object registry at `[13785C0]`
+(`{first, last, end, count}`, objects linked through their first dword):
+while `count != 0` it unregisters `last` (`E6E630`) and passes it to StormMM
+`free`, which unconditionally unlinks the header at `object - 34h`.
+
+`tools/graphics_lab/stormmm_inspect.py` (read-only) showed in owned clients:
+
+- The allocator's block ring is intact throughout a session (~38.7k blocks,
+  closed, no broken link) — there is no general heap corruption.
+- Of 38 registered objects, only 8 are own StormMM blocks. **30 are embedded
+  in arrays** (two regions, element stride `88h`) and have no allocation
+  header at `object - 34h`.
+- During a regular exit the owners unregister them in earlier shutdown steps
+  (count 38 → 24 → …). A CDB breakpoint in the drain loop (`E6E81E`,
+  `s7-stormmm-20261201-claude-04`) **never fired** on a clean exit: the
+  registry is already empty when `E6E7F0` runs.
+
+In every crash the drain loop *did* run and passed an object whose "header"
+was not one (`c42`: object `2C60BF8C`, header next `0`, prev `31286E5B` —
+plain data). So the crash happens whenever an embedded (or already released)
+registered object is still registered when the shutdown sequence reaches
+`E6E7F0`; StormMM then unlinks arbitrary memory. Why an owner sometimes has
+not unregistered yet (which earlier shutdown step is skipped or deferred,
+e.g. by the offline UbiServices session state) is not established; it is
+timing-/state-dependent and did not occur in 26 owned exits today.
+
+A defensive fix would let the drain loop only unregister — and not free —
+objects whose `object - 34h` header is not a consistent StormMM ring member.
+It has not been implemented.
+
 ## Practical consequence
 
 Lab automation (`s7_measure`) exits through `system.exitApi()` by default;
 `--exit close --dwell N` reproduces the Alt+F4 path for further attempts.
-A root cause needs a crash dump of an actual occurrence (`crash_watch.py`
-attaches CDB to an owned client) — the corruption happens before the exit.
+`python -m tools.graphics_lab.stormmm_inspect <case> --until-exit --interval 1`
+records the registry until the client ends.
