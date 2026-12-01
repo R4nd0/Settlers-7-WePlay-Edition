@@ -66,5 +66,30 @@ another object, vtable, thread, uninitialized or disabled probe,
 `GetLastError` preserved), `steam_profile_tests` 2085 checks with the new
 Steam mapping, all other suites pass.
 
-In-game verification of the candidate needs its adapter hash admitted by the
-lab launcher/installer pins (a release decision); see the handoff.
+## Release adapter
+
+Built from a clean `git archive` of `a19dbb6` (no uncommitted working-tree
+sources) with `native/build.ps1 -PlatformIndependent -GameDirectory
+-NeoLogistics -CrossplayRoom`: `uplay_r1_loader.dll`, 1,093,120 bytes, SHA-256
+`5fd5aeb3aa96ce14e1f2b581a2a5ed251dc5127218b2b0d0fbeb3120c137b8ed`
+(`HISTORY_FRAME_PUMP`). It is the shipped History pin
+`HISTORY_PINS[(True,True)]` for Ubisoft and Steam History; the rc4.14 adapter
+`6a1db…` (`HISTORY_SAVED_REPLAY`) moves to the legacy pins so existing copies
+stay readable and repairable. Mixed-room and graphics admission accept both.
+The three other `HISTORY_PINS` variants are not shipped by current packages
+and are unchanged. Gold's adapter is unchanged.
+
+All native suites pass on this build (bootstrap 3186, Steam profile 2085,
+local platform 94, …); the 28 Python test modules that import the pin
+modules pass (464 tests, 12 skipped).
+
+Observed in game (isolated lab copies, no mouse or keyboard input):
+
+- Ubisoft History: the reporter's save loads; 9.99 turns/s over 30 s; regular
+  exit code 0, profiles and binaries unchanged.
+- Steam History: menu, a lab save loads, regular exit code 0; the lab copy's
+  original adapter and manifest were restored byte-exactly afterwards.
+- The project owner played the reporter's save with the earlier working-tree
+  candidate (`9d4d355d…`, same fix) and reported that it works.
+
+A two-client match without input on separate PCs is the remaining field check.
