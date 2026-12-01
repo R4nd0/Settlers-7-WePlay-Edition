@@ -79,9 +79,32 @@ not unregistered yet (which earlier shutdown step is skipped or deferred,
 e.g. by the offline UbiServices session state) is not established; it is
 timing-/state-dependent and did not occur in 26 owned exits today.
 
-A defensive fix would let the drain loop only unregister — and not free —
-objects whose `object - 34h` header is not a consistent StormMM ring member.
-It has not been implemented.
+## Defensive fix (History adapters)
+
+`native/offline_bootstrap.cpp` replaces only the drain loop's `CALL E580F0`
+at `E6E826` (`E8 C5 98 FE FF`) with `FreeRegisteredObject`. Under the
+allocator's own recursive lock (`135DB88`) it calls the original tagged free
+only when `object - 34h` is a verified ring member (`next`/`prev` non-null and
+both neighbours link back; reads are SEH-protected). Any other object stays
+unregistered (`E6E630` already ran) and is left unreleased — at process exit
+that is a harmless leak instead of an unlink through arbitrary memory.
+
+| Edition | Drain CALL | Free wrapper | StormMM free | Lock | Source |
+|---|---|---|---|---|---|
+| Ubisoft History | `E6E826` `E8 C5 98 FE FF` | `E580F0` | `D351D0` | `135DB88` | original EXE |
+| Steam History | `E6DB86` `E8 A5 99 FE FF` | `E57530` | `D34800` | `135AC78` | decoded image of an owned lab client (single match) |
+| Gold 1.12.1396 | — | — | — | — | no matching drain loop in the image |
+
+The patch is part of the guarded `Patches` set: a changed call site rejects
+the whole install before anything is written. Synthetic verification:
+`bootstrap_patch_tests` 950 checks (linked block freed under the lock;
+array element, crash-shaped header `next = 0`, a neighbour that does not link
+back and `NULL` skipped; for both editions), `steam_profile_tests` 668 checks.
+
+In-game effect cannot be demonstrated directly: on a regular exit the
+patched site never executes (registry already empty, see above), and the
+lab copies still carry the adapter of 2026-11-12. The fix takes effect with
+the next adapter build that installs it.
 
 ## Practical consequence
 

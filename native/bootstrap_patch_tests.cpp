@@ -373,6 +373,13 @@ NativeResult* __fastcall FakeCoreUpdate(void*, void*, NativeResult* result, unsi
     result->code = 1; result->detail = 0;
     return result;
 }
+std::vector<void*> registry_test_freed;
+CRITICAL_SECTION* registry_test_lock = nullptr;
+void __cdecl FakeRegistryFree(void* object) {
+    // The replacement must still hold the allocator lock while freeing.
+    if (registry_test_lock && registry_test_lock->OwningThread == reinterpret_cast<HANDLE>(static_cast<uintptr_t>(GetCurrentThreadId())))
+        registry_test_freed.push_back(object);
+}
 bool FakeJump(uintptr_t address, const void* target) {
     auto* bytes = Native<unsigned char*>(address);
     DWORD old = 0;
@@ -522,6 +529,44 @@ int main() {
         }
         steam_history = false; legacy_test_api = nullptr;
         bootstrap_thread = previous_thread; initialization = previous_initialization; local_connect_probe = previous_probe;
+    }
+    {
+        // Registry drain: only verified StormMM ring members reach the free
+        // wrapper; embedded objects and broken headers are skipped, under lock.
+        for (bool steam : {false, true}) {
+            steam_history = steam; registry_test_freed.clear(); registry_free_skipped = 0;
+            auto* lock = Native<CRITICAL_SECTION*>(0x135DB88);
+            InitializeCriticalSection(lock);
+            registry_test_lock = lock;
+            check(FakeJump(0xE580F0, reinterpret_cast<const void*>(&FakeRegistryFree)));
+            alignas(4) static unsigned char blocks[3][0x40 + 0x88];
+            auto header = [&](int i) { return blocks[i]; };
+            auto link = [&](int i, int next, int prev) {
+                auto* h = header(i); auto* n = header(next); auto* p = header(prev);
+                memcpy(h + 0x2c, &n, 4); memcpy(h + 0x30, &p, 4);
+            };
+            link(0, 1, 2); link(1, 2, 0); link(2, 0, 1);
+            void* linked = header(1) + 0x34;
+            FreeRegisteredObject(linked);
+            check(registry_test_freed.size() == 1 && registry_test_freed[0] == linked && registry_free_skipped == 0);
+            // Array element: its "header" is the previous element's data.
+            alignas(4) unsigned char array[3 * 0x88]{};
+            memset(array, 0x5b, sizeof(array));
+            FreeRegisteredObject(array + 0x88);
+            // Observed crash shape: next == NULL, prev == plain data.
+            alignas(4) unsigned char broken[0x40 + 4]{};
+            uint32_t data = 0x31286e5b; memcpy(broken + 0x30, &data, 4);
+            FreeRegisteredObject(broken + 0x34);
+            // One neighbour does not link back.
+            link(2, 0, 0);
+            FreeRegisteredObject(header(2) + 0x34);
+            link(2, 0, 1);
+            FreeRegisteredObject(nullptr);
+            check(registry_test_freed.size() == 1 && registry_free_skipped == 4);
+            check(TryEnterCriticalSection(lock) != FALSE); LeaveCriticalSection(lock);
+            DeleteCriticalSection(lock); memset(lock, 0, sizeof(*lock));
+        }
+        steam_history = false; registry_test_lock = nullptr;
         // Execute the replacement branch for both predicate values. The true
         // case reaches exactly EC5D27, the original constructor continuation.
         auto* branch = Native<unsigned char*>(0xEC5CF6);

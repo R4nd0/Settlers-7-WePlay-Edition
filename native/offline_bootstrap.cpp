@@ -1088,7 +1088,38 @@ const unsigned char MissingPriorityBounds[] = {0x73,0x3c};
 const unsigned char MissingPriorityGeneration[] = {0x75,0x2b};
 const unsigned char PriorityNextEntryGuard[] = {0x8b,0x36,0x3b,0xf7,0x0f,0x85,0x60,0xff,0xff,0xff};
 #endif
+// World-exit crash (docs/WORLD-EXIT-CRASH-20261201.md): OnlineCore's registry
+// drain at E6E7F0 hands every object still registered to the tagged StormMM
+// free wrapper E580F0, which unconditionally unlinks a header at object-34h.
+// Most registered objects are embedded in arrays and have no such header; on
+// a regular exit their owners unregister them first, but when one is left the
+// unlink writes through arbitrary memory. Replace only the drain's CALL: free
+// an object if its header is a verified member of the allocator's block ring
+// (both neighbours link back), checked under the allocator's own recursive
+// lock (135DB88); otherwise leave it unregistered and unreleased at exit.
+using RegistryObjectFree = void (__cdecl*)(void*);
+std::atomic<uint32_t> registry_free_skipped{0};
+bool StormBlockLinked(const unsigned char* object) {
+    __try {
+        const unsigned char* header = object - 0x34;
+        const auto* next = *reinterpret_cast<const unsigned char* const*>(header + 0x2c);
+        const auto* prev = *reinterpret_cast<const unsigned char* const*>(header + 0x30);
+        return next && prev && *reinterpret_cast<const unsigned char* const*>(next + 0x30) == header
+            && *reinterpret_cast<const unsigned char* const*>(prev + 0x2c) == header;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+void __cdecl FreeRegisteredObject(void* object) {
+    auto* lock = Native<CRITICAL_SECTION*>(0x135DB88);
+    EnterCriticalSection(lock);
+    if (object && StormBlockLinked(static_cast<const unsigned char*>(object)))
+        Native<RegistryObjectFree>(0xE580F0)(object);
+    else registry_free_skipped.fetch_add(1);
+    LeaveCriticalSection(lock);
+}
 const Patch Patches[] = {
+    {0xE6E826, {0xe8,0xc5,0x98,0xfe,0xff}, reinterpret_cast<const void*>(&FreeRegisteredObject)},
     {0xEC698B, {0xe8,0x00,0x12,0x62,0xff}, PreserveStartupOptions, false, 5},
     {0xD3C62D, {0xe8,0x1e,0x6f,0x10,0x00}, reinterpret_cast<const void*>(&ConstructLocalFacade)},
     {0xD4A083, {0xe8,0xc8,0x94,0x0f,0x00}, reinterpret_cast<const void*>(&ConstructLocalFacade)},
