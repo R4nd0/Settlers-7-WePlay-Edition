@@ -273,14 +273,20 @@ def launch(executable, dll, *, dll_sha256, policy, policy_sha256, environment=No
     return _launch(executable, dll, expected, profile, environment or os.environ, arguments,on_initialized=on_initialized,cpu_core_offset=cpu_core_offset,cpu_maximum=cpu_maximum)
 
 
-def _launch(executable, dll, expected, profile, environment, arguments,*,on_initialized=None,cpu_core_offset=0,cpu_maximum=4):
+def _launch(executable, dll, expected, profile, environment, arguments,*,on_initialized=None,cpu_core_offset=0,cpu_maximum=4,
+            gold_bot_lab_sha256=None):
     """Internal launch engine, also exercised with a non-game native fixture."""
     api = Windows(); bind_extra(api); k, check = api.k, api.check
     edition, stamp, image_size, entry_rva, target_rva, entry_hex, imports = profile
-    memory = Memory(); memory.length = C.sizeof(memory)
-    check(k.GlobalMemoryStatusEx(C.byref(memory)))
-    if memory.available < 4 * 1024**3:
-        raise RuntimeError('Für den Spielstart werden mindestens 4 GiB freier Arbeitsspeicher benötigt.')
+    gold_bot_lab = gold_bot_lab_sha256 is not None
+    if gold_bot_lab:
+        if edition != 3 or dll.name != 'weplay_gold_bot_startup.dll':
+            raise ValueError('The network-denied lab requires its private Gold adapter.')
+    else:
+        memory = Memory(); memory.length = C.sizeof(memory)
+        check(k.GlobalMemoryStatusEx(C.byref(memory)))
+        if memory.available < 4 * 1024**3:
+            raise RuntimeError('Für den Spielstart werden mindestens 4 GiB freier Arbeitsspeicher benötigt.')
     locks, child, owned = [], Process(), None
     job, attribute_list, attributes_initialized = 0, None, False
     try:
@@ -291,6 +297,8 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
             locks.append(handle)
         if digest(executable) != expected:
             raise ValueError('Die EXE wurde während der Vorbereitung verändert.')
+        if gold_bot_lab and digest(dll) != gold_bot_lab_sha256:
+            raise ValueError('The private Gold bot adapter changed before launch.')
         length = C.c_size_t()
         k.InitializeProcThreadAttributeList(None, 1, 0, C.byref(length))
         if not 1 <= length.value <= 65536:
@@ -302,6 +310,9 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
         check(k.UpdateProcThreadAttribute(attribute_list, 0, 0x2000e, C.byref(restricted), C.sizeof(restricted), None, None))
         startup = StartupEx(); startup.startup.cb = C.sizeof(startup)
         startup.attributes = C.cast(attribute_list, C.c_void_p)
+        if gold_bot_lab:
+            startup.startup.flags = 1  # STARTF_USESHOWWINDOW
+            startup.startup.show = 7   # SW_SHOWMINNOACTIVE (the renderer remains enabled)
         job = check(k.CreateJobObjectW(None, None))
         limits = JobLimits(); limits.basic.flags = 0x2000 | 8; limits.basic.active = 1
         check(k.SetInformationJobObject(job, 9, C.byref(limits), C.sizeof(limits)))
@@ -354,6 +365,8 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
         if api.nt.NtQueryInformationProcess(child.process, 26, C.byref(peb), C.sizeof(peb), C.byref(returned)) != 0 or not peb.value:
             raise RuntimeError('Der Starter benötigt einen x86-Spielprozess.')
         image = struct.unpack('<I', read(peb.value + 8, 4))[0]
+        if gold_bot_lab:
+            owned.image_base = image
         header = read(image, 4096); pe = struct.unpack_from('<I', header, 0x3c)[0]
         if (header[:2] != b'MZ' or not 64 <= pe < 3000 or header[pe:pe+6] != b'PE\0\0\x4c\x01'
                 or struct.unpack_from('<I', header, pe+8)[0] != stamp
@@ -394,7 +407,9 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
         if struct.unpack('<I', read(status+8, 4))[0] != image + target_rva or read(entry, 5) != jump:
             raise RuntimeError('Der native Adapter hat die Initialisierung abgelehnt.')
         kernel_probe=struct.unpack('<I',read(status+20,4))[0]
-        if edition!=99 and (not kernel_probe&1 or kernel_probe&~7):
+        if gold_bot_lab and kernel_probe != 9:
+            raise RuntimeError('The private Gold adapter did not verify its AppContainer network denial.')
+        if not gold_bot_lab and edition!=99 and (not kernel_probe&1 or kernel_probe&~7):
             raise RuntimeError('Die tatsächliche Windows-Netzsperre wurde im Spielprozess nicht bestätigt.')
         previous = protect(entry, 5, 0x40); write(entry, original); protect(entry, 5, previous)
         check(k.FlushInstructionCache(child.process, entry, 5))

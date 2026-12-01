@@ -39,8 +39,12 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 
 [LAN guide](docs/LAN-PLAYERS.md) · [Internet multiplayer](docs/RC3-INTERNET.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
 
-**Modding:** [S7Packer 1.2](tools/s7packer/README.md) unpacks and rebuilds `.bba`
-archives, including maps, for editing the contained files.
+## Modding
+
+- [AI opponents and behavior](docs/MODDING-AI.md) explains how to extract the
+  AI configuration, find a specific opponent's strategy and repack a change.
+- [S7Packer 1.2](tools/s7packer/README.md) unpacks and rebuilds `.bba`
+  archives, including map archives.
 
 ## Deutsch
 
@@ -59,6 +63,8 @@ Nach einem Launcher-Fehler kannst du unter **Hilfe** oder direkt in der **Einric
 Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
 
 [LAN auf Deutsch](docs/LAN-SPIELER.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
+
+**Modding:** [KI-Gegner und Verhalten bearbeiten](docs/MODDING-AI.md) · [Spielarchive entpacken und neu packen](tools/s7packer/README.md)
 
 **Linux:** Das [rc4.11-Linux-Paket](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz) entpacken und `./WePlay.sh` starten. Es unterstützt History Edition unter Wine oder Proton. Die gemischten Gold-/History-Räume sind eine Windows-Funktion. [Linux-Anleitung](docs/LINUX.md)
 

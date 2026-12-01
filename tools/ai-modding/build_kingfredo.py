@@ -1,0 +1,541 @@
+"""Build a local Kingfredo archive pair from the player's own game files."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/lan'))
+from bba import Archive
+
+PROFILE_ENTRY = 'Script/profiles/ainames.lua'
+ICON_FACTORY_ENTRY = 'Script/local/ui/iconFactory.lua'
+ICON_FACTORY_SOURCE = '0cabbcd9e206b3a9965d00d3252c15828924c109f9c2526d08ba0fce1aa3d80c'
+PORTRAIT_ENTRY = 'Graphics/Textures/GUI/kingfredo_portrait.png'
+PORTRAIT_SOURCE = ROOT / 'assets/modding/kingfredo_portrait.png'
+PORTRAIT_INDEX = 22
+PROFILE_SOURCES = {
+    'a7c28cf068487426fd3d444b699e63721635049307f7bb3ea84e6226fdbf1637',  # History
+    '8036d1f55829048c3a40a7698a1717a344dc2b457f7bbc5b6d2ae326ce2f2ef1',  # Gold
+}
+STRATEGY_SOURCE = 'Config/AI/MilitaryTradeCleric/'
+STRATEGY_TARGET = 'Config/AI/Kingfredo/'
+SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
+SHARED_FOOD_BOOST = 'Config/AI/Shared/Goals/FoodBoost.xml'
+SHARED_PLAIN_FOOD_GOAL = 'Config/AI/Shared/Goals/GoodPlainFood.xml'
+SHARED_ANIMAL_GOAL = 'Config/AI/Shared/Goals/GoodAnimal.xml'
+SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
+SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
+SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
+CLERIC_PREFERENCES = 'Config/AI/Cleric/Preferences.xml'
+STRATEGIES = (
+    'balanced', 'competitive', 'sausage', 'research-first', 'novice-supply',
+    'smaller-housing-buffer', 'fishing', 'economy', 'frontier-defence',
+)
+DEFAULT_STRATEGY = 'research-first'
+PREFERENCES = {
+    'TradePref': ('1.0f', '1.5f'),
+    'SciencePref': ('1.0f', '1.5f'),
+    'BranchOfficeUpgradeBPPrefValue': ('0.8f', '0.95f'),
+    'ChurchUpgradeBPPrefValue': ('0.6f', '0.85f'),
+    'CathedralUpgradeBPPrefValue': ('0.1f', '0.5f'),
+}
+COMPETITIVE_PREFERENCES = {
+    'WarfarePref': ('0.75f', '1.25f'),
+    'StrongholdUpgradeBPPrefValue': ('0.7f', '0.85f'),
+}
+COMPETITIVE_RESERVES = {
+    'PlankPrefStock': ('10.00f', '14.00f'),
+    'StonePrefStock': ('10.00f', '14.00f'),
+}
+CONSTRUCTION_RESERVES = {
+    'PlankPrefStock': ('10.00f', '24.00f'),
+    'StonePrefStock': ('10.00f', '22.00f'),
+    'WoodPrefStock': ('10.00f', '16.00f'),
+}
+SAUSAGE_PREFERENCES = {
+    'AnimalPrefStock': ('0.00f', '3.00f'),
+    'FancyFoodPrefStock': ('0.00f', '12.00f'),
+    'FancyFoodPrefValue': ('2.0f', '3.25f'),
+}
+NOVICE_SUPPLY_RESERVES = {
+    'BeerPrefStock': ('0.00f', '5.00f'),
+    'PlainFoodPrefStock': ('0.00f', '10.00f'),
+}
+FOOD_BOOST_PRIORITIES = {
+    'Butchery': '24.0',
+    'HuntersHut': '22.0',
+    'ToolmakersShop': '16.0',
+    'BlacksmithsShop': '15.0',
+    'Coinage': '14.0',
+}
+RESEARCH_PREFERENCES = {
+    'SciencePref': ('1.0f', '2.75f'),
+    'TradePref': ('1.0f', '1.55f'),
+    'WarfarePref': ('0.75f', '0.85f'),
+    'NovicePrefValue': ('3.0f', '8.0f'),
+    'BrotherPrefValue': ('2.0f', '5.0f'),
+    'FatherPrefValue': ('1.0f', '2.5f'),
+    'StreetUpgradeBPPrefValue': ('0.90f', '1.0f'),
+    'GeologistBPPrefValue': ('0.95f', '1.0f'),
+    'ConstructorBPPrefValue': ('0.75f', '1.0f'),
+    'ResidenceUpgradeBPPrefValue': ('0.7f', '0.95f'),
+}
+RESEARCH_TECH_WEIGHTS = {
+    'OrnamentationPrefValue': ('0.4f', '6.0f'),
+    'Victory PointPrefValue': ('2.0f', '3.0f'),
+}
+RESEARCH_GOALS = {
+    'Goals/ChurchLvl0.xml': b'Normal',
+    'Goals/ChurchUpgrade.xml': b'Normal',
+}
+RESEARCH_OPENING_RULES = {
+    'Goals/ChurchLvl0.xml': ('ClericTrade', {r'ChurchCount\\NotAvailable'}, 'HighNeed'),
+    'Goals/BranchOfficeLvl0.xml': (
+        'ClericTrade', {r'BranchOfficeCount\\NotAvailable', r'NoviceProduction\\Available'}, 'NormalNeed',
+    ),
+    'Goals/StrongholdLvl0.xml': (
+        'TradeMilitary', {r'StrongholdCount\\NotAvailable', r'MerchantProduction\\Available'}, 'NormalNeed',
+    ),
+}
+PRIORITY_GOALS = {
+    'Goals/ResearchTech.xml': 'EAI::CPlanResearchTechnology',
+    'Goals/SendExpeditions.xml': 'EAI::CPlanSendExpedition',
+}
+PROFILE = b'''
+do
+    local kingfredo = t.AINameProfile:Create("Kingfredo")
+    t.aiNameIDs.Kingfredo = kingfredo
+    kingfredo:SetAIProfileFolderName("Kingfredo")
+    kingfredo:SetAIProfileDisplayName("Kingfredo")
+    kingfredo:SetAIProfilePortraitIndex(%d)
+    kingfredo:SetAIProfileVisible(true)
+    kingfredo:SetAIProfileCastleName("Grimhold")
+    kingfredo:SetAIProfileDescriptionIndex(12)
+    kingfredo:SetAIProfileDifficultyLevel(2)
+    kingfredo:SetAIProfileAttacksHumans(true)
+end
+''' % PORTRAIT_INDEX
+PORTRAIT_LOOKUP = b'''
+do
+    local factory = l.iconFactory
+    local original = factory.getPlayerPortraitIcon
+    local keys = factory.textureKeys
+    local portraits = {
+        [keys.small] = {name="kingfredo_portrait", u=179, v=91, w=59, h=77},
+        [keys.large] = {name="kingfredo_portrait", u=179, v=1, w=69, h=86},
+        [keys.profileButton] = {name="kingfredo_portrait", u=1, v=1, w=173, h=180},
+    }
+    function factory.getPlayerPortraitIcon(index, key)
+        if index ~= %d then return original(index, key) end
+        local portrait = _G.assert(portraits[key])
+        if l.ui.isTextureFileExistent(portrait) then return portrait end
+        return original(12, key)
+    end
+end
+''' % PORTRAIT_INDEX
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def replace_xml(raw, before, after):
+    if raw.count(before) != 1:
+        raise ValueError(f'Unexpected stock strategy entry for {before.decode()}')
+    result = raw.replace(before, after)
+    ET.fromstring(result)
+    return result
+
+
+def preference(name, value):
+    return f'<Name>{name}</Name><Value>{value}</Value>'.encode()
+
+
+def add_preferences(raw, reference, changes):
+    present = {entry.findtext('Name') for entry in ET.fromstring(raw).findall('Variable')}
+    defaults = {entry.findtext('Name'): entry.findtext('Value')
+                for entry in ET.fromstring(reference).findall('Variable')}
+    entries = []
+    for name, (original, target) in changes.items():
+        if name in present or defaults.get(name) != original:
+            raise ValueError(f'Unexpected reference preference for {name}')
+        entries.append(b'    <Variable>' + preference(name, target) + b'</Variable>\n')
+    closing = b'</VariableList>'
+    return replace_xml(raw, closing, b''.join(entries) + closing)
+
+
+def food_boost(archive, *, piggery=False):
+    goal = ET.fromstring(archive.read(SHARED_FOOD_BOOST))
+    plan = goal.find('./PlanList/Plan[@classname="EAI::CPlanFoodBoost"]')
+    policy = goal.find('./Config/Policy')
+    if plan is None or policy is None or policy.text != 'Low':
+        raise ValueError('Unexpected shared food boost goal.')
+    interval = plan.find('CheckIntervall')
+    priorities = plan.find('FoodBoostData')
+    if (interval is None or interval.text != '450' or priorities is None
+            or {entry.findtext('GroupID') for entry in priorities} != {'Butchery', 'HuntersHut'}):
+        raise ValueError('Unexpected shared food boost settings.')
+    policy.text = 'High'
+    interval.text = '150'
+    priorities.clear()
+    weights = FOOD_BOOST_PRIORITIES
+    if piggery:
+        weights = weights | {'Piggery': '21.0'}
+    for group, weight in sorted(weights.items(), key=lambda item: -float(item[1])):
+        entry = ET.SubElement(priorities, 'Entry')
+        ET.SubElement(entry, 'GroupID').text = group
+        ET.SubElement(entry, 'Value').text = weight
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def geologist_goal(archive):
+    raw = archive.read(SHARED_GEOLOGIST_GOAL)
+    goal = ET.fromstring(raw)
+    plan = goal.find('./PlanList/Plan[@classname="EAI::CPlanToggleMinerMode"]')
+    decision = b'SwitchOnGeologist'
+    if (plan is None or plan.findtext('ToggleGeologistOn') != 'true'
+            or goal.findtext('./Config/DecisionVariable') != decision.decode()
+            or raw.count(decision) != 9):
+        raise ValueError('Unexpected shared geologist goal.')
+    raw = raw.replace(decision, b'KingfredoSwitchOnGeologist')
+    return replace_xml(raw, b'<Policy>Normal</Policy>', b'<Policy>High</Policy>')
+
+
+def research_opening(archive, goals):
+    for name, (profile, expected_prerequisites, need) in RESEARCH_OPENING_RULES.items():
+        goal = ET.fromstring(goals[name])
+        donor = ET.fromstring(archive.read(f'Config/AI/{profile}/{name}'))
+        config = goal.find('Config')
+        stock_rules = config.find('RuleSet')
+        opening_rules = donor.find('./Config/RuleSet')
+        decision = config.findtext('DecisionVariable')
+        if (stock_rules is None or opening_rules is None or not decision
+                or decision != donor.findtext('./Config/DecisionVariable')):
+            raise ValueError(f'Unexpected research opening goal: {name}')
+        rules = opening_rules.findall('./RuleSetup/Rule')
+        operator = 'CFuzzySetProxy' if len(expected_prerequisites) == 1 else 'CFuzzyOperatorAND'
+        if (len(rules) != 1
+                or rules[0].findtext('./Consequence/Term/Name') != decision + r'\\' + need
+                or rules[0].find('./Antecedent/Term[@class="' + operator + '"]') is None
+                or {term.text for term in rules[0].findall('./Antecedent//Name')} != expected_prerequisites):
+            raise ValueError(f'Unexpected research opening prerequisites: {name}')
+        config.remove(stock_rules)
+        config.append(opening_rules)
+        ET.indent(goal, space='    ')
+        goals[name] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def capacity_goal(archive, name, decision):
+    goal = ET.fromstring(archive.read(f'Config/AI/Shared/Goals/{name}.xml'))
+    config = goal.find('Config')
+    variable = config.find('DecisionVariable')
+    if variable is None or variable.text != decision:
+        raise ValueError(f'Unexpected shared capacity goal: {name}')
+    scoped = 'Kingfredo' + decision
+    variable.text = scoped
+    for term in config.findall('./RuleSet//Name'):
+        if term.text == decision or term.text.startswith(decision + r'\\'):
+            term.text = scoped + term.text[len(decision):]
+    return goal
+
+
+def tune_capacity_sets(goal, variable, bounds):
+    setup = goal.find('./Config/RuleSet/VariableSetup')
+    fuzzy = next((item for item in setup.findall('FLV') if item.findtext('Name') == variable), None)
+    if fuzzy is None:
+        raise ValueError(f'Missing capacity variable: {variable}')
+    sets = {item.findtext('Name'): item for item in fuzzy.findall('./SetList/Set')}
+    for name, values in bounds.items():
+        for tag, value in zip(('MinBound', 'Peak', 'MaxBound'), values, strict=True):
+            sets[name].find(tag).text = str(value)
+
+
+def housing_goal(archive, *, smaller_buffer=False):
+    goal = capacity_goal(archive, 'Population', 'PopulationNeed')
+    policy = goal.find('./Config/Policy')
+    residence = goal.find('./PlanList/Plan[@classname="EAI::CPlanPlaceBuilding"]')
+    if (policy.text != 'Normal' or residence is None
+            or residence.findtext('./PlacementHelper/Group') != 'Residence'
+            or residence.findtext('WaitForConstruction') != 'false'):
+        raise ValueError('Unexpected shared residence placement plan.')
+    policy.text = 'High'
+    residence.find('WaitForConstruction').text = 'true'
+    bounds = {
+        'VeryLow': (-999, 3, 10),
+        'Low': (3, 16, 24),
+        'Normal': (16, 24, 32),
+        'High': (24, 32, 40),
+        'VeryHigh': (32, 40, 999),
+    }
+    if smaller_buffer:
+        bounds = {
+            'VeryLow': (-999, 3, 6),
+            'Low': (3, 8, 12),
+            'Normal': (8, 12, 16),
+            'High': (12, 16, 22),
+            'VeryHigh': (16, 22, 999),
+        }
+    tune_capacity_sets(goal, 'PopulationDiff', bounds)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def prioritize_workshop(archive, path, *, good, group, helper, original_count, count):
+    goal = ET.fromstring(archive.read(path))
+    plans = goal.find('PlanList')
+    workshops = {plan.findtext('./PlacementHelper/Group'): plan
+                 for plan in plans.findall("./Plan[@classname='EAI::CPlanPlaceWorkshop']")}
+    plan = workshops.get(group)
+    if (goal.findtext('./Config/Good') != good or plan is None or len(workshops) != 2
+            or plan.find('PlacementHelper').get('classname') != helper
+            or plan.findtext('MultiBuild') != original_count):
+        raise ValueError(f'Unexpected shared {group} placement plan.')
+    multi = plan.find('MultiBuild')
+    if multi is None:
+        multi = ET.SubElement(plan, 'MultiBuild')
+    multi.text = count
+    plans.remove(plan)
+    plans.insert(0, plan)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def stone_goal(archive):
+    goal = ET.fromstring(archive.read(SHARED_STONE_GOAL))
+    plans = goal.find('PlanList')
+    placement = plans.find("./Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    plank = ET.fromstring(archive.read(SHARED_PLANK_GOAL))
+    toggle_path = "./Plan[@classname='EAI::CPlanToggleAlwaysProduction']"
+    toggle = plank.find('./PlanList/' + toggle_path)
+    if (goal.findtext('./Config/Good') != 'Stone' or placement is None
+            or placement.findtext('./PlacementHelper/Group') != 'StonecuttersHut'
+            or placement.find('PlacementHelper').get('classname') != 'EAI::CPlacementHelperGatherer'
+            or plans.find(toggle_path) is not None or toggle is None
+            or toggle.findtext('Group') != 'Sawmill' or toggle.findtext('ToggleOn') != 'true'):
+        raise ValueError('Unexpected shared stone and sawmill plans.')
+    toggle.find('Group').text = 'StonecuttersHut'
+    plans.insert(1, toggle)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def constructor_goal(archive):
+    goal = capacity_goal(archive, 'Constructor', 'ConstructorNeed')
+    plans = goal.findall('./PlanList/Plan')
+    if ([plan.get('classname') for plan in plans] != [
+            'EAI::CPlanUpgradeConstructor', 'EAI::CPlanPlaceBuilding']
+            or plans[1].findtext('./PlacementHelper/Group') != 'ConstructionBuilding'):
+        raise ValueError('Unexpected shared constructor plans.')
+    tune_capacity_sets(goal, 'ConstructorCount', {'Low': (0, 2, 3), 'Normal': (2, 6, 9)})
+    rules = goal.find('./Config/RuleSet/RuleSetup')
+    low_count = r'ConstructorCount\\Low'
+    baseline = [rule for rule in rules.findall('Rule')
+                if any(term.text == low_count for term in rule.findall('./Antecedent//Name'))]
+    if len(baseline) != 4:
+        raise ValueError('Unexpected shared low-constructor rules.')
+    for rule in baseline:
+        rules.remove(rule)
+    rule = ET.Element('Rule')
+    antecedent = ET.SubElement(rule, 'Antecedent')
+    term = ET.SubElement(antecedent, 'Term', {'class': 'CFuzzySetProxy'})
+    ET.SubElement(term, 'Name').text = low_count
+    effect = ET.SubElement(rule, 'Consequence')
+    term = ET.SubElement(effect, 'Term', {'class': 'CFuzzySetProxy'})
+    ET.SubElement(term, 'Name').text = r'KingfredoConstructorNeed\\HighNeed'
+    rules.insert(0, rule)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def strategy(archive, variant=DEFAULT_STRATEGY):
+    if variant not in STRATEGIES:
+        raise ValueError('Unknown Kingfredo strategy.')
+    if any((name.casefold() + '/').startswith(STRATEGY_TARGET.casefold())
+           for name in archive.entries):
+        raise ValueError('Use an archive without a Kingfredo strategy.')
+    source = {
+        name.removeprefix(STRATEGY_SOURCE): archive.read(name)
+        for name, entry in archive.entries.items()
+        if name.startswith(STRATEGY_SOURCE) and entry.values[4] != 256
+    }
+    if len(source) != 12 or not all(name.endswith('.xml') for name in source):
+        raise ValueError('Unexpected MilitaryTradeCleric strategy.')
+    preferences = source['Preferences.xml']
+    advanced = variant != 'balanced'
+    frontier_defence = variant == 'frontier-defence'
+    economy = variant == 'economy' or frontier_defence
+    fishing = variant == 'fishing' or economy
+    smaller_buffer = variant == 'smaller-housing-buffer' or fishing
+    novice_supply = variant == 'novice-supply' or smaller_buffer
+    research_first = variant == 'research-first' or novice_supply
+    food_economy = variant == 'sausage' or research_first
+    weights = PREFERENCES | COMPETITIVE_PREFERENCES if advanced else PREFERENCES
+    if research_first:
+        weights = weights | RESEARCH_PREFERENCES
+    for name, (old, new) in weights.items():
+        preferences = replace_xml(preferences, preference(name, old), preference(name, new))
+    if advanced:
+        overrides = CONSTRUCTION_RESERVES if economy else COMPETITIVE_RESERVES
+        if food_economy:
+            overrides = overrides | SAUSAGE_PREFERENCES
+            source['Goals/KingfredoFoodBoost.xml'] = food_boost(archive, piggery=economy)
+        if novice_supply:
+            overrides = overrides | NOVICE_SUPPLY_RESERVES
+        preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), overrides)
+    if research_first:
+        preferences = add_preferences(preferences, archive.read(CLERIC_PREFERENCES), RESEARCH_TECH_WEIGHTS)
+        source['Goals/KingfredoGeologistOn.xml'] = geologist_goal(archive)
+        source['Goals/KingfredoHousing.xml'] = housing_goal(archive, smaller_buffer=smaller_buffer)
+        source['Goals/KingfredoConstructor.xml'] = constructor_goal(archive)
+        if fishing:
+            source['Goals/KingfredoFishing.xml'] = prioritize_workshop(
+                archive, SHARED_PLAIN_FOOD_GOAL, good='PlainFood', group='FishersHut',
+                helper='EAI::CPlacementHelperGatherer', original_count='2', count='1',
+            )
+        if economy:
+            source['Goals/KingfredoPiggery.xml'] = prioritize_workshop(
+                archive, SHARED_ANIMAL_GOAL, good='Animal', group='Piggery',
+                helper='EAI::CPlacementHelperRefiner', original_count=None, count='3',
+            )
+            source['Goals/KingfredoStone.xml'] = stone_goal(archive)
+        research_opening(archive, source)
+        for name, old in RESEARCH_GOALS.items():
+            source[name] = replace_xml(source[name], b'<Policy>' + old + b'</Policy>', b'<Policy>High</Policy>')
+    source['Preferences.xml'] = preferences
+    for name, plan in PRIORITY_GOALS.items():
+        goal = ET.fromstring(source[name])
+        if goal.find(f'./PlanList/Plan[@classname="{plan}"]') is None:
+            raise ValueError(f'Unexpected plan in {name}')
+        high = advanced and not (research_first and plan == 'EAI::CPlanSendExpedition')
+        policy = b'<Policy>High</Policy>' if high else b'<Policy>Normal</Policy>'
+        source[name] = replace_xml(source[name], b'<Policy>Low</Policy>', policy)
+        if research_first and plan == 'EAI::CPlanSendExpedition':
+            source[name] = replace_xml(source[name],
+                                       b'<DecisionVariable>DefaultONE</DecisionVariable>',
+                                       b'<DecisionVariable>NoviceProduction</DecisionVariable>')
+    if frontier_defence:
+        # The offline match installs the distance-aware camp policy in place of these goals.
+        del source['Goals/BuildFortifications.xml']
+        del source['Goals/GarrisonClerics.xml']
+    return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
+
+
+def build_interface(raw):
+    archive = Archive(raw)
+    profile = archive.read(PROFILE_ENTRY)
+    if sha(profile) not in PROFILE_SOURCES:
+        raise ValueError('Use Gold or History with the original AI-profile script.')
+    icons = archive.read(ICON_FACTORY_ENTRY)
+    if sha(icons) != ICON_FACTORY_SOURCE:
+        raise ValueError('Use Gold or History with the original portrait lookup script.')
+    return archive.replace({PROFILE_ENTRY: profile + PROFILE, ICON_FACTORY_ENTRY: icons + PORTRAIT_LOOKUP})
+
+
+def extract_tree(archive, target):
+    seen = set()
+    for name, entry in archive.entries.items():
+        if name == '.' and entry.values[4] == 256:
+            continue
+        parts = name.split('/')
+        if (any(not part or part in ('.', '..') or ':' in part for part in parts)
+                or name.casefold() in seen):
+            raise ValueError(f'Unsafe or ambiguous archive member: {name}')
+        seen.add(name.casefold())
+        path = target.joinpath(*parts)
+        if entry.values[4] == 256:
+            path.mkdir(parents=True, exist_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('xb') as stream:
+                stream.write(archive.read(name))
+
+
+def verify_shr(original, packed, added):
+    files = {n for n, e in original.entries.items() if e.values[4] != 256}
+    rebuilt = {n for n, e in packed.entries.items() if e.values[4] != 256}
+    if rebuilt != files | added.keys():
+        raise ValueError('Repacked Shr.bba has a different file inventory.')
+    for name in sorted(files):
+        if packed.read(name) != original.read(name):
+            raise ValueError(f'S7Packer changed an existing file: {name}')
+    for name, data in added.items():
+        if packed.read(name) != data:
+            raise ValueError(f'S7Packer changed a Kingfredo file: {name}')
+    return len(files)
+
+
+def build(source, destination, packer, variant=DEFAULT_STRATEGY):
+    source, destination = source.resolve(), destination.resolve()
+    if destination.exists() or destination.is_relative_to(source):
+        raise ValueError('Choose a new output directory outside the source archive directory.')
+    packer = packer.resolve(strict=True)
+    pin = json.loads((ROOT / 'tools/s7packer/upstream.json').read_text(encoding='utf-8'))
+    if sha(packer.read_bytes()) != pin['windows_asset']['executable_sha256']:
+        raise ValueError('Use the verified Windows S7Packer 1.2 executable.')
+    shr_raw = (source / 'Shr.bba').read_bytes()
+    interface_raw = (source / 'Interface.bba').read_bytes()
+    shr = Archive(shr_raw)
+    strategy_files = strategy(shr, variant)
+    if any(name.casefold() == PORTRAIT_ENTRY.casefold() for name in shr.entries):
+        raise ValueError('The source already contains the Kingfredo portrait.')
+    portrait = PORTRAIT_SOURCE.read_bytes()
+    additions = strategy_files | {PORTRAIT_ENTRY: portrait}
+    interface_mod = build_interface(interface_raw)
+    work = ROOT / 'work'
+    work.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix='kingfredo-', dir=work) as temp:
+        staging = Path(temp)
+        tree = staging / 'Shr'
+        tree.mkdir()
+        extract_tree(shr, tree)
+        for name, raw in additions.items():
+            path = tree.joinpath(*PurePosixPath(name).parts)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+        payload = staging / 'ready'
+        payload.mkdir()
+        result = payload / 'Shr.bba'
+        print('S7Packer will ask for one keypress after packing.', flush=True)
+        subprocess.run([str(packer), str(tree), str(result)], check=True)
+        shr_mod = result.read_bytes()
+        originals_checked = verify_shr(shr, Archive(shr_mod), additions)
+        (payload / 'Interface.bba').write_bytes(interface_mod)
+        receipt = {
+            'profile': 'Kingfredo',
+            'strategy': variant,
+            'default_difficulty': 'hard',
+            'original_shr_files_verified': originals_checked,
+            'added_strategy_files': sorted(strategy_files),
+            'portrait': {'index': PORTRAIT_INDEX, 'file': PORTRAIT_ENTRY, 'sha256': sha(portrait)},
+            'input_sha256': {'Shr.bba': sha(shr_raw), 'Interface.bba': sha(interface_raw)},
+            'output_sha256': {'Shr.bba': sha(shr_mod), 'Interface.bba': sha(interface_mod)},
+        }
+        (payload / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        payload.rename(destination)
+    return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source_bba_directory', type=Path, help='BBA directory of the separate game copy')
+    parser.add_argument('output_directory', type=Path, help='New directory for the verified archive pair')
+    parser.add_argument('--packer', type=Path, default=ROOT / 'outputs/S7Packer-1.2/S7Packer.exe')
+    parser.add_argument('--strategy', choices=STRATEGIES, default=DEFAULT_STRATEGY)
+    args = parser.parse_args()
+    try:
+        receipt = build(args.source_bba_directory, args.output_directory, args.packer, args.strategy)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f'{error}\n')
+    print(f'Built Kingfredo ({receipt["strategy"]}) with {len(receipt["added_strategy_files"])} strategy files.')
+
+
+if __name__ == '__main__':
+    main()

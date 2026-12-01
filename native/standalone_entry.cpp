@@ -13,6 +13,10 @@ bool InstallOfflineNetworkGuard();
 bool ConfigureGoldLoopbackGuard(unsigned int slot);
 #endif
 DWORD ProbeStandaloneKernelIsolation(DWORD& failure_exit);
+#ifdef S7_GOLD_BOT_LAB
+DWORD GoldBotContainerFailure();
+void DenyGoldBotEndpoints();
+#endif
 #ifdef S7_GOLD_STARTUP
 extern "C" DWORD WINAPI GoldInitialize(void*);
 #endif
@@ -93,6 +97,15 @@ extern "C" __declspec(dllexport) DWORD WINAPI WePlayInitializeStandalone(void* o
     } else return 0;
 #endif
     stage = 11;
+#ifdef S7_GOLD_BOT_LAB
+    const DWORD bot_failure=GoldBotContainerFailure();
+    if (bot_failure) {
+        *reinterpret_cast<DWORD*>(reinterpret_cast<uintptr_t>(context)-8)=bot_failure;
+        return 0;
+    }
+    const DWORD kernel_probe=9;
+    DenyGoldBotEndpoints();
+#else
     DWORD failure_exit = 0;
     const DWORD kernel_probe=ProbeStandaloneKernelIsolation(failure_exit);
     if (!(kernel_probe&1)) {
@@ -100,6 +113,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI WePlayInitializeStandalone(void* o
         *reinterpret_cast<DWORD*>(reinterpret_cast<uintptr_t>(context)-8)=failure_exit;
         return 0;
     }
+#endif
     *reinterpret_cast<DWORD*>(reinterpret_cast<uintptr_t>(context)-12)=kernel_probe;
     stage = 12;
     if (!StandaloneProfile::Prepare(path,edition,module)) return 0;
@@ -107,6 +121,9 @@ extern "C" __declspec(dllexport) DWORD WINAPI WePlayInitializeStandalone(void* o
     Crossplay::Digest executable{};
     if(!verified_hash || !CrossplayProduction::Hex(std::wstring(verified_hash,verified_hash+64),executable)
         || !CrossplayProduction::PrepareLaunch(channel_edition,executable,StandaloneProfile::ProfileDirectory()))return 0;
+#ifdef S7_GOLD_BOT_LAB
+    if (CrossplayProduction::CurrentLaunch()->mixed) return 0;
+#endif
     stage = 14;
 #ifdef S7_GOLD_STARTUP
     if(CrossplayProduction::CurrentLaunch()->mixed && !ConfigureGoldLoopbackGuard(2))return 0;
@@ -128,11 +145,21 @@ extern "C" __declspec(dllexport) DWORD WINAPI WePlayInitializeStandalone(void* o
 #endif
 #ifdef S7_GOLD_STARTUP
     stage = 16;
+#ifdef S7_GOLD_BOT_LAB
+    DWORD gold_step = 0;
+    if (GoldInitialize(&gold_step) != 1) {
+        *reinterpret_cast<DWORD*>(reinterpret_cast<uintptr_t>(context)-8)=0xe3100000u | gold_step;
+        return 0;
+    }
+#else
     if (GoldInitialize(nullptr) != 1) return 0;
 #endif
+#endif
     stage = 17;
+#ifndef S7_GOLD_BOT_LAB
     CrossplayNative::ParticipantEvent ui_binding;
     if(!ui_binding.Bind(channel_edition) || !CrossplayProduction::UiConsole::Install(channel_edition,GetCurrentThreadId()))return 0;
+#endif
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
     stage = 18;
     if(CrossplayProduction::CurrentLaunch()->IsRoom() && !CrossplayProduction::PrepareRuntime())return 0;

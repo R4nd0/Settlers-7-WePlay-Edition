@@ -1,7 +1,8 @@
 param([Parameter(Mandatory=$true)][string]$OutputDirectory,
       [string]$IsolatedLabExecutable,
       [switch]$LocalSimulation, [switch]$LocalLogin, [switch]$AccountLogin, [switch]$PlatformIndependent,
-      [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom)
+      [switch]$CrossplayRoomLobbyLab, [switch]$CrossplayRoomWorldLab, [switch]$CrossplayRoom,
+      [switch]$GoldBotLab)
 $ErrorActionPreference = 'Stop'
 $nativeSource = $PSScriptRoot
 $nativeOutput = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -31,6 +32,16 @@ if ($LocalLogin -or $AccountLogin) { $common += '/DS7_GOLD_LOCAL_LOGIN' }
 if ($AccountLogin) { $common += '/DS7_GOLD_ACCOUNT_LOGIN' }
 $standaloneSources = @()
 $productionSources = @()
+if ($GoldBotLab) {
+    $labRoot = [System.IO.Path]::GetFullPath((Join-Path $nativeSource '..\work\'))
+    if (!$PlatformIndependent -or !$LocalSimulation -or $CrossplayRoom -or $CrossplayRoomLobbyLab -or
+        !$nativeOutput.StartsWith($labRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        !(Test-Path -LiteralPath (Join-Path $nativeOutput 'gold-bot-container.private.h'))) {
+        throw 'GoldBotLab requires a private work directory and its AppContainer pin.'
+    }
+    $common += @('/DS7_GOLD_BOT_LAB', "/I$nativeOutput")
+    $standaloneSources += (Join-Path $nativeSource 'gold_bot_container.cpp')
+}
 if ($PlatformIndependent) {
     if ($IsolatedLabExecutable -or $AccountLogin -or $LocalLogin) { throw 'Standalone Gold uses the verified local simulation and original prepared executable only.' }
     if (!$LocalSimulation) { throw 'Standalone Gold requires LocalSimulation.' }
@@ -61,6 +72,9 @@ try {
         $productionSources += (Join-Path $nativeOutput 'crossplay_resume_puff.obj')
         $standaloneSources += (Join-Path $nativeOutput 'crossplay_resume_puff.obj')
     }
+    # The regular network fixtures require allowed loopback. GoldBotLab has
+    # a separate contract checked inside its actual network-denied process.
+    if (!$GoldBotLab) {
     & cl.exe @common (Join-Path $nativeSource 'ai_catalog_unlock_tests.cpp') /Fe:ai_catalog_unlock_tests.exe /link /BASE:0x24000000 /FIXED /DYNAMICBASE:NO /INCREMENTAL:NO
     if ($LASTEXITCODE -ne 0) { throw 'AI catalog offline guard fixture build failed.' }
     & cl.exe @common (Join-Path $nativeSource 'gold_startup_tests.cpp') (Join-Path $nativeSource 'network_guard.cpp') @productionSources /Fe:gold_startup_tests.exe /link bcrypt.lib ws2_32.lib winhttp.lib shell32.lib user32.lib "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
@@ -91,9 +105,13 @@ try {
         & (Join-Path $nativeOutput "$testName.exe")
         if ($LASTEXITCODE -ne 0) { throw "Gold $testName failed ($LASTEXITCODE)." }
     }
+    }
     $standaloneExport = @()
     if ($PlatformIndependent) { $standaloneExport += @('/EXPORT:WePlayInitializeStandalone=_WePlayInitializeStandalone@4','/Brepro') }
-    & cl.exe @common /LD (Join-Path $nativeSource 'gold_startup.cpp') (Join-Path $nativeSource 'network_guard.cpp') @standaloneSources /Fe:weplay_gold_startup.dll /link "/DEF:$(Join-Path $nativeSource 'gold_startup.def')" bcrypt.lib ws2_32.lib winhttp.lib shell32.lib user32.lib iphlpapi.lib /DYNAMICBASE /NXCOMPAT @standaloneExport
+    $dllName = if ($GoldBotLab) { 'weplay_gold_bot_startup.dll' } else { 'weplay_gold_startup.dll' }
+    $botLibraries = @()
+    if ($GoldBotLab) { $botLibraries += 'advapi32.lib' }
+    & cl.exe @common /LD (Join-Path $nativeSource 'gold_startup.cpp') (Join-Path $nativeSource 'network_guard.cpp') @standaloneSources "/Fe:$dllName" /link "/DEF:$(Join-Path $nativeSource 'gold_startup.def')" bcrypt.lib ws2_32.lib winhttp.lib shell32.lib user32.lib iphlpapi.lib /DYNAMICBASE /NXCOMPAT @standaloneExport @botLibraries
     if ($LASTEXITCODE -ne 0) { throw 'Gold native startup build failed.' }
 } finally { Pop-Location }
 Write-Output 'Built experimental Gold startup only. No game was launched or installed.'
