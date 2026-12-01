@@ -1023,19 +1023,21 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     Guard guard;Scope scope;
     try {auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};
         if(FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&desc))||desc.Format!=D3DFMT_R32F||desc.Width!=render_width||desc.Height!=render_height)return;
-        On12Graphics::ShaderPose pose;
-        if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
-        std::uint64_t object=0;ComPtr<IDirect3DVertexShader9> shader;bool skinned=false;
+        On12Graphics::ShaderPose pose;std::uint64_t object=0;ComPtr<IDirect3DVertexShader9> shader;bool skinned=false;
+        if(!projection_jitter){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Object classification needs the application's CTAB metadata; the
         // physical runtime shader may retain only executable instructions.
-        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&SUCCEEDED(d->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())){
-            ++automatic_skinned_draws;skinned=true;
-            if(motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
-        }
+        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&SUCCEEDED(d->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())){++automatic_skinned_draws;skinned=true;}
+        // Static draws in camera-motion mode need only the camera (c12-c15) and
+        // depth scale (c17); skip copying the full constant pose for them.
+        const bool full_pose=!(camera_motion_mode&1)||skinned||camera_motion_opened_frame!=presents+1;
+        if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
+            :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
+        if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
         if(object)++automatic_object_tags;
         const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
         if(automatic_continuous&&automatic_depth&&automatic_depth.Get()!=target.Get()&&temporal_camera_frame==0){++automatic_epoch;temporal_previous_frame=0;}
-        const bool per_draw=!(camera_motion_mode&1)||skinned||camera_motion_opened_frame!=presents+1;
+        const bool per_draw=full_pose;
         if(per_draw){automatic_hr=automatic_motion->Current(presents+1,automatic_epoch,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1],1,(camera_motion_mode&1)!=0);
             if(SUCCEEDED(automatic_hr))camera_motion_opened_frame=presents+1;}
         else{++camera_motion_skipped;automatic_hr=S_OK;}

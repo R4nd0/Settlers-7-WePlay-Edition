@@ -7,8 +7,14 @@ namespace L=Link;namespace W=WorkerWire;using Microsoft::WRL::ComPtr;
 namespace {
 template<class T> bool Write(HANDLE pipe,const T& packet){DWORD bytes=0;return WriteFile(pipe,&packet,sizeof(packet),&bytes,nullptr)&&bytes==sizeof(packet);}
 template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Nonce& nonce,T& packet){auto* target=reinterpret_cast<unsigned char*>(&packet);DWORD remaining=sizeof(packet);const auto deadline=GetTickCount64()+10000;
+    // The worker usually answers within well under a millisecond. Sleep(1)
+    // costs one scheduler tick (1-15.6 ms) per frame on the render thread, so
+    // yield for about 2 ms first and only then fall back to sleeping.
+    LARGE_INTEGER frequency{},start{};QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&start);
     while(remaining){DWORD available=0;if(!PeekNamedPipe(pipe,nullptr,0,nullptr,&available,nullptr))return HRESULT_FROM_WIN32(GetLastError());
-        if(!available){if(WaitForSingleObject(peer,0)!=WAIT_TIMEOUT)return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);if(GetTickCount64()>=deadline)return HRESULT_FROM_WIN32(WAIT_TIMEOUT);Sleep(1);continue;}
+        if(!available){if(WaitForSingleObject(peer,0)!=WAIT_TIMEOUT)return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);if(GetTickCount64()>=deadline)return HRESULT_FROM_WIN32(WAIT_TIMEOUT);
+            LARGE_INTEGER now{};QueryPerformanceCounter(&now);if((now.QuadPart-start.QuadPart)*500<frequency.QuadPart){SwitchToThread();continue;}
+            Sleep(1);continue;}
         DWORD bytes=0;if(!ReadFile(pipe,target,(std::min)(remaining,available),&bytes,nullptr)||!bytes)return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);target+=bytes;remaining-=bytes;}
     return W::Valid(packet.header,type,sizeof(packet),nonce)&&!packet.result&&!packet.reserved?S_OK:E_FAIL;
 }
