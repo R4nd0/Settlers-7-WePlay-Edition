@@ -24,10 +24,16 @@ from pathlib import Path
 import struct
 import time
 
-from .on12_background_pacing import UBISOFT_HISTORY_SHA256, _creation, _need, _read, k
+from .on12_background_pacing import GOLD_SHA256, STEAM_HISTORY_SHA256, UBISOFT_HISTORY_SHA256, _creation, _need, _read, k
 
-IAT_LOAD_LIBRARY_W = 0x1051218
-IAT_GET_PROC_ADDRESS = 0x1051194
+# Per image: the executable's own LoadLibraryW / GetProcAddress import slots
+# used by the remote stub. Steam's come from its decoded in-memory image.
+EDITIONS = {
+    UBISOFT_HISTORY_SHA256: ('history-ubisoft', 0x1051218, 0x1051194),
+    STEAM_HISTORY_SHA256: ('history-steam', 0x104F208, 0x104F0B4),
+    GOLD_SHA256: ('gold', 0xEBF14C, 0xEBF124),
+}
+IAT_LOAD_LIBRARY_W, IAT_GET_PROC_ADDRESS = EDITIONS[UBISOFT_HISTORY_SHA256][1:]
 DLL_NAME = 'WePlayLuaBridgeLab.dll'
 INITIALIZE = b'_WePlayLuaBridgeInitialize@4\0'
 SHUTDOWN = b'_WePlayLuaBridgeShutdown@4\0'
@@ -79,14 +85,15 @@ class LuaError(RuntimeError):
     pass
 
 
-def assemble_stub(code_base, data_base, export_offset, config_offset):
+def assemble_stub(code_base, data_base, export_offset, config_offset, load_library=IAT_LOAD_LIBRARY_W,
+                  get_proc_address=IAT_GET_PROC_ADDRESS):
     """x86 thread routine: LoadLibraryW(path) -> GetProcAddress -> export(config)."""
     def u32(v):
         return struct.pack('<I', v & 0xffffffff)
     def status(value):
         return b'\xc7\x05' + u32(data_base) + u32(value) + b'\x33\xc0\xc2\x04\x00'
-    head = (b'\x68' + u32(data_base + 16) + b'\xff\x15' + u32(IAT_LOAD_LIBRARY_W) + b'\x85\xc0' + b'\x0f\x84' + b'FAIL1')
-    middle = (b'\x68' + u32(data_base + export_offset) + b'\x50' + b'\xff\x15' + u32(IAT_GET_PROC_ADDRESS)
+    head = (b'\x68' + u32(data_base + 16) + b'\xff\x15' + u32(load_library) + b'\x85\xc0' + b'\x0f\x84' + b'FAIL1')
+    middle = (b'\x68' + u32(data_base + export_offset) + b'\x50' + b'\xff\x15' + u32(get_proc_address)
               + b'\x85\xc0' + b'\x0f\x84' + b'FAIL2')
     tail = (b'\x68' + u32(data_base + config_offset) + b'\xff\xd0' + b'\xa3' + u32(data_base + 4) + status(3))
     fail1, fail2 = status(1), status(2)
@@ -112,9 +119,9 @@ class Bridge:
         if (self.case / 'result.private.json').exists():
             raise ValueError('This game case has already ended.')
         owned = json.loads((self.case / 'owned.private.json').read_text())
-        if owned['sha256'] != UBISOFT_HISTORY_SHA256:
-            raise ValueError('Only the Ubisoft History lab client is supported.')
-        if hashlib.sha256(Path(owned['path']).read_bytes()).hexdigest() != UBISOFT_HISTORY_SHA256:
+        if owned['sha256'] not in EDITIONS:
+            raise ValueError('Only Ubisoft History, Steam History or Gold lab clients are supported.')
+        if hashlib.sha256(Path(owned['path']).read_bytes()).hexdigest() != owned['sha256']:
             raise ValueError('The lab executable changed on disk.')
         handle = k.OpenProcess(access, False, owned['pid'])
         _need(handle)
@@ -132,7 +139,7 @@ class Bridge:
             pe = struct.unpack_from('<I', header, 0x3c)[0]
             if header[:2] != b'MZ' or header[pe:pe + 6] != b'PE\0\0\x4c\x01':
                 raise ValueError('Unexpected in-memory image.')
-            for slot in (IAT_LOAD_LIBRARY_W, IAT_GET_PROC_ADDRESS):
+            for slot in EDITIONS[owned['sha256']][1:]:
                 if not 0x10000 <= struct.unpack('<I', _read(handle, slot, 4))[0] < 0xffff0000:
                     raise ValueError('Original kernel import slot changed.')
             return handle, owned
@@ -161,7 +168,7 @@ class Bridge:
             _need(data_base and code_base)
             if data_base >= 0xffffe000 or code_base >= 0xfffff000:
                 raise RuntimeError('Remote allocation outside the x86 range.')
-            stub = assemble_stub(code_base, data_base, export_offset, config_offset)
+            stub = assemble_stub(code_base, data_base, export_offset, config_offset, *EDITIONS[owned['sha256']][1:])
             done = c.c_size_t()
             _need(k.WriteProcessMemory(handle, data_base, bytes(data), len(data), c.byref(done)))
             _need(k.WriteProcessMemory(handle, code_base, stub, len(stub), c.byref(done)))

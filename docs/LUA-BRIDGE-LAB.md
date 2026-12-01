@@ -2,8 +2,20 @@
 
 Lab clients can be operated and inspected from scripts instead of computer
 control. `WePlayLuaBridgeLab.dll` runs Lua chunks inside the game's own UI
-state and answers through files in the case directory. Ubisoft History
-1.12.1395 lab copies only (SHA-256 `4ef51632…df64f`); never production.
+state and answers through files in the case directory. Lab copies of
+Ubisoft History 1.12.1395, Steam History (decoded image) and Gold 1.12.1396;
+never production. The DLL selects a per-edition profile from the image's PE
+time stamp and size; every address it uses is guarded by original bytes:
+
+| Edition | PeekMessageW slot | Main-loop return | Application | LocalState / reload |
+|---|---|---|---|---|
+| Ubisoft History | `105156C` | `EC7577` | `[13789A4]` | `+1B8` / `+1C0` |
+| Steam History | `104F5A4` | `EC6C67` | `[1375A94]` | `+1B8` / `+1C0` |
+| Gold | `EBF940` | `40D412`, `40D442` | `[10F8310]` | `+1BC` / `+1C4` |
+
+Steam's sites were located in the decoded image of an owned lab client; its
+LuaJIT prologues are byte-identical to Ubisoft's. Saves, `state.restartWithSaveGame`
+and `system.exitApi()` work the same in all three editions (verified in game).
 
 ## How it works
 

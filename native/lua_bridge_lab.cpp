@@ -1,14 +1,15 @@
 // WePlayLuaBridgeLab.dll: laboratory-only Lua bridge for an owned, isolated
-// Ubisoft History 1.12.1395 client (SHA-256 4ef51632...df64f).
+// S7 client: Ubisoft History 1.12.1395, Steam History (decoded image) or
+// Gold 1.12.1396. The profile is chosen from the loaded image's PE time stamp
+// and size, and every address it uses is guarded by original bytes.
 //
 // It replaces only the game's PeekMessageW import slot (atomic pointer write).
 // A worker thread polls <case>/lua-bridge.private.request. When the original
-// main loop at EC7571 finds an empty message queue -- the point between two
-// frames, outside any Lua execution -- the main thread runs one pending chunk
-// in the UI "LocalState"
-// (application [13789A4] + 1B8) under lua_pcall. The answer is written
-// atomically to <case>/lua-bridge-<sequence>.private.response.
-// Nothing runs while the original script-reload flag (+1C0) is pending.
+// main loop finds an empty message queue -- the point between two frames,
+// outside any Lua execution -- the main thread runs one pending chunk in the
+// UI "LocalState" under lua_pcall. The answer is written atomically to
+// <case>/lua-bridge-<sequence>.private.response.
+// Nothing runs while the original script-reload flag is pending.
 #include <windows.h>
 #include <intrin.h>
 #include <cstdio>
@@ -18,20 +19,48 @@
 namespace {
 
 constexpr uintptr_t Preferred = 0x400000;
-constexpr uintptr_t PeekSlot = 0x105156C, PeekReturn = 0xEC7577;
-constexpr uintptr_t ApplicationGlobal = 0x13789A4, LocalStateOffset = 0x1B8, ReloadOffset = 0x1C0;
 
 struct Guard { uintptr_t va; unsigned char bytes[12]; size_t length; };
-const Guard Guards[] = {
-    {0x4714D0, {0x53,0x8b,0xdc,0x83,0xec,0x08,0x83,0xe4,0xf8,0x83,0xc4,0x04}, 12},  // lua_load
-    {0x44B3C0, {0x55,0x8b,0xec,0x8b,0x45,0x0c,0x8b,0x48,0x04,0x85,0xc9,0x75}, 12},  // string reader
-    {0x446500, {0x55,0x8b,0xec,0x8b,0x45,0x08,0x8b,0x4d,0x14,0x53,0x56,0x8b}, 12},  // lua_pcall
-    {0x44C570, {0x55,0x8b,0xec,0x8b,0x55,0x0c,0x85,0xd2,0x7c,0x58,0x53,0x56}, 12},  // lua_settop
-    {0x4C74E3, {0xa1,0xa4,0x89,0x37,0x01,0x5d,0xc3}, 7},                             // application getter
-    {0xEC7571, {0xff,0x15,0x6c,0x15,0x05,0x01,0x85,0xc0}, 8},                        // main-loop PeekMessageW
-    {0x52CB0D, {0x8b,0xb7,0xb8,0x01,0x00,0x00}, 6},                                  // LocalState read
-    {0x52CAF3, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7},                             // reload flag test
+struct Profile {
+    const char* edition; DWORD stamp, size;
+    uintptr_t peek_slot, peek_returns[2], application_global, local_state, reload_flag;
+    uintptr_t load, reader, pcall, settop;
+    Guard guards[10]; size_t guard_count;
 };
+#define API_GUARDS(load, reader, pcall, settop) \
+    {load,   {0x53,0x8b,0xdc,0x83,0xec,0x08,0x83,0xe4,0xf8,0x83,0xc4,0x04}, 12}, \
+    {reader, {0x55,0x8b,0xec,0x8b,0x45,0x0c,0x8b,0x48,0x04,0x85,0xc9,0x75}, 12}, \
+    {pcall,  {0x55,0x8b,0xec,0x8b,0x45,0x08,0x8b,0x4d,0x14,0x53,0x56,0x8b}, 12}, \
+    {settop, {0x55,0x8b,0xec,0x8b,0x55,0x0c,0x85,0xd2,0x7c,0x58,0x53,0x56}, 12}
+const Profile Profiles[] = {
+    {"history-ubisoft", 0x5d1b15c1, 0x10e7000, 0x105156C, {0xEC7577, 0}, 0x13789A4, 0x1B8, 0x1C0,
+     0x4714D0, 0x44B3C0, 0x446500, 0x44C570,
+     {API_GUARDS(0x4714D0, 0x44B3C0, 0x446500, 0x44C570),
+      {0x4C74E3, {0xa1,0xa4,0x89,0x37,0x01,0x5d,0xc3}, 7},              // application getter
+      {0xEC7571, {0xff,0x15,0x6c,0x15,0x05,0x01,0x85,0xc0}, 8},         // main-loop PeekMessageW
+      {0x52CB0D, {0x8b,0xb7,0xb8,0x01,0x00,0x00}, 6},                    // LocalState read
+      {0x52CAF3, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7}}, 8},          // reload flag test
+    // Steam: sites located in the decoded image of an owned lab client (2026-12-01).
+    {"history-steam", 0x5d305b24, 0x1106000, 0x104F5A4, {0xEC6C67, 0}, 0x1375A94, 0x1B8, 0x1C0,
+     0x4714E0, 0x44B3D0, 0x446510, 0x44C580,
+     {API_GUARDS(0x4714E0, 0x44B3D0, 0x446510, 0x44C580),
+      {0x4C7613, {0xa1,0x94,0x5a,0x37,0x01,0x5d,0xc3}, 7},
+      {0xEC6C61, {0xff,0x15,0xa4,0xf5,0x04,0x01,0x85,0xc0}, 8},
+      {0x52C06D, {0x8b,0xb7,0xb8,0x01,0x00,0x00}, 6},
+      {0x52C053, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7}}, 8},
+    // Gold loads PeekMessageW into EBX each frame and calls it at two sites.
+    {"gold", 0x4d8744d4, 0xdc4000, 0xEBF940, {0x40D412, 0x40D442}, 0x10F8310, 0x1BC, 0x1C4,
+     0xBFB350, 0xBD3A50, 0xBCE030, 0xBD4F00,
+     {API_GUARDS(0xBFB350, 0xBD3A50, 0xBCE030, 0xBD4F00),
+      {0x40D3DC, {0x8b,0x3d,0x10,0x83,0x0f,0x01}, 6},                    // mov edi,[application]
+      {0x40D3FD, {0x8b,0x1d,0x40,0xf9,0xeb,0x00}, 6},                    // mov ebx,[PeekMessageW]
+      {0x40D410, {0xff,0xd3,0x85,0xc0}, 4},
+      {0x40D440, {0xff,0xd3,0x85,0xc0}, 4},
+      {0x59704B, {0x8b,0xb7,0xbc,0x01,0x00,0x00}, 6},
+      {0x597031, {0x80,0xbf,0xc4,0x01,0x00,0x00,0x00}, 7}}, 10},
+};
+#undef API_GUARDS
+const Profile* profile = nullptr;
 
 #pragma pack(push, 1)
 struct Config { uint32_t size, version, flags; wchar_t directory[260]; };
@@ -85,9 +114,9 @@ bool WriteAtomic(const std::wstring& path, const std::string& bytes) {
 
 void WriteLive() {
     char text[320];
-    snprintf(text, sizeof(text), "{\"format\":\"s7-lua-bridge-live-v1\",\"installed\":%s,\"main_thread\":%ld,"
+    snprintf(text, sizeof(text), "{\"format\":\"s7-lua-bridge-live-v1\",\"edition\":\"%s\",\"installed\":%s,\"main_thread\":%ld,"
         "\"ticks\":%lld,\"executed\":%lld,\"last_sequence\":%u,\"state_present\":%s}",
-        stopping ? "false" : "true", main_thread, static_cast<long long>(ticks), static_cast<long long>(executed),
+        profile ? profile->edition : "", stopping ? "false" : "true", main_thread, static_cast<long long>(ticks), static_cast<long long>(executed),
         last_sequence, state_present ? "true" : "false");
     WriteAtomic(directory + L"\\lua-bridge-live.private.json", text);
 }
@@ -99,9 +128,9 @@ void Tick() {
     const LONG thread = static_cast<LONG>(GetCurrentThreadId());
     InterlockedCompareExchange(&main_thread, thread, 0);
     if (main_thread != thread || stopping) return;
-    const uintptr_t application = *At<const uintptr_t*>(ApplicationGlobal);
-    void* L = application ? *reinterpret_cast<void* const*>(application + LocalStateOffset) : nullptr;
-    const bool reload = application && *reinterpret_cast<const uint8_t*>(application + ReloadOffset) != 0;
+    const uintptr_t application = *At<const uintptr_t*>(profile->application_global);
+    void* L = application ? *reinterpret_cast<void* const*>(application + profile->local_state) : nullptr;
+    const bool reload = application && *reinterpret_cast<const uint8_t*>(application + profile->reload_flag) != 0;
     InterlockedExchange(&state_present, L != nullptr && !reload);
     if (InterlockedCompareExchange(&stage, Pending, Pending) != Pending) return;
     if (reload) return;  // keep the request pending until the original reload finishes
@@ -155,7 +184,8 @@ DWORD WINAPI Worker(void*) {
 
 BOOL WINAPI HookPeekMessageW(LPMSG message, HWND window, UINT first, UINT last, UINT remove) {
     const BOOL got = original_peek(message, window, first, last, remove);
-    if (!got && reinterpret_cast<uintptr_t>(_ReturnAddress()) == PeekReturn) Tick();
+    const uintptr_t caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+    if (!got && (caller == profile->peek_returns[0] || (profile->peek_returns[1] && caller == profile->peek_returns[1]))) Tick();
     return got;
 }
 
@@ -170,14 +200,19 @@ extern "C" __declspec(dllexport) DWORD __stdcall WePlayLuaBridgeInitialize(const
     directory = config->directory;
     const DWORD attributes = GetFileAttributesW(directory.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return 3;
-    if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) != Preferred) return 4;
-    for (const auto& guard : Guards)
-        if (memcmp(At<const void*>(guard.va), guard.bytes, guard.length) != 0) return 4;
-    auto* slot = At<void**>(PeekSlot);
+    const auto image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    if (image != Preferred) return 4;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+    for (const auto& candidate : Profiles)
+        if (nt->FileHeader.TimeDateStamp == candidate.stamp && nt->OptionalHeader.SizeOfImage == candidate.size) profile = &candidate;
+    if (!profile) return 4;
+    for (size_t n = 0; n < profile->guard_count; ++n)
+        if (memcmp(At<const void*>(profile->guards[n].va), profile->guards[n].bytes, profile->guards[n].length) != 0) return 4;
+    auto* slot = At<void**>(profile->peek_slot);
     auto* real = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "PeekMessageW"));
     if (!real || *slot != real) return 5;
-    api = {At<LuaBridge::Load>(0x4714D0), At<LuaBridge::PCall>(0x446500), At<LuaBridge::SetTop>(0x44C570),
-           At<void*>(0x44B3C0)};
+    api = {At<LuaBridge::Load>(profile->load), At<LuaBridge::PCall>(profile->pcall), At<LuaBridge::SetTop>(profile->settop),
+           At<void*>(profile->reader)};
     original_peek = reinterpret_cast<PeekMessageFn>(real);
     HANDLE worker = CreateThread(nullptr, 0, &Worker, nullptr, 0, nullptr);
     if (!worker) return 6;
@@ -193,7 +228,8 @@ extern "C" __declspec(dllexport) DWORD __stdcall WePlayLuaBridgeInitialize(const
 // call may still be returning through the hook.
 extern "C" __declspec(dllexport) DWORD __stdcall WePlayLuaBridgeShutdown(void*) {
     InterlockedExchange(&stopping, 1);
-    auto* slot = At<void**>(PeekSlot);
+    if (!profile) return 6;
+    auto* slot = At<void**>(profile->peek_slot);
     DWORD previous = 0, ignored = 0;
     if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &previous)) return 6;
     InterlockedCompareExchangePointer(slot, reinterpret_cast<void*>(original_peek), reinterpret_cast<void*>(&HookPeekMessageW));
