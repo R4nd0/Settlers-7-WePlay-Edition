@@ -26,6 +26,22 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def frame_limit():
+    """dxwrapper LimitPerFrameFPS for lab runs; S7_LAB_FRAME_LIMIT overrides the default 60 (0 = off)."""
+    raw = os.environ.get('S7_LAB_FRAME_LIMIT', '60')
+    if not raw.isdigit() or not 0 <= int(raw) <= 1000:
+        raise ValueError('S7_LAB_FRAME_LIMIT must be an integer between 0 and 1000.')
+    return int(raw)
+
+
+def force_vsync_mode():
+    """dxwrapper ForceVsyncMode for lab runs; S7_LAB_FORCE_VSYNC overrides the default 0 (no change)."""
+    raw = os.environ.get('S7_LAB_FORCE_VSYNC', '0')
+    if raw not in ('0', '1', '2'):
+        raise ValueError('S7_LAB_FORCE_VSYNC must be 0, 1 or 2.')
+    return int(raw)
+
+
 def configuration(mode):
     if mode not in MODES[1:]:
         raise ValueError('An explicit dxwrapper laboratory mode is required.')
@@ -35,7 +51,8 @@ def configuration(mode):
             '[Compatibility]\nEnableD3d9Wrapper=1\nD3d9to9Ex=0\n'
             f'D3d9on12={int(mode == MODES[2])}\n'
             '[d3d9]\nAnisotropicFiltering=0\nAntiAliasing=0\n'
-            'LimitPerFrameFPS=60\n').encode('ascii')
+            f'LimitPerFrameFPS={frame_limit()}\n'
+            + (f'ForceVsyncMode={force_vsync_mode()}\n' if force_vsync_mode() else '')).encode('ascii')
 
 
 def artifacts(package, mode):

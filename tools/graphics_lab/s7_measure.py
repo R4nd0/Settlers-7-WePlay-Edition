@@ -36,9 +36,9 @@ DEFAULT_GAME = dict(
     bundle='work/sg24', dxwrapper_package='work/dxwrapper-20261126/release',
     runtime_build='work/on12-motion-upload-runtime-build-20261130-01',
     probe_build='work/on12-cooperative-probe-build-20261130-01',
-    host_build='work/on12-colour-host-build-20261201-02',
+    host_build='work/on12-static-host-build-20261201-claude-01',
     assets='work/on12-colour-scene-assets-20261201-02/motion-native-assets.private.bin',
-    reactive_sources='work/on12-colour-reactive-sources-20261201-01/reactive-sources.private.bin',
+    reactive_sources='work/on12-static-reactive-sources-20261201-claude-01/reactive-sources.private.bin',
     worker_build='work/on12-source-grid-worker-build-20261130-03',
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
@@ -303,6 +303,10 @@ def build_parser():
     p.add_argument('--capture-seconds', type=int, default=15)
     p.add_argument('--dwell', type=int, default=0, help='seconds to stay in the world before exiting')
     p.add_argument('--bursts', action='store_true', help='after each capture, record a 4-frame scene burst')
+    p.add_argument('--frame-limit', type=int, default=60, help='dxwrapper LimitPerFrameFPS for this run (0 = off)')
+    # dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
+    # halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md); 2 turns it off.
+    p.add_argument('--force-vsync', type=int, choices=(0, 1, 2), default=2, help='dxwrapper ForceVsyncMode (0 = unchanged, 2 = off)')
     p.add_argument('--keep-inactive-sleep', action='store_true', help='do not remove the unfocused Sleep(50)')
     for key, value in DEFAULT_GAME.items():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
@@ -328,8 +332,12 @@ def run(args):
     report = dict(format='s7-measure-v1', save=args.save, variants=variants, repeat=args.repeat, captures=[])
     launcher_log = case.parent / (case.name + '.launcher.log')
     log('launch', case=str(case))
+    if not 0 <= args.frame_limit <= 1000:
+        raise ValueError('Use a frame limit between 0 and 1000.')
+    report['frame_limit'], report['force_vsync'] = args.frame_limit, args.force_vsync
+    environment = dict(os.environ, S7_LAB_FRAME_LIMIT=str(args.frame_limit), S7_LAB_FORCE_VSYNC=str(args.force_vsync))
     with launcher_log.open('w') as out:
-        launcher = subprocess.Popen(launch_command(args), cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
+        launcher = subprocess.Popen(launch_command(args), cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=environment)
     ended = lambda: launcher.poll() is not None
     bridge = Bridge(case)
     try:

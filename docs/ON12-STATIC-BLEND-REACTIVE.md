@@ -58,6 +58,11 @@ image is about 3 % softer at the fence (edge energy 16.4 vs 17.0; the
 per-frame spatial reference itself is 18.0–18.3), the same kind of trade-off
 accepted for the billboard coverage path.
 
-Remaining: near-tree flicker is unchanged. Its reactive share now comes from
-particles, and most flickering pixels there have valid motion vectors — most
-likely SpeedTree wind animation that the motion vectors do not include.
+Remaining: near-tree "flicker" is unchanged and is mostly real motion, not an
+error. With a static camera, the non-reactive flickering pixels there carry
+non-zero motion vectors (median 0.47 px, 90th percentile 1.35 px per frame)
+while stable pixels carry zero — the SpeedTree wind animation *is* captured
+by the motion vectors; the leaves genuinely move. Their remaining reactive
+share comes from particles, which correctly stay reactive. The edge-change
+metric cannot tell wind animation from aliasing, so it overstates near-tree
+"flicker" (`work/tree_motion_check_20261201_claude.private.py`).
