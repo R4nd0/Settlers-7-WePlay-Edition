@@ -127,7 +127,10 @@ bool colour_motion_enabled=true;DWORD colour_motion_sequence=0;std::uint64_t col
 bool static_blend_enabled=true;DWORD static_blend_sequence=0;std::uint64_t static_blend_skipped=0;
 // 0 = binary reactive coverage; GradedReactive|water = alpha/additive-graded
 // particles and a water value of water/255 (on12-reactive-grade.private.command).
-DWORD reactive_grade=0,reactive_grade_sequence=0,temporal_reject_reason=0;
+DWORD reactive_grade=0,reactive_grade_sequence=0,temporal_reject_reason=0,reactive_selection_last_reason=0,reactive_selection_last_anchors=0,reactive_selection_last_mismatch=0,reactive_selection_last_selected=0,reactive_selection_last_missed=0;
+// Consecutive rejected temporal frames; a long run stops the projection jitter
+// (apart from short retry windows) so an unusable scene is not left shimmering.
+std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
 // Camera motion: static draws skip the per-draw motion pass; the reconstruction
 // prepare pass reprojects their depth with the camera instead. Moving (skinned)
 // draws and the first draw of each frame keep per-draw motion.
@@ -240,7 +243,7 @@ void Live() noexcept {
         << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
-        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason
+        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -815,12 +818,14 @@ HRESULT NativeBegin(){
     frame_submitted_start=automatic_submitted+reactive_submitted;frame_applied_start=automatic_stats.applied;frame_restored_start=automatic_stats.restored;
     frame_rejected_start=automatic_stats.rejected;frame_failures_start=automatic_stats.failures;frame_dropped_start=automatic_delivery.dropped;
     temporal_frame_active=temporal_requested&&AutomaticActive();temporal_camera_frame=0;temporal_camera_valid=false;
-    if(reactive_enabled&&AutomaticActive()){reactive_selection.Begin(presents+1);reactive_ready_frame=0;
+    if(reactive_enabled&&AutomaticActive()){reactive_selection_last_reason=reactive_selection.Reason();reactive_selection_last_anchors=reactive_selection.Anchors();
+        reactive_selection_last_mismatch=reactive_selection.AnchorCameraMismatch();reactive_selection_last_selected=reactive_selection.Selected()?1:0;reactive_selection_last_missed=reactive_selection.EarlyMissed();reactive_selection.Begin(presents+1);reactive_ready_frame=0;
         if(reactive_surface){reactive_hr=context->NativeDevice()->ColorFill(reactive_surface,nullptr,0);if(FAILED(reactive_hr))reactive_selection.Invalidate();}}
     if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){const auto phases=context&&context->ReconstructionReady()?On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height):8u;
-        projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,automatic_continuous||projection_jitter_remaining!=0,phases);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
+        const bool jitter_allowed=temporal_reject_run<120||(presents%240)<16;if(!jitter_allowed)++jitter_suspended_frames;
+        projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,(automatic_continuous&&jitter_allowed)||projection_jitter_remaining!=0,phases);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
     native_jitter_hr=native_temporal->Scope().Begin(presents+1,render_width,render_height,native_jitter_remaining!=0);return native_jitter_hr;
 }
@@ -872,7 +877,8 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
         |(!NativeFrameBalanced()?64u:0u)|((!automatic_continuous_desired&&(automatic_bad_pixels||reactive_bad_pixels))||automatic_delivery.queued!=automatic_delivery.consumed?128u:0u)
         |(automatic_projection_stats.verified_frame!=frame||!(automatic_projection_stats.verified_banks&1)||automatic_projection_stats.readback_result!=S_OK?256u:0u)
         |(automatic_projection_stats.applied!=automatic_projection_stats.restored?512u:0u);
-    if(temporal_reject_reason)return reject();
+    if(temporal_reject_reason){++temporal_reject_run;return reject();}
+    temporal_reject_run=0;
     const auto jitter=projection_jitter->Jitter();const bool consecutive=temporal_previous_frame+1==frame;
     if(!On12Graphics::Temporal::BuildCamera(temporal_camera,consecutive?temporal_previous_camera:temporal_camera,temporal_depth_scale,
         render_width,render_height,jitter[0],jitter[1],0,input.camera))return reject();
@@ -1069,12 +1075,13 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
         if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
         const bool candidate=reactive_selection.Observe(draw);
-        if(reactive_selection.Selected()&&!reactive_initialized){
+        if(reactive_selection.TakeReset()&&reactive_surface&&FAILED(context->NativeDevice()->ColorFill(reactive_surface,nullptr,0))){reactive_selection.Invalidate();return;}
+        if(reactive_selection.Engaged()&&!reactive_initialized&&reactive_selection.Target()==reinterpret_cast<std::uintptr_t>(target.Get())){
             reactive_hr=automatic_motion->InitializeReactive(reactive_surface,target.Get());
             if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;return;}
             reactive_colour=target.Get();reactive_initialized=true;
         }
-        if(reactive_selection.Selected()&&reactive_colour!=target.Get()&&draw.role==On12Graphics::ReactiveSources::MainColourAnchor){
+        if(reactive_selection.Engaged()&&reactive_initialized&&reactive_colour!=target.Get()&&reactive_selection.Target()==reinterpret_cast<std::uintptr_t>(target.Get())){
             if(!automatic_continuous){reactive_selection.Invalidate();return;}
             reactive_hr=automatic_motion->BindReactiveColour(target.Get());if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_continuous=false;return;}reactive_colour=target.Get();temporal_previous_frame=0;}
         if(!candidate||!reactive_initialized)return;

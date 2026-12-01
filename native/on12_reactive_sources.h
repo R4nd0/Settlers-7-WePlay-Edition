@@ -45,31 +45,51 @@ class ReactiveSelection {
 public:
     using Camera=std::array<float,16>;
     struct Draw {std::uint64_t resource=0;DWORD role=0;bool full=false,geometry=false,blend=false,camera_known=false;Camera camera{};};
-    void Begin(std::uint64_t frame){frame_=frame;colour_=0;camera_={};camera_known_=false;valid_=frame!=0;before_.clear();}
+    // Diagnostic: why the last frame lost its selection (0 = none) and how many
+    // anchor draws it saw. 1 camera changed, 2 competing anchor, 3 anchor target
+    // already used by transparency, 4 too many early targets, 5 host invalidation.
+    void Begin(std::uint64_t frame){frame_=frame;colour_=0;camera_={};camera_known_=false;valid_=frame!=0;before_.clear();provisional_=0;reset_=false;reason_=0;early_missed_=0;anchors_=0;anchor_camera_mismatch_=0;}
     bool Depth(const Camera& camera){
         if(!valid_||!Finite(camera))return valid_=false;
-        if(camera_known_&&std::memcmp(camera_.data(),camera.data(),sizeof(camera)))return valid_=false;
+        if(camera_known_&&std::memcmp(camera_.data(),camera.data(),sizeof(camera))){reason_=1;return valid_=false;}
         camera_=camera;camera_known_=true;return true;
     }
     bool Observe(const Draw& draw){
         if(!valid_||!draw.full||!draw.resource)return false;
+        if(draw.role==ReactiveSources::MainColourAnchor){++anchors_;if(!(draw.geometry&&draw.camera_known&&camera_known_&&!std::memcmp(camera_.data(),draw.camera.data(),sizeof(camera_))))++anchor_camera_mismatch_;}
         if(draw.role==ReactiveSources::MainColourAnchor&&draw.geometry&&draw.camera_known&&camera_known_
             &&!std::memcmp(camera_.data(),draw.camera.data(),sizeof(camera_))){
-            if(colour_&&colour_!=draw.resource){valid_=false;return false;}
+            if(colour_&&colour_!=draw.resource){reason_=2;valid_=false;return false;}
+            // The first transparency of a frame may precede the anchor (water or
+            // waterfalls drawn before the terrain). It provisionally selected its
+            // target; the anchor must confirm exactly that target.
+            // A provisional target the anchor does not confirm was an offscreen
+            // pass: its coverage must be discarded (TakeReset) before continuing.
+            // Early transparency on this target that was not provisional is missed
+            // by the mask (counted, not fatal): a usable frame beats rejecting it.
+            if(provisional_&&provisional_!=draw.resource){provisional_=0;reset_=true;}
             colour_=draw.resource;
-            if(std::find(before_.begin(),before_.end(),colour_)!=before_.end()){valid_=false;return false;}
+            if(std::find(before_.begin(),before_.end(),colour_)!=before_.end())++early_missed_;
         }
         const bool candidate=draw.blend||draw.role==ReactiveSources::Water||draw.role==ReactiveSources::ColourMotion;
-        if(!colour_&&candidate){if(std::find(before_.begin(),before_.end(),draw.resource)==before_.end()){
-                if(before_.size()>=64)valid_=false;else before_.push_back(draw.resource);}return false;}
+        if(!colour_&&candidate){
+            // Transparency before the anchor (water, waterfalls, reflection passes)
+            // is not covered: the runtime pins one colour target per frame, and
+            // the target is only known once the anchor confirms it.
+            if(std::find(before_.begin(),before_.end(),draw.resource)==before_.end()){
+                if(before_.size()>=64){reason_=4;valid_=false;}else before_.push_back(draw.resource);}return false;}
         return valid_&&candidate&&colour_==draw.resource;
     }
-    void Invalidate(){valid_=false;}
+    void Invalidate(){if(valid_&&!reason_)reason_=5;valid_=false;}
+    // Selected, or provisionally engaged by an early transparency (not yet confirmed).
+    bool TakeReset(){const bool value=reset_;reset_=false;return value;}
+    bool Engaged()const{return valid_&&(colour_||provisional_);}std::uint64_t Target()const{return colour_?colour_:provisional_;}
+    DWORD Reason()const{return reason_;}DWORD EarlyMissed()const{return early_missed_;}DWORD Anchors()const{return anchors_;}DWORD AnchorCameraMismatch()const{return anchor_camera_mismatch_;}
     bool Selected()const{return valid_&&camera_known_&&colour_&&frame_;}
     bool MainCamera(const Camera& camera)const{return Selected()&&!std::memcmp(camera_.data(),camera.data(),sizeof(camera_));}
     std::uint64_t Colour()const{return colour_;}
 private:
     static bool Finite(const Camera& camera){bool nonzero=false;for(const auto value:camera){if(!std::isfinite(value))return false;nonzero|=value!=0;}return nonzero;}
-    std::uint64_t frame_=0,colour_=0;Camera camera_{};bool camera_known_=false,valid_=false;std::vector<std::uint64_t> before_;
+    std::uint64_t frame_=0,colour_=0;Camera camera_{};bool camera_known_=false,valid_=false;std::vector<std::uint64_t> before_;std::uint64_t provisional_=0;bool reset_=false;DWORD early_missed_=0,reason_=0,anchors_=0,anchor_camera_mismatch_=0;
 };
 }
