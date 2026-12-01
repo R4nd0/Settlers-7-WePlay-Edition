@@ -43,7 +43,7 @@ public:
                             else {if(seen.booleans[r])return false;seen.booleans[r]=retained.booleans[r]=true;}
                         }
                     }
-                    if(!projection)return false;observed_=declared;retained_=retained;ready_=true;return true;
+                    if(!projection)return false;observed_=declared;retained_=retained;Compile();ready_=true;return true;
                 }
                 at+=(count+1)*4;
             }return false;
@@ -51,18 +51,32 @@ public:
     }
     bool Key(const ShaderPose& pose,std::vector<unsigned char>& output)const noexcept {
         output.clear();if(!ready_)return false;try {
-            for(UINT r=0;r<256;++r)if(observed_.floats[r])for(UINT c=0;c<4;++c)if(!std::isfinite(pose.floats[r*4+c]))return false;
-            for(UINT r=0;r<16;++r)if(observed_.integers[r])for(UINT c=0;c<4;++c)if(pose.integers[r*4+c]<-16777216||pose.integers[r*4+c]>16777216)return false;
-            size_t bytes=0;for(const auto r:retained_.floats)bytes+=r?16:0;for(const auto r:retained_.integers)bytes+=r?16:0;for(const auto r:retained_.booleans)bytes+=r?4:0;output.reserve(bytes);
-            const auto append=[&](const void* value,size_t size){const auto* data=static_cast<const unsigned char*>(value);output.insert(output.end(),data,data+size);};
-            for(UINT r=0;r<256;++r)if(retained_.floats[r])append(pose.floats.data()+r*4,16);
-            for(UINT r=0;r<16;++r)if(retained_.integers[r])append(pose.integers.data()+r*4,16);
-            for(UINT r=0;r<16;++r)if(retained_.booleans[r]){const std::int32_t value=pose.booleans[r]?1:0;append(&value,4);}return true;
+            for(const auto& range:observed_float_ranges_)if(!FinitePoseFloats(pose.floats.data()+range.first*4,range.count*4))return false;
+            for(const auto r:observed_integers_)for(UINT c=0;c<4;++c)if(pose.integers[r*4+c]<-16777216||pose.integers[r*4+c]>16777216)return false;
+            output.resize(key_bytes_);auto* destination=output.data();
+            for(const auto& range:retained_float_ranges_){const auto bytes=range.count*16;std::memcpy(destination,pose.floats.data()+range.first*4,bytes);destination+=bytes;}
+            for(const auto r:retained_integers_){std::memcpy(destination,pose.integers.data()+r*4,16);destination+=16;}
+            for(const auto r:retained_booleans_){const std::int32_t value=pose.booleans[r]?1:0;std::memcpy(destination,&value,4);destination+=4;}return true;
         }catch(...){output.clear();return false;}
     }
     bool Ready()const noexcept{return ready_;}
     const PoseBindings& Retained()const noexcept{return retained_;}
 private:
+    struct Range{UINT first,count;};
+    void Compile(){
+        // Declarations are immutable after Load. Keep the legacy key byte order
+        // and all validation, including transient camera/deformation values.
+        const auto ranges=[](const auto& mask,std::vector<Range>& output){
+            for(UINT r=0;r<256;++r)if(mask[r]){
+                if(!output.empty()&&output.back().first+output.back().count==r)++output.back().count;
+                else output.push_back({r,1});}};
+        ranges(observed_.floats,observed_float_ranges_);ranges(retained_.floats,retained_float_ranges_);
+        for(const auto& range:retained_float_ranges_)key_bytes_+=range.count*16;
+        for(UINT r=0;r<16;++r){
+            if(observed_.integers[r])observed_integers_.push_back(r);
+            if(retained_.integers[r]){retained_integers_.push_back(r);key_bytes_+=16;}
+            if(retained_.booleans[r]){retained_booleans_.push_back(r);key_bytes_+=4;}}
+    }
     static bool Transient(const std::string& name,UINT first,UINT size){
         if(size==1){
             if((name=="g_VSCamera"&&first==17)||(name=="g_VSEye"&&first==16)
@@ -75,5 +89,7 @@ private:
             ||(name=="g_WindMatrixArray"&&first==120&&size==32)||(name=="g_LeafAngleArray"&&first==97&&size==8);
     }
     PoseBindings observed_,retained_;bool ready_=false;
+    std::vector<Range> observed_float_ranges_,retained_float_ranges_;
+    std::vector<UINT> observed_integers_,retained_integers_,retained_booleans_;size_t key_bytes_=0;
 };
 }

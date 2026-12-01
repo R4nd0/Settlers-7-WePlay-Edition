@@ -58,5 +58,25 @@ int wmain(int argc,wchar_t** argv){
     malformed=bindings;malformed[2].name="bad name";bad=Program(malformed);REQUIRE(!policy.Load(bad.data(),bad.size()*4));
     for(size_t bytes=0;bytes<code.size()*4;bytes+=7)REQUIRE(!policy.Load(code.data(),bytes)&&!policy.Ready());
     REQUIRE(policy.Load(code.data(),code.size()*4)&&policy.Key(now,changed)&&changed==first);
+    PoseBindings observed;REQUIRE(observed.Load(code.data(),code.size()*4));
+    const auto legacy=[&](const ShaderPose& pose,std::vector<unsigned char>& output){
+        output.clear();const auto& retained=policy.Retained();
+        for(UINT r=0;r<256;++r)if(observed.floats[r])for(UINT c=0;c<4;++c)if(!std::isfinite(pose.floats[r*4+c]))return false;
+        for(UINT r=0;r<16;++r)if(observed.integers[r])for(UINT c=0;c<4;++c)if(pose.integers[r*4+c]<-16777216||pose.integers[r*4+c]>16777216)return false;
+        const auto append=[&](const void* value,size_t bytes){const auto* p=static_cast<const unsigned char*>(value);output.insert(output.end(),p,p+bytes);};
+        for(UINT r=0;r<256;++r)if(retained.floats[r])append(pose.floats.data()+r*4,16);
+        for(UINT r=0;r<16;++r)if(retained.integers[r])append(pose.integers.data()+r*4,16);
+        for(UINT r=0;r<16;++r)if(retained.booleans[r]){const std::int32_t value=pose.booleans[r]?1:0;append(&value,4);}return true;
+    };
+    DWORD random_state=0x63812347;const auto random=[&](){random_state^=random_state<<13;random_state^=random_state>>17;return random_state^=random_state<<5;};
+    std::vector<unsigned char> expected;
+    for(UINT test=0;test<16000;++test){ShaderPose pose;
+        for(auto& value:pose.floats){auto bits=random();if(test&1)bits&=0xfeffffff;std::memcpy(&value,&bits,4);}
+        for(auto& value:pose.integers)value=static_cast<int>(random()%33554433)-16777216;
+        for(auto& value:pose.booleans)value=static_cast<int>(random());
+        if(test%7==0)pose.integers[0]=16777217;
+        const bool a=legacy(pose,expected),b=policy.Key(pose,changed);REQUIRE(a==b);
+        if(a)REQUIRE(expected==changed);else REQUIRE(changed.empty());
+    }
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"camera_and_deformation_preserved_in_previous_pose\":true,\"placement_changes_reset_identity\":true,\"game_taa_enabled\":false}\n",checks);return 0;
 }
