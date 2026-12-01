@@ -107,6 +107,62 @@ per-draw path: static geometry (terrain, buildings, rocks — almost all of the
 (`on12_temporal_camera.hlsl` already exists), with per-draw motion only for
 moving objects (skinned settlers ~72 draws/frame, moving rigid objects).
 
+## Camera motion for static geometry (2026-12-01, evening)
+
+Implemented as a live-switchable host mode (`on12-camera-motion.private.command`,
+`s7_measure --variant camera:on|off`; bits: 1 = skip static per-draw motion,
+2 = camera reprojection in the prepare pass, `camera:skip|prepare` for each
+alone):
+
+- **Host** (`AutomaticBeforeDraw`): only skinned draws and the first depth draw
+  of a frame still go through the per-draw motion path; all other depth draws
+  are counted as `camera_motion_skipped`.
+- **Runtime** (`Renderer::Untracked`): a frame opened with
+  `Automatic.reserved = CameraMotionFrame` tolerates untracked depth draws
+  instead of invalidating the motion history.
+- **Reconstruction prepare** (`on12_reconstruction_resolve.hlsl`): pixels without
+  per-draw motion get camera reprojection from depth (same math as
+  `on12_temporal_camera.hlsl`, previous-clip matrix from `BuildCamera`). Per-draw
+  motion whose expected previous distance (`motion.z`, verified to be view
+  distance) differs by more than 5 % from the reprojected surface is stale
+  (a later static occluder) and is replaced by camera motion.
+- Fixed on the way: a rejected temporal frame with projection jitter fell back
+  to the spatial pass with jitter **and** anti-aliasing, which that pass
+  rejects (`E_INVALIDARG`, host failure 405). The fallback now drops spatial AA
+  when jitter is present. Diagnostics: `temporal_reject_reason` bitmask and
+  `invalid_line` in the live state.
+
+Same scene, frame limit off, FSR 4.1, graded mask (water 0.25):
+
+| State | FPS | Frame time | Per-draw motion |
+|---|---:|---:|---:|
+| TAA off | 89.0 | 11.2 ms | — |
+| per-draw motion (before) | 29.4 / 29.4 | 34.0 ms | 12.1 ms |
+| **camera motion** | **52.9 / 50.4** | 18.9 / 19.9 ms | 1.4 ms |
+
+Static-camera image quality (4-frame bursts):
+
+| | per-draw | camera |
+|---|---:|---:|
+| Full-frame edge flicker | 4.4–4.5 % | 2.0–2.2 % |
+| Bridge fence flicker | 5.5–7.2 % | 3.5–3.6 % |
+| Near trees flicker / sharpness | 10 % / 14.1–14.3 | 4.6–5.5 % / 13.9 |
+| Shore / particle borders | 19 % / 28–30 % | 16 % / 20–22 % |
+
+Near trees are ~2 % softer: their wind animation is no longer carried by
+motion vectors. **Not verified:** a moving camera. Neither `GUI.SetCamPos` nor
+the UI `camera` table moved the camera of the unfocused lab client, so camera
+motion errors (sign, reprojection) have not been observed in the game; the
+convention is the same as the existing camera pass that feeds the same
+geometry-motion input. The mode therefore stays off by default.
+
+Remaining TAA cost with camera motion: ~7.7 ms per frame (41 % of the frame
+rate), still above the 10 % target.
+
+The four reconstruction build scripts used `[IO.Path]::GetRelativePath`
+(PowerShell 7 only); they now compute the path below the repository directly
+so they run under Windows PowerShell 5.1.
+
 ## Tooling
 
 - `s7_measure --variant taa:on|taa:off` (off is final within a session: the

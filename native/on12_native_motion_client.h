@@ -60,11 +60,11 @@ public:
         if(!Own())return RPC_E_WRONG_THREAD;output={};output.device12=configuration_.device12;output.resource12=configuration_.resource12;output.cookie=configuration_.cookie;
         return query_(&output)==1?S_OK:E_FAIL;
     }
-    HRESULT Current(std::uint64_t frame,std::uint64_t epoch,std::uint64_t object,const ShaderPose& pose,UINT projection,float jitter_x,float jitter_y,float confidence=1){
+    HRESULT Current(std::uint64_t frame,std::uint64_t epoch,std::uint64_t object,const ShaderPose& pose,UINT projection,float jitter_x,float jitter_y,float confidence=1,bool camera_motion=false){
         if(!Own())return RPC_E_WRONG_THREAD;if(!automatic_)return E_NOINTERFACE;
         On12NativeMotion::Automatic input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.marker.object=object;
         input.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());input.epoch=epoch;input.width=width_;input.height=height_;input.projection=projection;
-        input.current=pose;input.jitter_x=jitter_x;input.jitter_y=jitter_y;input.confidence=confidence;
+        input.current=pose;input.jitter_x=jitter_x;input.jitter_y=jitter_y;input.confidence=confidence;input.reserved=camera_motion?On12NativeMotion::CameraMotionFrame:0u;
         const auto submitted=Submit(automatic_,&input);if(FAILED(submitted))return submitted;
         if(cleared_frame_!=frame){const auto hr=device_->ColorFill(output_.Get(),nullptr,0);if(FAILED(hr))return hr;cleared_frame_=frame;}
         return link_.Marker(input.marker.token);

@@ -81,7 +81,7 @@ struct Coverage {std::string key;bool water=false;DWORD variant=0;std::unique_pt
     std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> material_ids;
     std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> placement_ids;
     std::uint64_t identity_sequence=0,frame=0,epoch=0,stream_cookie=0,stream_resource=0,output_key=0,signal=0;
-    bool frame_active=false,frame_valid=false;Resource* depth_target=nullptr;Resource* depth_stencil=nullptr;CComPtr<ID3D12Fence> fence;
+    bool frame_active=false,frame_valid=false,untracked_allowed=false;std::uint64_t untracked_draws=0;Resource* depth_target=nullptr;Resource* depth_stencil=nullptr;CComPtr<ID3D12Fence> fence;
     std::uint64_t reactive_output=0,reactive_colour=0;
     DWORD frame_width=0,frame_height=0;
     UINT history_trace=0;
@@ -345,7 +345,7 @@ HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,Offset
 }
 RestoreGuard::~RestoreGuard(){if(auto* renderer=device_.PeekMotionRenderer())renderer->End(device_);}
 void Renderer::Untracked(Device& device)noexcept {
-    auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(state.frame_active&&device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource==state.depth_target)state.frame_valid=false;
+    auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(state.frame_active&&device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource==state.depth_target){if(state.untracked_allowed)++state.untracked_draws;else state.frame_valid=false;}
 }
 HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry& geometry,std::shared_ptr<Work> work,OffsetArg vertex,OffsetArg index)noexcept {
     auto& state=*impl_;std::lock_guard<std::recursive_mutex> lock(state.mutex);if(!work||!work->automatic||work->automatic->kind!=On12NativeMotion::AutomaticDraw)return E_INVALIDARG;
@@ -364,6 +364,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             state.frame_width=input.width;state.frame_height=input.height;
             state.depth_target=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource;
             state.depth_stencil=device.GetPipelineState().GetPixelStage().GetDepthStencil();
+            state.untracked_allowed=input.reserved==On12NativeMotion::CameraMotionFrame;
             state.frame_active=true;state.frame_valid=state.history.Begin(marker.frame,input.epoch);state.history_stats.ready_frame=0;state.history_stats.frame_valid=0;state.history_stats.result=S_OK;
             state.history_stats.missing_vertex={};state.history_stats.missing_pixel={};
             state.reactive_output=state.reactive_colour=0;

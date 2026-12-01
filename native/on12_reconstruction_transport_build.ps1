@@ -34,5 +34,5 @@ try {
     foreach($name in $names){if((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $files[$name]){throw 'Transport source changed during build.'}}
     foreach($name in @('on12_reconstruction_protocol_fixture.exe','on12_reconstruction_transport_gpu.exe','cpu-result.private.json')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     @{format='s7-on12-reconstruction-transport-build-v1';architecture=$Architecture;cpu_only=$true;wire_bytes=@(40,160,144,64);build_sha256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();
-        depth_build=[IO.Path]::GetRelativePath($repository,$depth).Replace('\','/');depth_manifest_sha256=$dependencyHash;files=$files} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-reconstruction-transport-build.json' -Encoding utf8
+        depth_build=$depth.Substring($repository.TrimEnd('\').Length+1).Replace('\','/');depth_manifest_sha256=$dependencyHash;files=$files} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-reconstruction-transport-build.json' -Encoding utf8
 }finally{Pop-Location}

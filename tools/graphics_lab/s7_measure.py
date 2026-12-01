@@ -42,7 +42,7 @@ DEFAULT_GAME = dict(
     worker_build='work/on12-source-grid-worker-build-20261130-03',
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
-VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off')
+VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off', 'camera:on', 'camera:off', 'camera:skip', 'camera:prepare')
 
 
 def log(event, **fields):
@@ -327,6 +327,19 @@ def set_variant(case, variant, sequences, args=None):
     enabled = value == 'on'
     if switch == 'taa':
         return taa_request(case, enabled, args)
+    if switch == 'camera':
+        state = live(case)
+        if 'camera_motion_sequence' not in state:
+            raise ValueError('Host without camera-motion support.')
+        sequence = state['camera_motion_sequence'] + 1
+        target = case / 'on12-camera-motion.private.command'
+        temporary = target.with_suffix('.tmp')
+        mode = {'on': 3, 'off': 0, 'skip': 1, 'prepare': 2}[value]
+        temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, mode))
+        os.replace(temporary, target)
+        wait_until(lambda: live(case).get('camera_motion_sequence') == sequence and live(case).get('camera_motion_mode') == mode,
+                   30, f'variant {variant}')
+        return
     if switch == 'grade':
         grade = grade_value(variant)
         state = live(case)

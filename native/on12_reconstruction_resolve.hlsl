@@ -11,7 +11,12 @@ Texture2D<float4> Current:register(t1);
 Texture2D<float> CurrentOnly:register(t2);
 SamplerState LinearClamp:register(s0);
 #endif
-cbuffer Parameters:register(b0){uint SourceWidth;uint SourceHeight;uint OutputWidth;uint OutputHeight;float A;float B;float Scale;float Clear;float2 SourceJitter;float2 SourcePerOutput;}
+cbuffer Parameters:register(b0){uint SourceWidth;uint SourceHeight;uint OutputWidth;uint OutputHeight;float A;float B;float Scale;float Clear;float2 SourceJitter;float2 SourcePerOutput;
+#ifdef PREPARE
+    // Camera-only motion for static pixels (see on12_temporal_camera.hlsl).
+    row_major float4x4 PreviousClipFromXyw;float2 CameraJitter;float2 RasterOrigin;uint CameraEnabled;uint3 CameraReserved;
+#endif
+}
 struct Vertex{float4 position:SV_Position;float2 uv:TEXCOORD0;};
 Vertex VS(uint id:SV_VertexID){Vertex v;v.uv=float2((id<<1)&2,id&2);v.position=float4(v.uv*float2(2,-2)+float2(-1,1),0,1);return v;}
 #ifdef PREPARE
@@ -24,8 +29,19 @@ Prepared PreparePS(Vertex v){int2 pixel=int2(v.position.xy);Prepared result;resu
     bool coordinates=valid_depth&&all(isfinite(motion))&&motion.z>0&&motion.w>=0&&motion.w<=1&&all(abs(motion.xy)<=float2(SourceWidth,SourceHeight));
     // Positive expected previous Z retains verified geometry coordinates even
     // when the native material/alpha qualifier has explicitly rejected history.
+    bool camera=false;float2 camera_motion=0;float camera_previous=0;
+    if(CameraEnabled&&valid_depth){float distance=normalized*Scale;float2 current=float2(pixel)-CameraJitter;
+        float2 ndc=(current+RasterOrigin)/float2(SourceWidth,SourceHeight)*float2(2,-2)+float2(-1,1);
+        float4 clip=mul(PreviousClipFromXyw,float4(ndc*distance,distance,1));
+        if(all(isfinite(clip))&&clip.w>0&&clip.z>=0&&clip.z<=clip.w){float2 previous=(clip.xy/clip.w*float2(0.5,-0.5)+0.5)*float2(SourceWidth,SourceHeight)-RasterOrigin;
+            camera_motion=previous-current;camera_previous=clip.w;camera=all(isfinite(camera_motion))&&all(abs(camera_motion)<=float2(SourceWidth,SourceHeight));}}
+    // Per-draw motion is written only by moving (skinned) draws in camera mode.
+    // A later static occluder leaves it stale: its expected previous distance
+    // then disagrees with the reprojected surface, and camera motion wins.
+    if(camera&&coordinates&&abs(motion.z-camera_previous)>0.05*camera_previous)coordinates=false;
     if(coordinates)result.motion=motion.xy;
-    if(coordinates&&motion.w==1&&isfinite(reactive)&&reactive>=0&&reactive<=1)result.reactive=result.current_only=reactive;
+    else if(camera)result.motion=camera_motion;
+    if((coordinates&&motion.w==1)||(!coordinates&&camera)){if(isfinite(reactive)&&reactive>=0&&reactive<=1)result.reactive=result.current_only=reactive;}
     return result;
 }
 #else

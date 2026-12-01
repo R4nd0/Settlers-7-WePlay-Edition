@@ -48,6 +48,6 @@ try {
     foreach($name in $names){if((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $files[$name]){throw 'SDK worker source changed during build.'}}
     foreach($name in @($program,'on12_reconstruction_worker_fixture.exe','cpu-result.private.json')){$files[$name]=(Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()}
     @{format='s7-on12-reconstruction-worker-build-v2';role=$Role;architecture=$architecture;cpu_only=$true;wire_bytes=@(160,168,128);build_sha256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();
-        resolve_build=[IO.Path]::GetRelativePath($repository,$resolve).Replace('\','/');resolve_manifest_sha256=$resolveHash;fsr_build=[IO.Path]::GetRelativePath($repository,$fsr).Replace('\','/');fsr_manifest_sha256=$fsrHash;
-        dlss_build=[IO.Path]::GetRelativePath($repository,$dlss).Replace('\','/');dlss_manifest_sha256=$dlssHash;files=$files} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-reconstruction-worker-build.json' -Encoding utf8
+        resolve_build=$resolve.Substring($repository.TrimEnd('\').Length+1).Replace('\','/');resolve_manifest_sha256=$resolveHash;fsr_build=$fsr.Substring($repository.TrimEnd('\').Length+1).Replace('\','/');fsr_manifest_sha256=$fsrHash;
+        dlss_build=$dlss.Substring($repository.TrimEnd('\').Length+1).Replace('\','/');dlss_manifest_sha256=$dlssHash;files=$files} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'on12-reconstruction-worker-build.json' -Encoding utf8
 }finally{Pop-Location}

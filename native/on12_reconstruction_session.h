@@ -27,7 +27,7 @@ class Session {
 public:
     Session();~Session();Session(const Session&)=delete;Session& operator=(const Session&)=delete;
     HRESULT Initialize(ID3D12Device*,DXGI_FORMAT,const Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed=nullptr);
-    HRESULT Prepare(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters&);
+    HRESULT Prepare(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters&,const CameraMotionParameters* camera=nullptr);
     // Source preparation must already be submitted to this queue. No queue wait
     // on the worker fence is issued unless its completion ACK was received.
     HRESULT Submit(ID3D12CommandQueue*,const SessionFrame&);

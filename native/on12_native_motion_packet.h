@@ -28,9 +28,13 @@ struct Statistics {
     std::uint64_t applied=0,restored=0,rejected=0,failures=0,last_frame=0;HRESULT result=S_OK;DWORD owner=0;
 };
 enum AutomaticKind:DWORD {AutomaticDraw=1,AutomaticEnd=2};
+constexpr DWORD CameraMotionFrame=1;
 struct Automatic {
     DWORD size=4536,version=1;On12NativeMailbox::Message marker;std::uint64_t output12=0,epoch=0;
-    DWORD width=0,height=0,projection=0,kind=AutomaticDraw;float jitter_x=0,jitter_y=0,confidence=1,reserved=0;
+    // reserved: 0 = every depth draw needs per-draw motion; CameraMotionFrame (1)
+    // on the frame's first draw = static depth draws may stay untracked (their
+    // motion comes from the camera reprojection in the reconstruction prepare).
+    DWORD width=0,height=0,projection=0,kind=AutomaticDraw;float jitter_x=0,jitter_y=0,confidence=1;DWORD reserved=0;
     On12Graphics::ShaderPose current;
 };
 // Exact shader and colour-resource identity accompany every coverage draw.
@@ -135,7 +139,7 @@ inline bool Valid(const Automatic& input)noexcept {
     return input.size==sizeof(input)&&input.version==1&&(input.kind==AutomaticDraw||input.kind==AutomaticEnd)&&input.output12&&input.epoch
         &&input.width&&input.width<=16384&&input.height&&input.height<=16384&&(input.projection==0||input.projection==12||input.projection==64)
         &&std::isfinite(input.jitter_x)&&std::isfinite(input.jitter_y)&&std::fabs(input.jitter_x)<=.5f&&std::fabs(input.jitter_y)<=.5f
-        &&std::isfinite(input.confidence)&&input.confidence>=0&&input.confidence<=1&&input.reserved==0;
+        &&std::isfinite(input.confidence)&&input.confidence>=0&&input.confidence<=1&&input.reserved<=CameraMotionFrame;
 }
 bool Snapshot(Statistics&);
 bool Snapshot(HistoryStatistics&);

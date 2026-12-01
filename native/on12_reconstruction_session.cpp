@@ -1,3 +1,4 @@
+#include "on12_frame_context.h"
 #include "on12_reconstruction_session.h"
 #include "on12_reconstruction_link.h"
 
@@ -27,17 +28,17 @@ bool Session::Matches(UINT sw,UINT sh,UINT ow,UINT oh,DXGI_FORMAT format)const{r
 HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connection& c,const void* vs,size_t vb,const void* prep,size_t pb,const void* compose,size_t cb,bool* pipes_consumed){
     if(pipes_consumed)*pipes_consumed=false;
     if(impl_||!device||c.size!=sizeof(c)||c.version!=1||c.source_pid!=GetCurrentProcessId()||!c.worker_pid||c.reserved||c.reserved2||!Wire::Handle(c.read_pipe)||!Wire::Handle(c.write_pipe)||c.read_pipe==c.write_pipe
-        ||!std::isfinite(c.units_to_meters)||c.units_to_meters<=0)return E_INVALIDARG;
+        ||!std::isfinite(c.units_to_meters)||c.units_to_meters<=0)return On12Invalid(200000+__LINE__);
     auto p=std::make_unique<Impl>();p->device=device;p->owner=GetCurrentThreadId();p->config=c;p->format=format;
     try{if(L::Started(GetCurrentProcess())!=c.source_started)return E_ACCESSDENIED;L::Sibling(c.worker_pid);p->worker.value=OpenProcess(PROCESS_DUP_HANDLE|PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,c.worker_pid);
         if(!p->worker.value)return HRESULT_FROM_WIN32(GetLastError());if(L::Started(p->worker.value)!=c.worker_started)return E_ACCESSDENIED;
         p->input.value=reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(c.read_pipe));p->output.value=reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(c.write_pipe));
         if(pipes_consumed)*pipes_consumed=true;
-        if(GetFileType(p->input.value)!=FILE_TYPE_PIPE||GetFileType(p->output.value)!=FILE_TYPE_PIPE)return E_INVALIDARG;
+        if(GetFileType(p->input.value)!=FILE_TYPE_PIPE||GetFileType(p->output.value)!=FILE_TYPE_PIPE)return On12Invalid(200000+__LINE__);
         W::Bind b;W::Stamp(b,W::Type::Bind,c.nonce);b.producer=c.source_pid;b.worker=c.worker_pid;b.producer_started=c.source_started;b.worker_started=c.worker_started;b.adapter=L::Luid(device->GetAdapterLuid());
         b.width=c.width;b.height=c.height;b.output_width=c.output_width;b.output_height=c.output_height;b.depth_flags=c.depth_flags;b.color_encoding=c.color_encoding;b.backend=c.backend;
         // Validate structural fields before allocating/duplicating resources.
-        for(size_t n=0;n<W::ResourceCount;++n)b.resources[n]=100+n;b.ready_fence=200;b.done_fence=201;if(!W::Valid(b,c.nonce))return E_INVALIDARG;
+        for(size_t n=0;n<W::ResourceCount;++n)b.resources[n]=100+n;b.ready_fence=200;b.done_fence=201;if(!W::Valid(b,c.nonce))return On12Invalid(200000+__LINE__);
         auto hr=p->passes.Initialize(device,format,vs,vb,prep,pb,compose,cb);if(FAILED(hr))return hr;p->shared.Create(device,b);p->shared.Export(device,p->worker.value,b);
         auto md=L::Texture(b,W::Reactive);md.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;const auto heap=L::Heap(D3D12_HEAP_TYPE_DEFAULT);
         hr=device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&md,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&p->mask));if(FAILED(hr))return hr;
@@ -49,24 +50,24 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
         p->stats.provider=status.provider;p->stats.result=S_OK;impl_=std::move(p);return S_OK;
     }catch(...){return E_FAIL;}
 }
-HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p){
+HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p,const CameraMotionParameters* camera){
     if(!Ready()||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
-    const auto& c=s.config;if(!ValidDepth(p)||p.flags!=c.depth_flags||p.width!=c.width||p.height!=c.height||!Shape(color,c.width,c.height)||!Shape(depth,c.width,c.height)||!Shape(motion,c.width,c.height)||!Shape(reactive,c.width,c.height))return E_INVALIDARG;
-    if(depth->GetDesc().Format!=DXGI_FORMAT_R32_FLOAT||motion->GetDesc().Format!=DXGI_FORMAT_R32G32B32A32_FLOAT||reactive->GetDesc().Format!=DXGI_FORMAT_R32_FLOAT)return E_INVALIDARG;
+    const auto& c=s.config;if(!ValidDepth(p)||p.flags!=c.depth_flags||p.width!=c.width||p.height!=c.height||!Shape(color,c.width,c.height)||!Shape(depth,c.width,c.height)||!Shape(motion,c.width,c.height)||!Shape(reactive,c.width,c.height))return On12Invalid(200000+__LINE__);
+    if(depth->GetDesc().Format!=DXGI_FORMAT_R32_FLOAT||motion->GetDesc().Format!=DXGI_FORMAT_R32G32B32A32_FLOAT||reactive->GetDesc().Format!=DXGI_FORMAT_R32_FLOAT)return On12Invalid(200000+__LINE__);
     auto& f=s.slots[slot];ID3D12Resource* inputs[]{depth,motion,reactive,color};auto h=f.prepare->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     for(auto* input:inputs){View(s.device.Get(),input,h);h.ptr+=step;}
     const std::array<ID3D12Resource*,5> targets{s.shared.textures[W::Depth].Get(),s.shared.textures[W::Motion].Get(),s.shared.textures[W::Reactive].Get(),s.mask.Get(),s.shared.textures[W::Color].Get()};
     std::array<D3D12_CPU_DESCRIPTOR_HANDLE,5> handles{};for(unsigned n=0;n<5;++n){handles[n]=f.rtv->GetCPUDescriptorHandleForHeapStart();handles[n].ptr+=static_cast<SIZE_T>(n)*s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);s.device->CreateRenderTargetView(targets[n],nullptr,handles[n]);L::Barrier(list,targets[n],D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);}
-    const auto hr=s.passes.Prepare(list,f.prepare.Get(),handles,p);if(FAILED(hr))return hr;for(auto* target:targets)L::Barrier(list,target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);s.acknowledged=false;return S_OK;
+    const auto hr=s.passes.Prepare(list,f.prepare.Get(),handles,p,camera);if(FAILED(hr))return hr;for(auto* target:targets)L::Barrier(list,target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);s.acknowledged=false;return S_OK;
 }
 HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     if(!Ready()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
-    ComPtr<ID3D12Device> qd;if(FAILED(queue->GetDevice(IID_PPV_ARGS(&qd)))||qd.Get()!=s.device.Get()||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return E_INVALIDARG;
-    if((s.source_frame&&in.frame<=s.source_frame)||(s.source_epoch&&in.epoch<s.source_epoch))return E_INVALIDARG;
+    ComPtr<ID3D12Device> qd;if(FAILED(queue->GetDevice(IID_PPV_ARGS(&qd)))||qd.Get()!=s.device.Get()||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return On12Invalid(200000+__LINE__);
+    if((s.source_frame&&in.frame<=s.source_frame)||(s.source_epoch&&in.epoch<s.source_epoch))return On12Invalid(200000+__LINE__);
     W::Frame f;W::Stamp(f,W::Type::Frame,s.config.nonce);f.sequence=s.timeline.Sequence()+1;f.epoch=s.timeline.Epoch();
     const bool reset=!s.source_frame||in.reset||in.frame!=s.source_frame+1||in.epoch!=s.source_epoch;if(reset)++f.epoch;f.flags=reset?1u:0u;f.ready_value=f.sequence*2-1;f.done_value=f.sequence;f.camera=in.camera;f.depth_scale=in.depth_scale;
     f.jitter_x=in.jitter_x;f.jitter_y=in.jitter_y;f.frame_ms=in.frame_ms;f.pre_exposure=in.pre_exposure;f.units_to_meters=s.config.units_to_meters;
-    if(!s.timeline.Accept(f,s.config.nonce)||!in.frame||!in.epoch)return E_INVALIDARG;
+    if(!s.timeline.Accept(f,s.config.nonce)||!in.frame||!in.epoch)return On12Invalid(200000+__LINE__);
     auto hr=queue->Signal(s.shared.ready.Get(),f.ready_value);if(FAILED(hr))return s.Fail(hr);++s.stats.submitted;
     if(!Write(s.output.value,f))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
     if(status.sequence!=f.sequence||status.epoch!=f.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(f,s.config.nonce))return s.Fail(E_UNEXPECTED);
@@ -75,7 +76,7 @@ HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
 HRESULT Session::WaitOutput(ID3D12CommandQueue* queue){if(!Ready()||!queue||!impl_->acknowledged)return E_UNEXPECTED;if(GetCurrentThreadId()!=impl_->owner)return RPC_E_WRONG_THREAD;const auto hr=queue->Wait(impl_->shared.done.Get(),impl_->current.done_value);return FAILED(hr)?impl_->Fail(hr):hr;}
 HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing){
     if(!Ready()||!impl_->acknowledged||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;const auto& c=s.config;
-    if(!Shape(color,c.width,c.height)||!Shape(target,c.output_width,c.output_height)||target->GetDesc().Format!=s.format||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1)return E_INVALIDARG;
+    if(!Shape(color,c.width,c.height)||!Shape(target,c.output_width,c.output_height)||target->GetDesc().Format!=s.format||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1)return On12Invalid(200000+__LINE__);
     auto& f=s.slots[slot];auto h=f.compose->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);for(auto* r:{s.shared.textures[W::Output].Get(),color,s.mask.Get()}){View(s.device.Get(),r,h);h.ptr+=step;}
     auto out=f.rtv->GetCPUDescriptorHandleForHeapStart();out.ptr+=static_cast<SIZE_T>(5)*s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);s.device->CreateRenderTargetView(target,nullptr,out);
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

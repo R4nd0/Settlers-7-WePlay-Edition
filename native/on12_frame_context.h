@@ -13,6 +13,9 @@ struct SpatialSettings {
     float antialiasing = 1.0f;
 };
 static_assert(sizeof(SpatialSettings) == 16, "On12 spatial settings ABI");
+// Last source line that rejected a frame with E_INVALIDARG (diagnostic).
+inline volatile long on12_invalid_line=0;
+inline HRESULT On12Invalid(long line){on12_invalid_line=line;return E_INVALIDARG;}
 struct FrameStats {
     std::uint64_t applied = 0, disabled = 0, busy = 0, unsupported = 0;
     std::uint64_t checkouts = 0, returns = 0, failed_returns = 0;
@@ -31,6 +34,8 @@ struct ReconstructionSceneSettings {
     IDirect3DSurface9* normalized_depth=nullptr;IDirect3DSurface9* reactive=nullptr;IDirect3DSurface9* geometry_motion=nullptr;
     std::uint64_t geometry_motion_frame=0;Temporal::Frame frame;Temporal::CameraMatrix camera{};
     float depth_scale=0,frame_ms=0,pre_exposure=1,fallback_antialiasing=0;
+    // Camera-only motion for pixels without per-draw motion (static scene).
+    bool camera_motion=false;Temporal::CameraParameters motion_camera{};
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.

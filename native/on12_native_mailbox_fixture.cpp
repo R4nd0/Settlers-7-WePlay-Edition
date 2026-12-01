@@ -197,6 +197,8 @@ int main(){
 #endif
     On12NativeMotion::Automatic automatic;automatic.output12=1;automatic.epoch=1;automatic.width=64;automatic.height=64;
     REQUIRE(On12NativeMotion::Valid(automatic));automatic.kind=On12NativeMotion::AutomaticEnd;REQUIRE(On12NativeMotion::Valid(automatic));
+    {auto camera=automatic;camera.reserved=On12NativeMotion::CameraMotionFrame;REQUIRE(On12NativeMotion::Valid(camera)==On12NativeMotion::Valid(automatic));
+        camera.reserved=2;REQUIRE(!On12NativeMotion::Valid(camera));}
     automatic.kind=3;REQUIRE(!On12NativeMotion::Valid(automatic));automatic.kind=On12NativeMotion::AutomaticDraw;automatic.epoch=0;REQUIRE(!On12NativeMotion::Valid(automatic));
     On12NativeMotion::Reactive reactive;REQUIRE(!On12NativeMotion::Valid(reactive));reactive.output12=1;reactive.colour12=2;reactive.epoch=1;
     reactive.width=reactive.height=64;reactive.vertex_key[0]=reactive.pixel_key[0]=1;REQUIRE(On12NativeMotion::Valid(reactive));
