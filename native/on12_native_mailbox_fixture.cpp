@@ -203,7 +203,10 @@ int main(){
     auto bad_reactive=reactive;bad_reactive.colour12=1;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.pixel_key={};REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.flags=2;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
-    bad_reactive=reactive;bad_reactive.reserved=1;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.grade=1;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive|0x100u|0x80u;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive|0x80u;REQUIRE(On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.size--;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.version++;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.width=16385;REQUIRE(!On12NativeMotion::Valid(bad_reactive));

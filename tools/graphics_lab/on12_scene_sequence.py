@@ -108,8 +108,9 @@ def plane(case, row, kind):
     values = np.frombuffer(raw, '<f4', offset=32).reshape(shape)
     if not np.isfinite(values).all():
         raise ValueError('Scene plane contains nonfinite values.')
-    if kind == 'reactive-mask' and not np.isin(values, (0, 1)).all():
-        raise ValueError('Reactive mask is not binary.')
+    # Graded reactive coverage writes values between 0 and 1.
+    if kind == 'reactive-mask' and ((values < 0) | (values > 1)).any():
+        raise ValueError('Reactive mask is outside [0, 1].')
     return values
 
 

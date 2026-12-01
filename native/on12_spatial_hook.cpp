@@ -125,6 +125,9 @@ bool colour_motion_enabled=true;DWORD colour_motion_sequence=0;std::uint64_t col
 // They do not write the reactive mask; otherwise later opaque occluders (trees,
 // fences) stay marked reactive because nothing clears the mask.
 bool static_blend_enabled=true;DWORD static_blend_sequence=0;std::uint64_t static_blend_skipped=0;
+// 0 = binary reactive coverage; GradedReactive|water = alpha/additive-graded
+// particles and a water value of water/255 (on12-reactive-grade.private.command).
+DWORD reactive_grade=0,reactive_grade_sequence=0;
 // Diagnostic attribution: which executable shader pairs write the reactive
 // mask, with their blend/alpha-test state. Read-only; no rendering change.
 struct ReactiveAttribution{std::uint64_t draws=0;bool blend=false;DWORD src=0,dst=0,op=0,alpha_test=0,role=0;};
@@ -232,6 +235,7 @@ void Live() noexcept {
         << ",\"colour_motion_submitted\":" << colour_motion_submitted << ",\"colour_motion_hr\":" << static_cast<long>(colour_motion_hr)
         << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
+        << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_enabled\":" << (reactive_enabled?"true":"false") << ",\"reactive_hr\":" << static_cast<long>(reactive_hr)
@@ -538,6 +542,15 @@ void StaticBlendCommand()noexcept {
         ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=static_blend_sequence)return;
     static_blend_sequence=command.sequence;static_blend_enabled=command.enabled!=0;
 }
+void ReactiveGradeCommand()noexcept {
+    struct Command{DWORD size=16,version=1,sequence=0,grade=0;};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-reactive-grade.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1
+        ||!On12NativeMotion::ValidGrade(command.grade)||command.sequence<=reactive_grade_sequence)return;
+    reactive_grade_sequence=command.sequence;reactive_grade=command.grade;
+}
 void ReactiveAttributionReport()noexcept{
     if(reactive_attribution.empty())return;
     try{std::ostringstream text;text<<"{\"format\":\"s7-on12-reactive-attribution-v1\",\"presents\":"<<presents<<",\"pairs\":[";bool comma=false;
@@ -700,7 +713,9 @@ void ReactiveEnd()noexcept {
     try {
         ++automatic_pixel_readbacks;On12Graphics::R32DepthCapture capture;reactive_hr=On12Graphics::ReadR32Depth(context->NativeDevice(),reactive_texture,capture);
         if(FAILED(reactive_hr))return;
-        for(const auto value:capture.pixels){if(!std::isfinite(value)||(value!=0&&value!=1))++reactive_bad_pixels;else if(value==1)++reactive_pixels;}
+        // Graded coverage legitimately writes values between 0 and 1.
+        const bool graded=(reactive_grade&On12NativeMotion::GradedReactive)!=0;
+        for(const auto value:capture.pixels){if(!std::isfinite(value)||value<0||value>1||(!graded&&value!=0&&value!=1))++reactive_bad_pixels;else if(value>0)++reactive_pixels;}
         struct Header {DWORD size=32,version=1,width=0,height=0;std::uint64_t frame=0;DWORD sequence=0,reserved=0;};static_assert(sizeof(Header)==32,"Reactive capture ABI");
         Header header;header.width=render_width;header.height=render_height;header.frame=presents+1;header.sequence=SceneCaptureSequence();
         const auto path=directory+L"\\on12-reactive-mask-"+std::to_wstring(header.sequence)+L"-"+std::to_wstring(header.frame)+L".private.bin";
@@ -887,6 +902,7 @@ HRESULT CaptureSceneMetadata(std::uint64_t previous_frame,bool applied,bool reus
         for(char c:stats.provider){if(!c)break;if(c=='"'||c=='\\')text<<'\\';if(static_cast<unsigned char>(c)>=32)text<<c;}text<<"\"";}
     text<<",\"colour_motion_enabled\":"<<(colour_motion_enabled?"true":"false")<<",\"colour_motion_sequence\":"<<colour_motion_sequence<<",\"colour_motion_submitted\":"<<colour_motion_submitted;
     text<<",\"static_blend_enabled\":"<<(static_blend_enabled?"true":"false")<<",\"static_blend_sequence\":"<<static_blend_sequence;
+    text<<",\"reactive_grade\":"<<reactive_grade;
     text<<"}\n";
     const auto bytes=text.str();const auto path=directory+L"\\on12-scene-frame-"+std::to_wstring(SceneCaptureSequence())+L"-"+std::to_wstring(presents+1)+L".private.json";
     if(!Parents(path.c_str()))return E_ACCESSDENIED;MotionAssetFile output;DWORD written=0;
@@ -1045,12 +1061,14 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
             return;
         }
-        if(reactive_attribution.size()<512||reactive_attribution.count(vk+":"+pk)){
+        {   // One attribution row per shader pair and blend state.
             DWORD src=0,dst=0,op=0,test=0;d->GetRenderState(D3DRS_SRCBLEND,&src);d->GetRenderState(D3DRS_DESTBLEND,&dst);
             d->GetRenderState(D3DRS_BLENDOP,&op);d->GetRenderState(D3DRS_ALPHATESTENABLE,&test);
-            auto& stat=reactive_attribution[vk+":"+pk];++stat.draws;stat.blend=draw.blend;stat.src=src;stat.dst=dst;stat.op=op;stat.alpha_test=test;stat.role=draw.role;}
+            const auto attribution_key=vk+":"+pk+":"+std::to_string(draw.blend?1:0)+"-"+std::to_string(src)+"-"+std::to_string(dst)+"-"+std::to_string(op);
+            if(reactive_attribution.size()<512||reactive_attribution.count(attribution_key)){
+                auto& stat=reactive_attribution[attribution_key];++stat.draws;stat.blend=draw.blend;stat.src=src;stat.dst=dst;stat.op=op;stat.alpha_test=test;stat.role=draw.role;}}
         if(draw.role==On12Graphics::ReactiveSources::StaticBlend&&static_blend_enabled){++static_blend_skipped;return;}
-        reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_epoch,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water||(draw.role==On12Graphics::ReactiveSources::ColourMotion&&!draw.blend));
+        reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_epoch,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water||(draw.role==On12Graphics::ReactiveSources::ColourMotion&&!draw.blend),reactive_grade);
         if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
     }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
 }
@@ -1102,7 +1120,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
         {
             Guard guard; Scope scope; ++presents;
             try {
-    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
@@ -1276,6 +1294,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8f710c4eb7e406c6ba58812860a59041f8ddc6d7d20975a9e7316a2bdf1a5562")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "68ac452ec02ff6df18a0e66ea5760652ed447c0b4a7847e910410a41532f67a3")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "3f70bf4040040b2f5d23c8da1a22f3db06b0f2a7d85f462617a76c1d2bb1781e")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "bc698179d6fa76a9ee38bd419914d5610749dc908e0b11539dbb3b6b43e2ff35")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

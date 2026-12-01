@@ -4,10 +4,12 @@
 
 namespace On12Graphics {
 struct ReactivePixelProgram {std::vector<DWORD> code;DWORD target=0,constant=0;bool zero_alpha_noop=false;};
-// Native counterpart of on12_reactive_pixel.py. Original execution is retained;
+// Native counterpart of on12_reactive_pixel.py (value 1). Original execution is retained;
+// `value` is the constant coverage written (water uses a reduced value);
 // the caller must provide independent blending and exact frame/target guards.
-inline bool BuildReactivePixel(const void* opaque,size_t bytes,ReactivePixelProgram& output)noexcept {
+inline bool BuildReactivePixel(const void* opaque,size_t bytes,ReactivePixelProgram& output,float value=1.0f)noexcept {
     output={};try{
+        if(!(value>0.0f&&value<=1.0f))return false;DWORD bits=0;std::memcpy(&bits,&value,4);
         if(!opaque||bytes<16||bytes>65536||bytes%4)return false;
         const auto* data=static_cast<const unsigned char*>(opaque);
         const auto word=[&](size_t at){DWORD value=0;std::memcpy(&value,data+at*4,4);return value;};
@@ -36,7 +38,7 @@ inline bool BuildReactivePixel(const void* opaque,size_t bytes,ReactivePixelProg
         if(!target||constant==224||bytes+36>65536)return false;
         output.code.reserve(bytes/4+9);
         for(size_t n=0;n<first;++n)output.code.push_back(word(n));
-        const DWORD definition[]{0x05000051,0xa00f0000u|constant,0x3f800000,0x3f800000,0x3f800000,0x3f800000};
+        const DWORD definition[]{0x05000051,0xa00f0000u|constant,bits,bits,bits,bits};
         output.code.insert(output.code.end(),std::begin(definition),std::end(definition));
         for(size_t n=first;n<bytes/4-1;++n)output.code.push_back(word(n));
         const DWORD tail[]{0x02000001,0x800f0800u|target,0xa0e40000u|constant,0xffff};
@@ -48,7 +50,18 @@ inline bool BuildReactivePixel(const void* opaque,size_t bytes,ReactivePixelProg
 inline bool ZeroAlphaRgbNoop(DWORD source,DWORD destination,DWORD operation)noexcept {
     return source==D3DBLEND_SRCALPHA&&destination==D3DBLEND_INVSRCALPHA&&operation==D3DBLENDOP_ADD;
 }
-inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,ReactivePixelProgram& output)noexcept {
+// Additive blending (ONE or SRCALPHA onto ONE) adds RGB (or RGB*alpha).
+inline bool AdditiveRgb(DWORD source,DWORD destination,DWORD operation)noexcept {
+    return (source==D3DBLEND_ONE||source==D3DBLEND_SRCALPHA)&&destination==D3DBLEND_ONE&&operation==D3DBLENDOP_ADD;
+}
+// Graded coverage: how strongly the draw replaces what lies behind it.
+//   Binary   1 where the draw has non-zero alpha (SRCALPHA/INVSRCALPHA only)
+//   Alpha    saturate(|alpha|)                  (SRCALPHA/INVSRCALPHA)
+//   AddRgb   saturate(max|rgb|)                 (ONE onto ONE)
+//   AddRgbA  saturate(max|rgb| * |alpha|)       (SRCALPHA onto ONE)
+// Non-finite colour always yields 1. The reactive target blends with MAX.
+enum class ReactiveGrade:DWORD {Binary=0,Alpha=1,AddRgb=2,AddRgbAlpha=3};
+inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,ReactivePixelProgram& output,ReactiveGrade grade=ReactiveGrade::Binary)noexcept {
     if(!BuildReactivePixel(opaque,bytes,output))return false;
     try{
         const auto* data=static_cast<const unsigned char*>(opaque);
@@ -67,7 +80,7 @@ inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,
                 if(type==8&&n!=1)return true;}
             at+=count+1;
         }
-        if(written!=0xf0000||instructions+writes+6>512)return true;
+        if(written!=0xf0000||instructions+writes+(grade==ReactiveGrade::Binary?6u:9u)>512)return true;
         DWORD shadow=32,scratch=32;for(DWORD n=32;n>0;--n)if(!used[n-1]){if(shadow==32)shadow=n-1;else{scratch=n-1;break;}}
         if(scratch==32)return true;
         const auto reg=[](DWORD type,DWORD index){return 0x80000000u|((type&7)<<28)|((type&24)<<8)|index;};
@@ -80,14 +93,23 @@ inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,
             if(op!=65534&&op!=31&&op!=47&&op!=48&&op!=81&&op!=65&&count&&kind(word(at+1))==8&&(word(at+1)&2047)==0){code.push_back(word(at));code.push_back((word(at+1)&~(0x70001800u|2047u))|reg(0,shadow));for(size_t n=2;n<=count;++n)code.push_back(word(at+n));}
             at+=count+1;
         }
-        const DWORD tail[]{
-            0x02000023,dst(0,scratch,15),reg(0,shadow)|0xe40000,
-            0x0300000c,dst(0,scratch,7),reg(0,scratch)|0xe40000,src(2,c,3),
+        const bool additive=grade==ReactiveGrade::AddRgb||grade==ReactiveGrade::AddRgbAlpha;
+        std::vector<DWORD> tail{0x02000023,dst(0,scratch,15),reg(0,shadow)|0xe40000};          // abs scratch, shadow
+        if(additive){                                                                          // shadow.y = max|rgb| (*|a|)
+            tail.insert(tail.end(),{0x0300000b,dst(0,shadow,2),src(0,scratch,0),src(0,scratch,1),
+                                    0x0300000b,dst(0,shadow,2),src(0,shadow,1),src(0,scratch,2)});
+            if(grade==ReactiveGrade::AddRgbAlpha)tail.insert(tail.end(),{0x03000005,dst(0,shadow,2),src(0,shadow,1),src(0,scratch,3)});
+        }
+        tail.insert(tail.end(),{
+            0x0300000c,dst(0,scratch,7),reg(0,scratch)|0xe40000,src(2,c,3),                    // finite rgb flags
             0x03000008,dst(0,scratch,1),reg(0,scratch)|0xe40000,src(2,c,0),
-            0x03000002,dst(0,scratch,1),src(0,scratch,0),src(2,c,2)|0x01000000,
-            0x04000058,dst(0,shadow,1),src(0,scratch,3)|0x01000000,src(2,c,1),src(2,c,0),
-            0x04000058,dst(8,output.target,15),src(0,scratch,0),src(0,shadow,0),src(2,c,0),0xffff};
-        code.insert(code.end(),std::begin(tail),std::end(tail));if(code.size()*4>65536)return true;
+            0x03000002,dst(0,scratch,1),src(0,scratch,0),src(2,c,2)|0x01000000});
+        if(grade==ReactiveGrade::Binary)
+            tail.insert(tail.end(),{0x04000058,dst(0,shadow,1),src(0,scratch,3)|0x01000000,src(2,c,1),src(2,c,0)});
+        else                                                                                   // mul_sat shadow.x
+            tail.insert(tail.end(),{0x03000005,dst(0,shadow,1)|0x00100000,additive?src(0,shadow,1):src(0,scratch,3),src(2,c,0)});
+        tail.insert(tail.end(),{0x04000058,dst(8,output.target,15),src(0,scratch,0),src(0,shadow,0),src(2,c,0),0xffff});
+        code.insert(code.end(),tail.begin(),tail.end());if(code.size()*4>65536)return true;
         output.code=std::move(code);output.zero_alpha_noop=true;return true;
     }catch(...){return true;}
 }

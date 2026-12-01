@@ -42,7 +42,7 @@ DEFAULT_GAME = dict(
     worker_build='work/on12-source-grid-worker-build-20261130-03',
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
-VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off')
+VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off')
 
 
 def log(event, **fields):
@@ -74,7 +74,29 @@ def warm(case, minimum_applied=128):
             and state.get('pacing_camera_valid') is True and not state.get('failure'))
 
 
+GRADED = 0x80000000
+
+
+def grade_value(text):
+    """grade:off -> binary mask; grade:on -> graded particles, full water;
+    grade:wN (1..254) -> graded particles and water value N/255."""
+    value = text.split(':', 1)[1]
+    if value == 'off':
+        return 0
+    if value == 'on':
+        return GRADED | 255
+    if value.startswith('w') and value[1:].isdigit() and 1 <= int(value[1:]) <= 254:
+        return GRADED | int(value[1:])
+    raise ValueError(text)
+
+
 def parse_variant(text):
+    if text.startswith('grade:'):
+        try:
+            grade_value(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f'Unknown grade variant {text!r}; use grade:off, grade:on or grade:w1..w254.')
+        return text
     if text not in VARIANTS:
         raise argparse.ArgumentTypeError(f'Unknown variant {text!r}; use one of {", ".join(VARIANTS)}.')
     return text
@@ -159,12 +181,13 @@ def _find(value, key):
     return None
 
 
-def capture(case, name, seconds=15):
+def capture(case, name, seconds=15, taa=True):
     parent = json.loads((case / 'on12-reconstruction-parent.private.json').read_text())
     api = pacing.telemetry.Windows()
     owned = json.loads((case / 'owned.private.json').read_text())
     source = pacing.Reader(api, Path(owned['path']), parent['source'])
-    worker = pacing.Reader(api, case / 'reconstruction-worker/on12_reconstruction_worker.exe', parent['worker'])
+    # With TAA off the SDK worker has exited; only the game is observed.
+    worker = pacing.Reader(api, case / 'reconstruction-worker/on12_reconstruction_worker.exe', parent['worker']) if taa else None
     collector = pacing.telemetry.validate_presentmon(ROOT / 'work/perf-tools-20261126/PresentMon-2.6.0-x64.exe')
     output = case / name
     output.mkdir()
@@ -175,14 +198,18 @@ def capture(case, name, seconds=15):
 
     def observe():
         state = live(case)
-        processes = [source.observe(), worker.observe()]
-        if processes[0]['budget']['affinity_mask'] != FOUR_CORES or processes[1]['budget'] != processes[0]['budget']:
+        processes = [source.observe(), worker.observe() if worker else None]
+        if processes[0]['budget']['affinity_mask'] != FOUR_CORES or (worker and processes[1]['budget'] != processes[0]['budget']):
             raise RuntimeError('Four-core budget not active on both owned processes.')
-        if state['failure'] or state['automatic_failures'] or state['reconstruction_failed'] or not state['reconstruction_ready']:
+        if state['failure'] or state['automatic_failures'] or state['reconstruction_failed']:
             raise RuntimeError('The active reconstruction state changed.')
+        if bool(state['reconstruction_ready']) != taa or bool(state.get('automatic_continuous')) != taa:
+            raise RuntimeError('TAA state differs from the requested variant.')
         foreground = pacing.W.DWORD()
         api.u.GetWindowThreadProcessId(api.u.GetForegroundWindow(), pacing.C.byref(foreground))
-        return dict(time=time.monotonic(), state=state, identity=tuple(state.get(k) for k in keys),
+        # Without TAA the camera-validity counters keep running by design.
+        identity_keys = keys if taa else tuple(k for k in keys if not k.startswith(('pacing_', 'automatic_')))
+        return dict(time=time.monotonic(), state=state, identity=tuple(state.get(k) for k in identity_keys),
                     focused=foreground.value == parent['source']['pid'])
 
     try:
@@ -219,14 +246,17 @@ def capture(case, name, seconds=15):
             colour_motion_enabled=last.get('colour_motion_enabled'),
             focused=any(r['focused'] for r in rows), violations=sorted(set(violations)), frames=frames,
             collector=diagnostics)
-        result['complete'] = (result['applied_frames'] > 0 and count > 0 and not violations and process.returncode == 0
+        result['taa'] = taa
+        result['complete'] = ((result['applied_frames'] > 0 and count > 0 if taa else result['applied_frames'] == 0)
+                              and not violations and process.returncode == 0
                               and diagnostics['recording_started'] and diagnostics['recording_stopped']
                               and not diagnostics['etw_events_lost'] and frames['status'] == 'frames-observed')
         (output / 'receipt.private.json').write_text(json.dumps(result, indent=2))
         return result
     finally:
         source.close()
-        worker.close()
+        if worker:
+            worker.close()
 
 
 def close_window(case):
@@ -259,12 +289,57 @@ def static_request(case, sequence, enabled):
     os.replace(temporary, target)
 
 
-def set_variant(case, variant, sequences):
+def taa_request(case, enabled, args):
+    """Stop or re-arm continuous TAA (motion vectors, jitter, reactive mask, SDK
+    reconstruction). Off leaves the host's spatial anti-aliasing fallback."""
+    state = live(case)
+    sequence = max(state.get('automatic_sequence', 0), state.get('motion_pose_sequence', 0),
+                   state.get('scene_capture_sequence', 0)) + 1
+    if enabled:
+        on12_auto_motion.request(case, sequence, ROOT / args.assets, 0, ROOT / args.reactive_sources,
+                                 jitter=True, taa=True, continuous=True)
+        wait_until(lambda: live(case).get('automatic_continuous') is True and warm(case), 120, 'TAA on')
+    else:
+        # Stop motion/jitter/reactive inputs, then disable the SDK reconstruction
+        # itself (a native-owned explicit disable; it is not re-armed later).
+        on12_auto_motion.stop(case, sequence)
+        wait_until(lambda: live(case).get('automatic_sequence', 0) >= sequence
+                   and live(case).get('automatic_continuous') is False, 60, 'TAA inputs off')
+        state = live(case)
+        from . import on12_reconstruction
+        connection = bytes(on12_reconstruction.CONNECTION.size)
+        packet = (on12_reconstruction.COMMAND.pack(on12_reconstruction.COMMAND.size + len(connection) + 8, 2,
+                                                   state['reconstruction_sequence'] + 1, 0)
+                  + connection + struct.pack('<Q', state['reconstruction_device_generation']))
+        target = case / 'on12-reconstruction.private.command'
+        temporary = target.with_suffix('.tmp')
+        temporary.write_bytes(packet)
+        os.replace(temporary, target)
+        wait_until(lambda: live(case).get('reconstruction_desired') is False and live(case).get('reconstruction_ready') is False,
+                   60, 'TAA off')
+
+
+def set_variant(case, variant, sequences, args=None):
     """sequences: dict with the last used command sequence per switch."""
     if variant == 'baseline':
         return
     switch, value = variant.split(':')
     enabled = value == 'on'
+    if switch == 'taa':
+        return taa_request(case, enabled, args)
+    if switch == 'grade':
+        grade = grade_value(variant)
+        state = live(case)
+        if 'reactive_grade_sequence' not in state:
+            raise ValueError('Host without reactive-grade support.')
+        sequence = state['reactive_grade_sequence'] + 1
+        target = case / 'on12-reactive-grade.private.command'
+        temporary = target.with_suffix('.tmp')
+        temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, grade))
+        os.replace(temporary, target)
+        wait_until(lambda: live(case).get('reactive_grade_sequence') == sequence and live(case).get('reactive_grade') == grade,
+                   30, f'variant {variant}')
+        return
     sequences[switch] += 1
     sequence = sequences[switch]
     if switch == 'colour':
@@ -286,7 +361,11 @@ def capture_burst(case, frames=4):
     return sequence
 
 
-def settle(case, frames=64):
+def settle(case, frames=64, taa=True):
+    if not taa:
+        start = live(case)['presents']
+        wait_until(lambda: live(case)['presents'] >= start + frames, 60, 'settled frames')
+        return
     start = live(case)['reconstruction_applied']
     wait_until(lambda: live(case)['reconstruction_applied'] >= start + frames and warm(case), 60, 'settled frames')
 
@@ -296,7 +375,7 @@ def build_parser():
     p.add_argument('--output', type=Path, required=True, help='fresh case directory below work/')
     p.add_argument('--bridge-build', type=Path, required=True)
     p.add_argument('--save', default='DXW Native 20261126 A', help='save name or slot number')
-    p.add_argument('--variant', type=parse_variant, action='append', help='baseline, colour:on, colour:off (repeatable)')
+    p.add_argument('--variant', type=parse_variant, action='append', help=', '.join(VARIANTS) + ' (repeatable)')
     p.add_argument('--repeat', type=int, default=1, help='capture rounds; 0 only loads the save and exits')
     p.add_argument('--exit', choices=('lua', 'close'), default='lua',
                    help='lua: system.exitApi(); close: WM_CLOSE to the game window (like Alt+F4)')
@@ -353,14 +432,19 @@ def run(args):
         report['cpu_budget'] = restore_cpu_budget(case)
         state = live(case)
         sequences = dict(colour=state.get('colour_motion_sequence', 0), static=state.get('static_blend_sequence', 0))
+        taa_active = True
         for round_index in range(args.repeat):
-            for variant in variants:
-                set_variant(case, variant, sequences)
-                settle(case)
+            for position, variant in enumerate(variants):
+                set_variant(case, variant, sequences, args)
+                if variant.startswith('taa:'):
+                    taa_active = variant == 'taa:on'
+                settle(case, taa=taa_active)
                 name = f'measure-{variant.replace(":", "-")}-{round_index + 1:02d}'
-                result = capture(case, name, args.capture_seconds)
+                if variants.count(variant) > 1:
+                    name += f'-{position + 1}'
+                result = capture(case, name, args.capture_seconds, taa=taa_active)
                 result['variant'] = variant
-                if args.bursts:
+                if args.bursts and taa_active:
                     result['burst_sequence'] = capture_burst(case)
                 report['captures'].append(result)
                 log('capture', variant=variant, round=round_index + 1, fps=result['fps'],

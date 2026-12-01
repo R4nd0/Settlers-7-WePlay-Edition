@@ -64,7 +64,9 @@ struct Renderer::Impl {
         On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs,material_inputs;On12Graphics::PlacementBindings placement;On12Graphics::PreviousPoseConstants previous_constants;bool direct_constants=false;
         std::unique_ptr<On12Graphics::MaterialPoseBindings> material_pose;std::unique_ptr<On12Graphics::CompiledPoseBindings> canonical_pose,history_pose;bool metadata_ready=false,alpha_history=false,colour_motion=false;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true,pose_texture_bound=false,colour_bound=false;
-    struct Coverage {std::string key;bool water=false,zero_alpha_noop=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
+    // variant: 0 full, 1 binary zero-alpha, 2 alpha, 3 additive RGB, 4 additive RGB*alpha,
+// 0x100|v constant v/255 (graded water). See On12Graphics::ReactiveGrade.
+struct Coverage {std::string key;bool water=false;DWORD variant=0;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
     std::vector<Pair> pairs;std::unique_ptr<Resource> previous;
     On12Graphics::PackedShaderPose uploaded_pose{};bool uploaded_pose_valid=false;
@@ -181,11 +183,15 @@ struct Renderer::Impl {
         if(pair.metadata_ready){pair.material_pose=std::make_unique<On12Graphics::MaterialPoseBindings>(pair.colour_motion?pair.material_inputs:pair.pixel_globals);pair.canonical_pose=std::make_unique<On12Graphics::CompiledPoseBindings>(pair.globals);}
         pairs.push_back(std::move(pair));return &pairs.back();
     }
-    Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key,bool zero_alpha_noop){
-        for(auto& item:coverage)if(item.key==key&&item.water==original.IsWaterCompat()&&item.zero_alpha_noop==zero_alpha_noop)return &item;
+    Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key,DWORD variant){
+        for(auto& item:coverage)if(item.key==key&&item.water==original.IsWaterCompat()&&item.variant==variant)return &item;
         if(coverage.size()>=256)return nullptr;On12Graphics::ReactivePixelProgram program;const auto& code=original.GetLegacyByteCode();
-        if(!(zero_alpha_noop?On12Graphics::BuildReactivePixelIgnoringZeroAlpha(code.m_ptr,code.m_size,program):On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program)))return nullptr;
-        Coverage item;item.key=key;item.water=original.IsWaterCompat();item.zero_alpha_noop=zero_alpha_noop;item.target=program.target;const auto bytes=program.code.size()*4;
+        bool built=false;
+        if(variant&0x100u)built=On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program,static_cast<float>(variant&0xffu)/255.0f);
+        else if(variant)built=On12Graphics::BuildReactivePixelIgnoringZeroAlpha(code.m_ptr,code.m_size,program,static_cast<On12Graphics::ReactiveGrade>(variant-1));
+        else built=On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program);
+        if(!built)return nullptr;
+        Coverage item;item.key=key;item.water=original.IsWaterCompat();item.variant=variant;item.target=program.target;const auto bytes=program.code.size()*4;
         item.pixel=std::make_unique<PixelShader>(device,*reinterpret_cast<const byte*>(program.code.data()),bytes,HashData(program.code.data(),bytes));
         item.pixel->MotionWaterCompat(item.water);coverage.push_back(std::move(item));return &coverage.back();
     }
@@ -313,9 +319,19 @@ HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,Offset
             for(size_t n=0;n<bytes.size();++n)if(key[n*2]!=hex[bytes[n]>>4]||key[n*2+1]!=hex[bytes[n]&15])return false;return true;};
         if(!matches(input.vertex_key,vk)||!matches(input.pixel_key,pk))return reject(S_FALSE,46);
         const auto blend_state=ps.MotionBlend();
-        const bool zero_alpha_noop=!input.flags&&!original->IsWaterCompat()&&blend_state.AlphaBlendEnable
+        const bool water=original->IsWaterCompat()||input.flags;
+        const bool zero_alpha_noop=!water&&blend_state.AlphaBlendEnable
             &&On12Graphics::ZeroAlphaRgbNoop(blend_state.SrcBlend,blend_state.DstBlend,blend_state.BlendOp);
-        auto* coverage=state.ResolveCoverage(device,*original,pk,zero_alpha_noop);if(!coverage)return reject(S_FALSE,47);
+        const bool additive=!water&&blend_state.AlphaBlendEnable&&On12Graphics::AdditiveRgb(blend_state.SrcBlend,blend_state.DstBlend,blend_state.BlendOp);
+        DWORD variant=zero_alpha_noop?1u:0u;
+        // Graded coverage (alpha, additive brightness, reduced water value) lets
+        // FSR keep history behind faint smoke/fire and along water edges.
+        if(input.grade&On12NativeMotion::GradedReactive){
+            if(zero_alpha_noop)variant=2;
+            else if(additive)variant=blend_state.SrcBlend==D3DBLEND_SRCALPHA?4u:3u;
+            else if(water&&(input.grade&0xffu)<255u)variant=0x100u|(input.grade&0xffu);
+        }
+        auto* coverage=state.ResolveCoverage(device,*original,pk,variant);if(!coverage)return reject(S_FALSE,47);
         state.reactive_output=input.output12;state.reactive_colour=input.colour12;
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=original;state.target=coverage->target;
         state.old_target=ps.GetRenderTarget(state.target);state.old_blend=ps.MotionBlend();state.vertex_offset=vertex;state.index_offset=index;

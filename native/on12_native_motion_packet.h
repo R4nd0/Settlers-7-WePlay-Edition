@@ -38,10 +38,14 @@ struct Automatic {
 struct Reactive {
     DWORD size=176,version=1;On12NativeMailbox::Message marker;
     std::uint64_t output12=0,colour12=0,epoch=0;
-    DWORD width=0,height=0,flags=0,reserved=0;
+    // grade: 0 = binary coverage (original). GradedReactive|water selects
+    // alpha/additive-graded coverage and a water value of water/255.
+    DWORD width=0,height=0,flags=0,grade=0;
     std::array<unsigned char,32> vertex_key{},pixel_key{};
 };
 static_assert(sizeof(Reactive)==176,"Native reactive submission ABI");
+constexpr DWORD GradedReactive=0x80000000u;
+inline bool ValidGrade(DWORD grade)noexcept{return !grade||((grade&GradedReactive)&&!(grade&0x7fffff00u)&&(grade&0xffu));}
 enum class UnsupportedReason:UINT {GeometryBuffers,Instancing,VertexTextures,PixelPose,PixelTextures,Placement,IdentityCapacity,HistoryRejected,Count};
 constexpr DWORD ReasonBit(UnsupportedReason reason){return 1u<<static_cast<UINT>(reason);}
 struct UnsupportedSample {
@@ -125,7 +129,7 @@ DWORD Queue(Reactive&);
 inline bool Valid(const Reactive& input)noexcept {
     const auto key=[](const auto& bytes){for(const auto value:bytes)if(value)return true;return false;};
     return input.size==sizeof(input)&&input.version==1&&input.output12&&input.colour12&&input.output12!=input.colour12&&input.epoch
-        &&input.width&&input.width<=16384&&input.height&&input.height<=16384&&input.flags<=1&&!input.reserved&&key(input.vertex_key)&&key(input.pixel_key);
+        &&input.width&&input.width<=16384&&input.height&&input.height<=16384&&input.flags<=1&&ValidGrade(input.grade)&&key(input.vertex_key)&&key(input.pixel_key);
 }
 inline bool Valid(const Automatic& input)noexcept {
     return input.size==sizeof(input)&&input.version==1&&(input.kind==AutomaticDraw||input.kind==AutomaticEnd)&&input.output12&&input.epoch

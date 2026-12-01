@@ -94,11 +94,11 @@ public:
         reactive_colour_=colour;reactive_colour12_=resource;colour_checked_=true;
         hr=bridge_->ReturnUnderlyingResource(colour,0,nullptr,nullptr);if(FAILED(hr))return hr;colour_checked_=false;return S_OK;
     }
-    HRESULT ReactiveDraw(std::uint64_t frame,std::uint64_t epoch,const std::array<unsigned char,32>& vertex,const std::array<unsigned char,32>& pixel,bool explicit_source=false){
+    HRESULT ReactiveDraw(std::uint64_t frame,std::uint64_t epoch,const std::array<unsigned char,32>& vertex,const std::array<unsigned char,32>& pixel,bool explicit_source=false,DWORD grade=0){
         if(!Own())return RPC_E_WRONG_THREAD;if(!reactive_||!reactive_output12_||!reactive_colour12_||reactive_checked_||colour_checked_)return E_UNEXPECTED;
         On12NativeMotion::Reactive input;Keys(input.marker);input.marker.sequence=++sequence_;input.marker.frame=frame;input.epoch=epoch;
         input.output12=reinterpret_cast<std::uintptr_t>(reactive_output12_.Get());input.colour12=reinterpret_cast<std::uintptr_t>(reactive_colour12_.Get());
-        input.width=width_;input.height=height_;input.vertex_key=vertex;input.pixel_key=pixel;input.flags=explicit_source?1u:0u;
+        input.width=width_;input.height=height_;input.vertex_key=vertex;input.pixel_key=pixel;input.flags=explicit_source?1u:0u;input.grade=grade;
         const auto hr=Submit(reactive_,&input);if(FAILED(hr))return hr;
         if(reactive_cleared_!=frame){const auto cleared=device_->ColorFill(reactive_output_.Get(),nullptr,0);if(FAILED(cleared))return cleared;reactive_cleared_=frame;}
         return link_.Marker(input.marker.token);
