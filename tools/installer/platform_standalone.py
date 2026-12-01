@@ -35,7 +35,9 @@ GOLD_RC409 = '49a8db97405f805ac02e57b98df9e6dea5603b292e5ddf23869249c6c6424798'
 GOLD_LOD400 = '0b5e2d37040bd707ff44d954bc7644fb6115640852424108a8321d4e126a357e'
 GOLD_MIXED_START = 'ac9adcb36c09bf713d47f1b0d185b029a7b0e9eed9915125294a7484aee7ba89'
 GOLD_LOBBY_WAIT = '86380990d745a03baba5a970bf209f3b07df49e2d1260f4a8d13bfa6b62c7d4e'
-GOLD = 'bfd85d1287d66f64f7708ee61d690a508c59b789c6dd067314d30ff55d493788'
+GOLD_SAVED_REPLAY = 'bfd85d1287d66f64f7708ee61d690a508c59b789c6dd067314d30ff55d493788'
+# Full frame rate without window focus (gold_background_pacing.inc, 225e7c0).
+GOLD = 'db9fb6e2b23763b62340ed054baadfb0fac6af28bf0712dcc8692b731afba0a3'
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
@@ -68,7 +70,7 @@ def tool_sources():
 
 
 def adapter_pins(*, gold=False):
-    current = (GOLD,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
+    current = (GOLD,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
     legacy = LEGACY_GOLD_PINS if gold else LEGACY_HISTORY_PINS
     return tuple(dict.fromkeys((*current, *legacy)))
 

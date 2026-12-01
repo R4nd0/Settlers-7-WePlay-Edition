@@ -50,3 +50,24 @@ restored the same byte in the running client:
 Both clients exited normally (code 0) with unchanged profiles and binaries.
 The production adapters install the patch at startup (`offline_bootstrap.cpp`
 for both History images, `gold_background_pacing.inc` for Gold).
+
+## Gold release adapter (2026-12-02)
+
+Built from a clean `git archive` of `225e7c0` with `native/build_gold.ps1
+-PlatformIndependent -LocalSimulation -CrossplayRoom` in
+`work/gold-build-20261201-claude/new/src`: `weplay_gold_startup.dll`,
+949,760 bytes, SHA-256
+`db9fb6e2b23763b62340ed054baadfb0fac6af28bf0712dcc8692b731afba0a3`. It is
+the shipped `GOLD` pin; the rc4.14 adapter `bfd85d12…` becomes
+`GOLD_SAVED_REPLAY` and stays admitted for repair, mixed rooms and graphics.
+
+Gold builds are deterministic per source path but not across paths: the same
+`ca5102b` archive built twice in one folder gave identical bytes
+(`92262f53…`), in another folder about 16,000 different bytes. The rc4.14 pin
+was built in a Codex worktree, which is why it is not reproduced here; every
+native file that worktree had uncommitted is identical on `main`.
+
+In game (isolated `sgg24` lab copy, adapter and manifest swapped and restored
+byte-exactly, save loaded through the Lua bridge, focus held by another
+window, no lab patch): **28.42 FPS** unfocused (original adapter 4.98 FPS,
+see above); regular exit code 0, profiles and binaries unchanged.
