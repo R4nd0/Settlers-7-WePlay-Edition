@@ -3,6 +3,7 @@
 #endif
 #include "on12_native_mailbox.h"
 #include "on12_native_motion_packet.h"
+#include "on12_native_colour_packet.h"
 #include "water_on12_identity.h"
 #include <array>
 #include <deque>
@@ -88,7 +89,7 @@ DWORD Queue(Message& message){return Enqueue(message,nullptr);}
 void State::OfferOutput(void* resource12,void* resource9){
     if(!resource12||!resource9||!enabled_.load(std::memory_order_acquire))return;const auto key=reinterpret_cast<std::uintptr_t>(resource12);std::lock_guard<std::mutex> lock(mutex);
     for(auto& mailbox:mailboxes)if(mailbox.registration.device12==key_&&mailbox.assets){
-        const bool requested=std::any_of(mailbox.messages.begin(),mailbox.messages.end(),[&](const Queued& value){return value.motion&&value.motion->packet.output12==key;});
+        const bool requested=std::any_of(mailbox.messages.begin(),mailbox.messages.end(),[&](const Queued& value){return value.motion&&(value.motion->packet.output12==key||(value.motion->colour&&value.motion->colour->reactive_output12==key));});
         if(!requested)continue;
         auto found=std::find_if(mailbox.outputs.begin(),mailbox.outputs.end(),[&](const auto& value){return value.first==key;});
         if(found!=mailbox.outputs.end())found->second=resource9;else if(mailbox.outputs.size()<8)mailbox.outputs.emplace_back(key,resource9);
@@ -124,7 +125,9 @@ DWORD State::ConsumeLocked(const Geometry* geometry,Message* message,std::shared
     ++mailbox->stats.consumed;mailbox->stats.consumer=GetCurrentThreadId();mailbox->stats.last_sequence=pending_.sequence;
     mailbox->stats.last_frame=pending_.frame;mailbox->stats.last_object=pending_.object;mailbox->geometry=geometry?*geometry:Geometry{};
     if(message)*message=pending_;if(motion){*motion=pending_motion_;if(*motion){const auto found=std::find_if(mailbox->outputs.begin(),mailbox->outputs.end(),[&](const auto& value){return value.first==(*motion)->packet.output12;});
-        (*motion)->output=found==mailbox->outputs.end()?nullptr:found->second;}}
+        (*motion)->output=found==mailbox->outputs.end()?nullptr:found->second;
+        if((*motion)->colour){const auto coverage=std::find_if(mailbox->outputs.begin(),mailbox->outputs.end(),[&](const auto& value){return value.first==(*motion)->colour->reactive_output12;});
+            (*motion)->colour_reactive_output=coverage==mailbox->outputs.end()?nullptr:coverage->second;}}}
     pending_motion_.reset();pending_valid_=false;return Accepted;
 }
 DWORD State::DiscardDraw(){
@@ -171,6 +174,17 @@ DWORD Queue(Reactive& input){
     {std::lock_guard<std::mutex> lock(mutex);auto* channel=Find(input.marker.device12,input.marker.resource12,input.marker.cookie);
         if(!channel||!channel->assets)return WrongResource;if(channel->producer!=GetCurrentThreadId())return WrongProducer;work->assets=channel->assets;}
     return Enqueue(input.marker,std::move(work),true);
+}
+DWORD Queue(ColourAutomatic& input){
+    using namespace On12NativeMailbox;if(!Valid(input))return Malformed;
+    auto work=std::make_shared<Work>();auto colour=std::make_shared<ColourAutomatic>(input);
+    work->colour=colour;work->automatic=std::shared_ptr<const Automatic>(colour,&colour->automatic);
+    work->packet.marker=input.automatic.marker;work->packet.output12=input.automatic.output12;work->packet.width=input.automatic.width;work->packet.height=input.automatic.height;
+    {std::lock_guard<std::mutex> lock(mutex);auto* channel=Find(input.automatic.marker.device12,input.automatic.marker.resource12,input.automatic.marker.cookie);
+        if(!channel||!channel->assets)return WrongResource;if(channel->producer!=GetCurrentThreadId())return WrongProducer;
+        const auto* asset=channel->assets->Find(input.vertex_key,input.pixel_key,true);if(!asset||!asset->colour_motion||asset->target!=1||asset->reactive_target!=2)return Malformed;
+        work->assets=channel->assets;}
+    return Enqueue(input.automatic.marker,std::move(work),true);
 }
 bool Snapshot(Statistics& query){using namespace On12NativeMailbox;if(query.size!=sizeof(query)||query.version!=1)return false;
     std::lock_guard<std::mutex> lock(mutex);const auto* channel=Find(query.device12,query.resource12,query.cookie);if(!channel)return false;
@@ -248,6 +262,13 @@ extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void* opaque){
     // validate that same snapshot instead of reading its header separately.
     if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value)
         ||value.size!=sizeof(value)||value.version!=1)return On12NativeMailbox::Malformed;
+    try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
+        return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
+    }catch(...){return On12NativeMailbox::Full;}
+}
+extern "C" DWORD WINAPI WePlayOn12MotionColour(void* opaque){
+    WaterOn12Identity::Guard guard;On12NativeMotion::ColourAutomatic value;SIZE_T bytes=0;
+    if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)||bytes!=sizeof(value)||!On12NativeMotion::Valid(value))return On12NativeMailbox::Malformed;
     try{const auto status=On12NativeMotion::Queue(value);if(status!=On12NativeMailbox::Accepted)return status;
         return WriteProcessMemory(GetCurrentProcess(),opaque,&value,sizeof(value),&bytes)&&bytes==sizeof(value)?status:On12NativeMailbox::Malformed;
     }catch(...){return On12NativeMailbox::Full;}

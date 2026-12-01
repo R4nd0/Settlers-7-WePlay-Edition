@@ -70,9 +70,11 @@ static_assert(sizeof(UnsupportedSample)==1184&&sizeof(Automatic)==4536&&sizeof(H
     &&offsetof(HistoryStatistics,pose_uploads)==264&&offsetof(HistoryStatistics,unsupported_reasons)==328,"Automatic pose history ABI");
 static_assert(sizeof(Configuration)==56&&sizeof(Packet)==5744&&sizeof(LegacyPacket)==5456&&sizeof(LegacyPacketV2)==5584&&sizeof(Statistics)==80
     &&offsetof(Packet,expected)==112&&offsetof(LegacyPacket,expected)==112,"Native motion submission ABI");
+struct ColourAutomatic;
 struct Work {Packet packet;std::shared_ptr<const On12Graphics::MotionShaderAssets> assets;void* output=nullptr;std::shared_ptr<const Automatic> automatic;std::shared_ptr<const Reactive> reactive;
     // Internal worker-owned state only; these fields are never wire payloads.
-    void* alpha_previous=nullptr;bool alpha_material=false;};
+    void* alpha_previous=nullptr;bool alpha_material=false;
+    std::shared_ptr<const ColourAutomatic> colour;void* colour_reactive_output=nullptr;};
 inline bool Valid(const Packet& packet)noexcept {
     if(packet.size!=sizeof(packet)||packet.version!=3||packet.flags>1||packet.reserved2!=0||!packet.output12
         ||!packet.width||packet.width>16384||!packet.height||packet.height>16384

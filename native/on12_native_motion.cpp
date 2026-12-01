@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "on12_native_motion.h"
+#include "on12_native_colour_packet.h"
 #include "water_on12_identity.h"
 #include "on12_pose_bindings.h"
 #include "on12_reactive_program.h"
@@ -60,15 +61,15 @@ struct Renderer::Impl {
     // Retain exclusive ownership through the original draw and restoration.
     std::recursive_mutex mutex;std::unique_lock<std::recursive_mutex> draw_lock;
     struct Pair {std::string vertex_key,pixel_key,assets_key;std::unique_ptr<VertexShader> vertex;std::unique_ptr<PixelShader> pixel;DWORD target=0,raster=0,confidence=0,sampler=0;
-        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs;On12Graphics::PlacementBindings placement;On12Graphics::PreviousPoseConstants previous_constants;bool direct_constants=false;
-        std::unique_ptr<On12Graphics::MaterialPoseBindings> material_pose;std::unique_ptr<On12Graphics::CompiledPoseBindings> canonical_pose;bool metadata_ready=false,alpha_history=false;};
-    DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true,pose_texture_bound=false;
+        On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs,material_inputs;On12Graphics::PlacementBindings placement;On12Graphics::PreviousPoseConstants previous_constants;bool direct_constants=false;
+        std::unique_ptr<On12Graphics::MaterialPoseBindings> material_pose;std::unique_ptr<On12Graphics::CompiledPoseBindings> canonical_pose,history_pose;bool metadata_ready=false,alpha_history=false,colour_motion=false;};
+    DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true,pose_texture_bound=false,colour_bound=false;
     struct Coverage {std::string key;bool water=false,zero_alpha_noop=false;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
     std::vector<Pair> pairs;std::unique_ptr<Resource> previous;
     On12Graphics::PackedShaderPose uploaded_pose{};bool uploaded_pose_valid=false;
     std::shared_ptr<Work> work;VertexShader* old_vertex=nullptr;PixelShader* old_pixel=nullptr;
-    BoundRenderTarget old_target;Resource* old_texture=nullptr;SamplerStateID old_sampler;BlendStateID old_blend;bool old_srgb=false;
+    BoundRenderTarget old_target,old_coverage_target;Resource* old_texture=nullptr;SamplerStateID old_sampler;BlendStateID old_blend;bool old_srgb=false;
     Resource* old_alpha_texture=nullptr;SamplerStateID old_alpha_sampler;bool old_alpha_srgb=false,alpha_bound=false;
     On12Graphics::ShaderPose old_vs,old_ps;UINT sampler=0,target=0;
     OffsetArg vertex_offset=OffsetArg::AsOffsetInVertices(0),index_offset=OffsetArg::AsOffsetInIndices(0);
@@ -78,7 +79,7 @@ struct Renderer::Impl {
     std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> material_ids;
     std::map<std::vector<unsigned char>,std::pair<std::uint64_t,std::uint64_t>> placement_ids;
     std::uint64_t identity_sequence=0,frame=0,epoch=0,stream_cookie=0,stream_resource=0,output_key=0,signal=0;
-    bool frame_active=false,frame_valid=false;Resource* depth_target=nullptr;CComPtr<ID3D12Fence> fence;
+    bool frame_active=false,frame_valid=false;Resource* depth_target=nullptr;Resource* depth_stencil=nullptr;CComPtr<ID3D12Fence> fence;
     std::uint64_t reactive_output=0,reactive_colour=0;
     DWORD frame_width=0,frame_height=0;
     UINT history_trace=0;
@@ -157,12 +158,27 @@ struct Renderer::Impl {
         pair.pixel=std::make_unique<PixelShader>(device,*reinterpret_cast<const byte*>(asset.pixel.data()),pb,HashData(asset.pixel.data(),pb));
         pair.target=asset.target;pair.raster=asset.raster;pair.confidence=asset.confidence;pair.sampler=VERTEX_SAMPLER0+asset.previous_sampler;
         pair.alpha_history=asset.alpha_history;
+        pair.colour_motion=asset.colour_motion;
         if(original_vertex&&original_pixel){const auto& original_vs=original_vertex->GetLegacyByteCode();const auto& original_ps=original_pixel->GetLegacyByteCode();
             pair.metadata_ready=pair.globals.Load(asset.vertex.data(),vb)&&pair.pixel_globals.Load(asset.pixel.data(),pb)
                 &&pair.vertex_inputs.Load(original_vs.m_ptr,original_vs.m_size,false)&&pair.pixel_inputs.Load(original_ps.m_ptr,original_ps.m_size,false);
-            pair.placement.Load(asset.vertex.data(),vb);}
+            pair.placement.Load(asset.coverage_vertex.empty()?asset.vertex.data():asset.coverage_vertex.data(),asset.coverage_vertex.empty()?vb:asset.coverage_vertex.size()*4);
+            pair.material_inputs=pair.pixel_inputs;
+            if(pair.colour_motion){On12Graphics::AlphaDependencies live;
+                if(!On12Graphics::BuildAlphaDependencies(original_ps.m_ptr,original_ps.m_size,live)||!live.binary_alpha||live.source_zero_rgb||live.source_zero_samples!=1
+                    ||live.material.floats!=asset.coverage.material.floats||live.material.integers!=asset.coverage.material.integers||live.material.booleans!=asset.coverage.material.booleans
+                    ||live.material.samplers!=asset.coverage.material.samplers||live.source_zero_coordinate_samplers!=asset.coverage.source_zero_coordinate_samplers)pair.metadata_ready=false;
+                pair.material_inputs=asset.coverage.material;
+                if(!asset.coverage_vertex.empty()){On12Graphics::PoseBindings pose_coverage;
+                    if(!pose_coverage.Load(asset.coverage_vertex.data(),asset.coverage_vertex.size()*4)||pose_coverage.samplers)pair.metadata_ready=false;
+                    for(UINT n=0;n<256;++n)if(pose_coverage.floats[n]&&!pair.globals.floats[n])pair.metadata_ready=false;
+                    for(UINT n=0;n<16;++n)if((pose_coverage.integers[n]&&!pair.globals.integers[n])||(pose_coverage.booleans[n]&&!pair.globals.booleans[n]))pair.metadata_ready=false;
+                    if(pair.metadata_ready)pair.history_pose=std::make_unique<On12Graphics::CompiledPoseBindings>(pose_coverage);
+                }
+            }
+        }
         if(pair.alpha_history&&(!(pair.pixel_inputs.samplers&1u)||(pair.pixel_inputs.samplers&(1u<<15))||pair.vertex_inputs.samplers))pair.metadata_ready=false;
-        if(pair.metadata_ready){pair.material_pose=std::make_unique<On12Graphics::MaterialPoseBindings>(pair.pixel_globals);pair.canonical_pose=std::make_unique<On12Graphics::CompiledPoseBindings>(pair.globals);}
+        if(pair.metadata_ready){pair.material_pose=std::make_unique<On12Graphics::MaterialPoseBindings>(pair.colour_motion?pair.material_inputs:pair.pixel_globals);pair.canonical_pose=std::make_unique<On12Graphics::CompiledPoseBindings>(pair.globals);}
         pairs.push_back(std::move(pair));return &pairs.back();
     }
     Coverage* ResolveCoverage(Device& device,PixelShader& original,const std::string& key,bool zero_alpha_noop){
@@ -192,24 +208,43 @@ HRESULT Renderer::Begin(Device& device,const On12NativeMailbox::Geometry& geomet
             ||desc.SampleDesc.Count!=1||output->GetD3DFormat()!=D3DFMT_A32B32G32R32F||!color||color==output
             ||color->GetLogicalDesc().Width!=packet.width||color->GetLogicalDesc().Height!=packet.height||color->GetLogicalDesc().SampleDesc.Count!=1)return reject(S_FALSE,6);
         if(viewport.TopLeftX!=0||viewport.TopLeftY!=0||viewport.Width!=static_cast<float>(packet.width)||viewport.Height!=static_cast<float>(packet.height))return reject(S_FALSE,7);
-        if(ps.MotionBlend().AlphaBlendEnable)return reject(S_FALSE,8);
+        const bool colour=work->colour!=nullptr;const auto original_blend=ps.MotionBlend();
+        if(!colour&&original_blend.AlphaBlendEnable)return reject(S_FALSE,8);
+        if(colour&&(!original_blend.AlphaBlendEnable||original_blend.AlphaToCoverageEnable||!On12Graphics::ZeroAlphaRgbNoop(original_blend.SrcBlend,original_blend.DstBlend,original_blend.BlendOp)))return reject(S_FALSE,8);
         if(!vs.GetCurrentD3D9VertexShader()||!ps.GetCurrentD3D9PixelShader())return reject(S_FALSE,9);
         if(vs.GetCurrentD3D9VertexShader()->IsWaterCompat()||ps.GetCurrentD3D9PixelShader()->IsWaterCompat())return reject(S_FALSE,10);
         std::string vertex_key,pixel_key;
         const bool executable=work->assets->HasExecutableKeys();
         if(!ShaderKey(vs.GetCurrentD3D9VertexShader(),vertex_key,executable)||!ShaderKey(ps.GetCurrentD3D9PixelShader(),pixel_key,executable))return reject(S_FALSE,11);
         const auto* asset=work->assets->Find(vertex_key,pixel_key,executable);if(!asset)return reject(S_FALSE,12);
+        if(asset->colour_motion!=colour)return reject(S_FALSE,13);
+        Resource* coverage=nullptr;
+        if(colour){const auto& request=*work->colour;coverage=static_cast<Resource*>(work->colour_reactive_output);
+            if(!Valid(request)||work->assets->Find(request.vertex_key,request.pixel_key,true)!=asset||!coverage||coverage==output||coverage==color||coverage->GetParent()!=&device)return reject(S_FALSE,14);
+            const auto& shape=coverage->GetLogicalDesc();auto* native_colour=color->GetUnderlyingResource();auto* native_coverage=coverage->GetUnderlyingResource();
+            if(shape.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||shape.Width!=packet.width||shape.Height!=packet.height||shape.SampleDesc.Count!=1||coverage->GetD3DFormat()!=D3DFMT_R32F
+                ||!native_colour||!native_coverage||reinterpret_cast<std::uintptr_t>(native_colour->GetUnderlyingResource())!=request.colour12
+                ||reinterpret_cast<std::uintptr_t>(native_coverage->GetUnderlyingResource())!=request.reactive_output12
+                ||(color->GetD3DFormat()!=D3DFMT_A8R8G8B8&&color->GetD3DFormat()!=D3DFMT_X8R8G8B8)||asset->target!=1||asset->reactive_target!=2)return reject(S_FALSE,15);
+            const auto& depth=ps.GetDepthStencilStateID();
+            if(!depth.ZEnable||depth.ZWriteEnable||depth.ZFunc!=D3DCMP_EQUAL-1||!ps.GetDepthStencil()||ps.GetDepthStencil()!=state.depth_stencil
+                ||viewport.MinDepth!=0||viewport.MaxDepth!=1)return reject(S_FALSE,16);
+        }
         auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint(),vs.GetCurrentD3D9VertexShader(),ps.GetCurrentD3D9PixelShader());if(!pair)return reject(E_OUTOFMEMORY);
+        if(colour&&!pair->metadata_ready)return reject(S_FALSE,17);
         if(!pair->direct_constants){const auto uploaded=state.Upload(device,packet.previous);if(FAILED(uploaded))return reject(uploaded);}
         if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),state.old_vs)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),state.old_ps))return reject(E_FAIL);
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=ps.GetCurrentD3D9PixelShader();
         state.target=pair->target;state.sampler=pair->sampler;state.old_target=ps.GetRenderTarget(pair->target);
-        state.old_texture=ps.GetSRV(pair->sampler);state.old_sampler=ps.GetSamplerID(pair->sampler);state.old_srgb=ps.MotionSRGB(pair->sampler);state.old_blend=ps.MotionBlend();
+        state.old_texture=ps.GetSRV(pair->sampler);state.old_sampler=ps.GetSamplerID(pair->sampler);state.old_srgb=ps.MotionSRGB(pair->sampler);state.old_blend=original_blend;
+        if(colour)state.old_coverage_target=ps.GetRenderTarget(2);
         state.alpha_bound=pair->alpha_history;
         if(state.alpha_bound){state.old_alpha_texture=ps.GetSRV(15);state.old_alpha_sampler=ps.GetSamplerID(15);state.old_alpha_srgb=ps.MotionSRGB(15);}
-        state.vertex_offset=vertex;state.index_offset=index;state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=true;state.pose_texture_bound=!pair->direct_constants;
+        state.vertex_offset=vertex;state.index_offset=index;state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=true;state.pose_texture_bound=!pair->direct_constants;state.colour_bound=colour;
         vs.SetVertexShader(pair->vertex.get());ps.SetPixelShader(pair->pixel.get());ps.SetRenderTarget(pair->target,BoundRenderTarget(output,0));
-        auto blend=state.old_blend;blend.ColorWriteMasks[pair->target]=0xf;ps.MotionBlend(blend);
+        auto blend=state.old_blend;blend.ColorWriteMasks[pair->target]=0xf;
+        if(colour){ps.SetRenderTarget(2,BoundRenderTarget(coverage,0));blend.ColorWriteMasks[2]=1;blend.ReactiveTarget=5;}
+        ps.MotionBlend(blend);
         auto hr=S_OK;if(pair->direct_constants){auto& values=device.GetConstantsManager().GetVertexShaderConstants().GetConstantBufferData(ShaderConv::CB_FLOAT);
             for(const auto& binding:pair->previous_constants.Bindings())values.SetData(packet.previous.data()+binding.texel*4,binding.constant,1);
         }else hr=ps.SetSRV(device,state.previous.get(),pair->sampler);if(FAILED(hr)){End(device);return reject(hr);}
@@ -233,6 +268,7 @@ HRESULT Renderer::End(Device& device)noexcept {
     try {
         auto& pipeline=device.GetPipelineState();auto& ps=pipeline.GetPixelStage();
         pipeline.GetVertexStage().SetVertexShader(state.old_vertex);ps.SetPixelShader(state.old_pixel);ps.SetRenderTarget(state.target,state.old_target);
+        if(state.colour_bound)ps.SetRenderTarget(2,state.old_coverage_target);
         hr=S_OK;ps.MotionBlend(state.old_blend);
         if(state.restore_pose){if(state.pose_texture_bound){hr=ps.SetSRV(device,state.old_texture,state.sampler);ps.MotionSampler(state.sampler,state.old_sampler);ps.SetSRGBTexture(state.sampler,state.old_srgb);}
             if(state.alpha_bound){const auto alpha_hr=ps.SetSRV(device,state.old_alpha_texture,15);if(SUCCEEDED(hr))hr=alpha_hr;ps.MotionSampler(15,state.old_alpha_sampler);ps.SetSRGBTexture(15,state.old_alpha_srgb);}
@@ -242,7 +278,7 @@ HRESULT Renderer::End(Device& device)noexcept {
         // every subsequent original draw. Resolving here would upload/bind the
         // same state once more even when the next DDI changes it immediately.
     }catch(const _com_error& error){hr=error.Error();}catch(...){hr=E_OUTOFMEMORY;}
-        if(SUCCEEDED(hr)){state.active=false;state.alpha_bound=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
+        if(SUCCEEDED(hr)){state.active=false;state.alpha_bound=false;state.colour_bound=false;Report(state.work->packet.marker,S_OK,false,state.applied);state.work.reset();}
     else {state.poisoned=true;Report(state.work->packet.marker,hr,false,false);}
     if(state.draw_lock.owns_lock())state.draw_lock.unlock();return hr;
 }
@@ -283,7 +319,7 @@ HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,Offset
         state.reactive_output=input.output12;state.reactive_colour=input.colour12;
         state.work=work;state.old_vertex=vs.GetCurrentD3D9VertexShader();state.old_pixel=original;state.target=coverage->target;
         state.old_target=ps.GetRenderTarget(state.target);state.old_blend=ps.MotionBlend();state.vertex_offset=vertex;state.index_offset=index;
-        state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=false;
+        state.draw_lock=std::move(lock);state.active=true;state.applied=false;state.restore_pose=false;state.colour_bound=false;
         ps.SetPixelShader(coverage->pixel.get());ps.SetRenderTarget(state.target,BoundRenderTarget(output,0));
         auto blend=state.old_blend;blend.ColorWriteMasks[state.target]=1;blend.ReactiveTarget=state.target+1;ps.MotionBlend(blend);
         HRESULT hr;{Elapsed resolve(state.history_stats.resolve_ticks);hr=device.ResolveDeferredState(vertex,index);}if(FAILED(hr)){End(device);return reject(hr);}
@@ -311,6 +347,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
             state.frame=marker.frame;state.epoch=input.epoch;state.stream_cookie=marker.cookie;state.stream_resource=marker.resource12;state.output_key=input.output12;
             state.frame_width=input.width;state.frame_height=input.height;
             state.depth_target=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource;
+            state.depth_stencil=device.GetPipelineState().GetPixelStage().GetDepthStencil();
             state.frame_active=true;state.frame_valid=state.history.Begin(marker.frame,input.epoch);state.history_stats.ready_frame=0;state.history_stats.frame_valid=0;state.history_stats.result=S_OK;
             state.history_stats.missing_vertex={};state.history_stats.missing_pixel={};
             state.reactive_output=state.reactive_colour=0;
@@ -318,16 +355,17 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
         }
         state.history_stats.instance_capture_attempts+=geometry.instance_capture_attempts;state.history_stats.instance_capture_bytes+=geometry.instance_capture_bytes;
         state.history_stats.instance_capture_ticks+=geometry.instance_capture_ticks;state.history_stats.instance_cache_hits+=geometry.instance_cache_hits;
-        if(state.frame!=marker.frame||state.epoch!=input.epoch||state.depth_target!=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource)return failed(S_FALSE,21);
+        if(state.frame!=marker.frame||state.epoch!=input.epoch||(!work->colour&&state.depth_target!=device.GetPipelineState().GetPixelStage().GetRenderTarget(0).m_pResource))return failed(S_FALSE,21);
         auto& pipeline=device.GetPipelineState();auto& vs=pipeline.GetVertexStage();auto& ps=pipeline.GetPixelStage();
         std::string vertex_key,pixel_key;const bool executable=work->assets&&work->assets->HasExecutableKeys();
         if(!work->assets||!ShaderKey(vs.GetCurrentD3D9VertexShader(),vertex_key,executable)||!ShaderKey(ps.GetCurrentD3D9PixelShader(),pixel_key,executable))return failed(S_FALSE,22);
         const auto* asset=work->assets->Find(vertex_key,pixel_key,executable);if(!asset){
             if(!state.history_stats.missing_vertex[0]){std::memcpy(state.history_stats.missing_vertex.data(),vertex_key.c_str(),65);std::memcpy(state.history_stats.missing_pixel.data(),pixel_key.c_str(),65);}
             return failed(S_FALSE,23);}
+        if(asset->colour_motion!=(work->colour!=nullptr)||(work->colour&&work->assets->Find(work->colour->vertex_key,work->colour->pixel_key,true)!=asset))return failed(S_FALSE,23);
         auto* pair=state.Resolve(device,*asset,work->assets->Fingerprint(),vs.GetCurrentD3D9VertexShader(),ps.GetCurrentD3D9PixelShader());
         if(!pair)return failed(E_OUTOFMEMORY);if(!pair->metadata_ready||!pair->material_pose)return failed(S_FALSE,24);
-        const auto& globals=*pair->canonical_pose;const auto& vertex_inputs=pair->vertex_inputs;const auto& pixel_inputs=pair->pixel_inputs;
+        const auto& globals=*pair->canonical_pose;const auto& vertex_inputs=pair->vertex_inputs;const auto& pixel_inputs=pair->material_inputs;
         On12Graphics::ShaderPose physical,pixel_pose;
         if(!ReadPose(device.GetConstantsManager().GetVertexShaderConstants(),physical)||!ReadPose(device.GetConstantsManager().GetPixelShaderConstants(),pixel_pose))return failed(S_FALSE,27);
         if(!globals.Matches(input.current,physical,input.projection,input.jitter_x,input.jitter_y,input.width,input.height)){
@@ -336,7 +374,7 @@ HRESULT Renderer::AutomaticDraw(Device& device,const On12NativeMailbox::Geometry
                 for(UINT n=0;n<1024;++n)if(std::memcmp(&expected.floats[n],&actual.floats[n],4)){std::fprintf(stderr,"auto pose mismatch frame=%llu register=%u component=%u expected=%.9g actual=%.9g\n",marker.frame,n/4,n%4,expected.floats[n],actual.floats[n]);break;}}
             return failed(S_FALSE,28);
         }
-        const auto current=globals.Canonical(input.current);On12Graphics::PackedShaderPose packed;
+        const auto current=(pair->history_pose?*pair->history_pose:globals).Canonical(input.current);On12Graphics::PackedShaderPose packed;
         if(!On12Graphics::PackShaderPose(current,packed))return failed(S_FALSE,29);
         auto qualified=geometry;On12NativeMailbox::QualifyBuffers(qualified);bool supported=!qualified.unsupported&&!vertex_inputs.samplers;DWORD unsupported_reasons=0;
         if(qualified.unsupported)unsupported_reasons|=ReasonBit(UnsupportedReason::GeometryBuffers);

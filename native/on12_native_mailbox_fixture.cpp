@@ -1,6 +1,7 @@
 #include "on12_native_mailbox.h"
 #include "on12_buffer_version.h"
 #include "on12_native_motion_packet.h"
+#include "on12_native_colour_packet.h"
 #include "on12_instance_contents.h"
 #include "on12_alpha_history_state.h"
 #include "on12_pose_bindings.h"
@@ -14,11 +15,28 @@ extern "C" DWORD WINAPI WePlayOn12MotionHistory(void*);
 extern "C" DWORD WINAPI WePlayOn12MailboxGeometry(void*);
 extern "C" DWORD WINAPI WePlayOn12MotionAutomatic(void*);
 extern "C" DWORD WINAPI WePlayOn12MotionReactive(void*);
+extern "C" DWORD WINAPI WePlayOn12MotionColour(void*);
 namespace {
 unsigned checks=0;bool Check(bool value,unsigned line){++checks;if(!value)std::fprintf(stderr,"native mailbox check failed at %u\n",line);return value;}
 #define REQUIRE(x) do{if(!Check(!!(x),__LINE__))return 20;}while(false)
 }
 int main(){
+    {
+        using namespace On12NativeMotion;ColourAutomatic value;value.automatic.epoch=1;value.automatic.width=value.automatic.height=64;
+        value.automatic.projection=12;value.automatic.output12=100;value.reactive_output12=200;value.colour12=300;value.vertex_key[0]=1;value.pixel_key[0]=2;
+        REQUIRE(Valid(value));value.colour12=200;REQUIRE(!Valid(value));value.colour12=300;value.automatic.confidence=.5f;REQUIRE(!Valid(value));value.automatic.confidence=1;
+        REQUIRE(WePlayOn12MotionColour(nullptr)==On12NativeMailbox::Malformed&&WePlayOn12MotionColour(reinterpret_cast<void*>(1))==On12NativeMailbox::Malformed);
+        SYSTEM_INFO info{};GetSystemInfo(&info);const size_t pages=(sizeof(value)+info.dwPageSize-1)/info.dwPageSize+1;
+        auto* guarded=static_cast<unsigned char*>(VirtualAlloc(nullptr,pages*info.dwPageSize,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));REQUIRE(guarded);
+        DWORD before=0;REQUIRE(VirtualProtect(guarded+(pages-1)*info.dwPageSize,info.dwPageSize,PAGE_NOACCESS,&before));
+        auto* truncated=guarded+(pages-1)*info.dwPageSize-sizeof(value)+1;std::memcpy(truncated,&value,sizeof(value)-1);
+        REQUIRE(WePlayOn12MotionColour(truncated)==On12NativeMailbox::Malformed);
+        REQUIRE(VirtualProtect(guarded+(pages-1)*info.dwPageSize,info.dwPageSize,PAGE_READWRITE,&before));
+        value.automatic.marker.sequence=value.automatic.marker.frame=1;std::memcpy(truncated,&value,sizeof(value));
+        REQUIRE(WePlayOn12MotionColour(truncated)==On12NativeMailbox::WrongResource);
+        value.version=2;std::memcpy(truncated,&value,sizeof(value));REQUIRE(WePlayOn12MotionColour(truncated)==On12NativeMailbox::Malformed);
+        REQUIRE(VirtualFree(guarded,0,MEM_RELEASE));
+    }
     {
         // Independent legacy serialization is the equivalence oracle. Random
         // masks include unobserved poison values, signed zeros and invalid

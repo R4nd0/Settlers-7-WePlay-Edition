@@ -96,6 +96,14 @@ class ControllerTests(unittest.TestCase):
         controller.close()
         self.assets.write_bytes(b'released')
 
+    def test_colour_role_cannot_select_an_unprepared_shader_pair(self):
+        self.roles.write_bytes(on12_reactive_sources.assemble([
+            (b'w'*32,b'p'*32,on12_reactive_sources.WATER),
+            (b'a'*32,b'p'*32,on12_reactive_sources.ANCHOR),
+            (b'c'*32,b'p'*32,on12_reactive_sources.COLOUR_MOTION)]))
+        with self.assertRaisesRegex(ValueError,'must agree'):
+            control.Controller(self.case,self.assets,self.roles,mode='fsr41')
+
     def test_malformed_or_unready_reports_cannot_publish_a_command(self):
         for index, changed in enumerate((dict(scene_only=False), dict(failure=1),
                 dict(reactive_supported=False), dict(native_jitter_remaining=2))):

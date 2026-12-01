@@ -1,6 +1,7 @@
 #pragma once
 #include "water_on12_identity.h"
 #include "on12_alpha_history_policy.h"
+#include "on12_colour_motion_policy.h"
 #include <vector>
 #include <array>
 
@@ -11,6 +12,7 @@ struct MotionShaderAsset {
     DWORD target=0,raster=0,confidence=0,previous_sampler=0;
     bool executable_keys=false;
     bool alpha_history=false;
+    bool colour_motion=false;DWORD reactive_target=0;AlphaDependencies coverage;std::vector<DWORD> coverage_vertex;
 };
 inline bool ExecutableShaderKey(const void* opaque,size_t bytes,std::string& key){
     if(!opaque||bytes<16||bytes>65536||bytes%4)return false;const auto* data=static_cast<const unsigned char*>(opaque);
@@ -35,7 +37,7 @@ public:
             auto word=[&](size_t at){DWORD value=0;std::memcpy(&value,data+at,4);return value;};
             const DWORD count=word(12);
             const auto version=word(8);
-            if(std::memcmp(data,"S7MOTN1\0",8)||(version!=1&&version!=2)||!count||count>256||word(16)!=size-52)return false;
+            if(std::memcmp(data,"S7MOTN1\0",8)||(version!=1&&version!=2&&version!=3)||!count||count>256||word(16)!=size-52)return false;
             std::string digest;
             if(!WaterOn12Identity::Hash(data+52,static_cast<ULONG>(size-52),digest)||digest!=Hex(data+20))return false;
             std::vector<MotionShaderAsset> pending;pending.reserve(count);size_t at=52;
@@ -45,13 +47,14 @@ public:
                 const auto vertex_bytes=word(at+64),pixel_bytes=word(at+68);
                 entry.target=word(at+72);entry.raster=word(at+76);entry.confidence=word(at+80);entry.previous_sampler=word(at+84);
                 entry.executable_keys=word(at+88)==7;
-                entry.alpha_history=word(at+92)==1;
-                if((word(at+88)!=3&&word(at+88)!=7)||(version==1?word(at+92)!=0:word(at+92)>1)||entry.target<1||entry.target>3||entry.raster>=224||entry.confidence>=224
+                const auto policy=word(at+92);entry.alpha_history=(policy&1)!=0;entry.colour_motion=(policy&2)!=0;
+                if((word(at+88)!=3&&word(at+88)!=7)||(version==1?policy!=0:version==2?policy>1:(policy!=0&&policy!=1&&policy!=3))||entry.target<1||entry.target>3||entry.raster>=224||entry.confidence>=224
                     ||entry.raster==entry.confidence||entry.previous_sampler!=3||entry.vertex_key==std::string(64,'0')||entry.pixel_key==std::string(64,'0'))return false;
                 for(const auto& prior:pending)if(prior.vertex_key==entry.vertex_key&&prior.pixel_key==entry.pixel_key)return false;
                 at+=96;if(vertex_bytes>size-at||pixel_bytes>size-at-vertex_bytes)return false;
                 if(!Program(data+at,vertex_bytes,true,entry.vertex)||!Program(data+at+vertex_bytes,pixel_bytes,false,entry.pixel))return false;
-                if(entry.alpha_history&&!AlphaHistoryPolicy(entry.pixel,entry.target,entry.confidence))return false;
+                if(entry.colour_motion){if(entry.target!=1||!ColourMotionPolicy(entry.pixel,entry.target,entry.raster,entry.confidence,entry.reactive_target,entry.coverage,&entry.coverage_vertex)||entry.reactive_target!=2)return false;}
+                else if(entry.alpha_history&&!AlphaHistoryPolicy(entry.pixel,entry.target,entry.confidence))return false;
                 at+=static_cast<size_t>(vertex_bytes)+pixel_bytes;pending.push_back(std::move(entry));
             }
             if(at!=size)return false;entries_.swap(pending);fingerprint_=digest;return true;
@@ -60,9 +63,13 @@ public:
     const MotionShaderAsset* Find(const std::string& vertex,const std::string& pixel,bool executable=false)const noexcept {
         for(const auto& entry:entries_)if(entry.executable_keys==executable&&entry.vertex_key==vertex&&entry.pixel_key==pixel)return &entry;return nullptr;
     }
+    const MotionShaderAsset* Find(const std::array<unsigned char,32>& vertex,const std::array<unsigned char,32>& pixel,bool executable=true)const {
+        return Find(Hex(vertex.data()),Hex(pixel.data()),executable);
+    }
     bool HasExecutableKeys()const noexcept {for(const auto& entry:entries_)if(entry.executable_keys)return true;return false;}
     const std::string& Fingerprint()const noexcept {return fingerprint_;}
     size_t Size()const noexcept {return entries_.size();}
+    size_t ColourSize()const noexcept {size_t count=0;for(const auto& entry:entries_)if(entry.colour_motion)++count;return count;}
 private:
     static std::string Hex(const unsigned char* data){const char* digits="0123456789abcdef";std::string result;result.reserve(64);
         for(size_t n=0;n<32;++n){result+=digits[data[n]>>4];result+=digits[data[n]&15];}return result;}

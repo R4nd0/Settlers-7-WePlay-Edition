@@ -30,6 +30,9 @@ class Controller:
         if not all(any(row[2] == role for row in roles) for role in (
                 on12_reactive_sources.WATER, on12_reactive_sources.ANCHOR)):
             raise ValueError('Water and main-colour anchor shader roles are required.')
+        colour={(row['vertex_sha256'],row['pixel_sha256']) for row in rows if row.get('colour_motion')}
+        selected={(v.hex(),p.hex()) for v,p,role in roles if role==on12_reactive_sources.COLOUR_MOTION}
+        if selected!=colour:raise ValueError('Colour motion shader assets and exact source roles must agree.')
         return dict(motion=motion_pin['sha256'], reactive=reactive_pin['sha256'])
 
     def prepare(self):

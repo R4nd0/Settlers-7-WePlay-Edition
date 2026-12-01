@@ -39,6 +39,20 @@ EDITS={
             coverage.BlendOpAlpha = D3D12_BLEND_OP_MAX;
             coverage.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED;
         }
+        // Reserved private mode5 has fixed motion1/coverage2 attachments. Keep
+        // the original colour0 descriptor and the existing 32-bit PSO key.
+        if (blendID.ReactiveTarget == 5)
+        {
+            for (UINT index : {1u, 2u})
+            {
+                auto& attachment = blendDesc.RenderTarget[index];
+                attachment.BlendEnable = TRUE;
+                attachment.SrcBlend = attachment.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
+                attachment.DestBlend = attachment.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+                attachment.BlendOp = attachment.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+                attachment.RenderTargetWriteMask = index == 1 ? D3D12_COLOR_WRITE_ENABLE_ALL : D3D12_COLOR_WRITE_ENABLE_RED;
+            }
+        }
         return blendDesc;'''.replace('\n','\r\n'))],
  'include/9on12PixelStage.h':[
     ('        SamplerStateID& GetSamplerID(DWORD dwStage){ return m_samplerStateIDs[dwStage]; }','        SamplerStateID& GetSamplerID(DWORD dwStage){ return m_samplerStateIDs[dwStage]; }\r\n        const BlendStateID& MotionBlend() const { return m_blendStateID; }\r\n        void MotionBlend(const BlendStateID& value) { m_blendStateID = value; m_dirtyFlags.BlendState = true; }\r\n        void MotionSampler(UINT stage, const SamplerStateID& value) { m_samplerStateIDs[stage] = value; m_dirtyFlags.Samplers |= BIT(stage); }\r\n        bool MotionSRGB(UINT stage) const { return m_SRGBTexture[stage]; }\r\n        std::array<DWORD,3> MotionAlpha() const { std::array<DWORD,3> value{{m_computedRasterStates.m_alphaTestEnable,m_computedRasterStates.m_alphaFunc,0}}; memcpy(&value[2],&m_PSExtension.fAlphaRef,4); return value; }')],
@@ -247,7 +261,7 @@ EDITS={
     ('    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();'),
     ('    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();')],
  'src/d3d9on12.def':[
-    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4\r\n    WePlayOn12MotionReactive=_WePlayOn12MotionReactive@4')],
+    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionColour=_WePlayOn12MotionColour@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4\r\n    WePlayOn12MotionReactive=_WePlayOn12MotionReactive@4')],
 }
 # A validated 1x1 metadata marker cannot be a motion/reactive output texture.
 # Consume it before scanning queued work for an output registration. Actual
@@ -263,6 +277,9 @@ ADDED['include/on12_placement_bindings.h']='native/on12_placement_bindings.h'
 ADDED['include/on12_instance_contents.h']='native/on12_instance_contents.h'
 ADDED['include/on12_alpha_history_state.h']='native/on12_alpha_history_state.h'
 ADDED['include/on12_alpha_history_policy.h']='native/on12_alpha_history_policy.h'
+ADDED['include/on12_alpha_dependencies.h']='native/on12_alpha_dependencies.h'
+ADDED['include/on12_colour_motion_policy.h']='native/on12_colour_motion_policy.h'
+ADDED['include/on12_native_colour_packet.h']='native/on12_native_colour_packet.h'
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 

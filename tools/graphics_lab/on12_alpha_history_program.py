@@ -49,7 +49,7 @@ def _instruction(opcode,*parameters):
     return [(len(parameters)<<24)|opcode,*parameters]
 
 
-def _alpha_load(instructions,source_sampler):
+def _alpha_load(instructions,source_sampler,*,colour_coverage=False):
     loads=[];declaration=None
     for index,ins in enumerate(instructions):
         if ins.opcode in FLOW:raise ValueError('Alpha provenance requires straight-line explicit register accesses.')
@@ -71,6 +71,7 @@ def _alpha_load(instructions,source_sampler):
     if register_type(destination)!=TEMP or not destination&0x80000 or destination&0x0f000000:
         raise ValueError('Alpha sample must write an ordinary temporary alpha component.')
     number=destination&vertex.INDEX;live_rgb=(destination>>16)&7;alpha_read=False
+    if colour_coverage:return index,declaration
     for ins in instructions[index+1:]:
         if ins.opcode in vertex.SETUP:continue
         if ins.opcode in(TEX,91,92,93,95):raise ValueError('Alpha derivatives and subsequent texture dependencies require a separate proof.')
@@ -91,12 +92,19 @@ def _alpha_load(instructions,source_sampler):
     return index,declaration
 
 
-def guard_alpha_history(code,target,*,source_sampler=0,history_sampler=15,material_qualifier=None):
+def guard_alpha_history(code,target,*,source_sampler=0,history_sampler=15,material_qualifier=None,colour_coverage=False):
     if any(type(x)is not int for x in(target,source_sampler,history_sampler))or not 1<=target<=3 or not 0<=source_sampler<16 or not 0<=history_sampler<16 or source_sampler==history_sampler:
         raise ValueError('Invalid alpha-history binding layout.')
     if material_qualifier is not None and(type(material_qualifier)is not tuple or len(material_qualifier)!=2 or any(type(x)is not int for x in material_qualifier)
         or not 0<=material_qualifier[0]<224 or not 0<=material_qualifier[1]<4):raise ValueError('Invalid material qualifier register.')
-    original=pixel.checked(code);load,declaration=_alpha_load(original,source_sampler)
+    if type(colour_coverage)is not bool:raise ValueError('Colour coverage requires an explicit boolean.')
+    if colour_coverage:
+        from .on12_colour_motion import alpha_dependencies
+        dependencies=alpha_dependencies(code)
+        if (source_sampler!=0 or material_qualifier is None or not dependencies.binary_alpha or (0,3) not in dependencies.texture_components
+                or any(s==0 and c<3 for s,c in dependencies.texture_components) or set(dependencies.source_zero_coordinate_samplers)&set(dependencies.samplers)):
+            raise ValueError('Colour history requires proved binary alpha, alpha-only source coverage and a UV qualifier.')
+    original=pixel.checked(code);load,declaration=_alpha_load(original,source_sampler,colour_coverage=colour_coverage)
     occupied={TEMP:set(),FLOAT:set(),SAMPLER:set()}
     for binding in reflect(code):
         kind={'float4':FLOAT,'sampler':SAMPLER}.get(binding['register_set'])

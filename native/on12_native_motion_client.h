@@ -1,5 +1,6 @@
 #pragma once
 #include "on12_native_motion_packet.h"
+#include "on12_native_colour_packet.h"
 #include "on12_native_mailbox_link.h"
 
 namespace On12Graphics {
@@ -14,6 +15,7 @@ public:
         metadata_=Resolve(runtime,"WePlayOn12MailboxQueue");geometry_=Resolve(runtime,"WePlayOn12MailboxGeometry");
         automatic_=Resolve(runtime,"WePlayOn12MotionAutomatic");history_=Resolve(runtime,"WePlayOn12MotionHistory");
         reactive_=Resolve(runtime,"WePlayOn12MotionReactive");
+        colour_=Resolve(runtime,"WePlayOn12MotionColour");
         if(!configure_||!queue_||!query_||!metadata_||!geometry_)return E_NOINTERFACE;
         auto hr=link_.Initialize(device,runtime);if(FAILED(hr))return hr;hr=link_.Snapshot();if(FAILED(hr))return hr;
         const auto& key=link_.Last();configuration_.device12=key.device12;configuration_.resource12=key.resource12;configuration_.cookie=key.cookie;
@@ -101,6 +103,18 @@ public:
         if(reactive_cleared_!=frame){const auto cleared=device_->ColorFill(reactive_output_.Get(),nullptr,0);if(FAILED(cleared))return cleared;reactive_cleared_=frame;}
         return link_.Marker(input.marker.token);
     }
+    bool SupportsColour()const{return colour_!=nullptr;}
+    HRESULT ColourDraw(std::uint64_t frame,std::uint64_t epoch,const ShaderPose& pose,float jitter_x,float jitter_y,const std::array<unsigned char,32>& vertex,const std::array<unsigned char,32>& pixel){
+        if(!Own())return RPC_E_WRONG_THREAD;if(!colour_||!reactive_output12_||!reactive_colour12_||reactive_checked_||colour_checked_)return E_UNEXPECTED;
+        On12NativeMotion::ColourAutomatic input;auto& automatic=input.automatic;Keys(automatic.marker);automatic.marker.sequence=++sequence_;automatic.marker.frame=frame;
+        automatic.output12=reinterpret_cast<std::uintptr_t>(output12_.Get());automatic.epoch=epoch;automatic.width=width_;automatic.height=height_;automatic.projection=12;
+        automatic.current=pose;automatic.jitter_x=jitter_x;automatic.jitter_y=jitter_y;
+        input.reactive_output12=reinterpret_cast<std::uintptr_t>(reactive_output12_.Get());input.colour12=reinterpret_cast<std::uintptr_t>(reactive_colour12_.Get());input.vertex_key=vertex;input.pixel_key=pixel;
+        const auto hr=Submit(colour_,&input);if(FAILED(hr))return hr;
+        if(cleared_frame_!=frame){const auto cleared=device_->ColorFill(output_.Get(),nullptr,0);if(FAILED(cleared))return cleared;cleared_frame_=frame;}
+        if(reactive_cleared_!=frame){const auto cleared=device_->ColorFill(reactive_output_.Get(),nullptr,0);if(FAILED(cleared))return cleared;reactive_cleared_=frame;}
+        return link_.Marker(automatic.marker.token);
+    }
     HRESULT History(On12NativeMotion::HistoryStatistics& output){
         if(!Own())return RPC_E_WRONG_THREAD;if(!history_)return E_NOINTERFACE;
         const DWORD layouts[][2]{{sizeof(output),6},{1416,5},{1288,4},{328,3},{264,2}};
@@ -168,7 +182,7 @@ private:
     DWORD owner_=0;UINT width_=0,height_=0;bool checked_out_=false;std::uint64_t sequence_=0,cleared_frame_=0,finished_sequence_=0,finished_frame_=0;NativeMailboxLink link_;On12NativeMotion::Configuration configuration_;
     Call configure_=nullptr,queue_=nullptr,query_=nullptr,metadata_=nullptr,geometry_=nullptr;
     Call automatic_=nullptr,history_=nullptr;
-    Call reactive_=nullptr;bool reactive_checked_=false,colour_checked_=false;std::uint64_t reactive_cleared_=0;
+    Call reactive_=nullptr,colour_=nullptr;bool reactive_checked_=false,colour_checked_=false;std::uint64_t reactive_cleared_=0;
     Microsoft::WRL::ComPtr<IDirect3DSurface9> reactive_output_,reactive_colour_;Microsoft::WRL::ComPtr<ID3D12Resource> reactive_output12_,reactive_colour12_;
     DWORD submission_status_=On12NativeMailbox::NoMessage;std::uint64_t submission_stalls_=0,submission_wait_ms_=0;
     Microsoft::WRL::ComPtr<IDirect3DDevice9> device_;Microsoft::WRL::ComPtr<IDirect3DSurface9> output_;Microsoft::WRL::ComPtr<ID3D12Resource> output12_;

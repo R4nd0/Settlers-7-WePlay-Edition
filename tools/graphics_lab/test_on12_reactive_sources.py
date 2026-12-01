@@ -23,7 +23,7 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):r.inspect(raw+b'\0')
 
     def test_rehashed_invalid_role_and_duplicates(self):
-        entry=r.ENTRY.pack(b'w'*32,b'p'*32,3)
+        entry=r.ENTRY.pack(b'w'*32,b'p'*32,4)
         for body,count in [(entry,1),(r.ENTRY.pack(b'w'*32,b'p'*32,1)*2,2)]:
             raw=r.HEADER.pack(r.MAGIC,1,count,len(body),hashlib.sha256(body).digest())+body
             with self.assertRaises(ValueError):r.inspect(raw)
@@ -32,6 +32,10 @@ class Tests(unittest.TestCase):
         for row in [(bytes(32),b'p'*32,1),(b'w'*32,b'p'*31,1),(b'w'*32,b'p'*32,4)]:
             with self.assertRaises(ValueError):r.assemble([row])
         with self.assertRaises(ValueError):r.assemble([(struct.pack('<I',n)+b'v'*28,b'p'*32,1)for n in range(r.MAX_PAIRS+1)])
+
+    def test_explicit_colour_role_is_canonical(self):
+        row=(b'c'*32,b'p'*32,r.COLOUR_MOTION)
+        self.assertEqual(r.inspect(r.assemble([row])),[row])
 
 
 if __name__=='__main__':unittest.main()

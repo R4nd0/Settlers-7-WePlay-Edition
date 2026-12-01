@@ -34,7 +34,10 @@ int wmain(int argc,wchar_t** argv){
     auto corrupt=data;corrupt.back()^=1;REQUIRE(!assets.Load(corrupt.data(),corrupt.size())&&assets.Size()==0&&assets.Fingerprint().empty());
     corrupt=data;Set(corrupt,52+72,0);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     corrupt=data;Set(corrupt,52+64,0xffffffff);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
-    corrupt=data;Set(corrupt,8,2);Set(corrupt,52+92,0);REQUIRE(Sign(corrupt)&&assets.Load(corrupt.data(),corrupt.size())&&!assets.Find(vs,ps,native)->alpha_history);
+    DWORD format=0;std::memcpy(&format,data.data()+8,4);
+    corrupt=data;Set(corrupt,8,2);Set(corrupt,52+92,0);REQUIRE(Sign(corrupt));
+    if(format<3)REQUIRE(assets.Load(corrupt.data(),corrupt.size())&&!assets.Find(vs,ps,native)->alpha_history);
+    else REQUIRE(!assets.Load(corrupt.data(),corrupt.size()));
     Set(corrupt,52+92,1);Set(corrupt,8,1);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     Set(corrupt,8,2);Set(corrupt,52+92,2);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));
     if(!alpha_enabled){corrupt=data;Set(corrupt,8,2);Set(corrupt,52+92,1);REQUIRE(Sign(corrupt)&&!assets.Load(corrupt.data(),corrupt.size()));}

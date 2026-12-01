@@ -15,6 +15,7 @@ import re
 from tools.material_shaders import inventory,shaderlib
 from . import recover,on12_previous_source as previous,on12_motion_program as vertex,on12_motion_pixel as pixel,on12_motion_assets as assets,on12_alpha_history_program as alpha
 from . import on12_pose_constants as pose_constants
+from . import on12_colour_motion as colour
 
 ASSETS='motion-native-assets.private.bin'
 REPORT='motion-scene.private.json'
@@ -24,6 +25,7 @@ SOURCES=('tools/graphics_lab/on12_motion_scene.py','tools/graphics_lab/on12_prev
     'tools/material_shaders/semantics.py','tools/lan/bba.py')
 SOURCES+=('tools/graphics_lab/on12_alpha_history_program.py',)
 SOURCES+=('tools/graphics_lab/on12_pose_constants.py',)
+SOURCES+=('tools/graphics_lab/on12_colour_motion.py',)
 
 
 class Family:
@@ -65,7 +67,7 @@ def compatible(vs,ps):
     return all(semantic in outputs and not mask&~outputs[semantic]for semantic,mask in required.items())
 
 
-def compose(vs,ps,prior,alpha_history=False):
+def compose(vs,ps,prior,alpha_history=False,colour_motion=False,coverage=None):
     merged=vertex.merge_vertex(vs,prior,pixel_program=ps)
     combined=pixel.merge_pixel(ps,merged.texcoord,merged.current_components)
     original=[i.words for i in vertex.checked(vs)if i.opcode not in vertex.SETUP]
@@ -77,6 +79,11 @@ def compose(vs,ps,prior,alpha_history=False):
     new=[i.words for i in pixel.checked(combined.code)if i.opcode not in vertex.SETUP]
     if new[:len(old)]!=old:raise RuntimeError('Original pixel execution changed.')
     enabled=False
+    if colour_motion:
+        if not alpha_history:raise ValueError('Colour motion requires the explicit alpha-history guard.')
+        guarded=alpha.guard_alpha_history(combined.code,combined.target,material_qualifier=(combined.confidence_register,1),colour_coverage=True)
+        extended=colour.annotate(guarded.code,combined.raster_register,combined.confidence_register,combined.target,coverage)
+        return assets.Pair(vs,ps,merged.code,extended.code,combined.target,combined.raster_register,combined.confidence_register,alpha_history=True,colour_motion=True)
     if alpha_history:
         try:
             guarded=alpha.guard_alpha_history(combined.code,combined.target,material_qualifier=(combined.confidence_register,1));enabled=True
@@ -97,8 +104,9 @@ def unique(pairs):
     return list(chosen.values())
 
 
-def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,alpha_history=False):
+def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,alpha_history=False,colour_motion=False):
     if type(alpha_history)is not bool:raise ValueError('Alpha history requires explicit boolean intent.')
+    if type(colour_motion)is not bool or colour_motion and not alpha_history:raise ValueError('Colour motion requires explicit alpha history.')
     if not isinstance(expected_sha256,str)or re.fullmatch('[0-9a-f]{64}',expected_sha256)is None:
         raise ValueError('An exact archive SHA256 is required.')
     if re.fullmatch(r'(?:ATI|ATIx|NV)_(?:High|Medium|Low)',flavor)is None:raise ValueError('Unknown shader flavor.')
@@ -119,6 +127,12 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,alpha_histor
                 data=inventory.read_payload(archive,resource);masked=shaderlib._masked(data)
                 if not any(b'Depth'in r[1]for r in shaderlib.RECORD.finditer(masked)):continue
                 family=Family(archive,resource,read);families.append(family.name)
+                if colour_motion and family.name=='SpeedTree':
+                    record='VerticalBillboardCombinedShader';blocks=[b for b in family.library(record).blocks if b.stage=='vertex']
+                    if len(blocks)!=1:raise ValueError('The billboard colour vertex program is ambiguous.')
+                    generated,_=previous.prepare(family.source,'VSVerticalBillboardCombinedMain')
+                    coverage=colour.coverage_vertex(family.source,'VSVerticalBillboardCombinedMain','m_DiffuseTexCoord')
+                    pairs.append(compose(blocks[0].code,family.pixel(record).code,previous.compile_previous(generated),True,True,coverage))
                 for name in family.records:
                     _,_,body=family.body(name)
                     if not any(m[1]==b'vs'for m in shaderlib.BYTECODE.finditer(body)):continue
@@ -157,8 +171,9 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,alpha_histor
     payload=pose_constants.opt_in(assets.assemble(chosen,native_keys=True));assets.inspect(payload)
     report=dict(format='s7-on12-motion-scene-v1',archive_sha256=expected_sha256,flavor=flavor,families=families,
         pairs=len(chosen),asset_bytes=len(payload),asset_sha256=hashlib.sha256(payload).hexdigest(),resources=resources,sources=source_pins,
-        rejected=rejected,cpu_only=True,gpu_verified=False,game_taa_enabled=False,alpha_history_pairs=sum(pair.alpha_history for pair in chosen))
+        rejected=rejected,cpu_only=True,gpu_verified=False,game_taa_enabled=False,alpha_history_pairs=sum(pair.alpha_history for pair in chosen),colour_motion_pairs=sum(pair.colour_motion for pair in chosen))
     if alpha_history and not report['alpha_history_pairs']:raise ValueError('No qualified alpha-history pair was prepared.')
+    if colour_motion and not report['colour_motion_pairs']:raise ValueError('No guarded colour-motion pair was prepared.')
     output.mkdir();recover._write_new(output/ASSETS,payload)
     recover._write_new(output/'first-original-vs.private.bin',first[0]);recover._write_new(output/'first-original-ps.private.bin',first[1])
     recover._write_new(output/REPORT,json.dumps(report,indent=2).encode())
@@ -167,8 +182,8 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,alpha_histor
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--archive',type=Path,required=True)
-    parser.add_argument('--archive-sha256',required=True);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--flavor',default='ATI_High');parser.add_argument('--alpha-history',action='store_true');args=parser.parse_args()
-    report=prepare(args.archive,args.output,args.archive_sha256,args.flavor,alpha_history=args.alpha_history)
+    parser.add_argument('--archive-sha256',required=True);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--flavor',default='ATI_High');parser.add_argument('--alpha-history',action='store_true');parser.add_argument('--colour-motion',action='store_true');args=parser.parse_args()
+    report=prepare(args.archive,args.output,args.archive_sha256,args.flavor,alpha_history=args.alpha_history,colour_motion=args.colour_motion)
     print(json.dumps({k:report[k]for k in('pairs','asset_bytes','asset_sha256','families','cpu_only','gpu_verified','game_taa_enabled')}))
 
 

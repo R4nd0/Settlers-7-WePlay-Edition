@@ -19,6 +19,7 @@ SOURCES+=('native/on12_native_motion_client.h','native/on12_native_motion_packet
 SOURCES+=('native/on12_pose_bindings.h',)
 SOURCES+=('tools/graphics_lab/on12_alpha_history_program.py',)
 SOURCES+=('native/on12_alpha_history_policy.h',)
+SOURCES+=('native/on12_alpha_dependencies.h','native/on12_colour_motion_policy.h','native/on12_native_colour_packet.h')
 SOURCES+=('tools/graphics_lab/on12_pose_constants.py',)
 ARTIFACTS=('current.vs.bin','combined.vs.bin','reference.vs.bin','color.ps.bin','previous.ps.bin',
            'combined.ps.bin','motion-reference.ps.bin','motion-layout.bin','motion-assets.bin','motion-native-assets.bin','on12_motion_assets_fixture.exe','on12_motion_gpu.exe')

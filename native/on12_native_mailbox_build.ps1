@@ -12,6 +12,7 @@ New-Item -ItemType Directory -Path $output | Out-Null
 $names=@('on12_native_mailbox.h','on12_buffer_version.h','on12_instance_contents.h','on12_alpha_history_state.h','on12_native_mailbox.cpp','on12_native_mailbox_fixture.cpp','water_on12_identity.h','on12_native_motion_packet.h','on12_pose_history.h','on12_motion_assets.h');$files=@{}
 $names+='on12_alpha_history_policy.h'
 $names+='on12_pose_bindings.h'
+$names+=@('on12_alpha_dependencies.h','on12_colour_motion_policy.h','on12_native_colour_packet.h')
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 Push-Location $output
 try {
