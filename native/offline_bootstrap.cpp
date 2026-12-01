@@ -1056,6 +1056,21 @@ const unsigned char RewardUnlockedEpilogue[] = {0x5f,0x5e,0x32,0xc0,0x5b,0x5d,0x
 // Guard the whole original SETcc instruction in either mode.
 const unsigned char DevelopmentModeBytes[] = {0x0f,0x94,0xc0};
 const Patch DevelopmentPatch = {0x53E5FB, {0x0f,0x95,0xc0}, DevelopmentModeBytes, false, 3};
+// Full frame rate without focus (Ubisoft History image). WM_ACTIVATE(inactive),
+// WM_KILLFOCUS and WM_MOUSELEAVE reach 53AFD0, which sets the application's
+// inactive flag (+96). The per-frame consumer at 53AC39 then calls Sleep(50) in
+// single-player mode, so a window without focus or mouse lost ~50 ms per frame.
+// Only that consumer's JE becomes JMP to the continuation the focused path
+// already takes; the flag, focus events and all other readers stay original.
+// Steam's decoded image and Gold use different layouts and are not patched.
+const unsigned char BackgroundPacingBytes[] = {0xeb,0x2f};
+const unsigned char BackgroundPacingFlagTest[] = {0x80,0xb9,0x96,0x00,0x00,0x00,0x00};
+const unsigned char BackgroundPacingSleep[] = {0x6a,0x32,0xff,0x15};
+const Patch BackgroundPacingPatch = {0x53AC40, {0x74,0x2f}, BackgroundPacingBytes, false, 2};
+bool BackgroundPacingGuardsMatch() {
+    return memcmp(Native<const void*>(0x53AC39), BackgroundPacingFlagTest, sizeof(BackgroundPacingFlagTest)) == 0
+        && memcmp(Native<const void*>(0x53AC69), BackgroundPacingSleep, sizeof(BackgroundPacingSleep)) == 0;
+}
 // Startup.tag is cleared by the original map-load completion, not by reaching
 // the menu. A successful -noMapInMainMenu run can therefore leave it behind.
 // Answer only the startup-options reset question with No: preserve the parsed
@@ -1469,6 +1484,10 @@ bool Install([[maybe_unused]] bool mixed_crossplay = false) {
     std::vector<const Patch*> selected;
     if (!AppendVisualPatches(selected)) return false;
     for (const auto& patch : Patches) selected.push_back(&patch);
+    if (!steam_history) {
+        if (!BackgroundPacingGuardsMatch()) { SetError(ChangedCallsite); return false; }
+        selected.push_back(&BackgroundPacingPatch);
+    }
     if (local_connect_probe)
         for (const auto& patch : LegacyOrbitPatches) selected.push_back(&patch);
     if (developer_mode && !lan_game) selected.push_back(&DevelopmentPatch);

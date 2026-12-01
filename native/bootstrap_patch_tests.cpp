@@ -1133,6 +1133,8 @@ int main() {
     for (const auto& patch : Patches) selected.push_back(&patch);
     for (const auto& patch : LegacyOrbitPatches) selected.push_back(&patch);
     selected.push_back(&DevelopmentPatch);
+    check(!steam_history);
+    selected.push_back(&BackgroundPacingPatch);
     for (const auto& patch : ConnectPatches) selected.push_back(&patch);
 #ifdef S7_GAME_DIRECTORY
     selected.push_back(&DirectoryConsolePatch);
@@ -1171,6 +1173,10 @@ int main() {
     for (const auto& patch : ResumeChunkPatches) selected.push_back(&patch);
 #endif
     auto occupied_patch_byte = [&](const unsigned char* byte) {
+        // The inactive-pacing flag test ends directly before its patched JE.
+        if ((byte >= Native<unsigned char*>(0x53AC39) && byte < Native<unsigned char*>(0x53AC39) + sizeof(BackgroundPacingFlagTest))
+            || (byte >= Native<unsigned char*>(0x53AC69) && byte < Native<unsigned char*>(0x53AC69) + sizeof(BackgroundPacingSleep)))
+            return true;
 #ifdef S7_NEO_LOGISTICS
         if((byte>=Native<unsigned char*>(0x782ee0) && byte<Native<unsigned char*>(0x782ee0)+sizeof(NeoMapTaskUbiGuard))
             || (byte>=Native<unsigned char*>(0x782280) && byte<Native<unsigned char*>(0x782280)+sizeof(NeoMapGroupUbiGuard))
@@ -1186,6 +1192,8 @@ int main() {
         return false;
     };
     memcpy(Native<void*>(0x770906), RewardUnlockedEpilogue, sizeof(RewardUnlockedEpilogue));
+    memcpy(Native<void*>(0x53AC39), BackgroundPacingFlagTest, sizeof(BackgroundPacingFlagTest));
+    memcpy(Native<void*>(0x53AC69), BackgroundPacingSleep, sizeof(BackgroundPacingSleep));
 #ifdef S7_LOCAL_NETWORK_PUMP
     memcpy(Native<void*>(0x795967), PriorityNextEntryGuard, sizeof(PriorityNextEntryGuard));
 #endif
@@ -1234,6 +1242,23 @@ int main() {
     check(memcmp(PatchAddress(ConnectPatches[0]), OriginalBytes(ConnectPatches[0]), 5) != 0);
     for (const auto* patch : selected) check(WritePatch(*patch, true));
 #endif
+    // The inactive-pacing JE is only replaced while both its flag test and its
+    // Sleep(50) consumer are the verified originals; a mismatch writes nothing.
+    for (uintptr_t va : {uintptr_t{0x53AC39}, uintptr_t{0x53AC3F}, uintptr_t{0x53AC69}, uintptr_t{0x53AC6A}}) {
+        auto* guard = Native<unsigned char*>(va);
+        DWORD guard_old = 0, guard_ignored = 0;
+        check(VirtualProtect(guard, 1, PAGE_READWRITE, &guard_old) != FALSE);
+        guard[0] ^= 1;
+        check(!Install() && error_code == ChangedCallsite);
+        for (const auto* patch : selected)
+            check(patch->pointer_slot ? *reinterpret_cast<uint32_t*>(PatchAddress(*patch)) == OriginalPointer(*patch)
+                : memcmp(PatchAddress(*patch), OriginalBytes(*patch), patch->raw_length ? patch->raw_length : 5) == 0);
+        guard[0] ^= 1;
+        check(VirtualProtect(guard, 1, guard_old, &guard_ignored) != FALSE);
+    }
+    check(Install() && *Native<unsigned char*>(0x53AC40) == 0xeb && *Native<unsigned char*>(0x53AC41) == 0x2f);
+    for (const auto* patch : selected) check(WritePatch(*patch, true));
+    check(*Native<unsigned char*>(0x53AC40) == 0x74);
 #ifdef S7_LOCAL_NETWORK_PUMP
     // A changed loop target must reject before any selected site is modified.
     auto* priority_next = Native<unsigned char*>(0x795967);
@@ -1298,6 +1323,7 @@ int main() {
     check(Install());
     memcpy(&bad, at, 4); check(bad == 0);
     for (const auto& patch : Patches) check(WritePatch(patch, true));
+    check(WritePatch(BackgroundPacingPatch, true));
     check(WritePatch(DevelopmentPatch, true));
     // Developer mode is optional locally and forbidden in LAN, including a
     // contradictory caller request. All ordinary content patches still apply.
@@ -1319,6 +1345,7 @@ int main() {
         check(read_developer(0) == (requested && !lan ? 1u : 0u));
         check(read_developer(1) == (requested && !lan ? 0u : 1u));
         for (const auto& patch : Patches) check(WritePatch(patch, true));
+        check(WritePatch(BackgroundPacingPatch, true));
         check(WritePatch(DevelopmentPatch, true));
     }
     lan_game = true; developer_mode = true;
