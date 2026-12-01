@@ -10,6 +10,11 @@
 std::vector<const char*> diagnostic_events;
 void ReportLocalStatus(const char* event) { diagnostic_events.push_back(event); SetLastError(12345); }
 namespace {
+unsigned int offline_queries = 0;
+bool __fastcall FakeOfflineQuery(void* self, void*) {
+    ++offline_queries; SetLastError(4321);
+    return static_cast<unsigned char*>(self)[0x80] != 0;
+}
 #ifdef S7_CASTLE_WIRE_PROTOTYPE
 struct CastleTestStream { std::vector<uint32_t> words; size_t at = 0; };
 bool __fastcall FakeCastleWrite(CastleTestStream* stream, void*, uint32_t word) { stream->words.push_back(word); return true; }
@@ -1445,6 +1450,37 @@ int main() {
     *Native<void**>(0x13789D0) = policy;
     policy[0x80] = 0;
     check(!SkipLocalNetworkStartup(policy, nullptr) && policy[0x80] == 0);
+    // The per-frame offline query keeps its original answer and only supplies
+    // one pump when that answer makes the main loop skip the native update.
+    {
+        auto* slot = reinterpret_cast<uintptr_t*>(NativeVA(0x112BE3C)) + 0x28 / 4;
+        const uintptr_t saved_slot = *slot;
+        *slot = reinterpret_cast<uintptr_t>(&FakeOfflineQuery);
+        auto frame = [&](bool expected, uint32_t pumps) {
+            const unsigned int queries = offline_queries;
+            const uint32_t before = frame_pump_requests.load();
+            SetLastError(777);
+            check(QueryOfflineModeAndPumpFrame(policy, nullptr) == expected);
+            check(offline_queries == queries + 1 && frame_pump_requests.load() == before + pumps);
+            check(GetLastError() == 4321);  // The query's own error survives a supplied pump.
+        };
+        policy[0x80] = 0; frame(false, 0);   // Online: the game runs its own update.
+        policy[0x80] = 1; frame(true, 1);    // Offline: supply the skipped update.
+        local_connect_probe = false; frame(true, 0);
+        local_connect_probe = true; initialization = 1; frame(true, 0);
+        initialization = 2; bootstrap_thread = 0; frame(true, 0);
+        bootstrap_thread = GetCurrentThreadId();
+        *Native<void**>(0x13789D0) = nullptr; frame(true, 0);   // Not the platform instance.
+        *Native<void**>(0x13789D0) = policy;
+        uintptr_t foreign_vtable[16]{};
+        foreign_vtable[0x28 / 4] = reinterpret_cast<uintptr_t>(&FakeOfflineQuery);
+        *reinterpret_cast<uintptr_t*>(policy) = reinterpret_cast<uintptr_t>(foreign_vtable);
+        frame(true, 0);                                            // Foreign vtable.
+        *reinterpret_cast<uintptr_t*>(policy) = NativeVA(0x112BE3C);
+        frame(true, 1);
+        policy[0x80] = 0;
+        *slot = saved_slot;
+    }
     *Native<void**>(0x13789D0) = nullptr;
     alignas(4) unsigned char network[0xa80]{};
     alignas(4) unsigned char owner[0x2a8]{};

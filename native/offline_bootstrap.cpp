@@ -554,6 +554,34 @@ bool __fastcall SkipLocalNetworkStartup(void* self, void*) {
     return false;
 }
 
+// Late-game multiplayer freeze until mouse/camera input (rc4.14 report,
+// docs/MESSAGE-DRIVEN-NETWORK-PUMP.md). The local platform reports offline
+// mode, so UPlayAdapter+80 is set and the main loop's per-frame query at
+// EC7632 (MOV EDX,[EAX+28]; CALL EDX) skips the original network update
+// 52B360 -> ED7950. Our replacement pump then only ran from UPLAY_Update,
+// which the game calls solely per window message (EC7583); without input the
+// lockstep turns stopped. Replace exactly that five-byte query: return the
+// original answer and, when it skips the native update, pump once per frame
+// on the bootstrap thread. PumpOfflineBootstrap keeps its own thread,
+// initialization, reentrancy and natural-core-progress guards.
+std::atomic<uint32_t> frame_pump_requests{0};
+bool __fastcall QueryOfflineModeAndPumpFrame(void* self, void*) {
+    using Query = bool (__thiscall*)(void*);
+    const bool offline = (*static_cast<Query* const*>(self))[0x28 / sizeof(Query)](self);
+    if (offline && initialization == 2 && local_connect_probe &&
+        GetCurrentThreadId() == bootstrap_thread &&
+        self == *Native<void**>(0x13789D0) &&
+        *static_cast<uintptr_t*>(self) == NativeVA(0x112BE3C)) {
+        const DWORD error = GetLastError();
+        frame_pump_requests.fetch_add(1, std::memory_order_relaxed);
+        PumpOfflineBootstrap();
+        static bool reported = false;
+        if (!reported) { reported = true; ReportLocalStatus("local-network-frame-pump-active"); }
+        SetLastError(error);
+    }
+    return offline;
+}
+
 bool LocalSessionSearchReady(void* self) {
     if (GetCurrentThreadId() != bootstrap_thread || !udp_port ||
         !LocalConnectionReady(self)) return false;
@@ -1162,6 +1190,8 @@ const Patch ConnectPatches[] = {
     {0xED6C2B, {0xe8,0x00,0x06,0x00,0x00}, reinterpret_cast<const void*>(&QueryLocalLoginStatus)},
     // Replace the complete five-byte MOV EAX,[EDX+28]; CALL EAX sequence.
     {0xED480A, {0x8b,0x42,0x28,0xff,0xd0}, reinterpret_cast<const void*>(&SkipLocalNetworkStartup)},
+    // Replace the main loop's per-frame MOV EDX,[EAX+28]; CALL EDX (ECX=adapter).
+    {0xEC7632, {0x8b,0x50,0x28,0xff,0xd2}, reinterpret_cast<const void*>(&QueryOfflineModeAndPumpFrame)},
     {0xED6C3A, {0xe8,0x31,0x06,0x00,0x00}, reinterpret_cast<const void*>(&QueryLocalSessionSearch)},
     {0xED630B, {0xe8,0x60,0x0f,0x00,0x00}, reinterpret_cast<const void*>(&QueryLocalSessionCreate)},
     {0xED673B, {0xe8,0x30,0x0b,0x00,0x00}, reinterpret_cast<const void*>(&QueryLocalSessionJoin)},
