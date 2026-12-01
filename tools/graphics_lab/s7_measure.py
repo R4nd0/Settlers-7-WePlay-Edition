@@ -85,8 +85,10 @@ def grade_value(text):
         return 0
     if value == 'on':
         return GRADED | 255
-    if value.startswith('w') and value[1:].isdigit() and 1 <= int(value[1:]) <= 254:
-        return GRADED | int(value[1:])
+    # wN[pM]: water N/255, optional particle coverage scale M/255 (1..255).
+    water, _, particles = value[1:].partition('p') if value.startswith('w') else ('', '', '')
+    if water.isdigit() and 1 <= int(water) <= 254 and (not particles or (particles.isdigit() and 1 <= int(particles) <= 255)):
+        return GRADED | int(water) | (int(particles) << 8 if particles else 0)
     raise ValueError(text)
 
 

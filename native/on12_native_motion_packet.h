@@ -49,7 +49,9 @@ struct Reactive {
 };
 static_assert(sizeof(Reactive)==176,"Native reactive submission ABI");
 constexpr DWORD GradedReactive=0x80000000u;
-inline bool ValidGrade(DWORD grade)noexcept{return !grade||((grade&GradedReactive)&&!(grade&0x7fffff00u)&&(grade&0xffu));}
+// bits 0-7 water value, bits 8-15 particle coverage scale (0 = 1.0, else n/255).
+inline bool ValidGrade(DWORD grade)noexcept{return !grade||((grade&GradedReactive)&&!(grade&0x7fff0000u)&&(grade&0xffu));}
+inline float GradeParticleScale(DWORD grade)noexcept{const DWORD n=(grade>>8)&0xffu;return n?static_cast<float>(n)/255.0f:1.0f;}
 enum class UnsupportedReason:UINT {GeometryBuffers,Instancing,VertexTextures,PixelPose,PixelTextures,Placement,IdentityCapacity,HistoryRejected,Count};
 constexpr DWORD ReasonBit(UnsupportedReason reason){return 1u<<static_cast<UINT>(reason);}
 struct UnsupportedSample {

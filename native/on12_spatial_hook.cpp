@@ -1101,6 +1101,9 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             if(reactive_attribution.size()<512||reactive_attribution.count(attribution_key)){
                 auto& stat=reactive_attribution[attribution_key];++stat.draws;stat.blend=draw.blend;stat.src=src;stat.dst=dst;stat.op=op;stat.alpha_test=test;stat.role=draw.role;}}
         if(draw.role==On12Graphics::ReactiveSources::StaticBlend&&static_blend_enabled){++static_blend_skipped;return;}
+        // Blended tree billboards outside the colour-motion path are opaque in
+        // their interior; marking them reactive removed all history from trees.
+        if(draw.role==On12Graphics::ReactiveSources::ColourMotion&&draw.blend&&(reactive_grade&On12NativeMotion::GradedReactive)){++static_blend_skipped;return;}
         reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_epoch,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water||(draw.role==On12Graphics::ReactiveSources::ColourMotion&&!draw.blend),reactive_grade);
         if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
     }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
@@ -1329,6 +1332,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "3f70bf4040040b2f5d23c8da1a22f3db06b0f2a7d85f462617a76c1d2bb1781e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "bc698179d6fa76a9ee38bd419914d5610749dc908e0b11539dbb3b6b43e2ff35")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f6aa0b85884c64d51a9c85ba9a4c559876c52151942673aceb14e21d48d32ec5")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "736ffa354e2645a20866730a1fe4d3335324dde0b2425540eff05b8e6139ca01")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

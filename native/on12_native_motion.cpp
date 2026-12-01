@@ -64,7 +64,8 @@ struct Renderer::Impl {
         On12Graphics::PoseBindings globals,pixel_globals,vertex_inputs,pixel_inputs,material_inputs;On12Graphics::PlacementBindings placement;On12Graphics::PreviousPoseConstants previous_constants;bool direct_constants=false;
         std::unique_ptr<On12Graphics::MaterialPoseBindings> material_pose;std::unique_ptr<On12Graphics::CompiledPoseBindings> canonical_pose,history_pose;bool metadata_ready=false,alpha_history=false,colour_motion=false;};
     DWORD owner=0;bool active=false,poisoned=false,applied=false,restore_pose=true,pose_texture_bound=false,colour_bound=false;
-    // variant: 0 full, 1 binary zero-alpha, 2 alpha, 3 additive RGB, 4 additive RGB*alpha,
+    // variant: 0 full, 1 binary zero-alpha, 2 alpha, 3 additive RGB, 4 additive RGB*alpha
+// (bits 16-23: coverage scale n/255, 0 = 1.0),
 // 0x100|v constant v/255 (graded water). See On12Graphics::ReactiveGrade.
 struct Coverage {std::string key;bool water=false;DWORD variant=0;std::unique_ptr<PixelShader> pixel;DWORD target=0;};
     std::vector<Coverage> coverage;
@@ -188,7 +189,7 @@ struct Coverage {std::string key;bool water=false;DWORD variant=0;std::unique_pt
         if(coverage.size()>=256)return nullptr;On12Graphics::ReactivePixelProgram program;const auto& code=original.GetLegacyByteCode();
         bool built=false;
         if(variant&0x100u)built=On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program,static_cast<float>(variant&0xffu)/255.0f);
-        else if(variant)built=On12Graphics::BuildReactivePixelIgnoringZeroAlpha(code.m_ptr,code.m_size,program,static_cast<On12Graphics::ReactiveGrade>(variant-1));
+        else if(variant)built=On12Graphics::BuildReactivePixelIgnoringZeroAlpha(code.m_ptr,code.m_size,program,static_cast<On12Graphics::ReactiveGrade>((variant&0xffu)-1),(variant>>16)?static_cast<float>(variant>>16)/255.0f:1.0f);
         else built=On12Graphics::BuildReactivePixel(code.m_ptr,code.m_size,program);
         if(!built)return nullptr;
         Coverage item;item.key=key;item.water=original.IsWaterCompat();item.variant=variant;item.target=program.target;const auto bytes=program.code.size()*4;
@@ -327,8 +328,9 @@ HRESULT Renderer::BeginReactive(Device& device,std::shared_ptr<Work> work,Offset
         // Graded coverage (alpha, additive brightness, reduced water value) lets
         // FSR keep history behind faint smoke/fire and along water edges.
         if(input.grade&On12NativeMotion::GradedReactive){
-            if(zero_alpha_noop)variant=2;
-            else if(additive)variant=blend_state.SrcBlend==D3DBLEND_SRCALPHA?4u:3u;
+            const DWORD scale=(input.grade>>8)&0xffu;
+            if(zero_alpha_noop)variant=2u|(scale<<16);
+            else if(additive)variant=(blend_state.SrcBlend==D3DBLEND_SRCALPHA?4u:3u)|(scale<<16);
             else if(water&&(input.grade&0xffu)<255u)variant=0x100u|(input.grade&0xffu);
         }
         auto* coverage=state.ResolveCoverage(device,*original,pk,variant);if(!coverage)return reject(S_FALSE,47);

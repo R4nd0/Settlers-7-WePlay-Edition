@@ -61,7 +61,9 @@ inline bool AdditiveRgb(DWORD source,DWORD destination,DWORD operation)noexcept 
 //   AddRgbA  saturate(max|rgb| * |alpha|)       (SRCALPHA onto ONE)
 // Non-finite colour always yields 1. The reactive target blends with MAX.
 enum class ReactiveGrade:DWORD {Binary=0,Alpha=1,AddRgb=2,AddRgbAlpha=3};
-inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,ReactivePixelProgram& output,ReactiveGrade grade=ReactiveGrade::Binary)noexcept {
+// scale (graded variants only): coverage multiplier, e.g. <1 for smoke so FSR
+// keeps part of the history behind thick particles.
+inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,ReactivePixelProgram& output,ReactiveGrade grade=ReactiveGrade::Binary,float scale=1.0f)noexcept {
     if(!BuildReactivePixel(opaque,bytes,output))return false;
     try{
         const auto* data=static_cast<const unsigned char*>(opaque);
@@ -88,7 +90,8 @@ inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,
         const auto src=[&](DWORD type,DWORD index,DWORD component){return reg(type,index)|((component*0x55)<<16);};
         const auto c=output.constant;std::vector<DWORD> code;code.reserve(bytes/4+40);code.push_back(word(0));
         for(size_t at=1;at<bytes/4-1;){const auto op=word(at)&65535;const size_t count=op==65534?(word(at)>>16)&32767:(word(at)>>24)&15;
-            if(at==first){const DWORD definition[]{0x05000051,dst(2,c,15),0x3f800000,0,0x40400000,0x7f7fffff};code.insert(code.end(),std::begin(definition),std::end(definition));}
+            if(at==first){DWORD scale_bits=0;if(grade!=ReactiveGrade::Binary){if(!(scale>0.0f&&scale<=1.0f))return false;std::memcpy(&scale_bits,&scale,4);}
+                const DWORD definition[]{0x05000051,dst(2,c,15),0x3f800000,scale_bits,0x40400000,0x7f7fffff};code.insert(code.end(),std::begin(definition),std::end(definition));}
             for(size_t n=0;n<=count;++n)code.push_back(word(at+n));
             if(op!=65534&&op!=31&&op!=47&&op!=48&&op!=81&&op!=65&&count&&kind(word(at+1))==8&&(word(at+1)&2047)==0){code.push_back(word(at));code.push_back((word(at+1)&~(0x70001800u|2047u))|reg(0,shadow));for(size_t n=2;n<=count;++n)code.push_back(word(at+n));}
             at+=count+1;
@@ -107,7 +110,7 @@ inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,
         if(grade==ReactiveGrade::Binary)
             tail.insert(tail.end(),{0x04000058,dst(0,shadow,1),src(0,scratch,3)|0x01000000,src(2,c,1),src(2,c,0)});
         else                                                                                   // mul_sat shadow.x
-            tail.insert(tail.end(),{0x03000005,dst(0,shadow,1)|0x00100000,additive?src(0,shadow,1):src(0,scratch,3),src(2,c,0)});
+            tail.insert(tail.end(),{0x03000005,dst(0,shadow,1)|0x00100000,additive?src(0,shadow,1):src(0,scratch,3),src(2,c,1)});
         tail.insert(tail.end(),{0x04000058,dst(8,output.target,15),src(0,scratch,0),src(0,shadow,0),src(2,c,0),0xffff});
         code.insert(code.end(),tail.begin(),tail.end());if(code.size()*4>65536)return true;
         output.code=std::move(code);output.zero_alpha_noop=true;return true;
