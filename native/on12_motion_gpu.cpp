@@ -407,7 +407,7 @@ int wmain(int argc,wchar_t** argv){
     for(const auto value:rebound_mask){REQUIRE(value==0||value==1);if(value==1)++rebound_pixels;}REQUIRE(rebound_pixels>200);
     // Graded coverage (GradedReactive, water 64, particle scale 64/255): an
     // alpha-blended draw writes saturate(|a|)*scale, an additive SRCALPHA/ONE
-    // draw saturate(max|rgb|*|a|)*scale; non-finite colour stays 1.
+    // draw saturate(max|rgb|*|a|)*scale; non-finite colour is the cap (scale) unless alpha is 0.
     REQUIRE(SUCCEEDED(native_motion.BindReactiveColour(reactive_colour.Get())));reactive_frame=3200;
     reactive_shader=zero_shader.Get();reactive_pixel=raw_key(zero_key);reactive_background=0x99406080;
     {const DWORD grade=On12NativeMotion::GradedReactive|64u|(64u<<8);const float scale=64.f/255.f;UINT graded_cases=0;
@@ -418,13 +418,16 @@ int wmain(int argc,wchar_t** argv){
                 ||FAILED(device->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,reactive_background,1,0))||FAILED(device->BeginScene()))return false;
             if(FAILED(native_motion.ReactiveDraw(frame,3,reactive_vertex,reactive_pixel,false,grade)))return false;
             if(FAILED(device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1)))return false;return SUCCEEDED(device->EndScene());};
+        // An application may set the register the generated program defines;
+        // the program's own def values must still win (D3D9 semantics).
+        const V4 garbage{-7.f,123.f,-0.5f,2.f};REQUIRE(SUCCEEDED(device->SetPixelShaderConstantF(223,garbage.data(),1)));
         for(bool test:{false,true})for(UINT mode:{1u,2u})for(const auto& value:zero_values){
             ++reactive_frame;REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE))&&auto_draw(reactive_frame,3,202,auto_a,auto_a));
             REQUIRE(SUCCEEDED(device->SetPixelShaderConstantF(202,value.data(),1)));std::vector<float> mask;
             REQUIRE(graded_draw(reactive_frame,mode,test)&&finish_auto(reactive_frame,3,true)&&Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,mask));
             const bool finite=std::isfinite(value[0])&&std::isfinite(value[1])&&std::isfinite(value[2]);
             const float a=std::fabs(value[3]),rgb=(std::max)({std::fabs(value[0]),std::fabs(value[1]),std::fabs(value[2])});
-            const float base=mode==1?a:rgb*a;float want=!finite?1.f:(std::isnan(base)?-1.f:(std::min)(1.f,(std::max)(0.f,base*scale)));
+            const float base=mode==1?a:rgb*a;float want=!finite?(value[3]==0?0.f:scale):(std::isnan(base)?-1.f:(std::min)(1.f,(std::max)(0.f,base))*scale);
             // Alpha test (GREATEREQUAL 128/255) discards the draw before coverage.
             if(test&&!(value[3]*255.f>=127.5f))want=std::isnan(value[3])?-1.f:0.f;
             if(test&&std::fabs(value[3]*255.f-128.f)<1.f)want=-1.f;  // reference quantisation is implementation-defined

@@ -56,9 +56,9 @@ inline bool AdditiveRgb(DWORD source,DWORD destination,DWORD operation)noexcept 
 }
 // Graded coverage: how strongly the draw replaces what lies behind it.
 //   Binary   1 where the draw has non-zero alpha (SRCALPHA/INVSRCALPHA only)
-//   Alpha    saturate(|alpha|)                  (SRCALPHA/INVSRCALPHA)
-//   AddRgb   saturate(max|rgb|)                 (ONE onto ONE)
-//   AddRgbA  saturate(max|rgb| * |alpha|)       (SRCALPHA onto ONE)
+//   Alpha    saturate(|alpha|) * scale                  (SRCALPHA/INVSRCALPHA)
+//   AddRgb   saturate(max|rgb|) * scale                 (ONE onto ONE)
+//   AddRgbA  saturate(max|rgb| * |alpha|) * scale       (SRCALPHA onto ONE)
 // Non-finite colour always yields 1. The reactive target blends with MAX.
 enum class ReactiveGrade:DWORD {Binary=0,Alpha=1,AddRgb=2,AddRgbAlpha=3};
 // scale (graded variants only): coverage multiplier, e.g. <1 for smoke so FSR
@@ -82,7 +82,7 @@ inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,
                 if(type==8&&n!=1)return true;}
             at+=count+1;
         }
-        if(written!=0xf0000||instructions+writes+(grade==ReactiveGrade::Binary?6u:9u)>512)return true;
+        if(written!=0xf0000||instructions+writes+(grade==ReactiveGrade::Binary?6u:12u)>512)return true;
         DWORD shadow=32,scratch=32;for(DWORD n=32;n>0;--n)if(!used[n-1]){if(shadow==32)shadow=n-1;else{scratch=n-1;break;}}
         if(scratch==32)return true;
         const auto reg=[](DWORD type,DWORD index){return 0x80000000u|((type&7)<<28)|((type&24)<<8)|index;};
@@ -109,9 +109,20 @@ inline bool BuildReactivePixelIgnoringZeroAlpha(const void* opaque,size_t bytes,
             0x03000002,dst(0,scratch,1),src(0,scratch,0),src(2,c,2)|0x01000000});
         if(grade==ReactiveGrade::Binary)
             tail.insert(tail.end(),{0x04000058,dst(0,shadow,1),src(0,scratch,3)|0x01000000,src(2,c,1),src(2,c,0)});
-        else                                                                                   // mul_sat shadow.x
-            tail.insert(tail.end(),{0x03000005,dst(0,shadow,1)|0x00100000,additive?src(0,shadow,1):src(0,scratch,3),src(2,c,1)});
-        tail.insert(tail.end(),{0x04000058,dst(8,output.target,15),src(0,scratch,0),src(0,shadow,0),src(2,c,0),0xffff});
+        else                                                                                   // shadow.x = saturate(base) * scale
+            // Saturate before scaling: additive glow has HDR colour, so the scale
+            // must be an upper bound, not a factor applied before saturation.
+            tail.insert(tail.end(),{0x02000001,dst(0,shadow,1)|0x00100000,additive?src(0,shadow,1):src(0,scratch,3),
+                                    0x03000005,dst(0,shadow,1),src(0,shadow,0),src(2,c,1)});
+        // Alpha-weighted grades (particles): non-finite colour counts as the
+        // brightest graded value, saturate(|alpha|*FLT_MAX)*scale: 0 for zero
+        // alpha, else the particle cap. S7's soft particles emit NaN/inf colour
+        // on large areas (Whitewater Falls); a fully reactive value removed all
+        // history there although the 8-bit blend shows ordinary smoke.
+        const bool alpha_weighted=grade==ReactiveGrade::Alpha||grade==ReactiveGrade::AddRgbAlpha;
+        if(alpha_weighted)tail.insert(tail.end(),{0x03000005,dst(0,shadow,4)|0x00100000,src(0,scratch,3),src(2,c,3),
+                                                  0x03000005,dst(0,shadow,4),src(0,shadow,2),src(2,c,1)});
+        tail.insert(tail.end(),{0x04000058,dst(8,output.target,15),src(0,scratch,0),src(0,shadow,0),alpha_weighted?src(0,shadow,2):src(2,c,0),0xffff});
         code.insert(code.end(),tail.begin(),tail.end());if(code.size()*4>65536)return true;
         output.code=std::move(code);output.zero_alpha_noop=true;return true;
     }catch(...){return true;}

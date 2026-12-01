@@ -134,6 +134,9 @@ std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
 // Camera motion: static draws skip the per-draw motion pass; the reconstruction
 // prepare pass reprojects their depth with the camera instead. Moving (skinned)
 // draws and the first draw of each frame keep per-draw motion.
+// Diagnostic: omit one pixel shader (executable key) from the reactive mask
+// (on12-reactive-exclude.private.command) to attribute mask regions.
+std::array<unsigned char,32> reactive_excluded_pixel{};bool reactive_exclude_active=false;DWORD reactive_exclude_sequence=0;std::uint64_t reactive_excluded_draws=0;
 bool camera_motion_enabled=false;DWORD camera_motion_mode=0,camera_motion_sequence=0;std::uint64_t camera_motion_skipped=0,camera_motion_opened_frame=0;
 // Diagnostic attribution: which executable shader pairs write the reactive
 // mask, with their blend/alpha-test state. Read-only; no rendering change.
@@ -243,7 +246,7 @@ void Live() noexcept {
         << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
-        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
+        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -568,6 +571,14 @@ void CameraMotionCommand()noexcept {
         ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>3||command.sequence<=camera_motion_sequence)return;
     // Bit 0: skip static per-draw motion; bit 1: camera motion in the prepare pass.
     camera_motion_sequence=command.sequence;camera_motion_mode=command.enabled;camera_motion_enabled=command.enabled==3;
+}
+void ReactiveExcludeCommand()noexcept {
+    struct Command{DWORD size=48,version=1,sequence=0,enabled=0;std::array<unsigned char,32> pixel{};};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-reactive-exclude.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=reactive_exclude_sequence)return;
+    reactive_exclude_sequence=command.sequence;reactive_exclude_active=command.enabled!=0;reactive_excluded_pixel=command.pixel;
 }
 void ReactiveAttributionReport()noexcept{
     if(reactive_attribution.empty())return;
@@ -1085,6 +1096,7 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             if(!automatic_continuous){reactive_selection.Invalidate();return;}
             reactive_hr=automatic_motion->BindReactiveColour(target.Get());if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_continuous=false;return;}reactive_colour=target.Get();temporal_previous_frame=0;}
         if(!candidate||!reactive_initialized)return;
+        if(reactive_exclude_active&&pixel==reactive_excluded_pixel){++reactive_excluded_draws;return;}
         if(draw.role==On12Graphics::ReactiveSources::ColourMotion&&colour_motion_enabled&&automatic_motion->SupportsColour()&&draw.geometry&&draw.camera_known&&reactive_selection.MainCamera(draw.camera)){
             On12Graphics::ShaderPose pose;
             if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){colour_motion_hr=E_FAIL;reactive_selection.Invalidate();automatic_continuous=false;return;}
@@ -1156,7 +1168,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
         {
             Guard guard; Scope scope; ++presents;
             try {
-    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();ReactiveExcludeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
@@ -1333,6 +1345,9 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "bc698179d6fa76a9ee38bd419914d5610749dc908e0b11539dbb3b6b43e2ff35")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "f6aa0b85884c64d51a9c85ba9a4c559876c52151942673aceb14e21d48d32ec5")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "736ffa354e2645a20866730a1fe4d3335324dde0b2425540eff05b8e6139ca01")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "0ba3e2b414992084f3709f5ad5db766e479ed3e6699fb854d901611d23188469")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "612fb94f95ea4bb0c85b9bb03f1adb47bd7ed5101b6623c8e97f2f27b4e8695f")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "1d5eca0ca723df1c6aa27771bc5ebcb84c282f1a9b21beaa518dadadd0ba9ece")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
