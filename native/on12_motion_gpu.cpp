@@ -405,6 +405,34 @@ int wmain(int argc,wchar_t** argv){
     REQUIRE(auto_draw(3100,3,202,auto_a,auto_a)&&coverage_draw(3100,D3DCMP_ALWAYS,1,true,3)&&finish_auto(3100,3,true));
     std::vector<float> rebound_mask;REQUIRE(Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,rebound_mask));UINT rebound_pixels=0;
     for(const auto value:rebound_mask){REQUIRE(value==0||value==1);if(value==1)++rebound_pixels;}REQUIRE(rebound_pixels>200);
+    // Graded coverage (GradedReactive, water 64, particle scale 64/255): an
+    // alpha-blended draw writes saturate(|a|)*scale, an additive SRCALPHA/ONE
+    // draw saturate(max|rgb|*|a|)*scale; non-finite colour stays 1.
+    REQUIRE(SUCCEEDED(native_motion.BindReactiveColour(reactive_colour.Get())));reactive_frame=3200;
+    reactive_shader=zero_shader.Get();reactive_pixel=raw_key(zero_key);reactive_background=0x99406080;
+    {const DWORD grade=On12NativeMotion::GradedReactive|64u|(64u<<8);const float scale=64.f/255.f;UINT graded_cases=0;
+        const auto graded_draw=[&](UINT frame,UINT mode,bool test){
+            if(FAILED(device->SetRenderTarget(1,nullptr))||FAILED(device->SetRenderTarget(0,reactive_colour.Get()))||FAILED(device->SetVertexShader(vertex[0].Get()))||FAILED(device->SetPixelShader(reactive_shader))
+                ||FAILED(device->SetRenderState(D3DRS_ALPHATESTENABLE,test?TRUE:FALSE))||FAILED(device->SetRenderState(D3DRS_ALPHAFUNC,D3DCMP_GREATEREQUAL))||FAILED(device->SetRenderState(D3DRS_ALPHAREF,128))||FAILED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE))||FAILED(device->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA))
+                ||FAILED(device->SetRenderState(D3DRS_DESTBLEND,mode==2?D3DBLEND_ONE:D3DBLEND_INVSRCALPHA))||FAILED(device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE))
+                ||FAILED(device->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD))||FAILED(device->Clear(0,nullptr,D3DCLEAR_TARGET,reactive_background,1,0))||FAILED(device->BeginScene()))return false;
+            if(FAILED(native_motion.ReactiveDraw(frame,3,reactive_vertex,reactive_pixel,false,grade)))return false;
+            if(FAILED(device->DrawPrimitive(D3DPT_TRIANGLELIST,0,1)))return false;return SUCCEEDED(device->EndScene());};
+        for(bool test:{false,true})for(UINT mode:{1u,2u})for(const auto& value:zero_values){
+            ++reactive_frame;REQUIRE(SUCCEEDED(device->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE))&&auto_draw(reactive_frame,3,202,auto_a,auto_a));
+            REQUIRE(SUCCEEDED(device->SetPixelShaderConstantF(202,value.data(),1)));std::vector<float> mask;
+            REQUIRE(graded_draw(reactive_frame,mode,test)&&finish_auto(reactive_frame,3,true)&&Read(device.Get(),reactive_mask.Get(),D3DFMT_R32F,mask));
+            const bool finite=std::isfinite(value[0])&&std::isfinite(value[1])&&std::isfinite(value[2]);
+            const float a=std::fabs(value[3]),rgb=(std::max)({std::fabs(value[0]),std::fabs(value[1]),std::fabs(value[2])});
+            const float base=mode==1?a:rgb*a;float want=!finite?1.f:(std::isnan(base)?-1.f:(std::min)(1.f,(std::max)(0.f,base*scale)));
+            // Alpha test (GREATEREQUAL 128/255) discards the draw before coverage.
+            if(test&&!(value[3]*255.f>=127.5f))want=std::isnan(value[3])?-1.f:0.f;
+            if(test&&std::fabs(value[3]*255.f-128.f)<1.f)want=-1.f;  // reference quantisation is implementation-defined
+            float seen=-2.f;size_t covered_pixels=0;for(size_t n=0;n<mask.size();++n)if(covered[n]){++covered_pixels;if(seen==-2.f)seen=mask[n];}
+            std::fprintf(stderr,"graded test=%d mode=%u value=(%g,%g,%g,%g) expected=%g seen=%g covered=%zu\n",test?1:0,mode,value[0],value[1],value[2],value[3],want,seen,covered_pixels);
+            if(want>=0)REQUIRE(std::fabs(seen-want)<1e-3f);
+            ++graded_cases;}
+        std::fprintf(stderr,"graded reactive: cases=%u\n",graded_cases);}
 #endif
     // No application object token: retain the native rendered placement,
     // including geometry lifetime/content and the exact material/program.
