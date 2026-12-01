@@ -377,6 +377,8 @@ Settlers7R.exe
 # Local agent instructions, memory and editor workspace configuration.
 [Aa][Gg][Ee][Nn][Tt][Ss].md
 [Aa][Gg][Ee][Nn][Tt].md
+[Cc][Ll][Aa][Uu][Dd][Ee].md
+/.claude/
 /.agent/
 /.agents/
 /.codex/
