@@ -69,8 +69,11 @@ def set_background_pacing(case, full_speed):
     if (case / 'result.private.json').exists():
         raise ValueError('This game case has already ended.')
     owned = json.loads((case / 'owned.private.json').read_text())
-    parent = json.loads((case / 'on12-reconstruction-parent.private.json').read_text())['source']
-    if owned['sha256'] != UBISOFT_HISTORY_SHA256 or parent['pid'] != owned['pid']:
+    # The creation-time record appears only once the scene is warm; before
+    # that, PID, image path and SHA-256 from the launcher's record identify it.
+    parent_path = case / 'on12-reconstruction-parent.private.json'
+    parent = json.loads(parent_path.read_text())['source'] if parent_path.exists() else None
+    if owned['sha256'] != UBISOFT_HISTORY_SHA256 or (parent and parent['pid'] != owned['pid']):
         raise ValueError('Only the recorded Ubisoft History lab client is supported.')
     if hashlib.sha256(Path(owned['path']).read_bytes()).hexdigest() != UBISOFT_HISTORY_SHA256:
         raise ValueError('The lab executable changed on disk.')
@@ -79,7 +82,7 @@ def set_background_pacing(case, full_speed):
     try:
         path, size = c.create_unicode_buffer(32768), w.DWORD(32768)
         _need(k.QueryFullProcessImageNameW(handle, 0, path, c.byref(size)))
-        if Path(path.value) != Path(owned['path']) or _creation(handle) != parent['creation']:
+        if Path(path.value) != Path(owned['path']) or (parent and _creation(handle) != parent['creation']):
             raise ValueError('Owned process identity mismatch.')
         modules, needed = (w.HMODULE * 1)(), w.DWORD()
         _need(k.K32EnumProcessModules(handle, modules, c.sizeof(modules), c.byref(needed)))

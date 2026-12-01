@@ -1,0 +1,334 @@
+"""One command for an S7 graphics measurement, without mouse or keyboard input.
+
+    python -m tools.graphics_lab.s7_measure --output work/<new-case> \
+        --bridge-build work/lua-bridge-build-<date> \
+        --variant colour:on --variant colour:off --repeat 2
+
+Steps: start the isolated lab copy (tools.graphics_lab.on12_game) -> inject
+the Lua bridge -> remove the inactive-window frame sleep -> load the save
+through the UI's own Lua -> wait for a warm reconstruction -> restore the
+recorded four-core budget -> per variant: switch, settle, 15 s PresentMon
+capture (repeated) -> regular exit via system.exitApi() -> launcher
+restoration result. Everything lands in <output>/s7-measure.json.
+
+The game never needs focus. Captures are rejected (marked incomplete) if
+the camera, scene or rendering state changes during them.
+"""
+import argparse
+import ctypes as C
+from ctypes import wintypes as W
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+from . import on12_background_pacing, on12_colour_control
+from . import on12_pacing as pacing
+from .s7_lua_bridge import Bridge
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_GAME = dict(
+    bundle='work/sg24', dxwrapper_package='work/dxwrapper-20261126/release',
+    runtime_build='work/on12-motion-upload-runtime-build-20261130-01',
+    probe_build='work/on12-cooperative-probe-build-20261130-01',
+    host_build='work/on12-colour-host-build-20261201-02',
+    assets='work/on12-colour-scene-assets-20261201-02/motion-native-assets.private.bin',
+    reactive_sources='work/on12-colour-reactive-sources-20261201-01/reactive-sources.private.bin',
+    worker_build='work/on12-source-grid-worker-build-20261130-03',
+    mode='fsr41', original_aa='off', width=1920, height=1080)
+FOUR_CORES = 85
+VARIANTS = ('baseline', 'colour:on', 'colour:off')
+
+
+def log(event, **fields):
+    print(json.dumps(dict(event=event, **fields), ensure_ascii=False), flush=True)
+
+
+def wait_until(predicate, timeout, what, poll=0.5, abort=None):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if abort and abort():
+            raise RuntimeError(f'Aborted while waiting for {what}.')
+        try:
+            value = predicate()
+        except (OSError, ValueError, KeyError):
+            value = None
+        if value:
+            return value
+        time.sleep(poll)
+    raise TimeoutError(f'Timed out waiting for {what}.')
+
+
+def live(case):
+    return json.loads((case / 'on12-spatial-live.private.json').read_text())
+
+
+def warm(case, minimum_applied=128):
+    state = live(case)
+    return (state.get('reconstruction_ready') is True and state.get('reconstruction_applied', 0) >= minimum_applied
+            and state.get('pacing_camera_valid') is True and not state.get('failure'))
+
+
+def parse_variant(text):
+    if text not in VARIANTS:
+        raise argparse.ArgumentTypeError(f'Unknown variant {text!r}; use one of {", ".join(VARIANTS)}.')
+    return text
+
+
+# -- four-core budget (the launcher keeps two cores until the scene is warm) --
+def restore_cpu_budget(case):
+    owned = json.loads((case / 'owned.private.json').read_text())
+    parent = json.loads((case / 'on12-reconstruction-parent.private.json').read_text())
+    priority = json.loads((case / 'worker-priority.private.json').read_text())
+    target = owned['cpu_affinity_mask']
+    if target != FOUR_CORES:
+        raise ValueError('Unexpected recorded original CPU budget.')
+    k = C.WinDLL('kernel32', use_last_error=True)
+    for name, args, result in (
+        ('OpenProcess', [W.DWORD, W.BOOL, W.DWORD], W.HANDLE), ('CloseHandle', [W.HANDLE], W.BOOL),
+        ('QueryFullProcessImageNameW', [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)], W.BOOL),
+        ('GetProcessTimes', [W.HANDLE] + [C.POINTER(W.FILETIME)] * 4, W.BOOL),
+        ('GetThreadTimes', [W.HANDLE] + [C.POINTER(W.FILETIME)] * 4, W.BOOL),
+        ('GetProcessAffinityMask', [W.HANDLE, C.POINTER(C.c_size_t), C.POINTER(C.c_size_t)], W.BOOL),
+        ('SetProcessAffinityMask', [W.HANDLE, C.c_size_t], W.BOOL),
+        ('OpenThread', [W.DWORD, W.BOOL, W.DWORD], W.HANDLE), ('GetProcessIdOfThread', [W.HANDLE], W.DWORD),
+        ('SetThreadAffinityMask', [W.HANDLE, C.c_size_t], C.c_size_t)):
+        fn = getattr(k, name)
+        fn.argtypes, fn.restype = args, result
+
+    def need(ok):
+        if not ok:
+            raise C.WinError(C.get_last_error())
+
+    def creation(handle, thread=False):
+        t = [W.FILETIME() for _ in range(4)]
+        need((k.GetThreadTimes if thread else k.GetProcessTimes)(handle, *(C.byref(x) for x in t)))
+        return t[0].dwLowDateTime | t[0].dwHighDateTime << 32
+
+    handles, report = [], dict(target_mask=target, processes=[], threads=[])
+    try:
+        for identity, path in ((parent['source'], Path(owned['path'])),
+                               (parent['worker'], case / 'reconstruction-worker/on12_reconstruction_worker.exe')):
+            handle = k.OpenProcess(0x1200, False, identity['pid'])
+            need(handle)
+            handles.append(handle)
+            image, size = C.create_unicode_buffer(32768), W.DWORD(32768)
+            need(k.QueryFullProcessImageNameW(handle, 0, image, C.byref(size)))
+            if (Path(image.value) != path or creation(handle) != identity['creation']
+                    or hashlib.sha256(path.read_bytes()).hexdigest() != identity['sha256']):
+                raise ValueError('Owned process identity mismatch.')
+            mask, system = C.c_size_t(), C.c_size_t()
+            need(k.GetProcessAffinityMask(handle, C.byref(mask), C.byref(system)))
+            if mask.value not in (5, target) or target & ~system.value:
+                raise ValueError('Unexpected current CPU budget.')
+            need(k.SetProcessAffinityMask(handle, target))
+            need(k.GetProcessAffinityMask(handle, C.byref(mask), C.byref(system)))
+            if mask.value != target:
+                raise ValueError('CPU budget did not verify.')
+            report['processes'].append(dict(pid=identity['pid'], after=mask.value))
+        for name in ('render', 'worker'):
+            handle = k.OpenThread(0x60, False, priority[name + '_tid'])
+            need(handle)
+            handles.append(handle)
+            if k.GetProcessIdOfThread(handle) != owned['pid'] or creation(handle, True) != priority['after'][name + '_created']:
+                raise ValueError('Owned render/worker thread identity mismatch.')
+            need(k.SetThreadAffinityMask(handle, target))
+            report['threads'].append(dict(name=name, after=target))
+    finally:
+        for handle in reversed(handles):
+            k.CloseHandle(handle)
+    return report
+
+
+# -- one capture (PresentMon + native counters), focus not required ---------
+def _find(value, key):
+    if isinstance(value, dict):
+        if key in value:
+            return value[key]
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            found = _find(item, key)
+            if found is not None:
+                return found
+    return None
+
+
+def capture(case, name, seconds=15):
+    parent = json.loads((case / 'on12-reconstruction-parent.private.json').read_text())
+    api = pacing.telemetry.Windows()
+    owned = json.loads((case / 'owned.private.json').read_text())
+    source = pacing.Reader(api, Path(owned['path']), parent['source'])
+    worker = pacing.Reader(api, case / 'reconstruction-worker/on12_reconstruction_worker.exe', parent['worker'])
+    collector = pacing.telemetry.validate_presentmon(ROOT / 'work/perf-tools-20261126/PresentMon-2.6.0-x64.exe')
+    output = case / name
+    output.mkdir()
+    rows, violations = [], []
+    keys = ('colour_motion_sequence', 'colour_motion_enabled', 'pacing_camera_changes', 'pacing_camera_invalid_frames',
+            'automatic_sequence', 'automatic_epoch', 'automatic_pixel_readbacks', 'scene_width', 'scene_height',
+            'output_width', 'output_height')
+
+    def observe():
+        state = live(case)
+        processes = [source.observe(), worker.observe()]
+        if processes[0]['budget']['affinity_mask'] != FOUR_CORES or processes[1]['budget'] != processes[0]['budget']:
+            raise RuntimeError('Four-core budget not active on both owned processes.')
+        if state['failure'] or state['automatic_failures'] or state['reconstruction_failed'] or not state['reconstruction_ready']:
+            raise RuntimeError('The active reconstruction state changed.')
+        foreground = pacing.W.DWORD()
+        api.u.GetWindowThreadProcessId(api.u.GetForegroundWindow(), pacing.C.byref(foreground))
+        return dict(time=time.monotonic(), state=state, identity=tuple(state.get(k) for k in keys),
+                    focused=foreground.value == parent['source']['pid'])
+
+    try:
+        rows.append(observe())
+        with (output / 'presentmon.log').open('xb') as presentmon_log:
+            process = subprocess.Popen(
+                pacing.telemetry.presentmon_command(collector, parent['source']['pid'], seconds, output / 'frames.csv',
+                                                    'S7Measure-' + uuid.uuid4().hex),
+                stdout=presentmon_log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+            while process.poll() is None:
+                try:
+                    rows.append(observe())
+                    if rows[-1]['identity'] != rows[0]['identity']:
+                        violations.append('Camera, scene or rendering command changed')
+                except (OSError, ValueError, RuntimeError) as error:
+                    violations.append(str(error))
+                if time.monotonic() - rows[0]['time'] > seconds + 10:
+                    process.terminate()
+                    violations.append('Collector exceeded its capture budget')
+                time.sleep(.5)
+        rows.append(observe())
+        if rows[-1]['identity'] != rows[0]['identity']:
+            violations.append('Final camera or scene changed')
+        first, last = rows[0]['state'], rows[-1]['state']
+        frames = pacing.telemetry.summarize_frames(output / 'frames.csv', parent['source']['pid'])
+        diagnostics = pacing.telemetry.collector_diagnostics(output / 'presentmon.log')
+        count = last['automatic_finished_frames'] - first['automatic_finished_frames']
+        result = dict(
+            name=name, fps=_find(frames, 'cpu_frame_rate_hz'), mean_frame_ms=_find(frames, 'mean_frame_ms'),
+            p95_frame_ms=_find(frames, 'p95_frame_ms'),
+            native_motion_ms=((last['automatic_motion_ticks'] - first['automatic_motion_ticks']) * 1000
+                              / last['automatic_qpc_frequency'] / count) if count else None,
+            applied_frames=last['reconstruction_applied'] - first['reconstruction_applied'],
+            colour_motion_enabled=last.get('colour_motion_enabled'),
+            focused=any(r['focused'] for r in rows), violations=sorted(set(violations)), frames=frames,
+            collector=diagnostics)
+        result['complete'] = (result['applied_frames'] > 0 and count > 0 and not violations and process.returncode == 0
+                              and diagnostics['recording_started'] and diagnostics['recording_stopped']
+                              and not diagnostics['etw_events_lost'] and frames['status'] == 'frames-observed')
+        (output / 'receipt.private.json').write_text(json.dumps(result, indent=2))
+        return result
+    finally:
+        source.close()
+        worker.close()
+
+
+def set_variant(case, variant, sequence):
+    if variant == 'baseline':
+        return sequence
+    sequence += 1
+    enabled = variant == 'colour:on'
+    on12_colour_control.request(case, sequence, enabled)
+    wait_until(lambda: live(case).get('colour_motion_sequence') == sequence
+               and live(case).get('colour_motion_enabled') is enabled, 30, f'variant {variant}')
+    return sequence
+
+
+def settle(case, frames=64):
+    start = live(case)['reconstruction_applied']
+    wait_until(lambda: live(case)['reconstruction_applied'] >= start + frames and warm(case), 60, 'settled frames')
+
+
+def build_parser():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--output', type=Path, required=True, help='fresh case directory below work/')
+    p.add_argument('--bridge-build', type=Path, required=True)
+    p.add_argument('--save', default='DXW Native 20261126 A', help='save name or slot number')
+    p.add_argument('--variant', type=parse_variant, action='append', help='baseline, colour:on, colour:off (repeatable)')
+    p.add_argument('--repeat', type=int, default=1)
+    p.add_argument('--capture-seconds', type=int, default=15)
+    p.add_argument('--keep-inactive-sleep', action='store_true', help='do not remove the unfocused Sleep(50)')
+    for key, value in DEFAULT_GAME.items():
+        p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
+    p.add_argument('--game-seconds', type=int, default=1200, help='launcher budget for the whole run')
+    return p
+
+
+def launch_command(args):
+    command = [sys.executable, '-m', 'tools.graphics_lab.on12_game', '--output', str(args.output)]
+    for key in DEFAULT_GAME:
+        command += ['--' + key.replace('_', '-'), str(getattr(args, key))]
+    return command + ['--seconds', str(args.game_seconds)]
+
+
+def run(args):
+    case = (ROOT / args.output).resolve() if not args.output.is_absolute() else args.output
+    work = (ROOT / 'work').resolve()
+    if work not in case.parents or case.exists():
+        raise ValueError('Use a fresh case directory below work/.')
+    if not 1 <= args.repeat <= 10:
+        raise ValueError('Use one to ten repeats.')
+    variants = args.variant or ['baseline']
+    report = dict(format='s7-measure-v1', save=args.save, variants=variants, repeat=args.repeat, captures=[])
+    launcher_log = case.parent / (case.name + '.launcher.log')
+    log('launch', case=str(case))
+    with launcher_log.open('w') as out:
+        launcher = subprocess.Popen(launch_command(args), cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
+    ended = lambda: launcher.poll() is not None
+    bridge = Bridge(case)
+    try:
+        wait_until(lambda: (case / 'owned.private.json').exists(), 600, 'game process', abort=ended)
+        # The bridge needs the original main loop; retry until the menu runs it.
+        report['bridge'] = wait_until(lambda: bridge.inject(args.bridge_build), 120, 'bridge injection', poll=3, abort=ended)
+        wait_until(lambda: (bridge.live() or {}).get('state_present'), 120, 'UI Lua state', abort=ended)
+        if not args.keep_inactive_sleep:
+            report['background_pacing'] = on12_background_pacing.set_background_pacing(case, True)
+        log('load', save=args.save)
+        report['load'] = bridge.load_save(int(args.save) if str(args.save).isdigit() else args.save)
+        wait_until(lambda: warm(case) and (case / 'worker-priority.private.json').exists(), 300, 'warm scene', abort=ended)
+        report['cpu_budget'] = restore_cpu_budget(case)
+        sequence = live(case).get('colour_motion_sequence', 0)
+        for round_index in range(args.repeat):
+            for variant in variants:
+                sequence = set_variant(case, variant, sequence)
+                settle(case)
+                name = f'measure-{variant.replace(":", "-")}-{round_index + 1:02d}'
+                result = capture(case, name, args.capture_seconds)
+                result['variant'] = variant
+                report['captures'].append(result)
+                log('capture', variant=variant, round=round_index + 1, fps=result['fps'],
+                    mean_frame_ms=result['mean_frame_ms'], complete=result['complete'])
+    except Exception as error:
+        report['error'] = f'{type(error).__name__}: {error}'
+        log('error', detail=report['error'])
+    finally:
+        if launcher.poll() is None:
+            try:
+                bridge.quit()
+                log('quit', via='system.exitApi')
+            except Exception as error:  # the launcher budget still ends the game
+                report['quit_error'] = f'{type(error).__name__}: {error}'
+        try:
+            launcher.wait(timeout=240)
+        except subprocess.TimeoutExpired:
+            report['launcher'] = 'still running after quit request'
+        result_path = case / 'result.private.json'
+        if result_path.exists():
+            result = json.loads(result_path.read_text())
+            report['game_result'] = {k: result.get(k) for k in (
+                'exit_code', 'owned_timeout_or_stop', 'shared_profiles_unchanged', 'game_binaries_unchanged',
+                'private_options_restored', 'error_type')}
+        if case.exists():
+            (case / 's7-measure.json').write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    summary = [dict(variant=c['variant'], fps=c['fps'], mean_frame_ms=c['mean_frame_ms'], complete=c['complete'])
+               for c in report['captures']]
+    log('done', captures=summary, game_result=report.get('game_result'), error=report.get('error'))
+    return 0 if 'error' not in report and all(c['complete'] for c in report['captures']) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(run(build_parser().parse_args()))

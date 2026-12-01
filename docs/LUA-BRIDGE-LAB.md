@@ -26,6 +26,27 @@ state and answers through files in the case directory. Ubisoft History
   Answers: `lua-bridge-<sequence>.private.response` (`S7LR`, status, type,
   value). Status `liveness`: `lua-bridge-live.private.json`.
 
+## One-command measurement
+
+`tools/graphics_lab/s7_measure.py` runs a complete graphics measurement
+without focus, mouse or keyboard: start the isolated copy, inject the bridge,
+remove the unfocused `Sleep(50)` ([background pacing](BACKGROUND-FRAME-PACING.md)),
+load the save through Lua, wait for a warm reconstruction, restore the recorded
+four-core budget, then per variant switch, settle 64 frames and take a 15 s
+PresentMon capture (repeated), and finally exit via `system.exitApi()`.
+
+```powershell
+python -m tools.graphics_lab.s7_measure --output work/s7-measure-<date>-01 --bridge-build work/lua-bridge-build-<date> --variant colour:on --variant colour:off --repeat 2
+```
+
+Variants: `baseline` (no change), `colour:on`, `colour:off` (tree-billboard
+coverage AA). Game settings default to the current FSR 4.1 lab configuration
+and can be overridden (`--host-build`, `--mode`, `--width`, …). The report is
+`<output>/s7-measure.json`; each capture also keeps its PresentMon data and a
+receipt. A capture is marked incomplete if camera, scene or rendering state
+changed during it. The run always requests a regular exit and records the
+launcher's restoration result.
+
 ## Usage
 
 ```powershell
