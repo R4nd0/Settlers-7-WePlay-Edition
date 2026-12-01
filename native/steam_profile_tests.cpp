@@ -45,6 +45,7 @@ int main() {
     for (const auto& patch : Patches) selected.push_back(&patch);
     for (const auto& patch : LegacyOrbitPatches) selected.push_back(&patch);
     selected.push_back(&DevelopmentPatch);
+    selected.push_back(&BackgroundPacingPatch);
     for (const auto& patch : ConnectPatches) selected.push_back(&patch);
 #ifdef S7_GAME_DIRECTORY
     selected.push_back(&DirectoryConsolePatch);
@@ -59,7 +60,12 @@ int main() {
     selected.push_back(&ResumeReadinessPatch);
     for (const auto& patch : ResumeChunkPatches) selected.push_back(&patch);
 #endif
+    // Steam's inactive-pacing sites are the decoded 53A229/53A230/53A259.
+    check(NativeVA(0x53AC40) - NativeVA(0x53AC39) == 7 && NativeVA(0x53AC69) - NativeVA(0x53AC39) == 0x30
+        && NativeVA(0x53AC40) == image_base + 0x53A230 - PreferredBase);
     auto reset = [&]() {
+        memcpy(Native<void*>(0x53AC39), BackgroundPacingFlagTest, sizeof(BackgroundPacingFlagTest));
+        memcpy(Native<void*>(0x53AC69), BackgroundPacingSleep, sizeof(BackgroundPacingSleep));
 #ifdef S7_NEO_LOGISTICS
         memcpy(Native<void*>(0x782ee0),NeoMapTaskSteamGuard,sizeof(NeoMapTaskSteamGuard));
         memcpy(Native<void*>(0x782280),NeoMapGroupSteamGuard,sizeof(NeoMapGroupSteamGuard));
@@ -85,6 +91,7 @@ int main() {
     };
     local_connect_probe = true; developer_mode = true; lan_game = false;
     reset(); check(Install());
+    check(Native<unsigned char*>(0x53AC40)[0] == 0xeb && Native<unsigned char*>(0x53AC40)[1] == 0x2f);
 #ifdef S7_NEO_LOGISTICS
     check(neo_map_installed);
     reset(); check(Install(true) && !neo_map_installed);

@@ -495,6 +495,7 @@ bool PlayingRowsViews(){
 }
 #include "gold_visual_tests.inc"
 #include "gold_account_tests.inc"
+#include "gold_background_pacing_tests.inc"
 int main(int argc,char** argv) {
     if (argc==3 && !strcmp(argv[1],"renderer-probe")) {
         if (!ModernRenderer()) return 30;
@@ -564,6 +565,7 @@ int main(int argc,char** argv) {
     }
     Setup();if (!GoldStartup::Empty(&record,1) || !IdentityAbi() || !ProfileIsolation() || !RendererFileGuards()) return 7;
     if (!GoldVisualGuards() || !GoldFilterCases()) return 34;
+    if (!GoldBackgroundPacingCases()) return 35;
     if (!CloudSaveGuards() || !CloudSaveAbi(0x185b) || !CloudSaveAbi(0x40f58)) return 35;
     if (!StartupOptionsGuards()) return 38;
 #ifdef S7_GOLD_ACCOUNT_LOGIN

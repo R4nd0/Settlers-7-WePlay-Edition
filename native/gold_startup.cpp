@@ -260,6 +260,7 @@ bool AddBytes(std::vector<Patch>& patches, uintptr_t rva, const void* before, co
     return true;
 }
 #include "gold_visual.inc"
+#include "gold_background_pacing.inc"
 #ifdef S7_GOLD_LOCAL_SIMULATION
 #ifdef S7_GOLD_NATIVE_SESSION_PROVIDER
 bool AccountLocalSceneAllowed();
@@ -606,7 +607,8 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void*) {
     if(!independent_launch || (independent_launch->mixed && !IndependentSessionPrepare(patches,*independent_launch)))return 0;
 #endif
     if (!ProfileNames() || !ProfilePatches(patches) || !GoldVisualPatches(patches)
-        || !CloudSavePatches(patches) || !StartupOptionsPatches(patches)) return 0;
+        || !CloudSavePatches(patches) || !StartupOptionsPatches(patches)
+        || !GoldBackgroundPacingPatches(patches)) return 0;
 #ifdef S7_GOLD_LOCAL_SIMULATION
     if (!LocalSimulationPatches(patches)
         || !Add(patches, 0x40ed4, {0xe8,0x57,0x1c,0x00,0x00}, LocalAdvance)) return 0;

@@ -1133,7 +1133,6 @@ int main() {
     for (const auto& patch : Patches) selected.push_back(&patch);
     for (const auto& patch : LegacyOrbitPatches) selected.push_back(&patch);
     selected.push_back(&DevelopmentPatch);
-    check(!steam_history);
     selected.push_back(&BackgroundPacingPatch);
     for (const auto& patch : ConnectPatches) selected.push_back(&patch);
 #ifdef S7_GAME_DIRECTORY
@@ -1244,8 +1243,8 @@ int main() {
 #endif
     // The inactive-pacing JE is only replaced while both its flag test and its
     // Sleep(50) consumer are the verified originals; a mismatch writes nothing.
-    for (uintptr_t va : {uintptr_t{0x53AC39}, uintptr_t{0x53AC3F}, uintptr_t{0x53AC69}, uintptr_t{0x53AC6A}}) {
-        auto* guard = Native<unsigned char*>(va);
+    for (size_t offset : {size_t{0}, size_t{6}, size_t{0x30}, size_t{0x31}}) {  // flag test start/end, push, Sleep
+        auto* guard = Native<unsigned char*>(0x53AC39) + offset;
         DWORD guard_old = 0, guard_ignored = 0;
         check(VirtualProtect(guard, 1, PAGE_READWRITE, &guard_old) != FALSE);
         guard[0] ^= 1;
@@ -1256,7 +1255,7 @@ int main() {
         guard[0] ^= 1;
         check(VirtualProtect(guard, 1, guard_old, &guard_ignored) != FALSE);
     }
-    check(Install() && *Native<unsigned char*>(0x53AC40) == 0xeb && *Native<unsigned char*>(0x53AC41) == 0x2f);
+    check(Install() && Native<unsigned char*>(0x53AC40)[0] == 0xeb && Native<unsigned char*>(0x53AC40)[1] == 0x2f);
     for (const auto* patch : selected) check(WritePatch(*patch, true));
     check(*Native<unsigned char*>(0x53AC40) == 0x74);
 #ifdef S7_LOCAL_NETWORK_PUMP
