@@ -6,7 +6,9 @@
 namespace On12Graphics {
 class ReactiveSources {
 public:
-    enum Role:DWORD {Unknown=0,Water=1,MainColourAnchor=2,ColourMotion=3};
+    // StaticBlend: blended passes onto static geometry (terrain layers, ground
+    // and building decals). Their motion is the base pass's; no reactive mask.
+    enum Role:DWORD {Unknown=0,Water=1,MainColourAnchor=2,ColourMotion=3,StaticBlend=4};
     struct Pair {std::array<unsigned char,32> vertex{},pixel{};DWORD role=Unknown;};
     bool Load(const void* opaque,size_t bytes)noexcept {
         pairs_.clear();try{
@@ -17,7 +19,7 @@ public:
                 ||!WaterOn12Identity::Hash(data+52,static_cast<ULONG>(bytes-52),digest)||digest!=Hex(data+20))return false;
             std::vector<Pair> pending;pending.reserve(count);
             for(DWORD n=0;n<count;++n){Pair pair;const auto* row=data+52+n*68;std::memcpy(pair.vertex.data(),row,32);std::memcpy(pair.pixel.data(),row+32,32);pair.role=word(52+n*68+64);
-                if((pair.role!=Water&&pair.role!=MainColourAnchor&&pair.role!=ColourMotion)||!Nonzero(pair.vertex)||!Nonzero(pair.pixel))return false;
+                if((pair.role!=Water&&pair.role!=MainColourAnchor&&pair.role!=ColourMotion&&pair.role!=StaticBlend)||!Nonzero(pair.vertex)||!Nonzero(pair.pixel))return false;
                 if(!pending.empty()&&!Less(pending.back(),pair))return false;pending.push_back(pair);
             }
             pairs_.swap(pending);return true;

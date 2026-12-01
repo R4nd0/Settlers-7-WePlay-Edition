@@ -14,6 +14,9 @@ int wmain(int argc,wchar_t** argv){
     Selection::Draw blend=anchor;blend.role=0;blend.blend=true;blend.geometry=false;blend.camera_known=false;
     selection.Begin(1);REQUIRE(!selection.Observe(anchor)&&!selection.Selected());REQUIRE(selection.Depth(camera));
     REQUIRE(!selection.Observe(anchor)&&selection.Selected()&&selection.Colour()==19&&selection.Observe(blend));
+    // A static-blend role stays an ordinary blended candidate for selection;
+    // only the host's reactive-mask write is skipped for it.
+    auto decal=blend;decal.role=sources.StaticBlend;REQUIRE(selection.Observe(decal)&&selection.Selected());
     auto other=blend;other.resource=8;REQUIRE(!selection.Observe(other)&&selection.Selected());
     auto water=anchor;water.role=sources.Water;water.blend=false;REQUIRE(selection.Observe(water));water.role=0;REQUIRE(!selection.Observe(water));
     auto reflection=anchor;reflection.resource=23;reflection.camera[12]=1;REQUIRE(!selection.Observe(reflection)&&selection.Selected());

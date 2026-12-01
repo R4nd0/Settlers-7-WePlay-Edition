@@ -18,14 +18,21 @@ from . import recover,on12_motion_scene as scene,on12_motion_assets as assets
 MAGIC=b'S7REACT1'
 HEADER=struct.Struct('<8s3I32s')
 ENTRY=struct.Struct('<32s32sI')
-WATER,ANCHOR,COLOUR_MOTION=1,2,3
+WATER,ANCHOR,COLOUR_MOTION,STATIC_BLEND=1,2,3,4
+ROLES=(WATER,ANCHOR,COLOUR_MOTION,STATIC_BLEND)
 MAX_PAIRS=1024
+# Blended passes onto static geometry. Measured on 2026-12-01 as the dominant
+# reactive-mask writers next to particles, water and waterfalls; their colour
+# moves exactly with the opaque base pass, so they need no reactive mask.
+STATIC_BLEND_RECORDS={'Terrain':('LayerShader','ParallaxLayerShader','BumpLayerShader'),
+    'Decal':('InnerShader','OuterShader'),
+    'Entity':('DecalShader','DecalInstancingShader','DetailDecalShader','DetailDecalInstancingShader')}
 
 
 def assemble(rows):
     chosen={}
     for vertex,pixel,role in rows:
-        if len(vertex)!=32 or len(pixel)!=32 or not any(vertex) or not any(pixel) or role not in (WATER,ANCHOR,COLOUR_MOTION):
+        if len(vertex)!=32 or len(pixel)!=32 or not any(vertex) or not any(pixel) or role not in ROLES:
             raise ValueError('Invalid exact reactive shader role.')
         key=vertex,pixel
         if key in chosen and chosen[key]!=role:raise ValueError('Ambiguous shader source roles.')
@@ -60,8 +67,8 @@ def vertex(family,name,seen=()):
     return vertex(family,shares[0].decode(),(*seen,name))
 
 
-def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,colour_motion=False):
-    if type(colour_motion)is not bool:raise ValueError('Colour motion requires an explicit boolean.')
+def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,colour_motion=False,static_blend=False):
+    if type(colour_motion)is not bool or type(static_blend)is not bool:raise ValueError('Colour motion and static blend require explicit booleans.')
     if not isinstance(expected_sha256,str)or re.fullmatch('[0-9a-f]{64}',expected_sha256)is None:raise ValueError('An exact archive SHA256 is required.')
     if re.fullmatch(r'(?:ATI|ATIx|NV)_(?:High|Medium|Low)',flavor)is None:raise ValueError('Unknown shader flavor.')
     archive_path=recover.lab(archive_path);output=recover.lab(output)
@@ -75,12 +82,15 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,colour_motio
             archive=inventory.bba.Archive(data,copy=False)
             def read(name):
                 value=inventory.read_payload(archive,name);resources[name]=hashlib.sha256(value).hexdigest();return value
-            for name,role in [('Water',WATER),('Terrain',ANCHOR),*([('SpeedTree',COLOUR_MOTION)] if colour_motion else [])]:
+            groups=[('Water',WATER),('Terrain',ANCHOR),*([('SpeedTree',COLOUR_MOTION)] if colour_motion else []),
+                    *([(name,STATIC_BLEND) for name in STATIC_BLEND_RECORDS] if static_blend else [])]
+            for name,role in groups:
                 family=scene.Family(archive,'Graphics/Shaders/'+name+'_'+flavor+'.ShaderLib',read)
                 # BaseShader is a known terrain colour pass, distinct from the
                 # depth, shadow and fullscreen pipelines. The runtime must also
                 # verify the main camera and a unique retained colour surface.
-                records=list(family.records)if role==WATER else ['BaseShader'] if role==ANCHOR else ['VerticalBillboardCombinedShader']
+                records=(list(family.records)if role==WATER else ['BaseShader'] if role==ANCHOR
+                         else ['VerticalBillboardCombinedShader'] if role==COLOUR_MOTION else list(STATIC_BLEND_RECORDS[name]))
                 for record in records:
                     try:vs=vertex(family,record);ps=family.pixel(record).code
                     except ValueError as error:
@@ -95,15 +105,17 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,colour_motio
     output.mkdir();recover._write_new(output/'reactive-sources.private.bin',payload)
     report=dict(format='s7-on12-reactive-sources-v1',archive_sha256=expected_sha256,flavor=flavor,pairs=len(checked),
         water_pairs=sum(r[2]==WATER for r in checked),anchor_pairs=sum(r[2]==ANCHOR for r in checked),
+        static_blend_pairs=sum(r[2]==STATIC_BLEND for r in checked),
         asset_sha256=hashlib.sha256(payload).hexdigest(),resources=resources,rejected=rejected,cpu_only=True,reactive_qualified=False)
     recover._write_new(output/'result.private.json',json.dumps(report,indent=2).encode());return report
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--archive',type=Path,required=True);parser.add_argument('--archive-sha256',required=True)
-    parser.add_argument('--output',type=Path,required=True);parser.add_argument('--flavor',default='ATI_High');parser.add_argument('--colour-motion',action='store_true');args=parser.parse_args()
-    report=prepare(args.archive,args.output,args.archive_sha256,args.flavor,colour_motion=args.colour_motion)
-    print(json.dumps({k:report[k]for k in ('pairs','water_pairs','anchor_pairs','cpu_only','reactive_qualified')}))
+    parser.add_argument('--output',type=Path,required=True);parser.add_argument('--flavor',default='ATI_High');parser.add_argument('--colour-motion',action='store_true')
+    parser.add_argument('--static-blend',action='store_true');args=parser.parse_args()
+    report=prepare(args.archive,args.output,args.archive_sha256,args.flavor,colour_motion=args.colour_motion,static_blend=args.static_blend)
+    print(json.dumps({k:report[k]for k in ('pairs','water_pairs','anchor_pairs','static_blend_pairs','rejected','cpu_only','reactive_qualified')}))
 
 
 if __name__=='__main__':main()

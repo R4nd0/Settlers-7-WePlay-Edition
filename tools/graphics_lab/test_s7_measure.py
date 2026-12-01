@@ -54,9 +54,24 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(m.wait_until(lambda: 3, 1, 'value'), 3)
 
     def test_baseline_variant_does_not_command(self):
+        sequences = dict(colour=4, static=2)
         with mock.patch.object(m.on12_colour_control, 'request') as request:
-            self.assertEqual(m.set_variant(Path('.'), 'baseline', 4), 4)
+            m.set_variant(Path('.'), 'baseline', sequences)
             request.assert_not_called()
+        self.assertEqual(sequences, dict(colour=4, static=2))
+
+    def test_static_command_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = Path(directory)
+            (case / 'on12-spatial-live.private.json').write_text(json.dumps(dict(static_blend_sequence=3)))
+            m.static_request(case, 4, False)
+            self.assertEqual((case / 'on12-static-blend.private.command').read_bytes(),
+                             m.struct.pack('<4I', 16, 1, 4, 0))
+            with self.assertRaises(ValueError):
+                m.static_request(case, 3, True)  # stale sequence
+            (case / 'on12-spatial-live.private.json').write_text('{}')
+            with self.assertRaises(ValueError):
+                m.static_request(case, 9, True)  # host without support
 
 
 if __name__ == '__main__':

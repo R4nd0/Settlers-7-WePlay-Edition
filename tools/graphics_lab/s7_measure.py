@@ -19,13 +19,15 @@ import ctypes as C
 from ctypes import wintypes as W
 import hashlib
 import json
+import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
 import uuid
 
-from . import on12_background_pacing, on12_colour_control
+from . import on12_auto_motion, on12_background_pacing, on12_colour_control
 from . import on12_pacing as pacing
 from .s7_lua_bridge import Bridge
 
@@ -40,7 +42,7 @@ DEFAULT_GAME = dict(
     worker_build='work/on12-source-grid-worker-build-20261130-03',
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
-VARIANTS = ('baseline', 'colour:on', 'colour:off')
+VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off')
 
 
 def log(event, **fields):
@@ -227,14 +229,60 @@ def capture(case, name, seconds=15):
         worker.close()
 
 
-def set_variant(case, variant, sequence):
+def close_window(case):
+    """Post WM_CLOSE to the owned client's visible top-level windows (Alt+F4 path)."""
+    pid = json.loads((case / 'owned.private.json').read_text())['pid']
+    user = C.WinDLL('user32', use_last_error=True)
+    found = []
+
+    @C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def each(hwnd, _):
+        owner = W.DWORD()
+        user.GetWindowThreadProcessId(hwnd, C.byref(owner))
+        if owner.value == pid and user.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+    user.EnumWindows(each, 0)
+    for hwnd in found:
+        user.PostMessageW(hwnd, 0x0010, 0, 0)
+    return len(found)
+
+
+def static_request(case, sequence, enabled):
+    """Switch the static-blend role (terrain layers/decals write no reactive mask) in the lab host."""
+    state = live(case)
+    if 'static_blend_sequence' not in state or sequence <= state['static_blend_sequence']:
+        raise ValueError('Host without static-blend support or stale sequence.')
+    target = case / 'on12-static-blend.private.command'
+    temporary = target.with_suffix('.tmp')
+    temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, int(enabled)))
+    os.replace(temporary, target)
+
+
+def set_variant(case, variant, sequences):
+    """sequences: dict with the last used command sequence per switch."""
     if variant == 'baseline':
-        return sequence
-    sequence += 1
-    enabled = variant == 'colour:on'
-    on12_colour_control.request(case, sequence, enabled)
-    wait_until(lambda: live(case).get('colour_motion_sequence') == sequence
-               and live(case).get('colour_motion_enabled') is enabled, 30, f'variant {variant}')
+        return
+    switch, value = variant.split(':')
+    enabled = value == 'on'
+    sequences[switch] += 1
+    sequence = sequences[switch]
+    if switch == 'colour':
+        on12_colour_control.request(case, sequence, enabled)
+        keys = ('colour_motion_sequence', 'colour_motion_enabled')
+    else:
+        static_request(case, sequence, enabled)
+        keys = ('static_blend_sequence', 'static_blend_enabled')
+    wait_until(lambda: live(case).get(keys[0]) == sequence and live(case).get(keys[1]) is enabled, 30, f'variant {variant}')
+
+
+def capture_burst(case, frames=4):
+    """Four consecutive reconstructed frames (output, depth, motion, reactive) for flicker analysis."""
+    state = live(case)
+    sequence = max(state.get('automatic_sequence', 0), state.get('scene_capture_sequence', 0)) + 1
+    on12_auto_motion.capture_live(case, sequence, frames, 64)
+    wait_until(lambda: live(case).get('scene_capture_sequence') == sequence and live(case).get('scene_capture_remaining') == 0,
+               90, f'scene burst {sequence}')
     return sequence
 
 
@@ -249,8 +297,12 @@ def build_parser():
     p.add_argument('--bridge-build', type=Path, required=True)
     p.add_argument('--save', default='DXW Native 20261126 A', help='save name or slot number')
     p.add_argument('--variant', type=parse_variant, action='append', help='baseline, colour:on, colour:off (repeatable)')
-    p.add_argument('--repeat', type=int, default=1)
+    p.add_argument('--repeat', type=int, default=1, help='capture rounds; 0 only loads the save and exits')
+    p.add_argument('--exit', choices=('lua', 'close'), default='lua',
+                   help='lua: system.exitApi(); close: WM_CLOSE to the game window (like Alt+F4)')
     p.add_argument('--capture-seconds', type=int, default=15)
+    p.add_argument('--dwell', type=int, default=0, help='seconds to stay in the world before exiting')
+    p.add_argument('--bursts', action='store_true', help='after each capture, record a 4-frame scene burst')
     p.add_argument('--keep-inactive-sleep', action='store_true', help='do not remove the unfocused Sleep(50)')
     for key, value in DEFAULT_GAME.items():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
@@ -270,8 +322,8 @@ def run(args):
     work = (ROOT / 'work').resolve()
     if work not in case.parents or case.exists():
         raise ValueError('Use a fresh case directory below work/.')
-    if not 1 <= args.repeat <= 10:
-        raise ValueError('Use one to ten repeats.')
+    if not 0 <= args.repeat <= 10:
+        raise ValueError('Use zero to ten repeats.')
     variants = args.variant or ['baseline']
     report = dict(format='s7-measure-v1', save=args.save, variants=variants, repeat=args.repeat, captures=[])
     launcher_log = case.parent / (case.name + '.launcher.log')
@@ -291,27 +343,37 @@ def run(args):
         report['load'] = bridge.load_save(int(args.save) if str(args.save).isdigit() else args.save)
         wait_until(lambda: warm(case) and (case / 'worker-priority.private.json').exists(), 300, 'warm scene', abort=ended)
         report['cpu_budget'] = restore_cpu_budget(case)
-        sequence = live(case).get('colour_motion_sequence', 0)
+        state = live(case)
+        sequences = dict(colour=state.get('colour_motion_sequence', 0), static=state.get('static_blend_sequence', 0))
         for round_index in range(args.repeat):
             for variant in variants:
-                sequence = set_variant(case, variant, sequence)
+                set_variant(case, variant, sequences)
                 settle(case)
                 name = f'measure-{variant.replace(":", "-")}-{round_index + 1:02d}'
                 result = capture(case, name, args.capture_seconds)
                 result['variant'] = variant
+                if args.bursts:
+                    result['burst_sequence'] = capture_burst(case)
                 report['captures'].append(result)
                 log('capture', variant=variant, round=round_index + 1, fps=result['fps'],
                     mean_frame_ms=result['mean_frame_ms'], complete=result['complete'])
+        if args.dwell:
+            time.sleep(min(args.dwell, 600))
     except Exception as error:
         report['error'] = f'{type(error).__name__}: {error}'
         log('error', detail=report['error'])
     finally:
         if launcher.poll() is None:
             try:
-                bridge.quit()
-                log('quit', via='system.exitApi')
+                if args.exit == 'close':
+                    report['closed_windows'] = close_window(case)
+                    log('quit', via='WM_CLOSE', windows=report['closed_windows'])
+                else:
+                    bridge.quit()
+                    log('quit', via='system.exitApi')
             except Exception as error:  # the launcher budget still ends the game
                 report['quit_error'] = f'{type(error).__name__}: {error}'
+        report['exit_via'] = args.exit
         try:
             launcher.wait(timeout=240)
         except subprocess.TimeoutExpired:
