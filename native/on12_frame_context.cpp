@@ -155,6 +155,7 @@ HRESULT FrameContext::Render(IDirect3DSurface9* source,IDirect3DSurface9* target
 HRESULT FrameContext::RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const TemporalSceneSettings& temporal){return RenderScene(source,target,config,&temporal,nullptr);}
 HRESULT FrameContext::RenderReconstruction(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const ReconstructionSceneSettings& r){return RenderScene(source,target,config,nullptr,&r);}
 HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* target, const SpatialSettings& config,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction,float jitter_x,float jitter_y) {
+    On12Ticks render_timer(on12_render_ticks);
     ControlState control; auto& p = *impl_;
     if (config.size != sizeof(config) || config.version != 1 || config.enabled > 1 || !std::isfinite(config.antialiasing)
         || config.antialiasing < 0 || config.antialiasing > 1||!std::isfinite(jitter_x)||!std::isfinite(jitter_y)
@@ -309,7 +310,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;
         Reconstruction::SessionFrame metadata;metadata.camera=reconstruction->camera;metadata.depth_scale=reconstruction->depth_scale;metadata.frame=reconstruction->frame.sequence;metadata.epoch=reconstruction->frame.projection_epoch;metadata.reset=reconstruction->frame.camera_cut;
         metadata.jitter_x=reconstruction->frame.jitter_x;metadata.jitter_y=reconstruction->frame.jitter_y;metadata.frame_ms=reconstruction->frame_ms;metadata.pre_exposure=reconstruction->pre_exposure;
-        hr=p.reconstruction->Submit(p.queue.Get(),metadata);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
+        {On12Ticks submit_timer(on12_submit_ticks);hr=p.reconstruction->Submit(p.queue.Get(),metadata);}if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);
         hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get(),reconstruction->fallback_antialiasing);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);

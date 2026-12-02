@@ -20,7 +20,7 @@ import time
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
 DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261202-claude-01',
-                    host_build='work/on12-camera-host-build-20261202-claude-01',
+                    host_build='work/on12-camera-host-build-20261202-claude-14',
                     worker_build='work/on12-camera-worker-build-20261201-claude-02')
 
 
@@ -42,6 +42,9 @@ def main():
     p.add_argument('--water', type=int, default=64, help='water reactive value 1..254 (/255)')
     p.add_argument('--particles', type=int, default=128, help='particle coverage scale 1..255 (/255)')
     p.add_argument('--per-draw-motion', action='store_true', help='keep the old per-draw motion vectors')
+    # 471: camera reprojection for all geometry, particle difference mask, state
+    # cache, no colour-motion or water coverage draws (TAA cost under 10 %).
+    p.add_argument('--camera-mode', type=int, default=471, help='host camera-motion mode bits 0..511')
     for key, value in DEFAULT_PLAY.items():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
     # The lab launcher caps one isolated session at 30 minutes.
@@ -66,9 +69,9 @@ def main():
             continue
         if state.get('reconstruction_ready') is True and state.get('automatic_continuous') is True:
             grade = command(case, 'on12-reactive-grade.private.command', 'reactive_grade_sequence', GRADED | args.water | (args.particles << 8))
-            camera = None if args.per_draw_motion else command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', 3)
+            camera = None if args.per_draw_motion else command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', args.camera_mode)
             applied = True
-            print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, water=args.water)), flush=True)
+            print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, camera_mode=None if camera is None else args.camera_mode, water=args.water)), flush=True)
     result = case / 'result.private.json'
     if result.exists():
         r = json.loads(result.read_text())

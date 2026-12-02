@@ -19,7 +19,10 @@
 #include "water_on12_identity.h"
 #include "on12_spatial_shader.generated.h"
 #include <d3dcompiler.h>
+#include <map>
 #include <unordered_map>
+#include <unordered_set>
+#include <optional>
 #include <wrl/client.h>
 #include <vector>
 #include <sstream>
@@ -137,12 +140,50 @@ std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
 // Diagnostic: omit one pixel shader (executable key) from the reactive mask
 // (on12-reactive-exclude.private.command) to attribute mask regions.
 std::array<unsigned char,32> reactive_excluded_pixel{};bool reactive_exclude_active=false;DWORD reactive_exclude_sequence=0;std::uint64_t reactive_excluded_draws=0;
+struct ReactiveShaderKeys{ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;std::string vk,pk;std::array<unsigned char,32> vertex{},pixel{};DWORD role=0;};
+std::map<std::pair<void*,void*>,ReactiveShaderKeys> reactive_key_cache;
 bool camera_motion_enabled=false;DWORD camera_motion_mode=0,camera_motion_sequence=0;std::uint64_t camera_motion_skipped=0,camera_motion_opened_frame=0;
 // Diagnostic attribution: which executable shader pairs write the reactive
 // mask, with their blend/alpha-test state. Read-only; no rendering change.
 struct ReactiveAttribution{std::uint64_t draws=0;bool blend=false;DWORD src=0,dst=0,op=0,alpha_test=0,role=0;};
 std::unordered_map<std::string,ReactiveAttribution> reactive_attribution;
 IDirect3DTexture9* reactive_texture=nullptr;IDirect3DSurface9* reactive_surface=nullptr;IDirect3DSurface9* reactive_colour=nullptr;
+ComPtr<IDirect3DTexture9> particle_before_texture,particle_after_texture;ComPtr<IDirect3DSurface9> particle_before_surface,particle_after_surface;
+// Skinned draws whose world matrix and bone palette repeat a draw of the
+// previous frame have no object motion: camera reprojection is exact for them
+// (camera_motion_mode bit 5 = 32).
+// Per-draw device state cache (camera_motion_mode bit 6 = 64). The hooks call
+// D3D9 Get* through dxwrapper and the On12 runtime on every draw; the values
+// only change through the hooked Set* calls, state-block Apply, Reset and
+// Present, which bump these generations. Internal changes restore state.
+std::uint64_t target_generation=1,view_generation=1,shader_generation=1;bool draw_cache_enabled=false;
+struct DrawState{std::uint64_t target_generation=0,view_generation=0,shader_generation=0;IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};HRESULT target_hr=E_FAIL;
+    D3DVIEWPORT9 viewport{};HRESULT view_hr=E_FAIL;IDirect3DVertexShader9* vs=nullptr;IDirect3DPixelShader9* ps=nullptr;HRESULT shader_hr=E_FAIL;} draw_state;
+std::uint64_t draw_cache_hits=0,draw_cache_misses=0;
+void InvalidateDrawState()noexcept{++target_generation;++view_generation;++shader_generation;}
+bool CachedTarget(IDirect3DSurface9*& target,D3DSURFACE_DESC& desc)noexcept{auto* raw=context->NativeDevice();
+    if(!draw_cache_enabled){ComPtr<IDirect3DSurface9> current;if(FAILED(raw->GetRenderTarget(0,&current))||!current||FAILED(current->GetDesc(&desc)))return false;target=current.Get();return true;}
+    if(draw_state.target_generation!=target_generation){++draw_cache_misses;draw_state.target_generation=target_generation;ComPtr<IDirect3DSurface9> current;
+        draw_state.target_hr=raw->GetRenderTarget(0,&current);if(SUCCEEDED(draw_state.target_hr)&&!current)draw_state.target_hr=E_FAIL;
+        if(SUCCEEDED(draw_state.target_hr))draw_state.target_hr=current->GetDesc(&draw_state.desc);draw_state.target=SUCCEEDED(draw_state.target_hr)?current.Get():nullptr;}
+    else ++draw_cache_hits;
+    if(FAILED(draw_state.target_hr))return false;target=draw_state.target;desc=draw_state.desc;return true;}
+bool CachedViewport(D3DVIEWPORT9& viewport)noexcept{auto* raw=context->NativeDevice();if(!draw_cache_enabled)return SUCCEEDED(raw->GetViewport(&viewport));
+    if(draw_state.view_generation!=view_generation){draw_state.view_generation=view_generation;draw_state.view_hr=raw->GetViewport(&draw_state.viewport);}
+    viewport=draw_state.viewport;return SUCCEEDED(draw_state.view_hr);}
+// Bound objects stay referenced by the device for the duration of a draw, so
+// the per-draw path uses unreferenced pointers instead of COM AddRef/Release.
+template<class T> struct Bound{T* p=nullptr;T* Get()const noexcept{return p;}explicit operator bool()const noexcept{return p!=nullptr;}};
+bool CachedShaders(IDirect3DDevice9* d,Bound<IDirect3DVertexShader9>& vs,Bound<IDirect3DPixelShader9>& ps)noexcept{
+    if(!draw_cache_enabled){ComPtr<IDirect3DVertexShader9> v;ComPtr<IDirect3DPixelShader9> p;if(FAILED(d->GetVertexShader(&v))||FAILED(d->GetPixelShader(&p)))return false;vs.p=v.Get();ps.p=p.Get();return true;}
+    if(draw_state.shader_generation!=shader_generation){draw_state.shader_generation=shader_generation;ComPtr<IDirect3DVertexShader9> v;ComPtr<IDirect3DPixelShader9> p;
+        draw_state.shader_hr=SUCCEEDED(d->GetVertexShader(&v))&&SUCCEEDED(d->GetPixelShader(&p))?S_OK:E_FAIL;draw_state.vs=v.Get();draw_state.ps=p.Get();}
+    if(FAILED(draw_state.shader_hr))return false;vs.p=draw_state.vs;ps.p=draw_state.ps;return true;}
+std::unordered_set<std::uint64_t> skinned_previous,skinned_current;std::uint64_t skinned_pose_frame=0,skinned_static_skipped=0;
+std::uint64_t PoseHash(const float* floats,const void* shader)noexcept{std::uint64_t value=14695981039346656037ull^reinterpret_cast<std::uintptr_t>(shader);
+    auto mix=[&](const float* p,size_t count){const auto* w=reinterpret_cast<const std::uint64_t*>(p);for(size_t i=0;i<count/2;++i){value^=w[i];value*=1099511628211ull;value^=value>>29;}};
+    mix(floats+68*4,4*4);mix(floats+80*4,150*4);return value;}
+ComPtr<IDirect3DPixelShader9> particle_diff_shader;std::uint64_t particle_snapshot_frame=0,particle_diff_frames=0,particle_diff_draws=0;HRESULT particle_diff_hr=S_FALSE;
 bool reactive_enabled=false,reactive_initialized=false;
 std::uint64_t reactive_submitted=0,reactive_pixels=0,reactive_bad_pixels=0,reactive_ready_frame=0;
 HRESULT reactive_hr=S_FALSE;
@@ -246,7 +287,7 @@ void Live() noexcept {
         << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
-        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
+        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -426,6 +467,7 @@ HRESULT ReleaseAutomatic(){
     automatic_depth.Reset();temporal_static_surface.Reset();temporal_static_texture.Reset();temporal_requested=temporal_frame_active=false;
     temporal_camera_frame=temporal_previous_frame=0;temporal_camera_valid=false;
     if(reactive_surface){reactive_surface->Release();reactive_surface=nullptr;}if(reactive_texture){reactive_texture->Release();reactive_texture=nullptr;}
+    reactive_key_cache.clear();particle_before_surface.Reset();particle_after_surface.Reset();particle_before_texture.Reset();particle_after_texture.Reset();particle_diff_shader.Reset();particle_snapshot_frame=0;
     reactive_colour=nullptr;reactive_enabled=reactive_initialized=false;reactive_selection.Begin(0);reactive_sources.Load(nullptr,0);
     if(automatic_surface){automatic_surface->Release();automatic_surface=nullptr;}if(automatic_texture){automatic_texture->Release();automatic_texture=nullptr;}
     automatic_remaining=0;automatic_queued=false;return S_OK;
@@ -568,9 +610,14 @@ void CameraMotionCommand()noexcept {
     MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-camera-motion.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
-        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>3||command.sequence<=camera_motion_sequence)return;
-    // Bit 0: skip static per-draw motion; bit 1: camera motion in the prepare pass.
-    camera_motion_sequence=command.sequence;camera_motion_mode=command.enabled;camera_motion_enabled=command.enabled==3;
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>511||command.sequence<=camera_motion_sequence)return;
+    // Bit 0 (1): skip static per-draw motion; bit 1 (2): camera motion in the
+    // prepare pass; bit 2 (4): skip skinned per-draw motion too; bit 3 (8):
+    // skip reactive and colour-motion draws (diagnostic); bit 4 (16): particle
+    // difference mask; bit 5 (32): skip skinned draws with a repeated pose;
+    // bit 6 (64): per-draw state cache; bit 7 (128): skip colour-motion draws;
+    // bit 8 (256): no water coverage. Play default: 471 (1|2|4|16|64|128|256).
+    camera_motion_sequence=command.sequence;camera_motion_mode=command.enabled;draw_cache_enabled=(command.enabled&64)!=0;InvalidateDrawState();camera_motion_enabled=command.enabled==3;
 }
 void ReactiveExcludeCommand()noexcept {
     struct Command{DWORD size=48,version=1,sequence=0,enabled=0;std::array<unsigned char,32> pixel{};};Command command;
@@ -579,6 +626,61 @@ void ReactiveExcludeCommand()noexcept {
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
         ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=reactive_exclude_sequence)return;
     reactive_exclude_sequence=command.sequence;reactive_exclude_active=command.enabled!=0;reactive_excluded_pixel=command.pixel;
+}
+// Particle difference mask (camera_motion_mode bit 4 = 16): instead of one
+// coverage re-render per particle draw, copy the main colour target at the
+// first particle draw and again at the composite boundary, then write
+// saturate(max|after-before| * gain) * particle_scale into the reactive mask
+// (MAX blend) with one full-screen pass on the raw On12 device.
+HRESULT ParticleTargets(){
+    if(particle_before_surface&&particle_after_surface&&particle_diff_shader)return S_OK;auto* raw=context->NativeDevice();
+    auto hr=raw->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&particle_before_texture,nullptr);
+    if(SUCCEEDED(hr))hr=particle_before_texture->GetSurfaceLevel(0,&particle_before_surface);
+    if(SUCCEEDED(hr))hr=raw->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&particle_after_texture,nullptr);
+    if(SUCCEEDED(hr))hr=particle_after_texture->GetSurfaceLevel(0,&particle_after_surface);
+    if(SUCCEEDED(hr)){static const char source[]="sampler2D Before:register(s0);sampler2D After:register(s1);float4 P:register(c0);"
+            "float4 main(float2 uv:TEXCOORD0):COLOR0{float3 d=abs(tex2D(After,uv).rgb-tex2D(Before,uv).rgb);return saturate(max(d.r,max(d.g,d.b))*P.x)*P.y;}";
+        ComPtr<ID3DBlob> code,messages;hr=D3DCompile(source,sizeof(source)-1,"on12-particle-diff",nullptr,nullptr,"main","ps_3_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&messages);
+        if(SUCCEEDED(hr))hr=raw->CreatePixelShader(static_cast<const DWORD*>(code->GetBufferPointer()),&particle_diff_shader);}
+    if(FAILED(hr)){particle_before_surface.Reset();particle_after_surface.Reset();particle_before_texture.Reset();particle_after_texture.Reset();particle_diff_shader.Reset();}
+    return hr;
+}
+void ParticleDiff()noexcept{
+    if(particle_snapshot_frame!=presents+1||!reactive_colour||!reactive_surface)return;
+    try{auto* raw=context->NativeDevice();
+        particle_diff_hr=raw->StretchRect(reactive_colour,nullptr,particle_after_surface.Get(),nullptr,D3DTEXF_NONE);if(FAILED(particle_diff_hr))return;
+        // Save exactly the state this pass changes (a D3DSBT_ALL state block
+        // copies the whole device state every frame).
+        ComPtr<IDirect3DVertexShader9> saved_vs;ComPtr<IDirect3DPixelShader9> saved_ps;ComPtr<IDirect3DVertexDeclaration9> saved_declaration;DWORD saved_fvf=0;
+        std::array<ComPtr<IDirect3DBaseTexture9>,2> saved_textures;std::array<std::array<DWORD,7>,2> saved_samplers{};float saved_constant[4]{};
+        static constexpr D3DSAMPLERSTATETYPE sampler_states[7]{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER,D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV,D3DSAMP_SRGBTEXTURE,D3DSAMP_ADDRESSW};
+        ComPtr<IDirect3DVertexBuffer9> saved_stream;UINT saved_offset=0,saved_stride=0;raw->GetStreamSource(0,&saved_stream,&saved_offset,&saved_stride);
+        raw->GetVertexShader(&saved_vs);raw->GetPixelShader(&saved_ps);raw->GetVertexDeclaration(&saved_declaration);raw->GetFVF(&saved_fvf);raw->GetPixelShaderConstantF(0,saved_constant,1);
+        for(DWORD n=0;n<2;++n){raw->GetTexture(n,&saved_textures[n]);for(size_t k=0;k<7;++k)raw->GetSamplerState(n,sampler_states[k],&saved_samplers[n][k]);}
+        std::array<ComPtr<IDirect3DSurface9>,4> targets;for(DWORD n=0;n<4;++n)raw->GetRenderTarget(n,&targets[n]);ComPtr<IDirect3DSurface9> depth;raw->GetDepthStencilSurface(&depth);D3DVIEWPORT9 viewport{};raw->GetViewport(&viewport);
+        raw->SetRenderTarget(0,reactive_surface);for(DWORD n=1;n<4;++n)raw->SetRenderTarget(n,nullptr);raw->SetDepthStencilSurface(nullptr);
+        D3DVIEWPORT9 full{0,0,render_width,render_height,0,1};raw->SetViewport(&full);
+        raw->SetVertexShader(nullptr);raw->SetPixelShader(particle_diff_shader.Get());raw->SetFVF(D3DFVF_XYZRHW|D3DFVF_TEX1);
+        raw->SetTexture(0,particle_before_texture.Get());raw->SetTexture(1,particle_after_texture.Get());
+        for(DWORD n=0;n<2;++n){raw->SetSamplerState(n,D3DSAMP_MINFILTER,D3DTEXF_POINT);raw->SetSamplerState(n,D3DSAMP_MAGFILTER,D3DTEXF_POINT);raw->SetSamplerState(n,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+            raw->SetSamplerState(n,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);raw->SetSamplerState(n,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);raw->SetSamplerState(n,D3DSAMP_SRGBTEXTURE,FALSE);}
+        const float scale=On12NativeMotion::GradeParticleScale(reactive_grade);const float parameters[4]{4.0f,scale,0,0};raw->SetPixelShaderConstantF(0,parameters,1);
+        const std::pair<D3DRENDERSTATETYPE,DWORD> states[]{{D3DRS_ZENABLE,FALSE},{D3DRS_ZWRITEENABLE,FALSE},{D3DRS_ALPHATESTENABLE,FALSE},{D3DRS_CULLMODE,D3DCULL_NONE},{D3DRS_STENCILENABLE,FALSE},
+            {D3DRS_SCISSORTESTENABLE,FALSE},{D3DRS_COLORWRITEENABLE,0xf},{D3DRS_ALPHABLENDENABLE,TRUE},{D3DRS_BLENDOP,D3DBLENDOP_MAX},{D3DRS_SRCBLEND,D3DBLEND_ONE},{D3DRS_DESTBLEND,D3DBLEND_ONE},
+            {D3DRS_SEPARATEALPHABLENDENABLE,FALSE},{D3DRS_SRGBWRITEENABLE,FALSE},{D3DRS_FOGENABLE,FALSE},{D3DRS_CLIPPLANEENABLE,0}};
+        std::array<DWORD,std::size(states)> saved_states{};for(size_t n=0;n<std::size(states);++n)raw->GetRenderState(states[n].first,&saved_states[n]);
+        for(const auto& state:states)raw->SetRenderState(state.first,state.second);
+        struct Vertex{float x,y,z,w,u,v;};const float w=static_cast<float>(render_width),h=static_cast<float>(render_height);
+        const Vertex quad[4]{{-.5f,-.5f,0,1,0,0},{w-.5f,-.5f,0,1,1,0},{-.5f,h-.5f,0,1,0,1},{w-.5f,h-.5f,0,1,1,1}};
+        particle_diff_hr=raw->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(Vertex));
+        for(size_t n=0;n<std::size(states);++n)raw->SetRenderState(states[n].first,saved_states[n]);
+        for(DWORD n=0;n<2;++n){raw->SetTexture(n,saved_textures[n].Get());for(size_t k=0;k<7;++k)raw->SetSamplerState(n,sampler_states[k],saved_samplers[n][k]);}
+        raw->SetPixelShaderConstantF(0,saved_constant,1);raw->SetVertexShader(saved_vs.Get());raw->SetPixelShader(saved_ps.Get());
+        if(saved_declaration)raw->SetVertexDeclaration(saved_declaration.Get());else raw->SetFVF(saved_fvf);
+        raw->SetStreamSource(0,saved_stream.Get(),saved_offset,saved_stride);   // DrawPrimitiveUP resets stream 0
+        for(DWORD n=0;n<4;++n)raw->SetRenderTarget(n,targets[n].Get());raw->SetDepthStencilSurface(depth.Get());raw->SetViewport(&viewport);
+        if(SUCCEEDED(particle_diff_hr))++particle_diff_frames;
+    }catch(...){particle_diff_hr=E_OUTOFMEMORY;}
 }
 void ReactiveAttributionReport()noexcept{
     if(reactive_attribution.empty())return;
@@ -851,11 +953,11 @@ HRESULT NativeResume(){
     auto hr=native_temporal->Scope().Geometry(!scene->Ui()&&boundary->Geometry());if(SUCCEEDED(hr))hr=native_temporal->Scope().Resume();return hr;
 }
 template<class Call> HRESULT SceneAccess(Call call){Guard guard;Scope scope;try{return call();}catch(...){failure=403;return E_OUTOFMEMORY;}}
-HRESULT STDMETHODCALLTYPE SceneSetTarget(IDirect3DDevice9* d,DWORD i,IDirect3DSurface9* s){return SceneOwn(d)?SceneAccess([&]{return scene->SetTarget(i,s);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,IDirect3DSurface9*)>(37)(d,i,s);}
+HRESULT STDMETHODCALLTYPE SceneSetTarget(IDirect3DDevice9* d,DWORD i,IDirect3DSurface9* s){++target_generation;++view_generation;return SceneOwn(d)?SceneAccess([&]{return scene->SetTarget(i,s);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,IDirect3DSurface9*)>(37)(d,i,s);}
 HRESULT STDMETHODCALLTYPE SceneGetTarget(IDirect3DDevice9* d,DWORD i,IDirect3DSurface9** s){return SceneOwn(d)?SceneAccess([&]{return scene->GetTarget(i,s);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,IDirect3DSurface9**)>(38)(d,i,s);}
-HRESULT STDMETHODCALLTYPE SceneSetDepth(IDirect3DDevice9* d,IDirect3DSurface9* s){return SceneOwn(d)?SceneAccess([&]{return scene->SetDepth(s);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*)>(39)(d,s);}
+HRESULT STDMETHODCALLTYPE SceneSetDepth(IDirect3DDevice9* d,IDirect3DSurface9* s){++target_generation;return SceneOwn(d)?SceneAccess([&]{return scene->SetDepth(s);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*)>(39)(d,s);}
 HRESULT STDMETHODCALLTYPE SceneGetDepth(IDirect3DDevice9* d,IDirect3DSurface9** s){return SceneOwn(d)?SceneAccess([&]{return scene->GetDepth(s);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9**)>(40)(d,s);}
-HRESULT STDMETHODCALLTYPE SceneSetViewport(IDirect3DDevice9* d,const D3DVIEWPORT9* v){return SceneOwn(d)?SceneAccess([&]{return scene->SetViewport(v);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,const D3DVIEWPORT9*)>(47)(d,v);}
+HRESULT STDMETHODCALLTYPE SceneSetViewport(IDirect3DDevice9* d,const D3DVIEWPORT9* v){++view_generation;return SceneOwn(d)?SceneAccess([&]{return scene->SetViewport(v);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,const D3DVIEWPORT9*)>(47)(d,v);}
 HRESULT STDMETHODCALLTYPE SceneGetViewport(IDirect3DDevice9* d,D3DVIEWPORT9* v){return SceneOwn(d)?SceneAccess([&]{return scene->GetViewport(v);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DVIEWPORT9*)>(48)(d,v);}
 HRESULT STDMETHODCALLTYPE SceneSetTexture(IDirect3DDevice9* d,DWORD i,IDirect3DBaseTexture9* t){return SceneOwn(d)&&scene->MapsTexture(t)?SceneAccess([&]{return scene->SetTexture(i,t);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,IDirect3DBaseTexture9*)>(65)(d,i,t);}
 HRESULT STDMETHODCALLTYPE SceneGetTexture(IDirect3DDevice9* d,DWORD i,IDirect3DBaseTexture9** t){return SceneOwn(d)?SceneAccess([&]{return scene->GetTexture(i,t);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,IDirect3DBaseTexture9**)>(64)(d,i,t);}
@@ -864,8 +966,8 @@ HRESULT STDMETHODCALLTYPE SceneGetScissor(IDirect3DDevice9* d,RECT* r){return Sc
 HRESULT STDMETHODCALLTYPE SceneStretch(IDirect3DDevice9* d,IDirect3DSurface9* s,const RECT* sr,IDirect3DSurface9* t,const RECT* tr,D3DTEXTUREFILTERTYPE f){return SceneOwn(d)?SceneAccess([&]{return scene->Stretch(s,sr,t,tr,f);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const RECT*,D3DTEXTUREFILTERTYPE)>(34)(d,s,sr,t,tr,f);}
 HRESULT STDMETHODCALLTYPE SceneFill(IDirect3DDevice9* d,IDirect3DSurface9* s,const RECT* r,D3DCOLOR c){return SceneOwn(d)?SceneAccess([&]{return scene->Fill(s,r,c);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,D3DCOLOR)>(35)(d,s,r,c);}
 HRESULT STDMETHODCALLTYPE SceneClear(IDirect3DDevice9* d,DWORD n,const D3DRECT* r,DWORD flags,D3DCOLOR c,float z,DWORD stencil){return SceneOwn(d)?SceneAccess([&]{return scene->Clear(n,r,flags,c,z,stencil);}):SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,DWORD,const D3DRECT*,DWORD,D3DCOLOR,float,DWORD)>(43)(d,n,r,flags,c,z,stencil);}
-HRESULT STDMETHODCALLTYPE SceneVertex(IDirect3DDevice9* d,IDirect3DVertexShader9* shader){const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DVertexShader9*)>(92)(d,shader);if(SUCCEEDED(hr)&&SceneOwn(d)&&!boundary->CachedVertex(shader))SceneAccess([&]{boundary->Vertex(shader);return S_OK;});return hr;}
-HRESULT STDMETHODCALLTYPE ScenePixel(IDirect3DDevice9* d,IDirect3DPixelShader9* shader){const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DPixelShader9*)>(107)(d,shader);if(SUCCEEDED(hr)&&SceneOwn(d)&&!boundary->CachedPixel(shader))SceneAccess([&]{boundary->Pixel(shader);return S_OK;});return hr;}
+HRESULT STDMETHODCALLTYPE SceneVertex(IDirect3DDevice9* d,IDirect3DVertexShader9* shader){++shader_generation;const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DVertexShader9*)>(92)(d,shader);if(SUCCEEDED(hr)&&SceneOwn(d)&&!boundary->CachedVertex(shader))SceneAccess([&]{boundary->Vertex(shader);return S_OK;});return hr;}
+HRESULT STDMETHODCALLTYPE ScenePixel(IDirect3DDevice9* d,IDirect3DPixelShader9* shader){++shader_generation;const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DPixelShader9*)>(107)(d,shader);if(SUCCEEDED(hr)&&SceneOwn(d)&&!boundary->CachedPixel(shader))SceneAccess([&]{boundary->Pixel(shader);return S_OK;});return hr;}
 HRESULT STDMETHODCALLTYPE SceneSetConstants(IDirect3DDevice9* d,UINT first,const float* values,UINT count){
     const auto caller=reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     if(SceneOwn(d)&&projection_jitter)return SceneAccess([&]{const auto hr=projection_jitter->SetConstants(first,values,count,scene->Suspended());
@@ -963,7 +1065,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
             if(SUCCEEDED(native_aa_sample_hr)){if(std::isfinite(kernel[0]))native_aa_kernel=kernel[0];else native_aa_sample_hr=E_UNEXPECTED;}
             ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};if(SUCCEEDED(raw->GetRenderTarget(0,&target))&&SUCCEEDED(target->GetDesc(&desc))){native_aa_width=desc.Width;native_aa_height=desc.Height;}}
         return S_OK;}
-    if(role==On12Graphics::SceneBoundary::Role::Composite){TemporalInputCapture(d,false);return S_OK;}
+    if(role==On12Graphics::SceneBoundary::Role::Composite){SceneAccess([&]{ParticleDiff();return S_OK;});TemporalInputCapture(d,false);return S_OK;}
     if(role!=On12Graphics::SceneBoundary::Role::Ui)return S_OK;
     if(scene->Ui()){++ui_draw_calls;return S_OK;}
     const HRESULT result=SceneAccess([&]{if(!boundary->NativeUi(d,output_width,output_height)){failure=404;return D3DERR_INVALIDCALL;}
@@ -1031,30 +1133,43 @@ void NativeMailboxBeforeDraw(IDirect3DDevice9* d)noexcept {
         mailbox_hr=native_mailbox->Mark(presents+1);++mailbox_frame_markers;
     }catch(...){mailbox_hr=E_OUTOFMEMORY;mailbox_remaining=0;}
 }
+// The per-draw hooks share one floating-point state save when any of them is
+// active (each Guard saves and restores 512 bytes of FPU/SSE state).
+bool draw_guarded=false;
+void ReactiveProbeObserve(IDirect3DDevice9* d)noexcept;void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept;void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept;
+void DrawHooks(IDirect3DDevice9* d)noexcept{
+    if(AutomaticActive()&&automatic_motion){Guard guard;draw_guarded=true;ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);draw_guarded=false;}
+    else{ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
+}
 void ReactiveProbeObserve(IDirect3DDevice9* d)noexcept {
     if(!reactive_probe||!reactive_probe->Active()||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
     Guard guard;Scope scope;reactive_probe->Observe(d,context->NativeDevice(),boundary->Geometry(),boundary->ProjectionRegister());
 }
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!AutomaticActive()||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
-    Guard guard;Scope scope;
-    try {auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};
-        if(FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&desc))||desc.Format!=D3DFMT_R32F||desc.Width!=render_width||desc.Height!=render_height)return;
-        On12Graphics::ShaderPose pose;std::uint64_t object=0;ComPtr<IDirect3DVertexShader9> shader;bool skinned=false;
+    std::optional<Guard> guard;if(!draw_guarded)guard.emplace();Scope scope;
+    try {IDirect3DSurface9* current_target=nullptr;D3DSURFACE_DESC desc{};
+        if(!CachedTarget(current_target,desc)||desc.Format!=D3DFMT_R32F||desc.Width!=render_width||desc.Height!=render_height)return;
+        const Bound<IDirect3DSurface9> target{current_target};
+        On12Graphics::ShaderPose pose;std::uint64_t object=0;Bound<IDirect3DVertexShader9> shader;Bound<IDirect3DPixelShader9> unused_pixel;bool skinned=false;
         if(!projection_jitter){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Object classification needs the application's CTAB metadata; the
         // physical runtime shader may retain only executable instructions.
-        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&SUCCEEDED(d->GetVertexShader(&shader))&&motion_pose->Skinning(shader.Get())){++automatic_skinned_draws;skinned=true;}
+        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&CachedShaders(d,shader,unused_pixel)&&motion_pose->Skinning(shader.Get())){++automatic_skinned_draws;skinned=true;}
         // Static draws in camera-motion mode need only the camera (c12-c15) and
         // depth scale (c17); skip copying the full constant pose for them.
-        const bool full_pose=!(camera_motion_mode&1)||skinned||camera_motion_opened_frame!=presents+1;
+        const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||camera_motion_opened_frame!=presents+1;
         if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
             :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
         if(object)++automatic_object_tags;
         const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
         if(automatic_continuous&&automatic_depth&&automatic_depth.Get()!=target.Get()&&temporal_camera_frame==0){++automatic_epoch;temporal_previous_frame=0;}
-        const bool per_draw=full_pose;
+        bool per_draw=full_pose;
+        if(per_draw&&skinned&&(camera_motion_mode&32)&&(camera_motion_mode&1)&&camera_motion_opened_frame==presents+1){
+            if(skinned_pose_frame!=presents+1){if(skinned_pose_frame+1==presents+1)skinned_previous.swap(skinned_current);else skinned_previous.clear();skinned_current.clear();skinned_pose_frame=presents+1;}
+            const auto hash=PoseHash(pose.floats.data(),shader.Get());if(skinned_current.size()<65536)skinned_current.insert(hash);
+            if(skinned_previous.count(hash)){per_draw=false;++skinned_static_skipped;}}
         if(per_draw){automatic_hr=automatic_motion->Current(presents+1,automatic_epoch,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1],1,(camera_motion_mode&1)!=0);
             if(SUCCEEDED(automatic_hr))camera_motion_opened_frame=presents+1;}
         else{++camera_motion_skipped;automatic_hr=S_OK;}
@@ -1062,7 +1177,7 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(SUCCEEDED(automatic_hr)){if(per_draw){automatic_queued=true;++automatic_submitted;}
             if(temporal_frame_active&&boundary->ProjectionRegister()==12){On12Graphics::Temporal::CameraMatrix camera;std::memcpy(camera.data(),pose.floats.data()+48,sizeof(camera));
                 const float scale=pose.floats[17*4+3];
-                if(!temporal_camera_frame){temporal_camera_frame=presents+1;temporal_camera=camera;temporal_depth_scale=scale;automatic_depth=target;
+                if(!temporal_camera_frame){temporal_camera_frame=presents+1;temporal_camera=camera;temporal_depth_scale=scale;automatic_depth=target.Get();
                     On12Graphics::Temporal::CameraParameters checked;temporal_camera_valid=On12Graphics::Temporal::BuildCamera(camera,camera,scale,render_width,render_height,jitter[0],jitter[1],0,checked);}
                 else if(automatic_depth.Get()!=target.Get()||std::memcmp(temporal_camera.data(),camera.data(),sizeof(camera))||temporal_depth_scale!=scale)temporal_camera_valid=false;}
             if(reactive_enabled&&boundary->ProjectionRegister()==12){On12Graphics::ReactiveSelection::Camera camera;
@@ -1072,17 +1187,30 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
 }
 void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!reactive_enabled||!AutomaticActive()||!automatic_motion||!reactive_probe||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui())return;
-    Guard guard;Scope scope;
+    std::optional<Guard> guard;if(!draw_guarded)guard.emplace();Scope scope;
     try {
-        auto* raw=context->NativeDevice();ComPtr<IDirect3DSurface9> target;D3DSURFACE_DESC desc{};D3DVIEWPORT9 viewport{};
-        if(FAILED(raw->GetRenderTarget(0,&target))||!target||FAILED(target->GetDesc(&desc))||FAILED(raw->GetViewport(&viewport))){reactive_selection.Invalidate();return;}
+        IDirect3DSurface9* current_target=nullptr;D3DSURFACE_DESC desc{};D3DVIEWPORT9 viewport{};
+        if(!CachedTarget(current_target,desc)||!CachedViewport(viewport)){reactive_selection.Invalidate();return;}
         if((desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||desc.Width!=render_width||desc.Height!=render_height
             ||desc.MultiSampleType!=D3DMULTISAMPLE_NONE||viewport.X||viewport.Y||viewport.Width!=render_width||viewport.Height!=render_height)return;
-        std::string vk,pk;if(!reactive_probe->Keys(d,vk,pk)){reactive_selection.Invalidate();return;}
-        const auto key=[](const std::string& text){std::array<unsigned char,32> out{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
-            for(size_t n=0;n<32;++n)out[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return out;};
-        const auto vertex=key(vk),pixel=key(pk);DWORD blend=0;if(FAILED(d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))){reactive_selection.Invalidate();return;}
-        On12Graphics::ReactiveSelection::Draw draw;draw.resource=reinterpret_cast<std::uintptr_t>(target.Get());draw.role=reactive_sources.Find(vertex,pixel);
+        // Per shader pair: executable keys, decoded key bytes and source role,
+        // cached by the (referenced) shader objects instead of recomputed per draw.
+        Bound<IDirect3DVertexShader9> current_vs;Bound<IDirect3DPixelShader9> current_ps;
+        if(!CachedShaders(d,current_vs,current_ps)||!current_vs||!current_ps){reactive_selection.Invalidate();return;}
+        const Bound<IDirect3DSurface9> target{current_target};
+        const auto cache_key=std::make_pair(static_cast<void*>(current_vs.Get()),static_cast<void*>(current_ps.Get()));
+        auto cached=reactive_key_cache.find(cache_key);
+        if(cached==reactive_key_cache.end()){
+            ReactiveShaderKeys entry;if(!reactive_probe->Keys(d,entry.vk,entry.pk)){reactive_selection.Invalidate();return;}
+            const auto key=[](const std::string& text){std::array<unsigned char,32> out{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
+                for(size_t n=0;n<32;++n)out[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return out;};
+            entry.vs=current_vs.Get();entry.ps=current_ps.Get();entry.vertex=key(entry.vk);entry.pixel=key(entry.pk);entry.role=reactive_sources.Find(entry.vertex,entry.pixel);
+            if(reactive_key_cache.size()>=4096)reactive_key_cache.clear();
+            cached=reactive_key_cache.emplace(cache_key,std::move(entry)).first;}
+        const std::string& vk=cached->second.vk;const std::string& pk=cached->second.pk;
+        const auto& vertex=cached->second.vertex;const auto& pixel=cached->second.pixel;
+        DWORD blend=0;if(FAILED(d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))){reactive_selection.Invalidate();return;}
+        On12Graphics::ReactiveSelection::Draw draw;draw.resource=reinterpret_cast<std::uintptr_t>(target.Get());draw.role=cached->second.role;
         draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
         if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
         const bool candidate=reactive_selection.Observe(draw);
@@ -1096,8 +1224,8 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             if(!automatic_continuous){reactive_selection.Invalidate();return;}
             reactive_hr=automatic_motion->BindReactiveColour(target.Get());if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_continuous=false;return;}reactive_colour=target.Get();temporal_previous_frame=0;}
         if(!candidate||!reactive_initialized)return;
-        if(reactive_exclude_active&&pixel==reactive_excluded_pixel){++reactive_excluded_draws;return;}
-        if(draw.role==On12Graphics::ReactiveSources::ColourMotion&&colour_motion_enabled&&automatic_motion->SupportsColour()&&draw.geometry&&draw.camera_known&&reactive_selection.MainCamera(draw.camera)){
+        if((reactive_exclude_active&&pixel==reactive_excluded_pixel)||(camera_motion_mode&8)){++reactive_excluded_draws;return;}
+        if(draw.role==On12Graphics::ReactiveSources::ColourMotion&&colour_motion_enabled&&!(camera_motion_mode&128)&&automatic_motion->SupportsColour()&&draw.geometry&&draw.camera_known&&reactive_selection.MainCamera(draw.camera)){
             On12Graphics::ShaderPose pose;
             if(!projection_jitter||FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16))){colour_motion_hr=E_FAIL;reactive_selection.Invalidate();automatic_continuous=false;return;}
             const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
@@ -1106,7 +1234,7 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
             return;
         }
-        {   // One attribution row per shader pair and blend state.
+        if(presents%60==0){   // One attribution row per shader pair and blend state (sampled frames).
             DWORD src=0,dst=0,op=0,test=0;d->GetRenderState(D3DRS_SRCBLEND,&src);d->GetRenderState(D3DRS_DESTBLEND,&dst);
             d->GetRenderState(D3DRS_BLENDOP,&op);d->GetRenderState(D3DRS_ALPHATESTENABLE,&test);
             const auto attribution_key=vk+":"+pk+":"+std::to_string(draw.blend?1:0)+"-"+std::to_string(src)+"-"+std::to_string(dst)+"-"+std::to_string(op);
@@ -1116,27 +1244,35 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         // Blended tree billboards outside the colour-motion path are opaque in
         // their interior; marking them reactive removed all history from trees.
         if(draw.role==On12Graphics::ReactiveSources::ColourMotion&&draw.blend&&(reactive_grade&On12NativeMotion::GradedReactive)){++static_blend_skipped;return;}
+        // Bit 8 (256): no water coverage. FSR keeps water history; measured calmer
+        // shores on Whitewater Falls and one re-rendered draw less per water tile.
+        if((camera_motion_mode&256)&&draw.role==On12Graphics::ReactiveSources::Water){++reactive_excluded_draws;return;}
+        if((camera_motion_mode&16)&&(reactive_grade&On12NativeMotion::GradedReactive)&&draw.role==On12Graphics::ReactiveSources::Unknown&&draw.blend){
+            if(particle_snapshot_frame!=presents+1){particle_diff_hr=ParticleTargets();
+                if(SUCCEEDED(particle_diff_hr))particle_diff_hr=context->NativeDevice()->StretchRect(target.Get(),nullptr,particle_before_surface.Get(),nullptr,D3DTEXF_NONE);
+                if(SUCCEEDED(particle_diff_hr))particle_snapshot_frame=presents+1;}
+            if(particle_snapshot_frame==presents+1){++particle_diff_draws;return;}}
         reactive_hr=automatic_motion->ReactiveDraw(presents+1,automatic_epoch,vertex,pixel,draw.role==On12Graphics::ReactiveSources::Water||(draw.role==On12Graphics::ReactiveSources::ColourMotion&&!draw.blend),reactive_grade);
         if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
     }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
 }
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(count){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
+    if(count){DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(count&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
+    if(count&&vertices){DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(n){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
+    if(n){DrawHooks(d);}
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,const void*,UINT)>(83)(d,t,n,data,stride);
     return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexedUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT minimum,UINT vertices,UINT n,const void* indices,D3DFORMAT format,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
-    if(n&&vertices){ReactiveProbeObserve(d);AutomaticBeforeDraw(d);ReactiveBeforeDraw(d);}
+    if(n&&vertices){DrawHooks(d);}
     const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT,UINT,const void*,D3DFORMAT,const void*,UINT)>(84)(d,t,minimum,vertices,n,indices,format,data,stride);
     return hr;}
 using BlockCall=HRESULT(STDMETHODCALLTYPE*)(IDirect3DStateBlock9*);
@@ -1149,6 +1285,7 @@ HRESULT STDMETHODCALLTYPE SceneCapture(IDirect3DStateBlock9* block){
     const HRESULT hr=block_capture(block);HRESULT after=SceneAccess([&]{auto result=scene->AfterCapture();return FAILED(result)?result:NativeResume();});return FAILED(after)?after:hr;
 }
 HRESULT STDMETHODCALLTYPE SceneApply(IDirect3DStateBlock9* block){
+    InvalidateDrawState();
     const bool own=SceneBlockOwn(block);
     if(own){const auto before=SceneAccess([&]{return NativeSuspend();});if(FAILED(before))return before;}
     const HRESULT hr=block_apply(block);
@@ -1163,6 +1300,7 @@ HRESULT STDMETHODCALLTYPE SceneEndBlock(IDirect3DDevice9* d,IDirect3DStateBlock9
     if(SceneOwn(d)&&scene->Suspended()){HRESULT after=SceneAccess([&]{boundary->Refresh(d);auto result=scene->AfterCapture();return FAILED(result)?result:NativeResume();});if(FAILED(after))return after;}return original;
 }
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND window, const RGNDATA* region) {
+    InvalidateDrawState();
     RenderCall render_call; bool use_output = false;
     if (!internal && d == admitted && GetCurrentThreadId() == owner) {
         {
@@ -1238,6 +1376,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     return presented;
 }
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* parameters) {
+    InvalidateDrawState();
     RenderCall render_call;
     if (!internal && d == admitted) {
         Guard guard; Scope scope;

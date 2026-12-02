@@ -189,8 +189,71 @@ the graded mask and camera motion once the world is loaded.
 - `on12_motion_gpu.cpp` verifies graded coverage on the GPU (40 cases, with
   and without alpha test, conflicting application constant in `c223`).
 
-Open: TAA cost on Whitewater (≈24 FPS with TAA, map with many water and
-tree draws); wind-moving tree shadows still wobble (real motion).
+Open: wind-moving tree shadows still wobble (real motion).
+
+## TAA cost under 10 % (2026-12-02)
+
+Whitewater Falls (`TAA Whitewater`), 1080p native, FSR 4.1, frame limit off,
+same session per table. Starting point: camera motion (`camera:on`)
+37.4 ms vs 15.6 ms with TAA off (+140 %).
+
+Decomposition with diagnostic mode bits (camera:N, see the bit list in
+`CameraMotionCommand`):
+
+| Part | ms/frame |
+|---|---:|
+| Per-draw particle coverage (~386 re-rendered draws) | 13.5 |
+| Skinned per-draw motion (~540 draws, ~200 moving) | 5.3 |
+| Per-draw hook bookkeeping (D3D9 `Get*` per draw, ~6,000 draws) | ~1.1 visible (4.1 CPU) |
+| Colour-motion draws (blended tree billboards, ~79) | ~1.0 |
+| Water coverage (~215 draws) | ~0.4 |
+
+Changes (host `native/on12_spatial_hook.cpp`, all live-switchable bits):
+
+- **Particle difference mask** (16): the main colour target is copied at the
+  first particle draw and at the composite boundary; one full-screen pass
+  writes `saturate(max|after-before| * 4) * particle_scale` into the reactive
+  mask (MAX blend). Replaces all per-particle coverage draws.
+- **Skinned motion** (4): skinned draws use camera reprojection as well. A
+  softer variant (32) keeps per-draw motion only for skinned draws whose
+  world matrix and bone palette changed since the previous frame (about a
+  third repeat exactly), but still costs ~2 ms.
+- **State cache** (64): render target, viewport and shaders are re-queried
+  only after the hooked `Set*` calls, state-block `Apply`, `Reset` and
+  `Present`; unreferenced pointers on the per-draw path and one shared FPU
+  state save for the three draw hooks. 99.7 % cache hits; identical image.
+- **No colour-motion draws** (128) and **no water coverage** (256).
+
+Result, play default 471 (`tools/graphics_lab/s7_play.py --camera-mode`):
+
+| State | Frame time | Cost |
+|---|---:|---:|
+| TAA off | 15.58 ms | — |
+| camera:on (before) | 36.9 ms | +137 % |
+| **471** | 16.52 / 16.54 / 16.64 ms | **+6.1–6.8 %** |
+
+Castle save (`DXW Native 20261126 A`, same build): TAA off 11.35 ms,
+471 11.97 / 12.07 / 12.43 ms (+5.4–9.5 %). All frames applied temporally,
+no fallbacks, profiles and binaries unchanged.
+
+Static-camera image metrics in one session (4-frame bursts, share of pixels
+changing by more than 8/255): camera:on 6.8 / 7.2 %, mode 215 (471 with water
+coverage) 4.4 %; luminance identical. Without water coverage the shore band
+flickers less (14.7 % vs 23 %) and the water interior is calmer; Whitewater
+water covers only 0.8 % of that view. Not verified: ghosting behind walking
+settlers and tree billboards with a moving camera (they now carry camera
+motion only).
+
+Found on the way:
+
+- A targeted save/restore after the difference pass must restore stream 0:
+  `DrawPrimitiveUP` resets it, and the composite then drew nothing (a flat
+  brown frame that also looked "cheap"). Fixed; every cost figure above was
+  re-measured with image checks.
+- A deeper worker command ring (three allocators, two FSR frames in flight)
+  changed nothing; the worker round trip is 0.1 ms. Reverted.
+- `s7_measure` accepts `camera:<0..511>`.
+
 
 ## Tooling
 

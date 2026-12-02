@@ -15,6 +15,9 @@ struct SpatialSettings {
 static_assert(sizeof(SpatialSettings) == 16, "On12 spatial settings ABI");
 // Last source line that rejected a frame with E_INVALIDARG (diagnostic).
 inline volatile long on12_invalid_line=0;
+// Lab timing (QPC ticks): whole scene render, reconstruction submit round trip.
+inline volatile long long on12_render_ticks=0,on12_submit_ticks=0;
+struct On12Ticks{volatile long long& total;LARGE_INTEGER start;explicit On12Ticks(volatile long long& t):total(t){QueryPerformanceCounter(&start);}~On12Ticks(){LARGE_INTEGER end;QueryPerformanceCounter(&end);total+=end.QuadPart-start.QuadPart;}};
 inline HRESULT On12Invalid(long line){on12_invalid_line=line;return E_INVALIDARG;}
 struct FrameStats {
     std::uint64_t applied = 0, disabled = 0, busy = 0, unsupported = 0;

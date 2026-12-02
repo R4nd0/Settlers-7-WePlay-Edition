@@ -43,6 +43,7 @@ DEFAULT_GAME = dict(
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
 VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off', 'camera:on', 'camera:off', 'camera:skip', 'camera:prepare')
+# camera:<0..511> sets the host's camera-motion mode bits directly (see on12_spatial_hook.cpp).
 
 
 def log(event, **fields):
@@ -93,11 +94,20 @@ def grade_value(text):
 
 
 def parse_variant(text):
+    if text.startswith('exclude:'):
+        value = text.split(':', 1)[1]
+        if value != 'off' and (len(value) != 64 or any(c not in '0123456789abcdef' for c in value)):
+            raise argparse.ArgumentTypeError('Use exclude:off or exclude:<64 lowercase hex>.')
+        return text
     if text.startswith('grade:'):
         try:
             grade_value(text)
         except ValueError:
             raise argparse.ArgumentTypeError(f'Unknown grade variant {text!r}; use grade:off, grade:on or grade:w1..w254.')
+        return text
+    if text.startswith('camera:') and text[7:].isdigit():
+        if int(text[7:]) > 511:
+            raise argparse.ArgumentTypeError('camera:<n> must be 0..511.')
         return text
     if text not in VARIANTS:
         raise argparse.ArgumentTypeError(f'Unknown variant {text!r}; use one of {", ".join(VARIANTS)}.')
@@ -329,6 +339,17 @@ def set_variant(case, variant, sequences, args=None):
     enabled = value == 'on'
     if switch == 'taa':
         return taa_request(case, enabled, args)
+    if switch == 'exclude':
+        # exclude:<64 hex pixel key> or exclude:off (diagnostic: omit one shader from the mask)
+        state = live(case)
+        sequence = state['reactive_exclude_sequence'] + 1
+        key = bytes(32) if value == 'off' else bytes.fromhex(value)
+        target = case / 'on12-reactive-exclude.private.command'
+        temporary = target.with_suffix('.tmp')
+        temporary.write_bytes(struct.pack('<4I', 48, 1, sequence, 0 if value == 'off' else 1) + key)
+        os.replace(temporary, target)
+        wait_until(lambda: live(case).get('reactive_exclude_sequence') == sequence, 30, f'variant {variant}')
+        return
     if switch == 'camera':
         state = live(case)
         if 'camera_motion_sequence' not in state:
@@ -336,7 +357,7 @@ def set_variant(case, variant, sequences, args=None):
         sequence = state['camera_motion_sequence'] + 1
         target = case / 'on12-camera-motion.private.command'
         temporary = target.with_suffix('.tmp')
-        mode = {'on': 3, 'off': 0, 'skip': 1, 'prepare': 2}[value]
+        mode = {'on': 3, 'off': 0, 'skip': 1, 'prepare': 2}[value] if not value.isdigit() else int(value)
         temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, mode))
         os.replace(temporary, target)
         wait_until(lambda: live(case).get('camera_motion_sequence') == sequence and live(case).get('camera_motion_mode') == mode,
