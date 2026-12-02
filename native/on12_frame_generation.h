@@ -28,6 +28,8 @@ public:
     HRESULT Record(ID3D12GraphicsCommandList*,const GenerationInputs&);
     HRESULT Present();
     HRESULT Shutdown();
+    // Hand the presenter to the calling thread (one owner thread at a time).
+    void Adopt();
     const GenerationInfo& Info()const{return info_;}
 private:struct Impl;std::unique_ptr<Impl> impl_;GenerationInfo info_;
 };

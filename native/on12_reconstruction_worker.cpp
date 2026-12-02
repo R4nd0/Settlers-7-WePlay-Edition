@@ -6,10 +6,49 @@
 #include "on12_frame_generation_wire.h"
 #include <sstream>
 #include <limits>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
 using namespace On12Graphics::Reconstruction;namespace L=On12Graphics::Reconstruction::Link;namespace W=On12Graphics::Reconstruction::WorkerWire;
 namespace {
 struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
 namespace P=On12Graphics::Reconstruction::PresentWire;using Microsoft::WRL::ComPtr;
+// Presentation runs on its own thread: the frame-generation swap chain may
+// block in Present for display pacing (e.g. 2x frames on a 60 Hz display),
+// and that must never hold up reconstruction, which the game waits for.
+// While a present is still pending, further game frames are not shown via
+// frame generation (dropped) instead of queued.
+struct Presentation {
+    FramePresenter& presenter;ID3D12CommandQueue* queue;ID3D12Fence* ready;ID3D12Fence* done;
+    ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
+    std::mutex mutex;std::condition_variable wake,idle;GenerationInputs job;std::uint64_t ready_value=0,done_value=0;
+    bool pending=false,submitted=true,stop=false;HRESULT error=S_OK;std::uint64_t dropped=0,shown=0;std::thread thread;
+    Presentation(ID3D12Device* device,FramePresenter& p,ID3D12CommandQueue* q,ID3D12Fence* r,ID3D12Fence* d):presenter(p),queue(q),ready(r),done(d){
+        L::HR(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)),"present allocator");
+        L::HR(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),nullptr,IID_PPV_ARGS(&list)),"present list");L::HR(list->Close(),"present list close");
+        thread=std::thread([this]{Run();});}
+    void Run(){presenter.Adopt();ComPtr<ID3D12Fence> completion;std::uint64_t serial=0;HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        ComPtr<ID3D12Device> device;HRESULT hr=list->GetDevice(IID_PPV_ARGS(&device));if(SUCCEEDED(hr))hr=device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&completion));
+        for(;;){GenerationInputs in;std::uint64_t r=0,d=0;{std::unique_lock<std::mutex> lock(mutex);wake.wait(lock,[&]{return pending||stop;});if(stop&&!pending)break;in=job;r=ready_value;d=done_value;}
+            if(SUCCEEDED(hr)&&completion->GetCompletedValue()<serial){completion->SetEventOnCompletion(serial,event);WaitForSingleObject(event,5000);}
+            if(SUCCEEDED(hr))hr=allocator->Reset();if(SUCCEEDED(hr))hr=list->Reset(allocator.Get(),nullptr);
+            if(SUCCEEDED(hr))hr=queue->Wait(ready,r);if(SUCCEEDED(hr))hr=presenter.Record(list.Get(),in);
+            if(SUCCEEDED(hr))hr=list->Close();if(SUCCEEDED(hr)){ID3D12CommandList* lists[]{list.Get()};queue->ExecuteCommandLists(1,lists);hr=queue->Signal(completion.Get(),++serial);}
+            if(SUCCEEDED(hr))hr=queue->Signal(done,d);
+            {std::lock_guard<std::mutex> lock(mutex);submitted=true;if(FAILED(hr))error=hr;}idle.notify_all();
+            if(SUCCEEDED(hr))hr=presenter.Present();if(SUCCEEDED(hr))++shown;
+            {std::lock_guard<std::mutex> lock(mutex);pending=false;if(FAILED(hr))error=hr;}idle.notify_all();}
+        if(event)CloseHandle(event);}
+    // Called on the pipe thread for every game present.
+    void Post(const GenerationInputs& in,std::uint64_t r,std::uint64_t d){std::unique_lock<std::mutex> lock(mutex);L::HR(error,"frame generation presentation");
+        if(pending){
+            // The previous job must have signalled its fence before a newer value is signalled.
+            idle.wait(lock,[&]{return submitted;});L::HR(error,"frame generation presentation");
+            L::HR(queue->Wait(ready,r),"frame generation skip wait");L::HR(queue->Signal(done,d),"frame generation skip completion");++dropped;return;}
+        job=in;ready_value=r;done_value=d;pending=true;submitted=false;lock.unlock();wake.notify_one();}
+    void Stop(){{std::lock_guard<std::mutex> lock(mutex);stop=true;}wake.notify_one();if(thread.joinable())thread.join();presenter.Adopt();}
+    ~Presentation(){Stop();}
+};
 std::string Quote(const std::string& value){std::string out="\"";for(char c:value){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
 int Run(const W::Nonce& nonce){
     // The parent may publish while the source is inside a video-mode dialog.
@@ -26,7 +65,7 @@ int Run(const W::Nonce& nonce){
     W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().selected);
     // Optional frame generation: the producer binds a child window of the
     // game window plus a shared copy of each presented back buffer.
-    FramePresenter presenter;ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0;bool presenting=false;
+    FramePresenter presenter;ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0;bool presenting=false;std::unique_ptr<Presentation> presentation;
     BackendFrame last;bool have_last=false;
     for(;;){W::Header header;if(!L::ReadHeader(header)){disconnected=true;break;}if(W::Valid(header,W::Type::Stop,sizeof(header),nonce))break;
         if(W::Valid(header,W::Type::PresentBind,sizeof(P::Bind),nonce)){P::Bind pb;pb.header=header;L::Read(reinterpret_cast<unsigned char*>(&pb)+sizeof(header),sizeof(pb)-sizeof(header),10000,producer.value);
@@ -37,15 +76,15 @@ int Run(const W::Nonce& nonce){
             const auto hr=presenter.Initialize(device.Get(),queue.queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags,bind.backend==W::Fsr31);
             W::Status status;W::Stamp(status,W::Type::PresentBound,nonce);status.result=SUCCEEDED(hr)?0:static_cast<std::int32_t>(hr);
             strncpy_s(status.provider.data(),status.provider.size(),(presenter.Info().provider+" "+presenter.Info().swapchain).c_str(),_TRUNCATE);L::Send(status);
-            L::Need(SUCCEEDED(hr),"frame generation initialization");presenting=true;continue;}
+            L::Need(SUCCEEDED(hr),"frame generation initialization");presenting=true;
+            presentation=std::make_unique<Presentation>(device.Get(),presenter,queue.queue.Get(),present_ready.Get(),present_done.Get());continue;}
         if(W::Valid(header,W::Type::Present,sizeof(P::Present),nonce)){P::Present pp;pp.header=header;L::Read(reinterpret_cast<unsigned char*>(&pp)+sizeof(header),sizeof(pp)-sizeof(header),10000,producer.value);
             L::Need(presenting&&P::Valid(pp,nonce,presents),"frame generation present");presents=pp.sequence;
             GenerationInputs in;in.color=present_texture.Get();
             if(have_last&&pp.frame_sequence&&pp.frame_sequence==timeline.Sequence()){in.depth=shared.textures[W::Depth].Get();in.motion=shared.textures[W::Motion].Get();
                 in.jitter_x=last.jitter_x;in.jitter_y=last.jitter_y;in.frame_ms=last.frame_ms;in.near_plane=static_cast<float>(last.projection.near_plane);
                 in.far_plane=(bind.depth_flags&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(last.projection.far_plane);in.fov_y=last.fov_y;in.units_to_meters=last.view_units_to_meters;in.reset=last.reset||(pp.flags&P::Reset);}
-            queue.Begin();L::HR(queue.queue->Wait(present_ready.Get(),pp.ready_value),"frame generation wait colour");L::HR(presenter.Record(queue.list.Get(),in),"frame generation record");
-            queue.Execute();L::HR(queue.queue->Signal(present_done.Get(),pp.done_value),"frame generation completion");L::HR(presenter.Present(),"frame generation present");continue;}
+            presentation->Post(in,pp.ready_value,pp.done_value);continue;}
         L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");W::Frame packet;packet.header=header;
         L::Read(reinterpret_cast<unsigned char*>(&packet)+sizeof(header),sizeof(packet)-sizeof(header),10000,producer.value);L::Need(timeline.Accept(packet,nonce),"SDK frame continuity");
         BackendFrame frame;frame.color=shared.textures[W::Color].Get();frame.depth=shared.textures[W::Depth].Get();frame.motion=shared.textures[W::Motion].Get();frame.reactive=shared.textures[W::Reactive].Get();frame.output=shared.textures[W::Output].Get();
@@ -59,11 +98,12 @@ int Run(const W::Nonce& nonce){
         queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
         L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().selected);
     }
+    std::uint64_t dropped=0;if(presentation){presentation->Stop();dropped=presentation->dropped;presentation.reset();}
     queue.Drain();if(presenting)static_cast<void>(presenter.Shutdown());L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
     std::ostringstream result;result<<"{\"passed\":true,\"worker_x64\":true,\"sdk_executed\":true,\"game_started_by_worker\":false,\"frames\":"<<timeline.Sequence()<<",\"epochs\":"<<timeline.Epoch()<<",\"resets\":"<<resets
         <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)<<",\"color_encoding\":"<<bind.color_encoding
         <<",\"dlss_attempted\":"<<(backend.Info().dlss_attempted?"true":"false")<<",\"dlss_initialize_hr\":"<<static_cast<long>(backend.Info().dlss_result)<<",\"dlss_requirements_result\":"<<backend.Info().dlss_requirements<<",\"dlss_init_result\":"<<backend.Info().dlss_init
-        <<",\"frame_generation\":"<<(presenting?"true":"false")<<",\"presents\":"<<presenter.Info().presented<<",\"generation_enabled\":"<<presenter.Info().generated_enabled<<",\"fg_provider\":"<<Quote(presenter.Info().provider)<<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
+        <<",\"frame_generation\":"<<(presenting?"true":"false")<<",\"presents\":"<<presenter.Info().presented<<",\"present_dropped\":"<<dropped<<",\"generation_enabled\":"<<presenter.Info().generated_enabled<<",\"fg_provider\":"<<Quote(presenter.Info().provider)<<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
     L::Report(L"worker-result.private.json",result.str());return 0;
 }
 }

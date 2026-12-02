@@ -55,6 +55,19 @@ No FG failures or skipped copies; image and UI correct in both. Game frame
 time with Quality upscaling: TAA paused 15.43 ms, TAA 16.33-16.61 ms. The game
 is CPU-bound, so the lower render resolution hardly changes its frame rate.
 
+## Focused play on a 60 Hz display: presentation off the reconstruction path
+
+First player session (focused window, 60 Hz display): with 2x frame generation
+the game fell to 16.5 frames/s (median 49.5 ms, stalls up to 2.6 s) and the
+worker presented only 32.6 frames/s. The FG swap chain blocks in `Present`
+for display pacing (two displayed frames per game frame do not fit into
+60 Hz), and the worker presented inside its pipe loop, so reconstruction -
+which the game waits for every frame - waited for the display.
+Worker -04 presents on its own thread; while a present is still pending, the
+next game frame is not passed to frame generation (its texture/fence slot is
+released immediately, `present_dropped` in the worker report). Fence values
+stay monotonic: a drop waits until the pending job has signalled its fence.
+
 Not yet verified: generated-frame quality with a moving camera and around the
 UI (no HUD-less colour is passed yet), latency, a high-refresh display, a
 D3D9 Reset while frame generation is active, and Quality upscaling + FG.

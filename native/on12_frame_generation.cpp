@@ -94,6 +94,7 @@ HRESULT FramePresenter::Present(){
     if(!impl_||!impl_->recorded)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;s.recorded=false;
     const auto hr=s.swap->Present(0,DXGI_PRESENT_ALLOW_TEARING);if(SUCCEEDED(hr))++info_.presented;return hr;
 }
+void FramePresenter::Adopt(){if(impl_)impl_->owner=GetCurrentThreadId();}
 HRESULT FramePresenter::Shutdown(){
     if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     if(s.fg_context){ffxConfigureDescFrameGeneration cfg{};cfg.header.type=FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;cfg.swapChain=s.swap.Get();cfg.frameGenerationEnabled=false;cfg.frameID=++s.frame_id;
