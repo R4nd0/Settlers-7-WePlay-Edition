@@ -159,7 +159,7 @@ ComPtr<IDirect3DTexture9> particle_before_texture,particle_after_texture;ComPtr<
 std::uint64_t target_generation=1,view_generation=1,shader_generation=1;bool draw_cache_enabled=false;
 struct DrawState{std::uint64_t target_generation=0,view_generation=0,shader_generation=0;IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};HRESULT target_hr=E_FAIL;
     D3DVIEWPORT9 viewport{};HRESULT view_hr=E_FAIL;IDirect3DVertexShader9* vs=nullptr;IDirect3DPixelShader9* ps=nullptr;HRESULT shader_hr=E_FAIL;} draw_state;
-std::uint64_t draw_cache_hits=0,draw_cache_misses=0;
+std::uint64_t draw_cache_hits=0,draw_cache_misses=0;volatile long long particle_diff_ticks=0;
 void InvalidateDrawState()noexcept{++target_generation;++view_generation;++shader_generation;}
 bool CachedTarget(IDirect3DSurface9*& target,D3DSURFACE_DESC& desc)noexcept{auto* raw=context->NativeDevice();
     if(!draw_cache_enabled){ComPtr<IDirect3DSurface9> current;if(FAILED(raw->GetRenderTarget(0,&current))||!current||FAILED(current->GetDesc(&desc)))return false;target=current.Get();return true;}
@@ -188,7 +188,7 @@ bool reactive_enabled=false,reactive_initialized=false;
 std::uint64_t reactive_submitted=0,reactive_pixels=0,reactive_bad_pixels=0,reactive_ready_frame=0;
 HRESULT reactive_hr=S_FALSE;
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
-std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0;
+std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0,automatic_wind_draws=0;
 std::uint64_t automatic_motion_capture_frame=0;
 std::uint64_t automatic_world_upload=0;
 std::vector<std::uint64_t> motion_lifetimes;
@@ -287,7 +287,7 @@ void Live() noexcept {
         << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
-        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
+        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -301,7 +301,7 @@ void Live() noexcept {
         << ",\"diagnostic_pixels_observed\":" << (automatic_pixel_readbacks?"true":"false")
         << ",\"continuous_taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"automatic_submitted\":" << automatic_submitted << ",\"automatic_applied\":" << automatic_stats.applied << ",\"automatic_restored\":" << automatic_stats.restored
-        << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
+        << ",\"automatic_skinned_draws\":" << automatic_skinned_draws << ",\"automatic_wind_draws\":" << automatic_wind_draws << ",\"automatic_object_tags\":" << automatic_object_tags << ",\"automatic_finished_frames\":" << automatic_finished_frames
         << ",\"automatic_motion_capture_frame\":" << automatic_motion_capture_frame
         << ",\"taa_requested\":" << (temporal_requested?"true":"false") << ",\"taa_applied_frames\":" << (stats.temporal_applied>=temporal_start_applied?stats.temporal_applied-temporal_start_applied:0)
         << ",\"taa_reused_frames\":" << (stats.temporal_reused>=temporal_start_reused?stats.temporal_reused-temporal_start_reused:0) << ",\"taa_skipped_frames\":" << temporal_skipped
@@ -569,7 +569,7 @@ void AutomaticCommand()noexcept {
         if(!reactive_probe)reactive_probe=new On12Graphics::ReactiveProbe;
         if(!sustained&&!reactive_probe->Arm(command.sequence,command.frames)){automatic_hr=E_INVALIDARG;automatic_remaining=0;return;}
         automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=0;automatic_world_upload=0;automatic_stats={};automatic_history={};
-        automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
+        automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=automatic_wind_draws=0;
         automatic_motion_capture_frame=0;
         scene_sequence_capture=command.version==6;scene_captured_frames=0;scene_capture_hr=S_FALSE;
         automatic_delivery={};
@@ -610,13 +610,17 @@ void CameraMotionCommand()noexcept {
     MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-camera-motion.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
-        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>511||command.sequence<=camera_motion_sequence)return;
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>4095||command.sequence<=camera_motion_sequence)return;
     // Bit 0 (1): skip static per-draw motion; bit 1 (2): camera motion in the
     // prepare pass; bit 2 (4): skip skinned per-draw motion too; bit 3 (8):
     // skip reactive and colour-motion draws (diagnostic); bit 4 (16): particle
     // difference mask; bit 5 (32): skip skinned draws with a repeated pose;
     // bit 6 (64): per-draw state cache; bit 7 (128): skip colour-motion draws;
-    // bit 8 (256): no water coverage. Play default: 471 (1|2|4|16|64|128|256).
+    // bit 8 (256): no water coverage; bit 9 (512): keep per-draw motion for
+    // wind-animated SpeedTree draws (their leaves move with a static camera);
+    // bit 10 (1024): limit that to leaf-card programs; bit 11 (2048): reproject
+    // far-plane (sky) pixels as directions instead of marking them current-only.
+    // Play default: 471 (1|2|4|16|64|128|256).
     camera_motion_sequence=command.sequence;camera_motion_mode=command.enabled;draw_cache_enabled=(command.enabled&64)!=0;InvalidateDrawState();camera_motion_enabled=command.enabled==3;
 }
 void ReactiveExcludeCommand()noexcept {
@@ -646,7 +650,7 @@ HRESULT ParticleTargets(){
     return hr;
 }
 void ParticleDiff()noexcept{
-    if(particle_snapshot_frame!=presents+1||!reactive_colour||!reactive_surface)return;
+    if(particle_snapshot_frame!=presents+1||!reactive_colour||!reactive_surface)return;On12Graphics::On12Ticks particle_timer(particle_diff_ticks);
     try{auto* raw=context->NativeDevice();
         particle_diff_hr=raw->StretchRect(reactive_colour,nullptr,particle_after_surface.Get(),nullptr,D3DTEXF_NONE);if(FAILED(particle_diff_hr))return;
         // Save exactly the state this pass changes (a D3DSBT_ALL state block
@@ -1084,7 +1088,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(use_reconstruction){reconstructed.normalized_depth=temporal.normalized_depth;reconstructed.reactive=temporal.reactive;reconstructed.geometry_motion=temporal.geometry_motion;
             reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);
             reconstructed.fallback_antialiasing=native_aa_last_frame==presents+1?0.f:quality.antialiasing;
-            reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.motion_camera=temporal.camera;}
+            reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.sky_motion=(camera_motion_mode&2048)!=0;reconstructed.motion_camera=temporal.camera;}
         reconstruction_fallback_antialiasing=reconstructed.fallback_antialiasing;
         // Projection provenance is independent of motion/reactive eligibility.
         // A spatial fallback must remove the same shift even when those inputs
@@ -1155,10 +1159,12 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(!projection_jitter){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Object classification needs the application's CTAB metadata; the
         // physical runtime shader may retain only executable instructions.
-        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&CachedShaders(d,shader,unused_pixel)&&motion_pose->Skinning(shader.Get())){++automatic_skinned_draws;skinned=true;}
+        bool wind=false;
+        if(motion_pose&&motion_pose->Enabled()&&doodad_lifetimes&&CachedShaders(d,shader,unused_pixel)){const auto kind=motion_pose->Classify(shader.Get());
+            if(kind&1){++automatic_skinned_draws;skinned=true;}else if((kind&2)&&(camera_motion_mode&512)&&(!(camera_motion_mode&1024)||(kind&4))){++automatic_wind_draws;wind=true;}}
         // Static draws in camera-motion mode need only the camera (c12-c15) and
         // depth scale (c17); skip copying the full constant pose for them.
-        const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||camera_motion_opened_frame!=presents+1;
+        const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||wind||camera_motion_opened_frame!=presents+1;
         if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
             :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
@@ -1685,7 +1691,7 @@ extern "C" bool On12SpatialFixtureClose() {
     delete automatic_motion;automatic_motion=nullptr;automatic_sequence=automatic_remaining=0;automatic_queued=false;automatic_hr=E_NOINTERFACE;automatic_stats={};automatic_history={};
     delete reactive_probe;reactive_probe=nullptr;
     automatic_submitted=automatic_confidence_pixels=automatic_moving_pixels=automatic_bad_pixels=automatic_world_upload=0;
-    automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=0;
+    automatic_skinned_draws=automatic_object_tags=automatic_finished_frames=automatic_wind_draws=0;
     automatic_delivery={};
     automatic_submission_hr=S_OK;
     retired_valid = false; retired_stats = {}; stop_pending = false;

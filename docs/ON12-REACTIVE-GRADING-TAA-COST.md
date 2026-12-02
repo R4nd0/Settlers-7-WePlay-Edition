@@ -252,13 +252,53 @@ Found on the way:
   re-measured with image checks.
 - A deeper worker command ring (three allocators, two FSR frames in flight)
   changed nothing; the worker round trip is 0.1 ms. Reverted.
-- `s7_measure` accepts `camera:<0..511>`.
+- `s7_measure` accepts `camera:<0..4095>`.
 
+
+## Sky silhouettes and wind-animated leaves (2026-12-02, evening)
+
+Player report: flickering mountain ridges and leaves. Both were measured in the
+player's Whitewater Falls autosave with the camera tilted to the horizon via
+the Lua bridge (`focalizer.setLookAt`, `focalizer.beta`).
+
+**Sky (mode bit 2048).** Far-plane pixels have no valid depth, so the
+reconstruction prepare pass marked them `reactive = current_only = 1`. FSR then
+showed the raw jittered frame there, and the composite took the current frame
+in a 4x4 neighbourhood of every such pixel: each silhouette against the sky
+jumped with the jitter. Far-plane pixels are now reprojected as directions at
+infinity (camera rotation only, `PreviousClipFromXyw * (ndc, 1, 0)`) and keep
+their history. Static camera, ±3 px band around the sky: 48–53 % of pixels
+changing by more than 8/255 → **0.7–0.8 %**; continuous pan through the bridge:
+no trails at the ridges; cost not measurable.
+
+**Leaves (bits 512, 1024).** SpeedTree leaf cards sway up to 4 px per frame
+with a static camera; block matching against per-draw motion vectors confirms
+that motion. Camera reprojection alone treats them as static, so FSR smears the
+crowns. Bit 512 keeps per-draw motion for vertex programs with
+`g_WindMatrixArray` (c120), bit 1024 limits that to leaf cards
+(`g_LeafAngleArray`, c97): about 18 draws per frame. Crowns are visibly
+sharper and stable; per-draw motion for all wind programs (also branches)
+costs about twice as much.
+
+Cost, sky view, interleaved with the new reversible baseline `taa:pause`
+(inputs stopped, SDK session kept), 10 s PresentMon captures:
+
+| Mode | Frame time | vs. pause (12.05–12.25 ms) |
+|---|---:|---:|
+| 2519 = 471 + sky | 12.89 / 12.92 ms | +6.2 % |
+| 4055 = 2519 + leaf cards | 13.14 / 13.29 / 13.56 ms | +8.5–13 % (mean ~10 %) |
+
+Play default is now 2519; leaf motion stays opt-in until it fits the 10 %
+budget. Live timers per frame (`scene_unwrap_ticks` 0.16 ms,
+`scene_return_ticks` 0.2–0.4 ms, `particle_diff_ticks` 0.007 ms,
+`automatic_motion_ticks` 0.15 ms with leaf motion). The live `presents` counter
+advances in steps of 60, so FPS from live snapshots is too coarse for cost
+comparisons; use PresentMon captures.
 
 ## Tooling
 
-- `s7_measure --variant taa:on|taa:off` (off is final within a session: the
-  SDK worker exits), `--variant grade:off|grade:on|grade:wN`; a variant may
+- `s7_measure --variant taa:on|taa:off|taa:pause` (off is final within a session: the
+  SDK worker exits; pause only stops the inputs and is reversible), `--variant grade:off|grade:on|grade:wN`; a variant may
   repeat within a round.
 - Runtime pin `MAILBOX_GRADED_ON12` in `tools/graphics_lab/on12_spatial.py` and
   in the host's runtime allowlist.

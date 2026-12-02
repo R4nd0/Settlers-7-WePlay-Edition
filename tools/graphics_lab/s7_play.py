@@ -20,8 +20,8 @@ import time
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
 DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261202-claude-05',
-                    host_build='work/on12-camera-host-build-20261202-claude-17',
-                    worker_build='work/on12-camera-worker-build-20261201-claude-02')
+                    host_build='work/on12-camera-host-build-20261202-claude-22',
+                    worker_build='work/on12-camera-worker-build-20261202-claude-05')
 
 
 def command(case, name, sequence_key, value):
@@ -44,7 +44,7 @@ def main():
     p.add_argument('--per-draw-motion', action='store_true', help='keep the old per-draw motion vectors')
     # 471: camera reprojection for all geometry, particle difference mask, state
     # cache, no colour-motion or water coverage draws (TAA cost under 10 %).
-    p.add_argument('--camera-mode', type=int, default=471, help='host camera-motion mode bits 0..511')
+    p.add_argument('--camera-mode', type=int, default=2519, help='host camera-motion mode bits 0..4095 (2519 = 471 + sky reprojection; 4055 adds leaf-card motion)')
     for key, value in DEFAULT_PLAY.items():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
     # The lab launcher caps one isolated session at 30 minutes.

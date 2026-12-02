@@ -41,7 +41,17 @@ Prepared PreparePS(Vertex v){int2 pixel=int2(v.position.xy);Prepared result;resu
     if(camera&&coordinates&&abs(motion.z-camera_previous)>0.05*camera_previous)coordinates=false;
     if(coordinates)result.motion=motion.xy;
     else if(camera)result.motion=camera_motion;
-    if((coordinates&&motion.w==1)||(!coordinates&&camera)){if(isfinite(reactive)&&reactive>=0&&reactive<=1)result.reactive=result.current_only=reactive;}
+    // Sky and other far-plane pixels have no surface distance. Reproject them
+    // as directions at infinity (camera rotation only) instead of marking them
+    // current-only: otherwise every silhouette against the sky shows the raw
+    // jittered frame and flickers along the ridge line.
+    bool sky=false;
+    if((CameraEnabled&2)&&!valid_depth&&isfinite(normalized)&&(normalized<=0||normalized>=1)){float2 current=float2(pixel)-CameraJitter;
+        float2 ndc=(current+RasterOrigin)/float2(SourceWidth,SourceHeight)*float2(2,-2)+float2(-1,1);
+        float4 clip=mul(PreviousClipFromXyw,float4(ndc,1,0));
+        if(all(isfinite(clip))&&clip.w>0){float2 previous=(clip.xy/clip.w*float2(0.5,-0.5)+0.5)*float2(SourceWidth,SourceHeight)-RasterOrigin;
+            float2 direction_motion=previous-current;if(all(isfinite(direction_motion))&&all(abs(direction_motion)<=float2(SourceWidth,SourceHeight))){result.motion=direction_motion;sky=true;}}}
+    if((coordinates&&motion.w==1)||(!coordinates&&camera)||sky){if(isfinite(reactive)&&reactive>=0&&reactive<=1)result.reactive=result.current_only=reactive;}
     return result;
 }
 #else

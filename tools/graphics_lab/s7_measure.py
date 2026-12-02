@@ -42,8 +42,8 @@ DEFAULT_GAME = dict(
     worker_build='work/on12-source-grid-worker-build-20261130-03',
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
-VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off', 'camera:on', 'camera:off', 'camera:skip', 'camera:prepare')
-# camera:<0..511> sets the host's camera-motion mode bits directly (see on12_spatial_hook.cpp).
+VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off', 'taa:pause', 'camera:on', 'camera:off', 'camera:skip', 'camera:prepare')
+# camera:<0..4095> sets the host's camera-motion mode bits directly (see on12_spatial_hook.cpp).
 
 
 def log(event, **fields):
@@ -106,8 +106,8 @@ def parse_variant(text):
             raise argparse.ArgumentTypeError(f'Unknown grade variant {text!r}; use grade:off, grade:on or grade:w1..w254.')
         return text
     if text.startswith('camera:') and text[7:].isdigit():
-        if int(text[7:]) > 511:
-            raise argparse.ArgumentTypeError('camera:<n> must be 0..511.')
+        if int(text[7:]) > 4095:
+            raise argparse.ArgumentTypeError('camera:<n> must be 0..4095.')
         return text
     if text not in VARIANTS:
         raise argparse.ArgumentTypeError(f'Unknown variant {text!r}; use one of {", ".join(VARIANTS)}.')
@@ -193,13 +193,13 @@ def _find(value, key):
     return None
 
 
-def capture(case, name, seconds=15, taa=True):
+def capture(case, name, seconds=15, taa=True, paused=False):
     parent = json.loads((case / 'on12-reconstruction-parent.private.json').read_text())
     api = pacing.telemetry.Windows()
     owned = json.loads((case / 'owned.private.json').read_text())
     source = pacing.Reader(api, Path(owned['path']), parent['source'])
     # With TAA off the SDK worker has exited; only the game is observed.
-    worker = pacing.Reader(api, case / 'reconstruction-worker/on12_reconstruction_worker.exe', parent['worker']) if taa else None
+    worker = pacing.Reader(api, case / 'reconstruction-worker/on12_reconstruction_worker.exe', parent['worker']) if taa or paused else None
     collector = pacing.telemetry.validate_presentmon(ROOT / 'work/perf-tools-20261126/PresentMon-2.6.0-x64.exe')
     output = case / name
     output.mkdir()
@@ -215,7 +215,8 @@ def capture(case, name, seconds=15, taa=True):
             raise RuntimeError('Four-core budget not active on both owned processes.')
         if state['failure'] or state['automatic_failures'] or state['reconstruction_failed']:
             raise RuntimeError('The active reconstruction state changed.')
-        if bool(state['reconstruction_ready']) != taa or bool(state.get('automatic_continuous')) != taa:
+        # taa:pause keeps the SDK session ready while its inputs are stopped.
+        if bool(state['reconstruction_ready']) != (taa or paused) or bool(state.get('automatic_continuous')) != taa:
             raise RuntimeError('TAA state differs from the requested variant.')
         foreground = pacing.W.DWORD()
         api.u.GetWindowThreadProcessId(api.u.GetForegroundWindow(), pacing.C.byref(foreground))
@@ -301,6 +302,18 @@ def static_request(case, sequence, enabled):
     os.replace(temporary, target)
 
 
+def taa_pause(case):
+    """Reversible TAA-off baseline: stop motion vectors, jitter and the reactive
+    mask but keep the SDK reconstruction session; without jitter the host uses
+    its spatial anti-aliasing fallback. taa:on re-arms the inputs."""
+    state = live(case)
+    sequence = max(state.get('automatic_sequence', 0), state.get('motion_pose_sequence', 0),
+                   state.get('scene_capture_sequence', 0)) + 1
+    on12_auto_motion.stop(case, sequence)
+    wait_until(lambda: live(case).get('automatic_sequence', 0) >= sequence
+               and live(case).get('automatic_continuous') is False, 60, 'TAA inputs paused')
+
+
 def taa_request(case, enabled, args):
     """Stop or re-arm continuous TAA (motion vectors, jitter, reactive mask, SDK
     reconstruction). Off leaves the host's spatial anti-aliasing fallback."""
@@ -338,6 +351,8 @@ def set_variant(case, variant, sequences, args=None):
     switch, value = variant.split(':')
     enabled = value == 'on'
     if switch == 'taa':
+        if value == 'pause':
+            return taa_pause(case)
         return taa_request(case, enabled, args)
     if switch == 'exclude':
         # exclude:<64 hex pixel key> or exclude:off (diagnostic: omit one shader from the mask)
@@ -478,7 +493,7 @@ def run(args):
                 name = f'measure-{variant.replace(":", "-")}-{round_index + 1:02d}'
                 if variants.count(variant) > 1:
                     name += f'-{position + 1}'
-                result = capture(case, name, args.capture_seconds, taa=taa_active)
+                result = capture(case, name, args.capture_seconds, taa=taa_active, paused=variant == 'taa:pause')
                 result['variant'] = variant
                 if args.bursts and taa_active:
                     result['burst_sequence'] = capture_burst(case)

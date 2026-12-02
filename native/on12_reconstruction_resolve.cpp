@@ -10,7 +10,7 @@ struct Parameters {ResolveExtent extent;float a=0,b=0,scale=0,clear=0,jitter_x=0
 struct PrepareParameters {Parameters base;CameraMotionParameters camera;};static_assert(sizeof(PrepareParameters)==144,"Prepare constants ABI");
 constexpr UINT PrepareConstants=sizeof(PrepareParameters)/4;
 bool ValidCameraMotion(const CameraMotionParameters& c){
-    if(c.enabled>1||c.reserved[0]||c.reserved[1]||c.reserved[2])return false;
+    if(c.enabled>3||c.enabled==2||c.reserved[0]||c.reserved[1]||c.reserved[2])return false;
     for(const float v:c.previous_clip_from_xyw)if(!std::isfinite(v))return false;
     return std::isfinite(c.jitter_x)&&std::isfinite(c.jitter_y)&&std::fabs(c.jitter_x)<=.5f&&std::fabs(c.jitter_y)<=.5f
         &&(c.raster_origin_x==0||c.raster_origin_x==.5f)&&c.raster_origin_y==c.raster_origin_x;

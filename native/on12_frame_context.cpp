@@ -71,7 +71,7 @@ struct FrameContext::Impl {
     FrameStats stats;
     bool Safe() const { for (const auto& f : frames) {if (f.source_out || f.target_out) return false;for(const auto& e:f.extra)if(e.out)return false;} return true; }
     HRESULT Return(Frame& f) {
-        HRESULT first = S_OK;
+        On12Ticks return_timer(on12_return_ticks);HRESULT first = S_OK;
         UINT count = f.submitted && f.signaled ? 1u : 0u;
         ID3D12Fence* signal = fence.Get();
         if (f.submitted && !f.signaled && SUCCEEDED(device->GetDeviceRemovedReason())) return E_UNEXPECTED;
@@ -227,7 +227,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     for(UINT i=0;i<4;++i){f.extra[i].resource.Reset();f.extra[i].surface=extra[i];f.extra[i].out=false;}
     hr = f.allocator->Reset(); if (FAILED(hr)) return hr;
     hr = f.list->Reset(f.allocator.Get(), nullptr); if (FAILED(hr)) return hr;
-    hr = p.bridge->UnwrapUnderlyingResource(source, p.queue.Get(), IID_PPV_ARGS(&f.source12));
+    {On12Ticks unwrap_timer(on12_unwrap_ticks);hr = p.bridge->UnwrapUnderlyingResource(source, p.queue.Get(), IID_PPV_ARGS(&f.source12));}
     if (FAILED(hr)) { f.list->Close(); on12_invalid_line=-__LINE__; return hr; }
     f.source_out = true; ++p.stats.checkouts;
     TemporalPipeline* processor=nullptr;std::uint64_t reused_before=0;
@@ -237,13 +237,13 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     };
     if (same) f.target12 = f.source12;
     else {
-        hr = p.bridge->UnwrapUnderlyingResource(target, p.queue.Get(), IID_PPV_ARGS(&f.target12)); if (FAILED(hr)) return (on12_invalid_line=-__LINE__,finish_error(hr));
+        {On12Ticks unwrap_timer(on12_unwrap_ticks);hr = p.bridge->UnwrapUnderlyingResource(target, p.queue.Get(), IID_PPV_ARGS(&f.target12));} if (FAILED(hr)) return (on12_invalid_line=-__LINE__,finish_error(hr));
         f.target_out = true; ++p.stats.checkouts;
         if (f.target12.Get() == f.source12.Get()) return (on12_invalid_line=-__LINE__,finish_error(E_INVALIDARG));
     }
     if(temporal||reconstruction)for(auto& e:f.extra){
         if(!e.surface)continue;
-        hr=p.bridge->UnwrapUnderlyingResource(e.surface.Get(),p.queue.Get(),IID_PPV_ARGS(&e.resource));if(FAILED(hr))return (on12_invalid_line=-__LINE__,finish_error(hr));
+        {On12Ticks unwrap_timer(on12_unwrap_ticks);hr=p.bridge->UnwrapUnderlyingResource(e.surface.Get(),p.queue.Get(),IID_PPV_ARGS(&e.resource));}if(FAILED(hr))return (on12_invalid_line=-__LINE__,finish_error(hr));
         e.out=true;++p.stats.checkouts;
         if(e.resource.Get()==f.source12.Get()||e.resource.Get()==f.target12.Get())return (on12_invalid_line=-__LINE__,finish_error(E_INVALIDARG));
         for(const auto& previous:f.extra){if(&previous==&e)break;if(previous.resource.Get()==e.resource.Get())return (on12_invalid_line=-__LINE__,finish_error(E_INVALIDARG));}
@@ -302,7 +302,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         for(auto& e:f.extra)if(e.resource)Transition(f.list.Get(),e.resource.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         Reconstruction::CameraMotionParameters camera_motion;
         if(reconstruction->camera_motion){const auto& c=reconstruction->motion_camera;camera_motion.previous_clip_from_xyw=c.previous_clip_from_xyw;
-            camera_motion.jitter_x=c.jitter_x;camera_motion.jitter_y=c.jitter_y;camera_motion.raster_origin_x=c.raster_origin_x;camera_motion.raster_origin_y=c.raster_origin_y;camera_motion.enabled=1;}
+            camera_motion.jitter_x=c.jitter_x;camera_motion.jitter_y=c.jitter_y;camera_motion.raster_origin_x=c.raster_origin_x;camera_motion.raster_origin_y=c.raster_origin_y;camera_motion.enabled=reconstruction->sky_motion?3u:1u;}
         hr=p.reconstruction->Prepare(f.list.Get(),p.next,f.input.Get(),f.extra[0].resource.Get(),f.extra[3].resource.Get(),f.extra[2].resource.Get(),reconstruction_depth.parameters,reconstruction->camera_motion?&camera_motion:nullptr);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         for(auto& e:f.extra)if(e.resource)Transition(f.list.Get(),e.resource.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
         Transition(f.list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.list.Get(),f.source12.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);

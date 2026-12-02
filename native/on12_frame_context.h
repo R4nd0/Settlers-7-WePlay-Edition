@@ -16,7 +16,7 @@ static_assert(sizeof(SpatialSettings) == 16, "On12 spatial settings ABI");
 // Last source line that rejected a frame with E_INVALIDARG (diagnostic).
 inline volatile long on12_invalid_line=0;
 // Lab timing (QPC ticks): whole scene render, reconstruction submit round trip.
-inline volatile long long on12_render_ticks=0,on12_submit_ticks=0;
+inline volatile long long on12_render_ticks=0,on12_submit_ticks=0,on12_unwrap_ticks=0,on12_return_ticks=0,on12_prepare_ticks=0;
 struct On12Ticks{volatile long long& total;LARGE_INTEGER start;explicit On12Ticks(volatile long long& t):total(t){QueryPerformanceCounter(&start);}~On12Ticks(){LARGE_INTEGER end;QueryPerformanceCounter(&end);total+=end.QuadPart-start.QuadPart;}};
 inline HRESULT On12Invalid(long line){on12_invalid_line=line;return E_INVALIDARG;}
 struct FrameStats {
@@ -38,7 +38,7 @@ struct ReconstructionSceneSettings {
     std::uint64_t geometry_motion_frame=0;Temporal::Frame frame;Temporal::CameraMatrix camera{};
     float depth_scale=0,frame_ms=0,pre_exposure=1,fallback_antialiasing=0;
     // Camera-only motion for pixels without per-draw motion (static scene).
-    bool camera_motion=false;Temporal::CameraParameters motion_camera{};
+    bool camera_motion=false,sky_motion=false;Temporal::CameraParameters motion_camera{};
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.
