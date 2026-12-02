@@ -20,6 +20,14 @@ AMD_FILES = {
     'Kits/FidelityFX/docs/license.md': ('aef7adddbcf121c1f7f1248fe97de0f7f7a3d719', 65770),
 }
 MANIFEST = 'reconstruction-amd-sdk.private.json'
+# Frame generation (FSR FG 4.0 ML / FG 3.1.7 swapchain) from the same pinned SDK commit.
+AMD_FG_FILES = {
+    'Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll': ('445674331676665f18b5acd1b3c8621629cb0e75', 29679376),
+    'Kits/FidelityFX/framegeneration/include/ffx_framegeneration.h': ('823a3b4720f10e03c1fcf6db2a85d7c60d846eac', 26606),
+    'Kits/FidelityFX/framegeneration/include/ffx_framegeneration_api_types.h': ('e7e514ddb6666753de3b14f720d8e6774339b0b9', 4976),
+    'Kits/FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h': ('908b300183983b78f839598c274e2cfc0fdd8651', 10575),
+}
+FG_MANIFEST = 'reconstruction-amd-fg-sdk.private.json'
 DLSS_REPOSITORY = 'NVIDIA/DLSS'
 DLSS_COMMIT = '9981c6350dc58c0ce21f024fd65e31e851c31689'
 DLSS_FILES = {
@@ -94,6 +102,43 @@ def verify_amd(directory):
         actual_blob, sha = fingerprints(directory / name, size)
         if actual_blob != blob or value['files'][name] != dict(git_blob=blob, bytes=size, sha256=sha):
             raise ValueError('Pinned AMD SDK source or runtime changed.')
+        if name.endswith('.dll') and pe_machine(directory / name) != 0x8664: raise ValueError('SDK runtime architecture changed.')
+    return directory, value
+
+
+def fetch_amd_fg(output):
+    output = recover.lab(output)
+    if output.exists() or not output.parent.is_dir(): raise ValueError('Use a fresh SDK dependency directory below work/.')
+    output.mkdir(); files = {}
+    for name, (blob, size) in AMD_FG_FILES.items():
+        path = output / name; path.parent.mkdir(parents=True, exist_ok=True)
+        url = f'https://raw.githubusercontent.com/{AMD_REPOSITORY}/{AMD_COMMIT}/{name}'
+        request = urllib.request.Request(url, headers={'User-Agent': 'WePlay-Community-SDK-build'})
+        with urllib.request.urlopen(request, timeout=60) as response, path.open('xb') as stream:
+            count = 0
+            for block in iter(lambda: response.read(1024 * 1024), b''):
+                count += len(block)
+                if count > size: raise ValueError('SDK download exceeds its pinned size.')
+                stream.write(block)
+        actual_blob, sha = fingerprints(path, size)
+        if actual_blob != blob: raise ValueError('SDK download differs from the official Git object.')
+        if name.endswith('.dll') and pe_machine(path) != 0x8664: raise ValueError('Use the official x64 SDK runtime.')
+        files[name] = dict(git_blob=blob, bytes=size, sha256=sha)
+    manifest = dict(format='s7-reconstruction-amd-fg-sdk-v1', repository=AMD_REPOSITORY, commit=AMD_COMMIT, sdk_version='2.4.0', files=files)
+    recover._write_new(output / FG_MANIFEST, json.dumps(manifest, indent=2).encode()); return output
+
+
+def verify_amd_fg(directory):
+    directory = recover.lab(directory); value = json.loads(recover._read(directory / FG_MANIFEST, 16384)[0])
+    if (not isinstance(value, dict) or set(value) != {'format', 'repository', 'commit', 'sdk_version', 'files'}
+            or value['format'] != 's7-reconstruction-amd-fg-sdk-v1' or value['repository'] != AMD_REPOSITORY
+            or value['commit'] != AMD_COMMIT or value['sdk_version'] != '2.4.0'
+            or not isinstance(value['files'], dict) or set(value['files']) != set(AMD_FG_FILES)):
+        raise ValueError('Unknown AMD frame generation SDK dependency.')
+    for name, (blob, size) in AMD_FG_FILES.items():
+        actual_blob, sha = fingerprints(directory / name, size)
+        if actual_blob != blob or value['files'][name] != dict(git_blob=blob, bytes=size, sha256=sha):
+            raise ValueError('Pinned AMD frame generation source or runtime changed.')
         if name.endswith('.dll') and pe_machine(directory / name) != 0x8664: raise ValueError('SDK runtime architecture changed.')
     return directory, value
 

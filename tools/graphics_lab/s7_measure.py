@@ -440,14 +440,25 @@ def build_parser():
     p.add_argument('--keep-inactive-sleep', action='store_true', help='do not remove the unfocused Sleep(50)')
     for key, value in DEFAULT_GAME.items():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
+    p.add_argument('--upscale', choices=tuple(UPSCALE), default='native', help='render scale for SDK upscaling (quality = 1.5x)')
     p.add_argument('--game-seconds', type=int, default=1200, help='launcher budget for the whole run')
     return p
+
+
+# Render-scale factors of the AMD presets that give an exact 1080p render size.
+UPSCALE = {'native': 1, 'quality': 1.5, 'performance': 2}
 
 
 def launch_command(args):
     command = [sys.executable, '-m', 'tools.graphics_lab.on12_game', '--output', str(args.output)]
     for key in DEFAULT_GAME:
         command += ['--' + key.replace('_', '-'), str(getattr(args, key))]
+    scale = UPSCALE[getattr(args, 'upscale', 'native')]
+    if scale != 1:
+        width, height = round(args.width / scale), round(args.height / scale)
+        if width * scale != args.width or height * scale != args.height:
+            raise ValueError('The upscale factor needs an exact render size.')
+        command += ['--render-width', str(width), '--render-height', str(height)]
     return command + ['--seconds', str(args.game_seconds)]
 
 

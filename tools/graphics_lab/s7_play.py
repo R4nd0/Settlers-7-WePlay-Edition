@@ -47,6 +47,8 @@ def main():
     p.add_argument('--camera-mode', type=int, default=2519, help='host camera-motion mode bits 0..4095 (2519 = 471 + sky reprojection; 4055 adds leaf-card motion)')
     for key, value in DEFAULT_PLAY.items():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
+    p.add_argument('--upscale', choices=('native', 'quality', 'performance'), default='native',
+                   help='FSR render scale: quality renders at 1280x720 for 1080p output')
     # The lab launcher caps one isolated session at 30 minutes.
     p.add_argument('--game-seconds', type=int, default=1800)
     args = p.parse_args()
