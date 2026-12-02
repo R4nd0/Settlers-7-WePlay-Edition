@@ -4,7 +4,7 @@
 #include <atomic>
 namespace On12WaterCompat {
 std::atomic<std::uint32_t> status{0},pairs{0},zeros{0},conversions{0},cameraLow{0},cameraHigh{0},cameraChanges{0},sequence{0};
-std::atomic<std::uint32_t> gateSteps{0};
+std::atomic<std::uint32_t> gateSteps{0},zeroPrograms{0},plainPrograms{0};
 std::atomic_flag cameraLock=ATOMIC_FLAG_INIT;
 std::uint64_t lastCamera=0;
 bool Eligible(){
@@ -26,13 +26,33 @@ bool Vertex(const void* data,std::size_t bytes){
         ||Matches(data,bytes,2044,"f4f7f42cc6d18d57c58d1d86dfecedf93a9e4204c7b90b11f7030127f1ffc391");
     if(value)status.fetch_or(4,std::memory_order_relaxed);return value;
 }
-// Every vertex program of the admitted game gets D3D9's zero-product rule
-// (0 * inf = 0). Native D3D9 drivers render S7's zero-scattering water with
-// it; the pinned River pair was only one of several water programs that
-// produce NaN under D3D9On12's POW conversion (black lakes and rivers).
+// Vertex programs that contain POW get D3D9's zero-product rule (0 * inf = 0).
+// Native D3D9 drivers render S7's zero-scattering water with it; the pinned
+// River pair was only one of several water programs whose pow(0,negative)*0
+// becomes NaN under D3D9On12's POW conversion (black lakes and rivers).
+// Applying the rule to every vertex program cost noticeable FPS, so programs
+// without POW keep the plain translation. Unparsable token streams (vs_1_x
+// without instruction lengths, truncated code) conservatively get the rule.
 // This is separate from the water identity above, which also excludes draws
 // from motion vectors.
-bool ZeroProducts(){return Eligible();}
+bool ContainsPow(const void* data,std::size_t bytes){
+    const auto* token=static_cast<const std::uint32_t*>(data);const std::size_t count=bytes/4;
+    if(!token||count<2)return true;
+    const std::uint32_t version=token[0];if((version>>16)!=0xfffeu||((version>>8)&0xffu)<2)return true;
+    for(std::size_t i=1;i<count;){
+        const std::uint32_t value=token[i];const std::uint32_t opcode=value&0xffffu;
+        if(value==0x0000ffffu)return false;
+        if(opcode==0xfffeu){i+=1+((value>>16)&0x7fffu);continue;}
+        if(opcode==0x20u)return true;
+        i+=1+((value>>24)&0x0fu);
+    }
+    return true;
+}
+bool ZeroProducts(const void* data,std::size_t bytes){
+    if(!Eligible())return false;const bool value=ContainsPow(data,bytes);
+    if(value)zeroPrograms.fetch_add(1,std::memory_order_relaxed);else plainPrograms.fetch_add(1,std::memory_order_relaxed);
+    return value;
+}
 bool Pixel(const void* data,std::size_t bytes){
     const bool value=Matches(data,bytes,3740,"dd65ba0b9d79c7c4d9ad9904404388230556b194eedb8cbdfbd4fa99f44eee5b")
         ||Matches(data,bytes,3068,"b3a2fd86f7a05faa87acfb21687e9e45db664371d5b94e4d6e8230b02079f06b");
@@ -60,5 +80,6 @@ extern "C" DWORD WINAPI WePlayOn12WaterQuery(void* opaque){
     case 4:return cameraHigh.load(std::memory_order_relaxed);case 5:return cameraChanges.load(std::memory_order_relaxed);
     case 6:return sequence.load(std::memory_order_acquire);case 7:return conversions.load(std::memory_order_relaxed);
     case 8:return gateSteps.load(std::memory_order_relaxed);
+    case 9:return zeroPrograms.load(std::memory_order_relaxed);case 10:return plainPrograms.load(std::memory_order_relaxed);
     default:return 0xffffffffu;}
 }

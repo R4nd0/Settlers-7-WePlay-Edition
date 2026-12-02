@@ -78,8 +78,8 @@ MAILBOX_PARTICLE_NAN_ON12 = '0ba3e2b414992084f3709f5ad5db766e479ed3e6699fb854d90
 MAILBOX_PARTICLE_CAP_ON12 = '612fb94f95ea4bb0c85b9bb03f1adb47bd7ed5101b6623c8e97f2f27b4e8695f'
 # Graded particles: non-finite colour counts as the particle cap, 2026-12-02.
 MAILBOX_PARTICLE_NONFINITE_ON12 = '1d5eca0ca723df1c6aa27771bc5ebcb84c282f1a9b21beaa518dadadd0ba9ece'
-# Zero-product rule for every vertex program (black water under On12), 2026-12-02.
-MAILBOX_WATER_ZERO_ON12 = '11b7032664bb4ed1bf17c0c8b16759d846cf96ee187ab296406436b32865ea24'
+# Zero-product rule for vertex programs with POW (black water under On12), 2026-12-02.
+MAILBOX_WATER_ZERO_ON12 = 'd97847dfa757485ee3f3d61da6b48cbf513152517a6683af82d8df6bb8ba2307'
 
 
 def verify_build(directory):
