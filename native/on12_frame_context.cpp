@@ -68,6 +68,7 @@ struct FrameContext::Impl {
     std::array<std::vector<unsigned char>,4> temporal_shaders;
     std::array<std::unique_ptr<TemporalPipeline>,3> temporal;
     std::unique_ptr<Reconstruction::Session> reconstruction;
+    ComPtr<ID3D12CommandAllocator> present_allocator;ComPtr<ID3D12GraphicsCommandList> present_list;UINT64 present_done=0;
     FrameStats stats;
     bool Safe() const { for (const auto& f : frames) {if (f.source_out || f.target_out) return false;for(const auto& e:f.extra)if(e.out)return false;} return true; }
     HRESULT Return(Frame& f) {
@@ -150,6 +151,36 @@ HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,
     auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb,pipes_consumed);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
 }
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
+HRESULT FrameContext::InitializeFramePresent(HWND window,std::array<char,64>* provider){
+    ControlState control;auto& p=*impl_;if(!p.original||p.poisoned||!p.reconstruction||!p.reconstruction->Ready()||p.reconstruction->PresentReady())return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
+    auto hr=p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&p.present_allocator));if(FAILED(hr))return hr;
+    hr=p.device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,p.present_allocator.Get(),nullptr,IID_PPV_ARGS(&p.present_list));if(FAILED(hr))return hr;hr=p.present_list->Close();if(FAILED(hr))return hr;
+    return p.reconstruction->InitializePresent(window,provider);
+}
+bool FrameContext::FramePresentReady()const{return impl_->reconstruction&&impl_->reconstruction->PresentReady();}
+HRESULT FrameContext::PresentCopy(IDirect3DSurface9* frame){
+    ControlState control;auto& p=*impl_;if(!frame||!p.original||p.poisoned||!FramePresentReady()||!p.present_list)return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
+    if(InterfaceModule(frame,3)!=p.native_module)return On12Invalid(0+__LINE__);
+    // The previous copy list must have finished before its allocator is reused.
+    const auto completed=p.fence->GetCompletedValue();if(completed==UINT64_MAX)return DXGI_ERROR_DEVICE_REMOVED;
+    if(completed<p.present_done){HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!event)return HRESULT_FROM_WIN32(GetLastError());
+        auto hr=p.fence->SetEventOnCompletion(p.present_done,event);const auto waited=SUCCEEDED(hr)?WaitForSingleObject(event,1000):WAIT_FAILED;CloseHandle(event);if(FAILED(hr))return hr;if(waited!=WAIT_OBJECT_0)return S_FALSE;}
+    auto hr=p.present_allocator->Reset();if(FAILED(hr))return hr;hr=p.present_list->Reset(p.present_allocator.Get(),nullptr);if(FAILED(hr))return hr;
+    ComPtr<ID3D12Resource> source;hr=p.bridge->UnwrapUnderlyingResource(frame,p.queue.Get(),IID_PPV_ARGS(&source));if(FAILED(hr)){p.present_list->Close();return hr;}
+    auto* target=p.reconstruction->PresentTexture();const auto sd=source->GetDesc(),td=target->GetDesc();
+    auto give_back=[&](UINT count){ID3D12Fence* fence=p.fence.Get();return p.bridge->ReturnUnderlyingResource(frame,count,count?&p.present_done:nullptr,count?&fence:nullptr);};
+    if(sd.Width!=td.Width||sd.Height!=td.Height||sd.Format!=td.Format){p.present_list->Close();const auto returned=give_back(0);if(FAILED(returned))p.poisoned=true;return On12Invalid(0+__LINE__);}
+    // Wait on the GPU until the worker has finished with the previous copy.
+    hr=p.reconstruction->WaitPresented(p.queue.Get());if(FAILED(hr)){p.present_list->Close();if(FAILED(give_back(0)))p.poisoned=true;return hr;}
+    Transition(p.present_list.Get(),source.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);Transition(p.present_list.Get(),target,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_DEST);
+    p.present_list->CopyResource(target,source.Get());
+    Transition(p.present_list.Get(),target,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_COMMON);Transition(p.present_list.Get(),source.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
+    hr=p.present_list->Close();if(FAILED(hr)){if(FAILED(give_back(0)))p.poisoned=true;return hr;}
+    ID3D12CommandList* lists[]{p.present_list.Get()};p.queue->ExecuteCommandLists(1,lists);p.present_done=++p.serial;
+    hr=p.queue->Signal(p.fence.Get(),p.present_done);if(FAILED(hr)){p.poisoned=true;return hr;}
+    hr=give_back(1);if(FAILED(hr)){p.poisoned=true;return hr;}
+    return p.reconstruction->SubmitPresent(p.queue.Get());
+}
 Reconstruction::SessionStats FrameContext::ReconstructionStats()const{return impl_->reconstruction?impl_->reconstruction->Stats():Reconstruction::SessionStats{};}
 HRESULT FrameContext::Render(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,float jitter_x,float jitter_y){return RenderScene(source,target,config,nullptr,nullptr,jitter_x,jitter_y);}
 HRESULT FrameContext::RenderTemporal(IDirect3DSurface9* source,IDirect3DSurface9* target,const SpatialSettings& config,const TemporalSceneSettings& temporal){return RenderScene(source,target,config,&temporal,nullptr);}
@@ -306,6 +337,8 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         hr=p.reconstruction->Prepare(f.list.Get(),p.next,f.input.Get(),f.extra[0].resource.Get(),f.extra[3].resource.Get(),f.extra[2].resource.Get(),reconstruction_depth.parameters,reconstruction->camera_motion?&camera_motion:nullptr);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         for(auto& e:f.extra)if(e.resource)Transition(f.list.Get(),e.resource.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
         Transition(f.list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.list.Get(),f.source12.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
+        // Frame generation reads the previous frame inputs on the worker; do not overwrite them before.
+        if(p.reconstruction->PresentReady()){hr=p.reconstruction->WaitPresented(p.queue.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));}
         hr=f.list->Close();if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));ID3D12CommandList* preparation[]{f.list.Get()};p.queue->ExecuteCommandLists(1,preparation);f.submitted=true;f.done=++p.serial;f.signaled=false;
         hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;
         Reconstruction::SessionFrame metadata;metadata.camera=reconstruction->camera;metadata.depth_scale=reconstruction->depth_scale;metadata.frame=reconstruction->frame.sequence;metadata.epoch=reconstruction->frame.projection_epoch;metadata.reset=reconstruction->frame.camera_cut;
@@ -373,7 +406,7 @@ HRESULT FrameContext::WaitForIdle(DWORD timeout_ms) {
     ControlState control; auto& p = *impl_; if (!p.original) return S_OK;
     if (GetCurrentThreadId() != p.owner) return RPC_E_WRONG_THREAD;
     if (!p.Safe()) return E_UNEXPECTED;
-    UINT64 maximum = 0; for (const auto& f : p.frames) if (f.signaled && f.done > maximum) maximum = f.done;
+    UINT64 maximum = 0; for (const auto& f : p.frames) if (f.signaled && f.done > maximum) maximum = f.done;if(p.present_done>maximum)maximum=p.present_done;
     const auto completed=p.fence->GetCompletedValue();if(completed==UINT64_MAX)return DXGI_ERROR_DEVICE_REMOVED;
     if (completed < maximum) {
         HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr); if (!event) return HRESULT_FROM_WIN32(GetLastError());

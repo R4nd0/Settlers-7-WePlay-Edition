@@ -7,7 +7,7 @@
 namespace On12Graphics::Reconstruction::Wire {
 using Nonce=std::array<std::uint32_t,4>;
 constexpr std::uint64_t Magic=0x31434f5250583753ull;
-enum class Type:std::uint32_t {Bind=1,Bound=2,Frame=3,Complete=4,Stop=5,Stopped=6};
+enum class Type:std::uint32_t {Bind=1,Bound=2,Frame=3,Complete=4,Stop=5,Stopped=6,PresentBind=7,PresentBound=8,Present=9};
 enum Role:std::size_t {Color,NormalizedDepth,GeometryMotion,Reactive,Output,DeviceDepth,DepthValidity,ResourceCount};
 #pragma pack(push,8)
 struct Header {std::uint64_t magic=Magic;std::uint32_t size=0,version=1;Type type=Type::Bind;std::uint32_t reserved=0;Nonce nonce{};};

@@ -182,11 +182,15 @@ def verify_dlss(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    group = parser.add_mutually_exclusive_group(required=True); group.add_argument('--fetch-amd'); group.add_argument('--verify-amd'); group.add_argument('--fetch-dlss'); group.add_argument('--verify-dlss'); args = parser.parse_args()
+    group = parser.add_mutually_exclusive_group(required=True); group.add_argument('--fetch-amd'); group.add_argument('--verify-amd'); group.add_argument('--fetch-dlss'); group.add_argument('--verify-dlss'); group.add_argument('--fetch-amd-fg'); group.add_argument('--verify-amd-fg'); args = parser.parse_args()
     if args.fetch_amd:
         directory = fetch_amd(args.fetch_amd); _, value = verify_amd(directory)
     elif args.verify_amd:
         directory, value = verify_amd(args.verify_amd)
+    elif args.fetch_amd_fg:
+        directory = fetch_amd_fg(args.fetch_amd_fg); _, value = verify_amd_fg(directory)
+    elif args.verify_amd_fg:
+        directory, value = verify_amd_fg(args.verify_amd_fg)
     elif args.fetch_dlss:
         directory = fetch_dlss(args.fetch_dlss); _, value = verify_dlss(directory)
     else:

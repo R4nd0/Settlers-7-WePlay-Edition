@@ -58,6 +58,11 @@ public:
     HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed=nullptr);
     HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
     bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
+    // Frame generation on the SDK worker: bind a child window of the game
+    // window, then hand every finished frame (an A8R8G8B8 copy of the back
+    // buffer including UI, output size) to the worker before D3D9 Present.
+    HRESULT InitializeFramePresent(HWND window,std::array<char,64>* provider=nullptr);bool FramePresentReady()const;
+    HRESULT PresentCopy(IDirect3DSurface9* frame);
     // Wait for current publication without destroying temporal/SDK history.
     HRESULT WaitForIdle(DWORD timeout_ms);
     HRESULT Drain(DWORD timeout_ms);

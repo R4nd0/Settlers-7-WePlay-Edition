@@ -33,6 +33,13 @@ public:
     HRESULT Submit(ID3D12CommandQueue*,const SessionFrame&);
     HRESULT WaitOutput(ID3D12CommandQueue*);
     HRESULT Compose(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing=0);
+    // Frame generation: the worker presents each game frame (with UI) into a
+    // child window of the game window. PresentTexture is the shared copy target.
+    HRESULT InitializePresent(HWND window,std::array<char,64>* provider=nullptr);bool PresentReady()const;ID3D12Resource* PresentTexture()const;
+    // The caller has executed the copy into PresentTexture on this queue.
+    HRESULT SubmitPresent(ID3D12CommandQueue*);
+    // GPU wait until the worker no longer reads the present copy or the frame inputs.
+    HRESULT WaitPresented(ID3D12CommandQueue*);
     HRESULT Shutdown();bool Ready()const;bool Matches(UINT sw,UINT sh,UINT ow,UINT oh,DXGI_FORMAT)const;
     SessionStats Stats()const;
 private:struct Impl;std::unique_ptr<Impl> impl_;

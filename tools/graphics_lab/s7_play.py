@@ -20,8 +20,8 @@ import time
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
 DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261202-claude-06',
-                    host_build='work/on12-camera-host-build-20261202-claude-23',
-                    worker_build='work/on12-camera-worker-build-20261202-claude-05')
+                    host_build='work/on12-fg-host-build-20261202-claude-03',
+                    worker_build='work/on12-fg-worker-build-20261202-claude-02')
 
 
 def command(case, name, sequence_key, value):
@@ -49,6 +49,7 @@ def main():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
     p.add_argument('--upscale', choices=('native', 'quality', 'performance'), default='native',
                    help='FSR render scale: quality renders at 1280x720 for 1080p output')
+    p.add_argument('--frame-generation', action='store_true', help='AMD FSR frame generation (2x) presented by the SDK worker')
     # The lab launcher caps one isolated session at 30 minutes.
     p.add_argument('--game-seconds', type=int, default=1800)
     args = p.parse_args()
@@ -72,8 +73,9 @@ def main():
         if state.get('reconstruction_ready') is True and state.get('automatic_continuous') is True:
             grade = command(case, 'on12-reactive-grade.private.command', 'reactive_grade_sequence', GRADED | args.water | (args.particles << 8))
             camera = None if args.per_draw_motion else command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', args.camera_mode)
+            fg = command(case, 'on12-frame-generation.private.command', 'fg_sequence', 1) if args.frame_generation else None
             applied = True
-            print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, camera_mode=None if camera is None else args.camera_mode, water=args.water)), flush=True)
+            print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, camera_mode=None if camera is None else args.camera_mode, water=args.water, frame_generation=fg)), flush=True)
     result = case / 'result.private.json'
     if result.exists():
         r = json.loads(result.read_text())

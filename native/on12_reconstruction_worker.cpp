@@ -2,10 +2,14 @@
 // process never reads scene pixels back to the CPU and never launches a child.
 #include "on12_reconstruction_link.h"
 #include "on12_reconstruction_provider.h"
+#include "on12_frame_generation.h"
+#include "on12_frame_generation_wire.h"
 #include <sstream>
+#include <limits>
 using namespace On12Graphics::Reconstruction;namespace L=On12Graphics::Reconstruction::Link;namespace W=On12Graphics::Reconstruction::WorkerWire;
 namespace {
 struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
+namespace P=On12Graphics::Reconstruction::PresentWire;using Microsoft::WRL::ComPtr;
 std::string Quote(const std::string& value){std::string out="\"";for(char c:value){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
 int Run(const W::Nonce& nonce){
     // The parent may publish while the source is inside a video-mode dialog.
@@ -20,12 +24,34 @@ int Run(const W::Nonce& nonce){
     if(bind.backend==W::Automatic||bind.backend==W::Dlss)L::Need(CreateDirectoryW(cache.c_str(),nullptr)!=FALSE,"fresh SDK cache");
     Provider backend;L::HR(backend.Initialize(device.Get(),runtime,cache,config,static_cast<ProviderChoice>(bind.backend)),"SDK backend initialization");Guard guard{queue,backend};
     W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().selected);
+    // Optional frame generation: the producer binds a child window of the
+    // game window plus a shared copy of each presented back buffer.
+    FramePresenter presenter;ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0;bool presenting=false;
+    BackendFrame last;bool have_last=false;
     for(;;){W::Header header;if(!L::ReadHeader(header)){disconnected=true;break;}if(W::Valid(header,W::Type::Stop,sizeof(header),nonce))break;
+        if(W::Valid(header,W::Type::PresentBind,sizeof(P::Bind),nonce)){P::Bind pb;pb.header=header;L::Read(reinterpret_cast<unsigned char*>(&pb)+sizeof(header),sizeof(pb)-sizeof(header),10000,producer.value);
+            L::Need(!presenting&&P::Valid(pb,nonce)&&pb.width==bind.output_width&&pb.height==bind.output_height,"frame generation bind");
+            present_texture=L::Open<ID3D12Resource>(device.Get(),pb.texture);present_ready=L::Open<ID3D12Fence>(device.Get(),pb.ready_fence);present_done=L::Open<ID3D12Fence>(device.Get(),pb.done_fence);
+            const auto td=present_texture->GetDesc();L::Need(td.Width==pb.width&&td.Height==pb.height&&td.Format==static_cast<DXGI_FORMAT>(pb.format),"frame generation texture");
+            const auto loader=runtime+L"\\amd_fidelityfx_loader_dx12.dll";
+            const auto hr=presenter.Initialize(device.Get(),queue.queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags);
+            W::Status status;W::Stamp(status,W::Type::PresentBound,nonce);status.result=SUCCEEDED(hr)?0:static_cast<std::int32_t>(hr);
+            strncpy_s(status.provider.data(),status.provider.size(),(presenter.Info().provider+" "+presenter.Info().swapchain).c_str(),_TRUNCATE);L::Send(status);
+            L::Need(SUCCEEDED(hr),"frame generation initialization");presenting=true;continue;}
+        if(W::Valid(header,W::Type::Present,sizeof(P::Present),nonce)){P::Present pp;pp.header=header;L::Read(reinterpret_cast<unsigned char*>(&pp)+sizeof(header),sizeof(pp)-sizeof(header),10000,producer.value);
+            L::Need(presenting&&P::Valid(pp,nonce,presents),"frame generation present");presents=pp.sequence;
+            GenerationInputs in;in.color=present_texture.Get();
+            if(have_last&&pp.frame_sequence&&pp.frame_sequence==timeline.Sequence()){in.depth=shared.textures[W::Depth].Get();in.motion=shared.textures[W::Motion].Get();
+                in.jitter_x=last.jitter_x;in.jitter_y=last.jitter_y;in.frame_ms=last.frame_ms;in.near_plane=static_cast<float>(last.projection.near_plane);
+                in.far_plane=(bind.depth_flags&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(last.projection.far_plane);in.fov_y=last.fov_y;in.units_to_meters=last.view_units_to_meters;in.reset=last.reset||(pp.flags&P::Reset);}
+            queue.Begin();L::HR(queue.queue->Wait(present_ready.Get(),pp.ready_value),"frame generation wait colour");L::HR(presenter.Record(queue.list.Get(),in),"frame generation record");
+            queue.Execute();L::HR(queue.queue->Signal(present_done.Get(),pp.done_value),"frame generation completion");L::HR(presenter.Present(),"frame generation present");continue;}
         L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");W::Frame packet;packet.header=header;
         L::Read(reinterpret_cast<unsigned char*>(&packet)+sizeof(header),sizeof(packet)-sizeof(header),10000,producer.value);L::Need(timeline.Accept(packet,nonce),"SDK frame continuity");
         BackendFrame frame;frame.color=shared.textures[W::Color].Get();frame.depth=shared.textures[W::Depth].Get();frame.motion=shared.textures[W::Motion].Get();frame.reactive=shared.textures[W::Reactive].Get();frame.output=shared.textures[W::Output].Get();
         L::Need(BuildDepth(packet.camera,packet.depth_scale,bind.width,bind.height,frame.projection)&&ProjectionFovY(packet.camera,frame.fov_y),"SDK frame camera");
         frame.sequence=packet.sequence;frame.epoch=packet.epoch;frame.reset=packet.flags!=0;frame.jitter_x=packet.jitter_x;frame.jitter_y=packet.jitter_y;frame.frame_ms=packet.frame_ms;frame.pre_exposure=packet.pre_exposure;frame.view_units_to_meters=packet.units_to_meters;
+        last=frame;have_last=true;
         queue.Begin();L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");
@@ -33,11 +59,11 @@ int Run(const W::Nonce& nonce){
         queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
         L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().selected);
     }
-    queue.Drain();L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
+    queue.Drain();if(presenting)static_cast<void>(presenter.Shutdown());L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
     std::ostringstream result;result<<"{\"passed\":true,\"worker_x64\":true,\"sdk_executed\":true,\"game_started_by_worker\":false,\"frames\":"<<timeline.Sequence()<<",\"epochs\":"<<timeline.Epoch()<<",\"resets\":"<<resets
         <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)<<",\"color_encoding\":"<<bind.color_encoding
         <<",\"dlss_attempted\":"<<(backend.Info().dlss_attempted?"true":"false")<<",\"dlss_initialize_hr\":"<<static_cast<long>(backend.Info().dlss_result)<<",\"dlss_requirements_result\":"<<backend.Info().dlss_requirements<<",\"dlss_init_result\":"<<backend.Info().dlss_init
-        <<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
+        <<",\"frame_generation\":"<<(presenting?"true":"false")<<",\"presents\":"<<presenter.Info().presented<<",\"generation_enabled\":"<<presenter.Info().generated_enabled<<",\"fg_provider\":"<<Quote(presenter.Info().provider)<<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
     L::Report(L"worker-result.private.json",result.str());return 0;
 }
 }

@@ -1,0 +1,46 @@
+# AMD FSR frame generation for the On12 lab path (2026-12-02)
+
+Settlers 7 is a 32-bit process; the FidelityFX SDK (2.4.0, pinned commit
+`7539ae8`) exists only for x64. Reconstruction already runs in an x64 SDK
+worker with shared D3D12 textures. Frame generation must present, so the
+worker now also owns the presentation of the finished frames.
+
+## Probes (`native/fg_present_probe_build.ps1`)
+
+| Probe | Result |
+|---|---|
+| x64 D3D12 flip swap chain on a window of an x86 process | works (400/400 presents, colour on screen) |
+| same, window already has its own flip swap chain | `CreateSwapChainForHwnd` = `E_ACCESSDENIED` |
+| FFX frame-generation swap chain on a foreign window | FG 4.0.2 (ML), swap chain 4.0.0: 679 presents from 339 frames |
+| same on an input-transparent child window while the parent keeps presenting | child shows the FG output, 680 presents from 339 frames |
+
+## Design
+
+- Host (x86): `on12-frame-generation.private.command` enables it. The host
+  creates a disabled, `HTTRANSPARENT` child window over the game client area
+  (only from the window's own thread), `StretchRect`s the finished back buffer
+  (with UI) into an A8R8G8B8 target at Present, copies it into a shared
+  B8G8R8A8 texture and sends a `Present` packet (`on12_frame_generation_wire.h`).
+  The game keeps presenting into its own window underneath.
+- Worker (x64, `on12_frame_generation.cpp`): `PresentBind` creates the FFX
+  frame-generation swap chain on the child window; each `Present` copies the
+  frame into the back buffer, runs `PrepareV2` with the reconstruction depth
+  and motion of the matching frame and presents (2x).
+- The next frame's preparation and the next copy wait on the GPU for the
+  worker's `done` fence, so the inputs are never overwritten early.
+- `s7_play --frame-generation`, `s7_measure --variant fg:on|fg:off`;
+  live state `fg_*`. The worker build pins the FG DLL
+  (`reconstruction_sdk --fetch-amd-fg`, `-FgSdk`).
+
+## First game run (TAA Whitewater, 1080p, FSR 4.1.2 native, mode 2519)
+
+PresentMon, 6 s: game swap chain 55.6 presents/s, worker FG swap chain
+111.0 presents/s (exactly 2x). The lab display runs at 60 Hz: the composed
+child-window presents show a median display interval of 16.68 ms, so above
+60 Hz the extra frames are dropped by DWM. Image including UI correct; exit
+code 0, profiles restored; worker report: 4728 frames reconstructed, 3769
+presents with generation enabled, no failures.
+
+Not yet verified: generated-frame quality with a moving camera and around the
+UI (no HUD-less colour is passed yet), latency, a high-refresh display, a
+D3D9 Reset while frame generation is active, and Quality upscaling + FG.

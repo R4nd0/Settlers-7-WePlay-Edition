@@ -142,6 +142,9 @@ std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
 std::array<unsigned char,32> reactive_excluded_pixel{};bool reactive_exclude_active=false;DWORD reactive_exclude_sequence=0;std::uint64_t reactive_excluded_draws=0;
 struct ReactiveShaderKeys{ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;std::string vk,pk;std::array<unsigned char,32> vertex{},pixel{};DWORD role=0;};
 std::map<std::pair<void*,void*>,ReactiveShaderKeys> reactive_key_cache;
+// Frame generation state (see FramePresent).
+bool fg_desired=false;DWORD fg_sequence=0;HWND fg_window=nullptr;ComPtr<IDirect3DSurface9> fg_surface;HRESULT fg_hr=S_FALSE;
+std::uint64_t fg_presents=0,fg_skipped=0,fg_failures=0;std::array<char,64> fg_provider{};DWORD fg_reason=0;bool fg_bind_failed=false;
 bool camera_motion_enabled=false;DWORD camera_motion_mode=0,camera_motion_sequence=0;std::uint64_t camera_motion_skipped=0,camera_motion_opened_frame=0;
 // Diagnostic attribution: which executable shader pairs write the reactive
 // mask, with their blend/alpha-test state. Read-only; no rendering change.
@@ -288,6 +291,7 @@ void Live() noexcept {
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
         << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
+        << ",\"fg_desired\":" << (fg_desired?"true":"false") << ",\"fg_sequence\":" << fg_sequence << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(fg_hr) << ",\"fg_presents\":" << fg_presents << ",\"fg_skipped\":" << fg_skipped << ",\"fg_failures\":" << fg_failures << ",\"fg_reason\":" << fg_reason << ",\"fg_provider\":\"" << fg_provider.data() << "\""
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -604,6 +608,46 @@ void ReactiveGradeCommand()noexcept {
         ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1
         ||!On12NativeMotion::ValidGrade(command.grade)||command.sequence<=reactive_grade_sequence)return;
     reactive_grade_sequence=command.sequence;reactive_grade=command.grade;
+}
+// Frame generation (on12-frame-generation.private.command): the SDK worker
+// presents every finished frame plus generated frames into an input-
+// transparent child window that covers the game window's client area.
+LRESULT CALLBACK FrameGenerationWindowProc(HWND h,UINT m,WPARAM w,LPARAM l){if(m==WM_NCHITTEST)return HTTRANSPARENT;if(m==WM_ERASEBKGND)return 1;return DefWindowProcW(h,m,w,l);}
+void FrameGenerationCommand()noexcept {
+    struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-frame-generation.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=fg_sequence)return;
+    fg_sequence=command.sequence;fg_desired=command.enabled!=0;fg_bind_failed=false;
+}
+HWND FrameGenerationWindow(){
+    if(fg_window&&IsWindow(fg_window))return fg_window;fg_window=nullptr;
+    ComPtr<IDirect3DSwapChain9> chain;D3DPRESENT_PARAMETERS pp{};D3DDEVICE_CREATION_PARAMETERS cp{};auto* raw=context->NativeDevice();
+    HWND parent=nullptr;if(SUCCEEDED(raw->GetSwapChain(0,&chain))&&SUCCEEDED(chain->GetPresentParameters(&pp)))parent=pp.hDeviceWindow;
+    if(!parent&&SUCCEEDED(raw->GetCreationParameters(&cp)))parent=cp.hFocusWindow;
+    if(!parent||!IsWindow(parent)){fg_reason=1;return nullptr;}
+    // The child's messages are delivered to the creating thread; only the
+    // window's own thread may create it, otherwise the game's message loop
+    // could block on a thread that never pumps.
+    if(GetWindowThreadProcessId(parent,nullptr)!=GetCurrentThreadId()){fg_reason=2;return nullptr;}
+    static ATOM atom=0;if(!atom){WNDCLASSW c{};c.lpfnWndProc=FrameGenerationWindowProc;c.hInstance=GetModuleHandleW(nullptr);c.lpszClassName=L"WePlayOn12FrameGeneration";atom=RegisterClassW(&c);if(!atom){fg_reason=3;return nullptr;}}
+    RECT client{};GetClientRect(parent,&client);
+    fg_window=CreateWindowExW(WS_EX_NOPARENTNOTIFY,L"WePlayOn12FrameGeneration",L"",WS_CHILD|WS_VISIBLE|WS_DISABLED|WS_CLIPSIBLINGS,0,0,client.right-client.left,client.bottom-client.top,parent,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(!fg_window)fg_reason=4;return fg_window;
+}
+// Called on the owner thread inside Present after the UI, before D3D9 Present.
+void FramePresent()noexcept{
+    if(!fg_desired||!context||!context->ReconstructionReady()){if(!fg_desired&&fg_window){DestroyWindow(fg_window);fg_window=nullptr;}return;}
+    auto* raw=context->NativeDevice();
+    if(!context->FramePresentReady()){
+        if(fg_bind_failed)return;HWND window=FrameGenerationWindow();if(!window){fg_bind_failed=true;return;}
+        fg_hr=context->InitializeFramePresent(window,&fg_provider);if(FAILED(fg_hr)){fg_bind_failed=true;++fg_failures;DestroyWindow(fg_window);fg_window=nullptr;return;}}
+    ComPtr<IDirect3DSurface9> back;D3DSURFACE_DESC desc{};fg_hr=raw->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back);if(SUCCEEDED(fg_hr))fg_hr=back->GetDesc(&desc);if(FAILED(fg_hr)){++fg_failures;return;}
+    if(fg_surface){D3DSURFACE_DESC current{};fg_surface->GetDesc(&current);if(current.Width!=desc.Width||current.Height!=desc.Height)fg_surface.Reset();}
+    if(!fg_surface){fg_hr=raw->CreateRenderTarget(desc.Width,desc.Height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&fg_surface,nullptr);if(FAILED(fg_hr)){++fg_failures;return;}}
+    fg_hr=raw->StretchRect(back.Get(),nullptr,fg_surface.Get(),nullptr,D3DTEXF_NONE);if(FAILED(fg_hr)){++fg_failures;return;}
+    fg_hr=context->PresentCopy(fg_surface.Get());if(fg_hr==S_OK)++fg_presents;else if(fg_hr==S_FALSE)++fg_skipped;else ++fg_failures;
 }
 void CameraMotionCommand()noexcept {
     struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
@@ -1312,10 +1356,11 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
         {
             Guard guard; Scope scope; ++presents;
             try {
-    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();ReactiveExcludeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
+                    FramePresent();
                 } else if (!scene_mode && context && !stopped && !failure && (settings.enabled || output_width)) {
                     ComPtr<IDirect3DSurface9> backbuffer;
                     render_stage = 1;
@@ -1389,6 +1434,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         if (GetCurrentThreadId() != owner) return D3DERR_INVALIDCALL;
         reconstruction_device_ready=false;
         if (context) { const HRESULT drained = context->Drain(5000); if (FAILED(drained)) { ++errors; last_result = drained; Live(); return D3DERR_DEVICELOST; } }
+        fg_surface.Reset();fg_bind_failed=false;  // default-pool target; the SDK session is rebound after Reset
         ++reconstruction_device_generation;reconstruction_reset_pending=true;reconstruction_ready_frame=0;reconstruction_ui_tick=0;
         native_jitter_remaining=projection_jitter_remaining=0;
         automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return D3DERR_DEVICELOST;
@@ -1419,6 +1465,7 @@ bool Stop() {
     if (InsideRender() || GetCurrentThreadId() != owner || stopping) { stop_pending.store(true, std::memory_order_release); return true; }
     struct Stopping { Stopping() { stopping = true; } ~Stopping() { stopping = false; } } stopping_scope;
     if (FAILED(context->Drain(5000))) { failure = 501; Live(); return false; }
+    fg_surface.Reset();if(fg_window){DestroyWindow(fg_window);fg_window=nullptr;}
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
     automatic_continuous_desired=automatic_resume_pending=false;

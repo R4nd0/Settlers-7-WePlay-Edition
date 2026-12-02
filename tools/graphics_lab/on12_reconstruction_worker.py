@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import time
 
-from . import recover, on12_fsr as fsr, on12_dlss as dlss, on12_reconstruction_resolve as resolve
+from . import recover, on12_fsr as fsr, on12_dlss as dlss, on12_reconstruction_resolve as resolve, reconstruction_sdk
 from .capture_bootstrap import digest
 from .on12_reconstruction_transport import process_identity
 
@@ -18,8 +18,9 @@ SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protoco
            'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
            'on12_reconstruction_backend.h','on12_fsr_parameters.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
 SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
+SOURCES += ('on12_frame_generation.h', 'on12_frame_generation.cpp', 'on12_frame_generation_wire.h')
 SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
-RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt')
+RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt','amd_fidelityfx_framegeneration_dx12.dll')
 MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5)
 ENCODINGS = dict(linear=1,srgb=2,perceptual=3)
 MANIFEST = 'on12-reconstruction-worker-build.json'
@@ -31,7 +32,7 @@ def program(role): return 'on12_reconstruction_worker.exe' if role == 'worker' e
 
 def verify_build(build):
     build = recover.lab(build); value = json.loads(recover._read(build / MANIFEST, 16384)[0].decode('utf-8-sig'))
-    if (not isinstance(value, dict) or set(value) != {'format', 'role', 'architecture', 'cpu_only', 'wire_bytes', 'build_sha256', 'resolve_build', 'resolve_manifest_sha256', 'fsr_build', 'fsr_manifest_sha256','dlss_build','dlss_manifest_sha256', 'files'}
+    if (not isinstance(value, dict) or set(value) != {'format', 'role', 'architecture', 'cpu_only', 'wire_bytes', 'build_sha256', 'resolve_build', 'resolve_manifest_sha256', 'fsr_build', 'fsr_manifest_sha256','dlss_build','dlss_manifest_sha256','fg_sdk','fg_manifest_sha256', 'files'}
             or value['format'] != 's7-on12-reconstruction-worker-build-v2' or value['role'] not in ('producer', 'worker')
             or value['architecture'] != ('x64' if value['role'] == 'worker' else 'x86') or value['cpu_only'] is not True
             or value['wire_bytes'] != [160, 168, 128] or value['build_sha256'] != digest(BUILDER)):
@@ -41,6 +42,8 @@ def verify_build(build):
     if not isinstance(value['files'], dict) or set(value['files']) != expected: raise ValueError('Incomplete SDK worker payload.')
     resolved, rm = resolve.verify_build(ROOT / value['resolve_build']); sdk, sm = fsr.verify_build(ROOT / value['fsr_build'])
     nvidia,nm = dlss.verify_build(ROOT/value['dlss_build'])
+    fg, fm = reconstruction_sdk.verify_amd_fg(ROOT / value['fg_sdk'])
+    if digest(fg / reconstruction_sdk.FG_MANIFEST) != value['fg_manifest_sha256']: raise ValueError('The frame generation SDK dependency changed.')
     if digest(resolved / resolve.MANIFEST) != value['resolve_manifest_sha256'] or digest(sdk / fsr.MANIFEST) != value['fsr_manifest_sha256'] or digest(nvidia/dlss.MANIFEST) != value['dlss_manifest_sha256']:
         raise ValueError('A verified SDK worker dependency changed.')
     for name, pin in value['files'].items():
@@ -50,6 +53,9 @@ def verify_build(build):
         if value['files'][name] != rm['files'][name]: raise ValueError('SDK preparation/composition shader changed.')
     if value['role'] == 'worker':
         for name in RUNTIME:
+            if name == 'amd_fidelityfx_framegeneration_dx12.dll':
+                if value['files'][name] != fm['files']['Kits/FidelityFX/signedbin/' + name]['sha256']: raise ValueError('Official frame generation runtime changed.')
+                continue
             if name in ('nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt'):
                 source='sdk/LICENSE.txt' if name.endswith('.txt') else 'sdk/lib/Windows_x86_64/rel/nvngx_dlss.dll'
                 if value['files'][name] != nm['files'][source]:raise ValueError('Official NVIDIA runtime or license changed.')

@@ -42,7 +42,7 @@ DEFAULT_GAME = dict(
     worker_build='work/on12-source-grid-worker-build-20261130-03',
     mode='fsr41', original_aa='off', width=1920, height=1080)
 FOUR_CORES = 85
-VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off', 'taa:pause', 'camera:on', 'camera:off', 'camera:skip', 'camera:prepare')
+VARIANTS = ('baseline', 'colour:on', 'colour:off', 'static:on', 'static:off', 'taa:on', 'taa:off', 'taa:pause', 'fg:on', 'fg:off', 'camera:on', 'camera:off', 'camera:skip', 'camera:prepare')
 # camera:<0..4095> sets the host's camera-motion mode bits directly (see on12_spatial_hook.cpp).
 
 
@@ -364,6 +364,17 @@ def set_variant(case, variant, sequences, args=None):
         temporary.write_bytes(struct.pack('<4I', 48, 1, sequence, 0 if value == 'off' else 1) + key)
         os.replace(temporary, target)
         wait_until(lambda: live(case).get('reactive_exclude_sequence') == sequence, 30, f'variant {variant}')
+        return
+    if switch == 'fg':
+        state = live(case)
+        if 'fg_sequence' not in state:
+            raise ValueError('Host without frame generation support.')
+        sequence = state['fg_sequence'] + 1
+        target = case / 'on12-frame-generation.private.command'
+        temporary = target.with_suffix('.tmp')
+        temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, 1 if enabled else 0))
+        os.replace(temporary, target)
+        wait_until(lambda: live(case).get('fg_sequence') == sequence and (live(case).get('fg_ready') is enabled or live(case).get('fg_failures', 0) > 0), 60, f'variant {variant}')
         return
     if switch == 'camera':
         state = live(case)

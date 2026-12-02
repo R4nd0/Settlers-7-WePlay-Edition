@@ -1,6 +1,7 @@
 #include "on12_frame_context.h"
 #include "on12_reconstruction_session.h"
 #include "on12_reconstruction_link.h"
+#include "on12_frame_generation_wire.h"
 
 namespace On12Graphics::Reconstruction {
 namespace L=Link;namespace W=WorkerWire;using Microsoft::WRL::ComPtr;
@@ -26,6 +27,7 @@ struct Session::Impl {
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
     SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;
+    ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0,presented_frame=0;bool presenting=false;
     HRESULT Fail(HRESULT hr){failed=true;stats.result=hr;++stats.failed;return hr;}
 };
 Session::Session()=default;Session::~Session()=default;
@@ -88,6 +90,34 @@ HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resourc
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
+}
+HRESULT Session::InitializePresent(HWND window,std::array<char,64>* provider){
+    if(!Ready()||!window||impl_->presenting)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    try{namespace P=PresentWire;P::Bind b;P::Stamp(b,W::Type::PresentBind,s.config.nonce);b.window=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(window));
+        b.width=s.config.output_width;b.height=s.config.output_height;b.format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=b.width;d.Height=b.height;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        const auto heap=L::Heap(D3D12_HEAP_TYPE_DEFAULT);auto hr=s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&s.present_texture));if(FAILED(hr))return hr;
+        hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_ready));if(FAILED(hr))return hr;hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_done));if(FAILED(hr))return hr;
+        b.texture=L::Duplicate(s.device.Get(),s.present_texture.Get(),s.worker.value);b.ready_fence=L::Duplicate(s.device.Get(),s.present_ready.Get(),s.worker.value);b.done_fence=L::Duplicate(s.device.Get(),s.present_done.Get(),s.worker.value);
+        if(!P::Valid(b,s.config.nonce))return On12Invalid(200000+__LINE__);
+        if(!Write(s.output.value,b))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::PresentBound,s.config.nonce,status);
+        if(provider)*provider=status.provider;if(FAILED(hr))return s.Fail(hr);s.presenting=true;return S_OK;
+    }catch(...){return s.Fail(E_FAIL);}
+}
+bool Session::PresentReady()const{return Ready()&&impl_->presenting;}
+ID3D12Resource* Session::PresentTexture()const{return PresentReady()?impl_->present_texture.Get():nullptr;}
+HRESULT Session::SubmitPresent(ID3D12CommandQueue* queue){
+    if(!PresentReady()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    namespace P=PresentWire;P::Present p;P::Stamp(p,W::Type::Present,s.config.nonce);p.sequence=s.presents+1;p.ready_value=p.done_value=p.sequence;
+    // Only a frame reconstructed since the previous present carries matching depth/motion.
+    if(s.acknowledged&&s.current.sequence&&s.current.sequence!=s.presented_frame)p.frame_sequence=s.current.sequence;else p.flags=P::Reset;
+    if(!P::Valid(p,s.config.nonce,s.presents))return On12Invalid(200000+__LINE__);
+    auto hr=queue->Signal(s.present_ready.Get(),p.ready_value);if(FAILED(hr))return s.Fail(hr);
+    if(!Write(s.output.value,p))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));s.presents=p.sequence;if(p.frame_sequence)s.presented_frame=p.frame_sequence;return S_OK;
+}
+HRESULT Session::WaitPresented(ID3D12CommandQueue* queue){
+    if(!Ready()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;if(!s.presenting||!s.presents)return S_FALSE;
+    const auto hr=queue->Wait(s.present_done.Get(),s.presents);return FAILED(hr)?s.Fail(hr):S_OK;
 }
 HRESULT Session::Shutdown(){if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     // Caller drains its queue first, so no shared allocation is released while
