@@ -68,6 +68,33 @@ next game frame is not passed to frame generation (its texture/fence slot is
 released immediately, `present_dropped` in the worker report). Fence values
 stay monotonic: a drop waits until the pending job has signalled its fence.
 
+## Worker crash, hang protection and the memory investigation (2026-12-02, night)
+
+- The first threaded worker (-04) crashed without a message in the player
+  session; the game then waited forever on its fence and froze. Worker -05
+  gives the frame-generation swap chain its own D3D12 queue that only the
+  presentation thread uses; dropped frames are released by a CPU fence signal
+  once the pending job's GPU signal has landed (monotonic values).
+- Host -04 adds a watchdog per SDK session: if the worker process exits, it
+  signals the shared fences far ahead from the CPU so no queue wait can hang
+  D3D9; the next pipe read fails and reconstruction falls back.
+- The Python parent treats a `PermissionError` on the live telemetry (file
+  being replaced or read by another diagnostic) as a retry, not a failure.
+
+Memory (32-bit game, private committed address space, 3-5 min each, player
+autosave unless noted): TAA off 1.83 GB; TAA 2519 1.80 GB; Quality 1.80 GB;
+FG 1.80 GB; TAA + pan 1.99 GB; FG + pan 1.95 GB; Quality + FG + pan 1.97 GB,
+also with the window focused 1.96 GB; `s7_play` Quality + FG, focused, 5 min
+pan 1.77 GB, plus 60 s PresentMon 1.77 GB; 10 min zoom/pan stress: one-time
++0.88 GB when zooming out over the whole map (16-64 MiB blocks), then flat at
+2.66 GB for 9 min with 48,961 FG frames, no FG failures; exact repeat of the
+earlier stress command 1.97 GB. No configuration grows.
+Earlier the same binaries and saves grew by about 1.5 GB per minute until
+the address space was exhausted (seven runs, with and without FG). That
+stopped after AMD Software features were switched off; the one run right
+after the switch still grew. Which feature and why it interacts with this
+On12 path is not established; switching it back on for one run would test it.
+
 Not yet verified: generated-frame quality with a moving camera and around the
 UI (no HUD-less colour is passed yet), latency, a high-refresh display, a
 D3D9 Reset while frame generation is active, and Quality upscaling + FG.

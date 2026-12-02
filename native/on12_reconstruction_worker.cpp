@@ -17,9 +17,10 @@ namespace P=On12Graphics::Reconstruction::PresentWire;using Microsoft::WRL::ComP
 // block in Present for display pacing (e.g. 2x frames on a 60 Hz display),
 // and that must never hold up reconstruction, which the game waits for.
 // While a present is still pending, further game frames are not shown via
-// frame generation (dropped) instead of queued.
+// frame generation (dropped) instead of queued. The frame-generation swap
+// chain gets its own queue that only the presentation thread uses.
 struct Presentation {
-    FramePresenter& presenter;ID3D12CommandQueue* queue;ID3D12Fence* ready;ID3D12Fence* done;
+    FramePresenter& presenter;ID3D12CommandQueue* queue;ID3D12Fence* ready;ID3D12Fence* done;HANDLE drop_event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
     std::mutex mutex;std::condition_variable wake,idle;GenerationInputs job;std::uint64_t ready_value=0,done_value=0;
     bool pending=false,submitted=true,stop=false;HRESULT error=S_OK;std::uint64_t dropped=0,shown=0;std::thread thread;
@@ -42,12 +43,14 @@ struct Presentation {
     // Called on the pipe thread for every game present.
     void Post(const GenerationInputs& in,std::uint64_t r,std::uint64_t d){std::unique_lock<std::mutex> lock(mutex);L::HR(error,"frame generation presentation");
         if(pending){
-            // The previous job must have signalled its fence before a newer value is signalled.
-            idle.wait(lock,[&]{return submitted;});L::HR(error,"frame generation presentation");
-            L::HR(queue->Wait(ready,r),"frame generation skip wait");L::HR(queue->Signal(done,d),"frame generation skip completion");++dropped;return;}
+            // A dropped frame is never read. Signal its completion from the CPU, but
+            // only after the pending job's GPU signal has landed (monotonic values).
+            idle.wait(lock,[&]{return submitted;});L::HR(error,"frame generation presentation");const auto previous=done_value;lock.unlock();
+            if(done->GetCompletedValue()<previous){L::HR(done->SetEventOnCompletion(previous,drop_event),"frame generation skip wait");L::Need(WaitForSingleObject(drop_event,5000)==WAIT_OBJECT_0,"frame generation skip timeout");}
+            L::HR(done->Signal(d),"frame generation skip completion");lock.lock();++dropped;return;}
         job=in;ready_value=r;done_value=d;pending=true;submitted=false;lock.unlock();wake.notify_one();}
     void Stop(){{std::lock_guard<std::mutex> lock(mutex);stop=true;}wake.notify_one();if(thread.joinable())thread.join();presenter.Adopt();}
-    ~Presentation(){Stop();}
+    ~Presentation(){Stop();if(drop_event)CloseHandle(drop_event);}
 };
 std::string Quote(const std::string& value){std::string out="\"";for(char c:value){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
 int Run(const W::Nonce& nonce){
@@ -65,7 +68,7 @@ int Run(const W::Nonce& nonce){
     W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().selected);
     // Optional frame generation: the producer binds a child window of the
     // game window plus a shared copy of each presented back buffer.
-    FramePresenter presenter;ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0;bool presenting=false;std::unique_ptr<Presentation> presentation;
+    FramePresenter presenter;ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0;bool presenting=false;std::unique_ptr<Presentation> presentation;ComPtr<ID3D12CommandQueue> present_queue;
     BackendFrame last;bool have_last=false;
     for(;;){W::Header header;if(!L::ReadHeader(header)){disconnected=true;break;}if(W::Valid(header,W::Type::Stop,sizeof(header),nonce))break;
         if(W::Valid(header,W::Type::PresentBind,sizeof(P::Bind),nonce)){P::Bind pb;pb.header=header;L::Read(reinterpret_cast<unsigned char*>(&pb)+sizeof(header),sizeof(pb)-sizeof(header),10000,producer.value);
@@ -73,11 +76,12 @@ int Run(const W::Nonce& nonce){
             present_texture=L::Open<ID3D12Resource>(device.Get(),pb.texture);present_ready=L::Open<ID3D12Fence>(device.Get(),pb.ready_fence);present_done=L::Open<ID3D12Fence>(device.Get(),pb.done_fence);
             const auto td=present_texture->GetDesc();L::Need(td.Width==pb.width&&td.Height==pb.height&&td.Format==static_cast<DXGI_FORMAT>(pb.format),"frame generation texture");
             const auto loader=runtime+L"\\amd_fidelityfx_loader_dx12.dll";
-            const auto hr=presenter.Initialize(device.Get(),queue.queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags,bind.backend==W::Fsr31);
+            {D3D12_COMMAND_QUEUE_DESC q{};L::HR(device->CreateCommandQueue(&q,IID_PPV_ARGS(&present_queue)),"frame generation queue");}
+            const auto hr=presenter.Initialize(device.Get(),present_queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags,bind.backend==W::Fsr31);
             W::Status status;W::Stamp(status,W::Type::PresentBound,nonce);status.result=SUCCEEDED(hr)?0:static_cast<std::int32_t>(hr);
             strncpy_s(status.provider.data(),status.provider.size(),(presenter.Info().provider+" "+presenter.Info().swapchain).c_str(),_TRUNCATE);L::Send(status);
             L::Need(SUCCEEDED(hr),"frame generation initialization");presenting=true;
-            presentation=std::make_unique<Presentation>(device.Get(),presenter,queue.queue.Get(),present_ready.Get(),present_done.Get());continue;}
+            presentation=std::make_unique<Presentation>(device.Get(),presenter,present_queue.Get(),present_ready.Get(),present_done.Get());continue;}
         if(W::Valid(header,W::Type::Present,sizeof(P::Present),nonce)){P::Present pp;pp.header=header;L::Read(reinterpret_cast<unsigned char*>(&pp)+sizeof(header),sizeof(pp)-sizeof(header),10000,producer.value);
             L::Need(presenting&&P::Valid(pp,nonce,presents),"frame generation present");presents=pp.sequence;
             GenerationInputs in;in.color=present_texture.Get();

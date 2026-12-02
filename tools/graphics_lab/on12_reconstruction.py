@@ -158,6 +158,11 @@ class Session:
         try:
             try: state = json.loads(recover._read(self.case / 'on12-spatial-live.private.json', 131072)[0])
             except FileNotFoundError: return
+            except PermissionError:
+                # Windows denies the read while the renderer replaces the file
+                # or another diagnostic reader holds it; retry on the next poll.
+                self.report['live_snapshot_retries'] = self.report.get('live_snapshot_retries', 0) + 1
+                return
             except RuntimeError as error:
                 # The renderer atomically replaces this telemetry file. A
                 # concurrent replacement grants no ACK and changes no handles;

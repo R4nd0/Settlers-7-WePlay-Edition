@@ -2,6 +2,7 @@
 #include "on12_reconstruction_session.h"
 #include "on12_reconstruction_link.h"
 #include "on12_frame_generation_wire.h"
+#include <thread>
 
 namespace On12Graphics::Reconstruction {
 namespace L=Link;namespace W=WorkerWire;using Microsoft::WRL::ComPtr;
@@ -28,6 +29,13 @@ struct Session::Impl {
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
     SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;
     ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0,presented_frame=0;bool presenting=false;
+    // If the worker process dies, queue waits on its fences would never be
+    // satisfied and D3D9 would hang. The watchdog releases them from the CPU;
+    // the next pipe read then fails and reconstruction falls back.
+    L::Handle stop_watch;std::thread watchdog;
+    void Watch(){HANDLE handles[]{worker.value,stop_watch.value};if(WaitForMultipleObjects(2,handles,FALSE,INFINITE)!=WAIT_OBJECT_0)return;
+        constexpr std::uint64_t released=1ull<<62;if(shared.done)shared.done->Signal(released);if(present_done)present_done->Signal(released);}
+    ~Impl(){if(stop_watch.value)SetEvent(stop_watch.value);if(watchdog.joinable())watchdog.join();}
     HRESULT Fail(HRESULT hr){failed=true;stats.result=hr;++stats.failed;return hr;}
 };
 Session::Session()=default;Session::~Session()=default;
@@ -55,7 +63,8 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
             d.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;d.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_NONE;d.NumDescriptors=6;hr=device->CreateDescriptorHeap(&d,IID_PPV_ARGS(&s.rtv));if(FAILED(hr))return hr;}
         if(!Write(p->output.value,b))return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);W::Status status;hr=Read(p->input.value,p->worker.value,W::Type::Bound,c.nonce,status);if(FAILED(hr))return hr;
         if(status.sequence||status.epoch||!status.provider[0]||status.provider.back()!=0)return E_UNEXPECTED;
-        p->stats.provider=status.provider;p->stats.result=S_OK;impl_=std::move(p);return S_OK;
+        p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
+        auto* raw=p.get();p->watchdog=std::thread([raw]{raw->Watch();});impl_=std::move(p);return S_OK;
     }catch(...){return E_FAIL;}
 }
 HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p,const CameraMotionParameters* camera){
