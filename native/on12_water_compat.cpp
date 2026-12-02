@@ -26,6 +26,13 @@ bool Vertex(const void* data,std::size_t bytes){
         ||Matches(data,bytes,2044,"f4f7f42cc6d18d57c58d1d86dfecedf93a9e4204c7b90b11f7030127f1ffc391");
     if(value)status.fetch_or(4,std::memory_order_relaxed);return value;
 }
+// Every vertex program of the admitted game gets D3D9's zero-product rule
+// (0 * inf = 0). Native D3D9 drivers render S7's zero-scattering water with
+// it; the pinned River pair was only one of several water programs that
+// produce NaN under D3D9On12's POW conversion (black lakes and rivers).
+// This is separate from the water identity above, which also excludes draws
+// from motion vectors.
+bool ZeroProducts(){return Eligible();}
 bool Pixel(const void* data,std::size_t bytes){
     const bool value=Matches(data,bytes,3740,"dd65ba0b9d79c7c4d9ad9904404388230556b194eedb8cbdfbd4fa99f44eee5b")
         ||Matches(data,bytes,3068,"b3a2fd86f7a05faa87acfb21687e9e45db664371d5b94e4d6e8230b02079f06b");

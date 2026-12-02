@@ -57,6 +57,7 @@ EDITS={'include/9on12Constants.h': ('f7ad3bea19ed6ee19e697984638e275de6f7d73e623
                            '(g_AppCompatInfo.AnythingTimes0Equals0ShaderMask & '
                            'D3D9ON12_VERTEX_SHADER_MASK);\r\n',
                            '            bool applyAnythingTimes0Equals0 = m_waterCompat || '
+                           'On12WaterCompat::ZeroProducts() || '
                            'RegistryConstants::g_cAnythingTimes0Equals0 || '
                            '(g_AppCompatInfo.AnythingTimes0Equals0ShaderMask & '
                            'D3D9ON12_VERTEX_SHADER_MASK);\r\n'),
