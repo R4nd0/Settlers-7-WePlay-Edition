@@ -1494,6 +1494,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "612fb94f95ea4bb0c85b9bb03f1adb47bd7ed5101b6623c8e97f2f27b4e8695f")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "1d5eca0ca723df1c6aa27771bc5ebcb84c282f1a9b21beaa518dadadd0ba9ece")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d97847dfa757485ee3f3d61da6b48cbf513152517a6683af82d8df6bb8ba2307")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "278bcdc39decc8a47cfbcc527acd334b616286bc87dce0ac7dc404cdc34a91e3")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

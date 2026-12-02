@@ -192,7 +192,14 @@ EDITS={
  'src/9on12Device.cpp':[
     ('        On12WaterCompat::DeviceReady();','        On12WaterCompat::DeviceReady();\r\n        m_motionMailbox.Register(&GetDevice());'),
     ('        m_constantsManager.Destroy();','        m_motionRenderer.reset();\r\n        m_constantsManager.Destroy();'),
-    ('                hr = pTranslationLayerResource->GetUnderlyingResource()->QueryInterface(riid, ppv);','                pResource->MotionExternal();\r\n                hr = pTranslationLayerResource->GetUnderlyingResource()->QueryInterface(riid, ppv);')],
+    ('                hr = pTranslationLayerResource->GetUnderlyingResource()->QueryInterface(riid, ppv);','                pResource->MotionExternal();\r\n                hr = pTranslationLayerResource->GetUnderlyingResource()->QueryInterface(riid, ppv);'),
+    # Upstream appends one pin wait per ReturnUnderlyingResource and prunes the
+    # list only during residency trimming (practically never without memory
+    # pressure); AddPinWaits also reserves to the exact size, so every return
+    # copied the whole history (>1 ms per frame after 30,000 frames). Prune
+    # completed waits once the explicit unwrap pin is released.
+    ('            pResidencyHandle->AddPinWaits(NumSync, pSignalValues, ppFences);\r\n            pResidencyHandle->UnPin();',
+     '            pResidencyHandle->AddPinWaits(NumSync, pSignalValues, ppFences);\r\n            pResidencyHandle->UnPin();\r\n            (void)pResidencyHandle->IsPinned();')],
  'include/9on12draw.inl':[
     ('\r\n        if ((device.GetPipelineState().GetPixelStage().GetNumBoundRenderTargets()', '''
         struct MailboxGuard {

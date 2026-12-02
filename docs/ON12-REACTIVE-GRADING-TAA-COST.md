@@ -295,6 +295,26 @@ budget. Live timers per frame (`scene_unwrap_ticks` 0.16 ms,
 advances in steps of 60, so FPS from live snapshots is too coarse for cost
 comparisons; use PresentMon captures.
 
+**D3D9On12 pin-wait growth (runtime -06).** `scene_return_ticks` grew with
+session length (0.19 ms per frame after a few thousand frames, 1.0–1.3 ms after
+~30,000) also with TAA paused. `AddDeferredWaitsToResource` appends one pin
+wait per `ReturnUnderlyingResource`; the list is pruned only by residency
+trimming (not without memory pressure), and `AddPinWaits` reserves to the exact
+new size, so every return copied the whole history. The mailbox patch now
+calls `IsPinned()` after `UnPin()`, which prunes completed waits: return cost
+0.002–0.003 ms per frame for the whole session (runtime `278bcdc3…`). This
+speeds up every On12 session over time, with and without TAA.
+
+Interleaved costs with runtime -06 / host -23 (10–12 s PresentMon captures,
+neighbouring `taa:pause` as baseline):
+
+| Scene | 2519 | 4055 (leaf motion) |
+|---|---:|---:|
+| Autosave, sky view | +6.2 / +7.4 % (one outlier +13.6 %) | +9.4 / +9.9 / +10.3 % |
+| TAA Whitewater | +4.8 to +10 %, typ. +6 % | +8.6 / +11 / +13 % |
+
+Leaf motion therefore stays opt-in; the play default 2519 is within budget.
+
 ## Tooling
 
 - `s7_measure --variant taa:on|taa:off|taa:pause` (off is final within a session: the

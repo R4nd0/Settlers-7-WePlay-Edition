@@ -19,7 +19,7 @@ import time
 
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
-DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261202-claude-05',
+DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261202-claude-06',
                     host_build='work/on12-camera-host-build-20261202-claude-22',
                     worker_build='work/on12-camera-worker-build-20261202-claude-05')
 
