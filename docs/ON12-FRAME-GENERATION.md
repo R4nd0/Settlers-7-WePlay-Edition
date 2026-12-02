@@ -41,6 +41,20 @@ child-window presents show a median display interval of 16.68 ms, so above
 code 0, profiles restored; worker report: 4728 frames reconstructed, 3769
 presents with generation enabled, no failures.
 
+## Quality upscaling + 2x frame generation (Whitewater, 1280x720 -> 1920x1080)
+
+`--mode fsr31` now pairs the FSR 3.1 upscaler with FG 3.1 (provider and swap
+chain selected by version override); `fsr41` uses FG 4.0 (ML).
+
+| Mode | Upscaler | FG / swap chain | Game presents/s | Worker presents/s | Exit |
+|---|---|---|---:|---:|---|
+| `fsr41 --upscale quality` | 4.1.2 | 4.0.2 / 4.0.0 | 59.3 | 118.6 | 0 |
+| `fsr31 --upscale quality` | 3.1.6 | 3.1.6 / 3.1.7 | 59.3 | 118.3 | 0 |
+
+No FG failures or skipped copies; image and UI correct in both. Game frame
+time with Quality upscaling: TAA paused 15.43 ms, TAA 16.33-16.61 ms. The game
+is CPU-bound, so the lower render resolution hardly changes its frame rate.
+
 Not yet verified: generated-frame quality with a moving camera and around the
 UI (no HUD-less colour is passed yet), latency, a high-refresh display, a
 D3D9 Reset while frame generation is active, and Quality upscaling + FG.

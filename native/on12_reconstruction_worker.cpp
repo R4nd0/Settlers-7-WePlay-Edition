@@ -34,7 +34,7 @@ int Run(const W::Nonce& nonce){
             present_texture=L::Open<ID3D12Resource>(device.Get(),pb.texture);present_ready=L::Open<ID3D12Fence>(device.Get(),pb.ready_fence);present_done=L::Open<ID3D12Fence>(device.Get(),pb.done_fence);
             const auto td=present_texture->GetDesc();L::Need(td.Width==pb.width&&td.Height==pb.height&&td.Format==static_cast<DXGI_FORMAT>(pb.format),"frame generation texture");
             const auto loader=runtime+L"\\amd_fidelityfx_loader_dx12.dll";
-            const auto hr=presenter.Initialize(device.Get(),queue.queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags);
+            const auto hr=presenter.Initialize(device.Get(),queue.queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags,bind.backend==W::Fsr31);
             W::Status status;W::Stamp(status,W::Type::PresentBound,nonce);status.result=SUCCEEDED(hr)?0:static_cast<std::int32_t>(hr);
             strncpy_s(status.provider.data(),status.provider.size(),(presenter.Info().provider+" "+presenter.Info().swapchain).c_str(),_TRUNCATE);L::Send(status);
             L::Need(SUCCEEDED(hr),"frame generation initialization");presenting=true;continue;}

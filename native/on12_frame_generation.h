@@ -20,7 +20,9 @@ struct GenerationInfo {std::string swapchain,provider;std::uint64_t presented=0,
 class FramePresenter {
 public:
     FramePresenter();~FramePresenter();FramePresenter(const FramePresenter&)=delete;FramePresenter& operator=(const FramePresenter&)=delete;
-    HRESULT Initialize(ID3D12Device*,ID3D12CommandQueue*,const std::wstring& loader,HWND,UINT width,UINT height,DXGI_FORMAT,UINT render_width,UINT render_height,std::uint32_t depth_flags);
+    // legacy: select the analytic FSR 3.1 frame generation and swap chain
+    // (paired with the FSR 3.1 upscaler) instead of the default ML variants.
+    HRESULT Initialize(ID3D12Device*,ID3D12CommandQueue*,const std::wstring& loader,HWND,UINT width,UINT height,DXGI_FORMAT,UINT render_width,UINT render_height,std::uint32_t depth_flags,bool legacy=false);
     // Records the colour copy and the frame-generation preparation into the
     // list. The caller executes the list on the presentation queue, then calls Present.
     HRESULT Record(ID3D12GraphicsCommandList*,const GenerationInputs&);

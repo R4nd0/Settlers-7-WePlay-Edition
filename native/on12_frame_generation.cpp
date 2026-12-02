@@ -2,6 +2,8 @@
 #include "on12_reconstruction_depth.h"
 #include <wrl/client.h>
 #include <limits>
+#include <vector>
+#include <cstring>
 #pragma warning(push,0)
 #include <api/include/ffx_api.h>
 #include <api/include/ffx_api_types.h>
@@ -13,6 +15,13 @@
 namespace On12Graphics::Reconstruction {
 using Microsoft::WRL::ComPtr;
 namespace {
+// Version id of the first provider whose name starts with prefix, 0 if none.
+std::uint64_t Provider(PfnFfxQuery query,ID3D12Device* device,std::uint64_t type,const char* prefix){
+    ffxQueryDescGetVersions v{};v.header.type=FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;v.createDescType=type;v.device=device;std::uint64_t count=0;v.outputCount=&count;
+    if(query(nullptr,&v.header)!=FFX_API_RETURN_OK||!count||count>64)return 0;std::vector<std::uint64_t> ids(static_cast<size_t>(count));std::vector<const char*> names(static_cast<size_t>(count));
+    v.versionIds=ids.data();v.versionNames=names.data();if(query(nullptr,&v.header)!=FFX_API_RETURN_OK)return 0;
+    for(size_t n=0;n<count&&n<ids.size();++n)if(names[n]&&!strncmp(names[n],prefix,strlen(prefix)))return ids[n];return 0;
+}
 void Transition(ID3D12GraphicsCommandList* list,ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after){
     D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition={r,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,before,after};list->ResourceBarrier(1,&b);}
 }
@@ -27,7 +36,7 @@ FramePresenter::~FramePresenter(){
     // A failed worker is retired as a process; never unload live SDK code.
     if(impl_&&(impl_->swap_context||impl_->fg_context))static_cast<void>(impl_.release());
 }
-HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queue,const std::wstring& loader,HWND window,UINT width,UINT height,DXGI_FORMAT format,UINT render_width,UINT render_height,std::uint32_t depth_flags){
+HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queue,const std::wstring& loader,HWND window,UINT width,UINT height,DXGI_FORMAT format,UINT render_width,UINT render_height,std::uint32_t depth_flags,bool legacy){
     if(impl_||!device||!queue||!window||!width||!height||!render_width||!render_height||render_width>width||render_height>height||(format!=DXGI_FORMAT_B8G8R8A8_UNORM&&format!=DXGI_FORMAT_R8G8B8A8_UNORM)||depth_flags>3)return E_INVALIDARG;
     auto s=std::make_unique<Impl>();s->device=device;s->queue=queue;s->width=width;s->height=height;s->render_width=render_width;s->render_height=render_height;s->format=format;s->owner=GetCurrentThreadId();
     s->module=LoadLibraryExW(loader.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);if(!s->module)return HRESULT_FROM_WIN32(GetLastError());
@@ -41,6 +50,8 @@ HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queu
     IDXGISwapChain4* raw=nullptr;ffxCreateContextDescFrameGenerationSwapChainForHwndDX12 sc{};sc.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_FOR_HWND_DX12;
     sc.swapchain=&raw;sc.hwnd=window;sc.desc=&d;sc.fullscreenDesc=nullptr;sc.dxgiFactory=factory.Get();sc.gameQueue=queue;
     ffxCreateContextDescFrameGenerationSwapChainVersionDX12 scv{};scv.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_VERSION_DX12;scv.version=FFX_FRAMEGENERATION_SWAPCHAIN_DX12_VERSION;sc.header.pNext=&scv.header;
+    ffxOverrideVersion swap_override{};if(legacy){swap_override.header.type=FFX_API_DESC_TYPE_OVERRIDE_VERSION;swap_override.versionId=Provider(s->query,device,FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_FOR_HWND_DX12,"3.1.");
+        if(!swap_override.versionId)return DXGI_ERROR_UNSUPPORTED;scv.header.pNext=&swap_override.header;}
     info_.last_result=static_cast<std::int32_t>(s->create(&s->swap_context,&sc.header,nullptr));s->swap.Attach(raw);impl_=std::move(s);auto& t=*impl_;
     if(info_.last_result!=FFX_API_RETURN_OK||!t.swap)return E_FAIL;
     ffxQueryGetProviderVersion sv{};sv.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;if(t.query(&t.swap_context,&sv.header)==FFX_API_RETURN_OK&&sv.versionName)info_.swapchain=sv.versionName;
@@ -48,6 +59,8 @@ HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queu
     c.backBufferFormat=ffxApiGetSurfaceFormatDX12(format);c.flags=((depth_flags&Reversed)?FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED:0u)|((depth_flags&Infinite)?FFX_FRAMEGENERATION_ENABLE_DEPTH_INFINITE:0u);
     ffxCreateBackendDX12Desc b{};b.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;b.device=device;c.header.pNext=&b.header;
     ffxCreateContextDescFrameGenerationVersion cv{};cv.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION;cv.version=FFX_FRAMEGENERATION_VERSION;b.header.pNext=&cv.header;
+    ffxOverrideVersion fg_override{};if(legacy){fg_override.header.type=FFX_API_DESC_TYPE_OVERRIDE_VERSION;fg_override.versionId=Provider(t.query,device,FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION,"3.1.");
+        if(!fg_override.versionId)return DXGI_ERROR_UNSUPPORTED;cv.header.pNext=&fg_override.header;}
     info_.last_result=static_cast<std::int32_t>(t.create(&t.fg_context,&c.header,nullptr));if(info_.last_result!=FFX_API_RETURN_OK||!t.fg_context)return E_FAIL;
     ffxQueryGetProviderVersion fv{};fv.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;if(t.query(&t.fg_context,&fv.header)==FFX_API_RETURN_OK&&fv.versionName)info_.provider=fv.versionName;
     return S_OK;
