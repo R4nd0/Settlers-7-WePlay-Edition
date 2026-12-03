@@ -33,13 +33,24 @@ public:
     HRESULT Submit(ID3D12CommandQueue*,const SessionFrame&);
     HRESULT WaitOutput(ID3D12CommandQueue*);
     HRESULT Compose(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing=0);
-    // Frame generation: the worker presents each game frame (with UI) into a
-    // child window of the game window. PresentTexture is the shared copy target.
-    HRESULT InitializePresent(HWND window,std::array<char,64>* provider=nullptr);bool PresentReady()const;ID3D12Resource* PresentTexture()const;
-    // The caller has executed the copy into PresentTexture on this queue.
-    HRESULT SubmitPresent(ID3D12CommandQueue*);
-    // GPU wait until the worker no longer reads the present copy or the frame inputs.
-    HRESULT WaitPresented(ID3D12CommandQueue*);
+    // Worker presentation (frame generation, on12_frame_generation_wire.h): the
+    // worker owns the only swap chain of the top-level game window. Each frame
+    // the caller acquires a latency slot, waits on its queue until the slot's
+    // previous frame is no longer read, copies into PresentTexture(slot) (and
+    // HudlessTexture(slot)), executes that copy and submits.
+    HRESULT InitializePresent(HWND window,std::uint32_t generation,bool hudless,std::array<char,64>* provider=nullptr);bool PresentReady()const;
+    // S_OK: a latency slot is reserved for the next SubmitPresent; S_FALSE: none within timeout_ms.
+    HRESULT AcquirePresent(DWORD timeout_ms);
+    // Returns a reserved slot unused (the frame is not submitted).
+    void ReleasePresent();
+    UINT PresentSlot()const;ID3D12Resource* PresentTexture(UINT slot)const;ID3D12Resource* HudlessTexture(UINT slot)const;
+    HRESULT WaitPresentSlot(ID3D12CommandQueue*);
+    HRESULT SubmitPresent(ID3D12CommandQueue*,float frame_ms,bool hudless);
+    HRESULT ControlPresent(std::uint32_t generation);
+    // The worker releases its swap chain. S_OK once it acknowledged or exited;
+    // only then may D3D9 present into the window again.
+    HRESULT StopPresent();
+    bool WorkerExited()const;
     HRESULT Shutdown();bool Ready()const;bool Matches(UINT sw,UINT sh,UINT ow,UINT oh,DXGI_FORMAT)const;
     SessionStats Stats()const;
 private:struct Impl;std::unique_ptr<Impl> impl_;

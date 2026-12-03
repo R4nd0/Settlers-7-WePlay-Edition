@@ -19,9 +19,25 @@ import time
 
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
-DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261203-claude-13',
-                    host_build='work/on12-fg-host-build-20261203-claude-12',
-                    worker_build='work/on12-fg-worker-build-20261202-claude-05')
+DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261203-claude-14',
+                    host_build='work/on12-fg-host-build-20261203-claude-20',
+                    worker_build='work/on12-fg-worker-build-20261203-claude-15')
+
+
+FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
+
+
+def frame_generation(case, generation, hudless):
+    """Write the v2 frame-generation command (generation 0/1/2, HUD-less 0/1)."""
+    state = live(case)
+    if 'fg_mode' not in state:
+        raise ValueError('Host without worker presentation support.')
+    sequence = state['fg_sequence'] + 1
+    target = case / 'on12-frame-generation.private.command'
+    temporary = target.with_suffix('.tmp')
+    temporary.write_bytes(struct.pack('<5I', 20, 2, sequence, generation, int(hudless)))
+    os.replace(temporary, target)
+    return sequence
 
 
 def command(case, name, sequence_key, value):
@@ -49,7 +65,9 @@ def main():
         p.add_argument('--' + key.replace('_', '-'), default=value, type=type(value))
     p.add_argument('--upscale', choices=('native', 'quality', 'performance'), default='native',
                    help='FSR render scale: quality renders at 1280x720 for 1080p output')
-    p.add_argument('--frame-generation', action='store_true', help='AMD FSR frame generation (2x) presented by the SDK worker')
+    p.add_argument('--frame-generation', nargs='?', const='on', default='off', choices=('off', 'on', 'auto'),
+                   help='AMD FSR frame generation presented by the SDK worker: on (2x), auto (2x only on displays of at least 100 Hz)')
+    p.add_argument('--no-fg-hudless', action='store_true', help='do not pass the HUD-less frame to frame generation')
     # The lab launcher caps one isolated session at 30 minutes.
     p.add_argument('--game-seconds', type=int, default=1800)
     args = p.parse_args()
@@ -58,6 +76,8 @@ def main():
     case = (ROOT / args.output).resolve()
     if (ROOT / 'work').resolve() not in case.parents or case.exists():
         p.error('Use a fresh case directory below work/.')
+    # Worker presentation paces the display on the worker; keep it off the game's CPUs.
+    args.worker_cpus = 'separate' if args.frame_generation != 'off' else 'shared'
     environment = dict(os.environ, S7_LAB_FRAME_LIMIT='0', S7_LAB_FORCE_VSYNC='2')
     launcher = subprocess.Popen(launch_command(args), cwd=ROOT, env=environment)
     print('Starting the lab copy; settings are applied once the world is loaded.', flush=True)
@@ -73,7 +93,7 @@ def main():
         if state.get('reconstruction_ready') is True and state.get('automatic_continuous') is True:
             grade = command(case, 'on12-reactive-grade.private.command', 'reactive_grade_sequence', GRADED | args.water | (args.particles << 8))
             camera = None if args.per_draw_motion else command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', args.camera_mode)
-            fg = command(case, 'on12-frame-generation.private.command', 'fg_sequence', 1) if args.frame_generation else None
+            fg = frame_generation(case, FG_MODES[args.frame_generation], not args.no_fg_hudless) if args.frame_generation != 'off' else None
             applied = True
             print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, camera_mode=None if camera is None else args.camera_mode, water=args.water, frame_generation=fg)), flush=True)
     result = case / 'result.private.json'

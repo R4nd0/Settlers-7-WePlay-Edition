@@ -47,7 +47,9 @@ def configuration(source, peer, handles, nonce, render_size, output_size, *, enc
 
 
 class Session:
-    def __init__(self, build, case, render_size, output_size, *, encoding, units_to_meters, mode='auto', depth_flags=0):
+    def __init__(self, build, case, render_size, output_size, *, encoding, units_to_meters, mode='auto', depth_flags=0, worker_cpus='shared'):
+        if worker_cpus not in ('shared', 'separate'): raise ValueError('Unknown SDK worker CPU policy.')
+        self.worker_cpus = worker_cpus
         self.build, self.manifest = worker.verify_build(build)
         if self.manifest['role'] != 'worker': raise ValueError('The game needs the actual x64 SDK worker.')
         self.case = recover.lab(case); self.render_size, self.output_size = render_size, output_size
@@ -122,11 +124,16 @@ class Session:
             self.started = True; self.started_at = time.monotonic()
             self.identity = process_identity(self.process, executable, self.pins[executable.name])
             self.current['identity']=self.identity
-            if not k.SetProcessAffinityMask(int(self.process._handle), source_mask.value) or not k.SetPriorityClass(int(self.process._handle), priority):
+            # shared: the game's own CPU budget, so SDK and TAA runs stay comparable.
+            # separate: the remaining CPUs, so the worker's display pacing never
+            # takes a core from the game (falls back to shared if none remain).
+            worker_mask = system.value & ~source_mask.value if self.worker_cpus == 'separate' else 0
+            worker_mask = worker_mask or source_mask.value
+            if not k.SetProcessAffinityMask(int(self.process._handle), worker_mask) or not k.SetPriorityClass(int(self.process._handle), priority):
                 raise C.WinError(C.get_last_error())
             actual_mask = C.c_size_t()
-            if not k.GetProcessAffinityMask(int(self.process._handle), C.byref(actual_mask), C.byref(system)) or actual_mask.value != source_mask.value or k.GetPriorityClass(int(self.process._handle)) != priority:
-                raise RuntimeError('SDK helper CPU budget differs from the source.')
+            if not k.GetProcessAffinityMask(int(self.process._handle), C.byref(actual_mask), C.byref(system)) or actual_mask.value != worker_mask or k.GetPriorityClass(int(self.process._handle)) != priority:
+                raise RuntimeError('SDK helper CPU budget differs from the requested policy.')
             for fd in (br, aw):
                 handle = W.HANDLE()
                 if not k.DuplicateHandle(k.GetCurrentProcess(), msvcrt.get_osfhandle(fd), int(owned._handle), C.byref(handle), 0, False, 2):
@@ -135,7 +142,7 @@ class Session:
             packet = configuration(source, self.identity, tuple(self.remote), nonce, self.render_size, self.output_size,
                                    encoding=self.encoding, units_to_meters=self.units, mode=self.mode, depth_flags=self.depth_flags,sequence=self.command_sequence,device_generation=generation)
             for key in ('worker_exit_code','worker_result','ready','applied','fallback','config_hr','acknowledged'):self.report.pop(key,None)
-            self.report.update(source=source,worker=self.identity,cpu_affinity_mask=source_mask.value,priority_class=priority,command_published=False,command_sequence=self.command_sequence,device_generation=generation,render_size=list(self.render_size),output_size=list(self.output_size),color_encoding=self.encoding)
+            self.report.update(source=source,worker=self.identity,cpu_affinity_mask=source_mask.value,worker_affinity_mask=worker_mask,worker_cpus=self.worker_cpus,priority_class=priority,command_published=False,command_sequence=self.command_sequence,device_generation=generation,render_size=list(self.render_size),output_size=list(self.output_size),color_encoding=self.encoding)
             recover._atomic(self.case / 'on12-reconstruction.private.command', packet)
             self.report['command_published'] = True; self.publish()
         finally:

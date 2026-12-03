@@ -3,6 +3,7 @@
 #include "on12_reconstruction_link.h"
 #include "on12_frame_generation_wire.h"
 #include <thread>
+#include <mutex>
 
 namespace On12Graphics::Reconstruction {
 namespace L=Link;namespace W=WorkerWire;using Microsoft::WRL::ComPtr;
@@ -28,13 +29,17 @@ struct Session::Impl {
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
     SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;
-    ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0,presented_frame=0;bool presenting=false;
+    // Worker presentation (see on12_frame_generation_wire.h). The objects stay
+    // alive for the whole session; the watchdog may signal them at any time.
+    std::array<ComPtr<ID3D12Resource>,PresentWire::Slots> present_color,present_hudless;ComPtr<ID3D12Fence> present_ready,present_done;L::Handle latency;
+    std::array<std::uint64_t,PresentWire::Slots> slot_sequence{};std::uint64_t presents=0,presented_frame=0;bool presenting=false,hudless=false,reserved=false;
     // If the worker process dies, queue waits on its fences would never be
     // satisfied and D3D9 would hang. The watchdog releases them from the CPU;
     // the next pipe read then fails and reconstruction falls back.
-    L::Handle stop_watch;std::thread watchdog;
+    L::Handle stop_watch;std::thread watchdog;std::mutex watch_lock;
     void Watch(){HANDLE handles[]{worker.value,stop_watch.value};if(WaitForMultipleObjects(2,handles,FALSE,INFINITE)!=WAIT_OBJECT_0)return;
-        constexpr std::uint64_t released=1ull<<62;if(shared.done)shared.done->Signal(released);if(present_done)present_done->Signal(released);}
+        constexpr std::uint64_t released=1ull<<62;if(shared.done)shared.done->Signal(released);
+        std::lock_guard<std::mutex> lock(watch_lock);if(present_done)present_done->Signal(released);if(latency.value)for(unsigned n=0;n<PresentWire::Depth;++n)ReleaseSemaphore(latency.value,1,nullptr);}
     ~Impl(){if(stop_watch.value)SetEvent(stop_watch.value);if(watchdog.joinable())watchdog.join();}
     HRESULT Fail(HRESULT hr){failed=true;stats.result=hr;++stats.failed;return hr;}
 };
@@ -100,34 +105,65 @@ HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resourc
     const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
 }
-HRESULT Session::InitializePresent(HWND window,std::array<char,64>* provider){
-    if(!Ready()||!window||impl_->presenting)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,bool hudless,std::array<char,64>* provider){
+    if(!Ready()||!window||impl_->presenting||generation>PresentWire::Automatic)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     try{namespace P=PresentWire;P::Bind b;P::Stamp(b,W::Type::PresentBind,s.config.nonce);b.window=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(window));
-        b.width=s.config.output_width;b.height=s.config.output_height;b.format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        b.width=s.config.output_width;b.height=s.config.output_height;b.format=DXGI_FORMAT_B8G8R8A8_UNORM;b.generation=generation;b.flags=hudless?P::HudlessSlots:0;
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=b.width;d.Height=b.height;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
-        const auto heap=L::Heap(D3D12_HEAP_TYPE_DEFAULT);auto hr=s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&s.present_texture));if(FAILED(hr))return hr;
-        hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_ready));if(FAILED(hr))return hr;hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_done));if(FAILED(hr))return hr;
-        b.texture=L::Duplicate(s.device.Get(),s.present_texture.Get(),s.worker.value);b.ready_fence=L::Duplicate(s.device.Get(),s.present_ready.Get(),s.worker.value);b.done_fence=L::Duplicate(s.device.Get(),s.present_done.Get(),s.worker.value);
+        const auto heap=L::Heap(D3D12_HEAP_TYPE_DEFAULT);HRESULT hr=S_OK;
+        {std::lock_guard<std::mutex> lock(s.watch_lock);
+            for(unsigned n=0;n<P::Slots;++n){hr=s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&s.present_color[n]));if(FAILED(hr))return hr;
+                if(hudless){hr=s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&s.present_hudless[n]));if(FAILED(hr))return hr;}else s.present_hudless[n].Reset();}
+            hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_ready));if(FAILED(hr))return hr;hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_done));if(FAILED(hr))return hr;
+            L::Handle semaphore(CreateSemaphoreW(nullptr,P::Depth,P::Depth,nullptr));if(!semaphore.value)return HRESULT_FROM_WIN32(GetLastError());std::swap(s.latency.value,semaphore.value);}
+        HANDLE remote=nullptr;if(!DuplicateHandle(GetCurrentProcess(),s.latency.value,s.worker.value,&remote,SEMAPHORE_MODIFY_STATE|SYNCHRONIZE,FALSE,0))return HRESULT_FROM_WIN32(GetLastError());
+        b.latency=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(remote));
+        for(unsigned n=0;n<P::Slots;++n){b.color[n]=L::Duplicate(s.device.Get(),s.present_color[n].Get(),s.worker.value);if(hudless)b.hudless[n]=L::Duplicate(s.device.Get(),s.present_hudless[n].Get(),s.worker.value);}
+        b.ready_fence=L::Duplicate(s.device.Get(),s.present_ready.Get(),s.worker.value);b.done_fence=L::Duplicate(s.device.Get(),s.present_done.Get(),s.worker.value);
         if(!P::Valid(b,s.config.nonce))return On12Invalid(200000+__LINE__);
         if(!Write(s.output.value,b))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::PresentBound,s.config.nonce,status);
-        if(provider)*provider=status.provider;if(FAILED(hr))return s.Fail(hr);s.presenting=true;return S_OK;
+        if(provider)*provider=status.provider;if(hr==E_FAIL&&WaitForSingleObject(s.worker.value,0)==WAIT_TIMEOUT)return status.result?static_cast<HRESULT>(status.result):hr; // worker declined; session stays usable
+        if(FAILED(hr))return s.Fail(hr);
+        s.presenting=true;s.hudless=hudless;s.presents=0;s.presented_frame=0;s.slot_sequence={};s.reserved=false;return S_OK;
     }catch(...){return s.Fail(E_FAIL);}
 }
 bool Session::PresentReady()const{return Ready()&&impl_->presenting;}
-ID3D12Resource* Session::PresentTexture()const{return PresentReady()?impl_->present_texture.Get():nullptr;}
-HRESULT Session::SubmitPresent(ID3D12CommandQueue* queue){
-    if(!PresentReady()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
-    namespace P=PresentWire;P::Present p;P::Stamp(p,W::Type::Present,s.config.nonce);p.sequence=s.presents+1;p.ready_value=p.done_value=p.sequence;
+HRESULT Session::AcquirePresent(DWORD timeout_ms){
+    if(!PresentReady()||impl_->reserved)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    HANDLE handles[]{s.latency.value,s.worker.value};const auto r=WaitForMultipleObjects(2,handles,FALSE,timeout_ms);
+    if(r==WAIT_OBJECT_0){s.reserved=true;return S_OK;}if(r==WAIT_TIMEOUT)return S_FALSE;return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
+}
+void Session::ReleasePresent(){if(impl_&&impl_->reserved){impl_->reserved=false;ReleaseSemaphore(impl_->latency.value,1,nullptr);}}
+UINT Session::PresentSlot()const{return PresentReady()?static_cast<UINT>((impl_->presents+1)%PresentWire::Slots):0;}
+ID3D12Resource* Session::PresentTexture(UINT slot)const{return PresentReady()&&slot<PresentWire::Slots?impl_->present_color[slot].Get():nullptr;}
+ID3D12Resource* Session::HudlessTexture(UINT slot)const{return PresentReady()&&impl_->hudless&&slot<PresentWire::Slots?impl_->present_hudless[slot].Get():nullptr;}
+HRESULT Session::WaitPresentSlot(ID3D12CommandQueue* queue){
+    if(!PresentReady()||!queue||!impl_->reserved)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    // The worker released this slot's previous frame only after queueing its done signal.
+    const auto previous=s.slot_sequence[PresentSlot()];if(!previous)return S_OK;const auto hr=queue->Wait(s.present_done.Get(),previous);return FAILED(hr)?s.Fail(hr):S_OK;
+}
+HRESULT Session::SubmitPresent(ID3D12CommandQueue* queue,float frame_ms,bool hudless){
+    if(!PresentReady()||!queue||!impl_->reserved||(hudless&&!impl_->hudless))return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    namespace P=PresentWire;P::Present p;P::Stamp(p,W::Type::Present,s.config.nonce);p.sequence=s.presents+1;p.slot=static_cast<std::uint32_t>(p.sequence%P::Slots);
+    p.frame_ms=std::isfinite(frame_ms)&&frame_ms>0&&frame_ms<=10000?frame_ms:16.7f;if(hudless)p.flags|=P::Hudless;
     // Only a frame reconstructed since the previous present carries matching depth/motion.
-    if(s.acknowledged&&s.current.sequence&&s.current.sequence!=s.presented_frame)p.frame_sequence=s.current.sequence;else p.flags=P::Reset;
-    if(!P::Valid(p,s.config.nonce,s.presents))return On12Invalid(200000+__LINE__);
-    auto hr=queue->Signal(s.present_ready.Get(),p.ready_value);if(FAILED(hr))return s.Fail(hr);
-    if(!Write(s.output.value,p))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));s.presents=p.sequence;if(p.frame_sequence)s.presented_frame=p.frame_sequence;return S_OK;
+    if(s.acknowledged&&s.current.sequence&&s.current.sequence!=s.presented_frame)p.frame_sequence=s.current.sequence;else p.flags|=P::Reset;
+    if(!P::Valid(p,s.config.nonce,s.presents,s.hudless))return On12Invalid(200000+__LINE__);
+    auto hr=queue->Signal(s.present_ready.Get(),p.sequence);if(FAILED(hr))return s.Fail(hr);
+    if(!Write(s.output.value,p))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
+    s.reserved=false;s.presents=p.sequence;s.slot_sequence[p.slot]=p.sequence;if(p.frame_sequence)s.presented_frame=p.frame_sequence;return S_OK;
 }
-HRESULT Session::WaitPresented(ID3D12CommandQueue* queue){
-    if(!Ready()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;if(!s.presenting||!s.presents)return S_FALSE;
-    const auto hr=queue->Wait(s.present_done.Get(),s.presents);return FAILED(hr)?s.Fail(hr):S_OK;
+HRESULT Session::ControlPresent(std::uint32_t generation){
+    if(!PresentReady()||generation>PresentWire::Automatic)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    namespace P=PresentWire;P::Control c;P::Stamp(c,P::PresentControl,s.config.nonce);c.generation=generation;return Write(s.output.value,c)?S_OK:s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
 }
+HRESULT Session::StopPresent(){
+    if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;if(!s.presenting)return S_OK;
+    ReleasePresent();s.presenting=false;if(WorkerExited())return S_OK;if(s.failed)return E_FAIL;
+    W::Header h;h.version=2;h.size=sizeof(h);h.type=PresentWire::PresentStop;h.nonce=s.config.nonce;if(!Write(s.output.value,h))return WorkerExited()?S_OK:s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
+    W::Status status;const auto hr=Read(s.input.value,s.worker.value,PresentWire::PresentStopped,s.config.nonce,status);if(FAILED(hr))return WorkerExited()?S_OK:s.Fail(hr);return S_OK;
+}
+bool Session::WorkerExited()const{return impl_&&impl_->worker.value&&WaitForSingleObject(impl_->worker.value,0)==WAIT_OBJECT_0;}
 HRESULT Session::Shutdown(){if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     // Caller drains its queue first, so no shared allocation is released while
     // a submitted preparation/composition is live. Peer EOF is also graceful.

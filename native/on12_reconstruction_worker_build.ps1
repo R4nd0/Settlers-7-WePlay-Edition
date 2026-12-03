@@ -21,7 +21,7 @@ $names=@('on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h
     'on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp',
     'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp','on12_reconstruction_client_gpu.cpp')
 $names+=@('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
-$names+=@('on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_wire.h')
+$names+=@('on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_wire.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
 foreach($name in @('resolve-vs.bin','prepare-ps.bin','compose-ps.bin','spatial-vs.bin','spatial-ps.bin')){Copy-Item -LiteralPath (Join-Path $resolve $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $resolve $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -45,6 +45,10 @@ try {
     if($LASTEXITCODE){throw 'SDK worker ABI/timeline validation failed.'}
     $result | Set-Content -LiteralPath 'cpu-result.private.json' -Encoding utf8;$result
     if($Role -eq 'worker'){
+        & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_frame_generation_camera_fixture.cpp /Fe:on12_frame_generation_camera_fixture.exe /link /DYNAMICBASE /NXCOMPAT /Brepro
+        if($LASTEXITCODE){throw 'Frame generation camera fixture compilation failed.'}
+        & .\on12_frame_generation_camera_fixture.exe
+        if($LASTEXITCODE){throw 'Frame generation camera basis validation failed.'}
         # The frame generation headers include ../../api relative to their kit, so merge both into one tree.
         New-Item -ItemType Directory -Path $fgInclude | Out-Null;Copy-Item -Recurse -LiteralPath (Join-Path $fsr 'sdk/Kits/FidelityFX/api') -Destination $fgInclude;Copy-Item -Recurse -LiteralPath (Join-Path $fsr 'sdk/Kits/FidelityFX/upscalers') -Destination $fgInclude;Copy-Item -Recurse -LiteralPath (Join-Path $fg 'Kits/FidelityFX/framegeneration') -Destination $fgInclude
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict ('/I'+$fgInclude) $include $dlssInclude on12_fsr_backend.cpp on12_dlss_backend.cpp on12_reconstruction_provider.cpp on12_frame_generation.cpp on12_reconstruction_worker.cpp /Fe:on12_reconstruction_worker.exe /link $dlssLibrary d3d12.lib dxgi.lib user32.lib advapi32.lib shell32.lib shlwapi.lib version.lib /DYNAMICBASE /NXCOMPAT /Brepro

@@ -1,8 +1,8 @@
 # On12 presentation and frame generation rework (plan, 2026-12-03)
 
-Status: plan. Nothing in this document is implemented yet. The frame-generation
-lab path described in `ON12-FRAME-GENERATION.md` stays lab-only until this plan
-is done; it is the baseline every phase below is measured against.
+Status: in progress. P0 is done and the single-presenter path (P1-P4 core) is
+implemented; see "Progress" at the end. The old child-window path described in
+`ON12-FRAME-GENERATION.md` has been replaced.
 
 ## Goal
 
@@ -227,3 +227,86 @@ The uncommitted FG lab changes since `7848b90` (env switches, timers,
 worker-stats files, the CPU-side slot check, sleep pacing) are not committed
 as-is. They are saved as a patch under `work/` for reference. P0 reuses the
 timing ideas in the probe; P1 starts from `7848b90`.
+
+## Progress
+
+### P0 results (2026-12-03)
+
+- **Stall evidence (PresentMon, old path):** during a 2.4 s stall the game
+  thread is blocked on the CPU outside `Present` (`MsCPUBusy` 2387 ms,
+  `MsGPUWait` 2384 ms), the worker's frame starts on the GPU 2351 ms late, and
+  every real DXGI `Present` returns in < 0.4 ms. The stall is not inside DXGI
+  presentation. The FFX wait callback only covers the app-side fence waits; it
+  was not needed once the topology change below removed the stalls.
+- **CPU affinity (D3):** the lab client and the SDK worker both ran on mask
+  `0x5`, i.e. two logical CPUs. The worker's frame pacing therefore shared the
+  game's two cores. The lab launcher now has `--worker-cpus shared|separate`.
+  `separate` gives the worker the CPUs the game does not use, and `s7_play`
+  selects it whenever frame generation is requested. `shared` stays the
+  default for comparable SDK/TAA measurements.
+- **Topology probe** (`fg_present_probe_d3d9.exe` + `fg_present_probe.exe`):
+  after a D3D9 device (plain and D3D9On12) has presented into a window, an x64
+  flip swap chain on that same top-level window works in every variant.
+  - Variants tested: stop presenting, present into a hidden window, `Reset` to
+    a hidden window, release the device, never present, keep presenting
+    alongside.
+  - Once the x64 process exits, D3D9 presents into the window again.
+- **Why the first in-game attempt failed:** our D3D9On12 build presents
+  through its DXGI fallback swap chain (`SwapChainManager`). A second flip
+  chain on that window is `E_ACCESSDENIED`, which is why the old design used a
+  child window.
+
+### Implemented
+
+- **Runtime (`WePlayOn12PresentationControl`, runtime -14):** a window marked
+  external makes `Device::Present` release the device's DXGI swap chain once.
+  From then on it only flushes the frame's work. Clearing the mark lets the
+  next `Present` recreate the swap chain.
+- **Host state machine (`FramePresent`):** Native, Arming, Worker, Releasing.
+  - Native → Arming: the host sets the mark. That frame's D3D9 `Present` drops
+    the runtime swap chain.
+  - Arming → Worker: the worker binds the FFX swap chain to the top-level
+    window, with `DXGI_MWA_NO_WINDOW_CHANGES | NO_ALT_ENTER`.
+  - Releasing: when FG turns off, binding or a present fails, 8 latency
+    timeouts happen in a row, a D3D9 `Reset` occurs or the host stops, the host
+    clears the mark only after the worker acknowledged the release or exited.
+  - The child window, the game's own presentation of FG frames and every
+    `S7_LAB_*` FG switch are gone.
+- **Protocol (`on12_frame_generation_wire.h`):** 3 shared colour slots and 3
+  HUD-less slots, one ready/done fence pair, and a latency semaphore of depth
+  2. Real frames are never dropped: the producer waits up to 250 ms for a slot.
+  Every producer GPU wait targets a value whose signal the worker queued
+  before it released the semaphore. The watchdog releases fences and the
+  semaphore if the worker dies.
+- **Worker (`PresentationService`):** the presentation runs on its own thread.
+  Depth/motion (copied at reconstruction time) and the HUD-less colour are
+  copied into worker-private rings of 4, so FFX's later reads never race the
+  producer.
+  - Camera position and basis come from the game's world-to-clip matrix
+    (`DeriveCameraBasis`, 19 fixture checks run in every worker build).
+  - `frameTimeDelta` comes from the host's present interval.
+  - `WAIT_FOR_PRESENTS` runs before shutdown.
+- **Generation modes:** off, on, and auto. Auto generates only on displays of
+  at least 100 Hz; below that the worker keeps presenting 1x.
+
+### First game results (slot 68, 60 Hz, FSR 4.1.2 Quality 1280x720 -> 1920x1080, fast pan + orbit)
+
+| Run | Game frames | Worker presents/s | Longest gap | Stalls > 1 s | Game thread blocked |
+|---|---:|---:|---:|---:|---|
+| old child window, spin pacing (c1) | 51.4/s | 36.4 | 524 ms | 0 (2-26 in earlier runs) | - |
+| new single presenter, FG on (n3) | 40.5/s | 80.4 | 193 ms | 0 | never (5971 samples) |
+
+In n3 all 4860 game frames went to the worker, 4860 of them with the
+HUD-less frame. The runtime suppressed 4860 D3D9 presents, and the game no
+longer appears as a DXGI presenter.
+
+Lifecycle run (l1), with fast camera throughout:
+
+- **FG on → off:** the host releases the window and D3D9 presents again.
+- **Off → on:** the worker binds a second time.
+- **Auto at 60 Hz, minimise/restore:** presentation continues.
+- **Worker killed** (fault injection, identity checked first): the game shows
+  native frames after at most 1.4 s. That figure is limited by the 1 s
+  telemetry interval. The game kept running.
+
+Screenshots of all states show the correct image with UI.

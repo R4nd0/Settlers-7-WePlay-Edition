@@ -367,12 +367,12 @@ def set_variant(case, variant, sequences, args=None):
         return
     if switch == 'fg':
         state = live(case)
-        if 'fg_sequence' not in state:
-            raise ValueError('Host without frame generation support.')
+        if 'fg_mode' not in state:
+            raise ValueError('Host without worker presentation support.')
         sequence = state['fg_sequence'] + 1
         target = case / 'on12-frame-generation.private.command'
         temporary = target.with_suffix('.tmp')
-        temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, 1 if enabled else 0))
+        temporary.write_bytes(struct.pack('<5I', 20, 2, sequence, 1 if enabled else 0, 1))
         os.replace(temporary, target)
         wait_until(lambda: live(case).get('fg_sequence') == sequence and (live(case).get('fg_ready') is enabled or live(case).get('fg_failures', 0) > 0), 60, f'variant {variant}')
         return
@@ -470,6 +470,8 @@ def launch_command(args):
         if width * scale != args.width or height * scale != args.height:
             raise ValueError('The upscale factor needs an exact render size.')
         command += ['--render-width', str(width), '--render-height', str(height)]
+    if getattr(args, 'worker_cpus', 'shared') != 'shared':
+        command += ['--worker-cpus', args.worker_cpus]
     return command + ['--seconds', str(args.game_seconds)]
 
 

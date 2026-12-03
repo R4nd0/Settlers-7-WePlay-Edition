@@ -20,6 +20,7 @@ PINS={
     'src/d3d9on12.def':'dcc565accc8ee9c56b14d77e124ba39be23da6c72147b945c0eb98ddbdaa3b37',
     'include/9on12PixelStage.h':'8d662405e3666a6725e262182dc92a4ea0982b7217598dbbf70e9b146542706d',
     'include/9on12VertexStage.h':'f65f6a8196caebd29470b2e278a09a527f5390331dfec5a052eb30f54b65849b',
+    'src/9on12SwapChain.cpp':'c9b712c2ae7520efdd7ebc1949a2a5f63bb1d8d9df94c154d191b2c364ddbbf6',
 }
 EDITS={
  'include/9on12Shader.h':[
@@ -283,7 +284,7 @@ EDITS={
     ('    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopyResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();'),
     ('    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {','    void Resource::CopySubResource(Device& device, ResourceCopyArgs& args)\r\n    {\r\n        args.m_destination.m_motionVersion.Changed();')],
  'src/d3d9on12.def':[
-    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionColour=_WePlayOn12MotionColour@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4\r\n    WePlayOn12MotionReactive=_WePlayOn12MotionReactive@4')],
+    ('    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4','    WePlayOn12WaterQuery=_WePlayOn12WaterQuery@4\r\n    WePlayOn12MailboxRegister=_WePlayOn12MailboxRegister@4\r\n    WePlayOn12MailboxQueue=_WePlayOn12MailboxQueue@4\r\n    WePlayOn12MailboxQuery=_WePlayOn12MailboxQuery@4\r\n    WePlayOn12MailboxGeometry=_WePlayOn12MailboxGeometry@4\r\n    WePlayOn12MotionConfigure=_WePlayOn12MotionConfigure@4\r\n    WePlayOn12MotionQueue=_WePlayOn12MotionQueue@4\r\n    WePlayOn12MotionQuery=_WePlayOn12MotionQuery@4\r\n    WePlayOn12MotionAutomatic=_WePlayOn12MotionAutomatic@4\r\n    WePlayOn12MotionColour=_WePlayOn12MotionColour@4\r\n    WePlayOn12MotionHistory=_WePlayOn12MotionHistory@4\r\n    WePlayOn12MotionReactive=_WePlayOn12MotionReactive@4\r\n    WePlayOn12PresentationControl=_WePlayOn12PresentationControl@4')],
 }
 # A validated 1x1 metadata marker cannot be a motion/reactive output texture.
 # Consume it before scanning queued work for an output registration. Actual
@@ -291,6 +292,28 @@ EDITS={
 _OFFER_OUTPUT='        if (mailboxResource && pColorFill->SubResourceIndex == 0) pDevice->GetMotionMailbox().OfferOutput(mailboxResource->GetUnderlyingResource(), pResource);\r\n'
 _COLOR_FILL_COPY='        UINT subresourceIndices[MAX_PLANES];\r\n        UINT numPlanes;\r\n        pResource->ConvertAppSubresourceToDX12SubresourceIndices(pColorFill->SubResourceIndex, subresourceIndices, numPlanes);'
 EDITS['src/9on12Resource.cpp'] += [(_OFFER_OUTPUT,''),(_COLOR_FILL_COPY,_OFFER_OUTPUT+_COLOR_FILL_COPY)]
+# External presentation: while the SDK worker owns a window's presentation
+# (frame generation), release this device's DXGI swap chain once and submit
+# each frame's work without presenting. See native/on12_presentation_control.h.
+EDITS['src/9on12SwapChain.cpp']=[
+    ('#include "SwapChainHelper.hpp"','#include "SwapChainHelper.hpp"\r\n#include "on12_presentation_control.h"'),
+    ('            HRESULT hr = E_FAIL;\r\n            if (GetAdapter().m_bSupportsNewPresent)',
+     '            HRESULT hr = E_FAIL;\r\n'
+     '            if (pKMTArgs && On12PresentationControl::External(pKMTArgs->hWindow))\r\n'
+     '            {\r\n'
+     '                std::shared_ptr<D3D12TranslationLayer::SwapChainManager> released;\r\n'
+     '                {\r\n'
+     '                    std::lock_guard lock( m_SwapChainManagerMutex );\r\n'
+     '                    released.swap( m_SwapChainManager );\r\n'
+     '                }\r\n'
+     '                if (released) On12PresentationControl::Released();\r\n'
+     '                released.reset();\r\n'
+     '                GetContext().Flush( D3D12TranslationLayer::COMMAND_LIST_TYPE_ALL_MASK );\r\n'
+     '                On12PresentationControl::Suppressed();\r\n'
+     '                m_lockedResourceRanges.GetLocked()->clear();\r\n'
+     '                return S_OK;\r\n'
+     '            }\r\n'
+     '            if (GetAdapter().m_bSupportsNewPresent)')]
 ADDED={'include/on12_native_mailbox.h':'native/on12_native_mailbox.h','include/on12_buffer_version.h':'native/on12_buffer_version.h','src/on12_native_mailbox.cpp':'native/on12_native_mailbox.cpp',
     'include/on12_native_motion_packet.h':'native/on12_native_motion_packet.h','include/on12_native_motion.h':'native/on12_native_motion.h','src/on12_native_motion.cpp':'native/on12_native_motion.cpp',
     'include/on12_motion_assets.h':'native/on12_motion_assets.h','include/on12_pose_history.h':'native/on12_pose_history.h','include/on12_pose_bindings.h':'native/on12_pose_bindings.h'}
@@ -302,6 +325,8 @@ ADDED['include/on12_alpha_history_policy.h']='native/on12_alpha_history_policy.h
 ADDED['include/on12_alpha_dependencies.h']='native/on12_alpha_dependencies.h'
 ADDED['include/on12_colour_motion_policy.h']='native/on12_colour_motion_policy.h'
 ADDED['include/on12_native_colour_packet.h']='native/on12_native_colour_packet.h'
+ADDED['include/on12_presentation_control.h']='native/on12_presentation_control.h'
+ADDED['src/on12_presentation_control.cpp']='native/on12_presentation_control.cpp'
 INPUTS=('tools/graphics_lab/on12_mailbox_patch.py','native/on12_native_mailbox_gpu.cpp','native/on12_native_mailbox_link.h',*ADDED.values())
 
 

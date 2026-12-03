@@ -7,52 +7,134 @@
 #include <sstream>
 #include <limits>
 #include <thread>
+#include <atomic>
 #include <mutex>
 #include <condition_variable>
+#include <deque>
 using namespace On12Graphics::Reconstruction;namespace L=On12Graphics::Reconstruction::Link;namespace W=On12Graphics::Reconstruction::WorkerWire;
 namespace {
 struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
 namespace P=On12Graphics::Reconstruction::PresentWire;using Microsoft::WRL::ComPtr;
-// Presentation runs on its own thread: the frame-generation swap chain may
-// block in Present for display pacing (e.g. 2x frames on a 60 Hz display),
-// and that must never hold up reconstruction, which the game waits for.
-// While a present is still pending, further game frames are not shown via
-// frame generation (dropped) instead of queued. The frame-generation swap
-// chain gets its own queue that only the presentation thread uses.
-struct Presentation {
-    FramePresenter& presenter;ID3D12CommandQueue* queue;ID3D12Fence* ready;ID3D12Fence* done;HANDLE drop_event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
-    std::mutex mutex;std::condition_variable wake,idle;GenerationInputs job;std::uint64_t ready_value=0,done_value=0;
-    bool pending=false,submitted=true,stop=false;HRESULT error=S_OK;std::uint64_t dropped=0,shown=0;std::thread thread;
-    Presentation(ID3D12Device* device,FramePresenter& p,ID3D12CommandQueue* q,ID3D12Fence* r,ID3D12Fence* d):presenter(p),queue(q),ready(r),done(d){
-        L::HR(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)),"present allocator");
-        L::HR(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),nullptr,IID_PPV_ARGS(&list)),"present list");L::HR(list->Close(),"present list close");
-        thread=std::thread([this]{Run();});}
-    void Run(){presenter.Adopt();ComPtr<ID3D12Fence> completion;std::uint64_t serial=0;HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-        ComPtr<ID3D12Device> device;HRESULT hr=list->GetDevice(IID_PPV_ARGS(&device));if(SUCCEEDED(hr))hr=device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&completion));
-        for(;;){GenerationInputs in;std::uint64_t r=0,d=0;{std::unique_lock<std::mutex> lock(mutex);wake.wait(lock,[&]{return pending||stop;});if(stop&&!pending)break;in=job;r=ready_value;d=done_value;}
-            if(SUCCEEDED(hr)&&completion->GetCompletedValue()<serial){completion->SetEventOnCompletion(serial,event);WaitForSingleObject(event,5000);}
-            if(SUCCEEDED(hr))hr=allocator->Reset();if(SUCCEEDED(hr))hr=list->Reset(allocator.Get(),nullptr);
-            if(SUCCEEDED(hr))hr=queue->Wait(ready,r);if(SUCCEEDED(hr))hr=presenter.Record(list.Get(),in);
-            if(SUCCEEDED(hr))hr=list->Close();if(SUCCEEDED(hr)){ID3D12CommandList* lists[]{list.Get()};queue->ExecuteCommandLists(1,lists);hr=queue->Signal(completion.Get(),++serial);}
-            if(SUCCEEDED(hr))hr=queue->Signal(done,d);
-            {std::lock_guard<std::mutex> lock(mutex);submitted=true;if(FAILED(hr))error=hr;}idle.notify_all();
-            if(SUCCEEDED(hr))hr=presenter.Present();if(SUCCEEDED(hr))++shown;
-            {std::lock_guard<std::mutex> lock(mutex);pending=false;if(FAILED(hr))error=hr;}idle.notify_all();}
-        if(event)CloseHandle(event);}
-    // Called on the pipe thread for every game present.
-    void Post(const GenerationInputs& in,std::uint64_t r,std::uint64_t d){std::unique_lock<std::mutex> lock(mutex);L::HR(error,"frame generation presentation");
-        if(pending){
-            // A dropped frame is never read. Signal its completion from the CPU, but
-            // only after the pending job's GPU signal has landed (monotonic values).
-            idle.wait(lock,[&]{return submitted;});L::HR(error,"frame generation presentation");const auto previous=done_value;lock.unlock();
-            if(done->GetCompletedValue()<previous){L::HR(done->SetEventOnCompletion(previous,drop_event),"frame generation skip wait");L::Need(WaitForSingleObject(drop_event,5000)==WAIT_OBJECT_0,"frame generation skip timeout");}
-            L::HR(done->Signal(d),"frame generation skip completion");lock.lock();++dropped;return;}
-        job=in;ready_value=r;done_value=d;pending=true;submitted=false;lock.unlock();wake.notify_one();}
-    void Stop(){{std::lock_guard<std::mutex> lock(mutex);stop=true;}wake.notify_one();if(thread.joinable())thread.join();presenter.Adopt();}
-    ~Presentation(){Stop();if(drop_event)CloseHandle(drop_event);}
+// Monitor refresh rate of the window's current display (Hz, 0 if unknown).
+unsigned RefreshRate(HWND window){MONITORINFOEXW info{};info.cbSize=sizeof(info);const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+    if(!monitor||!GetMonitorInfoW(monitor,&info))return 0;DEVMODEW mode{};mode.dmSize=sizeof(mode);if(!EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode))return 0;
+    return mode.dmDisplayFrequency>1?mode.dmDisplayFrequency:0;}
+// Automatic generation needs room for one generated frame per real frame at
+// typical game rates; below ~100 Hz the generated frames would replace real
+// ones (a 60 Hz display would halve the game rate to 30).
+constexpr unsigned AutomaticMinimumHz=100;
+// Worker presentation: owns the FFX frame-generation swap chain on the game's
+// top-level window. Runs on its own thread so display pacing never blocks
+// reconstruction. Frame lifetime is described in on12_frame_generation_wire.h.
+// Frame generation reads depth/motion and the HUD-less colour after the
+// producer may already reuse its shared copies, so they are copied into
+// worker-private rings; an entry is reused only after the present that read
+// it has signalled done.
+class PresentationService {
+public:
+    static constexpr unsigned Ring=4;
+    PresentationService(ID3D12Device* d,HANDLE producer,const P::Bind& b,const W::Bind& session,const std::wstring& runtime):device_(d),bind_(b){
+        for(unsigned n=0;n<P::Slots;++n){color_[n]=L::Open<ID3D12Resource>(device_,b.color[n]);Check(color_[n].Get());
+            if(b.flags&P::HudlessSlots){hudless_[n]=L::Open<ID3D12Resource>(device_,b.hudless[n]);Check(hudless_[n].Get());}}
+        ready_=L::Open<ID3D12Fence>(device_,b.ready_fence);done_=L::Open<ID3D12Fence>(device_,b.done_fence);
+        // The producer duplicated its latency semaphore into this process.
+        latency_.value=reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(b.latency));static_cast<void>(producer);
+        D3D12_COMMAND_QUEUE_DESC q{};L::HR(device_->CreateCommandQueue(&q,IID_PPV_ARGS(&queue_)),"presentation queue");
+        for(auto& a:allocators_){L::HR(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&a.allocator)),"presentation allocator");}
+        L::HR(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocators_[0].allocator.Get(),nullptr,IID_PPV_ARGS(&list_)),"presentation list");L::HR(list_->Close(),"presentation list close");
+        event_.value=CreateEventW(nullptr,FALSE,FALSE,nullptr);L::Need(!!event_.value,"presentation event");
+        PresenterConfig c;c.window=reinterpret_cast<HWND>(static_cast<std::uintptr_t>(b.window));c.width=b.width;c.height=b.height;c.format=static_cast<DXGI_FORMAT>(b.format);
+        c.render_width=session.width;c.render_height=session.height;c.depth_flags=session.depth_flags;c.legacy=session.backend==W::Fsr31;c.hudless=(b.flags&P::HudlessSlots)!=0;c.pacing=FramePacing::Sdk;
+        window_=c.window;depth_flags_=session.depth_flags;
+        result_=presenter_.Initialize(device_,queue_.Get(),runtime+L"\\amd_fidelityfx_loader_dx12.dll",c);
+        if(FAILED(result_))return;
+        SetGeneration(b.generation);
+        thread_=std::thread([this]{Run();});
+    }
+    ~PresentationService(){try{Stop();}catch(...){}}
+    HRESULT Result()const{return result_;}
+    bool HudlessSlots()const{return (bind_.flags&P::HudlessSlots)!=0;}
+    std::string Provider()const{const auto& i=presenter_.Info();return i.provider+" "+i.swapchain+" "+i.pacing;}
+    void SetGeneration(std::uint32_t mode){mode_.store(mode);refresh_.store(RefreshRate(window_));Decide();}
+    // Pipe thread, reconstruction frame: copy the generation inputs into the
+    // ring before the producer can reuse its shared depth/motion. Issues the
+    // queue waits on `queue` and records the copies into `list`.
+    void Capture(ID3D12CommandQueue* queue,ID3D12GraphicsCommandList* list,ID3D12Resource* depth,ID3D12Resource* motion,const BackendFrame& frame,const std::array<float,16>& camera){
+        auto& e=inputs_[frame.sequence%Ring];std::uint64_t last=0;{std::unique_lock<std::mutex> lock(mutex_);last=e.last_read;
+            // The present that last read this entry must have queued its done signal.
+            if(last&&!submitted_cv_.wait_for(lock,std::chrono::seconds(2),[&]{return submitted_>=last||failed_;}))L::Need(false,"frame generation input reuse timeout");
+            L::HR(error_,"frame generation presentation");e.frame=0;}
+        if(last)L::HR(queue->Wait(done_.Get(),last),"frame generation input reuse");
+        Match(depth,e.depth);Match(motion,e.motion);
+        CopyFrom(list,e.depth.Get(),depth);CopyFrom(list,e.motion.Get(),motion);
+        e.pending=frame;e.pending_camera=camera;e.pending_sequence=frame.sequence;
+    }
+    // After the reconstruction list carrying Capture executed and signalled `serial` on `completion`.
+    void Captured(std::uint64_t sequence,ID3D12Fence* completion,std::uint64_t serial){auto& e=inputs_[sequence%Ring];std::lock_guard<std::mutex> lock(mutex_);
+        if(e.pending_sequence!=sequence)return;e.params=e.pending;e.camera=e.pending_camera;e.frame=sequence;e.completion=completion;e.copied=serial;}
+    void Post(const P::Present& p){std::lock_guard<std::mutex> lock(mutex_);L::HR(error_,"frame generation presentation");
+        L::Need(jobs_.size()<P::Slots,"frame generation latency contract");jobs_.push_back(p);wake_.notify_one();}
+    void Stop(){
+        {std::lock_guard<std::mutex> lock(mutex_);if(stop_)return;stop_=true;}wake_.notify_one();if(thread_.joinable())thread_.join();
+        presenter_.Adopt();
+        // Frames that were never presented still complete their contract.
+        for(const auto& p:jobs_){queue_->Wait(ready_.Get(),p.sequence);queue_->Signal(done_.Get(),p.sequence);ReleaseSemaphore(latency_.value,1,nullptr);}jobs_.clear();
+        static_cast<void>(presenter_.Shutdown());
+        Drain();}
+    struct Stats {std::uint64_t presented=0,generated=0,recorded=0,max_queue=0;unsigned refresh=0;std::uint32_t mode=0;bool generating=false;};
+    Stats Report()const{Stats s;const auto& i=presenter_.Info();s.presented=i.presented;s.generated=i.generated_enabled;s.recorded=i.recorded;s.max_queue=max_queue_;s.refresh=refresh_.load();s.mode=mode_.load();s.generating=generating_.load();return s;}
+private:
+    struct Input {ComPtr<ID3D12Resource> depth,motion;BackendFrame params,pending;std::array<float,16> camera{},pending_camera{};std::uint64_t frame=0,pending_sequence=0,last_read=0,copied=0;ID3D12Fence* completion=nullptr;};
+    struct Allocator {ComPtr<ID3D12CommandAllocator> allocator;std::uint64_t last=0;};
+    void Check(ID3D12Resource* r)const{const auto d=r->GetDesc();L::Need(d.Width==bind_.width&&d.Height==bind_.height&&d.Format==static_cast<DXGI_FORMAT>(bind_.format),"frame generation slot");}
+    void Decide(){const auto mode=mode_.load();generating_.store(mode==P::On||(mode==P::Automatic&&refresh_.load()>=AutomaticMinimumHz));}
+    void Match(ID3D12Resource* source,ComPtr<ID3D12Resource>& target){
+        auto desc=source->GetDesc();desc.Flags&=~D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+        if(target){const auto t=target->GetDesc();if(t.Width==desc.Width&&t.Height==desc.Height&&t.Format==desc.Format)return;target.Reset();}
+        D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;L::HR(device_->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&target)),"frame generation ring");}
+    static void CopyFrom(ID3D12GraphicsCommandList* list,ID3D12Resource* target,ID3D12Resource* source){
+        L::Barrier(list,source,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);L::Barrier(list,target,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyResource(target,source);
+        L::Barrier(list,target,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);}
+    void WaitDone(std::uint64_t value){if(done_->GetCompletedValue()>=value)return;L::HR(done_->SetEventOnCompletion(value,event_.value),"presentation allocator wait");
+        L::Need(WaitForSingleObject(event_.value,10000)==WAIT_OBJECT_0,"presentation allocator timeout");}
+    void Drain(){std::uint64_t last=0;for(const auto& a:allocators_)last=(std::max)(last,a.last);if(last)WaitDone(last);}
+    void Run(){presenter_.Adopt();std::uint64_t presents=0,last_generated=0;
+        for(;;){P::Present p;{std::unique_lock<std::mutex> lock(mutex_);wake_.wait(lock,[&]{return stop_||!jobs_.empty();});if(stop_)return;p=jobs_.front();jobs_.pop_front();}
+            HRESULT hr=S_OK;bool submitted=false;
+            try{
+                auto& a=allocators_[p.sequence%Ring];WaitDone(a.last);L::HR(a.allocator->Reset(),"presentation allocator reset");L::HR(list_->Reset(a.allocator.Get(),nullptr),"presentation list reset");
+                L::HR(queue_->Wait(ready_.Get(),p.sequence),"presentation source wait");
+                GenerationInputs in;in.color=color_[p.slot].Get();in.frame_ms=p.frame_ms;
+                if(p.flags&P::Hudless){auto& h=hudless_private_[p.sequence%Ring];Match(hudless_[p.slot].Get(),h);CopyFrom(list_.Get(),h.Get(),hudless_[p.slot].Get());in.hudless=h.Get();}
+                const bool generate=generating_.load();
+                if(generate&&p.frame_sequence){std::lock_guard<std::mutex> lock(mutex_);auto& e=inputs_[p.frame_sequence%Ring];
+                    if(e.frame==p.frame_sequence){L::HR(queue_->Wait(e.completion,e.copied),"frame generation input wait");e.last_read=p.sequence;
+                        const auto& f=e.params;in.depth=e.depth.Get();in.motion=e.motion.Get();in.jitter_x=f.jitter_x;in.jitter_y=f.jitter_y;
+                        in.near_plane=static_cast<float>(f.projection.near_plane);in.far_plane=(depth_flags_&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(f.projection.far_plane);
+                        in.fov_y=f.fov_y;in.units_to_meters=f.view_units_to_meters;in.camera_valid=DeriveCameraBasis(e.camera,in.camera);
+                        in.reset=f.reset||(p.flags&P::Reset)||last_generated+1!=p.frame_sequence;last_generated=p.frame_sequence;}}
+                presenter_.SetGeneration(generate);
+                L::HR(presenter_.Record(list_.Get(),in),"frame generation record");L::HR(list_->Close(),"presentation list close");
+                ID3D12CommandList* lists[]{list_.Get()};queue_->ExecuteCommandLists(1,lists);
+            }catch(...){hr=E_FAIL;static_cast<void>(list_->Close());}
+            // Always complete the contract so the producer never waits on a missing signal.
+            const auto signalled=queue_->Signal(done_.Get(),p.sequence);allocators_[p.sequence%Ring].last=p.sequence;submitted=SUCCEEDED(signalled);if(FAILED(signalled))hr=signalled;
+            {std::lock_guard<std::mutex> lock(mutex_);submitted_=p.sequence;if(FAILED(hr))error_=hr,failed_=true;}submitted_cv_.notify_all();
+            if(SUCCEEDED(hr)){const auto shown=presenter_.Present();if(FAILED(shown)){std::lock_guard<std::mutex> lock(mutex_);error_=shown;failed_=true;}}
+            ReleaseSemaphore(latency_.value,1,nullptr);
+            if(++presents%300==0){refresh_.store(RefreshRate(window_));Decide();}
+            {std::lock_guard<std::mutex> lock(mutex_);max_queue_=(std::max<std::uint64_t>)(max_queue_,jobs_.size()+1);}
+            static_cast<void>(submitted);}
+    }
+    ID3D12Device* device_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;HWND window_=nullptr;std::uint32_t depth_flags_=0;
+    std::array<ComPtr<ID3D12Resource>,P::Slots> color_,hudless_;std::array<ComPtr<ID3D12Resource>,Ring> hudless_private_;
+    ComPtr<ID3D12Fence> ready_,done_;L::Handle latency_,event_;ComPtr<ID3D12CommandQueue> queue_;ComPtr<ID3D12GraphicsCommandList> list_;std::array<Allocator,Ring> allocators_;
+    std::array<Input,Ring> inputs_;std::mutex mutex_;std::condition_variable wake_,submitted_cv_;std::deque<P::Present> jobs_;bool stop_=false,failed_=false;HRESULT error_=S_OK;std::uint64_t submitted_=0,max_queue_=0;
+    std::atomic<std::uint32_t> mode_{0};std::atomic<unsigned> refresh_{0};std::atomic<bool> generating_{false};std::thread thread_;
 };
 std::string Quote(const std::string& value){std::string out="\"";for(char c:value){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
+template<class T> T ReadRest(const W::Header& header,HANDLE producer){T packet;packet.header=header;L::Read(reinterpret_cast<unsigned char*>(&packet)+sizeof(header),sizeof(packet)-sizeof(header),10000,producer);return packet;}
 int Run(const W::Nonce& nonce){
     // The parent may publish while the source is inside a video-mode dialog.
     // No GPU state exists yet; block on the private pipe until Bind or EOF.
@@ -66,48 +148,44 @@ int Run(const W::Nonce& nonce){
     if(bind.backend==W::Automatic||bind.backend==W::Dlss)L::Need(CreateDirectoryW(cache.c_str(),nullptr)!=FALSE,"fresh SDK cache");
     Provider backend;L::HR(backend.Initialize(device.Get(),runtime,cache,config,static_cast<ProviderChoice>(bind.backend)),"SDK backend initialization");Guard guard{queue,backend};
     W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().selected);
-    // Optional frame generation: the producer binds a child window of the
-    // game window plus a shared copy of each presented back buffer.
-    FramePresenter presenter;ComPtr<ID3D12Resource> present_texture;ComPtr<ID3D12Fence> present_ready,present_done;std::uint64_t presents=0;bool presenting=false;std::unique_ptr<Presentation> presentation;ComPtr<ID3D12CommandQueue> present_queue;
-    BackendFrame last;bool have_last=false;
+    // Optional worker presentation (frame generation), see PresentationService.
+    std::unique_ptr<PresentationService> presentation;std::uint64_t presents=0,binds=0;PresentationService::Stats last_stats;std::string fg_provider;
+    auto finish_presentation=[&]{if(!presentation)return;presentation->Stop();last_stats=presentation->Report();presentation.reset();};
     for(;;){W::Header header;if(!L::ReadHeader(header)){disconnected=true;break;}if(W::Valid(header,W::Type::Stop,sizeof(header),nonce))break;
-        if(W::Valid(header,W::Type::PresentBind,sizeof(P::Bind),nonce)){P::Bind pb;pb.header=header;L::Read(reinterpret_cast<unsigned char*>(&pb)+sizeof(header),sizeof(pb)-sizeof(header),10000,producer.value);
-            L::Need(!presenting&&P::Valid(pb,nonce)&&pb.width==bind.output_width&&pb.height==bind.output_height,"frame generation bind");
-            present_texture=L::Open<ID3D12Resource>(device.Get(),pb.texture);present_ready=L::Open<ID3D12Fence>(device.Get(),pb.ready_fence);present_done=L::Open<ID3D12Fence>(device.Get(),pb.done_fence);
-            const auto td=present_texture->GetDesc();L::Need(td.Width==pb.width&&td.Height==pb.height&&td.Format==static_cast<DXGI_FORMAT>(pb.format),"frame generation texture");
-            const auto loader=runtime+L"\\amd_fidelityfx_loader_dx12.dll";
-            {D3D12_COMMAND_QUEUE_DESC q{};L::HR(device->CreateCommandQueue(&q,IID_PPV_ARGS(&present_queue)),"frame generation queue");}
-            const auto hr=presenter.Initialize(device.Get(),present_queue.Get(),loader,reinterpret_cast<HWND>(static_cast<std::uintptr_t>(pb.window)),pb.width,pb.height,static_cast<DXGI_FORMAT>(pb.format),bind.width,bind.height,bind.depth_flags,bind.backend==W::Fsr31);
+        if(W::Valid(header,W::Type::PresentBind,sizeof(P::Bind),nonce)){const auto pb=ReadRest<P::Bind>(header,producer.value);
+            L::Need(!presentation&&P::Valid(pb,nonce)&&pb.width==bind.output_width&&pb.height==bind.output_height,"frame generation bind");
+            presentation=std::make_unique<PresentationService>(device.Get(),producer.value,pb,bind,runtime);presents=0;++binds;
+            const auto hr=presentation->Result();fg_provider=presentation->Provider();
             W::Status status;W::Stamp(status,W::Type::PresentBound,nonce);status.result=SUCCEEDED(hr)?0:static_cast<std::int32_t>(hr);
-            strncpy_s(status.provider.data(),status.provider.size(),(presenter.Info().provider+" "+presenter.Info().swapchain).c_str(),_TRUNCATE);L::Send(status);
-            L::Need(SUCCEEDED(hr),"frame generation initialization");presenting=true;
-            presentation=std::make_unique<Presentation>(device.Get(),presenter,present_queue.Get(),present_ready.Get(),present_done.Get());continue;}
-        if(W::Valid(header,W::Type::Present,sizeof(P::Present),nonce)){P::Present pp;pp.header=header;L::Read(reinterpret_cast<unsigned char*>(&pp)+sizeof(header),sizeof(pp)-sizeof(header),10000,producer.value);
-            L::Need(presenting&&P::Valid(pp,nonce,presents),"frame generation present");presents=pp.sequence;
-            GenerationInputs in;in.color=present_texture.Get();
-            if(have_last&&pp.frame_sequence&&pp.frame_sequence==timeline.Sequence()){in.depth=shared.textures[W::Depth].Get();in.motion=shared.textures[W::Motion].Get();
-                in.jitter_x=last.jitter_x;in.jitter_y=last.jitter_y;in.frame_ms=last.frame_ms;in.near_plane=static_cast<float>(last.projection.near_plane);
-                in.far_plane=(bind.depth_flags&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(last.projection.far_plane);in.fov_y=last.fov_y;in.units_to_meters=last.view_units_to_meters;in.reset=last.reset||(pp.flags&P::Reset);}
-            presentation->Post(in,pp.ready_value,pp.done_value);continue;}
-        L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");W::Frame packet;packet.header=header;
-        L::Read(reinterpret_cast<unsigned char*>(&packet)+sizeof(header),sizeof(packet)-sizeof(header),10000,producer.value);L::Need(timeline.Accept(packet,nonce),"SDK frame continuity");
+            strncpy_s(status.provider.data(),status.provider.size(),fg_provider.c_str(),_TRUNCATE);
+            if(FAILED(hr))presentation.reset();L::Send(status);continue;}
+        if(W::Valid(header,W::Type::Present,sizeof(P::Present),nonce)){const auto pp=ReadRest<P::Present>(header,producer.value);
+            L::Need(presentation&&P::Valid(pp,nonce,presents,presentation->HudlessSlots()),"frame generation present");presents=pp.sequence;presentation->Post(pp);continue;}
+        if(W::Valid(header,P::PresentControl,sizeof(P::Control),nonce)){const auto pc=ReadRest<P::Control>(header,producer.value);
+            L::Need(presentation&&P::Valid(pc,nonce),"frame generation control");presentation->SetGeneration(pc.generation);continue;}
+        if(W::Valid(header,P::PresentStop,sizeof(header),nonce)){finish_presentation();L::Status(P::PresentStopped,nonce,presents,0,fg_provider);continue;}
+        L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");const auto packet=ReadRest<W::Frame>(header,producer.value);L::Need(timeline.Accept(packet,nonce),"SDK frame continuity");
         BackendFrame frame;frame.color=shared.textures[W::Color].Get();frame.depth=shared.textures[W::Depth].Get();frame.motion=shared.textures[W::Motion].Get();frame.reactive=shared.textures[W::Reactive].Get();frame.output=shared.textures[W::Output].Get();
         L::Need(BuildDepth(packet.camera,packet.depth_scale,bind.width,bind.height,frame.projection)&&ProjectionFovY(packet.camera,frame.fov_y),"SDK frame camera");
         frame.sequence=packet.sequence;frame.epoch=packet.epoch;frame.reset=packet.flags!=0;frame.jitter_x=packet.jitter_x;frame.jitter_y=packet.jitter_y;frame.frame_ms=packet.frame_ms;frame.pre_exposure=packet.pre_exposure;frame.view_units_to_meters=packet.units_to_meters;
-        last=frame;have_last=true;
         queue.Begin();L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
-        queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
+        if(presentation)presentation->Capture(queue.queue.Get(),queue.list.Get(),shared.textures[W::Depth].Get(),shared.textures[W::Motion].Get(),frame,packet.camera);
+        queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");
+        if(presentation)presentation->Captured(frame.sequence,queue.completion.Get(),queue.serial);
+        L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
         L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().selected);
     }
-    std::uint64_t dropped=0;if(presentation){presentation->Stop();dropped=presentation->dropped;presentation.reset();}
-    queue.Drain();if(presenting)static_cast<void>(presenter.Shutdown());L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
+    finish_presentation();
+    queue.Drain();L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
     std::ostringstream result;result<<"{\"passed\":true,\"worker_x64\":true,\"sdk_executed\":true,\"game_started_by_worker\":false,\"frames\":"<<timeline.Sequence()<<",\"epochs\":"<<timeline.Epoch()<<",\"resets\":"<<resets
         <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)<<",\"color_encoding\":"<<bind.color_encoding
         <<",\"dlss_attempted\":"<<(backend.Info().dlss_attempted?"true":"false")<<",\"dlss_initialize_hr\":"<<static_cast<long>(backend.Info().dlss_result)<<",\"dlss_requirements_result\":"<<backend.Info().dlss_requirements<<",\"dlss_init_result\":"<<backend.Info().dlss_init
-        <<",\"frame_generation\":"<<(presenting?"true":"false")<<",\"presents\":"<<presenter.Info().presented<<",\"present_dropped\":"<<dropped<<",\"generation_enabled\":"<<presenter.Info().generated_enabled<<",\"fg_provider\":"<<Quote(presenter.Info().provider)<<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
+        <<",\"presentation_binds\":"<<binds<<",\"presents\":"<<last_stats.presented<<",\"presents_recorded\":"<<last_stats.recorded<<",\"generation_enabled\":"<<last_stats.generated<<",\"generation_mode\":"<<last_stats.mode
+        <<",\"refresh_hz\":"<<last_stats.refresh<<",\"max_present_queue\":"<<last_stats.max_queue<<",\"fg_provider\":"<<Quote(fg_provider)
+        <<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
     L::Report(L"worker-result.private.json",result.str());return 0;
 }
 }

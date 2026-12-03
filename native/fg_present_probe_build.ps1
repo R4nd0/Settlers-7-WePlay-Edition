@@ -7,7 +7,7 @@ $finder=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vs
 if(!$installation){throw 'Visual Studio C++ Build Tools are required.'}
 $setup=Join-Path $installation 'VC/Auxiliary/Build/vcvarsall.bat'
 New-Item -ItemType Directory -Path $output | Out-Null
-foreach($pair in @(@('x64_x86','fg_present_probe_window.cpp'),@('amd64','fg_present_probe.cpp'))){
+foreach($pair in @(@('x64_x86','fg_present_probe_window.cpp'),@('x64_x86','fg_present_probe_d3d9.cpp'),@('amd64','fg_present_probe.cpp'))){
     $source=Join-Path $PSScriptRoot $pair[1];$exe=Join-Path $output ([IO.Path]::ChangeExtension($pair[1],'.exe'))
     & $env:ComSpec /d /c "call `"$setup`" $($pair[0]) >nul && cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 `"$source`" /Fo`"$output\\`" /Fe`"$exe`" /link /DYNAMICBASE /NXCOMPAT"
     if($LASTEXITCODE){throw "Compilation failed: $($pair[1])"}

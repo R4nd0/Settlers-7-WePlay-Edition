@@ -18,7 +18,7 @@ SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protoco
            'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
            'on12_reconstruction_backend.h','on12_fsr_parameters.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
 SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
-SOURCES += ('on12_frame_generation.h', 'on12_frame_generation.cpp', 'on12_frame_generation_wire.h')
+SOURCES += ('on12_frame_generation.h', 'on12_frame_generation.cpp', 'on12_frame_generation_wire.h', 'on12_frame_generation_camera.h', 'on12_frame_generation_camera_fixture.cpp')
 SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
 RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt','amd_fidelityfx_framegeneration_dx12.dll')
 MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5)

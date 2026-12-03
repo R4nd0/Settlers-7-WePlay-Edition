@@ -58,11 +58,17 @@ public:
     HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed=nullptr);
     HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
     bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
-    // Frame generation on the SDK worker: bind a child window of the game
-    // window, then hand every finished frame (an A8R8G8B8 copy of the back
-    // buffer including UI, output size) to the worker before D3D9 Present.
-    HRESULT InitializeFramePresent(HWND window,std::array<char,64>* provider=nullptr);bool FramePresentReady()const;
-    HRESULT PresentCopy(IDirect3DSurface9* frame);
+    // Worker presentation (frame generation): the SDK worker owns the only swap
+    // chain of the top-level game window. Every finished frame (an A8R8G8B8
+    // copy of the back buffer including UI, output size; optionally the same
+    // frame before the UI) is handed over before D3D9 Present, which the
+    // runtime then suppresses for that window.
+    HRESULT InitializeFramePresent(HWND window,std::uint32_t generation,bool hudless,std::array<char,64>* provider=nullptr);bool FramePresentReady()const;
+    // S_OK: handed to the worker; S_FALSE: no latency slot within timeout_ms (frame not shown).
+    HRESULT PresentCopy(IDirect3DSurface9* frame,IDirect3DSurface9* hudless,float frame_ms,DWORD timeout_ms);
+    HRESULT ControlFramePresent(std::uint32_t generation);
+    // S_OK once the worker released the window (acknowledged or exited).
+    HRESULT StopFramePresent();bool FrameWorkerExited()const;
     // Wait for current publication without destroying temporal/SDK history.
     HRESULT WaitForIdle(DWORD timeout_ms);
     HRESULT Drain(DWORD timeout_ms);

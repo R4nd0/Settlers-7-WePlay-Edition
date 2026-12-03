@@ -26,6 +26,9 @@ def parser():
     result.add_argument('--height', type=int, default=1080)
     result.add_argument('--render-width', type=int)
     result.add_argument('--render-height', type=int)
+    result.add_argument('--worker-cpus', choices=('shared', 'separate'), default='shared',
+                        help='SDK worker CPUs: the game CPU budget (comparable measurements) or the remaining CPUs '
+                             '(worker presentation: frame pacing must not take a core from the game)')
     result.add_argument('--seconds', type=int, default=900,
                         help='Observation budget; close the game normally afterwards')
     return result
@@ -50,7 +53,7 @@ def main(argv=None):
     controller = Controller(output, args.assets, args.reactive_sources, mode=args.mode)
     sdk = None if args.mode == 'taa' else on12_reconstruction.Session(
         args.worker_build, output, render_size, (args.width, args.height),
-        encoding=3, units_to_meters=.01, mode=args.mode)
+        encoding=3, units_to_meters=.01, mode=args.mode, worker_cpus=args.worker_cpus)
     result = game.run(args.bundle, output, width=args.width, height=args.height,
         seconds=args.seconds, high_quality=True,
         laboratory_renderer='dxwrapper-d3d9on12', dxwrapper_package=args.dxwrapper_package,
