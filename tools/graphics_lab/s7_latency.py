@@ -1,6 +1,6 @@
 """Camera-jump latency of an owned S7 lab client, measured at the desktop.
 
-    python -m tools.graphics_lab.s7_latency <case> [--trials 40] [--output report.json]
+    python -m tools.graphics_lab.s7_latency <case> [--trials 40] [--input lua|key] [--keep-focus] [--output report.json]
 
 Each trial moves the camera to a distant point through the Lua bridge (the
 chunk runs on the game's main thread between two frames, where the game also
@@ -15,7 +15,12 @@ Per trial:
   bridge_ms   request written -> bridge answer file (written after the frame
               that ran the chunk; diagnostic only)
 
-latency_ms contains the bridge pickup (its worker polls every 25 ms, then
+--input key scrolls with the arrow keys instead (a real keyboard event held
+for 250 ms, alternating left and right); latency_ms then starts at the key
+press and contains no bridge pickup, and arrival_ms is the end of the scroll.
+--keep-focus brings the game window to the foreground before every trial.
+
+latency_ms (Lua input) contains the bridge pickup (its worker polls every 25 ms, then
 waits for the next empty message queue -- like input that arrives at a random
 time and is read at the next frame), the game frame, GPU, upscaling, the
 frame-generation queue, pacing and desktop composition. It does not include
@@ -110,6 +115,35 @@ def client_centre(size):
     return point.x - size // 2, point.y - size // 2
 
 
+def focus(window):
+    """Alt tap, then SetForegroundWindow (allowed after a keyboard event)."""
+    for _ in range(5):
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(window)
+        time.sleep(0.05)
+        if user32.GetForegroundWindow() == window:
+            return True
+    return False
+
+
+class KeyScroll(threading.Thread):
+    """Holds an arrow key for a moment; sent is the key-down time."""
+
+    def __init__(self, key, hold=0.25):
+        super().__init__(daemon=True)
+        self.key, self.hold = key, hold
+        self.sent = None
+        self.answered = None
+
+    def run(self):
+        scan = user32.MapVirtualKeyW(self.key, 0)
+        user32.keybd_event(self.key, scan, 1, 0)  # extended key down
+        self.sent = time.perf_counter()
+        time.sleep(self.hold)
+        user32.keybd_event(self.key, scan, 1 | 2, 0)
+
+
 class Chunk(threading.Thread):
     """Writes one bridge request and timestamps its answer (polled every 0.5 ms)."""
 
@@ -142,7 +176,8 @@ class Chunk(threading.Thread):
         request.unlink(missing_ok=True)
 
 
-def measure(case, trials=40, size=96, settle=(0.6, 1.0), points=((22000, 87000), (34000, 87000)), alpha=0.8, seed=7):
+def measure(case, trials=40, size=96, settle=(0.6, 1.0), points=((22000, 87000), (34000, 87000)), alpha=0.8, seed=7,
+            source='lua', keep_focus=False):
     bridge = Bridge(case)
     rng = random.Random(seed)
     for attempt in range(5):
@@ -166,9 +201,15 @@ def measure(case, trials=40, size=96, settle=(0.6, 1.0), points=((22000, 87000),
             time.sleep(0.002)
         threshold = max(6.0, 3.0 * noise)
         for trial in range(trials):
+            if keep_focus and user32.GetForegroundWindow() != window:
+                focus(window)
+                time.sleep(0.5)
             target = points[(trial + 1) % 2]
             reference = region.grab()
-            chunk = Chunk(bridge, f'focalizer.setLookAt({target[0]}, {target[1]}) focalizer.alpha={alpha}')
+            if source == 'key':
+                chunk = KeyScroll(0x27 if trial % 2 == 0 else 0x25)  # VK_RIGHT / VK_LEFT
+            else:
+                chunk = Chunk(bridge, f'focalizer.setLookAt({target[0]}, {target[1]}) focalizer.alpha={alpha}')
             chunk.start()
             changed = None
             limit = time.perf_counter() + 3.0
@@ -205,7 +246,7 @@ def measure(case, trials=40, size=96, settle=(0.6, 1.0), points=((22000, 87000),
     finally:
         region.close()
     values = [r['latency_ms'] for r in rows if r['latency_ms'] is not None and r['foreground']]
-    summary = dict(trials=trials, valid=len(values), foreground=sum(r['foreground'] for r in rows),
+    summary = dict(input=source, trials=trials, valid=len(values), foreground=sum(r['foreground'] for r in rows),
                    threshold=round(threshold, 2), noise=round(noise, 2))
     if values:
         ordered = sorted(values)
@@ -228,9 +269,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('case', type=Path)
     p.add_argument('--trials', type=int, default=40)
+    p.add_argument('--input', choices=('lua', 'key'), default='lua', help='camera jump through the Lua bridge, or arrow-key scrolling')
+    p.add_argument('--keep-focus', action='store_true', help='bring the game to the foreground before every trial')
     p.add_argument('--output', type=Path)
     args = p.parse_args()
-    report = measure(args.case, args.trials)
+    report = measure(args.case, args.trials, source=args.input, keep_focus=args.keep_focus)
     text = json.dumps(report, indent=2)
     if args.output:
         args.output.write_text(text, encoding='utf-8')

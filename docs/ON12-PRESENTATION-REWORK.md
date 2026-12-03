@@ -450,3 +450,6 @@ camera movement felt delayed with FG on. Measurements and changes are in
     situation (at 26 fps, not a strict A/B pair).
 - **Cost:** in a 10-minute fast-camera run, 96 instead of 111 displayed frames
   per second, with fewer gaps above 50 ms (6 vs 33).
+- **Open:** with arrow-key scrolling the first reaction is unchanged, but the
+  end of the scroll settles about 60 ms later with FG (mean). The cause is not
+  yet investigated.

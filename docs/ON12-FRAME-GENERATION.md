@@ -140,6 +140,23 @@ swap chain, against 43 ms with FG off. With swap latency 1 the same situation
 measured 62 ms; that run was at 26 fps, so it is not a strict A/B pair.
 Swap latency 1 is therefore the default; it removes that failure mode.
 
+Final builds (host -29, worker -20), with `--keep-focus`, so all 40 trials ran
+with the game in the foreground:
+
+| Input | Configuration | First change, median / mean | End of movement, median / mean |
+|---|---|---:|---:|
+| Lua camera jump | FG off | 38 / 43 ms | 394 / 378 ms |
+| Lua camera jump | FG default | 43 / 44 ms | 400 / 384 ms |
+| Arrow key, held 250 ms | FG off | 27 / 60 ms | 461 / 389 ms |
+| Arrow key, held 250 ms | FG default | 27 / 56 ms | 519 / 452 ms |
+
+The first reaction to a key press is the same with and without FG. The end of
+a keyboard scroll, where the camera decelerates, settles about 60 ms later
+with FG (mean; the quartiles shift by 50-60 ms). The Lua jump does not show
+this. The cause is not yet known. Candidates are the generated frames during
+the game's deceleration and the pacing of the last real frames. This may be
+what the player perceives as delay; it is the open item of this follow-up.
+
 ### Stability (10 min fast camera, PresentMon on the worker, focus not verified)
 
 | Configuration | Displayed per s | Gaps > 50 ms | Longest gap |
@@ -151,8 +168,8 @@ With swap latency 1 the worker waited on the swap chain 31,118 times in a
 10-minute run, with no timeout (100 ms limit, `swap_latency_timeouts` in the
 worker result). The game thread was never blocked in either run.
 
-Not verified: the player's own input path (mouse drag or edge scrolling
-instead of the Lua camera call), a 60 Hz display, and other GPUs. AMD Anti-Lag 2
+Not verified: mouse drag and edge scrolling (only the arrow keys were
+measured), a 60 Hz display, and other GPUs. AMD Anti-Lag 2
 was not integrated: its SDK expects input, rendering and `Present` on one
 device in one 64-bit process, while here the game is a 32-bit D3D9On12 process
 and a separate x64 worker presents.
