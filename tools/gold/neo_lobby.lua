@@ -3,7 +3,7 @@ local G, Panel, getState, mixed = ...
 local Options = G.require("local.ui.optionsGroup")
 local create, update, destroy = Panel.create, Panel.update, Panel.destroy
 local group, item, syncing, defaultRequested
-local startReady, savedSource
+local teamsRequested, startReady, savedSource
 local mode = G.UI.WriteToConsole("weplay-crossplay-v1:mode")
 if mixed == nil then
     mixed = mode == "host" or mode == "guest" or mode == "room-host" or mode == "room-guest"
@@ -26,13 +26,10 @@ local function syncRoomStart()
     end
     local ready = saved == "ready-verified"
     if saved == "waiting" then
-        ready = G.UI.WriteToConsole(prefix .. "room-teams-confirmed") == "1"
-        -- Native accepts one synchronization per committed roster. A CPU
-        -- picked after that commit reopens the teams, so ask again whenever
-        -- every human is Ready and the current roster is not confirmed.
-        if not ready and G.UI.WriteToConsole(prefix .. "room-all-ready") == "1" then
-            G.UI.WriteToConsole(prefix .. "room-sync-teams")
+        if not teamsRequested and G.UI.WriteToConsole(prefix .. "room-all-ready") == "1" then
+            teamsRequested = G.UI.WriteToConsole(prefix .. "room-sync-teams") == "1"
         end
+        ready = G.UI.WriteToConsole(prefix .. "room-teams-confirmed") == "1"
     end
     if not ready then
         G.ui.enable(state.startButton, false)
@@ -110,6 +107,6 @@ function Panel.weplayPrepareSavedRoom(source)
 end
 function Panel.destroy(...)
     group, item, syncing, defaultRequested = nil, nil, nil, nil
-    startReady, savedSource = nil, nil
+    teamsRequested, startReady, savedSource = nil, nil, nil
     return destroy(...)
 end

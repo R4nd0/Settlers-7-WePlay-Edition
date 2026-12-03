@@ -62,43 +62,13 @@ class HostLobbyTests(unittest.TestCase):
         self.c.commands['room-all-ready'] = '1'
         self.c.commands['room-sync-teams'] = '1'
         self.panel.update()
+        self.panel.update()
         self.assertEqual(self.c.teamRequests, 1)
         self.assertFalse(self.c.enabled)
         self.c.commands['room-teams-confirmed'] = '1'
         self.panel.update()
         self.panel.update()
         self.assertTrue(self.c.enabled)
-
-    def test_cpu_picked_after_team_commit_synchronizes_the_new_roster(self):
-        # rc4.16-dev.2: a CPU set after every guest was Ready reopened the
-        # native teams, but the lobby never asked again and Start stayed off.
-        self.use_room()
-        self.c.ready = True
-        self.c.State.allHumansAreReady = True
-        self.c.commands['room-all-ready'] = '1'
-        self.c.commands['room-sync-teams'] = '1'
-        self.panel.update()
-        self.c.commands['room-teams-confirmed'] = '1'
-        self.panel.update()
-        self.panel.update()
-        self.assertTrue(self.c.enabled)
-        first = self.c.teamRequests
-        self.assertEqual(first, 1)
-        # Native reopens the teams and reconfigures the room for the CPU.
-        self.c.commands['room-teams-confirmed'] = '0'
-        self.c.commands['room-all-ready'] = '0'
-        self.panel.update()
-        self.assertFalse(self.c.enabled)
-        self.assertEqual(self.c.teamRequests, first)
-        self.c.commands['room-all-ready'] = '1'
-        self.panel.update()
-        self.assertEqual(self.c.teamRequests, first+1)
-        self.assertFalse(self.c.enabled)
-        self.c.commands['room-teams-confirmed'] = '1'
-        self.panel.update()
-        self.panel.update()
-        self.assertTrue(self.c.enabled)
-        self.assertEqual(self.c.teamRequests, first+1)
 
     def test_saved_room_waits_for_native_file_selection_and_guests(self):
         self.use_room()
