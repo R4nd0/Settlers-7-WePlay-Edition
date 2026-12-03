@@ -150,12 +150,31 @@ with the game in the foreground:
 | Arrow key, held 250 ms | FG off | 27 / 60 ms | 461 / 389 ms |
 | Arrow key, held 250 ms | FG default | 27 / 56 ms | 519 / 452 ms |
 
-The first reaction to a key press is the same with and without FG. The end of
-a keyboard scroll, where the camera decelerates, settles about 60 ms later
-with FG (mean; the quartiles shift by 50-60 ms). The Lua jump does not show
-this. The cause is not yet known. Candidates are the generated frames during
-the game's deceleration and the pacing of the last real frames. This may be
-what the player perceives as delay; it is the open item of this follow-up.
+The first reaction to a key press is the same with and without FG. The
+"end of movement" for the keyboard scroll appeared about 60 ms later with FG.
+`tools/graphics_lab/s7_scroll_profile.py` resolves this: it records every
+desktop update while scrolling and finds the last update that still moves.
+Results, 24 scrolls each, all in the foreground, threshold 4 / 8 (idle noise
+below 0.7):
+
+| Configuration | Motion starts (median) | Motion ends (median) |
+|---|---:|---:|
+| FG off | 7 ms | 316 / 286 ms |
+| FG default (queue 2, swap latency 1) | 10 ms | 322 / 288 ms |
+| FG, queue 2, unbounded | 11 ms | 312 / 287 ms |
+
+The camera starts and stops within 3-6 ms of FG off. The 60 ms came from the
+arrival metric. It waits until the region matches the settled view, and after
+the camera stops FSR keeps sharpening the image for about a second. That
+re-convergence, not camera motion, decided the arrival time of the scroll.
+The end of motion above does not depend on it. While moving, the region
+changed 180 times per second with FG and 120 without.
+
+A later run of the committed tool with the FG default reproduced the end of
+motion: 317 / 289 ms, over the 12 trials before the player used the machine
+again. Motion started at 25 ms in that run, against 10 ms in the comparison
+above. Start times therefore vary between runs, so only configurations
+measured in one series are compared.
 
 ### Stability (10 min fast camera, PresentMon on the worker, focus not verified)
 
