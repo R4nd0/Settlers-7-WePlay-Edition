@@ -1,8 +1,11 @@
 # On12 presentation and frame generation rework (plan, 2026-12-03)
 
-Status: in progress. P0 is done and the single-presenter path (P1-P4 core) is
-implemented; see "Progress" at the end. The old child-window path described in
-`ON12-FRAME-GENERATION.md` has been replaced.
+Status: implemented and qualified on the lab PC (2026-12-03). P0 through P6
+are complete; see "Progress" and "Qualification" at the end. The old
+child-window path described in `ON12-FRAME-GENERATION.md` has been replaced.
+The On12 renderer itself is still lab-only (the release ships DXVK), so frame
+generation reaches players only together with the On12 path's own release
+gate.
 
 ## Goal
 
@@ -356,3 +359,44 @@ tracked separately.
 - Other GPU vendors and older AMD GPUs.
 - VRR behaviour.
 - Exclusive fullscreen: excluded by design, the window stays native.
+
+## Qualification (2026-12-03, lab PC)
+
+Setup: RX 9070 XT, two displays at 180 Hz, slot 68, FSR 4.1.2 Quality
+1280x720 -> 1920x1080, frame generation on with hybrid pacing. Camera: fast
+pan + orbit for the whole interval. The inactive-window sleep was patched
+out, the worker ran on the CPUs the game does not use, and the render thread
+was sampled at 50 Hz.
+
+| Run | Length | Displayed/s | Gaps > 250 ms | Longest | Game thread blocked >= 0.6 s | Peak private | Exit |
+|---|---:|---:|---:|---:|---|---:|---|
+| q30 | 30 min | 100.2 | 1 | 328 ms | never (86,437 samples) | 1,766 MiB | 0xC0000005 (known world-exit crash) |
+| q10a | 10 min | 104.2 | 1 | 310 ms | never | 1,728 MiB | 0 |
+| q10b | 10 min | 105.9 | 0 | 196 ms | never | 1,730 MiB | 0 |
+
+For comparison, the FG-off run reached 272 ms within only 60 s. In the q30
+soak, all 61,200 frames went to the worker, with 0 latency timeouts, 0
+failures and 0 reconstruction fallbacks.
+
+Window-event run (l3): no latency timeouts or failures in any step, and
+correct screenshots.
+
+- **Resize:** shrinking the window and restoring it caused two D3D9
+  `Reset`s. The host released the window, the session came back, and frame
+  generation bound again by itself (`fg_binds` 2).
+- **Alt+Tab:** ten rounds, then a move to the other monitor and back.
+- **Exit:** the client exited with code 0 and its profiles were restored.
+
+### Acceptance criteria
+
+| # | Result |
+|---|---|
+| A1 | The 2.5 s stalls are gone. Over 50 min: 2 gaps between 250 and 330 ms, 0 above 500 ms; the game thread never blocked. FG off also has gaps of this size (272 ms in 60 s), so they are not attributed to FG. Not verified at 60 Hz: no 60 Hz display mode without changing system settings. |
+| A2 | At 180 Hz, FG on (hybrid) keeps the FG-off game rate: 52 vs 52 frames/s. 60 Hz not verifiable (see A1); Auto disables generation below 100 Hz and presents 1x. |
+| A3 | 102-106 displayed per ~52 game frames per second; real frames are never dropped (latency contract). |
+| A4 | Every game frame went to the worker exactly once, and the runtime suppressed exactly that many D3D9 presents (4860/4860 in n3). |
+| A5 | Toggle off/on/auto, minimise/restore, D3D9 `Reset` via resize, Alt+Tab and monitor change all passed. |
+| A6 | Worker kill during play: native frames within <= 1.4 s (telemetry resolution), game keeps running. A hang at exit after the kill follows; it is pre-existing and also occurs with FG off (see "Known issue"). |
+| A7 | Generated-only screenshots during a fast pan show a clean UI and coherent motion. |
+| A8 | Peak private memory 1.73-1.77 GB over 10-30 min, the same level as without FG (1.7-1.8 GB in earlier tours). |
+| A9 | No `S7_LAB_*` switches or diagnostic files in the presentation path. The generated-only diagnostic is an explicit command field, off by default. |
