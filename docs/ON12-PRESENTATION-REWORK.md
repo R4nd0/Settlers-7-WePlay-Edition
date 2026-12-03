@@ -343,14 +343,43 @@ Screenshots of all states show the correct image with UI.
   text and panels (taken from the HUD-less difference), no smearing and
   coherent geometry.
 
-### Known issue (not caused by this rework)
+### Exit after a worker kill (fixed 2026-12-03)
 
-If the SDK worker is killed during play, the game falls back to native
-presentation and keeps running. However, it hangs at exit inside the D3D9On12
-device teardown (a GPU wait in `d3d12core`, called from `d3d9on12.dll`). The
-same hang occurs with frame generation off (`kc-nofg`), so it belongs to the
-reconstruction session's crash handling, not to worker presentation. It is
-tracked separately.
+Earlier runs reported a hang at exit after the SDK worker was killed, with
+and without frame generation. Two separate things were going on:
+
+- **The FG-off "hang" was a harness error.** The kill-then-close script
+  opened the game without `SYNCHRONIZE`. `WaitForSingleObject` therefore
+  failed at once, the script reported a hang about 3 s after `WM_CLOSE` and
+  force-stopped a client that was still tearing down normally (exit 99). The
+  D3D9On12 resource release seen in those stacks was ordinary teardown.
+  With the access fixed, FG off exits with code 0 about 6 s after
+  `WM_CLOSE`.
+- **FG on really hung.** At the end only the main thread was left: during
+  `ExitProcess`, a static destructor in `WePlayOn12SpatialLab.dll` released
+  the global D3D9 copy surfaces `fg_surface`/`fg_hudless_surface`, and D3D9
+  waited for threads that `ExitProcess` had already ended. Cause: after the
+  kill, the session fails on the broken pipe before the worker process is
+  signalled. `Session::StopPresent` then returns `E_FAIL`, and
+  `HostPresentation::Stop` dropped the copies only on success. The policy
+  then returned to native once the worker counted as exited, so the copies
+  survived the host's `Stop()`.
+
+Fix (`on12_spatial_hook.cpp`): the copies belong to the game process (the
+worker reads only the session's shared slots). `DropFrameCopies()` now
+releases them in every presentation stop and in `ReleasePresentation()`,
+that is, in the host's `Stop()` and in `HookReset`. A device reset no longer
+meets a leftover default-pool render target either.
+
+Kill-then-close check (slot 68, FSR Quality, worker killed after an identity
+check, then `WM_CLOSE`; client handle with `SYNCHRONIZE`):
+
+| Case | Frame generation | Result |
+|---|---|---|
+| kc-fg-d4 (before the fix) | on, 650 FG presents | no exit within 90 s, main thread in static destructor -> D3D9 wait |
+| kc-fg-fix3 | on, 790 FG presents | exit 0, 1.2 s after `WM_CLOSE` |
+| kc-fg-fix4 | on | exit 0, 1.2 s |
+| kc-nofg-d3 | off | exit 0, 6.3 s |
 
 ### Not verifiable on the lab PC
 
@@ -396,7 +425,7 @@ correct screenshots.
 | A3 | 102-106 displayed per ~52 game frames per second; real frames are never dropped (latency contract). |
 | A4 | Every game frame went to the worker exactly once, and the runtime suppressed exactly that many D3D9 presents (4860/4860 in n3). |
 | A5 | Toggle off/on/auto, minimise/restore, D3D9 `Reset` via resize, Alt+Tab and monitor change all passed. |
-| A6 | Worker kill during play: native frames within <= 1.4 s (telemetry resolution), game keeps running. A hang at exit after the kill follows; it is pre-existing and also occurs with FG off (see "Known issue"). |
+| A6 | Worker kill during play: native frames within <= 1.4 s (telemetry resolution), game keeps running. Closing the game afterwards exits with code 0, with FG on and off (see "Exit after a worker kill"). |
 | A7 | Generated-only screenshots during a fast pan show a clean UI and coherent motion. |
 | A8 | Peak private memory 1.73-1.77 GB over 10-30 min, the same level as without FG (1.7-1.8 GB in earlier tours). |
 | A9 | No `S7_LAB_*` switches or diagnostic files in the presentation path. The generated-only diagnostic is an explicit command field, off by default. |

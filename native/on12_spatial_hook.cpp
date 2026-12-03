@@ -653,6 +653,12 @@ HRESULT CopyFrame(IDirect3DSurface9* source,ComPtr<IDirect3DSurface9>& target){
     if(!target){hr=raw->CreateRenderTarget(desc.Width,desc.Height,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&target,nullptr);if(FAILED(hr))return hr;}
     return raw->StretchRect(source,nullptr,target.Get(),nullptr,D3DTEXF_NONE);
 }
+// The copy surfaces belong to this process: the worker only reads the
+// session's shared slots, so they can go whenever presentation stops, also
+// when the stop itself failed. Kept past Stop(), they would be released by a
+// static destructor during ExitProcess, where D3D9 waits for threads that are
+// already gone (exit hang after a worker crash), and would block device Reset.
+void DropFrameCopies()noexcept{fg_surface.Reset();fg_hudless_surface.Reset();fg_hudless_frame=0;}
 // The policy's view of this process: frame context plus the runtime export.
 class HostPresentation final:public On12Graphics::WorkerPresentationTarget {
 public:
@@ -665,11 +671,11 @@ public:
     HRESULT Present(float frame_ms,bool hudless)override{
         ComPtr<IDirect3DSurface9> back;auto hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back);if(SUCCEEDED(hr))hr=CopyFrame(back.Get(),fg_surface);if(FAILED(hr))return hr;
         return context->PresentCopy(fg_surface.Get(),hudless?fg_hudless_surface.Get():nullptr,frame_ms,250);}
-    HRESULT Stop()override{const auto hr=context?context->StopFramePresent():S_OK;if(SUCCEEDED(hr)){fg_surface.Reset();fg_hudless_surface.Reset();fg_hudless_frame=0;}return hr;}
+    HRESULT Stop()override{const auto hr=context?context->StopFramePresent():S_OK;DropFrameCopies();return hr;}
     bool WorkerExited()override{return !context||context->FrameWorkerExited();}
 };
 HostPresentation host_presentation;
-void ReleasePresentation()noexcept{presentation.Release(host_presentation);}
+void ReleasePresentation()noexcept{presentation.Release(host_presentation);DropFrameCopies();}
 // After the scene is composed, before the first UI draw: the HUD-less frame.
 void CaptureHudless()noexcept{
     if(!presentation.WantsHudless()||!context)return;ComPtr<IDirect3DSurface9> back;
