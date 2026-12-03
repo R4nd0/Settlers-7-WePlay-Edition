@@ -1,0 +1,229 @@
+# On12 presentation and frame generation rework (plan, 2026-12-03)
+
+Status: plan. Nothing in this document is implemented yet. The frame-generation
+lab path described in `ON12-FRAME-GENERATION.md` stays lab-only until this plan
+is done; it is the baseline every phase below is measured against.
+
+## Goal
+
+AMD FSR frame generation (FG) as a public WePlay feature that is stable on
+player machines, not only on the lab PC. The D3D9 -> D3D9On12 -> TAA/FSR ->
+present chain may be restructured where that makes the result simpler.
+
+Acceptance criteria (all measured on the game, slot 68, fast camera
+pan + orbit, PresentMon; synthetic fixtures do not count):
+
+| # | Criterion |
+|---|---|
+| A1 | 0 stalls > 250 ms in 3 x 10 min runs with FG on, at 60 Hz and at >= 120 Hz |
+| A2 | 60 Hz display: game frame rate with FG within 5 % of the same build with FG off |
+| A3 | >= 120 Hz display: displayed frame rate ~2x game frame rate, no real frame dropped by our code |
+| A4 | Every game frame shown exactly once (no double presentation, no silent drops) |
+| A5 | FG toggle, D3D9 `Reset`, resize, minimise, Alt+Tab, monitor/DPI change without hang or black window |
+| A6 | Worker crash or kill: the game shows its own frames again within 1 s, no freeze |
+| A7 | Generated frames: no UI smearing, no frozen HUD, correct motion around the camera (visual review with the FFX debug view) |
+| A8 | Private memory flat over a 30 min tour (same bar as the PSO leak fix) |
+| A9 | Release builds contain no lab environment switches and write no diagnostic files |
+
+## Current design and its defects
+
+Per game frame today (FSR in the x64 worker, FG on):
+
+1. Game renders through D3D9On12 (x86, our patched runtime).
+2. Host prepares colour/depth/motion, the worker upscales, the host composes the
+   result back into the D3D9 frame, the game draws its UI.
+3. At `Present` the host `StretchRect`s the back buffer into an A8R8G8B8 target,
+   copies it into a shared texture, and the worker copies it into the FFX
+   swap-chain back buffer (three full-frame copies).
+4. The worker presents through the FFX FG swap chain on a child window that the
+   game thread created over the game client area.
+5. The game also presents the same frame through D3D9 into the parent window.
+
+Defects, with the evidence behind them:
+
+| | Defect | Evidence |
+|---|---|---|
+| D1 | Two presenters for one window: the game's flip chain on the top-level window and the worker's FFX chain on a cross-process child window. Every frame is rendered into the window twice. | design; probe: a second flip chain on the same window is `E_ACCESSDENIED`, which is why the child window exists |
+| D2 | When an FFX present is still pending, the worker drops the next real game frame instead of slowing the game down. FFX pacing sees irregular input; the player sees judder. | `present_dropped` in worker reports |
+| D3 | With FFX's default busy-spin pacing the game falls to about half its frame rate; its main thread needs ~2x CPU time per frame. The game is restricted to <= 4 logical CPUs (`cpu_affinity.cpp`). Whether the worker shares that mask has not been checked. | lab runs s1-s3: 24.9-30.2 fps; 1x present through the same chain: 51.9 fps |
+| D4 | The FFX `Present` blocks for ~2.5 s at a time, and the game sends no frames for the same span. Root cause unknown. | 2-4 stalls per 2 min (spin pacing); roughly every second run with sleep pacing has one every ~5 s |
+| D5 | FG inputs are incomplete: camera position and direction are constants, there is no HUD-less colour, and `frameTimeDelta` comes from the game clock. Generated frames therefore interpolate the UI and use a wrong camera model. | `on12_frame_generation.cpp` `Record` |
+| D6 | FG has its own fences and packets, separate from reconstruction. Two protocols each carry a frame lifetime. | `on12_frame_generation_wire.h` next to the reconstruction protocol |
+| D7 | Lab code in product paths: `S7_LAB_*` environment switches, worker-stats files, timing atomics. The 181 KB `on12_spatial_hook.cpp` mixes hooks, policy, telemetry and presentation. | uncommitted lab diff since `7848b90` |
+
+Already ruled out for D4 (lab bisection): our fence waits, the game's own
+present, the copy ring, GPU load (game 9-16 %, worker 4-7 %), worker CPU paths
+(< 0.1 ms), the window thread, and the FFX fence-wait mode.
+
+## Target architecture
+
+```
+ x86 game process (host DLL)                       x64 worker
+ ----------------------------                      -----------------------------
+ D3D9 render (D3D9On12)                            ReconstructionService
+   scene boundary ── inputs[slot] ───────────────▶   TAA/FSR upscale -> output[slot]
+   compose output[slot] ◀─────────────────────────
+   game UI draws
+   Present hook:
+     copy final[slot] (+ hudless[slot]) ─────────▶ PresentationService (own thread)
+     native present suppressed                       FFX swap chain on the TOP-LEVEL
+     wait latency semaphore (bounded) ◀──────────    game window, FG off = 1x pass-through
+                                                     FG on = 2x, FFX pacing thread
+```
+
+Principles:
+
+- **One presenter per window.** In worker presentation mode the worker owns
+  the only swap chain on the game's top-level window. There is no child window.
+  This also lets a borderless full-window chain use independent flip, and with
+  it tearing and VRR. A composed child window can never do that.
+- **The FFX swap chain is always used in worker mode.** FG on or off is a
+  `frameGenerationEnabled` configure call. There is no swap-chain switching at
+  runtime. Lab result: 1x through this chain costs ~nothing (51.9 vs 52.6 fps).
+- **Backpressure instead of drops.** A shared latency semaphore, like the DXGI
+  frame-latency waitable, throttles the game at its `Present` (queue depth 1-2).
+  The wait is bounded; on timeout the frame is presented natively and the
+  session is marked degraded. Real frames are never dropped silently.
+- **One frame protocol.** A ring of N=3 frame slots per session holds inputs,
+  upscaled output, HUD-less copy and final copy. One monotonic frame ID and one
+  set of stage fences cover reconstruction and presentation. The FG packets
+  become a stage of the reconstruction frame.
+- **Native mode stays the fallback.** If the worker is missing, too old, dies,
+  or presentation binding fails, D3D9 presents itself exactly as today.
+
+## Phases
+
+Each phase ends with a measured milestone, a commit, and a Cairn entry. Lab
+switches that a phase needs live in a lab-only option block, not in release code.
+
+### P0 - Root cause and topology evidence (no product code)
+
+The 2.5 s stalls (D4) must be explained before the rebuild. Otherwise the new
+topology could inherit them.
+
+1. **FFX wait callback**: register `FFX_API_CONFIGURE_FG_SWAPCHAIN_KEY_WAITCALLBACK`.
+   It is the documented replacement for the swap chain's internal named-fence
+   waits. Log the fence name, target value and duration for every wait
+   > 50 ms. This names the internal wait that holds `Present` for 2.5 s.
+2. **CPU affinity (D3)**: read the worker and FFX thread affinity in a running
+   session. Repeat spin and sleep pacing with the worker outside the game's
+   CPU mask. If the halving disappears, the worker gets an explicit affinity
+   and priority policy.
+3. **Standalone topology probe**: extend `fg_present_probe` into an x86 D3D9On12
+   presenter (~55 fps, steady load) plus the x64 FFX chain, 10 min per variant:
+   - A: current topology (child window, both present)
+   - B1: FFX chain on the top-level window, host never calls D3D9 `Present`
+   - B2: same, D3D9On12 external-present mode (runtime patch: bookkeeping and
+     flush without the present callback)
+   - B3: same, D3D9 presents into a hidden proxy window
+
+   Per variant: stall count, frame times, D3D9 `Reset`, resize, minimise,
+   killing the worker, and the native fallback after the kill.
+4. If 1-3 leave the cause open: one WPR (built-in `wpr.exe`) CPU/wait capture
+   of a single stall. Opening it in WPA needs the Windows ADK, which is a
+   download that needs your approval.
+
+Exit: root cause documented here, presentation-suppression variant chosen by
+measurement, and the A1 rate for variant B in the probe.
+
+### P1 - Refactor without behaviour change
+
+- Split `on12_spatial_hook.cpp`. Presentation and FG move to
+  `on12_presentation.{h,cpp}` on the host side, with one owner thread and an
+  explicit state machine: Native, Binding, Worker, Degraded. Telemetry moves to
+  its own unit.
+- Split the worker into `ReconstructionService` and `PresentationService`,
+  each with its own queue and owner thread.
+- Replace the `S7_LAB_*` getenv calls with one `LabOptions` struct that is
+  parsed once. Release builds compile it out. Worker-stats files become a lab
+  option.
+- Fixtures for the state machine and for wire validation.
+
+Exit: same measurements as the baseline within noise (FSR applied on every
+frame, fps, stalls unchanged), fixtures pass, no new lab code.
+
+### P2 - Single presenter
+
+- Suppress native presentation in worker mode using the variant chosen in P0.
+- The worker creates the FFX chain on the top-level game window with
+  `DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER`. The window stays owned
+  by the game thread; the host relays resize, minimise, DPI, monitor and
+  occlusion events as packets. The worker calls
+  `WAIT_FOR_PRESENTS` before `ResizeBuffers` and before shutdown.
+- Mode rules:
+  - Worker mode is entered only at device creation or `Reset`.
+  - Native mode can be entered at any time; the worker's chain dies with it.
+  - The first present waits a bounded time for the worker to bind, then falls
+    back to native for that device.
+- Worker presentation requires a borderless window; exclusive fullscreen stays
+  native-only.
+- Remove the child window, the `StretchRect` copy and the frame-drop path.
+
+Exit: A4, A5, A6 in the game; A1 at 60 Hz with FG off (1x).
+
+### P3 - Frame protocol v3 and pacing
+
+- Slot ring (N=3) shared by reconstruction and presentation; protocol version 3
+  with a single bind packet and one per-frame packet carrying stage fence
+  values. Every wait on either side is bounded and covered by the existing
+  worker watchdog.
+- Latency semaphore backpressure at `Present` (replaces the drops).
+- Explicit FFX pacing configuration from the product settings, chosen with the
+  P0 measurements. Worker thread priorities and affinity per P0.2.
+
+Exit: A1, A2, A3 with FG on, 3 x 10 min each, at 60 Hz and >= 120 Hz.
+
+### P4 - Correct FG inputs
+
+- **HUD-less colour**: copy the frame at the scene boundary
+  (`SceneBoundary` already classifies the first UI draw) into `hudless[slot]`.
+  Pass it as `HUDLessColor`, so FFX composes the UI from the real frame instead
+  of interpolating it.
+- **Camera**: position and up/right/forward from the game's view matrix, the
+  same source the temporal camera uses. Reset on camera cut, load and menu.
+- **Frame time**: `frameTimeDelta` from the host present timestamps.
+- Check the UI composition flags (premultiplied alpha). Review generated frames
+  with `FFX_FRAMEGENERATION_FLAG_DRAW_DEBUG_VIEW` and pacing lines.
+
+Exit: A7 with screenshots of generated frames during a fast pan with the UI open.
+
+### P5 - Product integration
+
+- Setting: FG Off / On / Auto. Auto enables generation only when the display
+  refresh rate is at least about 2x the measured game rate. At 60 Hz, FG halves
+  the real frame rate and only adds latency.
+- Provider selection by capability query: FG 4.0 (ML) where the provider
+  reports support, otherwise FG 3.1 (analytic). FG is unavailable without a
+  provider; reconstruction is unaffected.
+- Launcher option, docs, release notes, and third-party notices for the
+  FidelityFX SDK and the signed AMD DLLs. Keep hash pins for the shipped DLLs.
+
+Exit: A9; a clean install from the release package runs FG.
+
+### P6 - Qualification
+
+- 60 Hz and >= 120 Hz, VRR if available, 30 min soak (A8), save/load, and a
+  multiplayer session (network pump vs. present backpressure).
+- Worker kill injection, Alt+Tab storms, monitor unplug, DPI change.
+- Other GPUs (NVIDIA, Intel, older AMD) cannot be tested on the lab PC. They
+  ship as "experimental" until community reports come in, with the provider
+  and fallback state shown in the diagnostics.
+
+## Risks and open questions
+
+- Cross-process swap chain on the top-level window: DXGI window association and
+  focus behaviour across processes. P0.3 must prove resize and Alt+Tab.
+- The D3D9 runtime may rely on its per-frame `Present` (throttling, deferred
+  destruction). P0.3 compares three suppression variants for this reason.
+- FG 4.0 (ML) hardware support beyond RDNA 4 is not established. FG 3.1 is the
+  general path.
+- Latency: FG adds about one frame. Anti-Lag 2 integration is out of scope for
+  now.
+- HDR and exclusive fullscreen are out of scope.
+
+## Handling of the current lab diff
+
+The uncommitted FG lab changes since `7848b90` (env switches, timers,
+worker-stats files, the CPU-side slot check, sleep pacing) are not committed
+as-is. They are saved as a patch under `work/` for reference. P0 reuses the
+timing ideas in the probe; P1 starts from `7848b90`.
