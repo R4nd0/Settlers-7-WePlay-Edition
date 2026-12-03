@@ -15,6 +15,7 @@ PINS={
     'src/9on12InputLayout.cpp':'8bd9e58360bfbf015f5490a56061f0def7048845ff5ed124574b9e760be92e48',
     'include/9on12Device.h':'630b135ad80d4b489eef471a07c75f5d837642a72f4a7727054884d437fd4361',
     'src/9on12Device.cpp':'7809e2911db7d87ee0a031b81552fd02ee15208d82499942b4448af714a571b9',
+    'src/9on12PipelineStateCache.cpp':'03ce6e7793983bae5ab9d79a6301db7c81c7b2c86fb7b7769d97ca37d6acc92d',
     'src/9on12Resource.cpp':'d9d4ee771fde98d5c9380558dbc997007fb5e0d1af292adbf10a67ad429c1633',
     'src/d3d9on12.def':'dcc565accc8ee9c56b14d77e124ba39be23da6c72147b945c0eb98ddbdaa3b37',
     'include/9on12PixelStage.h':'8d662405e3666a6725e262182dc92a4ea0982b7217598dbbf70e9b146542706d',
@@ -24,7 +25,12 @@ EDITS={
  'include/9on12Shader.h':[
     ('        const SizedBuffer& GetLegacyByteCode() { return m_d3d9ByteCode; }','        const SizedBuffer& GetLegacyByteCode() { return m_d3d9ByteCode; }\r\n        bool MotionKey(bool executable, std::string& output);'),
     ('        SizedBuffer m_d3d9ByteCode;','        SizedBuffer m_d3d9ByteCode;\r\n        std::string m_motionKeys[2];'),
-    ('        bool IsWaterCompat() const { return m_waterCompat; }','        bool IsWaterCompat() const { return m_waterCompat; }\r\n        void MotionWaterCompat(bool value) { m_waterCompat = value; }',2)],
+    ('        bool IsWaterCompat() const { return m_waterCompat; }','        bool IsWaterCompat() const { return m_waterCompat; }\r\n        void MotionWaterCompat(bool value) { m_waterCompat = value; }',2),
+    # D3D9 conveys the instance count through stream 0's INDEXEDDATA
+    # frequency. Only INSTANCEDATA step rates change the converted shader's
+    # input layout, so the count must not create a new shader and PSO per draw.
+    ('                memcpy(m_streamFrequencies, streamFrequencies, sizeof(m_streamFrequencies));','                for (UINT stream = 0; stream < MAX_VERTEX_STREAMS; stream++) m_streamFrequencies[stream] = (streamFrequencies[stream] & D3DSTREAMSOURCE_INSTANCEDATA) ? streamFrequencies[stream] : 0;'),
+    ('                hash = HashData(streamFrequencies, sizeof(streamFrequencies), hash);','                hash = HashData(m_streamFrequencies, sizeof(m_streamFrequencies), hash);')],
  'include/9on12PipelineStateStructures.h':[
     ('                UINT BlendOpAlpha : 3;','                UINT BlendOpAlpha : 3;\r\n                UINT ReactiveTarget : 3;'),
     ('        return blendDesc;','''        // A private coverage attachment has independent MAX blending. Its
@@ -200,6 +206,15 @@ EDITS={
     # completed waits once the explicit unwrap pin is released.
     ('            pResidencyHandle->AddPinWaits(NumSync, pSignalValues, ppFences);\r\n            pResidencyHandle->UnPin();',
      '            pResidencyHandle->AddPinWaits(NumSync, pSignalValues, ppFences);\r\n            pResidencyHandle->UnPin();\r\n            (void)pResidencyHandle->IsPinned();')],
+    # D3D9On12 never trims its PSO cache without an app-compat entry (both limits
+    # MAXDWORD): bounded fallback limits keep the 32-bit address space from filling.
+ 'src/9on12PipelineStateCache.cpp':[("#include \"pch.h\"","#include \"pch.h\"\r\n#include \"on12_water_compat.h\""),
+    ("        cacheEntry->m_pPipelineState.reset(new D3D12TranslationLayer::PipelineState(&m_device.GetContext(), desc)); // throw( bad_alloc, _com_error )",
+     "        cacheEntry->m_pPipelineState.reset(new D3D12TranslationLayer::PipelineState(&m_device.GetContext(), desc)); // throw( bad_alloc, _com_error )\r\n        On12WaterCompat::PipelineStates(m_cache.m_map.size(), true, 0);\r\n        On12WaterCompat::PipelineKey(pVS, pPS, key.m_desc.DepthBias, key.m_desc.SlopeScaledDepthBias, &key.m_desc.m_compressedData, sizeof(key.m_desc.m_compressedData));"),
+    ("        while (m_cache.m_map.size() > (size_t)psoCacheTrimLimitSize)","        On12WaterCompat::PipelineLimits(psoCacheTrimLimitSize, psoCacheTrimLimitAge, timestamp);\r\n        while (m_cache.m_map.size() > (size_t)psoCacheTrimLimitSize)"),
+    ("                m_cache.m_map.erase(cacheEntry->m_key);","                m_cache.m_map.erase(cacheEntry->m_key);\r\n                On12WaterCompat::PipelineStates(m_cache.m_map.size(), false, 1);"),
+    ("        DWORD psoCacheTrimLimitSize = min(RegistryConstants::g_cPSOCacheTrimLimitSize, g_AppCompatInfo.PSOCacheTrimLimitSize);\r\n\r\n        if (psoCacheTrimLimitSize == MAXDWORD)\r\n            return;\r\n\r\n        DWORD psoCacheTrimLimitAge = min(RegistryConstants::g_cPSOCacheTrimLimitAge, g_AppCompatInfo.PSOCacheTrimLimitAge);\r\n\r\n        if (psoCacheTrimLimitAge == MAXDWORD)\r\n            return;",
+     "        DWORD psoCacheTrimLimitSize = min(RegistryConstants::g_cPSOCacheTrimLimitSize, g_AppCompatInfo.PSOCacheTrimLimitSize);\r\n        DWORD psoCacheTrimLimitAge = min(RegistryConstants::g_cPSOCacheTrimLimitAge, g_AppCompatInfo.PSOCacheTrimLimitAge);\r\n        // Without an app-compat entry both limits are MAXDWORD and no PSO was ever\r\n        // released: a 32-bit game that keeps meeting new state combinations\r\n        // (Settlers 7 exploring its map) runs out of address space (~30 KB per PSO,\r\n        // ~48k PSOs after a 5 min map tour). Above 8192 entries, evict PSOs unused\r\n        // for 60000 graphics command lists (~1 min at ~900 lists/s); a shorter age\r\n        // recreated ~1500 PSOs/s and cost frame rate.\r\n        // S7_LAB_PSO_TRIM=0 restores the unbounded upstream behaviour (lab A/B only).\r\n        static const bool trimDisabled = []() { char value[4] = {}; return GetEnvironmentVariableA(\"S7_LAB_PSO_TRIM\", value, 4) == 1 && value[0] == '0'; }();\r\n        if (psoCacheTrimLimitSize == MAXDWORD && !trimDisabled)\r\n            psoCacheTrimLimitSize = 8192;\r\n        if (psoCacheTrimLimitAge == MAXDWORD && !trimDisabled)\r\n            psoCacheTrimLimitAge = 60000;")],
  'include/9on12draw.inl':[
     ('\r\n        if ((device.GetPipelineState().GetPixelStage().GetNumBoundRenderTargets()', '''
         struct MailboxGuard {

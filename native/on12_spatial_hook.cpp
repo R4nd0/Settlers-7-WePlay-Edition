@@ -141,7 +141,10 @@ std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
 // (on12-reactive-exclude.private.command) to attribute mask regions.
 std::array<unsigned char,32> reactive_excluded_pixel{};bool reactive_exclude_active=false;DWORD reactive_exclude_sequence=0;std::uint64_t reactive_excluded_draws=0;
 struct ReactiveShaderKeys{ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;std::string vk,pk;std::array<unsigned char,32> vertex{},pixel{};DWORD role=0;};
-std::map<std::pair<void*,void*>,ReactiveShaderKeys> reactive_key_cache;
+std::map<std::pair<void*,void*>,ReactiveShaderKeys> reactive_key_cache;std::uint64_t reactive_key_inserts=0,reactive_key_clears=0;
+// D3D9On12 telemetry exported by the patched runtime (0xffffffff if absent).
+DWORD RuntimeQuery(std::uintptr_t which){using Query=DWORD(WINAPI*)(void*);static const auto query=reinterpret_cast<Query>(GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12WaterQuery"));
+    return query?query(reinterpret_cast<void*>(which)):0xffffffffu;}
 // Frame generation state (see FramePresent).
 bool fg_desired=false;DWORD fg_sequence=0;HWND fg_window=nullptr;ComPtr<IDirect3DSurface9> fg_surface;HRESULT fg_hr=S_FALSE;
 std::uint64_t fg_presents=0,fg_skipped=0,fg_failures=0;std::array<char,64> fg_provider{};DWORD fg_reason=0;bool fg_bind_failed=false;
@@ -291,7 +294,7 @@ void Live() noexcept {
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
         << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
-        << ",\"fg_desired\":" << (fg_desired?"true":"false") << ",\"fg_sequence\":" << fg_sequence << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(fg_hr) << ",\"fg_presents\":" << fg_presents << ",\"fg_skipped\":" << fg_skipped << ",\"fg_failures\":" << fg_failures << ",\"fg_reason\":" << fg_reason << ",\"fg_provider\":\"" << fg_provider.data() << "\""
+        << ",\"pso_cache\":" << RuntimeQuery(11) << ",\"pso_created\":" << RuntimeQuery(12) << ",\"pso_trimmed\":" << RuntimeQuery(13) << ",\"pso_limit_size\":" << RuntimeQuery(14) << ",\"pso_limit_age\":" << RuntimeQuery(15) << ",\"command_list_id\":" << RuntimeQuery(16) << ",\"pso_vs\":" << RuntimeQuery(17) << ",\"pso_ps\":" << RuntimeQuery(18) << ",\"pso_bias\":" << RuntimeQuery(19) << ",\"pso_state\":" << RuntimeQuery(20) << ",\"reactive_key_cache\":" << reactive_key_cache.size() << ",\"reactive_key_inserts\":" << reactive_key_inserts << ",\"reactive_key_clears\":" << reactive_key_clears << ",\"pose_shader_cache\":" << (motion_pose?motion_pose->CachedShaders():0u) << ",\"fg_desired\":" << (fg_desired?"true":"false") << ",\"fg_sequence\":" << fg_sequence << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(fg_hr) << ",\"fg_presents\":" << fg_presents << ",\"fg_skipped\":" << fg_skipped << ",\"fg_failures\":" << fg_failures << ",\"fg_reason\":" << fg_reason << ",\"fg_provider\":\"" << fg_provider.data() << "\""
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -1255,8 +1258,8 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             const auto key=[](const std::string& text){std::array<unsigned char,32> out{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
                 for(size_t n=0;n<32;++n)out[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return out;};
             entry.vs=current_vs.Get();entry.ps=current_ps.Get();entry.vertex=key(entry.vk);entry.pixel=key(entry.pk);entry.role=reactive_sources.Find(entry.vertex,entry.pixel);
-            if(reactive_key_cache.size()>=4096)reactive_key_cache.clear();
-            cached=reactive_key_cache.emplace(cache_key,std::move(entry)).first;}
+            if(reactive_key_cache.size()>=4096){reactive_key_cache.clear();++reactive_key_clears;}
+            cached=reactive_key_cache.emplace(cache_key,std::move(entry)).first;++reactive_key_inserts;}
         const std::string& vk=cached->second.vk;const std::string& pk=cached->second.pk;
         const auto& vertex=cached->second.vertex;const auto& pixel=cached->second.pixel;
         DWORD blend=0;if(FAILED(d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))){reactive_selection.Invalidate();return;}
@@ -1542,6 +1545,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "1d5eca0ca723df1c6aa27771bc5ebcb84c282f1a9b21beaa518dadadd0ba9ece")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d97847dfa757485ee3f3d61da6b48cbf513152517a6683af82d8df6bb8ba2307")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "278bcdc39decc8a47cfbcc527acd334b616286bc87dce0ac7dc404cdc34a91e3")
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "e2fdbc0bd82c2ee0e53ac58165937d942f98e0085040807e4d271a35b79c9c22")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;

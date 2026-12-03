@@ -2,9 +2,13 @@
 #include "on12_water_compat.h"
 #include "water_on12_identity.h"
 #include <atomic>
+#include <mutex>
+#include <unordered_set>
+#include <cstring>
 namespace On12WaterCompat {
 std::atomic<std::uint32_t> status{0},pairs{0},zeros{0},conversions{0},cameraLow{0},cameraHigh{0},cameraChanges{0},sequence{0};
 std::atomic<std::uint32_t> gateSteps{0},zeroPrograms{0},plainPrograms{0};
+std::atomic<std::uint32_t> psoCached{0},psoCreated{0},psoTrimmed{0},psoLimitSize{0},psoLimitAge{0},commandList{0};
 std::atomic_flag cameraLock=ATOMIC_FLAG_INIT;
 std::uint64_t lastCamera=0;
 bool Eligible(){
@@ -58,6 +62,16 @@ bool Pixel(const void* data,std::size_t bytes){
         ||Matches(data,bytes,3068,"b3a2fd86f7a05faa87acfb21687e9e45db664371d5b94e4d6e8230b02079f06b");
     if(value)status.fetch_or(8,std::memory_order_relaxed);return value;
 }
+void PipelineStates(std::size_t cached,bool created,std::size_t trimmed){psoCached.store(static_cast<std::uint32_t>(cached),std::memory_order_relaxed);
+    if(created)psoCreated.fetch_add(1,std::memory_order_relaxed);if(trimmed)psoTrimmed.fetch_add(static_cast<std::uint32_t>(trimmed),std::memory_order_relaxed);}
+void PipelineLimits(std::uint32_t size,std::uint32_t age,std::uint64_t list){psoLimitSize.store(size,std::memory_order_relaxed);psoLimitAge.store(age,std::memory_order_relaxed);commandList.store(static_cast<std::uint32_t>(list),std::memory_order_relaxed);}
+namespace {std::mutex keyLock;std::unordered_set<std::uintptr_t> keyVs,keyPs;std::unordered_set<std::uint64_t> keyBias,keyState;
+std::uint64_t Fnv(const void* data,std::size_t bytes){std::uint64_t h=14695981039346656037ull;const auto* p=static_cast<const unsigned char*>(data);for(std::size_t i=0;i<bytes;++i){h^=p[i];h*=1099511628211ull;}return h;}}
+void PipelineKey(const void* vs,const void* ps,int bias,float slope,const void* state,std::size_t bytes){
+    std::uint32_t slopeBits=0;std::memcpy(&slopeBits,&slope,4);std::lock_guard<std::mutex> lock(keyLock);
+    if(keyVs.size()<65536)keyVs.insert(reinterpret_cast<std::uintptr_t>(vs));if(keyPs.size()<65536)keyPs.insert(reinterpret_cast<std::uintptr_t>(ps));
+    if(keyBias.size()<65536)keyBias.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(bias))<<32)|slopeBits);if(keyState.size()<65536)keyState.insert(Fnv(state,bytes));}
+std::uint32_t KeyCount(int which){std::lock_guard<std::mutex> lock(keyLock);return static_cast<std::uint32_t>(which==0?keyVs.size():which==1?keyPs.size():which==2?keyBias.size():keyState.size());}
 void DeviceReady(){Eligible();status.fetch_or(2,std::memory_order_relaxed);}
 void Converted(){conversions.fetch_add(1,std::memory_order_relaxed);}
 void Observe(bool enabled,const std::uint32_t* scattering,const std::uint32_t* camera){
@@ -81,5 +95,8 @@ extern "C" DWORD WINAPI WePlayOn12WaterQuery(void* opaque){
     case 6:return sequence.load(std::memory_order_acquire);case 7:return conversions.load(std::memory_order_relaxed);
     case 8:return gateSteps.load(std::memory_order_relaxed);
     case 9:return zeroPrograms.load(std::memory_order_relaxed);case 10:return plainPrograms.load(std::memory_order_relaxed);
+    case 11:return psoCached.load(std::memory_order_relaxed);case 12:return psoCreated.load(std::memory_order_relaxed);case 13:return psoTrimmed.load(std::memory_order_relaxed);
+    case 14:return psoLimitSize.load(std::memory_order_relaxed);case 15:return psoLimitAge.load(std::memory_order_relaxed);case 16:return commandList.load(std::memory_order_relaxed);
+    case 17:return KeyCount(0);case 18:return KeyCount(1);case 19:return KeyCount(2);case 20:return KeyCount(3);
     default:return 0xffffffffu;}
 }

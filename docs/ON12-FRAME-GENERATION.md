@@ -90,10 +90,46 @@ pan 1.77 GB, plus 60 s PresentMon 1.77 GB; 10 min zoom/pan stress: one-time
 2.66 GB for 9 min with 48,961 FG frames, no FG failures; exact repeat of the
 earlier stress command 1.97 GB. No configuration grows.
 Earlier the same binaries and saves grew by about 1.5 GB per minute until
-the address space was exhausted (seven runs, with and without FG). That
-stopped after AMD Software features were switched off; the one run right
-after the switch still grew. Which feature and why it interacts with this
-On12 path is not established; switching it back on for one run would test it.
+the address space was exhausted. Switching AMD Software features off only
+appeared to help; the growth is in our On12 path, see below.
+
+## The memory leak: D3D9On12 shader/PSO explosion (2026-12-03)
+
+Reproduction: named save "TAA Whitewater" (slot 68, the autosave is
+overwritten by every session), camera orbit + map sweep + zoom
+(`tour_stress`). Native D3D9 stays flat at 1.82 GB; the D3D9On12 path grows
+to 3.38 GB and crashes, with TAA off too. The growth is private RW memory.
+
+- Pin waits were never pruned in D3D9On12 (`9on12Device.cpp`); fixed earlier.
+- The PSO cache is unbounded: `PSOCacheTrimLimitSize/Age` default to
+  `MAXDWORD` and Windows app compat sets no entry for S7. Telemetry (runtime
+  query cases 11-20, `pso_*` in the live file) showed 41,643 PSOs after a
+  3 min tour (private 1.83 -> 3.07 GB), of which 24,927 distinct D3D12
+  vertex shaders but only 425 pixel shaders, 2 depth-bias pairs and 175
+  fixed-function states.
+- Root cause: D3D9 passes the instance count in stream 0's
+  `D3DSTREAMSOURCE_INDEXEDDATA` frequency, and `DerivedVertexShaderKey`
+  copied all stream frequencies into the key. Every new instance count made a
+  new D3D12 vertex shader and a new PSO. Only `INSTANCEDATA` step rates change
+  the converted input layout, so the key now keeps only those (mailbox patch,
+  `include/9on12Shader.h`; the old hash also only covered 4 bytes).
+- Safety net: above 8192 cached PSOs, PSOs unused for 60000 graphics command
+  lists are released (`S7_LAB_PSO_TRIM=0` disables it for A/B). With the key
+  fix it never triggers in the tour.
+
+Results, runtime -13 / host -12, 5 min tour, slot 68:
+
+| run | PSOs | D3D12 VS | private start -> end |
+| --- | --- | --- | --- |
+| before (trim off, 3 min) | 41,643 | 24,927 | 1.83 -> 3.07 GB |
+| key fix, trim off | 1,588 | 540 | 1.66 -> 1.74 GB |
+| key fix, trim off (repeat) | 1,592 | 542 | -> 1.75 GB |
+| key fix, trim on (default) | 1,590 | 541 | -> 1.74 GB, 0 trimmed |
+| key fix, trim on, 10 min | 1,595 | 540 | 1.66 -> 1.74 GB, 0 trimmed |
+
+Frame rate in the 60 s PresentMon windows of this moving tour varies a lot
+between runs (47-85 fps, also before the fix); total presents over the run
+are equal within ~10 %, so no frame-rate change is claimed.
 
 Not yet verified: generated-frame quality with a moving camera and around the
 UI (no HUD-less colour is passed yet), latency, a high-refresh display, a

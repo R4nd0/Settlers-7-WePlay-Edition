@@ -46,8 +46,10 @@ def lab_path(path):
 
 def clean_environment(inherited):
     blocked = ('DXVK_', 'D3D9_', 'VK_', 'RESHADE_', 'WEPLAY_', 'S7_')
+    # Explicit lab switches the patched On12 runtime reads (A/B diagnostics only).
+    allowed = ('S7_LAB_PSO_TRIM',)
     result = {key: value for key, value in inherited.items()
-              if not key.upper().startswith(blocked)}
+              if not key.upper().startswith(blocked) or key.upper() in allowed}
     # Disable implicit Vulkan add-ons only in this child's environment.
     result['VK_LOADER_LAYERS_DISABLE'] = '~implicit~'
     result['DXVK_CONFIG'] = 'd3d9.floatEmulation = Strict; d3d9.maxFrameRate = 60'
