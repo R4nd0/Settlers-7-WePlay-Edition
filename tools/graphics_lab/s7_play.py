@@ -20,22 +20,23 @@ import time
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
 DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261203-claude-14',
-                    host_build='work/on12-fg-host-build-20261203-claude-20',
-                    worker_build='work/on12-fg-worker-build-20261203-claude-15')
+                    host_build='work/on12-fg-host-build-20261203-claude-23',
+                    worker_build='work/on12-fg-worker-build-20261203-claude-18')
 
 
 FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
 
 
-def frame_generation(case, generation, hudless):
-    """Write the v2 frame-generation command (generation 0/1/2, HUD-less 0/1)."""
+def frame_generation(case, generation, hudless, pacing=1, debug=0):
+    """Write the v3 frame-generation command (generation 0/1/2, HUD-less 0/1, pacing 0 SDK / 1 hybrid sleep,
+    debug 1 = present only generated frames)."""
     state = live(case)
     if 'fg_mode' not in state:
         raise ValueError('Host without worker presentation support.')
     sequence = state['fg_sequence'] + 1
     target = case / 'on12-frame-generation.private.command'
     temporary = target.with_suffix('.tmp')
-    temporary.write_bytes(struct.pack('<5I', 20, 2, sequence, generation, int(hudless)))
+    temporary.write_bytes(struct.pack('<7I', 28, 3, sequence, generation, int(hudless), pacing, debug))
     os.replace(temporary, target)
     return sequence
 
@@ -68,6 +69,8 @@ def main():
     p.add_argument('--frame-generation', nargs='?', const='on', default='off', choices=('off', 'on', 'auto'),
                    help='AMD FSR frame generation presented by the SDK worker: on (2x), auto (2x only on displays of at least 100 Hz)')
     p.add_argument('--no-fg-hudless', action='store_true', help='do not pass the HUD-less frame to frame generation')
+    p.add_argument('--fg-pacing', choices=('sdk', 'sleep'), default='sleep', help='frame pacing of the FFX swap chain: hybrid sleep (default) or the SDK spin')
+    p.add_argument('--fg-generated-only', action='store_true', help='diagnostics: present only generated frames')
     # The lab launcher caps one isolated session at 30 minutes.
     p.add_argument('--game-seconds', type=int, default=1800)
     args = p.parse_args()
@@ -93,7 +96,7 @@ def main():
         if state.get('reconstruction_ready') is True and state.get('automatic_continuous') is True:
             grade = command(case, 'on12-reactive-grade.private.command', 'reactive_grade_sequence', GRADED | args.water | (args.particles << 8))
             camera = None if args.per_draw_motion else command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', args.camera_mode)
-            fg = frame_generation(case, FG_MODES[args.frame_generation], not args.no_fg_hudless) if args.frame_generation != 'off' else None
+            fg = frame_generation(case, FG_MODES[args.frame_generation], not args.no_fg_hudless, int(args.fg_pacing == 'sleep'), int(args.fg_generated_only)) if args.frame_generation != 'off' else None
             applied = True
             print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, camera_mode=None if camera is None else args.camera_mode, water=args.water, frame_generation=fg)), flush=True)
     result = case / 'result.private.json'

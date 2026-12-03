@@ -310,3 +310,49 @@ Lifecycle run (l1), with fast camera throughout:
   telemetry interval. The game kept running.
 
 Screenshots of all states show the correct image with UI.
+
+### Policy module, pacing and generated frames (2026-12-03, afternoon)
+
+- **Host policy:** the state machine now lives in `on12_worker_presentation.h`.
+  The hook only implements the target (frame context, runtime export, D3D9
+  copies). `on12_worker_presentation_fixture.cpp` covers 26 transitions and
+  runs in every host build. Among them: a runtime that kept its swap chain is
+  never bound; a stuck worker keeps the window mark until it exits; a failed
+  bind returns the window at once.
+- **Provider:** the worker tries FG 4.0 (ML) first and falls back to FG 3.1
+  (analytic) on the same binding. The provider string then ends in
+  `fallback`.
+- **Pacing:** fair A/B at 180 Hz, 60 s fast camera, with the inactive-window
+  sleep patched out as in production (`on12_background_pacing`):
+
+  | Variant | Game frames/s | Displayed/s | Longest gap |
+  |---|---:|---:|---:|
+  | FG off | 52 | 52.8 | 272 ms |
+  | FG on, hybrid sleep | 52 | 102.5 | 217 ms |
+  | FG on, SDK spin | 39 | 79.0 | 147 ms |
+
+  Hybrid sleep is the default: frame generation then costs no game frames and
+  doubles the displayed rate (A2/A3 at 180 Hz). An earlier unpatched run
+  showed only 14.5 fps with FG off. The game had lost focus and hit
+  `Sleep(50)` at 0x53AC71; that run is not used.
+- **Generated frames (A7):** with `--fg-generated-only` the window shows only
+  interpolated frames. Screenshots during a fast pan + orbit show sharp UI
+  text and panels (taken from the HUD-less difference), no smearing and
+  coherent geometry.
+
+### Known issue (not caused by this rework)
+
+If the SDK worker is killed during play, the game falls back to native
+presentation and keeps running. However, it hangs at exit inside the D3D9On12
+device teardown (a GPU wait in `d3d12core`, called from `d3d9on12.dll`). The
+same hang occurs with frame generation off (`kc-nofg`), so it belongs to the
+reconstruction session's crash handling, not to worker presentation. It is
+tracked separately.
+
+### Not verifiable on the lab PC
+
+- A 60 Hz display mode: both lab displays run at 180 Hz, and changing the
+  display mode is a system setting.
+- Other GPU vendors and older AMD GPUs.
+- VRR behaviour.
+- Exclusive fullscreen: excluded by design, the window stays native.

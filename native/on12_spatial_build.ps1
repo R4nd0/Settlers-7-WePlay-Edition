@@ -17,7 +17,7 @@ $names+='on12_alpha_history_policy.h'
 $names+=@('on12_alpha_dependencies.h','on12_colour_motion_policy.h','on12_native_colour_packet.h','on12_pose_bindings.h')
 $names+='on12_scene_extent.h'
 $names+='on12_scene_capture.h'
-$names+=@('on12_frame_generation_wire.h','on12_presentation_control.h');$names+=@('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
+$names+=@('on12_frame_generation_wire.h','on12_presentation_control.h','on12_worker_presentation.h','on12_worker_presentation_fixture.cpp');$names+=@('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
     'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 $names+=@('on12_projection_binding.h','on12_projection_jitter.h','on12_projection_jitter_fixture.cpp','on12_native_temporal_gpu.cpp','on12_jitter_program.h')
 $names+=@('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_temporal_camera.hlsl','on12_temporal_camera_pass.h','on12_temporal_camera_pass.cpp','on12_temporal_pass.h','on12_temporal_pass.cpp','on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')
@@ -72,6 +72,10 @@ try {
     if($LASTEXITCODE){throw 'On12 output window fixture compile failed.'}
     & .\on12_output_window_fixture.exe
     if($LASTEXITCODE){throw 'On12 output window fixture failed.'}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_worker_presentation_fixture.cpp /Fe:on12_worker_presentation_fixture.exe /link /DYNAMICBASE /NXCOMPAT /Brepro
+    if($LASTEXITCODE){throw 'Worker presentation fixture compile failed.'}
+    & .\on12_worker_presentation_fixture.exe
+    if($LASTEXITCODE){throw 'Worker presentation fixture failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict /LD on12_frame_context.cpp on12_spatial_pass.cpp on12_spatial_hook.cpp on12_output_window.cpp on12_scene_targets.cpp on12_temporal.cpp @temporalSources /Fe:WePlayOn12SpatialLab.dll /link /DEF:on12_spatial_hook.def d3d12.lib d3dcompiler.lib bcrypt.lib user32.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'On12 spatial host compile failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict /DS7_ON12_SPATIAL_GPU_FIXTURE on12_frame_context.cpp on12_spatial_pass.cpp on12_spatial_hook.cpp on12_output_window.cpp on12_scene_targets.cpp on12_spatial_gpu.cpp on12_temporal.cpp @temporalSources /Fe:on12_spatial_gpu.exe /link d3d12.lib d3dcompiler.lib user32.lib bcrypt.lib /DYNAMICBASE /NXCOMPAT /Brepro
@@ -80,6 +84,7 @@ try {
     $files['on12_spatial_gpu.exe']=(Get-FileHash -LiteralPath 'on12_spatial_gpu.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     $files['WePlayOn12SpatialLab.dll']=(Get-FileHash -LiteralPath 'WePlayOn12SpatialLab.dll' -Algorithm SHA256).Hash.ToLowerInvariant()
     $files['on12_output_window_fixture.exe']=(Get-FileHash -LiteralPath 'on12_output_window_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+    $files['on12_worker_presentation_fixture.exe']=(Get-FileHash -LiteralPath 'on12_worker_presentation_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     $files['on12_scene_abi_fixture.exe']=(Get-FileHash -LiteralPath 'on12_scene_abi_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     $files['on12_temporal_inputs_fixture.exe']=(Get-FileHash -LiteralPath 'on12_temporal_inputs_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
     $files['on12_native_scope_fixture.exe']=(Get-FileHash -LiteralPath 'on12_native_scope_fixture.exe' -Algorithm SHA256).Hash.ToLowerInvariant()

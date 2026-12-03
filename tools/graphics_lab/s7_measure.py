@@ -372,7 +372,7 @@ def set_variant(case, variant, sequences, args=None):
         sequence = state['fg_sequence'] + 1
         target = case / 'on12-frame-generation.private.command'
         temporary = target.with_suffix('.tmp')
-        temporary.write_bytes(struct.pack('<5I', 20, 2, sequence, 1 if enabled else 0, 1))
+        temporary.write_bytes(struct.pack('<7I', 28, 3, sequence, 1 if enabled else 0, 1, 1, 0))
         os.replace(temporary, target)
         wait_until(lambda: live(case).get('fg_sequence') == sequence and (live(case).get('fg_ready') is enabled or live(case).get('fg_failures', 0) > 0), 60, f'variant {variant}')
         return

@@ -37,11 +37,14 @@ struct Control {Header header;std::uint32_t generation=0,reserved=0;};
 #pragma pack(pop)
 static_assert(sizeof(Bind)==144&&sizeof(Present)==72&&sizeof(Control)==48,"Worker presentation wire ABI");
 enum Flags:std::uint32_t {Reset=1,Hudless=2};
-enum BindFlags:std::uint32_t {HudlessSlots=1};
+// HybridPacing: sleep between presents instead of the SDK's default spin
+// (recommended: same game rate as without frame generation).
+// DebugGeneratedOnly: diagnostics, present only generated frames.
+enum BindFlags:std::uint32_t {HudlessSlots=1,HybridPacing=2,DebugGeneratedOnly=4};
 template<class T> inline void Stamp(T& p,Type type,const Nonce& nonce){p.header.size=sizeof(T);p.header.version=2;p.header.type=type;p.header.nonce=nonce;}
 inline bool Valid(const Bind& b,const Nonce& nonce)noexcept{
     if(!WorkerWire::Valid(b.header,Type::PresentBind,sizeof(b),nonce)||!b.window||b.window>0xffffffffull||!b.width||!b.height||b.width>16384||b.height>16384
-        ||b.generation>Automatic||b.flags>HudlessSlots||b.reserved)return false;
+        ||b.generation>Automatic||b.flags>(HudlessSlots|HybridPacing|DebugGeneratedOnly)||b.reserved)return false;
     if(b.format!=87/*DXGI_FORMAT_B8G8R8A8_UNORM*/&&b.format!=28/*DXGI_FORMAT_R8G8B8A8_UNORM*/)return false;
     std::array<std::uint64_t,4+2*Slots> handles{b.latency,b.ready_fence,b.done_fence};std::size_t count=3;
     for(auto h:b.color)handles[count++]=h;if(b.flags&HudlessSlots)for(auto h:b.hudless)handles[count++]=h;else for(auto h:b.hudless)if(h)return false;

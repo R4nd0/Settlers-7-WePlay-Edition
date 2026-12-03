@@ -63,7 +63,7 @@ public:
     // copy of the back buffer including UI, output size; optionally the same
     // frame before the UI) is handed over before D3D9 Present, which the
     // runtime then suppresses for that window.
-    HRESULT InitializeFramePresent(HWND window,std::uint32_t generation,bool hudless,std::array<char,64>* provider=nullptr);bool FramePresentReady()const;
+    HRESULT InitializeFramePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider=nullptr);bool FramePresentReady()const;
     // S_OK: handed to the worker; S_FALSE: no latency slot within timeout_ms (frame not shown).
     HRESULT PresentCopy(IDirect3DSurface9* frame,IDirect3DSurface9* hudless,float frame_ms,DWORD timeout_ms);
     HRESULT ControlFramePresent(std::uint32_t generation);

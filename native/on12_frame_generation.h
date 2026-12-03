@@ -23,7 +23,7 @@ struct GenerationInputs {
 enum class FramePacing:std::uint32_t {Sdk=0,HybridSleep=1};
 struct PresenterConfig {
     HWND window=nullptr;UINT width=0,height=0,render_width=0,render_height=0;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
-    std::uint32_t depth_flags=0;bool legacy=false,hudless=false;FramePacing pacing=FramePacing::Sdk;
+    std::uint32_t depth_flags=0;bool legacy=false,hudless=false,generated_only=false;FramePacing pacing=FramePacing::Sdk;
 };
 struct GenerationInfo {std::string swapchain,provider,pacing;std::uint64_t presented=0,generated_enabled=0,recorded=0;std::int32_t last_result=0;bool generation=false;};
 class FramePresenter {

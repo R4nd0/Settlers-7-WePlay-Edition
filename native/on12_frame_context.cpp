@@ -151,11 +151,11 @@ HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,
     auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb,pipes_consumed);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
 }
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
-HRESULT FrameContext::InitializeFramePresent(HWND window,std::uint32_t generation,bool hudless,std::array<char,64>* provider){
+HRESULT FrameContext::InitializeFramePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider){
     ControlState control;auto& p=*impl_;if(!p.original||p.poisoned||!p.reconstruction||!p.reconstruction->Ready()||p.reconstruction->PresentReady())return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
     if(!p.present_list){auto hr=p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&p.present_allocator));if(FAILED(hr))return hr;
         hr=p.device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,p.present_allocator.Get(),nullptr,IID_PPV_ARGS(&p.present_list));if(FAILED(hr))return hr;hr=p.present_list->Close();if(FAILED(hr))return hr;}
-    return p.reconstruction->InitializePresent(window,generation,hudless,provider);
+    return p.reconstruction->InitializePresent(window,generation,flags,provider);
 }
 bool FrameContext::FramePresentReady()const{return impl_->reconstruction&&impl_->reconstruction->PresentReady();}
 HRESULT FrameContext::ControlFramePresent(std::uint32_t generation){ControlState control;auto& p=*impl_;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;return FramePresentReady()?p.reconstruction->ControlPresent(generation):E_UNEXPECTED;}

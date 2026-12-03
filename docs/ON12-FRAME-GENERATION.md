@@ -14,7 +14,53 @@ worker now also owns the presentation of the finished frames.
 | FFX frame-generation swap chain on a foreign window | FG 4.0.2 (ML), swap chain 4.0.0: 679 presents from 339 frames |
 | same on an input-transparent child window while the parent keeps presenting | child shows the FG output, 680 presents from 339 frames |
 
-## Design
+## Design (since 2026-12-03: single presenter)
+
+The child-window design below ("History") presented every frame twice and
+stalled. It was replaced; see `ON12-PRESENTATION-REWORK.md` for the measurements
+behind the change.
+
+- **Settings:** `on12-frame-generation.private.command` v3 (28 bytes) holds:
+  - `generation`: 0 off, 1 on, 2 automatic.
+  - `hudless`: 0/1.
+  - `pacing`: 0 SDK spin, 1 hybrid sleep (recommended).
+  - `debug`: 1 presents only generated frames, for diagnostics.
+
+  In the lab use `s7_play --frame-generation on|auto [--fg-pacing sdk|sleep]
+  [--no-fg-hudless] [--fg-generated-only]`.
+- **Host (x86, `on12_worker_presentation.h`):** a state machine Native → Arming
+  → Worker → Releasing.
+  - **Native → Arming:** marks the top-level game window external in our
+    D3D9On12 runtime (`WePlayOn12PresentationControl`). The next D3D9
+    `Present` releases the runtime's DXGI swap chain; from then on every D3D9
+    `Present` only flushes.
+  - **Arming → Worker:** the worker binds the FFX frame-generation swap chain
+    to the same window.
+  - **Every frame:** the host copies the finished back buffer, plus the
+    HUD-less frame captured at the scene/UI boundary, into one of three shared
+    slots and sends a `Present` packet.
+  - **Back to D3D9:** the window returns to D3D9 only after the worker
+    released its swap chain or exited.
+- **Worker (x64, `PresentationService`):** runs on its own thread with its own
+  queue.
+  - Depth, motion and HUD-less colour are copied into private rings.
+  - Camera vectors come from the world-to-clip matrix.
+  - `WAIT_FOR_PRESENTS` runs before shutdown.
+  - The provider is FG 4.0 (ML). If that fails, it falls back to FG 3.1
+    (analytic); with `--mode fsr31` it uses FG 3.1 directly.
+- **Pacing contract:** a latency semaphore of depth 2 bounds the frames in
+  flight; real frames are never dropped. Every cross-process GPU wait targets a
+  signal the other side has already queued. The host watchdog releases fences
+  and the semaphore if the worker dies.
+- **CPU:** `s7_play` gives the worker the CPUs the game does not use
+  (`--worker-cpus separate`). The game is pinned to its own cores, and FFX
+  paces on a high-priority thread.
+- **Telemetry:** live `fg_*` fields, including `fg_state`,
+  `fg_runtime_suppressed` and `fg_hudless_presents`. The worker report has
+  `presentation_binds`, `presents`, `generation_enabled`, `refresh_hz` and
+  `max_present_queue`.
+
+## History: child-window design (2026-12-02, replaced)
 
 - Host (x86): `on12-frame-generation.private.command` enables it. The host
   creates a disabled, `HTTRANSPARENT` child window over the game client area

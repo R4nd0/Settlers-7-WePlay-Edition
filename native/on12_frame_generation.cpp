@@ -84,7 +84,7 @@ HRESULT FramePresenter::Record(ID3D12GraphicsCommandList* list,const GenerationI
     if(inputs){const auto dd=in.depth->GetDesc(),md=in.motion->GetDesc();if(dd.Width!=c.render_width||dd.Height!=c.render_height||md.Width!=c.render_width||md.Height!=c.render_height)return E_INVALIDARG;}
     ++s.frame_id;const bool generate=inputs&&generation_;
     ffxConfigureDescFrameGeneration cfg{};cfg.header.type=FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;cfg.swapChain=s.swap.Get();cfg.frameGenerationCallback=&Impl::Generate;cfg.frameGenerationCallbackUserContext=&s;
-    cfg.frameGenerationEnabled=generate;cfg.allowAsyncWorkloads=false;cfg.generationRect={0,0,static_cast<int>(c.width),static_cast<int>(c.height)};cfg.frameID=s.frame_id;
+    cfg.frameGenerationEnabled=generate;cfg.allowAsyncWorkloads=false;cfg.onlyPresentGenerated=generate&&c.generated_only;cfg.generationRect={0,0,static_cast<int>(c.width),static_cast<int>(c.height)};cfg.frameID=s.frame_id;
     // The HUD-less colour lets FFX take the UI from the real frame instead of interpolating it.
     if(in.hudless)cfg.HUDLessColor=ffxApiGetResourceDX12(in.hudless,FFX_API_RESOURCE_STATE_COMMON);
     info_.last_result=static_cast<std::int32_t>(s.configure(&s.fg_context,&cfg.header));if(info_.last_result!=FFX_API_RETURN_OK)return E_FAIL;if(generate)++info_.generated_enabled;info_.generation=generate;

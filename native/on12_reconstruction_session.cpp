@@ -105,10 +105,11 @@ HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resourc
     const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
 }
-HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,bool hudless,std::array<char,64>* provider){
+HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider){
+    const bool hudless=(flags&PresentWire::HudlessSlots)!=0;
     if(!Ready()||!window||impl_->presenting||generation>PresentWire::Automatic)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     try{namespace P=PresentWire;P::Bind b;P::Stamp(b,W::Type::PresentBind,s.config.nonce);b.window=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(window));
-        b.width=s.config.output_width;b.height=s.config.output_height;b.format=DXGI_FORMAT_B8G8R8A8_UNORM;b.generation=generation;b.flags=hudless?P::HudlessSlots:0;
+        b.width=s.config.output_width;b.height=s.config.output_height;b.format=DXGI_FORMAT_B8G8R8A8_UNORM;b.generation=generation;b.flags=flags;
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=b.width;d.Height=b.height;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
         const auto heap=L::Heap(D3D12_HEAP_TYPE_DEFAULT);HRESULT hr=S_OK;
         {std::lock_guard<std::mutex> lock(s.watch_lock);

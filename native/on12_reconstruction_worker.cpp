@@ -44,17 +44,19 @@ public:
         L::HR(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocators_[0].allocator.Get(),nullptr,IID_PPV_ARGS(&list_)),"presentation list");L::HR(list_->Close(),"presentation list close");
         event_.value=CreateEventW(nullptr,FALSE,FALSE,nullptr);L::Need(!!event_.value,"presentation event");
         PresenterConfig c;c.window=reinterpret_cast<HWND>(static_cast<std::uintptr_t>(b.window));c.width=b.width;c.height=b.height;c.format=static_cast<DXGI_FORMAT>(b.format);
-        c.render_width=session.width;c.render_height=session.height;c.depth_flags=session.depth_flags;c.legacy=session.backend==W::Fsr31;c.hudless=(b.flags&P::HudlessSlots)!=0;c.pacing=FramePacing::Sdk;
+        c.render_width=session.width;c.render_height=session.height;c.depth_flags=session.depth_flags;c.legacy=session.backend==W::Fsr31;c.hudless=(b.flags&P::HudlessSlots)!=0;c.pacing=(b.flags&P::HybridPacing)?FramePacing::HybridSleep:FramePacing::Sdk;c.generated_only=(b.flags&P::DebugGeneratedOnly)!=0;
         window_=c.window;depth_flags_=session.depth_flags;
-        result_=presenter_.Initialize(device_,queue_.Get(),runtime+L"\\amd_fidelityfx_loader_dx12.dll",c);
-        if(FAILED(result_))return;
+        const auto loader=runtime+L"\\amd_fidelityfx_loader_dx12.dll";result_=presenter_.Initialize(device_,queue_.Get(),loader,c);
+        // FG 4 (ML) needs hardware support; the analytic FG 3.1 runs on any DX12 GPU.
+        if(FAILED(result_)&&!c.legacy){static_cast<void>(presenter_.Shutdown());c.legacy=true;result_=presenter_.Initialize(device_,queue_.Get(),loader,c);fallback_=SUCCEEDED(result_);}
+        if(FAILED(result_)){static_cast<void>(presenter_.Shutdown());return;}
         SetGeneration(b.generation);
         thread_=std::thread([this]{Run();});
     }
     ~PresentationService(){try{Stop();}catch(...){}}
     HRESULT Result()const{return result_;}
     bool HudlessSlots()const{return (bind_.flags&P::HudlessSlots)!=0;}
-    std::string Provider()const{const auto& i=presenter_.Info();return i.provider+" "+i.swapchain+" "+i.pacing;}
+    std::string Provider()const{const auto& i=presenter_.Info();return i.provider+" "+i.swapchain+" "+i.pacing+(fallback_?" fallback":"");}
     void SetGeneration(std::uint32_t mode){mode_.store(mode);refresh_.store(RefreshRate(window_));Decide();}
     // Pipe thread, reconstruction frame: copy the generation inputs into the
     // ring before the producer can reuse its shared depth/motion. Issues the
@@ -127,7 +129,7 @@ private:
             {std::lock_guard<std::mutex> lock(mutex_);max_queue_=(std::max<std::uint64_t>)(max_queue_,jobs_.size()+1);}
             static_cast<void>(submitted);}
     }
-    ID3D12Device* device_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;HWND window_=nullptr;std::uint32_t depth_flags_=0;
+    ID3D12Device* device_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;bool fallback_=false;HWND window_=nullptr;std::uint32_t depth_flags_=0;
     std::array<ComPtr<ID3D12Resource>,P::Slots> color_,hudless_;std::array<ComPtr<ID3D12Resource>,Ring> hudless_private_;
     ComPtr<ID3D12Fence> ready_,done_;L::Handle latency_,event_;ComPtr<ID3D12CommandQueue> queue_;ComPtr<ID3D12GraphicsCommandList> list_;std::array<Allocator,Ring> allocators_;
     std::array<Input,Ring> inputs_;std::mutex mutex_;std::condition_variable wake_,submitted_cv_;std::deque<P::Present> jobs_;bool stop_=false,failed_=false;HRESULT error_=S_OK;std::uint64_t submitted_=0,max_queue_=0;
