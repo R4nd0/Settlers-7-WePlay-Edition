@@ -24,13 +24,28 @@ void GoldVisualFixture() {
     memcpy(reinterpret_cast<void*>(image+0x4114c3),index,sizeof(index));
     *reinterpret_cast<unsigned char*>(image+0x40bcff)=0xa3;
     *reinterpret_cast<uintptr_t*>(image+0x40bd00)=image+0xce6e3c;
+    const unsigned char bias_reader[]={0x8b,0x0d,0,0,0,0,0x8b,0x10,0x8b,0x92,0xe4,0,0,0,0x51,0x68,0xc3,0,0,0};
+    for (uintptr_t rva : {0x4110c8u,0x41196eu}) {
+        memcpy(reinterpret_cast<void*>(image+rva),bias_reader,sizeof(bias_reader));
+        *reinterpret_cast<uintptr_t*>(image+rva+2)=image+0xcbf494;
+    }
+    const float original_bias=1e-5f;
+    memcpy(reinterpret_cast<void*>(image+0xcbf494),&original_bias,4);
+}
+// Only the cascade caster depth bias, as two exact D16 steps.
+bool GoldBiasOnly(const std::vector<Patch>& patches) {
+    float value=0;
+    if (patches.size()!=1 || patches[0].at!=reinterpret_cast<unsigned char*>(image+0xcbf494)
+        || patches[0].after.size()!=4) return false;
+    memcpy(&value,patches[0].after.data(),4);
+    return value==1.f/32768.f && patches[0].before[0]==0xac && patches[0].before[3]==0x37;
 }
 bool GoldVisualGuards() {
     constexpr const wchar_t* flags[]={L"S7_EXTENDED_DETAIL",L"S7_DETAILED_SHADOWS",
-        L"S7_EXTENDED_SHADOW_RANGE",L"S7_ULTRA_SHADOWS"};
+        L"S7_EXTENDED_SHADOW_RANGE",L"S7_ULTRA_SHADOWS",L"S7_ORIGINAL_SHADOW_BIAS"};
     // Preserve a developer's inherited selection after this fixture.
-    std::array<std::wstring,4> inherited{};std::array<bool,4> present{};
-    for (size_t i=0;i<4;++i) {
+    std::array<std::wstring,5> inherited{};std::array<bool,5> present{};
+    for (size_t i=0;i<5;++i) {
         wchar_t value[32768]{};SetLastError(ERROR_SUCCESS);
         const DWORD length=GetEnvironmentVariableW(flags[i],value,32768);
         present[i]=length || GetLastError()!=ERROR_ENVVAR_NOT_FOUND;
@@ -38,7 +53,23 @@ bool GoldVisualGuards() {
     }
     const auto check=[]() {
         GoldVisualFixture();std::vector<Patch> none;
+        if (!GoldVisualPatches(none) || !GoldBiasOnly(none)) return false;
+        SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",L"1");none.clear();
         if (!GoldVisualPatches(none) || !none.empty()) return false;
+        SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",L"0");none.clear();
+        if (!GoldVisualPatches(none) || !GoldBiasOnly(none)) return false;
+        for (const wchar_t* invalid : {L"",L"2",L"true"}) {
+            SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",invalid);std::vector<Patch> rejected;
+            if (GoldVisualPatches(rejected)) return false;
+        }
+        SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);
+        // Each bias reader opcode, relocated operand, state and the original
+        // value itself is independently corrupted.
+        for (uintptr_t rva : {0x4110c8u,0x4110cau,0x4110d6u,0x4110d8u,0x41196fu,0x41196eu+5u,0x41197du,0xcbf494u}) {
+            auto* at=reinterpret_cast<unsigned char*>(image+rva);*at^=1;
+            std::vector<Patch> rejected;const bool accepted=GoldVisualPatches(rejected);*at^=1;
+            if (accepted) return false;
+        }
         SetEnvironmentVariableW(L"S7_EXTENDED_DETAIL",L"1");
         SetEnvironmentVariableW(L"S7_DETAILED_SHADOWS",L"1");
         SetEnvironmentVariableW(L"S7_EXTENDED_SHADOW_RANGE",L"1");
@@ -48,7 +79,7 @@ bool GoldVisualGuards() {
             SetEnvironmentVariableW(L"S7_EXTENDED_DETAIL",number);
             SetEnvironmentVariableW(L"S7_EXTENDED_SHADOW_RANGE",number);
             std::vector<Patch> patches;
-            if (!GoldVisualPatches(patches) || patches.size()!=11) return false;
+            if (!GoldVisualPatches(patches) || patches.size()!=12) return false;
             for (const auto& patch:patches) if (!Write(patch,true)) return false;
             const auto& tuning=visual_distance::Steps[step-1];
             if (*reinterpret_cast<uintptr_t*>(image+0x1593ca)!=reinterpret_cast<uintptr_t>(&tuning.lod)
@@ -70,7 +101,7 @@ bool GoldVisualGuards() {
         }
         SetEnvironmentVariableW(L"S7_ULTRA_SHADOWS",L"0");
         std::vector<Patch> detailed;
-        if (!GoldVisualPatches(detailed) || detailed.size()!=10
+        if (!GoldVisualPatches(detailed) || detailed.size()!=11
             || detailed[2].after[2]!=0x10) return false;
         for (const wchar_t* flag : {L"S7_EXTENDED_DETAIL",L"S7_DETAILED_SHADOWS",
             L"S7_EXTENDED_SHADOW_RANGE",L"S7_ULTRA_SHADOWS"}) {
@@ -83,7 +114,7 @@ bool GoldVisualGuards() {
         return true;
     };
     const bool valid=check();
-    for (size_t i=0;i<4;++i) SetEnvironmentVariableW(flags[i],present[i] ? inherited[i].c_str() : nullptr);
+    for (size_t i=0;i<5;++i) SetEnvironmentVariableW(flags[i],present[i] ? inherited[i].c_str() : nullptr);
     return valid;
 }
 bool GoldFilterAbi(unsigned int size, unsigned int cascade, bool owned, bool inverse_valid) {

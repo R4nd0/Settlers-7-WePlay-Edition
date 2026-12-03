@@ -45,7 +45,17 @@ int main() {
     for (const auto& patch : Patches) selected.push_back(&patch);
     for (const auto& patch : LegacyOrbitPatches) selected.push_back(&patch);
     selected.push_back(&DevelopmentPatch);
+    // Both readers of the cascade caster depth-bias global (visual_detail.inc).
+    auto shadow_bias_readers = [&]() {
+        const auto global = static_cast<uint32_t>(NativeVA(ShadowBiasPatch.va));
+        const unsigned char reader[] = {0xff,0x35,0,0,0,0,0x68,0xc3,0,0,0};
+        for (const auto site : ShadowBiasSites) {
+            auto* at = Native<unsigned char*>(site);
+            memcpy(at, reader, sizeof(reader)); memcpy(at + 2, &global, 4);
+        }
+    };
     selected.push_back(&BackgroundPacingPatch);
+    selected.push_back(&ShadowBiasPatch);
     for (const auto& patch : ConnectPatches) selected.push_back(&patch);
 #ifdef S7_GAME_DIRECTORY
     selected.push_back(&DirectoryConsolePatch);
@@ -64,6 +74,7 @@ int main() {
     check(NativeVA(0x53AC40) - NativeVA(0x53AC39) == 7 && NativeVA(0x53AC69) - NativeVA(0x53AC39) == 0x30
         && NativeVA(0x53AC40) == image_base + 0x53A230 - PreferredBase);
     auto reset = [&]() {
+        shadow_bias_readers();
         memcpy(Native<void*>(0x53AC39), BackgroundPacingFlagTest, sizeof(BackgroundPacingFlagTest));
         memcpy(Native<void*>(0x53AC69), BackgroundPacingSleep, sizeof(BackgroundPacingSleep));
 #ifdef S7_NEO_LOGISTICS
@@ -92,6 +103,9 @@ int main() {
     local_connect_probe = true; developer_mode = true; lan_game = false;
     reset(); check(Install());
     check(Native<unsigned char*>(0x53AC40)[0] == 0xeb && Native<unsigned char*>(0x53AC40)[1] == 0x2f);
+    // Steam's decoded caster depth bias at 1315BE0: two exact D16 steps.
+    check(NativeVA(0x1318b88) == image_base + 0x1315be0 - PreferredBase
+        && *reinterpret_cast<const float*>(PatchAddress(ShadowBiasPatch)) == 1.f / 32768.f);
 #ifdef S7_NEO_LOGISTICS
     check(neo_map_installed);
     reset(); check(Install(true) && !neo_map_installed);

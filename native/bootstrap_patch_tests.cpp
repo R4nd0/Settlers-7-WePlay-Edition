@@ -1182,8 +1182,19 @@ int main() {
     std::vector<const Patch*> selected;
     for (const auto& patch : Patches) selected.push_back(&patch);
     for (const auto& patch : LegacyOrbitPatches) selected.push_back(&patch);
+    // Both readers of the cascade caster depth-bias global (visual_detail.inc).
+    auto shadow_bias_readers = [&]() {
+        const auto global = static_cast<uint32_t>(NativeVA(ShadowBiasPatch.va));
+        const unsigned char reader[] = {0xff,0x35,0,0,0,0,0x68,0xc3,0,0,0};
+        for (const auto site : ShadowBiasSites) {
+            auto* at = Native<unsigned char*>(site);
+            memcpy(at, reader, sizeof(reader)); memcpy(at + 2, &global, 4);
+        }
+    };
     selected.push_back(&DevelopmentPatch);
     selected.push_back(&BackgroundPacingPatch);
+    selected.push_back(&ShadowBiasPatch);
+    shadow_bias_readers();
     for (const auto& patch : ConnectPatches) selected.push_back(&patch);
 #ifdef S7_GAME_DIRECTORY
     selected.push_back(&DirectoryConsolePatch);
@@ -1373,6 +1384,7 @@ int main() {
     memcpy(&bad, at, 4); check(bad == 0);
     for (const auto& patch : Patches) check(WritePatch(patch, true));
     check(WritePatch(BackgroundPacingPatch, true));
+    check(WritePatch(ShadowBiasPatch, true));
     check(WritePatch(DevelopmentPatch, true));
     // Developer mode is optional locally and forbidden in LAN, including a
     // contradictory caller request. All ordinary content patches still apply.
@@ -1395,6 +1407,7 @@ int main() {
         check(read_developer(1) == (requested && !lan ? 0u : 1u));
         for (const auto& patch : Patches) check(WritePatch(patch, true));
         check(WritePatch(BackgroundPacingPatch, true));
+        check(WritePatch(ShadowBiasPatch, true));
         check(WritePatch(DevelopmentPatch, true));
     }
     lan_game = true; developer_mode = true;
