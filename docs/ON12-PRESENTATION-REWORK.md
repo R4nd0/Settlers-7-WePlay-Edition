@@ -384,8 +384,9 @@ check, then `WM_CLOSE`; client handle with `SYNCHRONIZE`):
 
 ### Not verifiable on the lab PC
 
-- A 60 Hz display mode: both lab displays run at 180 Hz, and changing the
-  display mode is a system setting.
+- A 60 Hz display mode was tested later, with the owner's permission. The
+  primary display was switched to 60 Hz without saving the setting, then
+  restored to 180 Hz (see "60 Hz" in `ON12-FRAME-GENERATION.md`).
 - Other GPU vendors and older AMD GPUs.
 - VRR behaviour.
 - Exclusive fullscreen: excluded by design, the window stays native.
@@ -421,8 +422,8 @@ correct screenshots.
 
 | # | Result |
 |---|---|
-| A1 | The 2.5 s stalls are gone. Over 50 min: 2 gaps between 250 and 330 ms, 0 above 500 ms; the game thread never blocked. FG off also has gaps of this size (272 ms in 60 s), so they are not attributed to FG. Not verified at 60 Hz: no 60 Hz display mode without changing system settings. |
-| A2 | At 180 Hz, FG on (hybrid) keeps the FG-off game rate: 52 vs 52 frames/s. 60 Hz not verifiable (see A1); Auto disables generation below 100 Hz and presents 1x. |
+| A1 | The 2.5 s stalls are gone. Over 50 min: 2 gaps between 250 and 330 ms, 0 above 500 ms; the game thread never blocked. FG off also has gaps of this size (272 ms in 60 s), so they are not attributed to FG. At 60 Hz (later, final builds): 5 min fast camera, 33,355 worker presents, 0 gaps > 250 ms (longest 185 ms), game thread never blocked; that is 5 min, not the planned 3 x 10 min. |
+| A2 | At 180 Hz, FG on (hybrid) keeps the FG-off game rate: 52 vs 52 frames/s. At 60 Hz: also 52 vs 52 frames/s. Auto at 60 Hz detected 60 Hz and generated no frames (0 of 9,646 presents, 1x). |
 | A3 | 102-106 displayed per ~52 game frames per second; real frames are never dropped (latency contract). |
 | A4 | Every game frame went to the worker exactly once, and the runtime suppressed exactly that many D3D9 presents (4860/4860 in n3). |
 | A5 | Toggle off/on/auto, minimise/restore, D3D9 `Reset` via resize, Alt+Tab and monitor change all passed. |

@@ -200,7 +200,27 @@ With swap latency 1 the worker waited on the swap chain 31,118 times in a
 10-minute run, with no timeout (100 ms limit, `swap_latency_timeouts` in the
 worker result). The game thread was never blocked in either run.
 
-Not verified: a 60 Hz display (needs a display-mode change) and other GPUs. AMD Anti-Lag 2
+### 60 Hz (final builds, owner's permission)
+
+The primary display ran temporarily at 60 Hz instead of 180 Hz; the change
+was not saved, and the display was restored to 180 Hz afterwards. The game
+was in the foreground in every trial; vsync stays off.
+
+| Configuration | Game fps | First change, median / p90 | Arrival, median |
+|---|---:|---:|---:|
+| FG off | 52 | 49 / 60 ms | 402 ms |
+| FG on (default) | 52 | 44 / 55 ms | 388 ms |
+| FG auto | 52 | 38 / 55 ms | 388 ms |
+
+- **FG on:** 9,400 of 9,430 presents had generation enabled. The worker waited
+  on the swap chain with no timeout.
+- **FG auto:** the worker read 60 Hz and generated nothing (0 of 9,646
+  presents). It presents every real frame once.
+- **5 min fast camera, FG on:** 111 worker presents per second (tearing
+  allowed, so above the refresh rate). 9 gaps above 100 ms, none above
+  250 ms, the longest 185 ms. The game thread was never blocked.
+
+Not verified: other GPUs and a longer 60 Hz soak (5 min instead of 3 x 10 min). AMD Anti-Lag 2
 was not integrated: its SDK expects input, rendering and `Present` on one
 device in one 64-bit process, while here the game is a 32-bit D3D9On12 process
 and a separate x64 worker presents.
