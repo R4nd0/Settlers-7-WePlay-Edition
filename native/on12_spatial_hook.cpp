@@ -149,7 +149,7 @@ std::map<std::pair<void*,void*>,ReactiveShaderKeys> reactive_key_cache;std::uint
 DWORD RuntimeQuery(std::uintptr_t which){using Query=DWORD(WINAPI*)(void*);static const auto query=reinterpret_cast<Query>(GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12WaterQuery"));
     return query?query(reinterpret_cast<void*>(which)):0xffffffffu;}
 // Worker presentation / frame generation (see FramePresent, on12_worker_presentation.h).
-On12Graphics::WorkerPresentation presentation;DWORD fg_sequence=0;
+On12Graphics::WorkerPresentation presentation;DWORD fg_sequence=0,fg_queue=2,fg_swap_latency=0;
 ComPtr<IDirect3DSurface9> fg_surface,fg_hudless_surface;std::uint64_t fg_hudless_frame=0;LARGE_INTEGER fg_last_present{};
 // Runtime external-presentation control; size 0 when the runtime lacks it.
 On12PresentationControl::Packet PresentationQuery(HWND window=nullptr,int external=-1);
@@ -299,7 +299,7 @@ void Live() noexcept {
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
         << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
-        << ",\"pso_cache\":" << RuntimeQuery(11) << ",\"pso_created\":" << RuntimeQuery(12) << ",\"pso_trimmed\":" << RuntimeQuery(13) << ",\"pso_limit_size\":" << RuntimeQuery(14) << ",\"pso_limit_age\":" << RuntimeQuery(15) << ",\"command_list_id\":" << RuntimeQuery(16) << ",\"pso_vs\":" << RuntimeQuery(17) << ",\"pso_ps\":" << RuntimeQuery(18) << ",\"pso_bias\":" << RuntimeQuery(19) << ",\"pso_state\":" << RuntimeQuery(20) << ",\"reactive_key_cache\":" << reactive_key_cache.size() << ",\"reactive_key_inserts\":" << reactive_key_inserts << ",\"reactive_key_clears\":" << reactive_key_clears << ",\"pose_shader_cache\":" << (motion_pose?motion_pose->CachedShaders():0u) << ",\"fg_mode\":" << presentation.Generation() << ",\"fg_state\":" << static_cast<int>(presentation.Current()) << ",\"fg_sequence\":" << fg_sequence << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(presentation.Report().result) << ",\"fg_presents\":" << presentation.Report().presents << ",\"fg_hudless_presents\":" << presentation.Report().hudless_presents << ",\"fg_timeouts\":" << presentation.Report().timeouts << ",\"fg_failures\":" << presentation.Report().failures << ",\"fg_binds\":" << presentation.Report().binds << ",\"fg_releases\":" << presentation.Report().releases << ",\"fg_reason\":" << presentation.Report().reason << ",\"fg_runtime_suppressed\":" << PresentationQuery().suppressed << ",\"fg_runtime_releases\":" << PresentationQuery().releases << ",\"fg_provider\":\"" << presentation.Provider().data() << "\""
+        << ",\"pso_cache\":" << RuntimeQuery(11) << ",\"pso_created\":" << RuntimeQuery(12) << ",\"pso_trimmed\":" << RuntimeQuery(13) << ",\"pso_limit_size\":" << RuntimeQuery(14) << ",\"pso_limit_age\":" << RuntimeQuery(15) << ",\"command_list_id\":" << RuntimeQuery(16) << ",\"pso_vs\":" << RuntimeQuery(17) << ",\"pso_ps\":" << RuntimeQuery(18) << ",\"pso_bias\":" << RuntimeQuery(19) << ",\"pso_state\":" << RuntimeQuery(20) << ",\"reactive_key_cache\":" << reactive_key_cache.size() << ",\"reactive_key_inserts\":" << reactive_key_inserts << ",\"reactive_key_clears\":" << reactive_key_clears << ",\"pose_shader_cache\":" << (motion_pose?motion_pose->CachedShaders():0u) << ",\"fg_mode\":" << presentation.Generation() << ",\"fg_state\":" << static_cast<int>(presentation.Current()) << ",\"fg_sequence\":" << fg_sequence << ",\"fg_queue\":" << fg_queue << ",\"fg_swap_latency\":" << fg_swap_latency << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(presentation.Report().result) << ",\"fg_presents\":" << presentation.Report().presents << ",\"fg_hudless_presents\":" << presentation.Report().hudless_presents << ",\"fg_timeouts\":" << presentation.Report().timeouts << ",\"fg_failures\":" << presentation.Report().failures << ",\"fg_binds\":" << presentation.Report().binds << ",\"fg_releases\":" << presentation.Report().releases << ",\"fg_reason\":" << presentation.Report().reason << ",\"fg_runtime_suppressed\":" << PresentationQuery().suppressed << ",\"fg_runtime_releases\":" << PresentationQuery().releases << ",\"fg_provider\":\"" << presentation.Provider().data() << "\""
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -628,13 +628,18 @@ On12PresentationControl::Packet PresentationQuery(HWND window,int external){
     if(!control){p.size=0;return p;}const auto status=control(&p);if(status!=On12PresentationControl::Accepted)p.size=0;return p;}
 void FrameGenerationCommand()noexcept {
     // pacing: 0 SDK default, 1 hybrid sleep (recommended); debug: 1 present only generated frames.
-    struct Command{DWORD size=28,version=3,sequence=0,generation=0,hudless=1,pacing=1,debug=0;};Command command;
+    // v4 adds queue: frames the game may have in flight to the worker (1 or 2;
+    // v3 keeps 2), and swap_latency: frames the worker's FFX swap chain may hold
+    // (0 unbounded as in v3, 1 bounded by its frame latency waitable).
+    // Pacing, debug, queue and swap_latency apply from the next binding.
+    struct Command{DWORD size=36,version=4,sequence=0,generation=0,hudless=1,pacing=1,debug=0,queue=2,swap_latency=0;};Command command;
     MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-frame-generation.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
-    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
-        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=3||command.generation>2||command.hudless>1||command.pacing>1||command.debug>1||command.sequence<=fg_sequence)return;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=28&&size.QuadPart!=36)
+        ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read||command.version!=(read==36?4u:3u)
+        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>1||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.sequence<=fg_sequence)return;
     namespace P=On12Graphics::Reconstruction::PresentWire;
-    fg_sequence=command.sequence;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug?P::DebugGeneratedOnly:0u));
+    fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug?P::DebugGeneratedOnly:0u)|(command.swap_latency?P::FrameLatency:0u));
 }
 // The device window must be the game's own top-level window, used windowed,
 // and owned by this (the presenting) thread.
@@ -666,7 +671,7 @@ public:
     bool Bound()override{return context&&context->FramePresentReady();}
     bool MarkExternal(HWND window,bool external)override{return PresentationQuery(window,external?1:0).size!=0;}
     std::uint32_t RuntimeReleases()override{return PresentationQuery().releases;}
-    HRESULT Bind(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider)override{fg_last_present={};return context->InitializeFramePresent(window,generation,flags,provider);}
+    HRESULT Bind(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider)override{fg_last_present={};return context->InitializeFramePresent(window,generation,flags,fg_queue,provider);}
     HRESULT Control(std::uint32_t generation)override{return context->ControlFramePresent(generation);}
     HRESULT Present(float frame_ms,bool hudless)override{
         ComPtr<IDirect3DSurface9> back;auto hr=context->NativeDevice()->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back);if(SUCCEEDED(hr))hr=CopyFrame(back.Get(),fg_surface);if(FAILED(hr))return hr;
@@ -1397,7 +1402,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
         {
             Guard guard; Scope scope; ++presents;
             try {
-    if (presents == 1 || presents % 60 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(SUCCEEDED(last_result))CaptureHudless();if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
@@ -1457,7 +1462,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
             // or fence failure. A safe optional-pass failure retains Present.
             if (context && !context->SafeForD3D9()) { Live(); return D3DERR_DEVICELOST; }
             if (use_output) ++output_calls; else ++original_calls;
-            if (presents == 1 || presents % 60 == 0 || failure) Live();
+            if (presents == 1 || presents % 20 == 0 || failure) Live();
         }
     }
     // Exactly one presentation per frame, including fallback when the native

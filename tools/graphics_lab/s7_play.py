@@ -1,9 +1,10 @@
 """Play the isolated S7 lab copy with the current On12 TAA settings.
 
 Starts the same isolated On12 game as s7_measure (FSR 4.1 reconstruction,
-native 1080p), then, once the scene host is live, switches on the graded
-reactive mask (particles by alpha/brightness, water 0.25) and camera motion
-for static geometry. The player uses mouse and keyboard as usual; the
+native 1080p) with the graded reactive mask (particles by alpha/brightness,
+water 0.25), camera motion for static geometry and, optionally, frame
+generation. The settings are published before the world loads, so the scene
+host applies them with its first frame instead of seconds later. The player uses mouse and keyboard as usual; the
 launcher restores options and profiles when the game is closed.
 
     python -m tools.graphics_lab.s7_play --output work/s7-play-<date>-01
@@ -20,36 +21,41 @@ import time
 from .s7_measure import DEFAULT_GAME, GRADED, ROOT, launch_command, live
 
 DEFAULT_PLAY = dict(DEFAULT_GAME, runtime_build='work/on12-camera-runtime-build-20261203-claude-14',
-                    host_build='work/on12-fg-host-build-20261203-claude-23',
-                    worker_build='work/on12-fg-worker-build-20261203-claude-18')
+                    host_build='work/on12-fg-host-build-20261203-claude-29',
+                    worker_build='work/on12-fg-worker-build-20261203-claude-20')
 
 
 FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
 
 
-def frame_generation(case, generation, hudless, pacing=1, debug=0):
-    """Write the v3 frame-generation command (generation 0/1/2, HUD-less 0/1, pacing 0 SDK / 1 hybrid sleep,
-    debug 1 = present only generated frames)."""
-    state = live(case)
-    if 'fg_mode' not in state:
-        raise ValueError('Host without worker presentation support.')
-    sequence = state['fg_sequence'] + 1
-    target = case / 'on12-frame-generation.private.command'
+def publish(case, name, payload):
+    target = case / name
     temporary = target.with_suffix('.tmp')
-    temporary.write_bytes(struct.pack('<7I', 28, 3, sequence, generation, int(hudless), pacing, debug))
+    temporary.write_bytes(payload)
     os.replace(temporary, target)
+
+
+def frame_generation(case, generation, hudless, pacing=1, debug=0, queue=2, swap_latency=0, sequence=None):
+    """Write the v4 frame-generation command (generation 0/1/2, HUD-less 0/1, pacing 0 SDK / 1 hybrid sleep,
+    debug 1 = present only generated frames, queue = frames in flight to the worker (1 or 2),
+    swap_latency = frames the FFX swap chain may hold (0 unbounded, 1)).
+    Without a sequence, the next one after the running host's is used."""
+    if sequence is None:
+        state = live(case)
+        if 'fg_mode' not in state:
+            raise ValueError('Host without worker presentation support.')
+        sequence = state['fg_sequence'] + 1
+    publish(case, 'on12-frame-generation.private.command', struct.pack('<9I', 36, 4, sequence, generation, int(hudless), pacing, debug, queue, swap_latency))
     return sequence
 
 
-def command(case, name, sequence_key, value):
-    state = live(case)
-    if sequence_key not in state:
-        raise ValueError(f'Host without {name} support.')
-    sequence = state[sequence_key] + 1
-    target = case / name
-    temporary = target.with_suffix('.tmp')
-    temporary.write_bytes(struct.pack('<4I', 16, 1, sequence, value))
-    os.replace(temporary, target)
+def command(case, name, sequence_key, value, sequence=None):
+    if sequence is None:
+        state = live(case)
+        if sequence_key not in state:
+            raise ValueError(f'Host without {name} support.')
+        sequence = state[sequence_key] + 1
+    publish(case, name, struct.pack('<4I', 16, 1, sequence, value))
     return sequence
 
 
@@ -71,6 +77,10 @@ def main():
     p.add_argument('--no-fg-hudless', action='store_true', help='do not pass the HUD-less frame to frame generation')
     p.add_argument('--fg-pacing', choices=('sdk', 'sleep'), default='sleep', help='frame pacing of the FFX swap chain: hybrid sleep (default) or the SDK spin')
     p.add_argument('--fg-generated-only', action='store_true', help='diagnostics: present only generated frames')
+    p.add_argument('--fg-queue', type=int, choices=(1, 2), default=2,
+                   help='frames the game may have in flight to the frame-generation worker (1: lower latency)')
+    p.add_argument('--fg-swap-latency', type=int, choices=(0, 1), default=1,
+                   help='frames the FFX swap chain may hold: 1 bounded by its frame latency waitable (default), 0 unbounded')
     # The lab launcher caps one isolated session at 30 minutes.
     p.add_argument('--game-seconds', type=int, default=1800)
     args = p.parse_args()
@@ -83,10 +93,24 @@ def main():
     args.worker_cpus = 'separate' if args.frame_generation != 'off' else 'shared'
     environment = dict(os.environ, S7_LAB_FRAME_LIMIT='0', S7_LAB_FORCE_VSYNC='2')
     launcher = subprocess.Popen(launch_command(args), cwd=ROOT, env=environment)
-    print('Starting the lab copy; settings are applied once the world is loaded.', flush=True)
-    applied = False
+    print('Starting the lab copy; the settings apply from the first world frame.', flush=True)
+    # The fresh case starts every host sequence at 0: publish sequence 1 as soon
+    # as the launcher created the case, long before the scene host's first frame
+    # reads its commands. Frame generation binds once FSR is ready.
+    published = applied = False
     while launcher.poll() is None:
-        time.sleep(2)
+        time.sleep(0.1 if not published else 0.5)
+        if not published:
+            if not case.is_dir() or (case / 'on12-spatial-live.private.json').exists():
+                continue
+            command(case, 'on12-reactive-grade.private.command', 'reactive_grade_sequence', GRADED | args.water | (args.particles << 8), sequence=1)
+            if not args.per_draw_motion:
+                command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', args.camera_mode, sequence=1)
+            if args.frame_generation != 'off':
+                frame_generation(case, FG_MODES[args.frame_generation], not args.no_fg_hudless, int(args.fg_pacing == 'sleep'),
+                                 int(args.fg_generated_only), args.fg_queue, args.fg_swap_latency, sequence=1)
+            published = True
+            continue
         if applied:
             continue
         try:
@@ -94,11 +118,14 @@ def main():
         except (OSError, ValueError):
             continue
         if state.get('reconstruction_ready') is True and state.get('automatic_continuous') is True:
-            grade = command(case, 'on12-reactive-grade.private.command', 'reactive_grade_sequence', GRADED | args.water | (args.particles << 8))
-            camera = None if args.per_draw_motion else command(case, 'on12-camera-motion.private.command', 'camera_motion_sequence', args.camera_mode)
-            fg = frame_generation(case, FG_MODES[args.frame_generation], not args.no_fg_hudless, int(args.fg_pacing == 'sleep'), int(args.fg_generated_only)) if args.frame_generation != 'off' else None
+            if (state.get('reactive_grade_sequence') != 1 or state.get('camera_motion_sequence') != (0 if args.per_draw_motion else 1)
+                    or state.get('fg_sequence') != (1 if args.frame_generation != 'off' else 0)):
+                # Report, never end the launcher: it owns the running game's restoration.
+                print(json.dumps(dict(event='settings-not-taken', grade_sequence=state.get('reactive_grade_sequence'),
+                                      camera_sequence=state.get('camera_motion_sequence'), fg_sequence=state.get('fg_sequence'))), flush=True)
             applied = True
-            print(json.dumps(dict(event='settings-applied', grade_sequence=grade, camera_sequence=camera, camera_mode=None if camera is None else args.camera_mode, water=args.water, frame_generation=fg)), flush=True)
+            print(json.dumps(dict(event='settings-applied', presents=state.get('presents'), camera_mode=None if args.per_draw_motion else args.camera_mode,
+                                  water=args.water, frame_generation=args.frame_generation, fg_queue=state.get('fg_queue'), fg_swap_latency=state.get('fg_swap_latency'))), flush=True)
     result = case / 'result.private.json'
     if result.exists():
         r = json.loads(result.read_text())

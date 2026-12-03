@@ -44,7 +44,7 @@ public:
         L::HR(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocators_[0].allocator.Get(),nullptr,IID_PPV_ARGS(&list_)),"presentation list");L::HR(list_->Close(),"presentation list close");
         event_.value=CreateEventW(nullptr,FALSE,FALSE,nullptr);L::Need(!!event_.value,"presentation event");
         PresenterConfig c;c.window=reinterpret_cast<HWND>(static_cast<std::uintptr_t>(b.window));c.width=b.width;c.height=b.height;c.format=static_cast<DXGI_FORMAT>(b.format);
-        c.render_width=session.width;c.render_height=session.height;c.depth_flags=session.depth_flags;c.legacy=session.backend==W::Fsr31;c.hudless=(b.flags&P::HudlessSlots)!=0;c.pacing=(b.flags&P::HybridPacing)?FramePacing::HybridSleep:FramePacing::Sdk;c.generated_only=(b.flags&P::DebugGeneratedOnly)!=0;
+        c.render_width=session.width;c.render_height=session.height;c.depth_flags=session.depth_flags;c.legacy=session.backend==W::Fsr31;c.hudless=(b.flags&P::HudlessSlots)!=0;c.pacing=(b.flags&P::HybridPacing)?FramePacing::HybridSleep:FramePacing::Sdk;c.generated_only=(b.flags&P::DebugGeneratedOnly)!=0;c.max_frame_latency=(b.flags&P::FrameLatency)?1u:0u;
         window_=c.window;depth_flags_=session.depth_flags;
         const auto loader=runtime+L"\\amd_fidelityfx_loader_dx12.dll";result_=presenter_.Initialize(device_,queue_.Get(),loader,c);
         // FG 4 (ML) needs hardware support; the analytic FG 3.1 runs on any DX12 GPU.
@@ -56,7 +56,7 @@ public:
     ~PresentationService(){try{Stop();}catch(...){}}
     HRESULT Result()const{return result_;}
     bool HudlessSlots()const{return (bind_.flags&P::HudlessSlots)!=0;}
-    std::string Provider()const{const auto& i=presenter_.Info();return i.provider+" "+i.swapchain+" "+i.pacing+(fallback_?" fallback":"");}
+    std::string Provider()const{const auto& i=presenter_.Info();return i.provider+" "+i.swapchain+" "+i.pacing+(i.frame_latency?" latency"+std::to_string(i.frame_latency):"")+(fallback_?" fallback":"");}
     void SetGeneration(std::uint32_t mode){mode_.store(mode);refresh_.store(RefreshRate(window_));Decide();}
     // Pipe thread, reconstruction frame: copy the generation inputs into the
     // ring before the producer can reuse its shared depth/motion. Issues the
@@ -83,8 +83,8 @@ public:
         for(const auto& p:jobs_){queue_->Wait(ready_.Get(),p.sequence);queue_->Signal(done_.Get(),p.sequence);ReleaseSemaphore(latency_.value,1,nullptr);}jobs_.clear();
         static_cast<void>(presenter_.Shutdown());
         Drain();}
-    struct Stats {std::uint64_t presented=0,generated=0,recorded=0,max_queue=0;unsigned refresh=0;std::uint32_t mode=0;bool generating=false;};
-    Stats Report()const{Stats s;const auto& i=presenter_.Info();s.presented=i.presented;s.generated=i.generated_enabled;s.recorded=i.recorded;s.max_queue=max_queue_;s.refresh=refresh_.load();s.mode=mode_.load();s.generating=generating_.load();return s;}
+    struct Stats {std::uint64_t presented=0,generated=0,recorded=0,max_queue=0,latency_waits=0,latency_timeouts=0;unsigned refresh=0;std::uint32_t mode=0;bool generating=false;};
+    Stats Report()const{Stats s;const auto& i=presenter_.Info();s.presented=i.presented;s.generated=i.generated_enabled;s.recorded=i.recorded;s.max_queue=max_queue_;s.latency_waits=i.latency_waits;s.latency_timeouts=i.latency_timeouts;s.refresh=refresh_.load();s.mode=mode_.load();s.generating=generating_.load();return s;}
 private:
     struct Input {ComPtr<ID3D12Resource> depth,motion;BackendFrame params,pending;std::array<float,16> camera{},pending_camera{};std::uint64_t frame=0,pending_sequence=0,last_read=0,copied=0;ID3D12Fence* completion=nullptr;};
     struct Allocator {ComPtr<ID3D12CommandAllocator> allocator;std::uint64_t last=0;};
@@ -105,6 +105,9 @@ private:
         for(;;){P::Present p;{std::unique_lock<std::mutex> lock(mutex_);wake_.wait(lock,[&]{return stop_||!jobs_.empty();});if(stop_)return;p=jobs_.front();jobs_.pop_front();}
             HRESULT hr=S_OK;bool submitted=false;
             try{
+                // Low-latency binding: the FFX swap chain holds at most one frame.
+                // A timeout (occluded or stalled display) only skips the bound.
+                L::HR(presenter_.WaitFrameLatency(100),"frame latency wait");
                 auto& a=allocators_[p.sequence%Ring];WaitDone(a.last);L::HR(a.allocator->Reset(),"presentation allocator reset");L::HR(list_->Reset(a.allocator.Get(),nullptr),"presentation list reset");
                 L::HR(queue_->Wait(ready_.Get(),p.sequence),"presentation source wait");
                 GenerationInputs in;in.color=color_[p.slot].Get();in.frame_ms=p.frame_ms;
@@ -186,7 +189,7 @@ int Run(const W::Nonce& nonce){
         <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)<<",\"color_encoding\":"<<bind.color_encoding
         <<",\"dlss_attempted\":"<<(backend.Info().dlss_attempted?"true":"false")<<",\"dlss_initialize_hr\":"<<static_cast<long>(backend.Info().dlss_result)<<",\"dlss_requirements_result\":"<<backend.Info().dlss_requirements<<",\"dlss_init_result\":"<<backend.Info().dlss_init
         <<",\"presentation_binds\":"<<binds<<",\"presents\":"<<last_stats.presented<<",\"presents_recorded\":"<<last_stats.recorded<<",\"generation_enabled\":"<<last_stats.generated<<",\"generation_mode\":"<<last_stats.mode
-        <<",\"refresh_hz\":"<<last_stats.refresh<<",\"max_present_queue\":"<<last_stats.max_queue<<",\"fg_provider\":"<<Quote(fg_provider)
+        <<",\"refresh_hz\":"<<last_stats.refresh<<",\"max_present_queue\":"<<last_stats.max_queue<<",\"swap_latency_waits\":"<<last_stats.latency_waits<<",\"swap_latency_timeouts\":"<<last_stats.latency_timeouts<<",\"fg_provider\":"<<Quote(fg_provider)
         <<",\"fallback_used\":"<<(backend.Info().fallback_used?"true":"false")<<",\"pixel_readbacks\":0,\"peer_disconnected\":"<<(disconnected?"true":"false")<<"}\n";
     L::Report(L"worker-result.private.json",result.str());return 0;
 }

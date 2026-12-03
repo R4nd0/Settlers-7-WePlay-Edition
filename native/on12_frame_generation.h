@@ -24,8 +24,10 @@ enum class FramePacing:std::uint32_t {Sdk=0,HybridSleep=1};
 struct PresenterConfig {
     HWND window=nullptr;UINT width=0,height=0,render_width=0,render_height=0;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     std::uint32_t depth_flags=0;bool legacy=false,hudless=false,generated_only=false;FramePacing pacing=FramePacing::Sdk;
+    // 0: no limit; n: at most n frames queued in the swap chain (frame latency waitable, see WaitFrameLatency).
+    UINT max_frame_latency=0;
 };
-struct GenerationInfo {std::string swapchain,provider,pacing;std::uint64_t presented=0,generated_enabled=0,recorded=0;std::int32_t last_result=0;bool generation=false;};
+struct GenerationInfo {std::string swapchain,provider,pacing;std::uint64_t presented=0,generated_enabled=0,recorded=0,latency_waits=0,latency_timeouts=0;std::int32_t last_result=0;UINT frame_latency=0;bool generation=false;};
 class FramePresenter {
 public:
     FramePresenter();~FramePresenter();FramePresenter(const FramePresenter&)=delete;FramePresenter& operator=(const FramePresenter&)=delete;
@@ -39,6 +41,9 @@ public:
     // queue, then calls Present.
     HRESULT Record(ID3D12GraphicsCommandList*,const GenerationInputs&);
     HRESULT Present();
+    // With max_frame_latency: blocks until the swap chain accepts another frame
+    // (S_FALSE after timeout_ms). Call before Record. S_OK without a limit.
+    HRESULT WaitFrameLatency(DWORD timeout_ms);
     // Waits for queued presents, then releases the swap chain and contexts.
     HRESULT Shutdown();
     // Hand the presenter to the calling thread (one owner thread at a time).

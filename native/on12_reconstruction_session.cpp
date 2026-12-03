@@ -105,9 +105,9 @@ HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resourc
     const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
 }
-HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider){
+HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::uint32_t queue,std::array<char,64>* provider){
     const bool hudless=(flags&PresentWire::HudlessSlots)!=0;
-    if(!Ready()||!window||impl_->presenting||generation>PresentWire::Automatic)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    if(!Ready()||!window||impl_->presenting||generation>PresentWire::Automatic||queue<1||queue>PresentWire::Depth)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     try{namespace P=PresentWire;P::Bind b;P::Stamp(b,W::Type::PresentBind,s.config.nonce);b.window=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(window));
         b.width=s.config.output_width;b.height=s.config.output_height;b.format=DXGI_FORMAT_B8G8R8A8_UNORM;b.generation=generation;b.flags=flags;
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=b.width;d.Height=b.height;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -116,7 +116,7 @@ HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,std::uin
             for(unsigned n=0;n<P::Slots;++n){hr=s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&s.present_color[n]));if(FAILED(hr))return hr;
                 if(hudless){hr=s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&s.present_hudless[n]));if(FAILED(hr))return hr;}else s.present_hudless[n].Reset();}
             hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_ready));if(FAILED(hr))return hr;hr=s.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&s.present_done));if(FAILED(hr))return hr;
-            L::Handle semaphore(CreateSemaphoreW(nullptr,P::Depth,P::Depth,nullptr));if(!semaphore.value)return HRESULT_FROM_WIN32(GetLastError());std::swap(s.latency.value,semaphore.value);}
+            L::Handle semaphore(CreateSemaphoreW(nullptr,static_cast<LONG>(queue),P::Depth,nullptr));if(!semaphore.value)return HRESULT_FROM_WIN32(GetLastError());std::swap(s.latency.value,semaphore.value);}
         HANDLE remote=nullptr;if(!DuplicateHandle(GetCurrentProcess(),s.latency.value,s.worker.value,&remote,SEMAPHORE_MODIFY_STATE|SYNCHRONIZE,FALSE,0))return HRESULT_FROM_WIN32(GetLastError());
         b.latency=static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(remote));
         for(unsigned n=0;n<P::Slots;++n){b.color[n]=L::Duplicate(s.device.Get(),s.present_color[n].Get(),s.worker.value);if(hudless)b.hudless[n]=L::Duplicate(s.device.Get(),s.present_hudless[n].Get(),s.worker.value);}

@@ -430,3 +430,23 @@ correct screenshots.
 | A7 | Generated-only screenshots during a fast pan show a clean UI and coherent motion. |
 | A8 | Peak private memory 1.73-1.77 GB over 10-30 min, the same level as without FG (1.7-1.8 GB in earlier tours). |
 | A9 | No `S7_LAB_*` switches or diagnostic files in the presentation path. The generated-only diagnostic is an explicit command field, off by default. |
+
+## Follow-up: startup and latency (2026-12-03, evening)
+
+A player found that filters and AA appeared seconds after loading, and that
+camera movement felt delayed with FG on. Measurements and changes are in
+`ON12-FRAME-GENERATION.md` ("Latency and startup").
+
+- **Startup:** the settings are now published before the world loads, and the
+  host reads commands every 10 frames. Grade and camera mode apply from the
+  host's first frame; FSR and FG start about 2 s later, in the same frame.
+- **Latency tool:** new `tools/graphics_lab/s7_latency.py`.
+- **Command v4:** `queue` (1/2) and `swap_latency` (0/1).
+  - With the game in the foreground, FG adds only a few milliseconds in every
+    configuration.
+  - The unbounded FFX swap chain can still build a deep queue: 154 ms
+    measured while the game was in the background.
+  - Default: queue 2 with swap latency 1, which measured 62 ms in that
+    situation (at 26 fps, not a strict A/B pair).
+- **Cost:** in a 10-minute fast-camera run, 96 instead of 111 displayed frames
+  per second, with fewer gaps above 50 ms (6 vs 33).

@@ -39,7 +39,9 @@ public:
     // previous frame is no longer read, copies into PresentTexture(slot) (and
     // HudlessTexture(slot)), executes that copy and submits.
     // flags: PresentWire::BindFlags (HUD-less slots, hybrid pacing, diagnostics).
-    HRESULT InitializePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider=nullptr);bool PresentReady()const;
+    // queue: frames the caller may have in flight to the worker, 1..PresentWire::Depth
+    // (1 trades throughput headroom for one frame less queueing latency).
+    HRESULT InitializePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::uint32_t queue,std::array<char,64>* provider=nullptr);bool PresentReady()const;
     // S_OK: a latency slot is reserved for the next SubmitPresent; S_FALSE: none within timeout_ms.
     HRESULT AcquirePresent(DWORD timeout_ms);
     // Returns a reserved slot unused (the frame is not submitted).

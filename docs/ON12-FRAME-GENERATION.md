@@ -20,14 +20,21 @@ The child-window design below ("History") presented every frame twice and
 stalled. It was replaced; see `ON12-PRESENTATION-REWORK.md` for the measurements
 behind the change.
 
-- **Settings:** `on12-frame-generation.private.command` v3 (28 bytes) holds:
+- **Settings:** `on12-frame-generation.private.command` v4 (36 bytes; v3 with
+  28 bytes is still accepted and means queue 2, unbounded swap chain) holds:
   - `generation`: 0 off, 1 on, 2 automatic.
   - `hudless`: 0/1.
   - `pacing`: 0 SDK spin, 1 hybrid sleep (recommended).
   - `debug`: 1 presents only generated frames, for diagnostics.
+  - `queue`: frames the game may have in flight to the worker, 1 or 2.
+  - `swap_latency`: 0 unbounded FFX swap chain, 1 at most one queued frame
+    (frame latency waitable). See "Latency" below.
 
-  In the lab use `s7_play --frame-generation on|auto [--fg-pacing sdk|sleep]
-  [--no-fg-hudless] [--fg-generated-only]`.
+  Pacing, debug, queue and swap latency apply from the next binding. In the
+  lab use `s7_play --frame-generation on|auto [--fg-pacing sdk|sleep]
+  [--fg-queue 1|2] [--fg-swap-latency 0|1] [--no-fg-hudless]
+  [--fg-generated-only]`; the defaults are hybrid sleep, queue 2 and swap
+  latency 1.
 - **Host (x86, `on12_worker_presentation.h`):** a state machine Native → Arming
   → Worker → Releasing.
   - **Native → Arming:** marks the top-level game window external in our
@@ -48,8 +55,11 @@ behind the change.
   - `WAIT_FOR_PRESENTS` runs before shutdown.
   - The provider is FG 4.0 (ML). If that fails, it falls back to FG 3.1
     (analytic); with `--mode fsr31` it uses FG 3.1 directly.
-- **Pacing contract:** a latency semaphore of depth 2 bounds the frames in
-  flight; real frames are never dropped. Every cross-process GPU wait targets a
+- **Pacing contract:** a latency semaphore (initial count = `queue`, at most
+  2) bounds the frames in flight to the worker; real frames are never dropped.
+  With `swap_latency` 1 the worker creates the FFX swap chain with a frame
+  latency waitable (maximum latency 1) and waits on it before it records the
+  next frame, so the swap chain never holds more than one frame. Every cross-process GPU wait targets a
   signal the other side has already queued. The host watchdog releases fences
   and the semaphore if the worker dies.
 - **CPU:** `s7_play` gives the worker the CPUs the game does not use
@@ -59,6 +69,93 @@ behind the change.
   `fg_runtime_suppressed` and `fg_hudless_presents`. The worker report has
   `presentation_binds`, `presents`, `generation_enabled`, `refresh_hz` and
   `max_present_queue`.
+
+## Latency and startup (2026-12-03, evening)
+
+A player reported two things with FG on (hybrid sleep): anti-aliasing and
+filters appeared only some time after the world was loaded, and moving the
+camera felt delayed.
+
+### Startup
+
+In the reported game, the settings were applied about 5 s after the scene host
+started. `s7_play` waited for FSR, then polled every 2 s. The host also read
+commands only every 60 frames. Until then the world was shown without the
+graded reactive mask, the camera-motion mode (per-draw motion, about 29
+instead of 52 fps) and frame generation.
+
+What changed:
+- `s7_play` publishes grade, camera mode and FG commands with sequence 1 as
+  soon as the case exists.
+- The host reads commands every 10 frames and writes its live report every
+  20 frames.
+
+Measured timeline (slot 68), counted from the moment the loaded world is in
+map mode:
+
+| Step | Time |
+|---|---|
+| Water snapshot | +1.3 s |
+| Scene host injected; grade and camera mode active from its frame 1 | +3.2 s |
+| FSR ready and FG presenting (same frame) | +5.2 s |
+
+The remaining gap comes from the lab chain itself. The host may only be
+injected after the read-only water observer has taken its snapshot and
+detached, and the worker starts only once the host reports its device. Until
+FSR is ready, frames are native.
+
+### Latency tool
+
+`tools/graphics_lab/s7_latency.py` moves the camera to a distant point through
+the Lua bridge (40 trials) and polls a 96x96 desktop region with GDI.
+
+- **First change:** time until the region first changes. With FG this can be
+  a generated in-between frame.
+- **Arrival:** time until the region matches the settled view and stays
+  there.
+
+The game animates the camera jump itself, about 350 ms, so arrival is
+dominated by that animation; only differences between configurations matter.
+Times include the bridge pickup (25 ms polling) and DWM composition. Trials
+where the game is not the foreground window are reported but not counted. An
+unfocused client throttles itself, and its numbers are not comparable.
+
+### Results (1080p, FSR 4.1.2 native, 180 Hz, game in the foreground)
+
+| Configuration | Game fps | First change, median / p90 | Arrival, median / p90 |
+|---|---:|---:|---:|
+| FG off | 52 | 38 / 49 ms | 391 / 427 ms |
+| FG, queue 2, unbounded swap chain (v3 behaviour) | 52 | 43 / 54 ms | 394 / 417 ms |
+| FG, queue 2, swap latency 1 (default) | 52 | 41 / 55 ms | 400 / 444 ms |
+| FG, queue 1, unbounded | 44-50 | 38 / 55 ms | 394 / 511 ms |
+| FG, queue 1, swap latency 1 (first change only) | 50 | 43 / 54 ms | - |
+
+With the game in the foreground, FG adds only a few milliseconds in this
+test, in every configuration. Queue 1 lowers the game frame rate and brings no
+measurable gain, so the default stays at queue 2.
+
+The FFX swap chain can still build a deep queue. While the game was not in
+the foreground it measured 154 ms (first change, median) with the unbounded
+swap chain, against 43 ms with FG off. With swap latency 1 the same situation
+measured 62 ms; that run was at 26 fps, so it is not a strict A/B pair.
+Swap latency 1 is therefore the default; it removes that failure mode.
+
+### Stability (10 min fast camera, PresentMon on the worker, focus not verified)
+
+| Configuration | Displayed per s | Gaps > 50 ms | Longest gap |
+|---|---:|---:|---:|
+| Swap latency 1 | 96 | 6 | 164 ms |
+| Unbounded | 111 | 33 | 189 ms |
+
+With swap latency 1 the worker waited on the swap chain 31,118 times in a
+10-minute run, with no timeout (100 ms limit, `swap_latency_timeouts` in the
+worker result). The game thread was never blocked in either run.
+
+Not verified: the player's own input path (mouse drag or edge scrolling
+instead of the Lua camera call), a 60 Hz display, and other GPUs. AMD Anti-Lag 2
+was not integrated: its SDK expects input, rendering and `Present` on one
+device in one 64-bit process, while here the game is a 32-bit D3D9On12 process
+and a separate x64 worker presents.
 
 ## History: child-window design (2026-12-02, replaced)
 

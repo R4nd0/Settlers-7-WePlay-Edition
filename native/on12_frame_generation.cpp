@@ -28,7 +28,7 @@ void Transition(ID3D12GraphicsCommandList* list,ID3D12Resource* r,D3D12_RESOURCE
 struct FramePresenter::Impl {
     HMODULE module=nullptr;PfnFfxCreateContext create=nullptr;PfnFfxDestroyContext destroy=nullptr;PfnFfxConfigure configure=nullptr;PfnFfxQuery query=nullptr;PfnFfxDispatch dispatch=nullptr;
     ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;ComPtr<IDXGISwapChain4> swap;ffxContext swap_context=nullptr,fg_context=nullptr;
-    PresenterConfig config;std::uint64_t frame_id=0;DWORD owner=0;bool recorded=false;
+    PresenterConfig config;std::uint64_t frame_id=0;DWORD owner=0;bool recorded=false;HANDLE latency=nullptr;
     static ffxReturnCode_t Generate(ffxDispatchDescFrameGeneration* params,void* user){auto* self=static_cast<Impl*>(user);return self->dispatch(&self->fg_context,&params->header);}
 };
 FramePresenter::FramePresenter()=default;
@@ -47,7 +47,7 @@ HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queu
     if(!s->create||!s->destroy||!s->configure||!s->query||!s->dispatch)return E_NOINTERFACE;
     ComPtr<IDXGIFactory4> factory;auto hr=CreateDXGIFactory2(0,IID_PPV_ARGS(&factory));if(FAILED(hr))return hr;
     DXGI_SWAP_CHAIN_DESC1 d{};d.Width=c.width;d.Height=c.height;d.Format=c.format;d.SampleDesc.Count=1;d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;d.BufferCount=3;
-    d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;d.Flags=DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+    d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;d.Flags=DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING|(c.max_frame_latency?DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT:0u);
     IDXGISwapChain4* raw=nullptr;ffxCreateContextDescFrameGenerationSwapChainForHwndDX12 sc{};sc.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_FOR_HWND_DX12;
     sc.swapchain=&raw;sc.hwnd=c.window;sc.desc=&d;sc.fullscreenDesc=nullptr;sc.dxgiFactory=factory.Get();sc.gameQueue=queue;
     ffxCreateContextDescFrameGenerationSwapChainVersionDX12 scv{};scv.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_VERSION_DX12;scv.version=FFX_FRAMEGENERATION_SWAPCHAIN_DX12_VERSION;sc.header.pNext=&scv.header;
@@ -58,6 +58,9 @@ HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queu
     // The window belongs to the game process: DXGI must not resize it, change
     // its style or react to Alt+Enter on its behalf.
     hr=factory->MakeWindowAssociation(c.window,DXGI_MWA_NO_WINDOW_CHANGES|DXGI_MWA_NO_ALT_ENTER);if(FAILED(hr))return hr;
+    // Without a bound the FFX swap chain accepts frames until its internal ring
+    // is full, and every queued frame is display latency.
+    if(c.max_frame_latency){hr=t.swap->SetMaximumFrameLatency(c.max_frame_latency);if(FAILED(hr))return hr;t.latency=t.swap->GetFrameLatencyWaitableObject();if(!t.latency)return E_NOINTERFACE;info_.frame_latency=c.max_frame_latency;}
     ffxQueryGetProviderVersion sv{};sv.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;if(t.query(&t.swap_context,&sv.header)==FFX_API_RETURN_OK&&sv.versionName)info_.swapchain=sv.versionName;
     if(c.pacing==FramePacing::HybridSleep){
         // Sleep between presents instead of spinning; AMD's tuning set B keeps
@@ -109,6 +112,10 @@ HRESULT FramePresenter::Present(){
     if(!impl_||!impl_->recorded)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;s.recorded=false;
     const auto hr=s.swap->Present(0,DXGI_PRESENT_ALLOW_TEARING);if(SUCCEEDED(hr))++info_.presented;return hr;
 }
+HRESULT FramePresenter::WaitFrameLatency(DWORD timeout_ms){
+    if(!impl_)return E_UNEXPECTED;auto& s=*impl_;if(!s.latency)return S_OK;++info_.latency_waits;
+    const auto r=WaitForSingleObjectEx(s.latency,timeout_ms,TRUE);if(r==WAIT_OBJECT_0)return S_OK;if(r==WAIT_TIMEOUT){++info_.latency_timeouts;return S_FALSE;}return HRESULT_FROM_WIN32(GetLastError());
+}
 void FramePresenter::Adopt(){if(impl_)impl_->owner=GetCurrentThreadId();}
 HRESULT FramePresenter::Shutdown(){
     if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
@@ -117,6 +124,7 @@ HRESULT FramePresenter::Shutdown(){
     // Let the swap chain finish every queued real and generated present before its contexts go away.
     if(s.swap_context){ffxDispatchDescFrameGenerationSwapChainWaitForPresentsDX12 wait{};wait.header.type=FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_WAIT_FOR_PRESENTS_DX12;s.dispatch(&s.swap_context,&wait.header);}
     if(s.fg_context){s.destroy(&s.fg_context,nullptr);s.fg_context=nullptr;}
+    if(s.latency){CloseHandle(s.latency);s.latency=nullptr;}
     s.swap.Reset();if(s.swap_context){s.destroy(&s.swap_context,nullptr);s.swap_context=nullptr;}
     if(s.module){FreeLibrary(s.module);s.module=nullptr;}impl_.reset();return S_OK;
 }
