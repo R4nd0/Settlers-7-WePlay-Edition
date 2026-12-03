@@ -91,13 +91,29 @@ bool GoldFilterPatch(std::vector<Patch>& patches) {
     gold_shadow_owner=reinterpret_cast<uintptr_t*>(owner);
     return true;
 }
+// Same cascade caster depth bias as History (see visual_detail.inc): both
+// Gold shadow-map functions load it with MOV ECX,[global] before pushing it
+// as D3DRS_DEPTHBIAS. Two exact D16 steps instead of the original 1e-5.
+const float GoldShadowDepthBias=1.f/32768.f;
+bool GoldShadowBias(std::vector<Patch>& patches) {
+    const uintptr_t global=image+0xcbf494;
+    const unsigned char tail[]={0x8b,0x10,0x8b,0x92,0xe4,0,0,0,0x51,0x68,0xc3,0,0,0};
+    for (const uintptr_t site : {uintptr_t{0x4110c8},uintptr_t{0x41196e}}) {
+        const auto* at=reinterpret_cast<const unsigned char*>(image+site);
+        if (at[0]!=0x8b || at[1]!=0x0d || *reinterpret_cast<const uintptr_t*>(at+2)!=global
+            || memcmp(at+6,tail,sizeof(tail))) return false;
+    }
+    const unsigned char original[]={0xac,0xc5,0x27,0x37};
+    return AddBytes(patches,0xcbf494,original,&GoldShadowDepthBias,4);
+}
 bool GoldVisualPatches(std::vector<Patch>& patches) {
-    bool shadows=false,ultra=false;
+    bool shadows=false,ultra=false,original_bias=false;
     unsigned detail=0,range=0;
     if (!visual_distance::ReadStep(L"S7_EXTENDED_DETAIL",detail)
         || !GoldVisualFlag(L"S7_DETAILED_SHADOWS",shadows)
         || !visual_distance::ReadStep(L"S7_EXTENDED_SHADOW_RANGE",range)
-        || !GoldVisualFlag(L"S7_ULTRA_SHADOWS",ultra)) return false;
+        || !GoldVisualFlag(L"S7_ULTRA_SHADOWS",ultra)
+        || !GoldVisualFlag(L"S7_ORIGINAL_SHADOW_BIAS",original_bias)) return false;
     // Gold also inlines the resolution setter during world creation. Both
     // operands must agree so starting/loading a world does not reset detail.
     if (detail) {
@@ -120,5 +136,5 @@ bool GoldVisualPatches(std::vector<Patch>& patches) {
             // Gold reuses the far terminal to build the combined culling volume.
             || !GoldFloatOperand(patches,0x40ea42,0xd9,0x05,0xb6276c,&tuning.shadow_far_end)) return false;
     }
-    return true;
+    return original_bias || GoldShadowBias(patches);
 }

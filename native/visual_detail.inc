@@ -58,13 +58,40 @@ bool VisualFlag(const wchar_t* name, bool& enabled) {
 
 #include "shadow_filter.inc"
 
+// Cascade caster pass: the two shadow-map functions push this global as
+// D3DRS_DEPTHBIAS (original 1e-5, slope scale stays 1.0). That is below one
+// step of the D16 map (1/65536); D3D9On12 truncates 1e-5*65536 to integer 0
+// and the rounding of the light-space depth then flips self-shadowing on
+// rocks and buildings frame by frame (shadow acne flicker). Two exact D16
+// steps removed the measured flicker on D3D9, DXVK and On12 alike; the value
+// is an integer in every renderer's depth-bias conversion.
+const float ShadowDepthBias = 1.f / 32768.f;
+const Patch ShadowBiasPatch = {0x1318b88, {0xac,0xc5,0x27,0x37}, &ShadowDepthBias, false, 4};
+const uintptr_t ShadowBiasSites[] = {0x9115c9, 0x911dcd};
+
+// Both readers must be the exact PUSH [global] / PUSH D3DRS_DEPTHBIAS pair.
+bool ShadowBiasReaders() {
+    const auto global = static_cast<uint32_t>(NativeVA(ShadowBiasPatch.va));
+    const unsigned char state[] = {0x68,0xc3,0,0,0};
+    for (const auto site : ShadowBiasSites) {
+        const auto* at = Native<const unsigned char*>(site);
+        uint32_t operand = 0;
+        memcpy(&operand, at+2, sizeof(operand));
+        if (at[0] != 0xff || at[1] != 0x35 || operand != global || memcmp(at+6, state, sizeof(state)))
+            return false;
+    }
+    return true;
+}
+
 bool AppendVisualPatches(std::vector<const Patch*>& selected) {
-    bool shadows=false, ultra=false;
+    bool shadows=false, ultra=false, original_bias=false;
     unsigned detail=0, range=0;
     if (!visual_distance::ReadStep(L"S7_EXTENDED_DETAIL",detail) || !VisualFlag(L"S7_DETAILED_SHADOWS",shadows)
-        || !visual_distance::ReadStep(L"S7_EXTENDED_SHADOW_RANGE",range) || !VisualFlag(L"S7_ULTRA_SHADOWS",ultra)) {
+        || !visual_distance::ReadStep(L"S7_EXTENDED_SHADOW_RANGE",range) || !VisualFlag(L"S7_ULTRA_SHADOWS",ultra)
+        || !VisualFlag(L"S7_ORIGINAL_SHADOW_BIAS",original_bias)) {
         SetError(InvalidConfiguration); return false;
     }
+    if (!original_bias && !ShadowBiasReaders()) { SetError(ChangedCallsite); return false; }
     if ((shadows || ultra) && !PrepareShadowFilter()) { SetError(ChangedCallsite); return false; }
     if (range && !ShadowRangeOpcodes()) { SetError(ChangedCallsite); return false; }
     if (ultra) {
@@ -88,5 +115,6 @@ bool AppendVisualPatches(std::vector<const Patch*>& selected) {
     else if (shadows) for (const auto& patch : DetailedShadowPatches) selected.push_back(&patch);
     if (shadows || ultra) selected.push_back(&ShadowFilterPatch);
     if (range) for (const auto& patch : ShadowRangeLevels[range-1]) selected.push_back(&patch);
+    if (!original_bias) selected.push_back(&ShadowBiasPatch);
     return true;
 }

@@ -1,5 +1,8 @@
 # Native shadow/detail comparison lab
 
+The acne flicker on rocks and buildings is resolved by the cascade caster
+depth-bias correction in [SHADOW-ACNE-BIAS.md](SHADOW-ACNE-BIAS.md) (2026-12-03).
+
 The current source-based streak investigation and normal-camera shadow targets
 are in [the original-pass diagnostic plan](BLACK-STREAK-DIAGNOSTIC.md). The new
 blob neutral-RGB policy is a disabled pure diagnostic plan; it has no runtime or

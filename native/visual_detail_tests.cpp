@@ -31,6 +31,9 @@ int main() {
     SetEnvironmentVariableW(L"S7_DETAILED_SHADOWS", nullptr);
     SetEnvironmentVariableW(L"S7_EXTENDED_SHADOW_RANGE", nullptr);
     SetEnvironmentVariableW(L"S7_ULTRA_SHADOWS", nullptr);
+    // The selection/rollback cases below keep the original caster bias; the
+    // default bias correction has its own block at the end.
+    SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS", L"1");
     std::vector<const Patch*> selected;
     check(AppendVisualPatches(selected) && selected.empty());
     for (const wchar_t* invalid : {L"", L"true", L"6", L"01", L" 1"}) {
@@ -152,6 +155,54 @@ int main() {
     }
     SetEnvironmentVariableW(L"S7_DETAILED_SHADOWS",nullptr);
     SetEnvironmentVariableW(L"S7_ULTRA_SHADOWS",nullptr);
+    // Default: only the cascade caster depth bias, guarded by both readers.
+    SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);
+    for (bool steam : {false,true}) {
+        steam_history=steam;
+        const auto global=static_cast<uint32_t>(NativeVA(ShadowBiasPatch.va));
+        const unsigned char reader[]={0xff,0x35,0,0,0,0,0x68,0xc3,0,0,0};
+        for (const auto site : ShadowBiasSites) {
+            auto* at=Native<unsigned char*>(site);
+            memcpy(at,reader,sizeof(reader));memcpy(at+2,&global,4);
+        }
+        memcpy(PatchAddress(ShadowBiasPatch),OriginalBytes(ShadowBiasPatch),4);
+        float original=0;memcpy(&original,PatchAddress(ShadowBiasPatch),4);
+        check(original==1e-5f);
+        selected.clear();
+        check(AppendVisualPatches(selected)&&selected.size()==1&&selected.front()==&ShadowBiasPatch);
+        DWORD previous=0;
+        check(VirtualProtect(memory,0x1106000,PAGE_READWRITE,&previous)!=FALSE);
+        check(WritePatch(ShadowBiasPatch,false));
+        float value=0;memcpy(&value,PatchAddress(ShadowBiasPatch),4);
+        check(value==1.f/32768.f && value*65536.f==2.f);
+        MEMORY_BASIC_INFORMATION info{};
+        check(VirtualQuery(PatchAddress(ShadowBiasPatch),&info,sizeof(info))==sizeof(info)&&info.Protect==PAGE_READWRITE);
+        check(WritePatch(ShadowBiasPatch,true));
+        check(!memcmp(PatchAddress(ShadowBiasPatch),OriginalBytes(ShadowBiasPatch),4));
+        SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",L"1");
+        selected.clear();check(AppendVisualPatches(selected)&&selected.empty());
+        SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",L"0");
+        selected.clear();check(AppendVisualPatches(selected)&&selected.size()==1);
+        for (const wchar_t* invalid:{L"",L"2",L"true"}) {
+            SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",invalid);
+            selected.clear();check(!AppendVisualPatches(selected)&&selected.empty());
+        }
+        SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);
+        // Each reader byte (opcode, relocated operand, render state) is
+        // corrupted independently; the selection must refuse.
+        for (const auto site : ShadowBiasSites)
+            for (size_t i=0;i<sizeof(reader);++i) {
+                auto* at=Native<unsigned char*>(site)+i;*at^=1;
+                selected.clear();check(!AppendVisualPatches(selected)&&selected.empty());
+                *at^=1;
+            }
+        // A changed original value passes selection but fails the shared
+        // original-byte guard before any write.
+        PatchAddress(ShadowBiasPatch)[0]^=1;
+        check(memcmp(PatchAddress(ShadowBiasPatch),OriginalBytes(ShadowBiasPatch),4)!=0);
+        PatchAddress(ShadowBiasPatch)[0]^=1;
+    }
+    SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);
     VirtualFree(memory, 0, MEM_RELEASE);
     std::printf("%d visual-detail checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

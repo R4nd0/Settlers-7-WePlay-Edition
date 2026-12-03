@@ -1,5 +1,7 @@
 # Longer settler/tree visibility and dynamic shadows
 
+Shadow acne flicker on rocks and buildings: see [SHADOW-ACNE-BIAS.md](SHADOW-ACNE-BIAS.md).
+
 Unreleased source change, verified locally on 2026-11-07. The published RC3.18
 downloads have not been replaced. The active user game was not modified.
 
