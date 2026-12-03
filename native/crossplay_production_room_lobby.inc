@@ -29,6 +29,7 @@
     CrossplayAIProfile::ContextSnapshot room_ai_context{};
     bool room_ai_applied=false;
     ULONGLONG room_ai_adoption_started=0;
+    bool room_teams_reopened=false;
 
     bool ValidateRoomSnapshot(const std::vector<unsigned char>& wire) {
         CrossplaySessionConfig::Layout layout;
@@ -118,6 +119,31 @@
         room_ai_slot=slot;room_ai=choice;room_ai_applied=true;
         room_offer=std::move(offer);room_configuration_complete=false;
         room_receipts=1u<<(room.local_slot-1);room_configuration_started=now;
+        return true;
+    }
+
+    void ResetRoomTeams() {
+        room_team_phase=TeamPhase::Idle;
+        room_teams={};room_team_config={};
+        room_team_receipts=0;room_team_started=0;
+    }
+
+    // The original host lobby still lets the host pick a CPU after every human
+    // is Ready and the teams were committed. Until an original Start is held,
+    // return to the pre-commit path: offer the CPU like before Ready, then
+    // synchronize the teams again for the new roster. The host lobby asks for
+    // that synchronization only once, so the reopened room does it itself.
+    bool ReopenRoomTeamsForAddedAI() {
+        if(!launch.host || room_team_phase!=TeamPhase::Confirmed || !room_held_start.empty() || room_ai_slot
+            || !room_ready_requests.empty() || !room_ready_after.empty())return false;
+        CrossplaySessionConfig::RoomConnections source;
+        std::vector<unsigned char> before,actual;
+        uint32_t slot=0;
+        if(!CrossplayRoomConfiguration::Decode(room_offer,source,before)
+            || source.host!=room_local_routes.host || source.stations!=room_local_routes.stations
+            || !ReadRoomSnapshot(actual) || !CrossplayRoomAI::AddedSeat(before,actual,room_local_routes,slot))return false;
+        ResetRoomTeams();
+        room_teams_reopened=true;
         return true;
     }
 
@@ -543,6 +569,20 @@
 #endif
 
     bool PumpRoomReady(const Crossplay::RoomSnapshot& room) {
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        if(room_team_phase==TeamPhase::Confirmed && room_root_phase==RoomRootPhase::Idle){
+            if(launch.host)ReopenRoomTeamsForAddedAI();
+            else{
+                // Before the host's Start, a committed roster can be reopened
+                // by a new configuration offer carrying a late CPU seat.
+                Crossplay::RoomEvent event;
+                if(!channel.ReceiveRoom(event))return true;
+                if(!Magic(event.bytes,CrossplayRoomConfiguration::Offer))return ReceiveRoomRoot(room,event);
+                ResetRoomTeams();
+                return ReceiveRoomOffer(event,room);
+            }
+        }
+#endif
         if(room_team_phase==TeamPhase::Confirmed){
 #ifndef S7_CROSSPLAY_ROOM_WORLD
             if(!room_ai_slot)return true;
@@ -565,6 +605,11 @@
             bool choosing=false;
             if(!OfferAddedRoomAI(room,choosing))return false;
             if(choosing || !room_configuration_complete)return true;
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+            // Same checks as the lobby's own request: every human Ready and
+            // the native roster equal to the committed configuration.
+            if(room_teams_reopened && BeginRoomTeams(room))room_teams_reopened=false;
+#endif
         }
         Crossplay::RoomEvent event;
         if(!launch.host) {
