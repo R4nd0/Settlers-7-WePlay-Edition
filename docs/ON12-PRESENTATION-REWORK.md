@@ -379,7 +379,8 @@ check, then `WM_CLOSE`; client handle with `SYNCHRONIZE`):
 | kc-fg-d4 (before the fix) | on, 650 FG presents | no exit within 90 s, main thread in static destructor -> D3D9 wait |
 | kc-fg-fix3 | on, 790 FG presents | exit 0, 1.2 s after `WM_CLOSE` |
 | kc-fg-fix4 | on | exit 0, 1.2 s |
-| kc-nofg-d3 | off | exit 0, 6.3 s |
+| kc-nofg-d3 (host without the fix) | off | exit 0, 6.3 s |
+| kc-nofg-fix5 | off | exit 0, 6.2 s |
 
 ### Not verifiable on the lab PC
 
