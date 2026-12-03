@@ -450,6 +450,6 @@ camera movement felt delayed with FG on. Measurements and changes are in
     situation (at 26 fps, not a strict A/B pair).
 - **Cost:** in a 10-minute fast-camera run, 96 instead of 111 displayed frames
   per second, with fewer gaps above 50 ms (6 vs 33).
-- **Keyboard scrolling** (`s7_scroll_profile.py`): with FG the camera starts
-  and stops within 3-6 ms of FG off. An apparent 60 ms later "arrival" was
+- **Keyboard and mouse edge scrolling** (`s7_scroll_profile.py`): with FG
+  the camera starts and stops within 3-6 ms of FG off. An apparent 60 ms later "arrival" was
   FSR re-sharpening after the stop, not camera motion.

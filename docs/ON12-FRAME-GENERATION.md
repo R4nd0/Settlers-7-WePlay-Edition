@@ -170,11 +170,19 @@ re-convergence, not camera motion, decided the arrival time of the scroll.
 The end of motion above does not depend on it. While moving, the region
 changed 180 times per second with FG and 120 without.
 
-A later run of the committed tool with the FG default reproduced the end of
-motion: 317 / 289 ms, over the 12 trials before the player used the machine
-again. Motion started at 25 ms in that run, against 10 ms in the comparison
-above. Start times therefore vary between runs, so only configurations
-measured in one series are compared.
+Start times vary between runs (10 ms here, 25 ms in a later run of the same
+configuration), so only configurations measured in one series are compared.
+
+Final series with the committed tool: one series, 24 undisturbed trials per
+row, idle noise below 0.6. Edge scrolling puts the mouse cursor on the
+client's left or right edge for 250 ms.
+
+| Input | FG off: start / stop | FG default: start / stop |
+|---|---:|---:|
+| Arrow keys | 22 / 316 ms | 25 / 320 ms |
+| Mouse edge scrolling | 18 / 276 ms | 21 / 282 ms |
+
+On both input paths FG starts and stops the camera within 3-6 ms of FG off.
 
 ### Stability (10 min fast camera, PresentMon on the worker, focus not verified)
 
@@ -187,8 +195,8 @@ With swap latency 1 the worker waited on the swap chain 31,118 times in a
 10-minute run, with no timeout (100 ms limit, `swap_latency_timeouts` in the
 worker result). The game thread was never blocked in either run.
 
-Not verified: mouse drag and edge scrolling (only the arrow keys were
-measured), a 60 Hz display, and other GPUs. AMD Anti-Lag 2
+Not verified: camera rotation by mouse drag (keyboard and edge scrolling
+were measured), a 60 Hz display, and other GPUs. AMD Anti-Lag 2
 was not integrated: its SDK expects input, rendering and `Present` on one
 device in one 64-bit process, while here the game is a 32-bit D3D9On12 process
 and a separate x64 worker presents.

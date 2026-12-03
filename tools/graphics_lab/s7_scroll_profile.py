@@ -1,8 +1,10 @@
 """Arrow-key scroll motion profile of an owned S7 lab client at the desktop.
 
-    python -m tools.graphics_lab.s7_scroll_profile <case> [--trials 24] [--output profile.json]
+    python -m tools.graphics_lab.s7_scroll_profile <case> [--trials 24] [--input key|edge] [--output profile.json]
 
-Each trial holds an arrow key for 250 ms (alternating left and right) and
+Each trial holds an arrow key for 250 ms (alternating left and right), or with
+--input edge moves the mouse cursor to the left or right edge of the game's
+client area for 250 ms (edge scrolling) and back to the centre, and
 records every desktop update of a 96x96 region for 1.4 s: the time since the
 key went down and the mean difference to the previous update. From these
 traces it reports when the camera motion starts and when it ends (the last
@@ -20,13 +22,38 @@ import random
 import statistics
 import time
 
+import ctypes as c
+from ctypes import wintypes as w
+import threading
+
 from .s7_latency import KeyScroll, Region, client_centre, focus, game_window, sample, sample_difference, user32
 from .s7_lua_bridge import Bridge
 
 THRESHOLDS = (4.0, 8.0)  # mean green difference per update; idle noise stays below 1
 
 
-def record(case, trials=24, size=96, seed=3):
+class EdgeScroll(threading.Thread):
+    """Puts the cursor on one edge of the client area for a moment; sent is that time."""
+
+    def __init__(self, window, right, hold=0.25):
+        super().__init__(daemon=True)
+        self.window, self.right, self.hold = window, right, hold
+        self.sent = None
+
+    def run(self):
+        rect = w.RECT()
+        user32.GetClientRect(self.window, c.byref(rect))
+        edge = w.POINT(rect.right - 1 if self.right else 0, rect.bottom // 2)
+        centre = w.POINT(rect.right // 2, rect.bottom // 2)
+        user32.ClientToScreen(self.window, c.byref(edge))
+        user32.ClientToScreen(self.window, c.byref(centre))
+        user32.SetCursorPos(edge.x, edge.y)
+        self.sent = time.perf_counter()
+        time.sleep(self.hold)
+        user32.SetCursorPos(centre.x, centre.y)
+
+
+def record(case, trials=24, size=96, seed=3, source='key'):
     bridge = Bridge(case)
     for _ in range(5):
         try:
@@ -44,7 +71,8 @@ def record(case, trials=24, size=96, seed=3):
             if user32.GetForegroundWindow() != window:
                 focus(window)
                 time.sleep(0.5)
-            key = KeyScroll(0x27 if trial % 2 == 0 else 0x25)
+            key = (EdgeScroll(window, trial % 2 == 0) if source == 'edge'
+                   else KeyScroll(0x27 if trial % 2 == 0 else 0x25))
             samples = []
             key.start()
             while key.sent is None:
@@ -87,10 +115,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('case', type=Path)
     p.add_argument('--trials', type=int, default=24)
+    p.add_argument('--input', choices=('key', 'edge'), default='key', help='arrow keys or mouse edge scrolling')
     p.add_argument('--output', type=Path)
     args = p.parse_args()
-    rows = record(args.case, args.trials)
-    summary = summarize(rows)
+    rows = record(args.case, args.trials, source=args.input)
+    summary = dict(input=args.input, **summarize(rows))
     if args.output:
         args.output.write_text(json.dumps(dict(format='s7-scroll-profile-v1', summary=summary, trials=rows)), encoding='utf-8')
     print(json.dumps(summary))
