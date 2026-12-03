@@ -184,6 +184,11 @@ client's left or right edge for 250 ms.
 
 On both input paths FG starts and stops the camera within 3-6 ms of FG off.
 
+Camera rotation by middle-button drag (240 px over 250 ms, 24 trials each,
+another series). Idle noise reaches 5 here, so only threshold 8 counts: FG
+off starts at 65 ms and stops at 316 ms; the FG default starts at 70 ms and
+stops at 324 ms.
+
 ### Stability (10 min fast camera, PresentMon on the worker, focus not verified)
 
 | Configuration | Displayed per s | Gaps > 50 ms | Longest gap |
@@ -195,8 +200,7 @@ With swap latency 1 the worker waited on the swap chain 31,118 times in a
 10-minute run, with no timeout (100 ms limit, `swap_latency_timeouts` in the
 worker result). The game thread was never blocked in either run.
 
-Not verified: camera rotation by mouse drag (keyboard and edge scrolling
-were measured), a 60 Hz display, and other GPUs. AMD Anti-Lag 2
+Not verified: a 60 Hz display (needs a display-mode change) and other GPUs. AMD Anti-Lag 2
 was not integrated: its SDK expects input, rendering and `Present` on one
 device in one 64-bit process, while here the game is a 32-bit D3D9On12 process
 and a separate x64 worker presents.

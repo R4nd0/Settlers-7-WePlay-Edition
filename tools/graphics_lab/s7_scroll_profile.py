@@ -1,11 +1,12 @@
 """Arrow-key scroll motion profile of an owned S7 lab client at the desktop.
 
-    python -m tools.graphics_lab.s7_scroll_profile <case> [--trials 24] [--input key|edge] [--output profile.json]
+    python -m tools.graphics_lab.s7_scroll_profile <case> [--trials 24] [--input key|edge|drag] [--output profile.json]
 
 Each trial holds an arrow key for 250 ms (alternating left and right), or with
 --input edge moves the mouse cursor to the left or right edge of the game's
-client area for 250 ms (edge scrolling) and back to the centre, and
-records every desktop update of a 96x96 region for 1.4 s: the time since the
+client area for 250 ms (edge scrolling) and back to the centre, or with
+--input drag drags the mouse 240 px sideways with the middle button held
+over 250 ms (camera rotation), and records every desktop update of a 96x96 region for 1.4 s: the time since the
 key went down and the mean difference to the previous update. From these
 traces it reports when the camera motion starts and when it ends (the last
 update whose step exceeds the threshold).
@@ -53,6 +54,32 @@ class EdgeScroll(threading.Thread):
         user32.SetCursorPos(centre.x, centre.y)
 
 
+class MiddleDrag(threading.Thread):
+    """Middle-button drag from the client centre; sent is the first movement."""
+
+    def __init__(self, window, right, hold=0.25, distance=240, steps=25):
+        super().__init__(daemon=True)
+        self.window, self.right, self.hold, self.distance, self.steps = window, right, hold, distance, steps
+        self.sent = None
+
+    def run(self):
+        rect = w.RECT()
+        user32.GetClientRect(self.window, c.byref(rect))
+        centre = w.POINT(rect.right // 2, rect.bottom // 2)
+        user32.ClientToScreen(self.window, c.byref(centre))
+        user32.SetCursorPos(centre.x, centre.y)
+        user32.mouse_event(0x0020, 0, 0, 0, 0)  # MIDDLEDOWN
+        time.sleep(0.03)
+        step = (self.distance if self.right else -self.distance) // self.steps
+        for n in range(self.steps):
+            user32.SetCursorPos(centre.x + step * (n + 1), centre.y)
+            if n == 0:
+                self.sent = time.perf_counter()
+            time.sleep(self.hold / self.steps)
+        user32.mouse_event(0x0040, 0, 0, 0, 0)  # MIDDLEUP
+        user32.SetCursorPos(centre.x, centre.y)
+
+
 def record(case, trials=24, size=96, seed=3, source='key'):
     bridge = Bridge(case)
     for _ in range(5):
@@ -72,6 +99,7 @@ def record(case, trials=24, size=96, seed=3, source='key'):
                 focus(window)
                 time.sleep(0.5)
             key = (EdgeScroll(window, trial % 2 == 0) if source == 'edge'
+                   else MiddleDrag(window, trial % 2 == 0) if source == 'drag'
                    else KeyScroll(0x27 if trial % 2 == 0 else 0x25))
             samples = []
             key.start()
@@ -115,7 +143,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('case', type=Path)
     p.add_argument('--trials', type=int, default=24)
-    p.add_argument('--input', choices=('key', 'edge'), default='key', help='arrow keys or mouse edge scrolling')
+    p.add_argument('--input', choices=('key', 'edge', 'drag'), default='key', help='arrow keys, mouse edge scrolling or middle-button drag')
     p.add_argument('--output', type=Path)
     args = p.parse_args()
     rows = record(args.case, args.trials, source=args.input)
