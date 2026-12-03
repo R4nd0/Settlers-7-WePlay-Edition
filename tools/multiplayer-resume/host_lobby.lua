@@ -4,7 +4,7 @@ local pending, pendingAt, resumeRecord, refreshAt
 local Resume = G.require("local.tools.settings").weplayMPResume
 local console = G.UI and G.UI.WriteToConsole
 local mixedRoomHost = _G.type(console) == "function" and console("weplay-crossplay-v1:mode") == "room-host"
-local roomRosterRemembered, roomTeamsRequested, roomStartReady = false, false, false
+local roomRosterRemembered, roomStartReady = false, false
 local originalUpdate, originalDestroy, originalSlots = Panel.update, Panel.destroy, Panel.updatePlayerSlots
 local function cancelResume()
     pending, pendingAt, resumeRecord, refreshAt = nil, nil, nil, nil
@@ -41,8 +41,12 @@ function Panel.update()
     if getState() ~= State then return end
     if not ownsLobby(State) then stopResume(State); return end
     if mixedRoomHost and not roomRosterRemembered and not pending and not resumeRecord then
-        if not roomTeamsRequested and console("weplay-crossplay-v1:room-all-ready") == "1" then
-            roomTeamsRequested = console("weplay-crossplay-v1:room-sync-teams") == "1"
+        -- Native accepts one synchronization per committed roster. A CPU
+        -- picked after that commit reopens the teams, so ask again whenever
+        -- every human is Ready and the current roster is not confirmed.
+        if console("weplay-crossplay-v1:room-teams-confirmed") ~= "1"
+            and console("weplay-crossplay-v1:room-all-ready") == "1" then
+            console("weplay-crossplay-v1:room-sync-teams")
         end
         roomRosterRemembered = Resume.rememberRoomLobby()
     end
@@ -87,7 +91,7 @@ function Panel.update()
 end
 function Panel.destroy()
     cancelResume()
-    roomRosterRemembered, roomTeamsRequested, roomStartReady = false, false, false
+    roomRosterRemembered, roomStartReady = false, false
     originalDestroy()
 end
 return Panel

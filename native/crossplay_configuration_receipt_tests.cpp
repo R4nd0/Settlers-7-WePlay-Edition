@@ -84,6 +84,18 @@ int main(){
         other_edit=choosing;other_edit[seat+5]=1;
         Check(!CrossplayRoomAI::ChoosingSeat(open,other_edit,routes));
         Check(CrossplayRoomAI::AddedSeat(open,cpu_config,routes,ai_slot) && ai_slot==4);
+        // rc4.16-dev.2: the host picked the CPU after both guests were Ready.
+        // Their Ready carries over unchanged; it may not change with the seat.
+        auto open_ready=open,cpu_ready=cpu_config;
+        for(size_t guest=1;guest<=2;++guest){
+            open_ready[layout.slots_at+guest*CrossplaySessionConfig::SlotBytes]=1;
+            cpu_ready[layout.slots_at+guest*CrossplaySessionConfig::SlotBytes]=1;
+        }
+        uint32_t late_slot=0;
+        Check(CrossplayRoomAI::AddedSeat(open_ready,cpu_ready,routes,late_slot) && late_slot==4);
+        Check(!CrossplayRoomAI::AddedSeat(open_ready,cpu_config,routes,late_slot) && !late_slot);
+        Check(!CrossplayRoomAI::AddedSeat(open,cpu_ready,routes,late_slot) && !late_slot);
+        Check(!CrossplayRoomAI::AddedSeat(cpu_ready,cpu_ready,routes,late_slot));
         CrossplayRoomAI::Value selected{4,9,2,0,{}},native{};
         selected.catalog[0]=3;
         Check(CrossplayRoomAI::Frame(selected,config,frame));

@@ -109,6 +109,67 @@ return C
             self.assertLessEqual(self.c.position.x+self.c.optionWidth, width)
 
 
+@unittest.skipIf(LuaRuntime is None, 'Lua 5.1 runtime unavailable')
+class RoomHostStartTests(unittest.TestCase):
+    """Gold room host: native team synchronization gates the original Start."""
+
+    def setUp(self):
+        self.lua = LuaRuntime()
+        self.c = self.lua.execute('''
+local C={room={["room-saved-state"]="waiting"},requests=0,start={},refreshes=0}
+C.State={frame=7,startButton=C.start}
+C.G={require=function() return {groupType={},arrangeOrder={},buttonPlacement={},
+  create=function() return {addItem=function() return 1 end,setSelectedItem=function() end,getWidget=function() return 17 end} end} end,
+ font={small=1},system={getScreenSize=function() return 1920,1080 end},
+ Network={IsHost=function() return true end},
+ ui={enable=function(widget,value) if widget==C.start then C.startEnabled=value end end,isEnabled=function() return false end}}
+C.G.UI={WriteToConsole=function(command)
+ if command=="weplay-crossplay-v1:mode" then return "room-host" end
+ local name=command:match("^weplay%-crossplay%-v1:(.+)$")
+ if name then
+  if name=="room-sync-teams" then C.requests=C.requests+1 end
+  return C.room[name]
+ end
+ return false
+end}
+C.Panel={create=function() end,update=function() C.startEnabled=true end,destroy=function() end,
+ updatePlayerSlots=function() C.refreshes=C.refreshes+1 end}
+return C
+''')
+        self.lua.execute(Path(__file__).with_name('neo_lobby.lua').read_text(encoding='utf-8'),
+                         self.c.G, self.c.Panel, self.lua.eval('function(c)return function()return c.State end end')(self.c))
+        self.c.Panel.create()
+
+    def test_cpu_picked_after_team_commit_synchronizes_the_new_roster(self):
+        # rc4.16-dev.2: a CPU set after every guest was Ready reopened the
+        # native teams, but the lobby never asked again and Start stayed off.
+        room = self.c.room
+        room['room-all-ready'] = '1'
+        room['room-sync-teams'] = '1'
+        self.c.Panel.update()
+        self.assertFalse(self.c.startEnabled)
+        room['room-teams-confirmed'] = '1'
+        self.c.Panel.update()
+        self.c.Panel.update()
+        self.assertTrue(self.c.startEnabled)
+        first = self.c.requests
+        self.assertEqual(first, 1)
+        room['room-teams-confirmed'] = '0'
+        room['room-all-ready'] = '0'
+        self.c.Panel.update()
+        self.assertFalse(self.c.startEnabled)
+        self.assertEqual(self.c.requests, first)
+        room['room-all-ready'] = '1'
+        self.c.Panel.update()
+        self.assertEqual(self.c.requests, first+1)
+        self.assertFalse(self.c.startEnabled)
+        room['room-teams-confirmed'] = '1'
+        self.c.Panel.update()
+        self.c.Panel.update()
+        self.assertTrue(self.c.startEnabled)
+        self.assertEqual(self.c.requests, first+1)
+
+
 class MixedNeoLobbyTests(NeoLobbyTests):
     mixed = True
 

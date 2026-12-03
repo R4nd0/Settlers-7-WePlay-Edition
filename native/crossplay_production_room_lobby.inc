@@ -121,6 +121,29 @@
         return true;
     }
 
+    void ResetRoomTeams() {
+        room_team_phase=TeamPhase::Idle;
+        room_teams={};room_team_config={};
+        room_team_receipts=0;room_team_started=0;
+    }
+
+    // The original host lobby still lets the host pick a CPU after every human
+    // is Ready and the teams were committed. Until an original Start is held,
+    // return to the pre-commit path: offer the CPU like before Ready, then let
+    // the host synchronize the teams again for the new roster.
+    bool ReopenRoomTeamsForAddedAI() {
+        if(!launch.host || room_team_phase!=TeamPhase::Confirmed || !room_held_start.empty() || room_ai_slot
+            || !room_ready_requests.empty() || !room_ready_after.empty())return false;
+        CrossplaySessionConfig::RoomConnections source;
+        std::vector<unsigned char> before,actual;
+        uint32_t slot=0;
+        if(!CrossplayRoomConfiguration::Decode(room_offer,source,before)
+            || source.host!=room_local_routes.host || source.stations!=room_local_routes.stations
+            || !ReadRoomSnapshot(actual) || !CrossplayRoomAI::AddedSeat(before,actual,room_local_routes,slot))return false;
+        ResetRoomTeams();
+        return true;
+    }
+
     bool PumpRoomAI(const Crossplay::RoomSnapshot& room,const std::vector<unsigned char>& observed) {
         if(!room_ai_slot || room_ai_applied)return true;
         if(!room_ai.slot){
@@ -543,6 +566,20 @@
 #endif
 
     bool PumpRoomReady(const Crossplay::RoomSnapshot& room) {
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        if(room_team_phase==TeamPhase::Confirmed && room_root_phase==RoomRootPhase::Idle){
+            if(launch.host)ReopenRoomTeamsForAddedAI();
+            else{
+                // Before the host's Start, a committed roster can be reopened
+                // by a new configuration offer carrying a late CPU seat.
+                Crossplay::RoomEvent event;
+                if(!channel.ReceiveRoom(event))return true;
+                if(!Magic(event.bytes,CrossplayRoomConfiguration::Offer))return ReceiveRoomRoot(room,event);
+                ResetRoomTeams();
+                return ReceiveRoomOffer(event,room);
+            }
+        }
+#endif
         if(room_team_phase==TeamPhase::Confirmed){
 #ifndef S7_CROSSPLAY_ROOM_WORLD
             if(!room_ai_slot)return true;

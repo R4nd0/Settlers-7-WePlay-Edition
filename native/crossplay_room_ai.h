@@ -32,11 +32,11 @@ inline bool AddedSeat(const std::vector<unsigned char>& before,const std::vector
         || !CrossplaySessionConfig::InspectRoom(after,routes,new_layout)
         || old_layout.slots_at!=new_layout.slots_at)return false;
     const auto at=old_layout.slots_at+(current-1)*CrossplaySessionConfig::SlotBytes;
+    // Every byte outside the new CPU seat, including each human's Ready,
+    // must be unchanged. The host's original lobby still offers the CPU
+    // chooser after guests are Ready; their Ready carries over unchanged.
     for(size_t i=0;i<before.size();++i)
         if((i<at || i>=at+CrossplaySessionConfig::SlotBytes) && before[i]!=after[i])return false;
-    for(size_t i=0;i<routes.capacity;++i)
-        if(routes.stations[i]!=UINT32_MAX && routes.stations[i]!=routes.host
-            && before[old_layout.slots_at+i*CrossplaySessionConfig::SlotBytes])return false;
     slot=current;return true;
 }
 
