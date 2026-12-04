@@ -183,6 +183,144 @@ class Archive:
             raise ValueError("BBA decompressed size/CRC32 mismatch: " + name)
         return result
 
+    def children(self):
+        """{entry name: [child names]} following the archive's own directory links."""
+        by_offset = {entry.directory_offset - 276: entry for entry in self.entries.values()}
+        tree = {}
+        for entry in self.entries.values():
+            if entry.values[4] != 256:
+                continue
+            names, link, seen = [], entry.values[14], set()
+            while link != MASK:
+                child = by_offset.get(link)
+                if child is None or link in seen:
+                    raise ValueError("Broken BBA directory link under " + entry.name)
+                seen.add(link)
+                names.append(child.name)
+                link = child.values[15]
+            tree[entry.name] = names
+        return tree
+
+    def add(self, additions):
+        """Return new bytes with new files (and their missing folders) added.
+
+        Existing entries, payloads and links stay byte for byte; new entries are
+        appended to the directory and linked at the end of their folder's chain,
+        as S7Packer links siblings. The filename hash table is rebuilt for all
+        entries (CRC32 of the backslash path, linear probing, S7Packer's size).
+        New files are stored gzip-compressed (type 17), as S7Packer stores all
+        files other than .mp3 and .bik.
+        """
+        if not additions:
+            raise ValueError("No BBA additions were supplied")
+        existing = {name.casefold() for name in self.entries}
+        plan = []  # (name, data or None for a folder)
+        planned = set()
+        for name, data in additions.items():
+            parts = name.split("/")
+            if (not isinstance(data, bytes) or any(not part or part in (".", "..") for part in parts)
+                    or not all(32 < ord(c) < 127 and c not in "\\:*?\"<>|" for c in name.replace("/", ""))):
+                raise ValueError("Invalid BBA addition: " + repr(name))
+            if name.casefold() in existing or name.casefold() in planned:
+                raise ValueError("BBA entry already exists: " + name)
+            for depth in range(1, len(parts)):
+                folder = "/".join(parts[:depth])
+                if folder.casefold() in existing or folder.casefold() in planned:
+                    entry = self.entries.get(folder)
+                    if folder.casefold() in existing and (entry is None or entry.values[4] != 256):
+                        raise ValueError("BBA addition below a file or case-mismatched folder: " + folder)
+                    continue
+                plan.append((folder, None))
+                planned.add(folder.casefold())
+            plan.append((name, data))
+            planned.add(name.casefold())
+        if "." not in self.entries or self.entries["."].values[4] != 256:
+            raise ValueError("BBA archive has no root folder entry")
+
+        directory = bytearray(self.directory[:self.hash_table_offset])
+        end_of_entries = self.hash_table_offset - 276
+        old_directory_offset = struct.unpack_from("<I", self.header)[0]
+        result = bytearray(self.raw[:old_directory_offset])
+        offsets = {entry.name: entry.directory_offset - 276 for entry in self.entries.values()}
+        values = {entry.name: list(entry.values) for entry in self.entries.values()}
+        last_child = {}
+        for folder, names in self.children().items():
+            last_child[folder] = names[-1] if names else None
+        position = end_of_entries
+        order = []
+        for name, data in plan:
+            encoded_name = name.replace("/", "\\").encode("ascii")
+            v = [0] * 16
+            v[12] = len(encoded_name)
+            v[13] = encoded_name.rfind(b"\\") + 1
+            v[14] = v[15] = MASK
+            if data is None:
+                v[4] = 256
+            else:
+                payload = _gzip_xor(canonical_gzip(data), v[12], True)
+                v[2], v[3], v[4] = len(data), crc32(data), 17
+                v[6], v[8], v[9], v[10] = len(result), len(payload), crc32(payload), MIB
+                result.extend(payload)
+            if any(value > MASK for value in v):
+                raise ValueError("BBA addition exceeds the 32-bit limit: " + name)
+            offsets[name], values[name] = position, v
+            padded = ((v[12] + 3) & ~3) + (4 if v[12] % 4 == 0 else 0)
+            position += 64 + padded
+            order.append((name, encoded_name, padded))
+            parent = name.rsplit("/", 1)[0] if "/" in name else "."
+            previous = last_child.get(parent)
+            if previous is None:
+                values[parent][14] = offsets[name]
+            else:
+                values[previous][15] = offsets[name]
+            last_child[parent] = name
+            if data is None:
+                last_child[name] = None
+        for name, encoded_name, padded in order:
+            directory.extend(struct.pack("<16I", *values[name]))
+            directory.extend(encoded_name + b"\0" * (padded - len(encoded_name)))
+        for entry in self.entries.values():  # links of existing entries may have changed
+            struct.pack_into("<16I", directory, entry.directory_offset, *values[entry.name])
+
+        count = len(values)
+        size, power, counter = 0, 0, count + 1
+        while True:
+            counter >>= 1
+            power += 1
+            if counter == 0:
+                break
+        size = 1 << power
+        size = size * 4 if count * 1.5 > size else size * 2
+        table = [(0, 0)] * size
+        used = [False] * size
+        for name in sorted(offsets, key=offsets.get):
+            digest = crc32(name.replace("/", "\\").encode("ascii"))
+            index = digest & (size - 1)
+            while used[index]:
+                index = (index + 1) & (size - 1)
+            used[index] = True
+            table[index] = (digest, offsets[name])
+        hash_table_offset = len(directory)
+        struct.pack_into("<I", directory, 8, hash_table_offset)
+        struct.pack_into("<I", directory, 272, count)
+        directory.extend(struct.pack("<I", size))
+        for digest, offset in table:
+            directory.extend(struct.pack("<2I", digest, offset))
+
+        encoded_directory = crypt(bytes(directory), FILE_KEYS, 1532281822, 8, True)
+        header = bytearray(self.header)
+        struct.pack_into("<4I", header, 0, len(result), 0, len(encoded_directory), crc32(encoded_directory))
+        result[16:16 + self.header_size] = crypt(header, HEAD_KEYS, 1231853475, 7, True)
+        result.extend(encoded_directory)
+        verified = Archive(result)
+        for name, data in additions.items():
+            if verified.read(name) != data:
+                raise ValueError("BBA addition failed round-trip validation: " + name)
+        for name in self.entries:
+            if verified.entries[name].values[:14] != self.entries[name].values[:14]:
+                raise ValueError("BBA addition changed an existing entry: " + name)
+        return bytes(result)
+
     def replace(self, replacements):
         """Return new bytes; existing payloads/tables remain in place, unused.
 

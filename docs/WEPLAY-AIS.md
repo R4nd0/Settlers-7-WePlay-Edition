@@ -36,6 +36,26 @@ with the same three cut-outs as Kingfredo's), an `AINameProfile` entry in
 base, revision, files and portrait under `other_profiles`. The description
 texts reuse original AI descriptions until the AIs get their own.
 
+## Archive writer
+
+`bba.Archive.add` (in [tools/lan/bba.py](../tools/lan/bba.py)) adds new files
+and their missing folders to a production BBA archive without an external
+tool. Existing entries, payloads and links stay byte for byte; new entries
+are appended to the directory and linked at the end of their folder's
+sibling chain, as S7Packer links them, and the filename hash table is
+rebuilt for all entries (CRC32 of the backslash path, linear probing,
+S7Packer's table size). New files are stored gzip-compressed. The format
+follows S7Packer (MIT), as the rest of `bba.py` does.
+
+`build_kingfredo.py` writes `Shr.bba` with it by default; `--packer` still
+selects S7Packer 1.2. On the real Gold `Shr.bba` the 95 files of the five
+WePlay AIs are added in 0.2 seconds, every original file stays identical,
+the directory tree reaches all 906 entries and every name resolves through
+the hash table. Lab match 77 loaded such an archive: all four AI profiles
+were found, Kingfredo's portrait passed the observer's check, and the match
+ran 139,000 turns without a fault. `tests/test_bba_add.py` covers the writer
+with an invented archive.
+
 ## Lab tournament
 
 [run_tournament.py](../tools/ai-modding/run_tournament.py) runs the tournament

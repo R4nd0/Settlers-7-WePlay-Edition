@@ -1050,14 +1050,16 @@ def pack(packer, tree, result, timeout=600):
         raise RuntimeError(f'S7Packer exited with {process.returncode} without an archive.')
 
 
-def build(source, destination, packer, variant=DEFAULT_STRATEGY):
+def build(source, destination, packer=None, variant=DEFAULT_STRATEGY):
+    """Build the archive pair. Without packer, bba.Archive.add writes Shr.bba (no external tool)."""
     source, destination = source.resolve(), destination.resolve()
     if destination.exists() or destination.is_relative_to(source):
         raise ValueError('Choose a new output directory outside the source archive directory.')
-    packer = packer.resolve(strict=True)
-    pin = json.loads((ROOT / 'tools/s7packer/upstream.json').read_text(encoding='utf-8'))
-    if sha(packer.read_bytes()) != pin['windows_asset']['executable_sha256']:
-        raise ValueError('Use the verified Windows S7Packer 1.2 executable.')
+    if packer is not None:
+        packer = packer.resolve(strict=True)
+        pin = json.loads((ROOT / 'tools/s7packer/upstream.json').read_text(encoding='utf-8'))
+        if sha(packer.read_bytes()) != pin['windows_asset']['executable_sha256']:
+            raise ValueError('Use the verified Windows S7Packer 1.2 executable.')
     shr_raw = (source / 'Shr.bba').read_bytes()
     interface_raw = (source / 'Interface.bba').read_bytes()
     shr = Archive(shr_raw)
@@ -1083,17 +1085,20 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix='kingfredo-', dir=work) as temp:
         staging = Path(temp)
-        tree = staging / 'Shr'
-        tree.mkdir()
-        extract_tree(shr, tree)
-        for name, raw in additions.items():
-            path = tree.joinpath(*PurePosixPath(name).parts)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
         payload = staging / 'ready'
         payload.mkdir()
         result = payload / 'Shr.bba'
-        pack(packer, tree, result)
+        if packer is None:
+            result.write_bytes(shr.add(additions))
+        else:
+            tree = staging / 'Shr'
+            tree.mkdir()
+            extract_tree(shr, tree)
+            for name, raw in additions.items():
+                path = tree.joinpath(*PurePosixPath(name).parts)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            pack(packer, tree, result)
         shr_mod = result.read_bytes()
         originals_checked = verify_shr(shr, Archive(shr_mod), additions)
         (payload / 'Interface.bba').write_bytes(interface_mod)
@@ -1102,6 +1107,7 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
             'strategy': variant,
             'strategy_revision': STRATEGY_REVISION,
             'default_difficulty': 'hard',
+            'writer': 'bba.Archive.add' if packer is None else 'S7Packer 1.2',
             'original_shr_files_verified': originals_checked,
             'added_strategy_files': sorted(strategy_files),
             'portrait': {'index': PORTRAIT_INDEX, 'file': PORTRAIT_ENTRY, 'sha256': sha(portrait)},
@@ -1119,7 +1125,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source_bba_directory', type=Path, help='BBA directory of the separate game copy')
     parser.add_argument('output_directory', type=Path, help='New directory for the verified archive pair')
-    parser.add_argument('--packer', type=Path, default=ROOT / 'outputs/S7Packer-1.2/S7Packer.exe')
+    parser.add_argument('--packer', type=Path,
+                        help='Pack Shr.bba with the verified S7Packer 1.2 instead of the built-in writer')
     parser.add_argument('--strategy', choices=STRATEGIES, default=DEFAULT_STRATEGY)
     args = parser.parse_args()
     try:
