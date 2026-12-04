@@ -63,7 +63,7 @@ def close_hung_window(owned, window):
 
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
-        telemetry=True, policies=True, roster=DEFAULT_ROSTER):
+        telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None):
     roster = tuple(roster)
     kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = game.lab_path(source)
@@ -184,7 +184,13 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             except (OSError, RuntimeError, ValueError) as error:
                 print(json.dumps(dict(event='clock-observation-unavailable', type=type(error).__name__)),
                       flush=True)
+            started = time.monotonic()
             while owned.poll() is None:
+                # A time limit ends long lab matches; cleanup terminates the game and restores the copy.
+                if max_minutes and time.monotonic() - started > max_minutes * 60:
+                    record('time-limit', minutes=max_minutes)
+                    result['time_limit'] = True
+                    break
                 if user_stop and not stop_checked and stop_request.is_file():
                     stop_checked = True
                     try:
@@ -259,6 +265,9 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                               flush=True)
                 time.sleep(0.3)
             channel.flush(final=True)
+            if result.get('time_limit'):
+                owned.owned()
+                owned.terminate()
             result.update(exit_code=owned.wait(timeout=15, close=False), no_progress_stop=stopped,
                           last_observation=progress, channel_blocks_missing=channel.missing)
             record('game-exited', exit_code=result['exit_code'], clock=previous_clock)
@@ -313,13 +322,15 @@ def main():
     parser.add_argument('--no-lab-policies', action='store_true',
                         help='Leave out the lab-only Lua policies (mines, frontier defence), as in multiplayer')
     parser.add_argument('--native-renderer', action='store_true', help='Use Windows Direct3D 9 instead of DXVK')
+    parser.add_argument('--max-minutes', type=float,
+                        help='End the match after this many minutes (the game is terminated, the copy restored)')
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
     args = parser.parse_args()
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
         telemetry=not args.no_telemetry, policies=not args.no_lab_policies,
-        roster=[name.strip() for name in args.roster.split(',')])
+        roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes)
 
 
 if __name__ == '__main__':
