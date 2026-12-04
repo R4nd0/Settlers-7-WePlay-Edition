@@ -31,6 +31,7 @@ from execution_probe import job_flags
 NO_PROGRESS_SECONDS = 105
 POPULATION_EVERY_TURNS = 1000
 KINGFREDO_SLOT = 1
+TELEMETRY_COPY_SECONDS = 10
 
 
 def close_hung_window(owned, window):
@@ -58,7 +59,8 @@ def close_hung_window(owned, window):
         return 'window-responsive-or-unmatched'
 
 
-def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False):
+def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
+        telemetry=True):
     source = game.lab_path(source)
     case = game.lab_path(case)
     adapter_directory = game.lab_path(adapter_directory)
@@ -76,7 +78,9 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
         raise ValueError('The bot lab requires the verified Gold executable.')
     package = case / 'bundle'
     report = case.name + '-scores.csv'
-    receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed)
+    telemetry_name = case.name + '-telemetry.csv' if telemetry else None
+    receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
+                      telemetry=telemetry_name)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
     backup = case / 'archive-before'
@@ -91,11 +95,26 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     }, case / 'profile-before')
     own_profile = source / 'LocalData/GoldBotProfileRoot'
     own_profile_backup = ProfileGuard({'isolated': own_profile}, case / 'isolated-before')
-    score_locations = [directory / report for directory in (
-        own_profile / 'Profiles/Logfiles', own_profile / 'Profiles',
-        own_profile, source, executable.parent,
-    )]
+    report_directories = (own_profile / 'Profiles/Logfiles', own_profile / 'Profiles',
+                          own_profile, source, executable.parent)
+    score_locations = [directory / report for directory in report_directories]
+    telemetry_locations = [directory / telemetry_name for directory in report_directories] if telemetry else []
     captured_score = case / 'scores.private.csv'
+    captured_telemetry = case / 'telemetry.private.csv'
+    telemetry_copied = [0.0, -1]
+
+    def capture_telemetry(force=False):
+        if not force and time.monotonic() - telemetry_copied[0] < TELEMETRY_COPY_SECONDS:
+            return
+        telemetry_copied[0] = time.monotonic()
+        for path in telemetry_locations:
+            try:
+                if path.is_file() and path.stat().st_size != telemetry_copied[1]:
+                    raw = path.read_bytes()
+                    captured_telemetry.write_bytes(raw)
+                    telemetry_copied[1] = len(raw)
+            except OSError:
+                pass
     immutable = {str(p): game.digest(p) for p in (executable, original_adapter, adapter)}
     renderer = executable.with_name('d3d9.dll')
     renderer_package = case / 'renderer-backup'
@@ -120,7 +139,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
         altered = read_checked(files(package), receipt['output_sha256'])
         guard.capture()
         own_profile_backup.capture()
-        if any(path.exists() for path in score_locations):
+        if any(path.exists() for path in score_locations + telemetry_locations):
             raise ValueError('A diagnostic score filename already exists.')
         for name, path in backups.items():
             game.graphics_profile.atomic_write(path, original[name], backup)
@@ -218,6 +237,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                         progress = new
                         last = time.monotonic()
                         print(json.dumps(dict(event='score-update', row=progress)), flush=True)
+                capture_telemetry()
                 if not user_stop and time.monotonic() - last >= NO_PROGRESS_SECONDS:
                     owned.owned()
                     owned.terminate()
@@ -255,6 +275,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                     owned.owned()
                     owned.terminate()
                     owned.wait(timeout=15, close=False)
+            capture_telemetry(force=True)
             if monitor:
                 monitor.close()
             if owned:
@@ -286,10 +307,12 @@ def main():
     parser.add_argument('--user-stop', action='store_true',
                         help='Keep the result screen open; the player closes the game')
     parser.add_argument('--speed', type=int, choices=SPEEDS, default=5)
+    parser.add_argument('--no-telemetry', action='store_true', help='Record only the score rows')
     parser.add_argument('--native-renderer', action='store_true', help='Use Windows Direct3D 9 instead of DXVK')
     args = parser.parse_args()
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
-        user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer)
+        user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
+        telemetry=not args.no_telemetry)
 
 
 if __name__ == '__main__':

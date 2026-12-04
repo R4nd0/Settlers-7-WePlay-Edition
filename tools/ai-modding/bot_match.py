@@ -23,6 +23,7 @@ _loader.loader.exec_module(decoder)
 
 MAP = 'Maps/Skirmish/s02_m06_Grassland_Mesa'
 SPEEDS = (5, 10)
+TELEMETRY_TURNS = 500
 # Strategies built with the geologist goal also get the offline half-mine policy.
 GEOLOGY_STRATEGIES = frozenset((
     'research-first', 'novice-supply', 'smaller-housing-buffer', 'fishing',
@@ -38,7 +39,8 @@ def lua(name):
     return (HERE / name).read_text(encoding='utf-8')
 
 
-def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, frontier_defence=False):
+def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, frontier_defence=False,
+                      telemetry=None):
     if speed not in SPEEDS:
         raise ValueError('Choose 5x or 10x match speed.')
     turn_duration = 100 // speed
@@ -72,6 +74,10 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     if frontier_defence:
         modules.append(f'local kingfredoDefence=(function(...)\n{lua("frontier_defence.lua")}\nend)(e)\n')
         policies.append('kingfredoDefence()')
+    if telemetry:
+        modules.append(f'local kingfredoTelemetry=(function(...)\n{lua("match_telemetry.lua")}\nend)'
+                       f'(e,{json.dumps(telemetry)},{TELEMETRY_TURNS})\n')
+        policies.append('kingfredoTelemetry()')
     turn_update = 'l.updateTurn'
     if policies:
         turn_update = 'function(...) l.updateTurn(...); ' + '; '.join(policies) + ' end'
@@ -92,7 +98,7 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     return archive.replace(changes), tuple(changes)
 
 
-def prepare(source, destination, report, *, keep_open=False, speed=5):
+def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=None):
     """Write the staged archive pair and its receipt to the fresh destination."""
     receipt = json.loads((source / 'build.json').read_text(encoding='utf-8'))
     shr = (source / 'Shr.bba').read_bytes()
@@ -103,11 +109,12 @@ def prepare(source, destination, report, *, keep_open=False, speed=5):
     strategy = receipt.get('strategy')
     result, changed = patched_interface(
         interface, report, bool(receipt.get('portrait')), strategy in GEOLOGY_STRATEGIES,
-        keep_open, speed, frontier_defence=strategy == 'frontier-defence')
+        keep_open, speed, frontier_defence=strategy == 'frontier-defence', telemetry=telemetry)
     receipt['output_sha256']['Interface.bba'] = digest(result)
     receipt['match_scripts'] = list(changed)
     receipt['close_mode'] = 'user' if keep_open else 'automatic'
     receipt['turn_duration_ms'] = 100 // speed
+    receipt['telemetry'] = telemetry
     destination.mkdir(parents=True)
     (destination / 'Shr.bba').write_bytes(shr)
     (destination / 'Interface.bba').write_bytes(result)
@@ -121,6 +128,7 @@ def main():
     parser.add_argument('destination', type=Path, help='New directory for the staged pair')
     parser.add_argument('--report', default='kingfredo-scores.csv',
                         help='Score file name the observer writes through the game')
+    parser.add_argument('--telemetry', help='Also write per-AI economy telemetry to this file name')
     parser.add_argument('--speed', type=int, choices=SPEEDS, default=5)
     parser.add_argument('--keep-open', action='store_true', help='Leave the result screen open')
     args = parser.parse_args()
@@ -128,7 +136,8 @@ def main():
         parser.exit(1, 'Choose a fresh destination directory.\n')
     try:
         receipt = prepare(args.built_archives, args.destination, args.report,
-                          keep_open=args.keep_open, speed=args.speed)
+                          keep_open=args.keep_open, speed=args.speed,
+                          telemetry=args.telemetry)
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f'{error}\n')
     print(f'Staged four-bot match for strategy {receipt.get("strategy")}.')

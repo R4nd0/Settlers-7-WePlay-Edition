@@ -258,7 +258,40 @@ population samples, a lifecycle log and the result. The runner restores the
 copy's archives and verifies its profiles and binaries afterwards. Use
 `--native-renderer` for Windows Direct3D 9 instead of DXVK.
 
-Rebuilding the November 29 `frontier-defence` case with these repository
-scripts produced the same archive pair byte for byte, at 10× with
-`--user-stop`. A complete match with the repository runner has not been
-played yet.
+### Economy telemetry and analysis
+
+The runner also records telemetry for all four AIs, unless you pass
+`--no-telemetry`. Every 500 turns
+[match_telemetry.lua](../tools/ai-modding/match_telemetry.lua) writes each
+AI's stock, production and losses for every good, using the counters of the
+in-game statistics screen. It also logs every change of a research slot
+(started, completed, owner), every change of trade post owner, and the start
+of each expedition. The case directory receives this as
+`telemetry.private.csv`. The telemetry only reads game state.
+
+[analyze_match.py](../tools/ai-modding/analyze_match.py) evaluates one or
+more case directories:
+
+```powershell
+python tools/ai-modding/analyze_match.py work/kingfredo-match-01 work/kingfredo-match-02 --output work/kingfredo-matches.md --json work/kingfredo-matches.json
+```
+
+For each AI the report shows final and first victory points, the order of
+completed research with start and finish turns, and trade posts gained and
+lost. It also lists the number of expeditions and, for selected goods, units
+produced, production per 1,000 turns, losses and stock every 10,000 turns.
+`--goods all` includes every good. With several cases, it ends with a
+milestone table for Kingfredo (`--focus` selects another AI). The tests in
+[test_analyze_match.py](../tools/ai-modding/test_analyze_match.py) use
+synthetic files.
+
+The game keeps production per statistics round. The analysis counts a round
+as complete when the stored round count grows or the running value drops.
+The length of a round and the exact meaning of the counters still need to be
+confirmed in a real match, as do the technology names and status values in
+the telemetry.
+
+Rebuilding the November 29 `frontier-defence` case with these scripts and
+without telemetry produced the same archive pair. The only difference was the
+comment line of the match setup. A complete match with the repository runner
+and telemetry has not been played yet.
