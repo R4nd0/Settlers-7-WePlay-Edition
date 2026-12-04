@@ -50,7 +50,7 @@ def lua_roster(roster):
 
 
 def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, frontier_defence=False,
-                      telemetry=None, roster=DEFAULT_ROSTER, map_name=MAP):
+                      telemetry=None, roster=DEFAULT_ROSTER, map_name=MAP, town_focus=None):
     if not map_name.startswith('Maps/Skirmish/') or not all(c.isalnum() or c in '/_' for c in map_name):
         raise ValueError('Choose a skirmish map such as Maps/Skirmish/s02_m06_Grassland_Mesa.')
     if speed not in SPEEDS:
@@ -93,6 +93,14 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
         modules.append(f'kingfredoDefence=kingfredoBuild("frontier-defence",function(...)\n'
                        f'{lua("frontier_defence.lua")}\nend,e) or kingfredoDefence\n')
         policies.append('kingfredoGuard("frontier-defence",kingfredoDefence)')
+    if town_focus:
+        sectors, factor = town_focus
+        if not all(isinstance(sector, int) for sector in sectors) or not 0 < float(factor) <= 100:
+            raise ValueError('Town focus needs sector numbers and a factor up to 100.')
+        town_list = ','.join(map(str, sectors))
+        modules.append(f'kingfredoTown=kingfredoBuild("town-focus",function(...)\n{lua("town_focus.lua")}\n'
+                       f'end,e,{{{town_list}}},{float(factor)}) or kingfredoTown\n')
+        policies.append('kingfredoGuard("town-focus",kingfredoTown)')
     if telemetry:
         modules.append(f'kingfredoTelemetry=kingfredoBuild("telemetry",function(...)\n'
                        f'{lua("match_telemetry.lua")}\nend,e,{json.dumps(telemetry)},{TELEMETRY_TURNS})'
@@ -116,7 +124,7 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
          'kingfredoEmit("debug",name.." failed: "..tostring(problem).."\\n") end end\n'
          'kingfredoEmit("debug","game script loaded\\n")\n'
          'local kingfredoObserver={update=function() end,configureSpeed=function() end,gameEnded=function() end}\n'
-         'local kingfredoMines,kingfredoDefence,kingfredoTelemetry=function() end,function() end,function() end\n'
+         'local kingfredoMines,kingfredoDefence,kingfredoTelemetry,kingfredoTown=function() end,function() end,function() end,function() end\n'
          'local function kingfredoBuild(name,build,...)\n'
          '    local ok,result=_G.KingfredoProtect(build,...)\n'
          '    if ok then kingfredoEmit("debug",name.." ready\\n") return result end\n'
@@ -143,8 +151,16 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     return archive.replace(changes), tuple(changes)
 
 
+def town_sectors(maps_archive, map_name):
+    """Sector numbers of the map's town sector victory points (MapConfigData.xml)."""
+    import xml.etree.ElementTree as ET
+    config = ET.fromstring(Archive(maps_archive).read(f'{map_name}/MapConfigData.xml'))
+    return [int(point.findtext('Value')) for point in config.iter('VictoryPoint')
+            if point.findtext('ProfileName') == 'TownSector' and (point.findtext('Value') or '').isdigit()]
+
+
 def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=None, policies=True,
-            roster=DEFAULT_ROSTER, map_name=MAP):
+            roster=DEFAULT_ROSTER, map_name=MAP, town_focus=None):
     """Write the staged archive pair and its receipt to the fresh destination."""
     receipt = json.loads((source / 'build.json').read_text(encoding='utf-8'))
     shr = (source / 'Shr.bba').read_bytes()
@@ -156,7 +172,7 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
     result, changed = patched_interface(
         interface, report, bool(receipt.get('portrait')), policies and strategy in GEOLOGY_STRATEGIES,
         keep_open, speed, frontier_defence=policies and strategy == 'frontier-defence', telemetry=telemetry,
-        roster=roster, map_name=map_name)
+        roster=roster, map_name=map_name, town_focus=town_focus)
     receipt['output_sha256']['Interface.bba'] = digest(result)
     receipt['match_scripts'] = list(changed)
     receipt['close_mode'] = 'user' if keep_open else 'automatic'
@@ -166,6 +182,7 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
     receipt['lab_policies'] = policies
     receipt['roster'] = list(roster)
     receipt['map'] = map_name
+    receipt['town_focus'] = list(town_focus) if town_focus else None
     destination.mkdir(parents=True)
     (destination / 'Shr.bba').write_bytes(shr)
     (destination / 'Interface.bba').write_bytes(result)

@@ -100,6 +100,9 @@ class Tournament:
                    str(build), str(case), '--speed', '20', '--native-renderer', '--no-lab-policies',
                    '--roster', ','.join(seats), '--map', map_name,
                    '--max-minutes', str(self.args.max_minutes), '--stalemate-turns', str(self.args.stalemate_turns)]
+        if self.args.town_focus:
+            command += ['--town-focus', str(self.args.town_focus)]
+            entry['town_focus'] = self.args.town_focus
         with (self.matches / f'match-{number}.supervisor.private.log').open('w', encoding='utf-8') as log:
             code = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
         result_file = case / 'result.private.json'
@@ -143,6 +146,7 @@ def main():
     parser.add_argument('--rotation-offset', type=int, default=0)
     parser.add_argument('--max-minutes', type=float, default=28)
     parser.add_argument('--stalemate-turns', type=int, default=60000)
+    parser.add_argument('--town-focus', type=float, help='Lab only: town sector value factor for every AI')
     parser.add_argument('--results-dir', help='Write each match analysis (Markdown) here')
     parser.add_argument('--stagger', type=float, default=90, help='Seconds between starting the copies')
     args = parser.parse_args()

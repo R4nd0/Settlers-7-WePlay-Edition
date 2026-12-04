@@ -25,7 +25,7 @@ sys.path[:0] = [str(ROOT), str(HERE)]
 from tools.graphics_lab import game
 from tools.shadow_detail.profile_guard import ProfileGuard
 from play_kingfredo import files, read_checked, require_closed, restore
-from bot_match import DEFAULT_ROSTER, GEOLOGY_STRATEGIES, MAP, SPEEDS, prepare
+from bot_match import DEFAULT_ROSTER, GEOLOGY_STRATEGIES, MAP, SPEEDS, prepare, town_sectors
 from sample_entry import cpu_ticks, sample
 from match_clock import MatchClock, POPULATION_GETTERS
 from execution_probe import job_flags
@@ -65,7 +65,7 @@ def close_hung_window(owned, window):
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
         telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
-        stalemate_turns=None):
+        stalemate_turns=None, town_focus=None):
     roster = tuple(roster)
     kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = game.lab_path(source)
@@ -87,7 +87,9 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     report = 'scores'
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
-                      telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name)
+                      telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name,
+                      town_focus=(town_sectors((source / 'Data/Base/BBA/Maps.bba').read_bytes(), map_name), town_focus)
+                      if town_focus else None)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
     backup = case / 'archive-before'
@@ -353,6 +355,8 @@ def main():
     parser.add_argument('--map', default=MAP, help='Skirmish map with four player slots')
     parser.add_argument('--stalemate-turns', type=int,
                         help='End the match when no victory point changed for this many turns')
+    parser.add_argument('--town-focus', type=float,
+                        help='Lab only: multiply the value of the town sectors for every AI by this factor')
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
     args = parser.parse_args()
@@ -360,7 +364,7 @@ def main():
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
         telemetry=not args.no_telemetry, policies=not args.no_lab_policies,
         roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes,
-        map_name=args.map, stalemate_turns=args.stalemate_turns)
+        map_name=args.map, stalemate_turns=args.stalemate_turns, town_focus=args.town_focus)
 
 
 if __name__ == '__main__':
