@@ -364,6 +364,33 @@ inline LONG CALLBACK FaultReporter(EXCEPTION_POINTERS* info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Stale entity guard. Lab matches 44, 45 and 48 ended with a null read at
+// RVA 0x520421: the logic function at RVA 0x520130 walks a list, looks up
+// each entry's entity and then a second entity, and dereferences the lookup
+// result even when the entity no longer exists (both "not found" paths set
+// ecx to 0). Both paths now jump to the loop's next entry (RVA 0x520441), so a
+// vanished entity is skipped. The patch is deterministic, but a multiplayer
+// game would need it on every client and edition; it stays in the lab until then.
+struct CodePatch { uintptr_t rva; unsigned char before[4]; unsigned char after[4]; unsigned size; };
+constexpr CodePatch StaleEntityPatches[] = {
+    {0x5203c9, {0x33, 0xc9, 0xeb, 0x12}, {0xeb, 0x76, 0xeb, 0x12}, 4},  // xor ecx,ecx; jmp -> jmp next entry
+    {0x52041f, {0x33, 0xc9}, {0xeb, 0x20}, 2},                          // xor ecx,ecx -> jmp next entry
+};
+
+inline bool PatchStaleEntityLookups(uintptr_t base) {
+    for (const auto& patch : StaleEntityPatches)
+        if (memcmp(reinterpret_cast<const void*>(base + patch.rva), patch.before, patch.size) != 0) return false;
+    for (const auto& patch : StaleEntityPatches) {
+        auto* code = reinterpret_cast<unsigned char*>(base + patch.rva);
+        DWORD previous = 0;
+        if (!VirtualProtect(code, patch.size, PAGE_EXECUTE_READWRITE, &previous)) return false;
+        memcpy(code, patch.after, patch.size);
+        VirtualProtect(code, patch.size, previous, &previous);
+        FlushInstructionCache(GetCurrentProcess(), code, patch.size);
+    }
+    return true;
+}
+
 // Runs before the game's static initializers: the factory singleton does not
 // exist yet, so the class ids are resolved lazily on first use.
 inline bool Install(uintptr_t base) {
@@ -392,6 +419,7 @@ inline bool Install(uintptr_t base) {
         && Patch(&table[5], reinterpret_cast<uintptr_t>(&NameToIdHook))
         && Patch(&table[6], reinterpret_cast<uintptr_t>(&OtherHook));
     AddVectoredExceptionHandler(0, &FaultReporter);
+    Report(PatchStaleEntityLookups(base) ? "stale entity guard installed\n" : "stale entity guard failed\n");
     Report(patched ? "native extensions installed\n" : "native extensions failed\n");
     return patched;
 }

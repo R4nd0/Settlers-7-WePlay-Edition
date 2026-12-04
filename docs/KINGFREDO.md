@@ -546,3 +546,36 @@ held fewer trade posts than Zoe.
 In match 47 Kingfredo's gold rose to 282 while he held between 1 and 18
 coins. The surplus plan for gold was valid and set coin offers 64 times
 without reducing the gold stock (see [native AI](KINGFREDO-NATIVE-AI.md)).
+
+## Strategy revision 8
+
+Gold is only an intermediate good: the mint turns it into coins, and every
+unit needs coins (one per pikeman, two per musketeer, ten per standard
+bearer). The gold stock target of 12 from revision 3 made Kingfredo mine gold
+that piled up while his coins ran short. Revision 8, XML only:
+
+| Area | Revision 7 | Revision 8 |
+| --- | --- | --- |
+| `GoldPrefStock` | 12 | 0 (default) |
+| `CoinPrefStock` | 20 | 30 |
+| Coin goal | shared goal, one mint | strategy copy `Goals/GoodCoin.xml`: two mints (`MultiBuild` 2), running constantly as before |
+| Mint in food boosting | 15 (after brewery and goldsmith) | 19 (before them) |
+| Branch office opening rule | normal need | high need, like the church |
+
+The native `native-surplus` lab strategy no longer has a gold goal.
+
+Match 49 (revision 8) showed that without any gold target Kingfredo mined only
+15 gold, so the mints stood idle, and the branch office came at turn 15,056
+despite the high need. Revision 9 sets `GoldPrefStock` to 6 and replaces the
+branch office placement with Princess Zoe's (`CheckSpace` true, forester map),
+which places hers at turn 500.
+
+### Stale entity crash
+
+Matches 44, 45 and 48 ended with an access violation. The lab adapter's fault
+report located it: a game logic function (Gold RVA `0x520130`) walks a list,
+looks up each entry's entity and a second one, and reads through the lookup
+result even when the entity no longer exists. The Gold bot lab adapter now
+skips such entries (two two-byte jumps after checking the original bytes).
+Release adapters for all editions would need the same change before a
+multiplayer game can rely on it.

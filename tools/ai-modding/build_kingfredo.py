@@ -14,7 +14,9 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/lan'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bba import Archive
+import weplay_ais
 
 PROFILE_ENTRY = 'Script/profiles/ainames.lua'
 ICON_FACTORY_ENTRY = 'Script/local/ui/iconFactory.lua'
@@ -34,6 +36,7 @@ SHARED_PLAIN_FOOD_GOAL = 'Config/AI/Shared/Goals/GoodPlainFood.xml'
 SHARED_ANIMAL_GOAL = 'Config/AI/Shared/Goals/GoodAnimal.xml'
 SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
 SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
+SHARED_COIN_GOAL = 'Config/AI/Shared/Goals/GoodCoin.xml'
 SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
 CLERIC_PREFERENCES = 'Config/AI/Cleric/Preferences.xml'
 STRATEGIES = (
@@ -81,7 +84,7 @@ FOOD_BOOST_PRIORITIES = {
     'HuntersHut': '22.0',
     'Brewery': '18.0',
     'GoldsmithsShop': '17.0',
-    'Coinage': '15.0',
+    'Coinage': '19.0',
     'BlacksmithsShop': '14.0',
     'ToolmakersShop': '12.0',
 }
@@ -110,8 +113,13 @@ RESEARCH_PREFERENCES = {
 # Stock targets for coins and gold make the AI use trade offers that turn
 # goods into coins or gold (CPlanUseConsumer); it has no plan to sell otherwise.
 TRADE_RESERVES = {
-    'CoinPrefStock': ('0.00f', '20.00f'),
-    'GoldPrefStock': ('0.00f', '12.00f'),
+    # Revision 8: coins, not gold. A gold target of 12 made him mine gold that
+    # piled up (282 in match 47) while he held 1 to 18 coins; gold now only
+    # feeds the mint, which the coin goal builds twice and runs constantly.
+    'CoinPrefStock': ('0.00f', '30.00f'),
+    # Revision 9: without any gold target he mined 15 gold in match 49 and the
+    # mints stood idle; 6 keeps them supplied without the earlier pile.
+    'GoldPrefStock': ('0.00f', '6.00f'),
     # Units need a weapon and coins; idle stock should become soldiers.
     'WeaponPrefStock': ('0.00f', '8.00f'),
     # A novice costs 1 beer and 2 plain food, a merchant 1 garment (settlers.lua
@@ -119,7 +127,7 @@ TRADE_RESERVES = {
     'BeerPrefStock': ('0.00f', '6.00f'),
     'GarmentPrefStock': ('0.00f', '4.00f'),
 }
-STRATEGY_REVISION = 7
+STRATEGY_REVISION = 9
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -394,7 +402,6 @@ SURPLUS_RESERVES = {
     'Grain': 150,
     'Stone': 120,
     'IronOre': 120,
-    'Gold': 60,
 }
 
 
@@ -410,6 +417,48 @@ def surplus_goal(good, reserve):
         '<DecisionVariable>DefaultONE</DecisionVariable></Config><PlanList>'
         f'<Plan classname="EAI::CPlanKingfredoSurplus_{reserve}"><ProducedGood>Coin</ProducedGood>'
         f'<SurplusGood>{good}</SurplusGood></Plan></PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def branch_office_first(raw, donor):
+    """Give the missing branch office a high need and Princess Zoe's placement.
+
+    With a normal need the branch office came at turns 6,017 to 11,539 in
+    revision 7 matches, after the church, against turn 500 for Zoe and Ludowig;
+    with a high need alone (revision 8) at turn 15,056. Zoe's placement checks
+    the space and weighs forester areas; the inherited one does neither.
+    """
+    separator = chr(92) * 2
+    before = f'<Name>BranchOfficeNeed{separator}NormalNeed</Name>'.encode()
+    after = f'<Name>BranchOfficeNeed{separator}HighNeed</Name>'.encode()
+    if raw.count(before) != 1:
+        raise ValueError('Unexpected branch office opening rule.')
+    goal = ET.fromstring(raw.replace(before, after))
+    zoe = ET.fromstring(donor).find('PlanList')
+    plans = goal.find('PlanList')
+    if (zoe is None or plans is None or len(zoe) != 1 or len(plans) != 1
+            or zoe.find("./Plan/PlacementHelper/Group").text != 'BranchOffice'
+            or plans.find("./Plan/PlacementHelper/Group").text != 'BranchOffice'):
+        raise ValueError('Unexpected branch office placement.')
+    goal.remove(plans)
+    goal.append(zoe)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def mint_goal(archive):
+    """Turn gold into coins: two mints that run constantly."""
+    goal = ET.fromstring(archive.read(SHARED_COIN_GOAL))
+    plans = goal.find('PlanList')
+    mints = plans.findall("./Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    toggles = plans.findall("./Plan[@classname='EAI::CPlanToggleAlwaysProduction']")
+    if (goal.findtext('./Config/Good') != 'Coin' or goal.findtext('./Config/Policy') != 'High'
+            or len(mints) != 1 or mints[0].findtext('./PlacementHelper/Group') != 'Coinage'
+            or mints[0].find('MultiBuild') is not None or len(toggles) != 1
+            or toggles[0].findtext('Group') != 'Coinage' or toggles[0].findtext('ToggleOn') != 'true'):
+        raise ValueError('Unexpected shared coin goal.')
+    ET.SubElement(mints[0], 'MultiBuild').text = '2'
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
@@ -616,6 +665,10 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             )
             source['Goals/KingfredoStone.xml'] = stone_goal(archive)
         research_opening(archive, source)
+        source['Goals/BranchOfficeLvl0.xml'] = branch_office_first(
+            source['Goals/BranchOfficeLvl0.xml'], archive.read('Config/AI/TradeCleric/Goals/BranchOfficeLvl0.xml'))
+        # Named like the shared goal so the strategy-level copy takes its place.
+        source['Goals/GoodCoin.xml'] = mint_goal(archive)
         for name, old in RESEARCH_GOALS.items():
             source[name] = replace_xml(source[name], b'<Policy>' + old + b'</Policy>', b'<Policy>High</Policy>')
     source['Preferences.xml'] = preferences
@@ -754,7 +807,7 @@ def probe_goal(variable, ornament):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
-def build_interface(raw):
+def build_interface(raw, profiles=()):
     archive = Archive(raw)
     profile = archive.read(PROFILE_ENTRY)
     if sha(profile) not in PROFILE_SOURCES:
@@ -762,7 +815,10 @@ def build_interface(raw):
     icons = archive.read(ICON_FACTORY_ENTRY)
     if sha(icons) != ICON_FACTORY_SOURCE:
         raise ValueError('Use Gold or History with the original portrait lookup script.')
-    return archive.replace({PROFILE_ENTRY: profile + PROFILE, ICON_FACTORY_ENTRY: icons + PORTRAIT_LOOKUP})
+    extra_profiles = b''.join(weplay_ais.profile_lua(other) for other in profiles)
+    extra_portraits = b''.join(weplay_ais.portrait_lua(other) for other in profiles)
+    return archive.replace({PROFILE_ENTRY: profile + PROFILE + extra_profiles,
+                            ICON_FACTORY_ENTRY: icons + PORTRAIT_LOOKUP + extra_portraits})
 
 
 def extract_tree(archive, target):
@@ -849,7 +905,19 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
         raise ValueError('The source already contains the Kingfredo portrait.')
     portrait = PORTRAIT_SOURCE.read_bytes()
     additions = strategy_files | {PORTRAIT_ENTRY: portrait}
-    interface_mod = build_interface(interface_raw)
+    # The other WePlay AIs (weplay_ais.py) ship in the same archive pair.
+    others = {}
+    for other in weplay_ais.PROFILES:
+        files, revision, base = weplay_ais.strategy_files(shr, other)
+        if any(name.casefold() == other.portrait_entry.casefold() for name in shr.entries):
+            raise ValueError(f'The source already contains the {other.name} portrait.')
+        image = other.portrait_source.read_bytes()
+        additions |= files | {other.portrait_entry: image}
+        others[other.name] = {
+            'folder': other.folder, 'base': base, 'revision': revision, 'files': sorted(files),
+            'portrait': {'index': other.portrait_index, 'file': other.portrait_entry, 'sha256': sha(image)},
+        }
+    interface_mod = build_interface(interface_raw, weplay_ais.PROFILES)
     work = ROOT / 'work'
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix='kingfredo-', dir=work) as temp:
@@ -876,6 +944,7 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
             'original_shr_files_verified': originals_checked,
             'added_strategy_files': sorted(strategy_files),
             'portrait': {'index': PORTRAIT_INDEX, 'file': PORTRAIT_ENTRY, 'sha256': sha(portrait)},
+            'other_profiles': others,
             'input_sha256': {'Shr.bba': sha(shr_raw), 'Interface.bba': sha(interface_raw)},
             'output_sha256': {'Shr.bba': sha(shr_mod), 'Interface.bba': sha(interface_mod)},
         }

@@ -25,7 +25,7 @@ sys.path[:0] = [str(ROOT), str(HERE)]
 from tools.graphics_lab import game
 from tools.shadow_detail.profile_guard import ProfileGuard
 from play_kingfredo import files, read_checked, require_closed, restore
-from bot_match import GEOLOGY_STRATEGIES, SPEEDS, prepare
+from bot_match import DEFAULT_ROSTER, GEOLOGY_STRATEGIES, SPEEDS, prepare
 from sample_entry import cpu_ticks, sample
 from match_clock import MatchClock, POPULATION_GETTERS
 from execution_probe import job_flags
@@ -34,7 +34,6 @@ from lab_channel import Channel
 
 NO_PROGRESS_SECONDS = 105
 POPULATION_EVERY_TURNS = 1000
-KINGFREDO_SLOT = 1
 CHANNEL_SECONDS = 3
 
 
@@ -64,7 +63,9 @@ def close_hung_window(owned, window):
 
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
-        telemetry=True, policies=True):
+        telemetry=True, policies=True, roster=DEFAULT_ROSTER):
+    roster = tuple(roster)
+    kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = game.lab_path(source)
     case = game.lab_path(case)
     adapter_directory = game.lab_path(adapter_directory)
@@ -84,7 +85,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     report = 'scores'
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
-                      telemetry=telemetry_name, policies=policies)
+                      telemetry=telemetry_name, policies=policies, roster=roster)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
     backup = case / 'archive-before'
@@ -206,15 +207,15 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                         (case / 'clock.private.json').write_text(json.dumps(observed) + '\n', encoding='utf-8')
                         previous_clock = observed
                         turn = observed['turn']
-                        if (capacity_available and turn < 0xFFFFFFFF
+                        if (capacity_available and kingfredo_slot and turn < 0xFFFFFFFF
                                 and turn >= capacity_turn + POPULATION_EVERY_TURNS):
                             try:
-                                capacity = clock.population(KINGFREDO_SLOT)
+                                capacity = clock.population(kingfredo_slot)
                             except OSError:
                                 capacity = None
                             if capacity:
                                 with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
-                                    stream.write(json.dumps(dict(turn=turn, slot=KINGFREDO_SLOT, **capacity)) + '\n')
+                                    stream.write(json.dumps(dict(turn=turn, slot=kingfredo_slot, **capacity)) + '\n')
                                 capacity_turn = turn
                 if time.monotonic() - channel_read >= CHANNEL_SECONDS:
                     channel_read = time.monotonic()
@@ -312,10 +313,13 @@ def main():
     parser.add_argument('--no-lab-policies', action='store_true',
                         help='Leave out the lab-only Lua policies (mines, frontier defence), as in multiplayer')
     parser.add_argument('--native-renderer', action='store_true', help='Use Windows Direct3D 9 instead of DXVK')
+    parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
+                        help='Four AI display names in slot order, separated by commas')
     args = parser.parse_args()
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
-        telemetry=not args.no_telemetry, policies=not args.no_lab_policies)
+        telemetry=not args.no_telemetry, policies=not args.no_lab_policies,
+        roster=[name.strip() for name in args.roster.split(',')])
 
 
 if __name__ == '__main__':

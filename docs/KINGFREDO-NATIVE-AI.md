@@ -177,8 +177,9 @@ gates it:
 The plan reads simulation state only and sets offers through the AI's own
 path, so the same code would behave identically on every client. The
 `native-surplus` lab strategy adds one goal per good that Kingfredo hoarded in
-revision 3 matches: wood, coal and grain above 150, stone and iron ore above
-120, and gold above 60, each producing coins. Which offer the original plan
+revision 3 matches: wood, coal and grain above 150 and stone and iron ore
+above 120, each producing coins. Match 47 also had a gold goal above 60;
+revision 8 removed it, because gold becomes coins only in the mint. Which offer the original plan
 picks still depends on its own choice among the offers producing coins; the
 gate does not force the surplus good as the input.
 
