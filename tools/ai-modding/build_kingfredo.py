@@ -119,7 +119,7 @@ TRADE_RESERVES = {
     'BeerPrefStock': ('0.00f', '6.00f'),
     'GarmentPrefStock': ('0.00f', '4.00f'),
 }
-STRATEGY_REVISION = 6
+STRATEGY_REVISION = 7
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -378,7 +378,7 @@ def armament_goal(archive):
         '<Plan classname="EAI::CPlanUpgradeConsumer"><Group>Stronghold</Group></Plan>'
         + ET.tostring(generals, encoding='unicode'))
     goal = ET.fromstring(
-        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
         '<DecisionVariable>KingfredoArmamentNeed</DecisionVariable><RuleSet><VariableSetup>'
         f'{own}{enemy}{defend}{need}</VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config>'
         f'<PlanList>{plans}</PlanList></Goal>')
@@ -415,7 +415,7 @@ def surplus_goal(good, reserve):
 
 
 def threat_distance(raw):
-    """Count enemy territory as a threat only within THREAT_DISTANCE sectors; attack only when favourable."""
+    """Count enemy territory as a threat only within THREAT_DISTANCE sectors."""
     setup = ET.fromstring(raw)
     if setup.find("./Functor[Type='CAnalyzeSectorThreat']") is not None:
         raise ValueError('Unexpected strategy threat analysis.')
@@ -424,13 +424,13 @@ def threat_distance(raw):
     config = ET.SubElement(functor, 'Config')
     ET.SubElement(config, 'CheckIntervall').text = '50'
     ET.SubElement(config, 'MaxThreatDist').text = str(THREAT_DISTANCE)
-    # Revision 5: the inherited aggressive attack mode wore Kingfredo's army out
-    # in early attacks and left other borders open (match 39). The original
-    # non-aggressive profiles (TradeMilitaryNonAgg and others) use false.
+    # Revision 5 turned the inherited aggressive attack mode off after early
+    # attacks wore the army out (match 39); a fully passive Kingfredo was the
+    # wrong answer, so revision 7 keeps it on and instead raises the armament
+    # goal's policy, so he attacks with an army that matches his opponents'.
     aggressive = setup.find("./Functor[Type='CAnalyzeGenerals']/Config/Aggressive")
     if aggressive is None or aggressive.text != 'true':
         raise ValueError('Unexpected strategy general analysis.')
-    aggressive.text = 'false'
     ET.indent(setup, space='    ')
     return ET.tostring(setup, encoding='utf-8', xml_declaration=True)
 

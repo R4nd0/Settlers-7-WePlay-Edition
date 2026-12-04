@@ -477,7 +477,7 @@ Revision 5 changes, all XML only:
 | `OrnamentationPrefValue` | 6.0 | 1.0 |
 | Armament goal policy | high | normal |
 | Wooden walls | always valid, low policy | only while `MilitaryDefendNeed` is high (new `Goals/KingfredoFortify.xml`); repairs stay always valid |
-| `CAnalyzeGenerals` `Aggressive` | true | false, as in the original non-aggressive profiles |
+| `CAnalyzeGenerals` `Aggressive` | true | false, as in the original non-aggressive profiles (on again in revision 7) |
 
 The telemetry adds `civil` rows (churches, branch offices, novices, brothers,
 fathers and the three merchant ranks), and the analysis reports when the first
@@ -513,3 +513,14 @@ church, which waited behind them too.
 | `GeologistBPPrefValue` | 1.0 | 0.9 |
 | `ConstructorBPPrefValue` | 1.0 | 0.85 |
 | `ChurchUpgradeBPPrefValue` | 0.85 | 0.97 |
+
+## Strategy revision 7
+
+A fully passive Kingfredo (revisions 5 and 6) gives up attacks and counter
+attacks. Revision 7 keeps `Aggressive` on, as in `MilitaryTradeCleric`, and
+instead restores the high policy of the armament goal, whose rules act only
+while his military value is far below his opponents' or a sector needs
+defence. In XML `Aggressive` is only a switch; the finer attack rules (risk,
+own and enemy strength, counter attacks, withdrawal after heavy losses) are
+native code in the general analysis (`CAnalyzeGenerals`), where a later
+native extension could tie the switch to the balance of strength.
