@@ -33,9 +33,21 @@ mapping.
   `CPlanConnectBuildings`, `CPlanUseConsumer` and `CPlanSendExpedition` shows
   that every class replaces entries 0, 1, 3, 4, 10 and 12, all classes share
   entry 2, and entries 5 to 9 and 11 have base defaults that some plans replace.
-  The meaning of each entry still has to be read from the code. Most likely
-  candidates are destruction, class identity, the save visitor, evaluation and
-  execution.
+  The base defaults suggest this working layout, still to be confirmed from
+  callers:
+
+  | Entry | Base behaviour | Working interpretation |
+  | --- | --- | --- |
+  | 0 | per class | destructor |
+  | 1 | returns a constant (`0x9F888B49` for `CPlan`) | class identifier |
+  | 2 | returns 0, two arguments | type query |
+  | 3 | writes `PlayerID` through the visitor | save and load |
+  | 4 | returns 1 | serialization version |
+  | 5 | returns 1 | validity check |
+  | 6, 9, 11 | empty | event hooks |
+  | 7 | returns 0 | busy or finished check |
+  | 8 | uses the plan's time value | scheduling |
+  | 10, 12 | per class | execution and configuration |
   [The resumed-workshop correction](MULTIPLAYER-RESUME-WORKSHOP.md) already
   guards the workshop vtable, its constructor and the factory call in multiplayer.
 - **Save visitor.** Plans serialize their state through a visitor interface.
