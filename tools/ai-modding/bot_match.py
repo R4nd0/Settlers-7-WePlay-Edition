@@ -27,7 +27,7 @@ TELEMETRY_TURNS = 500
 # Strategies built with the geologist goal also get the offline half-mine policy.
 GEOLOGY_STRATEGIES = frozenset((
     'research-first', 'novice-supply', 'smaller-housing-buffer', 'fishing',
-    'economy', 'frontier-defence',
+    'economy', 'frontier-defence', 'variable-probe',
 ))
 
 
@@ -129,7 +129,7 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     return archive.replace(changes), tuple(changes)
 
 
-def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=None):
+def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=None, policies=True):
     """Write the staged archive pair and its receipt to the fresh destination."""
     receipt = json.loads((source / 'build.json').read_text(encoding='utf-8'))
     shr = (source / 'Shr.bba').read_bytes()
@@ -139,13 +139,15 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
         raise ValueError('Select an unchanged Kingfredo build directory.')
     strategy = receipt.get('strategy')
     result, changed = patched_interface(
-        interface, report, bool(receipt.get('portrait')), strategy in GEOLOGY_STRATEGIES,
-        keep_open, speed, frontier_defence=strategy == 'frontier-defence', telemetry=telemetry)
+        interface, report, bool(receipt.get('portrait')), policies and strategy in GEOLOGY_STRATEGIES,
+        keep_open, speed, frontier_defence=policies and strategy == 'frontier-defence', telemetry=telemetry)
     receipt['output_sha256']['Interface.bba'] = digest(result)
     receipt['match_scripts'] = list(changed)
     receipt['close_mode'] = 'user' if keep_open else 'automatic'
     receipt['turn_duration_ms'] = 100 // speed
     receipt['telemetry'] = telemetry
+    # Without the lab-only Lua policies the match shows what multiplayer games get.
+    receipt['lab_policies'] = policies
     destination.mkdir(parents=True)
     (destination / 'Shr.bba').write_bytes(shr)
     (destination / 'Interface.bba').write_bytes(result)

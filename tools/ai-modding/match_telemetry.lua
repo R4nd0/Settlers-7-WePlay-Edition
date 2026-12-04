@@ -14,6 +14,8 @@
 --   territory,turn,team,sectors
 --   sector,turn,sector_id,owner_id,previous_owner_id (on every owner change)
 --   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
+--   goal,turn,team,goal_type,index,name,significance,details  (AI debug interface, every 2500 turns)
+--   aisector,turn,team,sector,military_value,military_threat,military_defense,conquer_value
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -260,8 +262,67 @@ local function sampleTerritory(lines, turn)
     end
 end
 
+-- The AI's own view through the game's AI debug interface (as the aiUtil panel
+-- uses it): goal significance per goal type, the details text of each goal,
+-- and military value, threat and defence per sector.
+local nextAISample = 0
+local AI_SAMPLE_TURNS = 2500
+
+local function oneLine(value)
+    return (string.gsub(tostring(value), "[\r\n]+", " | "))
+end
+
+local function sampleAI(lines, turn)
+    local ai = G.AI
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local listed = 0
+            for goalType = 0, 3 do
+                local goals = ai.GetGoals(player, goalType)
+                if type(goals) ~= "table" then
+                    row(lines, {"goal", turn, team, goalType, 0, "GetGoals returned " .. type(goals), "", ""})
+                    goals = {}
+                end
+                for index, goal in ipairs(goals) do
+                    listed = listed + 1
+                    local name = goal[1] and goal[1].text or "?"
+                    local significance = goal[2] and goal[2].text or "?"
+                    local details = goalType == 0 and oneLine(ai.GetGoalDetails(player, index)) or ""
+                    row(lines, {"goal", turn, team, goalType, index, oneLine(name), oneLine(significance), details})
+                end
+            end
+            if listed == 0 then
+                -- The list can be empty outside the developer panel; ask for details directly.
+                for index = 1, 60 do
+                    local ok, details = _G.KingfredoProtect(ai.GetGoalDetails, player, index)
+                    if ok and details ~= nil and tostring(details) ~= "" then
+                        row(lines, {"goal", turn, team, -1, index, "", "", oneLine(details)})
+                    end
+                end
+            end
+            if sectors then
+                for _, id in ipairs(sectors) do
+                    if G.Data.GetSectorOwner(id) == player then
+                        row(lines, {"aisector", turn, team, id, ai.GetMilitaryValue(player, id) or "",
+                            ai.GetMilitaryThread(player, id) or "", ai.GetMilitaryDefense(player, id) or "",
+                            ai.GetConquerValue(player, id) or ""})
+                    end
+                end
+            end
+        end
+    end
+end
+
 return function()
     if G.Network.InNetworkMode() or not G.game.started or not G.Game.InMapMode() then return end
+    local aiTurn = G.Game.GetCurrentTurn()
+    if aiTurn >= nextAISample and teams and next(teams) ~= nil then
+        nextAISample = aiTurn + AI_SAMPLE_TURNS
+        local aiLines = {}
+        guarded(aiLines, aiTurn, "ai", function() sampleAI(aiLines, aiTurn) end)
+        if #aiLines > 0 then append(reportName, table.concat(aiLines, "\n") .. "\n") end
+    end
     local turn = G.Game.GetCurrentTurn()
     if turn < nextSample then return end
     nextSample = turn + sampleTurns

@@ -64,7 +64,7 @@ def close_hung_window(owned, window):
 
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
-        telemetry=True):
+        telemetry=True, policies=True):
     source = game.lab_path(source)
     case = game.lab_path(case)
     adapter_directory = game.lab_path(adapter_directory)
@@ -84,7 +84,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     report = 'scores'
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
-                      telemetry=telemetry_name)
+                      telemetry=telemetry_name, policies=policies)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
     backup = case / 'archive-before'
@@ -309,11 +309,13 @@ def main():
                         help='Keep the result screen open; the player closes the game')
     parser.add_argument('--speed', type=int, choices=SPEEDS, default=5)
     parser.add_argument('--no-telemetry', action='store_true', help='Record only the score rows')
+    parser.add_argument('--no-lab-policies', action='store_true',
+                        help='Leave out the lab-only Lua policies (mines, frontier defence), as in multiplayer')
     parser.add_argument('--native-renderer', action='store_true', help='Use Windows Direct3D 9 instead of DXVK')
     args = parser.parse_args()
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
-        telemetry=not args.no_telemetry)
+        telemetry=not args.no_telemetry, policies=not args.no_lab_policies)
 
 
 if __name__ == '__main__':

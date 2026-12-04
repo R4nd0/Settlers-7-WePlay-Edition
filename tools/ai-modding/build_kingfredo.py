@@ -38,6 +38,7 @@ CLERIC_PREFERENCES = 'Config/AI/Cleric/Preferences.xml'
 STRATEGIES = (
     'balanced', 'competitive', 'sausage', 'research-first', 'novice-supply',
     'smaller-housing-buffer', 'fishing', 'economy', 'frontier-defence',
+    'variable-probe',  # lab only: research-first plus goals that read unused AI variables
 )
 DEFAULT_STRATEGY = 'research-first'
 PREFERENCES = {
@@ -82,10 +83,11 @@ FOOD_BOOST_PRIORITIES = {
     'ToolmakersShop': '12.0',
 }
 RESEARCH_PREFERENCES = {
-    'SciencePref': ('1.0f', '2.75f'),
+    # The goal preferences act relative to each other. Revision 3 shifts weight from
+    # science to warfare so his army keeps pace with the stock opponents'.
+    'SciencePref': ('1.0f', '1.75f'),
     'TradePref': ('1.0f', '1.55f'),
-    # Slightly above the stock opponents' 1.25 so his army keeps pace with theirs.
-    'WarfarePref': ('0.75f', '1.3f'),
+    'WarfarePref': ('0.75f', '1.6f'),
     'NovicePrefValue': ('3.0f', '8.0f'),
     'BrotherPrefValue': ('2.0f', '5.0f'),
     'FatherPrefValue': ('1.0f', '2.5f'),
@@ -99,9 +101,12 @@ RESEARCH_PREFERENCES = {
 # Stock targets for coins and gold make the AI use trade offers that turn
 # goods into coins or gold (CPlanUseConsumer); it has no plan to sell otherwise.
 TRADE_RESERVES = {
-    'CoinPrefStock': ('0.00f', '12.00f'),
+    'CoinPrefStock': ('0.00f', '20.00f'),
     'GoldPrefStock': ('0.00f', '12.00f'),
+    # Units need a weapon and coins; idle stock should become soldiers.
+    'WeaponPrefStock': ('0.00f', '8.00f'),
 }
+STRATEGY_REVISION = 3
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -421,7 +426,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     fishing = variant == 'fishing' or economy
     smaller_buffer = variant == 'smaller-housing-buffer' or fishing
     novice_supply = variant == 'novice-supply' or smaller_buffer
-    research_first = variant == 'research-first' or novice_supply
+    research_first = variant in ('research-first', 'variable-probe') or novice_supply
     food_economy = variant == 'sausage' or research_first
     weights = PREFERENCES | COMPETITIVE_PREFERENCES if advanced else PREFERENCES
     if research_first:
@@ -476,7 +481,53 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         # The offline match installs the distance-aware camp policy in place of these goals.
         del source['Goals/BuildFortifications.xml']
         del source['Goals/GarrisonClerics.xml']
+    if variant == 'variable-probe':
+        for name in PROBE_VARIABLES:
+            source[f'Goals/KingfredoProbe{name}.xml'] = probe_goal(name)
     return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
+
+
+# Variables named in the executable that no original goal reads, plus two known
+# controls. Each probe goal maps the value onto a significance band and never acts.
+PROBE_VARIABLES = (
+    'MilitaryLvlDiff', 'VPRatio', 'EnemyMilitaryValue', 'MilitaryValue', 'MilitaryDefendNeed',
+    'TradePostNeed', 'SiegeWeaponNeed', 'EnemyAttacking',
+)
+PROBE_BANDS = (  # input set: (type, min, peak, max) -> output peak
+    ('Negative', 2, -100000, -1, 0, 0.05),
+    ('Zero', 1, -0.5, 0, 0.5, 0.2),
+    ('One', 1, 0, 1, 2, 0.35),
+    ('Few', 1, 1, 5, 10, 0.5),
+    ('Many', 1, 5, 20, 50, 0.65),
+    ('Large', 1, 20, 100, 500, 0.8),
+    ('Huge', 3, 100, 1000, 100000, 0.95),
+)
+
+
+def probe_goal(variable):
+    output = f'KingfredoProbe{variable}'
+
+    def flv(name, sets):
+        xml = f'<FLV><Name>{name}</Name><SetList>'
+        for set_name, kind, low, peak, high in sets:
+            xml += (f'<Set><Type>{kind}</Type><Name>{set_name}</Name><MinBound>{low}</MinBound>'
+                    f'<Peak>{peak}</Peak><MaxBound>{high}</MaxBound></Set>')
+        return xml + '</SetList></FLV>'
+
+    inputs = [(name, kind, low, peak, high) for name, kind, low, peak, high, _ in PROBE_BANDS]
+    outputs = [(name, 1, round(level - 0.07, 2), level, round(level + 0.07, 2))
+               for name, _, _, _, _, level in PROBE_BANDS]
+    rules = ''.join(
+        f'<Rule><Antecedent><Term class="CFuzzySetProxy"><Name>{variable}\\\\{name}</Name></Term></Antecedent>'
+        f'<Consequence><Term class="CFuzzySetProxy"><Name>{output}\\\\{name}</Name></Term></Consequence></Rule>'
+        for name, *_ in PROBE_BANDS)
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Low</Policy><MinValidity>1.5</MinValidity>'
+        f'<DecisionVariable>{output}</DecisionVariable><RuleSet><VariableSetup>'
+        f'{flv(variable, inputs)}{flv(output, outputs)}</VariableSetup><RuleSetup>{rules}</RuleSetup>'
+        '</RuleSet></Config><PlanList><Plan classname="EAI::CPlanUseReward"></Plan></PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
 def build_interface(raw):
@@ -596,6 +647,7 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
         receipt = {
             'profile': 'Kingfredo',
             'strategy': variant,
+            'strategy_revision': STRATEGY_REVISION,
             'default_difficulty': 'hard',
             'original_shr_files_verified': originals_checked,
             'added_strategy_files': sorted(strategy_files),

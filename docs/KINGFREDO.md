@@ -387,3 +387,39 @@ coal, 59 gold, 35 fancy food and 35 meat in stock while his army stayed at most
 science 0.2 and trade 0.5, while Kingfredo has 1.3 against 2.75 and 1.55. The
 next comparison should therefore raise warfare relative to science and trade,
 and turn idle stock into units or trade.
+
+## Strategy revision 3
+
+Revision 3 shifts weight from science to warfare: `SciencePref` 1.75 (was
+2.75) and `WarfarePref` 1.6 (was 1.3), with `TradePref` unchanged at 1.55.
+Stock targets of 8 weapons and 20 coins turn idle stock into soldiers. The build
+receipt records `strategy_revision`. All changes are XML only, so they apply in
+multiplayer games as well.
+
+`run_bot_match.py --no-lab-policies` leaves out the lab-only Lua policies
+(half-mine quota and frontier defence), so a lab match shows what a multiplayer
+game gets. Earlier matches ran with the mine policy.
+
+Three matches at 20× without lab policies (23 to 25), compared with revision 2
+(20, 21) and the November build (22):
+
+| Build | Matches | Kingfredo's points | Peak weighted army | Peak sectors |
+| --- | --- | --- | --- | --- |
+| November | 22 | 0 | 39 | 5 |
+| Revision 2 | 20, 21 | 0, 0 | 16, 22 | 1, 5 |
+| Revision 3 | 23, 24, 25 | 0, 3, 1 | 41, 110, 50 | 6, 19, 5 |
+
+In match 24 Kingfredo took 19 sectors and lost one; Zoe won on victory points.
+Ludowig won match 25. Kingfredo still completed at most two research projects,
+while Zoe completed between 10 and 16. Each build has only one to three
+matches, so these are early indications rather than measured averages.
+
+The telemetry now also reads the AI's own view through the game's `AI` debug
+interface: military value, threat, defence and conquest value for each of the
+player's sectors (`aisector` rows). `AI.GetGoals` returned no goals in lab
+matches. The lab variant `variable-probe` adds non-acting probe goals for
+variables that the executable names but no original goal reads
+(`EnemyMilitaryValue`, `MilitaryValue`, `MilitaryDefendNeed`,
+`TradePostNeed`, `SiegeWeaponNeed`, `EnemyAttacking`), with `MilitaryLvlDiff`
+and `VPRatio` as controls. [Native AI extensions](KINGFREDO-NATIVE-AI.md) records
+the factory and plan interface for new native analyzers and plans.
