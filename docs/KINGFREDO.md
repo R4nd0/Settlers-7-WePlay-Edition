@@ -570,6 +570,15 @@ despite the high need. Revision 9 sets `GoldPrefStock` to 6 and replaces the
 branch office placement with Princess Zoe's (`CheckSpace` true, forester map),
 which places hers at turn 500.
 
+## Strategy revision 10
+
+Iron smelters get better food while iron is short. `Goals/KingfredoIronBoost.xml`
+copies the configuration of the shared iron goal (a standard goal for the good
+`Iron`, valid while the iron stock is below its need) and has a single food
+boost plan for the group `IronSmelt` (weight 30, checked every 150 turns). The
+always-valid food boost goal keeps its own priorities. Whether two food boost
+plans combine as intended still has to show in the lab.
+
 ### Stale entity crash
 
 Matches 44, 45 and 48 ended with an access violation. The lab adapter's fault

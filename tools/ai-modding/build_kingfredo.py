@@ -37,6 +37,7 @@ SHARED_ANIMAL_GOAL = 'Config/AI/Shared/Goals/GoodAnimal.xml'
 SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
 SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
 SHARED_COIN_GOAL = 'Config/AI/Shared/Goals/GoodCoin.xml'
+SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
 SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
 CLERIC_PREFERENCES = 'Config/AI/Cleric/Preferences.xml'
 STRATEGIES = (
@@ -127,7 +128,7 @@ TRADE_RESERVES = {
     'BeerPrefStock': ('0.00f', '6.00f'),
     'GarmentPrefStock': ('0.00f', '4.00f'),
 }
-STRATEGY_REVISION = 9
+STRATEGY_REVISION = 10
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -447,6 +448,32 @@ def branch_office_first(raw, donor):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+def iron_boost_goal(archive, weight='30.0'):
+    """Feed the iron smelters better food while iron is short.
+
+    The goal copies the shared iron goal's configuration (a standard goal for
+    the good Iron, valid while the AI's iron stock is below its need) and
+    replaces its plans with a food boost for the smelters only, so they get
+    food exactly while iron is scarce. The always-valid food boost goal keeps
+    its own priorities.
+    """
+    shared = ET.fromstring(archive.read(SHARED_IRON_GOAL))
+    config = shared.find('Config')
+    if (config is None or config.findtext('Good') != 'Iron'
+            or shared.find("./PlanList/Plan/PlacementHelper[Group='IronSmelt']") is None):
+        raise ValueError('Unexpected shared iron goal.')
+    goal = ET.Element('Goal')
+    goal.append(config)
+    plans = ET.SubElement(goal, 'PlanList')
+    plan = ET.SubElement(plans, 'Plan', classname='EAI::CPlanFoodBoost')
+    ET.SubElement(plan, 'CheckIntervall').text = '150'
+    entry = ET.SubElement(ET.SubElement(plan, 'FoodBoostData'), 'Entry')
+    ET.SubElement(entry, 'GroupID').text = 'IronSmelt'
+    ET.SubElement(entry, 'Value').text = weight
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 def mint_goal(archive):
     """Turn gold into coins: two mints that run constantly."""
     goal = ET.fromstring(archive.read(SHARED_COIN_GOAL))
@@ -669,6 +696,8 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             source['Goals/BranchOfficeLvl0.xml'], archive.read('Config/AI/TradeCleric/Goals/BranchOfficeLvl0.xml'))
         # Named like the shared goal so the strategy-level copy takes its place.
         source['Goals/GoodCoin.xml'] = mint_goal(archive)
+        # Revision 10: iron smelters get food while iron is short.
+        source['Goals/KingfredoIronBoost.xml'] = iron_boost_goal(archive)
         for name, old in RESEARCH_GOALS.items():
             source[name] = replace_xml(source[name], b'<Policy>' + old + b'</Policy>', b'<Policy>High</Policy>')
     source['Preferences.xml'] = preferences
