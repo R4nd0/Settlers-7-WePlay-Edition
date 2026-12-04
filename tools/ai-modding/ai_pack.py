@@ -28,17 +28,27 @@ import weplay_ais  # noqa: E402
 
 FORMAT = 'weplay-ai-pack-v1'
 STRATEGY = 'conqueror'
+# Installed packages carry the portraits next to this module; the repository keeps them in assets/modding.
+PACKAGED_PORTRAITS = HERE / 'portraits'
+PORTRAITS = ('kingfredo', *(profile.slug for profile in weplay_ais.PROFILES))
+
+
+def portrait(slug):
+    packaged = PACKAGED_PORTRAITS / f'{slug}_portrait.png'
+    if packaged.is_file():
+        return packaged.read_bytes()
+    return (HERE.parents[1] / 'assets/modding' / f'{slug}_portrait.png').read_bytes()
 
 
 def contents(shr):
     """{archive member: bytes} that the pack adds to Shr.bba, for one game copy."""
     archive = Archive(shr)
     files = build_kingfredo.strategy(archive, STRATEGY)
-    files[build_kingfredo.PORTRAIT_ENTRY] = build_kingfredo.PORTRAIT_SOURCE.read_bytes()
+    files[build_kingfredo.PORTRAIT_ENTRY] = portrait('kingfredo')
     for profile in weplay_ais.PROFILES:
         strategy, _, _ = weplay_ais.strategy_files(archive, profile)
         files.update(strategy)
-        files[profile.portrait_entry] = profile.portrait_source.read_bytes()
+        files[profile.portrait_entry] = portrait(profile.slug)
     return dict(sorted(files.items()))
 
 
@@ -74,3 +84,47 @@ def build(shr, interface):
     shr_out = Archive(shr).add(contents(shr))
     interface_out = build_kingfredo.build_interface(interface, weplay_ais.PROFILES)
     return shr_out, interface_out
+
+
+PINS_FILE = HERE / 'ai-pack-pins.json'
+
+
+def pins():
+    """Release pins: input and output archive digests per edition and the pack digest."""
+    value = json.loads(PINS_FILE.read_text(encoding='utf-8'))
+    if value.get('format') != 'weplay-ai-pack-pins-v1' or set(value.get('editions', {})) != {'gold', 'history'}:
+        raise ValueError('ai_pack_pins_invalid')
+    return value
+
+
+def apply(root, edition):
+    """Add the pack to a prepared copy below root; inputs and outputs must match the release pins.
+
+    Returns {relative archive path: new digest} for the caller's file records.
+    The archives are written only after both results matched their pins.
+    """
+    value = pins()
+    pinned = value['editions'][edition]
+    folder = Path(root) / pinned['folder']
+    names = {path.name.lower(): path for path in folder.iterdir()}
+    interface, shr = names['interface.bba'], names['shr.bba']
+    interface_raw, shr_raw = interface.read_bytes(), shr.read_bytes()
+    sha = lambda data: hashlib.sha256(data).hexdigest()
+    interface_old, shr_old = sha(interface_raw), sha(shr_raw)
+    if interface_old not in pinned['interface'] or shr_old not in pinned['shr']:
+        raise ValueError('ai_pack_source_changed')
+    if digest(shr_raw) != value['pack']:
+        raise ValueError('ai_pack_changed')
+    shr_new, interface_new = build(shr_raw, interface_raw)
+    if sha(interface_new) != pinned['interface'][interface_old] or sha(shr_new) != pinned['shr'][shr_old]:
+        raise ValueError('ai_pack_output_changed')
+    shr.write_bytes(shr_new)
+    interface.write_bytes(interface_new)
+    base = pinned['folder']
+    return {f'{base}/{interface.name}': sha(interface_new), f'{base}/{shr.name}': sha(shr_new)}
+
+
+def installed_digests(edition):
+    """{'interface': new digest, 'shr': new digest} after the pack, for installed-copy checks."""
+    pinned = pins()['editions'][edition]
+    return {'interface': next(iter(pinned['interface'].values())), 'shr': next(iter(pinned['shr'].values()))}

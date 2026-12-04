@@ -38,5 +38,40 @@ class AiPackTests(unittest.TestCase):
             ai_pack.build(first[0], interface)
 
 
+@unittest.skipUnless(os.environ.get("S7_RELEASE_COPY"), "S7_RELEASE_COPY is not set")
+class InstallerStepTests(unittest.TestCase):
+    """S7_RELEASE_COPY: a game copy prepared by the current release (read only), Gold or History."""
+
+    def test_installer_applies_the_pinned_pack_and_refuses_other_inputs(self):
+        import hashlib
+        import shutil
+        import tempfile
+        import ai_pack
+        root = Path(os.environ["S7_RELEASE_COPY"])
+        edition = "gold" if (root / "Data/Base/BBA").is_dir() else "history"
+        folder = ai_pack.pins()["editions"][edition]["folder"]
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / folder
+            target.mkdir(parents=True)
+            for path in (root / folder).iterdir():
+                if path.name.lower() in ("shr.bba", "interface.bba"):
+                    shutil.copyfile(path, target / path.name)
+            if edition == "history":
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "installer"))
+                import install
+                recorded = {}
+                written = install.apply_weplay_ais(Path(__file__).resolve().parents[1] / "tools", Path(temporary),
+                                                   lambda path, digest: recorded.setdefault(path.name, digest))
+            else:
+                written = ai_pack.apply(Path(temporary), edition)
+            expected = ai_pack.installed_digests(edition)
+            files = {path.name.lower(): path for path in target.iterdir()}
+            self.assertEqual(hashlib.sha256(files["interface.bba"].read_bytes()).hexdigest(), expected["interface"])
+            self.assertEqual(hashlib.sha256(files["shr.bba"].read_bytes()).hexdigest(), expected["shr"])
+            self.assertEqual(sorted(written.values()), sorted(expected.values()))
+            with self.assertRaises(ValueError):  # already installed: the inputs no longer match the pins
+                ai_pack.apply(Path(temporary), edition)
+
+
 if __name__ == "__main__":
     unittest.main()

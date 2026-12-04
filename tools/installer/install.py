@@ -50,6 +50,12 @@ DIRECTORY_PACKAGE_TOOLS = ('installer/game_directory.py','installer/join_crypto.
 UPDATE_PACKAGE_TOOLS = ('installer/update_client.py','installer/update_handoff.ps1','installer/update-key.json')
 ACHIEVEMENT_PACKAGE_TOOLS = ('installer/achievement_notifications.py','offline-ui/achievement-notifications.json')
 CARTOGRAPHER_PACKAGE_TOOLS = ('installer/cartographer_context.py','offline-ui/cartographer-context.json')
+# WePlay AI pack (docs/WEPLAY-AIS-RELEASE.md): builder sources, the five AI modules and portraits.
+WEPLAY_AI_PACKAGE_TOOLS = tuple('ai-modding/' + name for name in (
+    'ai_pack.py', 'build_kingfredo.py', 'weplay_ais.py', 'ais/__init__.py', 'ais/queen_marry_x.py',
+    'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py', 'ai-pack-pins.json',
+    *(f'portraits/{slug}_portrait.png' for slug in
+      ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute')))) + ('lan/bba.py',)
 MULTIPLAYER_RESUME_TOOLS = tuple('multiplayer-resume/' + name for name in
     ('interface_patch.py', 'runtime.lua', 'session_list.lua', 'host_lobby.lua'))
 BOARD_RECOVERY_SOURCE = '6308bcedbe4f3399b6ab192a2a131cec9f276e00659f81e394a8c6b12e16822e'
@@ -231,7 +237,7 @@ def package_manifest(root):
         raise ValueError('Unbekannte Internet-Transportversion.')
     if type(manifest.get('discord_directory',False)) is not bool:
         raise ValueError('Unbekannte Discord-Verzeichnisversion.')
-    for capability in ('update_patcher','achievement_notifications_disabled','cartographer_context','windows_helpers','multiplayer_castles','standalone_export','multiplayer_resume','game_directory','public_game_directory','neo_logistics','linux_native','midsummer_profile','platform_independent','main_package','gold_standalone','crossplay_mixed','alternate_renderers','compat_smaa_probe','native_graphics'):
+    for capability in ('update_patcher','achievement_notifications_disabled','cartographer_context','windows_helpers','multiplayer_castles','standalone_export','multiplayer_resume','game_directory','public_game_directory','neo_logistics','linux_native','midsummer_profile','platform_independent','main_package','gold_standalone','crossplay_mixed','alternate_renderers','compat_smaa_probe','native_graphics','weplay_ais'):
         if type(manifest.get(capability,False)) is not bool:raise ValueError('Unbekannte Paketfunktion.')
     actual = content.inventory(root, ('Payload', 'Runtime', 'Tools'))
     expected = manifest['files']
@@ -338,6 +344,8 @@ def package_manifest(root):
     if manifest.get('achievement_notifications_disabled',False) and (not manifest.get('lan_public_creation',False) or
             any(('tools/'+name).lower() not in expected for name in ACHIEVEMENT_PACKAGE_TOOLS)):
         raise ValueError('Die Errungenschaftsanpassung im Paket ist unvollstaendig.')
+    if manifest.get('weplay_ais',False) and any(('tools/'+name).lower() not in expected for name in WEPLAY_AI_PACKAGE_TOOLS):
+        raise ValueError('Das KI-Paket im Paket ist unvollstaendig.')
     if manifest.get('cartographer_context',False) and (not manifest.get('achievement_notifications_disabled',False) or
             any(('tools/'+name).lower() not in expected for name in CARTOGRAPHER_PACKAGE_TOOLS)):
         raise ValueError('Die Kartograph-Anpassung im Paket ist unvollstaendig.')
@@ -537,6 +545,27 @@ def _copy_sources(files,base,destination,emit,progress,overrides=None,expected=N
     except BaseException:
         if progress:_rollback_copies(owned)
         raise
+
+
+def apply_weplay_ais(tools, destination, tracker=None):
+    """Add the WePlay AI pack to a prepared History copy (pinned input and output archives).
+
+    Runs after every other Interface.bba patch, so the package's
+    patched_archive_sha256 is the archive with the pack
+    (tools/ai-modding/ai-pack-pins.json, docs/WEPLAY-AIS-RELEASE.md).
+    """
+    spec = importlib.util.spec_from_file_location('s7_installer_ai_pack', tools / 'ai-modding/ai_pack.py')
+    pack = importlib.util.module_from_spec(spec)
+    previous = sys.path[:]
+    try:
+        spec.loader.exec_module(pack)
+        written = pack.apply(destination, 'history')
+    finally:
+        sys.path[:] = previous
+    if tracker:
+        for name, digest in written.items():
+            tracker(content.plain(destination / name), digest)
+    return written
 
 
 def prepare(package, source, destination, emit=print, *, progress=None, publish_starters=True, managed=False,
@@ -740,6 +769,8 @@ def prepare(package, source, destination, emit=print, *, progress=None, publish_
             raise ValueError('crossplay_content_changed')
         target.write_bytes(repaired)
         record_archive()
+    if manifest.get('weplay_ais',False):
+        apply_weplay_ais(tools, destination, tracker)
     if content.digest(destination / 'Base/BBA/Interface.bba') != manifest['patched_archive_sha256']:
         raise ValueError('Der vorbereitete Menuepatch stimmt nicht mit dem Paket ueberein.')
     def copy_payload(source,target):
