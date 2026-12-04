@@ -17,10 +17,40 @@ def files(folder):
     return {name: game.recovery.plain(folder / name) for name in NAMES}
 
 
-def require_closed():
-    if any(p.exe.casefold() in ('settlers7r.exe', 'settlers7.exe')
-           for p in game.isolated_process.Windows().processes()):
-        raise RuntimeError('Close all S7 clients before switching AI archives.')
+def _image_path(pid):
+    """Full executable path of a process, or None when it cannot be queried."""
+    import ctypes as C
+    from ctypes import wintypes as W
+    kernel = C.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.restype = W.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        size = W.DWORD(32768)
+        buffer = C.create_unicode_buffer(size.value)
+        if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, C.byref(size)):
+            return None
+        return Path(buffer.value)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def require_closed(copy=None):
+    """Refuse while an S7 client runs; with copy, only clients started from that game copy count.
+
+    Parallel lab matches each use their own game copy, so a match may restore its
+    copy while another copy's client still runs. A client whose path cannot be
+    read counts as running from the copy.
+    """
+    for process in game.isolated_process.Windows().processes():
+        if process.exe.casefold() not in ('settlers7r.exe', 'settlers7.exe'):
+            continue
+        if copy is None:
+            raise RuntimeError('Close all S7 clients before switching AI archives.')
+        path = _image_path(process.pid)
+        if path is None or game.recovery.plain(path).is_relative_to(game.recovery.plain(copy)):
+            raise RuntimeError('Close the S7 client of this game copy before switching AI archives.')
 
 
 def read_checked(paths, digests):
@@ -30,8 +60,8 @@ def read_checked(paths, digests):
     return content
 
 
-def restore(targets, backups, receipt, staging):
-    require_closed()
+def restore(targets, backups, receipt, staging, copy=None):
+    require_closed(copy)
     original = read_checked(backups, receipt['input_sha256'])
     for name, target in targets.items():
         if game.digest(target) not in (receipt['input_sha256'][name], receipt['output_sha256'][name]):

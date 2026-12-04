@@ -29,9 +29,34 @@ texts reuse original AI descriptions until the AIs get their own.
 
 ## Lab tournament
 
-`run_bot_match.py --roster "A,B,C,D"` sets the four AIs of a lab match by
-display name, in seat order. The tournament rotates the five WePlay AIs
-(Kingfredo and the four above): four play, one sits out, and the seats
-rotate. Before each match the archive is rebuilt from the current strategy
-modules, so every match uses the latest revision of each AI. The match
-telemetry and `analyze_match.py` report every AI by name.
+[run_tournament.py](../tools/ai-modding/run_tournament.py) runs the tournament
+on one or more Gold test copies under `work/`, one match per copy at a time,
+so two copies run two matches side by side. Each copy needs the lab container
+grant (`lab_container.py grant`). Before every match the archive pair is
+rebuilt from the current strategy modules, so every match uses the latest
+revision of each AI; the build receipt is kept in the case directory.
+
+- **Seats:** the five WePlay AIs (Kingfredo and the four above) play four at
+  a time; one sits out in turn and the seats rotate.
+- **Maps:** the map changes with every match. The default rotation uses four
+  skirmish maps with four player slots: Grassland Mesa, Glacier Vale, Twin
+  Peaks and Tower Island (`--maps` selects others).
+- **End of a match:** the runner ends the game shortly after the observer
+  reports a winner, when no victory point changed for `--stalemate-turns`
+  turns (default 60,000), or after `--max-minutes` (default 28). The copy is
+  restored in every case; a copy that could not be restored takes no further
+  match.
+- **Results:** one line per match in `work/kingfredo-matches/tournament.private.jsonl`
+  (map, seats, revisions, outcome) and, with `--results-dir`, the full
+  analysis per match.
+
+`run_bot_match.py` takes `--roster "A,B,C,D"` (display names in seat order),
+`--map`, `--max-minutes` and `--stalemate-turns` for single matches. A match
+only checks for running clients of its own game copy, so parallel copies do
+not block each other's restore. Create `work/stop-tournament` to stop after
+the running matches.
+
+Each game instance needs about 1.5 GB of memory. The lab channel reads the
+game's memory in small chunks and skips a scan when memory runs short
+(match 52 failed with a `MemoryError` while the machine's commit charge was
+nearly exhausted).

@@ -18,52 +18,66 @@ from build_kingfredo import (
 )
 
 BASE = 'MilitaryCleric'
-REVISION = 2
+REVISION = 3
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
+
+# Weight of non-military technologies. Revision 2 used 0.0f and the research
+# plan still picked them; it evidently accepts a best score of 0. A negative
+# weight may drop them below that threshold. Owner: military research only.
+NO_RESEARCH = '-1.0f'
 
 # Values already in MilitaryCleric/Preferences.xml: (original, new).
 PREFERENCES = {
     # Relative branch weights: warfare first, science only as much as the
     # military technologies need, trade nearly off (no branch office anyway).
     'WarfarePref': ('0.5f', '1.75f'),
-    'SciencePref': ('1.5f', '0.9f'),
+    # Revision 3: 0.9 -> 1.2; research only started at turn 39,654 in match 51.
+    'SciencePref': ('1.5f', '1.2f'),
     'TradePref': ('0.5f', '0.1f'),
     # Clerics for the military technologies: 19 novices, 5 brothers and one
     # father in total (Charge Attack needs the father).
     'NovicePrefValue': ('2.0f', '4.0f'),
     'BrotherPrefValue': ('1.0f', '2.5f'),
-    'BeerPrefStock': ('5.00f', '6.00f'),
-    # Blueprints: Consumers (stronghold, church) stays alone at the top, the
-    # stronghold upgrades (cavaliers, cannons) come right after it.
-    'StrongholdUpgradeBPPrefValue': ('0.875f', '0.97f'),
-    'ChurchUpgradeBPPrefValue': ('0.9f', '0.93f'),
-    'StorehouseUpgradeBPPrefValue': ('0.95f', '0.9f'),
+    # Revision 3: the father is needed for Charge Attack (came at turn 66,247).
+    'FatherPrefValue': ('1.0f', '2.0f'),
+    # Revision 3: beer stood at 0 from turn 10,000 to 30,000 in match 51.
+    'BeerPrefStock': ('5.00f', '8.00f'),
+    # Blueprints: Consumers (stronghold, church) alone at the top. Revision 2 had
+    # stronghold upgrade 0.97 and street/geologist 0.95 close behind it; the
+    # church came at turn 9,027 (Kingfredo 1,506 with Consumers alone on top).
+    'StrongholdUpgradeBPPrefValue': ('0.875f', '0.88f'),
+    'ChurchUpgradeBPPrefValue': ('0.9f', '0.9f'),
+    'StreetUpgradeBPPrefValue': ('0.95f', '0.85f'),
+    'GeologistBPPrefValue': ('0.95f', '0.85f'),
+    'StorehouseUpgradeBPPrefValue': ('0.95f', '0.8f'),
     'BranchOfficeUpgradeBPPrefValue': ('0.1f', '0.0f'),
     'FortificationUpgradeBPPrefValue': ('0.8f', '0.4f'),
     # Technologies: military only. Spyglass has no game effect (information
     # only); Dictionary, Victory Point and the economy technologies are not
-    # military and get no weight.
+    # military. Weight 0 did not stop them in match 51 (Victory Point,
+    # Dictionary, Pisciculture, Scarecrow, Architecture once the military ones
+    # were gone); revision 3 tries a negative weight (see NO_RESEARCH).
     'DrillPrefValue': ('0.9f', '1.0f'),
     'Forced MarchPrefValue': ('0.9f', '0.9f'),
     'Charge AttackPrefValue': ('0.9f', '1.0f'),
     'BallisticsPrefValue': ('0.9f', '1.0f'),
     'ReinforcementPrefValue': ('0.25f', '0.8f'),
-    'SpyglassPrefValue': ('0.1f', '0.0f'),
-    'ScarecrowPrefValue': ('0.5f', '0.0f'),
-    'ForestryPrefValue': ('0.3f', '0.0f'),
-    'Animal HusbandryPrefValue': ('0.25f', '0.0f'),
-    'PisciculturePrefValue': ('0.25f', '0.0f'),
-    'ReinheitsgebotPrefValue': ('0.5f', '0.0f'),
-    'HygienePrefValue': ('0.5f', '0.0f'),
-    'ArchitecturePrefValue': ('0.5f', '0.0f'),
-    'GeologyPrefValue': ('0.5f', '0.0f'),
-    'EngineeringPrefValue': ('0.5f', '0.0f'),
-    'PieceworkPrefValue': ('0.9f', '0.0f'),
-    'OrnamentationPrefValue': ('0.5f', '0.0f'),
-    'DictionaryPrefValue': ('0.9f', '0.0f'),
-    'Victory PointPrefValue': ('2.0f', '0.0f'),
+    'SpyglassPrefValue': ('0.1f', NO_RESEARCH),
+    'ScarecrowPrefValue': ('0.5f', NO_RESEARCH),
+    'ForestryPrefValue': ('0.3f', NO_RESEARCH),
+    'Animal HusbandryPrefValue': ('0.25f', NO_RESEARCH),
+    'PisciculturePrefValue': ('0.25f', NO_RESEARCH),
+    'ReinheitsgebotPrefValue': ('0.5f', NO_RESEARCH),
+    'HygienePrefValue': ('0.5f', NO_RESEARCH),
+    'ArchitecturePrefValue': ('0.5f', NO_RESEARCH),
+    'GeologyPrefValue': ('0.5f', NO_RESEARCH),
+    'EngineeringPrefValue': ('0.5f', NO_RESEARCH),
+    'PieceworkPrefValue': ('0.9f', NO_RESEARCH),
+    'OrnamentationPrefValue': ('0.5f', NO_RESEARCH),
+    'DictionaryPrefValue': ('0.9f', NO_RESEARCH),
+    'Victory PointPrefValue': ('2.0f', NO_RESEARCH),
 }
 
 # Values not in MilitaryCleric/Preferences.xml, checked against Shared: (shared, new).
@@ -82,6 +96,12 @@ ADDED_PREFERENCES = {
     'FancyFoodPrefStock': ('0.00f', '10.00f'),  # food boost, cannons, the father
     'PlankPrefStock': ('10.00f', '14.00f'),
     'StonePrefStock': ('10.00f', '14.00f'),
+    # Revision 3: brothers need a book, the father 3 books and a jewel. Match 51
+    # had 0 to 3 books, no paper until turn 70,000, and 5 novices idle from
+    # turn 20,000 to 40,000 waiting for brothers.
+    'BookPrefStock': ('0.00f', '6.00f'),
+    'PaperPrefStock': ('0.00f', '4.00f'),
+    'JeweleryPrefStock': ('0.00f', '2.00f'),
     'FancyFoodPrefValue': ('2.0f', '3.0f'),
     'CoalPrefValue': ('0.5f', '1.0f'),
     'IronPrefValue': ('1.75f', '2.5f'),
@@ -259,7 +279,10 @@ def strategy(archive, files):
     files['Goals/ResearchTech.xml'] = high_policy(files['Goals/ResearchTech.xml'])
 
     # War economy: two mints, two blacksmiths, two smelters, busy mines.
-    files['Goals/GoodCoin.xml'] = mint_goal(archive)
+    # Revision 3: three mints. In match 51 coins stayed at 0 to 4 until turn
+    # 60,000 while gold piled up to 61 and coal to 99; the army stood at 9 to 29.
+    files['Goals/GoodCoin.xml'] = mint_goal(archive).replace(
+        b'<MultiBuild>2</MultiBuild>', b'<MultiBuild>3</MultiBuild>')
     files['Goals/GoodWeapon.xml'] = more_workshops(archive, 'GoodWeapon', 'BlacksmithsShop', '2')
     files['Goals/GoodIron.xml'] = more_workshops(archive, 'GoodIron', 'IronSmelt', '2')
     files['Goals/FabGeologistOn.xml'] = own_names(geologist_goal(archive))

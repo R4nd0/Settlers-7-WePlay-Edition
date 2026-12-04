@@ -17,7 +17,7 @@ from build_kingfredo import (
 )
 
 BASE = 'ClericTrade'
-REVISION = 2
+REVISION = 3
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 
@@ -37,7 +37,9 @@ PREFERENCES = {
     'GeologistBPPrefValue': ('0.95f', '0.85f'),
     'StorehouseUpgradeBPPrefValue': ('0.85f', '0.8f'),
     'ResidenceUpgradeBPPrefValue': ('0.4f', '0.75f'),
-    'FortificationUpgradeBPPrefValue': ('0.4f', '0.2f'),
+    # Revision 3: 0.2 -> 0.5. She ended match 51 with no fortification and was
+    # conquered; walls and towers are built only under threat (QueenFortify).
+    'FortificationUpgradeBPPrefValue': ('0.4f', '0.5f'),
     'StrongholdUpgradeBPPrefValue': ('0.1f', '0.3f'),
     # Technologies: flat weights (Princess Zoe researches ten or more with about 0.9;
     # a single heavy weight pinned Kingfredo on one technology). Every technology
@@ -65,12 +67,23 @@ PREFERENCES = {
 # Stock targets that are only in the shared preferences (default 0): (shared default, new).
 RESERVES = {
     'PlainFoodPrefStock': ('0.00f', '10.00f'),  # novices and brothers: 2 plain food each
-    'BookPrefStock': ('0.00f', '4.00f'),        # brother 1 book, father 3
+    # Revision 3: books 4 -> 6 and a paper target. Match 51 produced 0 books and no
+    # paper; brothers (1 book) never came, so only Piecework was researched.
+    'BookPrefStock': ('0.00f', '6.00f'),        # brother 1 book, father 3
+    'PaperPrefStock': ('0.00f', '4.00f'),
     'GarmentPrefStock': ('0.00f', '6.00f'),     # every merchant rank needs a garment
     'JeweleryPrefStock': ('0.00f', '3.00f'),    # fathers and merchant princes
     'FancyFoodPrefStock': ('0.00f', '6.00f'),   # fathers: 2 fancy food
     'AnimalPrefStock': ('0.00f', '3.00f'),
     'CoinPrefStock': ('0.00f', '30.00f'),       # most-coins point needs at least 25
+    # Revision 3: merchant lords need a horse and 2 wheels. In match 51 her trade
+    # posts 3 to 9 came only after turn 36,000, once horses (60k) and wheels (70k)
+    # appeared, while 9 to 11 merchants waited.
+    'HorsePrefStock': ('0.00f', '3.00f'),
+    'WheelPrefStock': ('0.00f', '4.00f'),
+    # Revision 3: musketeers need 2 coal; coal fell from 108 to 0 by turn 60,000
+    # and her army with it.
+    'CoalPrefStock': ('0.00f', '10.00f'),
 }
 
 # Goals that should win against the economy goals.
@@ -97,6 +110,31 @@ def set_policy(raw, policy, plan=None):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+def own_names(raw):
+    """Kingfredo's helpers name their decision variables Kingfredo...; use her own."""
+    return raw.replace(b'Kingfredo', b'Queen')
+
+
+def church_placement(raw, donor):
+    """Kingfredo's church placement (MilitaryTradeCleric: CheckSpace false, no map).
+
+    With ClericTrade's placement (CheckSpace true, forester map) her church came
+    at turn 16,060 in match 51, two turns after she gained a new sector; Kingfredo
+    places his with this one at turn ~1,500 in every match.
+    """
+    goal, plans = ET.fromstring(raw), ET.fromstring(donor).find('PlanList')
+    old = goal.find('PlanList')
+    if (plans is None or old is None or len(plans) != 1 or len(old) != 1
+            or plans.findtext('./Plan/PlacementHelper/Group') != 'Church'
+            or plans.findtext('./Plan/PlacementHelper/CheckSpace') != 'false'
+            or old.findtext('./Plan/PlacementHelper/Group') != 'Church'):
+        raise ValueError('Unexpected church placement.')
+    goal.remove(old)
+    goal.append(plans)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 def strategy(archive, files):
     preferences = files['Preferences.xml']
     for name, (old, new) in PREFERENCES.items():
@@ -108,6 +146,8 @@ def strategy(archive, files):
     # as Princess Zoe, who has hers at turn ~500.
     zoe = archive.read('Config/AI/TradeCleric/Goals/BranchOfficeLvl0.xml')
     files['Goals/BranchOfficeLvl0.xml'] = branch_office_first(zoe, zoe)
+    files['Goals/ChurchLvl0.xml'] = church_placement(
+        files['Goals/ChurchLvl0.xml'], archive.read('Config/AI/MilitaryTradeCleric/Goals/ChurchLvl0.xml'))
     for name in HIGH_POLICY:
         files[name] = set_policy(files[name], 'High')
     for name, plan in ALWAYS_HIGH.items():
@@ -115,16 +155,20 @@ def strategy(archive, files):
 
     # Economy for clerics: housing buffer, constructors, food boosting (brewery, butcher,
     # goldsmith, mint) from Kingfredo's winning revisions.
-    files['Goals/Population.xml'] = housing_goal(archive)
-    files['Goals/QueenConstructor.xml'] = constructor_goal(archive)
+    files['Goals/Population.xml'] = own_names(housing_goal(archive))
+    files['Goals/QueenConstructor.xml'] = own_names(constructor_goal(archive))
     files['Goals/QueenFoodBoost.xml'] = food_boost(archive)
 
     # Defence: a stronghold once merchants exist (TradeMilitary's rule, after the church
     # and branch office), armament only when far behind, walls only under threat.
     files['Goals/StrongholdLvl0.xml'] = archive.read('Config/AI/TradeMilitary/Goals/StrongholdLvl0.xml')
-    files['Goals/QueenArmament.xml'] = replace_xml(
-        armament_goal(archive), b'<Policy>High</Policy>', b'<Policy>Normal</Policy>')
+    files['Goals/QueenArmament.xml'] = own_names(replace_xml(
+        armament_goal(archive), b'<Policy>High</Policy>', b'<Policy>Normal</Policy>'))
     # ClericTrade gives the always-valid wall goal a Normal policy; the helper sets Low.
     walls = replace_xml(files['Goals/BuildFortifications.xml'], b'<Policy>Normal</Policy>', b'')
-    files['Goals/BuildFortifications.xml'], files['Goals/QueenFortify.xml'] = threatened_fortifications(walls)
+    repair, fortify = threatened_fortifications(walls)
+    files['Goals/BuildFortifications.xml'] = repair
+    # Revision 3: under threat the walls win against the economy (policy High).
+    files['Goals/QueenFortify.xml'] = own_names(replace_xml(
+        fortify, b'<Policy>Normal</Policy>', b'<Policy>High</Policy>'))
     return files

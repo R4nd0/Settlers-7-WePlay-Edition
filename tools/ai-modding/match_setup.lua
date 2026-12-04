@@ -1,7 +1,7 @@
 -- Four-bot roster for the offline match: all Hard, one team each. The
 -- staging script passes the roster (AI display names, slot order).
-local G, roster = ...
-local map = "Maps/Skirmish/s02_m06_Grassland_Mesa"
+local G, roster, map = ...
+map = map or "Maps/Skirmish/s02_m06_Grassland_Mesa"
 roster = roster or {"Kingfredo", "Field Marshal Ludowig", "Princess Zoe", "King Balderus"}
 assert(#roster == 4, "expected four AI names")
 local setup = G.MapSetup

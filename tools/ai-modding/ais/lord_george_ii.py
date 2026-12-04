@@ -15,7 +15,7 @@ from build_kingfredo import (add_preferences, armament_goal, food_boost, housing
                              preference, replace_xml, threatened_fortifications)
 
 BASE = 'Trade'
-REVISION = 2
+REVISION = 3
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -31,6 +31,11 @@ PREFERENCES = {
     # settlers.lua) against 1 for a merchant.
     'MerchantPrincePrefValue': ('4.0f', '5.0f'),
     'MerchantLordPrefValue': ('3.0f', '5.0f'),
+    # Revision 3: the BranchOfficeUpgrade blueprint is clearly second behind
+    # Consumers; in match 51 he never trained a merchant prince.
+    'StreetUpgradeBPPrefValue': ('0.90f', '0.85f'),
+    'GeologistBPPrefValue': ('0.9f', '0.85f'),
+    'StorehouseUpgradeBPPrefValue': ('0.9f', '0.85f'),
 }
 # Values from the shared preferences: (shared default, new).
 RESERVES = {
@@ -51,8 +56,12 @@ RESERVES = {
     'CoinPrefStock': ('0.00f', '40.00f'),
     # Branch office upgrades cost 2 and 3 iron besides planks and stone.
     'IronPrefStock': ('0.00f', '6.00f'),
-    'PlankPrefStock': ('10.00f', '16.00f'),
-    'StonePrefStock': ('10.00f', '16.00f'),
+    # Revision 3: no plank/stone reserves above the default 10. With 16/16 and
+    # six chain workshops (revision 2) the branch office came at turn 11,532
+    # in match 51 against 1,004 for Queen Marry X with the same opening goal.
+    # Coal: the mints stalled (gold 44, coins 5 at turn 30,000) when coal fell
+    # from 91 to 3; musketeers take 2 coal each.
+    'CoalPrefStock': ('0.00f', '15.00f'),
     # Defenders cost a weapon and coins.
     'WeaponPrefStock': ('0.00f', '4.00f'),
     # Food for the workers and the food boost.
@@ -60,12 +69,10 @@ RESERVES = {
     'FancyFoodPrefStock': ('0.00f', '8.00f'),
     'AnimalPrefStock': ('0.00f', '3.00f'),
 }
-# Workshops that feed the merchants, built in pairs.
-CHAIN = {
-    'Wool': ('ShepherdsHut', '2'),
-    'Cloth': ('WeavingMill', '2'),
-    'Garment': ('TailorsShop', '2'),
-}
+# Revision 3: no paired chain workshops. One per trigger made 248 garments in
+# match 51 (stock 10 to 27, more than his 14 merchants needed); the pairs only
+# cost planks and stone in the opening.
+CHAIN = {}
 # Fancy food goes to the trade chain first, after the meat chain that makes it.
 FOOD_BOOST = {
     'Butchery': '24.0',
@@ -102,27 +109,25 @@ def chain_goal(archive, good, group, count):
 
 
 def branch_office_upgrade(raw):
-    """Upgrade the branch office unless already far ahead on the trade board.
+    """Upgrade the branch office whenever the blueprint allows it.
 
-    The original upgrades only while TradeLvlDiff is below zero (behind the
-    others). Merchant princes need level 1, merchant lords level 2.
+    The original upgrades only while TradeLvlDiff is below zero. Revision 2
+    also raised the need at parity, but in match 51 the office never reached
+    level 1 (no merchant prince; jewellery idle at 9 from turn 50,000), likely
+    because TradeLvlDiff fell into the gaps between its sets. Revision 3 makes
+    the goal always valid (DefaultONE) with high policy. Merchant princes need
+    level 1 and lords level 2.
     """
     goal = ET.fromstring(raw)
-    policy = goal.find('./Config/Policy')
-    rules = {rule.findtext('./Antecedent/Term/Name'): rule.find('./Consequence/Term/Name')
-             for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule')}
-    targets = {
-        'TradeLvlDiff' + SEP + 'VeryLowCount': 'VeryHighNeed',
-        'TradeLvlDiff' + SEP + 'LowCount': 'VeryHighNeed',
-        'TradeLvlDiff' + SEP + 'NormalCount': 'VeryHighNeed',
-        'TradeLvlDiff' + SEP + 'HighCount': 'HighNeed',
-        'TradeLvlDiff' + SEP + 'VeryHighCount': 'NormalNeed',
-    }
-    if policy is None or policy.text != 'Normal' or set(rules) != set(targets):
+    config = goal.find('Config')
+    plans = goal.findall('./PlanList/Plan')
+    if (config.findtext('Policy') != 'Normal' or config.findtext('DecisionVariable') != 'BranchOfficeUpgrade'
+            or len(plans) != 1 or plans[0].get('classname') != 'EAI::CPlanUpgradeConsumer'
+            or plans[0].findtext('Group') != 'BranchOffice'):
         raise ValueError('Unexpected branch office upgrade goal.')
-    policy.text = 'High'
-    for name, need in targets.items():
-        rules[name].text = 'BranchOfficeUpgrade' + SEP + need
+    config.find('Policy').text = 'High'
+    config.find('DecisionVariable').text = 'DefaultONE'
+    config.remove(config.find('RuleSet'))
     return _xml(goal)
 
 

@@ -12,8 +12,10 @@ import re
 
 MARKER = re.compile(rb'KFTEL\|([0-9A-Fa-f]{1,16})\|(\d{1,9})\|(\d{1,7})\|')
 MEM_COMMIT, MEM_PRIVATE, PAGE_READWRITE = 0x1000, 0x20000, 0x04
-CHUNK = 16 * 1024 * 1024
-OVERLAP = 1024 * 1024
+# Small chunks in one reused buffer: match 52 ended with a MemoryError while
+# the machine's commit charge was nearly exhausted.
+CHUNK = 4 * 1024 * 1024
+OVERLAP = 256 * 1024
 GAME_ADDRESS_LIMIT = 0xFFFF0000
 
 
@@ -43,10 +45,16 @@ def regions(process, limit=GAME_ADDRESS_LIMIT):
         address = base + size
 
 
+_buffer = None
+
+
 def read(process, address, size):
-    buffer, done = C.create_string_buffer(size), C.c_size_t()
-    _kernel.ReadProcessMemory(process, address, buffer, size, C.byref(done))
-    return buffer.raw[:done.value]
+    global _buffer
+    if _buffer is None or len(_buffer) < size:
+        _buffer = C.create_string_buffer(max(size, CHUNK + OVERLAP))
+    done = C.c_size_t()
+    _kernel.ReadProcessMemory(process, address, _buffer, size, C.byref(done))
+    return C.string_at(_buffer, done.value)
 
 
 def scan(process, limit=GAME_ADDRESS_LIMIT):
@@ -84,7 +92,12 @@ class Channel:
         self.missing = 0
 
     def collect(self, process):
-        for (origin, sequence), block in scan(process).items():
+        try:
+            found = scan(process)
+        except MemoryError:
+            self.skipped_scans = getattr(self, 'skipped_scans', 0) + 1
+            return []  # a later scan reads the ring again
+        for (origin, sequence), block in found.items():
             if sequence >= self.next.get(origin, 1):
                 self.pending.setdefault((origin, sequence), block)
         return self.flush()

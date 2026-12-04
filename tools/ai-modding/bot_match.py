@@ -50,7 +50,9 @@ def lua_roster(roster):
 
 
 def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, frontier_defence=False,
-                      telemetry=None, roster=DEFAULT_ROSTER):
+                      telemetry=None, roster=DEFAULT_ROSTER, map_name=MAP):
+    if not map_name.startswith('Maps/Skirmish/') or not all(c.isalnum() or c in '/_' for c in map_name):
+        raise ValueError('Choose a skirmish map such as Maps/Skirmish/s02_m06_Grassland_Mesa.')
     if speed not in SPEEDS:
         raise ValueError('Choose 5x, 10x or 20x match speed.')
     turn_duration = 100 // speed
@@ -67,14 +69,14 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     start = 'Script/local/start.lua'
     game = 'Script/local/menu/game.lua'
     edit(start, 'local l=e["require"]("local.tools.boot")',
-         f'e.Opts.map="{MAP}";e.Opts.noMapInMainMenu=true\n'
+         f'e.Opts.map="{map_name}";e.Opts.noMapInMainMenu=true\n'
          'local l=e["require"]("local.tools.boot")')
     output = json.dumps(report)
     edit(start, 'e["map"]["loadSetupMapConfig"](l["currentCommandLineMap"]())',
          f'do\nlocal kingfredoEmit=(function(...)\n{lua("match_sink.lua")}\nend)(e)\n'
          f'kingfredoEmit({output},"setup-start\\n")\n'
          f'local configureKingfredoMatch=function(...)\n{lua("match_setup.lua")}\nend\n'
-         f'configureKingfredoMatch(e,{lua_roster(roster)})\n'
+         f'configureKingfredoMatch(e,{lua_roster(roster)},"{map_name}")\n'
          f'kingfredoEmit({output},"setup-ready\\n")\nend\n')
     # The observer checks Kingfredo's portrait in the first seat.
     expect_portrait = 'true' if portrait and roster[0] == 'Kingfredo' else 'false'
@@ -142,7 +144,7 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
 
 
 def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=None, policies=True,
-            roster=DEFAULT_ROSTER):
+            roster=DEFAULT_ROSTER, map_name=MAP):
     """Write the staged archive pair and its receipt to the fresh destination."""
     receipt = json.loads((source / 'build.json').read_text(encoding='utf-8'))
     shr = (source / 'Shr.bba').read_bytes()
@@ -154,7 +156,7 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
     result, changed = patched_interface(
         interface, report, bool(receipt.get('portrait')), policies and strategy in GEOLOGY_STRATEGIES,
         keep_open, speed, frontier_defence=policies and strategy == 'frontier-defence', telemetry=telemetry,
-        roster=roster)
+        roster=roster, map_name=map_name)
     receipt['output_sha256']['Interface.bba'] = digest(result)
     receipt['match_scripts'] = list(changed)
     receipt['close_mode'] = 'user' if keep_open else 'automatic'
@@ -163,6 +165,7 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
     # Without the lab-only Lua policies the match shows what multiplayer games get.
     receipt['lab_policies'] = policies
     receipt['roster'] = list(roster)
+    receipt['map'] = map_name
     destination.mkdir(parents=True)
     (destination / 'Shr.bba').write_bytes(shr)
     (destination / 'Interface.bba').write_bytes(result)

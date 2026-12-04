@@ -25,7 +25,7 @@ sys.path[:0] = [str(ROOT), str(HERE)]
 from tools.graphics_lab import game
 from tools.shadow_detail.profile_guard import ProfileGuard
 from play_kingfredo import files, read_checked, require_closed, restore
-from bot_match import DEFAULT_ROSTER, GEOLOGY_STRATEGIES, SPEEDS, prepare
+from bot_match import DEFAULT_ROSTER, GEOLOGY_STRATEGIES, MAP, SPEEDS, prepare
 from sample_entry import cpu_ticks, sample
 from match_clock import MatchClock, POPULATION_GETTERS
 from execution_probe import job_flags
@@ -33,6 +33,7 @@ from lab_container import read_pin
 from lab_channel import Channel
 
 NO_PROGRESS_SECONDS = 105
+END_GRACE_SECONDS = 10
 POPULATION_EVERY_TURNS = 1000
 CHANNEL_SECONDS = 3
 
@@ -63,7 +64,8 @@ def close_hung_window(owned, window):
 
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
-        telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None):
+        telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
+        stalemate_turns=None):
     roster = tuple(roster)
     kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = game.lab_path(source)
@@ -85,7 +87,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     report = 'scores'
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
-                      telemetry=telemetry_name, policies=policies, roster=roster)
+                      telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name)
     variant = receipt.get('strategy')
     targets = files(source / 'Data/Base/BBA')
     backup = case / 'archive-before'
@@ -125,7 +127,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                   flush=True)
 
     with game.graphics_profile.session_lock(source):
-        require_closed()
+        require_closed(source)
         original = read_checked(targets, receipt['input_sha256'])
         altered = read_checked(files(package), receipt['output_sha256'])
         guard.capture()
@@ -185,7 +187,15 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                 print(json.dumps(dict(event='clock-observation-unavailable', type=type(error).__name__)),
                       flush=True)
             started = time.monotonic()
+            ended_at = None
+            standing, standing_turn = None, 0
             while owned.poll() is None:
+                # The observer writes an end row when the game declares a winner; end the
+                # game shortly after instead of waiting for the result screen to close.
+                if ended_at and time.monotonic() - ended_at > END_GRACE_SECONDS:
+                    record('match-ended')
+                    result['ended_by_runner'] = True
+                    break
                 # A time limit ends long lab matches; cleanup terminates the game and restores the copy.
                 if max_minutes and time.monotonic() - started > max_minutes * 60:
                     record('time-limit', minutes=max_minutes)
@@ -239,6 +249,18 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                             progress = rows[-1]
                             last = time.monotonic()
                             print(json.dumps(dict(event='score-update', row=progress)), flush=True)
+                            fields = progress.split(',')
+                            if fields[0] == 'end' and not ended_at:
+                                ended_at = time.monotonic()
+                            elif fields[0] == 'progress' and len(fields) >= 8 and fields[1].isdigit():
+                                turn_now, points = int(fields[1]), fields[4:8]
+                                if points != standing:
+                                    standing, standing_turn = points, turn_now
+                                elif stalemate_turns and turn_now - standing_turn > stalemate_turns:
+                                    # No point changed for a long time: count the match as a draw.
+                                    record('stalemate', turn=turn_now, since=standing_turn)
+                                    result['stalemate'] = True
+                                    break
                 if (case / 'stop.request').exists():
                     # Operator stop: end the owned game; cleanup restores the copy as usual.
                     record('operator-stop')
@@ -265,7 +287,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                               flush=True)
                 time.sleep(0.3)
             channel.flush(final=True)
-            if result.get('time_limit'):
+            if result.get('time_limit') or result.get('ended_by_runner') or result.get('stalemate'):
                 owned.owned()
                 owned.terminate()
             result.update(exit_code=owned.wait(timeout=15, close=False), no_progress_stop=stopped,
@@ -280,23 +302,27 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             raise
         finally:
             record('cleanup-start')
-            if owned and owned.poll() is None:
-                if user_stop:
-                    owned.wait(close=False)
-                else:
-                    owned.owned()
-                    owned.terminate()
-                    owned.wait(timeout=15, close=False)
-            if monitor:
-                monitor.close()
-            if owned:
-                owned.close()
+            # Restoring the copy must run even when ending the game fails
+            # (match 52 left the lab archives installed after a MemoryError).
             try:
-                if renderer_staged:
-                    require_closed()
-                    game.graphics_profile.recover_launch_renderer(source, executable, renderer_package)
+                if owned and owned.poll() is None:
+                    if user_stop:
+                        owned.wait(close=False)
+                    else:
+                        owned.owned()
+                        owned.terminate()
+                        owned.wait(timeout=15, close=False)
+                if monitor:
+                    monitor.close()
+                if owned:
+                    owned.close()
             finally:
-                restore(targets, backups, receipt, backup)
+                try:
+                    if renderer_staged:
+                        require_closed(source)
+                        game.graphics_profile.recover_launch_renderer(source, executable, renderer_package)
+                finally:
+                    restore(targets, backups, receipt, backup, source)
             guard.verify_unchanged()
             if any(game.digest(Path(path)) != pin for path, pin in immutable.items()):
                 raise RuntimeError('A guarded binary changed.')
@@ -324,13 +350,17 @@ def main():
     parser.add_argument('--native-renderer', action='store_true', help='Use Windows Direct3D 9 instead of DXVK')
     parser.add_argument('--max-minutes', type=float,
                         help='End the match after this many minutes (the game is terminated, the copy restored)')
+    parser.add_argument('--map', default=MAP, help='Skirmish map with four player slots')
+    parser.add_argument('--stalemate-turns', type=int,
+                        help='End the match when no victory point changed for this many turns')
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
     args = parser.parse_args()
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
         telemetry=not args.no_telemetry, policies=not args.no_lab_policies,
-        roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes)
+        roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes,
+        map_name=args.map, stalemate_turns=args.stalemate_turns)
 
 
 if __name__ == '__main__':
