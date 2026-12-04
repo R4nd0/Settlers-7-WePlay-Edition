@@ -113,8 +113,25 @@ the three constantly active variables to find their ranges.
 `TradePostNeed`, one probe each at 1, 2, 5, 10, 20, 50, 100 and 500. A probe
 goal is valid (0.9) above its threshold and invalid (0.1) below it, with a
 5 percent transition. The highest threshold that a variable's probes still
-pass gives its range. Match 38 runs this set; its results are not yet
-recorded here.
+pass gives its range. Match 38 (20×, Gold, about 90,000 turns) created all 32
+probes. Evaluations above each threshold, reported in steps of 32:
+
+| Variable | ≥1 | ≥2 | ≥5 | ≥10 | ≥20 | ≥50 | ≥100 | ≥500 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `EnemyMilitaryValue` | 1,056 | 1,056 | 1,056 | 1,056 | 1,056 | 1,056 | 64 | 0 |
+| `MilitaryValue` | 960 | 960 | 928 | 352 | 1 | 0 | 0 | 0 |
+| `MilitaryDefendNeed` | 352 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `TradePostNeed` | 704 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+`MilitaryValue` stayed mostly between 5 and 20, `EnemyMilitaryValue` between
+50 and 100 and briefly above. Kingfredo's own military value was therefore
+about a fifth to a tenth of the value he faced. `MilitaryDefendNeed` and
+`TradePostNeed` behave like needs between 0 and 1 that reach 1 at times.
+
+These inputs make a military goal in XML possible: for example, raise
+Kingfredo's training need when `EnemyMilitaryValue` is high and
+`MilitaryValue` is low, and when `MilitaryDefendNeed` approaches 1. The probes
+measure only Kingfredo's view, and only one match each.
 
 ## Towards a first acting plan
 
