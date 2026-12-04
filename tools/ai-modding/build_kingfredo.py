@@ -126,9 +126,19 @@ TRADE_RESERVES = {
     # A novice costs 1 beer and 2 plain food, a merchant 1 garment (settlers.lua
     # cost profiles). Revision 4 produced no garments and trained no merchants.
     'BeerPrefStock': ('0.00f', '6.00f'),
-    'GarmentPrefStock': ('0.00f', '4.00f'),
+    # Revision 11, from the tournament: Queen Marry X sent up to 127 expeditions
+    # and held up to 46 trade posts with stock targets for the higher merchant
+    # ranks (prince: garment + jewellery; lord: also horse and 2 wheels), while
+    # Kingfredo sent 8 to 18. Brothers need books (paper), musketeers and mints coal.
+    'GarmentPrefStock': ('0.00f', '6.00f'),
+    'JeweleryPrefStock': ('0.00f', '3.00f'),
+    'HorsePrefStock': ('0.00f', '3.00f'),
+    'WheelPrefStock': ('0.00f', '4.00f'),
+    'BookPrefStock': ('0.00f', '6.00f'),
+    'PaperPrefStock': ('0.00f', '4.00f'),
+    'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 10
+STRATEGY_REVISION = 11
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {

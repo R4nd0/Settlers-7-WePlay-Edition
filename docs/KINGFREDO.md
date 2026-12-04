@@ -584,6 +584,18 @@ boost plan for the group `IronSmelt` (weight 30, checked every 150 turns). The
 always-valid food boost goal keeps its own priorities. Whether two food boost
 plans combine as intended still has to show in the lab.
 
+## Strategy revision 11
+
+In the first 15 tournament matches with a result (matches 53 to 68, four maps, against the other WePlay AIs)
+Kingfredo won once and scored 16 points in 8 matches; Queen Marry X won 5.
+On Grassland Mesa Kingfredo builds church and branch office at about turn
+1,500, but he sent only 8 to 18 expeditions per match against up to 127 for
+Queen Marry X, who held up to 46 trade posts. Her stock targets cover the
+higher merchant ranks: a merchant prince costs a garment and jewellery, a
+lord also a horse and two wheels. Revision 11 adds stock targets of 6
+garments, 3 jewellery, 3 horses and 4 wheels for the merchant ranks, 6 books
+and 4 paper for brothers, and 10 coal for mints and musketeers.
+
 ### Stale entity crash
 
 Matches 44, 45 and 48 ended with an access violation. The lab adapter's fault
