@@ -76,7 +76,7 @@ class Tournament:
         with self.build_lock:  # one S7Packer at a time
             done = subprocess.run(
                 [sys.executable, str(HERE / 'build_kingfredo.py'), str(self.args.source_archives), str(target),
-                 '--strategy', 'research-first', '--packer', str(self.args.packer)],
+                 '--strategy', self.args.strategy, '--packer', str(self.args.packer)],
                 cwd=ROOT, capture_output=True, text=True)
         if done.returncode:
             raise RuntimeError(f'build failed: {(done.stdout + done.stderr).strip().splitlines()[-1:]}')
@@ -138,6 +138,7 @@ def main():
     parser.add_argument('--packer', type=Path, default=PACKER)
     parser.add_argument('--first-match', type=int, required=True)
     parser.add_argument('--count', type=int, help='Number of matches (default: until work/stop-tournament)')
+    parser.add_argument('--strategy', default='conqueror', help="Kingfredo's strategy (build_kingfredo.py)")
     parser.add_argument('--maps', nargs='+', default=list(MAPS))
     parser.add_argument('--rotation-offset', type=int, default=0)
     parser.add_argument('--max-minutes', type=float, default=28)

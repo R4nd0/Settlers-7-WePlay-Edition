@@ -46,8 +46,9 @@ STRATEGIES = (
     'variable-probe',  # lab only: research-first plus goals that read unused AI variables
     'native-noop',  # lab only: research-first plus a goal using the native lab plan class
     'native-surplus',  # lab only: research-first plus native plans that sell surplus goods for coins
+    'conqueror',  # revision 13: conquest backed by a coin and weapon economy (default)
 )
-DEFAULT_STRATEGY = 'research-first'
+DEFAULT_STRATEGY = 'conqueror'
 PREFERENCES = {
     'TradePref': ('1.0f', '1.5f'),
     'SciencePref': ('1.0f', '1.5f'),
@@ -138,7 +139,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 12
+STRATEGY_REVISION = 13
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -228,7 +229,7 @@ def add_preferences(raw, reference, changes):
     return replace_xml(raw, closing, b''.join(entries) + closing)
 
 
-def food_boost(archive, *, piggery=False):
+def food_boost(archive, *, piggery=False, priorities=None):
     goal = ET.fromstring(archive.read(SHARED_FOOD_BOOST))
     plan = goal.find('./PlanList/Plan[@classname="EAI::CPlanFoodBoost"]')
     policy = goal.find('./Config/Policy')
@@ -242,7 +243,7 @@ def food_boost(archive, *, piggery=False):
     policy.text = 'High'
     interval.text = '150'
     priorities.clear()
-    weights = FOOD_BOOST_PRIORITIES
+    weights = priorities or FOOD_BOOST_PRIORITIES
     if piggery:
         weights = weights | {'Piggery': '21.0'}
     for group, weight in sorted(weights.items(), key=lambda item: -float(item[1])):
@@ -347,7 +348,7 @@ def housing_goal(archive, *, smaller_buffer=False):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
-def armament_goal(archive):
+def armament_goal(archive, *, conqueror=False):
     """Raise Kingfredo's armament when his military value falls far behind his opponents'.
 
     Lab probes measured MilitaryValue (his own) mostly at 5-20 and
@@ -385,8 +386,9 @@ def armament_goal(archive):
         rule((('EnemyMilitaryValue', 'High'), ('MilitaryValue', 'Medium')), 'HighNeed'),
         rule((('MilitaryDefendNeed', 'High'),), 'VeryHighNeed'),
         rule((('EnemyMilitaryValue', 'Low'), ('MilitaryValue', 'Low')), 'NormalNeed'),
-        rule((('MilitaryValue', 'High'),), 'LowNeed'),
-    ))
+        # The conqueror keeps arming while he is ahead; the others stop.
+        rule((('MilitaryValue', 'High'),), 'NormalNeed' if conqueror else 'LowNeed'),
+    ) + ((rule((('EnemyMilitaryValue', 'Low'), ('MilitaryValue', 'Medium')), 'NormalNeed'),) if conqueror else ()))
     plans = (
         '<Plan classname="EAI::CPlanPlaceWorkshop"><PlacementHelper classname="EAI::CPlacementHelperRefiner">'
         '<Group>BlacksmithsShop</Group><MapConfigs></MapConfigs></PlacementHelper></Plan>'
@@ -513,6 +515,103 @@ def mint_goal(archive):
     ET.SubElement(mints[0], 'MultiBuild').text = '2'
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+# Revision 13: Kingfredo the conqueror. The owner found that he tried too much
+# and achieved nothing (16 points and one win in his first 8 tournament matches,
+# with a dozen goals at high policy). His focus is now conquest backed by a coin
+# and weapon economy; trade and wide research step back.
+CONQUEROR_PREFERENCES = {
+    'WarfarePref': '2.4f',
+    'SciencePref': '0.8f',
+    'TradePref': '0.5f',
+    'NovicePrefValue': '4.0f',
+    'BrotherPrefValue': '3.0f',
+    'StrongholdUpgradeBPPrefValue': '0.97f',
+    'ChurchUpgradeBPPrefValue': '0.85f',
+    'BranchOfficeUpgradeBPPrefValue': '0.3f',
+    'FortificationUpgradeBPPrefValue': '0.5f',
+    'CoinPrefStock': '30.00f',
+    'WeaponPrefStock': '16.00f',
+    'CoalPrefStock': '16.00f',
+    'GarmentPrefStock': '0.00f',
+    'JeweleryPrefStock': '0.00f',
+    'BookPrefStock': '4.00f',
+    'OrnamentationPrefValue': '0.2f',
+    'Victory PointPrefValue': '1.5f',
+}
+# Military technologies (technologies.lua): Drill, Forced March, Charge Attack,
+# Ballistics and Reinforcement, from the cleric profile's weights.
+CONQUEROR_TECHNOLOGIES = {
+    'DrillPrefValue': ('0.3f', '2.0f'),
+    'Forced MarchPrefValue': ('0.3f', '1.8f'),
+    'Charge AttackPrefValue': ('0.6f', '2.0f'),
+    'BallisticsPrefValue': ('0.4f', '2.0f'),
+    'ReinforcementPrefValue': ('0.7f', '1.5f'),
+}
+CONQUEROR_STOCKS = {'IronPrefStock': ('0.00f', '6.00f')}
+# Better food for the war economy first: mints, smiths and smelters, then the
+# meat chain that feeds them.
+CONQUEROR_FOOD_BOOST = {
+    'Coinage': '26.0',
+    'BlacksmithsShop': '24.0',
+    'IronSmelt': '22.0',
+    'Butchery': '20.0',
+    'HuntersHut': '18.0',
+    'Brewery': '12.0',
+    'ToolmakersShop': '10.0',
+}
+CONQUEROR_NORMAL_POLICY = (
+    'Goals/SendExpeditions.xml', 'Goals/BranchOfficeLvl0.xml', 'Goals/ChurchUpgrade.xml', 'Goals/ResearchTech.xml',
+)
+
+
+def set_preference(raw, name, value):
+    goal = ET.fromstring(raw)
+    found = [entry for entry in goal.findall('Variable') if entry.findtext('Name') == name]
+    if len(found) != 1:
+        raise ValueError(f'Unexpected preference {name}')
+    old = found[0].findtext('Value')
+    return replace_xml(raw, preference(name, old), preference(name, value))
+
+
+def extra_smith_goal(archive):
+    """A second weapon goal that places one more blacksmith and keeps it producing."""
+    goal = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodWeapon.xml'))
+    plans = goal.find('PlanList')
+    keep = [plan for plan in plans if plan.get('classname') in
+            ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction')
+            and plan.findtext('.//Group') == 'BlacksmithsShop']
+    if goal.findtext('./Config/Good') != 'Weapon' or len(keep) != 2:
+        raise ValueError('Unexpected shared weapon goal.')
+    for plan in list(plans):
+        if plan not in keep:
+            plans.remove(plan)
+    for plan in keep:
+        multi = plan.find('MultiBuild')
+        if multi is not None:
+            plan.remove(multi)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def conqueror(archive, source, original_stronghold):
+    """Turn the research-first build into the conqueror (revision 13)."""
+    preferences = source['Preferences.xml']
+    for name, value in CONQUEROR_PREFERENCES.items():
+        preferences = set_preference(preferences, name, value)
+    preferences = add_preferences(preferences, archive.read(CLERIC_PREFERENCES), CONQUEROR_TECHNOLOGIES)
+    preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), CONQUEROR_STOCKS)
+    source['Preferences.xml'] = preferences
+    for name in CONQUEROR_NORMAL_POLICY:
+        source[name] = replace_xml(source[name], b'<Policy>High</Policy>', b'<Policy>Normal</Policy>')
+    # The original stronghold rule (high need, no prerequisite) at high policy.
+    source['Goals/StrongholdLvl0.xml'] = replace_xml(
+        original_stronghold, b'<Policy>Normal</Policy>', b'<Policy>High</Policy>')
+    source['Goals/KingfredoArmament.xml'] = armament_goal(archive, conqueror=True)
+    source['Goals/KingfredoFoodBoost.xml'] = food_boost(archive, priorities=CONQUEROR_FOOD_BOOST)
+    source['Goals/KingfredoSmiths.xml'] = extra_smith_goal(archive)
+    return source
 
 
 def threat_distance(raw):
@@ -678,7 +777,8 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     fishing = variant == 'fishing' or economy
     smaller_buffer = variant == 'smaller-housing-buffer' or fishing
     novice_supply = variant == 'novice-supply' or smaller_buffer
-    research_first = variant in ('research-first', 'variable-probe', 'native-noop', 'native-surplus') or novice_supply
+    research_first = (variant in ('research-first', 'variable-probe', 'native-noop', 'native-surplus', 'conqueror')
+                      or novice_supply)
     food_economy = variant == 'sausage' or research_first
     weights = PREFERENCES | COMPETITIVE_PREFERENCES if advanced else PREFERENCES
     if research_first:
@@ -716,6 +816,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
                 helper='EAI::CPlacementHelperRefiner', original_count=None, count='3',
             )
             source['Goals/KingfredoStone.xml'] = stone_goal(archive)
+        original_stronghold = source['Goals/StrongholdLvl0.xml']
         research_opening(archive, source)
         source['Goals/BranchOfficeLvl0.xml'] = branch_office_first(
             source['Goals/BranchOfficeLvl0.xml'], archive.read('Config/AI/TradeCleric/Goals/BranchOfficeLvl0.xml'))
@@ -738,6 +839,8 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         # and sent two per match against 25 to 33 by the original trade AIs.
         policy = b'<Policy>High</Policy>' if advanced else b'<Policy>Normal</Policy>'
         source[name] = replace_xml(source[name], b'<Policy>Low</Policy>', policy)
+    if variant == 'conqueror':
+        source = conqueror(archive, source, original_stronghold)
     if frontier_defence:
         # The offline match installs the distance-aware camp policy in place of these goals.
         del source['Goals/BuildFortifications.xml']

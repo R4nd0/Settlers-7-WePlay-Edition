@@ -596,6 +596,31 @@ lord also a horse and two wheels. Revision 11 adds stock targets of 6
 garments, 3 jewellery, 3 horses and 4 wheels for the merchant ranks, 6 books
 and 4 paper for brothers, and 10 coal for mints and musketeers.
 
+## Strategy revision 13: the conqueror
+
+The owner's verdict on revisions 11 and 12: Kingfredo tries too much and
+achieves nothing. He had about a dozen goals at high policy (church, church
+upgrade, branch office, expeditions, research, armament, food boost,
+constructor, geologist, housing, two coin goals, iron boost) and stock targets
+for almost every good, so "high" meant nothing and resources went everywhere.
+The other WePlay AIs each have a clear focus and won more.
+
+Revision 13 makes Kingfredo a **conqueror with a strong economy**, the new
+default strategy `conqueror`:
+
+| Area | Revision 12 | Revision 13 |
+| --- | --- | --- |
+| Goal weights | warfare 1.6, science 1.75, trade 1.55 | warfare 2.4, science 0.8, trade 0.5 |
+| Research | ornamentation 1.0, victory point 3.0 | Drill 2.0, Forced March 1.8, Charge Attack 2.0, Ballistics 2.0, Reinforcement 1.5; ornamentation 0.2, victory point 1.5 |
+| Stronghold | waits for merchants, normal policy | at once with high need (original rule), high policy; upgrade blueprint 0.97 |
+| Armament goal | stops when ahead | keeps arming while ahead |
+| War economy | one smith goal | a second smith goal (`KingfredoSmiths.xml`), two mint goals, weapons 16, coal 16, iron 6 |
+| Food boost | butcher and hunter first | mint, smith and iron smelter first, then butcher and hunter |
+| Trade | branch office and expeditions at high policy, merchant rank targets | normal policy, no garment or jewellery targets |
+| Church | high | high (clerics for the military technologies); church upgrade normal |
+
+The tournament builds Kingfredo with `--strategy conqueror` from match 73.
+
 ### Stale entity crash
 
 Matches 44, 45 and 48 ended with an access violation. The lab adapter's fault
