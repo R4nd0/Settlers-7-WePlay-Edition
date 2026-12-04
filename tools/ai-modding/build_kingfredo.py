@@ -4,9 +4,11 @@ import argparse
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,25 +69,41 @@ NOVICE_SUPPLY_RESERVES = {
     'BeerPrefStock': ('0.00f', '5.00f'),
     'PlainFoodPrefStock': ('0.00f', '10.00f'),
 }
+# Fancy food first where it pays most (community Food Boosting guide): the
+# butcher's meat chain, hunters, beer for clerics, rings and coins for trade,
+# then weapons and tools.
 FOOD_BOOST_PRIORITIES = {
     'Butchery': '24.0',
     'HuntersHut': '22.0',
-    'ToolmakersShop': '16.0',
-    'BlacksmithsShop': '15.0',
-    'Coinage': '14.0',
+    'Brewery': '18.0',
+    'GoldsmithsShop': '17.0',
+    'Coinage': '15.0',
+    'BlacksmithsShop': '14.0',
+    'ToolmakersShop': '12.0',
 }
 RESEARCH_PREFERENCES = {
     'SciencePref': ('1.0f', '2.75f'),
     'TradePref': ('1.0f', '1.55f'),
-    'WarfarePref': ('0.75f', '0.85f'),
+    # Slightly above the stock opponents' 1.25 so his army keeps pace with theirs.
+    'WarfarePref': ('0.75f', '1.3f'),
     'NovicePrefValue': ('3.0f', '8.0f'),
     'BrotherPrefValue': ('2.0f', '5.0f'),
     'FatherPrefValue': ('1.0f', '2.5f'),
     'StreetUpgradeBPPrefValue': ('0.90f', '1.0f'),
     'GeologistBPPrefValue': ('0.95f', '1.0f'),
     'ConstructorBPPrefValue': ('0.75f', '1.0f'),
-    'ResidenceUpgradeBPPrefValue': ('0.7f', '0.95f'),
+    'ResidenceUpgradeBPPrefValue': ('0.7f', '0.8f'),
+    # Prestige goes to fortifications only after the economy branches.
+    'FortificationUpgradeBPPrefValue': ('0.7f', '0.2f'),
 }
+# Stock targets for coins and gold make the AI use trade offers that turn
+# goods into coins or gold (CPlanUseConsumer); it has no plan to sell otherwise.
+TRADE_RESERVES = {
+    'CoinPrefStock': ('0.00f', '12.00f'),
+    'GoldPrefStock': ('0.00f', '12.00f'),
+}
+# Enemy territory counts as a threat only within two sectors.
+THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
     'OrnamentationPrefValue': ('0.4f', '6.0f'),
     'Victory PointPrefValue': ('2.0f', '3.0f'),
@@ -267,22 +285,51 @@ def housing_goal(archive, *, smaller_buffer=False):
         raise ValueError('Unexpected shared residence placement plan.')
     policy.text = 'High'
     residence.find('WaitForConstruction').text = 'true'
+    # Free places: high need up to about 12, low need from about 16. With the
+    # usual mid-game limit of 120-170 that is a buffer of roughly 10 percent.
     bounds = {
-        'VeryLow': (-999, 3, 10),
-        'Low': (3, 16, 24),
-        'Normal': (16, 24, 32),
-        'High': (24, 32, 40),
-        'VeryHigh': (32, 40, 999),
+        'VeryLow': (-999, 3, 6),
+        'Low': (3, 8, 12),
+        'Normal': (8, 12, 16),
+        'High': (12, 16, 22),
+        'VeryHigh': (16, 22, 999),
     }
     if smaller_buffer:
         bounds = {
-            'VeryLow': (-999, 3, 6),
-            'Low': (3, 8, 12),
-            'Normal': (8, 12, 16),
-            'High': (12, 16, 22),
-            'VeryHigh': (16, 22, 999),
+            'VeryLow': (-999, 2, 5),
+            'Low': (2, 6, 10),
+            'Normal': (6, 10, 14),
+            'High': (10, 14, 20),
+            'VeryHigh': (14, 20, 999),
         }
     tune_capacity_sets(goal, 'PopulationDiff', bounds)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def threat_distance(raw):
+    """Count enemy territory as a threat only within THREAT_DISTANCE sectors."""
+    setup = ET.fromstring(raw)
+    if setup.find("./Functor[Type='CAnalyzeSectorThreat']") is not None:
+        raise ValueError('Unexpected strategy threat analysis.')
+    functor = ET.SubElement(setup, 'Functor')
+    ET.SubElement(functor, 'Type').text = 'CAnalyzeSectorThreat'
+    config = ET.SubElement(functor, 'Config')
+    ET.SubElement(config, 'CheckIntervall').text = '50'
+    ET.SubElement(config, 'MaxThreatDist').text = str(THREAT_DISTANCE)
+    ET.indent(setup, space='    ')
+    return ET.tostring(setup, encoding='utf-8', xml_declaration=True)
+
+
+def low_policy(raw):
+    """Give an always-valid goal the lowest policy so it yields to the economy."""
+    goal = ET.fromstring(raw)
+    config = goal.find('Config')
+    if config is None or config.find('Policy') is not None or config.findtext('DecisionVariable') != 'DefaultONE':
+        raise ValueError('Unexpected fortification goal.')
+    policy = ET.Element('Policy')
+    policy.text = 'Low'
+    config.insert(0, policy)
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
@@ -388,11 +435,16 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             source['Goals/KingfredoFoodBoost.xml'] = food_boost(archive, piggery=economy)
         if novice_supply:
             overrides = overrides | NOVICE_SUPPLY_RESERVES
+        if research_first:
+            overrides = overrides | TRADE_RESERVES
         preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), overrides)
     if research_first:
         preferences = add_preferences(preferences, archive.read(CLERIC_PREFERENCES), RESEARCH_TECH_WEIGHTS)
         source['Goals/KingfredoGeologistOn.xml'] = geologist_goal(archive)
-        source['Goals/KingfredoHousing.xml'] = housing_goal(archive, smaller_buffer=smaller_buffer)
+        # Named like the shared goal so a strategy-level copy can take its place.
+        source['Goals/Population.xml'] = housing_goal(archive, smaller_buffer=smaller_buffer)
+        source['Functors.xml'] = threat_distance(source['Functors.xml'])
+        source['Goals/BuildFortifications.xml'] = low_policy(source['Goals/BuildFortifications.xml'])
         source['Goals/KingfredoConstructor.xml'] = constructor_goal(archive)
         if fishing:
             source['Goals/KingfredoFishing.xml'] = prioritize_workshop(
@@ -471,6 +523,41 @@ def verify_shr(original, packed, added):
     return len(files)
 
 
+def pack(packer, tree, result, timeout=600):
+    """Run S7Packer in its own minimized console and close it once the archive is complete.
+
+    S7Packer needs a real console and waits for a keypress after packing, so it
+    cannot run from a script's pipe. The archive counts as complete when it has
+    stopped growing and parses as a BBA archive.
+    """
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+    process = subprocess.Popen([str(packer), str(tree), str(result)], startupinfo=startup,
+                               creationflags=subprocess.CREATE_NEW_CONSOLE)
+    deadline, size, stable = time.monotonic() + timeout, -1, 0
+    try:
+        while process.poll() is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError('S7Packer did not finish in time.')
+            current = result.stat().st_size if result.exists() else -1
+            stable = stable + 1 if current == size and current > 0 else 0
+            size = current
+            if stable >= 4:
+                try:
+                    Archive(result.read_bytes())
+                    break
+                except (OSError, ValueError, IndexError, struct.error):
+                    stable = 0
+            time.sleep(0.5)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=15)
+    if not result.exists():
+        raise RuntimeError(f'S7Packer exited with {process.returncode} without an archive.')
+
+
 def build(source, destination, packer, variant=DEFAULT_STRATEGY):
     source, destination = source.resolve(), destination.resolve()
     if destination.exists() or destination.is_relative_to(source):
@@ -502,8 +589,7 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
         payload = staging / 'ready'
         payload.mkdir()
         result = payload / 'Shr.bba'
-        print('S7Packer will ask for one keypress after packing.', flush=True)
-        subprocess.run([str(packer), str(tree), str(result)], check=True)
+        pack(packer, tree, result)
         shr_mod = result.read_bytes()
         originals_checked = verify_shr(shr, Archive(shr_mod), additions)
         (payload / 'Interface.bba').write_bytes(interface_mod)

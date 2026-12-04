@@ -44,7 +44,7 @@ end
 
 local function guarded(lines, turn, section, body)
     if failed[section] then return end
-    local ok, message = pcall(body)
+    local ok, message = _G.KingfredoProtect(body)
     if not ok then
         failed[section] = true
         row(lines, {"error", turn, section, tostring(message)})
@@ -167,6 +167,10 @@ end
 -- Road steps from the player's camps to the nearest enemy sector (0-3, 4 = farther).
 local function nearestEnemy(player)
     local nearest = 4
+    local rivals = {}
+    for _, id in pairs(teams) do
+        if id ~= player then rivals[id] = true end
+    end
     for _, camp in pairs(G.village.getBuildings(G.Data.Groups.Building_Camp, player) or {}) do
         local x, y = G.village.getPosition(camp)
         local start = G.Data.GetSectorID(x, y)
@@ -175,8 +179,8 @@ local function nearestEnemy(player)
             local current = queue[index]
             index = index + 1
             local owner = G.Data.GetSectorOwner(current)
-            if distances[current] > 0 and owner and owner ~= 0 and owner ~= player
-                    and not G.player.isInSameTeam(player, owner) then
+            -- Only the other match players count; neutral and bandit owners do not.
+            if distances[current] > 0 and rivals[owner] and not G.player.isInSameTeam(player, owner) then
                 nearest = math.min(nearest, distances[current])
             end
             if distances[current] < 3 then
@@ -232,7 +236,7 @@ local function discoverSectors()
         local current = queue[index]
         index = index + 1
         for _, neighbor in ipairs(G.Data.GetSectorStreetNeighbors(current) or {}) do add(neighbor) end
-        local ok, passages = pcall(G.Data.GetSectorPassages, current)
+        local ok, passages = _G.KingfredoProtect(G.Data.GetSectorPassages, current)
         if ok and type(passages) == "table" then
             for _, neighbor in ipairs(passages) do add(neighbor) end
         end

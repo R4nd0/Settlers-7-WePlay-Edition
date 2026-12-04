@@ -6,6 +6,7 @@ local previous = -1000
 local finished = false
 local closing = false
 local closingFrames = 0
+local waitingState
 local checked = false
 local statusLabel
 local workshopGroups = {"Butchery", "HuntersHut", "ToolmakersShop", "BlacksmithsShop", "Coinage"}
@@ -16,7 +17,7 @@ local function append(stream, text)
 end
 
 local function display(message)
-    local ok, label = pcall(function()
+    local ok, label = _G.KingfredoProtect(function()
         if statusLabel then
             G.label.setContent(statusLabel, {message, true})
             return statusLabel
@@ -74,7 +75,7 @@ local function record(event, winner)
         numbers[i] = tostring(n)
     end
     local line = event .. "," .. table.concat(numbers, ",")
-    local ok, stock = pcall(economy, players[1])
+    local ok, stock = _G.KingfredoProtect(economy, players[1])
     display("Bot test: " .. (100 / numbers[2]) .. "x | Turn " .. numbers[1] ..
         " | Points " .. table.concat(numbers, " - ", 4, 7) .. " / " .. numbers[3] .. (ok and stock or ""))
     append(reportName, line .. "\n")
@@ -91,10 +92,17 @@ function observe.update()
         end
         return
     end
-    if not G.game.started or not G.Game.InMapMode() then return end
+    if not G.game.started or not G.Game.InMapMode() then
+        local state = "started=" .. tostring(G.game.started) .. " map=" .. tostring(G.Game.InMapMode())
+        if state ~= waitingState then
+            waitingState = state
+            _G.KingfredoEmit("debug", "observer waiting: " .. state .. "\n")
+        end
+        return
+    end
     if not checked then
         checked = true
-        local ok, result = pcall(function()
+        local ok, result = _G.KingfredoProtect(function()
             observe.configureSpeed()
             local teams = roster()
             if expectPortrait then

@@ -232,6 +232,13 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                             progress = rows[-1]
                             last = time.monotonic()
                             print(json.dumps(dict(event='score-update', row=progress)), flush=True)
+                if (case / 'stop.request').exists():
+                    # Operator stop: end the owned game; cleanup restores the copy as usual.
+                    record('operator-stop')
+                    owned.owned()
+                    owned.terminate()
+                    stopped = True
+                    break
                 if not user_stop and time.monotonic() - last >= NO_PROGRESS_SECONDS:
                     owned.owned()
                     owned.terminate()

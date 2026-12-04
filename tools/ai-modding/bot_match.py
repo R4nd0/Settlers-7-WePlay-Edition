@@ -13,9 +13,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path[:0] = [str(ROOT / 'tools/lan'), str(ROOT / 'tools/gold')]
+sys.path.insert(0, str(ROOT / 'tools/lan'))
 from bba import Archive
-import loading_screen  # Gold's guarded loading-screen lifecycle (optional candle)
 
 _loader = importlib.util.spec_from_file_location(
     'interface_decoder', ROOT / 'tools/multiplayer-resume/interface_patch.py')
@@ -23,7 +22,7 @@ decoder = importlib.util.module_from_spec(_loader)
 _loader.loader.exec_module(decoder)
 
 MAP = 'Maps/Skirmish/s02_m06_Grassland_Mesa'
-SPEEDS = (5, 10)
+SPEEDS = (5, 10, 20)  # 20x (5 ms per turn) is required for AI testing
 TELEMETRY_TURNS = 500
 # Strategies built with the geologist goal also get the offline half-mine policy.
 GEOLOGY_STRATEGIES = frozenset((
@@ -43,7 +42,7 @@ def lua(name):
 def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, frontier_defence=False,
                       telemetry=None):
     if speed not in SPEEDS:
-        raise ValueError('Choose 5x or 10x match speed.')
+        raise ValueError('Choose 5x, 10x or 20x match speed.')
     turn_duration = 100 // speed
     archive = Archive(raw)
     changes = {}
@@ -70,49 +69,63 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     hold_result = 'true' if keep_open else 'false'
     modules = []
     policies = []
+    # Every module is built under protection (a coroutine; pcall never returns in this game): one that fails must never stop game.lua,
+    # or startGame is missing and the loading overlay stays up.
     if geology:
-        modules.append(f'local kingfredoMines=(function(...)\n{lua("mine_policy.lua")}\nend)(e)\n')
+        modules.append(f'kingfredoMines=kingfredoBuild("mines",function(...)\n{lua("mine_policy.lua")}\n'
+                       'end,e) or kingfredoMines\n')
         policies.append('kingfredoGuard("mines",kingfredoMines)')
     if frontier_defence:
-        modules.append(f'local kingfredoDefence=(function(...)\n{lua("frontier_defence.lua")}\nend)(e)\n')
+        modules.append(f'kingfredoDefence=kingfredoBuild("frontier-defence",function(...)\n'
+                       f'{lua("frontier_defence.lua")}\nend,e) or kingfredoDefence\n')
         policies.append('kingfredoGuard("frontier-defence",kingfredoDefence)')
     if telemetry:
-        modules.append(f'local kingfredoTelemetry=(function(...)\n{lua("match_telemetry.lua")}\nend)'
-                       f'(e,{json.dumps(telemetry)},{TELEMETRY_TURNS})\n')
+        modules.append(f'kingfredoTelemetry=kingfredoBuild("telemetry",function(...)\n'
+                       f'{lua("match_telemetry.lua")}\nend,e,{json.dumps(telemetry)},{TELEMETRY_TURNS})'
+                       ' or kingfredoTelemetry\n')
         policies.append('kingfredoGuard("telemetry",kingfredoTelemetry)')
-    # In map mode the game installs its own frame function and no turn function
-    # (system.setUpdateFunctions(main.update, nil)). Wrap the setter so every
-    # installed pair also runs the observer each frame and the policies each turn.
-    turn_policies = ' '.join(policy + ';' for policy in policies)
-    hooks = ('local kingfredoSetUpdates=e.system.setUpdateFunctions\n'
-             'e.system.setUpdateFunctions=function(frame,turn)\n'
-             '    return kingfredoSetUpdates(\n'
-             '        function(...) if frame then frame(...) end '
-             'kingfredoGuard("observer",kingfredoObserver.update) end,\n'
-             f'        function(...) if turn then turn(...) end {turn_policies} end)\n'
-             'end\n')
+    # The original anchors that the Codex lab runs used with a working HUD:
+    # the observer runs inside the game's default systems update each frame and
+    # the policies after the game's own turn update. startGame keeps its order;
+    # only the requested turn duration is queued after setUpdateFunctions (no
+    # assert: the getter may still report the old value in that update).
+    turn_update = 'l.updateTurn'
+    if policies:
+        turn_update = 'function(...) l.updateTurn(...); ' + ' '.join(p + ';' for p in policies) + ' end'
+    hooks = ''
     edit(game, 'e["game"]={["callbacks"]=',
          f'local kingfredoEmit=(function(...)\n{lua("match_sink.lua")}\nend)(e)\n'
          # Each policy runs on its own; its first error goes to the debug stream.
          'local kingfredoFailed={}\n'
-         'local function kingfredoGuard(name,policy) local ok,problem=pcall(policy) '
+         'local function kingfredoGuard(name,policy) local ok,problem=_G.KingfredoProtect(policy) '
          'if not ok and not kingfredoFailed[name] then kingfredoFailed[name]=true '
          'kingfredoEmit("debug",name.." failed: "..tostring(problem).."\\n") end end\n'
          'kingfredoEmit("debug","game script loaded\\n")\n'
-         f'local kingfredoObserver=(function(...)\n{lua("observe_match.lua")}\nend)'
-         f'(e,{output},{expect_portrait},{hold_result},{turn_duration})\n'
-         + ''.join(modules) +
-         'local kingfredoOriginalEnd=e.gameEnd.create\n'
-         'e.gameEnd.create=function(state)\n'
-         '    kingfredoObserver.gameEnded(state)\n'
-         '    return kingfredoOriginalEnd(state)\n'
+         'local kingfredoObserver={update=function() end,configureSpeed=function() end,gameEnded=function() end}\n'
+         'local kingfredoMines,kingfredoDefence,kingfredoTelemetry=function() end,function() end,function() end\n'
+         'local function kingfredoBuild(name,build,...)\n'
+         '    local ok,result=_G.KingfredoProtect(build,...)\n'
+         '    if ok then kingfredoEmit("debug",name.." ready\\n") return result end\n'
+         '    kingfredoEmit("debug",name.." unavailable: "..tostring(result).."\\n")\n'
          'end\n'
+         'kingfredoEmit("debug","building modules\\n")\n'
+         'do local kingfredoOk,kingfredoProblem=_G.KingfredoProtect(function()\n'
+         f'kingfredoObserver=kingfredoBuild("observer",function(...)\n{lua("observe_match.lua")}\nend,'
+         f'e,{output},{expect_portrait},{hold_result},{turn_duration}) or kingfredoObserver\n'
+         + ''.join(modules) +
+         'end)\n'
+         'if not kingfredoOk then kingfredoEmit("debug","module setup error: "..tostring(kingfredoProblem).."\\n") end end\n'
+         'kingfredoGuard("game-end hook",function()\n'
+         '    local original=e.gameEnd.create\n'
+         '    e.gameEnd.create=function(state) _G.KingfredoProtect(kingfredoObserver.gameEnded,state) return original(state) end\n'
+         'end)\n'
+         'kingfredoEmit("debug","game hooks ready\\n")\n'
          + hooks +
          'e["game"]={["callbacks"]=')
-    # startGame itself stays unchanged: an error there (e.g. an assert on the
-    # queued turn duration) leaves the loading overlay up and stops all UI updates.
-    if hashlib.sha256(archive.read(loading_screen.MEMBER)).hexdigest() == loading_screen.SOURCE:
-        changes[loading_screen.MEMBER] = loading_screen.patch(archive.read(loading_screen.MEMBER))
+    edit(game, 'e["game"]["updateDefaultSystems"]()',
+         'e.game.updateDefaultSystems();kingfredoGuard("observer",kingfredoObserver.update);')
+    edit(game, 'e["system"]["setUpdateFunctions"](l["update"],l["updateTurn"])',
+         f'e.system.setUpdateFunctions(l.update,{turn_update});kingfredoGuard("speed",kingfredoObserver.configureSpeed);')
     return archive.replace(changes), tuple(changes)
 
 

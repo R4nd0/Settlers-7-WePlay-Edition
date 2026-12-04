@@ -258,7 +258,8 @@ def economy(data, goods, checkpoints):
         result[team][good] = {
             'produced': total,
             'per_1000_turns': round(1000 * total / span, 1) if span else None,
-            'lost': sum(sample[4] or 0 for sample in ordered),
+            # The game's loss counter sometimes reports wrapped 32-bit values; skip those.
+            'lost': sum(sample[4] for sample in ordered if sample[4] and 0 < sample[4] < 2 ** 31),
             'stock': stock,
             'final_stock': ordered[-1][1],
         }

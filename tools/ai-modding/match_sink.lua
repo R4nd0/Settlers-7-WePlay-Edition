@@ -17,5 +17,12 @@ local function emit(stream, text)
     ring[(sequence - 1) % keep + 1] = "KFTEL|" .. origin .. "|" .. sequence .. "|" .. #body .. "|" .. body
 end
 
+-- pcall and xpcall do not return in this game's Lua; a coroutine catches errors
+-- the same way. Returns true, results... or false, message.
+_G.KingfredoProtect = function(fn, ...)
+    -- coroutine.create needs a Lua function; wrap C functions too.
+    return coroutine.resume(coroutine.create(function(...) return fn(...) end), ...)
+end
+
 _G.KingfredoEmit = emit
 return emit

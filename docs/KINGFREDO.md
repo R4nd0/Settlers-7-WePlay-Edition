@@ -219,21 +219,36 @@ The four-bot match plays Kingfredo, Field Marshal Ludowig, Princess Zoe and
 King Balderus on Grassland Mesa, all on Hard and each on its own team.
 Nobody needs to operate the game. It runs only on Gold, in the network-denied
 bot lab client. The lab needs three things under `work/`: a Gold test copy,
-a Kingfredo build of that copy, and a bot adapter build. The adapter's
-directory holds the private AppContainer pin, which is not in the repository.
-Create the pin from the controller that will start the match, then build
-the adapter with that pin:
+a Kingfredo build of that copy, and a bot adapter build. The adapter only
+starts inside the AppContainer recorded in its private pin file. There it
+confirms that Windows refuses TCP connections to public and private IPv4 and
+IPv6 addresses. A plain AppContainer still lets the game connect to a
+listener in its own process over loopback, so the adapter does not test that.
+Every Gold start also installs the game's in-process offline network guard.
+[lab_container.py](../tools/ai-modding/lab_container.py) creates WePlay's own
+`WePlay.GoldBotLab` container for the current Windows user. The container has
+one custom capability and no network capability. The tool writes the pin and
+grants the container access to the lab folders. The runner starts the game
+directly in that container. Set it up once, then build the adapter with that
+pin:
 
 ```powershell
-python tools/ai-modding/capture_container_pin.py work/gold-bot-build
+python tools/ai-modding/lab_container.py create work/gold-bot-build
 ./native/build_gold.ps1 -OutputDirectory work/gold-bot-build -PlatformIndependent -LocalSimulation -GoldBotLab
+python tools/ai-modding/lab_container.py grant work/my-gold-copy work/gold-bot-build work/kingfredo-matches
 ```
+
+`lab_container.py remove` with the same folders revokes the access and deletes
+the container. The earlier lab builds pinned the AppContainer of the
+controlling Codex session, which
+[capture_container_pin.py](../tools/ai-modding/capture_container_pin.py)
+still records for that case.
 
 Then build Kingfredo for the same copy and start the match:
 
 ```powershell
 python tools/ai-modding/build_kingfredo.py work/my-gold-copy/Data/Base/BBA work/kingfredo-builds/research-first
-python tools/ai-modding/run_bot_match.py work/my-gold-copy work/gold-bot-build work/kingfredo-builds/research-first work/kingfredo-match-01 --speed 10
+python tools/ai-modding/run_bot_match.py work/my-gold-copy work/gold-bot-build work/kingfredo-builds/research-first work/kingfredo-matches/match-01 --speed 20 --native-renderer
 ```
 
 [bot_match.py](../tools/ai-modding/bot_match.py) stages the build's archive
@@ -247,8 +262,29 @@ is added to every strategy that has the geologist goal. The
 portrait 22, and only outside network games. Running `bot_match.py` by itself
 stages the archive pair without touching a game copy.
 
-The observer sets the turn duration to 20 ms (5×) or 10 ms (10×). Every 1,000
-turns it writes a score row with the victory points of all four players.
+The observer sets the turn duration to 20 ms (5×), 10 ms (10×) or 5 ms (20×).
+At 20×, a complete Grassland Mesa match takes about 5 to 15 minutes. Every
+1,000 turns it records a score row with the victory points of all four players.
+The retail game gives its Lua no working file output: `G.Game.WriteToFile`
+writes nothing, and the `io` library is missing. The observer therefore
+keeps its rows in memory ([match_sink.lua](../tools/ai-modding/match_sink.lua)),
+and the runner reads them from the game process every three seconds
+([lab_channel.py](../tools/ai-modding/lab_channel.py)). After the result, the
+game waits 1,200 frames before closing so the runner can read the final rows.
+
+In this game's Lua, `pcall` and `xpcall` do not return. A failure inside one of
+them stopped the rest of the menu script, so `startGame` was missing and the
+loading screen stayed up. The game world kept running behind it. The match
+scripts therefore catch errors with `coroutine.resume`, through
+`KingfredoProtect` in `match_sink.lua`, and never use `pcall`. Each module is
+built and run under that protection. A failing module only reports its first
+error on the `debug` stream (`debug.private.log`) and cannot stop the game. The
+observer runs from the game's default systems update and the policies after
+the game's own turn update. `startGame` itself is unchanged apart from queuing
+the requested turn duration. Wrapping `system.setUpdateFunctions` or the global
+`update` function in `core.lua` broke map loading, because the game resumes
+that function as a coroutine.
+
 At the end it records the winner reported by the game. Without
 `--user-stop`, the client closes after the result. The runner stops it if
 no score row arrives for 105 seconds. For research-oriented strategies, the
@@ -257,6 +293,8 @@ client every 1,000 turns. The case directory receives the scores, the
 population samples, a lifecycle log and the result. The runner restores the
 copy's archives and verifies its profiles and binaries afterwards. Use
 `--native-renderer` for Windows Direct3D 9 instead of DXVK.
+To end a running match early, create `stop.request` in its case directory.
+The runner then ends the game and restores the copy as usual.
 
 ### Economy telemetry and analysis
 
@@ -280,7 +318,7 @@ receives this as `telemetry.private.csv`. The telemetry only reads game state.
 more case directories:
 
 ```powershell
-python tools/ai-modding/analyze_match.py work/kingfredo-match-01 work/kingfredo-match-02 --output work/kingfredo-matches.md --json work/kingfredo-matches.json
+python tools/ai-modding/analyze_match.py work/kingfredo-matches/match-01 work/kingfredo-matches/match-02 --output work/kingfredo-matches/report.md --json work/kingfredo-matches/report.json
 ```
 
 For each AI the report shows final and first victory points, the order of
@@ -300,11 +338,52 @@ synthetic files.
 
 The game keeps production per statistics round. The analysis counts a round
 as complete when the stored round count grows or the running value drops.
-The length of a round and the exact meaning of the counters still need to be
-confirmed in a real match, as do the technology names and status values, the
-meaning of the running total of trained units, and the sector coverage.
+In matches 20 and 21 the stored round count reached 98 and kept growing. The
+game reports technology names such as `Ornamentation`, and the statuses
+`Researched` (in progress) and `Assigned` (completed). Sector changes named
+the conquering opponent. `GetGoodLoss` sometimes returns wrapped 32-bit
+values, and the analysis ignores them. The fortification timing counts
+fortified camps from the first sample, so a castle with fortifications counts
+as a fortification. The analysis does not yet separate those.
 
-Rebuilding the November 29 `frontier-defence` case with these scripts and
-without telemetry produced the same archive pair. The only difference was the
-comment line of the match setup. A complete match with the repository runner
-and telemetry has not been played yet.
+Matches 20 and 21 ran completely at 20× with telemetry in the WePlay
+container and restored the copy afterwards. In match 21 the game returned to
+the menu after the result, so the end row with the winner is missing there.
+
+## Strategy update of December 4
+
+These changes apply to `research-first` and every variant built on it. They
+follow observations from lab matches and the community guides on build order,
+food boosting, trade, technology and warfare.
+
+- **Defence only under threat.** `FortificationUpgradeBPPrefValue` drops from
+  0.7 to 0.2, and the fortification goal gets policy `Low`. A
+  `CAnalyzeSectorThreat` functor with `MaxThreatDist` 2 limits threats to
+  enemy territory within two sectors. The exact distance unit of
+  `MaxThreatDist` is not documented.
+- **Housing buffer of about 10 percent.** The housing goal now loses its need
+  above about 12 to 16 free places, instead of 24 to 32. It is named
+  `Population.xml`, like the shared goal it should replace. Residence upgrades
+  have preference 0.8 instead of 0.95.
+- **Military.** `WarfarePref` rises from 0.85 to 1.3.
+- **Surplus goods.** Stock targets of 12 coins and 12 gold make the AI use
+  trade offers that produce coins or gold. The original AI has no plan that
+  sells goods, only `CPlanUseConsumer` for goods it needs.
+- **Food boosting.** In addition to the butcher, the priorities now include
+  the brewery and the goldsmith, then the mint, blacksmith and toolmaker.
+
+`build_kingfredo.py` now runs S7Packer in its own minimized console and closes
+it once the archive is complete, so builds no longer wait for a keypress.
+
+The first matches at 20× with telemetry used `research-first-v2` against
+Ludowig, Zoe and Balderus on Grassland Mesa. Zoe won match 20 and led match 21
+with 12 and 16 completed research projects respectively. Kingfredo completed
+only Forced March, Geology and Animal Husbandry. In match 21 he claimed five
+neutral sectors by turn 10,022 and six trade posts by turn 44,178. Balderus
+then took all of his sectors between turns 45,186 and 56,263. Kingfredo's
+weighted army peaked at 22 against Balderus's 71. In match 20 he held 130
+coal, 59 gold, 35 fancy food and 35 meat in stock while his army stayed at most
+16. The stock opponents use relative weights: Balderus has warfare 1.25 with
+science 0.2 and trade 0.5, while Kingfredo has 1.3 against 2.75 and 1.55. The
+next comparison should therefore raise warfare relative to science and trade,
+and turn idle stock into units or trade.
