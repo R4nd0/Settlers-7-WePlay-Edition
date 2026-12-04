@@ -305,6 +305,9 @@ def refresh_stage(app,desktop_publish):
             memory_guard.verify_scanner(package/name)
             continue
         if name.startswith('tools/') and name!='tools/license.txt':
+            if name.startswith('tools/ai-modding/portraits/'):
+                # The AI portraits live in assets/modding (see enable_weplay_ais).
+                license_sources[name]=REPO/'assets/modding'/Path(name).name
             source=content.plain(license_sources.get(name,REPO/name))
             shutil.copyfile(source,package/name)
     update_board_catalog(package, manifest)
