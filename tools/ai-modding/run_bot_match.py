@@ -24,7 +24,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT), str(HERE)]
 from tools.graphics_lab import game
 from tools.shadow_detail.profile_guard import ProfileGuard
-from play_kingfredo import files, read_checked, require_closed, restore
+from play_kingfredo import files, read_checked, require_closed, restore, wait_closed
 from bot_match import DEFAULT_ROSTER, GEOLOGY_STRATEGIES, MAP, SPEEDS, prepare, town_sectors
 from sample_entry import cpu_ticks, sample
 from match_clock import MatchClock, POPULATION_GETTERS
@@ -321,7 +321,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             finally:
                 try:
                     if renderer_staged:
-                        require_closed(source)
+                        wait_closed(source)
                         game.graphics_profile.recover_launch_renderer(source, executable, renderer_package)
                 finally:
                     restore(targets, backups, receipt, backup, source)

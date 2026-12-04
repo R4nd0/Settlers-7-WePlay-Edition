@@ -60,8 +60,22 @@ def read_checked(paths, digests):
     return content
 
 
+def wait_closed(copy=None, seconds=30):
+    """Wait until no S7 client of the copy runs; a terminated game can take a moment to exit."""
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return require_closed(copy)
+        except RuntimeError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
+
+
 def restore(targets, backups, receipt, staging, copy=None):
-    require_closed(copy)
+    # Match 76 failed to restore: the terminated game was still exiting.
+    wait_closed(copy)
     original = read_checked(backups, receipt['input_sha256'])
     for name, target in targets.items():
         if game.digest(target) not in (receipt['input_sha256'][name], receipt['output_sha256'][name]):
