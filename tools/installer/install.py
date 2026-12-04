@@ -274,6 +274,9 @@ def package_manifest(root):
         if expected_archive in (BOARD_RECOVERY_SOURCE, BOARD_RECOVERY_LEGACY_ARCHIVE, BOARD_RECOVERY_ARCHIVE) and any(
                 dict(profile).get('Base/BBA/Interface.bba') != expected_archive for profile in catalog.profiles[1:]):
             raise ValueError('crossplay_content_changed')
+        if manifest.get('weplay_ais',False) and any(
+                dict(profile).get('Base/BBA/Interface.bba') != expected_archive for profile in catalog.profiles[1:]):
+            raise ValueError('crossplay_content_changed')
     elif manifest.get('patched_archive_sha256') in (BOARD_RECOVERY_LEGACY_ARCHIVE, BOARD_RECOVERY_ARCHIVE):
         raise ValueError('crossplay_package_invalid')
     if manifest.get('midsummer_profile',False) and (not manifest.get('neo_logistics',False)
@@ -547,6 +550,15 @@ def _copy_sources(files,base,destination,emit,progress,overrides=None,expected=N
         raise
 
 
+def weplay_ais_input(tools, archive):
+    """The History Interface.bba digest before the AI pack, for a package's digest after it."""
+    pins = json.loads(content.plain(tools / 'ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))
+    inputs = [old for old, new in pins['editions']['history']['interface'].items() if new == archive]
+    if len(inputs) != 1:
+        raise ValueError('Das KI-Paket passt nicht zum Menuepatch des Pakets.')
+    return inputs[0]
+
+
 def apply_weplay_ais(tools, destination, tracker=None):
     """Add the WePlay AI pack to a prepared History copy (pinned input and output archives).
 
@@ -759,6 +771,9 @@ def prepare(package, source, destination, emit=print, *, progress=None, publish_
             sys.path[:]=previous
         record_archive()
     board_archive = manifest.get('patched_archive_sha256')
+    if manifest.get('weplay_ais',False):
+        # The package names the archive after the AI pack; the steps before it need the archive without it.
+        board_archive = weplay_ais_input(tools, board_archive)
     if board_archive in (BOARD_RECOVERY_LEGACY_ARCHIVE, BOARD_RECOVERY_ARCHIVE):
         target = destination / 'Base/BBA/Interface.bba'
         raw = target.read_bytes()
