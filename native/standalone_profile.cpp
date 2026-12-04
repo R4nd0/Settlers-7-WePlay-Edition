@@ -99,7 +99,12 @@ bool Prepare(const wchar_t* executable, Edition edition, HMODULE initializer) {
     if (path.size() <= suffix.size() || _wcsicmp(path.c_str()+path.size()-suffix.size(),suffix.c_str())) return false;
     const std::wstring root = path.substr(0,path.size()-suffix.size());
     const std::wstring local = root+L"\\LocalData";
+#ifdef S7_GOLD_BOT_LAB
+    if (edition != Edition::Gold) return false;
+    const std::wstring base = local+L"\\GoldBotProfileRoot";
+#else
     const std::wstring base = local+L"\\ProfileRoot";
+#endif
     const std::wstring actual = base+(edition == Edition::History ? L"\\THE SETTLERS 7 - History Edition" : L"\\Profiles");
     if (actual.size()+64 >= MAX_PATH || !Directory(root,false) || !Directory(local,true)
         || !Directory(base,true) || !Directory(actual,true)) return false;

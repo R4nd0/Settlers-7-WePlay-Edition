@@ -574,7 +574,16 @@ bool Write(const Patch& patch, bool install) {
 }
 
 // Called explicitly before the suspended game's entry point, never in DllMain.
-extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void*) {
+extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
+    const auto trace = [opaque](DWORD step) {
+#ifdef S7_GOLD_BOT_LAB
+        if (opaque) *static_cast<DWORD*>(opaque) = step;
+#else
+        (void)opaque;
+        (void)step;
+#endif
+    };
+    trace(1);
     if (initialized.exchange(1)) return 0;
     image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     if (!image || !DiskIdentity()) return 0;
@@ -584,8 +593,14 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void*) {
     if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386
         || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC
         || nt->OptionalHeader.SizeOfImage != 0xdc4000 || nt->FileHeader.TimeDateStamp != 0x4d8744d4) return 0;
-    if (image != 0x400000 || !WePlayAICatalog::Methods(1)) return 0;
+    trace(2);
+#ifndef S7_GOLD_BOT_LAB
+    if (image != 0x400000) return 0;
+#endif
+    trace(13);
+    if (!WePlayAICatalog::Methods(1)) return 0;
     std::vector<Patch> patches;
+    trace(3);
     const unsigned char append_guard[] = {0x55,0x8b,0xec,0x53,0x8b,0x5d,0x08,0x56,0x57,0x8b,0xf0,0x85,0xdb,0x74,0x42};
     const unsigned char wide_guard[] = {0x55,0x8b,0xec,0x6a,0xff,0x68};
     if (memcmp(reinterpret_cast<void*>(image+0x16200),append_guard,sizeof(append_guard))
@@ -603,18 +618,29 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void*) {
     if (!LocalLoginPrepare(patches)) return 0;
 #endif
 #ifdef S7_PLATFORM_INDEPENDENT
+    trace(4);
     const auto* independent_launch=CrossplayProduction::CurrentLaunch();
     if(!independent_launch || (independent_launch->mixed && !IndependentSessionPrepare(patches,*independent_launch)))return 0;
 #endif
-    if (!ProfileNames() || !ProfilePatches(patches) || !GoldVisualPatches(patches)
+    trace(5);
+    if (!ProfileNames()) return 0;
+    trace(6);
+    if (!ProfilePatches(patches) || !GoldVisualPatches(patches)
         || !CloudSavePatches(patches) || !StartupOptionsPatches(patches)
         || !GoldBackgroundPacingPatches(patches)) return 0;
 #ifdef S7_GOLD_LOCAL_SIMULATION
+    trace(7);
     if (!LocalSimulationPatches(patches)
         || !Add(patches, 0x40ed4, {0xe8,0x57,0x1c,0x00,0x00}, LocalAdvance)) return 0;
 #endif
     ascii_append = image + 0x16200; wide_assign = image + 0x17420;
-    if (!ModernRenderer() || !ProfileDirectory() || !InstallOfflineNetworkGuard()) return 0;
+    trace(8);
+    if (!ModernRenderer()) return 0;
+    trace(9);
+    if (!ProfileDirectory()) return 0;
+    trace(10);
+    if (!InstallOfflineNetworkGuard()) return 0;
+    trace(11);
     for (size_t i = 0; i < patches.size(); ++i) if (!Write(patches[i], true)) {
         for (size_t undo = i; undo; --undo) if (!Write(patches[undo - 1], false)) Stop();
         return 0;
@@ -625,6 +651,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void*) {
 #ifdef S7_PLATFORM_INDEPENDENT
     if(independent_launch->mixed && !LocalLoginInstall())return 0;
 #endif
+    trace(12);
     if (!WePlayAICatalog::Install(1)) return 0;
     return 1;
 }

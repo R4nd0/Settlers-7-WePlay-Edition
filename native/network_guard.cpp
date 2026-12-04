@@ -180,7 +180,15 @@ void SetLanGroupTestReadGate(HANDLE entered, HANDLE release, DWORD join_timeout)
 unsigned long LanGroupTestReadCount() { return membership_reads.load(); }
 #endif
 
+#ifdef S7_GOLD_BOT_LAB
+static std::atomic<bool> gold_bot_endpoints_denied{false};
+void DenyGoldBotEndpoints() { gold_bot_endpoints_denied.store(true); }
+#endif
+
 bool IsOfflineEndpointAllowed(const sockaddr* address, int length) {
+#ifdef S7_GOLD_BOT_LAB
+    if (gold_bot_endpoints_denied.load()) return false;
+#endif
     if (!address || length < static_cast<int>(sizeof(address->sa_family))) return false;
     if (address->sa_family == AF_INET && length >= sizeof(sockaddr_in)) {
         const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(address);
