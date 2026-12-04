@@ -1,11 +1,206 @@
 """Lord George II: trade focus with active trade.
 
 Owned by this AI's agent. See weplay_ais.py for the module contract.
+
+He wins through trade: the branch office first, a strong garment chain for
+merchants, jewellery, horses and wheels for merchant princes and lords, branch
+office upgrades, constant expeditions and a coin hoard (most coins is a trade
+victory point). He keeps a defensive army that grows only when he falls far
+behind or a sector needs defence. Notes and lab results: lord_george_ii.md in
+the agents' notes folder.
 """
+import xml.etree.ElementTree as ET
+
+from build_kingfredo import (add_preferences, armament_goal, food_boost, housing_goal, mint_goal,
+                             preference, replace_xml, threatened_fortifications)
+
 BASE = 'Trade'
-REVISION = 1
+REVISION = 2
+
+SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
+SHARED = 'Config/AI/Shared/'
+
+# Weights the Trade strategy already sets: (original, new).
+PREFERENCES = {
+    # Branch weights act relative to each other. He has no church, so science
+    # carriers would idle; warfare a little higher than Ramirez for defence.
+    'TradePref': ('1.5f', '1.8f'),
+    'SciencePref': ('0.5f', '0.2f'),
+    'WarfarePref': ('0.5f', '0.75f'),
+    # Merchant princes and lords claim 3 and 5 trade posts (QuestCapacity in
+    # settlers.lua) against 1 for a merchant.
+    'MerchantPrincePrefValue': ('4.0f', '5.0f'),
+    'MerchantLordPrefValue': ('3.0f', '5.0f'),
+}
+# Values from the shared preferences: (shared default, new).
+RESERVES = {
+    # Merchant = garment; prince + jewellery; lord + horse + 2 wheels.
+    'GarmentPrefStock': ('0.00f', '6.00f'),
+    'ClothPrefStock': ('0.00f', '4.00f'),
+    'WoolPrefStock': ('0.00f', '4.00f'),
+    'JeweleryPrefStock': ('0.00f', '4.00f'),
+    'HorsePrefStock': ('0.00f', '2.00f'),
+    'WheelPrefStock': ('0.00f', '4.00f'),
+    'GarmentPrefValue': ('3.75f', '5.0f'),
+    'ClothPrefValue': ('1.5f', '2.5f'),
+    'WoolPrefValue': ('0.75f', '1.25f'),
+    'HorsePrefValue': ('1.5f', '2.5f'),
+    # Gold feeds jewellery and the mints; coins win the "most coins" trade
+    # victory point (at least 25) and pay for defenders.
+    'GoldPrefStock': ('0.00f', '8.00f'),
+    'CoinPrefStock': ('0.00f', '40.00f'),
+    # Branch office upgrades cost 2 and 3 iron besides planks and stone.
+    'IronPrefStock': ('0.00f', '6.00f'),
+    'PlankPrefStock': ('10.00f', '16.00f'),
+    'StonePrefStock': ('10.00f', '16.00f'),
+    # Defenders cost a weapon and coins.
+    'WeaponPrefStock': ('0.00f', '4.00f'),
+    # Food for the workers and the food boost.
+    'PlainFoodPrefStock': ('0.00f', '8.00f'),
+    'FancyFoodPrefStock': ('0.00f', '8.00f'),
+    'AnimalPrefStock': ('0.00f', '3.00f'),
+}
+# Workshops that feed the merchants, built in pairs.
+CHAIN = {
+    'Wool': ('ShepherdsHut', '2'),
+    'Cloth': ('WeavingMill', '2'),
+    'Garment': ('TailorsShop', '2'),
+}
+# Fancy food goes to the trade chain first, after the meat chain that makes it.
+FOOD_BOOST = {
+    'Butchery': '24.0',
+    'HuntersHut': '22.0',
+    'TailorsShop': '20.0',
+    'GoldsmithsShop': '19.0',
+    'Coinage': '18.0',
+    'WeavingMill': '16.0',
+    'WheelmakersShop': '14.0',
+    'Stable': '12.0',
+}
+
+
+def _xml(goal):
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def _scoped(raw, old, new):
+    if old.encode() not in raw:
+        raise ValueError(f'Missing variable {old!r}')
+    return raw.replace(old.encode(), new.encode())
+
+
+def chain_goal(archive, good, group, count):
+    """Shared good goal with its workshop built `count` at a time."""
+    goal = ET.fromstring(archive.read(f'{SHARED}Goals/Good{good}.xml'))
+    plans = goal.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    if (goal.findtext('./Config/Good') != good or len(plans) != 1
+            or plans[0].findtext('./PlacementHelper/Group') != group or plans[0].find('MultiBuild') is not None):
+        raise ValueError(f'Unexpected shared {good} goal.')
+    ET.SubElement(plans[0], 'MultiBuild').text = count
+    return _xml(goal)
+
+
+def branch_office_upgrade(raw):
+    """Upgrade the branch office unless already far ahead on the trade board.
+
+    The original upgrades only while TradeLvlDiff is below zero (behind the
+    others). Merchant princes need level 1, merchant lords level 2.
+    """
+    goal = ET.fromstring(raw)
+    policy = goal.find('./Config/Policy')
+    rules = {rule.findtext('./Antecedent/Term/Name'): rule.find('./Consequence/Term/Name')
+             for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule')}
+    targets = {
+        'TradeLvlDiff' + SEP + 'VeryLowCount': 'VeryHighNeed',
+        'TradeLvlDiff' + SEP + 'LowCount': 'VeryHighNeed',
+        'TradeLvlDiff' + SEP + 'NormalCount': 'VeryHighNeed',
+        'TradeLvlDiff' + SEP + 'HighCount': 'HighNeed',
+        'TradeLvlDiff' + SEP + 'VeryHighCount': 'NormalNeed',
+    }
+    if policy is None or policy.text != 'Normal' or set(rules) != set(targets):
+        raise ValueError('Unexpected branch office upgrade goal.')
+    policy.text = 'High'
+    for name, need in targets.items():
+        rules[name].text = 'BranchOfficeUpgrade' + SEP + need
+    return _xml(goal)
+
+
+def defence_goal(archive):
+    """Kingfredo's armament goal, tuned for a trader: arm only when far behind."""
+    raw = armament_goal(archive)
+    raw = _scoped(raw, 'KingfredoArmamentNeed', 'LordGeorgeDefenceNeed')
+    goal = ET.fromstring(raw)
+    policy = goal.find('./Config/Policy')
+    if policy is None or policy.text != 'High':
+        raise ValueError('Unexpected armament goal policy.')
+    policy.text = 'Normal'
+    # Enemy strong and his own army medium: keep a normal need, not a high one.
+    # Enemy weak and his own army small: no extra need.
+    for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule'):
+        names = {term.text for term in rule.findall('./Antecedent//Name')}
+        result = rule.find('./Consequence/Term/Name')
+        if names == {'EnemyMilitaryValue' + SEP + 'High', 'MilitaryValue' + SEP + 'Medium'}:
+            result.text = 'LordGeorgeDefenceNeed' + SEP + 'NormalNeed'
+        elif names == {'EnemyMilitaryValue' + SEP + 'Low', 'MilitaryValue' + SEP + 'Low'}:
+            result.text = 'LordGeorgeDefenceNeed' + SEP + 'LowNeed'
+    return _xml(goal)
+
+
+def trade_food_boost(archive):
+    goal = ET.fromstring(food_boost(archive))
+    priorities = goal.find('./PlanList/Plan[@classname="EAI::CPlanFoodBoost"]/FoodBoostData')
+    priorities.clear()
+    for group, weight in FOOD_BOOST.items():
+        entry = ET.SubElement(priorities, 'Entry')
+        ET.SubElement(entry, 'GroupID').text = group
+        ET.SubElement(entry, 'Value').text = weight
+    return _xml(goal)
+
+
+def functors(raw):
+    """Enemy land counts as a threat only within two sectors; stay non-aggressive."""
+    setup = ET.fromstring(raw)
+    aggressive = setup.find("./Functor[Type='CAnalyzeGenerals']/Config/Aggressive")
+    if aggressive is None or aggressive.text != 'false' or setup.find("./Functor[Type='CAnalyzeSectorThreat']") is not None:
+        raise ValueError('Unexpected Trade functors.')
+    functor = ET.SubElement(setup, 'Functor')
+    ET.SubElement(functor, 'Type').text = 'CAnalyzeSectorThreat'
+    config = ET.SubElement(functor, 'Config')
+    ET.SubElement(config, 'CheckIntervall').text = '50'
+    ET.SubElement(config, 'MaxThreatDist').text = '2'
+    return _xml(setup)
 
 
 def strategy(archive, files):
-    # Revision 1 starts as an unchanged copy of the original Trade strategy.
+    preferences = files['Preferences.xml']
+    for name, (old, new) in PREFERENCES.items():
+        preferences = replace_xml(preferences, preference(name, old), preference(name, new))
+    files['Preferences.xml'] = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES)
+    files['Functors.xml'] = functors(files['Functors.xml'])
+
+    # Branch office first: the Trade goal already has the high opening need and
+    # Princess Zoe's placement (CheckSpace, forester map); give it high policy.
+    files['Goals/BranchOfficeLvl0.xml'] = replace_xml(
+        files['Goals/BranchOfficeLvl0.xml'], b'<Policy>Normal</Policy>', b'<Policy>High</Policy>')
+    files['Goals/BranchOfficeUpgrade.xml'] = branch_office_upgrade(files['Goals/BranchOfficeUpgrade.xml'])
+    # Expeditions claim trade posts: always valid, high policy.
+    files['Goals/SendExpeditions.xml'] = replace_xml(
+        files['Goals/SendExpeditions.xml'], b'<Policy>Low</Policy>', b'<Policy>High</Policy>')
+
+    # Garment chain and coins. Named like the shared goals so these copies replace them.
+    for good, (group, count) in CHAIN.items():
+        files[f'Goals/Good{good}.xml'] = chain_goal(archive, good, group, count)
+    files['Goals/GoodCoin.xml'] = mint_goal(archive)
+    files['Goals/LordGeorgeFoodBoost.xml'] = trade_food_boost(archive)
+    # Merchants take population places; build housing ahead of need.
+    files['Goals/Population.xml'] = _scoped(
+        housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LordGeorgePopulationNeed')
+
+    # Defence: walls only under threat, repairs always; arm when far behind.
+    repair, fortify = threatened_fortifications(files['Goals/BuildFortifications.xml'])
+    files['Goals/BuildFortifications.xml'] = repair
+    files['Goals/LordGeorgeFortify.xml'] = _scoped(
+        fortify, 'KingfredoFortifyNeed', 'LordGeorgeFortifyNeed')
+    files['Goals/LordGeorgeDefence.xml'] = defence_goal(archive)
     return files

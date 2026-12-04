@@ -520,10 +520,15 @@ A fully passive Kingfredo (revisions 5 and 6) gives up attacks and counter
 attacks. Revision 7 keeps `Aggressive` on, as in `MilitaryTradeCleric`, and
 instead restores the high policy of the armament goal, whose rules act only
 while his military value is far below his opponents' or a sector needs
-defence. In XML `Aggressive` is only a switch; the finer attack rules (risk,
-own and enemy strength, counter attacks, withdrawal after heavy losses) are
-native code in the general analysis (`CAnalyzeGenerals`), where a later
-native extension could tie the switch to the balance of strength.
+defence. The general analysis (`CAnalyzeGenerals`) in the Gold code, read while
+building Lady Ute, shows what the two settings do. With `Aggressive` false a
+general attacks only sectors whose `MilitaryExpansionNeed` (from
+`CAnalyzeExpansionNeed`) is above 0.2; true skips that check. `AttackMode`
+selects target owners by bit: 2 human players (cleared when the profile does
+not attack humans), 1 an owner type that is probably neutral (read from the
+code only) and 4 the other AI players; 0 disables attacks. Defence moves and
+counter attacks ignore both settings. Revision 5 was therefore not fully
+passive, but attacked only land it needed.
 
 Revision 7 results at 20× without lab policies. Match 44 ended at turn 9,500
 and match 45 at turn 50,211 with an access violation and no crash report;
