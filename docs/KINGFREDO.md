@@ -110,21 +110,23 @@ Upgrade and its child reward Geologist. Its additional high-priority goal
 uses the original low-deposit rules to switch miners into prospecting. The
 original return-to-mining rules and resource discovery chances apply.
 
-The offline bot-match prototype also checks a quota separately for coal,
-iron and gold. It targets half the staffed mines, rounded up, and switches
+The [four-bot match](#four-bot-match-in-the-gold-bot-lab) also checks a
+quota separately for coal, iron and gold. It targets half the staffed mines, rounded up, and switches
 only mines that report missing resources. Its commands are scoped to the
 locally selected Kingfredo AI. The archive strategy uses the engine's normal
 mine selector.
 
 ## Frontier defence
 
-The `frontier-defence` build is intended for the offline four-bot match
-launcher, which installs its Lua policy. The policy checks road-linked
+The `frontier-defence` build is intended for the
+[four-bot match](#four-bot-match-in-the-gold-bot-lab), which installs its
+Lua policy. The policy checks road-linked
 sector ownership from each Kingfredo camp. Enemy territory one or two
 steps away enables camp upgrades and an eligible cleric garrison quest.
 The policy compares the weighted current troop counts of nearby opponents
 with Kingfredo's count and can queue an available stronghold unit when
-he falls behind. The Lua fixture verifies the distance and identity checks.
+he falls behind. The repository has no automated Lua test for the distance
+and identity checks yet.
 
 In the November 29 Gold test on Grassland Mesa, four Hard bots played at
 10× with Windows Direct3D 9. The in-game notifications showed a completed
@@ -205,7 +207,58 @@ Kingfredo and eight for Ludowig. This statistic measures cleric production.
 The actual research order and completion of Ornamentation still need to
 be observed, as do the sausage stock, workshop assignments and half-mine
 policy.
+
 The opponent selector, save compatibility and multiplayer compatibility
 remain unverified. Compare strategy strength with all opponents on Hard,
 rotating starting positions on the same map and recording the first victory
 point, points at fixed turns, and the winner.
+
+## Four-bot match in the Gold bot lab
+
+The four-bot match plays Kingfredo, Field Marshal Ludowig, Princess Zoe and
+King Balderus on Grassland Mesa, all on Hard and each on its own team.
+Nobody needs to operate the game. It runs only on Gold, in the network-denied
+bot lab client. The lab needs three things under `work/`: a Gold test copy,
+a Kingfredo build of that copy, and a bot adapter build. The adapter's
+directory holds the private AppContainer pin, which is not in the repository.
+Create the pin from the controller that will start the match, then build
+the adapter with that pin:
+
+```powershell
+python tools/ai-modding/capture_container_pin.py work/gold-bot-build
+./native/build_gold.ps1 -OutputDirectory work/gold-bot-build -PlatformIndependent -LocalSimulation -GoldBotLab
+```
+
+Then build Kingfredo for the same copy and start the match:
+
+```powershell
+python tools/ai-modding/build_kingfredo.py work/my-gold-copy/Data/Base/BBA work/kingfredo-builds/research-first
+python tools/ai-modding/run_bot_match.py work/my-gold-copy work/gold-bot-build work/kingfredo-builds/research-first work/kingfredo-match-01 --speed 10
+```
+
+[bot_match.py](../tools/ai-modding/bot_match.py) stages the build's archive
+pair with an automatic match setup ([match_setup.lua](../tools/ai-modding/match_setup.lua))
+and an observer ([observe_match.lua](../tools/ai-modding/observe_match.lua)).
+It also adds Kingfredo's offline policies for the strategy recorded in the
+build receipt. The half-mine policy ([mine_policy.lua](../tools/ai-modding/mine_policy.lua))
+is added to every strategy that has the geologist goal. The
+[frontier defence](../tools/ai-modding/frontier_defence.lua) is added only to
+`frontier-defence`. These policies act only for an AI named Kingfredo with
+portrait 22, and only outside network games. Running `bot_match.py` by itself
+stages the archive pair without touching a game copy.
+
+The observer sets the turn duration to 20 ms (5×) or 10 ms (10×). Every 1,000
+turns it writes a score row with the victory points of all four players.
+At the end it records the winner reported by the game. Without
+`--user-stop`, the client closes after the result. The runner stops it if
+no score row arrives for 105 seconds. For research-oriented strategies, the
+runner also reads Kingfredo's population and population limit from the Gold
+client every 1,000 turns. The case directory receives the scores, the
+population samples, a lifecycle log and the result. The runner restores the
+copy's archives and verifies its profiles and binaries afterwards. Use
+`--native-renderer` for Windows Direct3D 9 instead of DXVK.
+
+Rebuilding the November 29 `frontier-defence` case with these repository
+scripts produced the same archive pair byte for byte, at 10× with
+`--user-stop`. A complete match with the repository runner has not been
+played yet.

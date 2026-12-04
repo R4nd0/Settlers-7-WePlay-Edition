@@ -1,0 +1,296 @@
+"""Run a four-bot Kingfredo match in the network-denied Gold bot lab.
+
+Requires a Gold test copy under work/, a Kingfredo build of that copy and a
+Gold bot adapter built with `native/build_gold.ps1 -GoldBotLab` into a private
+work/ directory that holds `gold-bot-container.private.h` (written by
+capture_container_pin.py). The game archives, profiles and guarded binaries are
+restored and verified after the game closes. Outputs stay in the case directory.
+"""
+import argparse
+import ctypes
+from ctypes import wintypes
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path[:0] = [str(ROOT), str(HERE)]
+from tools.graphics_lab import game
+from tools.shadow_detail.profile_guard import ProfileGuard
+from play_kingfredo import files, read_checked, require_closed, restore
+from bot_match import GEOLOGY_STRATEGIES, SPEEDS, prepare
+from sample_entry import cpu_ticks, sample
+from match_clock import MatchClock, POPULATION_GETTERS
+from execution_probe import job_flags
+
+NO_PROGRESS_SECONDS = 105
+POPULATION_EVERY_TURNS = 1000
+KINGFREDO_SLOT = 1
+
+
+def close_hung_window(owned, window):
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.IsHungAppWindow.argtypes = [wintypes.HWND]
+    user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+
+    def owned_and_hung():
+        pid = wintypes.DWORD()
+        return (user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+                and pid.value == owned.pid and user.IsHungAppWindow(window))
+
+    owned.owned()
+    if not owned_and_hung():
+        return 'window-responsive-or-unmatched'
+    user.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
+    try:
+        owned.wait(timeout=5, close=False)
+        return 'closed'
+    except subprocess.TimeoutExpired:
+        if owned_and_hung():
+            owned.terminate()
+            return 'terminated-hung'
+        return 'window-responsive-or-unmatched'
+
+
+def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False):
+    source = game.lab_path(source)
+    case = game.lab_path(case)
+    adapter_directory = game.lab_path(adapter_directory)
+    if source == case or case.is_relative_to(source) or source.is_relative_to(case):
+        raise ValueError('Choose separate game and case directories under work/.')
+    if not (adapter_directory / 'gold-bot-container.private.h').is_file():
+        raise ValueError('The adapter directory lacks its AppContainer pin.')
+    case.mkdir()
+    adapter = game.recovery.plain(adapter_directory / 'weplay_gold_bot_startup.dll')
+    adapter_pin = game.digest(adapter)
+    edition, executable, original_adapter = game.platform.load(source)
+    executable_pin = game.digest(executable)
+    profile = game.isolated_process.PROFILES[executable_pin]
+    if edition['edition'] != 'gold' or profile[0] != 3:
+        raise ValueError('The bot lab requires the verified Gold executable.')
+    package = case / 'bundle'
+    report = case.name + '-scores.csv'
+    receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed)
+    variant = receipt.get('strategy')
+    targets = files(source / 'Data/Base/BBA')
+    backup = case / 'archive-before'
+    backup.mkdir()
+    backups = files(backup)
+    monitor = owned = None
+    progress = None
+    stopped = False
+    guard = ProfileGuard({
+        **game.shared_profile_roots(),
+        'portable': source / 'LocalData/ProfileRoot',
+    }, case / 'profile-before')
+    own_profile = source / 'LocalData/GoldBotProfileRoot'
+    own_profile_backup = ProfileGuard({'isolated': own_profile}, case / 'isolated-before')
+    score_locations = [directory / report for directory in (
+        own_profile / 'Profiles/Logfiles', own_profile / 'Profiles',
+        own_profile, source, executable.parent,
+    )]
+    captured_score = case / 'scores.private.csv'
+    immutable = {str(p): game.digest(p) for p in (executable, original_adapter, adapter)}
+    renderer = executable.with_name('d3d9.dll')
+    renderer_package = case / 'renderer-backup'
+    renderer_staged = False
+    if native_renderer:
+        immutable[str(renderer)] = game.graphics_profile.DXVK_SHA256
+    result = {'strategy': variant}
+    trace = case / 'lifecycle.private.jsonl'
+
+    def record(event, **fields):
+        entry = dict(event=event, at=datetime.now().astimezone().isoformat(), **fields)
+        try:
+            with trace.open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps(entry) + '\n')
+        except OSError as error:
+            print(json.dumps(dict(event='lifecycle-write-error', stage=event, error=type(error).__name__)),
+                  flush=True)
+
+    with game.graphics_profile.session_lock(source):
+        require_closed()
+        original = read_checked(targets, receipt['input_sha256'])
+        altered = read_checked(files(package), receipt['output_sha256'])
+        guard.capture()
+        own_profile_backup.capture()
+        if any(path.exists() for path in score_locations):
+            raise ValueError('A diagnostic score filename already exists.')
+        for name, path in backups.items():
+            game.graphics_profile.atomic_write(path, original[name], backup)
+        game.memory_guard.observe_host_memory()
+        try:
+            try:
+                job = job_flags()
+            except OSError as error:
+                job = {'query_error': error.winerror}
+            record('supervisor-ready', pid=os.getpid(), parent=os.getppid(), **job)
+            for name, path in targets.items():
+                game.graphics_profile.atomic_write(path, altered[name], backup)
+            read_checked(targets, receipt['output_sha256'])
+            settings = game.platform.launch_environment(edition, executable, game.clean_environment(os.environ))
+            settings['DXVK_LOG_PATH'] = str(case)
+            if native_renderer:
+                renderer_backup = renderer_package / 'Payload/Graphics/d3d9.dll'
+                renderer_backup.parent.mkdir(parents=True)
+                game.graphics_profile.atomic_write(renderer_backup, renderer.read_bytes(), renderer_backup.parent)
+                game.graphics_profile.apply_launch_renderer(source, executable, renderer_package, 'native')
+                renderer_staged = True
+                settings = {key: value for key, value in settings.items() if not key.upper().startswith('DXVK_')}
+                settings[game.graphics_profile.LAUNCH_RENDERER] = 'native'
+            owned = game.isolated_process._launch(
+                executable, adapter, executable_pin, profile, settings,
+                ('-vSynch', '-noMapInMainMenu', '-width', '1280', '-height', '720'),
+                gold_bot_lab_sha256=adapter_pin)
+            result.update(pid=owned.pid, native_initialized=owned.native_initialized,
+                          kernel_isolation=owned.kernel_isolation, image_base=owned.image_base,
+                          close_mode='user' if user_stop else 'automatic', requested_speed=speed,
+                          renderer='native' if native_renderer else 'dxvk')
+            (case / 'running.private.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+            record('game-started', **result)
+            print(json.dumps(dict(event='verified-offline-gold-start', **result)), flush=True)
+            monitor = game.memory_guard.DiagnosticSentinel(owned, case / 'memory.private.json', executable)
+            monitor.start()
+            last = time.monotonic()
+            sampled = last
+            previous_cpu = cpu_ticks(owned)
+            clock = None
+            previous_clock = None
+            stop_request = case / 'stop-hung.private.json'
+            stop_checked = False
+            clock_sampled = 0
+            capacity_available = False
+            capacity_turn = -POPULATION_EVERY_TURNS
+            try:
+                clock = MatchClock(owned)
+                if variant in GEOLOGY_STRATEGIES:
+                    clock.verify(POPULATION_GETTERS)
+                    capacity_available = True
+            except (OSError, RuntimeError, ValueError) as error:
+                print(json.dumps(dict(event='clock-observation-unavailable', type=type(error).__name__)),
+                      flush=True)
+            while owned.poll() is None:
+                if user_stop and not stop_checked and stop_request.is_file():
+                    stop_checked = True
+                    try:
+                        request = json.loads(stop_request.read_text(encoding='utf-8'))
+                        if request['pid'] != owned.pid or not isinstance(request['window'], int):
+                            raise ValueError('Stop request does not identify the owned game window.')
+                        record('owned-hung-close', outcome=close_hung_window(owned, request['window']))
+                    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+                        record('owned-hung-close-error', error=type(error).__name__)
+                if clock and time.monotonic() - clock_sampled >= 2:
+                    clock_sampled = time.monotonic()
+                    try:
+                        observed = clock.sample()
+                    except OSError:
+                        observed = None
+                    if observed and observed != previous_clock:
+                        if (previous_clock is None
+                                or observed['turn_duration_ms'] != previous_clock['turn_duration_ms']):
+                            print(json.dumps(dict(event='native-map-clock', **observed)), flush=True)
+                        (case / 'clock.private.json').write_text(json.dumps(observed) + '\n', encoding='utf-8')
+                        previous_clock = observed
+                        turn = observed['turn']
+                        if (capacity_available and turn < 0xFFFFFFFF
+                                and turn >= capacity_turn + POPULATION_EVERY_TURNS):
+                            try:
+                                capacity = clock.population(KINGFREDO_SLOT)
+                            except OSError:
+                                capacity = None
+                            if capacity:
+                                with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
+                                    stream.write(json.dumps(dict(turn=turn, slot=KINGFREDO_SLOT, **capacity)) + '\n')
+                                capacity_turn = turn
+                for score in (path for path in score_locations if path.is_file()):
+                    raw = score.read_bytes()
+                    if not raw.endswith(b'\n') or len(raw) >= 256 * 1024:
+                        continue
+                    new = raw.decode('ascii').splitlines()[-1]
+                    if new != progress:
+                        captured_score.write_bytes(raw)
+                        progress = new
+                        last = time.monotonic()
+                        print(json.dumps(dict(event='score-update', row=progress)), flush=True)
+                if not user_stop and time.monotonic() - last >= NO_PROGRESS_SECONDS:
+                    owned.owned()
+                    owned.terminate()
+                    stopped = True
+                    break
+                if not user_stop and not progress and time.monotonic() - sampled >= 12:
+                    sampled = time.monotonic()
+                    try:
+                        actual_cpu = cpu_ticks(owned)
+                        if actual_cpu > previous_cpu:
+                            last = sampled
+                        print(json.dumps(dict(event='entry-observation', cpu_100ns=actual_cpu, **sample(owned))),
+                              flush=True)
+                        previous_cpu = actual_cpu
+                    except (OSError, RuntimeError) as error:
+                        print(json.dumps(dict(event='entry-observation-unavailable', type=type(error).__name__)),
+                              flush=True)
+                time.sleep(0.3)
+            result.update(exit_code=owned.wait(timeout=15, close=False), no_progress_stop=stopped,
+                          last_observation=progress)
+            record('game-exited', exit_code=result['exit_code'], clock=previous_clock)
+        except game.isolated_process.NativeStartupError as error:
+            result.update(startup_stage=error.native_start_stage, exit_code=error.native_exit_code)
+            record('startup-error', **result)
+            raise
+        except BaseException as error:
+            record('supervisor-error', error=type(error).__name__)
+            raise
+        finally:
+            record('cleanup-start')
+            if owned and owned.poll() is None:
+                if user_stop:
+                    owned.wait(close=False)
+                else:
+                    owned.owned()
+                    owned.terminate()
+                    owned.wait(timeout=15, close=False)
+            if monitor:
+                monitor.close()
+            if owned:
+                owned.close()
+            try:
+                if renderer_staged:
+                    require_closed()
+                    game.graphics_profile.recover_launch_renderer(source, executable, renderer_package)
+            finally:
+                restore(targets, backups, receipt, backup)
+            guard.verify_unchanged()
+            if any(game.digest(Path(path)) != pin for path, pin in immutable.items()):
+                raise RuntimeError('A guarded binary changed.')
+            result['restored'] = True
+            (case / 'result.private.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+            record('cleanup-finished')
+            print(json.dumps(result), flush=True)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('game_copy', type=Path, help='Gold test copy under work/')
+    parser.add_argument('adapter_directory', type=Path,
+                        help='GoldBotLab build directory under work/ with weplay_gold_bot_startup.dll')
+    parser.add_argument('built_archives', type=Path, help='Kingfredo build of that copy (build_kingfredo.py)')
+    parser.add_argument('case_directory', type=Path, help='Fresh case directory under work/')
+    parser.add_argument('--user-stop', action='store_true',
+                        help='Keep the result screen open; the player closes the game')
+    parser.add_argument('--speed', type=int, choices=SPEEDS, default=5)
+    parser.add_argument('--native-renderer', action='store_true', help='Use Windows Direct3D 9 instead of DXVK')
+    args = parser.parse_args()
+    run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
+        user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer)
+
+
+if __name__ == '__main__':
+    main()
