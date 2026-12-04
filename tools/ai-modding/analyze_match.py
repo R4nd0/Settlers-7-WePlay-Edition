@@ -54,6 +54,7 @@ class Telemetry:
         self.sectors = []                  # (turn, sector, owner_id, previous_owner_id)
         self.defence = defaultdict(list)   # team -> [(turn, fortifications, fortified_camps, nearest_enemy)]
         self.workshops = defaultdict(list) # (team, group) -> [(turn, count)]
+        self.victory_points = {}          # vp id -> (turn, name, [player ids]) latest
         self.civil = defaultdict(list)     # team -> [(turn, churches, branch_offices, novices, brothers,
                                            #           fathers, merchants, merchant_princes, merchant_lords)]
         self.errors = []
@@ -92,6 +93,9 @@ class Telemetry:
                 data.sectors.append((turn, fields[2], _int(fields[3]), _int(fields[4])))
             elif kind == 'defence' and len(fields) >= 6:
                 data.defence[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:6])))
+            elif kind == 'vp' and len(fields) >= 5:
+                holders = [_int(value) for value in fields[4].split(';') if value.strip()]
+                data.victory_points[fields[2]] = (turn, fields[3], holders)
             elif kind == 'workshops' and len(fields) >= 5:
                 data.workshops[(_int(fields[2]), fields[3])].append((turn, _int(fields[4])))
             elif kind == 'civil' and len(fields) >= 11:
@@ -341,10 +345,13 @@ def summarize(name, scores, data, goods, step):
             'territory': land.get(team),
             'defence': walls.get(team),
             'civil': clergy.get(team),
+            'victory_points': sorted(f'{name} (since {turn})' for turn, name, holders in data.victory_points.values()
+                                     if data.players.get(team, {}).get('id') in holders),
             'workshops': {group: {sample[0]: sample[1] for sample in sorted(samples)}
                           for (owner, group), samples in data.workshops.items() if owner == team},
         }
     summary['checkpoints'] = checkpoints
+    summary['has_vp'] = bool(data.victory_points)
     return summary
 
 
@@ -413,6 +420,8 @@ def markdown(summary):
                 lines.append('Novices and merchants over time: ' + ', '.join(
                     f"{turn}: {_cell(clergy['clerics'].get(turn))}/{_cell(clergy['merchants'].get(turn))}"
                     for turn in checkpoints) + '.')
+        if info.get('victory_points') is not None and summary.get('has_vp'):
+            lines.append('Victory points held at the end: ' + (', '.join(info['victory_points']) or 'none') + '.')
         if info.get('workshops'):
             lines.append('Workshops over time: ' + '; '.join(
                 f"{group} " + ', '.join(f"{turn}: {count}" for turn, count in samples.items())

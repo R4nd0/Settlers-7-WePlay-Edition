@@ -68,6 +68,9 @@ civil,1000,1,1,0,2,0,0,0,0,0
 civil,2000,1,1,1,1,0,0,3,0,0
 workshops,500,1,Coinage,0
 workshops,1500,1,Coinage,2
+vp,700,11,Most trade posts,3
+vp,1800,11,Most trade posts,3;4
+vp,900,12,Victory Point technology,4
 """
 
 
@@ -163,6 +166,7 @@ class AnalyzeMatchTests(unittest.TestCase):
         self.assertIn('Military: weighted strength peak 12 at turn 1000', report)
         self.assertIn('Church first at turn 1000, branch office first at turn 2000', report)
         self.assertIn('Workshops over time: Coinage 500: 0, 1500: 2.', report)
+        self.assertIn('Victory points held at the end: Most trade posts (since 1800).', report)
 
     def test_missing_telemetry_still_reports_scores(self):
         (self.case / analysis.TELEMETRY_FILE).unlink()

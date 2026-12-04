@@ -1,6 +1,15 @@
-"""Lady Ute: passive military that entrenches, retakes sectors she once held, trades actively and goes for the victory points from sectors and quests.
+"""Lady Ute: victory point hunter on a defensive base.
 
 Owned by this AI's agent. See weplay_ais.py for the module contract.
+
+Since revision 5 every economy and military choice serves a victory point
+(victorypoints.lua), preferring the ones the other AIs leave lying around:
+culture (most, at least 5: ornaments, which no original AI builds), most coins
+(at least 25), population (most, at least 25), army (most, at least 20: her
+entrenched army is often the largest), trade posts and the trade quests at the
+victory point sites (merchants, expeditions), and sectors she holds or retakes.
+Science points (technologies, the victory point technology, cathedral) are left
+to Queen Marry X and Highpriest Fab: she has no church.
 
 Native behaviour this strategy relies on (Gold executable, read-only analysis;
 details in lady_ute.md in the agents' notes folder):
@@ -30,7 +39,7 @@ from build_kingfredo import (add_preferences, armament_goal, food_boost, housing
                              preference, replace_xml, threatened_fortifications)
 
 BASE = 'TradeMilitaryNonAgg'
-REVISION = 4
+REVISION = 5
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -61,7 +70,9 @@ RESERVES = {
     'WheelPrefStock': ('0.00f', '2.00f'),
     # Coins pay every soldier and win the coin victory point; gold only feeds
     # the mints and the goldsmith (Kingfredo revisions 8 and 9).
-    'CoinPrefStock': ('0.00f', '30.00f'),
+    # Revision 5 (victory point hunter): "most coins" needs at least 25 and the
+    # most of all players; Marry targets 30 and George 40. Ornaments cost a coin.
+    'CoinPrefStock': ('0.00f', '50.00f'),
     'GoldPrefStock': ('0.00f', '6.00f'),
     # Soldiers: weapon + coins; musketeers also 2 coal.
     'WeaponPrefStock': ('0.00f', '6.00f'),
@@ -228,6 +239,52 @@ def chain_goal(archive, good, group, count):
     return _xml(goal)
 
 
+# Ornaments the shared culture goal already places (others crash the game, see
+# build_kingfredo PROBE notes). doodads.lua: each adds 1 culture; Globe_01 costs
+# 3 stones, Flowerarrangement_04 1 stone + 1 coin, Lantern_01 1 iron + 1 coin.
+ORNAMENTS = ('Globe_01', 'Flowerarrangement_04', 'Lantern_01')
+
+
+def culture_goal(archive):
+    """Place ornaments whenever stone piles up.
+
+    victorypoints.lua has a "culture" statistic point (most culture, at least 5).
+    The shared culture goal follows CultureNeed, which no original analyzer or
+    plan sets (the only writer, a CPlanModifyVariable, is commented out), so no
+    AI builds ornaments and the point is left lying around. Ornaments also add
+    culture, which presumably counts toward prestige (blueprints). Stone piled
+    up to 30-290 in revision 3 matches. The goal acts only while StoneStock is
+    high and leaves out the culture objects (parks), which cost culture.
+    """
+    shared = ET.fromstring(archive.read(SHARED + 'Goals/Culture.xml'))
+    plans = [plan for plan in shared.findall('./PlanList/Plan')
+             if plan.get('classname') == 'EAI::CPlanPlaceDoodad'
+             and plan.findtext('./PlacementHelper/Group') in ORNAMENTS]
+    if shared.findtext('./Config/DecisionVariable') != 'CultureNeed' or len(plans) != len(ORNAMENTS):
+        raise ValueError('Unexpected shared culture goal.')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>LadyUteCultureNeed</DecisionVariable><RuleSet><VariableSetup>'
+        '<FLV><Name>StoneStock</Name><SetList>'
+        '<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>15</Peak><MaxBound>24</MaxBound></Set>'
+        '<Set><Type>3</Type><Name>High</Name><MinBound>18</MinBound><Peak>30</Peak><MaxBound>100000</MaxBound></Set>'
+        '</SetList></FLV><FLV><Name>LadyUteCultureNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        f'<Rule><Antecedent>{term("StoneStock" + SEP + "High")}</Antecedent>'
+        f'<Consequence>{term("LadyUteCultureNeed" + SEP + "HighNeed")}</Consequence></Rule>'
+        f'<Rule><Antecedent>{term("StoneStock" + SEP + "Low")}</Antecedent>'
+        f'<Consequence>{term("LadyUteCultureNeed" + SEP + "LowNeed")}</Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').extend(plans)
+    return _xml(goal)
+
+
 def ute_food_boost(archive):
     goal = ET.fromstring(food_boost(archive))
     priorities = goal.find('./PlanList/Plan[@classname="EAI::CPlanFoodBoost"]/FoodBoostData')
@@ -262,7 +319,9 @@ def strategy(archive, files):
     # 60-140 later in long matches.
     files['Goals/LadyUteFoodBoost.xml'] = ute_food_boost(archive)
     files['Goals/Population.xml'] = _scoped(
-        housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LadyUtePopulationNeed')
+        # Revision 5: the larger buffer; "population" is a victory point (most, at least 25).
+        housing_goal(archive), 'KingfredoPopulationNeed', 'LadyUtePopulationNeed')
+    files['Goals/LadyUteCulture.xml'] = culture_goal(archive)
 
     # Military: stronghold after the branch office, a standing army that grows
     # when she falls behind or a sector needs defence, walls only under threat.

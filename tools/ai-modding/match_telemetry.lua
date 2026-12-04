@@ -12,6 +12,7 @@
 --   military,turn,team,weighted_soldiers,military_units,generals,strongholds,camps
 --   units,turn,team,group,current,trained           (trained = game's running total)
 --   civil,turn,team,churches,branch_offices,novices,brothers,fathers,merchants,merchant_princes,merchant_lords
+--   vp,turn,vp_id,name,player_ids                  (on every change; player ids separated by ';')
 --   workshops,turn,team,group,count                (every 5000 turns: mints, smelters, smiths, breweries,
 --                                                    paper mills, bookbinderies, weaving mills, tailors)
 --   territory,turn,team,sectors
@@ -184,6 +185,35 @@ local function sampleCivil(lines, turn)
                 values[#values + 1] = groups[name] and stats.GetSettlerCount(groups[name], player, 0) or ""
             end
             row(lines, values)
+        end
+    end
+end
+
+-- Who holds each victory point (as the developer statistics dumpVPStats.lua reads it).
+local vpState = {}
+
+local function vpName(id)
+    local stats = G.LogicStats
+    local profile = stats.GetProfileIDVP(id)
+    local info = G.infoData
+    if info and info.VictoryPointsToKey and info.storage then
+        local entry = info.storage[info.VictoryPointsToKey(profile)]
+        if entry and entry.name then return tostring(entry.name):gsub(",", " ") end
+    end
+    return "vp" .. tostring(profile)
+end
+
+local function sampleVictoryPoints(lines, turn)
+    local stats = G.LogicStats
+    for _, id in ipairs(stats.GetVictoryPointIDs() or {}) do
+        local holders = {}
+        for _, player in ipairs(stats.GetPlayersWhoObtainedVictoryPoint(id) or {}) do
+            holders[#holders + 1] = tostring(player)
+        end
+        local now = table.concat(holders, ";")
+        if vpState[id] ~= now then
+            vpState[id] = now
+            row(lines, {"vp", turn, id, vpName(id), now})
         end
     end
 end
@@ -381,6 +411,7 @@ return function()
     guarded(lines, turn, "military", function() sampleMilitary(lines, turn) end)
     guarded(lines, turn, "civil", function() sampleCivil(lines, turn) end)
     guarded(lines, turn, "workshops", function() sampleWorkshops(lines, turn) end)
+    guarded(lines, turn, "victory-points", function() sampleVictoryPoints(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
     if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end
