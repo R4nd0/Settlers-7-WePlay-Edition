@@ -27,7 +27,7 @@ TELEMETRY_TURNS = 500
 # Strategies built with the geologist goal also get the offline half-mine policy.
 GEOLOGY_STRATEGIES = frozenset((
     'research-first', 'novice-supply', 'smaller-housing-buffer', 'fishing',
-    'economy', 'frontier-defence', 'variable-probe', 'native-noop',
+    'economy', 'frontier-defence', 'variable-probe', 'native-noop', 'native-surplus',
 ))
 
 

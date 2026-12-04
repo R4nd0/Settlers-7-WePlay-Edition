@@ -53,6 +53,8 @@ class Telemetry:
         self.territory = defaultdict(list) # team -> [(turn, sectors)]
         self.sectors = []                  # (turn, sector, owner_id, previous_owner_id)
         self.defence = defaultdict(list)   # team -> [(turn, fortifications, fortified_camps, nearest_enemy)]
+        self.civil = defaultdict(list)     # team -> [(turn, churches, branch_offices, novices, brothers,
+                                           #           fathers, merchants, merchant_princes, merchant_lords)]
         self.errors = []
         self.last_turn = 0
 
@@ -89,6 +91,8 @@ class Telemetry:
                 data.sectors.append((turn, fields[2], _int(fields[3]), _int(fields[4])))
             elif kind == 'defence' and len(fields) >= 6:
                 data.defence[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:6])))
+            elif kind == 'civil' and len(fields) >= 11:
+                data.civil[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:11])))
             elif kind == 'error':
                 data.errors.append(fields[1:])
         return data
@@ -179,7 +183,9 @@ def defence(data):
     result = {}
     for team, samples in data.defence.items():
         samples = sorted(samples)
-        first = next((sample for sample in samples if (sample[1] or 0) + (sample[2] or 0) > 0), None)
+        # The castle counts as a fortified camp from the start; only an increase is a new wall.
+        start = (samples[0][1] or 0) + (samples[0][2] or 0)
+        first = next((sample for sample in samples if (sample[1] or 0) + (sample[2] or 0) > start), None)
         threatened = next((sample[0] for sample in samples if (sample[3] or 4) <= THREAT_STEPS), None)
         result[team] = {
             'first_fortification_turn': first[0] if first else None,
@@ -189,6 +195,25 @@ def defence(data):
             'final_fortifications': samples[-1][1],
             'final_fortified_camps': samples[-1][2],
         }
+    return result
+
+
+CIVIL_FIELDS = ('churches', 'branch_offices', 'novices', 'brothers', 'fathers',
+                'merchants', 'merchant_princes', 'merchant_lords')
+
+
+def civil(data, checkpoints):
+    """Per team: when the first church and branch office stood, and clerics and merchants over time."""
+    result = {}
+    for team, samples in data.civil.items():
+        samples = sorted(samples)
+        info = {}
+        for index, field in enumerate(CIVIL_FIELDS, start=1):
+            info[f'first_{field}_turn'] = next((sample[0] for sample in samples if (sample[index] or 0) > 0), None)
+            info[f'peak_{field}'] = max((sample[index] or 0 for sample in samples), default=0)
+        info['clerics'] = {turn: _at(samples, turn, 3) for turn in checkpoints}
+        info['merchants'] = {turn: _at(samples, turn, 6) for turn in checkpoints}
+        result[team] = info
     return result
 
 
@@ -288,6 +313,7 @@ def summarize(name, scores, data, goods, step):
     army = military(data, checkpoints)
     land = territory(data, checkpoints)
     walls = defence(data)
+    clergy = civil(data, checkpoints)
     summary = {'case': name, 'last_turn': last_turn, 'teams': {}, 'errors': data.errors}
     finished = [row for row in scores if row['event'] == 'end']
     summary['winner_team'] = finished[-1]['winner_team'] if finished else None
@@ -311,6 +337,7 @@ def summarize(name, scores, data, goods, step):
             'military': army.get(team),
             'territory': land.get(team),
             'defence': walls.get(team),
+            'civil': clergy.get(team),
         }
     summary['checkpoints'] = checkpoints
     return summary
@@ -371,6 +398,16 @@ def markdown(summary):
                          f"first enemy within {THREAT_STEPS} sectors at turn {_cell(walls['first_threat_turn'])}; "
                          f"{_cell(walls['final_fortifications'])} fortifications and "
                          f"{_cell(walls['final_fortified_camps'])} fortified camps at the end.")
+        clergy = info.get('civil')
+        if clergy:
+            lines.append(f"Church first at turn {_cell(clergy['first_churches_turn'])}, branch office first at turn "
+                         f"{_cell(clergy['first_branch_offices_turn'])}; first novice at turn "
+                         f"{_cell(clergy['first_novices_turn'])} (peak {clergy['peak_novices']}), first merchant at "
+                         f"turn {_cell(clergy['first_merchants_turn'])} (peak {clergy['peak_merchants']}).")
+            if checkpoints:
+                lines.append('Novices and merchants over time: ' + ', '.join(
+                    f"{turn}: {_cell(clergy['clerics'].get(turn))}/{_cell(clergy['merchants'].get(turn))}"
+                    for turn in checkpoints) + '.')
         land = info['territory']
         if land:
             lines.append(f"Territory: {_cell(land['final_sectors'])} sectors at the end, peak "

@@ -158,9 +158,32 @@ the original AI cannot do. These findings in Gold prepare it:
 - **Offers of a building type.** Lua `Profiles_ConsumerBldg.GetOffers` is
   implemented at `0x480500` and lists a consumer building profile's offers.
 
-Still needed before the plan can be built: the native layout of an offer
-(inputs, output, identifier), the player's consumer buildings, and the exact
-contract of the execution entries (5, 8 and 12) and their status codes.
+## The surplus plan
+
+`EAI::CPlanKingfredoSurplus_<reserve>` is the first acting lab class. Instead
+of rebuilding the offer logic, it builds an original `CPlanUseConsumer` and
+gates it:
+
+- Entry 11 loads the original configuration (`ProducedGood`) and then reads
+  `SurplusGood` with the same reader call (node vtable `+0x60`, the goods
+  table at `[0x10F835C] + 0x188`) that the original uses for `ProducedGood`.
+- Entry 10 reads the player's stock of the surplus good through the statistics
+  object (`[0x10F8404] + 0x16E0`, vtable `+8`, arguments good, player, 0, 0).
+  It returns 0 while the stock is at or below the reserve from the class name,
+  and otherwise the original validity, which picks a consumer building whose
+  offer produces `ProducedGood`.
+- Entry 12 runs the original execution and reports its status codes.
+
+The plan reads simulation state only and sets offers through the AI's own
+path, so the same code would behave identically on every client. The
+`native-surplus` lab strategy adds one goal per good that Kingfredo hoarded in
+revision 3 matches: wood, coal and grain above 150, stone and iron ore above
+120, and gold above 60, each producing coins. Which offer the original plan
+picks still depends on its own choice among the offers producing coins; the
+gate does not force the surplus good as the input.
+
+Still open: the native layout of an offer (inputs, output, identifier) and the
+exact contract of the entries 5 and 8.
 
 ## What a native class needs
 

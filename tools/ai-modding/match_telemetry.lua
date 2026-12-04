@@ -11,6 +11,7 @@
 --   expedition,turn,team,slot                       (on every change; -1 = none)
 --   military,turn,team,weighted_soldiers,military_units,generals,strongholds,camps
 --   units,turn,team,group,current,trained           (trained = game's running total)
+--   civil,turn,team,churches,branch_offices,novices,brothers,fathers,merchants,merchant_princes,merchant_lords
 --   territory,turn,team,sectors
 --   sector,turn,sector_id,owner_id,previous_owner_id (on every owner change)
 --   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
@@ -162,6 +163,25 @@ local function sampleMilitary(lines, turn)
                         stats.GetTotalSettlerProduction(group, player) or 0})
                 end
             end
+        end
+    end
+end
+
+-- Research and trade depend on clerics (church) and merchants (branch office).
+local civilGroups = {"Novice", "Brother", "Father", "Merchant", "MerchantPrince", "MerchantLord"}
+
+local function sampleCivil(lines, turn)
+    local groups, stats = G.Data.Groups, G.LogicStats
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local values = {"civil", turn, team,
+                count(G.village.getBuildings(groups.Church, player)),
+                count(G.village.getBuildings(groups.BranchOffice, player))}
+            for _, name in ipairs(civilGroups) do
+                values[#values + 1] = groups[name] and stats.GetSettlerCount(groups[name], player, 0) or ""
+            end
+            row(lines, values)
         end
     end
 end
@@ -336,6 +356,7 @@ return function()
     guarded(lines, turn, "tech", function() sampleTechnologies(lines, turn) end)
     guarded(lines, turn, "trade", function() sampleTrade(lines, turn) end)
     guarded(lines, turn, "military", function() sampleMilitary(lines, turn) end)
+    guarded(lines, turn, "civil", function() sampleCivil(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
     if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end

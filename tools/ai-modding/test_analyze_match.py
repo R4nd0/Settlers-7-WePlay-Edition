@@ -63,6 +63,9 @@ defence,1500,1,2,1,2
 defence,500,2,0,0,3
 defence,1000,2,0,0,2
 defence,1500,2,1,0,2
+civil,500,1,0,0,0,0,0,0,0,0
+civil,1000,1,1,0,2,0,0,0,0,0
+civil,2000,1,1,1,1,0,0,3,0,0
 """
 
 
@@ -132,6 +135,14 @@ class AnalyzeMatchTests(unittest.TestCase):
         self.assertEqual((timely['first_fortification_turn'], timely['early']), (1500, False))
         self.assertEqual(timely['first_threat_turn'], 1000)
 
+    def test_church_branch_office_clerics_and_merchants(self):
+        clergy = self.summary()['teams'][1]['civil']
+        self.assertEqual((clergy['first_churches_turn'], clergy['first_branch_offices_turn']), (1000, 2000))
+        self.assertEqual((clergy['first_novices_turn'], clergy['peak_novices']), (1000, 2))
+        self.assertEqual((clergy['first_merchants_turn'], clergy['peak_merchants']), (2000, 3))
+        self.assertEqual(clergy['clerics'], {1000: 2, 2000: 1})
+        self.assertEqual(clergy['merchants'], {1000: 0, 2000: 3})
+
     def test_scores_and_winner(self):
         summary = self.summary()
         self.assertEqual(summary['winner_team'], 1)
@@ -148,6 +159,7 @@ class AnalyzeMatchTests(unittest.TestCase):
         self.assertIn('## Comparison', report)
         self.assertIn('1000 gained sector 12 from Field Marshal Ludowig', report)
         self.assertIn('Military: weighted strength peak 12 at turn 1000', report)
+        self.assertIn('Church first at turn 1000, branch office first at turn 2000', report)
 
     def test_missing_telemetry_still_reports_scores(self):
         (self.case / analysis.TELEMETRY_FILE).unlink()

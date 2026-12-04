@@ -41,6 +41,7 @@ STRATEGIES = (
     'smaller-housing-buffer', 'fishing', 'economy', 'frontier-defence',
     'variable-probe',  # lab only: research-first plus goals that read unused AI variables
     'native-noop',  # lab only: research-first plus a goal using the native lab plan class
+    'native-surplus',  # lab only: research-first plus native plans that sell surplus goods for coins
 )
 DEFAULT_STRATEGY = 'research-first'
 PREFERENCES = {
@@ -93,9 +94,15 @@ RESEARCH_PREFERENCES = {
     'NovicePrefValue': ('3.0f', '8.0f'),
     'BrotherPrefValue': ('2.0f', '5.0f'),
     'FatherPrefValue': ('1.0f', '2.5f'),
-    'StreetUpgradeBPPrefValue': ('0.90f', '1.0f'),
-    'GeologistBPPrefValue': ('0.95f', '1.0f'),
-    'ConstructorBPPrefValue': ('0.75f', '1.0f'),
+    # The Consumers blueprint unlocks church, branch office and stronghold. With
+    # street, geologist and constructor also at 1.0 (revisions 3 to 5) the church
+    # came at turn 7,524 against Zoe's 2,508; revision 6 keeps Consumers alone on top.
+    'StreetUpgradeBPPrefValue': ('0.90f', '0.9f'),
+    'GeologistBPPrefValue': ('0.95f', '0.9f'),
+    'ConstructorBPPrefValue': ('0.75f', '0.85f'),
+    # Brothers need the upgraded church; with only novices research stopped after
+    # one technology in match 42 although 13 novices waited.
+    'ChurchUpgradeBPPrefValue': ('0.6f', '0.97f'),
     'ResidenceUpgradeBPPrefValue': ('0.7f', '0.8f'),
     # Prestige goes to fortifications only after the economy branches.
     'FortificationUpgradeBPPrefValue': ('0.7f', '0.2f'),
@@ -107,23 +114,30 @@ TRADE_RESERVES = {
     'GoldPrefStock': ('0.00f', '12.00f'),
     # Units need a weapon and coins; idle stock should become soldiers.
     'WeaponPrefStock': ('0.00f', '8.00f'),
+    # A novice costs 1 beer and 2 plain food, a merchant 1 garment (settlers.lua
+    # cost profiles). Revision 4 produced no garments and trained no merchants.
+    'BeerPrefStock': ('0.00f', '6.00f'),
+    'GarmentPrefStock': ('0.00f', '4.00f'),
 }
-STRATEGY_REVISION = 3
+STRATEGY_REVISION = 6
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
-    'OrnamentationPrefValue': ('0.4f', '6.0f'),
+    # 6.0 in revisions 3 and 4 pinned research on one technology; Princess Zoe
+    # researches ten or more with 0.9.
+    'OrnamentationPrefValue': ('0.4f', '1.0f'),
     'Victory PointPrefValue': ('2.0f', '3.0f'),
 }
 RESEARCH_GOALS = {
     'Goals/ChurchLvl0.xml': b'Normal',
     'Goals/ChurchUpgrade.xml': b'Normal',
+    'Goals/BranchOfficeLvl0.xml': b'Normal',
 }
 RESEARCH_OPENING_RULES = {
     'Goals/ChurchLvl0.xml': ('ClericTrade', {r'ChurchCount\\NotAvailable'}, 'HighNeed'),
-    'Goals/BranchOfficeLvl0.xml': (
-        'ClericTrade', {r'BranchOfficeCount\\NotAvailable', r'NoviceProduction\\Available'}, 'NormalNeed',
-    ),
+    # The branch office no longer waits for novices: revisions 3 and 4 did and
+    # took their first trade post 10,000 to 20,000 turns after Princess Zoe.
+    'Goals/BranchOfficeLvl0.xml': ('TradeCleric', {r'BranchOfficeCount\\NotAvailable'}, 'NormalNeed'),
     'Goals/StrongholdLvl0.xml': (
         'TradeMilitary', {r'StrongholdCount\\NotAvailable', r'MerchantProduction\\Available'}, 'NormalNeed',
     ),
@@ -314,8 +328,94 @@ def housing_goal(archive, *, smaller_buffer=False):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+def armament_goal(archive):
+    """Raise Kingfredo's armament when his military value falls far behind his opponents'.
+
+    Lab probes measured MilitaryValue (his own) mostly at 5-20 and
+    EnemyMilitaryValue at 50-100, and MilitaryDefendNeed between 0 and 1.
+    The goal uses only original plans, so it runs in multiplayer games too.
+    """
+    separator = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
+    generals = ET.fromstring(archive.read('Config/AI/Shared/Goals/TrainGenerals.xml')).find(
+        "./PlanList/Plan[@classname='EAI::CPlanTrainGeneral']")
+    if generals is None:
+        raise ValueError('Unexpected shared general training goal.')
+
+    def flv(name, sets):
+        return (f'<FLV><Name>{name}</Name><SetList>' + ''.join(
+            f'<Set><Type>{kind}</Type><Name>{label}</Name><MinBound>{low}</MinBound><Peak>{peak}</Peak>'
+            f'<MaxBound>{high}</MaxBound></Set>' for label, kind, low, peak, high in sets) + '</SetList></FLV>')
+
+    def term(variable, label):
+        return f'<Term class="CFuzzySetProxy"><Name>{variable}{separator}{label}</Name></Term>'
+
+    def rule(conditions, result):
+        antecedent = (term(*conditions[0]) if len(conditions) == 1 else
+                      '<Term class="CFuzzyOperatorAND"><TermList>'
+                      + ''.join(term(*condition) for condition in conditions) + '</TermList></Term>')
+        return (f'<Rule><Antecedent>{antecedent}</Antecedent>'
+                f'<Consequence>{term("KingfredoArmamentNeed", result)}</Consequence></Rule>')
+
+    own = flv('MilitaryValue', (('Low', 2, -1000, 5, 12), ('Medium', 1, 5, 15, 30), ('High', 3, 20, 40, 100000)))
+    enemy = flv('EnemyMilitaryValue', (('Low', 2, -1000, 20, 45), ('High', 3, 30, 70, 1000000)))
+    defend = flv('MilitaryDefendNeed', (('Low', 2, -1, 0.2, 0.6), ('High', 3, 0.4, 0.9, 10)))
+    need = flv('KingfredoArmamentNeed', (('LowNeed', 1, 0, 0.1, 0.3), ('NormalNeed', 1, 0.2, 0.5, 0.7),
+                                         ('HighNeed', 1, 0.6, 0.75, 0.9), ('VeryHighNeed', 1, 0.8, 0.95, 1)))
+    rules = ''.join((
+        rule((('EnemyMilitaryValue', 'High'), ('MilitaryValue', 'Low')), 'VeryHighNeed'),
+        rule((('EnemyMilitaryValue', 'High'), ('MilitaryValue', 'Medium')), 'HighNeed'),
+        rule((('MilitaryDefendNeed', 'High'),), 'VeryHighNeed'),
+        rule((('EnemyMilitaryValue', 'Low'), ('MilitaryValue', 'Low')), 'NormalNeed'),
+        rule((('MilitaryValue', 'High'),), 'LowNeed'),
+    ))
+    plans = (
+        '<Plan classname="EAI::CPlanPlaceWorkshop"><PlacementHelper classname="EAI::CPlacementHelperRefiner">'
+        '<Group>BlacksmithsShop</Group><MapConfigs></MapConfigs></PlacementHelper></Plan>'
+        '<Plan classname="EAI::CPlanToggleAlwaysProduction"><ToggleOn>true</ToggleOn>'
+        '<Group>BlacksmithsShop</Group></Plan>'
+        '<Plan classname="EAI::CPlanRaisePremiseNeeds"><NeededGood>Weapon</NeededGood></Plan>'
+        '<Plan classname="EAI::CPlanUseConsumer"><ProducedGood>Weapon</ProducedGood></Plan>'
+        '<Plan classname="EAI::CPlanUpgradeConsumer"><Group>Stronghold</Group></Plan>'
+        + ET.tostring(generals, encoding='unicode'))
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>KingfredoArmamentNeed</DecisionVariable><RuleSet><VariableSetup>'
+        f'{own}{enemy}{defend}{need}</VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config>'
+        f'<PlanList>{plans}</PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+# Goods Kingfredo hoarded in the revision 3 lab matches (23-25), and the stock he
+# keeps before offering the rest for coins.
+SURPLUS_RESERVES = {
+    'Wood': 150,
+    'Coal': 150,
+    'Grain': 150,
+    'Stone': 120,
+    'IronOre': 120,
+    'Gold': 60,
+}
+
+
+def surplus_goal(good, reserve):
+    """Sell a hoarded good for coins (lab only).
+
+    EAI::CPlanKingfredoSurplus_<reserve> is a native lab class built on
+    CPlanUseConsumer: it sets the trade offer that produces coins, but only
+    while Kingfredo holds more than <reserve> of its SurplusGood.
+    """
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.2</MinValidity>'
+        '<DecisionVariable>DefaultONE</DecisionVariable></Config><PlanList>'
+        f'<Plan classname="EAI::CPlanKingfredoSurplus_{reserve}"><ProducedGood>Coin</ProducedGood>'
+        f'<SurplusGood>{good}</SurplusGood></Plan></PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 def threat_distance(raw):
-    """Count enemy territory as a threat only within THREAT_DISTANCE sectors."""
+    """Count enemy territory as a threat only within THREAT_DISTANCE sectors; attack only when favourable."""
     setup = ET.fromstring(raw)
     if setup.find("./Functor[Type='CAnalyzeSectorThreat']") is not None:
         raise ValueError('Unexpected strategy threat analysis.')
@@ -324,8 +424,57 @@ def threat_distance(raw):
     config = ET.SubElement(functor, 'Config')
     ET.SubElement(config, 'CheckIntervall').text = '50'
     ET.SubElement(config, 'MaxThreatDist').text = str(THREAT_DISTANCE)
+    # Revision 5: the inherited aggressive attack mode wore Kingfredo's army out
+    # in early attacks and left other borders open (match 39). The original
+    # non-aggressive profiles (TradeMilitaryNonAgg and others) use false.
+    aggressive = setup.find("./Functor[Type='CAnalyzeGenerals']/Config/Aggressive")
+    if aggressive is None or aggressive.text != 'true':
+        raise ValueError('Unexpected strategy general analysis.')
+    aggressive.text = 'false'
     ET.indent(setup, space='    ')
     return ET.tostring(setup, encoding='utf-8', xml_declaration=True)
+
+
+def threatened_fortifications(raw):
+    """Build wooden walls only under threat; keep repairing existing ones.
+
+    The original goal is always valid, so the AI spent wood on walls in the
+    first minutes. The build plan moves to a goal that follows
+    MilitaryDefendNeed (0 to 1 in the lab probes); repairs stay always valid
+    with the lowest policy.
+    """
+    separator = chr(92) * 2
+    goal = ET.fromstring(raw)
+    plans = goal.find('PlanList')
+    build = plans.find("./Plan[@classname='EAI::CPlanBuildFortifications']") if plans is not None else None
+    if build is None or len(plans) != 2 or plans.find("./Plan[@classname='EAI::CPlanRepairFortifications']") is None:
+        raise ValueError('Unexpected fortification goal.')
+    plans.remove(build)
+    repair = ET.fromstring(low_policy(ET.tostring(goal, encoding='utf-8')))
+    ET.indent(repair, space='    ')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    fortify = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>KingfredoFortifyNeed</DecisionVariable><RuleSet><VariableSetup>'
+        '<FLV><Name>MilitaryDefendNeed</Name><SetList>'
+        '<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>0.2</Peak><MaxBound>0.6</MaxBound></Set>'
+        '<Set><Type>3</Type><Name>High</Name><MinBound>0.4</MinBound><Peak>0.9</Peak><MaxBound>10</MaxBound></Set>'
+        '</SetList></FLV><FLV><Name>KingfredoFortifyNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        f'<Rule><Antecedent>{term("MilitaryDefendNeed" + separator + "High")}</Antecedent>'
+        f'<Consequence>{term("KingfredoFortifyNeed" + separator + "HighNeed")}</Consequence></Rule>'
+        f'<Rule><Antecedent>{term("MilitaryDefendNeed" + separator + "Low")}</Antecedent>'
+        f'<Consequence>{term("KingfredoFortifyNeed" + separator + "LowNeed")}</Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    fortify.find('PlanList').append(build)
+    ET.indent(fortify, space='    ')
+    return (ET.tostring(repair, encoding='utf-8', xml_declaration=True),
+            ET.tostring(fortify, encoding='utf-8', xml_declaration=True))
 
 
 def low_policy(raw):
@@ -428,7 +577,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     fishing = variant == 'fishing' or economy
     smaller_buffer = variant == 'smaller-housing-buffer' or fishing
     novice_supply = variant == 'novice-supply' or smaller_buffer
-    research_first = variant in ('research-first', 'variable-probe', 'native-noop') or novice_supply
+    research_first = variant in ('research-first', 'variable-probe', 'native-noop', 'native-surplus') or novice_supply
     food_economy = variant == 'sausage' or research_first
     weights = PREFERENCES | COMPETITIVE_PREFERENCES if advanced else PREFERENCES
     if research_first:
@@ -451,8 +600,10 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         # Named like the shared goal so a strategy-level copy can take its place.
         source['Goals/Population.xml'] = housing_goal(archive, smaller_buffer=smaller_buffer)
         source['Functors.xml'] = threat_distance(source['Functors.xml'])
-        source['Goals/BuildFortifications.xml'] = low_policy(source['Goals/BuildFortifications.xml'])
+        source['Goals/BuildFortifications.xml'], source['Goals/KingfredoFortify.xml'] = threatened_fortifications(
+            source['Goals/BuildFortifications.xml'])
         source['Goals/KingfredoConstructor.xml'] = constructor_goal(archive)
+        source['Goals/KingfredoArmament.xml'] = armament_goal(archive)
         if fishing:
             source['Goals/KingfredoFishing.xml'] = prioritize_workshop(
                 archive, SHARED_PLAIN_FOOD_GOAL, good='PlainFood', group='FishersHut',
@@ -472,16 +623,14 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         goal = ET.fromstring(source[name])
         if goal.find(f'./PlanList/Plan[@classname="{plan}"]') is None:
             raise ValueError(f'Unexpected plan in {name}')
-        high = advanced and not (research_first and plan == 'EAI::CPlanSendExpedition')
-        policy = b'<Policy>High</Policy>' if high else b'<Policy>Normal</Policy>'
+        # Expeditions claim trade posts; revision 4 tied them to novice production
+        # and sent two per match against 25 to 33 by the original trade AIs.
+        policy = b'<Policy>High</Policy>' if advanced else b'<Policy>Normal</Policy>'
         source[name] = replace_xml(source[name], b'<Policy>Low</Policy>', policy)
-        if research_first and plan == 'EAI::CPlanSendExpedition':
-            source[name] = replace_xml(source[name],
-                                       b'<DecisionVariable>DefaultONE</DecisionVariable>',
-                                       b'<DecisionVariable>NoviceProduction</DecisionVariable>')
     if frontier_defence:
         # The offline match installs the distance-aware camp policy in place of these goals.
         del source['Goals/BuildFortifications.xml']
+        source.pop('Goals/KingfredoFortify.xml', None)
         del source['Goals/GarrisonClerics.xml']
     if variant == 'native-noop':
         # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
@@ -490,6 +639,10 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             b'<Goal><Config type="Standard"><Policy>High</Policy>'
             b'<MinValidity>0.2</MinValidity><DecisionVariable>DefaultONE</DecisionVariable></Config>'
             b'<PlanList><Plan classname="EAI::CPlanKingfredoNoop"></Plan></PlanList></Goal>')
+    if variant == 'native-surplus':
+        # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
+        for good, reserve in SURPLUS_RESERVES.items():
+            source[f'Goals/KingfredoSurplus{good}.xml'] = surplus_goal(good, reserve)
     if variant == 'variable-probe':
         if os.environ.get('KINGFREDO_PROBE_SET') == 'fine':
             for name in FINE_PROBE_VARIABLES:

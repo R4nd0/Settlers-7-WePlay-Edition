@@ -342,9 +342,10 @@ In matches 20 and 21 the stored round count reached 98 and kept growing. The
 game reports technology names such as `Ornamentation`, and the statuses
 `Researched` (in progress) and `Assigned` (completed). Sector changes named
 the conquering opponent. `GetGoodLoss` sometimes returns wrapped 32-bit
-values, and the analysis ignores them. The fortification timing counts
-fortified camps from the first sample, so a castle with fortifications counts
-as a fortification. The analysis does not yet separate those.
+values, and the analysis ignores them. The castle is a fortified camp from the
+first sample, so the fortification timing counts only an increase over the
+first sample. Wooden wall segments themselves do not appear in the
+`Fortification` building count, which stays 0.
 
 Matches 20 and 21 ran completely at 20× with telemetry in the WePlay
 container and restored the copy afterwards. In match 21 the game returned to
@@ -424,3 +425,91 @@ variables that the executable names but no original goal reads
 and `VPRatio` as controls. Its probe plans are native lab classes, so it needs the
 Gold bot lab adapter. [Native AI extensions](KINGFREDO-NATIVE-AI.md) records the
 factory, the plan interface, the first native lab classes and the probe results.
+
+## Strategy revision 4
+
+Revision 4 adds `Goals/KingfredoArmament.xml`, a military goal built from the
+variables the lab probes measured. Its fuzzy rules raise the goal's
+`KingfredoArmamentNeed` when `EnemyMilitaryValue` is high and Kingfredo's
+`MilitaryValue` is low or medium, or when `MilitaryDefendNeed` is high, and
+lower it when his own value is high. The goal places and runs blacksmiths, raises
+the weapon need, uses weapon offers, upgrades the stronghold and trains generals
+with original plans only.
+
+Three matches at 20× without lab policies (39 to 41):
+
+| Build | Matches | Kingfredo's points | Peak weighted army | Research done | Trade posts |
+| --- | --- | --- | --- | --- | --- |
+| Revision 3 | 23, 24, 25 | 0, 3, 1 | 41, 110, 50 | 0, 2, 2 | 4, 7, 2 |
+| Revision 4 | 39, 40, 41 | 0, 0, 1 | 33, 31, 84 | 0, 0, 1 | 1, 1, 4 |
+
+Princess Zoe won match 40 on research and Ludowig won match 41. In match 39
+Kingfredo took two of Ludowig's sectors, lost two others to Balderus and from
+turn 57,774 held none. The armament goal did not help: Kingfredo still fell
+behind in research and trade, and he attacked and wore out his army.
+
+## Strategy revision 5
+
+Observations from revision 4 matches, and the cost profiles in the game's
+`settlers.lua`, explain the weak research and trade:
+
+- A merchant costs one garment. Kingfredo produced no garments and trained no
+  merchants, because his branch office waited for novice production. He sent
+  two expeditions per match against 25 to 33 by Ludowig and Zoe, and his first
+  trade post came 10,000 to 20,000 turns after Zoe's.
+- Expeditions were tied to novice production with normal policy.
+- A novice costs one beer and two plain food. Kingfredo's beer stock stayed at
+  about one.
+- The ornamentation weight of 6.0 pinned research on one technology; Zoe
+  researches ten or more with 0.9.
+- The fortification goal was always valid, so wooden walls used wood in the
+  first minutes without any threat.
+- The aggressive attack mode inherited from `MilitaryTradeCleric` sent his army
+  into early attacks and left other borders open.
+
+Revision 5 changes, all XML only:
+
+| Area | Revision 4 | Revision 5 |
+| --- | --- | --- |
+| Branch office | waits for novice production | built at once (rule of `TradeCleric`), policy high |
+| Expeditions | decided by `NoviceProduction`, normal policy | always valid, high policy |
+| Beer and garment stock targets | 0 | 6 beer, 4 garments |
+| `OrnamentationPrefValue` | 6.0 | 1.0 |
+| Armament goal policy | high | normal |
+| Wooden walls | always valid, low policy | only while `MilitaryDefendNeed` is high (new `Goals/KingfredoFortify.xml`); repairs stay always valid |
+| `CAnalyzeGenerals` `Aggressive` | true | false, as in the original non-aggressive profiles |
+
+The telemetry adds `civil` rows (churches, branch offices, novices, brothers,
+fathers and the three merchant ranks), and the analysis reports when the first
+church, branch office, novice and merchant appeared. The analysis no longer
+counts the castle, which is a fortified camp from the start, as an early wall.
+
+Match 42 (revision 5) measured the opening for the first time:
+
+| | Kingfredo | Princess Zoe | Field Marshal Ludowig |
+| --- | --- | --- | --- |
+| First church | 7,524 | 2,508 | 4,515 |
+| First branch office | 9,031 | 503 | 503 |
+| First novice | 12,544 | 7,024 | 11,043 |
+| Research done | 1 | 6 | 1 |
+| Trade posts | 2 | 14 | 29 |
+
+Each technology can be researched by one player only, so research is a race:
+Zoe starts at turn 7,524 and takes the early technologies. Kingfredo kept 13
+novices and 9 merchants idle from turn 25,000 and never had a brother.
+
+## Strategy revision 6
+
+Church, branch office and stronghold each need the `Consumers` blueprint first
+(`buildings.lua` cost profiles). Revisions 3 to 5 weighted the street,
+geologist and constructor blueprints at 1.0 as well, so `Consumers` competed
+with three others; Zoe has it alone at the top. Brothers need the upgraded
+church, which waited behind them too.
+
+| Blueprint weight | Revision 5 | Revision 6 |
+| --- | --- | --- |
+| `ConsumersBPPrefValue` | 1.0 | 1.0 |
+| `StreetUpgradeBPPrefValue` | 1.0 | 0.9 |
+| `GeologistBPPrefValue` | 1.0 | 0.9 |
+| `ConstructorBPPrefValue` | 1.0 | 0.85 |
+| `ChurchUpgradeBPPrefValue` | 0.85 | 0.97 |
