@@ -65,6 +65,20 @@ def verified_files(root, files, folders):
             raise ValueError('Gold-Datei fehlt oder wurde verändert: ' + name)
 
 
+AI_PACK_TOOLS = tuple('ai-modding/' + name for name in (
+    'ai_pack.py', 'ai-pack-pins.json', 'build_kingfredo.py', 'weplay_ais.py', 'ais/__init__.py',
+    'ais/queen_marry_x.py', 'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py',
+    *(f'portraits/{slug}_portrait.png' for slug in
+      ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute'))))
+
+
+def ai_pack_digests():
+    """(Interface.bba, Shr.bba) digests of a Gold copy with the WePlay AI pack, from the shipped pins."""
+    pins = json.loads(gold.plain(Path(__file__).resolve().parents[1] / 'ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))
+    edition = pins['editions']['gold']
+    return next(iter(edition['interface'].values())), next(iter(edition['shr'].values()))
+
+
 def verify_package(app, *, source_package=False):
     app = gold.plain(app)
     value = read_json(app / 'package.json')
@@ -81,6 +95,9 @@ def verify_package(app, *, source_package=False):
     verified_files(app, value.get('files'), ('Tools', 'Runtime', 'Payload', 'Definitions', 'Licenses'))
     if inventory(app, ('Tools', 'Runtime', 'Payload', 'Definitions', 'Licenses')) != value['files']:
         raise ValueError('Gold-Paketinventar verändert.')
+    if type(value.get('weplay_ais',False)) is not bool or (value.get('weplay_ais',False) and (
+            not room or any(('Tools/'+name) not in value['files'] for name in AI_PACK_TOOLS))):
+        raise ValueError('Gold-KI-Paket unvollständig.')
     if room and (any(('Tools/gold/'+name) not in value['files'] for name in GOLD_ROOM_MENU_TOOLS)
                  or 'Tools/neo-logistics/runtime.lua' not in value['files']):
         raise ValueError('Gold-Raummenü unvollständig.')
@@ -127,9 +144,13 @@ def verify_root(root):
         import platform_standalone
         descriptor,_,binary=platform_standalone.load(root)
         adapter=descriptor['files'][binary.relative_to(root).as_posix()]
+    menu, shared = (gold.MIXED_MENU_SHA256 if room else gold.MENU_SHA256), gold.SHARED_SHA256
+    if type(value.get('weplay_ais',False)) is not bool:raise ValueError('Ungültige Gold-Installation.')
+    if value.get('weplay_ais',False):
+        menu, shared = ai_pack_digests()
     for name, expected in ((gold.EXE.as_posix(), EXE_SHA256),
-                           (gold.INTERFACE.as_posix(), gold.MIXED_MENU_SHA256 if room else gold.MENU_SHA256),
-                           (gold.SHARED.as_posix(), gold.SHARED_SHA256),
+                           (gold.INTERFACE.as_posix(), menu),
+                           (gold.SHARED.as_posix(), shared),
                            ('Launcher/weplay_gold_startup.dll', adapter),
                            (gold.EXE.with_name('d3d9.dll').as_posix(), gold.DXVK_SHA256)):
         if value['files'].get(name) != expected:
@@ -184,7 +205,8 @@ def prepare_copy(app, source, target, *, managed=False, on_created=None, tracker
         options=dict(originals=originals,source_files=files)
     report=gold.prepare(source,target,definitions=app/'Definitions/Definitions.bin',dxvk=app/'Payload/d3d9.dll',
                         mixed_room=package.get('mixed_room',False),on_created=on_created,
-                        tracker=tracker,progress=progress,**options)
+                        tracker=tracker,progress=progress,
+                        ai_pack=app/'Tools' if package.get('weplay_ais',False) else None,**options)
     (target/'Launcher').mkdir()
     shutil.copyfile(app/'Payload/weplay_gold_startup.dll',target/'Launcher/weplay_gold_startup.dll')
     platform_standalone.prepare(target,app/'Payload/Platform',gold=True,tracker=tracker)
@@ -197,6 +219,7 @@ def prepare_copy(app, source, target, *, managed=False, on_created=None, tracker
            'platform_independent':True,'quiet_interface':True,'all_campaign_maps_selectable':True,
            'profile_isolation':'portable','source_files_verified':len(report['source_files'])}
     if package.get('mixed_room',False):value['mixed_room']=True
+    if package.get('weplay_ais',False):value['weplay_ais']=True
     (target/'gold-install.json').write_text(json.dumps(value,indent=2)+'\n',encoding='utf-8')
     if tracker:
         for name,hashed in {**value['files'],**{n:gold.digest(target/n) for n in ('gold-install.json','gold-development.json','README.txt')}}.items():

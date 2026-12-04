@@ -1,4 +1,4 @@
-// Private Gold fixture. The pin is generated for one existing sandbox.
+// Private Gold fixture. The pin names the network-denied lab AppContainer.
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -68,39 +68,56 @@ DWORD Failure(DWORD test, DWORD step, int error = 0) {
     return 0xe3000000u | (test<<20) | (step<<16) | (static_cast<DWORD>(error)&0xffffu);
 }
 
-DWORD DeniedLoopback(int family, bool datagram, DWORD test) {
-    const int type=datagram ? SOCK_DGRAM : SOCK_STREAM;
-    Socket receiver{socket(family,type,0)}, sender{socket(family,type,0)};
-    if (receiver.value==INVALID_SOCKET || sender.value==INVALID_SOCKET) return Failure(test,1,WSAGetLastError());
+// A plain AppContainer without network capabilities may still connect to a
+// listener in its own process over loopback; Windows blocks every other
+// destination. Confirm that Windows refuses TCP connections leaving the
+// process to public (documentation) and private IPv4 and IPv6 addresses. A
+// refused UDP send still reports success, so UDP is not probed here; the
+// in-process offline network guard covers it as for every Gold start. The
+// sockets are non-blocking; a refused TCP attempt completes with WSAEACCES
+// within three seconds, while an allowed one stays pending or connects.
+DWORD DeniedOutside(int family, bool datagram, const char* text, DWORD test) {
+    Socket sender{socket(family,datagram ? SOCK_DGRAM : SOCK_STREAM,0)};
+    if (sender.value==INVALID_SOCKET) return Failure(test,1,WSAGetLastError());
+    u_long nonblocking=1;
+    if (ioctlsocket(sender.value,FIONBIO,&nonblocking)) return Failure(test,2,WSAGetLastError());
     sockaddr_storage address{};
     int size = 0;
     if (family==AF_INET) {
         auto* ip=reinterpret_cast<sockaddr_in*>(&address);
         ip->sin_family=AF_INET;
-        ip->sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+        ip->sin_port=htons(9);
+        if (inet_pton(AF_INET,text,&ip->sin_addr)!=1) return Failure(test,3);
         size=sizeof(*ip);
     } else {
         auto* ip=reinterpret_cast<sockaddr_in6*>(&address);
         ip->sin6_family=AF_INET6;
-        ip->sin6_addr=in6addr_loopback;
+        ip->sin6_port=htons(9);
+        if (inet_pton(AF_INET6,text,&ip->sin6_addr)!=1) return Failure(test,3);
         size=sizeof(*ip);
     }
-    auto* target=reinterpret_cast<sockaddr*>(&address);
-    if (bind(receiver.value,target,size) || getsockname(receiver.value,target,&size)) return Failure(test,2,WSAGetLastError());
-    if (!datagram) {
-        if (listen(receiver.value,1)) return Failure(test,3,WSAGetLastError());
-        if (connect(sender.value,target,size)!=SOCKET_ERROR) return Failure(test,4);
-        const int error=WSAGetLastError();
-        return error==WSAEACCES ? 0 : Failure(test,4,error);
+    const auto* target=reinterpret_cast<const sockaddr*>(&address);
+    const int result=datagram ? sendto(sender.value,"x",1,0,target,size) : connect(sender.value,target,size);
+    if (result!=SOCKET_ERROR) return Failure(test,4);
+    int error=WSAGetLastError();
+    if (!datagram && error==WSAEWOULDBLOCK) {
+        // Windows reports the refusal when the pending connect completes.
+        fd_set written, failed;
+        FD_ZERO(&written);
+        FD_ZERO(&failed);
+        FD_SET(sender.value,&written);
+        FD_SET(sender.value,&failed);
+        timeval wait{3,0};
+        const int ready=select(0,nullptr,&written,&failed,&wait);
+        if (ready<=0) return Failure(test,6,ready==0 ? WSAEWOULDBLOCK : WSAGetLastError());
+        if (FD_ISSET(sender.value,&written) && !FD_ISSET(sender.value,&failed)) return Failure(test,7);
+        int length=sizeof(error);
+        if (getsockopt(sender.value,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&length))
+            return Failure(test,8,WSAGetLastError());
     }
-    const int sent=sendto(sender.value,"x",1,0,target,size);
-    if (sent!=1 && (sent!=SOCKET_ERROR || WSAGetLastError()!=WSAEACCES)) return Failure(test,5,WSAGetLastError());
-    fd_set read;
-    FD_ZERO(&read);
-    FD_SET(receiver.value,&read);
-    timeval wait{0,200000};
-    const int ready=select(0,&read,nullptr,nullptr,&wait);
-    return ready==0 ? 0 : Failure(test,6,ready==SOCKET_ERROR ? WSAGetLastError() : 0);
+    // Without an IPv6 route nothing can leave either; IPv4 must be refused by Windows.
+    if (error==WSAEACCES || (family==AF_INET6 && (error==WSAENETUNREACH || error==WSAEHOSTUNREACH))) return 0;
+    return Failure(test,5,error);
 }
 }
 
@@ -109,10 +126,10 @@ DWORD GoldBotContainerFailure() {
     WSADATA data{};
     const int startup=WSAStartup(MAKEWORD(2,2),&data);
     if (startup) return Failure(0,2,startup);
-    DWORD failure=DeniedLoopback(AF_INET,false,1);
-    if (!failure) failure=DeniedLoopback(AF_INET6,false,2);
-    if (!failure) failure=DeniedLoopback(AF_INET,true,3);
-    if (!failure) failure=DeniedLoopback(AF_INET6,true,4);
+    DWORD failure=DeniedOutside(AF_INET,false,"192.0.2.1",1);
+    if (!failure) failure=DeniedOutside(AF_INET6,false,"2001:db8::1",2);
+    if (!failure) failure=DeniedOutside(AF_INET6,false,"fd00::1",3);
+    if (!failure) failure=DeniedOutside(AF_INET,false,"10.255.255.1",4);
     WSACleanup();
     return failure;
 }

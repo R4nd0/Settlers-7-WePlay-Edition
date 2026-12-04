@@ -3,15 +3,20 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/lan'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bba import Archive
+import weplay_ais
 
 PROFILE_ENTRY = 'Script/profiles/ainames.lua'
 ICON_FACTORY_ENTRY = 'Script/local/ui/iconFactory.lua'
@@ -31,13 +36,19 @@ SHARED_PLAIN_FOOD_GOAL = 'Config/AI/Shared/Goals/GoodPlainFood.xml'
 SHARED_ANIMAL_GOAL = 'Config/AI/Shared/Goals/GoodAnimal.xml'
 SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
 SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
+SHARED_COIN_GOAL = 'Config/AI/Shared/Goals/GoodCoin.xml'
+SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
 SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
 CLERIC_PREFERENCES = 'Config/AI/Cleric/Preferences.xml'
 STRATEGIES = (
     'balanced', 'competitive', 'sausage', 'research-first', 'novice-supply',
     'smaller-housing-buffer', 'fishing', 'economy', 'frontier-defence',
+    'variable-probe',  # lab only: research-first plus goals that read unused AI variables
+    'native-noop',  # lab only: research-first plus a goal using the native lab plan class
+    'native-surplus',  # lab only: research-first plus native plans that sell surplus goods for coins
+    'conqueror',  # revision 13: conquest backed by a coin and weapon economy (default)
 )
-DEFAULT_STRATEGY = 'research-first'
+DEFAULT_STRATEGY = 'conqueror'
 PREFERENCES = {
     'TradePref': ('1.0f', '1.5f'),
     'SciencePref': ('1.0f', '1.5f'),
@@ -67,38 +78,86 @@ NOVICE_SUPPLY_RESERVES = {
     'BeerPrefStock': ('0.00f', '5.00f'),
     'PlainFoodPrefStock': ('0.00f', '10.00f'),
 }
+# Fancy food first where it pays most (community Food Boosting guide): the
+# butcher's meat chain, hunters, beer for clerics, rings and coins for trade,
+# then weapons and tools.
 FOOD_BOOST_PRIORITIES = {
     'Butchery': '24.0',
     'HuntersHut': '22.0',
-    'ToolmakersShop': '16.0',
-    'BlacksmithsShop': '15.0',
-    'Coinage': '14.0',
+    'Brewery': '18.0',
+    'GoldsmithsShop': '17.0',
+    'Coinage': '19.0',
+    'BlacksmithsShop': '14.0',
+    'ToolmakersShop': '12.0',
 }
 RESEARCH_PREFERENCES = {
-    'SciencePref': ('1.0f', '2.75f'),
+    # The goal preferences act relative to each other. Revision 3 shifts weight from
+    # science to warfare so his army keeps pace with the stock opponents'.
+    'SciencePref': ('1.0f', '1.75f'),
     'TradePref': ('1.0f', '1.55f'),
-    'WarfarePref': ('0.75f', '0.85f'),
+    'WarfarePref': ('0.75f', '1.6f'),
     'NovicePrefValue': ('3.0f', '8.0f'),
     'BrotherPrefValue': ('2.0f', '5.0f'),
     'FatherPrefValue': ('1.0f', '2.5f'),
-    'StreetUpgradeBPPrefValue': ('0.90f', '1.0f'),
-    'GeologistBPPrefValue': ('0.95f', '1.0f'),
-    'ConstructorBPPrefValue': ('0.75f', '1.0f'),
-    'ResidenceUpgradeBPPrefValue': ('0.7f', '0.95f'),
+    # The Consumers blueprint unlocks church, branch office and stronghold. With
+    # street, geologist and constructor also at 1.0 (revisions 3 to 5) the church
+    # came at turn 7,524 against Zoe's 2,508; revision 6 keeps Consumers alone on top.
+    'StreetUpgradeBPPrefValue': ('0.90f', '0.9f'),
+    'GeologistBPPrefValue': ('0.95f', '0.9f'),
+    'ConstructorBPPrefValue': ('0.75f', '0.85f'),
+    # Brothers need the upgraded church; with only novices research stopped after
+    # one technology in match 42 although 13 novices waited.
+    'ChurchUpgradeBPPrefValue': ('0.6f', '0.97f'),
+    'ResidenceUpgradeBPPrefValue': ('0.7f', '0.8f'),
+    # Prestige goes to fortifications only after the economy branches.
+    'FortificationUpgradeBPPrefValue': ('0.7f', '0.2f'),
 }
+# Stock targets for coins and gold make the AI use trade offers that turn
+# goods into coins or gold (CPlanUseConsumer); it has no plan to sell otherwise.
+TRADE_RESERVES = {
+    # Revision 8: coins, not gold. A gold target of 12 made him mine gold that
+    # piled up (282 in match 47) while he held 1 to 18 coins; gold now only
+    # feeds the mint, which the coin goal builds twice and runs constantly.
+    'CoinPrefStock': ('0.00f', '30.00f'),
+    # Revision 9: without any gold target he mined 15 gold in match 49 and the
+    # mints stood idle; 6 keeps them supplied without the earlier pile.
+    'GoldPrefStock': ('0.00f', '6.00f'),
+    # Units need a weapon and coins; idle stock should become soldiers.
+    'WeaponPrefStock': ('0.00f', '8.00f'),
+    # A novice costs 1 beer and 2 plain food, a merchant 1 garment (settlers.lua
+    # cost profiles). Revision 4 produced no garments and trained no merchants.
+    'BeerPrefStock': ('0.00f', '6.00f'),
+    # Revision 11, from the tournament: Queen Marry X sent up to 127 expeditions
+    # and held up to 46 trade posts with stock targets for the higher merchant
+    # ranks (prince: garment + jewellery; lord: also horse and 2 wheels), while
+    # Kingfredo sent 8 to 18. Brothers need books (paper), musketeers and mints coal.
+    'GarmentPrefStock': ('0.00f', '6.00f'),
+    'JeweleryPrefStock': ('0.00f', '3.00f'),
+    'HorsePrefStock': ('0.00f', '3.00f'),
+    'WheelPrefStock': ('0.00f', '4.00f'),
+    'BookPrefStock': ('0.00f', '6.00f'),
+    'PaperPrefStock': ('0.00f', '4.00f'),
+    'CoalPrefStock': ('0.00f', '10.00f'),
+}
+STRATEGY_REVISION = 13
+# Enemy territory counts as a threat only within two sectors.
+THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
-    'OrnamentationPrefValue': ('0.4f', '6.0f'),
+    # 6.0 in revisions 3 and 4 pinned research on one technology; Princess Zoe
+    # researches ten or more with 0.9.
+    'OrnamentationPrefValue': ('0.4f', '1.0f'),
     'Victory PointPrefValue': ('2.0f', '3.0f'),
 }
 RESEARCH_GOALS = {
     'Goals/ChurchLvl0.xml': b'Normal',
     'Goals/ChurchUpgrade.xml': b'Normal',
+    'Goals/BranchOfficeLvl0.xml': b'Normal',
 }
 RESEARCH_OPENING_RULES = {
     'Goals/ChurchLvl0.xml': ('ClericTrade', {r'ChurchCount\\NotAvailable'}, 'HighNeed'),
-    'Goals/BranchOfficeLvl0.xml': (
-        'ClericTrade', {r'BranchOfficeCount\\NotAvailable', r'NoviceProduction\\Available'}, 'NormalNeed',
-    ),
+    # The branch office no longer waits for novices: revisions 3 and 4 did and
+    # took their first trade post 10,000 to 20,000 turns after Princess Zoe.
+    'Goals/BranchOfficeLvl0.xml': ('TradeCleric', {r'BranchOfficeCount\\NotAvailable'}, 'NormalNeed'),
     'Goals/StrongholdLvl0.xml': (
         'TradeMilitary', {r'StrongholdCount\\NotAvailable', r'MerchantProduction\\Available'}, 'NormalNeed',
     ),
@@ -170,7 +229,7 @@ def add_preferences(raw, reference, changes):
     return replace_xml(raw, closing, b''.join(entries) + closing)
 
 
-def food_boost(archive, *, piggery=False):
+def food_boost(archive, *, piggery=False, priorities=None):
     goal = ET.fromstring(archive.read(SHARED_FOOD_BOOST))
     plan = goal.find('./PlanList/Plan[@classname="EAI::CPlanFoodBoost"]')
     policy = goal.find('./Config/Policy')
@@ -184,7 +243,7 @@ def food_boost(archive, *, piggery=False):
     policy.text = 'High'
     interval.text = '150'
     priorities.clear()
-    weights = FOOD_BOOST_PRIORITIES
+    weights = priorities or FOOD_BOOST_PRIORITIES
     if piggery:
         weights = weights | {'Piggery': '21.0'}
     for group, weight in sorted(weights.items(), key=lambda item: -float(item[1])):
@@ -267,22 +326,366 @@ def housing_goal(archive, *, smaller_buffer=False):
         raise ValueError('Unexpected shared residence placement plan.')
     policy.text = 'High'
     residence.find('WaitForConstruction').text = 'true'
+    # Free places: high need up to about 12, low need from about 16. With the
+    # usual mid-game limit of 120-170 that is a buffer of roughly 10 percent.
     bounds = {
-        'VeryLow': (-999, 3, 10),
-        'Low': (3, 16, 24),
-        'Normal': (16, 24, 32),
-        'High': (24, 32, 40),
-        'VeryHigh': (32, 40, 999),
+        'VeryLow': (-999, 3, 6),
+        'Low': (3, 8, 12),
+        'Normal': (8, 12, 16),
+        'High': (12, 16, 22),
+        'VeryHigh': (16, 22, 999),
     }
     if smaller_buffer:
         bounds = {
-            'VeryLow': (-999, 3, 6),
-            'Low': (3, 8, 12),
-            'Normal': (8, 12, 16),
-            'High': (12, 16, 22),
-            'VeryHigh': (16, 22, 999),
+            'VeryLow': (-999, 2, 5),
+            'Low': (2, 6, 10),
+            'Normal': (6, 10, 14),
+            'High': (10, 14, 20),
+            'VeryHigh': (14, 20, 999),
         }
     tune_capacity_sets(goal, 'PopulationDiff', bounds)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def armament_goal(archive, *, conqueror=False):
+    """Raise Kingfredo's armament when his military value falls far behind his opponents'.
+
+    Lab probes measured MilitaryValue (his own) mostly at 5-20 and
+    EnemyMilitaryValue at 50-100, and MilitaryDefendNeed between 0 and 1.
+    The goal uses only original plans, so it runs in multiplayer games too.
+    """
+    separator = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
+    generals = ET.fromstring(archive.read('Config/AI/Shared/Goals/TrainGenerals.xml')).find(
+        "./PlanList/Plan[@classname='EAI::CPlanTrainGeneral']")
+    if generals is None:
+        raise ValueError('Unexpected shared general training goal.')
+
+    def flv(name, sets):
+        return (f'<FLV><Name>{name}</Name><SetList>' + ''.join(
+            f'<Set><Type>{kind}</Type><Name>{label}</Name><MinBound>{low}</MinBound><Peak>{peak}</Peak>'
+            f'<MaxBound>{high}</MaxBound></Set>' for label, kind, low, peak, high in sets) + '</SetList></FLV>')
+
+    def term(variable, label):
+        return f'<Term class="CFuzzySetProxy"><Name>{variable}{separator}{label}</Name></Term>'
+
+    def rule(conditions, result):
+        antecedent = (term(*conditions[0]) if len(conditions) == 1 else
+                      '<Term class="CFuzzyOperatorAND"><TermList>'
+                      + ''.join(term(*condition) for condition in conditions) + '</TermList></Term>')
+        return (f'<Rule><Antecedent>{antecedent}</Antecedent>'
+                f'<Consequence>{term("KingfredoArmamentNeed", result)}</Consequence></Rule>')
+
+    own = flv('MilitaryValue', (('Low', 2, -1000, 5, 12), ('Medium', 1, 5, 15, 30), ('High', 3, 20, 40, 100000)))
+    enemy = flv('EnemyMilitaryValue', (('Low', 2, -1000, 20, 45), ('High', 3, 30, 70, 1000000)))
+    defend = flv('MilitaryDefendNeed', (('Low', 2, -1, 0.2, 0.6), ('High', 3, 0.4, 0.9, 10)))
+    need = flv('KingfredoArmamentNeed', (('LowNeed', 1, 0, 0.1, 0.3), ('NormalNeed', 1, 0.2, 0.5, 0.7),
+                                         ('HighNeed', 1, 0.6, 0.75, 0.9), ('VeryHighNeed', 1, 0.8, 0.95, 1)))
+    rules = ''.join((
+        rule((('EnemyMilitaryValue', 'High'), ('MilitaryValue', 'Low')), 'VeryHighNeed'),
+        rule((('EnemyMilitaryValue', 'High'), ('MilitaryValue', 'Medium')), 'HighNeed'),
+        rule((('MilitaryDefendNeed', 'High'),), 'VeryHighNeed'),
+        rule((('EnemyMilitaryValue', 'Low'), ('MilitaryValue', 'Low')), 'NormalNeed'),
+        # The conqueror keeps arming while he is ahead; the others stop.
+        rule((('MilitaryValue', 'High'),), 'NormalNeed' if conqueror else 'LowNeed'),
+    ) + ((rule((('EnemyMilitaryValue', 'Low'), ('MilitaryValue', 'Medium')), 'NormalNeed'),) if conqueror else ()))
+    plans = (
+        '<Plan classname="EAI::CPlanPlaceWorkshop"><PlacementHelper classname="EAI::CPlacementHelperRefiner">'
+        '<Group>BlacksmithsShop</Group><MapConfigs></MapConfigs></PlacementHelper></Plan>'
+        '<Plan classname="EAI::CPlanToggleAlwaysProduction"><ToggleOn>true</ToggleOn>'
+        '<Group>BlacksmithsShop</Group></Plan>'
+        '<Plan classname="EAI::CPlanRaisePremiseNeeds"><NeededGood>Weapon</NeededGood></Plan>'
+        '<Plan classname="EAI::CPlanUseConsumer"><ProducedGood>Weapon</ProducedGood></Plan>'
+        '<Plan classname="EAI::CPlanUpgradeConsumer"><Group>Stronghold</Group></Plan>'
+        + ET.tostring(generals, encoding='unicode'))
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>KingfredoArmamentNeed</DecisionVariable><RuleSet><VariableSetup>'
+        f'{own}{enemy}{defend}{need}</VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config>'
+        f'<PlanList>{plans}</PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+# Goods Kingfredo hoarded in the revision 3 lab matches (23-25), and the stock he
+# keeps before offering the rest for coins.
+SURPLUS_RESERVES = {
+    'Wood': 150,
+    'Coal': 150,
+    'Grain': 150,
+    'Stone': 120,
+    'IronOre': 120,
+}
+
+
+def surplus_goal(good, reserve):
+    """Sell a hoarded good for coins (lab only).
+
+    EAI::CPlanKingfredoSurplus_<reserve> is a native lab class built on
+    CPlanUseConsumer: it sets the trade offer that produces coins, but only
+    while Kingfredo holds more than <reserve> of its SurplusGood.
+    """
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.2</MinValidity>'
+        '<DecisionVariable>DefaultONE</DecisionVariable></Config><PlanList>'
+        f'<Plan classname="EAI::CPlanKingfredoSurplus_{reserve}"><ProducedGood>Coin</ProducedGood>'
+        f'<SurplusGood>{good}</SurplusGood></Plan></PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def branch_office_first(raw, donor):
+    """Give the missing branch office a high need and Princess Zoe's placement.
+
+    With a normal need the branch office came at turns 6,017 to 11,539 in
+    revision 7 matches, after the church, against turn 500 for Zoe and Ludowig;
+    with a high need alone (revision 8) at turn 15,056. Zoe's placement checks
+    the space and weighs forester areas; the inherited one does neither.
+    """
+    separator = chr(92) * 2
+    before = f'<Name>BranchOfficeNeed{separator}NormalNeed</Name>'.encode()
+    after = f'<Name>BranchOfficeNeed{separator}HighNeed</Name>'.encode()
+    if raw.count(before) != 1:
+        raise ValueError('Unexpected branch office opening rule.')
+    goal = ET.fromstring(raw.replace(before, after))
+    zoe = ET.fromstring(donor).find('PlanList')
+    plans = goal.find('PlanList')
+    if (zoe is None or plans is None or len(zoe) != 1 or len(plans) != 1
+            or zoe.find("./Plan/PlacementHelper/Group").text != 'BranchOffice'
+            or plans.find("./Plan/PlacementHelper/Group").text != 'BranchOffice'):
+        raise ValueError('Unexpected branch office placement.')
+    goal.remove(plans)
+    goal.append(zoe)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def iron_boost_goal(archive, weight='30.0'):
+    """Feed the iron smelters better food while iron is short.
+
+    The goal copies the shared iron goal's configuration (a standard goal for
+    the good Iron, valid while the AI's iron stock is below its need) and
+    replaces its plans with a food boost for the smelters only, so they get
+    food exactly while iron is scarce. The always-valid food boost goal keeps
+    its own priorities.
+    """
+    shared = ET.fromstring(archive.read(SHARED_IRON_GOAL))
+    config = shared.find('Config')
+    if (config is None or config.findtext('Good') != 'Iron'
+            or shared.find("./PlanList/Plan/PlacementHelper[Group='IronSmelt']") is None):
+        raise ValueError('Unexpected shared iron goal.')
+    goal = ET.Element('Goal')
+    goal.append(config)
+    plans = ET.SubElement(goal, 'PlanList')
+    plan = ET.SubElement(plans, 'Plan', classname='EAI::CPlanFoodBoost')
+    ET.SubElement(plan, 'CheckIntervall').text = '150'
+    entry = ET.SubElement(ET.SubElement(plan, 'FoodBoostData'), 'Entry')
+    ET.SubElement(entry, 'GroupID').text = 'IronSmelt'
+    ET.SubElement(entry, 'Value').text = weight
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def extra_mint_goal(archive):
+    """A second coin goal that places one more mint and keeps it producing."""
+    goal = ET.fromstring(mint_goal(archive))
+    plans = goal.find('PlanList')
+    for plan in list(plans):
+        if plan.get('classname') not in ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction'):
+            plans.remove(plan)
+    multi = plans.find("./Plan[@classname='EAI::CPlanPlaceWorkshop']/MultiBuild")
+    if multi is None or len(plans) != 2:
+        raise ValueError('Unexpected coin goal for the second mint.')
+    plans.find("./Plan[@classname='EAI::CPlanPlaceWorkshop']").remove(multi)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def mint_goal(archive):
+    """Turn gold into coins: two mints that run constantly."""
+    goal = ET.fromstring(archive.read(SHARED_COIN_GOAL))
+    plans = goal.find('PlanList')
+    mints = plans.findall("./Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    toggles = plans.findall("./Plan[@classname='EAI::CPlanToggleAlwaysProduction']")
+    if (goal.findtext('./Config/Good') != 'Coin' or goal.findtext('./Config/Policy') != 'High'
+            or len(mints) != 1 or mints[0].findtext('./PlacementHelper/Group') != 'Coinage'
+            or mints[0].find('MultiBuild') is not None or len(toggles) != 1
+            or toggles[0].findtext('Group') != 'Coinage' or toggles[0].findtext('ToggleOn') != 'true'):
+        raise ValueError('Unexpected shared coin goal.')
+    ET.SubElement(mints[0], 'MultiBuild').text = '2'
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+# Revision 13: Kingfredo the conqueror. The owner found that he tried too much
+# and achieved nothing (16 points and one win in his first 8 tournament matches,
+# with a dozen goals at high policy). His focus is now conquest backed by a coin
+# and weapon economy; trade and wide research step back.
+CONQUEROR_PREFERENCES = {
+    'WarfarePref': '2.4f',
+    'SciencePref': '0.8f',
+    'TradePref': '0.5f',
+    'NovicePrefValue': '4.0f',
+    'BrotherPrefValue': '3.0f',
+    'StrongholdUpgradeBPPrefValue': '0.97f',
+    'ChurchUpgradeBPPrefValue': '0.85f',
+    'BranchOfficeUpgradeBPPrefValue': '0.3f',
+    'FortificationUpgradeBPPrefValue': '0.5f',
+    'CoinPrefStock': '30.00f',
+    'WeaponPrefStock': '16.00f',
+    'CoalPrefStock': '16.00f',
+    'GarmentPrefStock': '0.00f',
+    'JeweleryPrefStock': '0.00f',
+    'BookPrefStock': '4.00f',
+    'OrnamentationPrefValue': '0.2f',
+    'Victory PointPrefValue': '1.5f',
+}
+# Military technologies (technologies.lua): Drill, Forced March, Charge Attack,
+# Ballistics and Reinforcement, from the cleric profile's weights.
+CONQUEROR_TECHNOLOGIES = {
+    'DrillPrefValue': ('0.3f', '2.0f'),
+    'Forced MarchPrefValue': ('0.3f', '1.8f'),
+    'Charge AttackPrefValue': ('0.6f', '2.0f'),
+    'BallisticsPrefValue': ('0.4f', '2.0f'),
+    'ReinforcementPrefValue': ('0.7f', '1.5f'),
+}
+CONQUEROR_STOCKS = {'IronPrefStock': ('0.00f', '6.00f')}
+# Better food for the war economy first: mints, smiths and smelters, then the
+# meat chain that feeds them.
+CONQUEROR_FOOD_BOOST = {
+    'Coinage': '26.0',
+    'BlacksmithsShop': '24.0',
+    'IronSmelt': '22.0',
+    'Butchery': '20.0',
+    'HuntersHut': '18.0',
+    'Brewery': '12.0',
+    'ToolmakersShop': '10.0',
+}
+CONQUEROR_NORMAL_POLICY = (
+    'Goals/SendExpeditions.xml', 'Goals/BranchOfficeLvl0.xml', 'Goals/ChurchUpgrade.xml', 'Goals/ResearchTech.xml',
+)
+
+
+def set_preference(raw, name, value):
+    goal = ET.fromstring(raw)
+    found = [entry for entry in goal.findall('Variable') if entry.findtext('Name') == name]
+    if len(found) != 1:
+        raise ValueError(f'Unexpected preference {name}')
+    old = found[0].findtext('Value')
+    return replace_xml(raw, preference(name, old), preference(name, value))
+
+
+def extra_smith_goal(archive):
+    """A second weapon goal that places one more blacksmith and keeps it producing."""
+    goal = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodWeapon.xml'))
+    plans = goal.find('PlanList')
+    keep = [plan for plan in plans if plan.get('classname') in
+            ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction')
+            and plan.findtext('.//Group') == 'BlacksmithsShop']
+    if goal.findtext('./Config/Good') != 'Weapon' or len(keep) != 2:
+        raise ValueError('Unexpected shared weapon goal.')
+    for plan in list(plans):
+        if plan not in keep:
+            plans.remove(plan)
+    for plan in keep:
+        multi = plan.find('MultiBuild')
+        if multi is not None:
+            plan.remove(multi)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def conqueror(archive, source, original_stronghold):
+    """Turn the research-first build into the conqueror (revision 13)."""
+    preferences = source['Preferences.xml']
+    for name, value in CONQUEROR_PREFERENCES.items():
+        preferences = set_preference(preferences, name, value)
+    preferences = add_preferences(preferences, archive.read(CLERIC_PREFERENCES), CONQUEROR_TECHNOLOGIES)
+    preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), CONQUEROR_STOCKS)
+    source['Preferences.xml'] = preferences
+    for name in CONQUEROR_NORMAL_POLICY:
+        source[name] = replace_xml(source[name], b'<Policy>High</Policy>', b'<Policy>Normal</Policy>')
+    # The original stronghold rule (high need, no prerequisite) at high policy.
+    source['Goals/StrongholdLvl0.xml'] = replace_xml(
+        original_stronghold, b'<Policy>Normal</Policy>', b'<Policy>High</Policy>')
+    source['Goals/KingfredoArmament.xml'] = armament_goal(archive, conqueror=True)
+    source['Goals/KingfredoFoodBoost.xml'] = food_boost(archive, priorities=CONQUEROR_FOOD_BOOST)
+    source['Goals/KingfredoSmiths.xml'] = extra_smith_goal(archive)
+    return source
+
+
+def threat_distance(raw):
+    """Count enemy territory as a threat only within THREAT_DISTANCE sectors."""
+    setup = ET.fromstring(raw)
+    if setup.find("./Functor[Type='CAnalyzeSectorThreat']") is not None:
+        raise ValueError('Unexpected strategy threat analysis.')
+    functor = ET.SubElement(setup, 'Functor')
+    ET.SubElement(functor, 'Type').text = 'CAnalyzeSectorThreat'
+    config = ET.SubElement(functor, 'Config')
+    ET.SubElement(config, 'CheckIntervall').text = '50'
+    ET.SubElement(config, 'MaxThreatDist').text = str(THREAT_DISTANCE)
+    # Revision 5 turned the inherited aggressive attack mode off after early
+    # attacks wore the army out (match 39); a fully passive Kingfredo was the
+    # wrong answer, so revision 7 keeps it on and instead raises the armament
+    # goal's policy, so he attacks with an army that matches his opponents'.
+    aggressive = setup.find("./Functor[Type='CAnalyzeGenerals']/Config/Aggressive")
+    if aggressive is None or aggressive.text != 'true':
+        raise ValueError('Unexpected strategy general analysis.')
+    ET.indent(setup, space='    ')
+    return ET.tostring(setup, encoding='utf-8', xml_declaration=True)
+
+
+def threatened_fortifications(raw):
+    """Build wooden walls only under threat; keep repairing existing ones.
+
+    The original goal is always valid, so the AI spent wood on walls in the
+    first minutes. The build plan moves to a goal that follows
+    MilitaryDefendNeed (0 to 1 in the lab probes); repairs stay always valid
+    with the lowest policy.
+    """
+    separator = chr(92) * 2
+    goal = ET.fromstring(raw)
+    plans = goal.find('PlanList')
+    build = plans.find("./Plan[@classname='EAI::CPlanBuildFortifications']") if plans is not None else None
+    if build is None or len(plans) != 2 or plans.find("./Plan[@classname='EAI::CPlanRepairFortifications']") is None:
+        raise ValueError('Unexpected fortification goal.')
+    plans.remove(build)
+    repair = ET.fromstring(low_policy(ET.tostring(goal, encoding='utf-8')))
+    ET.indent(repair, space='    ')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    fortify = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>KingfredoFortifyNeed</DecisionVariable><RuleSet><VariableSetup>'
+        '<FLV><Name>MilitaryDefendNeed</Name><SetList>'
+        '<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>0.2</Peak><MaxBound>0.6</MaxBound></Set>'
+        '<Set><Type>3</Type><Name>High</Name><MinBound>0.4</MinBound><Peak>0.9</Peak><MaxBound>10</MaxBound></Set>'
+        '</SetList></FLV><FLV><Name>KingfredoFortifyNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        f'<Rule><Antecedent>{term("MilitaryDefendNeed" + separator + "High")}</Antecedent>'
+        f'<Consequence>{term("KingfredoFortifyNeed" + separator + "HighNeed")}</Consequence></Rule>'
+        f'<Rule><Antecedent>{term("MilitaryDefendNeed" + separator + "Low")}</Antecedent>'
+        f'<Consequence>{term("KingfredoFortifyNeed" + separator + "LowNeed")}</Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    fortify.find('PlanList').append(build)
+    ET.indent(fortify, space='    ')
+    return (ET.tostring(repair, encoding='utf-8', xml_declaration=True),
+            ET.tostring(fortify, encoding='utf-8', xml_declaration=True))
+
+
+def low_policy(raw):
+    """Give an always-valid goal the lowest policy so it yields to the economy."""
+    goal = ET.fromstring(raw)
+    config = goal.find('Config')
+    if config is None or config.find('Policy') is not None or config.findtext('DecisionVariable') != 'DefaultONE':
+        raise ValueError('Unexpected fortification goal.')
+    policy = ET.Element('Policy')
+    policy.text = 'Low'
+    config.insert(0, policy)
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
@@ -374,7 +777,8 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     fishing = variant == 'fishing' or economy
     smaller_buffer = variant == 'smaller-housing-buffer' or fishing
     novice_supply = variant == 'novice-supply' or smaller_buffer
-    research_first = variant == 'research-first' or novice_supply
+    research_first = (variant in ('research-first', 'variable-probe', 'native-noop', 'native-surplus', 'conqueror')
+                      or novice_supply)
     food_economy = variant == 'sausage' or research_first
     weights = PREFERENCES | COMPETITIVE_PREFERENCES if advanced else PREFERENCES
     if research_first:
@@ -388,12 +792,19 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             source['Goals/KingfredoFoodBoost.xml'] = food_boost(archive, piggery=economy)
         if novice_supply:
             overrides = overrides | NOVICE_SUPPLY_RESERVES
+        if research_first:
+            overrides = overrides | TRADE_RESERVES
         preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), overrides)
     if research_first:
         preferences = add_preferences(preferences, archive.read(CLERIC_PREFERENCES), RESEARCH_TECH_WEIGHTS)
         source['Goals/KingfredoGeologistOn.xml'] = geologist_goal(archive)
-        source['Goals/KingfredoHousing.xml'] = housing_goal(archive, smaller_buffer=smaller_buffer)
+        # Named like the shared goal so a strategy-level copy can take its place.
+        source['Goals/Population.xml'] = housing_goal(archive, smaller_buffer=smaller_buffer)
+        source['Functors.xml'] = threat_distance(source['Functors.xml'])
+        source['Goals/BuildFortifications.xml'], source['Goals/KingfredoFortify.xml'] = threatened_fortifications(
+            source['Goals/BuildFortifications.xml'])
         source['Goals/KingfredoConstructor.xml'] = constructor_goal(archive)
+        source['Goals/KingfredoArmament.xml'] = armament_goal(archive)
         if fishing:
             source['Goals/KingfredoFishing.xml'] = prioritize_workshop(
                 archive, SHARED_PLAIN_FOOD_GOAL, good='PlainFood', group='FishersHut',
@@ -405,7 +816,18 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
                 helper='EAI::CPlacementHelperRefiner', original_count=None, count='3',
             )
             source['Goals/KingfredoStone.xml'] = stone_goal(archive)
+        original_stronghold = source['Goals/StrongholdLvl0.xml']
         research_opening(archive, source)
+        source['Goals/BranchOfficeLvl0.xml'] = branch_office_first(
+            source['Goals/BranchOfficeLvl0.xml'], archive.read('Config/AI/TradeCleric/Goals/BranchOfficeLvl0.xml'))
+        # Named like the shared goal so the strategy-level copy takes its place.
+        source['Goals/GoodCoin.xml'] = mint_goal(archive)
+        # Revision 12: a MultiBuild goal places only what fits at that moment and
+        # Kingfredo stayed at one mint; a second placing goal adds the next one
+        # (Highpriest Fab got two smiths from two goals in the tournament).
+        source['Goals/KingfredoMints.xml'] = extra_mint_goal(archive)
+        # Revision 10: iron smelters get food while iron is short.
+        source['Goals/KingfredoIronBoost.xml'] = iron_boost_goal(archive)
         for name, old in RESEARCH_GOALS.items():
             source[name] = replace_xml(source[name], b'<Policy>' + old + b'</Policy>', b'<Policy>High</Policy>')
     source['Preferences.xml'] = preferences
@@ -413,21 +835,140 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         goal = ET.fromstring(source[name])
         if goal.find(f'./PlanList/Plan[@classname="{plan}"]') is None:
             raise ValueError(f'Unexpected plan in {name}')
-        high = advanced and not (research_first and plan == 'EAI::CPlanSendExpedition')
-        policy = b'<Policy>High</Policy>' if high else b'<Policy>Normal</Policy>'
+        # Expeditions claim trade posts; revision 4 tied them to novice production
+        # and sent two per match against 25 to 33 by the original trade AIs.
+        policy = b'<Policy>High</Policy>' if advanced else b'<Policy>Normal</Policy>'
         source[name] = replace_xml(source[name], b'<Policy>Low</Policy>', policy)
-        if research_first and plan == 'EAI::CPlanSendExpedition':
-            source[name] = replace_xml(source[name],
-                                       b'<DecisionVariable>DefaultONE</DecisionVariable>',
-                                       b'<DecisionVariable>NoviceProduction</DecisionVariable>')
+    if variant == 'conqueror':
+        source = conqueror(archive, source, original_stronghold)
     if frontier_defence:
         # The offline match installs the distance-aware camp policy in place of these goals.
         del source['Goals/BuildFortifications.xml']
+        source.pop('Goals/KingfredoFortify.xml', None)
         del source['Goals/GarrisonClerics.xml']
+    if variant == 'native-noop':
+        # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
+        source['Goals/KingfredoNativeNoop.xml'] = (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b'<Goal><Config type="Standard"><Policy>High</Policy>'
+            b'<MinValidity>0.2</MinValidity><DecisionVariable>DefaultONE</DecisionVariable></Config>'
+            b'<PlanList><Plan classname="EAI::CPlanKingfredoNoop"></Plan></PlanList></Goal>')
+    if variant == 'native-surplus':
+        # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
+        for good, reserve in SURPLUS_RESERVES.items():
+            source[f'Goals/KingfredoSurplus{good}.xml'] = surplus_goal(good, reserve)
+    if variant == 'variable-probe':
+        if os.environ.get('KINGFREDO_PROBE_SET') == 'fine':
+            for name in FINE_PROBE_VARIABLES:
+                for threshold in FINE_PROBE_THRESHOLDS:
+                    source[f'Goals/KingfredoProbe{name}{threshold}.xml'] = threshold_goal(name, threshold)
+            return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
+        # Lab bisection: KINGFREDO_PROBES=VarA,VarB limits the probes.
+        selected = [name for name in os.environ.get('KINGFREDO_PROBES', '').split(',') if name]
+        for name, ornament in PROBE_VARIABLES.items():
+            if not selected or name in selected:
+                source[f'Goals/KingfredoProbe{name}.xml'] = probe_goal(name, ornament)
     return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
 
 
-def build_interface(raw):
+# Variables named in the executable that no original goal reads, plus two known
+# controls. Each probe goal acts only while its variable is about 1 or more. Its
+# plan is a native lab class (native/gold_ai_extensions.h, Gold bot lab adapter
+# only) that reports each evaluation through the lab memory channel. The AI
+# debug interface does not report goal values outside the developer panel, and
+# ornament plans crash the game for every ornament the culture goals do not use.
+PROBE_VARIABLES = {
+    'MilitaryLvlDiff': 'Lantern_01',
+    'VPRatio': 'Lantern_01',
+    'EnemyMilitaryValue': 'Lantern_01',
+    'MilitaryValue': 'Lantern_01',
+    'MilitaryDefendNeed': 'Lantern_01',
+    'TradePostNeed': 'Lantern_01',
+    'SiegeWeaponNeed': 'Lantern_01',
+    'EnemyAttacking': 'Lantern_01',
+}
+PROBE_BANDS = (  # input set: (type, min, peak, max) -> output peak
+    ('Negative', 2, -100000, -1, 0, 0.05),
+    ('Zero', 1, -0.5, 0, 0.5, 0.2),
+    ('One', 1, 0, 1, 2, 0.6),
+    ('Few', 1, 1, 5, 10, 0.7),
+    ('Many', 1, 5, 20, 50, 0.8),
+    ('Large', 1, 20, 100, 500, 0.9),
+    ('Huge', 3, 100, 1000, 100000, 0.95),
+)
+
+
+# KINGFREDO_PROBE_SET=fine: one probe per variable and threshold, to find the
+# value range of variables that the first probe found always active.
+FINE_PROBE_VARIABLES = ('EnemyMilitaryValue', 'MilitaryValue', 'MilitaryDefendNeed', 'TradePostNeed')
+FINE_PROBE_THRESHOLDS = (1, 2, 5, 10, 20, 50, 100, 500)
+
+
+def threshold_goal(variable, threshold):
+    """A goal valid (0.9) above threshold and invalid (0.1) below; its native plan counts evaluations."""
+    output = f'KingfredoProbe{variable}{threshold}'
+    low, high = threshold * 0.95, threshold * 1.05
+    sets = (f'<Set><Type>2</Type><Name>Below</Name><MinBound>-1000000</MinBound><Peak>{low}</Peak>'
+            f'<MaxBound>{high}</MaxBound></Set>'
+            f'<Set><Type>3</Type><Name>Above</Name><MinBound>{low}</MinBound><Peak>{high}</Peak>'
+            '<MaxBound>1000000000</MaxBound></Set>')
+    outputs = ('<Set><Type>1</Type><Name>Below</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.2</MaxBound></Set>'
+               '<Set><Type>1</Type><Name>Above</Name><MinBound>0.8</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>')
+    rules = ''.join(
+        f'<Rule><Antecedent><Term class="CFuzzySetProxy"><Name>{variable}\\\\{name}</Name></Term></Antecedent>'
+        f'<Consequence><Term class="CFuzzySetProxy"><Name>{output}\\\\{name}</Name></Term></Consequence></Rule>'
+        for name in ('Below', 'Above'))
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        f'<DecisionVariable>{output}</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>{variable}</Name><SetList>{sets}</SetList></FLV>'
+        f'<FLV><Name>{output}</Name><SetList>{outputs}</SetList></FLV>'
+        f'</VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config><PlanList>'
+        f'<Plan classname="EAI::CPlanKingfredoProbe_{variable}_{threshold}"></Plan></PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def probe_plan(variable, ornament):
+    # KINGFREDO_PROBE_PLAN selects the probe action: native (default, needs the
+    # Gold bot lab adapter), reward (no visible effect) or ornament.
+    mode = os.environ.get('KINGFREDO_PROBE_PLAN', 'native')
+    if mode == 'reward':
+        return '<Plan classname="EAI::CPlanUseReward"></Plan>'
+    if mode == 'ornament':
+        ornament = os.environ.get('KINGFREDO_PROBE_ORNAMENT', ornament)
+        return ('<Plan classname="EAI::CPlanPlaceDoodad"><PlacementHelper classname="EAI::CPlacementHelperOrnamental">'
+                f'<Group>{ornament}</Group></PlacementHelper></Plan>')
+    return f'<Plan classname="EAI::CPlanKingfredoProbe_{variable}"></Plan>'
+
+
+def probe_goal(variable, ornament):
+    output = f'KingfredoProbe{variable}'
+
+    def flv(name, sets):
+        xml = f'<FLV><Name>{name}</Name><SetList>'
+        for set_name, kind, low, peak, high in sets:
+            xml += (f'<Set><Type>{kind}</Type><Name>{set_name}</Name><MinBound>{low}</MinBound>'
+                    f'<Peak>{peak}</Peak><MaxBound>{high}</MaxBound></Set>')
+        return xml + '</SetList></FLV>'
+
+    inputs = [(name, kind, low, peak, high) for name, kind, low, peak, high, _ in PROBE_BANDS]
+    outputs = [(name, 1, round(level - 0.07, 2), level, round(level + 0.07, 2))
+               for name, _, _, _, _, level in PROBE_BANDS]
+    rules = ''.join(
+        f'<Rule><Antecedent><Term class="CFuzzySetProxy"><Name>{variable}\\\\{name}</Name></Term></Antecedent>'
+        f'<Consequence><Term class="CFuzzySetProxy"><Name>{output}\\\\{name}</Name></Term></Consequence></Rule>'
+        for name, *_ in PROBE_BANDS)
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        f'<DecisionVariable>{output}</DecisionVariable><RuleSet><VariableSetup>'
+        f'{flv(variable, inputs)}{flv(output, outputs)}</VariableSetup><RuleSetup>{rules}</RuleSetup>'
+        '</RuleSet></Config><PlanList>' + probe_plan(variable, ornament) + '</PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def build_interface(raw, profiles=()):
     archive = Archive(raw)
     profile = archive.read(PROFILE_ENTRY)
     if sha(profile) not in PROFILE_SOURCES:
@@ -435,7 +976,10 @@ def build_interface(raw):
     icons = archive.read(ICON_FACTORY_ENTRY)
     if sha(icons) != ICON_FACTORY_SOURCE:
         raise ValueError('Use Gold or History with the original portrait lookup script.')
-    return archive.replace({PROFILE_ENTRY: profile + PROFILE, ICON_FACTORY_ENTRY: icons + PORTRAIT_LOOKUP})
+    extra_profiles = b''.join(weplay_ais.profile_lua(other) for other in profiles)
+    extra_portraits = b''.join(weplay_ais.portrait_lua(other) for other in profiles)
+    return archive.replace({PROFILE_ENTRY: profile + PROFILE + extra_profiles,
+                            ICON_FACTORY_ENTRY: icons + PORTRAIT_LOOKUP + extra_portraits})
 
 
 def extract_tree(archive, target):
@@ -471,14 +1015,51 @@ def verify_shr(original, packed, added):
     return len(files)
 
 
-def build(source, destination, packer, variant=DEFAULT_STRATEGY):
+def pack(packer, tree, result, timeout=600):
+    """Run S7Packer in its own minimized console and close it once the archive is complete.
+
+    S7Packer needs a real console and waits for a keypress after packing, so it
+    cannot run from a script's pipe. The archive counts as complete when it has
+    stopped growing and parses as a BBA archive.
+    """
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+    process = subprocess.Popen([str(packer), str(tree), str(result)], startupinfo=startup,
+                               creationflags=subprocess.CREATE_NEW_CONSOLE)
+    deadline, size, stable = time.monotonic() + timeout, -1, 0
+    try:
+        while process.poll() is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError('S7Packer did not finish in time.')
+            current = result.stat().st_size if result.exists() else -1
+            stable = stable + 1 if current == size and current > 0 else 0
+            size = current
+            if stable >= 4:
+                try:
+                    Archive(result.read_bytes())
+                    break
+                except (OSError, ValueError, IndexError, struct.error):
+                    stable = 0
+            time.sleep(0.5)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=15)
+    if not result.exists():
+        raise RuntimeError(f'S7Packer exited with {process.returncode} without an archive.')
+
+
+def build(source, destination, packer=None, variant=DEFAULT_STRATEGY):
+    """Build the archive pair. Without packer, bba.Archive.add writes Shr.bba (no external tool)."""
     source, destination = source.resolve(), destination.resolve()
     if destination.exists() or destination.is_relative_to(source):
         raise ValueError('Choose a new output directory outside the source archive directory.')
-    packer = packer.resolve(strict=True)
-    pin = json.loads((ROOT / 'tools/s7packer/upstream.json').read_text(encoding='utf-8'))
-    if sha(packer.read_bytes()) != pin['windows_asset']['executable_sha256']:
-        raise ValueError('Use the verified Windows S7Packer 1.2 executable.')
+    if packer is not None:
+        packer = packer.resolve(strict=True)
+        pin = json.loads((ROOT / 'tools/s7packer/upstream.json').read_text(encoding='utf-8'))
+        if sha(packer.read_bytes()) != pin['windows_asset']['executable_sha256']:
+            raise ValueError('Use the verified Windows S7Packer 1.2 executable.')
     shr_raw = (source / 'Shr.bba').read_bytes()
     interface_raw = (source / 'Interface.bba').read_bytes()
     shr = Archive(shr_raw)
@@ -487,33 +1068,50 @@ def build(source, destination, packer, variant=DEFAULT_STRATEGY):
         raise ValueError('The source already contains the Kingfredo portrait.')
     portrait = PORTRAIT_SOURCE.read_bytes()
     additions = strategy_files | {PORTRAIT_ENTRY: portrait}
-    interface_mod = build_interface(interface_raw)
+    # The other WePlay AIs (weplay_ais.py) ship in the same archive pair.
+    others = {}
+    for other in weplay_ais.PROFILES:
+        files, revision, base = weplay_ais.strategy_files(shr, other)
+        if any(name.casefold() == other.portrait_entry.casefold() for name in shr.entries):
+            raise ValueError(f'The source already contains the {other.name} portrait.')
+        image = other.portrait_source.read_bytes()
+        additions |= files | {other.portrait_entry: image}
+        others[other.name] = {
+            'folder': other.folder, 'base': base, 'revision': revision, 'files': sorted(files),
+            'portrait': {'index': other.portrait_index, 'file': other.portrait_entry, 'sha256': sha(image)},
+        }
+    interface_mod = build_interface(interface_raw, weplay_ais.PROFILES)
     work = ROOT / 'work'
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix='kingfredo-', dir=work) as temp:
         staging = Path(temp)
-        tree = staging / 'Shr'
-        tree.mkdir()
-        extract_tree(shr, tree)
-        for name, raw in additions.items():
-            path = tree.joinpath(*PurePosixPath(name).parts)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
         payload = staging / 'ready'
         payload.mkdir()
         result = payload / 'Shr.bba'
-        print('S7Packer will ask for one keypress after packing.', flush=True)
-        subprocess.run([str(packer), str(tree), str(result)], check=True)
+        if packer is None:
+            result.write_bytes(shr.add(additions))
+        else:
+            tree = staging / 'Shr'
+            tree.mkdir()
+            extract_tree(shr, tree)
+            for name, raw in additions.items():
+                path = tree.joinpath(*PurePosixPath(name).parts)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            pack(packer, tree, result)
         shr_mod = result.read_bytes()
         originals_checked = verify_shr(shr, Archive(shr_mod), additions)
         (payload / 'Interface.bba').write_bytes(interface_mod)
         receipt = {
             'profile': 'Kingfredo',
             'strategy': variant,
+            'strategy_revision': STRATEGY_REVISION,
             'default_difficulty': 'hard',
+            'writer': 'bba.Archive.add' if packer is None else 'S7Packer 1.2',
             'original_shr_files_verified': originals_checked,
             'added_strategy_files': sorted(strategy_files),
             'portrait': {'index': PORTRAIT_INDEX, 'file': PORTRAIT_ENTRY, 'sha256': sha(portrait)},
+            'other_profiles': others,
             'input_sha256': {'Shr.bba': sha(shr_raw), 'Interface.bba': sha(interface_raw)},
             'output_sha256': {'Shr.bba': sha(shr_mod), 'Interface.bba': sha(interface_mod)},
         }
@@ -527,7 +1125,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source_bba_directory', type=Path, help='BBA directory of the separate game copy')
     parser.add_argument('output_directory', type=Path, help='New directory for the verified archive pair')
-    parser.add_argument('--packer', type=Path, default=ROOT / 'outputs/S7Packer-1.2/S7Packer.exe')
+    parser.add_argument('--packer', type=Path,
+                        help='Pack Shr.bba with the verified S7Packer 1.2 instead of the built-in writer')
     parser.add_argument('--strategy', choices=STRATEGIES, default=DEFAULT_STRATEGY)
     args = parser.parse_args()
     try:

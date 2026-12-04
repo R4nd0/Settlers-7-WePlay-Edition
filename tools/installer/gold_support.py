@@ -46,7 +46,8 @@ def adapter_input(source, adapter=None):
     return path
 
 
-def bundle(source,target,*,source_root=None,quiet_reshade=None,adapter=None,mixed_room=False,platform_runtime=None):
+def bundle(source,target,*,source_root=None,quiet_reshade=None,adapter=None,mixed_room=False,platform_runtime=None,
+           weplay_ais=False):
     if type(mixed_room) is not bool or (mixed_room and source_root is None):
         raise ValueError('Mixed-room tools require an explicit trusted source tree.')
     if platform_runtime is not None:
@@ -104,6 +105,16 @@ def bundle(source,target,*,source_root=None,quiet_reshade=None,adapter=None,mixe
             value['mixed_room']=True
         else:
             value.pop('mixed_room',None)
+        if weplay_ais:
+            # The WePlay AI pack: builder sources, AI modules, pins and portraits (docs/WEPLAY-AIS-RELEASE.md).
+            if not mixed_room:raise ValueError('The AI pack requires the mixed-room Gold package.')
+            for name in runtime.AI_PACK_TOOLS:
+                local=repo/'assets/modding'/Path(name).name if name.startswith('ai-modding/portraits/') else repo/'tools'/name
+                destination=content.plain(target/'Tools'/name);destination.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(content.plain(local),destination)
+            value['weplay_ais']=True
+        else:
+            value.pop('weplay_ais',None)
         value['menu_sha256']=runtime.gold.MIXED_MENU_SHA256 if mixed_room else runtime.gold.MENU_SHA256
         value['files']=runtime.inventory(target,('Tools','Runtime','Payload','Definitions','Licenses'))
         (target/'package.json').write_text(json.dumps(value,indent=2)+'\n',encoding='utf-8')

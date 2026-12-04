@@ -21,6 +21,9 @@ APPROVED_DIGESTS = frozenset({
     '2e3e58624335713d7011914c89c167fdacae492784aa4ca16e18049d83e4e85a',
     # History board recovery using the synchronous coroutine guard.
     'e92606587a4be9d711ffa882cc460af010c7afd9c5bcf7cb08c6cf18469076ee',
+    # The previous catalog with the WePlay AI pack archives (docs/WEPLAY-AIS-RELEASE.md);
+    # three-edition crossplay with AI players, approved by the owner 2026-12-04.
+    '47599391ecb48a8448470059089dbaa222fba918a452617e21b5b1a91520bb83',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {

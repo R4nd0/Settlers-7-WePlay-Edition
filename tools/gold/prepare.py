@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import sys
 from pathlib import Path
 import shutil
 import stat
@@ -214,7 +215,7 @@ def shared_bytes(raw):
 
 def prepare(source, destination, *, definitions=DEFINITIONS, dxvk=None,
             originals=None, source_files=None, on_created=None, tracker=None, progress=None,
-            mixed_room=False):
+            mixed_room=False, ai_pack=None):
     source, destination = (plain(source) if originals is not None else source_root(source)), plain(destination)
     # Both directions matter: a target ancestor could otherwise consume source data.
     if destination.is_relative_to(source) or source.is_relative_to(destination):
@@ -293,6 +294,21 @@ def prepare(source, destination, *, definitions=DEFINITIONS, dxvk=None,
     if tracker:tracker(shared_backup,sha256(shared_raw))
     shared.write_bytes(shared_result)
     if tracker:tracker(shared,sha256(shared_result))
+    if ai_pack is not None:
+        # The WePlay AI pack (tools/ai-modding/ai_pack.py), pinned per edition, after the menu and shared changes.
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('s7_gold_ai_pack',plain(Path(ai_pack)/'ai-modding/ai_pack.py'))
+        pack=importlib.util.module_from_spec(spec)
+        previous=sys.path[:]
+        try:
+            spec.loader.exec_module(pack)
+            written=pack.apply(destination,'gold')
+            report['weplay_ais']=pack.pins()['pack']
+        finally:
+            sys.path[:]=previous
+        for name,hashed in written.items():
+            if tracker:tracker(plain(destination/name),hashed)
+        report['menu_interface_sha256']=written[INTERFACE.as_posix()]
     report.update(format='s7-gold-development-copy-v1', source_files=records,
                   definitions_sha256=DEFINITIONS_SHA256, dxvk_staged=dxvk is not None,
                   shared_profile_isolated=False, starter_created=False)

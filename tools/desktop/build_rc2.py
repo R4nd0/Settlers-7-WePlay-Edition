@@ -191,6 +191,63 @@ def build(stage,output,desktop_publish,dotnet,probe,compiler,*,base_package=None
     return app
 
 
+def weplay_ais_catalog(raw):
+    """Crossplay catalog bytes with every edition's archives after the WePlay AI pack.
+
+    Rows whose digest is a pinned input (tools/ai-modding/ai-pack-pins.json)
+    become the pinned output; any other archive row is refused. The result is
+    a new catalog digest, which a release admits only after the three-edition
+    gameplay acceptance (crossplay_content.APPROVED_DIGESTS).
+    """
+    import crossplay_content
+    pins = json.loads((REPO / 'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))
+    mapping = {}
+    for edition in pins['editions'].values():
+        mapping.update(edition['interface']); mapping.update(edition['shr'])
+    data = json.loads(raw)
+    changed = 0
+    for profile in data['editions']:
+        for row in profile['files']:
+            if row['id'].lower().endswith(('/interface.bba', '/shr.bba')):
+                if row['sha256'] not in mapping:
+                    raise ValueError('weplay_ais_catalog_source_changed: ' + row['id'])
+                row['sha256'] = mapping[row['sha256']]
+                changed += 1
+    if changed != 2 * len(data['editions']):
+        raise ValueError('weplay_ais_catalog_rows')
+    canonical = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return canonical, crossplay_content.Catalog(canonical).digest.hex()
+
+
+def enable_weplay_ais(package):
+    """Add the WePlay AI pack to a staged History package (Gold: gold_support.bundle(weplay_ais=True)).
+
+    Copies the builder sources, AI modules, pins and portraits into Tools,
+    sets the weplay_ais flag and the Interface.bba digest after the pack, and
+    rewrites the crossplay catalog. Returns the new catalog digest.
+    """
+    import crossplay_content
+    package = Path(package)
+    manifest = json.loads((package / 'package.json').read_bytes())
+    pins = json.loads((REPO / 'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))['editions']['history']
+    if manifest.get('patched_archive_sha256') not in pins['interface']:
+        raise ValueError('weplay_ais_package_source_changed')
+    for name in install.WEPLAY_AI_PACKAGE_TOOLS:
+        source = (REPO / 'assets/modding' / Path(name).name if name.startswith('ai-modding/portraits/')
+                  else REPO / 'tools' / name)
+        target = package / 'Tools' / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    manifest['weplay_ais'] = True
+    manifest['patched_archive_sha256'] = pins['interface'][manifest['patched_archive_sha256']]
+    path = package / crossplay_content.PACKAGE_CATALOG
+    canonical, digest = weplay_ais_catalog(path.read_bytes())
+    path.write_bytes(canonical)
+    manifest['files'] = content.inventory(package, ('Payload', 'Runtime', 'Tools'))
+    (package / 'package.json').write_text(json.dumps(manifest, indent=2) + chr(10), encoding='utf-8')
+    return digest
+
+
 def source_state():
     return {
         'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),

@@ -28,7 +28,13 @@ def checked_root(root):
             or record.get('platform_independent') is not True or not isinstance(record.get('files'),dict)
             or type(mixed_room) is not bool or (root/'PREPARATION-INCOMPLETE.txt').exists()):
         raise ValueError('gold_graphics_invalid')
-    expected={INTERFACE:MIXED_INTERFACE_SHA256 if mixed_room else INTERFACE_SHA256,
+    interface=MIXED_INTERFACE_SHA256 if mixed_room else INTERFACE_SHA256
+    if record.get('weplay_ais',False) is True:
+        # The WePlay AI pack changes the menu archive (tools/ai-modding/ai-pack-pins.json).
+        import json
+        pins=json.loads(graphics._plain(Path(__file__).resolve().parents[1]/'ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))
+        interface=next(iter(pins['editions']['gold']['interface'].values()))
+    expected={INTERFACE:interface,
               EXE:'76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab',
               exe.with_name('d3d9.dll').relative_to(root).as_posix():graphics.DXVK_SHA256}
     for name,digest in expected.items():

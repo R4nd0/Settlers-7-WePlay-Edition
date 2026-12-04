@@ -1,0 +1,106 @@
+# Releasing the WePlay AIs
+
+The owner wants Kingfredo, Queen Marry X, Highpriest Fab, Lord George II and
+Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
+
+- The AIs reach a release only once crossplay with AI players is stable in
+  all three editions (Gold, Ubisoft History, Steam History), each as host.
+  The native Gold↔History desync with AI (turn 1,278, see
+  [GOLD-HISTORY-AI-PREPARATION.md](GOLD-HISTORY-AI-PREPARATION.md)) blocks it.
+- The archives are written by WePlay's own BBA writer, not S7Packer.
+- The work reaches `develop` through a pull request.
+
+## Building blocks
+
+| Block | State |
+| --- | --- |
+| Strategies (XML only, identical on every client) | Kingfredo revision 13 (conqueror), Queen Marry X 4, Highpriest Fab 5, Lord George II 5, Lady Ute 5 |
+| Own BBA writer (`bba.Archive.add`) | done; lab match 77 loaded its archive |
+| AI pack (`tools/ai-modding/ai_pack.py`) | done: deterministic, same pack digest `47122a42…` in Gold, Ubisoft History and Steam History |
+| History installer step | done: last archive step of `install.prepare`, pinned input and output |
+| Gold installer step | done: last step of the Gold preparation, installed-copy and graphics checks accept the pinned archives |
+| Release staging | done: `build_rc2.enable_weplay_ais`, `gold_support.bundle(weplay_ais=True)`, skill option `stage_release.py --weplay-ais` |
+| Room check | the crossplay content catalog (every game file per edition) carries the archives with the pack; digest `47599391…` approved in `crossplay_content.APPROVED_DIGESTS` |
+| Crossplay with the new AIs (T5) | Gold host and Ubisoft History host passed (fresh + save + reload); Steam History host not run, the owner released without it (December 4) |
+| Lab-only parts (town sector focus, native surplus plan, stale entity guard) | not part of the release |
+
+Verified on this PC with the rc4.16-dev.3 stage plus the pack (catalog
+approved only inside the test process):
+
+- `install.prepare` from Ubisoft History wrote `Interface.bba` `ac09e746…`
+  and `shr.bba` `d9b1677e…`, the pinned outputs (the full patch chain ran,
+  including the board recovery step).
+- The Gold installer from the Gold installation wrote `Interface.bba`
+  `04f77f43…` and `Shr.bba` `e5a1859e…` and passed `verify_root`.
+- The package checks (`install.package_manifest`,
+  `gold_support.verify_package`) pass; the release suites for installer,
+  Gold, platform, crossplay content and updates pass.
+
+Pins: `tools/ai-modding/ai-pack-pins.json` maps each edition's release
+archives (rc4.16-dev.2/3: Gold `6188cf2a…`/`01278322…`, History
+`953f182f…`/`7db37a0b…`) to the archives with the pack. A release whose
+base archives change needs new pins (recompute with `ai_pack.build` on a
+copy prepared by that release).
+
+## T5 results (December 4)
+
+Three isolated copies on this PC (Gold, Ubisoft History, Steam History) with
+the rc4.16-dev.3 stage plus the AI pack, 3 human clients and 1 WePlay AI,
+DXVK, normal speed, windowed:
+
+| Host | AI | Fresh: common turns / CRC mismatches | Reload: common turns / CRC mismatches | Exits |
+| --- | --- | --- | --- | --- |
+| Gold | Lady Ute | 2,432 / 0 | 1,622 / 0 | 0, 0, 0 both rounds |
+| Ubisoft History | Lord George II | 1,387 / 0 | 940 / 0 | 0, 0, 0 both rounds |
+| Steam History | — | not run | not run | — |
+
+The AI appears with name and portrait in the host's chooser and in game (4
+player portraits). In a reload lobby the guests appear on the host only after
+they click Ready, and a guest shows the AI slot as open until the start; the
+loaded game still ran with the AI and equal checksums. The owner stopped the
+acceptance after these two hosts and released the AIs (December 4); the Steam
+History host round remains unverified.
+
+## Install-time AI pack (design)
+
+The archives contain data derived from the player's own game files, so the
+installer builds them on the player's machine, like the existing release
+patches:
+
+- A package manifest flag (for example `weplay_ais`) runs a pure module after
+  the existing `Interface.bba` patches. It appends the AI name profiles and
+  portrait lookups to `Script/profiles/ainames.lua` and
+  `Script/local/ui/iconFactory.lua` with `Archive.replace`. The release
+  patches (offline UI, join menu, mixed rooms, Midsummer) do not touch these
+  two files.
+- The same module adds the strategy folders under `Config/AI/` and the five
+  portrait textures to `shr.bba` with `Archive.add`, as the Midsummer profile
+  already rebuilds `shr.bba` at install time.
+- Both results are deterministic (canonical gzip, fixed entry order), so the
+  release pins their hashes per edition exactly like `patched_archive_sha256`.
+- Gold uses `Data/Base/BBA`, the History editions `Base/BBA`; the Gold
+  installer path needs the same step.
+- The strategy builder reads only original XML from `shr.bba`; the portraits
+  ship in the package (`assets/modding/*_portrait.png`).
+
+## Multiplayer
+
+Every client runs every AI, so all clients need identical strategy files and
+the same AI profile identifiers (profiles are created in a fixed order after
+the original ones). A room must refuse to start an AI game when clients carry
+different AI pack revisions; the pack's digest belongs in the room's content
+contract. The new AIs appear in the multiplayer opponent chooser through the
+existing visible-profile catalog (`native/ai_catalog_unlock.h`), which needs a
+check with the added profiles in all three editions.
+
+## Test list before a release (to show the owner)
+
+1. Install on Gold, Ubisoft History and Steam History: archives built, pinned
+   hashes match, uninstall and repair restore the originals (installer step
+   verified in-process; the real Setup.exe upgrade is release test T4).
+2. Solo skirmish in each edition: all five AIs selectable with portrait and
+   castle, a full match each.
+3. Same-edition multiplayer with AI players in each edition, host and guest.
+4. Three-edition crossplay with AI players, each edition as host, several
+   minutes with equal checksums (blocked by the desync).
+5. Save and resume a multiplayer game with AI players.
