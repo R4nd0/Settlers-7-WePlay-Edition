@@ -10,9 +10,10 @@
 // and returns 0, so the plan never acts.
 //
 // EAI::CPlanKingfredoNoop proves that the AI creates and evaluates a native
-// class. EAI::CPlanKingfredoProbe_<Variable> plans sit in probe goals with a
+// class. EAI::CPlanKingfredoProbe_<name> plans sit in probe goals with a
 // validity threshold: they are evaluated only while the goal's variable is
-// high enough, so their counts show when an AI variable is active.
+// above the probe's threshold, so their counts show when and how high an AI
+// variable is.
 // Not part of any release adapter; saved games would reload them as CPlanUseReward.
 
 #include <windows.h>
@@ -33,19 +34,13 @@ constexpr uintptr_t UseRewardExpected[UseRewardEntries] = {
     0x6f4080, 0x74e920, 0x6f4090, 0x71e1f0, 0x71e150, 0x71e160,
 };
 constexpr char UseRewardName[] = "EAI::CPlanUseReward";
-// Lab class names; class id = IdBase + index ('KF' + index), unused by the game.
-constexpr const char* LabClasses[] = {
-    "EAI::CPlanKingfredoNoop",
-    "EAI::CPlanKingfredoProbe_MilitaryLvlDiff",
-    "EAI::CPlanKingfredoProbe_VPRatio",
-    "EAI::CPlanKingfredoProbe_EnemyMilitaryValue",
-    "EAI::CPlanKingfredoProbe_MilitaryValue",
-    "EAI::CPlanKingfredoProbe_MilitaryDefendNeed",
-    "EAI::CPlanKingfredoProbe_TradePostNeed",
-    "EAI::CPlanKingfredoProbe_SiegeWeaponNeed",
-    "EAI::CPlanKingfredoProbe_EnemyAttacking",
-};
-constexpr unsigned LabClassCount = sizeof(LabClasses) / sizeof(LabClasses[0]);
+// Lab class names: the noop plan plus any probe name with ProbePrefix, added on
+// first lookup. Class id = IdBase + index ('KF' + index), unused by the game.
+constexpr char NoopName[] = "EAI::CPlanKingfredoNoop";
+constexpr char ProbePrefix[] = "EAI::CPlanKingfredoProbe_";
+constexpr unsigned LabClassCount = 64, LabNameSize = 72;
+inline char labNames[LabClassCount][LabNameSize] = {};
+inline volatile LONG labNameCount = 0;
 constexpr uintptr_t IdBase = 0x4b460000;
 
 using FactoryCall = uintptr_t(__stdcall*)(void* factory, uintptr_t argument);
@@ -74,11 +69,17 @@ inline void Report(const char* text) {
     _snprintf_s(slot, ReportSlotSize, _TRUNCATE, "KFTEL|fe%06lx|1|%d|debug\n%s", report & 0xffffff, length, text);
 }
 
+// Name lookups run on the AI loading thread; new names are appended in order.
 inline int ClassOfName(const char* name) {
-    if (!name) return -1;
-    for (unsigned i = 0; i < LabClassCount; ++i)
-        if (strcmp(name, LabClasses[i]) == 0) return static_cast<int>(i);
-    return -1;
+    if (!name || (strcmp(name, NoopName) != 0 && strncmp(name, ProbePrefix, sizeof(ProbePrefix) - 1) != 0))
+        return -1;
+    const LONG count = labNameCount;
+    for (LONG i = 0; i < count; ++i)
+        if (strcmp(name, labNames[i]) == 0) return static_cast<int>(i);
+    if (count >= static_cast<LONG>(LabClassCount) || strlen(name) >= LabNameSize) return -1;
+    strcpy_s(labNames[count], LabNameSize, name);
+    labNameCount = count + 1;
+    return static_cast<int>(count);
 }
 
 inline int ClassOfObject(uintptr_t object) {
@@ -96,7 +97,7 @@ inline float __fastcall LabValidity(void* plan, void*) {
         char text[ReportSlotSize - 32];
         const unsigned player = plan ? *(static_cast<const unsigned char*>(plan) + 0x14) : 0;
         _snprintf_s(text, sizeof(text), _TRUNCATE, "native %s evaluated %ld (player %u)\n",
-                    LabClasses[index] + 5, calls, player);
+                    labNames[index] + 5, calls, player);
         Report(text);
     }
     return 0.0f;
@@ -117,13 +118,13 @@ inline uintptr_t Adopt(uintptr_t object, unsigned index) {
             objects[slot] = object;
         }
         char text[ReportSlotSize - 32];
-        _snprintf_s(text, sizeof(text), _TRUNCATE, "native %s created\n", LabClasses[index] + 5);
+        _snprintf_s(text, sizeof(text), _TRUNCATE, "native %s created\n", labNames[index] + 5);
         Report(text);
     }
     return object;
 }
 
-inline bool IsLabId(uintptr_t id) { return id >= IdBase && id < IdBase + LabClassCount; }
+inline bool IsLabId(uintptr_t id) { return id >= IdBase && id < IdBase + static_cast<uintptr_t>(labNameCount); }
 
 inline uintptr_t __stdcall NameToIdHook(void* factory, uintptr_t name) {
     const int index = ClassOfName(reinterpret_cast<const char*>(name));

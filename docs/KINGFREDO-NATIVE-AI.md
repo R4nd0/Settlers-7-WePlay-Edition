@@ -36,21 +36,27 @@ mapping.
   `CPlanConnectBuildings`, `CPlanUseConsumer` and `CPlanSendExpedition` shows
   that every class replaces entries 0, 1, 3, 4, 10 and 12, all classes share
   entry 2, and entries 5 to 9 and 11 have base defaults that some plans replace.
-  The base defaults suggest this working layout, still to be confirmed from
-  callers:
+  Base defaults, overrides and the lab tests give this layout. Entries marked
+  *confirmed* were shown in lab matches or by their code; the others are
+  working interpretations:
 
-  | Entry | Base behaviour | Working interpretation |
+  | Entry | Base behaviour | Meaning |
   | --- | --- | --- |
   | 0 | per class | destructor |
   | 1 | returns a constant (`0x9F888B49` for `CPlan`) | class identifier |
   | 2 | returns 0, two arguments | type query |
   | 3 | writes `PlayerID` through the visitor | save and load |
   | 4 | returns 1 | serialization version |
-  | 5 | returns 1 | validity check |
-  | 6, 9, 11 | empty | event hooks |
+  | 5 | returns 1 | state check |
+  | 6 | empty | event hook |
   | 7 | returns 0 | busy or finished check |
   | 8 | uses the plan's time value | scheduling |
-  | 10, 12 | per class | execution and configuration |
+  | 9 | empty | release hook; `CPlanUseConsumer` resets its building's offer here |
+  | 10 | per class | validity as a float (*confirmed*) |
+  | 11 | empty, one argument | load the XML configuration (*confirmed* in `CPlanUseConsumer`) |
+  | 12 | per class, one argument | execution, returns a status code |
+
+  The plan object holds the player at `+0x14` and a time value at `+0x18`.
   [The resumed-workshop correction](MULTIPLAYER-RESUME-WORKSHOP.md) already
   guards the workshop vtable, its constructor and the factory call in multiplayer.
 - **Save visitor.** Plans serialize their state through a visitor interface.
@@ -77,7 +83,9 @@ be added at runtime.
 `EAI::CPlanKingfredoProbe_<Variable>` plans serve the variable probes of the
 `variable-probe` strategy. Each probe goal maps its variable onto a validity
 and acts only above 0.5, which corresponds to a value of about 1 or more, so
-the plan's evaluation count shows when the variable is active.
+the plan's evaluation count shows when the variable is active. The adapter
+accepts any class name that starts with `EAI::CPlanKingfredoProbe_` (up to 64
+lab classes), so probes need no adapter change.
 
 Match 37 (20×, Gold, about 88,000 turns) created all eight probe plans. The
 counts below are reported in steps of 32 evaluations:
@@ -98,6 +106,45 @@ Kingfredo's trade decisions. A variable that does not exist cannot be told
 apart from one that stays below 1. The next probe should use finer bands for
 the three constantly active variables to find their ranges.
 
+### Value ranges
+
+`KINGFREDO_PROBE_SET=fine` builds 32 threshold probes instead: for
+`EnemyMilitaryValue`, `MilitaryValue`, `MilitaryDefendNeed` and
+`TradePostNeed`, one probe each at 1, 2, 5, 10, 20, 50, 100 and 500. A probe
+goal is valid (0.9) above its threshold and invalid (0.1) below it, with a
+5 percent transition. The highest threshold that a variable's probes still
+pass gives its range. Match 38 runs this set; its results are not yet
+recorded here.
+
+## Towards a first acting plan
+
+The first acting plan should sell surplus goods through trade offers, which
+the original AI cannot do. These findings in Gold prepare it:
+
+- **Execution.** In `CPlanUseReward`, entry 12 takes one argument, calls the
+  action (redeeming rewards) and returns a status code (1 or 2). Entry 11 loads
+  the plan's XML configuration; `CPlanUseConsumer` reads `ProducedGood` there.
+- **Setting an offer as the AI.** `CPlanUseConsumer` looks up its building in
+  the entity table (`[0x10F8354] + 0x74`), checks the building's state and
+  calls the logic interface at `[0x10F8354] + 0x150`, method offset `0x16C`,
+  with the building, the offer and a flag. This acts directly on the
+  simulation, without a network event, so it runs identically on every client.
+- **The player command is different.** Lua `GUI.SetProductionOffer` builds a
+  network event (vtable `0xF39614`, size `0x14`, player at `+8`, building at
+  `+0x0C`, offer at `+0x10`) for the local player and queues it. A plan must
+  not use it, because every client runs the AI and would send the command once
+  each.
+- **Reading stock.** Lua `LogicStats.GetGoodCount` calls the statistics
+  object at `[0x10F8404] + 0x16E0`, method offset `8` (`thiscall`), with the
+  good, the player, 0 and the round offset. The result is an unsigned count,
+  which also explains the wrapped values seen in `GetGoodLoss`.
+- **Offers of a building type.** Lua `Profiles_ConsumerBldg.GetOffers` is
+  implemented at `0x480500` and lists a consumer building profile's offers.
+
+Still needed before the plan can be built: the native layout of an offer
+(inputs, output, identifier), the player's consumer buildings, and the exact
+contract of the execution entries (5, 8 and 12) and their status codes.
+
 ## What a native class needs
 
 A new plan or analyzer would be registered with a new name, a new identifier
@@ -111,11 +158,13 @@ otherwise resumed multiplayer games diverge, as with the workshop rotations.
 
 ## Steps
 
-1. Identify the meaning of the 15 plan vtable entries and the analyzer
-   interface in Gold, using the workshop plan and a simple plan such as
-   `CPlanUseReward` as references.
-2. Register a plan that does nothing, use it from a lab goal, and confirm through
-   `AI.GetGoals` and `AI.GetGoalDetails` that the AI creates and evaluates it.
+1. Identify the meaning of the plan vtable entries and the analyzer
+   interface in Gold. Done for the plan entries listed above; the analyzer
+   interface is still open.
+2. Register a plan that does nothing, use it from a lab goal, and confirm that
+   the AI creates and evaluates it. Done in match 36. `AI.GetGoals` returns
+   nothing outside the developer panel, so the plan reports through the lab
+   memory channel instead.
 3. Implement the first useful plan (selling surplus goods through trade offers)
    and the first analyzer (enemy territory within two sectors). Run lab matches
    with telemetry.

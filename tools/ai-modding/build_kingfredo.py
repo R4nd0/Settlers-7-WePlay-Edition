@@ -491,6 +491,11 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             b'<MinValidity>0.2</MinValidity><DecisionVariable>DefaultONE</DecisionVariable></Config>'
             b'<PlanList><Plan classname="EAI::CPlanKingfredoNoop"></Plan></PlanList></Goal>')
     if variant == 'variable-probe':
+        if os.environ.get('KINGFREDO_PROBE_SET') == 'fine':
+            for name in FINE_PROBE_VARIABLES:
+                for threshold in FINE_PROBE_THRESHOLDS:
+                    source[f'Goals/KingfredoProbe{name}{threshold}.xml'] = threshold_goal(name, threshold)
+            return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
         # Lab bisection: KINGFREDO_PROBES=VarA,VarB limits the probes.
         selected = [name for name in os.environ.get('KINGFREDO_PROBES', '').split(',') if name]
         for name, ornament in PROBE_VARIABLES.items():
@@ -524,6 +529,37 @@ PROBE_BANDS = (  # input set: (type, min, peak, max) -> output peak
     ('Large', 1, 20, 100, 500, 0.9),
     ('Huge', 3, 100, 1000, 100000, 0.95),
 )
+
+
+# KINGFREDO_PROBE_SET=fine: one probe per variable and threshold, to find the
+# value range of variables that the first probe found always active.
+FINE_PROBE_VARIABLES = ('EnemyMilitaryValue', 'MilitaryValue', 'MilitaryDefendNeed', 'TradePostNeed')
+FINE_PROBE_THRESHOLDS = (1, 2, 5, 10, 20, 50, 100, 500)
+
+
+def threshold_goal(variable, threshold):
+    """A goal valid (0.9) above threshold and invalid (0.1) below; its native plan counts evaluations."""
+    output = f'KingfredoProbe{variable}{threshold}'
+    low, high = threshold * 0.95, threshold * 1.05
+    sets = (f'<Set><Type>2</Type><Name>Below</Name><MinBound>-1000000</MinBound><Peak>{low}</Peak>'
+            f'<MaxBound>{high}</MaxBound></Set>'
+            f'<Set><Type>3</Type><Name>Above</Name><MinBound>{low}</MinBound><Peak>{high}</Peak>'
+            '<MaxBound>1000000000</MaxBound></Set>')
+    outputs = ('<Set><Type>1</Type><Name>Below</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.2</MaxBound></Set>'
+               '<Set><Type>1</Type><Name>Above</Name><MinBound>0.8</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>')
+    rules = ''.join(
+        f'<Rule><Antecedent><Term class="CFuzzySetProxy"><Name>{variable}\\\\{name}</Name></Term></Antecedent>'
+        f'<Consequence><Term class="CFuzzySetProxy"><Name>{output}\\\\{name}</Name></Term></Consequence></Rule>'
+        for name in ('Below', 'Above'))
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
+        f'<DecisionVariable>{output}</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>{variable}</Name><SetList>{sets}</SetList></FLV>'
+        f'<FLV><Name>{output}</Name><SetList>{outputs}</SetList></FLV>'
+        f'</VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config><PlanList>'
+        f'<Plan classname="EAI::CPlanKingfredoProbe_{variable}_{threshold}"></Plan></PlanList></Goal>')
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
 def probe_plan(variable, ornament):
