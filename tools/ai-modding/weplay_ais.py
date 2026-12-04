@@ -32,7 +32,7 @@ class AiProfile:
     name: str
     folder: str
     portrait_index: int
-    castle: str
+    castle: str  # a castle design in Config/Castles.xml (castle forge)
     description_index: int  # reuses an original AI description text
 
     @property
@@ -47,13 +47,16 @@ class AiProfile:
         return importlib.import_module(f'ais.{self.slug}')
 
 
-# Portrait index 22 belongs to Kingfredo. The description indices reuse the
+# Portrait index 22 belongs to Kingfredo (castle Grimhold, base type 05). Each
+# WePlay AI gets its own original castle design on a different base type:
+# Graubart (01, church parts), Herrmann (03, gargoyles and arrow slits), Muntz
+# (04, trade windows) and Ramirez (02, walls and shields). The description indices reuse the
 # original texts of Princess Zoe (5), King Balderus (9) and Ludowig (1).
 PROFILES = (
-    AiProfile('queen_marry_x', 'Queen Marry X', 'QueenMarryX', 23, 'Marryhall', 5),
-    AiProfile('highpriest_fab', 'Highpriest Fab', 'HighpriestFab', 24, 'Fabsburg', 9),
-    AiProfile('lord_george_ii', 'Lord George II', 'LordGeorgeII', 25, 'Georgeport', 5),
-    AiProfile('lady_ute', 'Lady Ute', 'LadyUte', 26, 'Uteholm', 1),
+    AiProfile('queen_marry_x', 'Queen Marry X', 'QueenMarryX', 23, 'Graubart', 5),
+    AiProfile('highpriest_fab', 'Highpriest Fab', 'HighpriestFab', 24, 'Herrmann', 9),
+    AiProfile('lord_george_ii', 'Lord George II', 'LordGeorgeII', 25, 'Muntz', 5),
+    AiProfile('lady_ute', 'Lady Ute', 'LadyUte', 26, 'Ramirez', 1),
 )
 
 

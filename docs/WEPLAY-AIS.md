@@ -3,12 +3,21 @@
 Four AI opponents join [Kingfredo](KINGFREDO.md). Each has its own portrait,
 its own strategy folder under `Config/AI/` and a character:
 
-| AI | Folder | Portrait index | Character | Start base |
-| --- | --- | --- | --- | --- |
-| Queen Marry X | `QueenMarryX` | 23 | research focus, active trade | `ClericTrade` |
-| Highpriest Fab | `HighpriestFab` | 24 | strong military focus, military research only, no trade | `MilitaryCleric` |
-| Lord George II | `LordGeorgeII` | 25 | trade focus, active trade | `Trade` |
-| Lady Ute | `LadyUte` | 26 | passive military that entrenches but retakes sectors she once held, active trade, victory points from sectors and quests | `TradeMilitaryNonAgg` |
+| AI | Folder | Portrait index | Castle | Character | Start base |
+| --- | --- | --- | --- | --- | --- |
+| Queen Marry X | `QueenMarryX` | 23 | Graubart | research focus, active trade | `ClericTrade` |
+| Highpriest Fab | `HighpriestFab` | 24 | Herrmann | strong military focus, military research only, no trade | `MilitaryCleric` |
+| Lord George II | `LordGeorgeII` | 25 | Muntz | trade focus, active trade | `Trade` |
+| Lady Ute | `LadyUte` | 26 | Ramirez | passive military that entrenches but retakes sectors she once held, active trade, victory points from sectors and quests | `TradeMilitaryNonAgg` |
+
+The castle name of an AI profile selects one of the castle designs in
+`Config/Castles.xml` (the castle forge). Kingfredo has Grimhold (base type
+05). The four WePlay AIs each get an original design on a different base
+type that fits their character: Graubart (type 01, many church parts) for
+Queen Marry X, Herrmann (type 03, gargoyles, arrow slits and military parts)
+for Highpriest Fab, Muntz (type 04, trade windows) for Lord George II and
+Ramirez (type 02, walls and shields) for Lady Ute. None of them is used by
+Kingfredo or by the original skirmish AIs Ludowig, Zoe and Balderus.
 
 ## How they are built
 
