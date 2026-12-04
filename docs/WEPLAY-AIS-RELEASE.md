@@ -20,8 +20,8 @@ Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 | History installer step | done: last archive step of `install.prepare`, pinned input and output |
 | Gold installer step | done: last step of the Gold preparation, installed-copy and graphics checks accept the pinned archives |
 | Release staging | done: `build_rc2.enable_weplay_ais`, `gold_support.bundle(weplay_ais=True)`, skill option `stage_release.py --weplay-ais` |
-| Room check | the crossplay content catalog (every game file per edition) carries the archives with the pack; new digest `47599391…` on the rc4.16-dev.3 stage, refused until approved |
-| Crossplay with the new AIs (T5) | open: the release gate; it approves the catalog digest |
+| Room check | the crossplay content catalog (every game file per edition) carries the archives with the pack; digest `47599391…` approved in `crossplay_content.APPROVED_DIGESTS` |
+| Crossplay with the new AIs (T5) | Gold host and Ubisoft History host passed (fresh + save + reload); Steam History host not run, the owner released without it (December 4) |
 | Lab-only parts (town sector focus, native surplus plan, stale entity guard) | not part of the release |
 
 Verified on this PC with the rc4.16-dev.3 stage plus the pack (catalog
@@ -41,6 +41,25 @@ archives (rc4.16-dev.2/3: Gold `6188cf2a…`/`01278322…`, History
 `953f182f…`/`7db37a0b…`) to the archives with the pack. A release whose
 base archives change needs new pins (recompute with `ai_pack.build` on a
 copy prepared by that release).
+
+## T5 results (December 4)
+
+Three isolated copies on this PC (Gold, Ubisoft History, Steam History) with
+the rc4.16-dev.3 stage plus the AI pack, 3 human clients and 1 WePlay AI,
+DXVK, normal speed, windowed:
+
+| Host | AI | Fresh: common turns / CRC mismatches | Reload: common turns / CRC mismatches | Exits |
+| --- | --- | --- | --- | --- |
+| Gold | Lady Ute | 2,432 / 0 | 1,622 / 0 | 0, 0, 0 both rounds |
+| Ubisoft History | Lord George II | 1,387 / 0 | 940 / 0 | 0, 0, 0 both rounds |
+| Steam History | — | not run | not run | — |
+
+The AI appears with name and portrait in the host's chooser and in game (4
+player portraits). In a reload lobby the guests appear on the host only after
+they click Ready, and a guest shows the AI slot as open until the start; the
+loaded game still ran with the AI and equal checksums. The owner stopped the
+acceptance after these two hosts and released the AIs (December 4); the Steam
+History host round remains unverified.
 
 ## Install-time AI pack (design)
 
