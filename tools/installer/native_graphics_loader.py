@@ -131,7 +131,9 @@ def file_lease(path):
         k.CloseHandle(handle)
 
 
-def _invoke(owned, dll, expected_sha256, config, export):
+def _invoke(owned, dll, expected_sha256, config, export, *, renderer_sha256=DXVK_SHA256):
+    """renderer_sha256: the verified d3d9.dll beside the game (DXVK, or the
+    dxwrapper stub of the On12 pipeline, see on12_pipeline.py)."""
     import isolated_process
     owned.owned()
     if (not owned.native_initialized or owned.expected not in isolated_process.PROFILES
@@ -173,7 +175,7 @@ def _invoke(owned, dll, expected_sha256, config, export):
         raise RuntimeError('The original kernel import pointers are invalid.')
     payload = bytearray(8)
     renderer = owned.executable.with_name('d3d9.dll')
-    if digest(plain(renderer)) != DXVK_SHA256:
+    if digest(plain(renderer)) != renderer_sha256:
         raise ValueError('The owned renderer changed before hook initialization.')
     renderer_offset = len(payload); payload.extend(str(renderer).encode('utf-16le') + b'\0\0')
     path_offset = len(payload); payload.extend(str(dll).encode('utf-16le') + b'\0\0')

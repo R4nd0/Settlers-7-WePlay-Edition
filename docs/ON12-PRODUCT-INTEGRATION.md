@@ -1,0 +1,116 @@
+# On12 product integration (P5, plan and progress, 2026-12-05)
+
+Phase P5 of [ON12-PRESENTATION-REWORK.md](ON12-PRESENTATION-REWORK.md):
+make the On12 renderer with FSR reconstruction and AMD frame generation (FG)
+selectable in the launcher as **"On12 (experimental)"**, from the release
+package, on Gold, Ubisoft History and Steam History.
+
+Until this phase, On12 runs only through the lab chain
+(`tools/graphics_lab/s7_play.py` -> `on12_game.py` -> `game.run`). That chain
+needs a source checkout, private build folders under `work/` and the exact
+Ubisoft History executable.
+
+## License decision
+
+| Component | Source | License | Shipping |
+|---|---|---|---|
+| D3D9On12 (patched, x86) | microsoft/D3D9On12 `9543ac63` + WePlay patches | MIT | Yes, with notice |
+| D3D12TranslationLayer | microsoft/D3D12TranslationLayer `4b9c8f8a` | MIT | Linked into D3D9On12, notice |
+| DirectX-Headers | microsoft/DirectX-Headers `9e393d6d` | MIT | Headers only, notice |
+| dxwrapper 1.9.8700.25 (stub `d3d9.dll`, `dxwrapper.dll`) | elishacloud/dxwrapper | zlib (+ notices in its `License.txt`) | Yes, unmodified, with its `License.txt` |
+| AMD FidelityFX DLLs (loader, upscaler, frame generation; signed) | AMD FidelityFX SDK | AMD binary redistribution license | Yes, unmodified, with the license text |
+| `dxbcSigner.dll` | NuGet Microsoft.Direct3D.DxbcSigner 1.0.0 | Microsoft Software License Terms | **Not shipped** (see below) |
+| NVIDIA DLSS (`nvngx_dlss.dll`) | lab only | NVIDIA license | **Not shipped** |
+| Game shader data (motion assets, reactive roles) | player's own game archive | game EULA | **Not shipped**; generated on the player's PC |
+
+**D3D9On12 README guidance.** The MIT license permits modifying and
+redistributing D3D9On12 with the copyright and permission notice. The README of
+the repository (guidance, not license text) says that shipping applications
+should not override the OS version with their own builds, because the private
+interface between the OS `d3d9.dll` and `d3d9on12.dll` may change with Windows
+updates; overriding is welcomed for local testing and experimentation.
+
+WePlay follows the license and addresses the reason behind the guidance:
+
+- The runtime is **never** installed into Windows. It is an app-local file of
+  the separate WePlay game copy, loaded only by that copy through dxwrapper,
+  and only when the player explicitly selects "On12 (experimental)".
+- The lab pinned the exact OS `d3d9.dll` hash. The product replaces the pin with
+  a **compatibility check before every start**: a small x86 probe creates a
+  D3D9On12 device through the app-local runtime with the player's OS `d3d9.dll`,
+  requires the private interface version and the OS shader-signing callback,
+  renders and presents one frame. If anything fails, the launcher starts the
+  game with the default DXVK pipeline and says why. The selection is kept, so a
+  later Windows or WePlay update can make On12 available again.
+- The pipeline is labelled experimental, and the release notes and launcher
+  text say that it uses a WePlay build of the Microsoft D3D9On12 mapping layer.
+
+**dxbcSigner.dll is replaced.** D3D9On12 must sign the DXBC shaders it
+generates: D3D12 accepts DXBC only with a valid container checksum. It uses an
+OS callback (`pfnSignDxbcCB`) when the OS `d3d9.dll` passes one, and otherwise
+delay-loads `dxbcSigner.dll`. On the lab PC (Windows build 26300) the callback
+is not passed: the compatibility probe stopped with `0xC06D007E` (delay-load
+failure) without the DLL and passed with it. Redistributing `dxbcSigner.dll`
+would require an end-user agreement and an indemnity towards Microsoft, so the
+product runtime computes the checksum itself
+([`native/on12_dxbc_checksum.h`](../native/on12_dxbc_checksum.h)): MD5 over the
+container after its 20-byte header with the DXBC-specific final block. The
+fixture compares it with 200 shaders signed by the HLSL compiler (both final
+block layouts) and, on the lab PC, with `dxbcSigner.dll` output for the same
+shaders: all identical. The DLL is only used there as a local test reference.
+
+## Lab chain -> product
+
+| Lab piece | What it does | Product |
+|---|---|---|
+| `dxwrapper.Session` | Copies stub `d3d9.dll`, `dxwrapper.dll`, `dxwrapper.ini` (`D3d9on12=1`) next to the executable | Renderer `on12` in the graphics profile: the same three files plus `d3d9on12.dll`, swapped exactly like the DXVK `d3d9.dll` today |
+| `on12_runtime.Session` | Copies the pinned lab `d3d9on12.dll` + `dxbcSigner.dll`, requires the exact OS `d3d9.dll` | Product runtime variant without signer; OS check replaced by the probe |
+| `water_on12_probe.Probe` | Injects `WePlayWaterOn12Probe.dll` (water backend correction) | Loaded at owned child startup through the existing native loader |
+| `on12_spatial.Session` | Injects the scene host (`WePlayOn12Spatial*`), reports `on12-spatial-live.private.json` | Same loader; production configuration without lab report paths |
+| `on12_game_control.Controller` | Python observer that arms automatic motion once the scene is ready | Moves into the host: it arms itself once ready (no Python polling, no live file) |
+| `on12_reconstruction.Session` | Starts the x64 FSR/FG worker, pipes, CPU affinity | Launcher backend starts the worker from `Launcher/On12`, same wire protocol |
+| `s7_play.py` | Publishes grade, camera, FG commands before world load | Launcher writes one settings record before start; host reads it at its first frame |
+| `on12_motion_scene` / `on12_reactive_sources` | Derive motion shader assets and reactive roles from `Gfx.bba` | Run by the installer/launcher on the player's own `Gfx.bba`, cached per archive hash and shader flavour |
+
+## Edition facts (measured 2026-12-05)
+
+- `vbase90.dll` and `vision90.dll` are byte-identical in Gold, Ubisoft History
+  and Steam History. The host hooks only imports of these engine exports
+  (`VVideo::GetD3DDevice`, `DeInitializeD3D`, `DeInitializeScreen`), so the
+  hook points are the same in all editions.
+- The WePlay instance executables are the unmodified originals
+  (`4ef51632…` Ubisoft History, `8349ae65…` Steam History, `76ae5c8a…` Gold),
+  the same pins as `native_graphics_runtime.ORIGINAL_EDITIONS`.
+- Gold's `Gfx.bba` (`f7e05e73…`) differs from the History archive
+  (`23ddd411…`), but not in the shader programs On12 uses (below).
+- The scene inputs are identical in all three editions: motion assets
+  `24e06c24…` (69 pairs) and reactive roles `bae281b7…` (22 pairs) from the
+  Ubisoft History, Steam History and Gold `Gfx.bba` alike.
+- The vendor shader flavours give the same inputs (`ATI_High`, `ATIx_High`,
+  `NV_High`); only the shader quality changes them (`ATI_Medium`/`NV_Medium`
+  give `0052d046…`). On12 therefore requires high shader quality, like the lab,
+  and needs no per-vendor assets.
+
+## Steps
+
+| Step | Content | Exit |
+|---|---|---|
+| P5.1 | License decision, notices, product runtime variant without `dxbcSigner.dll` | Product runtime builds; game runs On12 + FG on the lab PC without the signer |
+| P5.2 | Host and water DLL accept the three original executables; host arms scene inputs itself; production configuration without lab files | Fixture tests; lab game with the product host on Ubisoft History |
+| P5.3 | Compatibility probe (x86) | Probe passes on the lab PC; fails cleanly with a wrong runtime |
+| P5.4 | Scene inputs generated from the player's `Gfx.bba` for all three editions | Same or explained asset differences Gold vs History |
+| P5.5 | Package: `Payload/On12` with pinned files and licenses; `build_package.py` and `check_package.py` | Package check passes; no lab switches, no DLSS, no signer |
+| P5.6 | Launcher: renderer `on12` "On12 (experimental)", FG Off/On/Auto, FSR quality, start/stop of the worker, fallback | Launcher tests; Gold, Ubisoft History, Steam History start On12 |
+| P5.7 | Clean install from the release package, On12 + FG; three-edition network game (T5 rules) | Recorded results; owner confirms UAC for firewall rules |
+
+## Progress
+
+- 2026-12-05: plan, license decision, edition facts.
+- P5.1: product runtime variant (`on12_runtime_build --variant product`,
+  `tools/graphics_lab/on12_product_patch.py`): own DXBC checksum instead of
+  `dxbcSigner.dll`, `S7_LAB_PSO_TRIM` removed.
+- P5.2 (part): host and water DLL accept the three original executables
+  (`WaterOn12Identity::GameModule`).
+- P5.3: compatibility probe `native/on12_compat_probe.cpp`
+  (`on12_compat_probe_build.ps1`, which also runs the checksum fixture).
+- P5.4: scene inputs compared across editions and flavours (see above).

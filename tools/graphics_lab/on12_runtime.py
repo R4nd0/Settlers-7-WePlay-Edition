@@ -8,6 +8,10 @@ from . import recover,on12_runtime_build as build
 
 ROOT=Path(__file__).resolve().parents[2]
 PAYLOAD=('d3d9on12.dll','dxbcSigner.dll')
+
+def payload(manifest):
+    """Runtime files copied next to the game; the product variant has no signer."""
+    return tuple(name for name in PAYLOAD if name in manifest['files'])
 JOURNAL='on12-runtime.private.json'
 SNAPSHOT='on12-runtime-build.private.json'
 SIGNER='5f291153682f021e88bffcdb350949153188bac22b7342041a489c86455aeb14'
@@ -25,8 +29,8 @@ def shape(value,*,current=True):
             or value['source_archives']!=build.SOURCE_PINS or value['packages']!={name:p for name,(_,p) in build.PACKAGES.items()}
             or not pin(value['builder_sha256']) or not isinstance(value['project_inputs'],dict)
             or set(value['project_inputs'])!=set(build.project_inputs(value['variant'])) or not all(pin(x) for x in value['project_inputs'].values())
-            or not isinstance(value['files'],dict) or set(value['files'])!=set(build.FILES)
-            or not all(pin(x) for x in value['files'].values()) or value['files']['dxbcSigner.dll']!=SIGNER
+            or not isinstance(value['files'],dict) or set(value['files'])!=set(build.files(value['variant']))
+            or not all(pin(x) for x in value['files'].values()) or value['files'].get('dxbcSigner.dll',SIGNER)!=SIGNER
             or not isinstance(value['inputs'],dict) or not 1<=len(value['inputs'])<=15000):
         raise ValueError('Unknown local On12 build manifest.')
     for name,p in value['inputs'].items():
@@ -73,7 +77,7 @@ class Session:
         self.directory,self.manifest,self.raw=verify_build(directory)
         if any(a.is_relative_to(z) or z.is_relative_to(a) for a,z in ((self.directory,self.root),(self.directory,self.case))):
             raise ValueError('On12 build, game and case must be separate.')
-        self.payload={name:recover._read(self.directory/name,16*1024*1024)[0] for name in PAYLOAD}
+        self.payload={name:recover._read(self.directory/name,16*1024*1024)[0] for name in payload(self.manifest)}
         if any(hashlib.sha256(raw).hexdigest()!=self.manifest['files'][name] for name,raw in self.payload.items()):
             raise RuntimeError('The local On12 payload changed during preparation.')
         self.runtime=validate_runtime()
@@ -105,7 +109,7 @@ class Session:
         except (OSError,ValueError):return
         if not report.get('attached'):return
         if report.get('on12_query_hr')!=0 or report.get('failure')!=0:raise RuntimeError('The source-built runtime did not create the admitted On12 device.')
-        if self.manifest['variant']in('water-worker','temporal-worker','mailbox-worker'):
+        if self.manifest['variant']in('water-worker','temporal-worker','mailbox-worker','product'):
             if not report.get('snapshot_done'):return
             if (report.get('snapshot_once')is not True or report.get('hooks_detached')is not True
                     or report.get('pow_cap_requested')is not False or report.get('caps_applied')!=0 or report.get('caps_restored')!=0):
@@ -135,7 +139,7 @@ def restore(case):
     manifest=shape(json.loads(raw),current=False)
     for name in PAYLOAD:
         target=recover.plain(executable.with_name(name))
-        if target.exists() and (value['state']=='restored' or build.digest(target)!=manifest['files'][name]):
+        if target.exists() and (value['state']=='restored' or build.digest(target)!=manifest['files'].get(name)):
             raise RuntimeError('A local runtime file changed; refusing to overwrite newer data.')
     for name in PAYLOAD:
         target=recover.plain(executable.with_name(name))

@@ -593,7 +593,7 @@ extern "C" DWORD WINAPI WePlayWaterOn12ProbeInitialize(void* opaque) {
     using namespace WaterOn12Identity;Guard guard;
     try {Config c{};SIZE_T read=0;
     if(!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&c,sizeof(c),&read)||read!=sizeof(c)||!Shape(c))return 0;
-    if(original_getter||!Module(GetModuleHandleW(nullptr),Game)||!Module(GetModuleHandleW(L"vbase90.dll"),Base)
+    if(original_getter||!GameModule(GetModuleHandleW(nullptr))||!Module(GetModuleHandleW(L"vbase90.dll"),Base)
         ||!Module(GetModuleHandleW(L"vision90.dll"),Vision)||!Parents(c.report)||GetFileAttributesW(c.report)!=INVALID_FILE_ATTRIBUTES)return 101;
     wchar_t image[512]{};if(!GetModuleFileNameW(nullptr,image,512))return 102;
     const auto at=std::wstring(image).find_last_of(L'\\');if(at==std::wstring::npos)return 102;

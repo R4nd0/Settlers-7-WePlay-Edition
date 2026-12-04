@@ -31,9 +31,15 @@ PACKAGES={
     'atl-x86':('https://download.visualstudio.microsoft.com/download/pr/eef0996f-4334-4b1a-a344-4d13e27ac052/31401fe8b051ce1cde1610fc6e5baec818e9b13ab335f3b71a323b3b8ba96398/Microsoft.VC.14.50.18.0.ATL.X86.base.vsix','31401fe8b051ce1cde1610fc6e5baec818e9b13ab335f3b71a323b3b8ba96398'),
 }
 PROJECT_INPUTS=('native/on12_constant_reuse_gpu.cpp','native/water_on12_identity.h')
-VARIANTS=('stock','water-worker','temporal-worker','mailbox-worker')
+VARIANTS=('stock','water-worker','temporal-worker','mailbox-worker','product')
 MANIFEST='on12-runtime-build.json'
 FILES=('d3d9on12.dll','dxbcSigner.dll','on12_runtime_gpu.exe')
+# The product runtime signs shaders only through the OS callback; it ships no
+# dxbcSigner.dll (docs/ON12-PRODUCT-INTEGRATION.md).
+PRODUCT_FILES=('d3d9on12.dll','on12_runtime_gpu.exe')
+
+def files(variant):
+    return PRODUCT_FILES if variant=='product' else FILES
 
 def digest(path):
     return hashlib.sha256(recover._read(recover.plain(path),64*1024*1024)[0]).hexdigest()
@@ -64,14 +70,17 @@ def project_inputs(variant):
     if variant=='mailbox-worker':
         from . import on12_mailbox_patch
         return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS)
+    if variant=='product':
+        from . import on12_mailbox_patch,on12_product_patch
+        return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS,*on12_product_patch.INPUTS)
     return (*PROJECT_INPUTS,*on12_water_patch.INPUTS)
 
 
 def project_cmake(directory,variant='stock'):
     project_inputs(variant)
-    gpu=(ROOT/('native/on12_native_mailbox_gpu.cpp' if variant=='mailbox-worker' else 'native/on12_native_temporal_gpu.cpp' if variant=='temporal-worker' else PROJECT_INPUTS[0])).as_posix();source=(directory/'sources/D3D9On12').as_posix();binary=(directory/'bin').as_posix()
+    gpu=(ROOT/('native/on12_native_mailbox_gpu.cpp' if variant in('mailbox-worker','product') else 'native/on12_native_temporal_gpu.cpp' if variant=='temporal-worker' else PROJECT_INPUTS[0])).as_posix();source=(directory/'sources/D3D9On12').as_posix();binary=(directory/'bin').as_posix()
     extra=f'target_include_directories(d3d9on12 PRIVATE "{(ROOT/"native").as_posix()}")\n' if variant!='stock' else ''
-    libraries='bcrypt user32 d3dcompiler d3d12 dxguid' if variant in('temporal-worker','mailbox-worker') else 'bcrypt user32'
+    libraries='bcrypt user32 d3dcompiler d3d12 dxguid' if variant in('temporal-worker','mailbox-worker','product') else 'bcrypt user32'
     return f'''cmake_minimum_required(VERSION 3.18)
 project(S7On12LocalRuntime)
 add_subdirectory("{source}" on12)
@@ -110,18 +119,24 @@ def expected_inputs(directory,variant='stock'):
                     if variant=='temporal-worker':
                         from . import on12_temporal_patch
                         if name in on12_temporal_patch.EDITS:raw=on12_temporal_patch.patched(name,raw)
-                    if variant=='mailbox-worker':
+                    if variant in('mailbox-worker','product'):
                         from . import on12_mailbox_patch
                         if name in on12_mailbox_patch.EDITS:raw=on12_mailbox_patch.patched(name,raw)
+                    if variant=='product':
+                        from . import on12_product_patch
+                        if name in on12_product_patch.EDITS:raw=on12_product_patch.patched(name,raw)
                 result[key]=hashlib.sha256(raw).hexdigest()
     if variant!='stock':
         for name,path in on12_water_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
     if variant=='temporal-worker':
         from . import on12_temporal_patch
         for name,path in on12_temporal_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
-    if variant=='mailbox-worker':
+    if variant in('mailbox-worker','product'):
         from . import on12_mailbox_patch
         for name,path in on12_mailbox_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
+    if variant=='product':
+        from . import on12_product_patch
+        for name,path in on12_product_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
     return result
 
 def download(url,pin,path):
@@ -184,9 +199,12 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
     if variant=='temporal-worker':
         from . import on12_temporal_patch
         on12_temporal_patch.apply(directory)
-    if variant=='mailbox-worker':
+    if variant in('mailbox-worker','product'):
         from . import on12_mailbox_patch
         on12_mailbox_patch.apply(directory)
+    if variant=='product':
+        from . import on12_product_patch
+        on12_product_patch.apply(directory)
     project=directory/'project';project.mkdir();output=directory/'build'
     output.mkdir();packages=output/'packages';packages.mkdir()
     shutil.copytree(directory/'dependencies/signer',packages/'Microsoft.Direct3D.DxbcSigner.1.0.0')
@@ -209,10 +227,10 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
     if inputs(directory)!=before or any(digest(ROOT/name)!=pin for name,pin in project_pins.items()):
         raise RuntimeError('Build inputs changed during compilation.')
     for name in ('d3d9on12.dll','on12_runtime_gpu.exe'):shutil.copyfile(directory/'bin'/name,directory/name)
-    shutil.copyfile(directory/'dependencies/signer/build/native/bin/win32/dxbcSigner.dll',directory/'dxbcSigner.dll')
+    if variant!='product':shutil.copyfile(directory/'dependencies/signer/build/native/bin/win32/dxbcSigner.dll',directory/'dxbcSigner.dll')
     record=dict(format='s7-on12-runtime-build-v1',variant=variant,configuration=CONFIG,revisions=REVISIONS,
         source_archives=SOURCE_PINS,packages={name:pin for name,(_,pin) in PACKAGES.items()},builder_sha256=digest(Path(__file__)),
-        project_inputs=project_pins,inputs=before,files={name:digest(directory/name) for name in FILES})
+        project_inputs=project_pins,inputs=before,files={name:digest(directory/name) for name in files(variant)})
     recover._write_new(directory/MANIFEST,json.dumps(record,indent=2).encode())
     return directory
 
@@ -237,10 +255,10 @@ def resume(directory,*,variant):
     if inputs(directory)!=before or any(digest(ROOT/name)!=pin for name,pin in project_pins.items()):
         raise RuntimeError('Resume inputs changed while compiling.')
     for name in ('d3d9on12.dll','on12_runtime_gpu.exe'):shutil.copyfile(directory/'bin'/name,directory/name)
-    shutil.copyfile(directory/'dependencies/signer/build/native/bin/win32/dxbcSigner.dll',directory/'dxbcSigner.dll')
+    if variant!='product':shutil.copyfile(directory/'dependencies/signer/build/native/bin/win32/dxbcSigner.dll',directory/'dxbcSigner.dll')
     record=dict(format='s7-on12-runtime-build-v1',variant=variant,configuration=CONFIG,revisions=REVISIONS,
                 source_archives=SOURCE_PINS,packages={name:p for name,(_,p) in PACKAGES.items()},builder_sha256=digest(Path(__file__)),
-                project_inputs=project_pins,inputs=before,files={name:digest(directory/name) for name in FILES})
+                project_inputs=project_pins,inputs=before,files={name:digest(directory/name) for name in files(variant)})
     recover._write_new(directory/MANIFEST,json.dumps(record,indent=2).encode())
     return directory
 

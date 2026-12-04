@@ -1594,7 +1594,9 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "c30cc81b432c9ad5efa03147b8913ff7f88ceb7d77c9817f1c35dcaae70be1e3")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "92e35a81c6328ce174f93bdbbb638d4fbdb72a598a3b064458a3658cf70f90c1")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
-        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")) return E_NOINTERFACE;
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")
+        // WePlay product runtime (on12_runtime_build --variant product).
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "9683fb613ee94d4e29c11bfd9d2d43aca4eeefefa107246b2d5e1da572485ba4")) return E_NOINTERFACE;
     ComPtr<ID3DBlob> vs, ps, compiler_error;
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     HRESULT hr = D3DCompile(On12SpatialShader, sizeof(On12SpatialShader) - 1, "on12_spatial_pass.hlsl", nullptr, nullptr, "VS", "vs_5_0", flags, 0, &vs, &compiler_error);
@@ -1714,7 +1716,7 @@ extern "C" DWORD WINAPI WePlayOn12SpatialInitialize(void* opaque) {
             || std::wstring(c.report).find(L"\\..") != std::wstring::npos || std::wstring(c.report).find(L"\\.\\") != std::wstring::npos
             || length < wcslen(suffix) || wcscmp(c.report + length - wcslen(suffix), suffix) || !Parents(c.report)
             || GetFileAttributesW(c.report) != INVALID_FILE_ATTRIBUTES) return 101;
-        if (original_getter || !Module(GetModuleHandleW(nullptr), Game) || !Module(GetModuleHandleW(L"vbase90.dll"), Base)
+        if (original_getter || !GameModule(GetModuleHandleW(nullptr)) || !Module(GetModuleHandleW(L"vbase90.dll"), Base)
             || !Module(GetModuleHandleW(L"vision90.dll"), Vision)) return 102;
         wchar_t image[512]{}; const DWORD count = GetModuleFileNameW(nullptr, image, 512); if (!count || count >= 512) return 103;
         const auto split = std::wstring(image).find_last_of(L'\\'); if (split == std::wstring::npos) return 103;
