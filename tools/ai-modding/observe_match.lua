@@ -5,9 +5,15 @@ local players
 local previous = -1000
 local finished = false
 local closing = false
+local closingFrames = 0
 local checked = false
 local statusLabel
 local workshopGroups = {"Butchery", "HuntersHut", "ToolmakersShop", "BlacksmithsShop", "Coinage"}
+
+-- Output goes to the in-memory channel of match_sink.lua (stream name, text).
+local function append(stream, text)
+    _G.KingfredoEmit(stream, text)
+end
 
 local function display(message)
     local ok, label = pcall(function()
@@ -21,11 +27,11 @@ local function display(message)
     if ok then statusLabel = label end
 end
 
+-- The setter only queues the duration; the getter can still report the old
+-- value in the same update, so the score rows record the duration in effect.
 function observe.configureSpeed()
     G.Game.SetGameTurnDuration(turnDuration)
-    local actual = G.Game.GetGameTurnDuration()
-    assert(actual == turnDuration, "engine rejected requested match speed")
-    display("Bot test: " .. actual .. " ms per turn (" .. (100 / actual) .. "x)")
+    display("Bot test: requested " .. turnDuration .. " ms per turn (" .. (100 / turnDuration) .. "x)")
 end
 
 local function roster()
@@ -71,13 +77,15 @@ local function record(event, winner)
     local ok, stock = pcall(economy, players[1])
     display("Bot test: " .. (100 / numbers[2]) .. "x | Turn " .. numbers[1] ..
         " | Points " .. table.concat(numbers, " - ", 4, 7) .. " / " .. numbers[3] .. (ok and stock or ""))
-    G.Game.WriteToFile(reportName, line .. "\n", true)
+    append(reportName, line .. "\n")
     G.system.logOut("KINGFREDO " .. line)
 end
 
 function observe.update()
     if finished then
-        if not keepOpen and not closing then
+        -- Give the runner time to read the final rows from memory before exit.
+        closingFrames = closingFrames + 1
+        if not keepOpen and not closing and closingFrames >= 1200 then
             closing = true
             G.system.exitApi()
         end
@@ -98,7 +106,7 @@ function observe.update()
         end)
         if not ok then
             display("Bot test check failed: " .. tostring(result))
-            G.system.logOut("KINGFREDO check failed: " .. tostring(result))
+            _G.KingfredoEmit("debug", "observer check failed: " .. tostring(result) .. "\n")
             return
         end
         players = result

@@ -121,6 +121,35 @@ class StartupEx(C.Structure):
     _fields_ = [('startup', Startup), ('attributes', C.c_void_p)]
 
 
+class SecurityCapabilities(C.Structure):
+    _fields_ = [('container', C.c_void_p), ('capabilities', C.c_void_p),
+                ('count', W.DWORD), ('reserved', W.DWORD)]
+
+
+class SidAndAttributes(C.Structure):
+    _fields_ = [('sid', C.c_void_p), ('attributes', W.DWORD)]
+
+
+def _string_sids(values):
+    advapi = C.WinDLL('advapi32', use_last_error=True)
+    advapi.ConvertStringSidToSidW.argtypes = [W.LPCWSTR, C.POINTER(C.c_void_p)]
+    sids = []
+    for value in values:
+        sid = C.c_void_p()
+        if not advapi.ConvertStringSidToSidW(value, C.byref(sid)):
+            _free_sids(sids)
+            raise C.WinError(C.get_last_error())
+        sids.append(sid)
+    return sids
+
+
+def _free_sids(sids):
+    kernel = C.WinDLL('kernel32', use_last_error=True)
+    kernel.LocalFree.argtypes = [C.c_void_p]
+    for sid in sids:
+        kernel.LocalFree(sid)
+
+
 class JobBasic(C.Structure):
     _fields_ = [('process_time', C.c_longlong), ('job_time', C.c_longlong), ('flags', W.DWORD),
                 ('minimum', C.c_size_t), ('maximum', C.c_size_t), ('active', W.DWORD),
@@ -274,8 +303,18 @@ def launch(executable, dll, *, dll_sha256, policy, policy_sha256, environment=No
 
 
 def _launch(executable, dll, expected, profile, environment, arguments,*,on_initialized=None,cpu_core_offset=0,cpu_maximum=4,
-            gold_bot_lab_sha256=None):
-    """Internal launch engine, also exercised with a non-game native fixture."""
+            gold_bot_lab_sha256=None,gold_bot_lab_container=None):
+    """Internal launch engine, also exercised with a non-game native fixture.
+
+    gold_bot_lab_container=(container_sid, [capability_sids]) starts the Gold
+    bot lab process directly in that network-denied AppContainer.
+    """
+    if gold_bot_lab_container is not None:
+        container_text, capability_texts = gold_bot_lab_container
+        if (gold_bot_lab_sha256 is None or not str(container_text).startswith('S-1-15-2-') or not capability_texts
+                or any(not str(text).startswith('S-1-15-3-') or text in ('S-1-15-3-1', 'S-1-15-3-2', 'S-1-15-3-3')
+                       for text in capability_texts)):
+            raise ValueError('The lab AppContainer requires the Gold bot adapter and no network capability.')
     api = Windows(); bind_extra(api); k, check = api.k, api.check
     edition, stamp, image_size, entry_rva, target_rva, entry_hex, imports = profile
     gold_bot_lab = gold_bot_lab_sha256 is not None
@@ -289,6 +328,7 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
             raise RuntimeError('Für den Spielstart werden mindestens 4 GiB freier Arbeitsspeicher benötigt.')
     locks, child, owned = [], Process(), None
     job, attribute_list, attributes_initialized = 0, None, False
+    container_sids = []
     try:
         for path in (executable, dll):
             handle = k.CreateFileW(str(path), 0x80000000, 1, None, 3, 0x00200000, None)
@@ -300,14 +340,23 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
         if gold_bot_lab and digest(dll) != gold_bot_lab_sha256:
             raise ValueError('The private Gold bot adapter changed before launch.')
         length = C.c_size_t()
-        k.InitializeProcThreadAttributeList(None, 1, 0, C.byref(length))
+        attribute_count = 1 if gold_bot_lab_container is None else 2
+        k.InitializeProcThreadAttributeList(None, attribute_count, 0, C.byref(length))
         if not 1 <= length.value <= 65536:
             raise RuntimeError('Windows-Prozessrichtlinien sind nicht verfügbar.')
         attribute_list = C.create_string_buffer(length.value)
-        check(k.InitializeProcThreadAttributeList(attribute_list, 1, 0, C.byref(length)))
+        check(k.InitializeProcThreadAttributeList(attribute_list, attribute_count, 0, C.byref(length)))
         attributes_initialized = True
         restricted = W.DWORD(1)
         check(k.UpdateProcThreadAttribute(attribute_list, 0, 0x2000e, C.byref(restricted), C.sizeof(restricted), None, None))
+        if gold_bot_lab_container is not None:
+            container_sids = _string_sids([container_text, *capability_texts])
+            capability_table = (SidAndAttributes * len(capability_texts))(
+                *(SidAndAttributes(sid.value, 4) for sid in container_sids[1:]))  # SE_GROUP_ENABLED
+            security = SecurityCapabilities(container_sids[0].value, C.addressof(capability_table),
+                                            len(capability_texts), 0)
+            check(k.UpdateProcThreadAttribute(attribute_list, 0, 0x20009, C.byref(security), C.sizeof(security),
+                                              None, None))
         startup = StartupEx(); startup.startup.cb = C.sizeof(startup)
         startup.attributes = C.cast(attribute_list, C.c_void_p)
         if gold_bot_lab:
@@ -433,3 +482,4 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
     finally:
         if attributes_initialized:
             k.DeleteProcThreadAttributeList(attribute_list)
+        _free_sids(container_sids)

@@ -13,6 +13,7 @@
 --   units,turn,team,group,current,trained           (trained = game's running total)
 --   territory,turn,team,sectors
 --   sector,turn,sector_id,owner_id,previous_owner_id (on every owner change)
+--   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -23,6 +24,11 @@ local sectorState = {}
 local sectors
 local unitGroups = {"Pikeman", "Musketeer", "Cavalier", "Cannon", "StandardBearer"}
 local failed = {}
+
+-- Output goes to the in-memory channel of match_sink.lua (stream name, text).
+local function append(stream, text)
+    _G.KingfredoEmit(stream, text)
+end
 
 local function csv(value)
     local text = tostring(value)
@@ -158,6 +164,48 @@ local function sampleMilitary(lines, turn)
     end
 end
 
+-- Road steps from the player's camps to the nearest enemy sector (0-3, 4 = farther).
+local function nearestEnemy(player)
+    local nearest = 4
+    for _, camp in pairs(G.village.getBuildings(G.Data.Groups.Building_Camp, player) or {}) do
+        local x, y = G.village.getPosition(camp)
+        local start = G.Data.GetSectorID(x, y)
+        local distances, queue, index = {[start] = 0}, {start}, 1
+        while index <= #queue do
+            local current = queue[index]
+            index = index + 1
+            local owner = G.Data.GetSectorOwner(current)
+            if distances[current] > 0 and owner and owner ~= 0 and owner ~= player
+                    and not G.player.isInSameTeam(player, owner) then
+                nearest = math.min(nearest, distances[current])
+            end
+            if distances[current] < 3 then
+                for _, neighbor in ipairs(G.Data.GetSectorStreetNeighbors(current) or {}) do
+                    if not distances[neighbor] then
+                        distances[neighbor] = distances[current] + 1
+                        queue[#queue + 1] = neighbor
+                    end
+                end
+            end
+        end
+    end
+    return nearest
+end
+
+local function sampleDefence(lines, turn)
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local fortified = 0
+            for _, camp in pairs(G.village.getBuildings(G.Data.Groups.Building_Camp, player) or {}) do
+                if G.Buildings.HasFortifications(camp.category, camp.id) then fortified = fortified + 1 end
+            end
+            row(lines, {"defence", turn, team, count(G.village.getBuildings(G.Data.Groups.Fortification, player)),
+                fortified, nearestEnemy(player)})
+        end
+    end
+end
+
 -- The game offers no sector list, so walk the road and passage links from
 -- every castle and camp sector. Only IDs the game returned are queried.
 local function discoverSectors()
@@ -224,5 +272,6 @@ return function()
     guarded(lines, turn, "trade", function() sampleTrade(lines, turn) end)
     guarded(lines, turn, "military", function() sampleMilitary(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
-    if #lines > 0 then G.Game.WriteToFile(reportName, table.concat(lines, "\n") .. "\n", true) end
+    guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
+    if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end
 end

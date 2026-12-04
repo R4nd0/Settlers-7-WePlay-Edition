@@ -3,7 +3,9 @@
 Requires a Gold test copy under work/, a Kingfredo build of that copy and a
 Gold bot adapter built with `native/build_gold.ps1 -GoldBotLab` into a private
 work/ directory that holds `gold-bot-container.private.h` (written by
-capture_container_pin.py). The game archives, profiles and guarded binaries are
+lab_container.py create). The game starts directly in that AppContainer, so
+lab_container.py grant must cover the game copy, the adapter directory and the
+case's parent directory. The game archives, profiles and guarded binaries are
 restored and verified after the game closes. Outputs stay in the case directory.
 """
 import argparse
@@ -27,11 +29,13 @@ from bot_match import GEOLOGY_STRATEGIES, SPEEDS, prepare
 from sample_entry import cpu_ticks, sample
 from match_clock import MatchClock, POPULATION_GETTERS
 from execution_probe import job_flags
+from lab_container import read_pin
+from lab_channel import Channel
 
 NO_PROGRESS_SECONDS = 105
 POPULATION_EVERY_TURNS = 1000
 KINGFREDO_SLOT = 1
-TELEMETRY_COPY_SECONDS = 10
+CHANNEL_SECONDS = 3
 
 
 def close_hung_window(owned, window):
@@ -66,8 +70,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     adapter_directory = game.lab_path(adapter_directory)
     if source == case or case.is_relative_to(source) or source.is_relative_to(case):
         raise ValueError('Choose separate game and case directories under work/.')
-    if not (adapter_directory / 'gold-bot-container.private.h').is_file():
-        raise ValueError('The adapter directory lacks its AppContainer pin.')
+    container = read_pin(adapter_directory)
     case.mkdir()
     adapter = game.recovery.plain(adapter_directory / 'weplay_gold_bot_startup.dll')
     adapter_pin = game.digest(adapter)
@@ -77,8 +80,9 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     if edition['edition'] != 'gold' or profile[0] != 3:
         raise ValueError('The bot lab requires the verified Gold executable.')
     package = case / 'bundle'
-    report = case.name + '-scores.csv'
-    telemetry_name = case.name + '-telemetry.csv' if telemetry else None
+    # Stream names of the in-memory output channel (match_sink.lua, lab_channel.py).
+    report = 'scores'
+    telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
                       telemetry=telemetry_name)
     variant = receipt.get('strategy')
@@ -95,26 +99,12 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     }, case / 'profile-before')
     own_profile = source / 'LocalData/GoldBotProfileRoot'
     own_profile_backup = ProfileGuard({'isolated': own_profile}, case / 'isolated-before')
-    report_directories = (own_profile / 'Profiles/Logfiles', own_profile / 'Profiles',
-                          own_profile, source, executable.parent)
-    score_locations = [directory / report for directory in report_directories]
-    telemetry_locations = [directory / telemetry_name for directory in report_directories] if telemetry else []
     captured_score = case / 'scores.private.csv'
-    captured_telemetry = case / 'telemetry.private.csv'
-    telemetry_copied = [0.0, -1]
-
-    def capture_telemetry(force=False):
-        if not force and time.monotonic() - telemetry_copied[0] < TELEMETRY_COPY_SECONDS:
-            return
-        telemetry_copied[0] = time.monotonic()
-        for path in telemetry_locations:
-            try:
-                if path.is_file() and path.stat().st_size != telemetry_copied[1]:
-                    raw = path.read_bytes()
-                    captured_telemetry.write_bytes(raw)
-                    telemetry_copied[1] = len(raw)
-            except OSError:
-                pass
+    debug_log = case / 'debug.private.log'
+    outputs = {report: captured_score, 'debug': debug_log}
+    if telemetry:
+        outputs[telemetry_name] = case / 'telemetry.private.csv'
+    channel = Channel(outputs)
     immutable = {str(p): game.digest(p) for p in (executable, original_adapter, adapter)}
     renderer = executable.with_name('d3d9.dll')
     renderer_package = case / 'renderer-backup'
@@ -139,8 +129,6 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
         altered = read_checked(files(package), receipt['output_sha256'])
         guard.capture()
         own_profile_backup.capture()
-        if any(path.exists() for path in score_locations + telemetry_locations):
-            raise ValueError('A diagnostic score filename already exists.')
         for name, path in backups.items():
             game.graphics_profile.atomic_write(path, original[name], backup)
         game.memory_guard.observe_host_memory()
@@ -166,7 +154,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             owned = game.isolated_process._launch(
                 executable, adapter, executable_pin, profile, settings,
                 ('-vSynch', '-noMapInMainMenu', '-width', '1280', '-height', '720'),
-                gold_bot_lab_sha256=adapter_pin)
+                gold_bot_lab_sha256=adapter_pin, gold_bot_lab_container=container)
             result.update(pid=owned.pid, native_initialized=owned.native_initialized,
                           kernel_isolation=owned.kernel_isolation, image_base=owned.image_base,
                           close_mode='user' if user_stop else 'automatic', requested_speed=speed,
@@ -184,6 +172,7 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
             stop_request = case / 'stop-hung.private.json'
             stop_checked = False
             clock_sampled = 0
+            channel_read = 0
             capacity_available = False
             capacity_turn = -POPULATION_EVERY_TURNS
             try:
@@ -227,17 +216,22 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                                 with (case / 'population.private.jsonl').open('a', encoding='utf-8') as stream:
                                     stream.write(json.dumps(dict(turn=turn, slot=KINGFREDO_SLOT, **capacity)) + '\n')
                                 capacity_turn = turn
-                for score in (path for path in score_locations if path.is_file()):
-                    raw = score.read_bytes()
-                    if not raw.endswith(b'\n') or len(raw) >= 256 * 1024:
-                        continue
-                    new = raw.decode('ascii').splitlines()[-1]
-                    if new != progress:
-                        captured_score.write_bytes(raw)
-                        progress = new
-                        last = time.monotonic()
-                        print(json.dumps(dict(event='score-update', row=progress)), flush=True)
-                capture_telemetry()
+                if time.monotonic() - channel_read >= CHANNEL_SECONDS:
+                    channel_read = time.monotonic()
+                    try:
+                        written = channel.collect(owned.child.process)
+                    except OSError:
+                        written = []
+                    if 'debug' in written:
+                        print(json.dumps(dict(event='lua-debug', lines=debug_log.read_text(
+                            encoding='utf-8').splitlines()[-5:])), flush=True)
+                    if report in written:
+                        rows = [row for row in captured_score.read_text(encoding='utf-8').splitlines()
+                                if row.startswith(('start,', 'progress,', 'end,'))]
+                        if rows and rows[-1] != progress:
+                            progress = rows[-1]
+                            last = time.monotonic()
+                            print(json.dumps(dict(event='score-update', row=progress)), flush=True)
                 if not user_stop and time.monotonic() - last >= NO_PROGRESS_SECONDS:
                     owned.owned()
                     owned.terminate()
@@ -256,8 +250,9 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                         print(json.dumps(dict(event='entry-observation-unavailable', type=type(error).__name__)),
                               flush=True)
                 time.sleep(0.3)
+            channel.flush(final=True)
             result.update(exit_code=owned.wait(timeout=15, close=False), no_progress_stop=stopped,
-                          last_observation=progress)
+                          last_observation=progress, channel_blocks_missing=channel.missing)
             record('game-exited', exit_code=result['exit_code'], clock=previous_clock)
         except game.isolated_process.NativeStartupError as error:
             result.update(startup_stage=error.native_start_stage, exit_code=error.native_exit_code)
@@ -275,7 +270,6 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                     owned.owned()
                     owned.terminate()
                     owned.wait(timeout=15, close=False)
-            capture_telemetry(force=True)
             if monitor:
                 monitor.close()
             if owned:

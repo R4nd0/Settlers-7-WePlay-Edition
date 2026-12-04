@@ -13,8 +13,9 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / 'tools/lan'))
+sys.path[:0] = [str(ROOT / 'tools/lan'), str(ROOT / 'tools/gold')]
 from bba import Archive
+import loading_screen  # Gold's guarded loading-screen lifecycle (optional candle)
 
 _loader = importlib.util.spec_from_file_location(
     'interface_decoder', ROOT / 'tools/multiplayer-resume/interface_patch.py')
@@ -61,27 +62,43 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
          'local l=e["require"]("local.tools.boot")')
     output = json.dumps(report)
     edit(start, 'e["map"]["loadSetupMapConfig"](l["currentCommandLineMap"]())',
-         f'do\ne.Game.WriteToFile({output},"setup-start\\n",true)\n'
+         f'do\nlocal kingfredoEmit=(function(...)\n{lua("match_sink.lua")}\nend)(e)\n'
+         f'kingfredoEmit({output},"setup-start\\n")\n'
          f'local configureKingfredoMatch=function(...)\n{lua("match_setup.lua")}\nend\nconfigureKingfredoMatch(e)\n'
-         f'e.Game.WriteToFile({output},"setup-ready\\n",true)\nend\n')
+         f'kingfredoEmit({output},"setup-ready\\n")\nend\n')
     expect_portrait = 'true' if portrait else 'false'
     hold_result = 'true' if keep_open else 'false'
     modules = []
     policies = []
     if geology:
         modules.append(f'local kingfredoMines=(function(...)\n{lua("mine_policy.lua")}\nend)(e)\n')
-        policies.append('kingfredoMines()')
+        policies.append('kingfredoGuard("mines",kingfredoMines)')
     if frontier_defence:
         modules.append(f'local kingfredoDefence=(function(...)\n{lua("frontier_defence.lua")}\nend)(e)\n')
-        policies.append('kingfredoDefence()')
+        policies.append('kingfredoGuard("frontier-defence",kingfredoDefence)')
     if telemetry:
         modules.append(f'local kingfredoTelemetry=(function(...)\n{lua("match_telemetry.lua")}\nend)'
                        f'(e,{json.dumps(telemetry)},{TELEMETRY_TURNS})\n')
-        policies.append('kingfredoTelemetry()')
-    turn_update = 'l.updateTurn'
-    if policies:
-        turn_update = 'function(...) l.updateTurn(...); ' + '; '.join(policies) + ' end'
+        policies.append('kingfredoGuard("telemetry",kingfredoTelemetry)')
+    # In map mode the game installs its own frame function and no turn function
+    # (system.setUpdateFunctions(main.update, nil)). Wrap the setter so every
+    # installed pair also runs the observer each frame and the policies each turn.
+    turn_policies = ' '.join(policy + ';' for policy in policies)
+    hooks = ('local kingfredoSetUpdates=e.system.setUpdateFunctions\n'
+             'e.system.setUpdateFunctions=function(frame,turn)\n'
+             '    return kingfredoSetUpdates(\n'
+             '        function(...) if frame then frame(...) end '
+             'kingfredoGuard("observer",kingfredoObserver.update) end,\n'
+             f'        function(...) if turn then turn(...) end {turn_policies} end)\n'
+             'end\n')
     edit(game, 'e["game"]={["callbacks"]=',
+         f'local kingfredoEmit=(function(...)\n{lua("match_sink.lua")}\nend)(e)\n'
+         # Each policy runs on its own; its first error goes to the debug stream.
+         'local kingfredoFailed={}\n'
+         'local function kingfredoGuard(name,policy) local ok,problem=pcall(policy) '
+         'if not ok and not kingfredoFailed[name] then kingfredoFailed[name]=true '
+         'kingfredoEmit("debug",name.." failed: "..tostring(problem).."\\n") end end\n'
+         'kingfredoEmit("debug","game script loaded\\n")\n'
          f'local kingfredoObserver=(function(...)\n{lua("observe_match.lua")}\nend)'
          f'(e,{output},{expect_portrait},{hold_result},{turn_duration})\n'
          + ''.join(modules) +
@@ -90,11 +107,12 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
          '    kingfredoObserver.gameEnded(state)\n'
          '    return kingfredoOriginalEnd(state)\n'
          'end\n'
+         + hooks +
          'e["game"]={["callbacks"]=')
-    edit(game, 'e["game"]["updateDefaultSystems"]()',
-         'e.game.updateDefaultSystems();kingfredoObserver.update();')
-    edit(game, 'e["system"]["setUpdateFunctions"](l["update"],l["updateTurn"])',
-         f'e.system.setUpdateFunctions(l.update,{turn_update});kingfredoObserver.configureSpeed();')
+    # startGame itself stays unchanged: an error there (e.g. an assert on the
+    # queued turn duration) leaves the loading overlay up and stops all UI updates.
+    if hashlib.sha256(archive.read(loading_screen.MEMBER)).hexdigest() == loading_screen.SOURCE:
+        changes[loading_screen.MEMBER] = loading_screen.patch(archive.read(loading_screen.MEMBER))
     return archive.replace(changes), tuple(changes)
 
 

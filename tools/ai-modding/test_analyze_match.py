@@ -57,6 +57,12 @@ sector,0,12,4,-1
 sector,500,11,3,0
 sector,1000,12,3,4
 sector,1800,12,4,3
+defence,500,1,0,0,4
+defence,1000,1,1,1,3
+defence,1500,1,2,1,2
+defence,500,2,0,0,3
+defence,1000,2,0,0,2
+defence,1500,2,1,0,2
 """
 
 
@@ -116,6 +122,15 @@ class AnalyzeMatchTests(unittest.TestCase):
                           (1800, 'lost', 'Field Marshal Ludowig')])
         self.assertEqual([(e['turn'], e['change']) for e in teams[2]['territory']['events']],
                          [(1000, 'lost'), (1800, 'gained')])
+
+    def test_fortification_timing_against_threat(self):
+        teams = self.summary()['teams']
+        early, timely = teams[1]['defence'], teams[2]['defence']
+        self.assertEqual((early['first_fortification_turn'], early['enemy_steps_at_first_fortification']), (1000, 3))
+        self.assertTrue(early['early'])
+        self.assertEqual(early['first_threat_turn'], 1500)
+        self.assertEqual((timely['first_fortification_turn'], timely['early']), (1500, False))
+        self.assertEqual(timely['first_threat_turn'], 1000)
 
     def test_scores_and_winner(self):
         summary = self.summary()

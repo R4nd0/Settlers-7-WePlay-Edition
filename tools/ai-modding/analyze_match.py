@@ -52,6 +52,7 @@ class Telemetry:
         self.units = defaultdict(list)     # (team, group) -> [(turn, current, trained)]
         self.territory = defaultdict(list) # team -> [(turn, sectors)]
         self.sectors = []                  # (turn, sector, owner_id, previous_owner_id)
+        self.defence = defaultdict(list)   # team -> [(turn, fortifications, fortified_camps, nearest_enemy)]
         self.errors = []
         self.last_turn = 0
 
@@ -86,6 +87,8 @@ class Telemetry:
                 data.territory[_int(fields[2])].append((turn, _int(fields[3])))
             elif kind == 'sector' and len(fields) >= 5:
                 data.sectors.append((turn, fields[2], _int(fields[3]), _int(fields[4])))
+            elif kind == 'defence' and len(fields) >= 6:
+                data.defence[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:6])))
             elif kind == 'error':
                 data.errors.append(fields[1:])
         return data
@@ -164,6 +167,27 @@ def military(data, checkpoints):
             'final_strongholds': final[4], 'final_camps': final[5],
             'strength': {turn: _at(samples, turn) for turn in checkpoints},
             'units': units,
+        }
+    return result
+
+
+THREAT_STEPS = 2  # Kingfredo's intended threshold: enemy territory within two sectors.
+
+
+def defence(data):
+    """Per team: when fortifications first appeared and how close the enemy was then."""
+    result = {}
+    for team, samples in data.defence.items():
+        samples = sorted(samples)
+        first = next((sample for sample in samples if (sample[1] or 0) + (sample[2] or 0) > 0), None)
+        threatened = next((sample[0] for sample in samples if (sample[3] or 4) <= THREAT_STEPS), None)
+        result[team] = {
+            'first_fortification_turn': first[0] if first else None,
+            'enemy_steps_at_first_fortification': first[3] if first else None,
+            'early': bool(first and (first[3] or 4) > THREAT_STEPS),
+            'first_threat_turn': threatened,
+            'final_fortifications': samples[-1][1],
+            'final_fortified_camps': samples[-1][2],
         }
     return result
 
@@ -262,6 +286,7 @@ def summarize(name, scores, data, goods, step):
     rates = economy(data, goods, checkpoints)
     army = military(data, checkpoints)
     land = territory(data, checkpoints)
+    walls = defence(data)
     summary = {'case': name, 'last_turn': last_turn, 'teams': {}, 'errors': data.errors}
     finished = [row for row in scores if row['event'] == 'end']
     summary['winner_team'] = finished[-1]['winner_team'] if finished else None
@@ -284,6 +309,7 @@ def summarize(name, scores, data, goods, step):
             'economy': rates.get(team, {}),
             'military': army.get(team),
             'territory': land.get(team),
+            'defence': walls.get(team),
         }
     summary['checkpoints'] = checkpoints
     return summary
@@ -335,6 +361,15 @@ def markdown(summary):
             if checkpoints:
                 lines.append('Strength over time: ' + ', '.join(
                     f"{turn}: {_cell(army['strength'].get(turn))}" for turn in checkpoints) + '.')
+        walls = info.get('defence')
+        if walls:
+            timing = ('before any threat' if walls['early'] else 'under threat') if walls[
+                'first_fortification_turn'] is not None else 'never'
+            lines.append(f"Defence: first fortification at turn {_cell(walls['first_fortification_turn'])} "
+                         f"({timing}, enemy {_cell(walls['enemy_steps_at_first_fortification'])} sectors away); "
+                         f"first enemy within {THREAT_STEPS} sectors at turn {_cell(walls['first_threat_turn'])}; "
+                         f"{_cell(walls['final_fortifications'])} fortifications and "
+                         f"{_cell(walls['final_fortified_camps'])} fortified camps at the end.")
         land = info['territory']
         if land:
             lines.append(f"Territory: {_cell(land['final_sectors'])} sectors at the end, peak "
