@@ -15,10 +15,13 @@ WePlay adapter already pins. Ubisoft and Steam History still need the same
 mapping.
 
 - **Class factory.** A global factory singleton (pointer at `0x10E5BC0`,
-  created by `0x424EC0`, vtable `0xF266B8`) creates AI objects by name. The XML
-  loader reads a `Plan`'s `classname` attribute and passes the string to the
-  factory's method at vtable offset `0x14` (`0x424E00`). That method looks the
-  name up in a map.
+  created by `0x424EC0`, vtable `0xF266B8`) creates AI objects in two steps.
+  The XML loader reads a `Plan`'s `classname` attribute and passes the string
+  to vtable offset `0x14` (`0x424E00`), which returns the class identifier.
+  Offset `0x10` (`0x424DC0`) then creates the object from the identifier
+  through the stored creator's method at offset `0x0C`. Offset `0x18`
+  (`0x424D50`) is a second identifier-based method. All three are `stdcall`
+  with the factory and one argument.
 - **Registration.** Static initializers register each class through the
   factory's method at vtable offset `0x20` (`0x424A00`). It receives a 32-bit
   class identifier, the class's RTTI name (`class EAI::CPlanPlaceWorkshop`; the
@@ -53,6 +56,47 @@ mapping.
 - **Save visitor.** Plans serialize their state through a visitor interface.
   The plan list writer at `0xAF5B10` uses the visitor's methods at offsets `0x0C`
   and `0x10` around a `PlanList` array.
+
+## First native classes in the lab
+
+[gold_ai_extensions.h](../native/gold_ai_extensions.h), built only into the
+Gold bot lab adapter (`build_gold.ps1 -GoldBotLab`), redirects the three
+factory methods after checking their original addresses and the
+`CPlanUseReward` vtable. Lab class names get their own identifiers. Creating
+one builds an original `CPlanUseReward` and gives it a copy of its vtable in
+which entry 10 counts its calls, reports them through the lab memory channel
+and returns 0, so the plan never acts.
+
+In match 36 Kingfredo's strategy used `EAI::CPlanKingfredoNoop` in an always
+valid goal (`--strategy native-noop`). The AI looked up the name, created the
+object through offset `0x10` and evaluated it for Kingfredo about every 117
+turns (256 evaluations in 30,000 turns at 20×). The game ran normally. This
+confirms that entry 10 is the plan's validity and that new plan classes can
+be added at runtime.
+
+`EAI::CPlanKingfredoProbe_<Variable>` plans serve the variable probes of the
+`variable-probe` strategy. Each probe goal maps its variable onto a validity
+and acts only above 0.5, which corresponds to a value of about 1 or more, so
+the plan's evaluation count shows when the variable is active.
+
+Match 37 (20×, Gold, about 88,000 turns) created all eight probe plans. The
+counts below are reported in steps of 32 evaluations:
+
+| Variable | Evaluations | Reading |
+| --- | --- | --- |
+| `EnemyMilitaryValue` | 2,176 | at least 1 throughout |
+| `MilitaryValue` | 2,176 | at least 1 throughout |
+| `MilitaryDefendNeed` | 2,176 | at least 1 throughout |
+| `VPRatio` (control) | 1,856 | mostly at least 1 |
+| `TradePostNeed` | 352 | at least 1 at times |
+| `MilitaryLvlDiff` (control) | 0 | never 1 or more |
+| `SiegeWeaponNeed`, `EnemyAttacking` | 0 | never 1 or more, or not published |
+
+The three identical counts suggest goals that were valid in every evaluation
+pass. `TradePostNeed` changes during a match and is a usable input for
+Kingfredo's trade decisions. A variable that does not exist cannot be told
+apart from one that stays below 1. The next probe should use finer bands for
+the three constantly active variables to find their ranges.
 
 ## What a native class needs
 

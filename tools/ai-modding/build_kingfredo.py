@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import struct
 import subprocess
@@ -39,6 +40,7 @@ STRATEGIES = (
     'balanced', 'competitive', 'sausage', 'research-first', 'novice-supply',
     'smaller-housing-buffer', 'fishing', 'economy', 'frontier-defence',
     'variable-probe',  # lab only: research-first plus goals that read unused AI variables
+    'native-noop',  # lab only: research-first plus a goal using the native lab plan class
 )
 DEFAULT_STRATEGY = 'research-first'
 PREFERENCES = {
@@ -426,7 +428,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     fishing = variant == 'fishing' or economy
     smaller_buffer = variant == 'smaller-housing-buffer' or fishing
     novice_supply = variant == 'novice-supply' or smaller_buffer
-    research_first = variant in ('research-first', 'variable-probe') or novice_supply
+    research_first = variant in ('research-first', 'variable-probe', 'native-noop') or novice_supply
     food_economy = variant == 'sausage' or research_first
     weights = PREFERENCES | COMPETITIVE_PREFERENCES if advanced else PREFERENCES
     if research_first:
@@ -481,30 +483,63 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         # The offline match installs the distance-aware camp policy in place of these goals.
         del source['Goals/BuildFortifications.xml']
         del source['Goals/GarrisonClerics.xml']
+    if variant == 'native-noop':
+        # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
+        source['Goals/KingfredoNativeNoop.xml'] = (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b'<Goal><Config type="Standard"><Policy>High</Policy>'
+            b'<MinValidity>0.2</MinValidity><DecisionVariable>DefaultONE</DecisionVariable></Config>'
+            b'<PlanList><Plan classname="EAI::CPlanKingfredoNoop"></Plan></PlanList></Goal>')
     if variant == 'variable-probe':
-        for name in PROBE_VARIABLES:
-            source[f'Goals/KingfredoProbe{name}.xml'] = probe_goal(name)
+        # Lab bisection: KINGFREDO_PROBES=VarA,VarB limits the probes.
+        selected = [name for name in os.environ.get('KINGFREDO_PROBES', '').split(',') if name]
+        for name, ornament in PROBE_VARIABLES.items():
+            if not selected or name in selected:
+                source[f'Goals/KingfredoProbe{name}.xml'] = probe_goal(name, ornament)
     return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
 
 
 # Variables named in the executable that no original goal reads, plus two known
-# controls. Each probe goal maps the value onto a significance band and never acts.
-PROBE_VARIABLES = (
-    'MilitaryLvlDiff', 'VPRatio', 'EnemyMilitaryValue', 'MilitaryValue', 'MilitaryDefendNeed',
-    'TradePostNeed', 'SiegeWeaponNeed', 'EnemyAttacking',
-)
+# controls. Each probe goal acts only while its variable is about 1 or more. Its
+# plan is a native lab class (native/gold_ai_extensions.h, Gold bot lab adapter
+# only) that reports each evaluation through the lab memory channel. The AI
+# debug interface does not report goal values outside the developer panel, and
+# ornament plans crash the game for every ornament the culture goals do not use.
+PROBE_VARIABLES = {
+    'MilitaryLvlDiff': 'Lantern_01',
+    'VPRatio': 'Lantern_01',
+    'EnemyMilitaryValue': 'Lantern_01',
+    'MilitaryValue': 'Lantern_01',
+    'MilitaryDefendNeed': 'Lantern_01',
+    'TradePostNeed': 'Lantern_01',
+    'SiegeWeaponNeed': 'Lantern_01',
+    'EnemyAttacking': 'Lantern_01',
+}
 PROBE_BANDS = (  # input set: (type, min, peak, max) -> output peak
     ('Negative', 2, -100000, -1, 0, 0.05),
     ('Zero', 1, -0.5, 0, 0.5, 0.2),
-    ('One', 1, 0, 1, 2, 0.35),
-    ('Few', 1, 1, 5, 10, 0.5),
-    ('Many', 1, 5, 20, 50, 0.65),
-    ('Large', 1, 20, 100, 500, 0.8),
+    ('One', 1, 0, 1, 2, 0.6),
+    ('Few', 1, 1, 5, 10, 0.7),
+    ('Many', 1, 5, 20, 50, 0.8),
+    ('Large', 1, 20, 100, 500, 0.9),
     ('Huge', 3, 100, 1000, 100000, 0.95),
 )
 
 
-def probe_goal(variable):
+def probe_plan(variable, ornament):
+    # KINGFREDO_PROBE_PLAN selects the probe action: native (default, needs the
+    # Gold bot lab adapter), reward (no visible effect) or ornament.
+    mode = os.environ.get('KINGFREDO_PROBE_PLAN', 'native')
+    if mode == 'reward':
+        return '<Plan classname="EAI::CPlanUseReward"></Plan>'
+    if mode == 'ornament':
+        ornament = os.environ.get('KINGFREDO_PROBE_ORNAMENT', ornament)
+        return ('<Plan classname="EAI::CPlanPlaceDoodad"><PlacementHelper classname="EAI::CPlacementHelperOrnamental">'
+                f'<Group>{ornament}</Group></PlacementHelper></Plan>')
+    return f'<Plan classname="EAI::CPlanKingfredoProbe_{variable}"></Plan>'
+
+
+def probe_goal(variable, ornament):
     output = f'KingfredoProbe{variable}'
 
     def flv(name, sets):
@@ -522,10 +557,10 @@ def probe_goal(variable):
         f'<Consequence><Term class="CFuzzySetProxy"><Name>{output}\\\\{name}</Name></Term></Consequence></Rule>'
         for name, *_ in PROBE_BANDS)
     goal = ET.fromstring(
-        '<Goal><Config type="Standard"><Policy>Low</Policy><MinValidity>1.5</MinValidity>'
+        '<Goal><Config type="Standard"><Policy>Normal</Policy><MinValidity>0.5</MinValidity>'
         f'<DecisionVariable>{output}</DecisionVariable><RuleSet><VariableSetup>'
         f'{flv(variable, inputs)}{flv(output, outputs)}</VariableSetup><RuleSetup>{rules}</RuleSetup>'
-        '</RuleSet></Config><PlanList><Plan classname="EAI::CPlanUseReward"></Plan></PlanList></Goal>')
+        '</RuleSet></Config><PlanList>' + probe_plan(variable, ornament) + '</PlanList></Goal>')
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 

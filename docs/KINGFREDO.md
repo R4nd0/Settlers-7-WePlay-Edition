@@ -421,5 +421,6 @@ matches. The lab variant `variable-probe` adds non-acting probe goals for
 variables that the executable names but no original goal reads
 (`EnemyMilitaryValue`, `MilitaryValue`, `MilitaryDefendNeed`,
 `TradePostNeed`, `SiegeWeaponNeed`, `EnemyAttacking`), with `MilitaryLvlDiff`
-and `VPRatio` as controls. [Native AI extensions](KINGFREDO-NATIVE-AI.md) records
-the factory and plan interface for new native analyzers and plans.
+and `VPRatio` as controls. Its probe plans are native lab classes, so it needs the
+Gold bot lab adapter. [Native AI extensions](KINGFREDO-NATIVE-AI.md) records the
+factory, the plan interface, the first native lab classes and the probe results.

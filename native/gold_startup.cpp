@@ -12,6 +12,9 @@
 #include "gold_profile.h"
 #include "gold_graphics.h"
 #include "ai_catalog_unlock.h"
+#ifdef S7_GOLD_BOT_LAB
+#include "gold_ai_extensions.h"
+#endif
 #include <shlobj.h>
 #include <string>
 #ifdef S7_PLATFORM_INDEPENDENT
@@ -653,5 +656,9 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
 #endif
     trace(12);
     if (!WePlayAICatalog::Install(1)) return 0;
+#ifdef S7_GOLD_BOT_LAB
+    // Lab-only native AI classes; a mismatch leaves the original factory untouched.
+    trace(GoldAiExtensions::Install(image) ? 14 : 15);
+#endif
     return 1;
 }
