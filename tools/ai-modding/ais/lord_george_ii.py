@@ -12,10 +12,11 @@ the agents' notes folder.
 import xml.etree.ElementTree as ET
 
 from build_kingfredo import (add_preferences, armament_goal, constructor_goal, food_boost, housing_goal, mint_goal,
+                             stone_goal,
                              preference, replace_xml, threatened_fortifications)
 
 BASE = 'Trade'
-REVISION = 4
+REVISION = 5
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -37,6 +38,13 @@ PREFERENCES = {
     'GeologistBPPrefValue': ('0.9f', '0.85f'),
     'StorehouseUpgradeBPPrefValue': ('0.9f', '0.85f'),
 }
+# Revision 5: a goal's name used as a preference multiplies its significance
+# (comment in the original Preferences.xml). The branch office came at 4,000
+# to 27,627 in revision-4 matches against 1,000 for Queen Marry X.
+GOAL_WEIGHTS = {
+    'BranchOfficeLvl0': '3.0f',
+    'BranchOfficeUpgrade': '1.5f',
+}
 # Values from the shared preferences: (shared default, new).
 RESERVES = {
     # Merchant = garment; prince + jewellery; lord + horse + 2 wheels.
@@ -57,8 +65,11 @@ RESERVES = {
     # game) and he lost "most coins" to Ute (54) and Kingfredo (51). More gold,
     # gold sectors worth more when expanding, coins valued higher.
     'GoldPrefStock': ('0.00f', '12.00f'),
-    'CoinPrefStock': ('0.00f', '40.00f'),
-    'CoinPrefValue': ('6.00f', '8.00f'),
+    # Revision 5: one mint stood for most of every revision-4 match although the
+    # coin goal asks for two; gold piled to 340-370 in the long matches while
+    # coins rose only after turn 60,000. A higher coin demand should place more mints.
+    'CoinPrefStock': ('0.00f', '60.00f'),
+    'CoinPrefValue': ('6.00f', '10.00f'),
     'GoldMineResourcePrefValue': ('0.75f', '1.5f'),
     # Branch office upgrades cost 2 and 3 iron besides planks and stone.
     'IronPrefStock': ('0.00f', '6.00f'),
@@ -89,7 +100,7 @@ FOOD_BOOST = {
     'HuntersHut': '22.0',
     'TailorsShop': '20.0',
     'GoldsmithsShop': '19.0',
-    'Coinage': '18.0',
+    'Coinage': '23.0',  # revision 5: the mint is the coin bottleneck
     'WeavingMill': '16.0',
     'WheelmakersShop': '14.0',
     'Stable': '12.0',
@@ -191,7 +202,11 @@ def strategy(archive, files):
     preferences = files['Preferences.xml']
     for name, (old, new) in PREFERENCES.items():
         preferences = replace_xml(preferences, preference(name, old), preference(name, new))
-    files['Preferences.xml'] = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES)
+    preferences = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES)
+    closing = b'</VariableList>'
+    weights = b''.join(b'    <Variable>' + preference(name, value) + b'</Variable>' + chr(10).encode()
+                       for name, value in GOAL_WEIGHTS.items())
+    files['Preferences.xml'] = replace_xml(preferences, closing, weights + closing)
     files['Functors.xml'] = functors(files['Functors.xml'])
 
     # Branch office first: the Trade goal already has the high opening need and
@@ -212,6 +227,10 @@ def strategy(archive, files):
     # and Kingfredo; his office came at 5,012 in match 54.
     files['Goals/LordGeorgeConstructor.xml'] = _scoped(
         constructor_goal(archive), 'KingfredoConstructorNeed', 'LordGeorgeConstructorNeed')
+    # Revision 5: stonecutters placed first and always producing (Kingfredo's
+    # stone goal). On Twin Peaks stone sat at 9 for about 30,000 turns while
+    # planks piled up, and the branch office (10 stone) waited until 19,093 and 27,627.
+    files['Goals/LordGeorgeStone.xml'] = stone_goal(archive)
     # Merchants take population places; build housing ahead of need.
     files['Goals/Population.xml'] = _scoped(
         housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LordGeorgePopulationNeed')

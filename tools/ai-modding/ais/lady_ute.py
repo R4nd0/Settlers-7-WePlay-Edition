@@ -16,20 +16,21 @@ details in lady_ute.md in the agents' notes folder):
   "check for counter attack possibility" transition do not read Aggressive or
   AttackMode. Revision 2 kept Aggressive false ("attack only land she needs") as a
   proxy for retaking lost sectors; she lost none in match 54, took 5 neutral
-  sectors and kept 59 pikemen idle. Revision 3 attacks neutral sectors freely and
-  never players (AttackMode 1, Aggressive true); retaking from players is then
-  only possible through a native extension (per-mode aggressiveness).
+  sectors and kept 59 pikemen idle. Revision 3 attacked neutral sectors freely
+  and never players (AttackMode 1, Aggressive true) without gaining more sectors.
+  Revision 4 returns to AttackMode 7 / Aggressive false by owner decision, so she
+  can retake land from players (seen in matches 53 and 55).
 - CPlanUseDeliveryQuest and CPlanSendExpedition are both built on
   CPlanFullfillQuest and need merchants: delivery quests are trade-post trades,
   expeditions claim trade posts. Both count for the trade/quest victory points.
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (add_preferences, armament_goal, food_boost, housing_goal, mint_goal,
+from build_kingfredo import (add_preferences, armament_goal, food_boost, housing_goal,
                              preference, replace_xml, threatened_fortifications)
 
 BASE = 'TradeMilitaryNonAgg'
-REVISION = 3
+REVISION = 4
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -52,10 +53,10 @@ PREFERENCES = {
 # Values from the shared preferences: (shared default, new).
 RESERVES = {
     # Merchant = garment; prince + jewellery; lord + horse + 2 wheels.
-    'GarmentPrefStock': ('0.00f', '6.00f'),
+    'GarmentPrefStock': ('0.00f', '8.00f'),
     'ClothPrefStock': ('0.00f', '3.00f'),
     'WoolPrefStock': ('0.00f', '3.00f'),
-    'JeweleryPrefStock': ('0.00f', '3.00f'),
+    'JeweleryPrefStock': ('0.00f', '4.00f'),
     'HorsePrefStock': ('0.00f', '2.00f'),
     'WheelPrefStock': ('0.00f', '2.00f'),
     # Coins pay every soldier and win the coin victory point; gold only feeds
@@ -78,7 +79,9 @@ RESERVES = {
 CHAIN = {
     'Wool': ('ShepherdsHut', '2'),
     'Cloth': ('WeavingMill', '2'),
-    'Garment': ('TailorsShop', '2'),
+    # Revision 4: three tailors. Cloth stayed at about 10 while garments sat at 1
+    # for 50,000 turns (match 60) with two merchants.
+    'Garment': ('TailorsShop', '3'),
 }
 # Fancy food: meat chain, then merchants, soldiers' weapons and coins.
 FOOD_BOOST = {
@@ -97,10 +100,13 @@ THREAT_DISTANCE = '1'
 # CAnalyzeGenerals: AttackMode bit 1 = neutral owner (player type 4, the type
 # IsNeutralPlayer tests), 2 = humans, 4 = other AI players. Aggressive false only
 # lets a general attack sectors with MilitaryExpansionNeed > 0.2; in match 54 that
-# left 59 pikemen idle and 6 sectors. Revision 3: attack neutral sectors freely,
-# never players.
-ATTACK_MODE = '1'
-AGGRESSIVE = 'true'
+# left 59 pikemen idle and 6 sectors. Revision 3 attacked neutral sectors freely
+# (AttackMode 1, Aggressive true): 4-9 sectors in nine matches, no better than
+# revision 2. Revision 4, owner decision: keep retaking lost land, so back to
+# AttackMode 7 with Aggressive false (players' sectors too, but only with an
+# expansion need above 0.2).
+ATTACK_MODE = '7'
+AGGRESSIVE = 'false'
 
 
 def _xml(goal):
@@ -115,7 +121,7 @@ def _scoped(raw, old, new):
 
 
 def functors(raw):
-    """Generals take neutral sectors freely and never attack players; near threats only."""
+    """Generals attack only land she needs (players' too, so she can retake); near threats only."""
     setup = ET.fromstring(raw)
     config = setup.find("./Functor[Type='CAnalyzeGenerals']/Config")
     if (config is None or config.findtext('Aggressive') != 'false' or config.findtext('AttackMode') != '7'
@@ -156,25 +162,35 @@ def stronghold_after_branch_office(raw, branch_office):
     return _xml(goal)
 
 
-def armament(archive):
-    """Kingfredo's armament goal at normal policy; a defence need alone is a high need.
+def armament(archive, branch_office):
+    """Kingfredo's armament goal at high policy, but only once the branch office stands.
 
-    At high policy (revision 2) it trained 70 pikemen from turn 2,005 on while
-    merchants waited; the army then sat idle.
+    Revision 2 (high policy) trained 70 pikemen from turn 2,005 while merchants
+    waited; revision 3 (normal policy) lost every sector to Kingfredo and Fab in
+    matches 56 and 61 with blacksmiths, mints and smelters already at turn ~5,000
+    and the branch office at 5,000-15,500. Revision 4 restores the high policy and
+    ANDs every rule with BranchOfficeCount Available, so the opening goes to trade.
     """
     goal = ET.fromstring(_scoped(armament_goal(archive), 'KingfredoArmamentNeed', 'LadyUteArmamentNeed'))
     policy = goal.find('./Config/Policy')
-    if policy is None or policy.text != 'High':
-        raise ValueError('Unexpected armament goal policy.')
-    policy.text = 'Normal'
-    changed = 0
-    for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule'):
-        names = {term.text for term in rule.findall('./Antecedent//Name')}
-        if names == {'MilitaryDefendNeed' + SEP + 'High'}:
-            rule.find('./Consequence/Term/Name').text = 'LadyUteArmamentNeed' + SEP + 'HighNeed'
-            changed += 1
-    if changed != 1:
-        raise ValueError('Unexpected armament rules.')
+    count = next((flv for flv in ET.fromstring(branch_office).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'BranchOfficeCount'), None)
+    rules = goal.findall('./Config/RuleSet/RuleSetup/Rule')
+    if policy is None or policy.text != 'High' or count is None or len(rules) != 5:
+        raise ValueError('Unexpected armament goal.')
+    goal.find('./Config/RuleSet/VariableSetup').insert(0, count)
+    for rule in rules:
+        antecedent = rule.find('Antecedent')
+        old = list(antecedent)
+        if len(old) != 1:
+            raise ValueError('Unexpected armament rule.')
+        terms = list(old[0].find('TermList')) if old[0].get('class') == 'CFuzzyOperatorAND' else [old[0]]
+        antecedent.clear()
+        both = ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'})
+        terms_list = ET.SubElement(both, 'TermList')
+        gate = ET.SubElement(terms_list, 'Term', {'class': 'CFuzzySetProxy'})
+        ET.SubElement(gate, 'Name').text = 'BranchOfficeCount' + SEP + 'Available'
+        terms_list.extend(terms)
     return _xml(goal)
 
 
@@ -187,9 +203,11 @@ def branch_office_upgrade(raw):
     targets = {
         'TradeLvlDiff' + SEP + 'VeryLowCount': 'VeryHighNeed',
         'TradeLvlDiff' + SEP + 'LowCount': 'VeryHighNeed',
-        'TradeLvlDiff' + SEP + 'NormalCount': 'HighNeed',
-        'TradeLvlDiff' + SEP + 'HighCount': 'NormalNeed',
-        'TradeLvlDiff' + SEP + 'VeryHighCount': 'LowNeed',
+        # Revision 4: also when level or ahead. Horses stayed at 4 and few posts
+        # were claimed (63: 87 expeditions, 4 trade posts); lords need level 2.
+        'TradeLvlDiff' + SEP + 'NormalCount': 'VeryHighNeed',
+        'TradeLvlDiff' + SEP + 'HighCount': 'HighNeed',
+        'TradeLvlDiff' + SEP + 'VeryHighCount': 'NormalNeed',
     }
     if policy is None or policy.text != 'Normal' or set(rules) != set(targets):
         raise ValueError('Unexpected branch office upgrade goal.')
@@ -239,7 +257,9 @@ def strategy(archive, files):
     for good, (group, count) in CHAIN.items():
         # Named like the shared goals so these copies replace them.
         files[f'Goals/Good{good}.xml'] = chain_goal(archive, good, group, count)
-    files['Goals/GoodCoin.xml'] = mint_goal(archive)
+    # Revision 4: the shared coin goal (one mint) again. Kingfredo's two constant
+    # mints stood at turn ~5,000 before the branch office; coins still piled up to
+    # 60-140 later in long matches.
     files['Goals/LadyUteFoodBoost.xml'] = ute_food_boost(archive)
     files['Goals/Population.xml'] = _scoped(
         housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LadyUtePopulationNeed')
@@ -248,7 +268,7 @@ def strategy(archive, files):
     # when she falls behind or a sector needs defence, walls only under threat.
     files['Goals/StrongholdLvl0.xml'] = stronghold_after_branch_office(
         files['Goals/StrongholdLvl0.xml'], files['Goals/BranchOfficeLvl0.xml'])
-    files['Goals/LadyUteArmament.xml'] = armament(archive)
+    files['Goals/LadyUteArmament.xml'] = armament(archive, files['Goals/BranchOfficeLvl0.xml'])
     repair, fortify = threatened_fortifications(files['Goals/BuildFortifications.xml'])
     files['Goals/BuildFortifications.xml'] = repair
     files['Goals/LadyUteFortify.xml'] = _scoped(fortify, 'KingfredoFortifyNeed', 'LadyUteFortifyNeed')

@@ -18,7 +18,7 @@ from build_kingfredo import (
 )
 
 BASE = 'MilitaryCleric'
-REVISION = 4
+REVISION = 5
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
@@ -94,7 +94,10 @@ ADDED_PREFERENCES = {
     'PlainFoodPrefStock': ('0.00f', '10.00f'),  # novices, cavaliers
     'AnimalPrefStock': ('0.00f', '3.00f'),
     'FancyFoodPrefStock': ('0.00f', '10.00f'),  # food boost, cannons, the father
-    'PlankPrefStock': ('10.00f', '14.00f'),
+    # Revision 5: wood stood at 1 to 3 and planks at 0 to 7 for the first 20,000
+    # to 30,000 turns in matches 58, 62 and 66; the church needs planks.
+    'WoodPrefStock': ('10.00f', '16.00f'),
+    'PlankPrefStock': ('10.00f', '18.00f'),
     'StonePrefStock': ('10.00f', '14.00f'),
     # Revision 3: brothers need a book, the father 3 books and a jewel. Match 51
     # had 0 to 3 books, no paper until turn 70,000, and 5 novices idle from
@@ -181,6 +184,13 @@ def stronghold_after_church(raw, church):
     terms = ET.SubElement(both, 'TermList')
     terms.append(stronghold)
     terms.append(proxy('ChurchCount' + SEP + 'Available'))
+    # Revision 5: on Twin Peaks the church came at turns 19,597 to 21,084 and in
+    # match 63 he never had a stronghold. Without a church the stronghold now
+    # still gets the original MilitaryCleric need (very normal) instead of none.
+    fallback = ET.SubElement(goal.find('./Config/RuleSet/RuleSetup'), 'Rule')
+    ET.SubElement(fallback, 'Antecedent').append(proxy('StrongholdCount' + SEP + 'NotAvailable'))
+    normal = ET.SubElement(ET.SubElement(fallback, 'Consequence'), 'Term', {'class': 'CFuzzyHedgeVery'})
+    ET.SubElement(normal, 'Name').text = 'StrongholdNeed' + SEP + 'NormalNeed'
     set_policy(goal, 'High')
     return dump(goal)
 
@@ -261,6 +271,26 @@ def more_workshops(archive, name, group, count):
     return dump(goal)
 
 
+def extra_mints():
+    """A second goal that places mints (always valid, high policy).
+
+    Revision 3 asked the coin goal for three mints (MultiBuild 3). The workshop
+    telemetry of matches 56 to 67 shows one mint from turn 5,000 in most matches;
+    only match 64 got three (at turn 20,000) and his army reached 123 there. Two
+    goals that each place a blacksmith gave him two smiths everywhere, so a
+    separate placement goal should add mints where the first placement stopped
+    at one. Coins were the army's limit in every report; gold sat idle at 20 to 60.
+    """
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.2</MinValidity>'
+        '<DecisionVariable>DefaultONE</DecisionVariable></Config><PlanList>'
+        '<Plan classname="EAI::CPlanPlaceWorkshop"><PlacementHelper classname="EAI::CPlacementHelperRefiner">'
+        '<Group>Coinage</Group><MapConfigs></MapConfigs></PlacementHelper><MultiBuild>2</MultiBuild></Plan>'
+        '<Plan classname="EAI::CPlanToggleAlwaysProduction"><ToggleOn>true</ToggleOn>'
+        '<Group>Coinage</Group></Plan></PlanList></Goal>')
+    return dump(goal)
+
+
 def fab_food_boost(archive):
     goal = ET.fromstring(food_boost(archive))
     data = goal.find('./PlanList/Plan/FoodBoostData')
@@ -305,6 +335,10 @@ def strategy(archive, files):
     # 60,000 while gold piled up to 61 and coal to 99; the army stood at 9 to 29.
     files['Goals/GoodCoin.xml'] = mint_goal(archive).replace(
         b'<MultiBuild>2</MultiBuild>', b'<MultiBuild>3</MultiBuild>')
+    files['Goals/FabMints.xml'] = extra_mints()
+    # Revision 5: two breweries. Beer stood at 0 to 3 for 30,000 turns in matches
+    # 58 and 66; the first novice (1 beer) came 10,000 turns after the church.
+    files['Goals/GoodBeer.xml'] = more_workshops(archive, 'GoodBeer', 'Brewery', '2')
     files['Goals/GoodWeapon.xml'] = more_workshops(archive, 'GoodWeapon', 'BlacksmithsShop', '2')
     files['Goals/GoodIron.xml'] = more_workshops(archive, 'GoodIron', 'IronSmelt', '2')
     files['Goals/FabGeologistOn.xml'] = own_names(geologist_goal(archive))

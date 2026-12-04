@@ -138,7 +138,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 11
+STRATEGY_REVISION = 12
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -484,6 +484,21 @@ def iron_boost_goal(archive, weight='30.0'):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+def extra_mint_goal(archive):
+    """A second coin goal that places one more mint and keeps it producing."""
+    goal = ET.fromstring(mint_goal(archive))
+    plans = goal.find('PlanList')
+    for plan in list(plans):
+        if plan.get('classname') not in ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction'):
+            plans.remove(plan)
+    multi = plans.find("./Plan[@classname='EAI::CPlanPlaceWorkshop']/MultiBuild")
+    if multi is None or len(plans) != 2:
+        raise ValueError('Unexpected coin goal for the second mint.')
+    plans.find("./Plan[@classname='EAI::CPlanPlaceWorkshop']").remove(multi)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 def mint_goal(archive):
     """Turn gold into coins: two mints that run constantly."""
     goal = ET.fromstring(archive.read(SHARED_COIN_GOAL))
@@ -706,6 +721,10 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             source['Goals/BranchOfficeLvl0.xml'], archive.read('Config/AI/TradeCleric/Goals/BranchOfficeLvl0.xml'))
         # Named like the shared goal so the strategy-level copy takes its place.
         source['Goals/GoodCoin.xml'] = mint_goal(archive)
+        # Revision 12: a MultiBuild goal places only what fits at that moment and
+        # Kingfredo stayed at one mint; a second placing goal adds the next one
+        # (Highpriest Fab got two smiths from two goals in the tournament).
+        source['Goals/KingfredoMints.xml'] = extra_mint_goal(archive)
         # Revision 10: iron smelters get food while iron is short.
         source['Goals/KingfredoIronBoost.xml'] = iron_boost_goal(archive)
         for name, old in RESEARCH_GOALS.items():

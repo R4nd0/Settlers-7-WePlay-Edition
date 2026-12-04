@@ -13,11 +13,11 @@ import xml.etree.ElementTree as ET
 
 from build_kingfredo import (
     add_preferences, armament_goal, branch_office_first, constructor_goal, food_boost,
-    housing_goal, preference, replace_xml, threatened_fortifications,
+    housing_goal, mint_goal, preference, replace_xml, threatened_fortifications,
 )
 
 BASE = 'ClericTrade'
-REVISION = 3
+REVISION = 4
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 
@@ -66,11 +66,26 @@ PREFERENCES = {
 
 # Stock targets that are only in the shared preferences (default 0): (shared default, new).
 RESERVES = {
-    'PlainFoodPrefStock': ('0.00f', '10.00f'),  # novices and brothers: 2 plain food each
+    # Revision 4: 10 -> 16. On Tower Island and Twin Peaks (matches 55, 56, 60) the
+    # first novice came 10,000 to 16,000 turns after the church while plain food
+    # stood at 0 to 7; novices and brothers cost 2 plain food each.
+    'PlainFoodPrefStock': ('0.00f', '16.00f'),
     # Revision 3: books 4 -> 6 and a paper target. Match 51 produced 0 books and no
     # paper; brothers (1 book) never came, so only Piecework was researched.
     'BookPrefStock': ('0.00f', '6.00f'),        # brother 1 book, father 3
     'PaperPrefStock': ('0.00f', '4.00f'),
+    # Revision 4: the targets alone did not start the bookbindery. In matches 60,
+    # 61 and 65 paper lay idle (5 to 9) while books stayed at 0 to 3 for 30,000 to
+    # 100,000 turns and 10 to 12 novices waited for brothers. Higher good values
+    # raise the weight of the book and paper goals.
+    'BookPrefValue': ('3.00f', '5.00f'),
+    'PaperPrefValue': ('0.75f', '2.00f'),
+    # Revision 4: construction reserves (Kingfredo's competitive values, more wood).
+    # On Grassland Mesa (matches 61, 65, both lost) wood stood at 1 to 12 and stone
+    # at 3 for most of the game; the paper mill and the church upgrades need them.
+    'WoodPrefStock': ('10.00f', '20.00f'),
+    'PlankPrefStock': ('10.00f', '14.00f'),
+    'StonePrefStock': ('10.00f', '14.00f'),
     'GarmentPrefStock': ('0.00f', '6.00f'),     # every merchant rank needs a garment
     'JeweleryPrefStock': ('0.00f', '3.00f'),    # fathers and merchant princes
     'FancyFoodPrefStock': ('0.00f', '6.00f'),   # fathers: 2 fancy food
@@ -158,6 +173,10 @@ def strategy(archive, files):
     files['Goals/Population.xml'] = own_names(housing_goal(archive))
     files['Goals/QueenConstructor.xml'] = own_names(constructor_goal(archive))
     files['Goals/QueenFoodBoost.xml'] = food_boost(archive)
+    # Revision 4: two mints that run constantly (named like the shared goal, so it
+    # replaces it). Gold piled up to 136-256 in matches 55, 56 and 60 while coins
+    # stayed at 1-60; coins pay units and count for the most-coins point.
+    files['Goals/GoodCoin.xml'] = mint_goal(archive)
 
     # Defence: a stronghold once merchants exist (TradeMilitary's rule, after the church
     # and branch office), armament only when far behind, walls only under threat.

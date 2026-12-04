@@ -12,7 +12,8 @@
 --   military,turn,team,weighted_soldiers,military_units,generals,strongholds,camps
 --   units,turn,team,group,current,trained           (trained = game's running total)
 --   civil,turn,team,churches,branch_offices,novices,brothers,fathers,merchants,merchant_princes,merchant_lords
---   workshops,turn,team,group,count                (every 5000 turns: mints, smelters, smiths, breweries)
+--   workshops,turn,team,group,count                (every 5000 turns: mints, smelters, smiths, breweries,
+--                                                    paper mills, bookbinderies, weaving mills, tailors)
 --   territory,turn,team,sectors
 --   sector,turn,sector_id,owner_id,previous_owner_id (on every owner change)
 --   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
@@ -188,7 +189,8 @@ local function sampleCivil(lines, turn)
 end
 
 -- Workshops behind coins, weapons and clerics, counted every 5000 turns.
-local workshopGroups = {"Coinage", "IronSmelt", "BlacksmithsShop", "Brewery"}
+local workshopGroups = {"Coinage", "IronSmelt", "BlacksmithsShop", "Brewery", "PaperMill", "Bookbindery",
+    "WeavingMill", "TailorsShop"}
 local nextWorkshops = 0
 
 local function sampleWorkshops(lines, turn)
