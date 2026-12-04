@@ -182,6 +182,23 @@ revision 3 matches: wood, coal and grain above 150, stone and iron ore above
 picks still depends on its own choice among the offers producing coins; the
 gate does not force the surplus good as the input.
 
+Lab results:
+
+- Match 44 created the six surplus plans, loaded their goods and read
+  plausible stocks. It ended at turn 9,500 with an access violation; match 45,
+  without surplus plans, ended the same way at turn 50,211.
+- The adapter now runs the original validity and execution inside a
+  structured exception guard and reports access violations anywhere in the
+  process (code, faulting address and return addresses into the executable)
+  through the lab channel, then waits seven seconds so the runner reads the
+  report. Match 47 ran to Kingfredo's win with no fault.
+- In match 47 only the gold plan passed its reserve (60). It was valid with
+  1.0 and executed 64 times with status 1, yet gold rose to 282 while coins
+  stayed between 1 and 18. The coin offer the original plan picks does not
+  consume gold, and gold becomes coins only in the mint. Selling a surplus
+  therefore needs the offer whose input is the surplus good, which requires
+  the offer layout.
+
 Still open: the native layout of an offer (inputs, output, identifier) and the
 exact contract of the entries 5 and 8.
 

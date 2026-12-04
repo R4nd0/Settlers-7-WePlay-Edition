@@ -524,3 +524,25 @@ defence. In XML `Aggressive` is only a switch; the finer attack rules (risk,
 own and enemy strength, counter attacks, withdrawal after heavy losses) are
 native code in the general analysis (`CAnalyzeGenerals`), where a later
 native extension could tie the switch to the balance of strength.
+
+Revision 7 results at 20× without lab policies. Match 44 ended at turn 9,500
+and match 45 at turn 50,211 with an access violation and no crash report;
+match 47 used an adapter that reports access violations and recorded none.
+Matches 44 and 47 also used the native surplus plan.
+
+| Match | Kingfredo's points | Winner | First church | Research done | Trade posts | Peak army | Sectors at the end |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 45 (ended at 50,211) | 2 | none | 1,508 | 5 | 4 | 31 | 0 |
+| 46 | 7 | Kingfredo | 1,506 | 11 | 8 | 48 | 12 |
+| 47 | 6 | Kingfredo | 1,504 | 16 | 3 | 62 | 7 |
+
+Kingfredo now builds his church about 3,000 turns before his opponents, has
+his first novice at turn 2,500 to 3,000 and wins the research race:
+ornamentation at about turn 4,500 and victory point technology later. In
+matches 46 and 47 he won, the first wins in the lab. His branch office still
+comes late (turns 6,017 to 11,539 against 500 for Zoe and Ludowig), and he
+held fewer trade posts than Zoe.
+
+In match 47 Kingfredo's gold rose to 282 while he held between 1 and 18
+coins. The surplus plan for gold was valid and set coin offers 64 times
+without reducing the gold stock (see [native AI](KINGFREDO-NATIVE-AI.md)).

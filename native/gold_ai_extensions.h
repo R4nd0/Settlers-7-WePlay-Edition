@@ -173,6 +173,20 @@ inline uintptr_t __fastcall SurplusLoad(void* plan, void*, void* node) {
     return result;
 }
 
+// The original validity runs inside a structured exception guard: match 44
+// ended with an access violation, so a fault there is reported and the plan
+// stays invalid instead of ending the lab match.
+inline volatile LONG originalCalls = 0, originalFaults = 0;
+inline float GuardedConsumerValidity(void* plan, DWORD* code, uintptr_t* address) {
+    __try {
+        return consumerValidity(plan);
+    } __except (*code = GetExceptionCode(),
+                *address = reinterpret_cast<uintptr_t>(GetExceptionInformation()->ExceptionRecord->ExceptionAddress),
+                EXCEPTION_EXECUTE_HANDLER) {
+        return -1.0f;
+    }
+}
+
 // Valid only while the player holds more than the class's reserve of its
 // surplus good; then the original UseConsumer validity decides.
 inline float __fastcall SurplusValidity(void* plan, void*) {
@@ -181,7 +195,26 @@ inline float __fastcall SurplusValidity(void* plan, void*) {
     const int index = objectClass[slot];
     const unsigned player = PlayerOf(plan);
     const int stock = StockOf(objectGood[slot], player);
-    const float validity = stock > labReserve[index] ? consumerValidity(plan) : 0.0f;
+    float validity = 0.0f;
+    if (stock > labReserve[index]) {
+        DWORD code = 0;
+        uintptr_t address = 0;
+        const LONG call = InterlockedIncrement(&originalCalls);
+        validity = GuardedConsumerValidity(plan, &code, &address);
+        char text[ReportSlotSize - 32];
+        if (code) {
+            InterlockedIncrement(&originalFaults);
+            validity = 0.0f;
+            _snprintf_s(text, sizeof(text), _TRUNCATE, "native %s FAULT %08lx at +%06lx good %u stock %d\n",
+                        labNames[index] + 5, code, static_cast<unsigned long>(address - image),
+                        objectGood[slot], stock);
+            Report(text);
+        } else if (call <= 8 || (call & 15) == 0) {
+            _snprintf_s(text, sizeof(text), _TRUNCATE, "native %s above reserve good %u stock %d valid %.2f #%ld\n",
+                        labNames[index] + 5, objectGood[slot], stock, validity, call);
+            Report(text);
+        }
+    }
     const LONG calls = InterlockedIncrement(&evaluations[index]);
     if (calls == 1 || (calls & 31) == 0) {
         char text[ReportSlotSize - 32];
@@ -192,8 +225,26 @@ inline float __fastcall SurplusValidity(void* plan, void*) {
     return validity;
 }
 
+inline uintptr_t GuardedConsumerExecute(void* plan, void* argument, DWORD* code, uintptr_t* address) {
+    __try {
+        return consumerExecute(plan, argument);
+    } __except (*code = GetExceptionCode(),
+                *address = reinterpret_cast<uintptr_t>(GetExceptionInformation()->ExceptionRecord->ExceptionAddress),
+                EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 inline uintptr_t __fastcall SurplusExecute(void* plan, void*, void* argument) {
-    const uintptr_t status = consumerExecute(plan, argument);
+    DWORD code = 0;
+    uintptr_t address = 0;
+    const uintptr_t status = GuardedConsumerExecute(plan, argument, &code, &address);
+    if (code) {
+        char text[ReportSlotSize - 32];
+        _snprintf_s(text, sizeof(text), _TRUNCATE, "native execute FAULT %08lx at +%06lx\n", code,
+                    static_cast<unsigned long>(address - image));
+        Report(text);
+    }
     const int slot = SlotOfObject(plan);
     const int index = slot >= 0 ? objectClass[slot] : 0;
     const LONG calls = InterlockedIncrement(&executions[index]);
@@ -271,6 +322,48 @@ inline bool CopyVtable(uintptr_t base, uintptr_t rva, const uintptr_t (&expected
     return true;
 }
 
+// Lab crash reports: lab matches 44 and 45 ended with access violations and the
+// game leaves no crash report. A vectored handler reports the first few access
+// violations (code, faulting RVA, return addresses into the executable found on
+// the stack) through the lab channel and waits a few seconds so the runner,
+// which reads the channel every three seconds, receives them before the
+// process ends. Faults inside the guarded plan calls are reported the same way.
+inline volatile LONG faultReports = 0;
+inline LONG CALLBACK FaultReporter(EXCEPTION_POINTERS* info) {
+    if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    const LONG number = InterlockedIncrement(&faultReports);
+    if (number > 4) return EXCEPTION_CONTINUE_SEARCH;
+    const uintptr_t text = image + 0x1000, end = image + 0xb00000;
+    const auto address = reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
+    char line[ReportSlotSize - 32];
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "fault %ld av at %s+%06lx (%s %08lx) esp %08lx\n", number,
+                address >= image && address < end ? "exe" : "abs",
+                static_cast<unsigned long>(address >= image && address < end ? address - image : address),
+                info->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
+                static_cast<unsigned long>(info->ExceptionRecord->ExceptionInformation[1]),
+                static_cast<unsigned long>(info->ContextRecord->Esp));
+    Report(line);
+    const auto* stack = reinterpret_cast<const uintptr_t*>(info->ContextRecord->Esp);
+    int length = _snprintf_s(line, sizeof(line), _TRUNCATE, "fault %ld stack", number);
+    int found = 0;
+    for (int i = 0; i < 256 && found < 12; ++i) {
+        uintptr_t value = 0;
+        __try { value = stack[i]; } __except (EXCEPTION_EXECUTE_HANDLER) { break; }
+        if (value < text || value >= end) continue;
+        ++found;
+        length += _snprintf_s(line + length, sizeof(line) - length, _TRUNCATE, " %lx",
+                              static_cast<unsigned long>(value - image));
+        if (found == 6) {
+            Report((strcat_s(line, "\n"), line));
+            length = _snprintf_s(line, sizeof(line), _TRUNCATE, "fault %ld stack+", number);
+        }
+    }
+    strcat_s(line, "\n");
+    Report(line);
+    Sleep(7000);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 // Runs before the game's static initializers: the factory singleton does not
 // exist yet, so the class ids are resolved lazily on first use.
 inline bool Install(uintptr_t base) {
@@ -298,6 +391,7 @@ inline bool Install(uintptr_t base) {
     const bool patched = Patch(&table[4], reinterpret_cast<uintptr_t>(&CreateHook))
         && Patch(&table[5], reinterpret_cast<uintptr_t>(&NameToIdHook))
         && Patch(&table[6], reinterpret_cast<uintptr_t>(&OtherHook));
+    AddVectoredExceptionHandler(0, &FaultReporter);
     Report(patched ? "native extensions installed\n" : "native extensions failed\n");
     return patched;
 }
