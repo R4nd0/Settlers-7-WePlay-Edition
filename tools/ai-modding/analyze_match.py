@@ -2,8 +2,8 @@
 
 Give one or more case directories written by run_bot_match.py (or the CSV
 files themselves). The report lists, per AI: victory points, completed
-research in order, trade posts and expeditions, production rates and stock
-at checkpoints. With several cases it ends with a milestone comparison.
+research in order, trade posts and expeditions, production rates and stock,
+military strength and territory with captured and lost sectors. With several cases it ends with a milestone comparison.
 """
 import argparse
 import csv
@@ -48,6 +48,10 @@ class Telemetry:
         self.tech = []                     # (turn, slot, name, status, player_id)
         self.trade = []                    # (turn, slot, name, owner_id)
         self.expeditions = []              # (turn, team, slot)
+        self.military = defaultdict(list)  # team -> [(turn, weighted, units, generals, strongholds, camps)]
+        self.units = defaultdict(list)     # (team, group) -> [(turn, current, trained)]
+        self.territory = defaultdict(list) # team -> [(turn, sectors)]
+        self.sectors = []                  # (turn, sector, owner_id, previous_owner_id)
         self.errors = []
         self.last_turn = 0
 
@@ -74,6 +78,14 @@ class Telemetry:
                 data.trade.append((turn, fields[2], fields[3], _int(fields[4])))
             elif kind == 'expedition' and len(fields) >= 4:
                 data.expeditions.append((turn, _int(fields[2]), _int(fields[3])))
+            elif kind == 'military' and len(fields) >= 8:
+                data.military[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:8])))
+            elif kind == 'units' and len(fields) >= 6:
+                data.units[(_int(fields[2]), fields[3])].append((turn, _int(fields[4]), _int(fields[5])))
+            elif kind == 'territory' and len(fields) >= 4:
+                data.territory[_int(fields[2])].append((turn, _int(fields[3])))
+            elif kind == 'sector' and len(fields) >= 5:
+                data.sectors.append((turn, fields[2], _int(fields[3]), _int(fields[4])))
             elif kind == 'error':
                 data.errors.append(fields[1:])
         return data
@@ -125,6 +137,61 @@ def trade(data):
         if team is not None:
             held[team] += 1
     return events, expeditions, held
+
+
+def _at(samples, checkpoint, index=1):
+    before = [sample for sample in samples if sample[0] <= checkpoint]
+    return before[-1][index] if before else None
+
+
+def military(data, checkpoints):
+    """Per team: weighted soldier strength over time and units by type."""
+    result = {}
+    for team, samples in data.military.items():
+        samples = sorted(samples)
+        peak = max(samples, key=lambda sample: sample[1] or 0)
+        final = samples[-1]
+        units = {}
+        for (unit_team, group), rows in data.units.items():
+            if unit_team == team and rows:
+                rows = sorted(rows)
+                current, trained = rows[-1][1] or 0, rows[-1][2] or 0
+                units[group] = {'current': current, 'peak': max(row[1] or 0 for row in rows),
+                                'trained': trained, 'gone': max(trained - current, 0)}
+        result[team] = {
+            'peak_strength': peak[1], 'peak_turn': peak[0], 'final_strength': final[1],
+            'final_units': final[2], 'final_generals': final[3],
+            'final_strongholds': final[4], 'final_camps': final[5],
+            'strength': {turn: _at(samples, turn) for turn in checkpoints},
+            'units': units,
+        }
+    return result
+
+
+def territory(data, checkpoints):
+    """Per team: sector count over time and sectors gained or lost, with the other party."""
+    events = defaultdict(list)
+    for turn, sector, owner, previous in sorted(data.sectors, key=lambda row: row[0]):
+        if previous is None or previous < 0 or owner == previous:
+            continue  # The first observation of a sector is its starting owner.
+        new_team, old_team = data.team_of(owner), data.team_of(previous)
+        if new_team is not None:
+            events[new_team].append({'turn': turn, 'sector': sector, 'change': 'gained',
+                                     'from': data.name(old_team) if old_team else 'neutral'})
+        if old_team is not None:
+            events[old_team].append({'turn': turn, 'sector': sector, 'change': 'lost',
+                                     'to': data.name(new_team) if new_team else 'neutral'})
+    result = {}
+    for team in set(data.territory) | set(events):
+        samples = sorted(data.territory.get(team, []))
+        peak = max(samples, key=lambda sample: sample[1] or 0) if samples else (None, None)
+        result[team] = {
+            'final_sectors': samples[-1][1] if samples else None,
+            'peak_sectors': peak[1], 'peak_turn': peak[0],
+            'sectors': {turn: _at(samples, turn) for turn in checkpoints},
+            'events': events.get(team, []),
+        }
+    return result
 
 
 def produced_total(samples):
@@ -193,6 +260,8 @@ def summarize(name, scores, data, goods, step):
     done = research(data)
     trade_events, expeditions, held = trade(data)
     rates = economy(data, goods, checkpoints)
+    army = military(data, checkpoints)
+    land = territory(data, checkpoints)
     summary = {'case': name, 'last_turn': last_turn, 'teams': {}, 'errors': data.errors}
     finished = [row for row in scores if row['event'] == 'end']
     summary['winner_team'] = finished[-1]['winner_team'] if finished else None
@@ -213,13 +282,15 @@ def summarize(name, scores, data, goods, step):
             'fifth_trade_post_turn': gained[4]['turn'] if len(gained) >= 5 else None,
             'expeditions': expeditions.get(team, 0),
             'economy': rates.get(team, {}),
+            'military': army.get(team),
+            'territory': land.get(team),
         }
     summary['checkpoints'] = checkpoints
     return summary
 
 
 def _cell(value):
-    return '–' if value is None else str(value)
+    return '-' if value is None else str(value)
 
 
 def markdown(summary):
@@ -229,12 +300,16 @@ def markdown(summary):
     lines.append(f"Last turn {summary['last_turn']}. Points needed: {_cell(summary['points_needed'])}. "
                  f"Winner: {teams[winner]['name'] if winner in teams else 'no result recorded'}.")
     lines += ['', '| AI | Points | First point | Research done | 3rd research | Trade posts | '
-              '5th trade post | Expeditions |', '| --- | --- | --- | --- | --- | --- | --- | --- |']
+              '5th trade post | Expeditions | Peak army | Final army | Sectors (peak) |',
+              '| --- ' * 11 + '|']
     for team, info in teams.items():
+        army, land = info['military'] or {}, info['territory'] or {}
         lines.append(f"| {info['name']} | {_cell(info['final_points'])} | {_cell(info['first_point_turn'])} | "
                      f"{len(info['research'])} | {_cell(info['third_research_turn'])} | "
                      f"{info['trade_posts_held']} | {_cell(info['fifth_trade_post_turn'])} | "
-                     f"{info['expeditions']} |")
+                     f"{info['expeditions']} | {_cell(army.get('peak_strength'))} | "
+                     f"{_cell(army.get('final_strength'))} | {_cell(land.get('final_sectors'))} "
+                     f"({_cell(land.get('peak_sectors'))}) |")
     for team, info in teams.items():
         lines += ['', f"### {info['name']}", '']
         if info['research']:
@@ -247,8 +322,31 @@ def markdown(summary):
         gained = [f"{event['post']} ({event['turn']}{', lost' if event['change'] == 'lost' else ''})"
                   for event in info['trade_events']]
         lines.append('Trade posts: ' + (', '.join(gained) if gained else 'none recorded') + '.')
+        checkpoints = summary['checkpoints']
+        army = info['military']
+        if army:
+            units = ', '.join(f"{group} {values['current']} (peak {values['peak']}, trained {values['trained']}, "
+                              f"gone {values['gone']})" for group, values in sorted(army['units'].items()))
+            lines.append(f"Military: weighted strength peak {_cell(army['peak_strength'])} at turn "
+                         f"{_cell(army['peak_turn'])}, final {_cell(army['final_strength'])}; "
+                         f"{_cell(army['final_units'])} units, {_cell(army['final_generals'])} generals, "
+                         f"{_cell(army['final_strongholds'])} strongholds, {_cell(army['final_camps'])} camps."
+                         + (f' Units: {units}.' if units else ''))
+            if checkpoints:
+                lines.append('Strength over time: ' + ', '.join(
+                    f"{turn}: {_cell(army['strength'].get(turn))}" for turn in checkpoints) + '.')
+        land = info['territory']
+        if land:
+            lines.append(f"Territory: {_cell(land['final_sectors'])} sectors at the end, peak "
+                         f"{_cell(land['peak_sectors'])} at turn {_cell(land['peak_turn'])}.")
+            if checkpoints:
+                lines.append('Sectors over time: ' + ', '.join(
+                    f"{turn}: {_cell(land['sectors'].get(turn))}" for turn in checkpoints) + '.')
+            changes = [f"{event['turn']} {event['change']} sector {event['sector']} "
+                       + (f"from {event['from']}" if event['change'] == 'gained' else f"to {event['to']}")
+                       for event in land['events']]
+            lines.append('Sector changes: ' + ('; '.join(changes) if changes else 'none recorded') + '.')
         if info['economy']:
-            checkpoints = summary['checkpoints']
             header = '| Good | Produced | Per 1000 turns | Lost | ' + ' | '.join(
                 f'Stock @{turn}' for turn in checkpoints) + ' | Final stock |'
             lines += ['', header, '| --- ' * (5 + len(checkpoints)) + '|']
@@ -264,15 +362,21 @@ def markdown(summary):
 
 def comparison(summaries, focus):
     lines = ['## Comparison', '', f'Milestones of {focus} in each case.', '',
-             '| Case | Winner | Points | First point | 3rd research | 5th trade post | Research done |',
-             '| --- | --- | --- | --- | --- | --- | --- |']
+             '| Case | Winner | Points | First point | 3rd research | 5th trade post | Research done | '
+             'Peak army | Peak sectors | Sectors gained/lost |',
+             '| --- ' * 10 + '|']
     for summary in summaries:
         team = next((team for team, info in summary['teams'].items() if info['name'] == focus), None)
         info = summary['teams'].get(team, {})
         winner = summary['teams'].get(summary['winner_team'], {}).get('name')
+        army, land = info.get('military') or {}, info.get('territory') or {}
+        gained = sum(event['change'] == 'gained' for event in land.get('events', []))
+        lost = sum(event['change'] == 'lost' for event in land.get('events', []))
         lines.append(f"| {summary['case']} | {_cell(winner)} | {_cell(info.get('final_points'))} | "
                      f"{_cell(info.get('first_point_turn'))} | {_cell(info.get('third_research_turn'))} | "
-                     f"{_cell(info.get('fifth_trade_post_turn'))} | {len(info.get('research', []))} |")
+                     f"{_cell(info.get('fifth_trade_post_turn'))} | {len(info.get('research', []))} | "
+                     f"{_cell(army.get('peak_strength'))} | {_cell(land.get('peak_sectors'))} | "
+                     f"{gained}/{lost} |")
     return '\n'.join(lines)
 
 

@@ -266,8 +266,15 @@ The runner also records telemetry for all four AIs, unless you pass
 AI's stock, production and losses for every good, using the counters of the
 in-game statistics screen. It also logs every change of a research slot
 (started, completed, owner), every change of trade post owner, and the start
-of each expedition. The case directory receives this as
-`telemetry.private.csv`. The telemetry only reads game state.
+of each expedition. It records each AI's military strength with the weighted
+soldier count of the statistics screen. It also records the number of military
+units, generals, strongholds and camps, and for pikemen, musketeers,
+cavaliers, cannons and standard bearers how many are alive and how many have
+been trained in total. It records each AI's sector count and every change of
+a sector's owner, including the previous owner. The game offers no sector
+list, so the telemetry follows road and passage links from every castle and
+camp. Sectors that are reachable only otherwise are missing. The case directory
+receives this as `telemetry.private.csv`. The telemetry only reads game state.
 
 [analyze_match.py](../tools/ai-modding/analyze_match.py) evaluates one or
 more case directories:
@@ -280,16 +287,22 @@ For each AI the report shows final and first victory points, the order of
 completed research with start and finish turns, and trade posts gained and
 lost. It also lists the number of expeditions and, for selected goods, units
 produced, production per 1,000 turns, losses and stock every 10,000 turns.
+For the military, it shows peak and final weighted strength, the units by
+type, and the trained units that are no longer alive. For territory, it
+shows the sector count over time and each captured or lost sector with the
+other party. The telemetry cannot tell a captured sector from one gained by
+other means.
 `--goods all` includes every good. With several cases, it ends with a
-milestone table for Kingfredo (`--focus` selects another AI). The tests in
+milestone table for Kingfredo (`--focus` selects another AI), including peak army, peak sector count and
+sectors gained and lost. The tests in
 [test_analyze_match.py](../tools/ai-modding/test_analyze_match.py) use
 synthetic files.
 
 The game keeps production per statistics round. The analysis counts a round
 as complete when the stored round count grows or the running value drops.
 The length of a round and the exact meaning of the counters still need to be
-confirmed in a real match, as do the technology names and status values in
-the telemetry.
+confirmed in a real match, as do the technology names and status values, the
+meaning of the running total of trained units, and the sector coverage.
 
 Rebuilding the November 29 `frontier-defence` case with these scripts and
 without telemetry produced the same archive pair. The only difference was the

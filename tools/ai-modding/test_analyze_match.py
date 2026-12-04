@@ -40,6 +40,23 @@ expedition,0,1,-1
 expedition,700,1,5
 expedition,800,1,-1
 expedition,1700,2,5
+military,0,1,0,0,1,0,1
+military,1000,1,12,6,1,1,2
+military,2000,1,4,2,1,1,2
+units,1000,1,Pikeman,6,6
+units,2000,1,Pikeman,2,7
+military,1000,2,20,10,2,1,1
+territory,0,1,1
+territory,1000,1,3
+territory,2000,1,2
+territory,0,2,1
+territory,2000,2,2
+sector,0,10,3,-1
+sector,0,11,0,-1
+sector,0,12,4,-1
+sector,500,11,3,0
+sector,1000,12,3,4
+sector,1800,12,4,3
 """
 
 
@@ -82,6 +99,24 @@ class AnalyzeMatchTests(unittest.TestCase):
         plank = economy[2]['economy']['Plank']
         self.assertEqual(plank['produced'], 45)
 
+    def test_military_strength_and_units(self):
+        army = self.summary()['teams'][1]['military']
+        self.assertEqual((army['peak_strength'], army['peak_turn'], army['final_strength']), (12, 1000, 4))
+        self.assertEqual((army['final_generals'], army['final_strongholds'], army['final_camps']), (1, 1, 2))
+        self.assertEqual(army['units']['Pikeman'], {'current': 2, 'peak': 6, 'trained': 7, 'gone': 5})
+        self.assertEqual(army['strength'], {1000: 12, 2000: 4})
+        self.assertIsNone(self.summary()['teams'][3]['military'])
+
+    def test_territory_and_sector_changes(self):
+        teams = self.summary()['teams']
+        land = teams[1]['territory']
+        self.assertEqual((land['final_sectors'], land['peak_sectors'], land['peak_turn']), (2, 3, 1000))
+        self.assertEqual([(e['turn'], e['change'], e.get('from') or e.get('to')) for e in land['events']],
+                         [(500, 'gained', 'neutral'), (1000, 'gained', 'Field Marshal Ludowig'),
+                          (1800, 'lost', 'Field Marshal Ludowig')])
+        self.assertEqual([(e['turn'], e['change']) for e in teams[2]['territory']['events']],
+                         [(1000, 'lost'), (1800, 'gained')])
+
     def test_scores_and_winner(self):
         summary = self.summary()
         self.assertEqual(summary['winner_team'], 1)
@@ -96,6 +131,8 @@ class AnalyzeMatchTests(unittest.TestCase):
         self.assertIn('Winner: Kingfredo.', report)
         self.assertIn('Research order: Ornamentation (1200, started 500), Victory, Point (1500).', report)
         self.assertIn('## Comparison', report)
+        self.assertIn('1000 gained sector 12 from Field Marshal Ludowig', report)
+        self.assertIn('Military: weighted strength peak 12 at turn 1000', report)
 
     def test_missing_telemetry_still_reports_scores(self):
         (self.case / analysis.TELEMETRY_FILE).unlink()

@@ -1,6 +1,7 @@
--- Economy telemetry for every AI in the offline four-bot match. Read-only:
--- it queries the same LogicStats, Technology and Trade data as the game's
--- statistics screens and appends CSV rows to its own report file.
+-- Economy, military and territory telemetry for every AI in the offline
+-- four-bot match. Read-only: it queries the same LogicStats, Technology, Trade,
+-- settler and sector data as the game's own screens and appends CSV rows to
+-- its own report file.
 --
 -- Rows (first field is the kind, second the simulation turn):
 --   player,turn,team,player_id,name
@@ -8,12 +9,19 @@
 --   tech,turn,slot,technology,status,player_id      (on every status or owner change)
 --   trade,turn,slot,name,owner_id                   (on every owner change)
 --   expedition,turn,team,slot                       (on every change; -1 = none)
+--   military,turn,team,weighted_soldiers,military_units,generals,strongholds,camps
+--   units,turn,team,group,current,trained           (trained = game's running total)
+--   territory,turn,team,sectors
+--   sector,turn,sector_id,owner_id,previous_owner_id (on every owner change)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
 local nextSample = 0
 local goods
 local techState, tradeState, expeditionState = {}, {}, {}
+local sectorState = {}
+local sectors
+local unitGroups = {"Pikeman", "Musketeer", "Cavalier", "Cannon", "StandardBearer"}
 local failed = {}
 
 local function csv(value)
@@ -122,6 +130,84 @@ local function sampleTrade(lines, turn)
     end
 end
 
+local function count(list)
+    local total = 0
+    for _ in pairs(list or {}) do total = total + 1 end
+    return total
+end
+
+local function sampleMilitary(lines, turn)
+    local groups, stats = G.Data.Groups, G.LogicStats
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            row(lines, {"military", turn, team,
+                G.settlers.calcWeightedCurrentSoldiers(player, 0),
+                stats.GetSettlerCountByProfileClassGroup(groups.Settler_MilitaryUnit, player) or 0,
+                stats.GetSettlerCountByProfileClassGroup(groups.Settler_General, player) or 0,
+                count(G.village.getBuildings(groups.Stronghold, player)),
+                count(G.village.getBuildings(groups.Building_Camp, player))})
+            for _, name in ipairs(unitGroups) do
+                local group = groups[name]
+                if group then
+                    row(lines, {"units", turn, team, name, stats.GetSettlerCount(group, player, 0) or 0,
+                        stats.GetTotalSettlerProduction(group, player) or 0})
+                end
+            end
+        end
+    end
+end
+
+-- The game offers no sector list, so walk the road and passage links from
+-- every castle and camp sector. Only IDs the game returned are queried.
+local function discoverSectors()
+    local found, queue = {}, {}
+    local function add(id)
+        if type(id) == "number" and id >= 0 and not found[id] then
+            found[id] = true
+            queue[#queue + 1] = id
+        end
+    end
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, group in ipairs({G.Data.Groups.Castle, G.Data.Groups.Building_Camp}) do
+                for _, building in pairs(G.village.getBuildings(group, player) or {}) do
+                    local x, y = G.village.getPosition(building)
+                    add(G.Data.GetSectorID(x, y))
+                end
+            end
+        end
+    end
+    local index = 1
+    while index <= #queue do
+        local current = queue[index]
+        index = index + 1
+        for _, neighbor in ipairs(G.Data.GetSectorStreetNeighbors(current) or {}) do add(neighbor) end
+        local ok, passages = pcall(G.Data.GetSectorPassages, current)
+        if ok and type(passages) == "table" then
+            for _, neighbor in ipairs(passages) do add(neighbor) end
+        end
+    end
+    table.sort(queue)
+    return queue
+end
+
+local function sampleTerritory(lines, turn)
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then row(lines, {"territory", turn, team, G.Data.GetSectorCountOfPlayer(player) or 0}) end
+    end
+    if not sectors or #sectors == 0 then sectors = discoverSectors() end
+    for _, id in ipairs(sectors) do
+        local owner = G.Data.GetSectorOwner(id) or 0
+        if sectorState[id] ~= owner then
+            row(lines, {"sector", turn, id, owner, sectorState[id] or -1})
+            sectorState[id] = owner
+        end
+    end
+end
+
 return function()
     if G.Network.InNetworkMode() or not G.game.started or not G.Game.InMapMode() then return end
     local turn = G.Game.GetCurrentTurn()
@@ -136,5 +222,7 @@ return function()
     if goods then guarded(lines, turn, "goods", function() sampleGoods(lines, turn) end) end
     guarded(lines, turn, "tech", function() sampleTechnologies(lines, turn) end)
     guarded(lines, turn, "trade", function() sampleTrade(lines, turn) end)
+    guarded(lines, turn, "military", function() sampleMilitary(lines, turn) end)
+    guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     if #lines > 0 then G.Game.WriteToFile(reportName, table.concat(lines, "\n") .. "\n", true) end
 end
