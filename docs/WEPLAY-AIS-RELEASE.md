@@ -16,10 +16,31 @@ Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 | --- | --- |
 | Strategies (XML only, identical on every client) | Kingfredo revision 13 (conqueror), Queen Marry X 4, Highpriest Fab 5, Lord George II 5, Lady Ute 5 |
 | Own BBA writer (`bba.Archive.add`) | done; lab match 77 loaded its archive |
-| Install-time AI pack for each edition | open |
-| Room check that every client has the same AI pack | open |
-| Crossplay desync with AI players | open, blocker |
+| AI pack (`tools/ai-modding/ai_pack.py`) | done: deterministic, same pack digest `47122a42…` in Gold, Ubisoft History and Steam History |
+| History installer step | done: last archive step of `install.prepare`, pinned input and output |
+| Gold installer step | done: last step of the Gold preparation, installed-copy and graphics checks accept the pinned archives |
+| Release staging | done: `build_rc2.enable_weplay_ais`, `gold_support.bundle(weplay_ais=True)`, skill option `stage_release.py --weplay-ais` |
+| Room check | the crossplay content catalog (every game file per edition) carries the archives with the pack; new digest `47599391…` on the rc4.16-dev.3 stage, refused until approved |
+| Crossplay with the new AIs (T5) | open: the release gate; it approves the catalog digest |
 | Lab-only parts (town sector focus, native surplus plan, stale entity guard) | not part of the release |
+
+Verified on this PC with the rc4.16-dev.3 stage plus the pack (catalog
+approved only inside the test process):
+
+- `install.prepare` from Ubisoft History wrote `Interface.bba` `ac09e746…`
+  and `shr.bba` `d9b1677e…`, the pinned outputs (the full patch chain ran,
+  including the board recovery step).
+- The Gold installer from the Gold installation wrote `Interface.bba`
+  `04f77f43…` and `Shr.bba` `e5a1859e…` and passed `verify_root`.
+- The package checks (`install.package_manifest`,
+  `gold_support.verify_package`) pass; the release suites for installer,
+  Gold, platform, crossplay content and updates pass.
+
+Pins: `tools/ai-modding/ai-pack-pins.json` maps each edition's release
+archives (rc4.16-dev.2/3: Gold `6188cf2a…`/`01278322…`, History
+`953f182f…`/`7db37a0b…`) to the archives with the pack. A release whose
+base archives change needs new pins (recompute with `ai_pack.build` on a
+copy prepared by that release).
 
 ## Install-time AI pack (design)
 
@@ -56,7 +77,8 @@ check with the added profiles in all three editions.
 ## Test list before a release (to show the owner)
 
 1. Install on Gold, Ubisoft History and Steam History: archives built, pinned
-   hashes match, uninstall and repair restore the originals.
+   hashes match, uninstall and repair restore the originals (installer step
+   verified in-process; the real Setup.exe upgrade is release test T4).
 2. Solo skirmish in each edition: all five AIs selectable with portrait and
    castle, a full match each.
 3. Same-edition multiplayer with AI players in each edition, host and guest.
