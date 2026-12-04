@@ -11,11 +11,11 @@ the agents' notes folder.
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (add_preferences, armament_goal, food_boost, housing_goal, mint_goal,
+from build_kingfredo import (add_preferences, armament_goal, constructor_goal, food_boost, housing_goal, mint_goal,
                              preference, replace_xml, threatened_fortifications)
 
 BASE = 'Trade'
-REVISION = 3
+REVISION = 4
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -42,7 +42,8 @@ RESERVES = {
     # Merchant = garment; prince + jewellery; lord + horse + 2 wheels.
     'GarmentPrefStock': ('0.00f', '6.00f'),
     'ClothPrefStock': ('0.00f', '4.00f'),
-    'WoolPrefStock': ('0.00f', '4.00f'),
+    # Revision 4: wool ran out from turn 50,000 in match 54 (garments 2 at the end).
+    'WoolPrefStock': ('0.00f', '6.00f'),
     'JeweleryPrefStock': ('0.00f', '4.00f'),
     'HorsePrefStock': ('0.00f', '2.00f'),
     'WheelPrefStock': ('0.00f', '4.00f'),
@@ -52,8 +53,13 @@ RESERVES = {
     'HorsePrefValue': ('1.5f', '2.5f'),
     # Gold feeds jewellery and the mints; coins win the "most coins" trade
     # victory point (at least 25) and pay for defenders.
-    'GoldPrefStock': ('0.00f', '8.00f'),
+    # Revision 4: coins stayed at 0 to 5 all of match 54 (60 gold in the whole
+    # game) and he lost "most coins" to Ute (54) and Kingfredo (51). More gold,
+    # gold sectors worth more when expanding, coins valued higher.
+    'GoldPrefStock': ('0.00f', '12.00f'),
     'CoinPrefStock': ('0.00f', '40.00f'),
+    'CoinPrefValue': ('6.00f', '8.00f'),
+    'GoldMineResourcePrefValue': ('0.75f', '1.5f'),
     # Branch office upgrades cost 2 and 3 iron besides planks and stone.
     'IronPrefStock': ('0.00f', '6.00f'),
     # Revision 3: no plank/stone reserves above the default 10. With 16/16 and
@@ -61,7 +67,10 @@ RESERVES = {
     # in match 51 against 1,004 for Queen Marry X with the same opening goal.
     # Coal: the mints stalled (gold 44, coins 5 at turn 30,000) when coal fell
     # from 91 to 3; musketeers take 2 coal each.
-    'CoalPrefStock': ('0.00f', '15.00f'),
+    # Revision 4: 15 was not enough; coal fell from 48 to 0 after turn 40,000
+    # while 99 iron ore waited for the smelter.
+    'CoalPrefStock': ('0.00f', '25.00f'),
+    'CoalMineResourcePrefValue': ('1.00f', '1.25f'),
     # Defenders cost a weapon and coins.
     'WeaponPrefStock': ('0.00f', '4.00f'),
     # Food for the workers and the food boost.
@@ -72,7 +81,8 @@ RESERVES = {
 # Revision 3: no paired chain workshops. One per trigger made 248 garments in
 # match 51 (stock 10 to 27, more than his 14 merchants needed); the pairs only
 # cost planks and stone in the opening.
-CHAIN = {}
+# Revision 4: shepherds in pairs again; wool is now the raw bottleneck.
+CHAIN = {'Wool': ('ShepherdsHut', '2')}
 # Fancy food goes to the trade chain first, after the meat chain that makes it.
 FOOD_BOOST = {
     'Butchery': '24.0',
@@ -198,6 +208,10 @@ def strategy(archive, files):
         files[f'Goals/Good{good}.xml'] = chain_goal(archive, good, group, count)
     files['Goals/GoodCoin.xml'] = mint_goal(archive)
     files['Goals/LordGeorgeFoodBoost.xml'] = trade_food_boost(archive)
+    # Revision 4: constructors early, as Queen Marry X (branch office at 1,004)
+    # and Kingfredo; his office came at 5,012 in match 54.
+    files['Goals/LordGeorgeConstructor.xml'] = _scoped(
+        constructor_goal(archive), 'KingfredoConstructorNeed', 'LordGeorgeConstructorNeed')
     # Merchants take population places; build housing ahead of need.
     files['Goals/Population.xml'] = _scoped(
         housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LordGeorgePopulationNeed')

@@ -18,7 +18,7 @@ from build_kingfredo import (
 )
 
 BASE = 'MilitaryCleric'
-REVISION = 3
+REVISION = 4
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
@@ -152,14 +152,35 @@ def proxy(name):
     return term
 
 
-def stronghold_first(raw):
-    """Stronghold with high need and high policy as soon as Consumers allows it."""
+def stronghold_after_church(raw, church):
+    """Stronghold with high need and high policy right after the church.
+
+    Revisions 2 and 3 placed it with high need as soon as Consumers allowed
+    it; it competed with the church for planks and stone, and the church came
+    at turns 9,027 (match 51) and 7,023 (match 54). His army stayed at 5 to 20
+    until turn 30,000 on both maps anyway, held back by coins, so the stronghold
+    loses little by waiting for the church; research gains the early race.
+    """
     goal = ET.fromstring(raw)
     rules = goal.findall('./Config/RuleSet/RuleSetup/Rule')
     effect = rules[0].find('./Consequence/Term/Name') if len(rules) == 1 else None
     if effect is None or effect.text != 'StrongholdNeed' + SEP + 'NormalNeed':
         raise ValueError('Unexpected stronghold opening rule.')
     effect.text = 'StrongholdNeed' + SEP + 'HighNeed'
+    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'ChurchCount'), None)
+    if count is None:
+        raise ValueError('Unexpected church count variable.')
+    goal.find('./Config/RuleSet/VariableSetup').insert(0, count)
+    antecedent = rules[0].find('Antecedent')
+    stronghold = antecedent.find('Term')
+    if stronghold is None or stronghold.findtext('Name') != 'StrongholdCount' + SEP + 'NotAvailable':
+        raise ValueError('Unexpected stronghold opening prerequisites.')
+    antecedent.remove(stronghold)
+    both = ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'})
+    terms = ET.SubElement(both, 'TermList')
+    terms.append(stronghold)
+    terms.append(proxy('ChurchCount' + SEP + 'Available'))
     set_policy(goal, 'High')
     return dump(goal)
 
@@ -263,8 +284,9 @@ def strategy(archive, files):
     del files['Goals/SendExpeditions.xml']
     files['Functors.xml'] = aggressive_generals(files['Functors.xml'])
 
-    # Military opening: stronghold and generals early, upgrades with high policy.
-    files['Goals/StrongholdLvl0.xml'] = stronghold_first(files['Goals/StrongholdLvl0.xml'])
+    # Military opening: stronghold right after the church, generals early, upgrades with high policy.
+    files['Goals/StrongholdLvl0.xml'] = stronghold_after_church(
+        files['Goals/StrongholdLvl0.xml'], files['Goals/ChurchLvl0.xml'])
     files['Goals/StrongholdUpgrade.xml'] = high_policy(files['Goals/StrongholdUpgrade.xml'])
     generals = ET.fromstring(archive.read('Config/AI/Shared/Goals/TrainGenerals.xml'))
     if generals.findtext('./Config/Policy') != 'Low':

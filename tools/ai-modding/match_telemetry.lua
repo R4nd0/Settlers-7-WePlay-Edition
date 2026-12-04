@@ -12,6 +12,7 @@
 --   military,turn,team,weighted_soldiers,military_units,generals,strongholds,camps
 --   units,turn,team,group,current,trained           (trained = game's running total)
 --   civil,turn,team,churches,branch_offices,novices,brothers,fathers,merchants,merchant_princes,merchant_lords
+--   workshops,turn,team,group,count                (every 5000 turns: mints, smelters, smiths, breweries)
 --   territory,turn,team,sectors
 --   sector,turn,sector_id,owner_id,previous_owner_id (on every owner change)
 --   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
@@ -182,6 +183,26 @@ local function sampleCivil(lines, turn)
                 values[#values + 1] = groups[name] and stats.GetSettlerCount(groups[name], player, 0) or ""
             end
             row(lines, values)
+        end
+    end
+end
+
+-- Workshops behind coins, weapons and clerics, counted every 5000 turns.
+local workshopGroups = {"Coinage", "IronSmelt", "BlacksmithsShop", "Brewery"}
+local nextWorkshops = 0
+
+local function sampleWorkshops(lines, turn)
+    if turn < nextWorkshops then return end
+    nextWorkshops = turn + 5000
+    local groups = G.Data.Groups
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs(workshopGroups) do
+                if groups[name] then
+                    row(lines, {"workshops", turn, team, name, count(G.village.getBuildings(groups[name], player))})
+                end
+            end
         end
     end
 end
@@ -357,6 +378,7 @@ return function()
     guarded(lines, turn, "trade", function() sampleTrade(lines, turn) end)
     guarded(lines, turn, "military", function() sampleMilitary(lines, turn) end)
     guarded(lines, turn, "civil", function() sampleCivil(lines, turn) end)
+    guarded(lines, turn, "workshops", function() sampleWorkshops(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
     if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end

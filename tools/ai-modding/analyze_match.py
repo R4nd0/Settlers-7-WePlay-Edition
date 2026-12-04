@@ -53,6 +53,7 @@ class Telemetry:
         self.territory = defaultdict(list) # team -> [(turn, sectors)]
         self.sectors = []                  # (turn, sector, owner_id, previous_owner_id)
         self.defence = defaultdict(list)   # team -> [(turn, fortifications, fortified_camps, nearest_enemy)]
+        self.workshops = defaultdict(list) # (team, group) -> [(turn, count)]
         self.civil = defaultdict(list)     # team -> [(turn, churches, branch_offices, novices, brothers,
                                            #           fathers, merchants, merchant_princes, merchant_lords)]
         self.errors = []
@@ -91,6 +92,8 @@ class Telemetry:
                 data.sectors.append((turn, fields[2], _int(fields[3]), _int(fields[4])))
             elif kind == 'defence' and len(fields) >= 6:
                 data.defence[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:6])))
+            elif kind == 'workshops' and len(fields) >= 5:
+                data.workshops[(_int(fields[2]), fields[3])].append((turn, _int(fields[4])))
             elif kind == 'civil' and len(fields) >= 11:
                 data.civil[_int(fields[2])].append((turn, *(_int(value) for value in fields[3:11])))
             elif kind == 'error':
@@ -338,6 +341,8 @@ def summarize(name, scores, data, goods, step):
             'territory': land.get(team),
             'defence': walls.get(team),
             'civil': clergy.get(team),
+            'workshops': {group: {sample[0]: sample[1] for sample in sorted(samples)}
+                          for (owner, group), samples in data.workshops.items() if owner == team},
         }
     summary['checkpoints'] = checkpoints
     return summary
@@ -408,6 +413,10 @@ def markdown(summary):
                 lines.append('Novices and merchants over time: ' + ', '.join(
                     f"{turn}: {_cell(clergy['clerics'].get(turn))}/{_cell(clergy['merchants'].get(turn))}"
                     for turn in checkpoints) + '.')
+        if info.get('workshops'):
+            lines.append('Workshops over time: ' + '; '.join(
+                f"{group} " + ', '.join(f"{turn}: {count}" for turn, count in samples.items())
+                for group, samples in sorted(info['workshops'].items())) + '.')
         land = info['territory']
         if land:
             lines.append(f"Territory: {_cell(land['final_sectors'])} sectors at the end, peak "

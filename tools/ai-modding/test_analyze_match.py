@@ -66,6 +66,8 @@ defence,1500,2,1,0,2
 civil,500,1,0,0,0,0,0,0,0,0
 civil,1000,1,1,0,2,0,0,0,0,0
 civil,2000,1,1,1,1,0,0,3,0,0
+workshops,500,1,Coinage,0
+workshops,1500,1,Coinage,2
 """
 
 
@@ -160,6 +162,7 @@ class AnalyzeMatchTests(unittest.TestCase):
         self.assertIn('1000 gained sector 12 from Field Marshal Ludowig', report)
         self.assertIn('Military: weighted strength peak 12 at turn 1000', report)
         self.assertIn('Church first at turn 1000, branch office first at turn 2000', report)
+        self.assertIn('Workshops over time: Coinage 500: 0, 1500: 2.', report)
 
     def test_missing_telemetry_still_reports_scores(self):
         (self.case / analysis.TELEMETRY_FILE).unlink()
