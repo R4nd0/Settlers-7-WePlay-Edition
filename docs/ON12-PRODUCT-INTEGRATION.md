@@ -213,11 +213,38 @@ Payload of these runs: `c1b18356…` (runtime `82229291…`, no water observer).
   `tests/crossplay_acceptance.py` (branch `codex/crossplay-acceptance`) with an
   On12 room runner.
 
+### Three-edition network game with On12 (2026-12-05)
+
+Fresh launcher-installed copies of the test package (Gold, Ubisoft History,
+Steam History), all three on On12 with FSR 4.1.2 and frame generation, one
+local room through the package's crossplay broker, temporary network filter
+from `mixed-policy.ps1`.
+
+- Game: Gold host, Ubisoft and Steam guests, Monhaim Valley with one AI.
+  121 common simulation turns, contiguous from turn 0, 0 CRC mismatches,
+  2.5 turns/s; frame generation active on all three (`fg_state` 2, 0
+  timeouts). Gold therefore loaded and ran a world with On12. The lobby was
+  driven by scripted clicks; the room trace is the evidence.
+- Reference: Codex's `tests/crossplay_acceptance.py` with the same copies on
+  DXVK passes (Steam host, save, reload in a fresh room, 47/50 matching
+  turns, `pass_=true`), so copies, broker and network filter are sound.
+- On12-specific finding: an unfocused On12 window presents only 3-6 frames/s
+  (focused about 70). Three clients on one PC therefore load the two
+  background worlds very slowly; the simulation itself keeps its rate. Whether
+  a player who switches away (Alt+Tab) slows the others is not yet measured.
+- On12-specific finding: the Gold host left the room (regular exit 0) four
+  times when the AI slot was set within about a second of the guests' roster
+  readback; with a 15 s pause it never did. Not seen on DXVK.
+- Test-driver issues, not product faults (local acceptance copy only):
+  clicks during a menu transition are dropped (Continue, Create session,
+  START: retried until the room confirms `root-committed`); the German
+  Ubisoft client's OCR reads only "erstellen"/"computer"; a client reports a
+  non-1024x768 client area while starting.
+
 ### Not yet proven (risks)
 
-1. No network game with On12 yet.
-2. The Gold run stayed in the main menu (no world loaded), so Gold water and
-   world scenes are not yet observed with On12.
+1. The scripted save/reload acceptance with On12 for all three host roles.
+2. Gold water with On12 in a world is loaded but not yet checked visually.
 3. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
    Windows build at start, not GPU or driver faults during play.
 4. The lab path's known crash when leaving a world (`0xC0000005`, once in the
@@ -225,10 +252,8 @@ Payload of these runs: `c1b18356…` (runtime `82229291…`, no water observer).
 
 ### Open
 
-- Product-path starts (`platform_standalone` with `renderer=('on12', …)`) on
-  Gold, Ubisoft History and Steam History: the WePlay copies on this PC no
-  longer have their Windows network filter installed; installing it needs the
-  owner's UAC confirmation.
-- Clean install from a release package with a qualified payload pin
-  (`on12_pipeline.QUALIFIED_PAYLOADS`), and the three-edition network game
-  (T5 rules, UAC for the temporary firewall rules).
+- Scripted On12 acceptance (save and reload, host 1/2/3) needs the temporary
+  network filter again (one UAC confirmation by the owner); the DXVK
+  reference run removed it as designed.
+- Background frame rate of unfocused On12 windows (3-6 frames/s) and the
+  Gold host exit when the AI slot is set during roster sync.
