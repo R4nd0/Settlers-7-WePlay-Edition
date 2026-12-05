@@ -17,9 +17,10 @@ public:
     using Set=HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,UINT,const float*,UINT);
     using Get=HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,UINT,float*,UINT);
     HRESULT Initialize(IDirect3DDevice9* device,Set set,Get get){if(device_||!device||!set||!get)return E_INVALIDARG;device_=device;set_=set;get_=get;owner_=GetCurrentThreadId();return S_OK;}
-    HRESULT Begin(std::uint64_t frame,UINT w,UINT h,bool enabled,UINT phases=8){
+    // jitter_sequence selects the phase (0: frame); repeating it holds the offset.
+    HRESULT Begin(std::uint64_t frame,UINT w,UINT h,bool enabled,UINT phases=8,std::uint64_t jitter_sequence=0){
         if(Foreign())return RPC_E_WRONG_THREAD;if(!device_||!frame||frame<=frame_||!w||!h||w>4096||h>4096||!Temporal::ValidJitterPhases(phases))return E_INVALIDARG;
-        auto hr=Restore();if(FAILED(hr))return hr;frame_=frame;width_=w;height_=h;phases_=phases;jitter_=Temporal::Jitter(frame,phases);enabled_=enabled;armed_.store(enabled,std::memory_order_release);
+        auto hr=Restore();if(FAILED(hr))return hr;frame_=frame;width_=w;height_=h;phases_=phases;jitter_sequence_=jitter_sequence?jitter_sequence:frame;jitter_=Temporal::Jitter(jitter_sequence_,phases);enabled_=enabled;armed_.store(enabled,std::memory_order_release);
         for(auto& bank:banks_)bank.known=false;stats_.verified_banks=0;stats_.readback_result=E_PENDING;ui_=false;return S_OK;
     }
     HRESULT BeforeDraw(UINT projection,UINT physical_width,UINT physical_height){
@@ -81,7 +82,7 @@ public:
     }
     bool Enabled()const{return enabled_;}bool Ready()const{return device_!=nullptr;}
     std::array<float,2> Jitter()const{return jitter_;}std::uint64_t Frame()const{return frame_;}
-    UINT Phases()const{return phases_;}
+    UINT Phases()const{return phases_;}std::uint64_t JitterSequence()const{return jitter_sequence_;}
     ProjectionJitterStats Stats()const{return stats_;}
     void ForeignMutation(){if(armed_.load(std::memory_order_acquire))foreign_.store(true,std::memory_order_release);}
 private:
@@ -91,7 +92,7 @@ private:
     static bool Intersects(UINT first,UINT count,UINT slot){return first<slot+4&&first+count>slot;}
     bool Foreign()const{return owner_&&owner_!=GetCurrentThreadId();}
     IDirect3DDevice9* device_=nullptr;Set set_=nullptr;Get get_=nullptr;DWORD owner_=0;
-    std::uint64_t frame_=0;UINT width_=0,height_=0,phases_=8;std::array<float,2> jitter_{};std::array<Bank,5> banks_{};
+    std::uint64_t frame_=0,jitter_sequence_=0;UINT width_=0,height_=0,phases_=8;std::array<float,2> jitter_{};std::array<Bank,5> banks_{};
     int applied_=-1;bool enabled_=false,ui_=true,suspended_=false;std::atomic_bool foreign_{false},armed_{false};ProjectionJitterStats stats_;
 };
 }

@@ -16,7 +16,7 @@ Triple YCoCg(Triple c){return{0.25f*c[0]+0.5f*c[1]+0.25f*c[2],0.5f*c[0]-0.5f*c[2
 Triple Rgb(Triple c){return{c[0]+c[1]-c[2],c[0]+c[2],c[0]-c[1]-c[2]};}
 bool ValidColor(Color c){return Finite(c.r)&&Finite(c.g)&&Finite(c.b)&&Finite(c.a)&&c.r>=0&&c.r<=1&&c.g>=0&&c.g<=1&&c.b>=0&&c.b<=1&&c.a>=0&&c.a<=1;}
 float Radical(unsigned index,unsigned base){float value=0,factor=1;while(index){factor/=base;value+=factor*(index%base);index/=base;}return value;}
-bool SameFrame(const Frame& a,const Frame& b){return a.sequence==b.sequence&&a.projection_epoch==b.projection_epoch&&a.width==b.width&&a.height==b.height&&a.proofs==b.proofs&&a.jitter_x==b.jitter_x&&a.jitter_y==b.jitter_y&&a.enabled==b.enabled&&a.camera_cut==b.camera_cut&&a.jitter_phases==b.jitter_phases;}
+bool SameFrame(const Frame& a,const Frame& b){return a.sequence==b.sequence&&a.projection_epoch==b.projection_epoch&&a.width==b.width&&a.height==b.height&&a.proofs==b.proofs&&a.jitter_x==b.jitter_x&&a.jitter_y==b.jitter_y&&a.enabled==b.enabled&&a.camera_cut==b.camera_cut&&a.jitter_phases==b.jitter_phases&&a.jitter_sequence==b.jitter_sequence;}
 bool Bilinear(const History& history,unsigned w,unsigned h,float px,float py,float expected,float threshold,Color& result){
     const float x=px-0.5f,y=py-0.5f;const int ix=static_cast<int>(std::floor(x)),iy=static_cast<int>(std::floor(y));const float fx=x-std::floor(x),fy=y-std::floor(y);
     result={0,0,0,0};for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){const auto sx=static_cast<unsigned>((std::max)(0,(std::min)(static_cast<int>(w)-1,ix+dx)));
@@ -50,7 +50,7 @@ bool Valid(const Parameters& p){
 Decision HistoryState::Prepare(const Frame& frame,const Parameters& quality){
     Decision d;pending_valid_=false;d.parameters=quality;d.parameters.width=frame.width;d.parameters.height=frame.height;
     if(!frame.enabled||(frame.proofs&AllProofs)!=AllProofs||(frame.proofs&~AllProofs)){valid_=false;invalidation_=d.reset=Reset::MissingInputs;return d;}
-    const auto jitter=Jitter(frame.sequence,frame.jitter_phases);
+    const auto jitter=Jitter(frame.jitter_sequence?frame.jitter_sequence:frame.sequence,frame.jitter_phases);
     if(!frame.sequence||!frame.projection_epoch||!ValidJitterPhases(frame.jitter_phases)||!Finite(frame.jitter_x)||!Finite(frame.jitter_y)||std::fabs(frame.jitter_x-jitter[0])>1e-6f||std::fabs(frame.jitter_y-jitter[1])>1e-6f||!Valid(d.parameters)){
         valid_=false;invalidation_=d.reset=Reset::InvalidFrame;return d;}
     d.dispatch=true;d.reset=valid_?Reset::None:invalidation_;

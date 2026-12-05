@@ -91,5 +91,13 @@ int main(){
     ++frame.sequence;frame.jitter_phases=8;offset=On12Graphics::Temporal::Jitter(frame.sequence);frame.jitter_x=offset[0];frame.jitter_y=offset[1];const auto changed_phase=history.Prepare(frame,quality);
     REQUIRE(changed_phase.dispatch&&!changed_phase.reuse&&changed_phase.reset==On12Graphics::Temporal::Reset::Settings);
     auto wrong_phase=frame;wrong_phase.jitter_phases=18;REQUIRE(!history.Commit(wrong_phase)&&history.Commit(frame));
+    // Held phase: a still camera repeats jitter_sequence while frames advance.
+    REQUIRE(SUCCEEDED(jitter.Begin(60,1280,720,true,18,5))&&jitter.JitterSequence()==5&&jitter.Jitter()==On12Graphics::Temporal::Jitter(5,18)&&SUCCEEDED(jitter.Stop()));
+    REQUIRE(SUCCEEDED(jitter.Begin(61,1280,720,true,18,5))&&jitter.Jitter()==On12Graphics::Temporal::Jitter(5,18)&&SUCCEEDED(jitter.Stop()));
+    REQUIRE(SUCCEEDED(jitter.Begin(62,1280,720,true,18))&&jitter.JitterSequence()==62&&SUCCEEDED(jitter.Stop()));
+    frame.jitter_phases=18;frame.jitter_sequence=7;offset=On12Graphics::Temporal::Jitter(7,18);frame.jitter_x=offset[0];frame.jitter_y=offset[1];
+    for(int held=0;held<3;++held){++frame.sequence;const auto d=history.Prepare(frame,quality);REQUIRE(d.dispatch&&history.Commit(frame));
+        if(held)REQUIRE(d.reuse&&d.parameters.previous_jitter_x==offset[0]);}
+    auto unheld=frame;++unheld.sequence;unheld.jitter_sequence=0;REQUIRE(history.Prepare(unheld,quality).reset==On12Graphics::Temporal::Reset::InvalidFrame);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"gpu_device_created\":false,\"logical_projection_preserved\":true,\"repeated_draws\":1000,\"redundant_uploads\":0}\n",checks);return 0;
 }

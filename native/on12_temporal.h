@@ -33,6 +33,9 @@ struct Frame {
     float jitter_x=0,jitter_y=0;
     bool camera_cut=false,enabled=false;
     std::uint32_t jitter_phases=8;
+    // Jitter phase index; 0 means sequence. Held while the camera is still so
+    // a static view converges instead of cycling the phase pattern.
+    std::uint64_t jitter_sequence=0;
 };
 struct Decision {bool dispatch=false,reuse=false;Reset reset=Reset::MissingInputs;Parameters parameters;};
 // Prepare never makes unfinished GPU data valid. Commit only after successful

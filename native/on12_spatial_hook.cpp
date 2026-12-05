@@ -137,6 +137,10 @@ DWORD reactive_grade=0,reactive_grade_sequence=0,temporal_reject_reason=0,reacti
 // Consecutive rejected temporal frames; a long run stops the projection jitter
 // (apart from short retry windows) so an unusable scene is not left shimmering.
 std::uint64_t temporal_reject_run=0,jitter_suspended_frames=0;
+// Static-view jitter hold: the phase advances only after a frame whose camera
+// changed, so a still camera (e.g. paused game) feeds FSR identical samples
+// and the image converges instead of shimmering with the phase cycle.
+std::uint64_t jitter_sequence=0,jitter_held_frames=0;bool pacing_camera_still=false;
 // Camera motion: static draws skip the per-draw motion pass; the reconstruction
 // prepare pass reprojects their depth with the camera instead. Moving (skinned)
 // draws and the first draw of each frame keep per-draw motion.
@@ -298,7 +302,7 @@ void Live() noexcept {
         << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
-        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames
+        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames << ",\"jitter_held_frames\":" << jitter_held_frames << ",\"jitter_sequence\":" << jitter_sequence
         << ",\"water_status\":" << RuntimeQuery(0) << ",\"water_gate\":" << RuntimeQuery(8) << ",\"water_zero_programs\":" << RuntimeQuery(9)
         << ",\"pso_cache\":" << RuntimeQuery(11) << ",\"pso_created\":" << RuntimeQuery(12) << ",\"pso_trimmed\":" << RuntimeQuery(13) << ",\"pso_limit_size\":" << RuntimeQuery(14) << ",\"pso_limit_age\":" << RuntimeQuery(15) << ",\"command_list_id\":" << RuntimeQuery(16) << ",\"pso_vs\":" << RuntimeQuery(17) << ",\"pso_ps\":" << RuntimeQuery(18) << ",\"pso_bias\":" << RuntimeQuery(19) << ",\"pso_state\":" << RuntimeQuery(20) << ",\"reactive_key_cache\":" << reactive_key_cache.size() << ",\"reactive_key_inserts\":" << reactive_key_inserts << ",\"reactive_key_clears\":" << reactive_key_clears << ",\"pose_shader_cache\":" << (motion_pose?motion_pose->CachedShaders():0u) << ",\"fg_mode\":" << presentation.Generation() << ",\"fg_state\":" << static_cast<int>(presentation.Current()) << ",\"fg_sequence\":" << fg_sequence << ",\"fg_queue\":" << fg_queue << ",\"fg_swap_latency\":" << fg_swap_latency << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(presentation.Report().result) << ",\"fg_presents\":" << presentation.Report().presents << ",\"fg_hudless_presents\":" << presentation.Report().hudless_presents << ",\"fg_timeouts\":" << presentation.Report().timeouts << ",\"fg_failures\":" << presentation.Report().failures << ",\"fg_binds\":" << presentation.Report().binds << ",\"fg_releases\":" << presentation.Report().releases << ",\"fg_reason\":" << presentation.Report().reason << ",\"fg_runtime_suppressed\":" << PresentationQuery().suppressed << ",\"fg_runtime_releases\":" << PresentationQuery().releases << ",\"fg_provider\":\"" << presentation.Provider().data() << "\""
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
@@ -1009,6 +1013,7 @@ HRESULT NativeUi(){
     AutomaticEnd();
     MotionPoseEnd();
     if(pacing_camera_frame!=presents+1){pacing_camera_frame=presents+1;pacing_camera_valid=temporal_camera_valid&&temporal_camera_frame==presents+1;
+        pacing_camera_still=pacing_camera_valid&&pacing_camera_seen&&pacing_camera==temporal_camera;
         if(pacing_camera_valid){if(pacing_camera_seen&&pacing_camera!=temporal_camera)++pacing_camera_changes;pacing_camera=temporal_camera;pacing_camera_seen=true;}
         else ++pacing_camera_invalid_frames;}
     HRESULT hr=S_OK;
@@ -1032,7 +1037,9 @@ HRESULT NativeBegin(){
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){const auto phases=context&&context->ReconstructionReady()?On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height):8u;
         const bool jitter_allowed=temporal_reject_run<120||(presents%240)<16;if(!jitter_allowed)++jitter_suspended_frames;
-        projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,(automatic_continuous&&jitter_allowed)||projection_jitter_remaining!=0,phases);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
+        const bool hold=pacing_camera_still&&jitter_sequence&&projection_jitter_remaining==0;pacing_camera_still=false;
+        if(hold)++jitter_held_frames;else ++jitter_sequence;
+        projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,(automatic_continuous&&jitter_allowed)||projection_jitter_remaining!=0,phases,jitter_sequence);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;
     native_jitter_hr=native_temporal->Scope().Begin(presents+1,render_width,render_height,native_jitter_remaining!=0);return native_jitter_hr;
 }
@@ -1091,7 +1098,7 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
         render_width,render_height,jitter[0],jitter[1],0,input.camera))return reject();
     input.normalized_depth=automatic_depth.Get();input.static_confidence=temporal_static_surface.Get();input.reactive=reactive_surface;input.geometry_motion=automatic_surface;
     input.geometry_motion_frame=frame;input.frame.sequence=frame;input.frame.projection_epoch=automatic_epoch;input.frame.width=render_width;input.frame.height=render_height;
-    input.frame.jitter_phases=projection_jitter->Phases();
+    input.frame.jitter_phases=projection_jitter->Phases();input.frame.jitter_sequence=projection_jitter->JitterSequence();
     // Unknown geometry explicitly has zero confidence. No camera-static motion
     // is manufactured for it; temporal history is rejected at those pixels.
     input.frame.proofs=On12Graphics::Temporal::AllProofs;input.frame.enabled=true;input.frame.camera_cut=!consecutive;
