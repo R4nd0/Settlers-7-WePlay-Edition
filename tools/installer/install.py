@@ -32,7 +32,7 @@ LINUX_NEO6_ADAPTER_SHA256 = 'b82a02c149fd3cff6dd3a28d106b168ea6d000f70c98ac85a76
 EXPECTED_ARCHIVE = '766ae21ef06709309a68fb5bb792b0fd56373c668f02140122eef181917b0b94'
 GRAPHICS_TOOLS = tuple(('installer/' + name, name) for name in
     ('graphics_profile.py', 'graphics_choice.py', 'native_graphics_settings.py',
-     'native_graphics_runtime.py', 'native_graphics_loader.py', 'gold_graphics.py', 'Choose-Graphics.ps1', 'update_join_menu.py')) + (
+     'native_graphics_runtime.py', 'native_graphics_loader.py', 'gold_graphics.py', 'on12_pipeline.py', 'Choose-Graphics.ps1', 'update_join_menu.py')) + (
     ('lan/bba.py', 'bba.py'), ('lan/prepare.py', 'prepare.py'))
 DISPLAY_TOOLS = tuple(('installer/' + name, name) for name in ('display_settings.py', 'window_mode.py'))
 DESKTOP_TOOLS = (('installer/quality_settings.py','quality_settings.py'),)
@@ -237,7 +237,7 @@ def package_manifest(root):
         raise ValueError('Unbekannte Internet-Transportversion.')
     if type(manifest.get('discord_directory',False)) is not bool:
         raise ValueError('Unbekannte Discord-Verzeichnisversion.')
-    for capability in ('update_patcher','achievement_notifications_disabled','cartographer_context','windows_helpers','multiplayer_castles','standalone_export','multiplayer_resume','game_directory','public_game_directory','neo_logistics','linux_native','midsummer_profile','platform_independent','main_package','gold_standalone','crossplay_mixed','alternate_renderers','compat_smaa_probe','native_graphics','weplay_ais'):
+    for capability in ('update_patcher','achievement_notifications_disabled','cartographer_context','windows_helpers','multiplayer_castles','standalone_export','multiplayer_resume','game_directory','public_game_directory','neo_logistics','linux_native','midsummer_profile','platform_independent','main_package','gold_standalone','crossplay_mixed','alternate_renderers','compat_smaa_probe','native_graphics','weplay_ais','on12'):
         if type(manifest.get(capability,False)) is not bool:raise ValueError('Unbekannte Paketfunktion.')
     actual = content.inventory(root, ('Payload', 'Runtime', 'Tools'))
     expected = manifest['files']
@@ -250,6 +250,13 @@ def package_manifest(root):
         native_graphics_runtime.distribution(root/'Tools/native_graphics')
         if any(('tools/material_shaders/'+name).lower() not in expected for name in NATIVE_MATERIAL_MODULES):
             raise ValueError('native_graphics_payload_invalid')
+    if manifest.get('on12',False):
+        import on12_pipeline
+        directory=root/on12_pipeline.PACKAGE_DIRECTORY
+        if not all(manifest.get(key,False) for key in ('platform_independent','desktop_launcher')):
+            raise ValueError('on12_payload_invalid')
+        # Integrity of every pinned file; qualification only gates the UI.
+        on12_pipeline.payload(None,directory=directory,qualified={on12_pipeline.digest(directory/on12_pipeline.MANIFEST)})
     if manifest.get('alternate_renderers',False):
         import graphics_profile
         if not all(manifest.get(flag,False) for flag in ('platform_independent','desktop_launcher')):

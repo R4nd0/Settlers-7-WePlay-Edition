@@ -59,6 +59,7 @@ internal sealed partial class MainForm
         root.Padding=new Padding(14,6,14,2);
         var display=GraphicsSection(root,"graphicsDisplayGroup");
         Add(display,Field("activeRenderer",renderer));
+        BuildOn12Fields(display);
         graphicsGpuField=Field("gpu",gpu);Add(display,graphicsGpuField);
         renderer.SelectedIndexChanged+=(_,_)=>{if(!loading)DisplayEnabled();};
         Bind(keepDisplay,"keepDisplay");Add(display,keepDisplay);

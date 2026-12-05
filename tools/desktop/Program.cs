@@ -263,7 +263,7 @@ internal sealed partial class MainForm : Form
         foreach (string mode in modes)
         {
             string? label=mode switch { "dxvk"=>"rendererDxvk", "async"=>"rendererAsync",
-                "gplasync"=>"rendererGplAsync", "native"=>"rendererNative", _=>null };
+                "gplasync"=>"rendererGplAsync", "native"=>"rendererNative", "on12"=>"rendererOn12", _=>null };
             if(label!=null)renderer.Items.Add(new Item(mode,Lang.T(label)));
         }
         renderer.SelectedIndex=renderer.Items.Count>0?0:-1;
@@ -607,6 +607,7 @@ internal sealed partial class MainForm : Form
         int oldInternet=internetMode.SelectedIndex;internetMode.Items.Clear();internetMode.Items.AddRange([Lang.T("internetAssisted"),Lang.T("internetDirect")]);internetMode.SelectedIndex=Math.Max(0,oldInternet);
         ApplyCrossplayLanguage();
         ApplyNativeGraphicsLanguage();
+        ApplyOn12Language();
         updateChannelChoice.Items.Clear();
         updateChannelChoice.Items.AddRange([new Item("stable",Lang.T("updateStable")),new Item("preview",Lang.T("updateDevelopment"))]);
         SelectUpdateChannel();
@@ -674,6 +675,7 @@ internal sealed partial class MainForm : Form
             ? policy.GetString()??"dxvk" : RendererMode;
         string preferredAa=AntialiasingMode;
         LoadNativeGraphics(value,replaceFields);
+        LoadOn12(value,replaceFields);
         if(replaceFields)
         {
             suspendedSmaa=false;
@@ -972,6 +974,7 @@ internal sealed partial class MainForm : Form
     {
         UpdateGraphicsPresets();
         UpdateNativeGraphics();
+        UpdateOn12();
         bool manual=!keepDisplay.Checked&&!busy;
         monitor.Enabled=manual&&monitor.Items.Count>0;
         window.Enabled=manual&&monitor.SelectedIndex>=0;
@@ -1045,7 +1048,7 @@ internal sealed partial class MainForm : Form
             detail_level=detailLevel.Value,link_shadow_range=linkShadowRange.Checked,
             detailed_shadows=detailedShadows.Checked,extended_shadow_range=extendedShadowRange.Checked,midsummer_tone=midsummerTone.Checked,
             enhanced_aa=AntialiasingMode=="smaa",contact_shadows=contactShadows.Checked,ultra_shadows=ultraShadows.Checked,maximum_fx=maximumFx.Checked,
-            native_graphics=NativeGraphicsValues()},quality,
+            native_graphics=NativeGraphicsValues(),on12=On12Values()},quality,
             player_name=snapshot.GetProperty("player_name").GetString()};
     }
     private static string ValidName(string name)
@@ -1787,6 +1790,7 @@ internal sealed partial class MainForm : Form
                 finally{form.testUiBackend=null;}
                 using var setupImage=new Bitmap(form.Width,form.Height);form.DrawToBitmap(setupImage,new Rectangle(0,0,form.Width,form.Height));setupImage.Save(Path.Combine(folder,language+"-setup.png"));
                 form.TestNativeGraphicsUi(folder,language);
+                form.TestOn12Ui(folder,language);
                 form.DiscardGraphicsDraft();form.Close();
                 TestPrimaryActionScaling(json.RootElement,folder,language);
             }

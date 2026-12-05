@@ -241,12 +241,29 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
     if before_spawn is not None:
         before_spawn()
     import isolated_process
-    scope=restore_renderer=None
+    scope=restore_renderer=on12_session=None
     try:
         if lan is not None:
             import network_peer_policy
             scope=network_peer_policy.Session(root,lan)
-        if renderer is not None:
+        if renderer is not None and renderer[0]=='on12':
+            # On12 (experimental): the launcher already ran the compatibility
+            # probe and prepared the session (docs/ON12-PRODUCT-INTEGRATION.md).
+            import on12_pipeline
+            on12_session=renderer[1]
+            if type(on12_session) is not on12_pipeline.Session or on12_session.executable!=content.plain(executable):
+                raise ValueError('renderer_payload_invalid')
+            if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
+                    GOLD,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+                raise ValueError('update_required')
+            on12_session.prepare()
+            on12_pipeline.apply_renderer(root,executable,on12_session.files)
+            def restore_renderer():
+                try:on12_session.close()
+                finally:on12_pipeline.recover_renderer(root,executable,on12_session.files)
+            environment={key: setting for key, setting in environment.items() if not key.upper().startswith('DXVK_')}
+            on_initialized=on12_session.chain(on_initialized)
+        elif renderer is not None:
             import graphics_profile as graphics
             mode,package=renderer
             if mode not in (*graphics.ASYNC_RENDERERS,'native'):
@@ -291,6 +308,9 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             game=isolated_process.launch(executable,adapter,**start)
         game.network_policy=scope
         game.restore_renderer=restore_renderer
+        if on12_session is not None:
+            game.on12=on12_session
+            on12_session.start(game)
         return game
     except BaseException as primary:
         try:

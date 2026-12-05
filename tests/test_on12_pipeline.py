@@ -1,0 +1,139 @@
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY / 'tools/installer'))
+sys.path.insert(0, str(REPOSITORY))
+import on12_pipeline as on12
+
+
+class PacketTests(unittest.TestCase):
+    """The product packets must equal the lab chain's packets byte for byte."""
+
+    def setUp(self):
+        work = REPOSITORY / 'work'
+        work.mkdir(exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=work)
+        self.addCleanup(self.temp.cleanup)
+        self.case = Path(self.temp.name)
+
+    def test_host_configuration_matches_lab(self):
+        from tools.graphics_lab import on12_spatial
+        report = self.case / 'on12-spatial-live.private.json'
+        for render, output in (((1280, 720), (1920, 1080)), ((1920, 1080), (1920, 1080)), ((1280, 720), (2560, 1440))):
+            if output[0] > render[0] * 2:
+                continue
+            self.assertEqual(on12.host_configuration(report, render, output),
+                             on12_spatial.configuration(report, render_size=render, output_size=output, scene_only=True))
+
+    def test_water_configuration_matches_lab(self):
+        from tools.graphics_lab import water_on12_probe
+        report = self.case / 'water-probe.private.json'
+        self.assertEqual(on12.water_configuration(report), water_on12_probe.configuration(report, once=True))
+
+    def test_connection_command_matches_lab(self):
+        from tools.graphics_lab import on12_reconstruction
+        import os
+        source = dict(pid=4242, creation=123456789, parent=os.getpid())
+        peer = dict(pid=4343, creation=123456999, parent=os.getpid())
+        nonce = '0123456789abcdef0123456789abcdef'
+        expected = on12_reconstruction.configuration(source, peer, (0x104, 0x108), nonce, (1280, 720), (1920, 1080),
+                                                     encoding=3, units_to_meters=.01, mode='fsr41', sequence=7,
+                                                     device_generation=3)
+        self.assertEqual(on12.connection_command(source, peer, (0x104, 0x108), nonce, (1280, 720), (1920, 1080), 7, 3),
+                         expected)
+
+    def test_scene_and_settings_commands(self):
+        self.assertEqual(on12.value_command(1, on12.CAMERA_MODE), struct.pack('<4I', 16, 1, 1, 2519))
+        self.assertEqual(on12.value_command(1, on12.GRADED | 64 | (128 << 8)), struct.pack('<4I', 16, 1, 1, 0x80008040))
+        # s7_play frame_generation(): <9I 36,4,sequence,mode,hudless,pacing,debug,queue,swap_latency
+        self.assertEqual(on12.frame_generation_command(1, 'auto'), struct.pack('<9I', 36, 4, 1, 2, 1, 1, 0, 2, 1))
+        motion, roles = 'aa' * 32, 'bb' * 32
+        self.assertEqual(on12.scene_command(1, motion, roles),
+                         struct.pack('<4I32s32s2I', 88, 5, 1, 0, bytes.fromhex(motion), bytes.fromhex(roles), 7, 0))
+
+    def test_render_sizes(self):
+        self.assertEqual(on12.render_size((1920, 1080), 'quality'), (1280, 720))
+        self.assertEqual(on12.render_size((1920, 1080), 'performance'), (960, 540))
+        self.assertEqual(on12.render_size((1920, 1080), 'native'), (1920, 1080))
+        self.assertEqual(on12.render_size((2560, 1440), 'quality'), (1696, 954))
+        self.assertEqual(on12.render_size((3840, 2160), 'performance'), (1920, 1080))
+        self.assertEqual(on12.render_size((1366, 768), 'native'), (1366, 768))
+        with self.assertRaises(ValueError):
+            on12.render_size((800, 600), 'performance')
+
+    def test_release_dxwrapper_configuration(self):
+        ini = on12.dxwrapper_ini().decode('ascii')
+        self.assertIn('D3d9on12=1', ini)
+        self.assertIn('DisableLogging=1', ini)
+        self.assertIn('LimitPerFrameFPS=0', ini)
+        self.assertNotIn('S7_LAB', ini)
+
+    def test_settings(self):
+        self.assertEqual(on12.validate_settings(None), on12.SETTINGS)
+        with self.assertRaises(ValueError):
+            on12.validate_settings({'frame_generation': 'always', 'upscale': 'quality'})
+
+
+class PayloadTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.directory = self.root / on12.DIRECTORY
+        self.directory.mkdir(parents=True)
+        files = {}
+        for name in (*on12.BINARIES, *on12.LICENSES):
+            path = self.directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(('authored fixture ' + name).encode())
+            files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        files[on12.STUB], files[on12.WRAPPER] = on12.STUB_SHA256, on12.WRAPPER_SHA256
+        self.files = files
+
+    def write_manifest(self):
+        raw = json.dumps(dict(format=on12.FORMAT, files=self.files)).encode()
+        (self.directory / on12.MANIFEST).write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    def test_unqualified_manifest_exposes_nothing(self):
+        self.write_manifest()
+        self.assertEqual(on12.available(self.root), (False, 'on12_unavailable'))
+
+    def test_changed_file_is_refused(self):
+        # The fixture stub cannot match the real dxwrapper pin, so the file check refuses it.
+        pin = self.write_manifest()
+        with self.assertRaises(ValueError):
+            on12.payload(self.root, qualified={pin})
+
+    def test_manifest_without_licenses_is_refused(self):
+        for name in on12.LICENSES:
+            del self.files[name]
+        pin = self.write_manifest()
+        with self.assertRaisesRegex(ValueError, 'on12_payload_invalid'):
+            on12.payload(self.root, qualified={pin})
+
+
+class RendererTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.bin = self.root / 'Base/Bin'
+        self.bin.mkdir(parents=True)
+        self.executable = self.bin / 'Settlers7R.exe'
+        self.executable.write_bytes(b'fixture')
+
+    def test_refuses_unknown_d3d9(self):
+        (self.bin / 'd3d9.dll').write_bytes(b'not dxvk')
+        with self.assertRaisesRegex(ValueError, 'renderer_payload_invalid'):
+            on12.apply_renderer(self.root, self.executable, {})
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -114,3 +114,43 @@ shaders: all identical. The DLL is only used there as a local test reference.
 - P5.3: compatibility probe `native/on12_compat_probe.cpp`
   (`on12_compat_probe_build.ps1`, which also runs the checksum fixture).
 - P5.4: scene inputs compared across editions and flavours (see above).
+- Release worker without NVIDIA NGX/DLSS: `native/on12_dlss_unavailable.cpp`,
+  `native/on12_product_worker_build.ps1` (checks the AMD Authenticode
+  signatures; no NGX symbol or DLSS file in the output).
+- Launcher module `tools/installer/on12_pipeline.py` (payload pins, probe,
+  scene inputs, renderer staging and recovery, startup attach, observer
+  thread, worker start/reconnect, cleanup), `on12_generate.py` (generator entry
+  run with the bundled Python), `on12_package.py` (payload assembly). Its
+  packets are byte-identical to the lab chain's (`tests/test_on12_pipeline.py`).
+- Start path: `platform_standalone.launch(renderer=('on12', session))`.
+  Backend: renderer policy `on12` listed only with a qualified package payload;
+  every start runs the probe and falls back to DXVK with the warning
+  `on12_fallback`. Saving On12 sets high shader quality, turns the game's AA
+  off and requires an explicit display size.
+- Launcher UI: renderer "On12 (experimental)", frame generation Off/On/Auto,
+  FSR Native/Quality (1.5x)/Performance (2x); self-test `TestOn12Ui`.
+- Package: `build_package.py --on12-payload`, `Payload/On12`, `package.json`
+  flag `on12`; the installer checks every pinned payload file.
+
+### Game results (lab PC, 2026-12-05)
+
+| Run | Parts | Result |
+|---|---|---|
+| Probe, product runtime, no `dxbcSigner.dll` | probe exe | device, converted shaders, readback, present: ok in 0.5 s |
+| Probe, lab runtime, no signer | probe exe | `0xC06D007E` (delay-load) – Windows 26300 passes no signing callback |
+| Payload end to end | `on12_pipeline.payload/compatibility/scene_inputs` | ok; generator with the bundled Python 3.14 in 12.9 s, cached afterwards |
+| In-game, Ubisoft History lab copy, slot 68, FG on, FSR quality | product runtime, edition-agnostic host and water DLL, release worker | `reconstruction_ready`, FG active (FSR 4.0.2, hybrid pacing), 890 of 920 presents via the worker, exit 0, profiles and binaries unchanged |
+
+The in-game run used builds made in the main checkout (the runtime hash
+depends on the build path; the host pins the exact runtime). Release pins must
+come from one release build of runtime, host, water DLL and worker.
+
+### Open
+
+- Product-path starts (`platform_standalone` with `renderer=('on12', …)`) on
+  Gold, Ubisoft History and Steam History: the WePlay copies on this PC no
+  longer have their Windows network filter installed; installing it needs the
+  owner's UAC confirmation.
+- Clean install from a release package with a qualified payload pin
+  (`on12_pipeline.QUALIFIED_PAYLOADS`), and the three-edition network game
+  (T5 rules, UAC for the temporary firewall rules).

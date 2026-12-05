@@ -66,7 +66,7 @@ class Session:
         if self.prepared or self.directory.exists(): raise ValueError('Use a fresh SDK helper directory.')
         from .load_hook import file_lease
         worker.verify_build(self.build); self.directory.mkdir()
-        for name in (worker.program('worker'), *worker.RUNTIME):
+        for name in (worker.program('worker'), *worker.runtime(self.manifest)):
             shutil.copyfile(self.build / name, self.directory / name); self.pins[name] = self.manifest['files'][name]
             self.leases.enter_context(file_lease(self.directory / name))
             if digest(self.directory / name) != self.pins[name]: raise RuntimeError('SDK helper changed while staging.')

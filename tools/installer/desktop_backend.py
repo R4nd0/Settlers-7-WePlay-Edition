@@ -174,7 +174,7 @@ class Desktop:
     def validate_installation(self,value):
         if not isinstance(value,dict):raise ValueError('installation_invalid')
         if (set(value)!={'format','source','container','current','previous','package_id','renderer_policy'}
-                or value['format'] not in (FORMAT,INSTALL_FORMAT) or value['renderer_policy'] not in ('auto',*graphics.RENDERERS)
+                or value['format'] not in (FORMAT,INSTALL_FORMAT) or value['renderer_policy'] not in ('auto',*graphics.RENDERERS,'on12')
                 or not isinstance(value['source'],str) or not isinstance(value['previous'],list)
                 or len(value['previous'])>16 or not isinstance(value['package_id'],str)):
             raise ValueError('installation_invalid')
@@ -362,7 +362,10 @@ class Desktop:
 
     def supported_renderers(self):
         metadata=install.package_metadata(self.package)
-        return graphics.RENDERERS if metadata.get('alternate_renderers') is True else ('dxvk',)
+        renderers=graphics.RENDERERS if metadata.get('alternate_renderers') is True else ('dxvk',)
+        import on12_pipeline
+        # On12 (experimental) appears only with a qualified payload in this package.
+        return (*renderers,'on12') if on12_pipeline.package_available(self.package) else renderers
 
     def network_setup_preferred(self, root=None):
         try:
@@ -403,7 +406,32 @@ class Desktop:
 
     def launch_renderer(self):
         policy=self.installed()['renderer_policy']
+        if policy=='on12':return self.on12_renderer()
         return (policy,self.package) if policy!='dxvk' else None
+
+    def on12_renderer(self):
+        """A prepared On12 session, or None: the game then starts with DXVK.
+
+        Every start runs the compatibility probe against this PC's Windows
+        d3d9.dll and checks the scene inputs derived from this copy's own
+        Gfx.bba (docs/ON12-PRODUCT-INTEGRATION.md). The saved selection stays."""
+        import on12_pipeline,platform_standalone
+        root=self.game()
+        try:
+            files=on12_pipeline.payload(None,directory=Path(self.package)/on12_pipeline.PACKAGE_DIRECTORY)
+            probe=on12_pipeline.compatibility(files)
+            if not probe['ok']:raise ValueError('on12_incompatible_'+probe['stage'])
+            selected=choice._load_choice(root)
+            saved=quality.load(root)
+            if saved['ShaderQuality']!=2:raise ValueError('on12_high_quality_required')
+            if selected.get('display') is None:raise ValueError('on12_display_required')
+            size=display.validate(selected['display'])
+            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable)
+            _,executable,_=platform_standalone.load(root)
+            return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene))
+        except (OSError,ValueError,RuntimeError,KeyError,subprocess.TimeoutExpired) as error:
+            self.emit('warning',code='on12_fallback',reason=str(error)[:96])
+            return None
 
     def recover_launch_renderer(self, root=None):
         if root is None:
@@ -911,6 +939,11 @@ class Desktop:
         if not smaa_supported and selected.get('enhanced_aa',False):
             selected['enhanced_aa']=False
         quality_value=quality.without_game_aa(quality_value,selected.get('enhanced_aa',False))
+        if policy=='on12':
+            # The On12 scene inputs exist for high shader quality; FSR replaces the game's AA.
+            if selected.get('display') is None:raise ValueError('on12_display_required')
+            quality_value={**quality_value,'ShaderQuality':2,'Antialiasing':0}
+            selected['enhanced_aa']=False
         if gold:
             import gold_graphics
             gold_graphics.validate(root,selected)

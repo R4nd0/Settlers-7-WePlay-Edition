@@ -71,7 +71,7 @@ def validate_choice(value):
     if (not isinstance(value, dict) or not {'format', 'choice'} <= set(value)
             or not set(value) <= {'format', 'choice', 'simple_menu', 'display', 'anisotropic_filtering',
                                   'extended_detail', 'detail_level', 'link_shadow_range', 'detailed_shadows', 'extended_shadow_range', 'midsummer_tone',
-                                  'enhanced_aa', 'contact_shadows', 'ultra_shadows', 'maximum_fx', 'native_graphics'}
+                                  'enhanced_aa', 'contact_shadows', 'ultra_shadows', 'maximum_fx', 'native_graphics', 'on12'}
             or value['format'] != FORMAT):
         raise ValueError('Die gespeicherte Grafikauswahl hat ein unbekanntes Format.')
     if 'simple_menu' in value and type(value['simple_menu']) is not bool:
@@ -101,6 +101,10 @@ def validate_choice(value):
     if 'native_graphics' in value:
         import native_graphics_settings
         result['native_graphics'] = native_graphics_settings.validate(value['native_graphics'])
+    if 'on12' in value:
+        # Frame generation and FSR preset of the On12 (experimental) pipeline.
+        import on12_pipeline
+        result['on12'] = on12_pipeline.validate_settings(value['on12'])
     return result
 
 
