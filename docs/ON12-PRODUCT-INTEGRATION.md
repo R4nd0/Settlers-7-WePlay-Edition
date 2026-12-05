@@ -369,11 +369,13 @@ The temporary network rules were removed afterwards (`failures 0, active 0`).
 
 Test-driver fixes in the local acceptance copy (not product changes): retry
 clicks dropped during menu transitions (Continue, Create session, START until
-`root-committed`), a 15 s pause before the AI slot (Gold-host finding above),
-open the game menu through the book icon (Escape in a world only closes a
-selection), German labels and AI names with a first-entry fallback, tolerate
-the transient non-1024x768 client while a game starts, installed-copy save
-folder, action log and pre-click screenshots (`ON12_UI_LOG`).
+`root-committed`), `ON12_LOBBY_SETTLE=15` (15 s pause before the AI slot,
+Gold-host finding above), `ON12_WORLD_PATIENCE=600` (longer turn timeout),
+open the game menu with a click on the book icon at client (15,15) (HUD widget
+`custom265`; Escape in a world only closes a selection), German labels and AI
+names with a first-list-entry fallback, tolerate the transient non-1024x768
+client while a game starts, installed-copy save folder, action log and
+pre-click screenshots (`ON12_UI_LOG`).
 
 Remaining observations, not blocking the acceptance:
 
@@ -381,9 +383,16 @@ Remaining observations, not blocking the acceptance:
   5 frames/s (focused host ~45/s), with frame generation on or off and the GPU
   3D engine at ~20 %; in menus and with a single client the cap of 60 holds,
   focused or not. Not yet compared with DXVK (needs PresentMon).
-- Gold occasionally left a room early during the On12 start (once: 1 present,
-  exit 0 after 5 s; once: dropped connection while still running); not
-  reproduced in five runs without the test driver.
+- Gold self-exit at the On12 start (final-02: 1 present, reconstruction never
+  ready, exit 0 after 5.3 s, no input from the driver); rare, not reproduced
+  in the observation runs without the test driver.
+- Gold guest dropped its room connection once (final-05, Ubisoft-host phase,
+  `eof` true, 3 s after the profile screen) while its process kept running.
+- Maximizing the Gold window (double click on its title bar) turns frame
+  generation off; Gold keeps running.
+- The Gold test copy's `Profiles.xml` now also holds the profiles
+  `WePlayGoldLocal` and `Idle1` from standalone diagnostic starts; left as is
+  (a player who starts Gold alone first has the same state).
 
 ### Not yet proven (risks)
 
@@ -395,8 +404,10 @@ Remaining observations, not blocking the acceptance:
 
 ### Open
 
-- Unfocused On12 guests at ~5 frames/s in a three-client game: compare with
-  DXVK (PresentMon) before deciding whether it is On12 or the game's own
-  inactive-window pacing in multiplayer.
-- Gold leaving a room early during the On12 start (rare, cause unknown).
+- Unfocused On12 guests at ~5 frames/s in a three-client game (suspected:
+  the game's own inactive-window pacing in multiplayer): compare with DXVK
+  (PresentMon) before deciding.
+- Gold leaving a room early (self-exit at the On12 start, or a dropped room
+  connection); rare, cause unknown.
+- Frame generation turns off after the window is maximized.
 - The lab Lua bridge does not tick in the product Gold copy (test tooling).
