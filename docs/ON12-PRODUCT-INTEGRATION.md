@@ -318,6 +318,34 @@ GPU/CPU time. Change: the On12 `dxwrapper.ini` now caps at 60 game frames/s
 like DXVK (vsync emulation stays off; frame generation unaffected, 0 timeouts).
 The scripted three-edition acceptance without focus help must confirm it.
 
+Rebuilt test package (`fff6eb4`, Setup `a779404f…`, clean install
+`check_package` 0): three-client room, Steam host, no input, 90 s: all three
+clients at a steady 60 presents/s, focused or not, frame generation active;
+the same with DXVK. Gold stayed in the room in all observation runs.
+
+### Test driver: Lua bridge instead of OCR (findings, 2026-12-05)
+
+The lab Lua bridge (`tools/graphics_lab/s7_lua_bridge.py`,
+`WePlayLuaBridgeLab.dll`) injects into the launcher-installed test copies
+(executable pins match `EDITIONS`):
+
+- Ubisoft and Steam History: runs (about 60 ticks/s). Host steps verified on
+  Steam: "Create session" is the action widget with text " Create session"
+  (`button39`); the map list is native, so the map is chosen through Lua
+  (`mapBrowser.selectedId = 4`,
+  `mapBrowser.filename = mapBrowser.maps[4].fileName`; Monhaim Valley is
+  entry 4) and confirmed with the "OK" widget (`button75`), which opens the
+  lobby on Monhaim; the slot-4 "Against computer" widget is the one with the
+  largest y from `UI.WidgetGetAbsolutePosition` and opens the AI dialog.
+  Open: the AI dialog's drop-down, entries and OK carry no Lua text; Ready,
+  START, save with name and load.
+- Gold: the bridge reports "installed" but counts 0 ticks in the crossplay
+  room (on On12 and on DXVK, before and after the profile screen). It ticks
+  only on an empty-queue `PeekMessageW` from `0x40D412`/`0x40D442`
+  (`native/lua_bridge_lab.cpp:185`), which the product Gold copy does not
+  reach there. Gold needs a runtime look at its main loop before the bridge
+  can drive it.
+
 ### Not yet proven (risks)
 
 1. The scripted save/reload acceptance with On12 for all three host roles
