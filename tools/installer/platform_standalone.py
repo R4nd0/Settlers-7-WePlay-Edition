@@ -216,6 +216,9 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
            crossplay=None,crossplay_catalog=None,before_spawn=None,renderer=None):
     root = content.plain(root)
     value, executable, adapter = load(root)
+    import on12_pipeline
+    # Leftover of an interrupted On12 start: restore DXVK before any renderer choice.
+    on12_pipeline.recover_renderer(root,executable)
     environment = launch_environment(value, executable, os.environ if environment is None else environment,graphics_options=graphics_options)
     if crossplay is not None:
         import crossplay_session

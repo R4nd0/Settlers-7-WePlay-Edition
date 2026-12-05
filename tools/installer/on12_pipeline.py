@@ -342,10 +342,16 @@ def apply_renderer(root, executable, files):
 
 
 def recover_renderer(root, executable, files=None):
+    """Undo an On12 start that did not finish its own cleanup (launcher crash).
+
+    Every launch path calls this first; it only acts on an existing journal and
+    never while any game is running."""
     root, executable = plain(root), plain(executable)
     journal = root / JOURNAL
     if not journal.exists():
         return
+    import graphics_profile
+    graphics_profile.ensure_closed()
     bin_directory = executable.parent
     backup = root / CACHE / 'dxvk-d3d9.dll'
     if not backup.is_file() or digest(backup) != DXVK_SHA256:
@@ -361,6 +367,7 @@ def recover_renderer(root, executable, files=None):
     for name in ('dxwrapper.dll', 'd3d9on12.dll', 'dxwrapper.ini'):
         (bin_directory / name).unlink(missing_ok=True)
     _atomic(bin_directory / 'd3d9.dll', backup.read_bytes())
+    shutil.rmtree(root / SESSION, ignore_errors=True)
     journal.unlink()
 
 
@@ -434,8 +441,14 @@ class Session:
                               renderer_sha256=STUB_SHA256)
 
     def on_initialized(self, owned):
-        """Owned-child startup hook: the one-shot water snapshot attaches first."""
-        self._invoke(owned, WATER, water_configuration(self.water_report), b'WePlayWaterOn12ProbeInitialize\0')
+        """Owned-child startup hook: the one-shot water snapshot attaches first.
+
+        A failure here ends this start with on12_start_failed; the launcher's
+        graphics startup guard then restores the last working settings."""
+        try:
+            self._invoke(owned, WATER, water_configuration(self.water_report), b'WePlayWaterOn12ProbeInitialize\0')
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ValueError('on12_start_failed') from error
 
     def chain(self, previous):
         """Run the launcher's own startup hook (e.g. crossplay) before On12's."""
@@ -494,9 +507,9 @@ class Session:
                             scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
                     self.armed = True
             self._reconstruction(owned, state)
-        except (OSError, RuntimeError, ValueError) as error:
+        except Exception as error:  # noqa: BLE001 - On12 features stop, the game never does
             self.failed = True
-            self.reason = str(error)[:128]
+            self.reason = (type(error).__name__ + ': ' + str(error))[:128]
 
     def _reconstruction(self, owned, state):
         generation = state.get('reconstruction_device_generation')

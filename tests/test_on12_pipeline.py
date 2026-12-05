@@ -134,6 +134,60 @@ class RendererTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'renderer_payload_invalid'):
             on12.apply_renderer(self.root, self.executable, {})
 
+    def fixture(self):
+        """Authored stand-ins for DXVK, the dxwrapper stub/DLL and the runtime."""
+        from unittest.mock import patch
+        payload = self.root / 'payload'
+        payload.mkdir()
+        raw = {'dxvk': b'fixture dxvk', on12.STUB: b'fixture stub', on12.WRAPPER: b'fixture wrapper', on12.RUNTIME: b'fixture runtime'}
+        pins = {name: hashlib.sha256(value).hexdigest() for name, value in raw.items()}
+        files = {'_pins': {}}
+        for name in (on12.STUB, on12.WRAPPER, on12.RUNTIME):
+            (payload / name).write_bytes(raw[name])
+            files[name] = payload / name
+            files['_pins'][name] = pins[name]
+        (self.bin / 'd3d9.dll').write_bytes(raw['dxvk'])
+        for name, value in (('DXVK_SHA256', pins['dxvk']), ('STUB_SHA256', pins[on12.STUB]), ('WRAPPER_SHA256', pins[on12.WRAPPER])):
+            patcher = patch.object(on12, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        import graphics_profile
+        patcher = patch.object(graphics_profile, 'ensure_closed', lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return files, raw
+
+    def test_stage_and_recover_after_interrupted_start(self):
+        files, raw = self.fixture()
+        on12.apply_renderer(self.root, self.executable, files)
+        self.assertEqual((self.bin / 'd3d9.dll').read_bytes(), raw[on12.STUB])
+        for name in ('dxwrapper.dll', 'd3d9on12.dll', 'dxwrapper.ini'):
+            self.assertTrue((self.bin / name).is_file())
+        self.assertIn(b'DisableLogging=1', (self.bin / 'dxwrapper.ini').read_bytes())
+        (self.root / on12.SESSION).mkdir(parents=True)
+        # The launcher crashed: a later start of any kind recovers without the payload.
+        on12.recover_renderer(self.root, self.executable)
+        self.assertEqual((self.bin / 'd3d9.dll').read_bytes(), raw['dxvk'])
+        self.assertEqual(sorted(p.name for p in self.bin.iterdir()), ['Settlers7R.exe', 'd3d9.dll'])
+        self.assertFalse((self.root / on12.JOURNAL).exists())
+        self.assertFalse((self.root / on12.SESSION).exists())
+        on12.recover_renderer(self.root, self.executable)  # no journal: nothing to do
+
+    def test_recovery_keeps_foreign_files(self):
+        files, raw = self.fixture()
+        on12.apply_renderer(self.root, self.executable, files)
+        (self.bin / 'dxwrapper.dll').write_bytes(b'someone else')
+        with self.assertRaisesRegex(ValueError, 'renderer_payload_invalid'):
+            on12.recover_renderer(self.root, self.executable, files)
+        self.assertEqual((self.bin / 'dxwrapper.dll').read_bytes(), b'someone else')
+
+    def test_staging_refuses_existing_wrapper(self):
+        files, raw = self.fixture()
+        (self.bin / 'dxwrapper.dll').write_bytes(b'left by another tool')
+        with self.assertRaisesRegex(ValueError, 'renderer_payload_invalid'):
+            on12.apply_renderer(self.root, self.executable, files)
+        self.assertEqual((self.bin / 'd3d9.dll').read_bytes(), raw['dxvk'])
+
 
 if __name__ == '__main__':
     unittest.main()

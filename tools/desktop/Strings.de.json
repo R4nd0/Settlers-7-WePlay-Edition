@@ -109,6 +109,7 @@
   "on12_fallback": "On12 war für diesen Start nicht verfügbar. Das Spiel startet mit DXVK; deine Auswahl bleibt gespeichert.",
   "on12_display_required": "On12 braucht eine feste Auflösung. Wähle Bildschirm und Auflösung aus.",
   "on12_high_quality_required": "On12 braucht hohe Shader-Qualität.",
+  "on12_start_failed": "On12 konnte für diesen Start nicht eingerichtet werden. WePlay stellt die letzten funktionierenden Grafikeinstellungen wieder her; du kannst DXVK wählen und erneut starten.",
   "rendererInfo": "Wähle für ältere Grafiktreiber einen der beiden DXVK-Kompatibilitätsmodi oder starte mit Windows-D3D9 ohne Vulkan. Die alternativen Modi wählen die GPU automatisch und lassen ReShade-Effekte pausieren.",
   "renderer_payload_invalid": "Die Grafikruntimes konnten nicht geprüft oder wiederhergestellt werden. Schließe das Spiel vollständig und versuche es erneut oder repariere die WePlay-Kopie.",
   "quality": "Bildqualität",

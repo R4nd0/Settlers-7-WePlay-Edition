@@ -145,6 +145,27 @@ The in-game run used builds made in the main checkout (the runtime hash
 depends on the build path; the host pins the exact runtime). Release pins must
 come from one release build of runtime, host, water DLL and worker.
 
+### Hardening
+
+- An interrupted On12 start (launcher crash) leaves a journal; every launch
+  path and the backend restore DXVK first, remove dxwrapper, D3D9On12 and the
+  session folder, and refuse to touch files with unknown hashes. Tested with
+  authored fixtures (`RendererTests`).
+- Observer failures switch off On12 features only; the game keeps running.
+- A startup attach failure ends the start with `on12_start_failed`; the
+  launcher's graphics startup guard restores the last working settings.
+
+### Not yet proven (risks)
+
+1. The launcher path (`on12_pipeline.Session`) has not run a real game yet.
+2. On12 has not run on Gold or Steam History in game (parity shown by
+   identical engine DLLs and scene inputs only).
+3. No network game with On12 yet.
+4. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
+   Windows build at start, not GPU or driver faults during play.
+5. The lab path's known crash when leaving a world (`0xC0000005`, once in the
+   30-minute soak) is not fixed.
+
 ### Open
 
 - Product-path starts (`platform_standalone` with `renderer=('on12', …)`) on

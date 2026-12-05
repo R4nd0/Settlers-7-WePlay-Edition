@@ -439,6 +439,12 @@ class Desktop:
             except ValueError as error:
                 if str(error) in ('not_installed','installation_invalid'):return
                 raise
+        import on12_pipeline
+        if graphics._plain(root/on12_pipeline.JOURNAL).exists():
+            import platform_standalone
+            with graphics.session_lock(root):
+                _,executable,_=platform_standalone.load(root)
+                on12_pipeline.recover_renderer(root,executable)
         if not graphics._plain(root/graphics.RENDERER_JOURNAL).exists():return
         import platform_standalone
         with graphics.session_lock(root):
@@ -1782,7 +1788,7 @@ def _dispatch(desktop,request):
             except (OSError,ValueError,RuntimeError) as error:
                 raise ValueError('standalone_invalid') from error
         previous=desktop.installed()
-        if previous and (desktop.game()/graphics.RENDERER_JOURNAL).exists():
+        if previous and any((desktop.game()/name).exists() for name in (graphics.RENDERER_JOURNAL,'LocalData/on12-renderer.json')):
             with desktop.lock():desktop.recover_launch_renderer()
         return desktop.snapshot()
     if action=='detect' and not data:
