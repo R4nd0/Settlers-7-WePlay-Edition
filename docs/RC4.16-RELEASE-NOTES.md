@@ -1,17 +1,29 @@
-# WePlay rc4.16 für Windows
+# WePlay rc4.16 für Windows (Stable)
 
-- Ubisoft History und Steam History: Mehrspielerpartien laufen weiter, auch wenn niemand Maus oder Tastatur bewegt. Bisher konnte eine Partie stocken, bis jemand die Maus oder die Kamera bewegte.
-- Gold, Ubisoft History und Steam History laufen ohne Fokus mit voller Bildrate weiter. Bisher fiel Siedler 7 auf etwa 5 Bilder pro Sekunde, sobald ein anderes Fenster aktiv war.
-- Wenn Crossplay mit **EasyTier-Dateien fehlen oder wurden verändert** abbricht, zeigt `S7-Diagnose.json` jetzt, ob im Ordner `Runtime\easytier` eine Datei fehlt, eine zusätzliche Datei oder ein Unterordner liegt, eine Datei verändert wurde oder nur die Groß-/Kleinschreibung eines Namens abweicht. Dateinamen landen dabei nicht in der Diagnose.
+Neue Stable-Version nach rc4.14. Sie enthält alles aus den Development-Ständen rc4.16-dev.1 bis rc4.16-dev.5.
 
-Schließe Siedler 7 vor dem Update. Aktualisiere über den Launcher oder über `Setup.exe`. Wenn der Launcher danach **Aktualisieren / reparieren** anbietet, übernimmt er deine Spielkopie samt Spielständen und Einstellungen.
+- Neue Grafik-Pipeline **On12 (experimentell)** im Launcher für Gold, Ubisoft History und Steam History: Direct3D 12 mit AMD FSR 4 und wahlweise Frame Generation (Aus / An / Auto). Standard bleibt DXVK. Der Launcher prüft vor jedem Start, ob On12 funktioniert, und fällt sonst auf DXVK zurück. Geprüft auf einer AMD Radeon RX 9070 XT; andere Grafikkarten sind ungetestet.
+- Fünf neue WePlay-KIs (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in allen drei Editionen, im Einzel- und Mehrspieler.
+- Mehrspielerpartien laufen weiter, auch wenn niemand Maus oder Tastatur bewegt.
+- Unter DXVK volle Bildrate auch ohne Fokus.
+- Der Host kann einen KI-Gegner auch nach „Bereit“ hinzufügen.
+- Schattenflackern an Felsen und Gebäuden behoben.
+- `S7-Diagnose.json` zeigt bei fehlenden oder veränderten EasyTier-Dateien, was im Ordner `Runtime\easytier` abweicht; reine Unterschiede in der Groß-/Kleinschreibung gelten nicht mehr als Veränderung.
+
+Alle Mitspieler einer gemischten Partie brauchen dieselbe Version; ältere Versionen werden im Raum abgewiesen. Schließe Siedler 7 vor dem Update. Aktualisiere über den Launcher oder über `Setup.exe`. Wenn der Launcher danach **Aktualisieren / reparieren** anbietet, übernimmt er deine Spielkopie samt Spielständen und Einstellungen.
 
 ## English
 
-- Ubisoft History and Steam History: multiplayer matches keep running when nobody moves the mouse or presses a key. Previously a match could stall until someone moved the mouse or the camera.
-- Gold, Ubisoft History and Steam History keep their full frame rate while another window has focus. Previously Settlers 7 dropped to about 5 frames per second in the background.
-- If crossplay stops with **EasyTier files are missing or changed**, `S7-Diagnose.json` now shows whether the `Runtime\easytier` folder is missing a file, holds an extra file or subfolder, has a changed file, or only differs in the letter case of a name. File names stay out of the report.
+New Stable version after rc4.14. It contains everything from the Development builds rc4.16-dev.1 to rc4.16-dev.5.
 
-Close Settlers 7 before updating. Update through the launcher or run `Setup.exe`. If prompted, choose **Update / repair** to carry over your game copy, saves and settings.
+- New graphics pipeline **On12 (experimental)** in the launcher for Gold, Ubisoft History and Steam History: Direct3D 12 with AMD FSR 4 and optional frame generation (Off / On / Auto). DXVK stays the default. The launcher checks before every start that On12 works and otherwise falls back to DXVK. Tested on an AMD Radeon RX 9070 XT; other graphics cards are untested.
+- Five new WePlay AIs (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in all three editions, single player and multiplayer.
+- Multiplayer matches keep running when nobody touches mouse or keyboard.
+- Full frame rate without focus under DXVK.
+- The host can add a computer opponent after everyone is ready.
+- Fixed flickering shadows on rocks and buildings.
+- `S7-Diagnose.json` shows what differs in `Runtime\easytier` when EasyTier files are missing or changed; differences only in letter case no longer count as a change.
 
-[Launcher-Anleitung / Launcher guide](https://github.com/R4nd0/Settlers-7-WePlay-Edition/blob/main/docs/LAUNCHER-GUIDE.md)
+Everyone in a mixed match needs the same version; older versions are refused in the room. Close Settlers 7 before updating. Update through the launcher or run `Setup.exe`. If prompted, choose **Update / repair** to carry over your game copy, saves and settings.
+
+[Launcher-Anleitung / Launcher guide](LAUNCHER-GUIDE.md)

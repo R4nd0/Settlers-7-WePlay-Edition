@@ -6,10 +6,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>S7Launcher</AssemblyName>
-    <Version>2.0.0-rc4.16-dev.5</Version>
-    <InformationalVersion>rc4.16-dev.5</InformationalVersion>
-    <AssemblyVersion>2.0.0.49</AssemblyVersion>
-    <FileVersion>2.0.0.49</FileVersion>
+    <Version>2.0.0-rc4.16</Version>
+    <InformationalVersion>rc4.16</InformationalVersion>
+    <AssemblyVersion>2.0.0.50</AssemblyVersion>
+    <FileVersion>2.0.0.50</FileVersion>
     <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
     <Product>Settlers-7-WePlay-Edition</Product>
     <Description>Settlers 7: WePlay Edition - The community fixes what Ubisoft left behind.</Description>
