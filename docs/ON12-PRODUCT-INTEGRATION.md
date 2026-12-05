@@ -278,9 +278,35 @@ from `mixed-policy.ps1`.
   Ubisoft client's OCR reads only "erstellen"/"computer"; a client reports a
   non-1024x768 client area while starting.
 
+### Open product finding: unfocused On12 client blocks the save transfer
+
+Scripted acceptance attempt 23 (2026-12-05, Steam History host, all three
+clients On12 with frame generation, network filter active):
+
+- First room passed: lobby, start, 57 contiguous common turns, 0 CRC
+  mismatches, save written.
+- Reload room (trace `mixed-room-3-1796472351657495800.private.jsonl`): the
+  host transferred the 24.25 MB save to the guests. Gold's On12 present
+  counter stopped at 8,160 from about 111 s to the end (498 s) while its
+  `fg_state` stayed 2 and it kept receiving and acknowledging packets
+  (game loop alive); Ubisoft presented ~90/s, the host Steam ~950/s.
+  Transfer to Gold ran at ~16 packets/s (5,992 of 23,683 packets, 25 %, after
+  387 s); Ubisoft had received none. At 498 s the host closed its room
+  connection itself (process kept running until the test closed it).
+- DXVK reference with the same copies and script
+  (`mixed-room-3-1796464454095120500.private.jsonl`): both guests in parallel,
+  ~86 packets/s each, 23,683 packets per guest done in ~275 s, `pass_=true`.
+- Consequence for players: a guest that is not in the foreground while the
+  host transfers a save (Alt+Tab during loading) can stall the transfer for
+  everyone until the host gives up. The test driver can rotate the focus, but a
+  run passed that way does not prove the product; the cause in the On12 path
+  (worker present, FFX swap chain, frame-latency waitable) is under
+  investigation.
+
 ### Not yet proven (risks)
 
-1. The scripted save/reload acceptance with On12 for all three host roles.
+1. The scripted save/reload acceptance with On12 for all three host roles
+   without test-driver focus help (see the open product finding above).
 2. Gold water with On12 in a world is loaded but not yet checked visually.
 3. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
    Windows build at start, not GPU or driver faults during play.
@@ -289,7 +315,7 @@ from `mixed-policy.ps1`.
 
 ### Open
 
-- Scripted On12 acceptance (save and reload, host 1/2/3) needs the temporary
+- Scripted On12 acceptance (save and reload, host 1/2/3): attempt 23 passed the first Steam-host room and stalled in the save transfer (finding above); earlier note: it needs the temporary
   network filter again; the DXVK reference run removed it as designed and the
   new UAC prompt was cancelled (2026-12-05). `mixed-policy.ps1` already
   expects the current package commit; the test copies' `Options.ini` are
