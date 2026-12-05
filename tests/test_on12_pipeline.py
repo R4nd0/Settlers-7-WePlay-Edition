@@ -99,6 +99,26 @@ class GoldScreenTests(unittest.TestCase):
             self.assertIn('ScreenWidth = 2560', options.read_text())
 
 
+class GeneratorTests(unittest.TestCase):
+    def test_generator_never_writes_bytecode_into_the_package(self):
+        # __pycache__ under Payload/On12 would break the package integrity check.
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'Base/BBA').mkdir(parents=True)
+            (root / 'Base/BBA/Gfx.bba').write_bytes(b'fixture')
+            runtime = root / 'payload' / on12.RUNTIME
+            runtime.parent.mkdir()
+            seen = []
+            def run(command, **_):
+                seen.append(command)
+                raise OSError('stop after the command')
+            with patch.object(on12.subprocess, 'run', run), self.assertRaises(OSError):
+                on12.scene_inputs(root, {on12.RUNTIME: runtime}, python='python.exe')
+            self.assertIn('-B', seen[0])
+            self.assertIn('-I', seen[0])
+
+
 class PayloadTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

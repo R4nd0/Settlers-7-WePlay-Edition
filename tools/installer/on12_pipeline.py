@@ -245,7 +245,7 @@ def scene_inputs(root, files, *, python=None, timeout=600):
     temporary = cache / ('generate-' + secrets.token_hex(4))
     temporary.mkdir()
     try:
-        command = [python or sys.executable, '-I', str(generator / 'generate.py'), str(archive), str(temporary), FLAVOR]
+        command = [python or sys.executable, '-I', '-B', str(generator / 'generate.py'), str(archive), str(temporary), FLAVOR]
         result = subprocess.run(command, capture_output=True, timeout=timeout, creationflags=0x08000000)
         if result.returncode:
             raise ValueError('on12_scene_inputs_failed')
