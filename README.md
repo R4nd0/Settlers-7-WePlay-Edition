@@ -1,8 +1,8 @@
 # Settlers 7: WePlay Edition
 
-**[Windows x64 — rc4.14 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.14/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
+**[Windows x64 — rc4.16 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.16/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
 
-[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.14) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.14/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
+[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.16) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.16/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
 
 The Windows launcher defaults to **Stable**. Switch to **Development** under **Updates → Release channel**. [Release channels and branches](docs/RELEASE-CHANNELS.md)
 
@@ -35,7 +35,9 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 - **Solo** for the campaign and skirmishes.
 - **Multiplayer** over LAN or EasyTier, with private invitations and a public lobby. **Mixed multiplayer** across Gold, Ubisoft History and Steam History is available as a preview. Use the same WePlay version on every PC.
 - **LAN discovery port on Windows.** The LAN tab lets you change the UDP discovery port or restore the default `9112`. Use the same port on every LAN PC.
+- **WePlay AIs**: five new computer opponents (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in all three editions, in single player and multiplayer.
 - **Graphics** through DXVK 3.1.1 by default, with optional ReShade effects and model detail distances up to `+400%`. Under **Graphics → Graphics pipeline**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or native Windows D3D9 without Vulkan.
+- **On12 (experimental)** runs the game through Direct3D 12 with AMD FidelityFX Super Resolution 4 and optional frame generation (**Off / On / Auto**). It needs windowed mode with a fixed size; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
 
 [LAN guide](docs/LAN-PLAYERS.md) · [Internet multiplayer](docs/RC3-INTERNET.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
 
@@ -48,13 +50,15 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 
 ## Deutsch
 
-Mit **[Setup.exe für rc4.14 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.14/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
+Mit **[Setup.exe für rc4.16 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.16/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
 
 Unter **Updates → Release-Kanal** kannst du zwischen **Stable** und **Development** wechseln.
 
 Schließe WePlay und das Spiel vor dem Update. Wähle im Installer den bisherigen WePlay-Ordner oder den vollständigen Standalone-Export. Im Launcher kannst du die vorhandene Kopie über **Aktualisieren / reparieren** übernehmen. Bei einem zu langen Zielpfad wähle über **Ändern…** einen kürzeren Ordner. **Hilfe / Diagnose** steht direkt in der Einrichtung.
 
-Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB Speicherplatz für die getrennte Kopie. Bei einer Reparatur wird vorübergehend mehr Platz benötigt. Unter **Grafik → Grafikpipeline** kannst du für ältere Vulkan-Treiber DXVK-Async oder DXVK-GPLAsync wählen. Natives D3D9 läuft ohne Vulkan.
+Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB Speicherplatz für die getrennte Kopie. Bei einer Reparatur wird vorübergehend mehr Platz benötigt. Unter **Grafik → Grafikpipeline** kannst du für ältere Vulkan-Treiber DXVK-Async oder DXVK-GPLAsync wählen. Natives D3D9 läuft ohne Vulkan. Neu ist **On12 (experimentell)**: Direct3D 12 mit AMD FidelityFX Super Resolution 4 und wahlweise Frame Generation (**Aus / An / Auto**), im Fenstermodus mit fester Größe. Der Launcher prüft vor jedem Start, ob On12 funktioniert, und startet sonst mit DXVK. Bisher nur auf einer AMD Radeon RX 9070 XT getestet.
+
+Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) stehen in allen drei Editionen im Einzel- und Mehrspieler zur Verfügung.
 
 Im **LAN-Tab** kannst du den UDP-Suchport ändern oder den Standard `9112` wiederherstellen. Alle beteiligten LAN-PCs müssen denselben Port verwenden.
 
