@@ -192,6 +192,27 @@ come from one release build of runtime, host, water DLL and worker.
 
 Payload of these runs: `c1b18356…` (runtime `82229291…`, no water observer).
 
+### Clean install from the test package (2026-12-05)
+
+- Local test package `rc4.16-on12test.1` (not published; branch
+  `claude/on12-p5-testpkg` adds only the version label and the qualified
+  payload pin), Setup `b6149403…`, package `d21c8651…`: silent install into a
+  new folder, `check_package.py` exit 0, `Payload/On12` present, the HKCU
+  uninstall entry restored afterwards.
+- The installed launcher created Gold, Ubisoft History and Steam History copies
+  from the T5 sources; all three match the package's crossplay catalog.
+  (A first build had dropped the AI pack from the Gold bundle; the local stage
+  script now keeps it when the base package already ships it.)
+- On12 start with only the installed package's code, payload and bundled
+  Python (Ubisoft History lab copy with its network filter): probe ok, FSR
+  4.1.2, frame generation 5,298 presents / 0 timeouts in 60 s, water status 15,
+  exit 0, DXVK restored.
+- The fresh copies themselves and the three-edition network game still need
+  the owner's UAC confirmation for their temporary network filter
+  (`mixed-policy.ps1`); the scripted run uses Codex's
+  `tests/crossplay_acceptance.py` (branch `codex/crossplay-acceptance`) with an
+  On12 room runner.
+
 ### Not yet proven (risks)
 
 1. No network game with On12 yet.
