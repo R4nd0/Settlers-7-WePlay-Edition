@@ -235,6 +235,37 @@ from `mixed-policy.ps1`.
 - On12-specific finding: the Gold host left the room (regular exit 0) four
   times when the AI slot was set within about a second of the guests' roster
   readback; with a 15 s pause it never did. Not seen on DXVK.
+- Gold host exit, evidence from the three room traces (attempts 6-8): each
+  time slot 1 (Gold) closed its own connection (`eof` true, 0 broker
+  rejections) 18.6-20.1 s after joining, after the same 16 room events; the
+  last new ones were the host's `config-offer` and both guests'
+  `config-readback` for a configuration with slot 4 in state 1 (Against
+  computer clicked, AI dialog open). The process then ended with exit code 0
+  and the game's regular shutdown log (memory-leak report, no error, no
+  minidump). The adapter's own termination paths (`gold_startup.cpp:67`,
+  `network_guard.cpp:851/888`, `offline_bootstrap.cpp:149`,
+  `standalone_profile.cpp:88/129`, `local_platform.cpp:47`) all use non-zero
+  codes, so the exit took the game's regular quit path. Which game code
+  triggers it is not established (needs disassembly); not reproduced with a
+  15 s pause or with manual clicks, not seen on DXVK.
+- Leftovers after all On12 runs (2026-12-05), checked in the three installed
+  copies and the installation folder:
+  - absent: `LocalData/On12Session`, `LocalData/on12-renderer.json`
+    (journal), `dxwrapper.log`/`dxwrapper.ini`/`dxwrapper.dll`/
+    `d3d9on12.dll` in any game folder, `*.dxbc` or shader dumps, lab bridge
+    files; no `S7_*`/`WEPLAY_*`/`DXVK_*` variable is inherited by a game start
+    (the launcher strips them and sets only `WEPLAY_D3D9_RENDERER=on12`, the
+    product adapter's renderer switch); the release `dxwrapper.ini` sets
+    `DisableLogging=1`.
+  - present by design: `LocalData/On12` (scene inputs generated from the
+    player's own archive, the DXVK copy kept for restoration), the DXVK state
+    cache, `mixed-history-*-server.jsonl`/`-errors.txt` (crossplay session
+    logs of `history_session.py`, written by every network game, not On12),
+    `native-status.txt`.
+  - present, not from these runs: two minidumps from 2026-11-28 in the History
+    profile folders, copied with the T5 source copies before On12 existed.
+  - naming: the installed host DLL is `Payload/On12/WePlayOn12SpatialLab.dll`;
+    it is the product host (hash-pinned), but its file name still says "Lab".
 - Test-driver issues, not product faults (local acceptance copy only):
   clicks during a menu transition are dropped (Continue, Create session,
   START: retried until the room confirms `root-committed`); the German
@@ -253,7 +284,9 @@ from `mixed-policy.ps1`.
 ### Open
 
 - Scripted On12 acceptance (save and reload, host 1/2/3) needs the temporary
-  network filter again (one UAC confirmation by the owner); the DXVK
-  reference run removed it as designed.
+  network filter again; the DXVK reference run removed it as designed and the
+  new UAC prompt was cancelled (2026-12-05). `mixed-policy.ps1` already
+  expects the current package commit; the test copies' `Options.ini` are
+  restored from their pre-On12 backups.
 - Background frame rate of unfocused On12 windows (3-6 frames/s) and the
   Gold host exit when the AI slot is set during roster sync.
