@@ -369,10 +369,24 @@ class RuntimeTests(unittest.TestCase):
                 (directory / '.hidden').unlink(); (directory / 'nested').rmdir()
                 (directory / 'wintun.dll').rename(directory / 'tmp.dll')
                 (directory / 'tmp.dll').rename(directory / 'Wintun.dll')
+                # Only the spelling differs: the pinned file, accepted.
+                self.assertEqual(runtime.verify_runtime(root), directory)
+                (directory / 'Wintun.dll').write_bytes(b'changed')
                 self.assertEqual(mismatch(), {'missing': 0, 'modified': 1, 'unexpected': 0,
                                               'areas': ['easytier_runtime', 'easytier_name_case']})
+                (directory / 'Wintun.dll').write_bytes(b'wintun.dll')
                 (directory / 'Wintun.dll').rename(directory / 'tmp.dll')
                 (directory / 'tmp.dll').rename(directory / 'wintun.dll')
+                # The reported field case: every pinned name with capitals stored in lower case.
+                for name in files:
+                    if name != name.lower():
+                        (directory / name).rename(directory / 'tmp.bin')
+                        (directory / 'tmp.bin').rename(directory / name.lower())
+                self.assertEqual(runtime.verify_runtime(root), directory)
+                for name in files:
+                    if name != name.lower():
+                        (directory / name.lower()).rename(directory / 'tmp.bin')
+                        (directory / 'tmp.bin').rename(directory / name)
                 (directory / 'GPL-3.0.txt').unlink(); (directory / 'easytier-cli.exe').write_bytes(b'changed')
                 self.assertEqual(mismatch(), {'missing': 1, 'modified': 1, 'unexpected': 0,
                                               'areas': ['easytier_runtime']})

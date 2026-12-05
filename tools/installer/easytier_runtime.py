@@ -114,9 +114,14 @@ def runtime_differences(directory, files):
         variants = [other for other in folded.get(name.casefold(), ()) if other not in files]
         if variants:
             # Windows opens the file anyway; only the stored spelling differs.
+            # A copy whose only difference is the spelling (for example an
+            # installation whose files were written in lower case) is the
+            # pinned runtime; a different content still is a modification.
             matched.update(variants)
-            modified += 1
-            areas.add('easytier_name_case')
+            path = compatibility.plain(entries[variants[0]])
+            if len(variants) != 1 or not path.is_file() or compatibility.digest(path) != digest:
+                modified += 1
+                areas.add('easytier_name_case')
         else:
             missing += 1
     for name, path in entries.items():
