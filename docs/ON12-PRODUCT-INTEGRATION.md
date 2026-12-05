@@ -45,6 +45,12 @@ WePlay follows the license and addresses the reason behind the guidance:
 - The pipeline is labelled experimental, and the release notes and launcher
   text say that it uses a WePlay build of the Microsoft D3D9On12 mapping layer.
 
+**Owner approval (2026-12-05).** The owner approved this licensing approach
+for publication: app-local patched D3D9On12 under MIT with its notice, opt-in
+On12 (experimental) only, compatibility probe with DXVK fallback before every
+start, Windows untouched, no `dxbcSigner.dll` and no DLSS. No separate legal
+review was done.
+
 **dxbcSigner.dll is replaced.** D3D9On12 must sign the DXBC shaders it
 generates: D3D12 accepts DXBC only with a valid container checksum. It uses an
 OS callback (`pfnSignDxbcCB`) when the OS `d3d9.dll` passes one, and otherwise
