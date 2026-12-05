@@ -70,7 +70,10 @@ class PacketTests(unittest.TestCase):
         ini = on12.dxwrapper_ini().decode('ascii')
         self.assertIn('D3d9on12=1', ini)
         self.assertIn('DisableLogging=1', ini)
-        self.assertIn('LimitPerFrameFPS=0', ini)
+        # Same frame cap as the DXVK pipeline; no DwmFlush vsync emulation.
+        self.assertIn('LimitPerFrameFPS=60', ini)
+        self.assertIn(b'maxFrameRate = 60', __import__('graphics_profile').CONFIG)
+        self.assertIn('ForceVsyncMode=2', ini)
         self.assertNotIn('S7_LAB', ini)
 
     def test_settings(self):

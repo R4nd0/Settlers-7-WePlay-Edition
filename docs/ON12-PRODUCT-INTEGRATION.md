@@ -299,9 +299,24 @@ clients On12 with frame generation, network filter active):
 - Consequence for players: a guest that is not in the foreground while the
   host transfers a save (Alt+Tab during loading) can stall the transfer for
   everyone until the host gives up. The test driver can rotate the focus, but a
-  run passed that way does not prove the product; the cause in the On12 path
-  (worker present, FFX swap chain, frame-latency waitable) is under
-  investigation.
+  run passed that way does not prove the product.
+
+Diagnosis (2026-12-05, Gold test copy alone, launcher path, frame generation
+on, a helper window takes the foreground after 20-50 s):
+
+| dxwrapper `LimitPerFrameFPS` | focused | unfocused |
+|---|---:|---:|
+| 0 (release so far) | ~1,250 presents/s | ~1,250 presents/s |
+| 144 | ~150/s | ~140-150/s |
+| 60 | 60/s | 60/s |
+
+Losing the focus alone does not slow an On12 client. The release On12
+configuration had no frame cap at all, while the DXVK pipeline caps the game
+at 60 (`graphics_profile.CONFIG`, `d3d9.maxFrameRate = 60`). Three uncapped
+clients on one PC (the host at ~950/s) left the background client almost no
+GPU/CPU time. Change: the On12 `dxwrapper.ini` now caps at 60 game frames/s
+like DXVK (vsync emulation stays off; frame generation unaffected, 0 timeouts).
+The scripted three-edition acceptance without focus help must confirm it.
 
 ### Not yet proven (risks)
 

@@ -180,14 +180,17 @@ def render_size(output, upscale):
 
 
 def dxwrapper_ini():
-    """Release configuration: D3D9On12 on, no log file, no frame cap, no vsync emulation.
+    """Release configuration: D3D9On12 on, no log file, 60 game frames/s, no vsync emulation.
 
     dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
-    halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md)."""
+    halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md), so it stays off.
+    The frame cap matches the DXVK pipeline (graphics_profile.CONFIG, 60): an
+    uncapped client ran at 1000+ frames/s and, with several clients on one PC,
+    starved a background client so far that a saved-game transfer stalled."""
     return ('[General]\nRealDllPath=AUTO\nWrapperMode=d3d9\nIncludeProcess=Settlers7R.exe\nDisableLogging=1\n'
             '[Plugins]\nLoadPlugins=0\n'
             '[Compatibility]\nEnableD3d9Wrapper=1\nD3d9to9Ex=0\nD3d9on12=1\n'
-            '[d3d9]\nAnisotropicFiltering=0\nAntiAliasing=0\nLimitPerFrameFPS=0\nForceVsyncMode=2\n').encode('ascii')
+            '[d3d9]\nAnisotropicFiltering=0\nAntiAliasing=0\nLimitPerFrameFPS=60\nForceVsyncMode=2\n').encode('ascii')
 
 
 # ----------------------------------------------------------- compatibility ---
