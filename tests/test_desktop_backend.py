@@ -627,6 +627,22 @@ class DesktopTests(unittest.TestCase):
                     self.assertIs(response['committed_settings']['choice']['enhanced_aa'],wanted_smaa)
                     self.assertEqual(quality.load(self.desktop.game())['Antialiasing'],int(not wanted_smaa))
 
+    def test_on12_save_commits_with_the_choice_as_written(self):
+        # On12 forces enhanced_aa off; the transaction must plan exactly the bytes
+        # save_choice writes, or every On12 save rolls back (preferences_invalid).
+        self.prepare()
+        screen=self.screens[0]
+        request=dict(renderer_policy='on12',player_name='Tester',quality=dict(quality.DEFAULTS),
+                     choice=dict(format=choice.FORMAT,choice=None,
+                                 display=dict(device=screen['device'],width=1280,height=720,mode='windowed'),
+                                 on12=dict(frame_generation='on',upscale='quality')))
+        with patch.object(self.desktop,'supported_renderers',return_value=(*graphics.RENDERERS,'on12')):
+            result=self.desktop.save_settings(request)
+        self.assertEqual(result['renderer_policy'],'on12')
+        self.assertIs(result['committed_settings']['choice']['enhanced_aa'],False)
+        self.assertFalse((self.desktop.state/'settings-transaction.json').exists())
+        self.assertEqual(quality.load(self.desktop.game())['ShaderQuality'],2)
+
     def test_setup_remembers_network_choice_after_committing_the_copy(self):
         def configure(root,gold):
             self.assertEqual(self.desktop.game(),root)

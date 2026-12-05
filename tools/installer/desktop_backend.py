@@ -950,6 +950,9 @@ class Desktop:
             if selected.get('display') is None:raise ValueError('on12_display_required')
             quality_value={**quality_value,'ShaderQuality':2,'Antialiasing':0}
             selected['enhanced_aa']=False
+        # Canonical key order, exactly as save_choice writes it: the settings
+        # transaction compares the planned bytes with the written file.
+        selected=choice.validate_choice(selected)
         if gold:
             import gold_graphics
             gold_graphics.validate(root,selected)
