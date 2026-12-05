@@ -63,8 +63,8 @@ After a camera move (400x300 region in 0.5 s windows): 0.195 % while the
 camera still visibly moves (0-0.5 s), 0.0017 % at 0.5-1 s, and 0.0000 % from
 1 s on.
 
-These are synthetic measurements. A user confirmation in the game is still
-pending.
+User check in the lab (2026-12-05): the paused view is calm, and after a
+camera move it settles right away.
 
 Trade-off: while the camera is still, units moving inside a still view get
 no new sub-pixel samples. FSR still anti-aliases them, but their edges are
