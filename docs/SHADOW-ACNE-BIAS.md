@@ -58,9 +58,10 @@ partly removed the flicker.
 ## Fix
 
 `native/visual_detail.inc` (Ubisoft/Steam History) and
-`native/gold_visual.inc` (Gold) set the constant caster bias to **two exact
-D16 steps, 2⁻¹⁵ = 3.0517578e-5**. The slope factor stays at 1.0. The value
-is an exact integer (2) in every renderer's conversion, including the
+`native/gold_visual.inc` (Gold) set the constant caster bias to **four exact
+D16 steps, 2⁻¹⁴ = 6.1035156e-5** (rc4.16 shipped two steps). The slope factor
+stays at 1.0. The value is an exact integer (4) in every renderer's
+conversion, including the
 truncation in D3D9On12. Guards:
 
 - Both readers must be the exact original instructions, with the relocated
@@ -86,6 +87,20 @@ the same bytes as the adapter patch. Images are under `work/sfl-20261203-*`
 | Native D3D9 (dxwrapper) | Static diagonal acne hatching on the tent wall. It disappears with the fix; high-frequency energy in that region drops from 19.6 to 18.2, and each repeat is identical to 0.00. PresentMon, 10 s each: original 56.7/56.4 fps, fix 57.1/56.5 fps. |
 | DXVK 3.1.1 (release renderer) | The same, weaker tent hatching (HF 19.7 → 18.3, repeat deviation 0.5). This matches DXVK keeping 0.655 steps instead of 0. |
 | Steam History, DXVK | The live write to the decoded global `1315BE0` controls the cascade shadows: an extreme value removes the tree shadows, and the original value restores them. |
+
+Bias steps under On12 with cycling FSR jitter (dev.5 renderer, paused, user
+profile copy, 2560x1440, 16 full-rate tiles of 3 s; flicker = pixels with
+reversals of at least 3 grey levels each way), 2026-12-05:
+
+| Bias | Flicker pixels | at least 1/s |
+| --- | --- | --- |
+| 2 steps (rc4.16) | 0.363 % / 0.366 % (repeat) | 0.246 % / 0.264 % |
+| 4 steps | 0.208 % | 0.131 % |
+| 4 steps, slope 2.0 | 0.213 % | 0.135 % |
+
+The remainder is jitter shimmer that the On12 jitter hold removes
+([ON12-STATIC-VIEW-STABILITY.md](ON12-STATIC-VIEW-STABILITY.md)). A slope
+factor would need new reader guards in all three images and measured no gain.
 
 Synthetic checks: 367 visual-detail, 3212 bootstrap patch, 2108 Steam
 profile and 3744 shadow filter checks; the Gold startup fixtures cover the

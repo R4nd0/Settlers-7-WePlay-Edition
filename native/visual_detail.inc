@@ -62,10 +62,11 @@ bool VisualFlag(const wchar_t* name, bool& enabled) {
 // D3DRS_DEPTHBIAS (original 1e-5, slope scale stays 1.0). That is below one
 // step of the D16 map (1/65536); D3D9On12 truncates 1e-5*65536 to integer 0
 // and the rounding of the light-space depth then flips self-shadowing on
-// rocks and buildings frame by frame (shadow acne flicker). Two exact D16
-// steps removed the measured flicker on D3D9, DXVK and On12 alike; the value
-// is an integer in every renderer's depth-bias conversion.
-const float ShadowDepthBias = 1.f / 32768.f;
+// rocks and buildings frame by frame (shadow acne flicker). Four exact D16
+// steps (2 left 0.36 % flickering pixels under On12 TAA, 4 left 0.21 %; a
+// slope factor of 2.0 added nothing); the value is an integer in every
+// renderer's depth-bias conversion.
+const float ShadowDepthBias = 1.f / 16384.f;
 const Patch ShadowBiasPatch = {0x1318b88, {0xac,0xc5,0x27,0x37}, &ShadowDepthBias, false, 4};
 const uintptr_t ShadowBiasSites[] = {0x9115c9, 0x911dcd};
 

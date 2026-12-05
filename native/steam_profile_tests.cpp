@@ -105,7 +105,7 @@ int main() {
     check(Native<unsigned char*>(0x53AC40)[0] == 0xeb && Native<unsigned char*>(0x53AC40)[1] == 0x2f);
     // Steam's decoded caster depth bias at 1315BE0: two exact D16 steps.
     check(NativeVA(0x1318b88) == image_base + 0x1315be0 - PreferredBase
-        && *reinterpret_cast<const float*>(PatchAddress(ShadowBiasPatch)) == 1.f / 32768.f);
+        && *reinterpret_cast<const float*>(PatchAddress(ShadowBiasPatch)) == 1.f / 16384.f);
 #ifdef S7_NEO_LOGISTICS
     check(neo_map_installed);
     reset(); check(Install(true) && !neo_map_installed);

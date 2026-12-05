@@ -93,8 +93,8 @@ bool GoldFilterPatch(std::vector<Patch>& patches) {
 }
 // Same cascade caster depth bias as History (see visual_detail.inc): both
 // Gold shadow-map functions load it with MOV ECX,[global] before pushing it
-// as D3DRS_DEPTHBIAS. Two exact D16 steps instead of the original 1e-5.
-const float GoldShadowDepthBias=1.f/32768.f;
+// as D3DRS_DEPTHBIAS. Four exact D16 steps instead of the original 1e-5.
+const float GoldShadowDepthBias=1.f/16384.f;
 bool GoldShadowBias(std::vector<Patch>& patches) {
     const uintptr_t global=image+0xcbf494;
     const unsigned char tail[]={0x8b,0x10,0x8b,0x92,0xe4,0,0,0,0x51,0x68,0xc3,0,0,0};

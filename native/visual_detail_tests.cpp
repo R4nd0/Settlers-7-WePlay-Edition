@@ -174,7 +174,7 @@ int main() {
         check(VirtualProtect(memory,0x1106000,PAGE_READWRITE,&previous)!=FALSE);
         check(WritePatch(ShadowBiasPatch,false));
         float value=0;memcpy(&value,PatchAddress(ShadowBiasPatch),4);
-        check(value==1.f/32768.f && value*65536.f==2.f);
+        check(value==1.f/16384.f && value*65536.f==4.f);
         MEMORY_BASIC_INFORMATION info{};
         check(VirtualQuery(PatchAddress(ShadowBiasPatch),&info,sizeof(info))==sizeof(info)&&info.Protect==PAGE_READWRITE);
         check(WritePatch(ShadowBiasPatch,true));

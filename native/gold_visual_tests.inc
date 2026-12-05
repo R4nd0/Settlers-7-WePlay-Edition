@@ -38,7 +38,7 @@ bool GoldBiasOnly(const std::vector<Patch>& patches) {
     if (patches.size()!=1 || patches[0].at!=reinterpret_cast<unsigned char*>(image+0xcbf494)
         || patches[0].after.size()!=4) return false;
     memcpy(&value,patches[0].after.data(),4);
-    return value==1.f/32768.f && patches[0].before[0]==0xac && patches[0].before[3]==0x37;
+    return value==1.f/16384.f && patches[0].before[0]==0xac && patches[0].before[3]==0x37;
 }
 bool GoldVisualGuards() {
     constexpr const wchar_t* flags[]={L"S7_EXTENDED_DETAIL",L"S7_DETAILED_SHADOWS",
