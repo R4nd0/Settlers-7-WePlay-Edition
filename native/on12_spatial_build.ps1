@@ -42,7 +42,7 @@ try {
     if($LASTEXITCODE){throw 'Motion pose fixture compile failed.'}
     & .\on12_motion_pose_fixture.exe
     if($LASTEXITCODE){throw 'Motion pose fixture failed.'}
-    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_temporal.cpp on12_projection_jitter_fixture.cpp /Fe:on12_projection_jitter_fixture.exe /link d3dcompiler.lib bcrypt.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_temporal.cpp on12_temporal_camera.cpp on12_projection_jitter_fixture.cpp /Fe:on12_projection_jitter_fixture.exe /link d3dcompiler.lib bcrypt.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Ordered projection fixture compile failed.'}
     & .\on12_projection_jitter_fixture.exe
     if($LASTEXITCODE){throw 'Ordered projection fixture failed.'}

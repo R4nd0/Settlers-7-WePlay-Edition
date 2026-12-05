@@ -1,6 +1,7 @@
 #include "on12_temporal_camera.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace On12Graphics::Temporal {
 namespace {
@@ -56,6 +57,16 @@ bool CameraMotion(const CameraParameters& p,std::uint32_t x,std::uint32_t y,floa
     const float py=(-clip[1]/clip[3]*0.5f+0.5f)*p.height-p.raster_origin_y;
     if(!std::isfinite(px)||!std::isfinite(py))return true;
     motion={px-current_x,py-current_y,clip[3],(std::min)(1.0f,confidence)};return true;
+}
+float CameraPixelMotion(const CameraMatrix& current,const CameraMatrix& previous,float depth_scale,std::uint32_t w,std::uint32_t h){
+    const float none=(std::numeric_limits<float>::infinity)();CameraParameters p;
+    if(!BuildCamera(current,previous,depth_scale,w,h,0,0,0,p))return none;
+    float largest=0;
+    for(unsigned gy=0;gy<3;++gy)for(unsigned gx=0;gx<3;++gx)for(const float depth:{0.02f,0.1f,0.3f,0.6f,0.95f}){
+        Motion m;float linear=0;const auto x=static_cast<std::uint32_t>(w*(1+3*gx)/8),y=static_cast<std::uint32_t>(h*(1+3*gy)/8);
+        if(!CameraMotion(p,x,y,depth,1,m,linear))return none;
+        if(m.confidence<=0)continue;largest=(std::max)(largest,std::sqrt(m.x*m.x+m.y*m.y));}
+    return largest;
 }
 bool JitterCamera(const CameraMatrix& input,std::uint32_t w,std::uint32_t h,float x,float y,CameraMatrix& output){
     if(!MatrixValid(input)||!Extent(w,h)||!JitterValid(x,y))return false;

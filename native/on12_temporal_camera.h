@@ -22,5 +22,9 @@ bool BuildCamera(const CameraMatrix& current,const CameraMatrix& previous,float 
 bool ValidCamera(const CameraParameters&);
 bool CameraMotion(const CameraParameters&,std::uint32_t x,std::uint32_t y,float normalized_depth,
                   float static_confidence,Motion&,float& linear_depth);
+// Largest unjittered screen displacement (render pixels) between two camera
+// matrices over a 3x3 pixel grid at several depths; +inf when not computable.
+float CameraPixelMotion(const CameraMatrix& current,const CameraMatrix& previous,float depth_scale,
+                        std::uint32_t width,std::uint32_t height);
 bool JitterCamera(const CameraMatrix&,std::uint32_t width,std::uint32_t height,float x,float y,CameraMatrix&);
 }

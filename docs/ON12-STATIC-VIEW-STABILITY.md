@@ -25,7 +25,13 @@ from the temporal reconstruction, not from the scene or frame generation.
   still camera the projection jitter repeats the same phase, so FSR receives
   identical samples and converges to a static image. As soon as the camera
   moves the phase cycles normally. The live JSON reports
-  `jitter_held_frames` and `jitter_sequence`.
+  `jitter_held_frames`, `jitter_sequence` and `camera_motion_pixels`.
+- "Still" means less than 1 render pixel of screen motion per frame
+  (`CameraPixelMotion`: 3x3 pixel grid at five depths), not bit-identical
+  matrices. After a move the game camera eases out for about 2 s in ever
+  smaller steps (lab trace: 0.46, 0.056, 0.007 ... 0.0001 px/frame). With exact
+  equality the jitter kept cycling through that tail and the view shimmered for
+  1-2 s after every move. Now the hold engages about 0.3 s after the move.
 - `on12_projection_jitter.h` and `on12_temporal.*`: `Begin` and
   `Temporal::Frame` carry the optional `jitter_sequence` (0 means the frame
   number). The history guard checks the jitter against that sequence.
@@ -52,6 +58,10 @@ frame-to-frame alternation of 0.66 to 0.81. With the hold it was 0.145. The
 
 Camera check: while still, 120 of 120 frames were held. While the camera
 moved, the phase advanced on 179 of 200 frames.
+
+After a camera move (400x300 region in 0.5 s windows): 0.195 % while the
+camera still visibly moves (0-0.5 s), 0.0017 % at 0.5-1 s, and 0.0000 % from
+1 s on.
 
 These are synthetic measurements. A user confirmation in the game is still
 pending.

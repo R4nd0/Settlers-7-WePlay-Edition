@@ -1,5 +1,7 @@
 #include "on12_projection_jitter.h"
 #include "on12_projection_binding.h"
+#include "on12_temporal_camera.h"
+#include <cmath>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <cstdio>
@@ -98,6 +100,13 @@ int main(){
     frame.jitter_phases=18;frame.jitter_sequence=7;offset=On12Graphics::Temporal::Jitter(7,18);frame.jitter_x=offset[0];frame.jitter_y=offset[1];
     for(int held=0;held<3;++held){++frame.sequence;const auto d=history.Prepare(frame,quality);REQUIRE(d.dispatch&&history.Commit(frame));
         if(held)REQUIRE(d.reuse&&d.parameters.previous_jitter_x==offset[0]);}
+    // Hold threshold input: screen motion between two cameras in render pixels.
+    On12Graphics::Temporal::CameraMatrix still{};still[0]=1;still[5]=1;still[10]=0.5f;still[11]=1;
+    auto shifted=still;shifted[12]=0.01f;  // previous clip.x += 0.01: 0.01/w NDC, w = depth*100
+    REQUIRE(On12Graphics::Temporal::CameraPixelMotion(still,still,100,1280,720)==0);
+    const float moved=On12Graphics::Temporal::CameraPixelMotion(still,shifted,100,1280,720);
+    REQUIRE(std::fabs(moved-0.01f/2*640)<0.01f);
+    REQUIRE(!std::isfinite(On12Graphics::Temporal::CameraPixelMotion(On12Graphics::Temporal::CameraMatrix{},still,100,1280,720)));
     auto unheld=frame;++unheld.sequence;unheld.jitter_sequence=0;REQUIRE(history.Prepare(unheld,quality).reset==On12Graphics::Temporal::Reset::InvalidFrame);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"gpu_device_created\":false,\"logical_projection_preserved\":true,\"repeated_draws\":1000,\"redundant_uploads\":0}\n",checks);return 0;
 }
