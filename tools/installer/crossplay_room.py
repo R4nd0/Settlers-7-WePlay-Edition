@@ -76,7 +76,7 @@ class LocalRoom:
             self.resources = resources.pop_all()
 
     def launch(self, slot, *, environment=None, arguments=(), graphics_options=None,
-               on_initialized=None, before_spawn=None):
+               on_initialized=None, before_spawn=None, renderer=None):
         with self.lock:
             if self.closed or self.runtime.closed:
                 raise ValueError('crossplay_service_closed')
@@ -93,7 +93,7 @@ class LocalRoom:
         return platform_standalone.launch(self.players[slot - 1].root, environment=environment,
             arguments=arguments, graphics_options=graphics_options, on_initialized=initialized,
             crossplay=self.bindings[slot - 1], crossplay_catalog=self.catalog,
-            before_spawn=before_spawn)
+            before_spawn=before_spawn, renderer=renderer)
 
     def launch_all(self, options):
         """Validate every copy first and return one completed launch future per seat."""

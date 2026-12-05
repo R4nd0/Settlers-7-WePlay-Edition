@@ -10,6 +10,12 @@
 
 namespace WaterOn12Identity {
 constexpr char Game[]="4ef51632a8a193050ebe8ef3f3fe38a9b240b4aa57ff62a4f381bc0f539df64f";
+// The three original editions WePlay installs (Ubisoft History, Steam History,
+// Gold). Their vbase90.dll/vision90.dll are byte-identical (Base/Vision), and the
+// hooks below only touch imports of those engine exports.
+constexpr const char* Games[]={Game,
+    "8349ae6523dfb5c54feaaa61370ec65708d2cde6d1063c1c9cfbe030b2aab410",
+    "76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab"};
 constexpr char Stub[]="b8b878e29c2931d6a8d064665c4c93edb28a0105152e7247f8f543c1603985c3";
 constexpr char Wrapper[]="23a2889e0785a02f17f1ee764254bf22b937fc5bdc6ed6374201a9f50cc7b43d";
 constexpr char Base[]="adaedb323c7e79abd758ac7237d9ed5eb6cdb43a95ef6329c4b88bbcfb2c7c0d";
@@ -65,6 +71,10 @@ inline bool Pin(const wchar_t* path,const char* expected) {
 inline bool Module(HMODULE module,const char* pin) {
     wchar_t path[512]{};const DWORD count=module?GetModuleFileNameW(module,path,512):0;
     return count&&count<512&&Pin(path,pin);
+}
+inline bool GameModule(HMODULE module) {
+    for(const auto* pin:Games)if(Module(module,pin))return true;
+    return false;
 }
 inline bool Range(const void* pointer,size_t bytes) {
     const auto start=reinterpret_cast<ULONG_PTR>(pointer);

@@ -30,7 +30,33 @@ BUILDER = ROOT / 'native/on12_reconstruction_worker_build.ps1'
 def program(role): return 'on12_reconstruction_worker.exe' if role == 'worker' else 'on12_reconstruction_client_gpu.exe'
 
 
+PRODUCT_MANIFEST = 'on12-product-worker-build.json'
+# The release worker (native/on12_product_worker_build.ps1) has no NVIDIA NGX/DLSS.
+PRODUCT_RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt',
+                   'amd_fidelityfx_framegeneration_dx12.dll')
+
+
+def runtime(manifest):
+    """Runtime files staged next to the worker for this build."""
+    return PRODUCT_RUNTIME if manifest.get('format') == 's7-on12-product-worker-build-v1' else RUNTIME
+
+
+def verify_product_build(build):
+    build = recover.lab(build); value = json.loads(recover._read(build / PRODUCT_MANIFEST, 16384)[0].decode('utf-8-sig'))
+    if (not isinstance(value, dict) or value.get('format') != 's7-on12-product-worker-build-v1' or value.get('dlss') is not False
+            or value.get('build_sha256') != digest(ROOT / 'native/on12_product_worker_build.ps1')
+            or not isinstance(value.get('files'), dict) or not {program('worker'), *PRODUCT_RUNTIME} <= set(value['files'])
+            or any('nvngx' in name.lower() for name in value['files'])):
+        raise ValueError('Unknown or stale release SDK worker.')
+    for name, pin in value['files'].items():
+        if digest(build / name) != pin:
+            raise ValueError('Release SDK worker artifact changed.')
+    return build, {**value, 'role': 'worker', 'architecture': 'x64'}
+
+
 def verify_build(build):
+    if not (recover.lab(build) / MANIFEST).exists() and (recover.lab(build) / PRODUCT_MANIFEST).exists():
+        return verify_product_build(build)
     build = recover.lab(build); value = json.loads(recover._read(build / MANIFEST, 16384)[0].decode('utf-8-sig'))
     if (not isinstance(value, dict) or set(value) != {'format', 'role', 'architecture', 'cpu_only', 'wire_bytes', 'build_sha256', 'resolve_build', 'resolve_manifest_sha256', 'fsr_build', 'fsr_manifest_sha256','dlss_build','dlss_manifest_sha256','fg_sdk','fg_manifest_sha256', 'files'}
             or value['format'] != 's7-on12-reconstruction-worker-build-v2' or value['role'] not in ('producer', 'worker')

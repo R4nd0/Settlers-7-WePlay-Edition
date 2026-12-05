@@ -221,6 +221,8 @@ bool ModernRenderer() {
     if (count_mode) {
         if (!wcscmp(mode,L"async")) expected = "6998849aaec530c2e4fdae4a7ae6416e5c1157ccb45f92a143f33443989850b8";
         else if (!wcscmp(mode,L"gplasync")) expected = "69f9138500b6d2ecaa6fa8a00fcb6fed12a84cdaf0dd4135c6e17461223db289";
+        // On12 (experimental): the pinned dxwrapper 1.9.8700.25 stub; it loads the WePlay D3D9On12 runtime.
+        else if (!wcscmp(mode,L"on12")) expected = "b8b878e29c2931d6a8d064665c4c93edb28a0105152e7247f8f543c1603985c3";
         else if (!wcscmp(mode,L"native")) {
             if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES || GetLastError() != ERROR_FILE_NOT_FOUND)
                 return false;

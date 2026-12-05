@@ -41,7 +41,7 @@ def lod_maximum(root):
     adapter=graphics._plain(adapter)
     if not adapter.is_file():return 1
     digest=content.digest(adapter)
-    full_detail=(platform_standalone.GOLD,platform_standalone.GOLD_SHADOW_BIAS,platform_standalone.GOLD_BACKGROUND_PACING,platform_standalone.GOLD_SAVED_REPLAY,platform_standalone.GOLD_LOBBY_WAIT,platform_standalone.GOLD_MIXED_START,platform_standalone.GOLD_LOD400) if gold else (
+    full_detail=(platform_standalone.GOLD,platform_standalone.GOLD_AI_READY,platform_standalone.GOLD_SHADOW_BIAS,platform_standalone.GOLD_BACKGROUND_PACING,platform_standalone.GOLD_SAVED_REPLAY,platform_standalone.GOLD_LOBBY_WAIT,platform_standalone.GOLD_MIXED_START,platform_standalone.GOLD_LOD400) if gold else (
         platform_standalone.HISTORY_ROOM_AI,platform_standalone.HISTORY_SHADOW_BIAS,platform_standalone.HISTORY_FRAME_PUMP,platform_standalone.HISTORY_SAVED_REPLAY,platform_standalone.HISTORY_LOBBY_WAIT,
         platform_standalone.HISTORY_MIXED_START,platform_standalone.HISTORY_LOD400)
     if digest in full_detail:
@@ -71,7 +71,7 @@ def validate_choice(value):
     if (not isinstance(value, dict) or not {'format', 'choice'} <= set(value)
             or not set(value) <= {'format', 'choice', 'simple_menu', 'display', 'anisotropic_filtering',
                                   'extended_detail', 'detail_level', 'link_shadow_range', 'detailed_shadows', 'extended_shadow_range', 'midsummer_tone',
-                                  'enhanced_aa', 'contact_shadows', 'ultra_shadows', 'maximum_fx', 'native_graphics'}
+                                  'enhanced_aa', 'contact_shadows', 'ultra_shadows', 'maximum_fx', 'native_graphics', 'on12'}
             or value['format'] != FORMAT):
         raise ValueError('Die gespeicherte Grafikauswahl hat ein unbekanntes Format.')
     if 'simple_menu' in value and type(value['simple_menu']) is not bool:
@@ -101,6 +101,10 @@ def validate_choice(value):
     if 'native_graphics' in value:
         import native_graphics_settings
         result['native_graphics'] = native_graphics_settings.validate(value['native_graphics'])
+    if 'on12' in value:
+        # Frame generation and FSR preset of the On12 (experimental) pipeline.
+        import on12_pipeline
+        result['on12'] = on12_pipeline.validate_settings(value['on12'])
     return result
 
 

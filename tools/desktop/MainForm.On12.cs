@@ -1,0 +1,62 @@
+using System.Text.Json;
+
+namespace S7Desktop;
+
+// On12 (experimental): D3D9On12 + FSR reconstruction + AMD frame generation.
+// The backend lists "on12" only with a qualified payload and falls back to
+// DXVK at start when the compatibility probe fails (docs/ON12-PRODUCT-INTEGRATION.md).
+internal sealed partial class MainForm
+{
+    private readonly ComboBox on12FrameGeneration=Combo();
+    private readonly ComboBox on12Upscale=Combo();
+    private Control? on12Options;
+    private static readonly string[] On12FrameGenerationModes=["off","on","auto"];
+    private static readonly string[] On12UpscaleModes=["native","quality","performance"];
+
+    private void BuildOn12Fields(TableLayoutPanel parent)
+    {
+        var options=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false};
+        options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        var fields=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2};
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        fields.Controls.Add(Field("on12FrameGeneration",on12FrameGeneration),0,0);
+        fields.Controls.Add(Field("on12Upscale",on12Upscale),1,0);
+        options.Controls.Add(fields,0,0);options.Controls.Add(Label("rendererOn12Info"),0,1);
+        Add(parent,options);on12Options=options;
+        ApplyOn12Language();
+        on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;
+    }
+
+    private void ApplyOn12Language()
+    {
+        int frameGeneration=on12FrameGeneration.SelectedIndex,upscale=on12Upscale.SelectedIndex;
+        on12FrameGeneration.Items.Clear();
+        on12FrameGeneration.Items.AddRange([Lang.T("on12FgOff"),Lang.T("on12FgOn"),Lang.T("on12FgAuto")]);
+        on12Upscale.Items.Clear();
+        on12Upscale.Items.AddRange([Lang.T("on12UpscaleNative"),Lang.T("on12UpscaleQuality"),Lang.T("on12UpscalePerformance")]);
+        on12FrameGeneration.SelectedIndex=frameGeneration>=0?frameGeneration:2;
+        on12Upscale.SelectedIndex=upscale>=0?upscale:1;
+    }
+
+    private void LoadOn12(JsonElement value,bool replaceFields)
+    {
+        if(!replaceFields||!value.GetProperty("choice").TryGetProperty("on12",out var saved)||saved.ValueKind!=JsonValueKind.Object)return;
+        if(saved.TryGetProperty("frame_generation",out var mode)&&Array.IndexOf(On12FrameGenerationModes,mode.GetString()) is int fg and >=0)
+            on12FrameGeneration.SelectedIndex=fg;
+        if(saved.TryGetProperty("upscale",out var scale)&&Array.IndexOf(On12UpscaleModes,scale.GetString()) is int up and >=0)
+            on12Upscale.SelectedIndex=up;
+    }
+
+    private Dictionary<string,object> On12Values()=>new() {
+        ["frame_generation"]=On12FrameGenerationModes[Math.Clamp(on12FrameGeneration.SelectedIndex,0,2)],
+        ["upscale"]=On12UpscaleModes[Math.Clamp(on12Upscale.SelectedIndex,0,2)]};
+
+    private void UpdateOn12()
+    {
+        bool active=RendererMode=="on12";
+        if(on12Options!=null)on12Options.Visible=active;
+        on12FrameGeneration.Enabled=on12Upscale.Enabled=active&&!busy;
+        // On12 needs an explicit output size for FSR; the backend refuses "keep display".
+        if(active&&keepDisplay.Checked&&!loading)keepDisplay.Checked=false;
+    }
+}

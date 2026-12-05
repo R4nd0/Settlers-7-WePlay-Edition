@@ -24,6 +24,22 @@ Optional graphics translations and bundled runtimes retain their own licenses
 and notices in the installer/package. DXVK is developed by
 [the DXVK contributors](https://github.com/doitsujin/dxvk).
 
+The experimental On12 pipeline ([docs/ON12-PRODUCT-INTEGRATION.md](docs/ON12-PRODUCT-INTEGRATION.md))
+ships, in `Payload/On12/Licenses`:
+
+- a WePlay build of Microsoft's [D3D9On12](https://github.com/microsoft/D3D9On12)
+  with [D3D12TranslationLayer](https://github.com/microsoft/D3D12TranslationLayer)
+  and [DirectX-Headers](https://github.com/microsoft/DirectX-Headers) (MIT,
+  © Microsoft Corporation). It is loaded only by the WePlay game copy and never
+  replaces the Windows component. It does not include `dxbcSigner.dll`.
+- [dxwrapper](https://github.com/elishacloud/dxwrapper) 1.9.8700.25 by Elisha
+  Riedlinger (zlib license and the notices in its `License.txt`).
+- The signed AMD FidelityFX loader, upscaler and frame generation DLLs from the
+  [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)
+  (AMD binary redistribution license), unmodified.
+
+No NVIDIA DLSS/NGX component is shipped.
+
 ## NEO save reader
 
 The bounded NEO checkpoint reader uses Mark Adler's upstream **puff 2.3**, from

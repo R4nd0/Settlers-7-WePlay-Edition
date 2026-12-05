@@ -35,10 +35,13 @@ public:
     enum Reason:std::uint32_t {None=0,NoWindow=1,RuntimeUnsupported=3,RuntimeKeptSwapChain=4,Fullscreen=5,NotTopLevel=6,ClearFailed=7,BindFailed=8,PresentFailed=9,Unresponsive=10};
     struct Stats {std::uint64_t presents=0,hudless_presents=0,timeouts=0,failures=0,binds=0,releases=0;HRESULT result=S_FALSE;std::uint32_t reason=None;};
     static constexpr unsigned TimeoutLimit=8;
+    // A runtime that has not created its swap chain yet (first frames after the
+    // host attached at startup) keeps nothing to release: retry a few times.
+    static constexpr unsigned RetryFrames=120,RetryLimit=4;
     // generation: 0 off, 1 on, 2 automatic; bind_flags (PresentWire::BindFlags
     // other than HudlessSlots) apply from the next binding. A new setting also
     // retries after a failure.
-    void Configure(std::uint32_t generation,bool hudless,std::uint32_t bind_flags=0){generation_=generation;hudless_=hudless;flags_=bind_flags&~1u;failed_=false;}
+    void Configure(std::uint32_t generation,bool hudless,std::uint32_t bind_flags=0){generation_=generation;hudless_=hudless;flags_=bind_flags&~1u;failed_=false;retries_=0;retry_wait_=0;}
     // Before D3D9 Present. window: the device's top-level window (null with the
     // reason when unsuitable); hudless_ready: this frame's HUD-less copy exists.
     void Frame(WorkerPresentationTarget&,HWND window,std::uint32_t window_reason,bool minimized,float frame_ms,bool hudless_ready);
@@ -49,7 +52,7 @@ public:
 private:
     void Clear(WorkerPresentationTarget&);
     void Fail(WorkerPresentationTarget& t,std::uint32_t reason,HRESULT hr){stats_.reason=reason;stats_.result=hr;++stats_.failures;failed_=true;Release(t);}
-    State state_=State::Native;HWND window_=nullptr;std::uint32_t generation_=0,active_generation_=0,releases_before_=0;bool hudless_=true,failed_=false;std::uint32_t flags_=0;unsigned timeouts_=0;
+    State state_=State::Native;HWND window_=nullptr;std::uint32_t generation_=0,active_generation_=0,releases_before_=0;bool hudless_=true,failed_=false;std::uint32_t flags_=0;unsigned timeouts_=0,retries_=0,retry_wait_=0;
     Stats stats_;std::array<char,64> provider_{};
 };
 inline void WorkerPresentation::Clear(WorkerPresentationTarget& t){
@@ -66,6 +69,7 @@ inline void WorkerPresentation::Frame(WorkerPresentationTarget& t,HWND window,st
     const bool want=generation_!=0&&t.SessionReady();
     if(state_==State::Releasing){Release(t);return;}
     if(state_==State::Native){
+        if(failed_&&stats_.reason==RuntimeKeptSwapChain&&retries_<RetryLimit&&++retry_wait_>=RetryFrames){failed_=false;retry_wait_=0;++retries_;}
         if(!want||failed_)return;
         if(!window){stats_.reason=window_reason?window_reason:NoWindow;failed_=true;return;}
         // This frame's D3D9 Present releases the runtime's own swap chain.

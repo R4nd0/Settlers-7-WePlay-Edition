@@ -68,11 +68,19 @@ def vertex(family,name,seen=()):
 
 
 def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,colour_motion=False,static_blend=False):
+    archive_path=recover.lab(archive_path);output=recover.lab(output)
+    if output.exists()or not output.parent.is_dir()or archive_path.is_relative_to(output):raise ValueError('Use a fresh separate output below work/.')
+    payload,report=build(archive_path,expected_sha256,flavor,colour_motion=colour_motion,static_blend=static_blend)
+    output.mkdir();recover._write_new(output/'reactive-sources.private.bin',payload)
+    recover._write_new(output/'result.private.json',json.dumps(report,indent=2).encode());return report
+
+
+def build(archive_path,expected_sha256,flavor='ATI_High',*,colour_motion=False,static_blend=False):
+    """Return (roles, report) without writing anything (see on12_motion_scene.build)."""
     if type(colour_motion)is not bool or type(static_blend)is not bool:raise ValueError('Colour motion and static blend require explicit booleans.')
     if not isinstance(expected_sha256,str)or re.fullmatch('[0-9a-f]{64}',expected_sha256)is None:raise ValueError('An exact archive SHA256 is required.')
     if re.fullmatch(r'(?:ATI|ATIx|NV)_(?:High|Medium|Low)',flavor)is None:raise ValueError('Unknown shader flavor.')
-    archive_path=recover.lab(archive_path);output=recover.lab(output)
-    if output.exists()or not output.parent.is_dir()or archive_path.is_relative_to(output):raise ValueError('Use a fresh separate output below work/.')
+    archive_path=Path(archive_path)
     rows=[];resources={};rejected=[]
     with archive_path.open('rb')as stream:
         before=os.fstat(stream.fileno())
@@ -102,12 +110,11 @@ def prepare(archive_path,output,expected_sha256,flavor='ATI_High',*,colour_motio
     if identity(before)!=identity(after)or identity(after)!=identity(archive_path.stat()):raise RuntimeError('Shader archive changed during preparation.')
     payload=assemble(rows);checked=inspect(payload)
     if not any(r[2]==ANCHOR for r in checked)or not any(r[2]==WATER for r in checked):raise ValueError('Both water and main-colour anchor roles are required.')
-    output.mkdir();recover._write_new(output/'reactive-sources.private.bin',payload)
     report=dict(format='s7-on12-reactive-sources-v1',archive_sha256=expected_sha256,flavor=flavor,pairs=len(checked),
         water_pairs=sum(r[2]==WATER for r in checked),anchor_pairs=sum(r[2]==ANCHOR for r in checked),
         static_blend_pairs=sum(r[2]==STATIC_BLEND for r in checked),
         asset_sha256=hashlib.sha256(payload).hexdigest(),resources=resources,rejected=rejected,cpu_only=True,reactive_qualified=False)
-    recover._write_new(output/'result.private.json',json.dumps(report,indent=2).encode());return report
+    return payload,report
 
 
 def main():

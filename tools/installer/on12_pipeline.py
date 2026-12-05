@@ -1,0 +1,626 @@
+"""On12 (experimental) graphics pipeline of the WePlay launcher.
+
+D3D9 -> D3D9On12 (WePlay build, app-local) -> FSR reconstruction -> optional
+AMD frame generation. See docs/ON12-PRODUCT-INTEGRATION.md for the license
+decision, the lab chain this replaces and the qualification state.
+
+The launcher calls, per game start:
+
+1. ``payload(root)``: the pinned files under ``Launcher/On12`` (an unknown
+   manifest exposes nothing).
+2. ``compatibility(payload)``: the x86 probe creates a D3D9On12 device with the
+   app-local runtime and the player's Windows ``d3d9.dll``. On failure the game
+   starts with DXVK.
+3. ``scene_inputs(root, payload)``: motion assets and reactive roles derived
+   from the player's own ``Gfx.bba`` (cached; nothing derived from game data is
+   shipped).
+4. ``Session``: stages the renderer next to the game, attaches the scene DLL
+   at startup, publishes the settings before the world loads, starts
+   and reconnects the x64 FSR/FG worker, and removes every file it created when
+   the game ends. It never stops the game.
+
+No lab switch, environment override or diagnostic capture is used; the only
+files written while the game runs are the host's control/state files in
+``LocalData/On12Session``, deleted at the end.
+"""
+from __future__ import annotations
+
+import ctypes as C
+from ctypes import wintypes as W
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+DIRECTORY = 'Launcher/On12'
+PACKAGE_DIRECTORY = 'Payload/On12'  # in the release package; installed to DIRECTORY
+MANIFEST = 'on12-payload.json'
+FORMAT = 's7-on12-payload-v1'
+SESSION = 'LocalData/On12Session'
+CACHE = 'LocalData/On12'
+JOURNAL = 'LocalData/on12-renderer.json'
+
+STUB = 'dxwrapper-d3d9.dll'          # deployed as d3d9.dll
+WRAPPER = 'dxwrapper.dll'
+RUNTIME = 'd3d9on12.dll'
+# The lab's water observer (WePlayWaterOn12Probe.dll) is not shipped: the water
+# fix lives in the runtime (On12WaterCompat), and the observer only verified it
+# by writing shader copies.
+HOST = 'WePlayOn12SpatialLab.dll'
+WORKER = 'on12_reconstruction_worker.exe'
+FFX = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll',
+       'amd_fidelityfx_framegeneration_dx12.dll')
+PROBE = 'on12_compat_probe.exe'
+GENERATOR = 'Generator'
+LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LICENSE.txt',
+            'Licenses/DirectX-Headers-LICENSE.txt', 'Licenses/dxwrapper-License.txt',
+            'Licenses/AMD-FidelityFX-LICENSE.txt')
+BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
+DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
+
+# Pinned dxwrapper 1.9.8700.25 release (docs/DXWRAPPER-LAB.md).
+STUB_SHA256 = 'b8b878e29c2931d6a8d064665c4c93edb28a0105152e7247f8f543c1603985c3'
+WRAPPER_SHA256 = '23a2889e0785a02f17f1ee764254bf22b937fc5bdc6ed6374201a9f50cc7b43d'
+DXVK_SHA256 = '265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa'
+ORIGINAL_EDITIONS = (
+    '4ef51632a8a193050ebe8ef3f3fe38a9b240b4aa57ff62a4f381bc0f539df64f',
+    '8349ae6523dfb5c54feaaa61370ec65708d2cde6d1063c1c9cfbe030b2aab410',
+    '76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab')
+# Manifest SHA-256 values of qualified payloads. Populated only after the
+# game and package qualification of docs/ON12-PRODUCT-INTEGRATION.md.
+QUALIFIED_PAYLOADS = set()
+# Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
+# History and Steam History, and for the ATI/ATIx/NV flavours (measured).
+SCENE_SHA256 = {'motion': '24e06c245c6bef67f1e72b2060d56bfec2ec1f062909e7dfa486f4454bb572c5',
+                'reactive': 'bae281b7abe0c4c304c40047e86e96b57125904c66b1ab761dbb7ea9d6ba189d'}
+FLAVOR = 'ATI_High'
+
+FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
+UPSCALE = {'native': (1, 1), 'quality': (2, 3), 'performance': (1, 2)}
+SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
+# Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
+GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
+CAMERA_MODE = 2519
+FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
+MODES = {'fsr41': 3}
+COMMAND = struct.Struct('<4I')
+CONNECTION = struct.Struct('<4I4Q4I8IfI')
+
+
+def plain(path):
+    value = Path(path).absolute()
+    for part in (value, *value.parents):
+        if part.is_symlink() or (hasattr(part, 'is_junction') and part.is_junction()):
+            raise ValueError('on12_path_invalid')
+    return value.resolve()
+
+
+def digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+# ----------------------------------------------------------------- payload ---
+
+def payload(root, *, qualified=None, directory=None):
+    """Return {name: Path} for an admitted payload, else raise on12_unavailable."""
+    directory = plain(Path(root) / DIRECTORY if directory is None else directory)
+    manifest = directory / MANIFEST
+    admitted = QUALIFIED_PAYLOADS if qualified is None else qualified
+    if not manifest.is_file() or digest(manifest) not in admitted:
+        raise ValueError('on12_unavailable')
+    with manifest.open('rb') as stream:
+        raw = stream.read(65537)
+    value = json.loads(raw)
+    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) != {'format', 'files'}
+            or value['format'] != FORMAT or not isinstance(value['files'], dict)
+            or set(value['files']) - set(BINARIES) - set(LICENSES) - {n for n in value['files'] if n.startswith(GENERATOR + '/')}
+            or not set(BINARIES) | set(LICENSES) <= set(value['files'])
+            or value['files'].get(STUB) != STUB_SHA256 or value['files'].get(WRAPPER) != WRAPPER_SHA256):
+        raise ValueError('on12_payload_invalid')
+    result = {}
+    for name, pin in value['files'].items():
+        path = plain(directory / name)
+        if not path.is_relative_to(directory) or not isinstance(pin, str) or len(pin) != 64 or digest(path) != pin:
+            raise ValueError('on12_payload_changed')
+        result[name] = path
+    result['_pins'] = value['files']
+    return result
+
+
+def package_available(package, *, qualified=None):
+    """True when the release package carries a qualified On12 payload."""
+    try:
+        payload(package, qualified=qualified, directory=Path(package) / PACKAGE_DIRECTORY)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def available(root, *, qualified=None):
+    """Read-only UI state: (available, reason)."""
+    try:
+        payload(root, qualified=qualified)
+        return True, None
+    except (OSError, ValueError, KeyError, TypeError):
+        return False, 'on12_unavailable'
+
+
+def validate_settings(value):
+    if value is None:
+        return dict(SETTINGS)
+    if (not isinstance(value, dict) or set(value) != set(SETTINGS)
+            or value['frame_generation'] not in FG_MODES or value['upscale'] not in UPSCALE):
+        raise ValueError('on12_settings_invalid')
+    return dict(value)
+
+
+def render_size(output, upscale):
+    """FSR render size for an output size (``native`` = FSR anti-aliasing only).
+
+    The host needs the exact output aspect ratio, so the preset scale is
+    rounded down to the next size with that ratio (2560x1440 quality: 1696x954)."""
+    width, height = output
+    numerator, denominator = UPSCALE[upscale]
+    step = math.gcd(width, height)
+    step_w, step_h = width // step, height // step
+    count = (width * numerator // denominator) // step_w
+    sw, sh = count * step_w, count * step_h
+    if (not (640 <= sw <= width <= 4096 and 360 <= sh <= height <= 4096)
+            or width > sw * 2 or height > sh * 2 or sw * height != sh * width):
+        raise ValueError('on12_resolution_unsupported')
+    return sw, sh
+
+
+def dxwrapper_ini():
+    """Release configuration: D3D9On12 on, no log file, 60 game frames/s, no vsync emulation.
+
+    dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
+    halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md), so it stays off.
+    The frame cap matches the DXVK pipeline (graphics_profile.CONFIG, 60): an
+    uncapped client ran at 1000+ frames/s and, with several clients on one PC,
+    starved a background client so far that a saved-game transfer stalled."""
+    return ('[General]\nRealDllPath=AUTO\nWrapperMode=d3d9\nIncludeProcess=Settlers7R.exe\nDisableLogging=1\n'
+            '[Plugins]\nLoadPlugins=0\n'
+            '[Compatibility]\nEnableD3d9Wrapper=1\nD3d9to9Ex=0\nD3d9on12=1\n'
+            '[d3d9]\nAnisotropicFiltering=0\nAntiAliasing=0\nLimitPerFrameFPS=60\nForceVsyncMode=2\n').encode('ascii')
+
+
+# ----------------------------------------------------------- compatibility ---
+
+def compatibility(files, *, timeout=30):
+    """Run the x86 probe; {'ok': bool, 'code': int, 'stage': str}."""
+    runtime = files[RUNTIME]
+    try:
+        result = subprocess.run([str(files[PROBE]), str(runtime.parent), files['_pins'][RUNTIME]],
+                                capture_output=True, timeout=timeout, creationflags=0x08000000)
+    except (OSError, subprocess.TimeoutExpired):
+        return dict(ok=False, code=-1, stage='probe_start')
+    code = result.returncode & 0xffffffff
+    try:
+        report = json.loads(result.stdout.decode('ascii', 'replace').strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        report = {}
+    if code == 0 and report.get('ok') is True:
+        return dict(ok=True, code=0, stage='ok')
+    stage = report.get('stage') if isinstance(report.get('stage'), str) else 'probe_crash'
+    return dict(ok=False, code=code, stage=stage[:64])
+
+
+# ------------------------------------------------------------ scene inputs ---
+
+def _archive(root):
+    for candidate in (Path(root) / 'Base/BBA/Gfx.bba', Path(root) / 'Data/Base/BBA/Gfx.bba'):
+        if candidate.is_file():
+            return plain(candidate)
+    raise ValueError('on12_game_data_missing')
+
+
+def scene_inputs(root, files, *, python=None, timeout=600):
+    """Return (motion, reactive) paths generated from this copy's own Gfx.bba.
+
+    Cached per archive identity; a cached or new result must match the measured
+    hashes, so a modified archive disables On12 instead of feeding the host
+    unknown shader pairs."""
+    root = plain(root)
+    archive = _archive(root)
+    cache = root / CACHE
+    cache.mkdir(parents=True, exist_ok=True)
+    motion, reactive = cache / 'motion-native-assets.bin', cache / 'reactive-sources.bin'
+    state = cache / 'scene-inputs.json'
+    stat = archive.stat()
+    key = dict(archive=str(archive), size=stat.st_size, mtime=stat.st_mtime_ns)
+    try:
+        known = json.loads(state.read_text(encoding='utf-8'))
+        if (known.get('key') == key and motion.is_file() and reactive.is_file()
+                and digest(motion) == SCENE_SHA256['motion'] and digest(reactive) == SCENE_SHA256['reactive']):
+            return motion, reactive
+    except (OSError, ValueError):
+        pass
+    generator = plain(files[RUNTIME].parent / GENERATOR)
+    temporary = cache / ('generate-' + secrets.token_hex(4))
+    temporary.mkdir()
+    try:
+        command = [python or sys.executable, '-I', '-B', str(generator / 'generate.py'), str(archive), str(temporary), FLAVOR]
+        result = subprocess.run(command, capture_output=True, timeout=timeout, creationflags=0x08000000)
+        if result.returncode:
+            raise ValueError('on12_scene_inputs_failed')
+        for name, target, pin in (('motion.bin', motion, SCENE_SHA256['motion']),
+                                  ('reactive.bin', reactive, SCENE_SHA256['reactive'])):
+            produced = temporary / name
+            if digest(produced) != pin:
+                raise ValueError('on12_scene_inputs_unknown')
+            os.replace(produced, target)
+        state.write_text(json.dumps(dict(key=key, motion=SCENE_SHA256['motion'],
+                                         reactive=SCENE_SHA256['reactive'])), encoding='utf-8')
+        return motion, reactive
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+
+
+# ------------------------------------------------------------- packets ---
+
+def host_configuration(report, render, output):
+    """WePlayOn12SceneInitialize v3 (scene-only reconstruction)."""
+    raw = str(report).encode('utf-16le')
+    sw, sh = render
+    ow, oh = output
+    if (Path(report).name != 'on12-spatial-live.private.json' or len(raw) > 1022
+            or not (640 <= sw <= ow <= 4096 and 360 <= sh <= oh <= 4096 and ow <= sw * 2 and oh <= sh * 2 and sw * oh == sh * ow)):
+        raise ValueError('on12_host_configuration_invalid')
+    return struct.pack('<7I', 1052, 3, 3, sw, sh, ow, oh) + raw.ljust(1024, b'\0')
+
+
+def value_command(sequence, value):
+    return struct.pack('<4I', 16, 1, sequence, value)
+
+
+def frame_generation_command(sequence, mode):
+    return struct.pack('<9I', 36, 4, sequence, FG_MODES[mode], FG_HUDLESS, FG_PACING, 0, FG_QUEUE, FG_SWAP_LATENCY)
+
+
+def scene_command(sequence, motion_sha256, roles_sha256):
+    """Continuous TAA/reconstruction inputs (on12_auto_motion v5)."""
+    return struct.pack('<4I32s32s2I', 88, 5, sequence, 0, bytes.fromhex(motion_sha256), bytes.fromhex(roles_sha256), 7, 0)
+
+
+def connection_command(source, peer, handles, nonce, render, output, sequence, generation, mode='fsr41'):
+    """on12-reconstruction command v2 (same wire format as the lab session)."""
+    sw, sh = render
+    ow, oh = output
+    packet = CONNECTION.pack(CONNECTION.size, 1, source['pid'], peer['pid'], source['creation'], peer['creation'], *handles,
+                             *(int(nonce[n:n + 8], 16) for n in range(0, 32, 8)), sw, sh, ow, oh, 0, 3, MODES[mode], 0, .01, 0)
+    return COMMAND.pack(COMMAND.size + len(packet) + 8, 2, sequence, 1) + packet + struct.pack('<Q', generation)
+
+
+def _atomic(path, data):
+    temporary = path.with_name(path.name + '.' + secrets.token_hex(4) + '.tmp')
+    temporary.write_bytes(data)
+    os.replace(temporary, path)
+
+
+def gold_screen_size(options, size):
+    """Gold reads its window size only from Options.ini ([Quality] ScreenWidth/
+    ScreenHeight) and ignores -width/-height; the scene host needs the exact size."""
+    width, height = size
+    raw = options.read_bytes().decode('utf-8', 'replace') if options.exists() else ''
+    newline = '\r\n' if '\r\n' in raw else '\n'
+    lines = raw.splitlines() or ['[Quality]']
+    if not any(line.strip().lower() == '[quality]' for line in lines):
+        lines = ['[Quality]', *lines]
+    values = {'screenwidth': f'ScreenWidth = {width}', 'screenheight': f'ScreenHeight = {height}', 'fullscreen': 'FullScreen = 0'}
+    result, section, written = [], None, set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('[') and stripped.endswith(']'):
+            if section == '[quality]':
+                result.extend(value for key, value in values.items() if key not in written)
+                written.update(values)
+            section = stripped.lower()
+            result.append(line)
+            continue
+        key = stripped.split('=', 1)[0].strip().lower()
+        if section == '[quality]' and key in values:
+            if key not in written:
+                result.append(values[key])
+                written.add(key)
+            continue
+        result.append(line)
+    if section == '[quality]':
+        result.extend(value for key, value in values.items() if key not in written)
+    data = (newline.join(result) + newline).encode('utf-8')
+    options.parent.mkdir(parents=True, exist_ok=True)
+    _atomic(options, data)
+
+
+# ------------------------------------------------------- renderer staging ---
+
+def apply_renderer(root, executable, files):
+    """Stage dxwrapper + D3D9On12 beside the game; DXVK's d3d9.dll is restored after."""
+    root, executable = plain(root), plain(executable)
+    journal = root / JOURNAL
+    if journal.exists():
+        recover_renderer(root, executable, files)
+    bin_directory = executable.parent
+    current = bin_directory / 'd3d9.dll'
+    if not current.is_file() or digest(current) != DXVK_SHA256:
+        raise ValueError('renderer_payload_invalid')
+    for name in ('dxwrapper.dll', 'd3d9on12.dll', 'dxwrapper.ini'):
+        if (bin_directory / name).exists():
+            raise ValueError('renderer_payload_invalid')
+    backup = root / CACHE / 'dxvk-d3d9.dll'
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(current, backup)
+    if digest(backup) != DXVK_SHA256:
+        raise ValueError('renderer_payload_invalid')
+    _atomic(journal, json.dumps({'renderer': 'on12'}).encode())
+    try:
+        for target, source in DEPLOYED.items():
+            raw = dxwrapper_ini() if source is None else files[source].read_bytes()
+            if source is not None and hashlib.sha256(raw).hexdigest() != files['_pins'][source]:
+                raise ValueError('on12_payload_changed')
+            _atomic(bin_directory / target, raw)
+    except BaseException:
+        recover_renderer(root, executable, files)
+        raise
+
+
+def recover_renderer(root, executable, files=None):
+    """Undo an On12 start that did not finish its own cleanup (launcher crash).
+
+    Every launch path calls this first; it only acts on an existing journal and
+    never while any game is running."""
+    root, executable = plain(root), plain(executable)
+    journal = root / JOURNAL
+    if not journal.exists():
+        return
+    import graphics_profile
+    graphics_profile.ensure_closed()
+    bin_directory = executable.parent
+    backup = root / CACHE / 'dxvk-d3d9.dll'
+    if not backup.is_file() or digest(backup) != DXVK_SHA256:
+        raise ValueError('renderer_payload_invalid')
+    allowed = {'d3d9.dll': {STUB_SHA256, DXVK_SHA256}, 'dxwrapper.dll': {WRAPPER_SHA256}, 'd3d9on12.dll': None,
+               'dxwrapper.ini': {hashlib.sha256(dxwrapper_ini()).hexdigest()}}
+    if files is not None:
+        allowed['d3d9on12.dll'] = {files['_pins'][RUNTIME]}
+    for name, pins in allowed.items():
+        path = bin_directory / name
+        if path.exists() and pins is not None and digest(path) not in pins:
+            raise ValueError('renderer_payload_invalid')
+    for name in ('dxwrapper.dll', 'd3d9on12.dll', 'dxwrapper.ini'):
+        (bin_directory / name).unlink(missing_ok=True)
+    _atomic(bin_directory / 'd3d9.dll', backup.read_bytes())
+    shutil.rmtree(root / SESSION, ignore_errors=True)
+    journal.unlink()
+
+
+# ------------------------------------------------------------------ session ---
+
+def _kernel():
+    k = C.WinDLL('kernel32', use_last_error=True)
+    for name, args, result in (
+            ('GetCurrentProcess', [], W.HANDLE), ('CloseHandle', [W.HANDLE], W.BOOL),
+            ('DuplicateHandle', [W.HANDLE, W.HANDLE, W.HANDLE, C.POINTER(W.HANDLE), W.DWORD, W.BOOL, W.DWORD], W.BOOL),
+            ('SetProcessAffinityMask', [W.HANDLE, C.c_size_t], W.BOOL),
+            ('GetProcessAffinityMask', [W.HANDLE, C.POINTER(C.c_size_t), C.POINTER(C.c_size_t)], W.BOOL),
+            ('GetPriorityClass', [W.HANDLE], W.DWORD), ('SetPriorityClass', [W.HANDLE, W.DWORD], W.BOOL),
+            ('GetProcessTimes', [W.HANDLE, C.POINTER(W.FILETIME), C.POINTER(W.FILETIME), C.POINTER(W.FILETIME),
+                                 C.POINTER(W.FILETIME)], W.BOOL)):
+        function = getattr(k, name)
+        function.argtypes, function.restype = args, result
+    return k
+
+
+def _identity(handle, pid):
+    k = _kernel()
+    created, exited, system, user = W.FILETIME(), W.FILETIME(), W.FILETIME(), W.FILETIME()
+    if not k.GetProcessTimes(int(handle), C.byref(created), C.byref(exited), C.byref(system), C.byref(user)):
+        raise C.WinError(C.get_last_error())
+    return dict(pid=pid, creation=(created.dwHighDateTime << 32) | created.dwLowDateTime)
+
+
+class Session:
+    """One On12 game start. All methods are called by the launcher thread that owns the game."""
+
+    def __init__(self, root, executable, files, settings, output_size, scene):
+        self.root, self.executable, self.files = plain(root), plain(executable), files
+        self.settings = validate_settings(settings)
+        self.output = tuple(output_size)
+        self.render = render_size(self.output, self.settings['upscale'])
+        self.scene = scene
+        self.directory = self.root / SESSION
+        self.report = self.directory / 'on12-spatial-live.private.json'
+        self.host_started = self.armed = self.failed = False
+        self.worker = self.remote = None
+        self.sequence = 0
+        self.generation = 0
+        self.attempted = set()
+        self.wanted = True
+        self.reason = None
+        self.thread = None
+        self.stopping = False
+
+    # Before the game starts: fresh control directory, settings for the host's first frame.
+    def prepare(self):
+        if self.directory.exists():
+            shutil.rmtree(self.directory)
+        self.directory.mkdir(parents=True)
+        if len(str(self.report)) < 40:
+            raise ValueError('on12_path_invalid')
+        _atomic(self.directory / 'on12-reactive-grade.private.command',
+                value_command(1, GRADED | WATER_REACTIVE | (PARTICLES << 8)))
+        _atomic(self.directory / 'on12-camera-motion.private.command', value_command(1, CAMERA_MODE))
+        if self.settings['frame_generation'] != 'off':
+            _atomic(self.directory / 'on12-frame-generation.private.command',
+                    frame_generation_command(1, self.settings['frame_generation']))
+        motion, reactive = self.scene
+        shutil.copyfile(motion, self.directory / 'on12-motion-native-assets.private.bin')
+        shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
+
+    def _invoke(self, owned, name, config, export):
+        import native_graphics_loader as loader
+        return loader._invoke(owned, self.files[name], self.files['_pins'][name], config, export,
+                              renderer_sha256=STUB_SHA256)
+
+    def on_initialized(self, owned):
+        """Owned-child startup hook: the scene host hooks the engine's device getter.
+
+        A failure here ends this start with on12_start_failed; the launcher's
+        graphics startup guard then restores the last working settings."""
+        try:
+            self._invoke(owned, HOST, host_configuration(self.report, self.render, self.output),
+                         b'WePlayOn12SceneInitialize\0')
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ValueError('on12_start_failed') from error
+        self.host_started = True
+
+    def chain(self, previous):
+        """Run the launcher's own startup hook (e.g. crossplay) before On12's."""
+        def initialized(owned):
+            if previous is not None:
+                previous(owned)
+            self.on_initialized(owned)
+        return initialized
+
+    def start(self, game):
+        """Observe the running game from a daemon thread until it exits."""
+        import threading
+
+        def run():
+            while game.poll() is None and not self.stopping:
+                self.observe(game)
+                time.sleep(0.1)
+        self.thread = threading.Thread(target=run, name='on12-session', daemon=True)
+        self.thread.start()
+
+    def _live(self, path):
+        try:
+            return json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            return None
+
+    def observe(self, owned):
+        """Poll from the launcher's wait loop. Failures stop On12 features, never the game."""
+        if self.failed:
+            return
+        try:
+            state = self._live(self.report)
+            if not state or state.get('format') != 's7-on12-spatial-live-v1':
+                return
+            if not self.armed:
+                ready = (state.get('initialized') is True and state.get('stopped') is False and state.get('scene_only') is True
+                         and state.get('failure') == 0 and state.get('scene_extent_ready') is True
+                         and type(state.get('composite_draw_calls')) is int and state['composite_draw_calls'] > 0
+                         and all(state.get(key) is True for key in ('automatic_supported', 'reactive_supported',
+                                                                     'taa_supported', 'continuous_taa_supported'))
+                         and state.get('projection_jitter_hr') == 0 and state.get('native_jitter_remaining', 0) == 0
+                         and state.get('reconstruction_ready') is True)
+                if ready:
+                    _atomic(self.directory / 'on12-auto-motion.private.command',
+                            scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
+                    self.armed = True
+            self._reconstruction(owned, state)
+        except Exception as error:  # noqa: BLE001 - On12 features stop, the game never does
+            self.failed = True
+            self.reason = (type(error).__name__ + ': ' + str(error))[:128]
+
+    def _reconstruction(self, owned, state):
+        generation = state.get('reconstruction_device_generation')
+        ready = (state.get('initialized') is True and state.get('scene_only') is True and state.get('stopped') is False
+                 and state.get('failure') == 0 and state.get('reconstruction_reconnect_supported') is True
+                 and state.get('reconstruction_device_ready') is True and type(generation) is int and generation >= 1)
+        if self.worker is None:
+            if ready:
+                self._start(owned, state)
+            return
+        observed = state.get('reconstruction_sequence')
+        if self.remote and type(observed) is int and observed >= self.sequence and state.get('reconstruction_config_complete') is True:
+            if observed != self.sequence:
+                raise RuntimeError('on12_worker_handshake')
+            if state.get('reconstruction_pipes_consumed') is False:
+                self._close_remote(owned)
+            self.remote = None
+            if state.get('reconstruction_accepted_sequence', 0) >= self.sequence:
+                self.wanted = state.get('reconstruction_desired') is True
+        if (ready and self.wanted and self.remote is None and generation > self.generation
+                and state.get('reconstruction_ready') is False and self.worker.poll() is not None):
+            self._start(owned, state)
+
+    def _start(self, owned, state):
+        import msvcrt
+        generation = state['reconstruction_device_generation']
+        if generation in self.attempted:
+            return
+        render = (state.get('scene_width'), state.get('scene_height'))
+        output = (state.get('output_width'), state.get('output_height'))
+        if render != self.render or output != self.output:
+            raise RuntimeError('on12_extent_changed')
+        self.attempted.add(generation)
+        self.sequence = max(self.sequence, state.get('reconstruction_sequence', 0)) + 1
+        self.generation = generation
+        k = _kernel()
+        game_mask, system = C.c_size_t(), C.c_size_t()
+        if not k.GetProcessAffinityMask(int(owned._handle), C.byref(game_mask), C.byref(system)) or not game_mask.value:
+            raise C.WinError(C.get_last_error())
+        priority = k.GetPriorityClass(int(owned._handle))
+        run = self.directory / f'worker-{self.sequence:04d}'
+        run.mkdir()
+        nonce = secrets.token_hex(16)
+        fds = []
+        try:
+            ar, aw = os.pipe(); fds += [ar, aw]
+            br, bw = os.pipe(); fds += [br, bw]
+            self.worker = subprocess.Popen([str(self.files[WORKER]), '--worker', nonce], cwd=run, stdin=ar, stdout=bw,
+                                           stderr=subprocess.DEVNULL, close_fds=True, creationflags=0x08000000)
+            # With frame generation the worker paces the display: keep it off the game's CPUs.
+            mask = system.value & ~game_mask.value if self.settings['frame_generation'] != 'off' else 0
+            mask = mask or game_mask.value
+            k.SetProcessAffinityMask(int(self.worker._handle), mask)
+            if priority:
+                k.SetPriorityClass(int(self.worker._handle), priority)
+            remote = []
+            for fd in (br, aw):
+                handle = W.HANDLE()
+                if not k.DuplicateHandle(k.GetCurrentProcess(), msvcrt.get_osfhandle(fd), int(owned._handle),
+                                         C.byref(handle), 0, False, 2):
+                    raise C.WinError(C.get_last_error())
+                remote.append(int(handle.value))
+            self.remote = remote
+            source = _identity(owned._handle, owned.pid)
+            peer = _identity(self.worker._handle, self.worker.pid)
+            _atomic(self.directory / 'on12-reconstruction.private.command',
+                    connection_command(source, peer, tuple(remote), nonce, self.render, self.output, self.sequence, generation))
+        finally:
+            for fd in fds:
+                os.close(fd)
+
+    def _close_remote(self, owned):
+        k = _kernel()
+        for raw in self.remote or ():
+            local = W.HANDLE()
+            if k.DuplicateHandle(int(owned._handle), raw, k.GetCurrentProcess(), C.byref(local), 0, False, 3):
+                k.CloseHandle(local)
+        self.remote = None
+
+    def close(self):
+        """After the game exited: the worker ends with its pipes; remove the control files."""
+        self.stopping = True
+        if self.thread is not None:
+            self.thread.join(timeout=5)
+        try:
+            if self.worker is not None and self.worker.poll() is None:
+                try:
+                    self.worker.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    self.worker.terminate()
+                    self.worker.wait(timeout=10)
+        finally:
+            shutil.rmtree(self.directory, ignore_errors=True)
