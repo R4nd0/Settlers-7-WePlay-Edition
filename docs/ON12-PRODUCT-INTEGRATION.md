@@ -394,6 +394,40 @@ Remaining observations, not blocking the acceptance:
   `WePlayGoldLocal` and `Idle1` from standalone diagnostic starts; left as is
   (a player who starts Gold alone first has the same state).
 
+### Release-package end-to-end and one combined acceptance receipt (2026-12-05)
+
+Test package rebuilt with the launcher fix `098e25e` (testpkg `15ffbad8`, Setup
+`188ba725…`, package `7baf702a…`), clean install (`check_package` 0).
+
+- End to end through the launcher only: per edition a launcher (copy of the
+  installed App) installs a fresh game copy from the owned source, "On12
+  (experimental)" with frame generation on and FSR quality is saved in the
+  launcher, the game starts through "play" (one UAC for the copy's own network
+  rule on its first start). After 60-70 s: Gold 2,300 presents, Ubisoft History
+  1,240, Steam History 1,500; frame generation active (`fg_state` 2), 0
+  timeouts, 0 failures; regular exit 0; afterwards no `On12Session`, no
+  renderer journal, no dxwrapper/D3D9On12 files in the game folders.
+- The first attempt found a launcher bug: every On12 save rolled back with
+  `preferences_invalid` (the transaction planned `enhanced_aa` at the end while
+  `save_choice` writes canonical key order). Fixed in `098e25e` with a
+  regression test.
+- One combined acceptance run on these product-installed copies (Codex's driver
+  with the fixes above, `--hosts 2 3 1`, receipt `pass_=true`, temporary rules
+  removed `failures 0, active 0`):
+
+| Host | First room | After reload | Traces |
+|---|---|---|---|
+| Ubisoft History | 69 turns, 0 CRC, contiguous | 46 matching turns, 0 CRC | `mixed-room-2-1796486065946646400`, `…2-1796486212575126100` |
+| Steam History | 71 turns, 0 CRC, contiguous | 53, 0 CRC | `mixed-room-3-1796486692069374100`, `…3-1796486825104254200` |
+| Gold | 69 turns, 0 CRC, contiguous | 157, 0 CRC | `mixed-room-1-1796487288109139900`, `…1-1796487429953878800` |
+
+  Earlier attempts on these copies failed in the test driver only (START click
+  without focus, OCR misreading the typed save name; save names now avoid
+  l/i/o/0/1). In one run the Ubisoft host's world showed a ~300 px black band
+  on the left with three overlapping windows and the book-icon click hit the
+  world; the same copy renders normally alone. Observed once, not pursued
+  (owner: ignore).
+
 ### Not yet proven (risks)
 
 1. Gold water with On12 in a world is loaded but not yet checked visually.
