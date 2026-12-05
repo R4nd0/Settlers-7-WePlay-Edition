@@ -8,7 +8,7 @@ Dies ist ein Vorabstand auf dem Kanal **Development**. Er enthält alles aus rc4
   - Das Spiel läuft unter On12 wie unter DXVK mit höchstens 60 Bildern pro Sekunde (mit Frame Generation entsprechend mehr angezeigte Bilder).
   - Geprüft auf einer AMD Radeon RX 9070 XT: frische Installation, On12 im Launcher speichern, Spielen in allen drei Editionen und eine gemischte Partie mit allen drei Editionen unter On12, jeweils als Host mit Speichern und Laden. Andere Grafikkarten sind ungetestet, daher „experimentell“.
   - Mitgeliefert werden ein von WePlay angepasster Microsoft D3D9On12 (MIT-Lizenz), dxwrapper und die AMD-FidelityFX-Bibliotheken, jeweils mit Lizenztext.
-- EasyTier-Laufzeitdateien, die sich nur in der Groß-/Kleinschreibung des Namens unterscheiden, werden nicht mehr als verändert gemeldet.
+- EasyTier-Laufzeitdateien, die sich nur in der Groß-/Kleinschreibung des Namens unterscheiden, werden in `S7-Diagnose.json` nicht mehr als verändert gemeldet.
 - Weiterhin aus rc4.16-dev.4: die WePlay-KIs, Mehrspielerpartien ohne Eingabe, volle Bildrate ohne Fokus (DXVK), KI nach „Bereit“ hinzufügbar, Schattenflackern behoben.
 
 Bekannt bei On12: Wird das Spielfenster maximiert, schaltet sich die Frame Generation ab. Läuft ein Spiel unter On12 im Hintergrund ohne Fokus, kann seine Bildrate in einer laufenden Partie deutlich sinken.
@@ -25,7 +25,7 @@ This is a pre-release on the **Development** channel. It contains everything fro
   - Like DXVK, the game runs at up to 60 frames per second under On12 (more displayed frames with frame generation).
   - Tested on an AMD Radeon RX 9070 XT: fresh install, saving On12 in the launcher, playing all three editions, and a mixed match of all three editions on On12 with each as host, including save and load. Other graphics cards are untested, hence "experimental".
   - Ships a WePlay build of Microsoft D3D9On12 (MIT license), dxwrapper and the AMD FidelityFX libraries, each with its license text.
-- EasyTier runtime files that differ only in the case of their name are no longer reported as changed.
+- EasyTier runtime files that differ only in the case of their name are no longer reported as changed in `S7-Diagnose.json`.
 - Still included from rc4.16-dev.4: the WePlay AIs, multiplayer without input, full frame rate without focus (DXVK), adding an AI after Ready, shadow flicker fixed.
 
 Known with On12: maximizing the game window turns frame generation off. A game running on On12 in the background without focus can drop to a much lower frame rate in a running match.
