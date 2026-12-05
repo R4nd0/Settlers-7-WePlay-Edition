@@ -75,7 +75,11 @@ ORIGINAL_EDITIONS = (
     '76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab')
 # Manifest SHA-256 values of qualified payloads. Populated only after the
 # game and package qualification of docs/ON12-PRODUCT-INTEGRATION.md.
-QUALIFIED_PAYLOADS = set()
+QUALIFIED_PAYLOADS = {
+    # Runtime 82229291, host -03, product worker; qualified 2026-12-05 (clean
+    # install, launcher save + play per edition, combined three-host final-11).
+    'c1b18356d3e8fdc7c90a808212531ad84d9578d8fdecd8bd4985034474e0e4b5',
+}
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).
 SCENE_SHA256 = {'motion': '24e06c245c6bef67f1e72b2060d56bfec2ec1f062909e7dfa486f4454bb572c5',
