@@ -1,7 +1,7 @@
 """Assemble the On12 payload (``Launcher/On12``) from verified builds.
 
     python tools/installer/on12_package.py <output> --runtime <build> --host <build>
-        --water <build> --worker <build> --probe <build> --dxwrapper <release>
+        --worker <build> --probe <build> --dxwrapper <release>
 
 Every binary comes from a build directory with a manifest; the payload manifest
 pins every file. Its own SHA-256 must be added to
@@ -42,7 +42,7 @@ def manifest_files(build, name):
     return value['files'], value
 
 
-def build(output, *, runtime, host, water, worker, probe, dxwrapper):
+def build(output, *, runtime, host, worker, probe, dxwrapper):
     output = Path(output)
     if output.exists():
         raise ValueError('Use a fresh payload directory.')
@@ -50,7 +50,6 @@ def build(output, *, runtime, host, water, worker, probe, dxwrapper):
     if runtime_manifest['variant'] != 'product' or 'dxbcSigner.dll' in runtime_files:
         raise ValueError('The payload needs the product runtime variant.')
     host_files, _ = manifest_files(host, 'on12-spatial-build.json')
-    water_files, _ = manifest_files(water, 'water-probe-build.json')
     worker_files, worker_manifest = manifest_files(worker, 'on12-product-worker-build.json')
     if worker_manifest.get('dlss') is not False:
         raise ValueError('The payload needs the release worker without DLSS.')
@@ -58,7 +57,6 @@ def build(output, *, runtime, host, water, worker, probe, dxwrapper):
     sources = {
         on12.RUNTIME: (Path(runtime) / 'd3d9on12.dll', runtime_files['d3d9on12.dll']),
         on12.HOST: (Path(host) / on12.HOST, host_files[on12.HOST]),
-        on12.WATER: (Path(water) / on12.WATER, water_files[on12.WATER]),
         on12.WORKER: (Path(worker) / on12.WORKER, worker_files[on12.WORKER]),
         on12.PROBE: (Path(probe) / on12.PROBE, probe_files[on12.PROBE]),
         on12.STUB: (Path(dxwrapper) / 'Stub/d3d9.dll', on12.STUB_SHA256),
@@ -93,10 +91,10 @@ def build(output, *, runtime, host, water, worker, probe, dxwrapper):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('output', type=Path)
-    for name in ('runtime', 'host', 'water', 'worker', 'probe', 'dxwrapper'):
+    for name in ('runtime', 'host', 'worker', 'probe', 'dxwrapper'):
         parser.add_argument('--' + name, type=Path, required=True)
     args = parser.parse_args()
-    pin = build(args.output, runtime=args.runtime, host=args.host, water=args.water, worker=args.worker,
+    pin = build(args.output, runtime=args.runtime, host=args.host, worker=args.worker,
                 probe=args.probe, dxwrapper=args.dxwrapper)
     print(json.dumps({'payload': str(args.output), 'manifest_sha256': pin}))
 

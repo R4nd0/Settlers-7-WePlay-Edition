@@ -45,7 +45,10 @@ GOLD_BACKGROUND_PACING = 'db9fb6e2b23763b62340ed054baadfb0fac6af28bf0712dcc8692b
 # Shadow caster depth bias of two D16 steps (cf9c984), on top of GOLD_BACKGROUND_PACING.
 GOLD_SHADOW_BIAS = 'c356e67c87806f24921d2b7be9abed69a28fbc9d59c280bfd98dddd847c2026e'
 # Mixed rooms accept an AI picked after the guests are Ready (PR #1, 72648d2).
-GOLD = 'fed13ed2ca99e04d3c8b17b681b793fab0a3b419cf2e2f6b0bbb02e5f6c9fa74'
+GOLD_AI_READY = 'fed13ed2ca99e04d3c8b17b681b793fab0a3b419cf2e2f6b0bbb02e5f6c9fa74'
+# On12 (experimental) renderer mode: WEPLAY_D3D9_RENDERER=on12 pins the dxwrapper
+# stub; also carries the startup trace steps of 774bad9.
+GOLD = 'd6cd08636eeeaf2899a709aa2a66c4ecd9c65701bae94de955dff2126a97d0b2'
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
@@ -78,7 +81,7 @@ def tool_sources():
 
 
 def adapter_pins(*, gold=False):
-    current = (GOLD,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
+    current = (GOLD,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
     legacy = LEGACY_GOLD_PINS if gold else LEGACY_HISTORY_PINS
     return tuple(dict.fromkeys((*current, *legacy)))
 
@@ -256,15 +259,18 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             on12_session=renderer[1]
             if type(on12_session) is not on12_pipeline.Session or on12_session.executable!=content.plain(executable):
                 raise ValueError('renderer_payload_invalid')
-            if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
-                    GOLD,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+            # Only the current Gold adapter knows the on12 renderer mode.
+            if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()]!=GOLD:
                 raise ValueError('update_required')
             on12_session.prepare()
+            if value['edition']=='gold':on12_pipeline.gold_screen_size(options_path(root),on12_session.output)
             on12_pipeline.apply_renderer(root,executable,on12_session.files)
             def restore_renderer():
                 try:on12_session.close()
                 finally:on12_pipeline.recover_renderer(root,executable,on12_session.files)
             environment={key: setting for key, setting in environment.items() if not key.upper().startswith('DXVK_')}
+            # The Gold adapter pins d3d9.dll per renderer mode; on12 = the dxwrapper stub.
+            environment['WEPLAY_D3D9_RENDERER']='on12'
             on_initialized=on12_session.chain(on_initialized)
         elif renderer is not None:
             import graphics_profile as graphics
@@ -272,7 +278,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             if mode not in (*graphics.ASYNC_RENDERERS,'native'):
                 raise ValueError('renderer_payload_invalid')
             if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
-                    GOLD,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+                    GOLD,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
                 raise ValueError('update_required')
             config = (graphics.prepare_async_config(root / 'LocalData')
                       if mode=='async' else executable.with_name('dxvk.conf'))

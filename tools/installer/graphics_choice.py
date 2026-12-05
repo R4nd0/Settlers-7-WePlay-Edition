@@ -41,7 +41,7 @@ def lod_maximum(root):
     adapter=graphics._plain(adapter)
     if not adapter.is_file():return 1
     digest=content.digest(adapter)
-    full_detail=(platform_standalone.GOLD,platform_standalone.GOLD_SHADOW_BIAS,platform_standalone.GOLD_BACKGROUND_PACING,platform_standalone.GOLD_SAVED_REPLAY,platform_standalone.GOLD_LOBBY_WAIT,platform_standalone.GOLD_MIXED_START,platform_standalone.GOLD_LOD400) if gold else (
+    full_detail=(platform_standalone.GOLD,platform_standalone.GOLD_AI_READY,platform_standalone.GOLD_SHADOW_BIAS,platform_standalone.GOLD_BACKGROUND_PACING,platform_standalone.GOLD_SAVED_REPLAY,platform_standalone.GOLD_LOBBY_WAIT,platform_standalone.GOLD_MIXED_START,platform_standalone.GOLD_LOD400) if gold else (
         platform_standalone.HISTORY_ROOM_AI,platform_standalone.HISTORY_SHADOW_BIAS,platform_standalone.HISTORY_FRAME_PUMP,platform_standalone.HISTORY_SAVED_REPLAY,platform_standalone.HISTORY_LOBBY_WAIT,
         platform_standalone.HISTORY_MIXED_START,platform_standalone.HISTORY_LOD400)
     if digest in full_detail:

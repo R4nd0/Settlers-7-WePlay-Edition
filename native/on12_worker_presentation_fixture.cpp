@@ -35,7 +35,13 @@ int main(){
         Frame(p,t,true);Check(t.presents==2&&p.Current()==State::Worker&&t.marked,"minimised: nothing handed over, mark kept");}
     {WorkerPresentation p;Target t;t.runtime_releases_on_present=false;p.Configure(1,true);Frame(p,t);Frame(p,t);
         Check(p.Current()==State::Native&&!t.marked&&t.binds==0&&p.Report().reason==WorkerPresentation::RuntimeKeptSwapChain,"runtime that kept its chain: never bind");
-        Frame(p,t);Check(p.Current()==State::Native&&!t.marked,"no retry before a new setting");}
+        Frame(p,t);Check(p.Current()==State::Native&&!t.marked,"no retry before the wait");
+        for(unsigned n=0;n+2<WorkerPresentation::RetryFrames;++n)Frame(p,t);Check(p.Current()==State::Native&&!t.marked,"still waiting");
+        t.runtime_releases_on_present=true;Frame(p,t);Check(p.Current()==State::Arming&&t.marked,"retry after the wait arms again");
+        Frame(p,t);Check(p.Current()==State::Worker&&t.binds==1,"a runtime that now releases its chain binds");}
+    {WorkerPresentation p;Target t;t.runtime_releases_on_present=false;p.Configure(1,true);
+        for(unsigned n=0;n<(WorkerPresentation::RetryLimit+2)*(WorkerPresentation::RetryFrames+2);++n)Frame(p,t);
+        Check(p.Current()==State::Native&&!t.marked&&p.Report().failures==WorkerPresentation::RetryLimit+1,"bounded retries, then native for good");}
     {WorkerPresentation p;Target t;t.runtime=false;p.Configure(1,true);Frame(p,t);Check(p.Current()==State::Native&&p.Report().reason==WorkerPresentation::RuntimeUnsupported,"runtime without export");}
     {WorkerPresentation p;Target t;t.bind=E_FAIL;p.Configure(1,true);Frame(p,t);Frame(p,t);
         Check(p.Current()==State::Native&&!t.marked&&t.stops==0&&p.Report().failures==1,"bind failure returns the window at once");

@@ -89,7 +89,7 @@ MAILBOX_PSO_TRIM_ON12 = 'e2fdbc0bd82c2ee0e53ac58165937d942f98e0085040807e4d271a3
 # External presentation (worker owns the window's swap chain, frame generation).
 MAILBOX_PRESENTATION_ON12 = 'c30cc81b432c9ad5efa03147b8913ff7f88ceb7d77c9817f1c35dcaae70be1e3'
 # WePlay product runtime (on12_runtime_build --variant product, docs/ON12-PRODUCT-INTEGRATION.md).
-PRODUCT_ON12 = '9683fb613ee94d4e29c11bfd9d2d43aca4eeefefa107246b2d5e1da572485ba4'
+PRODUCT_ON12 = '82229291e02e1897738031d7dc07d65e6d26d0f78742436ea327d7334094da8e'
 
 
 def verify_build(directory):

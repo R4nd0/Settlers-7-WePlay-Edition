@@ -31,10 +31,9 @@ class PacketTests(unittest.TestCase):
             self.assertEqual(on12.host_configuration(report, render, output),
                              on12_spatial.configuration(report, render_size=render, output_size=output, scene_only=True))
 
-    def test_water_configuration_matches_lab(self):
-        from tools.graphics_lab import water_on12_probe
-        report = self.case / 'water-probe.private.json'
-        self.assertEqual(on12.water_configuration(report), water_on12_probe.configuration(report, once=True))
+    def test_release_payload_has_no_water_observer(self):
+        # The water fix lives in the runtime; the lab observer only wrote shader copies.
+        self.assertFalse(any('water' in name.lower() for name in on12.BINARIES))
 
     def test_connection_command_matches_lab(self):
         from tools.graphics_lab import on12_reconstruction
@@ -78,6 +77,26 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(on12.validate_settings(None), on12.SETTINGS)
         with self.assertRaises(ValueError):
             on12.validate_settings({'frame_generation': 'always', 'upscale': 'quality'})
+
+
+class GoldScreenTests(unittest.TestCase):
+    def test_sets_exact_size_and_keeps_other_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            options = Path(folder) / 'Profiles/Options.ini'
+            options.parent.mkdir()
+            options.write_bytes(b'[Quality]\r\nFullScreen = 1\r\nScreenWidth = 1024\r\nShaderQuality = 2\r\n\r\n[Effects]\r\nSSAO = 1\r\n')
+            on12.gold_screen_size(options, (1920, 1080))
+            text = options.read_text()
+            self.assertEqual(text.count('ScreenWidth'), 1)
+            for line in ('ScreenWidth = 1920', 'ScreenHeight = 1080', 'FullScreen = 0', 'ShaderQuality = 2', 'SSAO = 1'):
+                self.assertIn(line, text)
+            self.assertLess(text.index('ScreenHeight'), text.index('[Effects]'))
+
+    def test_creates_missing_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            options = Path(folder) / 'Profiles/Options.ini'
+            on12.gold_screen_size(options, (2560, 1440))
+            self.assertIn('ScreenWidth = 2560', options.read_text())
 
 
 class PayloadTests(unittest.TestCase):

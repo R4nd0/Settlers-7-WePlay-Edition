@@ -14,8 +14,8 @@ The launcher calls, per game start:
 3. ``scene_inputs(root, payload)``: motion assets and reactive roles derived
    from the player's own ``Gfx.bba`` (cached; nothing derived from game data is
    shipped).
-4. ``Session``: stages the renderer next to the game, attaches the water and
-   scene DLLs at startup, publishes the settings before the world loads, starts
+4. ``Session``: stages the renderer next to the game, attaches the scene DLL
+   at startup, publishes the settings before the world loads, starts
    and reconnects the x64 FSR/FG worker, and removes every file it created when
    the game ends. It never stops the game.
 
@@ -50,7 +50,9 @@ JOURNAL = 'LocalData/on12-renderer.json'
 STUB = 'dxwrapper-d3d9.dll'          # deployed as d3d9.dll
 WRAPPER = 'dxwrapper.dll'
 RUNTIME = 'd3d9on12.dll'
-WATER = 'WePlayWaterOn12Probe.dll'
+# The lab's water observer (WePlayWaterOn12Probe.dll) is not shipped: the water
+# fix lives in the runtime (On12WaterCompat), and the observer only verified it
+# by writing shader copies.
 HOST = 'WePlayOn12SpatialLab.dll'
 WORKER = 'on12_reconstruction_worker.exe'
 FFX = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll',
@@ -60,7 +62,7 @@ GENERATOR = 'Generator'
 LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LICENSE.txt',
             'Licenses/DirectX-Headers-LICENSE.txt', 'Licenses/dxwrapper-License.txt',
             'Licenses/AMD-FidelityFX-LICENSE.txt')
-BINARIES = (STUB, WRAPPER, RUNTIME, WATER, HOST, WORKER, *FFX, PROBE)
+BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
 DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
 
 # Pinned dxwrapper 1.9.8700.25 release (docs/DXWRAPPER-LAB.md).
@@ -273,14 +275,6 @@ def host_configuration(report, render, output):
     return struct.pack('<7I', 1052, 3, 3, sw, sh, ow, oh) + raw.ljust(1024, b'\0')
 
 
-def water_configuration(report):
-    """WePlayWaterOn12ProbeInitialize, one-shot snapshot that detaches its hooks."""
-    raw = str(report).encode('utf-16le')
-    if Path(report).name != 'water-probe.private.json' or len(raw) > 1022:
-        raise ValueError('on12_water_configuration_invalid')
-    return struct.pack('<3I', 1036, 1, 4) + raw.ljust(1024, b'\0')
-
-
 def value_command(sequence, value):
     return struct.pack('<4I', 16, 1, sequence, value)
 
@@ -307,6 +301,40 @@ def _atomic(path, data):
     temporary = path.with_name(path.name + '.' + secrets.token_hex(4) + '.tmp')
     temporary.write_bytes(data)
     os.replace(temporary, path)
+
+
+def gold_screen_size(options, size):
+    """Gold reads its window size only from Options.ini ([Quality] ScreenWidth/
+    ScreenHeight) and ignores -width/-height; the scene host needs the exact size."""
+    width, height = size
+    raw = options.read_bytes().decode('utf-8', 'replace') if options.exists() else ''
+    newline = '\r\n' if '\r\n' in raw else '\n'
+    lines = raw.splitlines() or ['[Quality]']
+    if not any(line.strip().lower() == '[quality]' for line in lines):
+        lines = ['[Quality]', *lines]
+    values = {'screenwidth': f'ScreenWidth = {width}', 'screenheight': f'ScreenHeight = {height}', 'fullscreen': 'FullScreen = 0'}
+    result, section, written = [], None, set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('[') and stripped.endswith(']'):
+            if section == '[quality]':
+                result.extend(value for key, value in values.items() if key not in written)
+                written.update(values)
+            section = stripped.lower()
+            result.append(line)
+            continue
+        key = stripped.split('=', 1)[0].strip().lower()
+        if section == '[quality]' and key in values:
+            if key not in written:
+                result.append(values[key])
+                written.add(key)
+            continue
+        result.append(line)
+    if section == '[quality]':
+        result.extend(value for key, value in values.items() if key not in written)
+    data = (newline.join(result) + newline).encode('utf-8')
+    options.parent.mkdir(parents=True, exist_ok=True)
+    _atomic(options, data)
 
 
 # ------------------------------------------------------- renderer staging ---
@@ -407,7 +435,6 @@ class Session:
         self.scene = scene
         self.directory = self.root / SESSION
         self.report = self.directory / 'on12-spatial-live.private.json'
-        self.water_report = self.directory / 'water-probe.private.json'
         self.host_started = self.armed = self.failed = False
         self.worker = self.remote = None
         self.sequence = 0
@@ -441,14 +468,16 @@ class Session:
                               renderer_sha256=STUB_SHA256)
 
     def on_initialized(self, owned):
-        """Owned-child startup hook: the one-shot water snapshot attaches first.
+        """Owned-child startup hook: the scene host hooks the engine's device getter.
 
         A failure here ends this start with on12_start_failed; the launcher's
         graphics startup guard then restores the last working settings."""
         try:
-            self._invoke(owned, WATER, water_configuration(self.water_report), b'WePlayWaterOn12ProbeInitialize\0')
+            self._invoke(owned, HOST, host_configuration(self.report, self.render, self.output),
+                         b'WePlayOn12SceneInitialize\0')
         except (OSError, RuntimeError, ValueError) as error:
             raise ValueError('on12_start_failed') from error
+        self.host_started = True
 
     def chain(self, previous):
         """Run the launcher's own startup hook (e.g. crossplay) before On12's."""
@@ -480,17 +509,6 @@ class Session:
         if self.failed:
             return
         try:
-            if not self.host_started:
-                water = self._live(self.directory / 'water-probe-live.private.json')
-                if not water or not water.get('snapshot_done'):
-                    return
-                if (water.get('failure') != 0 or water.get('attached') is not True or water.get('on12_query_hr') != 0
-                        or water.get('hooks_detached') is not True):
-                    raise RuntimeError('on12_water_failed')
-                self._invoke(owned, HOST, host_configuration(self.report, self.render, self.output),
-                             b'WePlayOn12SceneInitialize\0')
-                self.host_started = True
-                return
             state = self._live(self.report)
             if not state or state.get('format') != 's7-on12-spatial-live-v1':
                 return

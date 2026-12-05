@@ -14,7 +14,7 @@ std::uint64_t lastCamera=0;
 bool Eligible(){
     static const bool eligible=[](){
         const DWORD error=GetLastError();PROCESS_MITIGATION_CHILD_PROCESS_POLICY policy{};
-        const bool image=WaterOn12Identity::Module(GetModuleHandleW(nullptr),WaterOn12Identity::Game);
+        const bool image=WaterOn12Identity::GameModule(GetModuleHandleW(nullptr));
         const bool queried=GetProcessMitigationPolicy(GetCurrentProcess(),ProcessChildProcessPolicy,&policy,sizeof(policy))!=FALSE;
         gateSteps.store((image?1u:0u)|(queried?2u:0u)|(policy.NoChildProcessCreation?4u:0u),std::memory_order_relaxed);
         const bool value=image&&queried&&policy.NoChildProcessCreation;

@@ -155,15 +155,51 @@ come from one release build of runtime, host, water DLL and worker.
 - A startup attach failure ends the start with `on12_start_failed`; the
   launcher's graphics startup guard restores the last working settings.
 
+### Findings from the launcher-path game runs (2026-12-05)
+
+- Ubisoft History and Steam History lab copies, started like the launcher
+  (`launch_local.run` with the local config service, renderer `on12`): FSR
+  4.1.2 and frame generation active within 20 s, about 10,500 presents in two
+  minutes with 0 FG timeouts, game and worker exit 0, DXVK restored, no
+  leftovers, no dxwrapper log.
+- Gold: the Gold adapter pins `d3d9.dll` per renderer mode
+  (`WEPLAY_D3D9_RENDERER`). It now has an `on12` mode that admits exactly the
+  dxwrapper stub (adapter `d6cd0863…`, the new `GOLD` pin; `GOLD_AI_READY`
+  stays admitted). Only this adapter may start On12 on Gold.
+- The runtime's water fix (`On12WaterCompat`, zero-product rule for POW
+  vertex programs) was gated on the Ubisoft History executable only; Gold and
+  Steam History would have rendered black water. It now admits all three
+  original editions, and the host reports `water_status`, `water_gate` and
+  `water_zero_programs` in its live state.
+- The lab's water observer is not part of the release path: the fix does not
+  need it, it only waited for a river draw and then wrote shader copies. Its
+  wait also blocked the scene host where no river is drawn (Gold main menu).
+  The release path attaches the scene host directly at startup.
+
+- Frame generation: with the host attached at startup, the first bind can
+  come before D3D9On12 created its swap chain (`RuntimeKeptSwapChain`). The
+  presentation policy now retries after 120 frames, at most 4 times
+  (`on12_worker_presentation_fixture`, 30 checks).
+- Gold reads its window size only from `Options.ini` (`[Quality]`
+  `ScreenWidth`/`ScreenHeight`) and ignores `-width/-height`; the On12 start
+  writes the chosen display size there (the scene host needs the exact size).
+
+| Edition (lab copy, launcher path) | FSR | FG presents / timeouts | Water fix | Exit |
+|---|---|---|---|---|
+| Ubisoft History (`sg24`) | 4.1.2 | 5,778 / 0 in 60 s | status 15, gate 7 | 0, restored |
+| Steam History (`sgs24`) | 4.1.2 | 5,818 / 0 in 60 s | status 15, gate 7 | 0, restored |
+| Gold (`sgg24`, adapter `d6cd0863…`) | 4.1.2 | 69,558 / 0 in 90 s (menu) | status 3 (no water drawn), gate 7 | 0, restored |
+
+Payload of these runs: `c1b18356…` (runtime `82229291…`, no water observer).
+
 ### Not yet proven (risks)
 
-1. The launcher path (`on12_pipeline.Session`) has not run a real game yet.
-2. On12 has not run on Gold or Steam History in game (parity shown by
-   identical engine DLLs and scene inputs only).
-3. No network game with On12 yet.
-4. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
+1. No network game with On12 yet.
+2. The Gold run stayed in the main menu (no world loaded), so Gold water and
+   world scenes are not yet observed with On12.
+3. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
    Windows build at start, not GPU or driver faults during play.
-5. The lab path's known crash when leaving a world (`0xC0000005`, once in the
+4. The lab path's known crash when leaving a world (`0xC0000005`, once in the
    30-minute soak) is not fixed.
 
 ### Open
