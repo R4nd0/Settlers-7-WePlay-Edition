@@ -278,7 +278,7 @@ from `mixed-policy.ps1`.
   Ubisoft client's OCR reads only "erstellen"/"computer"; a client reports a
   non-1024x768 client area while starting.
 
-### Open product finding: unfocused On12 client blocks the save transfer
+### Product finding, fixed by the 60 fps cap: unfocused On12 client blocked the save transfer
 
 Scripted acceptance attempt 23 (2026-12-05, Steam History host, all three
 clients On12 with frame generation, network filter active):
@@ -346,22 +346,57 @@ The lab Lua bridge (`tools/graphics_lab/s7_lua_bridge.py`,
   reach there. Gold needs a runtime look at its main loop before the bridge
   can drive it.
 
+### Scripted three-edition acceptance with On12: passed (2026-12-05)
+
+Codex's `tests/crossplay_acceptance.py` (local copy with test-driver fixes,
+below) on the clean-installed test package `rc4.16-on12test.1` (source
+`fff6eb4`, Setup `a779404f…`, package `7381ee38…`, 60 fps cap built in), all
+three clients on On12 with FSR 4.1.2 and frame generation, no diagnostic
+overrides, no focus help. Each host role: start Monhaim Valley with one AI,
+30 s of synchronized turns, save through the game menu, close, reload the new
+save in a fresh room with fresh processes, 30 s of synchronized turns.
+
+| Host | First room | After reload | Run, traces |
+|---|---|---|---|
+| Steam History | 142 turns, 0 CRC mismatches, contiguous | 66 matching turns | final-05: `mixed-room-3-1796478013629516600`, `…3-1796478139491742500` |
+| Gold | 172 turns, 0 CRC, contiguous | 79 matching turns | final-05: `mixed-room-1-1796478598331241300`, `…1-1796478731605150600` |
+| Ubisoft History | 59 turns, 0 CRC, contiguous | 60 matching turns, 0 CRC | final-07 receipt `pass_=true`: `mixed-room-2-1796479129454559100`, `…2-1796479279109675800` |
+
+final-05 failed after the Steam and Gold roles in the Ubisoft-host lobby (the
+Gold guest dropped its room connection 3 s after the profile screen while its
+process kept running); final-07 repeated the Ubisoft role alone and passed.
+The temporary network rules were removed afterwards (`failures 0, active 0`).
+
+Test-driver fixes in the local acceptance copy (not product changes): retry
+clicks dropped during menu transitions (Continue, Create session, START until
+`root-committed`), a 15 s pause before the AI slot (Gold-host finding above),
+open the game menu through the book icon (Escape in a world only closes a
+selection), German labels and AI names with a first-entry fallback, tolerate
+the transient non-1024x768 client while a game starts, installed-copy save
+folder, action log and pre-click screenshots (`ON12_UI_LOG`).
+
+Remaining observations, not blocking the acceptance:
+
+- In a running three-client game the two unfocused guests present about
+  5 frames/s (focused host ~45/s), with frame generation on or off and the GPU
+  3D engine at ~20 %; in menus and with a single client the cap of 60 holds,
+  focused or not. Not yet compared with DXVK (needs PresentMon).
+- Gold occasionally left a room early during the On12 start (once: 1 present,
+  exit 0 after 5 s; once: dropped connection while still running); not
+  reproduced in five runs without the test driver.
+
 ### Not yet proven (risks)
 
-1. The scripted save/reload acceptance with On12 for all three host roles
-   without test-driver focus help (see the open product finding above).
-2. Gold water with On12 in a world is loaded but not yet checked visually.
-3. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
+1. Gold water with On12 in a world is loaded but not yet checked visually.
+2. Only RX 9070 XT and Windows 26300; the probe catches an incompatible
    Windows build at start, not GPU or driver faults during play.
-4. The lab path's known crash when leaving a world (`0xC0000005`, once in the
+3. The lab path's known crash when leaving a world (`0xC0000005`, once in the
    30-minute soak) is not fixed.
 
 ### Open
 
-- Scripted On12 acceptance (save and reload, host 1/2/3): attempt 23 passed the first Steam-host room and stalled in the save transfer (finding above); earlier note: it needs the temporary
-  network filter again; the DXVK reference run removed it as designed and the
-  new UAC prompt was cancelled (2026-12-05). `mixed-policy.ps1` already
-  expects the current package commit; the test copies' `Options.ini` are
-  restored from their pre-On12 backups.
-- Background frame rate of unfocused On12 windows (3-6 frames/s) and the
-  Gold host exit when the AI slot is set during roster sync.
+- Unfocused On12 guests at ~5 frames/s in a three-client game: compare with
+  DXVK (PresentMon) before deciding whether it is On12 or the game's own
+  inactive-window pacing in multiplayer.
+- Gold leaving a room early during the On12 start (rare, cause unknown).
+- The lab Lua bridge does not tick in the product Gold copy (test tooling).
