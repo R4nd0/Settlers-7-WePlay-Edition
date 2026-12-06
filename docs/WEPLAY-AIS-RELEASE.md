@@ -69,8 +69,12 @@ installer step test passed on the Gold source archives.
 
 The growing stock targets (December 6, night) changed the strategies only:
 pack `b90563f0…`; Shr outputs Gold `4f513474…`, History `21d78adc…` (same
-inputs); Interface outputs unchanged. The History board-recovery pin note
-above still applies.
+inputs); Interface outputs unchanged. The History board-recovery pin is now
+recomputed too: the rc4.17 installer prepared an original History copy (Interface
+`766ae21e…`, restored from a prepared copy's RepairSource) and yielded the
+board-recovery archive `70603ce2…` and its old output `9db4c8f2…` (matches the
+pin, so the chain is right); the current pack turns `70603ce2…` into
+`03807452…`.
 
 ## T5 results (December 4)
 
