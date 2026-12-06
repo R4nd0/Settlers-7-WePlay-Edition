@@ -1,8 +1,8 @@
 # Settlers 7: WePlay Edition
 
-**[Windows x64 — rc4.16 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.16/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
+**[Windows x64 — rc4.17 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.17/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
 
-[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.16) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.16/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
+[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.17/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
 
 The Windows launcher defaults to **Stable**. Switch to **Development** under **Updates → Release channel**. [Release channels and branches](docs/RELEASE-CHANNELS.md)
 
@@ -18,9 +18,9 @@ WePlay is a community launcher for **The Settlers 7 Gold Edition 1.12.1396, Ubis
 
 Requires Windows 10 build 19045 or newer, or Windows 11, on x64. Allow about 7 GB for each game copy and extra space during repair.
 
-For support after a launcher error, choose **Save diagnostic report** in Help or Setup and share `S7-Diagnose.json`. If the Windows network isolation check (startup stage 11) fails during LAN or private internet startup, the report identifies the first failed socket test, the operation and any Winsock error code.
+For support after a launcher error, choose **Save diagnostic report** in Help or Setup and share `S7-Diagnose.json`. If the Windows network isolation check (startup stage 11) fails during LAN or private internet startup, the report identifies the first failed socket test, the operation and any Winsock error code. If a mixed room start is refused at startup stage 15, the report names the exact reason.
 
-The Windows setup updates the game copy's network filters to use explicit IPv4 and IPv6 address boundaries. WePlay verifies isolation at startup. The launcher also keeps the last confirmed graphics configuration for recovery after an early startup failure.
+The Windows setup updates the game copy's network filters to use explicit IPv4 and IPv6 address boundaries. WePlay verifies isolation at startup for every address type the PC has; IPv4 is required, IPv6 is optional, so PCs with IPv6 turned off can play too. The launcher also keeps the last confirmed graphics configuration for recovery after an early startup failure.
 
 ### Linux
 
@@ -50,7 +50,7 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 
 ## Deutsch
 
-Mit **[Setup.exe für rc4.16 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.16/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
+Mit **[Setup.exe für rc4.17 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.17/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
 
 Unter **Updates → Release-Kanal** kannst du zwischen **Stable** und **Development** wechseln.
 
@@ -62,9 +62,9 @@ Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George
 
 Im **LAN-Tab** kannst du den UDP-Suchport ändern oder den Standard `9112` wiederherstellen. Alle beteiligten LAN-PCs müssen denselben Port verwenden.
 
-Nach einem Launcher-Fehler kannst du unter **Hilfe** oder direkt in der **Einrichtung** den Diagnosebericht `S7-Diagnose.json` für den Support speichern. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code.
+Nach einem Launcher-Fehler kannst du unter **Hilfe** oder direkt in der **Einrichtung** den Diagnosebericht `S7-Diagnose.json` für den Support speichern. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
 
-Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
+Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart für jede Adressart, die der PC hat. IPv4 ist Pflicht, IPv6 optional, daher funktionieren auch PCs mit abgeschaltetem IPv6. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
 
 [LAN auf Deutsch](docs/LAN-SPIELER.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
 
