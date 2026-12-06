@@ -235,6 +235,8 @@
   "phase_network_setup": "Setting up Windows network permissions. Confirm the Windows prompt.",
   "networkSetupPartial": "The game copy is ready. Some network permissions could not be set up.",
   "network_isolation_setup_failed": "Windows network isolation could not be set up. WePlay checks it again when starting the game.",
+  "network_isolation_cloud_path": "WePlay is installed in a cloud-synced or linked folder (for example OneDrive). Windows cannot set up network isolation there. Install WePlay into a plain folder outside OneDrive, Desktop and Documents.",
+  "network_isolation_unavailable": "Windows could not set up network isolation for WePlay. Check that the Windows service Base Filtering Engine is running and that no antivirus or third-party firewall blocks WePlay. The Windows error code is in the diagnostics under Help.",
   "network_private_lan_setup_failed": "Private LAN access could not be set up. You can request it again in Help.",
   "network_setup_preference_failed": "Your choice could not be saved for future repairs.",
   "memory_warning": "Memory is running low or monitoring failed. Please save and restart the game. The launcher does not terminate your match.",

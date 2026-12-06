@@ -396,8 +396,9 @@ class Desktop:
                 try:platform_standalone.configure(root,'check')
                 except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
                     platform_standalone.configure(root)
-        except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
-            failures.append('network_isolation_setup_failed')
+        except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
+            failures.append('network_isolation_cloud_path' if getattr(error,'code',None)=='network_isolation_cloud_path'
+                            else 'network_isolation_setup_failed')
         if not gold:
             try:windows_system.lan_firewall(root)
             except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
@@ -1870,7 +1871,8 @@ def error_code(error):
         return code
     if getattr(error,'code',None) in ('lan_unreachable','lan_version','lan_multiple','lan_full','lan_changing',
                                     'memory_commit_low','memory_status_failed','source_steam_unsupported',
-                                    'source_gold_adapter_unavailable'):
+                                    'source_gold_adapter_unavailable','network_isolation_cloud_path',
+                                    'network_isolation_unavailable'):
         return error.code
     text=str(error)
     known={'request_invalid','not_installed','installation_invalid','package_invalid','operation_busy','cleanup_required',

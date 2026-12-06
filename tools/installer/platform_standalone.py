@@ -1,6 +1,7 @@
 """Fingerprint-bound, platform-independent Windows runtime and portable profile."""
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import os
@@ -77,6 +78,56 @@ POLICY_PEER_LEASE_V1 = '2a9287059240198819a52865fe7ad329b989888e9723e5024fc2a7ad
 POLICY = 'c40a3f55a2713ff18ae65fb8bb2ec4724c7ae7643d451d5033107d11cd48af51'
 POLICY_FILE = 'Launcher/weplay_network_policy.exe'
 PAYLOAD = {'steam_api.dll': STEAM_API, 'mss32.dll': MILES_GATE, 'weplay_network_policy.exe': POLICY}
+
+
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+_POLICY_FAILURE = re.compile(rb'Standalone Windows filtering failed: 0x([0-9a-fA-F]{8})')
+
+
+class NetworkPolicyError(RuntimeError):
+    """A Windows network isolation failure with a support code for the launcher.
+
+    ``winerror`` keeps the helper's Win32/HRESULT result as a signed 32-bit
+    value so the diagnostics can report the actual Windows cause.
+    """
+    def __init__(self, code, message, winerror=None):
+        super().__init__(message)
+        self.code = code
+        self.winerror = winerror
+
+
+def policy_result(output):
+    """Return the helper's reported Windows result from its stderr, if any."""
+    match = _POLICY_FAILURE.search(output or b'')
+    if not match:
+        return None
+    value = int(match.group(1), 16)
+    return value - (1 << 32) if value >= 1 << 31 else value
+
+
+def reparse_ancestor(executable):
+    """True when a folder above the game is a reparse point of any kind.
+
+    The native helper scopes only a plain path and rejects every reparse point,
+    including cloud folders (OneDrive) that are neither symlinks nor junctions.
+    """
+    path = Path(os.path.abspath(executable))
+    for folder in path.parents:
+        if folder == folder.parent:
+            break
+        try:
+            attributes = getattr(os.lstat(folder), 'st_file_attributes', 0)
+        except OSError:
+            continue
+        if attributes & FILE_ATTRIBUTE_REPARSE_POINT:
+            return True
+    return False
+
+
+def require_scopable(executable):
+    if reparse_ancestor(executable):
+        raise NetworkPolicyError('network_isolation_cloud_path',
+            'WePlay liegt in einem Cloud- oder verknüpften Ordner; dort ist keine Windows-Netzisolation möglich.')
 
 
 def policy_pins(*, refresh=False):
@@ -248,6 +299,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
     elif crossplay_catalog is not None:
         raise ValueError('crossplay_configuration_invalid')
     helper=root/POLICY_FILE
+    require_scopable(executable)
     result=subprocess.run([str(helper),'check',str(executable)],capture_output=True,timeout=15)
     if result.returncode and lan is None:
         print('Windows-Netzisolation für diese Kopie wird eingerichtet ...',flush=True)
@@ -378,16 +430,45 @@ def configure(root, action='install'):
             action=='refresh' and value['files'][POLICY_FILE] not in policy_pins(refresh=True)):
         raise ValueError('Unbekannte Netzisolationsaktion.')
     helper = root/POLICY_FILE
+    if action != 'remove':require_scopable(executable)
     result = subprocess.run([str(helper), action, str(executable)], timeout=30,capture_output=True,
                             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if result.returncode == 5 and action in ('install','remove','refresh'):
         import network_elevation
-        network_elevation.run(helper,executable,action)
+        try:
+            network_elevation.run(helper,executable,action)
+        except RuntimeError as error:
+            # The elevated helper has no captured output. An unelevated check
+            # usually fails at the same step and reports the Windows result.
+            failure = diagnose(root) if action != 'remove' else None
+            if failure is None:raise
+            raise failure from error
         if action in ('install','refresh'):configure(root,'check')
         return
     if result.returncode:
-        raise RuntimeError('Windows-Netzisolation konnte nicht '+{'install':'eingerichtet','check':'geprüft','remove':'entfernt','refresh':'erneuert'}[action]+' werden.')
+        raise NetworkPolicyError('network_isolation_unavailable',
+            'Windows-Netzisolation konnte nicht '+{'install':'eingerichtet','check':'geprüft','remove':'entfernt','refresh':'erneuert'}[action]+' werden.',
+            policy_result(result.stderr))
     if action=='refresh':configure(root,'check')
+
+
+def diagnose(root):
+    """Explain a failed isolation step from an unelevated check, or None."""
+    try:
+        root = content.plain(root)
+        _, executable, _ = load(root)
+        require_scopable(executable)
+        result = subprocess.run([str(root/POLICY_FILE), 'check', str(executable)], timeout=30, capture_output=True,
+                                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    except NetworkPolicyError as error:
+        return error
+    except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
+        return None
+    code = policy_result(result.stderr)
+    # Access denied only says the check needs elevation, not why setup failed.
+    if not result.returncode or result.returncode == 5 or code is None:
+        return None
+    return NetworkPolicyError('network_isolation_unavailable','Windows-Netzisolation ist nicht verfügbar.',code)
 
 
 if __name__ == '__main__':
