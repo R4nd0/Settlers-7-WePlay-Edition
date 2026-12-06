@@ -13,10 +13,11 @@ import xml.etree.ElementTree as ET
 
 from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, add_preferences, armament_goal, constructor_goal, food_boost, housing_goal, mint_goal,
                              stone_goal,
-                             preference, replace_xml, threatened_fortifications)
+                             preference, replace_xml, threatened_fortifications, trade_research_goals,
+                             add_goal_weights)
 
 BASE = 'Trade'
-REVISION = 8
+REVISION = 11
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -26,7 +27,9 @@ PREFERENCES = {
     # Branch weights act relative to each other. He has no church, so science
     # carriers would idle; warfare a little higher than Ramirez for defence.
     'TradePref': ('1.5f', '1.8f'),
-    'SciencePref': ('0.5f', '0.2f'),
+    # Revision 9: a church after the first merchant and research (Princess Zoe's
+    # goals); the original AIs took 'most technologies' while he researched nothing.
+    'SciencePref': ('0.5f', '0.6f'),
     'WarfarePref': ('0.5f', '0.75f'),
     # Merchant princes and lords claim 3 and 5 trade posts (QuestCapacity in
     # settlers.lua) against 1 for a merchant.
@@ -247,4 +250,7 @@ def strategy(archive, files):
     files['Goals/LordGeorgeGoldMints.xml'] = gold_mint_goal(archive, 'LordGeorgeGoldMintNeed')
     # Revision 8: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
     files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'LordGeorge').items()})
+    # Revision 9: church after the first merchant, its upgrade and research.
+    files.update(trade_research_goals(archive))
+    files['Preferences.xml'] = add_goal_weights(files['Preferences.xml'], {'NovicePrefValue': '3.0f'})
     return files

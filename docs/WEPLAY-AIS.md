@@ -188,3 +188,54 @@ No effect beyond the spread: the coordinator changed only 0-4 sectors per AI,
 because the AIs border few sectors at a time. It stays a lab tool and is not
 part of the release; the gap to the original AIs is in trade posts,
 technologies and prestige, which the strategy XML has to address.
+
+## Earlier trade and research, owner settings (December 2026)
+
+Cause of the gap: the WePlay strategies kept stock targets (`...PrefStock`)
+above the starting stock for goods that training consumes (novice 1 beer,
+brother 1 book, any merchant rank 1 garment; start: beer 5, book 3, garment 4).
+While the stock stayed below its target the AIs did not train, so the first
+trade post came at 12-16k turns and research started near 20k.
+
+Changes (all strategy XML, multiplayer-safe):
+
+- No stock target on goods that training consumes (beer, books, garments,
+  jewellery, horses, wheels, weapons, coins): whoever can train trains
+  (`cap_training_reserves`, all five AIs).
+- The branch office goal carries a goal-name weight, so trading AIs post early.
+- Lord George II and Lady Ute get the trade cleric's church and research goals.
+- Each AI weights one victory point by its native goal name (a goal's name can
+  be a preference; its significance is multiplied, see
+  `Shared/Preferences.xml`): Lady Ute `TradePosts`, Queen Marry X
+  `MostTechnologies` and `ChurchUpgrade`, Highpriest Fab `Army` and
+  `MostKilledSoldiers`, Kingfredo `Culture` (highest prestige). Lord George II
+  has none: quest victory points have no goal name. The names come from
+  `AI.GetGoals(player, 2)` in the global state; kinds 0-3 are safe, kind 4
+  crashes the game natively.
+- Owner settings: [owner-settings.json](../tools/ai-modding/owner-settings.json)
+  holds the owner's per-AI preference values (`null` removes one) and goal
+  policies (`_goal_policies`: Low, Normal or High; missing goals are copied
+  from `Config/AI/Shared/Goals`). They are applied last to every WePlay AI.
+  The editable table lives in the lab folder and is merged into the JSON.
+
+Revisions: Kingfredo 19, Queen Marry X 10, Highpriest Fab 12, Lord George II
+11, Lady Ute 11. Pack digest `da246547…`, Shr outputs Gold `0b0a6b51…`, History
+`8750cd8a…`.
+
+Matches 201-210 (2 WePlay AIs as a team against 2 original AIs, x20; average
+victory points per side at 10k / 20k / 30k / 40k / 60k turns):
+
+| Run | WePlay wins | WePlay side | Original side |
+| --- | --- | --- | --- |
+| rc4.17 strategies | 0 of 9 | 1.3 / 1.56 / 2.0 / 1.78 / 2.56 | 1.7 / 3.0 / 3.33 / 3.78 / 5.89 |
+| no training stock targets, VP weights | 1 of 7 decided | 1.6 / 1.56 / 2.0 / 2.33 / 2.44 | |
+| owner settings, first table | 2 of 10 | 1.8 / 2.3 / 2.2 / 2.0 / 2.6 | 1.9 / 2.4 / 2.8 / 4.1 / 5.3 |
+| owner settings, second table | 4 of 10 | 1.6 / 2.2 / 2.6 / 2.3 / 3.4 | 1.8 / 2.6 / 2.6 / 3.8 / 4.9 |
+
+With the second table: Lord George II 12.8 trade posts per match (first at
+2.9k turns), Lady Ute 4.5 (3.1k), Queen Marry X 6.5 technologies (first at
+5.3k), Highpriest Fab 5.8 (7.4k). Open: George and Ute research nothing
+despite their church, Kingfredo stays weak (0.2 technologies, 2.2 posts), and
+the special trading outpost has no goal name to weight. These are lab results
+on Gold copies; the release needs a new crossplay catalog approval for the
+new Shr outputs.

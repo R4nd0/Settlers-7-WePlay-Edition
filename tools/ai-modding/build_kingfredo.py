@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import struct
 import subprocess
@@ -140,7 +141,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 16
+STRATEGY_REVISION = 19
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -228,6 +229,104 @@ def add_preferences(raw, reference, changes):
         entries.append(b'    <Variable>' + preference(name, target) + b'</Variable>\n')
     closing = b'</VariableList>'
     return replace_xml(raw, closing, b''.join(entries) + closing)
+
+
+# December 2026, team matches against the original AIs: a stock target above
+# the stock held back training that consumes the good. Princess Zoe (no targets
+# besides 5 beer, her starting stock) trained her first merchant at turn 2,300
+# and researched from 9,000; Lord George II (garments 6, coins 60) trained his
+# first merchant at 15,400 and researched nothing; Queen Marry X and Highpriest
+# Fab (beer 8, books 6) researched from 19,600 and 36,000. Owner rule: whoever
+# can train should train, so goods that training consumes get no stock target
+# (novice beer, brother books, merchant garments, jewellery for princes and
+# fathers, horses and wheels for merchant lords and cavalry, weapons and coins
+# for soldiers). Production goals keep their own stock bounds.
+TRAINING_RESERVE_CAPS = {
+    'BeerPrefStock': 0.0,
+    'BookPrefStock': 0.0,
+    'GarmentPrefStock': 0.0,
+    'JeweleryPrefStock': 0.0,
+    'HorsePrefStock': 0.0,
+    'WheelPrefStock': 0.0,
+    'WeaponPrefStock': 0.0,
+    'CoinPrefStock': 0.0,
+}
+TRADE_RESEARCH_SOURCE = 'Config/AI/TradeCleric/Goals/'
+TRADE_RESEARCH_GOALS = ('ChurchLvl0.xml', 'ChurchUpgrade.xml', 'ResearchTech.xml')
+
+
+def cap_training_reserves(raw):
+    """Lower the stock targets of training goods to TRAINING_RESERVE_CAPS."""
+    def cap(match):
+        name, value = match.group(1).decode(), match.group(2).decode()
+        limit = TRAINING_RESERVE_CAPS.get(name)
+        if limit is None or float(value.rstrip('f')) <= limit:
+            return match.group(0)
+        return preference(name, f'{limit:.2f}f')
+    return re.sub(rb'<Name>\s*(\w+)\s*</Name>\s*<Value>\s*([0-9.]+f?)\s*</Value>', cap, raw)
+
+
+def trade_research_goals(archive):
+    """Princess Zoe's church (after the first merchant), its upgrade and research."""
+    return {f'Goals/{name}': archive.read(TRADE_RESEARCH_SOURCE + name) for name in TRADE_RESEARCH_GOALS}
+
+
+def add_goal_weights(raw, weights):
+    """Goal names used as preferences multiply that goal's significance."""
+    present = {entry.findtext('Name') for entry in ET.fromstring(raw).findall('Variable')}
+    entries = b''.join(b'    <Variable>' + preference(name, value) + b'</Variable>\n'
+                       for name, value in weights.items() if name not in present)
+    closing = b'</VariableList>'
+    return replace_xml(raw, closing, entries + closing)
+
+
+OWNER_SETTINGS = Path(__file__).with_name('owner-settings.json')
+
+
+def apply_owner_settings(folder, raw):
+    """The owner's settings table (owner-settings.json, December 2026) applied last.
+
+    Per strategy folder: preference name -> value, or null to remove the
+    preference so the game default applies."""
+    settings = json.loads(OWNER_SETTINGS.read_text(encoding='utf-8')).get(folder, {})
+    added = b''
+    for name, value in sorted(settings.items()):
+        if name.startswith('_'):
+            continue
+        pattern = (rb'\s*<Variable>\s*<Name>\s*' + re.escape(name.encode()) +
+                   rb'\s*</Name>\s*<Value>[^<]*</Value>\s*</Variable>')
+        if value is None:
+            raw = re.sub(pattern, b'', raw)
+        elif re.search(pattern, raw):
+            raw = re.sub(pattern, lambda _: b'\n    <Variable>' + preference(name, value) + b'</Variable>', raw)
+        else:
+            added += b'    <Variable>' + preference(name, value) + b'</Variable>\n'
+    if added:
+        closing = b'</VariableList>'
+        raw = replace_xml(raw, closing, added + closing)
+    ET.fromstring(raw)
+    return raw
+
+
+def apply_owner_goals(folder, files, archive):
+    """Goal policies from the owner's table (owner-settings.json "_goal_policies").
+
+    A goal the strategy lacks is copied from Config/AI/Shared/Goals first."""
+    policies = json.loads(OWNER_SETTINGS.read_text(encoding='utf-8')).get(folder, {}).get('_goal_policies', {})
+    for goal, policy in sorted(policies.items()):
+        if policy not in ('Low', 'Normal', 'High'):
+            raise ValueError(f'{folder}: unknown policy {policy!r} for {goal}')
+        name = f'Goals/{goal}.xml'
+        raw = files.get(name) or archive.read(f'Config/AI/Shared/Goals/{goal}.xml')
+        if re.search(rb'<Policy>\s*\w+\s*</Policy>', raw):
+            raw = re.sub(rb'<Policy>\s*\w+\s*</Policy>', b'<Policy>' + policy.encode() + b'</Policy>', raw, count=1)
+        else:
+            raw, count = re.subn(rb'(<Config[^>]*>)', rb'\1<Policy>' + policy.encode() + b'</Policy>', raw, count=1)
+            if count != 1:
+                raise ValueError(f'{folder}: {goal} has no Config')
+        ET.fromstring(raw)
+        files[name] = raw
+    return files
 
 
 def food_boost(archive, *, piggery=False, priorities=None):
@@ -999,6 +1098,11 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
         for good, reserve in SURPLUS_RESERVES.items():
             source[f'Goals/KingfredoSurplus{good}.xml'] = surplus_goal(good, reserve)
+    source['Preferences.xml'] = cap_training_reserves(source['Preferences.xml'])
+    # December 2026 (owner): he lacks prestige; the Highest Prestige goal is named Culture.
+    source['Preferences.xml'] = add_goal_weights(source['Preferences.xml'], {'Culture': '3.0f'})
+    source['Preferences.xml'] = apply_owner_settings('Kingfredo', source['Preferences.xml'])
+    apply_owner_goals('Kingfredo', source, archive)
     if variant == 'variable-probe':
         if os.environ.get('KINGFREDO_PROBE_SET') == 'vp':
             # Victory point status (CAnalyzeVPStatus, CAnalyzeTradeBoard): which

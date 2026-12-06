@@ -52,6 +52,13 @@ release with these strategies needs a newly approved catalog digest after the
 three-edition acceptance, as for `47599391…`; the existing approvals do not
 cover it.
 
+The second tuning round (December 6, owner settings, see WEPLAY-AIS.md)
+changed the strategies again: pack digest `da246547…`, Shr outputs Gold
+`0b0a6b51…` and History `8750cd8a…` (same inputs). The installer step test
+passed on the Gold source archives; the History output was computed from the
+pinned History input. The catalog approval note above applies to these
+digests.
+
 ## T5 results (December 4)
 
 Three isolated copies on this PC (Gold, Ubisoft History, Steam History) with

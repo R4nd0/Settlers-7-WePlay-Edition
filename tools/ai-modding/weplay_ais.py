@@ -72,8 +72,20 @@ def copy_folder(archive, base):
 
 def strategy_files(archive, profile):
     """The profile's files under Config/AI/<folder>/, checked."""
+    import build_kingfredo  # imports this module itself
     module = profile.module()
     files = module.strategy(archive, copy_folder(archive, module.BASE))
+    # Shared rules (build_kingfredo): training reserves below the starting stock;
+    # an AI with a branch office goal places it with triple significance.
+    files['Preferences.xml'] = build_kingfredo.cap_training_reserves(files['Preferences.xml'])
+    if 'Goals/BranchOfficeLvl0.xml' in files:
+        files['Preferences.xml'] = build_kingfredo.add_goal_weights(
+            files['Preferences.xml'], {'BranchOfficeLvl0': '3.0f'})
+    weights = getattr(module, 'VP_GOAL_WEIGHTS', None)
+    if weights:
+        files['Preferences.xml'] = build_kingfredo.add_goal_weights(files['Preferences.xml'], weights)
+    files['Preferences.xml'] = build_kingfredo.apply_owner_settings(profile.folder, files['Preferences.xml'])
+    build_kingfredo.apply_owner_goals(profile.folder, files, archive)
     target = f'Config/AI/{profile.folder}/'
     if any((name.casefold() + '/').startswith(target.casefold()) for name in archive.entries):
         raise ValueError(f'Use an archive without the {profile.name} strategy.')

@@ -17,7 +17,11 @@ from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grai
 )
 
 BASE = 'ClericTrade'
-REVISION = 7
+REVISION = 10
+# Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
+# in the global state); a goal's name as a preference multiplies its significance.
+# One target per WePlay AI so teammates do not chase the same point (December 2026).
+VP_GOAL_WEIGHTS = {'MostTechnologies': '3.0f', 'ChurchUpgrade': '2.0f'}
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 

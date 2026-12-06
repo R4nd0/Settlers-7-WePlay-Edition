@@ -18,7 +18,7 @@ from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grai
 )
 
 BASE = 'MilitaryCleric'
-REVISION = 8
+REVISION = 12
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
@@ -27,6 +27,10 @@ SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 # plan still picked them; it evidently accepts a best score of 0. A negative
 # weight may drop them below that threshold. Owner: military research only.
 NO_RESEARCH = '-1.0f'
+# Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
+# in the global state); a goal's name as a preference multiplies its significance.
+# One target per WePlay AI so teammates do not chase the same point (December 2026).
+VP_GOAL_WEIGHTS = {'Army': '3.0f', 'MostKilledSoldiers': '3.0f'}  # largest army, generalissimo
 
 # Values already in MilitaryCleric/Preferences.xml: (original, new).
 PREFERENCES = {
@@ -77,7 +81,7 @@ PREFERENCES = {
     'PieceworkPrefValue': ('0.9f', NO_RESEARCH),
     'OrnamentationPrefValue': ('0.5f', NO_RESEARCH),
     'DictionaryPrefValue': ('0.9f', NO_RESEARCH),
-    'Victory PointPrefValue': ('2.0f', NO_RESEARCH),
+    # Revision 10: the Victory Point technology stays researchable (Special Technology point).
 }
 
 # Values not in MilitaryCleric/Preferences.xml, checked against Shared: (shared, new).
