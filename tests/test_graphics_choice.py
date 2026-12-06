@@ -27,6 +27,12 @@ class GraphicsChoiceTests(unittest.TestCase):
         preparation = patch.object(choice.display, 'prepare_windowed')
         self.prepare_display = preparation.start()
         self.addCleanup(preparation.stop)
+        # Hosted CI runners are elevated; the product then refuses ReShade.
+        # Tests run as an ordinary user unless they patch elevation themselves.
+        import reshade_runtime
+        integrity = patch.object(reshade_runtime, 'high_integrity', return_value=False)
+        integrity.start()
+        self.addCleanup(integrity.stop)
     snapshot = fixtures.GraphicsProfileTests.snapshot
     install = fixtures.GraphicsProfileTests.install
     state_dir = fixtures.GraphicsProfileTests.state_dir

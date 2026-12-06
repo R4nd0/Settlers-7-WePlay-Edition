@@ -56,6 +56,11 @@ class Session:
             while time.monotonic()<deadline:
                 if self.error:raise self.error
                 if self.process.poll() is not None:
+                    # The elevated helper's output is not captured; an
+                    # unelevated check names the Windows cause when it can.
+                    import platform_standalone
+                    failure=platform_standalone.diagnose(self.root)
+                    if failure is not None:raise failure
                     raise RuntimeError('Windows hat den begrenzten WePlay-Netzbereich abgelehnt.')
                 if self.ready.exists() and self.ready.read_bytes()==(self.nonce+'\n').encode('ascii'):
                     break

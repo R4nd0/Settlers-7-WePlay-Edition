@@ -112,13 +112,28 @@ Prüfstand, Vergleich und Rückkehr zum bisherigen Bild:
 [Windows-Netzwerkfreigaben](WINDOWS-NETWORK-PERMISSIONS.md) beschreibt die
 Einrichtung für privates LAN, die Netzisolation und die Freigaben pro Partie.
 
-Den **Diagnosebericht** kannst du unter **Hilfe** oder direkt in der
-Einrichtung als `S7-Diagnose.json` speichern. Der Bericht enthält die letzten
-relevanten Launcher-Vorgänge mit Zeitpunkt, Status, letzter Phase, Fehlercode
-und verfügbaren System- und Exitcodes. Bei einem defekten Spielprofil oder
-Hintergrundprozess bleiben die bereits erfassten Launcher-Vorgänge verfügbar.
-Der Verlauf enthält keine Freitextprotokolle, Installationspfade,
-Spielernamen, Netzwerkadressen, Einladungen oder Spielstände.
+Das **Supportpaket** speicherst du unter **Hilfe** oder direkt in der
+Einrichtung mit **Supportpaket speichern…** als `S7-Supportpaket.zip`. Schick
+diese eine Datei an den Support, dann sind keine Rückfragen nach Logs nötig.
+Das Paket enthält:
+
+- den Diagnosebericht `S7-Diagnose.json`: die letzten relevanten
+  Launcher-Vorgänge mit Zeitpunkt, Status, letzter Phase, Fehlercode und
+  verfügbaren System- und Exitcodes, eine Zusammenfassung der Spielsitzungen
+  der letzten 7 Tage (Karte, Spielerzahl, sauberes Ende oder Absturz mit
+  Absturzadresse) sowie Windows-Build, Art des Installationsordners
+  (Cloud- oder verknüpfter Ordner, Laufwerkstyp), den Zustand des Windows-
+  Filterdienstes und der Netzisolation und die im Windows-Sicherheitscenter
+  gemeldeten Virenscanner und Firewalls;
+- die Spiel-Logs, Absturzberichte (`.dmp`), Replays und einen
+  Desync-Spielstand (`DESYNCSAVE.s7s`) der letzten 7 Tage. In den Logs werden
+  Windows-Benutzer- und Computername entfernt. Gewöhnliche Spielstände
+  gehören nicht dazu. Das Paket bleibt unter 10 MB.
+
+Absturzberichte und Replays können Spielernamen enthalten. Wer nur den
+Diagnosebericht teilen möchte, wählt beim Speichern den Dateityp JSON. Bei
+einem defekten Spielprofil oder Hintergrundprozess bleiben die bereits
+erfassten Launcher-Vorgänge verfügbar.
 
 Weitere Details: [Internetverbindung](RC3-INTERNET.md),
 [Discord-Anzeige](DISCORD-INTEGRATION.md), [LAN](LAN-SPIELER.md).

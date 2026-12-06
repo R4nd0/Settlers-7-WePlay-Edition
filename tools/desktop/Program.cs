@@ -1086,8 +1086,48 @@ internal sealed partial class MainForm : Form
     {
         var value=await CollectDiagnostics();
         if(testing)return;
-        using var dialog=new SaveFileDialog { FileName="S7-Diagnose.json",Filter="JSON (*.json)|*.json" };
-        if(dialog.ShowDialog(this)==DialogResult.OK){await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(value,new JsonSerializerOptions {WriteIndented=true}));status.Text=Lang.T("reportSaved");}
+        using var dialog=new SaveFileDialog { FileName="S7-Supportpaket.zip",Filter=Lang.T("supportBundleFilter")+" (*.zip)|*.zip|JSON (*.json)|*.json" };
+        if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+        string report=JsonSerializer.Serialize(value,new JsonSerializerOptions {WriteIndented=true});
+        if(string.Equals(Path.GetExtension(dialog.FileName),".json",StringComparison.OrdinalIgnoreCase))
+        {
+            await File.WriteAllTextAsync(dialog.FileName,report);status.Text=Lang.T("reportSaved");return;
+        }
+        await SaveSupportBundle(dialog.FileName,report);
+    }
+    private async Task SaveSupportBundle(string destination,string report)
+    {
+        // The backend collects recent game logs, crash dumps, the desync save
+        // and replays; the report is always included, even if that fails.
+        string expected=Path.Combine(Program.AppRoot,"State","support-bundle.zip");
+        bool collected=false;
+        try
+        {
+            var result=await RunUiBackend("support-bundle",new {});
+            collected=result.ValueKind==JsonValueKind.Object&&result.TryGetProperty("path",out var path)&&
+                string.Equals(Path.GetFullPath(path.GetString()??""),Path.GetFullPath(expected),StringComparison.OrdinalIgnoreCase)&&
+                File.Exists(expected);
+        }
+        catch(Exception error) when(error is not OperationCanceledException){collected=false;}
+        string temporary=destination+".tmp";
+        try
+        {
+            if(collected)File.Copy(expected,temporary,true);
+            using(var stream=new FileStream(temporary,collected?FileMode.Open:FileMode.Create,FileAccess.ReadWrite))
+            using(var archive=new System.IO.Compression.ZipArchive(stream,System.IO.Compression.ZipArchiveMode.Update))
+            {
+                var entry=archive.CreateEntry("S7-Diagnose.json",System.IO.Compression.CompressionLevel.Optimal);
+                using var writer=new StreamWriter(entry.Open());
+                await writer.WriteAsync(report);
+            }
+            File.Move(temporary,destination,true);
+        }
+        finally
+        {
+            if(File.Exists(temporary))File.Delete(temporary);
+            if(collected)try{File.Delete(expected);}catch(IOException){}
+        }
+        status.Text=Lang.T(collected?"supportBundleSaved":"supportBundleReportOnly");
     }
     private async Task<System.Text.Json.Nodes.JsonObject> CollectDiagnostics()
     {

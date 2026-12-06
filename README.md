@@ -18,7 +18,7 @@ WePlay is a community launcher for **The Settlers 7 Gold Edition 1.12.1396, Ubis
 
 Requires Windows 10 build 19045 or newer, or Windows 11, on x64. Allow about 7 GB for each game copy and extra space during repair.
 
-For support after a launcher error, choose **Save diagnostic report** in Help or Setup and share `S7-Diagnose.json`. If the Windows network isolation check (startup stage 11) fails during LAN or private internet startup, the report identifies the first failed socket test, the operation and any Winsock error code. If a mixed room start is refused at startup stage 15, the report names the exact reason.
+For support after a launcher error, a crash or a desync, choose **Save support package** in Help or Setup and share `S7-Supportpaket.zip`. It contains the diagnostic report `S7-Diagnose.json` plus the game logs, crash reports, replays and desync save of the last 7 days. If the Windows network isolation check (startup stage 11) fails during LAN or private internet startup, the report identifies the first failed socket test, the operation and any Winsock error code. If a mixed room start is refused at startup stage 15, the report names the exact reason.
 
 The Windows setup updates the game copy's network filters to use explicit IPv4 and IPv6 address boundaries. WePlay verifies isolation at startup for every address type the PC has; IPv4 is required, IPv6 is optional, so PCs with IPv6 turned off can play too. The launcher also keeps the last confirmed graphics configuration for recovery after an early startup failure.
 
@@ -62,7 +62,7 @@ Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George
 
 Im **LAN-Tab** kannst du den UDP-Suchport ändern oder den Standard `9112` wiederherstellen. Alle beteiligten LAN-PCs müssen denselben Port verwenden.
 
-Nach einem Launcher-Fehler kannst du unter **Hilfe** oder direkt in der **Einrichtung** den Diagnosebericht `S7-Diagnose.json` für den Support speichern. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
+Nach einem Launcher-Fehler, Absturz oder Desync speicherst du unter **Hilfe** oder direkt in der **Einrichtung** mit **Supportpaket speichern** die Datei `S7-Supportpaket.zip` für den Support. Sie enthält den Diagnosebericht `S7-Diagnose.json` und die Spiel-Logs, Absturzberichte, Replays und den Desync-Spielstand der letzten 7 Tage. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
 
 Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart für jede Adressart, die der PC hat. IPv4 ist Pflicht, IPv6 optional, daher funktionieren auch PCs mit abgeschaltetem IPv6. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
 
