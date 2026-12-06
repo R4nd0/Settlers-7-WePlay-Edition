@@ -16,9 +16,9 @@ import build_package
 import compatibility as content
 import install
 
-RELEASE_GUIDE = REPO/'docs/RC4.16-RELEASE-NOTES.md'
-RELEASE_TAG = 'rc4.16'
-UPDATE_SEQUENCE = 50
+RELEASE_GUIDE = REPO/'docs/RC4.17-RELEASE-NOTES.md'
+RELEASE_TAG = 'rc4.17'
+UPDATE_SEQUENCE = 53
 UPDATE_CHANNEL = 'stable'
 
 
