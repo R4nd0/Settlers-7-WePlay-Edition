@@ -296,6 +296,20 @@ class ResumeRuntimeTests(unittest.TestCase):
             tick(300000, True, fail)
         self.assertFalse(tick(300001, True, fail))
 
+    def test_failed_autosave_warns_once_per_game_and_manual_saves_always(self):
+        # Lab 2026-12-05: a failing autosave opened the same modal dialog every five minutes.
+        warn = self.runtime.warnSaveFailure
+        self.assertTrue(warn(1001))
+        self.assertFalse(warn(1001))
+        self.assertFalse(warn(1001))
+        for slot in (1002, 1005, 1009, 1005):
+            self.assertTrue(warn(slot))
+        self.runtime.resetAutosave()  # also runs per frame outside a session: must not re-arm
+        self.assertFalse(warn(1001))
+        self.runtime.resetSaveWarning()  # next game start
+        self.assertTrue(warn(1001))
+        self.assertFalse(warn(1001))
+
     def test_manual_save_does_not_postpone_autosave(self):
         tick = self.runtime.tickHostAutosave
         save = self.lua.eval("function() end")

@@ -12,9 +12,9 @@ from profile_interface import decoded_view as gold_decode
 spec=importlib.util.spec_from_file_location('mixed_history_decoder',HERE.parent/'multiplayer-resume/interface_patch.py')
 SOURCES={
  'gold':'9f8e4c7a4d26732dccff437df09028656c7dd198bc1ce065e243016fd560f928',
- 'history':'62e712a9b51f563a473cda3c4360615d02f752e74371d12321f88f1e07d80212',
+ 'history':'a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
 }
-HISTORY_MIDSUMMER = 'b9e3264fe8c58e7fc00e67a00d07c3a8d109b8503a47f9729d6630a1d601cef9'
+HISTORY_MIDSUMMER = '398721e29822638441ede466e7ef20694c42a1a0567577b270b4a8452550bbd3'
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'

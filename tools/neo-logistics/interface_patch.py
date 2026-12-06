@@ -11,8 +11,8 @@ from bba import Archive
 spec = importlib.util.spec_from_file_location('weplay_neo_decoder', HERE.parent / 'multiplayer-resume/interface_patch.py')
 decoder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decoder)
-SOURCE = 'c007ee921e997b3440018e133a19149242e8a206466c9ca59824648017e1662d'
-SOURCE_BASE='672b8bff13b64d42081b432ab061f0be1263d43a17f52d735cbafbfa6cb1ab63'
+SOURCE = '62183971c169dd3f202c160a65e4433513331295b4ae2ae21ecce21169113595'
+SOURCE_BASE='c5d5816acb52054c6c3a8123c12755e0e00ab48d36d5925293c75b75cf4a5e0e'
 
 def build(raw):
     if hashlib.sha256(raw).hexdigest() not in (SOURCE,SOURCE_BASE):

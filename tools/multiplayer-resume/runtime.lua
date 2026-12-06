@@ -94,9 +94,20 @@ local function slotValid(slot)
     --1001 is the native autosave.1000 belongs to the received MP world.
     return integer(slot, 1001, 1009)
 end
-local autosaveDue, autosaveLast
+local autosaveDue, autosaveLast, autosaveWarned
 function M.resetAutosave()
     autosaveDue, autosaveLast = nil, nil
+end
+-- A failed autosave (slot 1001) repeats every five minutes: show its modal
+-- warning once per game. Every failed manual save is still reported.
+function M.warnSaveFailure(slot)
+    if slot ~= 1001 then return true end
+    if autosaveWarned then return false end
+    autosaveWarned = true
+    return true
+end
+function M.resetSaveWarning()
+    autosaveWarned = nil
 end
 function M.tickHostAutosave(now, enabled, save)
     if not host() or not N.SessionIsInSession() or enabled ~= true
