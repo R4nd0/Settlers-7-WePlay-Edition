@@ -17,7 +17,7 @@ from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grai
                              add_goal_weights)
 
 BASE = 'Trade'
-REVISION = 12
+REVISION = 13
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'

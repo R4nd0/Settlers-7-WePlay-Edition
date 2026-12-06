@@ -280,3 +280,46 @@ Kingfredo's church stood at turns 501-506 in all four of his matches (first
 technology 3.5k-6.5k); Queen Marry X researched 3-10 technologies from 3.5k-5.5k.
 Revisions: Kingfredo 20, Queen Marry X 11, Highpriest Fab 13, Lord George II
 12, Lady Ute 12. Pack `e53e1c35…`; the description indices change Interface.bba.
+
+## Stock targets that grow during the game (December 6, 2026, night)
+
+Owner: the stock targets should grow during the game, for every good the AI
+needs. Stock targets (`<Good>PrefStock`) are fixed preferences; the AI never
+changes them at runtime and the Lua API has no setter. A lab probe (matches
+401-410, `global_probe_prefstock.lua`) showed that `<Good>Stock`,
+`<Good>Requests` and `<Group>Count` are filled on every evaluation, so each
+WePlay AI now gets one late goal per good (`late_material_goals`,
+`Goals/<AI><Good>Late.xml`, 24 per AI, all strategy XML):
+
+- High policy; need is high while the stock is below a higher target, at least
+  `start` workshops stand and fewer than `limit`; each time the goal acts it
+  places one workshop.
+- Building material always grows: planks, stone (targets about 40, up to 5
+  sawmills/stonecutters), grain (about 30, up to 6 farms) and wood (about 40,
+  up to 6 woodcutters, foresters where no woodcutter fits).
+- Every other good only while it is requested (`<Good>Requests` above 0),
+  from the first workshop on, up to 2-4 workshops (targets 8-20).
+- Plain food grows through bakeries only (more fisher's huts empty the fishing
+  grounds); hunters, coking plants and wells stay with the shared goals.
+
+Wood needed its own fix: the game tears down woodcutters whose forest is cut,
+and the shared forester goal (Normal) waits for inefficient woodcutters. In
+r25 match 215 Kingfredo had 0-1 wood from turn 6,000 on (15% of the time) and
+his sawmills stood idle (owner: he ran out of planks); his wood goal stayed off
+because fewer than two woodcutters stood. Without the opening gate and with
+the forester plan, the same match (r26) kept his wood above 1 all game:
+
+| Kingfredo from turn 5,000 (same map and roster) | Wood at 0-1 | Wood mean | Plank mean | Grain min / mean |
+| --- | --- | --- | --- | --- |
+| late goals, wood gated (r25 match 215) | 15% | 38 | 39 | 0 / 12 |
+| wood ungated with foresters (r26 match 215) | 0% | 29 | 30 | 5 / 32 |
+
+The probe (`global_probe_late.lua`, one line per late goal) showed plank,
+stone, flour, coin, plain food and beer goals at significance 0.83 within the
+first 6,000 turns. Matches 211-214 (r25, before the wood fix) against the same
+four r24 matches: WePlay side 2.25 / 2.5 / 3.25 / 4 / 4.75 points at
+10k-60k against 2.25 / 3.25 / 4 / 3.75 / 5.25, 2 wins (one match without a
+winner) against 3 — within the spread of four matches; mean WePlay plank
+stock at 20k rose from 18 to 30, stone from 26 to 32, wood from 7 to 15.
+Revisions: Kingfredo 21, Queen Marry X 12, Highpriest Fab 14, Lord George II
+13, Lady Ute 13. Pack `b90563f0…`.

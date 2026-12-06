@@ -1,6 +1,7 @@
 """Build a local Kingfredo archive pair from the player's own game files."""
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -141,7 +142,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 20
+STRATEGY_REVISION = 21
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -809,6 +810,122 @@ def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+# Late game (December 2026, owner: stock targets that grow during the game, for
+# every good the AI needs). PrefStock cannot change at runtime (no Lua setter;
+# AssignAIProfile only before the game), but <Good>Stock, <Good>Requests and
+# <Group>Count are filled on every evaluation (lab probe, matches 401-410). Each
+# goal places one more workshop while the stock is below a higher target, once
+# `start` workshops stand (the shared goal built the first ones), up to `limit`.
+# Building material always grows; every other good only while it is requested.
+# Wood has no opening gate and plants foresters where no woodcutter fits: the
+# game tears down woodcutters of cut-down forests, and the shared forester goal
+# (Normal) waits for inefficient woodcutters; r25 match 215: Kingfredo had 0-1
+# wood from turn 6,000 on with his wood goal off (fewer than two woodcutters).
+# Plain food grows through bakeries only: more fisher's huts empty the fishing
+# grounds (owner, December 2026). Hunters, coking plants and wells stay with the
+# shared goals.
+# good: (workshop group, stock bounds (low peak, low max, high min, high peak), start, limit, needs requests)
+LATE_MATERIAL = {
+    'Plank': ('Sawmill', (25, 40, 30, 50), 1, 5, False),
+    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 1, 5, False),
+    'Wood': ('WoodcuttersHut', (25, 40, 30, 50), 0, 6, False),
+    'Grain': ('GrainBarn', (15, 30, 20, 35), 1, 6, False),
+    'Tool': ('ToolmakersShop', (6, 12, 10, 16), 1, 3, True),
+    'PlainFood': ('Bakery', (10, 20, 15, 25), 1, 3, True),
+    'FancyFood': ('Butchery', (8, 15, 12, 20), 1, 3, True),
+    'Animal': ('Piggery', (8, 15, 12, 20), 1, 3, True),
+    'Flour': ('Windmill', (8, 15, 12, 20), 1, 3, True),
+    'Beer': ('Brewery', (8, 15, 12, 20), 1, 3, True),
+    'Coal': ('CoalMinersHut', (10, 20, 15, 25), 1, 4, True),
+    'IronOre': ('IronMinersHut', (10, 20, 15, 25), 1, 4, True),
+    'Iron': ('IronSmelt', (8, 15, 12, 20), 1, 3, True),
+    'Gold': ('GoldMinersHut', (8, 15, 12, 20), 1, 4, True),
+    'Coin': ('Coinage', (8, 15, 12, 20), 1, 3, True),
+    'Weapon': ('BlacksmithsShop', (6, 12, 10, 16), 1, 3, True),
+    'Wool': ('ShepherdsHut', (8, 15, 12, 20), 1, 3, True),
+    'Cloth': ('WeavingMill', (8, 15, 12, 20), 1, 3, True),
+    'Garment': ('TailorsShop', (6, 12, 10, 16), 1, 3, True),
+    'Paper': ('PaperMill', (6, 12, 10, 16), 1, 3, True),
+    'Book': ('Bookbindery', (6, 12, 10, 16), 1, 3, True),
+    'Horse': ('Stable', (4, 8, 6, 10), 1, 2, True),
+    'Wheel': ('WheelmakersShop', (4, 8, 6, 10), 1, 2, True),
+    'Jewelery': ('GoldsmithsShop', (4, 8, 6, 10), 1, 2, True),
+}
+LATE_SOURCES = {'Book': 'Config/AI/Shared/Goals/GoodBooks.xml'}
+
+
+def late_material_goals(archive, prefix):
+    sep = chr(92) * 2
+    toggle_path = "./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']"
+    sawmill_on = ET.fromstring(archive.read(SHARED_PLANK_GOAL)).find(toggle_path)
+    if sawmill_on is None or sawmill_on.findtext('Group') != 'Sawmill' or sawmill_on.findtext('ToggleOn') != 'true':
+        raise ValueError('Unexpected shared sawmill production plan.')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    goals = {}
+    for good, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in LATE_MATERIAL.items():
+        shared = ET.fromstring(archive.read(LATE_SOURCES.get(good, f'Config/AI/Shared/Goals/Good{good}.xml')))
+        place = [plan for plan in shared.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+                 if plan.findtext('./PlacementHelper/Group') == group]
+        if shared.findtext('./Config/Good') != good or len(place) != 1:
+            raise ValueError(f'Unexpected shared {good} goal for the late target.')
+        multi = place[0].find('MultiBuild')
+        if multi is not None:
+            place[0].remove(multi)  # one workshop each time the goal acts
+        toggle = next((plan for plan in shared.findall(toggle_path) if plan.findtext('Group') == group), None)
+        if toggle is None and not requested:
+            # Building material: keep the new workshop producing (as the stone goal does).
+            toggle = copy.deepcopy(sawmill_on)
+            toggle.find('Group').text = group
+        need, stock, count = f'{prefix}{good}LateNeed', f'{good}Stock', f'{group}Count'
+        requests = f'{good}Requests'
+        demand = (f'<FLV><Name>{requests}</Name><SetList>'
+                  '<Set><Type>2</Type><Name>None</Name><MinBound>-1</MinBound><Peak>0</Peak><MaxBound>0.5</MaxBound></Set>'
+                  '<Set><Type>3</Type><Name>Some</Name><MinBound>0</MinBound><Peak>0.5</Peak><MaxBound>100000</MaxBound></Set>'
+                  '</SetList></FLV>') if requested else ''
+        opening = (f'<Set><Type>2</Type><Name>Opening</Name><MinBound>-1</MinBound><Peak>{start - 1}</Peak>'
+                   f'<MaxBound>{start - 0.5}</MaxBound></Set>') if start > 0 else ''
+        goal = ET.fromstring(
+            '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+            f'<DecisionVariable>{need}</DecisionVariable><RuleSet><VariableSetup>'
+            f'<FLV><Name>{stock}</Name><SetList>'
+            f'<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>{low_peak}</Peak><MaxBound>{low_max}</MaxBound></Set>'
+            f'<Set><Type>3</Type><Name>High</Name><MinBound>{high_min}</MinBound><Peak>{high_peak}</Peak><MaxBound>100000</MaxBound></Set>'
+            f'</SetList></FLV>{demand}<FLV><Name>{count}</Name><SetList>'
+            + opening +
+            f'<Set><Type>3</Type><Name>Started</Name><MinBound>{start - 0.5}</MinBound><Peak>{start}</Peak><MaxBound>9999</MaxBound></Set>'
+            f'<Set><Type>2</Type><Name>Few</Name><MinBound>-1</MinBound><Peak>{limit - 1}</Peak><MaxBound>{limit - 0.5}</MaxBound></Set>'
+            f'<Set><Type>3</Type><Name>Enough</Name><MinBound>{limit - 0.5}</MinBound><Peak>{limit}</Peak><MaxBound>9999</MaxBound></Set>'
+            f'</SetList></FLV><FLV><Name>{need}</Name><SetList>'
+            '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+            '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+            '</SetList></FLV></VariableSetup><RuleSetup>'
+            '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+            f'{term(stock + sep + "Low")}{term(count + sep + "Started")}{term(count + sep + "Few")}'
+            f'{term(requests + sep + "Some") if requested else ""}'
+            '</TermList></Term></Antecedent>'
+            f'<Consequence>{term(need + sep + "HighNeed")}</Consequence></Rule>'
+            + ''.join(f'<Rule><Antecedent>{term(name)}</Antecedent>'
+                      f'<Consequence>{term(need + sep + "LowNeed")}</Consequence></Rule>'
+                      for name in [stock + sep + 'High', count + sep + 'Enough']
+                      + ([count + sep + 'Opening'] if start > 0 else [])
+                      + ([requests + sep + 'None'] if requested else []))
+            + '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+        plans = [place[0]] + ([toggle] if toggle is not None else [])
+        if good == 'Wood':
+            forester = ET.fromstring(archive.read('Config/AI/Shared/Goals/Forester.xml')).findall(
+                "./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+            if len(forester) != 1 or forester[0].findtext('./PlacementHelper/Group') != 'ForestersHut':
+                raise ValueError('Unexpected shared forester goal.')
+            plans.insert(1, forester[0])
+        goal.find('PlanList').extend(plans)
+        ET.indent(goal, space='    ')
+        goals[f'Goals/{prefix}{good}Late.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+    return goals
+
+
 SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
 SHARED_WEAPON_GOAL = 'Config/AI/Shared/Goals/GoodWeapon.xml'
 
@@ -1232,6 +1349,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     # December 2026 (owner: he runs out of building material): stonecutters as in 'economy'.
     source.setdefault('Goals/KingfredoStone.xml', stone_goal(archive))
     source.update(material_goals(archive, 'Kingfredo'))
+    source.update(late_material_goals(archive, 'Kingfredo'))
     # December 2026 (owner): tier-2 research needs brothers, brothers need books;
     # Queen Marry X's bookbindery right after the church (local import: ais imports this module).
     from ais.queen_marry_x import bookbindery_goal

@@ -67,6 +67,11 @@ old output `9db4c8f2…`: its source archive `7d3c9264…` is not on the lab PC,
 that pin needs a History install with this release before it can ship. The
 installer step test passed on the Gold source archives.
 
+The growing stock targets (December 6, night) changed the strategies only:
+pack `b90563f0…`; Shr outputs Gold `4f513474…`, History `21d78adc…` (same
+inputs); Interface outputs unchanged. The History board-recovery pin note
+above still applies.
+
 ## T5 results (December 4)
 
 Three isolated copies on this PC (Gold, Ubisoft History, Steam History) with

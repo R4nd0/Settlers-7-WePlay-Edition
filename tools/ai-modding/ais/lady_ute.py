@@ -40,7 +40,7 @@ from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grai
                              add_goal_weights)
 
 BASE = 'TradeMilitaryNonAgg'
-REVISION = 12
+REVISION = 13
 # Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
 # in the global state); a goal's name as a preference multiplies its significance.
 # One target per WePlay AI so teammates do not chase the same point (December 2026).

@@ -18,7 +18,7 @@ from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grai
 )
 
 BASE = 'MilitaryCleric'
-REVISION = 13
+REVISION = 14
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
