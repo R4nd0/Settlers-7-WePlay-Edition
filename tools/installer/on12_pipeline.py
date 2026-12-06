@@ -79,6 +79,10 @@ QUALIFIED_PAYLOADS = {
     # Runtime 82229291, host -03, product worker; qualified 2026-12-05 (clean
     # install, launcher save + play per edition, combined three-host final-11).
     'c1b18356d3e8fdc7c90a808212531ad84d9578d8fdecd8bd4985034474e0e4b5',
+    # Host 9aa3a300 (jitter hold on a still camera, 1f11f5a) and worker 699ef36d
+    # (FSR without auto-exposure, 5d1f740); runtime and probe unchanged. Lab
+    # 2026-12-05: 0.0005 % flickering pixels paused with FG, user-confirmed calm.
+    '4d15986cbf0fe4d89468b8c6170038b1413c59c9584d97d61086f8a6085ab108',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).

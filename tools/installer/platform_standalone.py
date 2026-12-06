@@ -29,6 +29,8 @@ HISTORY_FRAME_PUMP = '5fd5aeb3aa96ce14e1f2b581a2a5ed251dc5127218b2b0d0fbeb3120c1
 HISTORY_SHADOW_BIAS = '0fb593c92b29a716dd4251772d433bed3b722127cbb75965f3e785a334a12e66'
 # Mixed rooms accept an AI picked after the guests are Ready (PR #1, 72648d2).
 HISTORY_ROOM_AI = 'd3aac6dab469cd0cdfff489bf647e3cdffbba5f74f9d6d63a79ab2cb7b3b96ed'
+# Shadow caster depth bias of four D16 steps (7908b9b), on top of HISTORY_ROOM_AI (rc4.17-dev.1).
+HISTORY_SHADOW_BIAS4 = '8b6716a0710d68c467c64c972e86bf64650277901f4e33596e508016688481fe'
 # Mixed rooms admit a PC without IPv6 and report stage-15 reasons (3a50881).
 HISTORY_ROOM_IPV4 = '092348f0e5ba7d9f1861b17a354f2a6c5077d4ef3eddbadcfdbe1738ad9396a2'
 HISTORY_PINS = {(False,False):HISTORY,
@@ -50,13 +52,15 @@ GOLD_SHADOW_BIAS = 'c356e67c87806f24921d2b7be9abed69a28fbc9d59c280bfd98dddd847c2
 GOLD_AI_READY = 'fed13ed2ca99e04d3c8b17b681b793fab0a3b419cf2e2f6b0bbb02e5f6c9fa74'
 # On12 (experimental) renderer mode: WEPLAY_D3D9_RENDERER=on12 pins the dxwrapper
 # stub; also carries the startup trace steps of 774bad9.
-GOLD_ON12 = 'd6cd08636eeeaf2899a709aa2a66c4ecd9c65701bae94de955dff2126a97d0b2'
+GOLD_ON12_MODE = 'd6cd08636eeeaf2899a709aa2a66c4ecd9c65701bae94de955dff2126a97d0b2'
+# Shadow caster depth bias of four D16 steps (7908b9b), on top of GOLD_ON12_MODE (rc4.17-dev.1).
+GOLD_SHADOW_BIAS4 = '2af8f4ba704b5aaf11b5330d0cb6ea3f21833e92ec56957c1be3310b7877c20e'
 # Mixed rooms admit a PC without IPv6 and report stage-15 reasons (3a50881).
 GOLD = '43195e7d972f5c8693da2a9a2119e7908ad396a19fe687f8cec12ba970082fce'
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
-LEGACY_HISTORY_PINS = (HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS,HISTORY_FRAME_PUMP,HISTORY_SAVED_REPLAY,HISTORY_LOBBY_WAIT,HISTORY_MIXED_START,HISTORY_LOD400,HISTORY_RC409,LOD_HISTORY,HISTORY_RC405,'f4f2db08e92cd0229c2ac749a3cede76724955277c0c3ba68b5fdc8e76e33112',
+LEGACY_HISTORY_PINS = (HISTORY_SHADOW_BIAS4,HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS,HISTORY_FRAME_PUMP,HISTORY_SAVED_REPLAY,HISTORY_LOBBY_WAIT,HISTORY_MIXED_START,HISTORY_LOD400,HISTORY_RC409,LOD_HISTORY,HISTORY_RC405,'f4f2db08e92cd0229c2ac749a3cede76724955277c0c3ba68b5fdc8e76e33112',
                        '6193d8af149182a4d54909ac514acdc4bc47c85e054dd557ee4699d88363ab14',
                        '597803dccfc37885a7d60f0530f36130cfcb0c3adeef259c22aaa5ff853b0ed4')
 LEGACY_GOLD_PINS = ('fcd996c475585a3cae61180d883a5405d4b519414da6f17ea7a41b51da120ba2',
@@ -85,7 +89,7 @@ def tool_sources():
 
 
 def adapter_pins(*, gold=False):
-    current = (GOLD,GOLD_ON12,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
+    current = (GOLD,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
     legacy = LEGACY_GOLD_PINS if gold else LEGACY_HISTORY_PINS
     return tuple(dict.fromkeys((*current, *legacy)))
 
@@ -282,7 +286,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             if mode not in (*graphics.ASYNC_RENDERERS,'native'):
                 raise ValueError('renderer_payload_invalid')
             if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
-                    GOLD,GOLD_ON12,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+                    GOLD,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
                 raise ValueError('update_required')
             config = (graphics.prepare_async_config(root / 'LocalData')
                       if mode=='async' else executable.with_name('dxvk.conf'))
