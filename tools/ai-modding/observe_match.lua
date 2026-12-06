@@ -35,17 +35,30 @@ function observe.configureSpeed()
     display("Bot test: requested " .. turnDuration .. " ms per turn (" .. (100 / turnDuration) .. "x)")
 end
 
+-- Seats in slot order (player ids ascending). Each seat is its own team in
+-- free-for-all matches; team matches put two seats in one team.
 local function roster()
     local entries = G.player.getActivePlayers()
     assert(#entries == 4 and not G.Network.InNetworkMode(), "unexpected world roster")
-    local byTeam = {}
+    local seats = {}
     for _, id in ipairs(entries) do
         assert(G.player.isPlayerAI(id) and not G.player.isPlayerHuman(id), "human in bot match")
         local team = G.player.getTeamAffiliation(id)
-        assert(team >= 1 and team <= 4 and not byTeam[team], "unexpected team layout")
-        byTeam[team] = id
+        assert(team >= 1 and team <= 4, "unexpected team layout")
+        seats[#seats + 1] = id
     end
-    return byTeam
+    table.sort(seats)
+    return seats
+end
+
+-- The winner column holds the winning team (the seat in free-for-all matches).
+-- GetWinningInfo returns the team: in team match 201 it gave 2 for Ludowig and
+-- Zoe, whose points together (3 + 4) reached the 6 needed.
+local function winningTeam(info)
+    for _, id in ipairs(players) do
+        if G.player.getTeamAffiliation(id) == info then return info end
+    end
+    return 0
 end
 
 local function economy(player)
@@ -132,9 +145,9 @@ function observe.gameEnded(state)
     if finished or not players then return end
     local states = G.gameEnd.states
     if state ~= states.victory and state ~= states.defeat then return end
-    local winner = G.LogicStats.GetWinningInfo()
-    if not players[winner] then winner = 0 end
-    record("end", winner)
+    local info = G.LogicStats.GetWinningInfo()
+    _G.KingfredoEmit("debug", "winning info: " .. tostring(info) .. "\n")
+    record("end", winningTeam(info))
     finished = true
 end
 

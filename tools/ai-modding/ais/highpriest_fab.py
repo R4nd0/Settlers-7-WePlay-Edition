@@ -12,13 +12,13 @@ zero. He never trades: no branch office, no expeditions, no merchants.
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (
+from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, 
     add_preferences, armament_goal, constructor_goal, food_boost, geologist_goal,
     housing_goal, mint_goal, preference, replace_xml, threatened_fortifications,
 )
 
 BASE = 'MilitaryCleric'
-REVISION = 5
+REVISION = 14
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
@@ -27,6 +27,10 @@ SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 # plan still picked them; it evidently accepts a best score of 0. A negative
 # weight may drop them below that threshold. Owner: military research only.
 NO_RESEARCH = '-1.0f'
+# Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
+# in the global state); a goal's name as a preference multiplies its significance.
+# One target per WePlay AI so teammates do not chase the same point (December 2026).
+VP_GOAL_WEIGHTS = {'Army': '3.0f', 'MostKilledSoldiers': '3.0f'}  # largest army, generalissimo
 
 # Values already in MilitaryCleric/Preferences.xml: (original, new).
 PREFERENCES = {
@@ -77,7 +81,7 @@ PREFERENCES = {
     'PieceworkPrefValue': ('0.9f', NO_RESEARCH),
     'OrnamentationPrefValue': ('0.5f', NO_RESEARCH),
     'DictionaryPrefValue': ('0.9f', NO_RESEARCH),
-    'Victory PointPrefValue': ('2.0f', NO_RESEARCH),
+    # Revision 10: the Victory Point technology stays researchable (Special Technology point).
 }
 
 # Values not in MilitaryCleric/Preferences.xml, checked against Shared: (shared, new).
@@ -306,7 +310,7 @@ def strategy(archive, files):
     prefs = files['Preferences.xml']
     for name, (old, new) in PREFERENCES.items():
         prefs = replace_xml(prefs, preference(name, old), preference(name, new))
-    files['Preferences.xml'] = add_preferences(prefs, archive.read(SHARED_PREFERENCES), ADDED_PREFERENCES)
+    files['Preferences.xml'] = add_preferences(prefs, archive.read(SHARED_PREFERENCES), ADDED_PREFERENCES | GRAIN_RESERVES)
 
     # No trade: the expedition goal goes (Shared has none); MilitaryCleric and
     # Shared have no branch office goal. CAnalyzeTradeBoard stays because it
@@ -344,6 +348,8 @@ def strategy(archive, files):
     files['Goals/FabGeologistOn.xml'] = own_names(geologist_goal(archive))
     files['Goals/FabFoodBoost.xml'] = fab_food_boost(archive)
     files['Goals/Population.xml'] = own_names(housing_goal(archive))
+    # Revision 6: grain reserve and two grain farm goals (build_kingfredo.GRAIN_RESERVES).
+    files['Goals/GoodGrain.xml'], files['Goals/HighpriestFabGrain.xml'] = grain_goals(archive)
     files['Goals/FabConstructor.xml'] = own_names(constructor_goal(archive))
 
     # Wooden walls only under threat; repairs stay always valid with low policy.
@@ -353,4 +359,8 @@ def strategy(archive, files):
     repair, fortify = threatened_fortifications(walls.replace(b'<Policy>Normal</Policy>', b''))
     files['Goals/BuildFortifications.xml'] = repair
     files['Goals/FabFortify.xml'] = own_names(fortify)
+    # Revision 7: more mints while gold piles up (build_kingfredo.gold_mint_goal).
+    files['Goals/HighpriestFabGoldMints.xml'] = gold_mint_goal(archive, 'HighpriestFabGoldMintNeed')
+    # Revision 8: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
+    files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'HighpriestFab').items()})
     return files

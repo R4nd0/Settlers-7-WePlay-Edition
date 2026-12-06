@@ -22,7 +22,7 @@ decoder = importlib.util.module_from_spec(_loader)
 _loader.loader.exec_module(decoder)
 
 MAP = 'Maps/Skirmish/s02_m06_Grassland_Mesa'
-SPEEDS = (5, 10, 20)  # 20x (5 ms per turn) is required for AI testing
+SPEEDS = (5, 10, 20, 50)  # AI testing runs at 20x (5 ms per turn) or 50x (2 ms)
 TELEMETRY_TURNS = 500
 # Strategies built with the geologist goal also get the offline half-mine policy.
 GEOLOGY_STRATEGIES = frozenset((
@@ -49,12 +49,22 @@ def lua_roster(roster):
     return '{' + ','.join(f'"{name}"' for name in roster) + '}'
 
 
+def lua_teams(teams):
+    """One team number per slot (1-4), or None for one team each."""
+    if teams is None:
+        return 'nil'
+    if len(teams) != 4 or not all(isinstance(team, int) and 1 <= team <= 4 for team in teams):
+        raise ValueError('Teams need four numbers from 1 to 4, one per slot.')
+    return '{' + ','.join(map(str, teams)) + '}'
+
+
 def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, frontier_defence=False,
-                      telemetry=None, roster=DEFAULT_ROSTER, map_name=MAP, town_focus=None):
+                      telemetry=None, roster=DEFAULT_ROSTER, map_name=MAP, town_focus=None, teams=None,
+                      global_script=None):
     if not map_name.startswith('Maps/Skirmish/') or not all(c.isalnum() or c in '/_' for c in map_name):
         raise ValueError('Choose a skirmish map such as Maps/Skirmish/s02_m06_Grassland_Mesa.')
     if speed not in SPEEDS:
-        raise ValueError('Choose 5x, 10x or 20x match speed.')
+        raise ValueError('Choose 5x, 10x, 20x or 50x match speed.')
     turn_duration = 100 // speed
     archive = Archive(raw)
     changes = {}
@@ -76,7 +86,7 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
          f'do\nlocal kingfredoEmit=(function(...)\n{lua("match_sink.lua")}\nend)(e)\n'
          f'kingfredoEmit({output},"setup-start\\n")\n'
          f'local configureKingfredoMatch=function(...)\n{lua("match_setup.lua")}\nend\n'
-         f'configureKingfredoMatch(e,{lua_roster(roster)},"{map_name}")\n'
+         f'configureKingfredoMatch(e,{lua_roster(roster)},"{map_name}",{lua_teams(teams)})\n'
          f'kingfredoEmit({output},"setup-ready\\n")\nend\n')
     # The observer checks Kingfredo's portrait in the first seat.
     expect_portrait = 'true' if portrait and roster[0] == 'Kingfredo' else 'false'
@@ -101,6 +111,11 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
         modules.append(f'kingfredoTown=kingfredoBuild("town-focus",function(...)\n{lua("town_focus.lua")}\n'
                        f'end,e,{{{town_list}}},{float(factor)}) or kingfredoTown\n')
         policies.append('kingfredoGuard("town-focus",kingfredoTown)')
+    if global_script:
+        # The global state cannot read teams; the local script sends them once.
+        modules.append(f'kingfredoRoster=kingfredoBuild("team-roster",function(...)\n{lua("team_roster.lua")}\n'
+                       'end,e) or kingfredoRoster\n')
+        policies.append('kingfredoGuard("team-roster",kingfredoRoster)')
     if telemetry:
         modules.append(f'kingfredoTelemetry=kingfredoBuild("telemetry",function(...)\n'
                        f'{lua("match_telemetry.lua")}\nend,e,{json.dumps(telemetry)},{TELEMETRY_TURNS})'
@@ -124,7 +139,8 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
          'kingfredoEmit("debug",name.." failed: "..tostring(problem).."\\n") end end\n'
          'kingfredoEmit("debug","game script loaded\\n")\n'
          'local kingfredoObserver={update=function() end,configureSpeed=function() end,gameEnded=function() end}\n'
-         'local kingfredoMines,kingfredoDefence,kingfredoTelemetry,kingfredoTown=function() end,function() end,function() end,function() end\n'
+         'local kingfredoMines,kingfredoDefence,kingfredoTelemetry,kingfredoTown,kingfredoRoster='
+         'function() end,function() end,function() end,function() end,function() end\n'
          'local function kingfredoBuild(name,build,...)\n'
          '    local ok,result=_G.KingfredoProtect(build,...)\n'
          '    if ok then kingfredoEmit("debug",name.." ready\\n") return result end\n'
@@ -148,6 +164,21 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
          'e.game.updateDefaultSystems();kingfredoGuard("observer",kingfredoObserver.update);')
     edit(game, 'e["system"]["setUpdateFunctions"](l["update"],l["updateTurn"])',
          f'e.system.setUpdateFunctions(l.update,{turn_update});kingfredoGuard("speed",kingfredoObserver.configureSpeed);')
+    if global_script:
+        # A per-turn hook in the global (simulation) Lua state, which every client
+        # runs in lockstep: the module returns a function called each turn before
+        # the game's own turn update. Its errors go to the debug stream once.
+        edit('Script/globalState.lua', 'function GlobalCallback_OnTurnUpdate()',
+             'local weplayEmit=(function(...)\n' + lua('match_sink.lua') + '\nend)()\n'
+             'local weplayHook,weplayFailed=nil,false\n'
+             'do local ok,result=_G.KingfredoProtect(function(...)\n' + lua(global_script) + '\nend,weplayEmit)\n'
+             'if ok then weplayHook=result weplayEmit("debug","global hook ready\\n") '
+             'else weplayEmit("debug","global hook unavailable: "..tostring(result).."\\n") end end\n'
+             'function GlobalCallback_OnTurnUpdate() if weplayHook and not weplayFailed then '
+             'local ok,problem=_G.KingfredoProtect(weplayHook) if not ok then weplayFailed=true '
+             'weplayEmit("debug","global hook failed: "..tostring(problem).."\\n") end end '
+             'WePlayOriginalTurnUpdate() end\n'
+             'function WePlayOriginalTurnUpdate()')
     return archive.replace(changes), tuple(changes)
 
 
@@ -160,7 +191,7 @@ def town_sectors(maps_archive, map_name):
 
 
 def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=None, policies=True,
-            roster=DEFAULT_ROSTER, map_name=MAP, town_focus=None):
+            roster=DEFAULT_ROSTER, map_name=MAP, town_focus=None, teams=None, global_script=None):
     """Write the staged archive pair and its receipt to the fresh destination."""
     receipt = json.loads((source / 'build.json').read_text(encoding='utf-8'))
     shr = (source / 'Shr.bba').read_bytes()
@@ -172,7 +203,7 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
     result, changed = patched_interface(
         interface, report, bool(receipt.get('portrait')), policies and strategy in GEOLOGY_STRATEGIES,
         keep_open, speed, frontier_defence=policies and strategy == 'frontier-defence', telemetry=telemetry,
-        roster=roster, map_name=map_name, town_focus=town_focus)
+        roster=roster, map_name=map_name, town_focus=town_focus, teams=teams, global_script=global_script)
     receipt['output_sha256']['Interface.bba'] = digest(result)
     receipt['match_scripts'] = list(changed)
     receipt['close_mode'] = 'user' if keep_open else 'automatic'
@@ -181,6 +212,8 @@ def prepare(source, destination, report, *, keep_open=False, speed=5, telemetry=
     # Without the lab-only Lua policies the match shows what multiplayer games get.
     receipt['lab_policies'] = policies
     receipt['roster'] = list(roster)
+    receipt['teams'] = list(teams) if teams else None
+    receipt['global_script'] = global_script
     receipt['map'] = map_name
     receipt['town_focus'] = list(town_focus) if town_focus else None
     destination.mkdir(parents=True)

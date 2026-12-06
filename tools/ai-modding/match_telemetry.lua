@@ -4,7 +4,7 @@
 -- its own report file.
 --
 -- Rows (first field is the kind, second the simulation turn):
---   player,turn,team,player_id,name
+--   player,turn,team,player_id,name,team_affiliation   ("team" columns give the seat; see discoverTeams)
 --   goods,turn,team,good,stock,produced_round,produced_last_round,lost_round,stored_rounds
 --   tech,turn,slot,technology,status,player_id      (on every status or owner change)
 --   trade,turn,slot,name,owner_id                   (on every owner change)
@@ -66,16 +66,23 @@ local function goodList()
     return list
 end
 
+-- Rows name the seat (slot order, player ids ascending) in the "team" column;
+-- the player row also gives the team affiliation (equal to the seat in
+-- free-for-all matches).
 local function discoverTeams(lines, turn)
-    local byTeam = {}
+    local bySeat = {}
     for _, id in ipairs(G.player.getActivePlayers()) do
-        byTeam[G.player.getTeamAffiliation(id)] = id
+        bySeat[#bySeat + 1] = id
     end
-    for team = 1, 4 do
-        local id = byTeam[team]
-        if id then row(lines, {"player", turn, team, id, tostring(G.Game.GetPlayerNameByPlayerID(id))}) end
+    table.sort(bySeat)
+    for seat = 1, 4 do
+        local id = bySeat[seat]
+        if id then
+            row(lines, {"player", turn, seat, id, tostring(G.Game.GetPlayerNameByPlayerID(id)),
+                        G.player.getTeamAffiliation(id)})
+        end
     end
-    return byTeam
+    return bySeat
 end
 
 local function sampleGoods(lines, turn)
@@ -243,8 +250,9 @@ end
 local function nearestEnemy(player)
     local nearest = 4
     local rivals = {}
+    local own = G.player.getTeamAffiliation(player)
     for _, id in pairs(teams) do
-        if id ~= player then rivals[id] = true end
+        if id ~= player and G.player.getTeamAffiliation(id) ~= own then rivals[id] = true end
     end
     for _, camp in pairs(G.village.getBuildings(G.Data.Groups.Building_Camp, player) or {}) do
         local x, y = G.village.getPosition(camp)

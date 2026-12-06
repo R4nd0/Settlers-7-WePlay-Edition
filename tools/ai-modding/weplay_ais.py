@@ -51,12 +51,14 @@ class AiProfile:
 # WePlay AI gets its own original castle design on a different base type:
 # Graubart (01, church parts), Herrmann (03, gargoyles and arrow slits), Muntz
 # (04, trade windows) and Ramirez (02, walls and shields). The description indices reuse the
-# original texts of Princess Zoe (5), King Balderus (9) and Ludowig (1).
+# original texts whose lobby icons show the focus order (from the original ainames.lua):
+# 3 ClericTrade (research, trade), 11 MilitaryCleric (military, research), 7 TradeMilitary
+# (trade, military), 8 ClericMilitary (research, military; Kingfredo).
 PROFILES = (
-    AiProfile('queen_marry_x', 'Queen Marry X', 'QueenMarryX', 23, 'Graubart', 5),
-    AiProfile('highpriest_fab', 'Highpriest Fab', 'HighpriestFab', 24, 'Herrmann', 9),
-    AiProfile('lord_george_ii', 'Lord George II', 'LordGeorgeII', 25, 'Muntz', 5),
-    AiProfile('lady_ute', 'Lady Ute', 'LadyUte', 26, 'Ramirez', 1),
+    AiProfile('queen_marry_x', 'Queen Marry X', 'QueenMarryX', 23, 'Graubart', 3),
+    AiProfile('highpriest_fab', 'Highpriest Fab', 'HighpriestFab', 24, 'Herrmann', 11),
+    AiProfile('lord_george_ii', 'Lord George II', 'LordGeorgeII', 25, 'Muntz', 7),
+    AiProfile('lady_ute', 'Lady Ute', 'LadyUte', 26, 'Ramirez', 7),
 )
 
 
@@ -72,9 +74,28 @@ def copy_folder(archive, base):
 
 def strategy_files(archive, profile):
     """The profile's files under Config/AI/<folder>/, checked."""
+    import build_kingfredo  # imports this module itself
     module = profile.module()
     files = module.strategy(archive, copy_folder(archive, module.BASE))
-    target = f'Config/AI/{profile.folder}/'
+    # Shared rules (build_kingfredo): training reserves below the starting stock;
+    # an AI with a branch office goal places it with triple significance.
+    files['Preferences.xml'] = build_kingfredo.cap_training_reserves(files['Preferences.xml'])
+    if 'Goals/BranchOfficeLvl0.xml' in files:
+        files['Preferences.xml'] = build_kingfredo.add_goal_weights(
+            files['Preferences.xml'], {'BranchOfficeLvl0': '3.0f'})
+    weights = getattr(module, 'VP_GOAL_WEIGHTS', None)
+    if weights:
+        files['Preferences.xml'] = build_kingfredo.add_goal_weights(files['Preferences.xml'], weights)
+    files['Preferences.xml'] = build_kingfredo.apply_owner_settings(profile.folder, files['Preferences.xml'])
+    build_kingfredo.apply_owner_goals(profile.folder, files, archive)
+    files['Functors.xml'] = build_kingfredo.attacking_generals(files['Functors.xml'])
+    files['Goals/GoodPlainFood.xml'] = build_kingfredo.fish_first(archive)
+    # Building material: up to three stonecutters always producing (Lord George II has his own).
+    if not any(name.endswith('Stone.xml') for name in files):
+        files[f'Goals/{profile.folder}Stone.xml'] = build_kingfredo.stone_goal(archive)
+    files.update(build_kingfredo.material_goals(archive, profile.folder))
+    files.update(build_kingfredo.late_material_goals(archive, profile.folder))
+    target =f'Config/AI/{profile.folder}/'
     if any((name.casefold() + '/').startswith(target.casefold()) for name in archive.entries):
         raise ValueError(f'Use an archive without the {profile.name} strategy.')
     result = {}

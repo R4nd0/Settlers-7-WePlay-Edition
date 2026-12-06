@@ -1,9 +1,12 @@
--- Four-bot roster for the offline match: all Hard, one team each. The
--- staging script passes the roster (AI display names, slot order).
-local G, roster, map = ...
+-- Four-bot roster for the offline match: all Hard, one team each unless the
+-- staging script passes teams (one team number per slot, e.g. {1,1,2,2}).
+-- The staging script passes the roster (AI display names, slot order).
+local G, roster, map, teams = ...
 map = map or "Maps/Skirmish/s02_m06_Grassland_Mesa"
 roster = roster or {"Kingfredo", "Field Marshal Ludowig", "Princess Zoe", "King Balderus"}
 assert(#roster == 4, "expected four AI names")
+teams = teams or {1, 2, 3, 4}
+assert(#teams == 4, "expected four team numbers")
 local setup = G.MapSetup
 
 G.Network.SetGameMode(1)
@@ -27,7 +30,7 @@ for slot, name in ipairs(roster) do
     setup.SetProfileID(slot, profile)
     setup.SetAIDifficultyLevelByPlayerID(player, 2)
     setup.SetAIPeacefulFlagByPlayerID(player, false)
-    setup.SetTeamAffiliation(player, slot)
+    setup.SetTeamAffiliation(player, teams[slot])
 end
 
 assert(setup.IsValid(), "engine rejected an all-AI roster")
@@ -38,6 +41,6 @@ for slot, player in ipairs(players) do
     assert(setup.GetProfileIDByPlayerID(player) == catalog[roster[slot]], "profile changed")
     assert(setup.GetAIDifficultyLevelByPlayerID(player) == 2, "difficulty changed")
     assert(setup.GetAIPeacefulFlagByPlayerID(player) == false, "peaceful flag changed")
-    assert(setup.GetTeamAffiliation(player) == slot, "team changed")
+    assert(setup.GetTeamAffiliation(player) == teams[slot], "team changed")
 end
 return roster

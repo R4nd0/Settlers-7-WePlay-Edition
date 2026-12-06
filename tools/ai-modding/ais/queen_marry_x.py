@@ -11,13 +11,17 @@ only when she falls far behind her opponents.
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (
+from build_kingfredo import (church_upgrade_early, GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, 
     add_preferences, armament_goal, branch_office_first, constructor_goal, food_boost,
     housing_goal, mint_goal, preference, replace_xml, threatened_fortifications,
 )
 
 BASE = 'ClericTrade'
-REVISION = 4
+REVISION = 12
+# Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
+# in the global state); a goal's name as a preference multiplies its significance.
+# One target per WePlay AI so teammates do not chase the same point (December 2026).
+VP_GOAL_WEIGHTS = {'MostTechnologies': '3.0f', 'ChurchUpgrade': '2.0f'}
 
 SHARED_PREFERENCES = 'Config/AI/Shared/Preferences.xml'
 
@@ -150,11 +154,59 @@ def church_placement(raw, donor):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+def bookbindery_goal(archive):
+    """Place the first bookbindery as soon as the church stands (revision 5).
+
+    Brothers need a book and fathers three; without them she researches only
+    the three-novice technologies. Higher book and paper values (revision 4) did
+    not start the bookbindery: in baseline match 3 (rc4.17, 20x) her paper mill
+    stood at turn 10,000, the bookbindery only at 40,000, and her first
+    technology came at 42,000. ChurchCount and BookbinderyCount are building
+    counts as in the original church and bread goals.
+    """
+    shared = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodBooks.xml'))
+    place = shared.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    toggle = shared.findall("./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']")
+    if (shared.findtext('./Config/Good') != 'Book' or len(place) != 1 or len(toggle) != 1
+            or place[0].findtext('./PlacementHelper/Group') != 'Bookbindery'):
+        raise ValueError('Unexpected shared book goal.')
+
+    def count(name):
+        return (f'<FLV><Name>{name}</Name><SetList>'
+                '<Set><Type>0</Type><Name>NotAvailable</Name><MinBound>0.0</MinBound><Peak>0.0</Peak>'
+                '<MaxBound>0.5</MaxBound></Set>'
+                '<Set><Type>0</Type><Name>Available</Name><MinBound>0.5</MinBound><Peak>1</Peak>'
+                '<MaxBound>9999.0</MaxBound></Set></SetList></FLV>')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    sep = chr(92) * 2
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>QueenBookbinderyNeed</DecisionVariable><RuleSet><VariableSetup>'
+        f'{count("ChurchCount")}{count("BookbinderyCount")}'
+        '<FLV><Name>QueenBookbinderyNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+        f'{term("ChurchCount" + sep + "Available")}{term("BookbinderyCount" + sep + "NotAvailable")}'
+        '</TermList></Term></Antecedent>'
+        f'<Consequence>{term("QueenBookbinderyNeed" + sep + "HighNeed")}</Consequence></Rule>'
+        f'<Rule><Antecedent>{term("BookbinderyCount" + sep + "Available")}</Antecedent>'
+        f'<Consequence>{term("QueenBookbinderyNeed" + sep + "LowNeed")}</Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').extend([place[0], toggle[0]])
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 def strategy(archive, files):
     preferences = files['Preferences.xml']
     for name, (old, new) in PREFERENCES.items():
         preferences = replace_xml(preferences, preference(name, old), preference(name, new))
-    preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), RESERVES)
+    preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), RESERVES | GRAIN_RESERVES)
     files['Preferences.xml'] = preferences
 
     # Branch office at once: TradeCleric's rule (no wait for novices) with a high need,
@@ -171,6 +223,12 @@ def strategy(archive, files):
     # Economy for clerics: housing buffer, constructors, food boosting (brewery, butcher,
     # goldsmith, mint) from Kingfredo's winning revisions.
     files['Goals/Population.xml'] = own_names(housing_goal(archive))
+    # Revision 5: grain reserve and two grain farm goals (build_kingfredo.GRAIN_RESERVES).
+    files['Goals/GoodGrain.xml'], files['Goals/QueenGrain.xml'] = grain_goals(archive)
+    # Revision 5: the first bookbindery right after the church.
+    files['Goals/QueenBookbindery.xml'] = bookbindery_goal(archive)
+    # December 2026 (owner): brothers need the upgraded church; upgrade it at once.
+    files['Goals/QueenChurchUpgrade.xml'] = church_upgrade_early(files['Goals/ChurchLvl0.xml'], 'QueenChurchUpgradeNeed')
     files['Goals/QueenConstructor.xml'] = own_names(constructor_goal(archive))
     files['Goals/QueenFoodBoost.xml'] = food_boost(archive)
     # Revision 4: two mints that run constantly (named like the shared goal, so it
@@ -190,4 +248,8 @@ def strategy(archive, files):
     # Revision 3: under threat the walls win against the economy (policy High).
     files['Goals/QueenFortify.xml'] = own_names(replace_xml(
         fortify, b'<Policy>Normal</Policy>', b'<Policy>High</Policy>'))
+    # Revision 6: more mints while gold piles up (build_kingfredo.gold_mint_goal).
+    files['Goals/QueenGoldMints.xml'] = gold_mint_goal(archive, 'QueenGoldMintNeed')
+    # Revision 7: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
+    files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'Queen').items()})
     return files

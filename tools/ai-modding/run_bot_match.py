@@ -65,7 +65,7 @@ def close_hung_window(owned, window):
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
         telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
-        stalemate_turns=None, town_focus=None):
+        stalemate_turns=None, town_focus=None, teams=None, global_script=None):
     roster = tuple(roster)
     kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = game.lab_path(source)
@@ -87,7 +87,8 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
     report = 'scores'
     telemetry_name = 'telemetry' if telemetry else None
     receipt = prepare(game.recovery.plain(build), package, report, keep_open=user_stop, speed=speed,
-                      telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name,
+                      telemetry=telemetry_name, policies=policies, roster=roster, map_name=map_name, teams=teams,
+                      global_script=global_script,
                       town_focus=(town_sectors((source / 'Data/Base/BBA/Maps.bba').read_bytes(), map_name), town_focus)
                       if town_focus else None)
     variant = receipt.get('strategy')
@@ -359,12 +360,16 @@ def main():
                         help='Lab only: multiply the value of the town sectors for every AI by this factor')
     parser.add_argument('--roster', default=','.join(DEFAULT_ROSTER),
                         help='Four AI display names in slot order, separated by commas')
+    parser.add_argument('--global-script', help='Lua module under tools/ai-modding run each turn in the global state')
+    parser.add_argument('--teams', help='Team number per slot, e.g. 1,1,2,2 (default: one team each)')
     args = parser.parse_args()
     run(args.game_copy, args.adapter_directory, args.built_archives, args.case_directory,
         user_stop=args.user_stop, speed=args.speed, native_renderer=args.native_renderer,
         telemetry=not args.no_telemetry, policies=not args.no_lab_policies,
         roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes,
-        map_name=args.map, stalemate_turns=args.stalemate_turns, town_focus=args.town_focus)
+        map_name=args.map, stalemate_turns=args.stalemate_turns, town_focus=args.town_focus,
+        teams=[int(team) for team in args.teams.split(',')] if args.teams else None,
+        global_script=args.global_script)
 
 
 if __name__ == '__main__':

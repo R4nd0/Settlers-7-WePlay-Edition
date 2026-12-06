@@ -35,11 +35,16 @@ details in lady_ute.md in the agents' notes folder):
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (add_preferences, armament_goal, food_boost, housing_goal,
-                             preference, replace_xml, threatened_fortifications)
+from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, add_preferences, armament_goal, food_boost, housing_goal,
+                             preference, replace_xml, threatened_fortifications, trade_research_goals,
+                             add_goal_weights)
 
 BASE = 'TradeMilitaryNonAgg'
-REVISION = 5
+REVISION = 13
+# Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
+# in the global state); a goal's name as a preference multiplies its significance.
+# One target per WePlay AI so teammates do not chase the same point (December 2026).
+VP_GOAL_WEIGHTS = {'TradePosts': '3.0f'}  # most trading outposts
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -52,7 +57,9 @@ PREFERENCES = {
     # Revision 3: 1.1 in revision 2 gave 70 pikemen (peak army 66, idle) but only
     # 2 merchants until turn 50,000 in match 54.
     'WarfarePref': ('0.66f', '0.9f'),
-    'SciencePref': ('0.5f', '0.2f'),
+    # Revision 9: a church after the first merchant and research (Princess Zoe's
+    # goals); the original AIs took 'most technologies' while he researched nothing.
+    'SciencePref': ('0.5f', '0.6f'),
     # Merchants first among the settlers she trains (revision 3).
     'MerchantPrefValue': ('5.0f', '7.0f'),
     # Merchant princes and lords claim more trade posts than a merchant.
@@ -300,7 +307,7 @@ def strategy(archive, files):
     preferences = files['Preferences.xml']
     for name, (old, new) in PREFERENCES.items():
         preferences = replace_xml(preferences, preference(name, old), preference(name, new))
-    files['Preferences.xml'] = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES)
+    files['Preferences.xml'] = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES | GRAIN_RESERVES)
     files['Functors.xml'] = functors(files['Functors.xml'])
 
     # Trade: the original goal already places the branch office with the high
@@ -322,6 +329,8 @@ def strategy(archive, files):
         # Revision 5: the larger buffer; "population" is a victory point (most, at least 25).
         housing_goal(archive), 'KingfredoPopulationNeed', 'LadyUtePopulationNeed')
     files['Goals/LadyUteCulture.xml'] = culture_goal(archive)
+    # Revision 6: grain reserve and two grain farm goals (build_kingfredo.GRAIN_RESERVES).
+    files['Goals/GoodGrain.xml'], files['Goals/LadyUteGrain.xml'] = grain_goals(archive)
 
     # Military: stronghold after the branch office, a standing army that grows
     # when she falls behind or a sector needs defence, walls only under threat.
@@ -331,4 +340,11 @@ def strategy(archive, files):
     repair, fortify = threatened_fortifications(files['Goals/BuildFortifications.xml'])
     files['Goals/BuildFortifications.xml'] = repair
     files['Goals/LadyUteFortify.xml'] = _scoped(fortify, 'KingfredoFortifyNeed', 'LadyUteFortifyNeed')
+    # Revision 7: more mints while gold piles up (build_kingfredo.gold_mint_goal).
+    files['Goals/LadyUteGoldMints.xml'] = gold_mint_goal(archive, 'LadyUteGoldMintNeed')
+    # Revision 8: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
+    files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'LadyUte').items()})
+    # Revision 9: church after the first merchant, its upgrade and research.
+    files.update(trade_research_goals(archive))
+    files['Preferences.xml'] = add_goal_weights(files['Preferences.xml'], {'NovicePrefValue': '3.0f'})
     return files

@@ -89,3 +89,237 @@ Each game instance needs about 1.5 GB of memory. The lab channel reads the
 game's memory in small chunks and skips a scan when memory runs short
 (match 52 failed with a `MemoryError` while the machine's commit charge was
 nearly exhausted).
+
+## Victory point tuning (December 2026)
+
+Goal: more victory points for the AIs, sooner, from the rc4.17 Stable
+strategies (Kingfredo 13, Queen Marry X 4, the other three 5). Every round
+played the same six matches (1-3 and 101-103: same maps and seats) on two Gold
+lab copies at x20, without NEO logistics (its Gold pins need the unrelocated
+image, which the lab container does not get). All changes are XML only.
+
+| Round | Change | Revisions (K / Q / F / G / U) |
+| --- | --- | --- |
+| baseline | rc4.17 Stable | 13 / 4 / 5 / 5 / 5 |
+| 1 | grain reserve (12) and a second grain farm goal; Queen Marry X builds a bookbindery as soon as she has a church | 14 / 5 / 6 / 6 / 6 |
+| 2 | one more mint while gold piles up (`gold_mint_goal`, up to four) | 15 / 6 / 7 / 7 / 7 |
+| 3 | one more iron smelter while iron ore piles up and one more smithy while iron piles up (`armoury_goals`, up to three each) | 16 / 7 / 8 / 8 / 8 |
+
+Observed in the lab (total points held by all AIs, mean over the matches):
+
+| Round | Decided | Mean win turn | 10k / 20k / 30k / 40k / 60k | Mean held |
+| --- | --- | --- | --- | --- |
+| baseline | 3 of 5 | 100,596 | 2.2 / 3.2 / 4.0 / 4.8 / 6.6 | 5.42 |
+| 1 | 5 of 6 | 102,068 | 2.2 / 3.8 / 4.8 / 5.7 / 7.2 | 6.67 |
+| 2 | 4 of 6 | 138,260 | 2.2 / 3.7 / 4.2 / 5.7 / 7.8 | 6.68 |
+| 3 | 5 of 6 | 99,496 | 2.2 / 3.5 / 4.8 / 5.7 / 7.0 | 6.45 |
+
+(The baseline's match 1 hung at turn 0 on an ungranted case directory and is
+missing.) Against the baseline, round 3 held more points over the game in all
+five paired matches and decided Tower Island (match 101), which the baseline
+left open. The first 20,000 turns did not get faster in any round. Rounds 1-3
+differ by less than the spread between maps; six matches cannot separate them.
+
+- **Bottlenecks found:** grain at 0-7 until turn 25,000 (round 1); gold at
+  20-86 with one or two mints and coins at 0-10 (round 2 raised coins to
+  14-54 by turn 60,000); then weapons at 0-6, with Lord George II holding 46
+  iron ore and 4 iron (round 3 doubled the smithies of Queen Marry X and
+  Highpriest Fab on Grassland Mesa).
+- **Characters:** Lady Ute (sectors, trade posts, prestige) won 4 of 5
+  matches in round 3; Kingfredo fell to 0.25 points per match and needs his
+  own round (weak armies despite weapons in stock); Lord George II stays at
+  about 1 point.
+- **Not reachable from XML:** town sector, technology and castle domination
+  victory points get no native goal, and the native statistic plans cannot be
+  used in strategy XML ([KINGFREDO-NATIVE-AI.md](KINGFREDO-NATIVE-AI.md#victory-point-goals)).
+
+`vp_speed.py` reports these numbers for any set of match directories
+(`--json` keeps them for comparisons).
+
+Lab fixes made on the way: `run_tournament.py` grants its matches directory to
+the lab container (an ungranted directory left restored archives without the
+container's access and the game stopped with "Access denied" for Shr.bba), and
+the lab channel skips a lost block after 20 seconds. The score report writes
+one block per 1,000 turns, so one lost block had held every later score back
+until the runner's no-progress stop ended a running game (round 2 match 101,
+round 3 matches 3 and 103 before their reruns).
+
+## Team matches and the team coordinator (December 2026)
+
+Lab tournaments now play two WePlay AIs as a team against two original AIs
+(`run_tournament.py --teams`: every pair of WePlay AIs against every pair of
+Ludowig, Zoe and Balderus; the teams swap slots every four matches). Team
+victory points are pooled, and `LogicStats.GetWinningInfo` returns the
+winning team. `vp_speed.py` reports team wins and the points of each side.
+
+Baseline (matches 201-210, round 3 strategies): the original AIs won all 9
+decided matches. Princess Zoe and Field Marshal Ludowig collect trade posts,
+technologies and prestige early; the WePlay AIs hold as many sectors and
+soldiers but convert fewer of them into points.
+
+`--global-script` runs a Lua module on every turn in the global (simulation)
+state, through `GlobalCallback_OnTurnUpdate` in `Script/globalState.lua`.
+That state runs in lockstep on every client, so it is the place for
+multiplayer-safe AI logic. Probes found:
+
+- `Game.GetCurrentTurn()` in that hook stopped the simulation; count calls.
+- `Data.GetSectorOwner` with an unknown sector id crashes the game natively;
+  discover sectors from `Buildings.GetCastleOfPlayer` (type, id),
+  `Buildings.GetSectorOfBuilding(type, id)` and `Data.GetSectorStreetNeighbors`.
+- `AI.GetGoals(player, 0)` lists the goal file names, so WePlay AIs are
+  recognised by their prefixes (`Kingfredo`, `Queen`, ...).
+- There is no team getter in that state. The game's own local-to-global
+  command channel (`LinkGlobalFunc` -> `ExposeGlobalFunc`) delivers the
+  roster, but the registry behind it loads after `globalState.lua` and was
+  missing entirely on Tower Island (matches 204 and 208).
+
+[team_coordinator.lua](../tools/ai-modding/team_coordinator.lua) (with the
+local sender [team_roster.lua](../tools/ai-modding/team_roster.lua)) uses
+`AI.SetSectorScriptValueMultiplier`: one focus enemy per team, contested
+neutral sectors to one teammate, victory point sectors raised. Matches
+201-210 with the coordinator, same seats and maps:
+
+| Run | Original wins | WePlay side 10k / 20k / 30k / 40k / 60k | Original side |
+| --- | --- | --- | --- |
+| without | 9 of 9 | 1.3 / 1.56 / 2.0 / 1.78 / 2.56 | 1.7 / 3.0 / 3.33 / 3.78 / 5.89 |
+| with | 9 of 9 | 1.6 / 1.6 / 2.1 / 2.0 / 2.3 | 1.4 / 2.9 / 2.9 / 4.4 / 5.8 |
+
+No effect beyond the spread: the coordinator changed only 0-4 sectors per AI,
+because the AIs border few sectors at a time. It stays a lab tool and is not
+part of the release; the gap to the original AIs is in trade posts,
+technologies and prestige, which the strategy XML has to address.
+
+## Earlier trade and research, owner settings (December 2026)
+
+Cause of the gap: the WePlay strategies kept stock targets (`...PrefStock`)
+above the starting stock for goods that training consumes (novice 1 beer,
+brother 1 book, any merchant rank 1 garment; start: beer 5, book 3, garment 4).
+While the stock stayed below its target the AIs did not train, so the first
+trade post came at 12-16k turns and research started near 20k.
+
+Changes (all strategy XML, multiplayer-safe):
+
+- No stock target on goods that training consumes (beer, books, garments,
+  jewellery, horses, wheels, weapons, coins): whoever can train trains
+  (`cap_training_reserves`, all five AIs).
+- The branch office goal carries a goal-name weight, so trading AIs post early.
+- Lord George II and Lady Ute get the trade cleric's church and research goals.
+- Each AI weights one victory point by its native goal name (a goal's name can
+  be a preference; its significance is multiplied, see
+  `Shared/Preferences.xml`): Lady Ute `TradePosts`, Queen Marry X
+  `MostTechnologies` and `ChurchUpgrade`, Highpriest Fab `Army` and
+  `MostKilledSoldiers`, Kingfredo `Culture` (highest prestige). Lord George II
+  has none: quest victory points have no goal name. The names come from
+  `AI.GetGoals(player, 2)` in the global state; kinds 0-3 are safe, kind 4
+  crashes the game natively.
+- Owner settings: [owner-settings.json](../tools/ai-modding/owner-settings.json)
+  holds the owner's per-AI preference values (`null` removes one) and goal
+  policies (`_goal_policies`: Low, Normal or High; missing goals are copied
+  from `Config/AI/Shared/Goals`). They are applied last to every WePlay AI.
+  The editable table lives in the lab folder and is merged into the JSON.
+
+Revisions: Kingfredo 19, Queen Marry X 10, Highpriest Fab 12, Lord George II
+11, Lady Ute 11. Pack digest `da246547…`, Shr outputs Gold `0b0a6b51…`, History
+`8750cd8a…`.
+
+Matches 201-210 (2 WePlay AIs as a team against 2 original AIs, x20; average
+victory points per side at 10k / 20k / 30k / 40k / 60k turns):
+
+| Run | WePlay wins | WePlay side | Original side |
+| --- | --- | --- | --- |
+| rc4.17 strategies | 0 of 9 | 1.3 / 1.56 / 2.0 / 1.78 / 2.56 | 1.7 / 3.0 / 3.33 / 3.78 / 5.89 |
+| no training stock targets, VP weights | 1 of 7 decided | 1.6 / 1.56 / 2.0 / 2.33 / 2.44 | |
+| owner settings, first table | 2 of 10 | 1.8 / 2.3 / 2.2 / 2.0 / 2.6 | 1.9 / 2.4 / 2.8 / 4.1 / 5.3 |
+| owner settings, second table | 4 of 10 | 1.6 / 2.2 / 2.6 / 2.3 / 3.4 | 1.8 / 2.6 / 2.6 / 3.8 / 4.9 |
+
+With the second table: Lord George II 12.8 trade posts per match (first at
+2.9k turns), Lady Ute 4.5 (3.1k), Queen Marry X 6.5 technologies (first at
+5.3k), Highpriest Fab 5.8 (7.4k). Open: George and Ute research nothing
+despite their church, Kingfredo stays weak (0.2 technologies, 2.2 posts), and
+the special trading outpost has no goal name to weight. These are lab results
+on Gold copies; the release needs a new crossplay catalog approval for the
+new Shr outputs.
+
+## Research first, building material, aggressive generals (December 6, 2026, evening)
+
+Owner feedback from watched test games, all strategy XML:
+
+- Kingfredo builds his church first: the stronghold and the branch office now
+  wait for a church (`after_church`). Before, the branch office took the first
+  site at turn ~500 and the church came at turns 9,000 to 33,000. Church weight
+  5.0, research and church upgrade 3.0, trade goals 0.2; his secondary goals
+  (mints, smelters, smithies, armament, food boost, geologist) are Normal,
+  his fortifications Low.
+- Kingfredo and Queen Marry X upgrade the church as soon as it stands
+  (`church_upgrade_early`; brothers need the upgraded church) and Kingfredo
+  gets Queen's bookbindery goal. Queen's church upgrade and research goals are
+  High again (the owner table had them Low).
+- All five: generals attack (`attacking_generals`: AttackMode 7, Aggressive
+  true; Lord George II and Lady Ute were passive); plain food from fishing
+  grounds first, one fisher's hut per step (`fish_first`); a second placing
+  goal each for stonecutters, sawmills and woodcutters (`stone_goal`,
+  `material_goals`); stock targets grain 5, gold 2, wood 10 (the table had
+  grain 0, which stopped farms, and wood 5).
+- Lobby icons: the description index picks an original AI's text with its
+  focus icons (decoded from the original `ainames.lua`): Kingfredo 8
+  (research, military), Queen 3 (research, trade), Fab 11 (military,
+  research), George and Ute 7 (trade, military).
+- Stock targets are fixed preferences; the global Lua API has no setter for
+  them (see `work/ai-lab/global-api-probe2.private.log`).
+
+Matches 201-210, 2 WePlay AIs against 2 original AIs, x20 (run r24; the later
+matches already had the church upgrade and bookbindery goals and one fisher's
+hut per step, the earlier ones not):
+
+| Run | WePlay wins | WePlay side 10k / 20k / 30k / 40k / 60k | Original side |
+| --- | --- | --- | --- |
+| owner settings, second table (r20) | 4 of 10 | 1.6 / 2.2 / 2.6 / 2.3 / 3.4 | 1.8 / 2.6 / 2.6 / 3.8 / 4.9 |
+| this round (r24) | 6 of 10 | 2.1 / 2.7 / 3.4 / 3.2 / 4.5 | 1.4 / 1.7 / 1.9 / 2.9 / 4.1 |
+
+Kingfredo's church stood at turns 501-506 in all four of his matches (first
+technology 3.5k-6.5k); Queen Marry X researched 3-10 technologies from 3.5k-5.5k.
+Revisions: Kingfredo 20, Queen Marry X 11, Highpriest Fab 13, Lord George II
+12, Lady Ute 12. Pack `e53e1c35…`; the description indices change Interface.bba.
+
+## Stock targets that grow during the game (December 6, 2026, night)
+
+Owner: the stock targets should grow during the game, for every good the AI
+needs. Stock targets (`<Good>PrefStock`) are fixed preferences; the AI never
+changes them at runtime and the Lua API has no setter. A lab probe (matches
+401-410, `global_probe_prefstock.lua`) showed that `<Good>Stock`,
+`<Good>Requests` and `<Group>Count` are filled on every evaluation, so each
+WePlay AI now gets one late goal per good (`late_material_goals`,
+`Goals/<AI><Good>Late.xml`, 24 per AI, all strategy XML):
+
+- High policy; need is high while the stock is below a higher target, at least
+  `start` workshops stand and fewer than `limit`; each time the goal acts it
+  places one workshop.
+- Building material always grows: planks, stone (targets about 40, up to 5
+  sawmills/stonecutters), grain (about 30, up to 6 farms) and wood (about 40,
+  up to 6 woodcutters, foresters where no woodcutter fits).
+- Every other good only while it is requested (`<Good>Requests` above 0),
+  from the first workshop on, up to 2-4 workshops (targets 8-20).
+- Plain food grows through bakeries only (more fisher's huts empty the fishing
+  grounds); hunters, coking plants and wells stay with the shared goals.
+
+Wood needed its own fix: the game tears down woodcutters whose forest is cut,
+and the shared forester goal (Normal) waits for inefficient woodcutters. In
+r25 match 215 Kingfredo had 0-1 wood from turn 6,000 on (15% of the time) and
+his sawmills stood idle (owner: he ran out of planks); his wood goal stayed off
+because fewer than two woodcutters stood. Without the opening gate and with
+the forester plan, the same match (r26) kept his wood above 1 all game:
+
+| Kingfredo from turn 5,000 (same map and roster) | Wood at 0-1 | Wood mean | Plank mean | Grain min / mean |
+| --- | --- | --- | --- | --- |
+| late goals, wood gated (r25 match 215) | 15% | 38 | 39 | 0 / 12 |
+| wood ungated with foresters (r26 match 215) | 0% | 29 | 30 | 5 / 32 |
+
+The probe (`global_probe_late.lua`, one line per late goal) showed plank,
+stone, flour, coin, plain food and beer goals at significance 0.83 within the
+first 6,000 turns. Matches 211-214 (r25, before the wood fix) against the same
+four r24 matches: WePlay side 2.25 / 2.5 / 3.25 / 4 / 4.75 points at
+10k-60k against 2.25 / 3.25 / 4 / 3.75 / 5.25, 2 wins (one match without a
+winner) against 3 — within the spread of four matches; mean WePlay plank
+stock at 20k rose from 18 to 30, stone from 26 to 32, wood from 7 to 15.
+Revisions: Kingfredo 21, Queen Marry X 12, Highpriest Fab 14, Lord George II
+13, Lady Ute 13. Pack `b90563f0…`.
