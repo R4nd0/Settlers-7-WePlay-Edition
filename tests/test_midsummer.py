@@ -286,6 +286,7 @@ class ReShadePreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reshade_layer_path_unavailable'):
                 reshade_runtime.launch_environment(moved, {}, options)
 
+    @unittest.skipUnless(sys.platform == 'win32', 'the desktop installer backend is Windows-only (msvcrt)')
     def test_setup_with_default_smaa_publishes_a_path_containing_the_layer_separator(self):
         from test_desktop_backend import DesktopTests
         import graphics_choice as choice
