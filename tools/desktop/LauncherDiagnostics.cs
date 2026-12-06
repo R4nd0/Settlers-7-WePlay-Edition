@@ -16,7 +16,7 @@ internal static class LauncherDiagnostics
     };
     private static readonly HashSet<string> Actions= new(StringComparer.Ordinal) {
         "snapshot","detect","install","repair","save","restore-graphics","play","lan-list","lan-play","lan-port",
-        "firewall","probe","verify","diagnostics","update-check","update-install",
+        "firewall","probe","verify","diagnostics","support-bundle","update-check","update-install",
         "internet-create","internet-join","crossplay-create","crossplay-join",
         "directory-list","directory-connect","directory-join","discord-connect","discord-disconnect",
         "cleanup","cleanup-automatic","uninstall","reset-installation","recovery-status",
@@ -35,7 +35,7 @@ internal static class LauncherDiagnostics
     private static readonly string[] ReportFields=[
         "release","source_commit","release_metadata_network_revision","content_contract","directory_protocol_revision",
         "neo_wire_revision","game_bits","renderer","graphics_devices","probe_status","last_lan_start","lan_discovery_port","memory_summary",
-        "collection_status","known_lan_desync_resolved"
+        "collection_status","known_lan_desync_resolved","recent_game_issues","environment"
     ];
     private static readonly Lazy<HashSet<string>> Codes=new(() => {
         using var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("S7Launcher.Strings.en.json");
@@ -230,7 +230,7 @@ internal static class LauncherDiagnostics
 
     internal static void Record(string root,Entry entry)
     {
-        if(entry.Action=="diagnostics"||(entry.Outcome=="ok"&&entry.Action is
+        if(entry.Action is "diagnostics" or "support-bundle"||(entry.Outcome=="ok"&&entry.Action is
             ("snapshot" or "directory-list" or "update-check" or "recovery-status")))return;
         lock(Gate) {
             var history=Histories.GetValueOrDefault(root)??Read(root);

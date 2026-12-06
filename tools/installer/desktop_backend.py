@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,195 @@ def last_game_load(root, *, gold):
         elif in_match and (counter:=LOAD_COUNTER.fullmatch(line)):
             result.update(phase='loading_counter',counter=int(counter[1]),total=int(counter[2]))
     return result
+
+
+SUPPORT_BUNDLE='support-bundle.zip'
+SUPPORT_MAX_AGE=7*24*3600
+SUPPORT_BUDGET=9*1024*1024  # stays below Discord's 10 MB attachment limit
+# (folder, accepted name, newest count, per-file byte limit), in priority order.
+SUPPORT_SOURCES=(
+    ('Logfiles',GAME_LOG_NAME,8,512*1024),
+    ('Minidumps',re.compile(r'[^\\/]{1,120}\.dmp',re.ASCII|re.IGNORECASE),3,4*1024*1024),
+    ('Savegames',re.compile(r'DESYNCSAVE\.s7s',re.ASCII|re.IGNORECASE),1,8*1024*1024),
+    ('Replays',re.compile(r'[^\\/]{1,120}\.rpl',re.ASCII|re.IGNORECASE),4,2*1024*1024),
+)
+USER_PATH=re.compile(r'([A-Za-z]:[\\/](?:Users|Dokumente und Einstellungen|Documents and Settings)[\\/])[^\\/\r\n"<>|:*?]+',re.IGNORECASE)
+
+
+def redact_log(data):
+    """Remove the Windows account and computer names from a game log."""
+    text=data.decode('latin-1')
+    text=USER_PATH.sub(lambda match:match[1]+'<user>',text)
+    names=((os.environ.get('USERNAME',''),'<user>'),(os.environ.get('COMPUTERNAME',''),'<pc>'))
+    # Longer names first, so a user name inside the computer name stays whole.
+    for name,marker in sorted(names,key=lambda item:-len(item[0])):
+        if len(name)>=3:
+            text=re.sub(r'(?<![0-9A-Za-z])'+re.escape(name)+r'(?![0-9A-Za-z])',marker,text,flags=re.IGNORECASE)
+    return text.encode('latin-1')
+
+
+def collect_support_files(profile, *, now=None, budget=SUPPORT_BUDGET):
+    """Choose recent game logs, crash dumps, the desync save and replays.
+
+    Returns (entries, skipped): entries are (archive name, bytes, mtime) in
+    priority order whose compressed size fits the budget.
+    """
+    import zlib
+    now=time.time() if now is None else now
+    entries,skipped,used=[],[],0
+    for folder,pattern,count,limit in SUPPORT_SOURCES:
+        try:
+            directory=graphics._plain(profile/folder)
+            if not directory.is_dir():continue
+            candidates=[]
+            for item in directory.iterdir():
+                if not pattern.fullmatch(item.name):continue
+                info=item.lstat()
+                if not stat.S_ISREG(info.st_mode) or getattr(info,'st_file_attributes',0)&0x400:continue
+                if now-info.st_mtime>SUPPORT_MAX_AGE:continue
+                candidates.append((info.st_mtime,item.name,info.st_size))
+        except OSError:
+            skipped.append({'folder':folder,'reason':'unreadable'});continue
+        for mtime,name,size in sorted(candidates,reverse=True)[:count]:
+            try:
+                with graphics._plain(directory/name).open('rb') as stream:
+                    if size>limit:
+                        if folder!='Logfiles':
+                            skipped.append({'file':folder+'/'+name,'reason':'too_large'});continue
+                        stream.seek(-limit,os.SEEK_END)
+                    data=stream.read(limit)
+            except OSError:
+                skipped.append({'file':folder+'/'+name,'reason':'unreadable'});continue
+            if folder=='Logfiles':data=redact_log(data)
+            packed=len(zlib.compress(data,6))+256
+            if used+packed>budget:
+                skipped.append({'file':folder+'/'+name,'reason':'size_budget'});continue
+            used+=packed
+            entries.append((folder+'/'+name,data,mtime))
+    return entries,skipped
+
+
+CRASH_LINE=re.compile(rb'ERROR: Exception (0x[0-9a-fA-F]{8}) at (0x[0-9a-fA-F]{8})')
+CRASH_ACCESS=re.compile(rb'(Read from|Write to|Execute at) location (0x[0-9a-fA-F]{8})')
+CRASH_MODULE=re.compile(rb'in\s+module ([A-Za-z0-9_.\-]{1,64}\.(?:exe|dll|vPlugin))',re.IGNORECASE)
+CRASH_FRAME=re.compile(rb'^\s*0023:([0-9a-fA-F]{8}) +0x[0-9A-F]{8} 0x[0-9A-F]{8} 0x[0-9A-F]{8} 0x[0-9A-F]{8}\s+([A-Za-z0-9_.\-]{1,64}\+[0-9]{1,10})')
+MAP_LINE=re.compile(rb'Loading map: ([^\r\n]{1,200}?)(?: using template|\r?$)',re.MULTILINE)
+PLAYER_LINE=re.compile(rb'\]Player ([0-9]{1,2}) initialized in state engine!')
+LOG_STAMP=re.compile(r'_AGame_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.log$')
+
+
+def game_session(data, name):
+    """Summarise one game log without paths or names: map, players, end, crash."""
+    stamp=LOG_STAMP.search(name)
+    result={'started_local':f'{stamp[1]}T{stamp[2]}:{stamp[3]}:{stamp[4]}' if stamp else None,
+            'map':None,'players':0,'reached_first_frame':b'OnFirstFrame' in data,'end':'unknown'}
+    maps=MAP_LINE.findall(data)
+    for raw in reversed(maps):
+        value=raw.decode('latin-1').replace('\\','/').rsplit('/',1)[-1]
+        if re.fullmatch(r'[A-Za-z0-9_\-]{1,80}',value) and not raw.lower().startswith(b'maps\\menu'):
+            result['map']=value;break
+    result['players']=len(set(PLAYER_LINE.findall(data)))
+    crash=CRASH_LINE.search(data)
+    if crash:
+        tail=data[crash.start():crash.start()+16384]
+        access=CRASH_ACCESS.search(tail);module=CRASH_MODULE.search(tail)
+        frames=[]
+        for line in tail.split(b'\n'):
+            frame=CRASH_FRAME.match(line)
+            if frame and len(frames)<12:frames.append(frame[2].decode('ascii'))
+        result['end']='crash'
+        result['exception']={'code':crash[1].decode().lower(),'address':crash[2].decode().lower(),
+            'module':module[1].decode('ascii') if module else None,
+            'access':{b'Read from':'read',b'Write to':'write',b'Execute at':'execute'}[access[1]] if access else None,
+            'target':access[2].decode().lower() if access else None,'frames':frames}
+    elif b'ShutDown Network Engine' in data or b'Total amount of leaked memory' in data:
+        result['end']='clean'
+    result['network_disconnect']=b'Disconnected from' in data
+    return result
+
+
+def recent_game_issues(profile, *, now=None, limit=6):
+    """Recent sessions from game logs plus desync saves and crash dumps."""
+    now=time.time() if now is None else now
+    report={'sessions':[],'desync_save_utc':None,'crash_dumps_7d':0,'newest_crash_dump_utc':None}
+    folder=profile/'Logfiles'
+    if folder.is_dir():
+        logs=[]
+        for item in folder.iterdir():
+            if GAME_LOG_NAME.fullmatch(item.name):
+                info=item.lstat()
+                if stat.S_ISREG(info.st_mode) and now-info.st_mtime<=SUPPORT_MAX_AGE:logs.append((info.st_mtime,item.name))
+        for _,name in sorted(logs,reverse=True)[:limit]:
+            with graphics._plain(folder/name).open('rb') as stream:
+                data=stream.read(2*1024*1024)
+            report['sessions'].append(game_session(data,name))
+    desync=profile/'Savegames/DESYNCSAVE.s7s'
+    if desync.is_file() and now-desync.stat().st_mtime<=SUPPORT_MAX_AGE:
+        report['desync_save_utc']=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(desync.stat().st_mtime))
+    dumps=profile/'Minidumps'
+    if dumps.is_dir():
+        times=[item.stat().st_mtime for item in dumps.iterdir() if item.suffix.lower()=='.dmp' and item.is_file()]
+        times=[value for value in times if now-value<=SUPPORT_MAX_AGE]
+        report['crash_dumps_7d']=len(times)
+        if times:report['newest_crash_dump_utc']=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(max(times)))
+    return report
+
+
+def _run_quiet(command,timeout):
+    return subprocess.run(command,capture_output=True,timeout=timeout,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+
+
+def security_products():
+    """Antivirus and firewall products registered in Windows Security Center."""
+    script=("$ErrorActionPreference='Stop';foreach($c in 'AntiVirusProduct','FirewallProduct'){"
+            "Get-CimInstance -Namespace root/SecurityCenter2 -ClassName $c | ForEach-Object {"
+            "$c+'|'+$_.displayName+'|'+$_.productState}}")
+    result=_run_quiet(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],20)
+    if result.returncode:return None
+    products=[]
+    for line in result.stdout.decode('utf-8','replace').splitlines()[:16]:
+        parts=line.strip().split('|')
+        if len(parts)!=3 or not parts[2].isdigit():continue
+        name=re.sub(r'[^\w .()+\-]','',parts[1],flags=re.ASCII)[:64].strip()
+        if not name:continue
+        state=int(parts[2])
+        products.append({'kind':'antivirus' if parts[0]=='AntiVirusProduct' else 'firewall','name':name,
+                         'enabled':(state>>12)&0xf==1})
+    return products
+
+
+def filter_service():
+    """State of the Windows Base Filtering Engine that network isolation needs."""
+    result=_run_quiet(['sc.exe','query','BFE'],10)
+    text=result.stdout.decode('latin-1','replace')
+    for state in ('RUNNING','STOPPED','START_PENDING','STOP_PENDING','PAUSED'):
+        if re.search(r':\s*\d+\s+'+state,text):return state.lower()
+    return 'unknown'
+
+
+def install_location(root):
+    """Where the game copy lives, as categories only (never the path)."""
+    import ctypes
+    import platform_standalone
+    path=os.path.abspath(root)
+    def inside(base):
+        return bool(base) and os.path.normcase(path+os.sep).startswith(os.path.normcase(os.path.abspath(base)+os.sep))
+    drive=os.path.splitdrive(path)[0]+'\\'
+    kinds={2:'removable',3:'fixed',4:'network',5:'optical',6:'ramdisk'}
+    return {'linked_folder':platform_standalone.reparse_ancestor(Path(path)/'Base'),
+            'onedrive':any(inside(os.environ.get(name)) for name in ('OneDrive','OneDriveConsumer','OneDriveCommercial')),
+            'user_profile':inside(os.environ.get('USERPROFILE')),
+            'drive_type':kinds.get(ctypes.windll.kernel32.GetDriveTypeW(drive),'unknown')}
+
+
+def isolation_check(root):
+    import platform_standalone
+    if not platform_standalone.enabled(root):return {'status':'not_used'}
+    _,executable,_=platform_standalone.load(root)
+    result=_run_quiet([str(root/platform_standalone.POLICY_FILE),'check',str(executable)],30)
+    status='ok' if not result.returncode else 'needs_admin' if result.returncode==5 else 'failed'
+    return {'status':status,'windows_code':platform_standalone.policy_result(result.stderr)}
 
 
 class Cancelled(RuntimeError): pass
@@ -1665,6 +1855,12 @@ class Desktop:
             }
         display_summary=section('display_preferences',diagnostic_display)
         game_load=section('game_load',lambda:last_game_load(root,gold=self.is_gold()) if root else None)
+        def read_issues():
+            if root is None:return None
+            profile=root/'LocalData/ProfileRoot'/('Profiles' if self.is_gold() else 'THE SETTLERS 7 - History Edition')
+            return recent_game_issues(graphics._plain(profile))
+        issues=section('game_issues',read_issues)
+        environment=section('environment',lambda:self.environment_report(root))
         raw=section('memory',lambda:self.read(root/'LocalData/desktop-memory-summary.json',limit=4096)
                     if root else None,{})
         if not isinstance(raw,dict) or raw.get('format','s7-memory-summary-v1')!='s7-memory-summary-v1':
@@ -1710,12 +1906,60 @@ class Desktop:
                 'last_lan_start':last_lan,'lan_discovery_port':self.lan_discovery_port(),
                 'memory_summary':summary,
                 'last_game_load':game_load,
+                'recent_game_issues':issues,'environment':environment,
                 'collection_status':collection,
                 'known_lan_desync_resolved':False}
         if (self.state/desktop_settings.NAME).exists() or (self.state/desktop_settings.DETACH).exists():
             status=self.recovery_status()
             report['recovery']={name:status[name] for name in ('pending','recoverable','can_detach','conflicts')}
         return report
+
+    def environment_report(self,root):
+        """Facts support otherwise has to ask for; each probe fails on its own."""
+        version=getattr(sys,'getwindowsversion',None)
+        value={'windows_build':version().build if version else None}
+        probes=[('filter_service',filter_service),('security_products',security_products)]
+        if root is not None:
+            probes+=[('install_location',lambda:install_location(root)),('network_isolation',lambda:isolation_check(root))]
+        for name,probe in probes:
+            try:value[name]=probe()
+            except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired,AttributeError):value[name]='unreadable'
+        return value
+
+    def support_bundle(self):
+        """Write recent support files to State/support-bundle.zip for the launcher.
+
+        The launcher adds its own diagnostic report and copies the archive to
+        the place the user chose. Game files are only read, never changed.
+        """
+        import zipfile
+        target=self.state/SUPPORT_BUNDLE
+        entries,skipped,profile_status=[],[],'not_available'
+        try:
+            if self.installed():
+                root=self.game()
+                profile=graphics._plain(root/'LocalData/ProfileRoot'/('Profiles' if self.is_gold() else 'THE SETTLERS 7 - History Edition'))
+                if profile.is_dir():
+                    entries,skipped=collect_support_files(profile)
+                    profile_status='ok'
+        except (OSError,ValueError,RuntimeError):
+            profile_status='unreadable'
+        manifest={'format':'s7-support-bundle-v1','profile':profile_status,
+                  'max_age_days':SUPPORT_MAX_AGE//86400,'skipped':skipped,
+                  'files':[{'name':name,'bytes':len(data),
+                            'modified_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(mtime))}
+                           for name,data,mtime in entries]}
+        temporary=self.state/('support-bundle-'+uuid.uuid4().hex+'.tmp')
+        try:
+            with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+                archive.writestr('support-manifest.json',json.dumps(manifest,indent=2))
+                for name,data,mtime in entries:
+                    stamp=time.localtime(max(mtime,315532800))[:6]
+                    archive.writestr(zipfile.ZipInfo('game/'+name,stamp),data,zipfile.ZIP_DEFLATED)
+            os.replace(temporary,target)
+        finally:
+            if temporary.exists():temporary.unlink()
+        return {'path':str(target),'files':len(entries),'skipped':len(skipped),'profile':profile_status}
 
     def reset_installation(self):
         """Explicit GUI recovery: preserve unknown metadata and every game file."""
@@ -1753,6 +1997,7 @@ def dispatch(desktop,request):
             if request['action']=='directory-list':return desktop.directory_list()
             if request['action']=='recovery-status':return desktop.recovery_status()
             if request['action']=='diagnostics':return desktop.diagnostics()
+            if request['action']=='support-bundle':return desktop.support_bundle()
     with desktop.verification():
         desktop.operation_state('cancellable')
         try:return _dispatch(desktop,request)

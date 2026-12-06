@@ -74,7 +74,49 @@ internal sealed partial class MainForm
         graphicsMaximum.PerformClick();Application.DoEvents();if(!maximumFx.Checked)throw new Exception("Supported Maximum click failed");
         LoadSnapshot(original,acceptGraphics:true);
         TestSettingsRecoveryWorkflow(original);
+        TestSupportBundle();
         tabs.SelectedTab=homePage;lastError="";details.Clear();status.Text=Lang.T("ready");
+    }
+
+    private void TestSupportBundle()
+    {
+        var previous=testUiBackend;
+        string folder=Path.Combine(Path.GetTempPath(),"s7-support-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string staged=Path.Combine(Program.AppRoot,"State","support-bundle.zip");
+        try
+        {
+            static string[] Names(string path){using var archive=System.IO.Compression.ZipFile.OpenRead(path);return archive.Entries.Select(entry=>entry.FullName).ToArray();}
+            // Backend archive present: the report is added and the staged copy removed.
+            Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
+            using(var archive=System.IO.Compression.ZipFile.Open(staged,System.IO.Compression.ZipArchiveMode.Create))
+                archive.CreateEntry("support-manifest.json");
+            testUiBackend=(action,_)=>action=="support-bundle"?Task.FromResult(JsonSerializer.SerializeToElement(new {path=staged})):
+                throw new Exception("Unexpected support action: "+action);
+            string full=Path.Combine(folder,"full.zip");
+            AwaitUi(SaveSupportBundle(full,"{\"format\":\"fixture\"}"));
+            if(!Names(full).SequenceEqual(new[]{"support-manifest.json","S7-Diagnose.json"})||File.Exists(staged))
+                throw new Exception("Support package lost the game files or the report");
+            if(status.Text!=Lang.T("supportBundleSaved"))throw new Exception("Support package status missing");
+            // Backend failure or a foreign path: the report alone is still saved.
+            foreach(var answer in new Func<Task<JsonElement>>[]{
+                ()=>throw new BackendError("operation_failed",""),
+                ()=>Task.FromResult(JsonSerializer.SerializeToElement(new {path=Path.Combine(folder,"elsewhere.zip")}))})
+            {
+                testUiBackend=(_,_)=>answer();
+                string single=Path.Combine(folder,"single.zip");
+                AwaitUi(SaveSupportBundle(single,"{}"));
+                if(!Names(single).SequenceEqual(new[]{"S7-Diagnose.json"})||status.Text!=Lang.T("supportBundleReportOnly"))
+                    throw new Exception("Support package without game files lost the report");
+                File.Delete(single);
+            }
+        }
+        finally
+        {
+            testUiBackend=previous;
+            if(File.Exists(staged))File.Delete(staged);
+            Directory.Delete(folder,true);
+        }
     }
 
     private void TestSettingsRecoveryWorkflow(JsonElement original)
