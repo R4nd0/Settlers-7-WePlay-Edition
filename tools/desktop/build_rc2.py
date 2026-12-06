@@ -366,8 +366,7 @@ def refresh_stage(app,desktop_publish):
                 target.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(REPO/'tools'/name,target)
         manifest['files']=content.inventory(package,('Payload','Runtime','Tools'))
-        (package/'package.json').write_text(json.dumps(manifest,indent=2)+'
-',encoding='utf-8')
+        (package/'package.json').write_text(json.dumps(manifest,indent=2)+chr(10),encoding='utf-8')
         manifest=install.package_manifest(package)
     license_sources={'tools/licenses/neo-logistics-puff.txt':REPO/'native/third_party/puff/puff.h',
                      'tools/licenses/neo-logistics-s7packer.txt':REPO/'tools/lan/LICENSE.S7Packer.txt'}
