@@ -79,6 +79,10 @@ def ai_pack_digests():
     return next(iter(edition['interface'].values())), next(iter(edition['shr'].values()))
 
 
+# AI pack sources a published base package may lack; the staged package must carry them.
+AI_PACK_TOOLS_ADDED_LATER = ('ai-modding/owner-settings.json',)
+
+
 def verify_package(app, *, source_package=False):
     app = gold.plain(app)
     value = read_json(app / 'package.json')
@@ -96,7 +100,8 @@ def verify_package(app, *, source_package=False):
     if inventory(app, ('Tools', 'Runtime', 'Payload', 'Definitions', 'Licenses')) != value['files']:
         raise ValueError('Gold-Paketinventar verändert.')
     if type(value.get('weplay_ais',False)) is not bool or (value.get('weplay_ais',False) and (
-            not room or any(('Tools/'+name) not in value['files'] for name in AI_PACK_TOOLS))):
+            not room or any(('Tools/'+name) not in value['files'] for name in AI_PACK_TOOLS
+                            if not (source_package and name in AI_PACK_TOOLS_ADDED_LATER)))):
         raise ValueError('Gold-KI-Paket unvollständig.')
     if room and (any(('Tools/gold/'+name) not in value['files'] for name in GOLD_ROOM_MENU_TOOLS)
                  or 'Tools/neo-logistics/runtime.lua' not in value['files']):
