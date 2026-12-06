@@ -384,6 +384,7 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(launch.run(self.args, overlay_factory=self.factory), 1)
         self.overlay.close.assert_called_once()
 
+    @unittest.skipIf(sys.version_info < (3, 11), 'exception notes need Python 3.11; test_python310_cleanup_keeps_native_start_error covers older versions')
     def test_cleanup_failure_preserves_original_start_diagnostic(self):
         primary = OSError('native start failed')
         self.overlay.close.side_effect = InternetError('internet_cleanup_failed')

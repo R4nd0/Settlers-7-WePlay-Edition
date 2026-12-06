@@ -168,6 +168,13 @@ class MidsummerResourceTests(unittest.TestCase):
 
 
 class ReShadePreparationTests(unittest.TestCase):
+    def setUp(self):
+        # Hosted CI runners are elevated; the product then refuses ReShade.
+        # Tests run as an ordinary user unless they patch elevation themselves.
+        integrity = patch.object(reshade_runtime, 'high_integrity', return_value=False)
+        integrity.start()
+        self.addCleanup(integrity.stop)
+
     @contextmanager
     def prepared(self, options):
         with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as path, ExitStack() as stack:
@@ -304,7 +311,8 @@ class ReShadePreparationTests(unittest.TestCase):
             result = desktop.install_game(desktop_case.fixture.source, destination)
             self.assertTrue(result['installed'])
             self.assertTrue(result['choice']['enhanced_aa'])
-            self.assertEqual(desktop.game().parent, destination)
+            # The temp root may be an 8.3 short path (RUNNER~1); compare final paths.
+            self.assertEqual(Path(os.path.realpath(desktop.game().parent)), Path(os.path.realpath(destination)))
 
     def test_runtime_preset_rewrites_can_be_saved_and_launched_repeatedly(self):
         for maximum in (False,True):
