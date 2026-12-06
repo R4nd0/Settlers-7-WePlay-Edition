@@ -20,3 +20,14 @@ constexpr DWORD FailureExit(Test test, Step step, int winsock_error) {
     return 0xe1000000u | (static_cast<DWORD>(test) << 20) | (static_cast<DWORD>(step) << 16) | error;
 }
 }
+
+namespace RoomGate {
+// Stage 15 (mixed room) rejections. Decoded by tools/installer/standalone_entry.py.
+enum class Reason : DWORD {
+    NotRoom = 1, Ipv4Unverified, InstanceNameUnsupported, InstanceNameMismatch, InstanceNameProtect
+};
+// The low byte keeps the kernel probe flags (1 verified, 2 IPv4, 4 IPv6).
+constexpr DWORD FailureExit(Reason reason, DWORD kernel_probe) {
+    return 0xe2150000u | (static_cast<DWORD>(reason) << 8) | (kernel_probe & 0xffu);
+}
+}
