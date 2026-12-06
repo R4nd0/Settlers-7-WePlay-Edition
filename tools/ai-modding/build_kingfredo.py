@@ -141,7 +141,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 19
+STRATEGY_REVISION = 20
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -177,7 +177,7 @@ do
     kingfredo:SetAIProfilePortraitIndex(%d)
     kingfredo:SetAIProfileVisible(true)
     kingfredo:SetAIProfileCastleName("Grimhold")
-    kingfredo:SetAIProfileDescriptionIndex(12)
+    kingfredo:SetAIProfileDescriptionIndex(8)
     kingfredo:SetAIProfileDifficultyLevel(2)
     kingfredo:SetAIProfileAttacksHumans(true)
 end
@@ -317,7 +317,10 @@ def apply_owner_goals(folder, files, archive):
         if policy not in ('Low', 'Normal', 'High'):
             raise ValueError(f'{folder}: unknown policy {policy!r} for {goal}')
         name = f'Goals/{goal}.xml'
-        raw = files.get(name) or archive.read(f'Config/AI/Shared/Goals/{goal}.xml')
+        shared = f'Config/AI/Shared/Goals/{goal}.xml'
+        if name not in files and shared not in archive.entries:
+            continue  # a goal of another variant (e.g. KingfredoSmiths only in conqueror)
+        raw = files.get(name) or archive.read(shared)
         if re.search(rb'<Policy>\s*\w+\s*</Policy>', raw):
             raw = re.sub(rb'<Policy>\s*\w+\s*</Policy>', b'<Policy>' + policy.encode() + b'</Policy>', raw, count=1)
         else:
@@ -558,6 +561,127 @@ def branch_office_first(raw, donor):
     goal.append(zoe)
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def after_church(raw, church, building):
+    """Place a building only once a church stands (December 2026, owner: research first).
+
+    building is the count variable prefix (BranchOffice, Stronghold). With
+    branch_office_first the branch office took the first consumer site at turn
+    ~500, then the stronghold came, and his church came at turns 9,000 to 33,000
+    (r19-r21), against 500 to 3,000 for the other WePlay AIs.
+    """
+    separator = chr(92) * 2
+    goal = ET.fromstring(raw)
+    rules = goal.findall('./Config/RuleSet/RuleSetup/Rule')
+    antecedent = rules[0].find('Antecedent') if len(rules) == 1 else None
+    office = antecedent.find('Term') if antecedent is not None else None
+    missing = f'{building}Count{separator}NotAvailable'
+    if office is not None and office.get('class') == 'CFuzzyOperatorAND':
+        # research-first: the opening already waits for something else; add the church.
+        terms = office.find('TermList')
+        if terms is None or missing not in {term.findtext('Name') for term in terms}:
+            raise ValueError(f'Unexpected {building} opening rule.')
+    elif office is None or office.findtext('Name') != missing:
+        raise ValueError(f'Unexpected {building} opening rule.')
+    else:
+        antecedent.remove(office)
+        terms = ET.SubElement(ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'}), 'TermList')
+        terms.append(office)
+    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'ChurchCount'), None)
+    if count is None:
+        raise ValueError('Unexpected church count variable.')
+    goal.find('./Config/RuleSet/VariableSetup').insert(0, count)
+    church_term = ET.SubElement(terms, 'Term', {'class': 'CFuzzySetProxy'})
+    ET.SubElement(church_term, 'Name').text = f'ChurchCount{separator}Available'
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def material_goals(archive, prefix):
+    """A second placing goal each for sawmills and woodcutters (December 2026).
+
+    Owner: the AIs sometimes built no stonecutters and no plank production.
+    The shared goals place only what fits at that moment and compete with every
+    other high goal; as for mints and grain, a second goal adds the next workshop
+    while the material is short. Placement and production plans only."""
+    goals = {}
+    for good, group in (('Plank', 'Sawmill'), ('Wood', 'WoodcuttersHut')):
+        goal = ET.fromstring(archive.read(f'Config/AI/Shared/Goals/Good{good}.xml'))
+        plans = goal.find('PlanList')
+        place = plans.findall("./Plan[@classname='EAI::CPlanPlaceWorkshop']")
+        if (goal.findtext('./Config/Good') != good or len(place) != 1
+                or place[0].findtext('./PlacementHelper/Group') != group):
+            raise ValueError(f'Unexpected shared {good} goal.')
+        for plan in list(plans):
+            if plan.get('classname') not in ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction'):
+                plans.remove(plan)
+        ET.indent(goal, space='    ')
+        goals[f'Goals/{prefix}{good}.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+    return goals
+
+
+def church_upgrade_early(church, decision):
+    """Upgrade the church as soon as it stands (December 2026, owner).
+
+    Brothers (tier 2) need the upgraded church; the original ChurchUpgrade goal
+    waits for CAnalyzeTechnologies to ask for it. ChurchCount comes from the
+    strategy's church goal; decision is this goal's own need variable."""
+    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'ChurchCount'), None)
+    if count is None:
+        raise ValueError('Unexpected church count variable.')
+    sep = chr(92) * 2
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.2</MinValidity>'
+        f'<DecisionVariable>{decision}</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>{decision}</Name><SetList>'
+        '<Set><Type>2</Type><Name>LowNeed</Name><MinBound>0.0</MinBound><Peak>0.0</Peak><MaxBound>0.2</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup><Rule><Antecedent>'
+        f'<Term class="CFuzzySetProxy"><Name>ChurchCount{sep}Available</Name></Term></Antecedent>'
+        f'<Consequence><Term class="CFuzzyHedgeVery"><Name>{decision}{sep}HighNeed</Name></Term></Consequence>'
+        '</Rule></RuleSetup></RuleSet></Config><PlanList><Plan classname="EAI::CPlanUpgradeConsumer">'
+        '<Group>Church</Group></Plan></PlanList></Goal>')
+    goal.find('./Config/RuleSet/VariableSetup').insert(0, count)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def fish_first(archive):
+    """Plain food from fishing grounds first (December 2026, owner: use the fishing grounds).
+
+    The shared plain-food goal tries the bakery (grain, mill, water) before the
+    fisher's hut; this copy, named like the shared goal so it takes its place,
+    tries one fisher's hut per step first and keeps the bakery for maps without
+    water. With two per step Kingfredo put three huts on one fishing ground until
+    it was empty (owner, December 2026); the shared RemoveGatherer goal tears
+    empty huts down."""
+    return prioritize_workshop(archive, SHARED_PLAIN_FOOD_GOAL, good='PlainFood', group='FishersHut',
+                               helper='EAI::CPlacementHelperGatherer', original_count='2', count='1')
+
+
+def attacking_generals(raw):
+    """Generals attack (December 2026, owner: every WePlay AI aggressive, none passive).
+
+    Sets CAnalyzeGenerals to AttackMode 7 with Aggressive true, adding the
+    functor where the strategy leaves the shared default (no config)."""
+    setup = ET.fromstring(raw)
+    functor = setup.find("./Functor[Type='CAnalyzeGenerals']")
+    if functor is None:
+        functor = ET.SubElement(setup, 'Functor')
+        ET.SubElement(functor, 'Type').text = 'CAnalyzeGenerals'
+    config = functor.find('Config')
+    if config is None:
+        config = ET.SubElement(functor, 'Config')
+    for name, value in (('AttackMode', '7'), ('Aggressive', 'true')):
+        element = config.find(name)
+        if element is None:
+            element = ET.SubElement(config, name)
+        element.text = value
+    ET.indent(setup, space='    ')
+    return ET.tostring(setup, encoding='utf-8', xml_declaration=True)
 
 
 def iron_boost_goal(archive, weight='30.0'):
@@ -1098,6 +1222,23 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         # Needs the Gold bot lab adapter (gold_ai_extensions.h); other adapters do not know the class.
         for good, reserve in SURPLUS_RESERVES.items():
             source[f'Goals/KingfredoSurplus{good}.xml'] = surplus_goal(good, reserve)
+    if 'Goals/BranchOfficeLvl0.xml' in source:
+        source['Goals/BranchOfficeLvl0.xml'] = after_church(
+            source['Goals/BranchOfficeLvl0.xml'], source['Goals/ChurchLvl0.xml'], 'BranchOffice')
+    source['Goals/StrongholdLvl0.xml'] = after_church(
+        source['Goals/StrongholdLvl0.xml'], source['Goals/ChurchLvl0.xml'], 'Stronghold')
+    source['Functors.xml'] = attacking_generals(source['Functors.xml'])
+    source['Goals/GoodPlainFood.xml'] = fish_first(archive)
+    # December 2026 (owner: he runs out of building material): stonecutters as in 'economy'.
+    source.setdefault('Goals/KingfredoStone.xml', stone_goal(archive))
+    source.update(material_goals(archive, 'Kingfredo'))
+    # December 2026 (owner): tier-2 research needs brothers, brothers need books;
+    # Queen Marry X's bookbindery right after the church (local import: ais imports this module).
+    from ais.queen_marry_x import bookbindery_goal
+    source['Goals/KingfredoBookbindery.xml'] = bookbindery_goal(archive).replace(
+        b'QueenBookbinderyNeed', b'KingfredoBookbinderyNeed')
+    source['Goals/KingfredoChurchUpgrade.xml'] = church_upgrade_early(
+        source['Goals/ChurchLvl0.xml'], 'KingfredoChurchUpgradeNeed')
     source['Preferences.xml'] = cap_training_reserves(source['Preferences.xml'])
     # December 2026 (owner): he lacks prestige; the Highest Prestige goal is named Culture.
     source['Preferences.xml'] = add_goal_weights(source['Preferences.xml'], {'Culture': '3.0f'})

@@ -239,3 +239,44 @@ despite their church, Kingfredo stays weak (0.2 technologies, 2.2 posts), and
 the special trading outpost has no goal name to weight. These are lab results
 on Gold copies; the release needs a new crossplay catalog approval for the
 new Shr outputs.
+
+## Research first, building material, aggressive generals (December 6, 2026, evening)
+
+Owner feedback from watched test games, all strategy XML:
+
+- Kingfredo builds his church first: the stronghold and the branch office now
+  wait for a church (`after_church`). Before, the branch office took the first
+  site at turn ~500 and the church came at turns 9,000 to 33,000. Church weight
+  5.0, research and church upgrade 3.0, trade goals 0.2; his secondary goals
+  (mints, smelters, smithies, armament, food boost, geologist) are Normal,
+  his fortifications Low.
+- Kingfredo and Queen Marry X upgrade the church as soon as it stands
+  (`church_upgrade_early`; brothers need the upgraded church) and Kingfredo
+  gets Queen's bookbindery goal. Queen's church upgrade and research goals are
+  High again (the owner table had them Low).
+- All five: generals attack (`attacking_generals`: AttackMode 7, Aggressive
+  true; Lord George II and Lady Ute were passive); plain food from fishing
+  grounds first, one fisher's hut per step (`fish_first`); a second placing
+  goal each for stonecutters, sawmills and woodcutters (`stone_goal`,
+  `material_goals`); stock targets grain 5, gold 2, wood 10 (the table had
+  grain 0, which stopped farms, and wood 5).
+- Lobby icons: the description index picks an original AI's text with its
+  focus icons (decoded from the original `ainames.lua`): Kingfredo 8
+  (research, military), Queen 3 (research, trade), Fab 11 (military,
+  research), George and Ute 7 (trade, military).
+- Stock targets are fixed preferences; the global Lua API has no setter for
+  them (see `work/ai-lab/global-api-probe2.private.log`).
+
+Matches 201-210, 2 WePlay AIs against 2 original AIs, x20 (run r24; the later
+matches already had the church upgrade and bookbindery goals and one fisher's
+hut per step, the earlier ones not):
+
+| Run | WePlay wins | WePlay side 10k / 20k / 30k / 40k / 60k | Original side |
+| --- | --- | --- | --- |
+| owner settings, second table (r20) | 4 of 10 | 1.6 / 2.2 / 2.6 / 2.3 / 3.4 | 1.8 / 2.6 / 2.6 / 3.8 / 4.9 |
+| this round (r24) | 6 of 10 | 2.1 / 2.7 / 3.4 / 3.2 / 4.5 | 1.4 / 1.7 / 1.9 / 2.9 / 4.1 |
+
+Kingfredo's church stood at turns 501-506 in all four of his matches (first
+technology 3.5k-6.5k); Queen Marry X researched 3-10 technologies from 3.5k-5.5k.
+Revisions: Kingfredo 20, Queen Marry X 11, Highpriest Fab 13, Lord George II
+12, Lady Ute 12. Pack `e53e1c35…`; the description indices change Interface.bba.

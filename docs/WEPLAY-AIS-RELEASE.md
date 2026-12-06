@@ -59,6 +59,14 @@ passed on the Gold source archives; the History output was computed from the
 pinned History input. The catalog approval note above applies to these
 digests.
 
+The evening round (December 6) changed the strategies and the lobby
+description indices: pack `e53e1c35…`; Shr outputs Gold `828830d6…`, History
+`e1027491…`; Interface outputs Gold `362da8c9…` and History `125d5f43…` (input
+`953f182f…`). The History board-recovery input `70603ce2…` still maps to the
+old output `9db4c8f2…`: its source archive `7d3c9264…` is not on the lab PC, so
+that pin needs a History install with this release before it can ship. The
+installer step test passed on the Gold source archives.
+
 ## T5 results (December 4)
 
 Three isolated copies on this PC (Gold, Ubisoft History, Steam History) with

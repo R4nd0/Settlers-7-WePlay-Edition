@@ -11,13 +11,13 @@ only when she falls far behind her opponents.
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, 
+from build_kingfredo import (church_upgrade_early, GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, 
     add_preferences, armament_goal, branch_office_first, constructor_goal, food_boost,
     housing_goal, mint_goal, preference, replace_xml, threatened_fortifications,
 )
 
 BASE = 'ClericTrade'
-REVISION = 10
+REVISION = 11
 # Victory point goals (CAnalyzeVPStatus) are named after the statistic (AI.GetGoals(player, 2)
 # in the global state); a goal's name as a preference multiplies its significance.
 # One target per WePlay AI so teammates do not chase the same point (December 2026).
@@ -227,6 +227,8 @@ def strategy(archive, files):
     files['Goals/GoodGrain.xml'], files['Goals/QueenGrain.xml'] = grain_goals(archive)
     # Revision 5: the first bookbindery right after the church.
     files['Goals/QueenBookbindery.xml'] = bookbindery_goal(archive)
+    # December 2026 (owner): brothers need the upgraded church; upgrade it at once.
+    files['Goals/QueenChurchUpgrade.xml'] = church_upgrade_early(files['Goals/ChurchLvl0.xml'], 'QueenChurchUpgradeNeed')
     files['Goals/QueenConstructor.xml'] = own_names(constructor_goal(archive))
     files['Goals/QueenFoodBoost.xml'] = food_boost(archive)
     # Revision 4: two mints that run constantly (named like the shared goal, so it
