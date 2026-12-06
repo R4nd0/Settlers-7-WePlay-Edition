@@ -16,10 +16,10 @@ import build_package
 import compatibility as content
 import install
 
-RELEASE_GUIDE = REPO/'docs/RC4.17-RELEASE-NOTES.md'
-RELEASE_TAG = 'rc4.17'
-UPDATE_SEQUENCE = 53
-UPDATE_CHANNEL = 'stable'
+RELEASE_GUIDE = REPO/'docs/RC4.18-DEV.1-RELEASE-NOTES.md'
+RELEASE_TAG = 'rc4.18-dev.1'
+UPDATE_SEQUENCE = 54
+UPDATE_CHANNEL = 'preview'
 
 
 def public_document(source,*,revision=None):
@@ -258,6 +258,12 @@ def update_interface_chain(package):
     (ai_pack_source_changed, field: rc4.17-dev.2 lab). Rewrites the package
     pin and the History catalog rows from the previous AI pack output to the
     current one and returns the new catalog digest, or None if unchanged.
+
+    When the AI pack itself changed (new strategies or lobby texts, rc4.18-dev.1),
+    every pinned output changes for the same inputs: the base package's own
+    ai-pack-pins.json (still in its Tools before refresh_stage) maps each old
+    output to the new output of the same input, for the Gold and History
+    Interface.bba and Shr.bba rows of the catalog.
     """
     import crossplay_content
     package = Path(package)
@@ -265,13 +271,24 @@ def update_interface_chain(package):
     previous = manifest.get('patched_archive_sha256')
     if not manifest.get('weplay_ais') or not manifest.get('crossplay_mixed'):
         return None
-    pins = json.loads((REPO / 'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))['editions']['history']
+    all_pins = json.loads((REPO / 'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))['editions']
+    pins = all_pins['history']
     current = pins['interface'].get(install.BOARD_RECOVERY_ARCHIVE)
     if current is None:
         raise ValueError('weplay_ais_pins_missing_board_recovery')
-    if previous == current:
+    renamed = {}
+    base_pins = package / 'Tools/ai-modding/ai-pack-pins.json'
+    if base_pins.is_file():
+        old_pins = json.loads(base_pins.read_text(encoding='utf-8'))['editions']
+        for edition, kinds in old_pins.items():
+            for kind in ('interface', 'shr'):
+                for source, old in kinds[kind].items():
+                    new = all_pins[edition][kind].get(source)
+                    if new is not None and new != old:
+                        renamed[old] = new
+    if previous == current and not renamed:
         return None
-    if previous not in pins['interface'].values():
+    if previous != current and previous not in pins['interface'].values() and renamed.get(previous) != current:
         raise ValueError('weplay_ais_package_source_changed')
     path = package / crossplay_content.PACKAGE_CATALOG
     data = json.loads(crossplay_content.read(path).canonical)
@@ -280,6 +297,10 @@ def update_interface_chain(package):
         if len(rows) != 1 or rows[0]['sha256'] != previous:
             raise ValueError('crossplay_content_changed')
         rows[0]['sha256'] = current
+    for profile in data['editions']:
+        for row in profile['files']:
+            if row['id'].casefold().endswith('/shr.bba') or row['id'] == 'Data/Base/BBA/Interface.bba':
+                row['sha256'] = renamed.get(row['sha256'], row['sha256'])
     canonical = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode('utf-8')
     path.write_bytes(canonical)
     manifest['patched_archive_sha256'] = current
