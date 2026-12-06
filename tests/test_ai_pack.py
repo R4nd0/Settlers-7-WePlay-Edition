@@ -17,6 +17,24 @@ def archives(root):
     raise unittest.SkipTest("no Shr.bba/Interface.bba below S7_INSTALLATION")
 
 
+class PinFileTests(unittest.TestCase):
+    def test_every_pin_pair_sits_under_its_archive_and_follows_the_current_menu_patch(self):
+        # rc4.17-dev.2 lab: two pairs written next to "interface" were never read,
+        # and the installer refused every History copy (ai_pack_source_changed).
+        import ai_pack
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "installer"))
+        import install
+        editions = ai_pack.pins()["editions"]
+        for edition, pinned in editions.items():
+            self.assertEqual(set(pinned), {"folder", "interface", "shr"}, edition)
+        history = editions["history"]["interface"]
+        self.assertIn(install.BOARD_RECOVERY_ARCHIVE, history)
+        self.assertEqual(len(set(history.values())), len(history))
+        self.assertEqual(install.weplay_ais_input(Path(__file__).resolve().parents[1] / "tools",
+                                                  history[install.BOARD_RECOVERY_ARCHIVE]),
+                         install.BOARD_RECOVERY_ARCHIVE)
+
+
 @unittest.skipUnless(os.environ.get("S7_INSTALLATION"), "S7_INSTALLATION is not set")
 class AiPackTests(unittest.TestCase):
     def test_pack_is_deterministic_complete_and_leaves_the_originals(self):
