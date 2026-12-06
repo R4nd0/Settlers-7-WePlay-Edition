@@ -143,3 +143,48 @@ the lab channel skips a lost block after 20 seconds. The score report writes
 one block per 1,000 turns, so one lost block had held every later score back
 until the runner's no-progress stop ended a running game (round 2 match 101,
 round 3 matches 3 and 103 before their reruns).
+
+## Team matches and the team coordinator (December 2026)
+
+Lab tournaments now play two WePlay AIs as a team against two original AIs
+(`run_tournament.py --teams`: every pair of WePlay AIs against every pair of
+Ludowig, Zoe and Balderus; the teams swap slots every four matches). Team
+victory points are pooled, and `LogicStats.GetWinningInfo` returns the
+winning team. `vp_speed.py` reports team wins and the points of each side.
+
+Baseline (matches 201-210, round 3 strategies): the original AIs won all 9
+decided matches. Princess Zoe and Field Marshal Ludowig collect trade posts,
+technologies and prestige early; the WePlay AIs hold as many sectors and
+soldiers but convert fewer of them into points.
+
+`--global-script` runs a Lua module on every turn in the global (simulation)
+state, through `GlobalCallback_OnTurnUpdate` in `Script/globalState.lua`.
+That state runs in lockstep on every client, so it is the place for
+multiplayer-safe AI logic. Probes found:
+
+- `Game.GetCurrentTurn()` in that hook stopped the simulation; count calls.
+- `Data.GetSectorOwner` with an unknown sector id crashes the game natively;
+  discover sectors from `Buildings.GetCastleOfPlayer` (type, id),
+  `Buildings.GetSectorOfBuilding(type, id)` and `Data.GetSectorStreetNeighbors`.
+- `AI.GetGoals(player, 0)` lists the goal file names, so WePlay AIs are
+  recognised by their prefixes (`Kingfredo`, `Queen`, ...).
+- There is no team getter in that state. The game's own local-to-global
+  command channel (`LinkGlobalFunc` -> `ExposeGlobalFunc`) delivers the
+  roster, but the registry behind it loads after `globalState.lua` and was
+  missing entirely on Tower Island (matches 204 and 208).
+
+[team_coordinator.lua](../tools/ai-modding/team_coordinator.lua) (with the
+local sender [team_roster.lua](../tools/ai-modding/team_roster.lua)) uses
+`AI.SetSectorScriptValueMultiplier`: one focus enemy per team, contested
+neutral sectors to one teammate, victory point sectors raised. Matches
+201-210 with the coordinator, same seats and maps:
+
+| Run | Original wins | WePlay side 10k / 20k / 30k / 40k / 60k | Original side |
+| --- | --- | --- | --- |
+| without | 9 of 9 | 1.3 / 1.56 / 2.0 / 1.78 / 2.56 | 1.7 / 3.0 / 3.33 / 3.78 / 5.89 |
+| with | 9 of 9 | 1.6 / 1.6 / 2.1 / 2.0 / 2.3 | 1.4 / 2.9 / 2.9 / 4.4 / 5.8 |
+
+No effect beyond the spread: the coordinator changed only 0-4 sectors per AI,
+because the AIs border few sectors at a time. It stays a lab tool and is not
+part of the release; the gap to the original AIs is in trade posts,
+technologies and prestige, which the strategy XML has to address.

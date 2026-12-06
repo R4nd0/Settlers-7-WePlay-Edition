@@ -8,6 +8,10 @@ uses the latest revision of each AI. Seats and maps rotate:
 - the five WePlay AIs play four at a time, one sits out, seats rotate;
 - the map changes with every match (skirmish maps with four player slots).
 
+With --teams two WePlay AIs play as a team against two original AIs
+(Ludowig, Zoe, Balderus) as the other team: every pair of WePlay AIs in
+turn, and the two teams swap slots every four matches.
+
 A match ends when the game declares a winner, when no victory point changed
 for --stalemate-turns turns, or after --max-minutes. After each match the
 analysis goes to --results-dir and one line to tournament.private.jsonl.
@@ -21,6 +25,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import itertools
 import threading
 import time
 
@@ -29,6 +34,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import lab_container  # noqa: E402
 PLAYERS = ('Kingfredo', 'Queen Marry X', 'Highpriest Fab', 'Lord George II', 'Lady Ute')
+STOCK_PLAYERS = ('Field Marshal Ludowig', 'Princess Zoe', 'King Balderus')
 MAPS = (
     'Maps/Skirmish/s02_m06_Grassland_Mesa',
     'Maps/Skirmish/s00_m03_Glacier_Vale',
@@ -44,6 +50,20 @@ def roster(index, players=PLAYERS):
     seated = [players[(out + 1 + step) % count] for step in range(count - 1)]
     shift = (index // count) % len(seated)
     return seated[shift:] + seated[:shift]
+
+
+def team_roster(index, players=PLAYERS, stock=STOCK_PLAYERS):
+    """Two WePlay AIs (team 1) against two original AIs (team 2): (seats, teams).
+
+    Every pair of WePlay AIs plays in turn; the teams swap slots every four
+    matches, so each map sees both sides.
+    """
+    ours = list(itertools.combinations(players, 2))
+    theirs = list(itertools.combinations(stock, 2))
+    mod, original = list(ours[index % len(ours)]), list(theirs[index % len(theirs)])
+    if (index // 4) % 2:
+        return original + mod, [2, 2, 1, 1]
+    return mod + original, [1, 1, 2, 2]
 
 
 class Tournament:
@@ -92,10 +112,12 @@ class Tournament:
 
     def play(self, copy, number):
         index = number - self.args.first_match + self.args.rotation_offset
-        seats = roster(index)
+        seats, teams = team_roster(index) if self.args.teams else (roster(index), None)
         map_name = self.args.maps[index % len(self.args.maps)]
         case = self.matches / f'match-{number}'
         entry = {'match': number, 'copy': str(copy), 'map': map_name.rsplit('/', 1)[-1], 'roster': seats}
+        if teams:
+            entry['teams'] = teams
         try:
             build = self.build(number)
         except (OSError, RuntimeError) as error:
@@ -108,6 +130,11 @@ class Tournament:
                    str(build), str(case), '--speed', str(self.args.speed), '--native-renderer', '--no-lab-policies',
                    '--roster', ','.join(seats), '--map', map_name,
                    '--max-minutes', str(self.args.max_minutes), '--stalemate-turns', str(self.args.stalemate_turns)]
+        if teams:
+            command += ['--teams', ','.join(map(str, teams))]
+        if self.args.global_script:
+            command += ['--global-script', self.args.global_script]
+            entry['global_script'] = self.args.global_script
         if self.args.town_focus:
             command += ['--town-focus', str(self.args.town_focus)]
             entry['town_focus'] = self.args.town_focus
@@ -154,9 +181,12 @@ def main():
     parser.add_argument('--strategy', default='conqueror', help="Kingfredo's strategy (build_kingfredo.py)")
     parser.add_argument('--maps', nargs='+', default=list(MAPS))
     parser.add_argument('--rotation-offset', type=int, default=0)
+    parser.add_argument('--teams', action='store_true',
+                        help='Two WePlay AIs as a team against two original AIs (Ludowig, Zoe, Balderus)')
     parser.add_argument('--speed', type=int, choices=(20, 50), default=20, help='Game speed: 20x or 50x')
     parser.add_argument('--max-minutes', type=float, default=28)
     parser.add_argument('--stalemate-turns', type=int, default=60000)
+    parser.add_argument('--global-script', help='Lua module run each turn in the global state (see run_bot_match.py)')
     parser.add_argument('--town-focus', type=float, help='Lab only: town sector value factor for every AI')
     parser.add_argument('--results-dir', help='Write each match analysis (Markdown) here')
     parser.add_argument('--stagger', type=float, default=90, help='Seconds between starting the copies')

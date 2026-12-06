@@ -10,6 +10,10 @@ telemetry) and reports, per match and summed over all matches:
 - per AI: points at fixed turns, final points, wins, and which victory points
   (telemetry `vp` rows) each AI held at the end and how often points changed owner.
 
+Team matches (run_tournament.py --teams: two WePlay AIs against two original
+AIs) also get the points of each side at the same turns and the side that won;
+an AI counts a win when its team wins.
+
     python tools/ai-modding/vp_speed.py work/ai-lab/matches-baseline work/ai-lab/matches-baseline-b --json out.json
 """
 import argparse
@@ -20,6 +24,7 @@ from pathlib import Path
 import statistics
 
 CHECKPOINTS = (10000, 20000, 30000, 40000, 60000)
+ORIGINAL_AIS = ('Field Marshal Ludowig', 'Princess Zoe', 'King Balderus')
 
 
 def _int(value):
@@ -101,6 +106,23 @@ def analyse(case):
     roster = [players.get(team, (None, f'slot {team}'))[1] for team in range(1, 5)]
     by_id = {pid: pname for team, (pid, pname) in players.items()}
     winner_team = next((r['winner'] for r in rows if r['winner']), 0)
+    teams = meta.get('teams')
+    debug = case / 'debug.private.log'
+    if teams and debug.is_file():
+        # Observers before the fix wrote a player for the team the game reported;
+        # the debug stream keeps the game's own value (the winning team).
+        for line in debug.read_text(encoding='utf-8', errors='replace').splitlines():
+            if line.startswith('winning info: ') and (_int(line.split(': ', 1)[1]) or 0) in teams:
+                winner_team = _int(line.split(': ', 1)[1])
+    if teams:
+        # The winner column holds the winning team; each seat's team is in the entry.
+        winners = [name for name, team in zip(roster, teams) if team == winner_team]
+        ours = [i for i, name in enumerate(roster) if name not in ORIGINAL_AIS]
+        sides = {'WePlay': ours, 'original': [i for i in range(4) if i not in ours]}
+        winner = ('WePlay' if set(winners) & {roster[i] for i in ours} else 'original') if winners else None
+    else:
+        winners = [roster[winner_team - 1]] if 1 <= winner_team <= 4 else []
+        sides, winner = None, (winners[0] if winners else None)
     end = rows[-1]
     final_vps = {}
     changes = Counter()
@@ -114,8 +136,10 @@ def analyse(case):
             held[by_id.get(holder, f'id {holder}')].append(vp_name)
     return {
         'case': str(case), 'map': meta.get('map'), 'needed': end['needed'], 'end_turn': end['turn'],
-        'winner': roster[winner_team - 1] if 1 <= winner_team <= 4 else None,
-        'win_turn': end['turn'] if winner_team else None,
+        'winner': winner, 'winners': winners,
+        'win_turn': end['turn'] if winners else None,
+        'sides_at': {t: ({side: sum(p[i] for i in seats) for side, seats in sides.items()}
+                         if (p := points_at(rows, t)) else None) for t in CHECKPOINTS} if sides else None,
         'stopped': 'stalemate' if meta.get('stalemate') else 'time limit' if meta.get('time_limit') else None,
         'roster': roster, 'final': dict(zip(roster, end['points'])),
         'at': {t: (dict(zip(roster, p)) if (p := points_at(rows, t)) else None) for t in CHECKPOINTS},
@@ -131,15 +155,22 @@ def summary(results):
         for ai in r['roster']:
             s = per_ai[ai]
             s['matches'] += 1
-            s['wins'] += r['winner'] == ai
+            s['wins'] += ai in r['winners']
             s['final'].append(r['final'][ai])
             for t, points in r['at'].items():
                 if points is not None:
                     s['at'][t].append(points[ai])
             s['held'].update(r['held_at_end'].get(ai, []))
     totals = {t: [r['total_at'][t] for r in results if r['total_at'][t] is not None] for t in CHECKPOINTS}
+    team = [r for r in results if r.get('sides_at')]
+    sides = {side: {t: round(statistics.mean(v), 2) for t in CHECKPOINTS
+                    if (v := [r['sides_at'][t][side] for r in team if r['sides_at'][t]])}
+             for side in ('WePlay', 'original')} if team else None
     return {
         'matches': len(results),
+        'team_matches': len(team),
+        'team_wins': dict(Counter(r['winner'] or 'none' for r in team)) if team else None,
+        'mean_side_at': sides,
         'decided': sum(1 for r in results if r['winner']),
         'mean_win_turn': round(statistics.mean(w), 0) if (w := [r['win_turn'] for r in results if r['win_turn']]) else None,
         'mean_area': round(statistics.mean(r['area'] for r in results), 2) if results else None,
@@ -159,7 +190,15 @@ def markdown(results, total):
         out.append(f"| {Path(r['case']).name} | {r['map']} | {r['needed']} | {r['winner'] or r['stopped'] or 'none'} | "
                    f"{r['end_turn']} | {totals} | {r['area']} |")
     out += ['', f"{total['matches']} matches, {total['decided']} decided, mean win turn {total['mean_win_turn']}, "
-            f"mean points held {total['mean_area']}.", '',
+            f"mean points held {total['mean_area']}.", '']
+    if total['team_matches']:
+        out += [f"Team matches: {total['team_matches']}, won by {total['team_wins']}.", '',
+                '| Side | Mean points at ' + ' / '.join(f'{t // 1000}k' for t in CHECKPOINTS) + ' |',
+                '| --- | --- |']
+        for side, at in total['mean_side_at'].items():
+            out.append(f"| {side} | {' / '.join(str(at.get(t, '-')) for t in CHECKPOINTS)} |")
+        out.append('')
+    out += [
             '| AI | Matches | Wins | Mean final | Mean at ' + ' / '.join(f'{t // 1000}k' for t in CHECKPOINTS)
             + ' | Points held at the end |', '| --- | --- | --- | --- | --- | --- |']
     for ai, s in total['ai'].items():
