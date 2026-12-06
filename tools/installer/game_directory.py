@@ -14,10 +14,21 @@ import compatibility
 import join_crypto
 from discord_credentials import origin
 from internet_room import parse as parse_room
+try:
+    # Fully verified HTTPS that lets a fresh Windows fetch a missing root once.
+    from windows_system import TrustedHTTPSConnection as HTTPS_CONNECTION
+except (ImportError, ValueError):
+    HTTPS_CONNECTION = http.client.HTTPSConnection
 
 FORMAT='weplay-directory-client-v1'
 NETWORK_REVISION=7
 HEX32=re.compile('[0-9a-f]{32}')
+
+
+# Release labels as the launcher shows them (rc4.17-dev.2) and the legacy
+# directory form older launchers require (2.0.0-rc4.17).
+RELEASE_LABEL=re.compile(r'rc[0-9]+(?:\.[0-9]+)?(?:-dev\.[0-9]+)?')
+LEGACY_VERSION=re.compile(r'2\.0\.0-rc[0-9]+(?:\.[0-9]+)?')
 
 
 class DirectoryError(ValueError):
@@ -81,7 +92,7 @@ def configured(state):
     return None
 
 
-def request(url,path,method='GET',value=None,authorization=None,*,connection_factory=http.client.HTTPSConnection):
+def request(url,path,method='GET',value=None,authorization=None,*,connection_factory=HTTPS_CONNECTION):
     origin(url)
     if not isinstance(path,str) or not re.fullmatch(r'/v1/directory/[a-z0-9/-]{1,160}',path):
         raise DirectoryError('directory_invalid')
@@ -142,14 +153,21 @@ def validate_game(value):
     native_games({'format':'s7-lobby-games-v1','content_id':value['content_id'],'games':[dict(id='00000001',**native)]},value['content_id'])
     if (not isinstance(value['content_id'],str) or not re.fullmatch('[0-9a-f]{64}',value['content_id'])
             or type(value['network_revision']) is not int or value['network_revision']!=NETWORK_REVISION
-            or not isinstance(value['version'],str) or not re.fullmatch(r'2\.0\.0-rc[0-9]+(?:\.[0-9]+)?',value['version'])
+            or not isinstance(value['version'],str) or not (RELEASE_LABEL.fullmatch(value['version'])
+                                                            or LEGACY_VERSION.fullmatch(value['version']))
             or type(value['expires_at']) is not int):raise DirectoryError('directory_invalid')
     return dict(value)
 
 
 def listing(url,*,transport=request):
-    value=transport(url,'/v1/directory/games')
-    if not isinstance(value,dict) or set(value)!={'format','games'} or value['format']!='weplay-games-directory-v1' or not isinstance(value['games'],list) or len(value['games'])>128:
+    # /lobbies carries exact release labels (rc4.17-dev.2). A service that
+    # predates it answers 404: read the legacy listing (2.0.0-rcX.Y) instead.
+    try:
+        value,expected=transport(url,'/v1/directory/lobbies'),'weplay-games-directory-v2'
+    except DirectoryError as error:
+        if error.code!='directory_join_unavailable':raise
+        value,expected=transport(url,'/v1/directory/games'),'weplay-games-directory-v1'
+    if not isinstance(value,dict) or set(value)!={'format','games'} or value['format']!=expected or not isinstance(value['games'],list) or len(value['games'])>128:
         raise DirectoryError('directory_invalid')
     rows=[validate_game(row) for row in value['games']]
     if len({row['id'] for row in rows})!=len(rows):raise DirectoryError('directory_invalid')

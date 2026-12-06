@@ -254,15 +254,15 @@ end''')
         'e["game"]["pickle"]()e["state"]["save"](l["slot"],l["name"])e["game"]["lastSaveTime"]=',
         '''e["game"]["pickle"]()
 if e.Network.InNetworkMode() and e.Network.IsHost() and not G.weplayMPResume.cacheSave(l.slot,l.name) then
-e.ui.messageBox("WePlay", "Die Mehrspieler-Sicherung konnte nicht vorbereitet werden. Bitte erneut manuell speichern.")
+if G.weplayMPResume.warnSaveFailure(l.slot) then e.ui.messageBox("WePlay", "Die Mehrspieler-Sicherung konnte nicht vorbereitet werden. Bitte erneut manuell speichern.") end
 return
 end
 e["state"]["save"](l["slot"],l["name"])
 if e.Network.InNetworkMode() and e.Network.IsHost() and not G.weplayMPResume.saved(l.slot,l.name) then
-e.ui.messageBox("WePlay", "Die Sicherung konnte nicht zum Fortsetzen freigegeben werden. Bitte erneut manuell speichern.")
+if G.weplayMPResume.warnSaveFailure(l.slot) then e.ui.messageBox("WePlay", "Die Sicherung konnte nicht zum Fortsetzen freigegeben werden. Bitte erneut manuell speichern.") end
 end
 e["game"]["lastSaveTime"]=''')
-    change('menu/game.lua', 'l["started"]=true', 'G.weplayMPResume.resetAutosave()\nl["started"]=true')
+    change('menu/game.lua', 'l["started"]=true', 'G.weplayMPResume.resetAutosave()\nG.weplayMPResume.resetSaveWarning()\nl["started"]=true')
     change('menu/game.lua', 'e["game"]["started"]=false', 'G.weplayMPResume.resetAutosave()\ne["game"]["started"]=false')
     change('menu/game.lua', 'e["game"]["updateDefaultSystems"]()e["game"]["updateModules"]()',
         '''e["game"]["updateDefaultSystems"]()

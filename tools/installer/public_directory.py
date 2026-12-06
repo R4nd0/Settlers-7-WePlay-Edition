@@ -9,6 +9,11 @@ import secrets
 from discord_directory import Reporter
 from game_directory import DirectoryError,configured,request
 from join_crypto import encoded
+try:
+    # Fully verified HTTPS that lets a fresh Windows fetch a missing root once.
+    from windows_system import TrustedHTTPSConnection as HTTPS_CONNECTION
+except (ImportError, ValueError):
+    HTTPS_CONNECTION = http.client.HTTPSConnection
 
 
 class PublicReporter(Reporter):
@@ -16,7 +21,7 @@ class PublicReporter(Reporter):
     warning_code='directory_unavailable'
 
     def __init__(self,*args,**kwargs):
-        self.registration_connection=kwargs.get('connection_factory',http.client.HTTPSConnection)
+        self.registration_connection=kwargs.get('connection_factory',HTTPS_CONNECTION)
         super().__init__(*args,**kwargs)
         self.last_registration=self.clock()
 

@@ -94,9 +94,20 @@ local function slotValid(slot)
     --1001 is the native autosave.1000 belongs to the received MP world.
     return integer(slot, 1001, 1009)
 end
-local autosaveDue, autosaveLast
+local autosaveDue, autosaveLast, autosaveWarned
 function M.resetAutosave()
     autosaveDue, autosaveLast = nil, nil
+end
+-- A failed autosave (slot 1001) repeats every five minutes: show its modal
+-- warning once per game. Every failed manual save is still reported.
+function M.warnSaveFailure(slot)
+    if slot ~= 1001 then return true end
+    if autosaveWarned then return false end
+    autosaveWarned = true
+    return true
+end
+function M.resetSaveWarning()
+    autosaveWarned = nil
 end
 function M.tickHostAutosave(now, enabled, save)
     if not host() or not N.SessionIsInSession() or enabled ~= true
@@ -132,7 +143,11 @@ function M.captureLobby()
     local states = N.Services.SessionConfig.PlayerSlotState
     for i = 1, count do
         local state = N.GetPlayerSlotState(i)
-        local role = state == states.Human and 1 or state == states.CPU and 2 or state == states.Closed and 0 or nil
+        -- An unoccupied Open slot is captured as Closed: Network.StartGame closes
+        -- it right after this capture (lab 2026-12-05: 2 humans + AI + one open
+        -- slot left no roster, so every MP save failed with the WePlay dialog).
+        local role = state == states.Human and 1 or state == states.CPU and 2
+            or (state == states.Closed or state == states.Open) and 0 or nil
         if role == nil then return nil end
         record.players[i] = {role = role, team = N.GetTeamID(i), position = N.GetStartPosition(i),
             color = N.GetPlayerColor(i), profile = role == 2 and A.GetProfileIDByPlayerID(active[i]) or 0,

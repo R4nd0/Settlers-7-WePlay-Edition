@@ -100,6 +100,23 @@ class ResumeRuntimeTests(unittest.TestCase):
         self.assertEqual(result.players[3].profile, 123456789)
         self.assertEqual(result.players[4].profile, 4294967295)
 
+    def test_open_unoccupied_slot_at_start_is_remembered_as_closed(self):
+        # Lab 2026-12-05 (public lobby, 2 humans + 1 AI + one open slot): the
+        # Open slot made captureLobby return nil, so every MP save failed.
+        self.context.players[2].team = 2
+        self.context.players[3].team = 3
+        self.context.players[4].state = 44
+        self.context.players[4].team = 2
+        self.assertTrue(self.runtime.rememberLobby())
+        self.assertTrue(self.runtime.cacheSave(1001, None))
+        record = self.runtime.decode(self.context.cache[self.runtime.cacheKey])
+        self.assertEqual([record.players[i].role for i in range(1, 5)], [1, 1, 2, 0])
+        self.assertEqual(record.players[4].profile, 0)
+        self.context.finishSave(1001, "", "2026-12-05 23:40:00")
+        self.assertTrue(self.runtime.saved(1001, None))
+        self.context.players[4].state = 99
+        self.assertIsNone(self.runtime.captureLobby())
+
     def test_history_room_can_save_after_native_start_skips_the_host_menu(self):
         self.context.roomMode = "room-host"
         self.context.roomRoster = "pending"
@@ -278,6 +295,20 @@ class ResumeRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "native save failure"):
             tick(300000, True, fail)
         self.assertFalse(tick(300001, True, fail))
+
+    def test_failed_autosave_warns_once_per_game_and_manual_saves_always(self):
+        # Lab 2026-12-05: a failing autosave opened the same modal dialog every five minutes.
+        warn = self.runtime.warnSaveFailure
+        self.assertTrue(warn(1001))
+        self.assertFalse(warn(1001))
+        self.assertFalse(warn(1001))
+        for slot in (1002, 1005, 1009, 1005):
+            self.assertTrue(warn(slot))
+        self.runtime.resetAutosave()  # also runs per frame outside a session: must not re-arm
+        self.assertFalse(warn(1001))
+        self.runtime.resetSaveWarning()  # next game start
+        self.assertTrue(warn(1001))
+        self.assertFalse(warn(1001))
 
     def test_manual_save_does_not_postpone_autosave(self):
         tick = self.runtime.tickHostAutosave

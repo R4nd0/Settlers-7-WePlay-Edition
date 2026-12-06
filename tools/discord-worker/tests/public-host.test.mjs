@@ -30,8 +30,8 @@ function setup(t){
   }
   const register=key=>api("/v1/directory/register","POST",{format:"weplay-public-host-v1",token:key});
   const report=(key,method,sequence,games=[],run="a".repeat(32))=>api("/v1/directory/report",method,{format:"weplay-game-report-v1",run_id:run,sequence,games},key);
-  const host=(key,run="a".repeat(32))=>api("/v1/directory/host","PUT",{format:"weplay-directory-host-v1",run_id:run,
-    room_id:"d".repeat(32),content_id:"b".repeat(64),network_revision:7,version:"2.0.0-rc3.13"},key);
+  const host=(key,run="a".repeat(32),version="2.0.0-rc3.13")=>api("/v1/directory/host","PUT",{format:"weplay-directory-host-v1",run_id:run,
+    room_id:"d".repeat(32),content_id:"b".repeat(64),network_revision:7,version},key);
   const game={id:"00000001",title:"Public native match",state:"open",players:1,capacity:4,free_slots:3};
   return {env,api,register,report,host,game,setTime:n=>{now=n;},outbound:()=>outbound};
 }
@@ -50,6 +50,35 @@ test("Public hosting works without Discord, and its credential cannot publish Di
   assert.equal((await f.api("/v1/report","POST",{format:"weplay-game-report-v1",run_id:"e".repeat(32),sequence:0,games:[]},key)).status,401);
   assert.equal((await board(f.env,NOW)).fields.length,0,"public-only games must not silently appear on Discord");
   assert.equal(f.outbound(),0);
+});
+
+test("Development builds are listed; release labels are exact on /lobbies and legacy-safe on /games",async t=>{
+  // Field report 2026-12-05: rc4.16-dev.5 lobbies were invisible because the host PUT returned 400.
+  // Readers up to rc4.17-dev.1 reject the whole /games listing unless every version is 2.0.0-rcX(.Y).
+  const LEGACY=/^2\.0\.0-rc[0-9]+(?:\.[0-9]+)?$/;
+  for(const [sent,label,legacy] of [["rc4.17-dev.2","rc4.17-dev.2","2.0.0-rc4.17"],["rc4.18","rc4.18","2.0.0-rc4.18"],
+      ["2.0.0-rc4.17-dev.1","rc4.17-dev.1","2.0.0-rc4.17"],["2.0.0-rc4.16","rc4.16","2.0.0-rc4.16"]]){
+    const f=setup(t),key=token(1);
+    await f.register(key);await f.report(key,"POST",0);await f.report(key,"PUT",1,[f.game]);
+    assert.equal((await f.host(key,"a".repeat(32),sent)).status,200,sent);
+    const exact=await (await f.api("/v1/directory/lobbies")).json();
+    assert.equal(exact.format,"weplay-games-directory-v2");assert.equal(exact.games[0].version,label,sent);
+    const old=(await (await f.api("/v1/directory/games")).json()).games;
+    assert.equal(old[0].version,legacy,sent);assert.match(old[0].version,LEGACY);
+    assert.deepEqual(Object.keys(old[0]).sort(),Object.keys(exact.games[0]).sort());
+  }
+  const f=setup(t),key=token(1);
+  await f.register(key);await f.report(key,"POST",0);await f.report(key,"PUT",1,[f.game]);
+  for(const bad of ["2.0.0-rc4.17-dev","2.0.0-rc4.17-beta.1","rc4.17-dev.1x","4.17.0","2.0.0-2.0.0-rc4.17","rc4.17 "])
+    assert.equal((await f.host(key,"a".repeat(32),bad)).status,400,bad);
+});
+
+test("Hosts stored before the label change (2.0.0-rcX.Y) are listed in both forms",async t=>{
+  const f=setup(t),key=token(1);
+  await f.register(key);await f.report(key,"POST",0);await f.report(key,"PUT",1,[f.game]);await f.host(key);
+  f.env.DB.db.prepare("UPDATE weplay_directory_hosts SET version=?").run("2.0.0-rc4.14");
+  assert.equal((await (await f.api("/v1/directory/lobbies")).json()).games[0].version,"rc4.14");
+  assert.equal((await (await f.api("/v1/directory/games")).json()).games[0].version,"2.0.0-rc4.14");
 });
 
 test("Registration is idempotent, source-limited, secret-free in storage and strictly typed",async t=>{

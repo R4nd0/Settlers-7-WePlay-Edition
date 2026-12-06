@@ -7,6 +7,19 @@ NETWORK_PROBES = (
     'winsock', 'ipv4_loopback_tcp', 'ipv6_loopback_tcp',
     'ipv4_nonloopback_tcp', 'ipv4_nonloopback_udp', 'ipv6_nonloopback_tcp', 'ipv6_nonloopback_udp',
 )
+# Stage 15 rejections, kept in sync with RoomGate in native/standalone_probe_diagnostics.h.
+ROOM_GATE_EXIT_PREFIX = 0xe2150000
+ROOM_GATE_REASONS = {
+    1: 'not_room', 2: 'ipv4_unverified', 3: 'instance_name_unsupported',
+    4: 'instance_name_mismatch', 5: 'instance_name_protect',
+}
+ROOM_GATE_TEXT = {
+    'not_room': 'Der Mehrspieler-Start enthält keinen Raum.',
+    'ipv4_unverified': 'Die Netzsperre für die eigene IPv4-Adresse wurde nicht bestätigt.',
+    'instance_name_unsupported': 'Diese Spielausgabe unterstützt keine parallele Rauminstanz.',
+    'instance_name_mismatch': 'Der Instanzname im Spielabbild weicht ab.',
+    'instance_name_protect': 'Der Instanzname im Spielabbild konnte nicht geändert werden.',
+}
 NETWORK_PROBE_STEPS = (
     None, 'startup', 'listener_socket', 'bind', 'listen', 'getsockname', 'client_socket',
     'connect', 'select', 'unexpected_delivery', 'missing_delivery',
@@ -39,18 +52,32 @@ def network_probe_failure(exit_code):
     return NETWORK_PROBES[test], NETWORK_PROBE_STEPS[step], (exit_code & 0xffff) or None
 
 
+def room_gate_failure(exit_code):
+    """Return (reason, kernel_probe_flags) for a stage-15 rejection exit code."""
+    if exit_code is None or (exit_code & 0xffff0000) != ROOM_GATE_EXIT_PREFIX:
+        return None
+    reason = ROOM_GATE_REASONS.get((exit_code >> 8) & 0xff)
+    return (reason, exit_code & 0xff) if reason else None
+
+
 class NativeStartupError(RuntimeError):
     def __init__(self, last_stage, exit_code):
         self.network_probe_failure = network_probe_failure(exit_code)
         reported_stage = exit_code - FAILURE_EXIT_BASE if exit_code is not None else None
+        self.room_gate_failure = room_gate_failure(exit_code)
         if self.network_probe_failure is not None:
             reported_stage = 11
+        elif self.room_gate_failure is not None:
+            reported_stage = 15
         stage = reported_stage if reported_stage in STAGES else last_stage
         self.native_start_stage = stage if stage in STAGES else None
         self.native_exit_code = exit_code
         label = STAGES.get(stage, 'Windows-Programmstart')
         if exit_code is None:
             message = f'Zeitlimit beim nativen Starter. Letzte Stufe „{label}“.'
+        elif self.room_gate_failure is not None:
+            message = (f'Der native Starter ist in der Stufe „{label}“ fehlgeschlagen: '
+                       f'{ROOM_GATE_TEXT[self.room_gate_failure[0]]}')
         elif reported_stage in STAGES:
             message = f'Der native Starter ist in der Stufe „{label}“ fehlgeschlagen.'
         else:

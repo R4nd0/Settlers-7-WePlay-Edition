@@ -522,6 +522,24 @@ class DesktopResilienceTests(unittest.TestCase):
         lan = backend.diagnostic_failure(LanHubError('lan_discovery_port_busy', winsock_code=10013))
         self.assertEqual(lan['winsock_code'], 10013)
 
+    def test_room_gate_rejection_names_stage_15_and_its_reason(self):
+        # Field report 2026-12-05: crossplay-create failed with 0xE053708F (stage 15,
+        # reason unknown). New adapters report the reason and the kernel probe flags.
+        from standalone_entry import FAILURE_EXIT_BASE, ROOM_GATE_EXIT_PREFIX, NativeStartupError
+        legacy = NativeStartupError(15, FAILURE_EXIT_BASE + 15)
+        self.assertEqual((legacy.native_start_stage, legacy.room_gate_failure), (15, None))
+        for number, reason in ((1, 'not_room'), (2, 'ipv4_unverified'), (3, 'instance_name_unsupported'),
+                               (4, 'instance_name_mismatch'), (5, 'instance_name_protect')):
+            exit_code = ROOM_GATE_EXIT_PREFIX | (number << 8) | 5
+            error = NativeStartupError(12, exit_code)
+            self.assertEqual((error.native_start_stage, error.room_gate_failure), (15, (reason, 5)))
+            self.assertIn('Parallele Testinstanz isolieren', str(error))
+            info = backend.diagnostic_failure(error)
+            self.assertEqual((info['native_start_stage'], info['native_exit_code']), (15, exit_code))
+            self.assertNotEqual(backend.error_code(error), 'network_isolation_failed')
+        unknown = NativeStartupError(14, ROOM_GATE_EXIT_PREFIX | (9 << 8) | 7)
+        self.assertEqual((unknown.native_start_stage, unknown.room_gate_failure), (14, None))
+
 
 class PortableReadOnlyTests(unittest.TestCase):
     def test_already_bound_snapshot_does_not_rehash_package_but_play_still_rejects_tampering(self):

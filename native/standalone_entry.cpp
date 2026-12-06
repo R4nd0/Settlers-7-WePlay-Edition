@@ -3,6 +3,7 @@
 #include "standalone_profile.h"
 #include "crossplay_production_context.h"
 #include "crossplay_production_ui.h"
+#include "standalone_probe_diagnostics.h"
 #if defined(S7_CROSSPLAY_ROOM_LOBBY) && !defined(S7_GOLD_STARTUP)
 #include "crossplay_room_instance.h"
 #endif
@@ -37,10 +38,11 @@ bool ContextValid(const Context* context) {
         && context->image == reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) && StandaloneLaunchGate();
 }
 #if defined(S7_CROSSPLAY_ROOM_LOBBY) && !defined(S7_GOLD_STARTUP)
-bool IsolateHistoryRoomInstance(const Context& context,Crossplay::Edition edition) {
+RoomGate::Reason IsolateHistoryRoomInstance(const Context& context,Crossplay::Edition edition) {
     using namespace CrossplayProduction;
+    using RoomGate::Reason;
     const auto rva=HistoryRoomInstanceNameRva(edition);
-    if(!rva)return false;
+    if(!rva)return Reason::InstanceNameUnsupported;
     auto* literal=reinterpret_cast<char*>(context.image+rva);
     MEMORY_BASIC_INFORMATION page{};
     if(VirtualQuery(literal,&page,sizeof(page))!=sizeof(page)
@@ -48,12 +50,12 @@ bool IsolateHistoryRoomInstance(const Context& context,Crossplay::Edition editio
         || page.State!=MEM_COMMIT || (page.Protect&(PAGE_GUARD|PAGE_NOACCESS))
         || page.RegionSize<sizeof(CommonInstanceName)
         || reinterpret_cast<uintptr_t>(literal)-reinterpret_cast<uintptr_t>(page.BaseAddress)>page.RegionSize-sizeof(CommonInstanceName)
-        || memcmp(literal,CommonInstanceName,sizeof(CommonInstanceName)))return false;
+        || memcmp(literal,CommonInstanceName,sizeof(CommonInstanceName)))return Reason::InstanceNameMismatch;
     const auto name=RoomInstanceName(context.pid);
     DWORD before=0,unused=0;
-    if(!VirtualProtect(literal,name.size(),PAGE_READWRITE,&before))return false;
+    if(!VirtualProtect(literal,name.size(),PAGE_READWRITE,&before))return Reason::InstanceNameProtect;
     memcpy(literal,name.data(),name.size());
-    return VirtualProtect(literal,name.size(),before,&unused)!=FALSE;
+    return VirtualProtect(literal,name.size(),before,&unused)?Reason{}:Reason::InstanceNameProtect;
 }
 #endif
 }
@@ -134,9 +136,25 @@ extern "C" __declspec(dllexport) DWORD WINAPI WePlayInitializeStandalone(void* o
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
     stage = 15;
     if(CrossplayProduction::CurrentLaunch()->mixed) {
-        if(!CrossplayProduction::CurrentLaunch()->IsRoom() || kernel_probe!=7)return 0;
+        // Offset 24 in the entry bridge status page: the exact rejection reason.
+        auto& room_failure=*reinterpret_cast<DWORD*>(reinterpret_cast<uintptr_t>(context)-8);
+        if(!CrossplayProduction::CurrentLaunch()->IsRoom()) {
+            room_failure=RoomGate::FailureExit(RoomGate::Reason::NotRoom,kernel_probe);
+            return 0;
+        }
+        // Every own-address family that exists was verified (a failed check
+        // returns 0 at stage 11). IPv4 is required; IPv6 is absent only when
+        // the PC has no non-loopback IPv6 address (IPv6 disabled), so there
+        // is no IPv6 own-host target to block. Field report 2026-12-05.
+        if(!(kernel_probe&2)) {
+            room_failure=RoomGate::FailureExit(RoomGate::Reason::Ipv4Unverified,kernel_probe);
+            return 0;
+        }
 #ifndef S7_GOLD_STARTUP
-        if(!IsolateHistoryRoomInstance(*context,channel_edition))return 0;
+        if(const auto reason=IsolateHistoryRoomInstance(*context,channel_edition);reason!=RoomGate::Reason{}) {
+            room_failure=RoomGate::FailureExit(reason,kernel_probe);
+            return 0;
+        }
 #endif
         // GoldInitialize applies the existing per-copy mutex in ProfilePatches.
     }

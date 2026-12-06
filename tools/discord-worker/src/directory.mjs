@@ -33,7 +33,7 @@ export async function directoryGames(env,now,validateGames){
     for(const game of validateGames(JSON.parse(host.payload))){
       const id=(await sha(host.owner+":"+host.run_id+":"+game.id)).slice(0,32);
       rows.push({...game,id,network_revision:host.network_revision,content_id:host.content_id,
-        version:host.version,expires_at:Math.min(host.expires_at,host.report_expires_at,now+HOST_TTL),
+        version:releaseLabel(host.version)??host.version,expires_at:Math.min(host.expires_at,host.report_expires_at,now+HOST_TTL),
         _host:host,_session:game.id});
     }
   }
@@ -41,6 +41,17 @@ export async function directoryGames(env,now,validateGames){
   return rows;
 }
 export function publicGame(row){const { _host,_session,...value}=row;return value;}
+// Release labels are the exact tag (rc4.17, rc4.17-dev.2). Hosts up to rc4.17-dev.1
+// still send "2.0.0-<tag>". Readers up to rc4.17-dev.1 reject the whole listing
+// unless every row is exactly 2.0.0-rcX(.Y), so their endpoint keeps that form.
+const RELEASE_LABEL=/^rc[0-9]+(?:\.[0-9]+)?(?:-dev\.[0-9]+)?$/;
+export function releaseLabel(value){
+  if(typeof value!=="string"||value.length>40)return null;
+  const label=value.startsWith("2.0.0-")?value.slice(6):value;
+  return RELEASE_LABEL.test(label)?label:null;
+}
+export function legacyVersion(label){return "2.0.0-"+label.replace(/-dev\.[0-9]+$/,"");}
+export function legacyGame(row){const value=publicGame(row);return {...value,version:legacyVersion(value.version)};}
 export async function expireDirectory(env,now){
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM weplay_join_requests WHERE expires_at<=? OR NOT EXISTS
@@ -87,7 +98,9 @@ export async function directoryRequest(request,env,now,{publisher,games}){
   const path=new URL(request.url).pathname;
   if(!path.startsWith("/v1/directory/"))return null;
   if(path==="/v1/directory/games"&&request.method==="GET")
-    return reply({format:"weplay-games-directory-v1",games:(await directoryGames(env,now,games)).map(publicGame)});
+    return reply({format:"weplay-games-directory-v1",games:(await directoryGames(env,now,games)).map(legacyGame)});
+  if(path==="/v1/directory/lobbies"&&request.method==="GET")
+    return reply({format:"weplay-games-directory-v2",games:(await directoryGames(env,now,games)).map(publicGame)});
   if(path==="/v1/directory/host"){
     const {owner}=await publisher(request,env);const value=await input(request);
     if(request.method==="DELETE"){
@@ -100,8 +113,8 @@ export async function directoryRequest(request,env,now,{publisher,games}){
     if(request.method!=="PUT")fail(405);
     if(!exact(value,["format","run_id","room_id","content_id","network_revision","version"])||
        value.format!=="weplay-directory-host-v1"||!isHex(value.run_id,32)||!isHex(value.room_id,32)||
-       !isHex(value.content_id,64)||value.network_revision!==7||typeof value.version!=="string"||
-       !/^2\.0\.0-rc[0-9]+(?:\.[0-9]+)?$/.test(value.version)||value.version.length>40)fail(400);
+       !isHex(value.content_id,64)||value.network_revision!==7||releaseLabel(value.version)===null)fail(400);
+    value.version=releaseLabel(value.version);
     await env.DB.prepare(`INSERT INTO weplay_directory_hosts(owner,run_id,room_id,content_id,network_revision,version,expires_at)
       SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM weplay_reports WHERE owner=? AND run_id=? AND closed=0 AND expires_at>?)
       ON CONFLICT(owner) DO UPDATE SET run_id=excluded.run_id,room_id=excluded.room_id,content_id=excluded.content_id,

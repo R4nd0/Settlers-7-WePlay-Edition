@@ -94,7 +94,7 @@ def build(patch_package, server, output, *, compression, history_adapter, easyti
     manifest['files'] = compatibility.inventory(output, ('Payload', 'Runtime', 'Tools'))
     install.write_json(output / 'package.json', manifest)
     install.package_manifest(output)
-    install.write_json(output / 'linux-release.json', dict(format='weplay-linux-release-v1',version=f'2.0.0-{RELEASE_TAG}',
+    install.write_json(output / 'linux-release.json', dict(format='weplay-linux-release-v1',version=RELEASE_TAG,
         display_version=RELEASE_TAG, neo_wire_revision=6, renderer='dxvk', crossplay_mixed=False,
         network_revision=9,content_contract=compatibility.NETWORK_FORMAT,game_bits=32,host='linux-x64',
         game_runtime='Wine/Proton',gameplay_qualified=False))
