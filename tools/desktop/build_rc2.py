@@ -357,6 +357,18 @@ def refresh_stage(app,desktop_publish):
         raise ValueError('Only an uninstalled private stage can be refreshed')
     package=app/'Package'
     manifest=install.package_manifest(package)
+    if manifest.get('weplay_ais'):
+        # AI pack sources added after the base (rc4.18-dev.1: owner-settings.json);
+        # the loop below only refreshes files the base package already has.
+        for name in install.WEPLAY_AI_PACKAGE_TOOLS:
+            target=package/'Tools'/name
+            if not target.exists() and not name.startswith('ai-modding/portraits/'):
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(REPO/'tools'/name,target)
+        manifest['files']=content.inventory(package,('Payload','Runtime','Tools'))
+        (package/'package.json').write_text(json.dumps(manifest,indent=2)+'
+',encoding='utf-8')
+        manifest=install.package_manifest(package)
     license_sources={'tools/licenses/neo-logistics-puff.txt':REPO/'native/third_party/puff/puff.h',
                      'tools/licenses/neo-logistics-s7packer.txt':REPO/'tools/lan/LICENSE.S7Packer.txt'}
     for name in manifest['files']:

@@ -34,6 +34,6 @@ This is a pre-release on the **Development** channel. It contains everything fro
 
 Everyone in a match must use the same version because the AIs changed. Close Settlers 7 before updating. Update through the launcher or with `Setup.exe`.
 
-Bei Problemen hilft das Supportpaket aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package helps with troubleshooting.
+Bei Problemen hilft das Supportpaket (oder die Datei `S7-Diagnose.json`) aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package (or `S7-Diagnose.json`) helps with troubleshooting.
 
 [Launcher-Anleitung / Launcher guide](LAUNCHER-GUIDE.md)

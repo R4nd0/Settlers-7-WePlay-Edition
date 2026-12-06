@@ -53,7 +53,7 @@ CARTOGRAPHER_PACKAGE_TOOLS = ('installer/cartographer_context.py','offline-ui/ca
 # WePlay AI pack (docs/WEPLAY-AIS-RELEASE.md): builder sources, the five AI modules and portraits.
 WEPLAY_AI_PACKAGE_TOOLS = tuple('ai-modding/' + name for name in (
     'ai_pack.py', 'build_kingfredo.py', 'weplay_ais.py', 'ais/__init__.py', 'ais/queen_marry_x.py',
-    'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py', 'ai-pack-pins.json',
+    'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py', 'ai-pack-pins.json', 'owner-settings.json',
     *(f'portraits/{slug}_portrait.png' for slug in
       ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute')))) + ('lan/bba.py',)
 MULTIPLAYER_RESUME_TOOLS = tuple('multiplayer-resume/' + name for name in

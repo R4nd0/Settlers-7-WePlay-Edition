@@ -67,7 +67,7 @@ def verified_files(root, files, folders):
 
 AI_PACK_TOOLS = tuple('ai-modding/' + name for name in (
     'ai_pack.py', 'ai-pack-pins.json', 'build_kingfredo.py', 'weplay_ais.py', 'ais/__init__.py',
-    'ais/queen_marry_x.py', 'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py',
+    'ais/queen_marry_x.py', 'ais/highpriest_fab.py', 'ais/lord_george_ii.py', 'ais/lady_ute.py', 'owner-settings.json',
     *(f'portraits/{slug}_portrait.png' for slug in
       ('kingfredo', 'queen_marry_x', 'highpriest_fab', 'lord_george_ii', 'lady_ute'))))
 
