@@ -10,9 +10,14 @@ from urllib.parse import urlsplit
 
 from discord_credentials import DiscordError,load,origin
 from lan_control import request
+try:
+    # Fully verified HTTPS that lets a fresh Windows fetch a missing root once.
+    from windows_system import TrustedHTTPSConnection as HTTPS_CONNECTION
+except (ImportError, ValueError):
+    HTTPS_CONNECTION = http.client.HTTPSConnection
 
 
-def check_connection(url,key,connection_factory=http.client.HTTPSConnection):
+def check_connection(url,key,connection_factory=HTTPS_CONNECTION):
     connection=connection_factory(urlsplit(origin(url)).hostname,timeout=5)
     try:
         connection.request('GET','/v1/publisher',headers={'Authorization':'Bearer '+key})
@@ -55,7 +60,7 @@ class Reporter:
     def credentials(self,state):return load(state)
 
     def __init__(self,state,interface,coordinator,expected,*,warn=None,transport=request,
-                 connection_factory=http.client.HTTPSConnection,clock=time.monotonic,
+                 connection_factory=HTTPS_CONNECTION,clock=time.monotonic,
                  room_invitation=None,version=None,helper_root=None):
         credential=self.credentials(state)
         if credential is None:raise DiscordError('discord_not_connected')

@@ -176,7 +176,7 @@ def build(stage,output,desktop_publish,dotnet,probe,compiler,*,base_package=None
         source_bundle.build(easytier_source,sources/'EasyTier-corresponding-source.zip')
         shutil.copyfile(sources/'EasyTier-corresponding-source.zip',output/'EasyTier-corresponding-source.zip')
     release={'format':'s7-desktop-release-v1','release':'RC4.13 History board recovery','network_revision':9,'game_bits':32,
-             'version':f'2.0.0-{RELEASE_TAG}','display_version':RELEASE_TAG,'update_sequence':update_sequence,'update_channel':update_channel,'midsummer_profile':midsummer_profile,
+             'version':RELEASE_TAG,'display_version':RELEASE_TAG,'update_sequence':update_sequence,'update_channel':update_channel,'midsummer_profile':midsummer_profile,
              'platform_isolation':release_policy.CONTRACT,'gold_standalone':True,'main_package':True,
              'neo_logistics':neo_logistics,'neo_wire_revision':6 if neo_logistics else None,'platform_independent':platform_runtime is not None,
              'internet_transport':'EasyTier 2.6.4-weplay-npcap-free-acl1' if easytier_runtime is not None else None,

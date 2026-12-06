@@ -154,6 +154,17 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(result['available']);self.assertEqual(result['sequence'],2)
         self.assertEqual(result['current_version'],'2.0.0-rc3.4');self.assertEqual(result['reason'],'available')
 
+    def test_launcher_with_a_bare_release_label_still_finds_legacy_signed_updates(self):
+        # Since rc4.17-dev.2 desktop-release.json carries the bare tag; signed manifests
+        # keep 2.0.0-rcX so launchers up to rc4.17-dev.1 can still read them.
+        for label in ('rc4.17-dev.2','rc4.18'):
+            (self.app/'desktop-release.json').write_bytes(client.canonical({'version':label,'update_sequence':1,'update_channel':'preview'}))
+            result=client.check(self.app,fetch=self.fetcher(self.signed()))
+            self.assertTrue(result['available']);self.assertEqual(result['current_version'],label)
+        for bad in ('rc4.17-dev','rc4.17 ','4.17'):
+            (self.app/'desktop-release.json').write_bytes(client.canonical({'version':bad,'update_sequence':1,'update_channel':'preview'}))
+            with self.subTest(version=bad),self.assertRaises(client.UpdateError):client.current(self.app)
+
     def test_switching_channels_keeps_separate_signed_update_cache(self):
         preview=self.signed(self.value(9))
         self.assertEqual(client.check(self.app,fetch=self.fetcher(preview))['sequence'],9)

@@ -19,6 +19,11 @@ from urllib.parse import urlsplit,urljoin,quote
 import uuid
 
 import compatibility
+try:
+    # Fully verified HTTPS that lets a fresh Windows fetch a missing root once.
+    from windows_system import TrustedHTTPSConnection as HTTPS_CONNECTION
+except (ImportError, ValueError):
+    HTTPS_CONNECTION = http.client.HTTPSConnection
 
 REPOSITORY='R4nd0/Settlers-7-WePlay-Edition'
 RELEASES='https://api.github.com/repos/'+REPOSITORY+'/releases?per_page=20'
@@ -45,6 +50,9 @@ KEY=Path(__file__).with_name('update-key.json')
 HEX=re.compile('[0-9a-f]{64}')
 TAG=re.compile('[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
 VERSION=re.compile(r'[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-[A-Za-z0-9][A-Za-z0-9.-]{0,47})?')
+# Installed launchers since rc4.17-dev.2 label themselves with the bare release tag.
+# Signed manifests keep VERSION: launchers up to rc4.17-dev.1 accept nothing else.
+RELEASE_LABEL=re.compile(r'rc[0-9]+(?:\.[0-9]+)?(?:-dev\.[0-9]+)?')
 
 class UpdateError(ValueError):
     def __init__(self,code):self.code=code;super().__init__(code)
@@ -134,7 +142,7 @@ def allowed_url(url):
         raise UpdateError('update_download_failed')
     return value
 
-def transfer(url,limit,*,destination=None,expected_size=None,progress=None,connection_factory=http.client.HTTPSConnection,
+def transfer(url,limit,*,destination=None,expected_size=None,progress=None,connection_factory=HTTPS_CONNECTION,
              deadline=None,cancelled=None,clock=time.monotonic,before_write=None):
     deadline=min(deadline if deadline is not None else float('inf'),clock()+(1800 if destination else 90))
     def checkpoint():
@@ -253,7 +261,8 @@ def paths(app):
 def current(app):
     try:value=decode(read_bounded(app/'desktop-release.json',65536),65536)
     except (OSError,ValueError):raise UpdateError('update_unavailable') from None
-    if (not isinstance(value,dict) or not isinstance(value.get('version'),str) or not VERSION.fullmatch(value['version'])
+    if (not isinstance(value,dict) or not isinstance(value.get('version'),str)
+            or not (VERSION.fullmatch(value['version']) or RELEASE_LABEL.fullmatch(value['version']))
             or type(value.get('update_sequence')) is not int or value['update_sequence']<1 or value.get('update_channel') not in CHANNELS):
         raise UpdateError('update_unavailable')
     return value

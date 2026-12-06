@@ -43,6 +43,27 @@ class DirectoryTests(unittest.TestCase):
         transport=Mock(return_value=dict(format='weplay-games-directory-v1',games=[row(),row()]))
         with self.assertRaises(ValueError):directory.listing(ORIGIN,transport=transport)
 
+    def test_listing_reads_exact_labels_and_falls_back_to_the_legacy_service(self):
+        # rc4.17-dev.2 labels itself rc4.17-dev.2; the directory service answers /lobbies
+        # with exact labels and keeps /games (2.0.0-rcX.Y) for older launchers.
+        def deployed(url,path,*args,**kwargs):
+            self.assertEqual(path,'/v1/directory/lobbies')
+            return dict(format='weplay-games-directory-v2',games=[row(version='rc4.17-dev.2')])
+        self.assertEqual(directory.listing(ORIGIN,transport=deployed)[0]['version'],'rc4.17-dev.2')
+        paths=[]
+        def legacy(url,path,*args,**kwargs):
+            paths.append(path)
+            if path=='/v1/directory/lobbies':raise directory.DirectoryError('directory_join_unavailable')
+            return dict(format='weplay-games-directory-v1',games=[row(version='2.0.0-rc4.16')])
+        self.assertEqual(directory.listing(ORIGIN,transport=legacy)[0]['version'],'2.0.0-rc4.16')
+        self.assertEqual(paths,['/v1/directory/lobbies','/v1/directory/games'])
+        def down(url,path,*args,**kwargs):raise directory.DirectoryError('directory_unavailable')
+        with self.assertRaisesRegex(directory.DirectoryError,'^directory_unavailable$'):directory.listing(ORIGIN,transport=down)
+        mixed=Mock(return_value=dict(format='weplay-games-directory-v1',games=[row()]))
+        with self.assertRaises(directory.DirectoryError):directory.listing(ORIGIN,transport=mixed)
+        for bad in ('2.0.0-rc4.17-dev','rc4.17-beta.1','4.17.0','rc4.17 ','2.0.0-2.0.0-rc4.17'):
+            with self.subTest(version=bad),self.assertRaises(ValueError):directory.validate_game(row(version=bad))
+
     def test_transport_is_bounded_no_redirects_and_no_secrets_in_errors(self):
         connection=Mock();response=Mock(status=302,read=Mock(return_value=b'weplay1.private'));connection.getresponse.return_value=response
         with self.assertRaisesRegex(directory.DirectoryError,'^directory_unavailable$'):
@@ -90,20 +111,20 @@ class DirectoryTests(unittest.TestCase):
     def test_join_requires_matching_data_and_live_open_game_before_key_generation(self):
         crypto=Mock()
         for change,allowed in [({},set()),({'state':'full','free_slots':0},{CONTENT}),({'state':'started','free_slots':0},{CONTENT})]:
-            transport=Mock(return_value=dict(format='weplay-games-directory-v1',games=[row(**change)]))
+            transport=Mock(return_value=dict(format='weplay-games-directory-v2',games=[row(**change)]))
             with self.assertRaises(ValueError):directory.join(ORIGIN,GAME,allowed,transport=transport,crypto=crypto,clock=lambda:1000)
         crypto.assert_not_called()
 
     def test_expired_catalogue_game_does_not_request_new_join_credentials(self):
         crypto = Mock()
-        transport = Mock(return_value=dict(format='weplay-games-directory-v1', games=[row(expires_at=1000)]))
+        transport = Mock(return_value=dict(format='weplay-games-directory-v2', games=[row(expires_at=1000)]))
         with self.assertRaisesRegex(directory.DirectoryError, '^directory_join_unavailable$'):
             directory.join(ORIGIN, GAME, {CONTENT}, transport=transport, crypto=crypto, clock=lambda: 1000)
-        transport.assert_called_once_with(ORIGIN, '/v1/directory/games')
+        transport.assert_called_once_with(ORIGIN, '/v1/directory/lobbies')
         crypto.assert_not_called()
 
     def test_cancelled_join_does_not_contact_directory(self):
-        transport = Mock(return_value=dict(format='weplay-games-directory-v1', games=[row()]))
+        transport = Mock(return_value=dict(format='weplay-games-directory-v2', games=[row()]))
         crypto = Mock(return_value=dict(format=join_crypto.FORMAT, public_key='public', private_key='private'))
         cancel = Mock(side_effect=RuntimeError('cancelled'))
         with self.assertRaisesRegex(RuntimeError, 'cancelled'):
@@ -117,7 +138,7 @@ class DirectoryTests(unittest.TestCase):
             def transport(url,path,method='GET',value=None,authorization=None):
                 nonlocal ticket
                 calls.append((path,method))
-                if path.endswith('/games'):return dict(format='weplay-games-directory-v1',games=[row()])
+                if path.endswith('/lobbies'):return dict(format='weplay-games-directory-v2',games=[row()])
                 if method=='POST':
                     ticket=dict(format='weplay-join-ticket-v1',id='c'*32,game_id=GAME,challenge=value['challenge'],expires_at=1045)
                     return ticket
@@ -141,8 +162,8 @@ class DirectoryTests(unittest.TestCase):
         def transport(_url, path, method='GET', value=None, authorization=None):
             nonlocal ticket
             calls.append((path, method, authorization))
-            if path.endswith('/games'):
-                return dict(format='weplay-games-directory-v1', games=[row()])
+            if path.endswith('/lobbies'):
+                return dict(format='weplay-games-directory-v2', games=[row()])
             if method == 'POST':
                 ticket = dict(format='weplay-join-ticket-v1', id='c'*32, game_id=GAME,
                               challenge=value['challenge'], expires_at=1045)
@@ -171,8 +192,8 @@ class DirectoryTests(unittest.TestCase):
         invitation = internet_room.Room('a'*32, 'b'*64, '10.203.77.0/24').token()
         def transport(_url, path, method='GET', value=None, authorization=None):
             nonlocal ticket
-            if path.endswith('/games'):
-                return dict(format='weplay-games-directory-v1', games=[row(expires_at=1100)])
+            if path.endswith('/lobbies'):
+                return dict(format='weplay-games-directory-v2', games=[row(expires_at=1100)])
             if method == 'POST':
                 ticket = dict(format='weplay-join-ticket-v1', id='c'*32, game_id=GAME,
                               challenge=value['challenge'], expires_at=1005)
@@ -198,8 +219,8 @@ class DirectoryTests(unittest.TestCase):
         polls = []
         def transport(_url, path, method='GET', value=None, authorization=None):
             nonlocal ticket
-            if path.endswith('/games'):
-                return dict(format='weplay-games-directory-v1', games=[row()])
+            if path.endswith('/lobbies'):
+                return dict(format='weplay-games-directory-v2', games=[row()])
             if method == 'POST':
                 ticket = dict(format='weplay-join-ticket-v1', id='c'*32, game_id=GAME,
                               challenge=value['challenge'], expires_at=1001)

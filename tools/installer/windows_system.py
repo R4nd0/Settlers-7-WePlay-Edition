@@ -92,3 +92,63 @@ def remove_adapter(root,name,address,*,crossplay=False):
     if type(crossplay) is not bool:raise ValueError('helper_invalid')
     args=(root,name,address,'crossplay') if crossplay else (root,name,address)
     return command('adapter-cleanup',*args,root=root)
+
+
+def prime_windows_root(host,port=443,*,timeout=10):
+    """Let CryptoAPI build the chain of the server certificate once.
+
+    A freshly installed Windows downloads most trusted roots only on first
+    use through Automatic Root Update. Python's OpenSSL reads the existing
+    ROOT store and never triggers that download, so the first HTTPS request
+    fails with CERTIFICATE_VERIFY_FAILED (Sandbox 2026-12-05). The
+    certificate fetched here is never trusted by us: it only triggers the
+    Windows root download; the retry still verifies normally.
+    """
+    if os.name!='nt':raise ValueError('Root update requires Windows')
+    import ssl
+    der=ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate((host,port),timeout=timeout))
+    class EnhancedKeyUsage(ctypes.Structure):
+        _fields_=[('count',wintypes.DWORD),('identifiers',ctypes.c_void_p)]
+    class UsageMatch(ctypes.Structure):
+        _fields_=[('type',wintypes.DWORD),('usage',EnhancedKeyUsage)]
+    class ChainParameters(ctypes.Structure):
+        _fields_=[('size',wintypes.DWORD),('requested',UsageMatch)]
+    api=ctypes.WinDLL('crypt32',use_last_error=True)
+    api.CertCreateCertificateContext.argtypes=[wintypes.DWORD,ctypes.c_char_p,wintypes.DWORD]
+    api.CertCreateCertificateContext.restype=ctypes.c_void_p
+    api.CertGetCertificateChain.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_void_p,ctypes.c_void_p,
+        ctypes.POINTER(ChainParameters),wintypes.DWORD,ctypes.c_void_p,ctypes.POINTER(ctypes.c_void_p)]
+    api.CertGetCertificateChain.restype=wintypes.BOOL
+    api.CertFreeCertificateChain.argtypes=[ctypes.c_void_p];api.CertFreeCertificateChain.restype=None
+    api.CertFreeCertificateContext.argtypes=[ctypes.c_void_p];api.CertFreeCertificateContext.restype=wintypes.BOOL
+    certificate=api.CertCreateCertificateContext(0x10001,der,len(der))
+    if not certificate:raise OSError(ctypes.get_last_error(),'certificate context failed')
+    try:
+        parameters=ChainParameters();parameters.size=ctypes.sizeof(parameters)
+        chain=ctypes.c_void_p()
+        if not api.CertGetCertificateChain(None,certificate,None,None,ctypes.byref(parameters),0,None,ctypes.byref(chain)):
+            raise OSError(ctypes.get_last_error(),'certificate chain failed')
+        api.CertFreeCertificateChain(chain)
+    finally:api.CertFreeCertificateContext(certificate)
+
+
+def _trusted_https_connection():
+    import http.client,ssl
+
+    class TrustedHTTPSConnection(http.client.HTTPSConnection):
+        """HTTPS with full verification that lets Windows fetch a missing root once."""
+        def connect(self):
+            try:
+                return super().connect()
+            except ssl.SSLCertVerificationError:
+                if os.name!='nt':raise
+                self.close()
+                try:prime_windows_root(self.host,self.port,timeout=self.timeout if isinstance(self.timeout,(int,float)) else 10)
+                except (OSError,ValueError):pass
+                # A new default context reloads the Windows ROOT/CA stores.
+                self._context=ssl.create_default_context()
+                return super().connect()
+    return TrustedHTTPSConnection
+
+
+TrustedHTTPSConnection=_trusted_https_connection()
