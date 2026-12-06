@@ -24,6 +24,11 @@ APPROVED_DIGESTS = frozenset({
     # The previous catalog with the WePlay AI pack archives (docs/WEPLAY-AIS-RELEASE.md);
     # three-edition crossplay with AI players, approved by the owner 2026-12-04.
     '47599391ecb48a8448470059089dbaa222fba918a452617e21b5b1a91520bb83',
+    # The same catalog after the History menu patch that records an open start slot
+    # as closed and warns once per game about a failed autosave (rc4.17-dev.2).
+    # Verified in a public EasyTier lobby (History host and guest); a three-edition
+    # crossplay run with this catalog is still outstanding.
+    '4cac4a379dc44c02e3096142886a90819a8362c287ee7c9017cbca1857f5cb50',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {

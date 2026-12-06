@@ -248,6 +248,46 @@ def enable_weplay_ais(package):
     return digest
 
 
+def update_interface_chain(package):
+    """Carry a recomputed History Interface.bba pin chain into an incrementally staged package.
+
+    A refreshed stage keeps the base package's patched_archive_sha256 and
+    catalog rows. When a Lua patch changes the board-recovery archive
+    (install.BOARD_RECOVERY_ARCHIVE), the AI pack output changes too; an
+    installer from such a stage refuses every History copy
+    (ai_pack_source_changed, field: rc4.17-dev.2 lab). Rewrites the package
+    pin and the History catalog rows from the previous AI pack output to the
+    current one and returns the new catalog digest, or None if unchanged.
+    """
+    import crossplay_content
+    package = Path(package)
+    manifest = json.loads((package / 'package.json').read_bytes())
+    previous = manifest.get('patched_archive_sha256')
+    if not manifest.get('weplay_ais') or not manifest.get('crossplay_mixed'):
+        return None
+    pins = json.loads((REPO / 'tools/ai-modding/ai-pack-pins.json').read_text(encoding='utf-8'))['editions']['history']
+    current = pins['interface'].get(install.BOARD_RECOVERY_ARCHIVE)
+    if current is None:
+        raise ValueError('weplay_ais_pins_missing_board_recovery')
+    if previous == current:
+        return None
+    if previous not in pins['interface'].values():
+        raise ValueError('weplay_ais_package_source_changed')
+    path = package / crossplay_content.PACKAGE_CATALOG
+    data = json.loads(crossplay_content.read(path).canonical)
+    for profile in data['editions'][1:]:
+        rows = [row for row in profile['files'] if row['id'] == 'Base/BBA/Interface.bba']
+        if len(rows) != 1 or rows[0]['sha256'] != previous:
+            raise ValueError('crossplay_content_changed')
+        rows[0]['sha256'] = current
+    canonical = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    path.write_bytes(canonical)
+    manifest['patched_archive_sha256'] = current
+    manifest['files'] = content.inventory(package, ('Payload', 'Runtime', 'Tools'))
+    (package / 'package.json').write_text(json.dumps(manifest, indent=2) + chr(10), encoding='utf-8')
+    return crossplay_content.Catalog(canonical).digest.hex()
+
+
 def source_state():
     return {
         'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO,text=True).strip(),
