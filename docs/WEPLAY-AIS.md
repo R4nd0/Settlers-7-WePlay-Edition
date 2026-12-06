@@ -89,3 +89,57 @@ Each game instance needs about 1.5 GB of memory. The lab channel reads the
 game's memory in small chunks and skips a scan when memory runs short
 (match 52 failed with a `MemoryError` while the machine's commit charge was
 nearly exhausted).
+
+## Victory point tuning (December 2026)
+
+Goal: more victory points for the AIs, sooner, from the rc4.17 Stable
+strategies (Kingfredo 13, Queen Marry X 4, the other three 5). Every round
+played the same six matches (1-3 and 101-103: same maps and seats) on two Gold
+lab copies at x20, without NEO logistics (its Gold pins need the unrelocated
+image, which the lab container does not get). All changes are XML only.
+
+| Round | Change | Revisions (K / Q / F / G / U) |
+| --- | --- | --- |
+| baseline | rc4.17 Stable | 13 / 4 / 5 / 5 / 5 |
+| 1 | grain reserve (12) and a second grain farm goal; Queen Marry X builds a bookbindery as soon as she has a church | 14 / 5 / 6 / 6 / 6 |
+| 2 | one more mint while gold piles up (`gold_mint_goal`, up to four) | 15 / 6 / 7 / 7 / 7 |
+| 3 | one more iron smelter while iron ore piles up and one more smithy while iron piles up (`armoury_goals`, up to three each) | 16 / 7 / 8 / 8 / 8 |
+
+Observed in the lab (total points held by all AIs, mean over the matches):
+
+| Round | Decided | Mean win turn | 10k / 20k / 30k / 40k / 60k | Mean held |
+| --- | --- | --- | --- | --- |
+| baseline | 3 of 5 | 100,596 | 2.2 / 3.2 / 4.0 / 4.8 / 6.6 | 5.42 |
+| 1 | 5 of 6 | 102,068 | 2.2 / 3.8 / 4.8 / 5.7 / 7.2 | 6.67 |
+| 2 | 4 of 6 | 138,260 | 2.2 / 3.7 / 4.2 / 5.7 / 7.8 | 6.68 |
+| 3 | 5 of 6 | 99,496 | 2.2 / 3.5 / 4.8 / 5.7 / 7.0 | 6.45 |
+
+(The baseline's match 1 hung at turn 0 on an ungranted case directory and is
+missing.) Against the baseline, round 3 held more points over the game in all
+five paired matches and decided Tower Island (match 101), which the baseline
+left open. The first 20,000 turns did not get faster in any round. Rounds 1-3
+differ by less than the spread between maps; six matches cannot separate them.
+
+- **Bottlenecks found:** grain at 0-7 until turn 25,000 (round 1); gold at
+  20-86 with one or two mints and coins at 0-10 (round 2 raised coins to
+  14-54 by turn 60,000); then weapons at 0-6, with Lord George II holding 46
+  iron ore and 4 iron (round 3 doubled the smithies of Queen Marry X and
+  Highpriest Fab on Grassland Mesa).
+- **Characters:** Lady Ute (sectors, trade posts, prestige) won 4 of 5
+  matches in round 3; Kingfredo fell to 0.25 points per match and needs his
+  own round (weak armies despite weapons in stock); Lord George II stays at
+  about 1 point.
+- **Not reachable from XML:** town sector, technology and castle domination
+  victory points get no native goal, and the native statistic plans cannot be
+  used in strategy XML ([KINGFREDO-NATIVE-AI.md](KINGFREDO-NATIVE-AI.md#victory-point-goals)).
+
+`vp_speed.py` reports these numbers for any set of match directories
+(`--json` keeps them for comparisons).
+
+Lab fixes made on the way: `run_tournament.py` grants its matches directory to
+the lab container (an ungranted directory left restored archives without the
+container's access and the game stopped with "Access denied" for Shr.bba), and
+the lab channel skips a lost block after 20 seconds. The score report writes
+one block per 1,000 turns, so one lost block had held every later score back
+until the runner's no-progress stop ended a running game (round 2 match 101,
+round 3 matches 3 and 103 before their reruns).

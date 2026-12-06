@@ -22,7 +22,7 @@ decoder = importlib.util.module_from_spec(_loader)
 _loader.loader.exec_module(decoder)
 
 MAP = 'Maps/Skirmish/s02_m06_Grassland_Mesa'
-SPEEDS = (5, 10, 20)  # 20x (5 ms per turn) is required for AI testing
+SPEEDS = (5, 10, 20, 50)  # AI testing runs at 20x (5 ms per turn) or 50x (2 ms)
 TELEMETRY_TURNS = 500
 # Strategies built with the geologist goal also get the offline half-mine policy.
 GEOLOGY_STRATEGIES = frozenset((
@@ -54,7 +54,7 @@ def patched_interface(raw, report, portrait, geology, keep_open, speed=5, *, fro
     if not map_name.startswith('Maps/Skirmish/') or not all(c.isalnum() or c in '/_' for c in map_name):
         raise ValueError('Choose a skirmish map such as Maps/Skirmish/s02_m06_Grassland_Mesa.')
     if speed not in SPEEDS:
-        raise ValueError('Choose 5x, 10x or 20x match speed.')
+        raise ValueError('Choose 5x, 10x, 20x or 50x match speed.')
     turn_duration = 100 // speed
     archive = Archive(raw)
     changes = {}

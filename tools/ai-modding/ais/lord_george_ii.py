@@ -11,12 +11,12 @@ the agents' notes folder.
 """
 import xml.etree.ElementTree as ET
 
-from build_kingfredo import (add_preferences, armament_goal, constructor_goal, food_boost, housing_goal, mint_goal,
+from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, add_preferences, armament_goal, constructor_goal, food_boost, housing_goal, mint_goal,
                              stone_goal,
                              preference, replace_xml, threatened_fortifications)
 
 BASE = 'Trade'
-REVISION = 5
+REVISION = 8
 
 SEP = chr(92) * 2  # rule terms are written Variable\\Set in the original XML
 SHARED = 'Config/AI/Shared/'
@@ -202,7 +202,7 @@ def strategy(archive, files):
     preferences = files['Preferences.xml']
     for name, (old, new) in PREFERENCES.items():
         preferences = replace_xml(preferences, preference(name, old), preference(name, new))
-    preferences = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES)
+    preferences = add_preferences(preferences, archive.read(SHARED + 'Preferences.xml'), RESERVES | GRAIN_RESERVES)
     closing = b'</VariableList>'
     weights = b''.join(b'    <Variable>' + preference(name, value) + b'</Variable>' + chr(10).encode()
                        for name, value in GOAL_WEIGHTS.items())
@@ -241,4 +241,10 @@ def strategy(archive, files):
     files['Goals/LordGeorgeFortify.xml'] = _scoped(
         fortify, 'KingfredoFortifyNeed', 'LordGeorgeFortifyNeed')
     files['Goals/LordGeorgeDefence.xml'] = defence_goal(archive)
+    # Revision 6: grain reserve and two grain farm goals (build_kingfredo.GRAIN_RESERVES).
+    files['Goals/GoodGrain.xml'], files['Goals/LordGeorgeGrain.xml'] = grain_goals(archive)
+    # Revision 7: more mints while gold piles up (build_kingfredo.gold_mint_goal).
+    files['Goals/LordGeorgeGoldMints.xml'] = gold_mint_goal(archive, 'LordGeorgeGoldMintNeed')
+    # Revision 8: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
+    files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'LordGeorge').items()})
     return files

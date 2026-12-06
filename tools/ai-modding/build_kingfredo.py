@@ -38,6 +38,7 @@ SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
 SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
 SHARED_COIN_GOAL = 'Config/AI/Shared/Goals/GoodCoin.xml'
 SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
+SHARED_WEAPON_GOAL = 'Config/AI/Shared/Goals/GoodWeapon.xml'
 SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
 CLERIC_PREFERENCES = 'Config/AI/Cleric/Preferences.xml'
 STRATEGIES = (
@@ -139,7 +140,7 @@ TRADE_RESERVES = {
     'PaperPrefStock': ('0.00f', '4.00f'),
     'CoalPrefStock': ('0.00f', '10.00f'),
 }
-STRATEGY_REVISION = 13
+STRATEGY_REVISION = 16
 # Enemy territory counts as a threat only within two sectors.
 THREAT_DISTANCE = 2
 RESEARCH_TECH_WEIGHTS = {
@@ -486,6 +487,140 @@ def iron_boost_goal(archive, weight='30.0'):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
+# Grain for every WePlay AI (December 2026 revisions). In the rc4.17 baseline
+# tournament (matches 2, 3 and 101-103, Gold lab at 20x) every AI held 0 to 7
+# grain until turn 25,000 while water piled up to 15-50: grain feeds the
+# brewery (novices 1 beer, brothers 2) and the mill and bakery (plain food for
+# novices and workers). The original strategies keep no grain stock (0) with a
+# low good value (0.15) and place one grain farm at a time, so the first
+# technology came at turn ~20,000 and "most technologies" at 24,000-44,000.
+GRAIN_RESERVES = {
+    'GrainPrefStock': ('0.00f', '12.00f'),
+    'GrainPrefValue': ('0.15f', '0.60f'),
+}
+SHARED_GRAIN_GOAL = 'Config/AI/Shared/Goals/GoodGrain.xml'
+
+
+def grain_goals(archive):
+    """The shared grain goal with two farms per step, and a second goal that places one more.
+
+    Returns (replacement for Goals/GoodGrain.xml, extra placing goal). As with the
+    mints (revision 12), a MultiBuild goal only places what fits at that moment,
+    so the second goal adds the next farm while grain is still short.
+    """
+    goal = ET.fromstring(archive.read(SHARED_GRAIN_GOAL))
+    farms = goal.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    if (goal.findtext('./Config/Good') != 'Grain' or goal.findtext('./Config/Policy') != 'High'
+            or len(farms) != 1 or farms[0].findtext('./PlacementHelper/Group') != 'GrainBarn'
+            or farms[0].find('MultiBuild') is not None):
+        raise ValueError('Unexpected shared grain goal.')
+    ET.SubElement(farms[0], 'MultiBuild').text = '2'
+    ET.indent(goal, space='    ')
+    first = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+    plans = goal.find('PlanList')
+    for plan in list(plans):
+        if plan is not farms[0]:
+            plans.remove(plan)
+    farms[0].remove(farms[0].find('MultiBuild'))
+    ET.indent(goal, space='    ')
+    return first, ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def gold_mint_goal(archive, need_variable):
+    """Place one more mint while gold piles up, up to four mints (all WePlay AIs).
+
+    In the grain tournament (December 2026, matches 1-3 and 101-103) every AI
+    kept one or two mints all game while gold rose to 20-86 and coal to 30-130
+    from turn 30,000 on, and coins stayed at 0-10: soldiers, the coin victory
+    point and merchant ranks all wait for coins. GoldStock and CoinageCount are
+    the stock and building counts the original goals use (StoneStock, ChurchCount).
+    Each time the goal acts it places one mint (no MultiBuild); the count gate
+    stops it at four.
+    """
+    shared = ET.fromstring(mint_goal(archive))
+    place = shared.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    toggle = shared.findall("./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']")
+    if len(place) != 1 or len(toggle) != 1:
+        raise ValueError('Unexpected coin goal for the gold mint.')
+    place[0].remove(place[0].find('MultiBuild'))
+    return stock_workshop_goal(need_variable, 'GoldStock', (8, 14, 10, 18), 'CoinageCount', 4, place + toggle)
+
+
+def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
+    """One more workshop while its input piles up, until `limit` workshops stand.
+
+    stock and count are native variables (<Good>Stock, <Group>Count); bounds are
+    (low peak, low max, high min, high peak) of the stock. Each time the goal acts
+    it places one workshop (no MultiBuild); the count gate stops it at limit.
+    """
+    low_peak, low_max, high_min, high_peak = bounds
+    sep = chr(92) * 2
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        f'<DecisionVariable>{need_variable}</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>{stock}</Name><SetList>'
+        f'<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>{low_peak}</Peak><MaxBound>{low_max}</MaxBound></Set>'
+        f'<Set><Type>3</Type><Name>High</Name><MinBound>{high_min}</MinBound><Peak>{high_peak}</Peak><MaxBound>100000</MaxBound></Set>'
+        f'</SetList></FLV><FLV><Name>{count}</Name><SetList>'
+        f'<Set><Type>0</Type><Name>Few</Name><MinBound>0</MinBound><Peak>0</Peak><MaxBound>{limit - 0.5}</MaxBound></Set>'
+        f'<Set><Type>0</Type><Name>Enough</Name><MinBound>{limit - 0.5}</MinBound><Peak>{limit}</Peak><MaxBound>9999</MaxBound></Set>'
+        f'</SetList></FLV><FLV><Name>{need_variable}</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+        f'{term(stock + sep + "High")}{term(count + sep + "Few")}'
+        '</TermList></Term></Antecedent>'
+        f'<Consequence>{term(need_variable + sep + "HighNeed")}</Consequence></Rule>'
+        f'<Rule><Antecedent>{term(stock + sep + "Low")}</Antecedent>'
+        f'<Consequence>{term(need_variable + sep + "LowNeed")}</Consequence></Rule>'
+        f'<Rule><Antecedent>{term(count + sep + "Enough")}</Antecedent>'
+        f'<Consequence>{term(need_variable + sep + "LowNeed")}</Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').extend(plans)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
+SHARED_WEAPON_GOAL = 'Config/AI/Shared/Goals/GoodWeapon.xml'
+
+
+def armoury_goals(archive, prefix):
+    """Iron smelters while ore piles up and smithies while iron piles up (all WePlay AIs).
+
+    In the mint tournament (revision 15 and the round-2 AI revisions, December
+    2026) the extra mints raised coins to 14-54 by turn 60,000, but armies stood
+    at 0-8 in the same games: a unit needs a weapon as well as coins, and the
+    teams held 0-6 weapons. Lord George II sat on 46 iron ore with 4 iron. The
+    shared iron and weapon goals place one smelter and one smithy only when the
+    good value demands it. Returns {file name: goal} for <prefix>IronSmelters.xml
+    and <prefix>Smithies.xml with the decision variables <prefix>SmelterNeed and
+    <prefix>SmithyNeed.
+    """
+    iron = ET.fromstring(archive.read(SHARED_IRON_GOAL))
+    smelt = iron.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    smelt_on = iron.findall("./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']")
+    weapon = ET.fromstring(archive.read(SHARED_WEAPON_GOAL))
+    smithy = weapon.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    smithy_on = weapon.findall("./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']")
+    if (len(smelt) != 1 or len(smelt_on) != 1 or smelt[0].findtext('./PlacementHelper/Group') != 'IronSmelt'
+            or len(smithy) != 1 or len(smithy_on) != 1
+            or smithy[0].findtext('./PlacementHelper/Group') != 'BlacksmithsShop'
+            or smelt[0].find('MultiBuild') is not None or smithy[0].find('MultiBuild') is not None):
+        raise ValueError('Unexpected shared iron or weapon goal.')
+    return {
+        f'{prefix}IronSmelters.xml': stock_workshop_goal(
+            f'{prefix}SmelterNeed', 'IronOreStock', (6, 12, 10, 20), 'IronSmeltCount', 3, smelt + smelt_on),
+        f'{prefix}Smithies.xml': stock_workshop_goal(
+            f'{prefix}SmithyNeed', 'IronStock', (4, 8, 6, 12), 'BlacksmithsShopCount', 3, smithy + smithy_on),
+    }
+
+
 def extra_mint_goal(archive):
     """A second coin goal that places one more mint and keeps it producing."""
     goal = ET.fromstring(mint_goal(archive))
@@ -794,6 +929,8 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
             overrides = overrides | NOVICE_SUPPLY_RESERVES
         if research_first:
             overrides = overrides | TRADE_RESERVES
+            # Revision 14: grain (GRAIN_RESERVES) for beer, novices and plain food.
+            overrides = overrides | GRAIN_RESERVES
         preferences = add_preferences(preferences, archive.read(SHARED_PREFERENCES), overrides)
     if research_first:
         preferences = add_preferences(preferences, archive.read(CLERIC_PREFERENCES), RESEARCH_TECH_WEIGHTS)
@@ -828,6 +965,11 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         source['Goals/KingfredoMints.xml'] = extra_mint_goal(archive)
         # Revision 10: iron smelters get food while iron is short.
         source['Goals/KingfredoIronBoost.xml'] = iron_boost_goal(archive)
+        source['Goals/GoodGrain.xml'], source['Goals/KingfredoGrain.xml'] = grain_goals(archive)
+        # Revision 15: more mints while gold piles up.
+        source['Goals/KingfredoGoldMints.xml'] = gold_mint_goal(archive, 'KingfredoGoldMintNeed')
+        # Revision 16: smelters and smithies while ore and iron pile up (armoury_goals).
+        source.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'Kingfredo').items()})
         for name, old in RESEARCH_GOALS.items():
             source[name] = replace_xml(source[name], b'<Policy>' + old + b'</Policy>', b'<Policy>High</Policy>')
     source['Preferences.xml'] = preferences
@@ -858,6 +1000,14 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         for good, reserve in SURPLUS_RESERVES.items():
             source[f'Goals/KingfredoSurplus{good}.xml'] = surplus_goal(good, reserve)
     if variant == 'variable-probe':
+        if os.environ.get('KINGFREDO_PROBE_SET') == 'vp':
+            # Victory point status (CAnalyzeVPStatus, CAnalyzeTradeBoard): which
+            # share of the evaluations each variable spends above 0.1 ... 0.9.
+            for name in VP_PROBE_VARIABLES:
+                for percent in VP_PROBE_PERCENTS:
+                    source[f'Goals/KingfredoProbe{name}{percent}.xml'] = threshold_goal(
+                        name, percent / 100, label=percent)
+            return {STRATEGY_TARGET + name: raw for name, raw in source.items()}
         if os.environ.get('KINGFREDO_PROBE_SET') == 'fine':
             for name in FINE_PROBE_VARIABLES:
                 for threshold in FINE_PROBE_THRESHOLDS:
@@ -904,9 +1054,14 @@ FINE_PROBE_VARIABLES = ('EnemyMilitaryValue', 'MilitaryValue', 'MilitaryDefendNe
 FINE_PROBE_THRESHOLDS = (1, 2, 5, 10, 20, 50, 100, 500)
 
 
-def threshold_goal(variable, threshold):
+VP_PROBE_VARIABLES = ('MyVPNeed', 'EnemyVPNeed', 'VPRatio')
+VP_PROBE_PERCENTS = (5, 25, 50, 75, 95)
+
+
+def threshold_goal(variable, threshold, label=None):
     """A goal valid (0.9) above threshold and invalid (0.1) below; its native plan counts evaluations."""
-    output = f'KingfredoProbe{variable}{threshold}'
+    label = threshold if label is None else label
+    output = f'KingfredoProbe{variable}{label}'
     low, high = threshold * 0.95, threshold * 1.05
     sets = (f'<Set><Type>2</Type><Name>Below</Name><MinBound>-1000000</MinBound><Peak>{low}</Peak>'
             f'<MaxBound>{high}</MaxBound></Set>'
@@ -924,7 +1079,7 @@ def threshold_goal(variable, threshold):
         f'<FLV><Name>{variable}</Name><SetList>{sets}</SetList></FLV>'
         f'<FLV><Name>{output}</Name><SetList>{outputs}</SetList></FLV>'
         f'</VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config><PlanList>'
-        f'<Plan classname="EAI::CPlanKingfredoProbe_{variable}_{threshold}"></Plan></PlanList></Goal>')
+        f'<Plan classname="EAI::CPlanKingfredoProbe_{variable}_{label}"></Plan></PlanList></Goal>')
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 

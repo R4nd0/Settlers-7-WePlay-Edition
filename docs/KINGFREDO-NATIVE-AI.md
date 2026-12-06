@@ -63,6 +63,35 @@ mapping.
   The plan list writer at `0xAF5B10` uses the visitor's methods at offsets `0x0C`
   and `0x10` around a `PlanList` array.
 
+## Victory point goals
+
+Read-only analysis of the Gold executable (December 2026), to find out why
+the AIs leave most map victory points unclaimed:
+
+- **One goal per victory point.** The analyzer `CAnalyzeVPStatus` (listed in
+  `Shared/Functors.xml`) keeps a `VPToGoalMap` and creates a goal for every
+  victory point that is active and not yet held (`0xB71DD0`, goal factory
+  `0xB501A0`). The plan depends on the victory point type: upgrade level
+  (church upgrade, cathedral) gets `CPlanUpgradeConsumer`, quests (trade posts,
+  event locations) get `CPlanFullfillQuest`, statistics get one of the
+  `CPlanVPStatistic*` plans. **Sector ownership (town sectors), technology and
+  castle domination victory points get no goal.** Those are reached only as
+  side effects of expansion and research.
+- **Optional goal files.** Before creating the goal the factory looks for
+  `VPGoals\<victory point name>.xml` under a path from the player's AI
+  configuration (presumably the strategy folder; not yet tested). Its
+  `VPGoal/Config/MinValidity` (default 0) and `VPGoal/PlanConfig` (passed to
+  the plan's XML loader) override the defaults. No original strategy ships
+  such a file.
+- **Statistic plans.** `CPlanVPStatisticCulture`, `Population` and `Realm`
+  raise `CultureNeed`, `StorehouseUpgradeNeed` and `MilitaryExpansionNeed`.
+  `Stock` and `Technologies` need the victory point object that only the
+  factory passes to their constructor; `Army` is a stub whose validity is
+  always 0 and whose loader requires `MaxDiff`. Placed directly in a strategy
+  goal (lab strategy `vp-statistic`, removed again) the `Army` plan stopped
+  the game with "Element not found: MaxDiff", and the others would lack their
+  victory point. They are not usable from strategy XML.
+
 ## First native classes in the lab
 
 [gold_ai_extensions.h](../native/gold_ai_extensions.h), built only into the

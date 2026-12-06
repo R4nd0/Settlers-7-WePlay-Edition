@@ -26,6 +26,8 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import lab_container  # noqa: E402
 PLAYERS = ('Kingfredo', 'Queen Marry X', 'Highpriest Fab', 'Lord George II', 'Lady Ute')
 MAPS = (
     'Maps/Skirmish/s02_m06_Grassland_Mesa',
@@ -33,7 +35,6 @@ MAPS = (
     'Maps/Skirmish/s02_m05_Twin_Peaks',
     'Maps/Skirmish/s05_m02_Tower_Island',
 )
-PACKER = ROOT.parent.parent.parent / 'outputs/S7Packer-1.2/S7Packer.exe'
 
 
 def roster(index, players=PLAYERS):
@@ -51,7 +52,12 @@ class Tournament:
         self.lock = threading.Lock()
         self.build_lock = threading.Lock()
         self.next = args.first_match
-        self.matches = ROOT / 'work/kingfredo-matches'
+        self.matches = (ROOT / args.matches_dir).resolve()
+        self.matches.mkdir(parents=True, exist_ok=True)
+        # The case directories stage the restored archives; a file moved from an
+        # ungranted folder keeps that folder's ACL and the container cannot read it
+        # ("Access denied for file ...Shr.bba" in the next match).
+        lab_container.grant([self.matches])
         self.log = self.matches / 'tournament.private.jsonl'
         self.stop = ROOT / 'work/stop-tournament'
 
@@ -70,14 +76,16 @@ class Tournament:
             print(json.dumps(entry), flush=True)
 
     def build(self, number):
-        target = ROOT / f'work/kingfredo-builds/tournament-m{number}'
+        target = self.matches.parent / f'builds/tournament-m{number}'
+        target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             shutil.rmtree(target)
-        with self.build_lock:  # one S7Packer at a time
-            done = subprocess.run(
-                [sys.executable, str(HERE / 'build_kingfredo.py'), str(self.args.source_archives), str(target),
-                 '--strategy', self.args.strategy, '--packer', str(self.args.packer)],
-                cwd=ROOT, capture_output=True, text=True)
+        command = [sys.executable, str(HERE / 'build_kingfredo.py'), str(self.args.source_archives), str(target),
+                   '--strategy', self.args.strategy]
+        if self.args.packer:
+            command += ['--packer', str(self.args.packer)]
+        with self.build_lock:  # one build at a time
+            done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         if done.returncode:
             raise RuntimeError(f'build failed: {(done.stdout + done.stderr).strip().splitlines()[-1:]}')
         return target
@@ -97,7 +105,7 @@ class Tournament:
         entry['revisions'] = {'Kingfredo': revisions['strategy_revision'],
                               **{name: info['revision'] for name, info in revisions['other_profiles'].items()}}
         command = [sys.executable, '-u', str(HERE / 'run_bot_match.py'), str(copy), str(self.args.adapter),
-                   str(build), str(case), '--speed', '20', '--native-renderer', '--no-lab-policies',
+                   str(build), str(case), '--speed', str(self.args.speed), '--native-renderer', '--no-lab-policies',
                    '--roster', ','.join(seats), '--map', map_name,
                    '--max-minutes', str(self.args.max_minutes), '--stalemate-turns', str(self.args.stalemate_turns)]
         if self.args.town_focus:
@@ -138,12 +146,15 @@ def main():
     parser.add_argument('--adapter', type=Path, default=ROOT / 'work/gold-bot-build-guard')
     parser.add_argument('--source-archives', type=Path,
                         default=ROOT / 'work/kingfredo-matches/match-08/archive-before')
-    parser.add_argument('--packer', type=Path, default=PACKER)
+    parser.add_argument('--packer', type=Path, help='Pack Shr.bba with S7Packer 1.2 instead of the built-in writer')
+    parser.add_argument('--matches-dir', type=Path, default=Path('work/kingfredo-matches'),
+                        help='Case directories, builds next to it and tournament.private.jsonl (under work/)')
     parser.add_argument('--first-match', type=int, required=True)
     parser.add_argument('--count', type=int, help='Number of matches (default: until work/stop-tournament)')
     parser.add_argument('--strategy', default='conqueror', help="Kingfredo's strategy (build_kingfredo.py)")
     parser.add_argument('--maps', nargs='+', default=list(MAPS))
     parser.add_argument('--rotation-offset', type=int, default=0)
+    parser.add_argument('--speed', type=int, choices=(20, 50), default=20, help='Game speed: 20x or 50x')
     parser.add_argument('--max-minutes', type=float, default=28)
     parser.add_argument('--stalemate-turns', type=int, default=60000)
     parser.add_argument('--town-focus', type=float, help='Lab only: town sector value factor for every AI')

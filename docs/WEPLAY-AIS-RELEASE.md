@@ -14,9 +14,9 @@ Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 
 | Block | State |
 | --- | --- |
-| Strategies (XML only, identical on every client) | Kingfredo revision 13 (conqueror), Queen Marry X 4, Highpriest Fab 5, Lord George II 5, Lady Ute 5 |
+| Strategies (XML only, identical on every client) | Kingfredo revision 16 (conqueror), Queen Marry X 7, Highpriest Fab 8, Lord George II 8, Lady Ute 8 (victory point tuning, [WEPLAY-AIS.md](WEPLAY-AIS.md#victory-point-tuning-december-2026)) |
 | Own BBA writer (`bba.Archive.add`) | done; lab match 77 loaded its archive |
-| AI pack (`tools/ai-modding/ai_pack.py`) | done: deterministic, same pack digest `47122a42…` in Gold, Ubisoft History and Steam History |
+| AI pack (`tools/ai-modding/ai_pack.py`) | done: deterministic, same pack digest `a7d7243c…` in Gold, Ubisoft History and Steam History |
 | History installer step | done: last archive step of `install.prepare`, pinned input and output |
 | Gold installer step | done: last step of the Gold preparation, installed-copy and graphics checks accept the pinned archives |
 | Release staging | done: `build_rc2.enable_weplay_ais`, `gold_support.bundle(weplay_ais=True)`, skill option `stage_release.py --weplay-ais` |
@@ -41,6 +41,16 @@ archives (rc4.16-dev.2/3: Gold `6188cf2a…`/`01278322…`, History
 `953f182f…`/`7db37a0b…`) to the archives with the pack. A release whose
 base archives change needs new pins (recompute with `ai_pack.build` on a
 copy prepared by that release).
+
+The victory point tuning (December 6) changed the strategies, so the pack
+digest is now `a7d7243c…` and the Shr outputs are Gold `bd7c459d…` and
+History `06349e1c…` (inputs `01278322…` and `7db37a0b…` unchanged; the
+Interface outputs do not depend on the strategies and stay as pinned). The
+installer step test passed on a Gold lab copy and the build test on a
+History copy. The crossplay content catalog carries the Shr outputs, so a
+release with these strategies needs a newly approved catalog digest after the
+three-edition acceptance, as for `47599391…`; the existing approvals do not
+cover it.
 
 ## T5 results (December 4)
 

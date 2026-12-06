@@ -56,6 +56,20 @@ class LabChannelTests(unittest.TestCase):
         self.assertEqual(self.outputs['scores'].read_text(), 'a\nd\n')
         self.assertEqual(channel.missing, 2)
 
+    def test_gap_of_a_sparse_stream_is_skipped_after_a_while(self):
+        now = [100.0]
+        channel = lab_channel.Channel(self.outputs, clock=lambda: now[0])
+        channel.pending = {('a', 1): ('scores', 'a\n'), ('a', 3): ('scores', 'c\n')}
+        self.assertEqual(channel.flush(), ['scores'])
+        now[0] += channel.GAP_SECONDS - 1
+        self.assertEqual(channel.flush(), [])
+        now[0] += 1
+        self.assertEqual(channel.flush(), ['scores'])
+        self.assertEqual(self.outputs['scores'].read_text(), 'a\nc\n')
+        self.assertEqual(channel.missing, 1)
+        channel.pending[('a', 4)] = ('scores', 'd\n')
+        self.assertEqual(channel.flush(), ['scores'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -9,6 +9,7 @@ those strings.
 import ctypes as C
 from ctypes import wintypes as W
 import re
+import time
 
 MARKER = re.compile(rb'KFTEL\|([0-9A-Fa-f]{1,16})\|(\d{1,9})\|(\d{1,7})\|')
 MEM_COMMIT, MEM_PRIVATE, PAGE_READWRITE = 0x1000, 0x20000, 0x04
@@ -82,14 +83,21 @@ class Channel:
     """Collect blocks across scans and append each stream to its own file.
 
     Blocks of one origin are written in sequence order. A missing block is
-    awaited until 64 later ones have arrived, or skipped by the final flush.
+    awaited until 64 later ones have arrived or GAP_SECONDS have passed, and
+    skipped by the final flush. The time limit matters for a sparse stream:
+    the score report writes one block per 1,000 turns, so a lost score block
+    (December 2026, round-3 matches 3 and 103) held every later score back
+    until the runner's no-progress stop ended the game.
     """
+    GAP_SECONDS = 20
 
-    def __init__(self, outputs):
+    def __init__(self, outputs, clock=time.monotonic):
         self.outputs = outputs        # stream name -> Path
         self.pending = {}             # (origin, sequence) -> (stream, text)
         self.next = {}                # origin -> next sequence to write
         self.missing = 0
+        self.clock = clock
+        self.gap_since = {}           # origin -> time its current gap was first seen
 
     def collect(self, process):
         try:
@@ -111,7 +119,10 @@ class Channel:
                     break
                 first, expected = waiting[0], self.next.get(origin, 1)
                 if first != expected and not final and first - expected < 64:
-                    break
+                    since = self.gap_since.setdefault(origin, self.clock())
+                    if self.clock() - since < self.GAP_SECONDS:
+                        break
+                self.gap_since.pop(origin, None)
                 self.missing += first - expected
                 stream, text = self.pending.pop((origin, first))
                 self.next[origin] = first + 1
