@@ -1,0 +1,149 @@
+# Public crossplay lobby: plan (2026-12-07)
+
+Owner requirement: "Crossplay muss immer möglich sein". A public lobby must
+admit Gold, Ubisoft History and Steam History players, with any of them as
+host, up to four humans plus AI, NEO-Logistics chosen when the map is created,
+and save, rejoin and reload.
+
+This is a plan. Nothing below is implemented yet.
+
+## Where the product stands (rc4.18-dev.4)
+
+Found while running T9 on 2026-12-07:
+
+| Path | Editions | Host | How players meet |
+| --- | --- | --- | --- |
+| Public lobby (`internet-create`, `directory-list`/`directory-join`) | one History edition only | that edition | public directory |
+| Network crossplay (`crossplay-create`/`crossplay-join`) | Gold + one History edition | Gold only | private invitation |
+| Mixed room (`crossplay_room.LocalRoom`) | all three, 2 to 8 members | any | loopback on one PC (lab, T5) |
+
+- The directory compares `content_id` with the joiner's own `network_id`.
+  Ubisoft History (`69bb83cc…`) and Steam History (`d87fe2d0…`) differ, so a
+  Steam player sees an Ubisoft lobby as incompatible. Gold is refused outright
+  (`gold_single_player_only`).
+- The network pair (`crossplay_host.Host`, `CrossplayBroker`) allows exactly
+  two launches, Gold host plus one History guest, and `HostGateway` accepts one
+  overlay peer.
+- The native room mode already does what the lobby needs. T5 qualifies all
+  three editions, each as host, three humans plus one AI, save, new room and
+  reload, with matching checksums. It runs only through a loopback broker.
+- The room broker (`CrossplayRoomBroker`) authenticates each member by key and
+  local source address `127.0.0.<slot+1>`. The room binding fixes, before the
+  games start: member count, slots, host slot, map path, map slots and
+  capacity. Members cannot join a running room.
+- The production contract already says remote transport must end at the
+  local broker and adds no remote native sockets. This plan keeps that.
+
+The release skill's T9 (public lobby with three editions) therefore tested a
+feature that does not exist. T5 covers crossplay only on one PC.
+
+## Target
+
+1. The host creates a public lobby in the launcher and chooses the map.
+2. Gold, Ubisoft History and Steam History players see it in the directory as
+   joinable and join it. Each launcher shows a waiting room with the members
+   and their editions.
+3. The host starts. All launchers start their games with the room binding.
+   The host sets NEO-Logistics and the AI in the game lobby, as in the room
+   mode today (`SendRoomLobbyNeo`).
+4. Save via the game menu, everyone leaves, the host offers the lobby again
+   with that save, everyone joins again, reload, continued play.
+
+## Design
+
+### Room over EasyTier
+
+- The host runs `CrossplayRoomBroker` on loopback, as `LocalRoom` does.
+- New multi-peer host gateway. It replaces the one-peer `HostGateway` for
+  rooms. It accepts one tunnel per admitted overlay peer and connects each to
+  the broker from that seat's address `127.0.0.<slot+1>`, so the broker's
+  existing address and key checks stay unchanged.
+- Each guest keeps the existing `EasyTierGateway`. Its game connects to a
+  local port that tunnels to the host.
+- Platform services stay local to each player: a Gold member runs its own Gold
+  auth/config service with its seat key, a History member runs
+  `HistorySessionService`, as `LocalRoom` does per player today.
+- The host's own game and any local seats use loopback directly.
+
+### Waiting room and seat protocol (new, launcher level)
+
+The room binding must be complete before any game starts, so the launchers
+gather first:
+
+- After EasyTier connects, a guest's launcher opens a small authenticated
+  control connection to the host's launcher. The connection runs over the
+  overlay and is bound to the room session. The guest sends its edition, its
+  name and its catalog digest for that edition.
+- The host assigns a slot and a seat key, keeps the roster and pushes it to
+  every member, so every launcher shows the same waiting room.
+- On Start the host freezes the roster, creates the broker with one launch
+  per member, and sends each member its room binding (slot, host slot,
+  generation, map, map slots, capacity, key, identity). Everyone launches.
+- Bounds: at most 4 humans, one seat per member, timeouts, and leave or kick
+  before Start. A failed member aborts the start for everyone with a clear
+  message.
+- Reload uses the same waiting room: the host picks the save, the map and
+  slots come from it, and the room gets a new generation.
+
+### Directory
+
+- A crossplay lobby is published with `content_id` = the crossplay catalog
+  digest (the same for all editions), not an edition's `network_id`.
+- `directory_list` / `directory_join` treat a row as joinable when its
+  `content_id` equals the joiner's catalog digest and the package has
+  `crossplay_mixed`. Gold is allowed in this path only.
+- The join delivery carries the room invitation (EasyTier room plus session);
+  the seat is assigned later in the waiting room, so the join request needs
+  no edition.
+- No change to the directory worker or its schema. Checked in
+  `tools/discord-worker/src/directory.mjs`: it treats `content_id` as an
+  opaque 64-hex value (host publish and join request) and only requires
+  network revision 7 and a release label. If a field must be added after
+  all, the worker deploy needs the owner (Wrangler device code).
+- Old clients see a crossplay lobby as incompatible: its content ID is none of
+  their network IDs. That is the existing, clear behavior.
+
+### Launcher
+
+- "Public Internet" card: create, browse and join for all editions, Gold
+  included. Map choice for the host, from the maps the catalog admits for
+  rooms.
+- Waiting room: members, editions, Start button for the host, Leave for
+  everyone, and progress through EasyTier, seat and launch.
+- The existing same-edition public lobby stays as fallback until the
+  crossplay lobby passes T9, then the card creates crossplay lobbies only.
+
+## Phases
+
+| Phase | Content | Done when |
+| --- | --- | --- |
+| P0 | Multi-peer host gateway and fixed-seat room over EasyTier, scripted (no directory, no UI). Host on the PC, one guest in Windows Sandbox, one local seat on the host. | Three editions, each as host once, matching checksums, save, new room, reload. Native room mode untouched. |
+| P1 | Waiting room and seat protocol in the backend, private invitation code first. | Unit tests for roster, seats, Start and abort; P0 run through it. |
+| P2 | Directory publish and join for crossplay lobbies, Gold allowed. | Lobby listed, joinable by all three editions, gone after close. |
+| P3 | Launcher UI: card, map choice, waiting room, Start, reload flow. | Self-test; manual run through the UI. |
+| P4 | T9 as defined, release as a Development build, then Stable after the usual gates. | T9 passes with NEO-Logistics on. |
+
+## Testing
+
+- Unit tests per component: multi-peer gateway, seat protocol, directory
+  compatibility, request validation. The offline suite stays green.
+- One PC runs only one Windows Sandbox. Options for a third remote client:
+  - a local seat on the host PC (covers the editions, but that seat does not
+    cross EasyTier);
+  - a Hyper-V VM;
+  - the second PC.
+  T9 must say which one was used.
+- NEO-Logistics on in every run (owner request 2026-12-07).
+- The release skill's T9 description gets updated to this design.
+
+## Risks and open questions
+
+- Real network latency and loss in room mode: so far only loopback is
+  qualified. Watch checksums, the start barrier and file transfer of the save.
+- Whether the host may change the map in the game lobby in room mode. The
+  binding fixes it today, so the plan chooses it in the launcher.
+- Several EasyTier peers through relays: timeouts and the existing overlap
+  checks (`check_overlap`).
+- Firewall and UAC prompts per member, as for the existing internet paths.
+- Discord publishing of crossplay lobbies is out of scope for the first
+  version.
