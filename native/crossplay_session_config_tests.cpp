@@ -177,5 +177,56 @@ int main() {
         CrossplayChat::Put(changed_cpu.data()+room_layout.slots_at+2*SlotBytes+6,93);
         Check(!ProjectRoom(changed_cpu,from,to,result),"AI may not carry a human station");
     }
+    // Start closes open seats inside the capacity, for any human/CPU/open layout.
+    for(unsigned layout_bits=0;layout_bits<27;++layout_bits)for(unsigned capacity=2;capacity<=4;++capacity){
+        RoomConnections room;room.capacity=static_cast<unsigned char>(capacity);room.stations.fill(UINT32_MAX);
+        room.stations[0]=21;room.host=21;
+        unsigned kinds[4]{1,0,0,0};unsigned humans=1;  // 0 open, 1 human, 2 CPU, 3 outside
+        for(unsigned i=1,v=layout_bits;i<4;++i,v/=3)kinds[i]=v%3;
+        for(unsigned i=1;i<4;++i){
+            if(i>=capacity){kinds[i]=3;continue;}
+            if(kinds[i]==1){room.stations[i]=21+i;++humans;}
+        }
+        if(humans<2)continue;
+        auto seats=Config({21,99});Layout room_layout;
+        Check(ReadLayout(seats,21,room_layout),"start closure layout");
+        bool open=false;
+        for(size_t i=0;i<Slots;++i){
+            auto* row=seats.data()+room_layout.slots_at+i*SlotBytes;
+            const unsigned kind=i<4?kinds[i]:3;
+            const bool seated=kind==1 || kind==2;
+            row[0]=seated?1:0;row[5]=0;
+            CrossplayChat::Put(row+1,seated?static_cast<uint32_t>(i+1):UINT32_MAX);
+            CrossplayChat::Put(row+6,kind==1?room.stations[i]:0);
+            row[10]=static_cast<unsigned char>(kind==1?3:kind==2?4:kind==0?1:5);
+            if(kind==0)open=true;
+        }
+        Check(InspectRoom(seats,room,room_layout),"start closure input roster");
+        std::vector<unsigned char> closed,again;
+        Check(RoomStartClosed(seats,room,closed)==open,"start closure only when an open seat exists");
+        if(!open){Check(closed.empty(),"no closure output without open seats");continue;}
+        Check(InspectRoom(closed,room,room_layout) && !RoomStartClosed(closed,room,again),"closed roster valid and final");
+        for(size_t i=0;i<Slots;++i){
+            const auto at=room_layout.slots_at+i*SlotBytes;
+            if(seats[at+10]!=1){
+                Check(std::equal(seats.begin()+at,seats.begin()+at+SlotBytes,closed.begin()+at),"human, CPU and outside seats keep their bytes");
+                continue;
+            }
+            Check(closed[at]==1 && CrossplayChat::Word(closed.data()+at+1)==i+1 && closed[at+10]==2
+                && closed[at+5]==seats[at+5] && CrossplayChat::Word(closed.data()+at+6)==0,"open seat becomes a closed Ready seat");
+        }
+        Check(std::equal(seats.begin(),seats.begin()+room_layout.slots_at,closed.begin()),"map and header unchanged");
+        uint32_t pending=0,lowest=0;
+        for(uint32_t i=0;i<capacity && !lowest;++i)if(seats[room_layout.slots_at+i*SlotBytes+10]==1)lowest=i+1;
+        Check(RoomClosePending(seats,closed,room,pending) && pending==lowest,"guest closes the lowest open seat lowest");
+        Check(!RoomClosePending(closed,closed,room,pending) && !pending,"nothing pending once the rosters agree");
+        auto partial=seats;const auto first_at=room_layout.slots_at+(lowest-1)*SlotBytes;
+        std::copy(closed.begin()+first_at,closed.begin()+first_at+SlotBytes,partial.begin()+first_at);
+        uint32_t next_open=0;
+        for(uint32_t i=lowest;i<capacity && !next_open;++i)if(seats[room_layout.slots_at+i*SlotBytes+10]==1)next_open=i+1;
+        Check(RoomClosePending(partial,closed,room,pending)==(next_open!=0) && pending==next_open,"next open seat after a finished transition");
+        auto other=seats;other[room_layout.slots_at]^=1;
+        Check(!RoomClosePending(other,closed,room,pending),"any other difference is not a seat closure");
+    }
     std::printf("PASS %u bounded session-config framing/namespace checks; no game code executed\n",checks);
 }

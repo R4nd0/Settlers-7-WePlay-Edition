@@ -137,6 +137,44 @@ inline bool InspectRoom(const std::vector<unsigned char>& wire,const RoomConnect
         bool local_snapshot=false) {
     return RoomDetail::Inspect(wire,room,result,local_snapshot,{});
 }
+// The original Start closes every open seat inside the room capacity: the
+// seat becomes a closed record (Ready, its own slot number, state 2) before the
+// world begins. Return the roster that Start produces from a committed roster.
+// Human, CPU, closed and out-of-capacity records keep their bytes.
+inline bool RoomStartClosed(const std::vector<unsigned char>& wire,const RoomConnections& room,
+        std::vector<unsigned char>& output) {
+    output.clear();Layout layout;
+    if(!InspectRoom(wire,room,layout,true))return false;
+    auto result=wire;
+    bool closed=false;
+    for(size_t i=0;i<room.capacity;++i){
+        if(room.stations[i]!=UINT32_MAX)continue;
+        auto* seat=result.data()+layout.slots_at+i*SlotBytes;
+        if(seat[10]!=1)continue;
+        seat[0]=1;CrossplayChat::Put(seat+1,static_cast<uint32_t>(i+1));seat[10]=2;
+        closed=true;
+    }
+    if(!closed || !InspectRoom(result,room,layout,true))return false;
+    output=std::move(result);return true;
+}
+// The guest's roster still has open seats that the committed roster closed,
+// and nothing else differs. slot is the lowest such seat (1-based).
+inline bool RoomClosePending(const std::vector<unsigned char>& observed,const std::vector<unsigned char>& expected,
+        const RoomConnections& room,uint32_t& slot) {
+    slot=0;Layout layout,other;
+    if(!InspectRoom(observed,room,layout,true) || !InspectRoom(expected,room,other,true) || observed.size()!=expected.size()
+        || layout.slots_at!=other.slots_at)return false;
+    auto closed=observed;
+    for(size_t i=0;i<room.capacity;++i){
+        if(room.stations[i]!=UINT32_MAX)continue;
+        auto* seat=closed.data()+layout.slots_at+i*SlotBytes;
+        if(seat[10]!=1 || expected[layout.slots_at+i*SlotBytes+10]!=2)continue;
+        seat[0]=1;CrossplayChat::Put(seat+1,static_cast<uint32_t>(i+1));seat[10]=2;
+        if(!slot)slot=static_cast<uint32_t>(i+1);
+    }
+    if(slot && closed==expected)return true;
+    slot=0;return false;
+}
 inline bool ProjectRoom(const std::vector<unsigned char>& input,const RoomConnections& source,
         const RoomConnections& target,std::vector<unsigned char>& output,bool local_snapshot=false) {
     return RoomDetail::Project(input,source,target,output,local_snapshot,{});

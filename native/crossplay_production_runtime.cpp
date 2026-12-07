@@ -20,6 +20,7 @@
 #include "crossplay_room_configuration_frame.h"
 #include "crossplay_room_teams.h"
 #include "crossplay_room_ai.h"
+#include "crossplay_room_closed_seat.h"
 #include "crossplay_history_start_hold.h"
 #include "crossplay_gold_sdk_ready_hold.h"
 #endif
