@@ -95,6 +95,7 @@ def strategy_files(archive, profile):
         files[f'Goals/{profile.folder}Stone.xml'] = build_kingfredo.stone_goal(archive)
     files.update(build_kingfredo.material_goals(archive, profile.folder))
     files.update(build_kingfredo.late_material_goals(archive, profile.folder))
+    files['Goals/Forester.xml'] = build_kingfredo.balanced_forester_goal(archive)
     target =f'Config/AI/{profile.folder}/'
     if any((name.casefold() + '/').startswith(target.casefold()) for name in archive.entries):
         raise ValueError(f'Use an archive without the {profile.name} strategy.')

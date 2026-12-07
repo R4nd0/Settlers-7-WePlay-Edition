@@ -39,6 +39,70 @@ SHARED_ANIMAL_GOAL = 'Config/AI/Shared/Goals/GoodAnimal.xml'
 SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
 SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
 SHARED_COIN_GOAL = 'Config/AI/Shared/Goals/GoodCoin.xml'
+FORESTER_LIMIT = 10
+
+
+def balanced_forester_goal(archive):
+    """Foresters and woodcutters one to one (December 2026, owner).
+
+    The shared forester goal asks for up to four more foresters whenever woodcutters
+    are inefficient, and the late wood goal added one with every woodcutter: matches
+    510-515 had 5.5 forester huts against 3.3 woodcutter huts on average. This goal
+    replaces Goals/Forester.xml: another forester hut is wanted only while fewer
+    forester huts stand than woodcutter huts (rule k: at least k woodcutter huts and
+    fewer than k forester huts), and none while there are as many. It keeps the
+    shared goal's placement plan."""
+    sep = chr(92) * 2
+    goal = ET.fromstring(archive.read('Config/AI/Shared/Goals/Forester.xml'))
+    if goal.findtext('./Config/DecisionVariable') != 'ForesterNeed':
+        raise ValueError('Unexpected shared forester goal.')
+    place = goal.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    if len(place) != 1 or place[0].findtext('./PlacementHelper/Group') != 'ForestersHut':
+        raise ValueError('Unexpected shared forester plan.')
+
+    def sets(prefix, kind):
+        out = []
+        for k in range(0, FORESTER_LIMIT + 1):
+            if kind == 'ge':   # at least k
+                out.append(f'<Set><Type>3</Type><Name>{prefix}Ge{k}</Name><MinBound>{k - 0.5}</MinBound>'
+                           f'<Peak>{k}</Peak><MaxBound>9999</MaxBound></Set>')
+            else:              # at most k (le) or fewer than k (lt)
+                top = k if kind == 'le' else k - 1
+                out.append(f'<Set><Type>2</Type><Name>{prefix}{kind.title()}{k}</Name><MinBound>-1</MinBound>'
+                           f'<Peak>{top}</Peak><MaxBound>{top + 0.5}</MaxBound></Set>')
+        return ''.join(out)
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    rules = ''
+    for k in range(1, FORESTER_LIMIT + 1):
+        rules += ('<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+                  f'{term("WoodcuttersHutCount" + sep + "WcGe" + str(k))}'
+                  f'{term("ForestersHutCount" + sep + "FoLt" + str(k))}'
+                  '</TermList></Term></Antecedent>'
+                  f'<Consequence>{term("ForesterNeed" + sep + "HighNeed")}</Consequence></Rule>')
+    for k in range(0, FORESTER_LIMIT + 1):
+        rules += ('<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+                  f'{term("WoodcuttersHutCount" + sep + "WcLe" + str(k))}'
+                  f'{term("ForestersHutCount" + sep + "FoGe" + str(k))}'
+                  '</TermList></Term></Antecedent>'
+                  f'<Consequence>{term("ForesterNeed" + sep + "LowNeed")}</Consequence></Rule>')
+    config = ET.fromstring(
+        '<Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>ForesterNeed</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>WoodcuttersHutCount</Name><SetList>{sets("Wc", "ge")}{sets("Wc", "le")}</SetList></FLV>'
+        f'<FLV><Name>ForestersHutCount</Name><SetList>{sets("Fo", "ge")}{sets("Fo", "lt")}</SetList></FLV>'
+        '<FLV><Name>ForesterNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        f'</SetList></FLV></VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config>')
+    goal.remove(goal.find('Config'))
+    goal.insert(0, config)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
 SHARED_WEAPON_GOAL = 'Config/AI/Shared/Goals/GoodWeapon.xml'
 SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
@@ -817,7 +881,7 @@ def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
 # goal places one more workshop while the stock is below a higher target, once
 # `start` workshops stand (the shared goal built the first ones), up to `limit`.
 # Building material always grows; every other good only while it is requested.
-# Wood has no opening gate and plants foresters where no woodcutter fits: the
+# Wood has no opening gate. Foresters come from balanced_forester_goal (one per woodcutter's hut). The
 # game tears down woodcutters of cut-down forests, and the shared forester goal
 # (Normal) waits for inefficient woodcutters; r25 match 215: Kingfredo had 0-1
 # wood from turn 6,000 on with his wood goal off (fewer than two woodcutters).
@@ -914,12 +978,6 @@ def late_material_goals(archive, prefix):
                       + ([requests + sep + 'None'] if requested else []))
             + '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
         plans = [place[0]] + ([toggle] if toggle is not None else [])
-        if good == 'Wood':
-            forester = ET.fromstring(archive.read('Config/AI/Shared/Goals/Forester.xml')).findall(
-                "./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
-            if len(forester) != 1 or forester[0].findtext('./PlacementHelper/Group') != 'ForestersHut':
-                raise ValueError('Unexpected shared forester goal.')
-            plans.insert(1, forester[0])
         goal.find('PlanList').extend(plans)
         ET.indent(goal, space='    ')
         goals[f'Goals/{prefix}{good}Late.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
@@ -1350,6 +1408,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     source.setdefault('Goals/KingfredoStone.xml', stone_goal(archive))
     source.update(material_goals(archive, 'Kingfredo'))
     source.update(late_material_goals(archive, 'Kingfredo'))
+    source['Goals/Forester.xml'] = balanced_forester_goal(archive)
     # December 2026 (owner): tier-2 research needs brothers, brothers need books;
     # Queen Marry X's bookbindery right after the church (local import: ais imports this module).
     from ais.queen_marry_x import bookbindery_goal

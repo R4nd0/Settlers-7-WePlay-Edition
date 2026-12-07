@@ -366,3 +366,22 @@ Fab / Queen Marry X: 2 matches, Lady Ute / Lord George II: 3):
 Kingfredo 8956, Highpriest Fab 8284, Queen Marry X 7950, Lady Ute 7021,
 Lord George II 5299. Lord George II lags in goods (2890 against about 3700) and
 in clerics (research/trade use 100 against 1300).
+
+## Foresters one to one (December 2026)
+
+Owner: Kingfredo built more forester huts than woodcutter huts. Matches 510-515
+(baseline, hut counts from telemetry `huts`, mean after turn 6,000): 5.5 forester
+against 3.3 woodcutter huts (Kingfredo 5.3 : 3.5, Queen Marry X 6.6 : 3.3, Lord
+George II 5.6 : 3.0, Lady Ute 5.0 : 2.6). Causes: the shared forester goal wants up
+to four more foresters while woodcutters are inefficient, and the late wood goal
+placed a forester with every woodcutter. `build_kingfredo.balanced_forester_goal`
+replaces `Goals/Forester.xml` for all five AIs: a forester hut is wanted only while
+fewer stand than woodcutter huts; the late wood goal no longer places foresters.
+
+Same maps and seats again (matches 510, 511, 513, 514): woodcutter : forester huts
+3.2 : 3.2 (Kingfredo), 3.4 : 3.2, 3.6 : 3.8, 3.3 : 3.2. Wood and plank production
+unchanged. Points after 90 minutes differ between the two series (Kingfredo 9024
+-> 6860, Lord George II 7131 -> 6392), but single matches vary by up to 10,000
+points for one AI (Kingfredo 3,028 to 13,032 with the same code), so three or four
+matches cannot show an effect; compare only series of many matches. Two of six
+matches in each series did not start (turn 0) or stopped early.
