@@ -27,6 +27,9 @@ import uuid
 sys.path[:0]=[str(Path(__file__).resolve().parent),str(Path(__file__).resolve().parent.parent/'offline-ui'),
               str(Path(__file__).resolve().parent.parent/'d3d11')]
 import compatibility as content
+import verified_copy
+# Unchanged files are not re-read before every start (owner decision 2026-12-07).
+verified_copy.install()
 import display_settings as display
 import game_detection
 import graphics_choice as choice
@@ -327,11 +330,21 @@ class Desktop:
         import gold_support
         return gold_support.is_gold(self.game() if root is None else root)
 
-    def verify_instance(self,root):
+    def verify_progress(self,current,total):
+        self.progress('verify',current,total)
+
+    def verify_record(self,root):
+        """Per-copy record of files proven unchanged; kept outside the copy."""
+        name=hashlib.sha256(str(graphics._plain(root)).casefold().encode('utf-8')).hexdigest()[:32]
+        record=self.state/'VerifiedCopies'/(name+'.json')
+        verified_copy.register(root,record)
+        return record
+
+    def verify_instance(self,root,full=False):
         if self.is_gold(root):
             import gold_support
             value=gold_support.verify(self.package,root)
-        else:value=content.verify(root)
+        else:value=verified_copy.verify(root,progress=self.verify_progress,full=full,record=self.verify_record(root))
         if self.package_manifest().get('platform_independent',False):
             import platform_standalone
             platform_standalone.load(root)
@@ -1605,8 +1618,10 @@ class Desktop:
         self.progress('verify')
         self.package_manifest()
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
-        # The binary/ABI checks and full game manifest checks remain in place.
-        if request is None:content.verify(root)
+        # The binary/ABI checks and the game manifest check remain in place.
+        # Files unchanged since their last full check are not re-read; the
+        # launch modules' own compatibility.verify calls then reuse the record.
+        verified_copy.verify(root,progress=self.verify_progress,record=self.verify_record(root))
         graphics.ensure_closed()
         import memory_guard
         def before():
@@ -1719,7 +1734,8 @@ class Desktop:
         return {'exit_code':code}
 
     def verify(self):
-        self.progress('verify');self.verify_instance(self.game());return {'verified':True}
+        # Requested by the player: read every byte again.
+        self.progress('verify');self.verify_instance(self.game(),full=True);return {'verified':True}
 
     def configure_firewall(self):
         if self.is_gold():

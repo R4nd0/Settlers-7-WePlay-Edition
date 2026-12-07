@@ -1,0 +1,191 @@
+"""Verify the game copy without re-reading files that did not change.
+
+Owner decision 2026-12-07: every game start re-hashed the whole ~6 GB copy,
+up to twice per start (about 3.5 minutes each on a hard disk). A full byte
+check still runs after every install, update or repair and on request
+("Spieldateien pruefen"). In between, a file whose size, modification time and
+file ID are unchanged since its last successful full check is trusted; every
+other file is hashed again. A file changed without touching those three
+values (disk bit rot, deliberate tampering) is found by the next full check.
+
+This module is backend-only on purpose: compatibility.py and the launch
+modules are copied into the game copy and part of its package identity, so
+changing them would force every player to rebuild the copy.
+
+The record holds machine-specific file IDs. It lives in the launcher's State
+folder, never inside the game copy (exports must stay free of local data).
+A copy without a registered record is checked in full, as before.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+
+import compatibility
+
+FORMAT = 's7-verified-stamps-v1'
+RECORD_LIMIT = 8 * 1024 * 1024
+PROGRESS_STEP = 32 * 1024 * 1024
+BLOCK = 1024 * 1024
+
+_full_verify = compatibility.verify
+_records = {}
+
+
+def _key(root):
+    return str(compatibility.plain(root)).casefold()
+
+
+def register(root, record):
+    """Use this record file for the copy at root in this process."""
+    _records[_key(root)] = Path(record)
+
+
+def entries(root, directories=compatibility.ROOTS):
+    """The same files, order and refusals as compatibility.inventory."""
+    root = compatibility.plain(root)
+    found = []
+    keys = set()
+    for directory in directories:
+        start = compatibility.plain(root / directory)
+        if not start.is_dir():
+            raise ValueError('Ein benoetigter Ordner fehlt: ' + directory)
+        stack = [start]
+        while stack:
+            for path in sorted(stack.pop().iterdir()):
+                compatibility.plain(path)
+                if path.is_dir():
+                    stack.append(path)
+                elif path.is_file():
+                    key = path.relative_to(root).as_posix().lower()
+                    if key in keys:
+                        raise ValueError('Mehrdeutiger Dateiname im Testordner.')
+                    keys.add(key)
+                    found.append((key, path))
+                else:
+                    raise ValueError('Unbekannter Dateityp im Testordner.')
+    return found
+
+
+def stamp(path):
+    info = os.stat(path)
+    return [info.st_size, info.st_mtime_ns, info.st_ino]
+
+
+def recorded(path, content_id):
+    """Stamps of files proven equal to this manifest, or {} when unusable."""
+    try:
+        if path.stat().st_size > RECORD_LIMIT:
+            return {}
+        value = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if (not isinstance(value, dict) or value.get('format') != FORMAT
+            or value.get('content_id') != content_id or not isinstance(value.get('files'), dict)):
+        return {}
+    files = {}
+    for name, item in value['files'].items():
+        if (isinstance(name, str) and isinstance(item, list) and len(item) == 3
+                and all(type(part) is int and part >= 0 for part in item)):
+            files[name] = item
+    return files
+
+
+def remember(path, content_id, stamps):
+    temporary = path.with_name(path.name + '.tmp')
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        compatibility.plain(path.parent)
+        temporary.write_text(json.dumps({'format': FORMAT, 'content_id': content_id, 'files': stamps},
+                                        sort_keys=True, separators=(',', ':')), encoding='utf-8')
+        os.replace(temporary, path)
+    except (OSError, ValueError):
+        # The record only saves time. Without it the next check is full.
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def forget(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def digest(path, advance):
+    result = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(BLOCK), b''):
+            result.update(block)
+            advance(len(block))
+    return result.hexdigest()
+
+
+def verify(root, *, progress=None, full=False, record=None):
+    """Same contract as compatibility.verify: return the manifest or raise.
+
+    progress(current_bytes, total_bytes) is called while files are hashed; an
+    exception raised by it (e.g. a cancellation) stops the check.
+    """
+    root = compatibility.plain(root)
+    expected = compatibility.load(compatibility.plain(root / 'compatibility.json'))
+    if record is None:
+        record = _records.get(_key(root))
+    if record is not None:
+        record = compatibility.plain(record)
+    found = entries(root)
+    before = {key: stamp(path) for key, path in found}
+    saved = {} if full or record is None else recorded(record, expected['content_id'])
+    wanted = expected['files']
+    files = {}
+    pending = []
+    for key, path in found:
+        if key in wanted and saved.get(key) == before[key]:
+            files[key] = wanted[key]
+        else:
+            pending.append((key, path))
+    total = sum(before[key][0] for key, _ in pending)
+    state = {'done': 0, 'reported': 0}
+
+    def advance(count):
+        state['done'] += count
+        if progress is not None and state['done'] - state['reported'] >= PROGRESS_STEP:
+            state['reported'] = state['done']
+            progress(state['done'], total)
+
+    if progress is not None and pending:
+        progress(0, total)
+    for key, path in pending:
+        files[key] = digest(path, advance)
+    if progress is not None and pending:
+        progress(total, total)
+    actual = {'format': compatibility.FORMAT, 'content_id': compatibility.fingerprint(files), 'files': files}
+    changed = compatibility.compare(expected, actual)
+    if changed:
+        if record is not None:
+            forget(record)
+        raise compatibility.InventoryMismatch(expected['files'], files, changed)
+    if record is not None and (pending or saved != before):
+        # Record only what did not change while it was being read.
+        if {key: stamp(path) for key, path in found} == before:
+            remember(record, expected['content_id'], before)
+    return expected
+
+
+def install():
+    """Route this backend process's compatibility.verify through the record.
+
+    The launch modules (launch_lan, launch_auto_lan, graphics_profile, ...)
+    run in-process and call compatibility.verify(root) themselves.
+    """
+    if getattr(compatibility.verify, 'verified_copy', False):
+        return
+
+    def cached(root):
+        return verify(root)
+
+    cached.verified_copy = True
+    cached.__doc__ = verify.__doc__
+    compatibility.verify = cached

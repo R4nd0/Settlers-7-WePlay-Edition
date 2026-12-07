@@ -220,6 +220,8 @@ def build(adapter, service, dotnet, python_zip, output, *, dxvk_dll=None, dxvk_l
         names += ['installer/graphics_distribution.py']
     if graphics_probe is not None:
         names += list(DESKTOP_PACKAGE_TOOLS)+[original for original,_ in DESKTOP_TOOLS]
+        # Backend-only: listing it in install.py would change the game copy's identity.
+        names += ['installer/verified_copy.py']
         names += list(STANDALONE_PACKAGE_TOOLS)
         names += list(UPDATE_PACKAGE_TOOLS)
         if easytier_runtime is not None:names += list(DISCORD_PACKAGE_TOOLS)

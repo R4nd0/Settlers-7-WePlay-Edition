@@ -461,6 +461,31 @@ class DesktopTests(unittest.TestCase):
                       {'format':backend.REQUEST,'action':'install','data':{'source':True}}):
             with self.assertRaises(ValueError):backend.dispatch(self.desktop,value)
 
+    def test_unchanged_copy_is_not_re_read_but_requested_check_reads_all(self):
+        # Owner decision 2026-12-07: no 6 GB re-hash before every start.
+        self.prepare();root=self.desktop.game()
+        import verified_copy
+        read=[];real=verified_copy.digest
+        def digest(path,advance):
+            read.append(path.name);return real(path,advance)
+        with patch.object(verified_copy,'digest',side_effect=digest):
+            # The full check at the end of the install already recorded the copy.
+            self.desktop.verify_instance(root);self.assertEqual(read,[])
+            content.verify(root);self.assertEqual(read,[])
+            self.events.clear();self.desktop.verify()
+            self.assertEqual(len(read),len(content.load(root/'compatibility.json')['files']))
+        record=self.desktop.verify_record(root)
+        self.assertTrue(record.is_file());self.assertTrue(record.is_relative_to(self.desktop.state))
+        self.assertFalse((root/'LocalData/verified-stamps.json').exists())
+        totals=[fields['total'] for kind,fields in self.events if kind=='progress' and fields['phase']=='verify']
+        self.assertTrue(totals and max(totals)>0)
+        # A fresh start operation (not finalizing an install) can be cancelled mid-check.
+        starting=backend.Desktop(self.app);record.unlink();starting.cancel.write_text('cancel')
+        try:
+            with self.assertRaises(backend.Cancelled):starting.verify_instance(root)
+        finally:starting.cancel.unlink()
+        self.assertFalse(record.exists())
+
     def test_diagnostics_include_only_aggregate_memory_fields(self):
         self.prepare();root=self.desktop.game()
         self.desktop.write(self.desktop.state/'graphics-probe.json',dict(self.probe,devices=['Fixture GPU'],failure=None))
