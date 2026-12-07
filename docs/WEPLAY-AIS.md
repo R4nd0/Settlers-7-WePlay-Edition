@@ -324,26 +324,45 @@ stock at 20k rose from 18 to 30, stone from 26 to 32, wood from 7 to 15.
 Revisions: Kingfredo 21, Queen Marry X 12, Highpriest Fab 14, Lord George II
 13, Lady Ute 13. Pack `b90563f0…`.
 
-## AI points score (60-minute scenario)
+## AI points score (90-minute scenario)
 
-The AIs are no longer tuned by victory points or wins but by points for what
-they do, in a scenario of fixed length: 36,000 turns = 60 game minutes (100 ms
-per turn at x1, 5 ms at x20). Run the lab with `--max-turns 36000` (also in
-`run_tournament.py`) and score the case directories:
+The AIs are tuned by points for what they do, in a scenario of fixed length:
+54,000 turns = 90 game minutes (100 ms per turn at x1, 5 ms at x20; 60 minutes
+showed hardly any fights between the AIs). Speeds above x20 do not work in the
+bot lab: 3 ms (x33) and 2 ms (x50) stall at turn 1. Run with `--max-turns 54000`
+(also in `run_tournament.py`) and score the case directories:
 
     python tools/ai-modding/ai_points.py work/ai-lab/matches-X
 
 The table is [ai_points.json](../tools/ai-modding/ai_points.json) (owner's
 AI_Points_Training.xlsx): goods produced, soldiers / clerics / merchants /
 generals / workers trained, enemy soldiers killed, clerics and merchants used
-up. The report gives each AI's mean at 10/20/30/40/60 minutes, the category
-sums and the top goods and units at 60 minutes, and the team sides.
+up. The report gives each AI's mean at 10/20/30/40/60/90 minutes, the category
+sums (kills split into players and neutrals), the top goods and units, and the
+team sides.
 
-Source: telemetry rows `gtotal` / `utotal` (cumulative `GetTotalGoodProduction`,
-`GetTotalSettlerProduction`, `GetTotalSettlerLoss`). Limits: kills are the
-victims' soldier losses, split equally among the opposing AIs (team totals are
-exact, the split inside a team is not); "use" is the loss of clerics and
-merchants, assumed to be research and trade consumption (not separated from
-other deaths). First probe (match 300, Kingfredo + Queen Marry X vs Ludowig +
-Zoe, revisions K21/Q12): 6721 / 4593 vs 4759 / 4738 points; Kingfredo's 1750
-use points come from 34 novices consumed in research.
+Telemetry: `gtotal` / `utotal` (cumulative `GetTotalGoodProduction`,
+`GetTotalSettlerProduction`, `GetTotalSettlerLoss`), `vpstate` and `nloss`.
+
+Kills, checked in three 4-AI free-for-all matches (500-502, x20, 54,000 turns):
+
+- Players: the victory-point statistic `Generalissimo` (`GetPlayerStateForVP`)
+  counts soldiers killed per player, exactly, and only soldiers of other
+  players. AI soldier losses minus these kills match the neutrals' losses
+  (match 501: 162 - 53 = 109 against 112 neutral losses). Fights with neutrals
+  are not in the statistic.
+- Neutrals own sector id 13 (previous owner of most sectors); their soldier
+  losses are `nloss` (88 / 112 / 96 per match). The game does not say who killed
+  them: per 500-turn interval they are credited to the AIs in proportion to
+  their own soldier losses. The sum is exact (equals the neutral losses), the
+  split between the AIs is an estimate.
+- Player kills are valued at the mean kill points of the soldier types the AIs
+  lost (the statistic counts soldiers, not types).
+- "Use" is the loss of clerics and merchants, assumed to be research and trade
+  consumption; it is not separated from other deaths.
+
+Baseline, matches 500-502 (mean points after 90 minutes; Kingfredo / Highpriest
+Fab / Queen Marry X: 2 matches, Lady Ute / Lord George II: 3):
+Kingfredo 8956, Highpriest Fab 8284, Queen Marry X 7950, Lady Ute 7021,
+Lord George II 5299. Lord George II lags in goods (2890 against about 3700) and
+in clerics (research/trade use 100 against 1300).

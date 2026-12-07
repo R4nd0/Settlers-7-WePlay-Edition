@@ -24,7 +24,7 @@
 --   utotal,turn,team,group,trained_total,lost_total  (cumulative; lost = killed or consumed; groups: units,
 --                                                    clerics, merchants, generals, every profession, Carrier)
 --   vpstate,turn,vp_id,name,team,value               (GetPlayerStateForVP per player and victory point; lab probe)
---   nloss,turn,player_id,group,trained_total,lost_total  (settlers of ids outside the match: neutrals, bandits)
+--   nloss,turn,owner_id,group,0,lost_total          (soldier losses of owners outside the match; owner 13 = neutrals)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -283,7 +283,6 @@ end
 
 -- Lab probe: the game's own per-player state of every victory point (the
 -- "kills" statistic is one of them) and losses of non-match owners (neutrals).
-local groupNamesSent
 local function sampleVpState(lines, turn)
     local stats = G.LogicStats
     for _, id in ipairs(stats.GetVictoryPointIDs() or {}) do
