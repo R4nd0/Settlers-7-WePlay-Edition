@@ -136,6 +136,7 @@ var App, Root, Python, Helper: String;
     Started: Boolean;
 begin
   Result := '';
+  ShowUpdateStatus(CustomMessage('UpdateStatusStarting'));
   App := PortableApp(WizardDirValue);
   if App <> '' then WizardForm.DirEdit.Text := App;
   if not RecoverPackageUpgrade(WizardDirValue) then begin
@@ -143,6 +144,7 @@ begin
   end;
   if App = '' then begin
     if not PreparePackageUpgrade(WizardDirValue) then Result := CustomMessage('PackageFailed');
+    ShowUpdateStatus(CustomMessage('UpdateStatusPackage'));
     if Result = '' then
       try
         if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
@@ -151,6 +153,7 @@ begin
   end;
   if App = PreparedPortable then begin
     if not PreparePackageUpgrade(WizardDirValue) then Result := CustomMessage('PackageFailed');
+    ShowUpdateStatus(CustomMessage('UpdateStatusPackage'));
     if Result = '' then
       try
         if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
@@ -164,13 +167,14 @@ begin
     exit;
   end;
   WizardForm.PreparingLabel.Caption := CustomMessage('PortableChecking');
+  ShowUpdateStatus(CustomMessage('UpdateStatusCopy'));
   ExtractTemporaryFile('WePlay-Standalone-Preflight.py');
   Helper := ExpandConstant('{tmp}\WePlay-Standalone-Preflight.py');
   Started := False;
   try
     Started := ExecAndCaptureOutput(Python,
       '-I -B "' + Helper + '" --root "' + AddBackslash(Root) + '." --check-only',
-      Root, SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode, Output);
+      Root, SW_HIDE, ewWaitUntilTerminated, ResultCode, Output);
     for I := 0 to GetArrayLength(Output.StdOut) - 1 do Log(Output.StdOut[I]);
     for I := 0 to GetArrayLength(Output.StdErr) - 1 do Log(Output.StdErr[I]);
   except
@@ -185,6 +189,7 @@ begin
   end;
   if (Result = '') and not PreparePackageUpgrade(WizardDirValue) then
     Result := CustomMessage('PackageFailed');
+  if Result = '' then ShowUpdateStatus(CustomMessage('UpdateStatusPackage'));
   if Result = '' then
     try
       if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
@@ -214,6 +219,7 @@ begin
     CompletePackageUpgrade;
   end;
   if CurStep = ssDone then begin
+    ShowUpdateStatus(CustomMessage('UpdateStatusDone'));
     App := PortableApp(ExpandConstant('{app}'));
     if App <> '' then
       RegWriteStringValue(HKCU, PortableRegistry, 'LastStandaloneApp', App);
