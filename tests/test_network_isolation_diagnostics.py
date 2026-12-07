@@ -59,6 +59,17 @@ class NetworkIsolationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(fault['system_code'],0x8032000d-(1<<32))
         self.assertEqual(fault['kind'],'runtime_error')
 
+    def test_rejected_sublayer_is_named_without_paths(self):
+        # Discord report 2026-12-07: Windows reported WePlay's sublayer with weight 65533.
+        stderr=b'Policy sublayer: name=1 flags=1 weight=65533\r\nStandalone Windows filtering failed: 0x0000000d\r\n'
+        with patch.object(platform,'reparse_ancestor',return_value=False), \
+                patch.object(platform.subprocess,'run',return_value=completed(13,stderr)):
+            with self.assertRaises(platform.NetworkPolicyError) as raised:
+                platform.configure(self.root,'check')
+        fault=backend.diagnostic_failure(raised.exception)
+        self.assertEqual((fault['system_code'],fault['policy_reason']),(13,'sublayer'))
+        self.assertIsNone(platform.policy_reason(b'Policy C:/Users/x: secret'))
+
     def test_failed_elevated_install_is_explained_by_an_unelevated_check(self):
         import network_elevation
         with patch.object(platform,'reparse_ancestor',return_value=False), \

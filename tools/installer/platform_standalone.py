@@ -75,13 +75,17 @@ STEAM_ORIGINAL = 'd99d425793f588fbc15f91c7765977cdd642b477be01dac41c0388ab6a5d49
 POLICY_V1 = '3317aec4210f8214cb6fbe586502a4e26c23fb68182d8b00a1b0353848e49b41'
 POLICY_REFRESH_V1 = '48f32b7461648bf04c9b990a1cc1261f3087c471381aeb2263081d352efd9846'
 POLICY_PEER_LEASE_V1 = '2a9287059240198819a52865fe7ad329b989888e9723e5024fc2a7ad7dffcd83'
-POLICY = 'c40a3f55a2713ff18ae65fb8bb2ec4724c7ae7643d451d5033107d11cd48af51'
+POLICY_PEER_GRANTS_V1 = 'c40a3f55a2713ff18ae65fb8bb2ec4724c7ae7643d451d5033107d11cd48af51'
+# Accepts WePlay's own WFP sublayer whatever weight Windows reports (code 13 report, 2026-12-07).
+POLICY = '964801bad3d46d03c07ad3f7012fdbf7fa365b5ac29bf55e765fe377debf5979'
 POLICY_FILE = 'Launcher/weplay_network_policy.exe'
 PAYLOAD = {'steam_api.dll': STEAM_API, 'mss32.dll': MILES_GATE, 'weplay_network_policy.exe': POLICY}
 
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 _POLICY_FAILURE = re.compile(rb'Standalone Windows filtering failed: 0x([0-9a-fA-F]{8})')
+# The helper names which owned WFP object it rejected (no paths, fixed words).
+_POLICY_REASON = re.compile(rb'^Policy (provider|sublayer|shape|address):', re.M)
 
 
 class NetworkPolicyError(RuntimeError):
@@ -90,10 +94,17 @@ class NetworkPolicyError(RuntimeError):
     ``winerror`` keeps the helper's Win32/HRESULT result as a signed 32-bit
     value so the diagnostics can report the actual Windows cause.
     """
-    def __init__(self, code, message, winerror=None):
+    def __init__(self, code, message, winerror=None, reason=None):
         super().__init__(message)
         self.code = code
         self.winerror = winerror
+        self.reason = reason
+
+
+def policy_reason(output):
+    """Return which owned WFP object the helper rejected, if it said so."""
+    match = _POLICY_REASON.search(output or b'')
+    return match.group(1).decode('ascii') if match else None
 
 
 def policy_result(output):
@@ -131,7 +142,7 @@ def require_scopable(executable):
 
 
 def policy_pins(*, refresh=False):
-    current = (POLICY,POLICY_PEER_LEASE_V1,POLICY_REFRESH_V1)
+    current = (POLICY,POLICY_PEER_GRANTS_V1,POLICY_PEER_LEASE_V1,POLICY_REFRESH_V1)
     return current if refresh else (*current,POLICY_V1)
 
 
@@ -448,7 +459,7 @@ def configure(root, action='install'):
     if result.returncode:
         raise NetworkPolicyError('network_isolation_unavailable',
             'Windows-Netzisolation konnte nicht '+{'install':'eingerichtet','check':'geprüft','remove':'entfernt','refresh':'erneuert'}[action]+' werden.',
-            policy_result(result.stderr))
+            policy_result(result.stderr), policy_reason(result.stderr))
     if action=='refresh':configure(root,'check')
 
 
@@ -468,7 +479,8 @@ def diagnose(root):
     # Access denied only says the check needs elevation, not why setup failed.
     if not result.returncode or result.returncode == 5 or code is None:
         return None
-    return NetworkPolicyError('network_isolation_unavailable','Windows-Netzisolation ist nicht verfügbar.',code)
+    return NetworkPolicyError('network_isolation_unavailable','Windows-Netzisolation ist nicht verfügbar.',code,
+                              policy_reason(result.stderr))
 
 
 if __name__ == '__main__':

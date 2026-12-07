@@ -8,4 +8,5 @@ DWORD VerifyStandaloneNetworkPolicy(const wchar_t* executable);
 DWORD InstallStandaloneNetworkPolicy(const wchar_t* executable);
 DWORD GetStandaloneAppIdentity(const wchar_t* executable,std::wstring& path,FWP_BYTE_BLOB** app);
 const GUID& StandalonePolicySublayer();
+bool OwnedStandaloneSublayer(const FWPM_SUBLAYER0& layer);
 DWORD ServeStandalonePeerPolicy(const wchar_t* executable);

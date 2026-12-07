@@ -149,6 +149,17 @@ bool Equal(const FWPM_FILTER0& actual,const FWPM_FILTER0& expected) {
     }
     return app && flags;
 }
+}  // namespace
+// Our sublayer is ours by key, name, persistence and provider. Its weight is
+// not part of the identity: a player's Windows (build 26300) reported 0xfffd
+// for the sublayer that WePlay adds with 0xfffe, and the exact-weight check
+// then refused every start (code 13). The weight orders sublayers only for
+// hard permits; WePlay's blocks apply in every sublayer order.
+bool OwnedStandaloneSublayer(const FWPM_SUBLAYER0& layer) {
+    return Named(layer.displayData) && layer.flags == FWPM_SUBLAYER_FLAG_PERSISTENT
+        && layer.providerKey && Same(*layer.providerKey,provider);
+}
+namespace {
 DWORD Containers(HANDLE engine,PSECURITY_DESCRIPTOR security,bool install) {
     FWPM_PROVIDER0* found = nullptr;
     DWORD result = FwpmProviderGetByKey0(engine,&provider,&found);
@@ -172,8 +183,7 @@ DWORD Containers(HANDLE engine,PSECURITY_DESCRIPTOR security,bool install) {
         item.flags = FWPM_SUBLAYER_FLAG_PERSISTENT; item.providerKey = const_cast<GUID*>(&provider); item.weight = 0xfffe;
         result = FwpmSubLayerAdd0(engine,&item,security);
     } else if (!result) {
-        const bool valid = Named(layer->displayData) && layer->flags == FWPM_SUBLAYER_FLAG_PERSISTENT
-            && layer->providerKey && Same(*layer->providerKey,provider) && layer->weight == 0xfffe;
+        const bool valid = OwnedStandaloneSublayer(*layer);
         if (!valid) std::fprintf(stderr,"Policy sublayer: name=%d flags=%u weight=%u\n",Named(layer->displayData),
             static_cast<unsigned>(layer->flags),static_cast<unsigned>(layer->weight));
         FwpmFreeMemory0(reinterpret_cast<void**>(&layer));

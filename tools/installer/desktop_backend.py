@@ -2174,6 +2174,8 @@ def diagnostic_failure(error):
             if error.network_probe_failure is not None:
                 probe,step,number=error.network_probe_failure
                 result.update(network_probe=probe,network_probe_step=step,winsock_code=number)
+        reason=getattr(error,'reason',None)
+        if reason in ('provider','sublayer','shape','address'):result['policy_reason']=reason
         if isinstance(error,LanHubError) and error.winsock_code is not None:
             result['winsock_code']=error.winsock_code
         frame=error.__traceback__

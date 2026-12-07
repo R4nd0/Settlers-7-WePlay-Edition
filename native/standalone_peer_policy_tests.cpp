@@ -58,6 +58,26 @@ int main() {
     const bool removed=DeleteFileW(fixture.path.c_str())!=FALSE;
     if (removed) fixture.owned=false;
     check(removed && !Renew(fixture.path,active),"removed grant stays rejected");
+    {
+        GUID provider_key={0x48747030,0x748b,0x47cc,{0x8c,0xdd,0x49,0x7a,0x65,0x0a,0x6d,0x53}};
+        GUID other_key={0x48747030,0x748b,0x47cc,{0x8c,0xdd,0x49,0x7a,0x65,0x0a,0x6d,0x54}};
+        wchar_t owned_name[]=L"WePlay Community standalone isolation v1";
+        wchar_t other_name[]=L"Other";
+        FWPM_SUBLAYER0 layer{};
+        layer.subLayerKey=StandalonePolicySublayer(); layer.displayData.name=owned_name;
+        layer.flags=FWPM_SUBLAYER_FLAG_PERSISTENT; layer.providerKey=&provider_key; layer.weight=0xfffe;
+        check(OwnedStandaloneSublayer(layer),"own sublayer with the added weight");
+        layer.weight=0xfffd;
+        check(OwnedStandaloneSublayer(layer),"own sublayer that Windows reports with weight 0xfffd (code 13 report)");
+        layer.displayData.name=other_name;
+        check(!OwnedStandaloneSublayer(layer),"foreign sublayer name stays rejected");
+        layer.displayData.name=owned_name; layer.flags=0;
+        check(!OwnedStandaloneSublayer(layer),"non-persistent sublayer stays rejected");
+        layer.flags=FWPM_SUBLAYER_FLAG_PERSISTENT; layer.providerKey=&other_key;
+        check(!OwnedStandaloneSublayer(layer),"foreign provider stays rejected");
+        layer.providerKey=nullptr;
+        check(!OwnedStandaloneSublayer(layer),"missing provider stays rejected");
+    }
     std::printf("%s %u Windows peer lease checks\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;
 }

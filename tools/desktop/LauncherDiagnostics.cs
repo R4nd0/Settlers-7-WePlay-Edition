@@ -113,7 +113,7 @@ internal static class LauncherDiagnostics
 
     internal sealed record Fault(string? Kind,string? Component,int? Line,int? SystemCode,
         int? NativeStartStage=null,uint? NativeExitCode=null,int? WinsockCode=null,
-        string? NetworkProbe=null,string? NetworkProbeStep=null,InventoryStatus? Inventory=null)
+        string? NetworkProbe=null,string? NetworkProbeStep=null,InventoryStatus? Inventory=null,string? PolicyReason=null)
     {
         internal Fault Safe()
         {
@@ -125,7 +125,8 @@ internal static class LauncherDiagnostics
             return new(LauncherDiagnostics.Kind(Kind),
                 Component is not null&&Components.Contains(Component)?Component:null,Line is >0 and <100000?Line:null,SystemCode,
                 NativeStartStage is >0 and <=255?NativeStartStage:null,NativeExitCode,WinsockCode is >0 and <=65535?WinsockCode:null,
-                knownProbe?NetworkProbe:null,knownProbe?NetworkProbeStep:null,Kind=="inventory_mismatch"?Inventory?.Safe():null);
+                knownProbe?NetworkProbe:null,knownProbe?NetworkProbeStep:null,Kind=="inventory_mismatch"?Inventory?.Safe():null,
+                PolicyReason is "provider" or "sublayer" or "shape" or "address"?PolicyReason:null);
         }
     }
     internal sealed record Entry(
@@ -177,7 +178,8 @@ internal static class LauncherDiagnostics
                     if(item.TryGetProperty("diagnostic",out var data))
                         fault=new Fault(String(data,"kind"),String(data,"component"),Number(data,"line"),Number(data,"system_code"),
                             Number(data,"native_start_stage"),UnsignedNumber(data,"native_exit_code"),Number(data,"winsock_code"),
-                            String(data,"network_probe"),String(data,"network_probe_step"),ReadInventory(data)).Safe();
+                            String(data,"network_probe"),String(data,"network_probe_step"),ReadInventory(data),
+                            String(data,"policy_reason")).Safe();
                     break;
             }
         }
