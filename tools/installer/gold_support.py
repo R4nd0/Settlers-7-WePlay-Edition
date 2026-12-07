@@ -211,9 +211,14 @@ def prepare(package,source,target,*,network_runtime=False,**options):
     finally:sys.path[:]=previous
 
 
-def verify(package,root):
+def verify(package,root,*,record=None,full=False,progress=None):
     app=content.plain(Path(package)/FOLDER)
-    value=module(app).verify_root(root)
+    runtime=module(app)
+    if record is not None:
+        # Unchanged files are not re-read before every start (owner decision 2026-12-07).
+        import verified_copy
+        runtime.verified_files=verified_copy.files_check(runtime.verified_files,record=record,full=full,progress=progress)
+    value=runtime.verify_root(root)
     if value.get('platform_independent') is not True:raise ValueError('platform_isolation_required')
     if value.get('network_runtime',False):
         from easytier_elevation import verify_worker

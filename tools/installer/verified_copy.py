@@ -174,6 +174,56 @@ def verify(root, *, progress=None, full=False, record=None):
     return expected
 
 
+def files_check(original, *, record, full=False, progress=None):
+    """Wrap a per-file manifest check (Gold's verified_files) with the same record.
+
+    original(root, files, folders) raises ValueError when a listed file is
+    missing or differs. Files whose stamp matches the record of this exact
+    manifest are not passed to it again; the rest are checked one by one, so
+    progress(current_bytes, total_bytes) can report and cancel between files.
+    """
+    record = compatibility.plain(record)
+
+    def check(root, files, folders):
+        if not isinstance(files, dict) or not 1 <= len(files) <= 20000:
+            return original(root, files, folders)
+        root = compatibility.plain(root)
+        try:
+            content_id = hashlib.sha256(json.dumps(files, sort_keys=True).encode('utf-8')).hexdigest()
+        except (TypeError, ValueError):
+            return original(root, files, folders)
+        saved = {} if full else recorded(record, content_id)
+        before = {}
+        for name in files:
+            try:
+                before[name] = stamp(root / name)
+            except (OSError, ValueError, TypeError):
+                pass
+        pending = [name for name in files if name not in before or saved.get(name) != before[name]]
+        total = sum(before[name][0] for name in pending if name in before)
+        done = 0
+        if progress is not None and pending:
+            progress(0, total)
+        for name in pending:
+            try:
+                original(root, {name: files[name]}, folders)
+            except ValueError:
+                forget(record)
+                raise
+            done += before[name][0] if name in before else 0
+            if progress is not None:
+                progress(done, total)
+        if pending or saved != before:
+            try:
+                unchanged = all(stamp(root / name) == before[name] for name in files)
+            except (OSError, KeyError):
+                unchanged = False
+            if unchanged:
+                remember(record, content_id, before)
+
+    return check
+
+
 def install():
     """Route this backend process's compatibility.verify through the record.
 

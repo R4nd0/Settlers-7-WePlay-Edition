@@ -120,5 +120,84 @@ class VerifiedCopyTests(unittest.TestCase):
         self.assertEqual(compatibility.verify(self.root), expected)
 
 
+class GoldFilesCheckTests(unittest.TestCase):
+    """Gold's own manifest check (verified_files) gets the same record."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)/'gold'
+        self.files = {}
+        for name, data in (('Data/Base/_Dbg/Bin/Release/Settlers7R.exe', b'gold' * 3000),
+                           ('Data/Base/BBA/Interface.bba', b'interface' * 900), ('Launcher/start.py', b'print(2)')):
+            path = self.root/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            self.files[name] = compatibility.digest(path)
+        self.record = Path(folder.name)/'State/VerifiedCopies/gold.json'
+        self.read = []
+
+    def original(self, root, files, folders):
+        # Stand-in for tools/gold/installer.py verified_files.
+        if not isinstance(files, dict) or not 1 <= len(files) <= 20000:
+            raise ValueError('manifest')
+        for name, digest in files.items():
+            if name.split('/')[0] not in folders:
+                raise ValueError('path')
+            self.read.append(name)
+            path = root/name
+            if not path.is_file() or compatibility.digest(path) != digest:
+                raise ValueError('changed: ' + name)
+
+    def check(self, **options):
+        self.read = []
+        verified_copy.files_check(self.original, record=self.record, **options)(self.root, self.files, ('Data', 'Launcher'))
+        return sorted(self.read)
+
+    def test_unchanged_gold_copy_is_not_read_again(self):
+        self.assertEqual(len(self.check()), 3)
+        self.assertTrue(self.record.is_file())
+        self.assertEqual(self.check(), [])
+        self.assertEqual(len(self.check(full=True)), 3)
+
+    def test_touched_or_damaged_gold_file_is_read_and_refused(self):
+        self.check()
+        interface = self.root/'Data/Base/BBA/Interface.bba'
+        info = interface.stat()
+        os.utime(interface, ns=(info.st_atime_ns, info.st_mtime_ns + 10**9))
+        self.assertEqual(self.check(), ['Data/Base/BBA/Interface.bba'])
+        interface.write_bytes(b'damaged')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.check()
+        self.assertFalse(self.record.exists())
+        (self.root/'Launcher/start.py').unlink()
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.check()
+
+    def test_record_of_another_manifest_and_progress_cancel(self):
+        self.check()
+        self.files['Launcher/start.py'] = '0' * 64
+        (self.root/'Launcher/start.py').write_bytes(b'print(2)')
+        with self.assertRaises(ValueError):
+            self.check()
+        self.files['Launcher/start.py'] = compatibility.digest(self.root/'Launcher/start.py')
+        calls = []
+        def cancel(current, total):
+            calls.append((current, total))
+            if current:
+                raise RuntimeError('cancelled')
+        with self.assertRaisesRegex(RuntimeError, 'cancelled'):
+            self.check(progress=cancel)
+        self.assertEqual(calls[0][0], 0)
+        self.assertFalse(self.record.exists())
+
+    def test_invalid_manifest_goes_to_the_original(self):
+        with self.assertRaisesRegex(ValueError, 'manifest'):
+            verified_copy.files_check(self.original, record=self.record)(self.root, {}, ('Data',))
+        self.files['Other/x'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'path'):
+            self.check()
+
+
 if __name__ == '__main__':
     unittest.main()
