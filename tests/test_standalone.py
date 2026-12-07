@@ -77,7 +77,7 @@ class StandaloneTests(unittest.TestCase):
             self.assertEqual(standalone.main(),0)
             self.assertTrue(any(call.kwargs=={'full':True} for call in checked.call_args_list))
             # Legacy compatibility must not turn the preflight into a bypass.
-            (self.game/'Base/BBA/map.bba').write_bytes(b'foreign modified archive')
+            (self.game/'Base/BBA/map.bba').unlink()
             self.assertEqual(standalone.main(),2)
 
     def test_direct_launcher_relocates_bound_export_and_preserves_saves(self):
@@ -171,16 +171,33 @@ class StandaloneTests(unittest.TestCase):
     def test_setup_preflight_keeps_owned_copy_with_rebuildable_archive_eligible(self):
         standalone.bind(self.root)
         archive=self.game/'Base/BBA/Interface.bba'
-        archive.write_bytes(b'interrupted game archive write')
+        archive.unlink()
         args=['standalone.py','--root',str(self.root),'--check-only']
         report=io.StringIO()
         with patch.object(sys,'argv',args),redirect_stdout(report):
             self.assertEqual(standalone.main(),0,report.getvalue())
-        self.assertEqual(archive.read_bytes(),b'interrupted game archive write')
+        self.assertFalse(archive.exists())
         self.assertIn('Reparaturdaten',report.getvalue())
-        (self.game/'Base/BBA/map.bba').write_bytes(b'damaged retained game asset')
+        (self.game/'Base/BBA/map.bba').unlink()
         with patch.object(sys,'argv',args),redirect_stdout(io.StringIO()):
             self.assertEqual(standalone.main(),2)
+
+    def test_setup_preflight_checks_the_file_list_not_the_bytes(self):
+        # Owner decision 2026-12-07: content is verified at every game start.
+        standalone.bind(self.root)
+        args=['standalone.py','--root',str(self.root),'--check-only']
+        (self.game/'Base/BBA/map.bba').write_bytes(b'changed bytes, same name')
+        report=io.StringIO()
+        with patch.object(sys,'argv',args),redirect_stdout(report), \
+                patch.object(content,'verify',side_effect=AssertionError('full re-hash')):
+            self.assertEqual(standalone.main(),0,report.getvalue())
+        self.assertIn('gueltig',report.getvalue())
+        for name in ('Base/unexpected.dat','Base/BBA/map.bba'):
+            path=self.game/name
+            if name.endswith('unexpected.dat'):path.write_bytes(b'extra')
+            else:(self.game/'Base/unexpected.dat').unlink();path.write_bytes(b'')
+            with patch.object(sys,'argv',args),redirect_stdout(io.StringIO()):
+                self.assertEqual(standalone.main(),2,name)
 
     def test_installer_preflight_then_package_update_repairs_without_original_and_keeps_saves(self):
         self.assertFalse((self.app/'State/installation.json').exists())

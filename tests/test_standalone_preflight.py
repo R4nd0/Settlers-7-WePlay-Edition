@@ -19,9 +19,11 @@ class PreflightExitTests(unittest.TestCase):
             output=io.StringIO()
             with patch.object(sys,'argv',argv),patch.object(standalone,'bind',return_value=desktop,side_effect=error), \
                     patch.object(standalone,'modules') as modules,patch.object(standalone.subprocess,'call') as launch, \
+                    patch.object(standalone,'listed_copy_matches',return_value=True) as listed, \
                     redirect_stdout(output):
                 code=standalone.main()
             launch.assert_not_called()
+            modules.return_value.listed=listed
             return code,output.getvalue(),desktop,modules
 
     def test_parallel_preflight_has_distinct_busy_exit_and_retains_readable_detail(self):
@@ -42,7 +44,9 @@ class PreflightExitTests(unittest.TestCase):
         code,text,desktop,modules=self.call()
         self.assertEqual(code,0)
         desktop.package_id.assert_called_once_with(full=True)
-        modules.return_value.content.verify.assert_called_once_with(desktop.game.return_value)
+        # Owner decision 2026-12-07: the file list, not a 7 GB re-hash.
+        modules.return_value.listed.assert_called_once_with(modules.return_value,desktop.game.return_value)
+        modules.return_value.content.verify.assert_not_called()
         self.assertIn('gueltig',text)
 
 

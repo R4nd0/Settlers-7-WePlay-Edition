@@ -133,7 +133,8 @@ def bind(root):
     # Setup runs this incoming script with the installed package's backend.
     # RC3.23 and earlier perform full checks directly and have no scoped cache.
     # The optional cache must not become a minimum-version requirement for an
-    # upgrade; --check-only still calls package_id(full=True) and content.verify.
+    # upgrade; --check-only still calls package_id(full=True) and checks the
+    # game copy's recorded file list (see check_game_preflight).
     verification = desktop.verification() if hasattr(desktop, 'verification') else nullcontext()
     with desktop.lock(), verification:
         if hasattr(desktop,'recover_publication'):desktop.recover_publication()
@@ -368,11 +369,48 @@ def build(app, source, output):
     return output
 
 
+EMPTY_SHA256=hashlib.sha256(b'').hexdigest()
+GAME_ROOTS=('Base','Server','Launcher')
+
+
+def listed_copy_matches(backend,game):
+    """Compare the game copy with its recorded file list without reading ~7 GB.
+
+    Owner decision 2026-12-07: re-hashing the whole copy before every launcher
+    update took 70-95 s on a hard disk with nothing else to show for it. The
+    play path still verifies every byte before each start; here we only refuse
+    missing, extra, linked, ambiguous or emptied files.
+    """
+    expected=backend.content.load(game/'compatibility.json')['files']
+    roots=getattr(backend.content,'ROOTS',GAME_ROOTS)
+    game=Path(os.path.abspath(game))
+    seen=set()
+    for directory in roots:
+        stack=[game/directory]
+        info=os.lstat(stack[0])
+        if not os.path.isdir(stack[0]) or getattr(info,'st_file_attributes',0)&0x400 or os.path.islink(stack[0]):
+            return False
+        while stack:
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    info=entry.stat(follow_symlinks=False)
+                    if entry.is_symlink() or getattr(info,'st_file_attributes',0)&0x400:return False
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(Path(entry.path));continue
+                    if not entry.is_file(follow_symlinks=False):return False
+                    key=Path(entry.path).relative_to(game).as_posix().lower()
+                    if key in seen or key not in expected:return False
+                    if info.st_size==0 and expected[key]!=EMPTY_SHA256:return False
+                    seen.add(key)
+    return seen==set(expected)
+
+
 def check_game_preflight(backend,desktop):
     desktop.package_id(full=True)
     game=desktop.game()
     try:
-        backend.content.verify(game)
+        if not listed_copy_matches(backend,game):
+            raise ValueError('Die Dateiliste der Spielkopie weicht ab.')
     except (OSError,ValueError):
         if not hasattr(backend,'install'):
             raise
