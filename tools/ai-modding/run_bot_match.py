@@ -65,7 +65,7 @@ def close_hung_window(owned, window):
 
 def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, native_renderer=False,
         telemetry=True, policies=True, roster=DEFAULT_ROSTER, max_minutes=None, map_name=MAP,
-        stalemate_turns=None, town_focus=None, teams=None, global_script=None):
+        stalemate_turns=None, town_focus=None, teams=None, global_script=None, max_turns=None):
     roster = tuple(roster)
     kingfredo_slot = roster.index('Kingfredo') + 1 if 'Kingfredo' in roster else None
     source = game.lab_path(source)
@@ -257,6 +257,11 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                                 ended_at = time.monotonic()
                             elif fields[0] == 'progress' and len(fields) >= 8 and fields[1].isdigit():
                                 turn_now, points = int(fields[1]), fields[4:8]
+                                if max_turns and turn_now >= max_turns:
+                                    # Fixed-length points scenario: stop at the same turn in every match.
+                                    record('turn-limit', turn=turn_now)
+                                    result['turn_limit'] = True
+                                    break
                                 if points != standing:
                                     standing, standing_turn = points, turn_now
                                 elif stalemate_turns and turn_now - standing_turn > stalemate_turns:
@@ -290,7 +295,8 @@ def run(source, adapter_directory, build, case, *, user_stop=False, speed=5, nat
                               flush=True)
                 time.sleep(0.3)
             channel.flush(final=True)
-            if result.get('time_limit') or result.get('ended_by_runner') or result.get('stalemate'):
+            if (result.get('time_limit') or result.get('ended_by_runner') or result.get('stalemate')
+                    or result.get('turn_limit')):
                 owned.owned()
                 owned.terminate()
             result.update(exit_code=owned.wait(timeout=15, close=False), no_progress_stop=stopped,
@@ -354,6 +360,8 @@ def main():
     parser.add_argument('--max-minutes', type=float,
                         help='End the match after this many minutes (the game is terminated, the copy restored)')
     parser.add_argument('--map', default=MAP, help='Skirmish map with four player slots')
+    parser.add_argument('--max-turns', type=int,
+                        help='Stop at this turn (36000 = 60 game minutes at 100 ms per turn)')
     parser.add_argument('--stalemate-turns', type=int,
                         help='End the match when no victory point changed for this many turns')
     parser.add_argument('--town-focus', type=float,
@@ -369,7 +377,7 @@ def main():
         roster=[name.strip() for name in args.roster.split(',')], max_minutes=args.max_minutes,
         map_name=args.map, stalemate_turns=args.stalemate_turns, town_focus=args.town_focus,
         teams=[int(team) for team in args.teams.split(',')] if args.teams else None,
-        global_script=args.global_script)
+        global_script=args.global_script, max_turns=args.max_turns)
 
 
 if __name__ == '__main__':

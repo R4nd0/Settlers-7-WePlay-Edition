@@ -20,6 +20,9 @@
 --   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
 --   goal,turn,team,goal_type,index,name,significance,details  (AI debug interface, every 2500 turns)
 --   aisector,turn,team,sector,military_value,military_threat,military_defense,conquer_value
+--   gtotal,turn,team,good,produced_total,lost_total  (cumulative since the start; AI points training)
+--   utotal,turn,team,group,trained_total,lost_total  (cumulative; lost = killed or consumed; groups: units,
+--                                                    clerics, merchants, generals, every profession, Carrier)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -192,6 +195,57 @@ local function sampleCivil(lines, turn)
                 values[#values + 1] = groups[name] and stats.GetSettlerCount(groups[name], player, 0) or ""
             end
             row(lines, values)
+        end
+    end
+end
+
+-- Cumulative totals for the AI points score (tools/ai-modding/ai_points.py).
+-- Goods produced, settlers trained and settlers lost per player, straight
+-- from the game's statistics, so no sample interval can miss any.
+local pointGroups = {"Pikeman", "Musketeer", "Cavalier", "Cannon", "StandardBearer", "Novice", "Brother", "Father",
+    "Merchant", "MerchantPrince", "MerchantLord", "Settler_General", "Carrier",
+    "Woodcutter", "Forester", "Stonecutter", "CoalMiner", "IronMiner", "GoldMiner", "Fisher", "Hunter",
+    "GrainFarmer", "Shepherd", "PigBreeder", "HorseBreeder", "SawMillWorker", "Miller", "Baker", "Butcher",
+    "Brewer", "Charburner", "Ironsmelter", "Toolmaker", "Blacksmith", "Coiner", "Goldsmith", "Papermaker",
+    "Bookbinder", "Weaver", "Tailor", "Wheelmaker", "Constructor"}
+local generalNames = {"DefaultGeneral", "GeneralA", "GeneralB", "GeneralC", "GeneralD", "GeneralE", "GeneralF",
+    "GeneralG", "GeneralH", "GeneralI"}
+local missingGroups
+
+local function sampleTotals(lines, turn)
+    local stats, groups = G.LogicStats, G.Data.Groups
+    if not missingGroups then
+        missingGroups = {}
+        for _, name in ipairs(pointGroups) do
+            if not groups[name] then missingGroups[#missingGroups + 1] = name end
+        end
+        for _, name in ipairs(generalNames) do
+            if not groups[name] then missingGroups[#missingGroups + 1] = name end
+        end
+        if #missingGroups > 0 then
+            row(lines, {"error", turn, "totals-groups", "no group: " .. table.concat(missingGroups, " ")})
+        end
+    end
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, good in ipairs(goods) do
+                local made = stats.GetTotalGoodProduction(good.id, player) or 0
+                local lost = stats.GetTotalGoodLoss(good.id, player) or 0
+                if made ~= 0 or lost ~= 0 then row(lines, {"gtotal", turn, team, good.name, made, lost}) end
+            end
+            local function unit(name, group)
+                row(lines, {"utotal", turn, team, name,
+                    stats.GetTotalSettlerProduction(group, player) or 0,
+                    stats.GetTotalSettlerLoss(group, player) or 0})
+            end
+            for _, name in ipairs(pointGroups) do
+                local group = groups[name == "Settler_General" and "Settler_General" or name]
+                if group then unit(name, group) end
+            end
+            for _, name in ipairs(generalNames) do
+                if groups[name] then unit(name, groups[name]) end
+            end
         end
     end
 end
@@ -420,6 +474,7 @@ return function()
     guarded(lines, turn, "civil", function() sampleCivil(lines, turn) end)
     guarded(lines, turn, "workshops", function() sampleWorkshops(lines, turn) end)
     guarded(lines, turn, "victory-points", function() sampleVictoryPoints(lines, turn) end)
+    if goods then guarded(lines, turn, "totals", function() sampleTotals(lines, turn) end) end
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
     if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end

@@ -323,3 +323,27 @@ winner) against 3 — within the spread of four matches; mean WePlay plank
 stock at 20k rose from 18 to 30, stone from 26 to 32, wood from 7 to 15.
 Revisions: Kingfredo 21, Queen Marry X 12, Highpriest Fab 14, Lord George II
 13, Lady Ute 13. Pack `b90563f0…`.
+
+## AI points score (60-minute scenario)
+
+The AIs are no longer tuned by victory points or wins but by points for what
+they do, in a scenario of fixed length: 36,000 turns = 60 game minutes (100 ms
+per turn at x1, 5 ms at x20). Run the lab with `--max-turns 36000` (also in
+`run_tournament.py`) and score the case directories:
+
+    python tools/ai-modding/ai_points.py work/ai-lab/matches-X
+
+The table is [ai_points.json](../tools/ai-modding/ai_points.json) (owner's
+AI_Points_Training.xlsx): goods produced, soldiers / clerics / merchants /
+generals / workers trained, enemy soldiers killed, clerics and merchants used
+up. The report gives each AI's mean at 10/20/30/40/60 minutes, the category
+sums and the top goods and units at 60 minutes, and the team sides.
+
+Source: telemetry rows `gtotal` / `utotal` (cumulative `GetTotalGoodProduction`,
+`GetTotalSettlerProduction`, `GetTotalSettlerLoss`). Limits: kills are the
+victims' soldier losses, split equally among the opposing AIs (team totals are
+exact, the split inside a team is not); "use" is the loss of clerics and
+merchants, assumed to be research and trade consumption (not separated from
+other deaths). First probe (match 300, Kingfredo + Queen Marry X vs Ludowig +
+Zoe, revisions K21/Q12): 6721 / 4593 vs 4759 / 4738 points; Kingfredo's 1750
+use points come from 34 novices consumed in research.

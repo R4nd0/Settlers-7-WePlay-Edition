@@ -130,6 +130,8 @@ class Tournament:
                    str(build), str(case), '--speed', str(self.args.speed), '--native-renderer', '--no-lab-policies',
                    '--roster', ','.join(seats), '--map', map_name,
                    '--max-minutes', str(self.args.max_minutes), '--stalemate-turns', str(self.args.stalemate_turns)]
+        if self.args.max_turns:
+            command += ['--max-turns', str(self.args.max_turns)]
         if teams:
             command += ['--teams', ','.join(map(str, teams))]
         if self.args.global_script:
@@ -185,6 +187,7 @@ def main():
                         help='Two WePlay AIs as a team against two original AIs (Ludowig, Zoe, Balderus)')
     parser.add_argument('--speed', type=int, choices=(20, 50), default=20, help='Game speed: 20x or 50x')
     parser.add_argument('--max-minutes', type=float, default=28)
+    parser.add_argument('--max-turns', type=int, help='Stop every match at this turn (AI points scenario: 36000)')
     parser.add_argument('--stalemate-turns', type=int, default=60000)
     parser.add_argument('--global-script', help='Lua module run each turn in the global state (see run_bot_match.py)')
     parser.add_argument('--town-focus', type=float, help='Lab only: town sector value factor for every AI')
