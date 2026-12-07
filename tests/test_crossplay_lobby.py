@@ -1,0 +1,389 @@
+"""Public crossplay lobby: seat routing, control protocol and waiting room.
+
+Real loopback sockets stand in for the overlay (no VPN, no game). The end-to-end
+case uses the real room broker and two simulated native WPX2 launches.
+"""
+from contextlib import ExitStack
+import hashlib
+import hmac
+import ipaddress
+from pathlib import Path
+import socket
+import sys
+import time
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'tools/gold'), str(ROOT / 'tools/installer')]
+import crossplay_content  # noqa: E402
+import crossplay_lobby as lobby  # noqa: E402
+from crossplay_broker import HEADER, PINS  # noqa: E402
+from internet_room import Room  # noqa: E402
+
+HOST, GUEST = '127.0.0.1', '127.0.0.9'
+CONTENT = hashlib.sha256(b'catalog').digest()
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        return probe.getsockname()[1]
+
+
+def overlay(host):
+    own = HOST if host else GUEST
+    peer = GUEST if host else HOST
+    room = types.SimpleNamespace(network=ipaddress.IPv4Network('127.0.0.0/24'), coordinator=HOST)
+    result = types.SimpleNamespace(host=host, crossplay=True, address=own, device_name='WePlay-test',
+                                   room=room, alive=lambda: True)
+    result.peers = {peer: 'p2p'}
+    result.snapshot = lambda: (types.SimpleNamespace(address=own, prefix_length=24, name='WePlay-test'), dict(result.peers))
+    return result
+
+
+def until(predicate, *pumps, seconds=5):
+    deadline = time.monotonic() + seconds
+    while True:
+        for pump in pumps:
+            pump()
+        value = predicate()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise AssertionError('bounded test deadline exceeded')
+        time.sleep(.002)
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.port = free_port()
+        self.stack.enter_context(patch.object(lobby, 'PORT', self.port))
+        self.stack.enter_context(patch.object(lobby, 'pin_interface', lambda sock, interface: None))
+        self.addCleanup(self.stack.close)
+
+
+class PrefaceTests(unittest.TestCase):
+    def test_kind_slot_and_token_are_bounded(self):
+        token = bytes(range(32))
+        self.assertEqual(len(lobby.preface(lobby.SEAT, 2, token)), lobby.PREFACE.size)
+        for kind, slot, value in ((lobby.CONTROL, 1, token), (lobby.SEAT, 0, token), (3, 1, token),
+                                  (lobby.SEAT, 9, token), (lobby.SEAT, 1, token[:31])):
+            with self.assertRaises(lobby.LobbyError):
+                lobby.preface(kind, slot, value)
+
+    def test_map_positions_put_the_host_first(self):
+        self.assertEqual(lobby.map_slots(1, 3), (1, 2, 3))
+        self.assertEqual(lobby.map_slots(2, 3), (2, 1, 3))
+        self.assertEqual(lobby.map_slots(3, 3), (2, 3, 1))
+
+    def test_native_room_rule_needs_gold_and_history(self):
+        self.assertTrue(lobby.startable([1, 2]))
+        self.assertTrue(lobby.startable([2, 1, 3, 3]))
+        for editions in ([2, 3], [1, 1], [1], [1, 2, 3, 2, 3]):
+            self.assertFalse(lobby.startable(editions))
+
+
+class InvitationTests(unittest.TestCase):
+    def test_round_trip_and_tampering(self):
+        room = Room('a' * 32, 'b' * 64, '10.203.77.0/24')
+        control = bytes(range(1, 33))
+        token = lobby.invitation(room, control, CONTENT)
+        self.assertTrue(token.startswith('weplayx2.'))
+        self.assertEqual(lobby.parse_invitation(token), (room, control, CONTENT))
+        for bad in (token + 'A', token.replace('weplayx2.', 'weplayx1.'), 'weplayx2.!', None):
+            with self.assertRaises(lobby.LobbyError):
+                lobby.parse_invitation(bad)
+
+
+class RosterTests(unittest.TestCase):
+    def roster(self, edition=2, capacity=4):
+        return lobby.Roster(edition=edition, name='Host', content=CONTENT, map_path=r'Maps\Skirmish\m', capacity=capacity)
+
+    def hello(self, edition, name, content=CONTENT):
+        return {'t': 'hello', 'v': 1, 'edition': edition, 'name': name, 'content': content.hex()}
+
+    def test_any_edition_hosts_and_slots_follow_join_order(self):
+        for host in (1, 2, 3):
+            roster = self.roster(host)
+            a = roster.join(None, self.hello(1, 'A'))
+            b = roster.join(None, self.hello(3, 'B'))
+            self.assertEqual((a.slot, b.slot), (2, 3))
+            self.assertEqual([m['edition'] for m in roster.public()['members']], [host, 1, 3])
+
+    def test_join_refusals(self):
+        roster = self.roster(capacity=3)
+        for message, code in ((self.hello(2, 'A', bytes(32)), 'crossplay_content_changed'),
+                              (self.hello(4, 'A'), 'crossplay_lobby_invalid'),
+                              (self.hello(2, 'H\u00e9'), 'crossplay_lobby_invalid'),
+                              (dict(self.hello(2, 'A'), v=2), 'crossplay_lobby_invalid'),
+                              (self.hello(2, 'Host'), 'crossplay_lobby_name_taken')):
+            with self.assertRaisesRegex(lobby.LobbyError, code):
+                roster.join(None, message)
+        roster.join(None, self.hello(1, 'A'))
+        roster.join(None, self.hello(3, 'B'))
+        with self.assertRaisesRegex(lobby.LobbyError, 'crossplay_lobby_full'):
+            roster.join(None, self.hello(3, 'C'))
+
+    def test_at_most_four_humans_even_with_more_capacity(self):
+        roster = self.roster(capacity=8)
+        for index in range(3):
+            roster.join(None, self.hello(1, f'P{index}'))
+        with self.assertRaisesRegex(lobby.LobbyError, 'full'):
+            roster.join(None, self.hello(1, 'P9'))
+
+    def test_leave_keeps_slots_dense_and_host_stays(self):
+        roster = self.roster()
+        roster.join(None, self.hello(1, 'A'))
+        roster.join(None, self.hello(3, 'B'))
+        self.assertIsNone(roster.leave(1))
+        self.assertEqual(roster.leave(2).name, 'A')
+        self.assertEqual([(m['slot'], m['name']) for m in roster.public()['members']], [(1, 'Host'), (2, 'B')])
+
+    def test_freeze_needs_gold_and_history_then_generations_advance(self):
+        roster = self.roster(2)
+        roster.join(None, self.hello(3, 'B'))
+        with self.assertRaisesRegex(lobby.LobbyError, 'editions'):
+            roster.freeze()
+        roster.join(None, self.hello(1, 'A'))
+        self.assertEqual(len(roster.freeze()), 3)
+        self.assertEqual(roster.generation, 1)
+        with self.assertRaises(lobby.LobbyError):
+            roster.join(None, self.hello(1, 'C'))
+        roster.reopen(map_path=r'Maps\Skirmish\other')
+        roster.freeze()
+        self.assertEqual((roster.generation, roster.map_path), (2, r'Maps\Skirmish\other'))
+        with self.assertRaises(lobby.LobbyError):
+            roster.reopen(map_path='C:/escape')
+
+    def test_start_message_round_trip_and_checks(self):
+        member = lobby.Member(2, 3, 'B')
+        launch = types.SimpleNamespace(edition=3, key=b'k' * 32, native_identity=b'i' * 16, content=CONTENT)
+        message = lobby.start_message(member, launch=launch, session=b's' * 16, generation=4, host_slot=1,
+                                      map_path=r'Maps\m', map_slots_=(1, 2), capacity=4, seat=b't' * 32)
+        values = lobby.parse_start(message, edition=3, content=CONTENT)
+        self.assertEqual((values['slot'], values['map_slots'], values['seat']), (2, (1, 2), b't' * 32))
+        for bad in (dict(message, edition=2), dict(message, key='00' * 32), dict(message, map_path='..\\x'),
+                    dict(message, content='11' * 32)):
+            with self.assertRaises(lobby.LobbyError):
+                lobby.parse_start(bad, edition=3, content=CONTENT)
+
+
+class ChannelTests(unittest.TestCase):
+    def pair(self):
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        client = socket.create_connection(listener.getsockname(), timeout=2)
+        server, _ = listener.accept()
+        listener.close()
+        left, right = lobby.Channel(client), lobby.Channel(server)
+        self.addCleanup(left.close)
+        self.addCleanup(right.close)
+        return left, right
+
+    def test_messages_round_trip_in_order(self):
+        left, right = self.pair()
+        for index in range(100):
+            left.send({'t': 'n', 'i': index})
+        got = []
+        until(lambda: len(got) == 100, left.pump, lambda: got.extend(right.pump()))
+        self.assertEqual([m['i'] for m in got], list(range(100)))
+
+    def test_pings_are_hidden_and_silence_closes(self):
+        left, right = self.pair()
+        left.spoke -= left.PING_SECONDS
+        left.pump()
+        got = []
+        until(lambda: right.heard > left.spoke - 1 and not left.output, left.pump, lambda: got.extend(right.pump()))
+        self.assertEqual(got, [])
+        self.assertFalse(right.closed)
+        right.heard -= right.SILENCE_SECONDS + 1
+        right.pump()
+        self.assertTrue(right.closed)
+
+    def test_oversized_or_malformed_frames_close(self):
+        for raw in ((lobby.MAX_MESSAGE + 1).to_bytes(4, 'big'), (3).to_bytes(4, 'big') + b'[1]',
+                    (0).to_bytes(4, 'big')):
+            left, right = self.pair()
+            left.sock.sendall(raw)
+            until(lambda: right.closed, right.pump)
+        left, _ = self.pair()
+        with self.assertRaises(lobby.LobbyError):
+            left.send({'t': 'x', 'data': 'y' * lobby.MAX_MESSAGE})
+
+
+class GatewayTests(Fixture):
+    def test_control_and_seat_streams_share_one_port(self):
+        host = overlay(True)
+        control = bytes(range(1, 33))
+        gateway = lobby.LobbyGateway(host, control_token=control)
+        self.addCleanup(gateway.close)
+        broker = socket.socket()
+        broker.bind(('127.0.0.1', 0))
+        broker.listen(2)
+        self.addCleanup(broker.close)
+        seat = bytes(range(2, 34))
+        gateway.route(3, seat, broker.getsockname()[1])
+        channel = lobby.connect_control(overlay(False), control)
+        self.addCleanup(channel.close)
+        controls = until(gateway.take_controls, gateway.pump)
+        self.assertEqual(controls[0][1], GUEST)
+        controls[0][0].close()
+        stream = socket.create_connection(('127.0.0.1', self.port), timeout=2, source_address=(GUEST, 0))
+        self.addCleanup(stream.close)
+        stream.sendall(lobby.preface(lobby.SEAT, 3, seat) + b'payload')
+        broker.settimeout(5)
+        accepted = []
+        until(lambda: accepted or None, gateway.pump,
+              lambda: accepted.append(broker.accept()) if not accepted else None)
+        upstream, address = accepted[0]
+        self.addCleanup(upstream.close)
+        self.assertEqual(address[0], '127.0.0.4')  # the broker sees seat 3's loopback address
+        upstream.settimeout(.01)
+        data = bytearray()
+
+        def read():
+            try:
+                data.extend(upstream.recv(64))
+            except socket.timeout:
+                pass
+        until(lambda: bytes(data) == b'payload', gateway.pump, read)
+        self.assertEqual(gateway.seat_peers(), {3: GUEST})
+
+    def test_wrong_tokens_unobserved_peers_and_duplicates_are_closed_alone(self):
+        host = overlay(True)
+        gateway = lobby.LobbyGateway(host, control_token=bytes(range(1, 33)), preface_seconds=2)
+        self.addCleanup(gateway.close)
+        broker = socket.socket()
+        broker.bind(('127.0.0.1', 0))
+        broker.listen(4)
+        self.addCleanup(broker.close)
+        gateway.route(2, b'\x07' * 32, broker.getsockname()[1])
+        cases = ((GUEST, lobby.preface(lobby.SEAT, 2, b'\x08' * 32)),
+                 (GUEST, lobby.preface(lobby.CONTROL, 0, b'\x08' * 32)),
+                 (GUEST, lobby.preface(lobby.SEAT, 5, b'\x07' * 32)),
+                 (GUEST, b'XXXX' + lobby.preface(lobby.SEAT, 2, b'\x07' * 32)[4:]),
+                 ('127.0.0.10', lobby.preface(lobby.SEAT, 2, b'\x07' * 32)))
+        for source, data in cases:
+            sock = socket.create_connection(('127.0.0.1', self.port), timeout=2, source_address=(source, 0))
+            self.addCleanup(sock.close)
+            sock.sendall(data)
+            sock.settimeout(.01)
+
+            def closed():
+                try:
+                    return sock.recv(1) == b''
+                except socket.timeout:
+                    return False
+                except OSError:
+                    return True
+            until(closed, gateway.pump, seconds=4)
+        self.assertFalse(gateway.closed)
+        self.assertEqual(gateway.bridges, {})
+        self.assertEqual(gateway.take_controls(), [])
+
+    def test_tunnel_loss_closes_everything(self):
+        host = overlay(True)
+        gateway = lobby.LobbyGateway(host, control_token=bytes(range(1, 33)))
+        host.alive = lambda: False
+        with self.assertRaises(lobby.GatewayError):
+            gateway.pump()
+        self.assertTrue(gateway.closed)
+
+    def test_seat_gateway_accepts_only_its_game_address(self):
+        guest = overlay(False)
+        seat = lobby.SeatGateway(guest, slot=2, token=b'\x05' * 32)
+        self.addCleanup(seat.close)
+        wrong = socket.create_connection(('127.0.0.1', seat.port), timeout=2, source_address=('127.0.0.2', 0))
+        self.addCleanup(wrong.close)
+        with self.assertRaises(lobby.GatewayError):
+            until(lambda: False, seat.pump, seconds=2)
+        self.assertTrue(seat.closed)
+
+
+class FakeCatalog:
+    digest = CONTENT
+
+    def verify(self, root, edition):
+        return CONTENT
+
+    def admitted_files(self, edition):
+        return ()
+
+
+class EndToEndTests(Fixture):
+    """Host lobby + guest lobby + real room broker; two simulated native launches."""
+    def hello_frame(self, binding, count):
+        body = (bytes((binding.edition, count, binding.host_slot, 0)) + binding.generation.to_bytes(4, 'little')
+                + PINS[binding.edition] + binding.content + binding.identity)
+        frame = HEADER.pack(b'WPX2', 2, 1, binding.session, 1, binding.slot, 0, 0, len(body)) + body
+        return frame + hmac.digest(binding.key, frame, 'sha256')
+
+    def test_waiting_room_start_and_authenticated_room_over_the_gateway(self):
+        services = []
+
+        def local_services(resources, root, edition, name, launch, session):
+            service = Mock()
+            service.pump.return_value = None
+            services.append((edition, name))
+            ports = dict(gold_auth_port=40001, gold_config_port=40002) if edition == 1 else {}
+            return service, ports
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', local_services))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=1, name='GoldHost',
+                               map_path=r'Maps\Skirmish\s04_m06_Monhaim_Valley', overlay=overlay(True))
+        self.addCleanup(host.close)
+        events = []
+
+        def host_pump():
+            events.extend(host.pump())
+        guest = lobby.LobbyGuest(Path('guest'), FakeCatalog(), edition=2, name='UbiGuest', overlay=overlay(False),
+                                 control_token=host.control_token, content=CONTENT)
+        self.addCleanup(guest.close)
+        seen = []
+        until(lambda: any(e['t'] == 'roster' and len(e['members']) == 2 for e in seen),
+              host_pump, lambda: seen.extend(guest.pump()))
+        roster = [e for e in seen if e['t'] == 'roster'][-1]
+        self.assertEqual((roster['you'], roster['startable']), (2, True))
+        binding = host.start()
+        self.assertEqual((binding.edition, binding.slot, binding.map_slots), (1, 1, (1, 2)))
+        start = until(lambda: next((e for e in seen if e['t'] == 'start'), None),
+                      host_pump, lambda: seen.extend(guest.pump()))
+        remote = guest.prepare(start['values'])
+        guest.report(True)
+        self.assertEqual((remote.edition, remote.slot, remote.generation, remote.session),
+                         (2, 2, binding.generation, binding.session))
+        self.assertEqual(sorted(services), [(1, 'GoldHost'), (2, 'UbiGuest')])
+        # Simulated native launches: host game straight to the broker, guest game
+        # to its loopback seat entrance. Both authenticate end to end.
+        games = []
+        for item, source in ((binding, '127.0.0.2'), (remote, '127.0.0.3')):
+            sock = socket.create_connection(('127.0.0.1', item.port), timeout=3, source_address=(source, 0))
+            self.addCleanup(sock.close)
+            sock.sendall(self.hello_frame(item, 2))
+            sock.settimeout(.01)
+            games.append([sock, bytearray()])
+
+        def read():
+            for sock, data in games:
+                try:
+                    data.extend(sock.recv(4096))
+                except socket.timeout:
+                    pass
+        until(lambda: all(len(data) >= HEADER.size for _, data in games), host_pump, read, seconds=10)
+        for _, data in games:
+            magic, version, kind = HEADER.unpack_from(data)[:3]
+            self.assertEqual((magic, kind), (b'WPX2', 2))  # 'connected' from the broker
+        self.assertEqual(len(host.room.broker.members), 2)
+        until(lambda: any(e['t'] == 'launched' and e['slot'] == 2 for e in events), host_pump, guest.pump)
+        host.end_room()
+        self.assertIsNone(host.room)
+        self.assertEqual(host.roster.state, 'open')
+
+
+if __name__ == '__main__':
+    unittest.main()

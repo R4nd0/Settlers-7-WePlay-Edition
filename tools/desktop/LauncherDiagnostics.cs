@@ -26,7 +26,7 @@ internal static class LauncherDiagnostics
         "desktop_backend","desktop_settings","install","standalone","launch_local","launch_lan",
         "launch_auto_lan","launch_internet","lan_autoconnect","lan_control","lan_discovery","lan_hub",
         "lan_interfaces","lan_child_job","lobby_directory","crossplay_network","crossplay_session",
-        "crossplay_runtime","crossplay_room","crossplay_content","crossplay_invitation","easytier_elevation",
+        "crossplay_runtime","crossplay_room","crossplay_lobby","crossplay_content","crossplay_invitation","easytier_elevation",
         "easytier_runtime","internet_room","windows_system","network_elevation","network_peer_policy",
         "isolated_process","platform_standalone","host_runtime","graphics_profile","graphics_choice",
         "quality_settings","gold_graphics","reshade_runtime","display_settings","compatibility",
