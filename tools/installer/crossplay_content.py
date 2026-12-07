@@ -30,9 +30,10 @@ APPROVED_DIGESTS = frozenset({
     # three-edition crossplay acceptance with each edition as host (2026-12-06).
     '4cac4a379dc44c02e3096142886a90819a8362c287ee7c9017cbca1857f5cb50',
     # The same catalog with the tuned WePlay AI pack (rc4.18-dev.1: new strategies and
-    # lobby texts, Gold and History Interface.bba and Shr.bba rows). Admitted by the
-    # owner for this Development build WITHOUT the three-edition crossplay run
-    # (2026-12-06); that run follows with rc4.18-dev.2.
+    # lobby texts, Gold and History Interface.bba and Shr.bba rows). Admitted for
+    # rc4.18-dev.1 before the crossplay run; verified for rc4.18-dev.2 (2026-12-07) in
+    # the three-edition acceptance against a WePlay AI with each edition as host
+    # (save, reload in a new room, continued play without CRC mismatch).
     'aa6b0e18d1b3722326e5f7e8be34549e10d20857a2c4ccc2d3bfe31a2f89f3c4',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
