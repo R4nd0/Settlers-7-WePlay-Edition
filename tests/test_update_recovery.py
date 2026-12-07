@@ -190,7 +190,8 @@ class PublicationTests(unittest.TestCase):
         def write(path,value):
             if path==self.f.root/'standalone.json':raise OSError('descriptor failure')
             real(path,value)
-        with patch.object(self.d,'write',side_effect=write),patch.object(self.d,'clean_old') as cleanup:
+        # No real process inspection: the offline suite blocks the helper.
+        with patch.object(self.d,'write',side_effect=write),patch.object(self.d,'clean_old') as cleanup,                 patch.object(windows_system,'process_paths',return_value=[]):
             with self.assertRaises(OSError):self.d.install_game(self.f.game)
         self.assertEqual(self.d.installed(),self.before)
         self.assertEqual(standalone.descriptor(self.f.root),self.descriptor)

@@ -23,6 +23,14 @@ FOCUSED = ('test_network_content','test_standalone_preflight','test_easytier_run
 CHILD_IMPORT_CHECKS = frozenset((
     'test_auto_lan_launcher.AutomaticLauncherTests.test_hub_entrypoint_boots_with_isolated_python_module_search',
     'test_graphics_launcher.GraphicsLauncherTests.test_installed_graphics_helpers_import_with_isolated_python'))
+# These deliberately start a real Python child that binds a real UDP socket or
+# exits with a Winsock code. They run in the normal unittest suites only.
+REAL_CHILD_CHECKS = frozenset((
+    'test_auto_lan_launcher.AutomaticLauncherTests.test_failed_automatic_lan_host_releases_owned_discovery_socket',
+    'test_auto_lan_launcher.AutomaticLauncherTests.test_failed_internet_host_releases_owned_discovery_socket_after_leaving',
+    'test_auto_lan_launcher.AutomaticLauncherTests.test_internet_host_game_failure_preserves_coordinator_with_guests',
+    'test_auto_lan_launcher.AutomaticLauncherTests.test_internet_host_game_failure_releases_owned_idle_coordinator',
+    'test_auto_lan_launcher.AutomaticLauncherTests.test_hub_start_preserves_winsock_code_from_child_exit'))
 
 
 def cases(suite):
@@ -49,9 +57,10 @@ def main(argv=None):
     # module or user-supplied test name is accepted here.
     suites=('test_update_recovery','test_standalone','test_installer','test_update_backend') if args.updates else (FOCUSED if args.focused else SUITES)
     suite=unittest.defaultTestLoader.loadTestsFromNames(suites)
-    omitted=[];selected=unittest.TestSuite()
+    omitted=[];real_children=[];selected=unittest.TestSuite()
     for case in cases(suite):
         if case.id() in CHILD_IMPORT_CHECKS:omitted.append(case.id())
+        elif case.id() in REAL_CHILD_CHECKS:real_children.append(case.id())
         else:selected.addTest(case)
     attempts=[]
     def deny(name):
@@ -68,7 +77,7 @@ def main(argv=None):
     summary={'passed':result.wasSuccessful() and not attempts,'tests':result.testsRun,
              'failures':len(result.failures),'errors':len(result.errors),'skipped':len(result.skipped),
              'blocked_entry_points':list(guarded),'forbidden_access_attempts':attempts,
-             'child_import_checks_omitted':omitted,'live_verification':False}
+             'child_import_checks_omitted':omitted,'real_child_checks_omitted':real_children,'live_verification':False}
     (output/'result.json').write_text(json.dumps(summary,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'result':str(output/'result.json'),**summary}))
     return 0 if summary['passed'] else 1

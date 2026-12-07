@@ -24,6 +24,11 @@ import memory_guard
 import test_installer as fixture
 
 
+def no_system_probes():
+    """Diagnostics without running sc.exe or PowerShell on the developer PC."""
+    return patch.multiple(backend,filter_service=Mock(return_value='running'),security_products=Mock(return_value=[]))
+
+
 class DesktopTests(unittest.TestCase):
     def test_update_blocked_by_running_game_reports_game_running(self):
         import update_join_menu
@@ -461,7 +466,8 @@ class DesktopTests(unittest.TestCase):
         self.desktop.write(self.desktop.state/'graphics-probe.json',dict(self.probe,devices=['Fixture GPU'],failure=None))
         self.desktop.write(root/'LocalData/desktop-memory-summary.json',{'samples':12,'peak_private_mib':400,
                            'private_path':'DO NOT EXPORT','payload':'DO NOT EXPORT','monitor_failed':False})
-        value=self.desktop.diagnostics();encoded=json.dumps(value)
+        with no_system_probes():value=self.desktop.diagnostics()
+        encoded=json.dumps(value)
         self.assertNotIn('DO NOT EXPORT',encoded);self.assertNotIn(str(self.fixture.root),encoded)
         self.assertEqual(value['memory_summary']['samples'],12)
 
@@ -601,7 +607,8 @@ class DesktopTests(unittest.TestCase):
         with patch.object(self.desktop,'probe',side_effect=AssertionError('unexpected GPU check')):
             self.assertTrue(self.prepare()['installed'])
             old=self.desktop.game()
-            self.assertTrue(self.desktop.install_game(old)['installed'])
+            with patch('windows_system.process_paths',return_value=[]):
+                self.assertTrue(self.desktop.install_game(old)['installed'])
             self.assertNotEqual(old,self.desktop.game())
             with patch.object(backend.launch_local,'run',return_value=0) as launch:
                 self.assertEqual(self.desktop.play(),{'exit_code':0})
@@ -738,7 +745,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.desktop.snapshot(displays=[])['lan_discovery_port'],9112)
         self.assertEqual(request(19112),{'lan_discovery_port':19112})
         reopened=backend.Desktop(self.desktop.app)
-        self.assertEqual(reopened.diagnostics()['lan_discovery_port'],19112)
+        with no_system_probes():self.assertEqual(reopened.diagnostics()['lan_discovery_port'],19112)
         for invalid in (True, '19112', 80, 65536, 9111):
             with self.subTest(invalid=invalid),self.assertRaisesRegex(ValueError,'lan_discovery_port_invalid'):
                 request(invalid)

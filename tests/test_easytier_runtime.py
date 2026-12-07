@@ -8,7 +8,7 @@ import tempfile
 from contextlib import nullcontext
 import tomllib
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / 'tools/installer')]
 import easytier_runtime as runtime
@@ -211,8 +211,12 @@ class RuntimeTests(unittest.TestCase):
             factory = Mock(side_effect=jobs)
             admin = (patch('ctypes.windll.shell32.IsUserAnAdmin', return_value=1)
                      if os.name == 'nt' else nullcontext())
+            # The RPC portal probe would otherwise bind a real loopback socket.
+            probe = MagicMock()
+            probe.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 47001)
             with patch.object(runtime.secrets, 'randbelow', return_value=0), admin, \
                     patch.object(runtime, 'verify_runtime', return_value=root), \
+                    patch.object(runtime.socket, 'socket', return_value=probe), \
                     patch('windows_system.remove_adapter'):
                 overlay = runtime.EasyTier(root, ROOM, host=False, job_factory=factory)
                 first = overlay.address
