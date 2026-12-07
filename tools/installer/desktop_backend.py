@@ -343,7 +343,7 @@ class Desktop:
     def verify_instance(self,root,full=False):
         if self.is_gold(root):
             import gold_support
-            value=gold_support.verify(self.package,root,record=self.verify_record(root),full=full,progress=self.verify_progress)
+            value=verified_copy.gold_verify(gold_support,self.package,root,record=self.verify_record(root),full=full,progress=self.verify_progress)
         else:value=verified_copy.verify(root,progress=self.verify_progress,full=full,record=self.verify_record(root))
         if self.package_manifest().get('platform_independent',False):
             import platform_standalone

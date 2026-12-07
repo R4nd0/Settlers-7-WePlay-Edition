@@ -191,6 +191,20 @@ class GoldFilesCheckTests(unittest.TestCase):
         self.assertEqual(calls[0][0], 0)
         self.assertFalse(self.record.exists())
 
+    def test_gold_verify_wraps_the_bundled_check_and_restores_the_loader(self):
+        import types
+        test = self
+        runtime = types.SimpleNamespace(verified_files=self.original)
+        runtime.verify_root = lambda root: runtime.verified_files(root, test.files, ('Data', 'Launcher')) or {'files': {}}
+        loader = lambda app, **options: runtime
+        support = types.SimpleNamespace(module=loader)
+        support.verify = lambda package, root: support.module(package/'Payload/Gold').verify_root(root)
+        for expected in (3, 0):
+            self.read = []
+            verified_copy.gold_verify(support, Path('package'), self.root, record=self.record)
+            self.assertEqual(len(self.read), expected)
+            self.assertIs(support.module, loader)
+
     def test_invalid_manifest_goes_to_the_original(self):
         with self.assertRaisesRegex(ValueError, 'manifest'):
             verified_copy.files_check(self.original, record=self.record)(self.root, {}, ('Data',))

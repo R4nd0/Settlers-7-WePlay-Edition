@@ -224,6 +224,30 @@ def files_check(original, *, record, full=False, progress=None):
     return check
 
 
+def gold_verify(gold_support, package, root, *, record, full=False, progress=None):
+    """gold_support.verify with Gold's verified_files wrapped by files_check.
+
+    Done here and not in gold_support.py: that file is part of the package
+    identity of platform-independent packages, so changing it would make every
+    player rebuild the game copy.
+    """
+    original = gold_support.module
+
+    def module(app, **options):
+        # Only the first load is verify_root's; later loads (package checks)
+        # have other manifests and must not share this record.
+        gold_support.module = original
+        runtime = original(app, **options)
+        runtime.verified_files = files_check(runtime.verified_files, record=record, full=full, progress=progress)
+        return runtime
+
+    gold_support.module = module
+    try:
+        return gold_support.verify(package, root)
+    finally:
+        gold_support.module = original
+
+
 def install():
     """Route this backend process's compatibility.verify through the record.
 
