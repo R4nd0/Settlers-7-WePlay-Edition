@@ -5,7 +5,8 @@ Instead of victory points or wins, every AI earns points for what it does
 
 - goods produced (every good, intermediate goods included),
 - units trained (soldiers, clerics, merchants, generals, workers, carriers),
-- enemy soldiers killed (the victims' soldier losses, valued by unit type),
+- enemy soldiers killed: soldiers of other players (exact per AI, see below) and
+  of the neutrals (bandit camps etc.), valued by unit type,
 - clerics and merchants used up in research and trade.
 
 Read the telemetry of the case directories of run_bot_match.py /
@@ -15,10 +16,14 @@ scenario ends at 36,000 turns = 60 game minutes (100 ms per turn at speed x1,
 AI's total at 10 / 20 / 30 / 40 / 60 minutes and, at 60 minutes, the single
 values behind it (category sums, goods, units) so a weakness is visible.
 
-Kills: the game counts losses per victim, not per killer. A lost soldier is
-credited to the opposing AIs in equal shares (the other team in a team match,
-all other AIs in a free-for-all). Team totals are exact; the split between the
-two AIs of a team is an estimate.
+Kills. Players: the game's own victory-point statistic "Generalissimo" counts
+the soldiers each player killed of other players (exact per AI; neutrals do
+not count there). Each kill is valued at the average kill points of the
+soldier types the AIs lost. Neutrals (owner 13 and other non-match owners):
+the game keeps their soldier losses (telemetry `nloss`, exact in total) but not
+who killed them. Per 500-turn interval the neutral losses are credited to the
+AIs in proportion to their own soldier losses in that interval (whoever fights
+neutrals loses soldiers); this split is an estimate, the sum is exact.
 
     python tools/ai-modding/ai_points.py work/ai-lab/matches-r27 [--turns 36000] [--json out.json]
 """
@@ -32,9 +37,9 @@ import statistics
 HERE = Path(__file__).resolve().parent
 TABLE = json.loads((HERE / 'ai_points.json').read_text(encoding='utf-8'))
 MINUTE = 600  # turns per game minute (100 ms)
-CHECK_MINUTES = (10, 20, 30, 40, 60)
+CHECK_MINUTES = (10, 20, 30, 40, 60, 90)
 CATEGORIES = ('goods', 'military_training', 'civil_training', 'general_training', 'worker_training',
-              'kills', 'research_trade_use')
+              'kills_players', 'kills_neutral', 'research_trade_use')
 SOLDIERS = TABLE['military']
 CIVIL = TABLE['civil']
 GENERALS = TABLE['generals_trained']
@@ -66,6 +71,9 @@ class Match:
         self.case = case
         self.players, self.team_of = {}, {}  # seat -> name ; seat -> team affiliation
         self.counters = defaultdict(lambda: defaultdict(dict))
+        self.generalissimo = defaultdict(dict)   # turn -> seat -> soldiers of other players killed
+        self.neutral_loss = defaultdict(dict)    # turn -> unit type -> cumulative neutral losses
+        self._neutral_cache = None
         self.errors = []
         text = (case / 'telemetry.private.csv').read_text(encoding='utf-8', errors='replace').splitlines()
         for fields in csv.reader(text):
@@ -78,6 +86,10 @@ class Match:
                 self.team_of[seat] = _int(fields[5])
             elif kind in ('gtotal', 'utotal') and len(fields) >= 6:
                 self.counters[turn][_int(fields[2])][(kind[0], fields[3])] = (_int(fields[4]), _int(fields[5]))
+            elif kind == 'vpstate' and len(fields) >= 6 and fields[3] == 'Generalissimo':
+                self.generalissimo[turn][_int(fields[4])] = _int(fields[5]) or 0
+            elif kind == 'nloss' and len(fields) >= 6:
+                self.neutral_loss[turn][fields[3]] = self.neutral_loss[turn].get(fields[3], 0) + (_int(fields[5]) or 0)
             elif kind == 'error':
                 self.errors.append(fields[1:])
         self.turns = sorted(self.counters)
@@ -94,6 +106,32 @@ class Match:
 
     def enemies(self, seat):
         return [other for other in self.players if self.team_of.get(other) != self.team_of.get(seat)]
+
+    def neutral_kill_points(self, turn):
+        """Kill points per seat for soldiers of the neutrals, credited per interval by own soldier losses."""
+        samples = [t for t in self.turns if t <= turn]
+        points = defaultdict(float)
+        kinds = {t: v for t, v in self.neutral_loss.items()}
+        known = sorted(kinds)
+        previous_turn, previous_neutral = None, {}
+        previous_own = {}
+        for t in samples:
+            now_n = {}
+            for k in known:
+                if k <= t:
+                    now_n = kinds[k]
+            now_own = {seat: sum(lost for (kind, name), (made, lost) in self.counters[t].get(seat, {}).items()
+                                 if kind == 'u' and name in SOLDIERS) for seat in self.players}
+            if previous_turn is not None:
+                value = sum((now_n.get(k, 0) - previous_neutral.get(k, 0)) * SOLDIERS[k]['kill']
+                            for k in SOLDIERS if k in now_n)
+                weights = {seat: max(0, now_own[seat] - previous_own.get(seat, 0)) for seat in self.players}
+                total = sum(weights.values())
+                if value > 0:
+                    for seat in self.players:
+                        points[seat] += value * (weights[seat] / total if total else 1 / len(self.players))
+            previous_turn, previous_neutral, previous_own = t, now_n, now_own
+        return points
 
     def score(self, turn):
         """Per seat: {'total', categories..., 'goods': {name: points}, 'units': {name: points}} or None."""
@@ -130,17 +168,25 @@ class Match:
                         continue
                     out['unit_detail'][name] = points
             result[seat] = out
-        # Kills: a soldier lost by a player is credited in equal shares to the opposing players.
-        for victim in self.players:
-            for (kind, name), (made, lost) in data.get(victim, {}).items():
-                if kind == 'u' and name in SOLDIERS and lost:
-                    killers = self.enemies(victim)
-                    for killer in killers:
-                        share = lost * SOLDIERS[name]['kill'] / len(killers)
-                        result[killer]['kills'] += share
-                        key = name + ' kills'
-                        result[killer]['unit_detail'][key] = result[killer]['unit_detail'].get(key, 0) + share
+        # Kills of other players: the game's Generalissimo statistic, valued at the mean kill points of the
+        # soldier types all AIs lost.
+        lost_by_type = defaultdict(int)
+        for own in data.values():
+            for (kind, name), (made, lost) in own.items():
+                if kind == 'u' and name in SOLDIERS:
+                    lost_by_type[name] += lost
+        lost_total = sum(lost_by_type.values())
+        mean_kill = (sum(n * SOLDIERS[t]['kill'] for t, n in lost_by_type.items()) / lost_total) if lost_total else 0
+        stat_turn = max((t for t in self.generalissimo if t <= turn), default=None)
+        for seat, count in (self.generalissimo[stat_turn].items() if stat_turn is not None else ()):
+            if seat in result:
+                result[seat]['kills_players'] = count * mean_kill
+                result[seat]['unit_detail']['player kills (n)'] = count
+        for seat, points in self.neutral_kill_points(turn).items():
+            if seat in result:
+                result[seat]['kills_neutral'] = points
         for out in result.values():
+            out['kills'] = out['kills_players'] + out['kills_neutral']
             out['total'] = sum(out[category] for category in CATEGORIES)
         return result
 

@@ -23,6 +23,8 @@
 --   gtotal,turn,team,good,produced_total,lost_total  (cumulative since the start; AI points training)
 --   utotal,turn,team,group,trained_total,lost_total  (cumulative; lost = killed or consumed; groups: units,
 --                                                    clerics, merchants, generals, every profession, Carrier)
+--   vpstate,turn,vp_id,name,team,value               (GetPlayerStateForVP per player and victory point; lab probe)
+--   nloss,turn,player_id,group,trained_total,lost_total  (settlers of ids outside the match: neutrals, bandits)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -279,6 +281,39 @@ local function sampleVictoryPoints(lines, turn)
     end
 end
 
+-- Lab probe: the game's own per-player state of every victory point (the
+-- "kills" statistic is one of them) and losses of non-match owners (neutrals).
+local groupNamesSent
+local function sampleVpState(lines, turn)
+    local stats = G.LogicStats
+    for _, id in ipairs(stats.GetVictoryPointIDs() or {}) do
+        for team = 1, 4 do
+            local player = teams[team]
+            if player then
+                local ok, value = _G.KingfredoProtect(stats.GetPlayerStateForVP, id, player)
+                row(lines, {"vpstate", turn, id, vpName(id), team, ok and tostring(value) or "error"})
+            end
+        end
+    end
+    -- Lab probe: soldiers of owners outside the match (neutrals and bandits own sector ids 10-16 here).
+    local known = {}
+    for _, player in pairs(teams) do known[player] = true end
+    for owner = 0, 24 do
+        if not known[owner] then
+            for _, name in ipairs({"Settler_MilitaryUnit", "Settler_General", "Pikeman", "Musketeer", "Cavalier",
+                    "Cannon", "StandardBearer"}) do
+                local group = G.Data.Groups[name]
+                if group then
+                    local ok, lost = _G.KingfredoProtect(stats.GetTotalSettlerLoss, group, owner)
+                    if ok and (lost or 0) ~= 0 then
+                        row(lines, {"nloss", turn, owner, name, 0, tostring(lost)})
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- Workshops behind coins, weapons and clerics, counted every 5000 turns.
 local workshopGroups = {"Coinage", "IronSmelt", "BlacksmithsShop", "Brewery", "PaperMill", "Bookbindery",
     "WeavingMill", "TailorsShop"}
@@ -475,6 +510,7 @@ return function()
     guarded(lines, turn, "workshops", function() sampleWorkshops(lines, turn) end)
     guarded(lines, turn, "victory-points", function() sampleVictoryPoints(lines, turn) end)
     if goods then guarded(lines, turn, "totals", function() sampleTotals(lines, turn) end) end
+    guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
     if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end

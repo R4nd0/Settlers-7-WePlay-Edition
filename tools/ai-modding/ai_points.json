@@ -1,10 +1,10 @@
 {
  "_source": "AI_Points_Training.xlsx (owner, 2026-12-07)",
  "scenario": {
-  "game_minutes": 60,
-  "turns": 36000,
+  "game_minutes": 90,
+  "turns": 54000,
   "speed": 20,
-  "note": "100 ms per turn at x1; x20 = 5 ms"
+  "note": "100 ms per turn at x1; x20 = 5 ms. x33/x50 (3/2 ms) stall at turn 1 in the bot lab."
  },
  "goods_produced": {
   "Beer": 2.0,
