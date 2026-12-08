@@ -108,12 +108,12 @@ internal sealed partial class MainForm
     private void LoadGraphicsSettings(JsonElement value)
     {
         // Graphics operations leave independent inputs as the player entered them.
-        string name=player.Text,internetName=internetPlayer.Text,directoryName=directoryPlayer.Text,storage=destination.Text;
+        string name=player.Text,directoryName=directoryPlayer.Text,storage=destination.Text;
         bool publish=discordPublish.Checked;
         decimal port=lanDiscoveryPort.Value;
         int savedPort=savedLanDiscoveryPort;
         LoadSnapshot(value,acceptGraphics:true);
-        player.Text=name;internetPlayer.Text=internetName;directoryPlayer.Text=directoryName;destination.Text=storage;discordPublish.Checked=publish;
+        player.Text=name;directoryPlayer.Text=directoryName;destination.Text=storage;discordPublish.Checked=publish;
         savedLanDiscoveryPort=savedPort;lanDiscoveryPort.Value=port;
     }
     private async Task<bool> ResolveGraphicsDraft(DialogResult? decision=null,Func<Task>? save=null)

@@ -56,9 +56,9 @@ internal sealed partial class MainForm
         });
 
         Check("expired-directory-row-cannot-launch-join",form=>{
-            form.directoryAvailable=true;form.tabs.SelectedTab=form.directoryPage;
+            form.directoryAvailable=form.crossplayAvailable=true;form.tabs.SelectedTab=form.directoryPage;
             var listing=JsonSerializer.SerializeToElement(new {connected=true,games=new[]{
-                new {id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",title="Expired test match",state="open",compatible=true,
+                new {id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",title="Expired test match",state="open",compatible=true,crossplay=true,
                     free_slots=3,version="rc4.10",players=1,capacity=4,expires_at=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-60}
             }});
             form.ShowDirectory(listing,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");Application.DoEvents();form.UpdateDirectoryControls();

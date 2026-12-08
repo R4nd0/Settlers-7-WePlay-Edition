@@ -1,7 +1,10 @@
 # Launcher game paths and Internet lobbies
 
-The RC3.14 launcher presents four equal cards in a two-by-two grid on its
-start page. Each entire card is a keyboard-accessible button with a readable
+The launcher presents up to three cards on its start page (Solo, LAN and
+Internet; Gold shows LAN only when the edition supports it). Since the
+crossplay-only change after rc4.18, Internet play is the public crossplay lobby
+alone; the former Private Internet card and tab are removed (owner decision,
+2026-12-08). Each entire card is a keyboard-accessible button with a readable
 title, a distinct symbol, features and a specific action. Color is an additional
 cue, not the only distinction.
 
@@ -9,35 +12,27 @@ cue, not the only distinction.
 | --- | --- | --- |
 | Solo | One player | Campaign, AI and map editor; starts the existing solo path. |
 | LAN | Connected PCs | Same home network and automatic group discovery; opens LAN play. |
-| Private Internet | Globe with padlock | EasyTier and private invitation; opens private room controls. |
-| Public Internet | Globe with players | EasyTier and Discord publishing; opens the public game directory. |
+| Internet (crossplay) | Globe with players | EasyTier, any edition mix; opens the public crossplay lobby. |
 
-The two Internet cards show the embedded EasyTier symbol beside its name.
-The public card also shows Discord's official symbol beside its optional publishing
-feature. Discord is not presented as the game transport or a requirement for
-joining a public match. Symbol provenance is recorded in
+The Internet card shows the embedded EasyTier symbol beside its name.
+Discord is not the game transport or a requirement for joining. Symbol
+provenance is recorded in
 [`assets/integrations/README.md`](../assets/integrations/README.md).
 
-On short windows the cards use a compact layout that retains all four symbols,
+On short windows the cards use a compact layout that retains all symbols,
 titles, both feature rows and actions above the fold at the tested 880-by-620
 minimum window size. Longer summaries remain in each card's accessible
 description and the destination pages. Other home-page content can scroll when
 screen space is limited. The full layout adds explanatory summaries. Both
 layouts support German and English.
 
-The two Internet destinations retain their separate tabs:
-
-**Private Internet play** creates a room for invited players or accepts a private
-invitation. It contains player name, host/guest selection, optional connection
-settings and private invitation controls. It does not publish matches to the
-directory or Discord. Public directory and publisher setup are absent here.
-
-**Public lobby** lists publicly offered matches and provides public hosting and
-joining. Public hosting needs no Discord account. Additional Discord publication
-and its account-linking controls live here. Public
-connections keep their progress and leave controls on this tab; the launcher
-does not switch to a private invitation screen or expose its secret invitation
-controls for a public operation. Joining needs no publisher credential.
+**Public lobby** lists crossplay lobbies and provides hosting (player name and
+map) and joining. Any edition hosts, any mix joins; the host starts from the
+waiting room once two to four players are present. Listings from another
+release (for example an older edition-only game) show as "Different WePlay
+version" and cannot be joined. Hosting needs no Discord account, and crossplay
+lobbies are not announced on Discord. Connections keep their progress, waiting
+room and leave controls on this tab.
 
 Both flows retain the EasyTier explanation and explicit consent before each
 new room connection. Listing game metadata does not itself join a virtual

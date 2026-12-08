@@ -50,7 +50,7 @@ internal sealed partial class MainForm
         });
 
         Check("language-translates-loaded-directory-rows",form=>{
-            using var listing=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Fixture match","state":"open","free_slots":3,"compatible":true,"version":"rc4.10","players":1,"capacity":4}]}""");
+            using var listing=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Fixture match","state":"open","free_slots":3,"compatible":true,"crossplay":true,"version":"rc4.10","players":1,"capacity":4}]}""");
             form.ShowDirectory(listing.RootElement,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
             form.language.SelectedIndex=Lang.Current=="de"?1:0;
             if(form.directoryGames.Items[0].SubItems[1].Text!=Lang.T("directoryOpen"))

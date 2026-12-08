@@ -26,13 +26,19 @@ internal sealed partial class MainForm
         }
 
         const string gameId="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        void Online(MainForm form)
+        {
+            var online=JsonNode.Parse(fixture.GetRawText())!.AsObject();
+            foreach(string key in new[]{"crossplay_available","directory_available","public_directory_available","directory_connected"})online[key]=true;
+            form.LoadSnapshot(JsonSerializer.SerializeToElement(online),acceptGraphics:true);form.ShowMain();Application.DoEvents();
+        }
         JsonElement Listing(string title="Directory test match")=>
             JsonSerializer.SerializeToElement(new {connected=true,games=new[]{
-                new {id=gameId,title,state="open",compatible=true,free_slots=3,version="rc4.10",players=1,capacity=4}
+                new {id=gameId,title,state="open",compatible=true,crossplay=true,free_slots=3,version="rc4.10",players=1,capacity=4}
             }});
 
         Check("public-play-card-reports-its-explicit-refresh-failure",form=>{
-            form.directoryAvailable=true;
+            Online(form);
             var fetched=new TaskCompletionSource<JsonElement>();
             int requests=0;
             form.testDirectoryFetch=_=>{requests++;return fetched.Task;};
@@ -58,6 +64,7 @@ internal sealed partial class MainForm
         });
 
         Check("stale-Discord-option-does-not-block-anonymous-hosting",form=>{
+            Online(form);form.directoryPlayer.Text="Lobby host";
             form.directoryAvailable=form.directoryConnected=form.publicHostingAvailable=form.internetAvailable=true;
             form.discordAvailable=true;form.discordConnected=true;form.discordPublish.Checked=true;
             form.discordConnected=false;form.UpdateInternetControls();
@@ -97,16 +104,16 @@ internal sealed partial class MainForm
         });
 
         Check("failed-room-pipe-creation-leaves-no-active-room",form=>{
-            form.internetAvailable=true;form.internetHostChoice.Checked=true;form.testInternetConsent=_=>true;
+            form.crossplayAvailable=true;form.directoryPlayer.Text="Lobby host";form.testInternetConsent=_=>true;
             form.testInternetChannelFactory=()=>throw new BackendError("internet_channel_failed","");
-            try{AwaitUi(form.PlayInternet(true));throw new Exception("The pipe creation failure was ignored.");}
+            try{AwaitUi(form.HostPublicLobby());throw new Exception("The pipe creation failure was ignored.");}
             catch(BackendError error)when(error.Code=="internet_channel_failed"){}
-            if(form.internetOperation||form.publicRoomOperation||form.internetEnd.Visible)
+            if(form.internetOperation||form.publicRoomOperation||form.directoryEnd.Visible||form.lobbyPanel.Visible)
                 throw new Exception("The launcher showed a room even though its private channel could not be created.");
         });
 
         Check("directory-browsing-does-not-advertise-unsupported-joining",form=>{
-            form.directoryAvailable=true;form.internetAvailable=false;form.tabs.SelectedTab=form.directoryPage;
+            form.directoryAvailable=true;form.crossplayAvailable=false;form.tabs.SelectedTab=form.directoryPage;
             form.ShowDirectory(Listing(),gameId);Application.DoEvents();form.UpdateDirectoryControls();
             if(form.directoryJoin.Enabled||!form.directoryRefresh.Enabled)
                 throw new Exception("A package without Internet play support offered to join the selected listing.");

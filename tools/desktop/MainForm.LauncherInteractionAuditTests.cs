@@ -53,49 +53,23 @@ internal sealed partial class MainForm
         });
 
         Check("declining-consent-keeps-unrelated-player-name-drafts",form=>{
-            form.internetAvailable=true;
-            form.player.Text="LAN draft";form.internetPlayer.Text="Private draft";form.directoryPlayer.Text="Directory draft";
-            form.internetJoin.Text="weplay1.synthetic";
+            form.crossplayAvailable=true;
+            form.player.Text="LAN draft";form.directoryPlayer.Text="Directory draft";
             form.testInternetConsent=publicLobby=>false;
-            AwaitUi(form.PlayInternet(false));
-            AwaitUi(form.JoinDirectoryGame("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-            if(form.player.Text!="LAN draft"||form.internetPlayer.Text!="Private draft")
-                throw new Exception("Declining a room connection transferred unrelated names.");
+            AwaitUi(form.JoinCrossplayLobby("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+            if(form.player.Text!="LAN draft"||form.directoryPlayer.Text!="Directory draft"||form.internetOperation)
+                throw new Exception("Declining a lobby connection changed names or opened a lobby.");
         });
 
-        Check("declining-public-hosting-keeps-private-form",form=>{
-            form.directoryAvailable=form.directoryConnected=form.publicHostingAvailable=form.internetAvailable=true;
-            form.internetPlayer.Text="Private draft";form.directoryPlayer.Text="Directory draft";
-            form.internetMode.SelectedIndex=1;form.internetGuestChoice.Checked=true;
+        Check("declining-public-hosting-keeps-map-and-name",form=>{
+            form.directoryAvailable=form.directoryConnected=form.publicHostingAvailable=form.crossplayAvailable=true;
+            form.directoryPlayer.Text="Directory draft";form.crossplayMap.SelectedIndex=2;
             form.testInternetConsent=publicLobby=>false;
             form.tabs.SelectedTab=form.directoryPage;form.UpdateDirectoryControls();Application.DoEvents();
             if(!form.directoryHost.Enabled)throw new Exception("The public-host fixture could not exercise the button.");
             form.directoryHost.PerformClick();Application.DoEvents();
-            if(form.internetPlayer.Text!="Private draft"||form.internetMode.SelectedIndex!=1||!form.internetGuestChoice.Checked)
-                throw new Exception("A declined public session reset the private form.");
-        });
-
-        Check("guest-policy-keeps-pending-host-mode",form=>{
-            form.internetOperation=true;form.internetGuestChoice.Checked=true;form.internetMode.SelectedIndex=0;
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="internet_policy",mode="direct"}));
-            if(form.internetConnection.Text!=Lang.T("internetConnectionDirect"))
-                throw new Exception("A direct guest connection was not displayed as direct.");
-            form.internetOperation=false;form.internetHostChoice.Checked=true;form.UpdateInternetControls();
-            if(form.internetMode.SelectedIndex!=0)
-                throw new Exception("Joining a direct room changed the next host's preferred type.");
-        });
-
-        Check("ordinary-invitation-field-routes-typed-mixed-code",form=>{
-            var supportsMixed=JsonNode.Parse(fixture.GetRawText())!.AsObject();
-            supportsMixed["crossplay_available"]=true;supportsMixed["internet_available"]=true;
-            form.LoadSnapshot(JsonSerializer.SerializeToElement(supportsMixed),acceptGraphics:true);
-            form.internetGuestChoice.Checked=true;
-            form.internetJoin.Text="weplayx2.synthetic";
-            if(!form.MixedInternet)
-                throw new Exception("A typed mixed invitation left the History-only route selected.");
-            form.internetJoin.Text="weplay1.synthetic";
-            if(form.MixedInternet)
-                throw new Exception("Replacing a mixed invitation left the mixed route selected.");
+            if(form.directoryPlayer.Text!="Directory draft"||form.crossplayMap.SelectedIndex!=2||form.internetOperation)
+                throw new Exception("A declined public lobby reset the map or name.");
         });
 
         Check("moving-window-keeps-automatic-layout",form=>{

@@ -72,6 +72,26 @@ class LocalRoomTests(unittest.TestCase):
                     room.launch(2)
             game.terminate.assert_not_called()
 
+    def test_history_only_room_needs_no_gold_service(self):
+        history_services = []
+
+        def history(*args, **kwargs):
+            service = Mock()
+            service.__enter__ = Mock(return_value=service)
+            service.__exit__ = Mock()
+            history_services.append(service)
+            return service
+
+        players = self.players[1:]
+        gold_class = Mock()
+        with patch.object(rooms.platform_standalone, 'load'),                 patch.object(rooms, 'gold_service_class', gold_class),                 patch.object(rooms, 'HistorySessionService', side_effect=history):
+            with rooms.LocalRoom(players, self.catalog, host_slot=1, map_path='Data/Maps/Map',
+                                 map_slots=(1, 2), capacity=4) as room:
+                self.assertEqual([binding.edition for binding in room.bindings], [2, 3])
+                self.assertEqual(len(history_services), 2)
+                self.assertIsNone(room.bindings[0].gold_auth_port)
+        gold_class.assert_not_called()
+
     def test_batch_waits_for_the_slowest_copy_before_any_spawn(self):
         room=rooms.LocalRoom.__new__(rooms.LocalRoom)
         room.players=self.players

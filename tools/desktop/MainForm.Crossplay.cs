@@ -2,24 +2,22 @@ using System.Text.Json;
 
 namespace S7Desktop;
 
-/// <summary>Crossplay lobby (docs/PUBLIC-CROSSPLAY-LOBBY.md): every edition, any host.
-/// The host chooses the map and may list the lobby publicly; everyone waits in the
-/// launcher's waiting room until the host starts. After the match the waiting room
+/// <summary>Crossplay lobby (docs/PUBLIC-CROSSPLAY-LOBBY.md): every edition, any mix, any host.
+/// The host chooses the map and lists the lobby in the public directory; everyone waits in
+/// the launcher's waiting room until the host starts. After the match the waiting room
 /// stays open for the next start (for example to reload a save).</summary>
 internal sealed partial class MainForm
 {
     private bool crossplayAvailable;
-    private readonly ComboBox internetSessionKind=Combo(),crossplayMap=Combo();
-    private readonly CheckBox crossplayPublic=new() {AutoSize=true};
+    private readonly ComboBox crossplayMap=Combo();
     private readonly Label crossplayNotice=new() {AutoSize=true,MaximumSize=new Size(850,0)};
     private readonly Label lobbyRoster=new() {AutoSize=true,MaximumSize=new Size(850,0)};
-    private Control crossplayKindField=null!,crossplayMapField=null!;
+    private Control crossplayMapField=null!;
     private TableLayoutPanel lobbyPanel=null!;
     private Button lobbyStart=null!;
     private bool lobbyStartable;
     private string lobbyState="";
     private Func<string,Task>? testLobbyCommand;
-    private bool MixedInternet=>crossplayAvailable&&internetSessionKind.SelectedIndex==1;
     // Same list as crossplay_lobby.ROOM_MAPS; the backend refuses any other path.
     internal static readonly (string Path,string Name)[] RoomMaps=[
         (@"Maps\Skirmish\s04_m06_Monhaim_Valley","Monhaim Valley"),
@@ -30,14 +28,10 @@ internal sealed partial class MainForm
 
     private void BuildCrossplayControls(Action<Control> add)
     {
-        crossplayKindField=Field("crossplaySessionKind",internetSessionKind);add(crossplayKindField);
         crossplayMap.Items.AddRange(RoomMaps.Select(x=>(object)x.Name).ToArray());crossplayMap.SelectedIndex=0;
         crossplayMapField=Field("crossplayMap",crossplayMap);add(crossplayMapField);
-        Bind(crossplayPublic,"crossplayPublic");add(crossplayPublic);
         Bind(crossplayNotice,"crossplayScope");add(crossplayNotice);
-        internetSessionKind.SelectedIndexChanged+=(_,_)=>{UpdateInternetControls();FitMenuHeight();};
         crossplayMap.SelectedIndexChanged+=(_,_)=>UpdateInternetControls();
-        crossplayPublic.CheckedChanged+=(_,_)=>UpdateInternetControls();
         ApplyCrossplayLanguage();
     }
 
@@ -55,9 +49,6 @@ internal sealed partial class MainForm
 
     private void ApplyCrossplayLanguage()
     {
-        int kind=internetSessionKind.SelectedIndex;
-        internetSessionKind.Items.Clear();internetSessionKind.Items.AddRange([Lang.T("crossplayHistoryOnly"),Lang.T("crossplayTitle")]);
-        internetSessionKind.SelectedIndex=Math.Max(0,kind);
         if(lobbyRoster.Tag is JsonElement roster)ShowLobbyRoster(roster);
     }
 
@@ -65,13 +56,13 @@ internal sealed partial class MainForm
 
     private async Task LobbyCommand(string command)
     {
-        if(!internetOperation||!MixedInternet||!internetCreating)return;
+        if(!internetOperation||!internetCreating)return;
         if(testing&&testLobbyCommand!=null){await testLobbyCommand(command);return;}
         Backend.LobbyCommand(command);
         if(command=="start"){lobbyStartable=false;status.Text=Lang.T("lobbyStarting");UpdateInternetControls();}
     }
 
-    /// <summary>Directory row of a crossplay lobby: join its waiting room on the Internet tab.</summary>
+    /// <summary>Directory row of a crossplay lobby: join its waiting room on the public lobby tab.</summary>
     private async Task JoinCrossplayLobby(string id)
     {
         if(!crossplayAvailable)throw new BackendError("crossplay_unavailable","");
@@ -79,7 +70,6 @@ internal sealed partial class MainForm
         string name=ValidName(directoryPlayer.Text);
         if(name.Any(c=>c<32||c>126))throw new BackendError("crossplay_name_invalid","");
         if(!ConfirmInternetConnection(publicLobby:true))return;
-        internetSessionKind.SelectedIndex=1;internetGuestChoice.Checked=true;
         using var channel=testing&&testInternetChannelFactory!=null?testInternetChannelFactory():new InternetChannel();
         BeginInternetOperation(false,false,false);
         Task privateTask=channel.Run(null,_=>{});
@@ -125,7 +115,7 @@ internal sealed partial class MainForm
 
     private void ReceiveLobby(JsonElement value)
     {
-        if(!internetOperation||!MixedInternet)return;
+        if(!internetOperation)return;
         string? kind=value.TryGetProperty("t",out var t)?t.GetString():null;
         if(kind=="roster")ShowLobbyRoster(value);
         else if(kind is "failed" or "start_failed" or "abort" or "kicked" or "closed" or "refused" or "lost" or "kick_failed")
@@ -136,33 +126,15 @@ internal sealed partial class MainForm
 
     private void UpdateCrossplayControls()
     {
-        if(crossplayKindField==null)return;
-        if(!crossplayAvailable&&internetSessionKind.SelectedIndex!=0)internetSessionKind.SelectedIndex=0;
-        if(singlePlayerOnly&&crossplayAvailable&&internetSessionKind.SelectedIndex!=1)internetSessionKind.SelectedIndex=1;
-        bool mixed=MixedInternet,hosting=internetHostChoice.Checked;
-        crossplayKindField.Visible=crossplayAvailable&&!singlePlayerOnly&&!internetOperation;
-        crossplayMapField.Visible=mixed&&hosting&&!internetOperation;
-        bool listable=directoryAvailable&&publicHostingAvailable&&directoryConnected;
-        crossplayPublic.Visible=mixed&&hosting&&!internetOperation&&listable;
-        if(!internetOperation&&!crossplayPublic.Visible)crossplayPublic.Checked=false;
-        crossplayNotice.Visible=mixed&&!internetOperation;
-        internetSessionKind.Enabled=crossplayMap.Enabled=crossplayPublic.Enabled=!busy;
-        // Any edition hosts or joins a crossplay lobby.
-        internetHostChoice.Visible=internetGuestChoice.Visible=!internetOperation;
-        if(mixed&&internetJoinButton!=null&&internetJoinButton.Enabled)
-            internetJoinButton.Enabled=Community.TryInvitationCode(internetJoin.Text,out var code)&&code.StartsWith("weplayx2.",StringComparison.Ordinal);
-        if(internetCreate!=null)internetCreate.Text=Lang.T(mixed?"lobbyCreate":"internetCreate");
-        if(internetJoinButton!=null)internetJoinButton.Text=Lang.T(mixed?"lobbyJoin":"internetJoin");
-        foreach(var label in labels.Where(x=>x.Value is "internetHostSteps" or "internetGuestSteps"))
-            label.Key.Text=Lang.T(mixed?(label.Value=="internetHostSteps"?"crossplayHostSteps":"crossplayGuestSteps"):label.Value);
+        if(crossplayMapField==null)return;
+        crossplayMapField.Visible=crossplayNotice.Visible=!internetOperation;
+        crossplayMap.Enabled=!busy;
         if(lobbyPanel!=null)
         {
-            lobbyPanel.Visible=mixed&&internetOperation;
+            lobbyPanel.Visible=internetOperation;
             lobbyStart.Visible=internetCreating;
             lobbyStart.Enabled=internetCreating&&lobbyStartable&&!gameRunning&&!cancelRequested;
             if(lobbyRoster.Tag==null)lobbyRoster.Text=Lang.T(internetStage=="connecting"?"lobbyConnecting":"lobbyWaiting");
         }
-        if(mixed&&internetOperation)
-            internetNext.Text=Lang.T(gameRunning?"lobbyPlaying":internetCreating?"crossplayHostLive":"crossplayGuestLive");
     }
 }

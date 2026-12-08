@@ -210,7 +210,8 @@ class NetworkContentTests(unittest.TestCase):
             conf.unlink()
             with self.assertRaises(ValueError):content.verify(root)
 
-    def test_directory_uses_network_identity_without_accepting_legacy_full_id(self):
+    def test_directory_joins_no_edition_only_listing(self):
+        # Internet play is the crossplay lobby only: even the copy's own network identity is not joinable.
         root,value=self.root('directory',aux=True)
         desktop=backend.Desktop.__new__(backend.Desktop)
         desktop.package=self.directory/'package';desktop.state=self.directory/'state'
@@ -222,7 +223,7 @@ class NetworkContentTests(unittest.TestCase):
                 patch.object(game_directory,'configured',return_value='https://fixture.invalid'), \
                 patch.object(game_directory,'listing',return_value=rows):
             result=desktop.directory_list()
-        self.assertEqual([row['compatible'] for row in result['games']],[True,True,False])
+        self.assertEqual([row['compatible'] for row in result['games']],[False,False,False])
 
     def test_gui_preconnect_uses_the_same_contract_as_game_launcher(self):
         root,value=self.root('preconnect',aux=True)

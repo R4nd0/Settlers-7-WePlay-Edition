@@ -351,6 +351,8 @@ class BackendTests(unittest.TestCase):
         patch.object(desktop_backend.graphics,'ensure_closed').start()
 
     def test_list_exposes_only_public_rows_and_compatibility(self):
+        # Only crossplay lobbies (the package's catalog digest) are joinable.
+        self.backend.lobby_catalog=Mock(return_value=CONTENT)
         with patch.object(directory,'listing',return_value=[row(),row(id='c'*32,content_id='d'*64)]):
             result=self.backend.directory_list()
         self.assertEqual([game['compatible'] for game in result['games']],[True,False])

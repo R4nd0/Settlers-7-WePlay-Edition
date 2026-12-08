@@ -4,7 +4,7 @@ using System.Reflection;
 
 namespace S7Desktop;
 
-internal enum PlayMode { Solo, Lan, PrivateInternet, PublicInternet }
+internal enum PlayMode { Solo, Lan, PublicInternet }
 
 // One native button per card: the whole surface supports mouse, Tab, Space and
 // Enter. The mode and features remain available to assistive technology.
@@ -26,7 +26,6 @@ internal sealed class PlayModeCard : Button
         accent=mode switch {
             PlayMode.Solo=>Color.FromArgb(137,87,15),
             PlayMode.Lan=>Color.FromArgb(12,112,100),
-            PlayMode.PrivateInternet=>Color.FromArgb(30,91,164),
             _=>Color.FromArgb(106,65,161)
         };
         Name="mode-"+mode;
@@ -99,7 +98,7 @@ internal sealed class PlayModeCard : Button
             TextFormatFlags.WordBreak|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
         if(!compact)TextRenderer.DrawText(g,Summary,Font,new Rectangle(S(20),S(96),Width-S(40),S(56)),ink,
             TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
-        DrawFeature(g,FeatureOne,S(compact?39:163),Mode is PlayMode.PrivateInternet or PlayMode.PublicInternet?EasyTier:null,ink,mark);
+        DrawFeature(g,FeatureOne,S(compact?39:163),Mode==PlayMode.PublicInternet?EasyTier:null,ink,mark);
         DrawFeature(g,FeatureTwo,S(compact?61:200),null,ink,mark);
         using var line=new Pen(contrast?SystemColors.WindowText:Color.FromArgb(229,234,240));
         g.DrawLine(line,S(20),Height-S(compact?29:48),Width-S(20),Height-S(compact?29:48));
@@ -126,16 +125,8 @@ internal sealed class PlayModeCard : Button
             var state=g.Save();
             if(compact){g.TranslateTransform(S(5),top*.28f);g.ScaleTransform(.72f,.72f);}
             using var pen=new Pen(mark,S(2)){StartCap=LineCap.Round,EndCap=LineCap.Round};
-            if(Mode==PlayMode.PrivateInternet)
-            {
-                g.DrawRectangle(pen,S(22),top+S(5),S(22),S(15));
-                g.DrawLine(pen,S(22),top+S(5),S(33),top+S(13));g.DrawLine(pen,S(44),top+S(5),S(33),top+S(13));
-            }
-            else
-            {
-                g.DrawEllipse(pen,S(23),top+S(4),S(19),S(19));
-                g.DrawLine(pen,S(28),top+S(13),S(32),top+S(17));g.DrawLine(pen,S(32),top+S(17),S(38),top+S(10));
-            }
+            g.DrawEllipse(pen,S(23),top+S(4),S(19),S(19));
+            g.DrawLine(pen,S(28),top+S(13),S(32),top+S(17));g.DrawLine(pen,S(32),top+S(17),S(38),top+S(10));
             g.Restore(state);
         }
         TextRenderer.DrawText(g,text,Font,new Rectangle(S(compact?43:58),top,Width-S(compact?59:78),S(compact?21:27)),ink,
@@ -165,18 +156,9 @@ internal static class ModeSymbol
         {
             graphics.DrawEllipse(pen,7,5,44,44);graphics.DrawEllipse(pen,20,5,18,44);
             graphics.DrawLine(pen,8,27,50,27);graphics.DrawArc(pen,8,11,42,16,0,180);
-            if(mode==PlayMode.PrivateInternet)
-            {
-                using var back=new SolidBrush(SystemColors.Window);graphics.FillRectangle(back,34,34,27,28);
-                graphics.DrawArc(pen,39,28,16,22,180,180);graphics.DrawRectangle(pen,35,39,24,20);
-                graphics.DrawLine(pen,47,47,47,52);
-            }
-            else
-            {
-                using var back=new SolidBrush(SystemColors.Window);graphics.FillRectangle(back,9,37,51,25);
-                foreach(int x in new[]{17,43})
-                {graphics.DrawEllipse(pen,x,38,10,10);graphics.DrawArc(pen,x-5,51,20,20,180,180);}
-            }
+            using var back=new SolidBrush(SystemColors.Window);graphics.FillRectangle(back,9,37,51,25);
+            foreach(int x in new[]{17,43})
+            {graphics.DrawEllipse(pen,x,38,10,10);graphics.DrawArc(pen,x-5,51,20,20,180,180);}
         }
         graphics.Restore(saved);
     }

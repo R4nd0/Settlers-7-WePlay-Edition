@@ -79,11 +79,11 @@ class PrefaceTests(unittest.TestCase):
         self.assertEqual(lobby.map_slots(2, 3), (2, 1, 3))
         self.assertEqual(lobby.map_slots(3, 3), (2, 3, 1))
 
-    def test_native_room_rule_needs_gold_and_history(self):
-        self.assertTrue(lobby.startable([1, 2]))
-        self.assertTrue(lobby.startable([2, 1, 3, 3]))
-        for editions in ([2, 3], [1, 1], [1], [1, 2, 3, 2, 3]):
-            self.assertFalse(lobby.startable(editions))
+    def test_any_edition_mix_starts_with_two_to_four_players(self):
+        for editions in ([1, 2], [2, 1, 3, 3], [2, 3], [2, 2], [3, 3], [1, 1], [1, 1, 1, 1]):
+            self.assertTrue(lobby.startable(editions), editions)
+        for editions in ([], [1], [2], [1, 2, 3, 2, 3]):
+            self.assertFalse(lobby.startable(editions), editions)
 
 
 class InvitationTests(unittest.TestCase):
@@ -142,19 +142,21 @@ class RosterTests(unittest.TestCase):
         self.assertEqual(roster.leave(2).name, 'A')
         self.assertEqual([(m['slot'], m['name']) for m in roster.public()['members']], [(1, 'Host'), (2, 'B')])
 
-    def test_freeze_needs_gold_and_history_then_generations_advance(self):
+    def test_freeze_needs_two_players_of_any_edition_then_generations_advance(self):
         roster = self.roster(2)
-        roster.join(None, self.hello(3, 'B'))
         with self.assertRaisesRegex(lobby.LobbyError, 'editions'):
             roster.freeze()
+        roster.join(None, self.hello(3, 'B'))
+        self.assertEqual(len(roster.freeze()), 2)
+        roster.reopen(map_path=roster.map_path)
         roster.join(None, self.hello(1, 'A'))
         self.assertEqual(len(roster.freeze()), 3)
-        self.assertEqual(roster.generation, 1)
+        self.assertEqual(roster.generation, 2)
         with self.assertRaises(lobby.LobbyError):
             roster.join(None, self.hello(1, 'C'))
         roster.reopen(map_path=r'Maps\Skirmish\other')
         roster.freeze()
-        self.assertEqual((roster.generation, roster.map_path), (2, r'Maps\Skirmish\other'))
+        self.assertEqual((roster.generation, roster.map_path), (3, r'Maps\Skirmish\other'))
         with self.assertRaises(lobby.LobbyError):
             roster.reopen(map_path='C:/escape')
 

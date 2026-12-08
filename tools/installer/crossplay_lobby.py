@@ -480,8 +480,8 @@ def valid_map(value):
 
 
 def startable(editions):
-    """Native room rule (crossplay_room.LocalRoom): at least one Gold and one History member."""
-    return 2 <= len(editions) <= MAX_HUMANS and 1 <= sum(e == 1 for e in editions) < len(editions)
+    """Any mix of editions plays together (crossplay_room.LocalRoom): two to MAX_HUMANS members."""
+    return 2 <= len(editions) <= MAX_HUMANS
 
 
 class Member:

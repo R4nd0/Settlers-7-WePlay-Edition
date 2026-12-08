@@ -412,7 +412,9 @@ class DesktopResilienceTests(unittest.TestCase):
              patch.object(graphics,'_load_state',side_effect=AssertionError('renderer journal scan')),\
              patch('game_directory.configured',return_value='https://fixture.invalid'),\
              patch('game_directory.listing',return_value=rows):
-            self.assertEqual([row['compatible'] for row in self.desktop.directory_list()['games']],[True,False,False])
+            # Edition-only games (the copy's own network identity) are no longer joinable:
+            # Internet play is the crossplay lobby only.
+            self.assertEqual([row['compatible'] for row in self.desktop.directory_list()['games']],[False,False,False])
 
     def test_context_invalidates_after_tampering_and_does_not_cross_operations(self):
         path=self.desktop.package/'Payload/uplay_r1_loader.dll'

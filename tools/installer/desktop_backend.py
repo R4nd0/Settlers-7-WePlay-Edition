@@ -1455,14 +1455,12 @@ class Desktop:
         from game_directory import configured,listing
         url=configured(self.state)
         if url is None:return {'connected':False,'games':[]}
-        root=self.game();current=None if gold else self.network_id(root)
-        # In v3, the complete pinned DXVK profile already shares the native
-        # gameplay ID. Browsing needs only this metadata hint, never renderer
-        # payload/journal scans or admission of a legacy/changed alternative.
+        # Internet play is the public crossplay lobby only (owner, 2026-12-08):
+        # a listing from an older release (an edition-only game) is shown but never joinable.
         rows=listing(url)
         for row in rows:
             row['crossplay']=crossplay is not None and row['content_id']==crossplay
-            row['compatible']=row['crossplay'] or (current is not None and row['content_id']==current)
+            row['compatible']=row['crossplay']
         return {'connected':True,'games':rows}
 
     @verified_operation

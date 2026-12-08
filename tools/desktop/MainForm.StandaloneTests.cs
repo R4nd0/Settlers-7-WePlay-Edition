@@ -12,7 +12,7 @@ internal sealed partial class MainForm
         using var value=JsonDocument.Parse(gold.ToJsonString());
         LoadSnapshot(value.RootElement,acceptGraphics:true);SetBusy(false);ShowMain();Application.DoEvents();
         if(tabs.TabPages.Count!=4||tabs.TabPages.Contains(lanPage)||!tabs.TabPages.Contains(graphicsPage)||
-           tabs.TabPages.Contains(internetPage)||tabs.TabPages.Contains(directoryPage)||!openGraphics.Visible)
+           tabs.TabPages.Contains(directoryPage)||!openGraphics.Visible)
             throw new Exception("Gold exposes unsupported History routes");
         if(renderer.Items.Count!=4||RendererMode!="dxvk")throw new Exception("Gold renderer options are unavailable");
         if(graphicsMaximum.Visible||maximumFx.Visible)throw new Exception("Gold exposes unqualified Maximum combination");
@@ -35,7 +35,8 @@ internal sealed partial class MainForm
         ApplyLanguage();
         if(renderer.Items.Count!=4||RendererMode!="dxvk")throw new Exception("Language refresh altered the Gold renderers");
         LoadSnapshot(history,acceptGraphics:true);SetBusy(false);tabs.SelectedTab=homePage;Application.DoEvents();
-        if(tabs.TabPages.Count!=7||playModes.Any(x=>!x.Card.Visible)||!openGraphics.Visible)
+        bool online=tabs.TabPages.Contains(directoryPage);
+        if(tabs.TabPages.Count!=(online?6:5)||!tabs.TabPages.Contains(lanPage)||playModes.Count(x=>x.Card.Visible)!=(online?3:2)||!openGraphics.Visible)
             throw new Exception("History routes did not recover after Gold snapshot");
     }
 }

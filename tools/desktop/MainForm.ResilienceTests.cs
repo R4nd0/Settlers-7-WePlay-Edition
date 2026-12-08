@@ -48,8 +48,8 @@ internal sealed partial class MainForm
         if(cancelRequested||status.Text!=Lang.T("cancel_request_failed"))throw new Exception("Failed cancellation is shown as requested");
         lastError="";details.Clear();status.Text=Lang.T("ready");
 
-        directoryAvailable=directoryConnected=internetAvailable=true;tabs.SelectedTab=directoryPage;
-        using var listed=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"UI fixture game","compatible":true,"state":"open","free_slots":3,"players":1,"capacity":4,"version":"UI fixture"}]}""");
+        directoryAvailable=directoryConnected=internetAvailable=crossplayAvailable=true;tabs.SelectedTab=directoryPage;
+        using var listed=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"UI fixture game","compatible":true,"crossplay":true,"state":"open","free_slots":3,"players":1,"capacity":4,"version":"UI fixture"}]}""");
         ShowDirectory(listed.RootElement,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");Application.DoEvents();
         var completion=new TaskCompletionSource<JsonElement>();
         Task refresh=RefreshDirectoryCore(true,_=>completion.Task);
@@ -83,8 +83,7 @@ internal sealed partial class MainForm
     }
     private void AssertPrimaryActionVisible(TabPage page)
     {
-        Control[] actions=page==internetPage?[internetHostChoice.Checked?internetCreate:internetJoinButton]:
-            page==lanPage?lanActionBar.Controls.Cast<Control>().ToArray():
+        Control[] actions=page==lanPage?lanActionBar.Controls.Cast<Control>().ToArray():
             page==directoryPage?[directoryJoin]:page==graphicsPage?[graphicsSave]:[];
         foreach(var action in actions)
         {
@@ -110,10 +109,10 @@ internal sealed partial class MainForm
                 foreach(var item in fonts){var font=new Font(item.Font.FontFamily,item.Font.Size*scale,item.Font.Style);ownedFonts.Add(font);item.Control.Font=font;}
                 form.LoadSnapshot(fixture,acceptGraphics:true);form.ShowMain();form.automaticMenuHeight=false;
                 form.Size=form.MinimumSize;form.Show();Application.DoEvents();
-                foreach(var page in new[]{form.lanPage,form.internetPage,form.directoryPage,form.graphicsPage})
+                foreach(var page in new[]{form.lanPage,form.directoryPage,form.graphicsPage})
                 {
                     form.tabs.SelectedTab=page;Application.DoEvents();form.AssertPrimaryActionVisible(page);
-                    if(page==form.internetPage||page==form.graphicsPage)
+                    if(page==form.directoryPage||page==form.graphicsPage)
                     {
                         using var render=new Bitmap(form.Width,form.Height);form.DrawToBitmap(render,new Rectangle(0,0,form.Width,form.Height));
                         render.Save(Path.Combine(folder,locale+"-scaled-"+(int)(scale*100)+"-"+form.tabs.SelectedIndex+".png"));

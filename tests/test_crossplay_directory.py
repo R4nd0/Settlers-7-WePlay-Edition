@@ -178,9 +178,10 @@ class BackendListingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'gold_single_player_only'):
             self.listed(True, False)
 
-    def test_history_lists_its_own_games_and_crossplay_lobbies(self):
-        self.assertEqual([g['compatible'] for g in self.listed(False, True)], [True, True, False])
-        self.assertEqual([g['compatible'] for g in self.listed(False, False)], [False, True, False])
+    def test_history_joins_crossplay_lobbies_only(self):
+        # A History-only game from an older release is listed but not joinable.
+        self.assertEqual([g['compatible'] for g in self.listed(False, True)], [True, False, False])
+        self.assertEqual([g['compatible'] for g in self.listed(False, False)], [False, False, False])
 
     def test_lobby_requests_are_exact(self):
         self.backend.package_manifest = Mock(return_value={'crossplay_mixed': True, 'game_directory': True})

@@ -12,7 +12,6 @@ internal sealed partial class MainForm
         modeGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));modeGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         AddMode(PlayMode.Solo,"startLocalTitle","startLocalInfo","modeSoloFeatures","modeSoloLocal","playButton",()=>Play(false));
         AddMode(PlayMode.Lan,"startLanTitle","startLanInfo","modeLanFind","modeLanNetwork","openLan",()=>{tabs.SelectedTab=lanPage;return Task.CompletedTask;});
-        AddMode(PlayMode.PrivateInternet,"startInternetTitle","startInternetInfo","modeEasyTier","modeInvite","openInternet",()=>{tabs.SelectedTab=internetPage;return Task.CompletedTask;});
         AddMode(PlayMode.PublicInternet,"startPublicTitle","startPublicInfo","modeEasyTier","modeDiscord","startPublicAction",OpenPublicDirectory);
         return modeGrid;
     }
@@ -21,7 +20,7 @@ internal sealed partial class MainForm
         var card=new PlayModeCard(mode){Font=Font,TabIndex=playModes.Count};Bind(card,title);
         card.Click+=async (_,_)=>{if(mode==PlayMode.Solo)await Guard(open);else if(!busy)await open();};
         playModes.Add((card,summary,one,two,action));
-        modeGrid.Controls.Add(card,((int)mode)%2,((int)mode)/2);
+        modeGrid.Controls.Add(card,mode==PlayMode.Lan?1:0,mode==PlayMode.PublicInternet?1:0);
     }
     private async Task OpenPublicDirectory()
     {

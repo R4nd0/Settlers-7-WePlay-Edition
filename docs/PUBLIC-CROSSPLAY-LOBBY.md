@@ -13,6 +13,23 @@ waiting room. Released in rc4.18-dev.5 (Development, sequence 58). The live
 directory was checked; EasyTier between separate machines was not (see
 "Phase status").
 
+## Decision 2026-12-08: crossplay is the only Internet path
+
+After the two-PC test the owner decided: "Crossplay is the one and only option
+and needs to work universal". In the launcher after rc4.18:
+
+- **Öffentliches Spiel anbieten** always creates a crossplay lobby
+  (`lobby-create`); there is no mode choice and no edition-only public game.
+- The **Privat im Internet** tab and the private-invitation card are removed.
+- A lobby starts with two to four members of any editions (History + History,
+  Gold + Gold included). The "at least one Gold and one History player" rule was
+  policy only (`crossplay_lobby.startable`, `crossplay_room.LocalRoom`) and is
+  gone; `CrossplayRoomBroker` and the native adapters never required it.
+- `directory-list` marks only crossplay lobbies compatible; an edition-only
+  listing from an older release shows as "Different WePlay version".
+- The backend actions `internet-create`, `internet-join`, `directory-join`
+  and Discord publishing for lobbies are no longer reachable from the launcher.
+
 ## Where the product stands (rc4.18-dev.4)
 
 Found while running T9 on 2026-12-07:

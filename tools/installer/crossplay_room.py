@@ -29,8 +29,7 @@ class LocalRoom:
         if (type(catalog) is not Catalog or type(players) is not tuple
                 or not 2 <= len(players) <= 8 or type(map_slots) is not tuple
                 or len(players) != len(map_slots)
-                or any(type(player) is not Player for player in players)
-                or not 1 <= sum(player.edition == 1 for player in players) < len(players)):
+                or any(type(player) is not Player for player in players)):
             raise ValueError('crossplay_configuration_invalid')
 
         self.players = tuple(Player(profile_directory(p.root, p.edition).parents[2],
