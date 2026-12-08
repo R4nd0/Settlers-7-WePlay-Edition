@@ -9,8 +9,9 @@ This is a plan. Implemented so far: the room fixes, the lobby gateway and
 seat protocol (`tools/installer/crossplay_lobby.py`, qualified on loopback),
 directory publishing (`crossplay_directory.py`), the backend actions
 `lobby-create`/`lobby-join` (`crossplay_lobby_service.py`) and the launcher
-waiting room. Directory and launcher are covered by unit and UI self-tests
-only; no run over EasyTier or the live directory yet (see "P2/P3 status").
+waiting room. Released in rc4.18-dev.5 (Development, sequence 58). The live
+directory was checked; EasyTier between separate machines was not (see
+"Phase status").
 
 ## Where the product stands (rc4.18-dev.4)
 
@@ -190,6 +191,21 @@ Observed in the lab copies, loopback only, no EasyTier yet:
 - A second START click while the first Start is held failed the room: the
   start hold treated it as a foreign start. Both start holds (History, Gold)
   now drop a repeated Start; the held one stays the only start.
+
+## Phase status (2026-12-08)
+
+Owner decision (2026-12-07): the two-client crossplay test runs both games on
+this PC over loopback, because Windows Sandbox cannot run S7 (GPU-PV fails
+D3D9 hardware vertex processing; persists after a reboot). The real lobby
+protocol, gateways, broker and games run, but on one network stack.
+
+| Phase | State | Evidence |
+| --- | --- | --- |
+| P0 | Done on loopback | Room fixes (closed-seat roster, NEO staged on the map screen, repeated START dropped); History and Gold hosts with NEO and reload |
+| P1 | Done | Seat protocol and waiting room unit tests; History host + Gold guest through `LobbyService`: 318 turns, reload 331 turns, NEO restored |
+| P2 | Done | Live directory with rc4.18-dev.5 packages: row published, Gold listed it as crossplay and compatible, join grant carried the `weplayx2.` invitation, list empty after close |
+| P3 | Done | Launcher self-test; waiting room driven through the backend service with two game clients |
+| P4 | Development done, Stable open | rc4.18-dev.5 published with T5 (three editions, each host, reload: Steam 108, Gold 133, Ubisoft 76 matching turns). T9 over EasyTier between two machines waived by the owner for this build; needs the second PC. Stable needs the owner's approval |
 
 ## P2/P3 status (2026-12-08)
 
