@@ -385,3 +385,23 @@ unchanged. Points after 90 minutes differ between the two series (Kingfredo 9024
 points for one AI (Kingfredo 3,028 to 13,032 with the same code), so three or four
 matches cannot show an effect; compare only series of many matches. Two of six
 matches in each series did not start (turn 0) or stopped early.
+
+## Stone drought (December 2026)
+
+Outliers (3,000 against 9,000-13,000 points for the same AI) come from stone:
+housing needs stone, and when stone production stops the population limit freezes
+(66-88 against 170-215), so no further soldiers, clerics or workers are trained.
+Matches 500-528 (telemetry `huts` with stonecutter huts, `geology`):
+
+- Stone from stonecutters ends at 65-100 in total (nearby rocks gone, stonecutter
+  huts back to 0 by 30,000 turns). Further stone: geologists (miners switched
+  to geologist mode, blueprint from the street upgrade), conquest rewards, trade.
+- Geologist mode runs from 20,000-40,000 turns with 3-9 mines; in several matches
+  Highpriest Fab, Lord George II and Queen Marry X never get the blueprint.
+- Highpriest Fab (match 521): church and well took the starting stone (16 -> 3),
+  the three stonecutter huts were placed at turn 2,500-5,000 and never finished
+  (stone stuck at 3, zero produced).
+- Tried: goal name weight 3.0 on the stone goals ("stone first"): no effect (first
+  stonecutter at turn 4,365 against 3,922, stone to 30,000 turns 82 against 83); removed.
+- Lab: 3 of 9 matches per series stop at turn 0 (start hang), which costs
+  measuring time.

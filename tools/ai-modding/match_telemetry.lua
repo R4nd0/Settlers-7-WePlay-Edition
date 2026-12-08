@@ -25,7 +25,8 @@
 --                                                    clerics, merchants, generals, every profession, Carrier)
 --   vpstate,turn,vp_id,name,team,value               (GetPlayerStateForVP per player and victory point; lab probe)
 --   nloss,turn,owner_id,group,0,lost_total          (soldier losses of owners outside the match; owner 13 = neutrals)
---   huts,turn,team,woodcutters,foresters             (woodcutter and forester huts standing)
+--   huts,turn,team,woodcutters,foresters,stonecutters (woodcutter, forester and stonecutter huts standing)
+--   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -320,7 +321,34 @@ local function sampleHuts(lines, turn)
         local player = teams[team]
         if player then
             row(lines, {"huts", turn, team, count(G.village.getBuildings(groups.WoodcuttersHut, player)),
-                count(G.village.getBuildings(groups.ForestersHut, player))})
+                count(G.village.getBuildings(groups.ForestersHut, player)),
+                count(G.village.getBuildings(groups.StonecuttersHut, player))})
+        end
+    end
+end
+
+local function sampleGeology(lines, turn)
+    local groups, modes = G.Data.Groups, G.Data.BuildingProductionModes
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local total, staffed, geologist, allowed = 0, 0, 0, 0
+            for _, name in ipairs({"CoalMinersHut", "IronMinersHut", "GoldMinersHut"}) do
+                for _, mine in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    if mine.category == 13 then
+                        total = total + 1
+                        if next(G.Buildings.GetSettlers(mine.category, mine.id)) then staffed = staffed + 1 end
+                        if G.Data.GetProductionMode(mine.category, mine.id) == modes.Geologist then
+                            geologist = geologist + 1
+                        end
+                        if G.Data.GetProductionModeFeedback(mine.category, mine.id, modes.Geologist)
+                                ~= G.Feedback.ProductionMode.BlueprintRequired then
+                            allowed = 1
+                        end
+                    end
+                end
+            end
+            row(lines, {"geology", turn, team, total, staffed, geologist, allowed})
         end
     end
 end
@@ -522,6 +550,7 @@ return function()
     guarded(lines, turn, "victory-points", function() sampleVictoryPoints(lines, turn) end)
     if goods then guarded(lines, turn, "totals", function() sampleTotals(lines, turn) end) end
     guarded(lines, turn, "huts", function() sampleHuts(lines, turn) end)
+    guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
     guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
