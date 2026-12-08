@@ -1,12 +1,19 @@
     inline static constexpr unsigned char RoomSavedOffer[]={'S','7','R','S','A','V',0,1};
-    static constexpr unsigned RoomSavedFrameBudget=16;
+    static constexpr unsigned RoomSavedFrameBudget=64;
     CrossplayResumeSource::Selected room_saved_source;
     CrossplayResumeTransfer::Checkpoint room_saved_checkpoint;
     std::string room_saved_token;
     unsigned room_saved_requests=0;
     unsigned room_saved_ai_mask=0;
-    std::array<CrossplaySavedAI::Row,2> room_saved_ai{};
-    ULONGLONG room_saved_started=0,room_saved_selection_wait=0;
+    CrossplaySavedAI::Rows room_saved_ai{};
+    ULONGLONG room_saved_started=0,room_saved_selection_wait=0,room_saved_progress=0;
+    // The original sender prepares each guest's resident stream at the
+    // lobby's frame rate, so a large save can take minutes on a busy PC. A
+    // transfer fails only when it stops progressing. Waiting for Ready after
+    // the transfer has no deadline, like any lobby.
+    static constexpr ULONGLONG RoomSavedStallLimit=120000;
+    void RoomSavedProgress(){room_saved_progress=GetTickCount64();}
+    bool RoomSavedProgressCurrent() const {return GetTickCount64()-room_saved_progress<=RoomSavedStallLimit;}
     bool room_saved_requested=false;
 #include "crossplay_production_room_saved_file.inc"
 #include "crossplay_production_room_saved_ready.inc"
@@ -32,7 +39,7 @@
             || room_saved_source.archive.bytes!=resume_ui_archive.bytes
             || room_saved_source.archive.sha256!=resume_ui_archive.sha256
             || !room_saved_source.players_observed)return false;
-        if(!CrossplaySavedAI::FromArchive(room_saved_source.players,room_saved_ai_mask,room_saved_ai,RoomHumanSeats()))return false;
+        if(!CrossplaySavedAI::FromArchive(room_saved_source.players,room_saved_ai_mask,room_saved_ai,RoomHumanSeats(),RoomSeats()))return false;
         CrossplayGoldChoices::Cache after;
         if(gold && (CrossplayGoldChoices::Snapshot(after)!=CrossplayGoldChoices::Observation::Captured
             || !CrossplayGoldChoices::Same(cache,after)))return false;
@@ -72,7 +79,7 @@
                 || !channel.SendRoom(frame,slot))return false;
         }
         room_saved_requests=1u<<(room.local_slot-1);
-        room_saved_started=GetTickCount64();
+        room_saved_started=GetTickCount64();room_saved_progress=room_saved_started;
         return true;
     }
 
@@ -92,7 +99,7 @@
                 &CaptureRoomGoldSdkReady))return false;
             room_gold_sdk_ready_installed=true;
         }
-        room_saved_started=GetTickCount64();
+        room_saved_started=GetTickCount64();room_saved_progress=room_saved_started;
         event.bytes=std::move(bound);
         return CrossplayNativeCodec::SavedSessionConfigDetail::ReceiveRoom(room_admission,event,source,
             launch.channel.content,launch.room.capacity,launch.room.map,room_saved_checkpoint,room_saved_token,
@@ -112,9 +119,6 @@
             if(token!=resume_ui_token)return false;
             return SendRoomSavedConfiguration(room);
         }
-        // The original sender prepares each guest's resident stream in
-        // sequence. Every guest shares the budget for those transfers.
-        const ULONGLONG timeout=240000ull*(room.member_count-1);
         Crossplay::RoomEvent event;
         if(!launch.host){
             for(unsigned budget=0;budget<RoomSavedFrameBudget && channel.ReceiveRoom(event);++budget){
@@ -128,7 +132,8 @@
             }
             return ObserveRoomSavedResidentStream(room)
                 && PumpRoomSavedReadyGuest(room)
-                && (room_saved_ready_acked || GetTickCount64()-room_saved_started<=timeout);
+                // Before the first file frame the host's deadline applies.
+                && (room_saved_ready_acked || resume_stream_observed || !resume_info_enqueued || RoomSavedProgressCurrent());
         }
         for(unsigned budget=0;budget<RoomSavedFrameBudget && channel.ReceiveRoom(event);++budget){
             CrossplayNative::RoomRoute guest;
@@ -153,19 +158,19 @@
                     && room_saved_send->sent==room_saved_send->credited);
                 if(!credited || (room_saved_resident&bit)
                     || room_saved_neo_offsets[event.source_slot-1]!=room_saved_source.serialized.size())return false;
-                room_saved_resident|=bit;
+                room_saved_resident|=bit;RoomSavedProgress();
             }else{
                 if((room_saved_requests&bit) || !CrossplayResumeRequest::Decode(guest.peer,room_saved_checkpoint,
                     guest.source_cid,guest.receiver_cid,event.bytes,wire))return false;
                 room_saved_request_wires[event.source_slot-1]=std::move(wire);
-                room_saved_requests|=bit;
+                room_saved_requests|=bit;RoomSavedProgress();
             }
         }
         const unsigned all=(1u<<room.member_count)-1;
         if(room_saved_requests==all && (!SendRoomSavedNeo(room) || !SendRoomSavedFile(room)))return false;
         if(room_saved_resident==(all&~(1u<<(room.local_slot-1))) && !PumpRoomSavedReadyHost(room))return false;
         if(room_saved_ready_applied==all)return PumpRoomSavedStart(room);
-        return GetTickCount64()-room_saved_started<=timeout;
+        return room_saved_resident==(all&~(1u<<(room.local_slot-1))) || RoomSavedProgressCurrent();
     }
 
     void OutgoingRoomSaved(void* manager,const void* event,uint32_t mode,uint32_t target){

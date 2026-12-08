@@ -10,20 +10,27 @@ struct Row {uint32_t slot=0,profile=0,difficulty=0,peaceful=0;};
 inline bool Same(const Row& a,const Row& b){
     return a.slot==b.slot && a.profile==b.profile && a.difficulty==b.difficulty && a.peaceful==b.peaceful;
 }
-inline bool Valid(const Row& row){return row.slot>=3 && row.slot<=4 && row.profile>=1 && row.profile<=255 && row.difficulty<=2 && row.peaceful<=1;}
+using Rows=std::array<Row,CrossplaySessionConfig::Slots>;  // indexed by seat-1
+inline bool Valid(const Row& row){return row.slot>=1 && row.slot<=CrossplaySessionConfig::Slots && row.profile>=1 && row.profile<=255 && row.difficulty<=2 && row.peaceful<=1;}
 // AI authority comes from the retained file's actual saved players. A newly
 // created lobby has closed slots and unrelated default preparation profiles.
-inline bool FromArchive(const CrossplaySavedPlayers::Snapshot& source,unsigned& mask,std::array<Row,2>& rows,
-                        unsigned human_mask=6){
-    mask=0;rows={};if(!source.bytes)return false;unsigned observed=0;std::array<Row,2> result{};
-    if(!human_mask || (human_mask&~0x1feu))return false;
+// seats: the room's seat bits (bit n = seat n). A CPU may sit in any seat that
+// is not human; a seat closed in the lobby or by the original Start keeps its
+// own index with the neutral kind; all other rows stay unassigned neutrals.
+inline bool FromArchive(const CrossplaySavedPlayers::Snapshot& source,unsigned& mask,Rows& rows,
+                        unsigned human_mask=6,unsigned seats=0x1e){
+    mask=0;rows={};if(!source.bytes)return false;unsigned observed=0;Rows result{};
+    if(!human_mask || (human_mask&~0x1feu) || (human_mask&~seats) || (seats&~0x1feu))return false;
     for(unsigned slot=0;slot<25;++slot){
         const auto& value=source.rows[slot];
+        const bool seat=slot<32 && (seats&(1u<<slot));
         if(human_mask&(1u<<slot)){if(value.kind!=1 || value.controller!=3 || value.index!=slot)return false;continue;}
         if(value.kind==2){
             Row row{slot,value.profile,value.difficulty,value.peaceful};
-            if(!Valid(row) || value.controller!=1 || value.index!=slot)return false;
-            result[slot-3]=row;observed|=1u<<slot;
+            if(!seat || !Valid(row) || value.controller!=1 || value.index!=slot)return false;
+            result[slot-1]=row;observed|=1u<<slot;
+        }else if(seat && value.kind==4 && value.controller==1 && value.index==slot){
+            continue;
         }else if((value.kind!=4 && !(slot>=21 && value.kind==8)) || value.controller || value.index!=UINT32_MAX)return false;
     }
     mask=observed;rows=result;return true;
@@ -31,7 +38,7 @@ inline bool FromArchive(const CrossplaySavedPlayers::Snapshot& source,unsigned& 
 // Preparation-only diagnostic view; never used as saved-file AI authority.
 inline bool Describe(const std::vector<unsigned char>& wire,CrossplaySessionConfig::Connections ids,
                      const std::string& map,const std::string& token,
-                     const CrossplayAIPreparationSource::Snapshot& source,unsigned& mask,std::array<Row,2>& rows){
+                     const CrossplayAIPreparationSource::Snapshot& source,unsigned& mask,Rows& rows){
     mask=0;rows={};CrossplaySessionConfig::Layout layout;
     if(!source.same || !CrossplaySavedSessionConfig::Inspect(wire,ids,map,token,layout))return false;
     for(unsigned slot=3;slot<=4;++slot){
@@ -42,7 +49,7 @@ inline bool Describe(const std::vector<unsigned char>& wire,CrossplaySessionConf
         if(!Valid(row) || row.slot!=slot || getter.controller!=1 || getter.kind!=2
             || writer.slot!=getter.slot || writer.profile!=getter.profile || writer.difficulty!=getter.difficulty
             || writer.peaceful!=getter.peaceful || writer.controller!=1 || writer.kind!=2)return false;
-        rows[slot-3]=row;mask|=1u<<slot;
+        rows[slot-1]=row;mask|=1u<<slot;
     }
     return true;
 }

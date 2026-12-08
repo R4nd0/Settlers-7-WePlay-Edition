@@ -123,6 +123,33 @@ gather first:
 | P3 | Launcher UI: card, map choice, waiting room, Start, reload flow. | Self-test; manual run through the UI. |
 | P4 | T9 as defined, release as a Development build, then Stable after the usual gates. | T9 passes with NEO-Logistics on. |
 
+## P0 findings (loopback room, History and Gold, 2026-12-07/08)
+
+Observed in the lab copies, loopback only, no EasyTier yet:
+
+- Room logic stays generic: any host edition, any mix of humans, CPUs,
+  open and closed seats. The room mirrors the order a LAN host uses and
+  reuses the guarded helpers of the two-human closed-slot bridge.
+- The original Start closes every open seat (open to closed, Ready, own
+  slot). The host now commits that closed roster again (offer, receipts,
+  commit), synchronizes the teams again and recaptures the root. Guests get
+  the neutral preparation identity for each closed seat. A History guest
+  receives the original slot-closed event (subtype 55), because its
+  configuration handler does not take over seats.
+- Live play passed four layouts: History or Gold as host, seats 3/4 both
+  closed or CPU plus closed. 227 to 370 matching turns, no mismatch.
+- A saved game stores a closed seat as kind 4, controller 1, index = seat.
+  The saved-AI reader accepts that row, and a CPU in any seat of the room.
+- Save transfer: the original sender produces resident-stream packets at the
+  lobby's frame rate (256 packets/s focused, a 4.4 MB save is ~23,800
+  packets). Under CPU load, capture alone took 263 s. A fixed 240 s budget
+  per guest therefore failed. Now the first guest gets each packet as soon
+  as it is captured. A transfer fails only after 120 s without progress.
+  Waiting for Ready after the transfer has no deadline.
+- A guest may withdraw Ready after the teams were committed, until the host's
+  Start is held. The host reopens the teams for the new roster, as before
+  the commit.
+
 ## Testing
 
 - Unit tests per component: multi-peer gateway, seat protocol, directory

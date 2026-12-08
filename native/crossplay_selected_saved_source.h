@@ -18,7 +18,7 @@ struct Value {
     CrossplayResumeSource::Selected selected;
     std::vector<unsigned char> configuration;
     unsigned ai_mask=0;
-    std::array<CrossplaySavedAI::Row,2> ai{};
+    CrossplaySavedAI::Rows ai{};
 };
 inline bool Path(const std::wstring& profile,const std::string& token,std::wstring& output){
     output.clear();

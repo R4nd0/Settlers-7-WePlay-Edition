@@ -442,9 +442,20 @@
         return CrossplayNativeCodec::ReadyDetail::EnqueueState(Crossplay::Edition::Gold,state,source,slot);
     }
 
+    // As in a LAN lobby, a guest may change Ready until an original Start is
+    // held, also after the teams were committed. The host then reopens the
+    // pre-commit path for the new roster.
+    inline static constexpr unsigned char RoomReadyMagic[]={'S','7','R','E','A','D','Y',1};
+    bool RoomReadyChangeOpen() const {
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        if(room_team_phase==TeamPhase::Confirmed)return room_root_phase==RoomRootPhase::Idle && room_held_start.empty();
+#endif
+        return room_team_phase==TeamPhase::Idle;
+    }
+
     bool HoldRoomGoldSdkReady(void* manager,const void* event){
         if(!Owned() || launch.host || phase!=Phase::RosterBound || !room_gold_sdk_ready_installed
-            || room_team_phase!=TeamPhase::Idle || launch.channel.edition!=Crossplay::Edition::Gold)return false;
+            || !RoomReadyChangeOpen() || launch.channel.edition!=Crossplay::Edition::Gold)return false;
         const auto* room=channel.GetRoom();
         if(!room)return false;
         CrossplayNative::RoomRoute own,host;
@@ -463,7 +474,7 @@
 
     void RoomOutgoing(void* manager,const void* event,uint32_t mode,uint32_t target) {
         using namespace CrossplayNativeCodec;
-        if(!Owned() || launch.host || !room_primed || phase!=Phase::RosterBound || room_team_phase!=TeamPhase::Idle)return;
+        if(!Owned() || launch.host || !room_primed || phase!=Phase::RosterBound || !RoomReadyChangeOpen())return;
         const auto* room=channel.GetRoom();
         if(!room || !ReadyRoomSupported(*room))return;
         const auto edition=launch.channel.edition;
@@ -621,6 +632,18 @@
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(room_team_phase==TeamPhase::Confirmed && room_root_phase==RoomRootPhase::Idle){
             if(launch.host){
+                // Only Ready changes reach the host before its own Start is
+                // held: reopen the teams and apply the change like before.
+                if(room_held_start.empty()){
+                    Crossplay::RoomEvent event;
+                    bool changed=false;
+                    while(channel.ReceiveRoom(event)){
+                        if(!Magic(event.bytes,RoomReadyMagic) || !room_primed || !ReadyRoomSupported(room))return false;
+                        if(!changed){ResetRoomTeams();room_teams_reopened=true;changed=true;}
+                        if(!QueueRoomReady(event))return false;
+                    }
+                    if(changed)return true;
+                }
                 bool pending=false;
                 if(!PumpRoomStartClosure(room,pending))return false;
                 if(pending)return true;

@@ -7,6 +7,7 @@
     bool room_saved_guest_ready_sent=false,room_saved_ready_observed=false,room_saved_ready_acked=false;
     bool room_saved_guest_prepared=false;
 
+    unsigned RoomSeats()const{return ((1u<<room_local_routes.capacity)-1u)<<1;}
     unsigned RoomHumanSeats()const{
         unsigned seats=0;
         for(unsigned i=0;i<room_local_routes.capacity;++i)

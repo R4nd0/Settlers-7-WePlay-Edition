@@ -953,7 +953,7 @@ unsigned GoldWorldHumanSeats(uintptr_t session){
 #endif
 bool GoldWorldAIPlayer(uintptr_t session,uintptr_t rows,unsigned row){
     ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
-    if(!GoldWorldOwnsStartedSession(session) || row<3 || row>4 || !(GoldWorldExpectedAIPlayers(session)&(1u<<row))
+    if(!GoldWorldOwnsStartedSession(session) || row<1 || row>CrossplaySessionConfig::Slots || !(GoldWorldExpectedAIPlayers(session)&(1u<<row))
         || !CrossplayNativeCodec::Detail::Readable(reinterpret_cast<const void*>(rows),25*0x5c4))return false;
     using CrossplayNativeCodec::Detail::Readable;
     if(!Readable(reinterpret_cast<const void*>(0x10f834c),4))return false;
@@ -965,13 +965,17 @@ bool GoldWorldAIPlayer(uintptr_t session,uintptr_t rows,unsigned row){
     bool expected=false;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     if(current->launch.IsRoom())expected=current->room_saved_started
-        ?CrossplaySavedAI::Playing(player,0x5c4,current->room_saved_ai[row-3])
+        ?CrossplaySavedAI::Playing(player,0x5c4,current->room_saved_ai[row-1])
         :CrossplayAIPreparation::GoldPlayingRow(player,0x5c4,current->room_ai);
     else
 #endif
-    expected=current->bootstrap.saved
-        ?CrossplaySavedAI::Playing(player,0x5c4,current->resume_source.ai[row-3])
-        :(current->ai_values[row-3].slot==row && CrossplayAIPreparation::GoldPlayingRow(player,0x5c4,current->ai_values[row-3]));
+    {
+        // The two-human bridge only has CPU rows 3 and 4.
+        if(row<3 || row>4)return false;
+        expected=current->bootstrap.saved
+            ?CrossplaySavedAI::Playing(player,0x5c4,current->resume_source.ai[row-1])
+            :(current->ai_values[row-3].slot==row && CrossplayAIPreparation::GoldPlayingRow(player,0x5c4,current->ai_values[row-3]));
+    }
     return expected
         && *reinterpret_cast<const unsigned char* const*>(0x10f834c)==manager && manager[4]==mode
         && CrossplayChat::Word(manager+mode*0xd4+0xa4)==reinterpret_cast<uintptr_t>(reference)

@@ -51,16 +51,16 @@ int main(){
     }
     CrossplayAIPreparationSource::Snapshot preparation{};preparation.same=true;
     preparation.getter[3]={29,3,1,2,0,0};preparation.getter[4]={24,4,1,2,1,0};preparation.writer=preparation.getter;
-    unsigned mask=0;std::array<CrossplaySavedAI::Row,2> ai{};
-    REQUIRE(CrossplaySavedAI::Describe(wire,ids,map,token,preparation,mask,ai));REQUIRE(mask==24 && ai[0].profile==29 && ai[1].profile==24);
+    unsigned mask=0;CrossplaySavedAI::Rows ai{};
+    REQUIRE(CrossplaySavedAI::Describe(wire,ids,map,token,preparation,mask,ai));REQUIRE(mask==24 && ai[2].profile==29 && ai[3].profile==24);
     unsigned char player[0x5c4]{};CrossplayChat::Put(player+0x18,29);CrossplayChat::Put(player+0x5c,3);
     CrossplayChat::Put(player+0x60,1);CrossplayChat::Put(player+0x64,2);
-    REQUIRE(CrossplaySavedAI::Playing(player,sizeof(player),ai[0]));
+    REQUIRE(CrossplaySavedAI::Playing(player,sizeof(player),ai[2]));
     for(const auto offset:{0x18,0x5c,0x60,0x64,0x6c,0x70}){
-        player[offset]^=1;REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player),ai[0]));player[offset]^=1;
+        player[offset]^=1;REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player),ai[2]));player[offset]^=1;
     }
-    REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player)-1,ai[0]));
-    REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player),ai[1]));
+    REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player)-1,ai[2]));
+    REQUIRE(!CrossplaySavedAI::Playing(player,sizeof(player),ai[3]));
     for(unsigned field=0;field<6;++field){
         auto bad=preparation;
         switch(field){
@@ -77,17 +77,29 @@ int main(){
     for(unsigned slot=0;slot<25;++slot){auto& row=archived.rows[slot];row.index=UINT32_MAX;row.kind=slot>=21?8:4;row.difficulty=1;}
     archived.rows[1]={11,1,3,1,1,0};archived.rows[2]={12,2,3,1,1,0};
     archived.rows[3]={29,3,1,2,0,0};archived.rows[4]={24,4,1,2,0,0};
-    REQUIRE(CrossplaySavedAI::FromArchive(archived,mask,ai) && mask==24 && ai[0].profile==29 && ai[1].profile==24);
+    REQUIRE(CrossplaySavedAI::FromArchive(archived,mask,ai) && mask==24 && ai[2].profile==29 && ai[3].profile==24);
     auto invalid_archive=archived;invalid_archive.rows[3].controller=3;
-    REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai) && !mask && !ai[0].slot);
+    REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai) && !mask && !ai[2].slot);
     invalid_archive=archived;invalid_archive.rows[2].index=1;REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai));
     invalid_archive=archived;invalid_archive.rows[5]={29,5,1,2,0,0};REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai));
     invalid_archive=archived;invalid_archive.bytes=0;REQUIRE(!CrossplaySavedAI::FromArchive(invalid_archive,mask,ai));
+    // Rooms: a seat closed by the original Start keeps its index (neutral kind);
+    // a CPU may sit in any non-human seat of the room, never outside it.
+    auto room=archived;room.rows[4]={24,4,1,4,0,0};
+    REQUIRE(CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1e) && mask==8 && ai[2].profile==29 && !ai[3].slot);
+    room=archived;room.rows[2]={29,2,1,2,0,0};room.rows[3]={12,3,3,1,1,0};room.rows[4]={24,4,1,4,0,0};
+    REQUIRE(CrossplaySavedAI::FromArchive(room,mask,ai,0xa,0x1e) && mask==4 && ai[1].slot==2 && ai[1].profile==29);
+    room=archived;room.rows[5]={29,5,1,2,0,0};
+    REQUIRE(CrossplaySavedAI::FromArchive(room,mask,ai,6,0x3e) && mask==56 && ai[4].slot==5);
+    REQUIRE(!CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1e));
+    room=archived;room.rows[5]={24,5,1,4,0,0};REQUIRE(!CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1e));
+    room=archived;room.rows[4]={24,3,1,4,0,0};REQUIRE(!CrossplaySavedAI::FromArchive(room,mask,ai,6,0x1e));
+    REQUIRE(!CrossplaySavedAI::FromArchive(archived,mask,ai,6,0x0e));
     // Preparation diagnostics retain their narrow cache semantics, independently
     // of the file-derived authority used by the actual saved source above.
     // A source with one closed position derives its mask from that real saved
     // configuration; it never substitutes the fresh test's constant24 mask.
     auto one=wire;auto* closed=one.data()+start+4+3*11;closed[0]=0;closed[10]=0;CrossplayChat::Put(closed+1,UINT32_MAX);
-    REQUIRE(CrossplaySavedAI::Describe(one,ids,map,token,preparation,mask,ai));REQUIRE(mask==8 && ai[1].slot==0);
+    REQUIRE(CrossplaySavedAI::Describe(one,ids,map,token,preparation,mask,ai));REQUIRE(mask==8 && ai[3].slot==0);
     printf("PASS %u selected native source boundary checks: original cache/profile binding required, no source/file/Ready manufactured. No game/native source captured.\n",checks);
 }

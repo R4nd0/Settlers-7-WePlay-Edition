@@ -100,6 +100,7 @@
             room_saved_file_ends.push_back(offset+amount);
             room_saved_file_packets.push_back(std::move(wire));
         }
+        RoomSavedProgress();
         return true;
     }
 
@@ -113,7 +114,9 @@
             return true;
         }
         auto& sender=*room_saved_send;
-        if(!room_saved_file_digest.Verified() || channel.HasPendingWrites())return true;
+        // The first guest receives each packet as soon as it was captured;
+        // later guests get the verified capture.
+        if(room_saved_file_info.empty() || channel.HasPendingWrites())return true;
         CrossplayNative::RoomRoute guest;
         if(!RoomSavedHostCurrent() || !RoomSavedRoute(room,room_saved_sending,guest))return false;
         const auto host=room_local_routes.host;
@@ -124,13 +127,13 @@
             sender.info_sent=true;
         }
         for(unsigned budget=0;budget<RoomSavedFrameBudget && sender.sent<room_saved_file_packets.size()
-            && sender.sent-sender.credited<32;++budget){
+            && sender.sent-sender.credited<256;++budget){
             if(!CrossplayResumeTransfer::Encode(guest.peer,room_saved_checkpoint,sender.sent+1,host,
                 room_saved_file_packets[sender.sent],frame,room_saved_file_ends[sender.sent])
                 || !channel.SendRoom(frame,room_saved_sending))return false;
             ++sender.sent;
         }
-        if(sender.sent==room_saved_file_packets.size() && sender.sent==sender.credited){
+        if(room_saved_file_digest.Verified() && sender.sent==room_saved_file_packets.size() && sender.sent==sender.credited){
             room_saved_sent|=1u<<(room_saved_sending-1);
             room_saved_send.reset();room_saved_sending=0;
         }
@@ -144,7 +147,7 @@
         if(!CrossplayResumeCredit::Decode(guest.peer,room_saved_checkpoint,event.bytes,sequence,bytes)
             || sequence<=sender.credited || sequence>sender.sent || sequence>=room_saved_file_ends.size()
             || room_saved_file_ends[sequence]!=bytes)return false;
-        sender.credited=sequence;return true;
+        sender.credited=sequence;RoomSavedProgress();return true;
     }
 
     bool SendRoomSavedNeo(const Crossplay::RoomSnapshot& room){
@@ -182,12 +185,12 @@
                 resume_neo_bound=true;
             }
             if(!resume_neo_receiver.Accept(host.peer,event.bytes,resume_payload))return false;
-            resume_neo_admitted=resume_neo_receiver.Complete();return true;
+            resume_neo_admitted=resume_neo_receiver.Complete();RoomSavedProgress();return true;
         }
         if(Magic(event.bytes,CrossplayResumeInfo::Magic)){
             if(resume_info_enqueued || !CrossplayResumeInfo::Decode(host.peer,checkpoint,host.source_cid,host.receiver_cid,event.bytes,wire)
                 || !ResumeInfoDetail::EnqueueBound(edition,host.receiver_cid,wire,owned))return false;
-            resume_info_enqueued=true;return true;
+            resume_info_enqueued=true;RoomSavedProgress();return true;
         }
         if(!resume_info_enqueued || !Magic(event.bytes,CrossplayResumeTransfer::Magic))return false;
         if(!resume_receiver_bound){
@@ -197,7 +200,7 @@
         if(!resume_receiver.Accept(host.peer,host.source_cid,host.receiver_cid,event.bytes,wire)
             || !resume_digest.Add(wire,host.receiver_cid)
             || !ResumeFileDetail::EnqueueBound(edition,host.receiver_cid,checkpoint.bytes,wire,owned))return false;
-        ++resume_received_blocks;
+        ++resume_received_blocks;RoomSavedProgress();
         if(resume_received_blocks%8==0 || resume_digest.Verified())
             return CrossplayResumeCredit::Encode(host.peer,checkpoint,resume_received_blocks,resume_receiver.ReceivedBytes(),response)
                 && channel.SendRoom(response,room.host_slot);
@@ -238,7 +241,7 @@
             const std::vector<unsigned char> prefix(bytes,bytes+length);
             CrossplaySavedPlayers::Snapshot players;
             if(!CrossplaySavedPlayers::Read(prefix,players)
-                || !CrossplaySavedAI::FromArchive(players,room_saved_ai_mask,room_saved_ai,RoomHumanSeats())
+                || !CrossplaySavedAI::FromArchive(players,room_saved_ai_mask,room_saved_ai,RoomHumanSeats(),RoomSeats())
                 || *reinterpret_cast<const unsigned char* const*>(cache+0x1c)!=stream
                 || *reinterpret_cast<const unsigned char* const*>(stream+4)!=bytes)return false;
         }
