@@ -54,8 +54,13 @@
     }
 
     bool RoomNeoSelectable(){
-        if(!launch.host || !room_configuration_complete || !room_held_start.empty() || !NeoModules()
+        if(!launch.host || !room_held_start.empty() || !NeoModules()
             || !room_ready_requests.empty() || !room_ready_after.empty())return false;
+        // Map selection comes before the first room offer, as in a LAN session:
+        // no guest holds a configuration it could be Ready for yet. The lobby
+        // sends the staged choice with its first offer.
+        if(room_offer.empty() && !room_configuration_complete && !room_world_queued)return true;
+        if(!room_configuration_complete)return false;
         std::vector<unsigned char> configuration;
         CrossplaySessionConfig::Layout layout;
         if(!ReadRoomSnapshot(configuration) || !CrossplaySessionConfig::InspectRoom(configuration,room_local_routes,layout))return false;
@@ -68,6 +73,10 @@
     }
 
     bool RoomNeoCommand(const std::string& command,std::string& output) {
+        // The map screen asks before the roster binds. Install the same hooks
+        // the roster step installs; InstallNeo is idempotent.
+        if((command=="capabilities" || command=="selectable" || command=="stage:0" || command=="stage:1")
+            && !neo_installed && !InstallNeo())return false;
         if(command=="capabilities"){
             if(!NeoModules())return false;
             output="NEO-FIFO-INTENT-1";return true;

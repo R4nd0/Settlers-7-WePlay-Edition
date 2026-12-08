@@ -129,7 +129,7 @@ extern "C" __declspec(dllexport) uint32_t __cdecl WePlayGoldStartHoldMethodsOrac
     return edition==1 && GoldStartHold::Methods()?1u:0u;
 }
 extern "C" __declspec(dllexport) uint32_t __cdecl WePlayGoldStartHoldABICase(uint32_t variant) {
-    if(variant>17)return 0;
+    if(variant>18)return 0;
     unsigned char jump[5]={0xe9};const int32_t relative=static_cast<int32_t>(reinterpret_cast<uintptr_t>(&Continuation)-(0xa35f6a+5));
     memcpy(jump+1,&relative,4);memcpy(reinterpret_cast<void*>(0xa35f6a),jump,5);
     Reset();unsigned count=1;bool captured=true,failed=false;
@@ -150,6 +150,8 @@ extern "C" __declspec(dllexport) uint32_t __cdecl WePlayGoldStartHoldABICase(uin
     if(variant==15){original_argument++;count=0;captured=false;failed=true;}
     if(variant==16)release_inside=true;
     if(variant==17){throws=true;captured=false;failed=true;}
+    // A repeated START while the first Start is held is dropped: no callback, still captured.
+    if(variant==18){GoldStartHold::Current().attempted=true;GoldStartHold::Current().captured=true;count=0;}
     return Run(count,captured,failed)?1u:0u;
 }
 extern "C" __declspec(dllexport) uint32_t __cdecl WePlayGoldStartHoldReleaseCase(uint32_t variant){
@@ -174,9 +176,9 @@ int main(){
         if(!VirtualAlloc(reinterpret_cast<void*>(at),0x10000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE)){
             std::puts("SKIP Windows fixture: modeled address occupied; use offline fixture.");return 77;
         }
-    for(uint32_t variant=0;variant<=17;++variant)if(!WePlayGoldStartHoldABICase(variant)){
+    for(uint32_t variant=0;variant<=18;++variant)if(!WePlayGoldStartHoldABICase(variant)){
         std::printf("FAIL start hold ABI %u\n",variant);return 3;
     }
     for(uint32_t variant=0;variant<=5;++variant)if(!WePlayGoldStartHoldReleaseCase(variant))return 4;
-    std::puts("PASS 18 start-hold ABI/FP/DF/ownership/exception cases and 6 owned-release checks; synthetic native roots only.");return 0;
+    std::puts("PASS 19 start-hold ABI/FP/DF/ownership/exception cases and 6 owned-release checks; synthetic native roots only.");return 0;
 }

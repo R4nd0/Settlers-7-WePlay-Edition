@@ -30,6 +30,8 @@ struct GoldStartHold {
         const DWORD error=GetLastError();auto& s=Current();
         // A partially installed hook is never allowed to start an unbridged
         // world. No fabricated native result or readiness flag is returned.
+        // A repeated START while the first Start is held is dropped (see HistoryStartHold).
+        if(s.roots.installed && s.attempted && s.captured && !s.failed && !s.roots.inside){SetLastError(error);return;}
         if(!s.roots.installed || s.attempted || s.failed || !s.callback
             || s.roots.owner!=GetCurrentThreadId() || reinterpret_cast<uintptr_t>(manager)!=s.roots.manager
             || reinterpret_cast<uintptr_t>(original)!=0xa4e430 || mode || a || b || c

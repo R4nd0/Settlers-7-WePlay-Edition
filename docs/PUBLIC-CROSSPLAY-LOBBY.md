@@ -165,6 +165,20 @@ Observed in the lab copies, loopback only, no EasyTier yet:
     the save loaded again: 402 matching turns.
   - History host, Gold guest, CPU in seat 3: 405 matching turns.
   - No mismatch, no diagnostic error, every game exited with code 0.
+- NEO-Logistics in rooms. A History host chooses NEO on the map screen,
+  before the first room offer, as in a LAN session. The room refused that
+  choice: NEO's hooks were installed only when the roster bound, and staging
+  needed a complete room configuration. The checkbox showed ticked and the
+  lobby said "AUS". The map screen now installs the hooks (same idempotent
+  install) and stages the choice while no room offer exists. Observed:
+  - History host, NEO on the map screen, CPU in seat 3: lobby "AN", NEO
+    active in the world, 415 matching turns.
+  - Gold host, NEO in the Gold lobby, CPU in seat 3: History guest "AN",
+    821 matching turns, save; reload through a new lobby restored NEO on the
+    guest, 418 matching turns.
+- A second START click while the first Start is held failed the room: the
+  start hold treated it as a foreign start. Both start holds (History, Gold)
+  now drop a repeated Start; the held one stays the only start.
 
 ## Testing
 

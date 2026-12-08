@@ -113,6 +113,9 @@ struct HistoryStartHold {
 #ifdef S7_HISTORY_START_HOLD_TESTING
         if(probe)probe(manager,original,event,mode,a,b,c);
 #endif
+        // A second START click while the first Start is held is dropped: the
+        // held start stays the only one, nothing reaches the original sender.
+        if(state.installed && state.attempted && state.captured && !state.failed && !state.inside)return;
         if(!state.installed || state.failed || state.attempted || state.inside || !state.callback){Reject(1);return;}
         if(reinterpret_cast<uintptr_t>(manager)!=state.manager){Reject(2);return;}
         if(reinterpret_cast<uintptr_t>(original)!=Pin(state.edition).send){Reject(3);return;}
