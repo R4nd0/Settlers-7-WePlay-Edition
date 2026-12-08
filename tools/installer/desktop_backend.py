@@ -729,8 +729,12 @@ class Desktop:
             backup=desktop_settings.graphics_backup(self,root)
             if backup is not None:result['graphics_backup']='confirmed' if backup[0] else 'previous'
             if self.is_gold(root):
+                # Gold joins and hosts only crossplay lobbies, which use the directory too.
+                crossplay=result['crossplay_available']
                 result.update(edition='gold',single_player_only=True,
-                    internet_available=False,discord_available=False,directory_available=False,public_directory_available=False,
+                    internet_available=False,discord_available=False,
+                    directory_available=result['directory_available'] and crossplay,
+                    public_directory_available=result['public_directory_available'] and crossplay,
                     visual_detail_supported=False,midsummer_tone_supported=False,
                     maximum_fx_supported=False)
                 try:
@@ -1427,18 +1431,32 @@ class Desktop:
         self.write(self.state/'game-directory.json',{'format':FORMAT,'origin':url,'explicit_override':True})
         return {'connected':True,'game_id':game}
 
+    def lobby_catalog(self):
+        """Catalog digest of crossplay lobbies, or None without crossplay in this package."""
+        metadata=install.package_metadata(self.package)
+        if metadata.get('crossplay_mixed',False) is not True:return None
+        try:
+            import crossplay_content
+            return crossplay_content.package_catalog(self.package,self.package_manifest()).digest.hex()
+        except (OSError,ValueError):return None
+
     def directory_list(self):
-        if self.installed() and self.is_gold():raise ValueError('gold_single_player_only')
+        crossplay=self.lobby_catalog()
+        gold=bool(self.installed()) and self.is_gold()
+        # Gold joins only crossplay lobbies; its own LAN games are not public.
+        if gold and crossplay is None:raise ValueError('gold_single_player_only')
         if not install.package_metadata(self.package).get('game_directory',False):raise ValueError('directory_unavailable')
         from game_directory import configured,listing
         url=configured(self.state)
         if url is None:return {'connected':False,'games':[]}
-        root=self.game();current=self.network_id(root)
+        root=self.game();current=None if gold else self.network_id(root)
         # In v3, the complete pinned DXVK profile already shares the native
         # gameplay ID. Browsing needs only this metadata hint, never renderer
         # payload/journal scans or admission of a legacy/changed alternative.
         rows=listing(url)
-        for row in rows:row['compatible']=row['content_id']==current
+        for row in rows:
+            row['crossplay']=crossplay is not None and row['content_id']==crossplay
+            row['compatible']=row['crossplay'] or (current is not None and row['content_id']==current)
         return {'connected':True,'games':rows}
 
     @verified_operation
@@ -1514,6 +1532,139 @@ class Desktop:
                 with owner:
                     return self.crossplay_game(root,catalog,owner,startup=startup,
                                                invitation_ready=channel.invitation_ready if host else None)
+
+    def check_cancel(self):
+        if self.cancel.exists():raise Cancelled('cancelled')
+
+    def lobby_command(self):
+        """Host waiting-room command from the launcher: start, or kick:<slot>."""
+        path=graphics._plain(self.state/('lobby-'+self.operation))
+        if not path.is_file() or path.is_symlink():return None
+        try:raw=path.read_bytes()[:16]
+        finally:path.unlink(missing_ok=True)
+        text=raw.decode('ascii','replace').strip()
+        return text if re.fullmatch('start|kick:[2-8]',text) else None
+
+    @verified_operation
+    def lobby_play(self,request,*,host):
+        """Crossplay lobby for every edition, any host (docs/PUBLIC-CROSSPLAY-LOBBY.md).
+
+        The host opens the waiting room and may publish it in the public
+        directory; guests join through a private invitation or a directory row.
+        Each Start launches one room; after the match the waiting room stays
+        open for the next Start (reload of a save). Leave is the cancel request.
+        """
+        manifest=self.package_manifest()
+        if manifest.get('crossplay_mixed',False) is not True:raise ValueError('crossplay_unavailable')
+        import crossplay_lobby
+        required=({'player_name','channel','map','mode','direct_endpoint','public_lobby','internet_consent'} if host
+                  else {'player_name','channel','game_id','internet_consent'})
+        if type(host) is not bool or not isinstance(request,dict) or set(request)!=required:raise ValueError('request_invalid')
+        if type(request['internet_consent']) is not int or request['internet_consent']!=1:
+            raise ValueError('internet_consent_required')
+        name=request['player_name']
+        if not crossplay_lobby.valid_name(name):raise ValueError('crossplay_configuration_invalid')
+        if host and (request['map'] not in crossplay_lobby.ROOM_MAPS or type(request['public_lobby']) is not bool
+                or request['mode'] not in ('assisted','direct')
+                or (request['mode']=='direct')!=(request['direct_endpoint'] is not None)):
+            raise ValueError('request_invalid')
+        if host and request['public_lobby'] and not manifest.get('game_directory',False):raise ValueError('directory_unavailable')
+        if not host and request['game_id'] is not None and not isinstance(request['game_id'],str):raise ValueError('request_invalid')
+        if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
+        root=self.game();self.progress('verify');self.verify_instance(root)
+        import platform_standalone,crossplay_content,crossplay_session
+        _,executable,_=platform_standalone.load(root)
+        edition=crossplay_session.EXECUTABLE_EDITIONS.get(content.digest(executable))
+        if edition not in crossplay_lobby.EDITIONS:raise ValueError('crossplay_edition_mismatch')
+        catalog=crossplay_content.package_catalog(self.package,manifest)
+        digest=catalog.verify(root,edition)
+        graphics.ensure_closed();self.check_start_memory()
+        from internet_private_channel import PrivateChannel
+        from internet_room import create,check_overlap,endpoint
+        from easytier_elevation import open_overlay
+        from crossplay_lobby_service import LobbyService
+        cancel=lambda:self.progress('internet_connect')
+        with PrivateChannel(request['channel'],cancel_check=cancel) as channel, ExitStack() as resources:
+            invitation=channel.read()
+            if host or request['game_id'] is not None:
+                if invitation is not None:raise ValueError('crossplay_invitation_invalid')
+            elif invitation is None:raise ValueError('crossplay_invitation_invalid')
+            if not host and request['game_id'] is not None:
+                from game_directory import configured
+                from crossplay_directory import join_lobby
+                url=configured(self.state)
+                if url is None:raise ValueError('directory_not_connected')
+                invitation=join_lobby(url,request['game_id'],digest.hex(),root=self.package,
+                    cancel=lambda:self.progress('directory_join'),progress=self.progress)
+            interfaces=enumerate_interfaces(allow_empty=True,include_all=True)
+            if host:
+                if request['mode']=='direct':endpoint(request['direct_endpoint'])
+                room=create(interfaces,mode=request['mode'],direct_endpoint=request['direct_endpoint'])
+            else:
+                room,control,lobby_content=crossplay_lobby.parse_invitation(invitation)
+                if lobby_content!=digest:raise ValueError('crossplay_content_changed')
+                check_overlap(room,interfaces)
+            overlay=open_overlay(root,room,host=host,crossplay=True,cancel_check=cancel,progress=self.progress)
+            resources.callback(overlay.close)
+            overlay.start()
+            emit=lambda event:self.emit('lobby',**event)
+            listing=None
+            if host:
+                owner=crossplay_lobby.LobbyHost(root,catalog,edition=edition,name=name,map_path=request['map'],overlay=overlay)
+                resources.callback(owner.close)
+                if request['public_lobby']:
+                    from crossplay_directory import LobbyListing,LobbyReporter
+                    listing=LobbyListing(name);listing.update(owner.roster.public())
+                    reporter=None
+                    try:
+                        reporter=LobbyReporter(self.state,listing,digest.hex(),owner.invitation(),
+                            self.read(self.app/'desktop-release.json',{}).get('version'),helper_root=self.package,
+                            warn=lambda code:self.emit('warning',code=code))
+                        # Confirm hosting access before the lobby is shown as public.
+                        reporter.poll()
+                    except (OSError,ValueError,http.client.HTTPException):
+                        if reporter:reporter.close()
+                        raise ValueError('directory_unavailable') from None
+                    resources.callback(reporter.close)
+                    reporter.start()
+                channel.invitation_ready(owner.invitation())
+                service=LobbyService(owner,host=True,emit=emit,commands=self.lobby_command,listing=listing)
+            else:
+                owner=crossplay_lobby.LobbyGuest(root,catalog,edition=edition,name=name,overlay=overlay,
+                    control_token=control,content=digest)
+                resources.callback(owner.close)
+                service=LobbyService(owner,host=False,emit=emit)
+            # Closed before the owner (LIFO): the service thread stops and joins first.
+            resources.callback(service.close)
+            service.start()
+            self.operation_state('cancellable')
+            rounds=0
+            while True:
+                binding,runtime=service.next_start(self.check_cancel)
+                rounds+=1
+                seat=SimpleNamespace(binding=binding,runtime=runtime,closed=False)
+                attached=[False]
+                def attach(game,seat=seat):
+                    runtime.attach(game)
+                    if not attached[0]:
+                        attached[0]=True;service.launched(True)
+                    return seat
+                def check(seat=seat):
+                    runtime.check()
+                    if runtime.closed:raise ValueError('crossplay_service_closed')
+                seat.attach,seat.check,seat.close=attach,check,lambda:None
+                try:
+                    with self.graphics_startup(root) as startup,graphics.session_lock(root):
+                        self.crossplay_game(root,catalog,seat,startup=startup)
+                except Cancelled:raise
+                except (OSError,ValueError,RuntimeError) as error:
+                    self.emit('warning',code=error_code(error))
+                    if not attached[0]:
+                        try:service.launched(False,'crossplay_launch_failed')
+                        except ValueError:pass
+                finally:
+                    service.finished()
+                self.operation_state('cancellable')
 
     def crossplay_game(self,root,catalog,owner,*,invitation_ready=None,startup=None):
         import platform_standalone,memory_guard
@@ -2101,6 +2252,7 @@ def _dispatch(desktop,request):
             return result
         if action in ('internet-create','internet-join'):return desktop.internet_play(data,host=action=='internet-create')
         if action in ('crossplay-create','crossplay-join'):return desktop.crossplay_play(data,host=action=='crossplay-create')
+        if action in ('lobby-create','lobby-join'):return desktop.lobby_play(data,host=action=='lobby-create')
         if action=='discord-connect':return desktop.connect_discord(data)
         if action=='discord-disconnect' and not data:return desktop.disconnect_discord()
         if action=='directory-connect':return desktop.directory_connect(data)
@@ -2221,7 +2373,7 @@ def main():
             result=dispatch(desktop,request)
         emit('result',data=result);return 0
     except Exception as error:
-        private=isinstance(request,dict) and request.get('action') in ('internet-create','internet-join','crossplay-create','crossplay-join','discord-connect')
+        private=isinstance(request,dict) and request.get('action') in ('internet-create','internet-join','crossplay-create','crossplay-join','lobby-create','lobby-join','discord-connect')
         emit('error',code=error_code(error),detail='' if private else str(error)[:512],
              diagnostic=diagnostic_failure(error));return 2
     finally:

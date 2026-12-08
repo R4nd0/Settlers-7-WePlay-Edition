@@ -516,6 +516,7 @@ internal sealed partial class MainForm : Form
         Add(net,internetConnection);Add(net,internetNext);
         void AddSetup(Control control){internetSetupControls.Add(control);Add(net,control);}
         BuildCrossplayControls(AddSetup);
+        BuildLobbyControls(control=>Add(net,control));
         AddSetup(Field("player",internetPlayer));
         Bind(internetHostChoice,"internetHostChoice");Bind(internetGuestChoice,"internetGuestChoice");internetHostChoice.Checked=true;
         AddSetup(Buttons(internetHostChoice,internetGuestChoice));
@@ -761,17 +762,22 @@ internal sealed partial class MainForm : Form
     {
         if(modeGrid==null)return;
         var pages=new[]{homePage,lanPage,internetPage,directoryPage,graphicsPage,helpPage,updatesPage};
+        // Gold plays online only in crossplay lobbies: private invitation or the public directory.
+        bool goldDirectory=singlePlayerOnly&&crossplayAvailable&&directoryAvailable;
         foreach(var page in new[]{lanPage,internetPage,directoryPage})
-            if(singlePlayerOnly&&(page!=internetPage||!crossplayAvailable))tabs.TabPages.Remove(page);
-        var visiblePages=singlePlayerOnly?(crossplayAvailable?new[]{homePage,internetPage,graphicsPage,helpPage,updatesPage}:new[]{homePage,graphicsPage,helpPage,updatesPage}):pages;
+            if(singlePlayerOnly&&(page==lanPage||!crossplayAvailable||page==directoryPage&&!goldDirectory))tabs.TabPages.Remove(page);
+        var visiblePages=singlePlayerOnly?(goldDirectory?new[]{homePage,internetPage,directoryPage,graphicsPage,helpPage,updatesPage}
+            :crossplayAvailable?new[]{homePage,internetPage,graphicsPage,helpPage,updatesPage}:new[]{homePage,graphicsPage,helpPage,updatesPage}):pages;
         for(int i=0;i<visiblePages.Length;i++)
             if(!tabs.TabPages.Contains(visiblePages[i]))tabs.TabPages.Insert(Math.Min(i,tabs.TabPages.Count),visiblePages[i]);
         foreach(var entry in playModes)
         {
-            entry.Card.Visible=!singlePlayerOnly||entry.Card.Mode==PlayMode.Solo||(crossplayAvailable&&entry.Card.Mode==PlayMode.PrivateInternet);
+            entry.Card.Visible=!singlePlayerOnly||entry.Card.Mode==PlayMode.Solo||(crossplayAvailable&&entry.Card.Mode==PlayMode.PrivateInternet)
+                ||(goldDirectory&&entry.Card.Mode==PlayMode.PublicInternet);
             modeGrid.SetColumnSpan(entry.Card,singlePlayerOnly&&!crossplayAvailable&&entry.Card.Mode==PlayMode.Solo?2:1);
             modeGrid.SetCellPosition(entry.Card,singlePlayerOnly&&crossplayAvailable&&entry.Card.Mode==PlayMode.PrivateInternet
-                ?new TableLayoutPanelCellPosition(1,0):new TableLayoutPanelCellPosition(((int)entry.Card.Mode)%2,((int)entry.Card.Mode)/2));
+                ?new TableLayoutPanelCellPosition(1,0):goldDirectory&&entry.Card.Mode==PlayMode.PublicInternet
+                ?new TableLayoutPanelCellPosition(0,1):new TableLayoutPanelCellPosition(((int)entry.Card.Mode)%2,((int)entry.Card.Mode)/2));
             if(entry.Card.Mode==PlayMode.Solo)
             {
                 entry.Card.Summary=Lang.T(singlePlayerOnly?"goldSoloSummary":entry.Summary);
@@ -1225,7 +1231,7 @@ internal sealed partial class MainForm : Form
     {
         if(!internetOperation&&crossplayAvailable&&!singlePlayerOnly&&Community.TryInvitationCode(internetJoin.Text,out var code))
         {
-            if(code.StartsWith("weplayx1.",StringComparison.Ordinal))internetSessionKind.SelectedIndex=1;
+            if(code.StartsWith("weplayx2.",StringComparison.Ordinal))internetSessionKind.SelectedIndex=1;
             else if(code.StartsWith("weplay1.",StringComparison.Ordinal))internetSessionKind.SelectedIndex=0;
         }
         UpdateInternetControls();
@@ -1267,12 +1273,12 @@ internal sealed partial class MainForm : Form
         publicRoomOperation=publicRoom;
         activeInternetDirect=create?direct:null;
         internetCreating=create;internetStage="connecting";internetOperation=true;
-        internetInvite.Clear();SetBusy(true);
+        ResetLobby();internetInvite.Clear();SetBusy(true);
         tabs.SelectedTab=publicRoomOperation?directoryPage:internetPage;
     }
     private void EndInternetOperation()
     {
-        CloseGameInvitation();internetInvite.Clear();
+        CloseGameInvitation();internetInvite.Clear();ResetLobby();
         internetOperation=false;publicRoomOperation=false;activeInternetDirect=null;
         UpdateInternetControls();
     }
@@ -1280,15 +1286,16 @@ internal sealed partial class MainForm : Form
     {
         if(!await ResolveGraphicsDraft())return;
         bool mixed=MixedInternet&&!publish&&!publicLobby;
-        if(mixed&&(create!=singlePlayerOnly||create&&crossplayHistory.SelectedIndex<0))throw new BackendError("crossplay_configuration_invalid","");
         string name=ValidName(publicLobby?directoryPlayer.Text:internetPlayer.Text);
         if(mixed&&name.Any(c=>c<32||c>126))throw new BackendError("crossplay_name_invalid","");
         string? invitation=create?null:Community.InvitationCode(internetJoin.Text);
         if(!create&&(string.IsNullOrWhiteSpace(invitation)||invitation.Length>2048))throw new BackendError("internet_invitation_invalid","");
+        if(!create&&mixed!=invitation!.StartsWith("weplayx2.",StringComparison.Ordinal))throw new BackendError("crossplay_invitation_invalid","");
+        bool listed=mixed&&create&&crossplayPublic.Visible&&crossplayPublic.Checked;
         bool direct=!publicLobby&&internetMode.SelectedIndex==1;
         string? endpoint=direct?internetEndpoint.Text:null;
         if(create&&direct&&string.IsNullOrWhiteSpace(endpoint))throw new BackendError("internetEndpointRequired","");
-        if(!ConfirmInternetConnection(publicLobby||publish))return;
+        if(!ConfirmInternetConnection(publicLobby||publish||listed))return;
         using var channel=testing&&testInternetChannelFactory!=null?testInternetChannelFactory():new InternetChannel();
         BeginInternetOperation(create,publicLobby||publish,direct);
         Task privateTask=channel.Run(invitation,code=>
@@ -1300,10 +1307,10 @@ internal sealed partial class MainForm : Form
         {
             JsonElement result;
             if(mixed&&create)
-                result=await RunUiBackend("crossplay-create",new {player_name=name,channel=channel.Name,history_edition=crossplayHistory.SelectedIndex==0?2:3,
-                    mode=direct?"direct":"assisted",direct_endpoint=endpoint,internet_consent=1});
+                result=await RunUiBackend("lobby-create",new {player_name=name,channel=channel.Name,map=SelectedRoomMap,
+                    mode=direct?"direct":"assisted",direct_endpoint=endpoint,public_lobby=listed,internet_consent=1});
             else if(mixed)
-                result=await RunUiBackend("crossplay-join",new {player_name=name,channel=channel.Name,internet_consent=1});
+                result=await RunUiBackend("lobby-join",new {player_name=name,channel=channel.Name,game_id=(string?)null,internet_consent=1});
             else if(create)
             {
                 var request=new Dictionary<string,object?> { ["player_name"]=name,["channel"]=channel.Name,["mode"]=direct?"direct":"assisted",
@@ -1328,6 +1335,7 @@ internal sealed partial class MainForm : Form
     {
         if(InvokeRequired){BeginInvoke(new Action(()=>Receive(value)));return;}
         string? kind=value.GetProperty("kind").GetString();
+        if(kind=="lobby"){ReceiveLobby(value);return;}
         if(kind=="directory_switch")
         {
             // The awaited result owns the switch. Progress notifications may

@@ -205,6 +205,14 @@ internal static class Backend
             trace.CaptureFault(error);throw new BackendError("package_invalid",error.Message);
         }
     }
+    /// <summary>Waiting-room command for the running lobby-create request (start, kick:N).</summary>
+    public static void LobbyCommand(string command) {
+        if(command!="start"&&!System.Text.RegularExpressions.Regex.IsMatch(command,@"\Akick:[2-8]\z"))
+            throw new BackendError("crossplay_lobby_failed","");
+        Session? current;lock(operationsLock)current=operation;
+        if(current==null)throw new BackendError("crossplay_lobby_failed","");
+        current.Command(command);
+    }
     public static void Cancel() {
         Session? current;lock(operationsLock)current=operation;
         current?.RequestCancel(manual:true);
@@ -253,6 +261,19 @@ internal static class Backend
                 }
                 catch(Exception error) when(error is IOException or UnauthorizedAccessException){throw new BackendError("cancel_request_failed","");}
                 cancelDelivered=true;
+            }
+        }
+        internal void Command(string command) {
+            lock(gate) {
+                if(cancelled)return;
+                try {
+                    string state=Path.Combine(root,"State");Directory.CreateDirectory(state);
+                    if((File.GetAttributes(state)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+                    string target=Path.Combine(state,"lobby-"+id);
+                    if(File.Exists(target)&&(File.GetAttributes(target)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+                    File.WriteAllText(target,command,Encoding.ASCII);
+                }
+                catch(Exception error) when(error is IOException or UnauthorizedAccessException){throw new BackendError("crossplay_lobby_failed","");}
             }
         }
         internal void Expect(string executable,LauncherDiagnostics.Operation trace) {

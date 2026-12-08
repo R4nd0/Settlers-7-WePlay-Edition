@@ -191,7 +191,9 @@ def validate_ticket(value,game_id,challenge,now):
 
 
 def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,root=None,
-         cancel=None,progress=None,clock=time.time,sleep=time.sleep):
+         cancel=None,progress=None,clock=time.time,sleep=time.sleep,room_of=parse_room):
+    # room_of reads the overlay room of the granted invitation: an internet
+    # room token here, a crossplay lobby invitation in crossplay_directory.
     if not isinstance(game_id,str) or not HEX32.fullmatch(game_id):raise DirectoryError('directory_invalid')
     if cancel:
         cancel()
@@ -247,7 +249,7 @@ def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,ro
                         or clear['format']!='weplay-room-grant-v1'
                         or any(clear[name]!=ticket[name] for name in ('id','game_id','challenge','expires_at'))):
                     raise DirectoryError('directory_invalid')
-                room=parse_room(clear['invitation'])
+                room=room_of(clear['invitation'])
                 if room.room_id=='0'*32:raise DirectoryError('directory_invalid')
                 current=next((item for item in listing(url,transport=transport) if item['id']==game_id),None)
                 if current is None or current['content_id']!=row['content_id'] or not game_is_open(current, clock=clock):
@@ -268,9 +270,9 @@ def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,ro
 
 
 class HostBroker:
-    def __init__(self,url,key,run_id,invitation,expected,version,*,root=None,transport=request,crypto=join_crypto.operation,clock=time.time,monotonic=time.monotonic):
+    def __init__(self,url,key,run_id,invitation,expected,version,*,root=None,transport=request,crypto=join_crypto.operation,clock=time.time,monotonic=time.monotonic,room_of=parse_room):
         self.url,self.key,self.run_id=url,key,run_id
-        self.invitation,self.room=invitation,parse_room(invitation)
+        self.invitation,self.room=invitation,room_of(invitation)
         self.expected,self.version,self.root=expected,version,root
         self.transport,self.crypto,self.clock,self.monotonic=transport,crypto,clock,monotonic
         self.registered=False;self.last=-1000;self.pending={};self.stopped=False

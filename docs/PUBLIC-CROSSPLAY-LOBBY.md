@@ -5,9 +5,12 @@ admit Gold, Ubisoft History and Steam History players, with any of them as
 host, up to four humans plus AI, NEO-Logistics chosen when the map is created,
 and save, rejoin and reload.
 
-This is a plan. Implemented so far: the room fixes, and the lobby gateway
-and seat protocol (`tools/installer/crossplay_lobby.py`), qualified on
-loopback.
+This is a plan. Implemented so far: the room fixes, the lobby gateway and
+seat protocol (`tools/installer/crossplay_lobby.py`, qualified on loopback),
+directory publishing (`crossplay_directory.py`), the backend actions
+`lobby-create`/`lobby-join` (`crossplay_lobby_service.py`) and the launcher
+waiting room. Directory and launcher are covered by unit and UI self-tests
+only; no run over EasyTier or the live directory yet (see "P2/P3 status").
 
 ## Where the product stands (rc4.18-dev.4)
 
@@ -187,6 +190,36 @@ Observed in the lab copies, loopback only, no EasyTier yet:
 - A second START click while the first Start is held failed the room: the
   start hold treated it as a foreign start. Both start holds (History, Gold)
   now drop a repeated Start; the held one stays the only start.
+
+## P2/P3 status (2026-12-08)
+
+Implemented, synthetic tests only:
+
+- Directory: a hosted lobby publishes one row with the catalog digest as
+  content ID (`LobbyReporter`, `LobbyListing`). The row follows the waiting
+  room: open with free seats, full, or started while a room runs. The join
+  grant carries the lobby invitation (`weplayx2.`); `join_lobby` accepts only
+  a grant whose catalog digest matches. `directory-list` marks such rows
+  `crossplay` and lists them as joinable for every edition, Gold included;
+  Gold sees no other rows. `game_directory.join`/`HostBroker` take the
+  invitation parser as a parameter; the worker is unchanged.
+- Backend: `lobby-create` (name, map from `ROOM_MAPS`, mode, optional public
+  listing) and `lobby-join` (private invitation through the private channel,
+  or a directory `game_id`). One service thread owns the lobby; the request
+  thread launches the game for each Start and returns to the waiting room
+  after the match. Waiting-room commands (`start`, `kick:N`) reach the backend
+  as a `State/lobby-<operation>` file, like the existing cancel request;
+  Leave is the cancel request. Roster changes arrive as `lobby` events.
+- Launcher: the Internet tab's "Crossplay (all editions)" route lets any
+  edition create (map choice, optional public listing) or join (`weplayx2.`
+  invitation). The waiting room shows members, editions and map; the creator
+  starts the match. Gold shows the public lobby tab when the package has the
+  directory; crossplay rows there open the same waiting room. The older
+  Gold-host pair (`crossplay-create`/`crossplay-join`) stays in the backend
+  but is no longer offered in the launcher.
+- Maps: Monhaim Valley is the only map verified in a room so far; the other
+  four entries of `ROOM_MAPS` are standard four-player skirmish maps that
+  still need a room run.
 
 ## Testing
 

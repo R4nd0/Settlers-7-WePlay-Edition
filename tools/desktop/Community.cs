@@ -26,6 +26,10 @@ internal static class Community
     public static string InvitationMessage(string invitation, string language)
     {
         string code = InvitationCode(invitation);
+        if(code.StartsWith("weplayx2.",StringComparison.Ordinal))
+            return code+"\n\n"+(language=="de"
+                ?"WePlay – private Crossplay-Einladung\nIm WePlay-Starter: Internet spielen → Crossplay → Ich habe eine Einladung → Einladung einfügen → Lobby beitreten.\nGold, Ubisoft History und Steam History spielen zusammen. Der Ersteller startet die Partie aus dem Warteraum.\nAlle benötigen dieselbe WePlay-Version. Teile diesen Code nur mit deinen Mitspielern."
+                :"WePlay – private crossplay invitation\nIn the WePlay launcher: Internet play → Crossplay → I have an invitation → Paste invitation → Join lobby.\nGold, Ubisoft History and Steam History play together. The creator starts the match from the waiting room.\nEveryone needs the same WePlay version. Share this code only with your fellow players.");
         if(code.StartsWith("weplayx1.",StringComparison.Ordinal))
             return code+"\n\n"+(language=="de"
                 ?"WePlay – private Gold/History-Einladung\nIm WePlay-Starter: Internet spielen → Gold + History → Einladung einfügen → Raum beitreten + S7 starten.\nGold erstellt die Partie; die eingeladene History-Ausgabe tritt bei. Folge anschließend der Anzeige im Spiel.\nAlle benötigen dieselbe WePlay-Version. Teile diesen Code nur mit deinem Mitspieler."
@@ -44,7 +48,7 @@ internal static class Community
     }
 
     internal static bool IsInvitationToken(string text)=>
-        text.Length<=2048&&Regex.IsMatch(text,@"\Aweplay(?:1|x1)\.[A-Za-z0-9_-]+\z");
+        text.Length<=2048&&Regex.IsMatch(text,@"\Aweplay(?:1|x1|x2)\.[A-Za-z0-9_-]+\z");
 
     public static string InvitationCode(string text)
     {
@@ -67,7 +71,8 @@ internal static class Community
         if(!IsInvitationToken(lines[0]) ||
             (lines.Length>1 && !(lines.Length>=3 && lines[1]=="" &&
                 lines[2] is "WePlay – private Raumeinladung" or "WePlay – private room invitation" or
-                    "WePlay – private Gold/History-Einladung" or "WePlay – private Gold/History invitation")))
+                    "WePlay – private Gold/History-Einladung" or "WePlay – private Gold/History invitation" or
+                    "WePlay – private Crossplay-Einladung" or "WePlay – private crossplay invitation")))
             return false;
         code=lines[0];
         return true;

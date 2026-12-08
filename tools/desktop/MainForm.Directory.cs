@@ -89,6 +89,7 @@ internal sealed partial class MainForm
 
     private JsonElement? SelectedDirectoryGame()=>directoryGames.SelectedIndices.Count==1
         &&directoryGames.SelectedIndices[0]<directoryRows.Count?directoryRows[directoryGames.SelectedIndices[0]]:null;
+    private static bool CrossplayRow(JsonElement row)=>row.TryGetProperty("crossplay",out var value)&&value.ValueKind==JsonValueKind.True;
     private static bool DirectoryExpired(JsonElement row)=>row.TryGetProperty("expires_at",out var expiry)
         &&expiry.ValueKind==JsonValueKind.Number&&expiry.TryGetInt64(out long seconds)
         &&seconds<=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -112,12 +113,15 @@ internal sealed partial class MainForm
         directoryConnect.Enabled=!busy&&directoryAvailable;
         directoryPlayer.Enabled=!busy;
         var selected=SelectedDirectoryGame();
-        directoryJoin.Enabled=!busy&&!directoryRefreshing&&!directoryLoadFailed&&directoryAvailable&&directoryConnected&&internetAvailable&&selected.HasValue&&DirectoryJoinable(selected.Value);
+        directoryJoin.Enabled=!busy&&!directoryRefreshing&&!directoryLoadFailed&&directoryAvailable&&directoryConnected
+            &&selected.HasValue&&(CrossplayRow(selected.Value)?crossplayAvailable:internetAvailable)&&DirectoryJoinable(selected.Value);
         string[] headings=["directoryGame","directoryState","directoryPlayers","directoryVersion"];
         for(int i=0;i<headings.Length;i++)directoryGames.Columns[i].Text=Lang.T(headings[i]);
         directoryNotice.Text=Lang.T(!directoryAvailable?"directoryUnavailableInfo":directoryRefreshing?"directoryRefreshing":directoryLoadFailed?"directoryStale":
-            !directoryConnected?"directoryNotConnected":!internetAvailable?"internetUnavailable":directoryRows.Count==0?"directoryEmpty":"directoryJoinInfo");
+            !directoryConnected?"directoryNotConnected":!internetAvailable&&!crossplayAvailable?"internetUnavailable":directoryRows.Count==0?"directoryEmpty":"directoryJoinInfo");
         if(directoryHost!=null)directoryHost.Enabled=!busy&&directoryAvailable&&internetAvailable&&directoryConnected&&(publicHostingAvailable||discordConnected);
+        // Gold hosts public crossplay lobbies from the Internet tab (crossplay, public listing).
+        if(directoryHost!=null&&singlePlayerOnly)directoryHost.Enabled=false;
         bool active=publicRoomOperation&&internetOperation;
         if(directoryHost!=null)directoryHost.Visible=!active;
         directoryProgress.Visible=active;
@@ -210,10 +214,11 @@ internal sealed partial class MainForm
         try
         {
             var selected=SelectedDirectoryGame();
-            if(directoryRefreshing||directoryLoadFailed||!directoryAvailable||!directoryConnected||!internetAvailable||
-                !selected.HasValue||!DirectoryJoinable(selected.Value))throw new BackendError("directory_join_unavailable","");
-            string id=selected.Value.GetProperty("id").GetString()!;
-            await Guard(()=>testing&&testJoinDirectory!=null?testJoinDirectory(id):JoinDirectoryGame(id));
+            if(directoryRefreshing||directoryLoadFailed||!directoryAvailable||!directoryConnected||
+                !selected.HasValue||!(CrossplayRow(selected.Value)?crossplayAvailable:internetAvailable)||!DirectoryJoinable(selected.Value))
+                throw new BackendError("directory_join_unavailable","");
+            string id=selected.Value.GetProperty("id").GetString()!;bool crossplay=CrossplayRow(selected.Value);
+            await Guard(()=>testing&&testJoinDirectory!=null?testJoinDirectory(id):crossplay?JoinCrossplayLobby(id):JoinDirectoryGame(id));
         }
         catch(Exception error){ShowError(error);}
     }

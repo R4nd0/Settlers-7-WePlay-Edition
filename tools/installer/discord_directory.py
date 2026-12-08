@@ -92,9 +92,12 @@ class Reporter:
                 raise DiscordError(self.warning_code)
         finally:connection.close();self.active_connection=None
 
-    def poll(self):
+    def games(self):
         value=self.transport(self.coordinator,self.interface.address,'games',expected=self.expected,timeout=2)
-        games=native_games(value,self.expected)
+        return native_games(value,self.expected)
+
+    def poll(self):
+        games=self.games()
         if not self.registered:
             self.send('POST', [])
             self.registered = True

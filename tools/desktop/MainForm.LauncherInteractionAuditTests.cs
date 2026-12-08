@@ -90,7 +90,7 @@ internal sealed partial class MainForm
             supportsMixed["crossplay_available"]=true;supportsMixed["internet_available"]=true;
             form.LoadSnapshot(JsonSerializer.SerializeToElement(supportsMixed),acceptGraphics:true);
             form.internetGuestChoice.Checked=true;
-            form.internetJoin.Text="weplayx1.synthetic";
+            form.internetJoin.Text="weplayx2.synthetic";
             if(!form.MixedInternet)
                 throw new Exception("A typed mixed invitation left the History-only route selected.");
             form.internetJoin.Text="weplay1.synthetic";

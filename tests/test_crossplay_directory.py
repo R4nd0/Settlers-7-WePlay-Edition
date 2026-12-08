@@ -1,0 +1,303 @@
+"""Crossplay lobbies in the public directory and the launcher's lobby service."""
+import json
+from pathlib import Path
+import sys
+import threading
+import time
+import types
+import unittest
+from contextlib import nullcontext
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/installer'))
+import crossplay_directory as cd  # noqa: E402
+import crossplay_lobby as lobby  # noqa: E402
+import crossplay_lobby_service as service_module  # noqa: E402
+import desktop_backend  # noqa: E402
+import discord_directory  # noqa: E402
+import game_directory  # noqa: E402
+import internet_room  # noqa: E402
+import join_crypto  # noqa: E402
+import public_directory  # noqa: E402
+
+ORIGIN = 'https://weplay-multiplayer.testing.workers.dev'
+CATALOG = bytes.fromhex('c' * 64)
+OTHER = 'd' * 64
+GAME = 'b' * 32
+
+
+def lobby_invitation(content=CATALOG):
+    room = internet_room.Room('a' * 32, 'e' * 64, '10.203.77.0/24')
+    return lobby.invitation(room, bytes(range(32)), content)
+
+
+def roster(members=1, state='open', capacity=4):
+    return {'t': 'roster', 'state': state, 'host_slot': 1, 'map': lobby.ROOM_MAPS[0], 'capacity': capacity,
+            'startable': members > 1, 'members': [{'slot': i, 'edition': 1 + (i > 1), 'name': 'P%d' % i}
+                                                    for i in range(1, members + 1)]}
+
+
+class ListingTests(unittest.TestCase):
+    def test_row_follows_the_waiting_room(self):
+        listing = cd.LobbyListing('GoldHost')
+        self.assertRegex(listing.id, '^[0-9a-f]{8}$')
+        self.assertNotEqual(listing.id, '00000000')
+        listing.update(roster(1))
+        self.assertEqual(listing.rows(), [dict(id=listing.id, title='Crossplay GoldHost', state='open',
+                                               players=1, capacity=4, free_slots=3)])
+        listing.update(roster(4))
+        self.assertEqual((listing.rows()[0]['state'], listing.rows()[0]['free_slots']), ('full', 0))
+        listing.update(roster(2, state='running'))
+        self.assertEqual((listing.rows()[0]['state'], listing.rows()[0]['free_slots']), ('started', 0))
+        listing.update(roster(2, state='open', capacity=8))
+        self.assertEqual(listing.rows()[0]['capacity'], 4)
+        # Every row passes the directory's native game validation.
+        for state, members in (('open', 1), ('open', 4), ('running', 3)):
+            listing.update(roster(members, state=state))
+            discord_directory.native_games({'format': 's7-lobby-games-v1', 'content_id': OTHER,
+                                            'games': listing.rows()}, OTHER)
+
+    def test_titles_never_carry_contact_markers(self):
+        self.assertEqual(cd.title_for('a@b'), 'Crossplay')
+        self.assertEqual(cd.title_for('see discord.gg/x'), 'Crossplay')
+        self.assertEqual(len(cd.title_for('x' * 64)), 48)
+
+    def test_compatibility_is_the_catalog_digest(self):
+        self.assertTrue(cd.compatible({'content_id': CATALOG.hex()}, CATALOG.hex()))
+        self.assertFalse(cd.compatible({'content_id': OTHER}, CATALOG.hex()))
+        self.assertFalse(cd.compatible({'content_id': CATALOG.hex()}, None))
+
+
+class DirectoryFlowTests(unittest.TestCase):
+    def test_host_publishes_catalog_digest_and_seals_the_lobby_invitation_for_a_guest(self):
+        invitation = lobby_invitation()
+        listing = cd.LobbyListing('UbiHost')
+        listing.update(roster(1))
+        hosted, sealed, reports = [], [], []
+        session_id = listing.id
+
+        def transport(url, path, method='GET', value=None, authorization=None):
+            if path == '/v1/directory/host' and method == 'PUT':
+                hosted.append(value)
+                return {'ok': True, 'requests': [dict(id='f' * 32, session_id=session_id, game_id=GAME,
+                        public_key='k' * 600, challenge='9' * 32, expires_at=int(time.time()) + 30)]}
+            if '/requests/' in path:
+                sealed.append(value['envelope'])
+                return {'ok': True}
+            return {'ok': True}
+
+        def crypto(action, value, **kwargs):
+            self.assertEqual(action, 'seal')
+            return {'plaintext': value['plaintext']}
+
+        connection = Mock()
+        connection.getresponse.return_value = Mock(status=200, read=Mock(return_value=b'{"ok":true}'))
+        connection.request.side_effect = lambda method, path, body=None, headers=None: reports.append(
+            (method, path, json.loads(body)))
+        with patch.object(public_directory, 'configured', return_value=ORIGIN), \
+                patch.object(public_directory, 'request', return_value={'ok': True}):
+            reporter = cd.LobbyReporter(ROOT / 'work/crossplay-directory-fixture', listing, CATALOG.hex(), invitation,
+                                        'rc4.18-dev.5', connection_factory=Mock(return_value=connection))
+            reporter.broker.transport, reporter.broker.crypto = transport, crypto
+            reporter.poll()
+            listing.update(roster(2, state='running'))
+            reporter.broker.last = -1000
+            reporter.poll()
+        self.assertEqual(hosted[0]['content_id'], CATALOG.hex())
+        self.assertEqual(hosted[0]['room_id'], 'a' * 32)
+        clear = json.loads(join_crypto.decoded(sealed[0]['plaintext']))
+        self.assertEqual(clear['invitation'], invitation)
+        self.assertIsNone(sealed[1])  # A started room seals nothing.
+        games = [r[2]['games'] for r in reports if r[1] == '/v1/directory/report' and r[0] == 'PUT']
+        self.assertEqual(games[0][0]['title'], 'Crossplay UbiHost')
+        self.assertEqual(games[-1][0]['state'], 'started')
+
+    def run_join(self, granted, listed=CATALOG.hex()):
+        now = int(time.time())
+        row = dict(id=GAME, title='Crossplay UbiHost', state='open', players=1, capacity=4, free_slots=3,
+                   content_id=listed, network_revision=7, version='rc4.18-dev.5', expires_at=now + 60)
+        ticket = {}
+
+        def transport(url, path, method='GET', value=None, authorization=None):
+            if path.endswith('/lobbies'):
+                return dict(format='weplay-games-directory-v2', games=[row])
+            if method == 'POST':
+                ticket.update(id='1' * 32, game_id=GAME, challenge=value['challenge'], expires_at=now + 60)
+                return dict(ticket, format='weplay-join-ticket-v1')
+            if method == 'DELETE':
+                return {'ok': True}
+            clear = dict(format='weplay-room-grant-v1', invitation=granted, **ticket)
+            return dict(ticket, format='weplay-join-delivery-v1',
+                        envelope={'plaintext': join_crypto.encoded(json.dumps(clear).encode('ascii'))})
+
+        def crypto(action, value, **kwargs):
+            if action == 'keygen':
+                return dict(format=join_crypto.FORMAT, public_key='public', private_key='private')
+            return {'plaintext': value['envelope']['plaintext']}
+
+        return cd.join_lobby(ORIGIN, GAME, CATALOG.hex(), transport=transport, crypto=crypto, sleep=lambda _: None)
+
+    def test_guest_joins_by_catalog_digest_without_an_edition(self):
+        invitation = lobby_invitation()
+        self.assertEqual(self.run_join(invitation), invitation)
+
+    def test_join_refuses_other_content_and_non_lobby_grants(self):
+        with self.assertRaisesRegex(ValueError, 'version_mismatch'):
+            self.run_join(lobby_invitation(), listed=OTHER)
+        with self.assertRaisesRegex(ValueError, 'directory_invalid'):
+            self.run_join(internet_room.Room('a' * 32, 'e' * 64, '10.203.77.0/24').token())
+        with self.assertRaisesRegex(ValueError, 'version_mismatch'):
+            self.run_join(lobby_invitation(bytes.fromhex(OTHER)))
+
+
+class BackendListingTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = object.__new__(desktop_backend.Desktop)
+        self.backend.package = ROOT / 'work/directory-package-fixture'
+        self.backend.state = ROOT / 'work/directory-state-fixture'
+        self.backend.game = Mock(return_value=ROOT / 'work/directory-game-fixture')
+        self.backend.installed = Mock(return_value={'package_id': 'current'})
+        self.addCleanup(patch.stopall)
+        patch.object(game_directory, 'configured', return_value=ORIGIN).start()
+        patch.object(desktop_backend.Desktop, 'network_id', return_value='a' * 64).start()
+        self.rows = [dict(id=GAME, content_id=CATALOG.hex()), dict(id='2' * 32, content_id='a' * 64),
+                     dict(id='3' * 32, content_id=OTHER)]
+
+    def listed(self, gold, crossplay):
+        self.backend.is_gold = Mock(return_value=gold)
+        self.backend.lobby_catalog = Mock(return_value=CATALOG.hex() if crossplay else None)
+        with patch.object(desktop_backend.install, 'package_metadata', return_value={'game_directory': True}), \
+                patch.object(game_directory, 'listing', return_value=[dict(r) for r in self.rows]):
+            return self.backend.directory_list()['games']
+
+    def test_gold_lists_crossplay_lobbies_only(self):
+        games = self.listed(True, True)
+        self.assertEqual([g['compatible'] for g in games], [True, False, False])
+        self.assertEqual([g['crossplay'] for g in games], [True, False, False])
+        with self.assertRaisesRegex(ValueError, 'gold_single_player_only'):
+            self.listed(True, False)
+
+    def test_history_lists_its_own_games_and_crossplay_lobbies(self):
+        self.assertEqual([g['compatible'] for g in self.listed(False, True)], [True, True, False])
+        self.assertEqual([g['compatible'] for g in self.listed(False, False)], [False, True, False])
+
+    def test_lobby_requests_are_exact(self):
+        self.backend.package_manifest = Mock(return_value={'crossplay_mixed': True, 'game_directory': True})
+        self.backend.verification = lambda: nullcontext()
+        base = dict(player_name='Host', channel='weplay-internet-' + '0' * 32, map=lobby.ROOM_MAPS[0],
+                    mode='assisted', direct_endpoint=None, public_lobby=True, internet_consent=1)
+        for change in ({'map': r'Maps\Other'}, {'public_lobby': 1}, {'internet_consent': 0},
+                       {'mode': 'direct'}, {'extra': 1}, {'player_name': 'Hé'}):
+            with self.assertRaises(ValueError):
+                desktop_backend.Desktop.lobby_play.__wrapped__(self.backend, dict(base, **change), host=True)
+        guest = dict(player_name='Guest', channel=base['channel'], game_id=3, internet_consent=1)
+        with self.assertRaisesRegex(ValueError, 'request_invalid'):
+            desktop_backend.Desktop.lobby_play.__wrapped__(self.backend, guest, host=False)
+        self.backend.package_manifest = Mock(return_value={})
+        with self.assertRaisesRegex(ValueError, 'crossplay_unavailable'):
+            desktop_backend.Desktop.lobby_play.__wrapped__(self.backend, base, host=True)
+
+
+class FakeHost:
+    def __init__(self):
+        self.roster = types.SimpleNamespace(public=lambda: roster(1))
+        self.room = None
+        self.events = [[roster(2)]]
+        self.kicked, self.ended, self.closed = [], 0, False
+
+    def pump(self):
+        return self.events.pop(0) if self.events else []
+
+    def start(self):
+        self.room = types.SimpleNamespace(runtime='runtime-host')
+        return 'binding-host'
+
+    def kick(self, slot):
+        self.kicked.append(slot)
+
+    def end_room(self):
+        self.ended += 1
+        self.room = None
+
+    def close(self):
+        self.closed = True
+
+
+class FakeGuest:
+    def __init__(self, events):
+        self.events, self.reports, self.ended, self.closed = events, [], 0, False
+        self.seat = None
+
+    def pump(self):
+        return self.events.pop(0) if self.events else []
+
+    def prepare(self, values):
+        self.seat = types.SimpleNamespace(runtime='runtime-guest')
+        return ('binding', values)
+
+    def report(self, ok, code=None):
+        self.reports.append((ok, code))
+
+    def end_room(self):
+        self.ended += 1
+
+    def close(self):
+        self.closed = True
+
+
+class ServiceTests(unittest.TestCase):
+    def test_host_starts_kicks_and_reopens_on_the_service_thread(self):
+        owner = FakeHost()
+        commands = ['kick:3', 'bogus', 'start', 'start']
+        events, listing = [], cd.LobbyListing('Host')
+        service = service_module.LobbyService(owner, host=True, emit=events.append,
+                                              commands=lambda: commands.pop(0) if commands else None,
+                                              listing=listing, interval=.005).start()
+        try:
+            self.assertEqual(service.next_start(lambda: None), ('binding-host', 'runtime-host'))
+            service.finished()
+            self.assertEqual(owner.ended, 1)
+        finally:
+            service.close()
+        self.assertEqual(owner.kicked, [3])
+        self.assertTrue(owner.closed)
+        self.assertEqual(listing.rows()[0]['players'], 2)
+        self.assertEqual(sum(e['t'] == 'roster' for e in events), 2)
+
+    def test_guest_prepares_reports_and_leaves_on_a_terminal_event(self):
+        owner = FakeGuest([[roster(2)], [{'t': 'start', 'values': 'v'}]])
+        events = []
+        service = service_module.LobbyService(owner, host=False, emit=events.append, interval=.005).start()
+        try:
+            self.assertEqual(service.next_start(lambda: None), (('binding', 'v'), 'runtime-guest'))
+            service.launched(True)
+            service.finished()
+            owner.events.append([{'t': 'kicked', 'code': None}])
+            with self.assertRaisesRegex(lobby.LobbyError, 'crossplay_lobby_kicked'):
+                service.next_start(lambda: None)
+        finally:
+            service.close()
+        self.assertEqual(owner.reports, [(True, None)])
+        self.assertEqual(owner.ended, 1)
+        self.assertEqual(events[-1]['t'], 'kicked')
+
+    def test_leave_is_the_callers_cancel(self):
+        owner = FakeGuest([])
+        service = service_module.LobbyService(owner, host=False, emit=lambda e: None, interval=.005).start()
+        calls = []
+
+        def check():
+            calls.append(1)
+            if len(calls) > 3:
+                raise RuntimeError('cancelled')
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'cancelled'):
+                service.next_start(check)
+        finally:
+            service.close()
+        self.assertTrue(owner.closed)
+
+
+if __name__ == '__main__':
+    unittest.main()

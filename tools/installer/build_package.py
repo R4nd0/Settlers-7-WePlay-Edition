@@ -223,7 +223,7 @@ def build(adapter, service, dotnet, python_zip, output, *, dxvk_dll=None, dxvk_l
         # Backend-only: listing it in install.py would change the game copy's identity.
         names += ['installer/verified_copy.py']
         # Backend-only as well: the public crossplay lobby (waiting room, seat gateways).
-        names += ['installer/crossplay_lobby.py']
+        names += ['installer/crossplay_lobby.py','installer/crossplay_lobby_service.py','installer/crossplay_directory.py']
         names += list(STANDALONE_PACKAGE_TOOLS)
         names += list(UPDATE_PACKAGE_TOOLS)
         if easytier_runtime is not None:names += list(DISCORD_PACKAGE_TOOLS)

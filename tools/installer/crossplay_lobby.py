@@ -458,6 +458,16 @@ def connect_control(overlay, control_token, seconds=10):
 # Waiting room ------------------------------------------------------------------
 NAME = re.compile(r'[ -~]{1,64}')
 MAP = re.compile(r'[ -~]{1,255}')
+# Four-player skirmish maps the launcher offers for crossplay rooms. Monhaim
+# Valley is the T5/T9 reference map; the others are standard skirmish maps of
+# every edition. The native room selects the map by this path.
+ROOM_MAPS = (
+    r'Maps\Skirmish\s04_m06_Monhaim_Valley',
+    r'Maps\Skirmish\s02_m06_Grassland_Mesa',
+    r'Maps\Skirmish\s02_m05_Twin_Peaks',
+    r'Maps\Skirmish\s00_m03_Glacier_Vale',
+    r'Maps\Skirmish\s05_m02_Tower_Island',
+)
 
 
 def valid_name(value):

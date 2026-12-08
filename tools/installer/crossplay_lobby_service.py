@@ -1,0 +1,148 @@
+"""Run a crossplay lobby for one launcher request.
+
+One service thread owns the LobbyHost or LobbyGuest: it pumps the waiting
+room, the gateway and the control channel, reads the launcher's commands and
+starts rooms. The request thread only launches games and waits for them, so
+the lobby keeps relaying seat traffic while a game runs.
+"""
+import queue
+import re
+import threading
+import time
+
+from crossplay_lobby import LobbyError
+
+COMMAND = re.compile(r'start|kick:[2-8]')
+TERMINAL = ('kicked', 'closed', 'refused', 'lost')
+
+
+class LobbyService:
+    def __init__(self, owner, *, host, emit, commands=None, listing=None, interval=.05, clock=time.monotonic):
+        self.owner, self.host, self.emit = owner, host, emit
+        self.commands, self.listing = commands, listing
+        self.interval, self.clock = interval, clock
+        self.starts = queue.Queue()
+        self.calls = queue.Queue()
+        self.stop = threading.Event()
+        self.thread = None
+        self.failure = None
+        self.in_room = False
+
+    # Service thread -------------------------------------------------------------
+    def _roster(self, roster):
+        self.emit(dict(roster, t='roster'))
+        if self.listing is not None:
+            self.listing.update(roster)
+
+    def _host_step(self):
+        for event in self.owner.pump():
+            if event['t'] == 'roster':
+                self._roster(event)
+            else:
+                self.emit({k: event.get(k) for k in ('t', 'slot', 'name', 'code')})
+        command = self.commands() if self.commands else None
+        if command is None or not COMMAND.fullmatch(command):
+            return
+        if command == 'start':
+            if self.in_room:
+                return
+            try:
+                binding = self.owner.start()
+            except (LobbyError, ValueError, OSError) as error:
+                self.emit({'t': 'start_failed', 'code': getattr(error, 'code', None) or str(error)[:64]})
+                return
+            self.in_room = True
+            self.starts.put((binding, self.owner.room.runtime))
+        else:
+            try:
+                self.owner.kick(int(command[5:]))
+            except LobbyError as error:
+                self.emit({'t': 'kick_failed', 'code': str(error)})
+
+    def _guest_step(self):
+        for event in self.owner.pump():
+            kind = event['t']
+            if kind == 'roster':
+                self.emit(dict(event))
+            elif kind == 'start':
+                if self.in_room:
+                    continue
+                try:
+                    binding = self.owner.prepare(event['values'])
+                except (LobbyError, ValueError, OSError) as error:
+                    self.owner.report(False, 'crossplay_launch_failed')
+                    self.emit({'t': 'start_failed', 'code': str(error)[:64]})
+                    continue
+                self.in_room = True
+                self.starts.put((binding, self.owner.seat.runtime))
+            elif kind == 'abort':
+                self.emit({'t': 'abort', 'code': event.get('code')})
+            elif kind in TERMINAL:
+                self.emit({'t': kind, 'code': event.get('code')})
+                raise LobbyError('crossplay_lobby_' + kind)
+
+    def _loop(self):
+        try:
+            if self.host and self.listing is not None:
+                self._roster(self.owner.roster.public())
+            while not self.stop.is_set():
+                while True:
+                    try:
+                        call, done = self.calls.get_nowait()
+                    except queue.Empty:
+                        break
+                    try:
+                        call()
+                    finally:
+                        done.set()
+                (self._host_step if self.host else self._guest_step)()
+                self.stop.wait(self.interval)
+        except BaseException as error:
+            self.failure = error
+            self.starts.put(None)
+
+    def start(self):
+        self.thread = threading.Thread(target=self._loop, name='WePlay-crossplay-lobby', daemon=True)
+        self.thread.start()
+        return self
+
+    # Request thread -------------------------------------------------------------
+    def _run(self, call, seconds=15):
+        """Run `call` on the service thread (the only thread that touches the owner)."""
+        done = threading.Event()
+        self.calls.put((call, done))
+        deadline = self.clock() + seconds
+        while not done.wait(.05):
+            if self.failure is not None or self.clock() >= deadline:
+                raise LobbyError('crossplay_lobby_failed')
+
+    def next_start(self, check):
+        """Block until a room starts. `check` raises to leave (launcher cancel)."""
+        while True:
+            check()
+            if self.failure is not None:
+                raise self.failure if isinstance(self.failure, LobbyError) else LobbyError('crossplay_lobby_failed')
+            try:
+                item = self.starts.get(timeout=.1)
+            except queue.Empty:
+                continue
+            if item is None:
+                continue
+            return item
+
+    def launched(self, ok, code=None):
+        if not self.host:
+            self._run(lambda: self.owner.report(ok, code))
+
+    def finished(self):
+        """The local game ended: drop the room, keep the waiting room."""
+        def end():
+            self.owner.end_room()
+            self.in_room = False
+        self._run(end)
+
+    def close(self):
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join(timeout=10)
+        self.owner.close()
