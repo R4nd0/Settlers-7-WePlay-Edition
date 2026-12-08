@@ -292,3 +292,28 @@ through the lab Lua bridge:
   per-copy graphics profile check was skipped because the swapped adapter does
   not match its manifests. A release needs the hash as a real pin
   (`platform_standalone`, `crossplay_content.renderer_adapter`).
+
+### Lab result 2 (2026-12-08): the room menu follows after a main-menu return
+
+The room's routing kernel (`mixed_main.lua`) reads the mode once, when the main
+menu is created. A process that was solo at that moment never gets it, even
+after a successful bind (the guest stayed on its main menu). The game's own
+`state.returnToMainMenu()` rebuilds the menu scripts without a restart. In the
+lab, on the late-bound Ubisoft guest:
+
+- `bind-room` then `state.returnToMainMenu()`: mode `room-guest`, the guest
+  opened its prepared lobby page by itself (start/AI/chat widgets) and the
+  runtime phase went `admitting`. No restart.
+- Product consequence: after a successful `bind-room`, the in-game Lua calls
+  `state.returnToMainMenu()` (only from the main menu or session browser, never
+  in a session).
+- `debug.getupvalue` is not available in the game's Lua, so the host's map
+  choice in the creation page cannot be scripted that way. The host lobby
+  (create session, Monhaim map, guest admission, NEO, a played match) is
+  therefore still open and needs the click-based acceptance driver or a new
+  scripted map choice.
+
+Lab setup (not in the repository): `lab/late_bind.py` in the xp-only lab folder
+(two History copies, new adapter, lab-only pin patches); network scope rules
+for the two lab copies are still installed and must be removed with
+`platform_standalone.configure(root, 'remove')` when the lab ends.
