@@ -4,7 +4,7 @@ No free-form command execution or endpoint entry. The GUI supplies selections;
 the existing installer, profile journal, launch locks and LAN checks do the work.
 """
 import argparse
-from contextlib import ExitStack, contextmanager, redirect_stdout
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout
 from functools import wraps
 import hashlib
 import http.client
@@ -1654,7 +1654,10 @@ class Desktop:
                     if runtime.closed:raise ValueError('crossplay_service_closed')
                 seat.attach,seat.check,seat.close=attach,check,lambda:None
                 try:
-                    with self.graphics_startup(root) as startup,graphics.session_lock(root):
+                    # A History room member runs HistorySessionService, which holds this
+                    # copy's LocalData/session.lock while the room runs; Gold has none.
+                    lock=graphics.session_lock(root) if edition==1 else nullcontext()
+                    with self.graphics_startup(root) as startup,lock:
                         self.crossplay_game(root,catalog,seat,startup=startup)
                 except Cancelled:raise
                 except (OSError,ValueError,RuntimeError) as error:
