@@ -1023,9 +1023,23 @@ LATE_MATERIAL = {
     'Jewelery': ('GoldsmithsShop', (4, 8, 6, 10), 1, 2, True),
 }
 LATE_SOURCES = {'Book': 'Config/AI/Shared/Goals/GoodBooks.xml'}
+# First 15 minutes (owner, December 2026): one iron mine and one smelter, on demand and not before the tool stock
+# starts to fall (starting stock 20); later the late goals above take over. Tools need iron, and the
+# smelter's own worker needs a tool: with stock 0 no smelter is staffed (Kingfredo's weak runs made 0 iron).
+EARLY_IRON = {
+    'IronOre': ('IronMinersHut', (10, 20, 15, 25), 0, 1, False),
+    'Iron': ('IronSmelt', (8, 15, 12, 20), 0, 1, False),
+}
 
 
-def late_material_goals(archive, prefix):
+def early_iron(archive, prefix):
+    goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False, gated=('IronOre', 'Iron'))
+    return goals
+
+
+def late_material_goals(archive, prefix, table=None, suffix='Late', always=True, gated=()):
+    """Late placing goals per good (table: LATE_MATERIAL). always: workshops of goods that are not
+    requested run continuously; gated: goods whose goal only acts while the tool stock falls."""
     sep = chr(92) * 2
     toggle_path = "./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']"
     sawmill_on = ET.fromstring(archive.read(SHARED_PLANK_GOAL)).find(toggle_path)
@@ -1036,7 +1050,7 @@ def late_material_goals(archive, prefix):
         return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
 
     goals = {}
-    for good, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in LATE_MATERIAL.items():
+    for good, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in (table or LATE_MATERIAL).items():
         shared = ET.fromstring(archive.read(LATE_SOURCES.get(good, f'Config/AI/Shared/Goals/Good{good}.xml')))
         place = [plan for plan in shared.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
                  if plan.findtext('./PlacementHelper/Group') == group]
@@ -1046,16 +1060,19 @@ def late_material_goals(archive, prefix):
         if multi is not None:
             place[0].remove(multi)  # one workshop each time the goal acts
         toggle = next((plan for plan in shared.findall(toggle_path) if plan.findtext('Group') == group), None)
-        if toggle is None and not requested:
+        if toggle is None and not requested and always:
             # Building material: keep the new workshop producing (as the stone goal does).
             toggle = copy.deepcopy(sawmill_on)
             toggle.find('Group').text = group
-        need, stock, count = f'{prefix}{good}LateNeed', f'{good}Stock', f'{group}Count'
+        need, stock, count = f'{prefix}{good}{suffix}Need', f'{good}Stock', f'{group}Count'
         requests = f'{good}Requests'
         demand = (f'<FLV><Name>{requests}</Name><SetList>'
                   '<Set><Type>2</Type><Name>None</Name><MinBound>-1</MinBound><Peak>0</Peak><MaxBound>0.5</MaxBound></Set>'
                   '<Set><Type>3</Type><Name>Some</Name><MinBound>0</MinBound><Peak>0.5</Peak><MaxBound>100000</MaxBound></Set>'
                   '</SetList></FLV>') if requested else ''
+        gate_var = ('<FLV><Name>ToolStock</Name><SetList><Set><Type>2</Type><Name>Falling</Name>'
+                    '<MinBound>-1</MinBound><Peak>12</Peak><MaxBound>17</MaxBound></Set></SetList></FLV>'
+                    ) if good in gated else ''
         opening = (f'<Set><Type>2</Type><Name>Opening</Name><MinBound>-1</MinBound><Peak>{start - 1}</Peak>'
                    f'<MaxBound>{start - 0.5}</MaxBound></Set>') if start > 0 else ''
         goal = ET.fromstring(
@@ -1064,7 +1081,7 @@ def late_material_goals(archive, prefix):
             f'<FLV><Name>{stock}</Name><SetList>'
             f'<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>{low_peak}</Peak><MaxBound>{low_max}</MaxBound></Set>'
             f'<Set><Type>3</Type><Name>High</Name><MinBound>{high_min}</MinBound><Peak>{high_peak}</Peak><MaxBound>100000</MaxBound></Set>'
-            f'</SetList></FLV>{demand}<FLV><Name>{count}</Name><SetList>'
+            f'</SetList></FLV>{demand}{gate_var}<FLV><Name>{count}</Name><SetList>'
             + opening +
             f'<Set><Type>3</Type><Name>Started</Name><MinBound>{start - 0.5}</MinBound><Peak>{start}</Peak><MaxBound>9999</MaxBound></Set>'
             f'<Set><Type>2</Type><Name>Few</Name><MinBound>-1</MinBound><Peak>{limit - 1}</Peak><MaxBound>{limit - 0.5}</MaxBound></Set>'
@@ -1076,6 +1093,7 @@ def late_material_goals(archive, prefix):
             '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
             f'{term(stock + sep + "Low")}{term(count + sep + "Started")}{term(count + sep + "Few")}'
             f'{term(requests + sep + "Some") if requested else ""}'
+            f'{term("ToolStock" + sep + "Falling") if good in gated else ""}'
             '</TermList></Term></Antecedent>'
             f'<Consequence>{term(need + sep + "HighNeed")}</Consequence></Rule>'
             + ''.join(f'<Rule><Antecedent>{term(name)}</Antecedent>'
@@ -1087,7 +1105,7 @@ def late_material_goals(archive, prefix):
         plans = [place[0]] + ([toggle] if toggle is not None else [])
         goal.find('PlanList').extend(plans)
         ET.indent(goal, space='    ')
-        goals[f'Goals/{prefix}{good}Late.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+        goals[f'Goals/{prefix}{good}{suffix}.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
     return goals
 
 
@@ -1515,6 +1533,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     source.setdefault('Goals/KingfredoStone.xml', stone_goal(archive))
     source.update(material_goals(archive, 'Kingfredo'))
     source.update(late_material_goals(archive, 'Kingfredo'))
+    source.update(early_iron(archive, 'Kingfredo'))
     source['Goals/Forester.xml'] = balanced_forester_goal(archive)
     # December 2026 (owner): tier-2 research needs brothers, brothers need books;
     # Queen Marry X's bookbindery right after the church (local import: ais imports this module).

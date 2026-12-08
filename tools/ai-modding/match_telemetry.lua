@@ -28,6 +28,7 @@
 --   huts,turn,team,woodcutters,foresters,stonecutters (woodcutter, forester and stonecutter huts standing)
 --   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
+--   staffing,turn,team,group,count,staffed            (toolmakers, iron smelters, iron mines)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
@@ -382,6 +383,25 @@ local function sampleStorehouses(lines, turn)
     end
 end
 
+local function sampleStaffing(lines, turn)
+    local groups = G.Data.Groups
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs({"ToolmakersShop", "IronSmelt", "IronMinersHut"}) do
+                local total, staffed = 0, 0
+                for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    if building.category == 13 then
+                        total = total + 1
+                        if next(G.Buildings.GetSettlers(building.category, building.id)) then staffed = staffed + 1 end
+                    end
+                end
+                row(lines, {"staffing", turn, team, name, total, staffed})
+            end
+        end
+    end
+end
+
 local function sampleGeology(lines, turn)
     local groups, modes = G.Data.Groups, G.Data.BuildingProductionModes
     for team = 1, 4 do
@@ -607,6 +627,7 @@ return function()
     guarded(lines, turn, "huts", function() sampleHuts(lines, turn) end)
     guarded(lines, turn, "stonesites", function() sampleStoneSites(lines, turn) end)
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
+    guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
     guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)

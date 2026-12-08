@@ -516,3 +516,27 @@ out), against the series with the same code and the old values (36 runs):
 Per AI (points, blueprint): Fab 8,720, Queen Marry X 8,548, George 7,243, Lady Ute 7,177,
 Kingfredo 6,879 (each 6-7 runs). The church did not come later. Hung starts: 4 of 12
 starts, replayed by the retry (match 528 twice).
+
+## Tools and iron (December 2026)
+
+Kingfredo's weak runs (lowest third of 49 runs, 5,298 points against 9,792): not lost
+fights (0.1 sectors lost against 0.4) and not fewer resources (same sectors and mines at turn
+15,000), but an economy that lags from the start: grain, flour, coal, novices and cloth begin
+4,000-17,000 turns later, and the tool stock is empty for 23 % (turns 10,000-30,000) and 39 %
+(30,000-54,000) of the time against 3 % in the strong runs. Tools need iron; the iron
+smelter's own worker needs a tool, so with tool stock 0 no smelter is staffed (in the worst
+runs ore was mined and coal stood, but 0 iron came). The first smelter stood at turn 10,000
+in almost no run.
+
+- `ToolmakersShop` fancy food right behind the butcher (23.5 against 24; 19.5 in Kingfredo's
+  list against 20) lowered the empty-stock share from 11 % to 3 % earlier.
+- `EARLY_IRON`: one iron mine and one smelter, on demand, placed once the tool stock falls
+  below about 12-17 (the 20 starting tools are being used), then the normal late goals take
+  over. Series 520-528 against the geologist series: first iron at turn 13,042 against
+  16,325, iron by turn 30,000 16 against 15, tools by turn 30,000 24 against 21, empty tool
+  stock 6 % / 11 % against 12 % / 13 %, points 7,981 against 7,671 (32 runs each).
+- Tried and removed: a second food boost goal that gives smelter, iron mine and coal mine
+  fancy food while ore or coal stock is low (owner idea: only at the start): all five AIs lost
+  about a third of their points (5,082), first iron at turn 22,082. Two goals with
+  `CPlanFoodBoost` do not work side by side; a change has to go into the single list.
+- New telemetry rows `staffing` (toolmakers, smelters, iron mines: standing and staffed).
