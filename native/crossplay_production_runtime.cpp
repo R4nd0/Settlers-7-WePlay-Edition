@@ -814,15 +814,18 @@ bool RoomGoldAIChoice(std::string& output){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     if(!current || !current->Owned() || !current->launch.IsRoom() || current->launch.host
         || current->launch.channel.edition!=Crossplay::Edition::Gold || current->phase!=Phase::RosterBound
-        || current->room_ai_applied || !current->room_ai_slot || !CrossplayAIPreparation::Valid(current->room_ai))return false;
+        || current->RoomAIApplied())return false;
+    // The CPU seat this Gold guest applies now (seats are applied one at a time).
+    const auto slot=current->RoomAIPendingSeat();
+    if(!slot || !CrossplayAIPreparation::Valid(current->room_ai[slot-1]))return false;
     CrossplayAIProfile::ContextSnapshot context;
     std::vector<unsigned char> configuration;
-    uint32_t slot=0;
+    uint32_t seats=0;
     unsigned char* rows=nullptr;
-    if(!current->ReadRoomSnapshot(configuration) || !CrossplayRoomAI::Seat(configuration,current->room_local_routes,slot)
-        || slot!=current->room_ai_slot || !current->RoomAIRows(rows,context)
+    if(!current->ReadRoomSnapshot(configuration) || !CrossplayRoomAI::Seats(configuration,current->room_local_routes,seats)
+        || !(seats&(1u<<slot)) || !current->RoomAIRows(slot,rows,context)
         || !CrossplayRoomAI::GoldIdentity(rows,slot))return false;
-    const auto& choice=current->room_ai;
+    const auto& choice=current->room_ai[slot-1];
     output=std::to_string(choice.slot)+","+std::to_string(choice.profile)+","+std::to_string(choice.difficulty)
         +","+std::to_string(choice.peaceful);
     return true;
@@ -832,7 +835,7 @@ bool RoomGoldAIChoice(std::string& output){
 }
 bool RoomAIConfigured(){
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
-    return RoomConfigurationApplied() && current->room_ai_slot && current->room_ai_applied;
+    return RoomConfigurationApplied() && current->room_ai_seats && current->RoomAIApplied();
 #else
     return false;
 #endif
@@ -966,7 +969,7 @@ bool GoldWorldAIPlayer(uintptr_t session,uintptr_t rows,unsigned row){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     if(current->launch.IsRoom())expected=current->room_saved_started
         ?CrossplaySavedAI::Playing(player,0x5c4,current->room_saved_ai[row-1])
-        :CrossplayAIPreparation::GoldPlayingRow(player,0x5c4,current->room_ai);
+        :CrossplayAIPreparation::GoldPlayingRow(player,0x5c4,current->room_ai[row-1]);
     else
 #endif
     {
@@ -986,7 +989,7 @@ unsigned GoldWorldExpectedAIPlayers(uintptr_t session){
     if(!GoldWorldOwnsStartedSession(session))return 0;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     if(current->launch.IsRoom())return current->room_saved_started?current->room_saved_ai_mask:
-        (current->room_ai_slot?1u<<current->room_ai_slot:0);
+        current->room_ai_seats;
 #endif
     return current->bootstrap.saved?current->resume_source.ai_mask:(current->ai_layout?24u:0u);
 }

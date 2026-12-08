@@ -62,12 +62,12 @@ int main(){
         teams[2]=0;
         Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,routes,teams,frame));
         teams={1,2,2,2};
-        Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,routes,teams,frame,4));
+        Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,routes,teams,frame,1u<<4));
         Check(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,routes,decoded));
-        Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,routes,decoded,4) && decoded==teams);
+        Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,routes,decoded,1u<<4) && decoded==teams);
         const auto cpu_config=RoomWire(routes,1);
-        uint32_t ai_slot=0;
-        Check(CrossplayRoomAI::Seat(cpu_config,routes,ai_slot) && ai_slot==4);
+        uint32_t ai_slot=0,ai_seats=0;
+        Check(CrossplayRoomAI::Seats(cpu_config,routes,ai_seats) && ai_seats==(1u<<4));
         CrossplaySessionConfig::Layout layout;
         Check(CrossplaySessionConfig::InspectRoom(cpu_config,routes,layout));
         const auto seat=layout.slots_at+3*CrossplaySessionConfig::SlotBytes;
@@ -96,6 +96,32 @@ int main(){
         Check(!CrossplayRoomAI::AddedSeat(open_ready,cpu_config,routes,late_slot) && !late_slot);
         Check(!CrossplayRoomAI::AddedSeat(open,cpu_ready,routes,late_slot) && !late_slot);
         Check(!CrossplayRoomAI::AddedSeat(cpu_ready,cpu_ready,routes,late_slot));
+        {
+            // Two humans: CPUs in seats 3 and 4, added one at a time.
+            auto two_routes=routes;two_routes.stations[2]=UINT32_MAX;
+            const auto both=RoomWire(two_routes,1);
+            Check(CrossplayRoomAI::Seats(both,two_routes,ai_seats) && ai_seats==((1u<<3)|(1u<<4)));
+            CrossplaySessionConfig::Layout two_layout;
+            Check(CrossplaySessionConfig::InspectRoom(both,two_routes,two_layout));
+            const auto third=two_layout.slots_at+2*CrossplaySessionConfig::SlotBytes;
+            const auto fourth=two_layout.slots_at+3*CrossplaySessionConfig::SlotBytes;
+            auto only_fourth=both;
+            only_fourth[third]=0;only_fourth[third+10]=1;CrossplayChat::Put(only_fourth.data()+third+1,UINT32_MAX);
+            auto none=only_fourth;
+            none[fourth]=0;none[fourth+10]=1;CrossplayChat::Put(none.data()+fourth+1,UINT32_MAX);
+            Check(CrossplayRoomAI::Seats(only_fourth,two_routes,ai_seats) && ai_seats==(1u<<4));
+            uint32_t added=0;
+            Check(CrossplayRoomAI::AddedSeat(none,only_fourth,two_routes,added) && added==4);
+            Check(CrossplayRoomAI::AddedSeat(only_fourth,both,two_routes,added) && added==3);
+            Check(!CrossplayRoomAI::AddedSeat(none,both,two_routes,added) && !added);
+            Check(!CrossplayRoomAI::AddedSeat(both,only_fourth,two_routes,added) && !added);
+            teams={1,2,1,2};
+            Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,two_routes,teams,frame,(1u<<3)|(1u<<4)));
+            Check(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded,1u<<4));
+            Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded,(1u<<3)|(1u<<4))
+                && decoded==teams);
+            Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,routes,teams,frame,1u<<3));
+        }
         CrossplayRoomAI::Value selected{4,9,2,0,{}},native{};
         selected.catalog[0]=3;
         Check(CrossplayRoomAI::Frame(selected,config,frame));

@@ -176,6 +176,14 @@ Observed in the lab copies, loopback only, no EasyTier yet:
   - Gold host, NEO in the Gold lobby, CPU in seat 3: History guest "AN",
     821 matching turns, save; reload through a new lobby restored NEO on the
     guest, 418 matching turns.
+- CPU seats: a room took only one CPU. It now keeps a set of CPU seats
+  (`1u<<slot`, the form the world admission already used) with one choice
+  per seat. The host offers each added CPU as its own configuration change,
+  and guests apply added seats one at a time. Humans hold the first seats,
+  so a four-seat room has CPUs in seats 3 and 4 at most. Observed: History
+  host, Gold guest, CPUs in seats 3 and 4, NEO on: 185 matching turns,
+  save; reload through a new lobby (24,074 packets) with NEO and both CPUs
+  restored, 419 matching turns.
 - A second START click while the first Start is held failed the room: the
   start hold treated it as a foreign start. Both start holds (History, Gold)
   now drop a repeated Start; the held one stays the only start.

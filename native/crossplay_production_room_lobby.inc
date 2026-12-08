@@ -24,10 +24,11 @@
     Crossplay::Digest room_team_config{};
     unsigned room_team_receipts=0;
     ULONGLONG room_team_started=0;
-    uint32_t room_ai_slot=0;
-    CrossplayRoomAI::Value room_ai{};
+    // CPU seats as 1u<<slot, their choices by slot, and which of them this
+    // client has applied. Guests apply added seats one at a time.
+    uint32_t room_ai_seats=0,room_ai_applied=0;
+    std::array<CrossplayRoomAI::Value,Crossplay::RoomSnapshot::MaximumMembers> room_ai{};
     CrossplayAIProfile::ContextSnapshot room_ai_context{};
-    bool room_ai_applied=false;
     ULONGLONG room_ai_adoption_started=0;
     bool room_teams_reopened=false;
     uint32_t room_closing_seat=0;
@@ -69,30 +70,41 @@
         return true;
     }
 
-    bool RoomAIRows(unsigned char*& rows,CrossplayAIProfile::ContextSnapshot& context) {
+    bool RoomAIApplied() const { return (room_ai_applied&room_ai_seats)==room_ai_seats; }
+    uint32_t RoomAIPendingSeat() const {
+        for(uint32_t slot=1;slot<=room_ai.size();++slot)
+            if((room_ai_seats&~room_ai_applied)&(1u<<slot))return slot;
+        return 0;
+    }
+
+    bool RoomAIRows(uint32_t slot,unsigned char*& rows,CrossplayAIProfile::ContextSnapshot& context) {
         rows=nullptr;
         CrossplayAIPreparationSource::View view;
         unsigned stage=0;
-        if(!room_ai_slot || !ReadRoomAIContext(context,nullptr) || !CrossplayAIProfile::Same(context,room_ai_context)
+        if(!slot || slot>room_ai.size() || !(room_ai_seats&(1u<<slot)) || !ReadRoomAIContext(context,nullptr) || !CrossplayAIProfile::Same(context,room_ai_context)
             || !CrossplayAIPreparationSource::CaptureView(launch.channel.edition,room_local_routes.capacity,view,stage)
-            || view.rows!=view.getrows || CrossplayAIPreparationSource::ReadRow(view,room_ai_slot,true).controller!=1
+            || view.rows!=view.getrows || CrossplayAIPreparationSource::ReadRow(view,slot,true).controller!=1
             || !view.Stable())return false;
         rows=view.rows;
         return true;
     }
 
     bool RoomAIMatches(const std::vector<unsigned char>& observed) {
-        if(!room_ai_slot)return true;
-        uint32_t slot=0;
-        CrossplayRoomAI::Value selected;
-        return room_ai_applied && CrossplayRoomAI::Seat(observed,room_local_routes,slot) && slot==room_ai_slot
-            && CrossplayRoomAI::ReadSelected(launch.channel.edition,room_local_routes.capacity,slot,selected)
-            && CrossplayRoomAI::Same(selected,room_ai);
+        if(!room_ai_seats)return true;
+        uint32_t seats=0;
+        if(!RoomAIApplied() || !CrossplayRoomAI::Seats(observed,room_local_routes,seats) || seats!=room_ai_seats)return false;
+        for(uint32_t slot=1;slot<=room_ai.size();++slot){
+            if(!(seats&(1u<<slot)))continue;
+            CrossplayRoomAI::Value selected;
+            if(!CrossplayRoomAI::ReadSelected(launch.channel.edition,room_local_routes.capacity,slot,selected)
+                || !CrossplayRoomAI::Same(selected,room_ai[slot-1]))return false;
+        }
+        return true;
     }
 
     bool OfferAddedRoomAI(const Crossplay::RoomSnapshot& room,bool& choosing) {
         choosing=false;
-        if(!launch.host || room_ai_slot || !room_ready_requests.empty() || !room_ready_after.empty())return true;
+        if(!launch.host || !room_ready_requests.empty() || !room_ready_after.empty())return true;
         CrossplaySessionConfig::RoomConnections source;
         std::vector<unsigned char> before,actual;
         if(!CrossplayRoomConfiguration::Decode(room_offer,source,before)
@@ -117,7 +129,7 @@
         if(!CrossplayRoomConfiguration::Encode(room_local_routes,actual,offer)
             || !CrossplaySetupSignatureNative::Hash(offer,config) || !CrossplayRoomAI::Frame(choice,config,option)
             || !channel.BroadcastRoom(offer) || !channel.BroadcastRoom(option))return false;
-        room_ai_slot=slot;room_ai=choice;room_ai_applied=true;
+        room_ai_seats|=1u<<slot;room_ai[slot-1]=choice;room_ai_applied|=1u<<slot;
         room_offer=std::move(offer);room_configuration_complete=false;
         room_receipts=1u<<(room.local_slot-1);room_configuration_started=now;
         return true;
@@ -135,7 +147,7 @@
     // synchronize the teams again for the new roster. The host lobby asks for
     // that synchronization only once, so the reopened room does it itself.
     bool ReopenRoomTeamsForAddedAI() {
-        if(!launch.host || room_team_phase!=TeamPhase::Confirmed || !room_held_start.empty() || room_ai_slot
+        if(!launch.host || room_team_phase!=TeamPhase::Confirmed || !room_held_start.empty()
             || !room_ready_requests.empty() || !room_ready_after.empty())return false;
         CrossplaySessionConfig::RoomConnections source;
         std::vector<unsigned char> before,actual;
@@ -181,7 +193,7 @@
         CrossplaySessionConfig::Layout layout;
         if(launch.host || !CrossplaySessionConfig::InspectRoom(roster,room_local_routes,layout,true))return false;
         for(uint32_t i=0;i<room_local_routes.capacity;++i){
-            if(room_local_routes.stations[i]!=UINT32_MAX || i+1==room_ai_slot
+            if(room_local_routes.stations[i]!=UINT32_MAX || (room_ai_seats&(1u<<(i+1)))
                 || roster[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=2)continue;
             bool changed=false;
             if(!CrossplayRoomClosedSeat::Apply(launch.channel.edition,room_local_routes.capacity,i+1,changed))return false;
@@ -190,47 +202,49 @@
     }
 
     bool PumpRoomAI(const Crossplay::RoomSnapshot& room,const std::vector<unsigned char>& observed) {
-        if(!room_ai_slot || room_ai_applied)return true;
-        if(!room_ai.slot){
+        const auto slot=RoomAIPendingSeat();
+        if(!slot)return true;
+        auto& choice=room_ai[slot-1];
+        if(!choice.slot){
             Crossplay::RoomEvent event;
             if(!channel.ReceiveRoom(event))return true;
             Crossplay::Digest config{};
             if(event.source_slot!=room.host_slot || !CrossplaySetupSignatureNative::Hash(room_offer,config)
-                || !CrossplayRoomAI::Decode(event.bytes,config,room_ai_slot,room_ai))return false;
+                || !CrossplayRoomAI::Decode(event.bytes,config,slot,choice))return false;
             std::vector<unsigned char> wire(CrossplayAIProfile::WireSize);
             CrossplayChat::Put(wire.data(),CrossplayAIProfile::Class);
             CrossplayChat::Put(wire.data()+4,CrossplayAIProfile::Type);
             CrossplayChat::Put(wire.data()+8,room_local_routes.host);
             wire[12]=1;
-            CrossplayChat::Put(wire.data()+13,room_ai.slot);
-            CrossplayChat::Put(wire.data()+17,room_ai.profile);
+            CrossplayChat::Put(wire.data()+13,choice.slot);
+            CrossplayChat::Put(wire.data()+17,choice.profile);
             return CrossplayAIProfile::DeliverBound(launch.channel.edition,room_local_routes.host,wire,room_ai_context,
                 [&](CrossplayAIProfile::ContextSnapshot& view,unsigned* stage){return ReadRoomAIContext(view,stage);},
                 nullptr,launch.channel.edition==Crossplay::Edition::Gold);
         }
-        uint32_t native_slot=0;
-        if(!CrossplayRoomAI::Seat(observed,room_local_routes,native_slot))return false;
-        if(native_slot!=room_ai_slot)return true;
+        uint32_t native_seats=0;
+        if(!CrossplayRoomAI::Seats(observed,room_local_routes,native_seats))return false;
+        if(!(native_seats&(1u<<slot)))return true;
         CrossplayRoomAI::Value selected;
-        if(CrossplayRoomAI::ReadSelected(launch.channel.edition,room_local_routes.capacity,native_slot,selected)
-            && CrossplayRoomAI::Same(selected,room_ai)){
-            room_ai_applied=true;
+        if(CrossplayRoomAI::ReadSelected(launch.channel.edition,room_local_routes.capacity,slot,selected)
+            && CrossplayRoomAI::Same(selected,choice)){
+            room_ai_applied|=1u<<slot;
             return true;
         }
-        const auto read_rows=[&](unsigned char*& rows,CrossplayAIProfile::ContextSnapshot& view){
-            return RoomAIRows(rows,view);
+        const auto read_rows=[&,slot](unsigned char*& rows,CrossplayAIProfile::ContextSnapshot& view){
+            return RoomAIRows(slot,rows,view);
         };
         if(launch.channel.edition==Crossplay::Edition::Gold)
-            return CrossplayRoomAI::ApplyGoldIdentity(room_ai,read_rows);
+            return CrossplayRoomAI::ApplyGoldIdentity(choice,read_rows);
         unsigned stage=0;
-        if(!CrossplayAIPreparation::ApplyBound(launch.channel.edition,room_ai,read_rows,stage))return false;
-        room_ai_applied=true;
+        if(!CrossplayAIPreparation::ApplyBound(launch.channel.edition,choice,read_rows,stage))return false;
+        room_ai_applied|=1u<<slot;
         return true;
     }
 
     bool ReadRoomTeams(CrossplayRoomTeams::Teams& teams) {
         return CrossplayRoomTeams::Capture(launch.channel.edition,original,room_admission,
-            room_local_routes,session,teams,room_ai_slot);
+            room_local_routes,session,teams,room_ai_seats);
     }
     bool RoomSetupConfigurationCurrent() {
         std::vector<unsigned char> observed,expected;
@@ -246,7 +260,7 @@
             || !RoomSetupConfigurationCurrent())return false;
         std::vector<unsigned char> frame;
         if(!CrossplaySetupSignatureNative::Hash(room_offer,room_team_config) || !ReadRoomTeams(room_teams)
-            || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,room_team_config,room_local_routes,room_teams,frame,room_ai_slot))return false;
+            || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,room_team_config,room_local_routes,room_teams,frame,room_ai_seats))return false;
         if(!channel.BroadcastRoom(frame)){Fail();return false;}
         room_team_receipts=1u<<(room.local_slot-1);
         room_team_started=GetTickCount64();
@@ -255,7 +269,7 @@
     }
 
     bool DeliverRoomTeams() {
-        if(!CrossplayRoomTeams::Deliver(launch.channel.edition,original,room_admission,room_local_routes,session,room_teams,room_ai_slot))return false;
+        if(!CrossplayRoomTeams::Deliver(launch.channel.edition,original,room_admission,room_local_routes,session,room_teams,room_ai_seats))return false;
         room_team_phase=TeamPhase::Applying;
         return true;
     }
@@ -264,7 +278,7 @@
         if(launch.host || room_team_phase!=TeamPhase::Idle || event.source_slot!=room.host_slot
             || !RoomAllHumansReadyObserved() || !RoomSetupConfigurationCurrent()
             || !CrossplaySetupSignatureNative::Hash(room_offer,room_team_config)
-            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,event.bytes,room_team_config,room_local_routes,room_teams,room_ai_slot))return false;
+            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,event.bytes,room_team_config,room_local_routes,room_teams,room_ai_seats))return false;
         room_team_started=GetTickCount64();
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(launch.channel.edition==Crossplay::Edition::Gold){
@@ -320,13 +334,13 @@
             while(channel.ReceiveRoom(event)){
                 if(!event.source_slot || event.source_slot>room.member_count
                     || (room_team_receipts&(1u<<(event.source_slot-1)))
-                    || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Applied,event.bytes,room_team_config,room_local_routes,observed,room_ai_slot)
+                    || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Applied,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats)
                     || observed!=room_teams)return false;
                 room_team_receipts|=1u<<(event.source_slot-1);
             }
             if(room_team_receipts!=((1u<<room.member_count)-1))return true;
             if(!ReadRoomTeams(observed) || observed!=room_teams
-                || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Committed,room_team_config,room_local_routes,room_teams,frame,room_ai_slot)
+                || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Committed,room_team_config,room_local_routes,room_teams,frame,room_ai_seats)
                 || !channel.BroadcastRoom(frame))return false;
             room_team_phase=TeamPhase::Confirmed;
             // A held Start waits for the root from the recommitted roster.
@@ -335,14 +349,14 @@
         }
         if(room_team_phase==TeamPhase::Applying){
             if(!ReadRoomTeams(observed) || observed!=room_teams)return true;
-            if(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Applied,room_team_config,room_local_routes,room_teams,frame,room_ai_slot)
+            if(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Applied,room_team_config,room_local_routes,room_teams,frame,room_ai_seats)
                 || !channel.SendRoom(frame,room.host_slot))return false;
             room_team_phase=TeamPhase::AwaitingCommit;
             return true;
         }
         if(!channel.ReceiveRoom(event))return true;
         if(event.source_slot!=room.host_slot
-            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Committed,event.bytes,room_team_config,room_local_routes,observed,room_ai_slot)
+            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Committed,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats)
             || observed!=room_teams || !ReadRoomTeams(observed) || observed!=room_teams)return false;
         room_team_phase=TeamPhase::Confirmed;
         return true;
@@ -546,18 +560,18 @@
             || !CrossplaySessionConfig::ProjectRoom(wire,source,room_local_routes,expected)
             || !ValidateRoomSnapshot(expected))return false;
         uint32_t cpu=0;
-        if(!CrossplayRoomAI::Seat(expected,room_local_routes,cpu))return false;
+        if(!CrossplayRoomAI::Seats(expected,room_local_routes,cpu))return false;
 #ifndef S7_CROSSPLAY_ROOM_WORLD
         if(cpu && (room.members[room.host_slot-1].edition!=Crossplay::Edition::Gold
                   || launch.channel.edition==Crossplay::Edition::Gold))return false;
 #endif
         room_changed_ready_slot=0;
         if(room_primed) {
-            if(cpu!=room_ai_slot){
+            if(cpu!=room_ai_seats){
                 uint32_t added=0;
-                if(room_ai_slot || !CrossplayRoomAI::AddedSeat(room_expected_guest,expected,room_local_routes,added)
-                    || added!=cpu)return false;
-                room_ai={};room_ai_context={};room_ai_applied=false;
+                if(!CrossplayRoomAI::AddedSeat(room_expected_guest,expected,room_local_routes,added)
+                    || cpu!=(room_ai_seats|(1u<<added)))return false;
+                room_ai[added-1]={};room_ai_context={};room_ai_applied&=~(1u<<added);
             }else if(std::vector<unsigned char> closed;
                      CrossplaySessionConfig::RoomStartClosed(room_expected_guest,room_local_routes,closed) && closed==expected){
                 // The host's original Start closed the open seats: apply the
@@ -569,7 +583,7 @@
                 room_changed_ready_slot=change.player_slot;
             }
         }
-        room_ai_slot=cpu;
+        room_ai_seats=cpu;
         room_expected_guest=std::move(expected);
         room_offer=std::move(event.bytes);
         room_consumer_seen=room_guest_receipt_sent=room_configuration_complete=false;
@@ -613,7 +627,7 @@
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         const bool needs_root=true;
 #else
-        const bool needs_root=room_ai_slot!=0;
+        const bool needs_root=room_ai_seats!=0;
 #endif
         if(needs_root && !deferred && !CrossplaySetupRootCapture::CaptureRoom(launch.channel.edition,room_local_routes.capacity,
             [&]{return RoomTeamsConfirmed() && RoomAllHumansReadyObserved();},room_held_setup))return false;
@@ -661,7 +675,7 @@
 #endif
         if(room_team_phase==TeamPhase::Confirmed){
 #ifndef S7_CROSSPLAY_ROOM_WORLD
-            if(!room_ai_slot)return true;
+            if(!room_ai_seats)return true;
 #endif
             if(!PumpRoomRoot(room))return false;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
@@ -773,20 +787,28 @@
         if(launch.host) {
             if(room_offer.empty()) {
                 if(!ReadRoomSnapshot(readback))return true;
-                if(!CrossplayRoomAI::Seat(readback,room_local_routes,room_ai_slot))return false;
+                if(!CrossplayRoomAI::Seats(readback,room_local_routes,room_ai_seats))return false;
 #ifndef S7_CROSSPLAY_ROOM_WORLD
-                if(room_ai_slot && launch.channel.edition!=Crossplay::Edition::Gold)return false;
+                if(room_ai_seats && launch.channel.edition!=Crossplay::Edition::Gold)return false;
 #endif
-                if(room_ai_slot && !CrossplayRoomAI::ReadSelected(launch.channel.edition,room_local_routes.capacity,room_ai_slot,room_ai))return true;
+                for(uint32_t slot=1;slot<=room_ai.size();++slot)
+                    if((room_ai_seats&(1u<<slot)) && !CrossplayRoomAI::ReadSelected(launch.channel.edition,
+                        room_local_routes.capacity,slot,room_ai[slot-1]))return true;
                 if(!CrossplayRoomConfiguration::Encode(room_local_routes,readback,room_offer))return false;
-                std::vector<unsigned char> ai_offer;
-                if(room_ai_slot){
+                // One AI frame per CPU seat, in seat order: guests adopt them in that order.
+                std::vector<std::vector<unsigned char>> ai_offers;
+                if(room_ai_seats){
                     Crossplay::Digest config{};
-                    if(!CrossplaySetupSignatureNative::Hash(room_offer,config)
-                        || !CrossplayRoomAI::Frame(room_ai,config,ai_offer))return false;
-                    room_ai_applied=true;
+                    if(!CrossplaySetupSignatureNative::Hash(room_offer,config))return false;
+                    for(uint32_t slot=1;slot<=room_ai.size();++slot){
+                        if(!(room_ai_seats&(1u<<slot)))continue;
+                        ai_offers.emplace_back();
+                        if(!CrossplayRoomAI::Frame(room_ai[slot-1],config,ai_offers.back()))return false;
+                    }
+                    room_ai_applied=room_ai_seats;
                 }
-                if(!channel.BroadcastRoom(room_offer) || (!ai_offer.empty() && !channel.BroadcastRoom(ai_offer)))return false;
+                if(!channel.BroadcastRoom(room_offer))return false;
+                for(const auto& ai_offer:ai_offers)if(!channel.BroadcastRoom(ai_offer))return false;
                 room_receipts=1u<<(room.local_slot-1);
                 return true;
             }
@@ -830,7 +852,7 @@
             return true;
         }
         if(!room_consumer_seen || !ReadRoomSnapshot(readback))return true;
-        if(room_ai_slot && !room_ai_applied)return PumpRoomAI(room,readback);
+        if(room_ai_seats && !RoomAIApplied())return PumpRoomAI(room,readback);
         if(!RoomAIMatches(readback))return false;
         using namespace CrossplayNativeCodec;
         if(room_ready_projection.session) {

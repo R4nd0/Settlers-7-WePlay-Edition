@@ -8,36 +8,42 @@ constexpr size_t Header=sizeof(Offer)+Crossplay::Digest{}.size();
 constexpr size_t Size=Header+16+Crossplay::Digest{}.size();
 using CrossplayAIPreparation::Value;
 
-inline bool Seat(const std::vector<unsigned char>& config,const CrossplaySessionConfig::RoomConnections& routes,
-                 uint32_t& slot) {
-    slot=0;
+// CPU seats of a room roster: one bit per seat, 1u<<slot. Humans hold the
+// first seats, so a four-seat room has CPUs only in seats 3 and 4.
+inline bool Seats(const std::vector<unsigned char>& config,const CrossplaySessionConfig::RoomConnections& routes,
+                  uint32_t& seats) {
+    seats=0;
     CrossplaySessionConfig::Layout layout;
     if(!CrossplaySessionConfig::InspectRoom(config,routes,layout))return false;
     for(size_t i=0;i<routes.capacity;++i){
         if(routes.stations[i]!=UINT32_MAX || config[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=4)continue;
-        if(slot || i<2 || i>3)return false;
-        slot=static_cast<uint32_t>(i+1);
+        if(i<2 || i>3)return false;
+        seats|=1u<<(i+1);
     }
     return true;
 }
 
+// One CPU added to the roster: every byte outside that seat unchanged.
 inline bool AddedSeat(const std::vector<unsigned char>& before,const std::vector<unsigned char>& after,
                       const CrossplaySessionConfig::RoomConnections& routes,uint32_t& slot) {
     slot=0;
     uint32_t previous=0,current=0;
     CrossplaySessionConfig::Layout old_layout,new_layout;
-    if(before.size()!=after.size() || !Seat(before,routes,previous) || previous
-        || !Seat(after,routes,current) || !current
+    if(before.size()!=after.size() || !Seats(before,routes,previous) || !Seats(after,routes,current)
+        || (previous&~current) || !(current&~previous) || ((current&~previous)&((current&~previous)-1))
         || !CrossplaySessionConfig::InspectRoom(before,routes,old_layout)
         || !CrossplaySessionConfig::InspectRoom(after,routes,new_layout)
         || old_layout.slots_at!=new_layout.slots_at)return false;
-    const auto at=old_layout.slots_at+(current-1)*CrossplaySessionConfig::SlotBytes;
+    uint32_t added=0;
+    for(uint32_t seat=1;seat<=routes.capacity;++seat)if((current&~previous)==(1u<<seat))added=seat;
+    if(!added)return false;
+    const auto at=old_layout.slots_at+(added-1)*CrossplaySessionConfig::SlotBytes;
     // Every byte outside the new CPU seat, including each human's Ready,
     // must be unchanged. The host's original lobby still offers the CPU
     // chooser after guests are Ready; their Ready carries over unchanged.
     for(size_t i=0;i<before.size();++i)
         if((i<at || i>=at+CrossplaySessionConfig::SlotBytes) && before[i]!=after[i])return false;
-    slot=current;return true;
+    slot=added;return true;
 }
 
 inline bool ChoosingSeat(const std::vector<unsigned char>& before,const std::vector<unsigned char>& after,
