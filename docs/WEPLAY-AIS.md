@@ -432,3 +432,22 @@ only matches that started count (24, 24 and 20 AI runs):
 - Start hang: about one match in three stops at turn 1 right after the start (same
   first telemetry rows as healthy matches). `run_tournament.py` now plays such a
   match again, at most twice, and keeps the hung case as `match-N-stalledK`.
+
+## Stonecutters after the first rocks (December 2026)
+
+Matches 520-528 with sector telemetry (`sector`, `stonesites`, `storehouses`):
+
+- Conquered sectors get a storehouse in 143 of 146 cases, a median 1,016 turns after
+  the conquest; so a missing storehouse is not why stonecutters are missing.
+- Only 38 of the 146 conquered sectors ever get a stonecutter hut (median 11,340
+  turns after the conquest). Which of them hold rocks is not known; the game
+  gives no per-sector rock count to the XML (`CAnalyzeResources` writes maps only).
+- Every AI builds exactly three stonecutter huts at the start, in the home sector.
+  They empty their rocks at turn 10,000-25,000 and are torn down; with none left the
+  late stone goal (it needed one standing: `start=1`) never acted again, so in about
+  half of the runs no stonecutter came back for the rest of the match (zero huts
+  51 % of the time after turn 15,000).
+- `LATE_MATERIAL['Stone']` now has `start=0` (like wood): the goal also places when none
+  stands. Result over 36 AI runs per series (same code otherwise): no stonecutter
+  after turn 15,000 only 22 % of the time (before 51 %), stone in total 176 (153),
+  mean points 7530 (7151), lowest 4896 (3338).

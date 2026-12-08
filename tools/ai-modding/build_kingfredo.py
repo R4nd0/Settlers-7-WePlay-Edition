@@ -996,7 +996,9 @@ def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
 # good: (workshop group, stock bounds (low peak, low max, high min, high peak), start, limit, needs requests)
 LATE_MATERIAL = {
     'Plank': ('Sawmill', (25, 40, 30, 50), 1, 5, False),
-    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 1, 8, False),
+    # start 0: the three first stonecutters empty their rocks by turn 10,000-25,000 and are torn down; with
+    # none left a goal that needs one standing never acts again (matches 520-527: no hut in 50 % of the runs).
+    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 0, 8, False),
     'Wood': ('WoodcuttersHut', (25, 40, 30, 50), 0, 6, False),
     'Grain': ('GrainBarn', (15, 30, 20, 35), 1, 6, False),
     'Tool': ('ToolmakersShop', (6, 12, 10, 16), 1, 3, True),
