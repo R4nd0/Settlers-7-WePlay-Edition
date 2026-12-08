@@ -110,7 +110,7 @@ class Tournament:
             raise RuntimeError(f'build failed: {(done.stdout + done.stderr).strip().splitlines()[-1:]}')
         return target
 
-    def play(self, copy, number):
+    def play(self, copy, number, attempt=0):
         index = number - self.args.first_match + self.args.rotation_offset
         seats, teams = team_roster(index) if self.args.teams else (roster(index), None)
         map_name = self.args.maps[index % len(self.args.maps)]
@@ -154,6 +154,15 @@ class Tournament:
                 subprocess.run([sys.executable, str(HERE / 'analyze_match.py'), str(case), '--goods', 'all',
                                 '--output', str(report)], cwd=ROOT, capture_output=True)
         shutil.rmtree(build, ignore_errors=True)
+        # The game sometimes stops at turn 1 right after the start (about one match in three):
+        # keep that case aside and play the match again, at most twice.
+        last = entry.get('last') or ''
+        stalled = (not last or last.startswith('progress,0,')) and not entry.get('stalemate')             and not entry.get('time_limit')
+        if stalled and entry['restored'] and attempt < 2 and not self.stop.exists():
+            if case.exists():
+                case.rename(case.with_name(f'{case.name}-stalled{attempt + 1}'))
+            self.write(entry | {'stalled_start': True, 'retry': attempt + 1})
+            return self.play(copy, number, attempt + 1)
         self.write(entry)
         if not entry['restored']:
             # Never start another match on a copy whose archives may still be modified.

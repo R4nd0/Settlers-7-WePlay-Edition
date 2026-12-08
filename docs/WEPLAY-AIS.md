@@ -405,3 +405,30 @@ Matches 500-528 (telemetry `huts` with stonecutter huts, `geology`):
   stonecutter at turn 4,365 against 3,922, stone to 30,000 turns 82 against 83); removed.
 - Lab: 3 of 9 matches per series stop at turn 0 (start hang), which costs
   measuring time.
+
+## Stone gate, tools, start hang (December 2026)
+
+Series of 9 matches on the same maps and seats (520-528), 4 AIs each, 54,000 turns;
+only matches that started count (24, 24 and 20 AI runs):
+
+| Series | Mean points | Median | Lowest | Tool stock 0 | Tools made | Stone to 30k / total |
+| --- | --- | --- | --- | --- | --- | --- |
+| baseline | 7035 | 7193 | 2518 | 11 % | 38 | 83 / 153 |
+| stone gate (church and well wait for a stonecutter, stock 8 or no stone source) | 7581 | 7385 | 4604 | 11 % | 37 | 94 / 161 |
+| + toolmaker food boost right behind the butcher, up to 8 stonecutters | 7450 | 7470 | 4987 | 3 % | 44 | 92 / 157 |
+
+- The gate removes the stone dead ends (lowest value 2518 -> 4604) but delays the
+  first church (mean turn 5,265 -> 9,196; Lady Ute 17,000). Kingfredo fell from 9429
+  to 6325 in that series (4 matches, one church at turn 10,589; may be spread).
+- Toolmaker food priority (`ToolmakersShop` 23.5 behind the butcher at 24; 19.5 in
+  Kingfredo's conqueror list behind the butcher at 20; new for Lady Ute and Lord
+  George II): tool stock 0 only 3 % of the samples instead of 11 %.
+- Stone from stonecutters stays at about 157 in total, whatever the limit: the AIs
+  own 4-8 sectors but stonecutter huts stand in only 1-3 of them (telemetry
+  `stonesites`). Stone sources of conquered sectors stay unused (owner screenshot,
+  match at turn 25,053: stone markers with 40 left and no hut next to them).
+- `StoneSourceNeed` (CAnalyzeExpansionNeed with StonePile only) is in the gate as
+  "no stone source", its values are not verified.
+- Start hang: about one match in three stops at turn 1 right after the start (same
+  first telemetry rows as healthy matches). `run_tournament.py` now plays such a
+  match again, at most twice, and keeps the hung case as `match-N-stalledK`.
