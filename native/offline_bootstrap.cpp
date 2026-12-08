@@ -1634,7 +1634,7 @@ bool Install([[maybe_unused]] bool mixed_crossplay = false) {
 }
 #if defined(S7_NEO_LOGISTICS) && defined(S7_CROSSPLAY_ROOM_LOBBY)
 // Late room binding (docs/OPEN-ROOMS-PLAN.md, step A). A LAN process carries the
-// LAN NEO map patches; a room negotiates its own logistics policy through hooks
+// NEO map patches of the LAN/solo mode. NEO is not LAN-exclusive: a room negotiates its own logistics policy through hooks
 // on the same original comparator, so the LAN patches must be released first.
 // Both directions are all-or-nothing and run on the bootstrap thread in the menu.
 bool SetLanNeoPatches(bool installed) {

@@ -11,7 +11,7 @@ bool PrepareRuntime();
 // room runtime exactly as the startup path would have. Returns false without
 // side effects on the room when anything is missing or invalid; the process
 // stays a normal solo/LAN game. The hooks let the edition's bootstrap release
-// and restore patches that only exist outside a room (History LAN NEO).
+// and restore the NEO hooks of the LAN/solo mode: a room carries its own NEO hooks, so NEO works in both.
 bool LateBindRoom();
 inline bool (*late_bind_release_lan)()=nullptr;
 inline bool (*late_bind_restore_lan)()=nullptr;

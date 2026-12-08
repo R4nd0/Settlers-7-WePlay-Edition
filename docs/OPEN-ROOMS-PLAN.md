@@ -257,7 +257,7 @@ Also found:
   once, on the owner thread, only a process that started unmixed; the file is
   deleted when read, valid or not; at most 4096 bytes; no reparse points.
 - `LateBindRoom` (native runtime) and the console command `bind-room`:
-  bind, release the LAN-only patches, start the room runtime; on any failure
+  bind, swap the LAN/solo NEO hooks for the room's own NEO hooks (NEO works in both, public lobbies included), start the room runtime; on any failure
   the launch is unbound and the LAN patches are restored.
 - `RoomBinding.handoff_text` / `write_handoff` (launcher): the same fields as
   the environment, written exclusively to the profile folder.
@@ -268,5 +268,6 @@ Also found:
 
 - A run in the game: a History client started in LAN mode that binds a room
   from its main menu, joins a host and plays with matching checksums.
+- NEO in a late-bound room (owner, 2026-12-08: NEO is not LAN-exclusive and must work in public lobbies): host and guest choose NEO in the in-game lobby, the room's NEO hooks install after the bind, and the match plays with matching checksums, as the rooms started with a handoff already do.
 - The in-game session browser flow after the bind (the room Lua pages are
   created when the browser opens, so the bind must happen before it).
