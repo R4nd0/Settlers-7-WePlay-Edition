@@ -6,7 +6,7 @@
     "ClothPrefStock": "0.00f",
     "CoalPrefStock": "0.00f",
     "ForestClearanceBPPrefValue": "0.1f",
-    "GeologistBPPrefValue": "0.9f",
+    "GeologistBPPrefValue": "0.99f",
     "GoldPrefStock": "2.00f",
     "GrainPrefStock": "5.00f",
     "IronPrefStock": "0.00f",
@@ -25,7 +25,9 @@
       "ChurchUpgrade": "Low",
       "ResearchTech": "Low",
       "TrainGenerals": "High"
-    }
+    },
+    "ConsumersBPPrefValue": "1.0f",
+    "StreetUpgradeBPPrefValue": "0.98f"
   },
   "Kingfredo": {
     "AnimalPrefStock": "0.00f",
@@ -83,7 +85,10 @@
       "ResearchTech": "High",
       "SendExpeditions": "Low",
       "TrainGenerals": "High"
-    }
+    },
+    "ConsumersBPPrefValue": "1.0f",
+    "StreetUpgradeBPPrefValue": "0.98f",
+    "GeologistBPPrefValue": "0.99f"
   },
   "LadyUte": {
     "Animal HusbandryPrefValue": "1f",
@@ -108,7 +113,10 @@
     "WoolPrefStock": "0.00f",
     "_goal_policies": {
       "TrainGenerals": "Normal"
-    }
+    },
+    "ConsumersBPPrefValue": "1.0f",
+    "StreetUpgradeBPPrefValue": "0.98f",
+    "GeologistBPPrefValue": "0.99f"
   },
   "LordGeorgeII": {
     "AnimalPrefStock": "0.00f",
@@ -117,7 +125,7 @@
     "FancyFoodPrefValue": "2.5f",
     "FatherPrefValue": "0.0f",
     "FortificationUpgradeBPPrefValue": "0.3f",
-    "GeologistBPPrefValue": "0.9f",
+    "GeologistBPPrefValue": "0.99f",
     "GoldPrefStock": "2.00f",
     "GrainPrefStock": "5.00f",
     "IronPrefStock": "0.00f",
@@ -136,7 +144,9 @@
       "ChurchLvl0": "Low",
       "ChurchUpgrade": "Low",
       "TrainGenerals": "Normal"
-    }
+    },
+    "ConsumersBPPrefValue": "1.0f",
+    "StreetUpgradeBPPrefValue": "0.98f"
   },
   "QueenMarryX": {
     "AnimalPrefStock": "0.00f",
@@ -145,7 +155,7 @@
     "CoalPrefStock": "0.00f",
     "FancyFoodPrefStock": "10.00f",
     "FancyFoodPrefValue": "2.5f",
-    "GeologistBPPrefValue": "0.9f",
+    "GeologistBPPrefValue": "0.99f",
     "GoldPrefStock": "2.00f",
     "GrainPrefStock": "5.00f",
     "IronPrefStock": "0.00f",
@@ -164,6 +174,8 @@
       "ChurchUpgrade": "High",
       "ResearchTech": "High",
       "TrainGenerals": "High"
-    }
+    },
+    "ConsumersBPPrefValue": "1.0f",
+    "StreetUpgradeBPPrefValue": "0.98f"
   }
 }

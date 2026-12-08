@@ -492,3 +492,27 @@ Grassland Mesa:
   of the time against 13 %. No gain.
 - Next step agreed with the owner: geologists earlier (street upgrade 0.98 and geologist 0.99
   above the church and stronghold upgrades, below Consumers).
+
+## Geologists earlier (December 2026)
+
+Owner: raise the geologist blueprint above the church and stronghold upgrades.
+`owner-settings.json` for all five AIs: `StreetUpgradeBPPrefValue` 0.98 (the geologist is
+its child), `GeologistBPPrefValue` 0.99, `ConsumersBPPrefValue` 1.0 (church, branch office and
+stronghold must stay first; Kingfredo's base had 0.9).
+
+Matches 520-528 (32 AI runs; match 520 ended by victory points at turn 25,857 and is left
+out), against the series with the same code and the old values (36 runs):
+
+| | before | after |
+| --- | --- | --- |
+| Geologist blueprint reached | 25 of 36 | 32 of 32 |
+| Median turn of the blueprint | 22,152 | 11,832 |
+| First mine switched to geologist (median) | 25,677 | 17,370 |
+| Mines in geologist mode (mean peak) | 4.8 | 6.7 |
+| First church (mean turn) | 6,852 | 6,205 |
+| Stone to 30,000 / in total | 91 / 176 | 108 / 199 |
+| Points after 90 minutes (mean) | 7,530 | 7,671 |
+
+Per AI (points, blueprint): Fab 8,720, Queen Marry X 8,548, George 7,243, Lady Ute 7,177,
+Kingfredo 6,879 (each 6-7 runs). The church did not come later. Hung starts: 4 of 12
+starts, replayed by the retry (match 528 twice).
