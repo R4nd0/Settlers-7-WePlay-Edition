@@ -11,6 +11,8 @@ internal static class Program
     private const string Repository="R4nd0/Settlers-7-WePlay-Edition";
     private static string? app,updates,version;
     private static int sequence;
+    // An explicit choice from the launcher's signed version list (switch back).
+    private static bool selectedRelease;
 
     private static int Main(string[] args)
     {
@@ -24,7 +26,14 @@ internal static class Program
             if(Path.GetFileName(jobFile)!="handoff.json"||!Match(Path.GetFileName(job),"[0-9a-f]{32}")||
                !Equal(Path.GetFileName(updates),"Updates")||!Equal(Path.GetFileName(state),"State"))Fail("update_invalid");
             using var record=Read(jobFile,4096);
-            var r=record.RootElement;Keys(r,"format","app","parent","backend","version","sequence");
+            var r=record.RootElement;
+            if(r.ValueKind==JsonValueKind.Object&&r.TryGetProperty("selected",out var choice))
+            {
+                Keys(r,"format","app","parent","backend","version","sequence","selected");
+                if(choice.ValueKind!=JsonValueKind.True)Fail("update_invalid");
+                selectedRelease=true;
+            }
+            else Keys(r,"format","app","parent","backend","version","sequence");
             if(Text(r,"format")!="weplay-update-handoff-v1"||!Equal(SafePaths.Plain(Text(r,"app")),app))Fail("update_invalid");
             version=Text(r,"version");sequence=r.GetProperty("sequence").GetInt32();
             string self=SafePaths.FileAt(job,"WePlay.UpdateHelper.exe");
@@ -133,9 +142,15 @@ internal static class Program
         if(selected!=channel)Fail("update_changed");
         using var highest=Read(SafePaths.FileAt(updates!,channel=="stable"?"highest-stable.json":"highest.json"),4096);
         Keys(highest.RootElement,"sequence","payload_sha256");
-        if(sequence<=local.RootElement.GetProperty("update_sequence").GetInt32()||
-           sequence!=highest.RootElement.GetProperty("sequence").GetInt32()||
-           Text(highest.RootElement,"payload_sha256")!=fingerprint)Fail("update_downgrade");
+        int installed=local.RootElement.GetProperty("update_sequence").GetInt32(),seen=highest.RootElement.GetProperty("sequence").GetInt32();
+        if(selectedRelease)
+        {
+            // Older signed releases are allowed only when explicitly chosen;
+            // never above the verified high-water mark, never the installed one.
+            if(sequence==installed)Fail("update_current");
+            if(sequence>seen||(sequence==seen&&Text(highest.RootElement,"payload_sha256")!=fingerprint))Fail("update_downgrade");
+        }
+        else if(sequence<=installed||sequence!=seen||Text(highest.RootElement,"payload_sha256")!=fingerprint)Fail("update_downgrade");
     }
     private static void EnsureClosed()
     {

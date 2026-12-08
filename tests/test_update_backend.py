@@ -26,6 +26,12 @@ class UpdateBackendTests(unittest.TestCase):
         self.assertEqual(backend.dispatch(desktop,dict(format=backend.REQUEST,action='update-check',data={})),{'available':False})
         desktop.lock.assert_not_called()
 
+    def test_version_list_is_a_read_only_request_without_game_lock(self):
+        desktop=SimpleNamespace(list_update_versions=Mock(return_value={'versions':[]}),
+            lock=Mock(side_effect=AssertionError('version list locked out the game')))
+        self.assertEqual(backend.dispatch(desktop,dict(format=backend.REQUEST,action='update-versions',data={})),{'versions':[]})
+        desktop.lock.assert_not_called()
+
     def test_legacy_package_never_silently_gains_update_capability(self):
         desktop=self.desktop();desktop.read.return_value={}
         with patch.object(update_client,'check') as check:
@@ -47,8 +53,12 @@ class UpdateBackendTests(unittest.TestCase):
                 patch.object(update_client,'prepare',return_value={'job':'private-owned-job','version':'2.0.0-rc3.5'}) as prepare, \
                 patch.object(update_client,'start_handoff',return_value={'helper_pid':4321,'version':'2.0.0-rc3.5'}) as start:
             result=backend.Desktop.install_update(desktop,{'sequence':2})
-        prepare.assert_called_once_with(desktop.app,parent['pid'],parent['started_ticks'],progress=desktop.progress,expected_sequence=2,cancelled=ANY)
+        prepare.assert_called_once_with(desktop.app,parent['pid'],parent['started_ticks'],progress=desktop.progress,expected_sequence=2,selected=False,cancelled=ANY)
         self.assertFalse(prepare.call_args.kwargs['cancelled']())
+        # An explicit version choice (switch back) is the only other accepted shape.
+        with patch.object(backend.graphics,'ensure_closed'),patch.object(update_client,'process_info',return_value=parent),                 patch.object(update_client,'prepare',return_value={'job':'private-owned-job','version':'2.0.0-rc3.4'}) as chosen,                 patch.object(update_client,'start_handoff',return_value={'helper_pid':4321,'version':'2.0.0-rc3.4'}):
+            backend.Desktop.install_update(self.desktop(),{'sequence':1,'selected':True})
+        self.assertIs(chosen.call_args.kwargs['selected'],True)
         start.assert_called_once_with(desktop.app,'private-owned-job')
         self.assertEqual(result,{'handoff':True,'version':'2.0.0-rc3.5'})
         self.assertEqual(desktop.operation_state.call_args_list,[call('critical'),call('idle')])
@@ -94,7 +104,8 @@ class UpdateBackendTests(unittest.TestCase):
         process.assert_not_called()
 
     def test_public_request_never_controls_parent_executable_installer_or_arguments(self):
-        for value in ({'sequence':True},{'sequence':0},{'sequence':2,'path':'untrusted.exe'},{'sequence':2,'parent_pid':1}):
+        for value in ({'sequence':True},{'sequence':0},{'sequence':2,'path':'untrusted.exe'},{'sequence':2,'parent_pid':1},
+                      {'sequence':2,'selected':False},{'sequence':2,'selected':1},{'selected':True}):
             with self.assertRaisesRegex(ValueError,'request_invalid'):backend.Desktop.install_update(self.desktop(),value)
 
     def test_update_failures_remain_fixed_localizable_codes(self):

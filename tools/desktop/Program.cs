@@ -185,6 +185,15 @@ internal sealed partial class MainForm : Form
     private readonly ComboBox updateChannelChoice=Combo();
     private string updateChannel="stable";
     private bool updateChannelLoaded;
+    // Opt-in version selection: any signed release of the channel, older ones included.
+    private readonly CheckBox updateShowVersions=new() { AutoSize=true };
+    private readonly ComboBox updateVersionChoice=Combo();
+    private readonly Label updateVersionsNotice=new() { AutoSize=true,MaximumSize=new Size(880,0) };
+    private TableLayoutPanel updateVersionsPanel=null!;
+    private Button updateVersionsRefresh=null!,updateVersionInstall=null!;
+    private bool updateVersionsLoading,updateVersionsIncomplete;
+    private string updateVersionsKey="updateVersionsLoading";
+    private List<(long Sequence,string Label,bool Installed)> updateVersions=[];
     private LinkLabel globalUpdateLink=null!;
     private LinkLabel startupDiagnosticsLink=null!;
     private JsonElement snapshot;
@@ -585,11 +594,28 @@ internal sealed partial class MainForm : Form
         Add(u,Field("updateChannel",updateChannelChoice));
         Add(u,Label("updateChannelHelp"));
         updateChannelChoice.SelectionChangeCommitted+=async (_,_)=>await ChangeUpdateChannel();
+        Bind(updateShowVersions,"updateShowVersions");
+        updateVersionsPanel=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false };
+        updateVersionsPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        Add(updateVersionsPanel,Label("updateVersionsHelp"));
+        Add(updateVersionsPanel,Field("updateVersion",updateVersionChoice));
+        Add(updateVersionsPanel,updateVersionsNotice);
+        updateVersionsRefresh=Button("updateVersionsRefresh",()=>LoadUpdateVersions(false));
+        updateVersionInstall=Button("updateVersionInstall",InstallSelectedVersion);
+        Add(updateVersionsPanel,Buttons(updateVersionsRefresh,updateVersionInstall));
+        accessibleFields[updateVersionChoice]="updateVersion";
+        updateShowVersions.CheckedChanged+=async (_,_)=>
+        {
+            updateVersionsPanel.Visible=updateShowVersions.Checked;
+            if(updateShowVersions.Checked){updateScroll.ScrollControlIntoView(updateVersionsPanel);if(updateVersions.Count==0)await LoadUpdateVersions(true);}
+        };
+        updateVersionChoice.SelectedIndexChanged+=(_,_)=>RefreshUpdateControls();
         Add(u,updateNotice);
         Add(u,updateLastOutcome);
         updateCheck=Button("updateCheck",()=>CheckUpdates(false));updateInstall=Button("updateInstall",InstallUpdate,true);
         Add(u,Buttons(updateCheck,updateInstall));Add(u,Label("updateNotes"));Add(u,updateNotes);
         Add(u,Label("updatesPreserve"));
+        Add(u,updateShowVersions);Add(u,updateVersionsPanel);
         accessibleFields[updateNotes]="updateNotes";
         TrackGraphicsDraft();
     }
@@ -612,6 +638,7 @@ internal sealed partial class MainForm : Form
         updateChannelChoice.Items.Clear();
         updateChannelChoice.Items.AddRange([new Item("stable",Lang.T("updateStable")),new Item("preview",Lang.T("updateDevelopment"))]);
         SelectUpdateChannel();
+        FillUpdateVersions();
         SetAntialiasingMode(AntialiasingMode);
         foreach(var combo in qualities.Values) { int old=combo.SelectedIndex;combo.Items.Clear();combo.Items.AddRange([Lang.T("low"),Lang.T("medium"),Lang.T("high")]);combo.SelectedIndex=old<0?1:old; }
         loading=false;
@@ -877,6 +904,11 @@ internal sealed partial class MainForm : Form
         updateLastOutcome.Text=lastUpdateFailure==null?"":string.Format(Lang.T("updateLastFailure"),Lang.T(lastUpdateFailure));
         string key=!updatesSupported?"update_unavailable":updateChecking?"updateChecking":updateMessageKey;
         updateNotice.Text=homeUpdateNotice.Text=string.Format(Lang.T(key),remoteUpdateVersion)+(updateCheckIncomplete?" "+Lang.T("updateIncomplete"):"");
+        updateVersionsRefresh.Enabled=updatesSupported&&!busy&&!updateVersionsLoading;
+        updateVersionInstall.Enabled=updatesSupported&&!busy&&!gameRunning&&!updateChecking&&!updateVersionsLoading&&
+            updateVersionChoice.SelectedIndex>=0&&updateVersionChoice.SelectedIndex<updateVersions.Count&&!updateVersions[updateVersionChoice.SelectedIndex].Installed;
+        updateVersionsNotice.Text=!updatesSupported?Lang.T("update_unavailable"):
+            string.Format(Lang.T(updateVersionsKey),updateVersions.Count)+(updateVersionsIncomplete?" "+Lang.T("updateIncomplete"):"");
         homeUpdateNotice.ForeColor=remoteUpdateAvailable?Color.FromArgb(30,91,164):Color.DimGray;
         FontStyle style=remoteUpdateAvailable?FontStyle.Bold:FontStyle.Regular;
         if(homeUpdateNotice.Font.Style!=style)homeUpdateNotice.Font=remoteUpdateAvailable?new Font(Font,style):Font;
@@ -892,10 +924,63 @@ internal sealed partial class MainForm : Form
             updateChannel=selected.Key;updateChannelLoaded=true;
             remoteUpdateAvailable=false;remoteUpdateSequence=0;remoteUpdateVersion="";
             updateNotes.Clear();updateCheckIncomplete=false;updateMessageKey="updateAutomatic";
+            updateVersions=[];updateVersionsIncomplete=false;updateVersionsKey="updateVersionsLoading";FillUpdateVersions();
         }
         catch(Exception error){SelectUpdateChannel();ShowError(error);return;}
         finally{SetBusy(false);RefreshUpdateControls();}
         await CheckUpdates(true);
+        if(updateShowVersions.Checked)await LoadUpdateVersions(true);
+    }
+    private void FillUpdateVersions()
+    {
+        int old=updateVersionChoice.SelectedIndex;
+        updateVersionChoice.Items.Clear();
+        foreach(var row in updateVersions)
+            updateVersionChoice.Items.Add(new Item(row.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                row.Installed?string.Format(Lang.T("updateVersionInstalled"),row.Label):row.Label));
+        if(updateVersions.Count>0)
+        {
+            // Default to the release just below the installed one: the usual switch-back target.
+            int installed=updateVersions.FindIndex(row=>row.Installed);
+            int fallback=installed>=0&&installed+1<updateVersions.Count?installed+1:updateVersions.FindIndex(row=>!row.Installed);
+            updateVersionChoice.SelectedIndex=old>=0&&old<updateVersions.Count?old:Math.Max(0,fallback);
+        }
+        if(updateCheck!=null)RefreshUpdateControls();
+    }
+    private async Task LoadUpdateVersions(bool automatic)
+    {
+        if(!updatesSupported||updateVersionsLoading)return;
+        updateVersionsLoading=true;updateVersionsKey="updateVersionsLoading";RefreshUpdateControls();
+        try
+        {
+            var value=await Backend.Run("update-versions",new {},_=>{},trackOperation:false,cancellationToken:backgroundLifetime.Token);
+            if(IsDisposed)return;
+            updateVersions=value.GetProperty("versions").EnumerateArray().Select(row=>(
+                row.GetProperty("sequence").GetInt64(),Program.DisplayVersion(row.GetProperty("tag").GetString()??""),
+                row.GetProperty("installed").GetBoolean())).ToList();
+            updateVersionsIncomplete=value.TryGetProperty("incomplete",out var incomplete)&&incomplete.GetBoolean();
+            updateVersionsKey=updateVersions.Count==0?"updateVersionsEmpty":"updateVersionsReady";
+            updateVersionChoice.SelectedIndex=-1;FillUpdateVersions();
+        }
+        catch(Exception error)
+        {
+            if(IsDisposed)return;
+            updateVersionsKey=error is BackendError backend?backend.Code:"update_download_failed";
+            if(!automatic)throw;
+        }
+        finally{updateVersionsLoading=false;if(!IsDisposed)RefreshUpdateControls();}
+    }
+    private async Task InstallSelectedVersion()
+    {
+        int index=updateVersionChoice.SelectedIndex;
+        if(gameRunning)throw new BackendError("update_busy","");
+        if(index<0||index>=updateVersions.Count||updateVersions[index].Installed)throw new BackendError("update_current","");
+        var chosen=updateVersions[index];
+        if(!testing&&MessageBox.Show(this,string.Format(Lang.T("updateVersionConfirm"),chosen.Label),Lang.T("app"),
+            MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(!await ResolveGraphicsDraft())return;
+        await Backend.Run("update-install",new {sequence=chosen.Sequence,selected=true},Receive);
+        updateExit=true;Close();
     }
     private void ShowUpdateResult(JsonElement value)
     {
@@ -1816,6 +1901,18 @@ internal sealed partial class MainForm : Form
                 form.SetBusy(true);if(form.homeUpdateInstall.Enabled)throw new Exception("Update enabled during another operation");form.SetBusy(false);
                 using(var updateImage=new Bitmap(form.Width,form.Height))
                 {form.DrawToBitmap(updateImage,new Rectangle(0,0,form.Width,form.Height));updateImage.Save(Path.Combine(folder,language+"-update-found.png"));}
+                // Opt-in version selection: switching back defaults to the release below the installed one.
+                form.updateVersions=[(58,"rc4.18-dev.5",true),(57,"rc4.18-dev.4",false),(56,"rc4.18-dev.3",false)];
+                form.updateVersionsKey="updateVersionsReady";form.updateVersionChoice.SelectedIndex=-1;form.FillUpdateVersions();
+                form.tabs.SelectedTab=form.updatesPage;form.updateShowVersions.Checked=true;Application.DoEvents();
+                if(!form.updateVersionsPanel.Visible||form.updateVersionChoice.SelectedIndex!=1||!form.updateVersionInstall.Enabled
+                    ||form.updateVersionChoice.Items[0]?.ToString()?.Contains("rc4.18-dev.5 (")!=true||!form.updateVersionsNotice.Text.Contains('3'))
+                    throw new Exception("Version selection must list signed releases and preselect the previous one");
+                form.updateVersionChoice.SelectedIndex=0;if(form.updateVersionInstall.Enabled)throw new Exception("The installed version must not be installable again");
+                form.updateVersionChoice.SelectedIndex=1;
+                using(var versionsImage=new Bitmap(form.Width,form.Height))
+                {form.DrawToBitmap(versionsImage,new Rectangle(0,0,form.Width,form.Height));versionsImage.Save(Path.Combine(folder,language+"-update-versions.png"));}
+                form.updateShowVersions.Checked=false;
                 form.tabs.Visible=false;form.setup.Visible=true;form.source.Items.Add(new Item("C:\\Fixture\\Original","C:\\Fixture\\Original"));form.source.SelectedIndex=0;form.setupNotice.Text=Lang.T("found");Application.DoEvents();
                 if(!form.setupNetwork.Visible||!form.setupNetwork.Enabled||form.setupNetwork.Checked)
                     throw new Exception("Setup network permissions must be visible and opt-in");

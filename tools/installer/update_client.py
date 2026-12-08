@@ -28,6 +28,10 @@ except (ImportError, ValueError):
 REPOSITORY='R4nd0/Settlers-7-WePlay-Edition'
 RELEASES='https://api.github.com/repos/'+REPOSITORY+'/releases?per_page=20'
 STABLE_RELEASE='https://api.github.com/repos/'+REPOSITORY+'/releases/latest'
+# The opt-in version selection lists more releases than the update check.
+VERSION_LIST='https://api.github.com/repos/'+REPOSITORY+'/releases?per_page=50'
+MAX_LISTED_VERSIONS=12
+VERSIONS_FORMAT='weplay-update-versions-v1'
 MANIFEST='weplay-update.json'
 ISOLATED_MANIFEST='weplay-update-isolated.json'
 STABLE_MANIFEST='weplay-update-stable.json'
@@ -35,6 +39,7 @@ STABLE_ISOLATED_MANIFEST='weplay-update-stable-isolated.json'
 CHANNELS=('stable','preview')
 MAX_SETUP=768*1024*1024
 MAX_MANIFEST=49152
+MAX_VERSIONS_FILE=MAX_LISTED_VERSIONS*MAX_MANIFEST+8192
 JOB_FORMAT='weplay-update-job-v1'
 PREPARING_FORMAT='weplay-update-preparing-v1'
 DELETING_FORMAT='weplay-update-deleting-v1'
@@ -284,6 +289,9 @@ def set_channel(app,channel):
 def channel_files(channel):
     if channel=='stable':return 'highest-stable.json','verified-stable-envelope.json'
     return 'highest.json','verified-envelope.json'
+
+def versions_file(channel):
+    return 'versions-stable.json' if channel=='stable' else 'versions.json'
 
 def highwater(updates,channel='preview'):
     path=compatibility.plain(updates/channel_files(channel)[0])
@@ -549,6 +557,93 @@ def check(app,progress=None,*,fetch=transfer,cancelled=None,budget_seconds=CHECK
             'release_url':'https://github.com/'+REPOSITORY+'/releases/tag/'+newest['tag'],'notes':newest['notes'],'reason':'available',
             **({'incomplete':True} if transport_failures else {})}
 
+def release_manifests(releases,channel):
+    """(tag,url) of each listed release's signed manifest for this channel."""
+    stable=channel=='stable';rows=[]
+    standard,isolated=(STABLE_MANIFEST,STABLE_ISOLATED_MANIFEST) if stable else (MANIFEST,ISOLATED_MANIFEST)
+    for release in releases:
+        if not isinstance(release,dict) or release.get('draft') is not False or (stable and release.get('prerelease') is not False):continue
+        tag=release.get('tag_name');assets=release.get('assets')
+        if not isinstance(tag,str) or not TAG.fullmatch(tag) or not isinstance(assets,list) or len(assets)>50:continue
+        name=isolated if any(isinstance(a,dict) and a.get('name')==isolated for a in assets) else standard
+        selected=[a for a in assets if isinstance(a,dict) and a.get('name')==name]
+        if len(selected)!=1:continue
+        expected='https://github.com/'+REPOSITORY+'/releases/download/'+tag+'/'+name
+        if selected[0].get('browser_download_url')!=expected:raise UpdateError('update_invalid')
+        rows.append((tag,expected))
+    return rows
+
+
+def list_versions(app,progress=None,*,fetch=transfer,cancelled=None,budget_seconds=CHECK_BUDGET,clock=time.monotonic):
+    """Signed releases of the selected channel that can be installed on request.
+
+    Opt-in only. Every listed entry is a verified, signed manifest. The
+    envelopes are cached so an explicit choice installs exactly what was shown.
+    """
+    deadline=clock()+budget_seconds
+    def cancellation():
+        if cancelled and cancelled():raise UpdateError('cancelled')
+    def fetch_checked(url,limit):
+        cancellation()
+        if clock()>=deadline:raise UpdateError('update_download_failed')
+        return fetch(url,limit,deadline=deadline,cancelled=cancelled,clock=clock,
+                     progress=(lambda *_:progress('update_check',0,0)) if progress else None)
+    app,updates=paths(app);local=current(app);channel=channel_selection(updates,local)
+    if progress:progress('update_check',0,0)
+    releases=decode(fetch_checked(VERSION_LIST,4*1024*1024),4*1024*1024)
+    if not isinstance(releases,list) or len(releases)>50:raise UpdateError('update_invalid')
+    candidates=release_manifests(releases,channel)[:MAX_LISTED_VERSIONS]
+    found={};transport_failures=0
+    for index,(tag,url) in enumerate(candidates):
+        cancellation()
+        if clock()>=deadline:
+            transport_failures+=len(candidates)-index;break
+        if progress:progress('update_check',index,len(candidates))
+        try:raw=fetch_checked(url,MAX_MANIFEST)
+        except UpdateError as error:
+            if error.code!='update_download_failed':raise
+            transport_failures+=1;continue
+        value=verify(raw)
+        if value['tag']!=tag or value['channel']!=channel:raise UpdateError('update_invalid')
+        previous=found.get(value['sequence'])
+        if previous is not None and canonical(previous[0])!=canonical(value):raise UpdateError('update_invalid')
+        found[value['sequence']]=(value,decode(raw))
+    cancellation()
+    if not found and transport_failures:raise UpdateError('update_download_failed')
+    with cache_lock(updates):
+        cancellation()
+        local=current(app)
+        if channel_selection(updates,local)!=channel:raise UpdateError('update_changed')
+        highest_file=channel_files(channel)[0];seen=highwater(updates,channel)
+        if found:
+            top=max(found);fingerprint=hashlib.sha256(canonical(found[top][0])).hexdigest()
+            if top==seen['sequence'] and fingerprint!=seen['payload_sha256']:raise UpdateError('update_invalid')
+            if top>seen['sequence']:
+                atomic(updates/highest_file,{'sequence':top,'payload_sha256':fingerprint});seen={'sequence':top,'payload_sha256':fingerprint}
+        # Never list a sequence above the verified high-water mark.
+        rows=[found[key] for key in sorted(found,reverse=True) if key<=seen['sequence']]
+        atomic(updates/versions_file(channel),{'format':VERSIONS_FORMAT,'channel':channel,'envelopes':[row[1] for row in rows]})
+    return {'channel':channel,'current_version':local['version'],'current_sequence':local['update_sequence'],
+            'versions':[{'version':value['version'],'tag':value['tag'],'sequence':value['sequence'],
+                         'installed':value['sequence']==local['update_sequence'],'notes':value['notes'],
+                         'release_url':'https://github.com/'+REPOSITORY+'/releases/tag/'+value['tag']} for value,_ in rows],
+            **({'incomplete':True} if transport_failures else {})}
+
+
+def selected_envelope(updates,channel,sequence):
+    """The cached signed envelope the user picked from the version list."""
+    try:value=decode(read_bounded(updates/versions_file(channel),MAX_VERSIONS_FILE),MAX_VERSIONS_FILE)
+    except FileNotFoundError:raise UpdateError('update_changed') from None
+    if (not isinstance(value,dict) or set(value)!={'format','channel','envelopes'} or value['format']!=VERSIONS_FORMAT
+            or value['channel']!=channel or not isinstance(value['envelopes'],list) or len(value['envelopes'])>MAX_LISTED_VERSIONS):
+        raise UpdateError('update_invalid')
+    for envelope in value['envelopes']:
+        raw=canonical(envelope)
+        manifest=verify(raw)
+        if manifest['sequence']==sequence:return raw,manifest
+    raise UpdateError('update_changed')
+
+
 def process_info(pid):
     if os.name!='nt' or type(pid) is not int or not 1<=pid<=0xffffffff:raise UpdateError('update_parent_invalid')
     kernel=ctypes.WinDLL('kernel32',use_last_error=True)
@@ -595,7 +690,7 @@ def discard_partial_copy(source,target,expected):
         pass
 
 
-def prepare(app,parent_pid,parent_started_ticks,progress=None,*,expected_sequence=None,fetch=transfer,process_reader=process_info,cancelled=None):
+def prepare(app,parent_pid,parent_started_ticks,progress=None,*,expected_sequence=None,selected=False,fetch=transfer,process_reader=process_info,cancelled=None):
     def checkpoint():
         if cancelled and cancelled():raise UpdateError('cancelled')
     checkpoint()
@@ -609,14 +704,24 @@ def prepare(app,parent_pid,parent_started_ticks,progress=None,*,expected_sequenc
     reclaim_jobs(app)
     with cache_lock(updates):
         local=current(app);channel=channel_selection(updates,local)
-        try:envelope=read_bounded(updates/channel_files(channel)[1])
-        except FileNotFoundError:raise UpdateError('update_changed') from None
-        value=verify(envelope)
+        if selected:
+            # An explicit choice from the signed version list, older releases
+            # included. The high-water mark stays, so newer ones are offered again.
+            if type(expected_sequence) is not int:raise UpdateError('update_invalid')
+            envelope,value=selected_envelope(updates,channel,expected_sequence)
+        else:
+            try:envelope=read_bounded(updates/channel_files(channel)[1])
+            except FileNotFoundError:raise UpdateError('update_changed') from None
+            value=verify(envelope)
         if value['channel']!=channel:raise UpdateError('update_changed')
         preserve_isolation(app,value)
         if expected_sequence is not None and value['sequence']!=expected_sequence:raise UpdateError('update_changed')
         seen=highwater(updates,channel)
-        if value['sequence']<=local['update_sequence'] or value['sequence']!=seen['sequence'] or hashlib.sha256(canonical(value)).hexdigest()!=seen['payload_sha256']:raise UpdateError('update_downgrade')
+        if selected:
+            if value['sequence']==local['update_sequence']:raise UpdateError('update_current')
+            if value['sequence']>seen['sequence'] or (value['sequence']==seen['sequence']
+                    and hashlib.sha256(canonical(value)).hexdigest()!=seen['payload_sha256']):raise UpdateError('update_downgrade')
+        elif value['sequence']<=local['update_sequence'] or value['sequence']!=seen['sequence'] or hashlib.sha256(canonical(value)).hexdigest()!=seen['payload_sha256']:raise UpdateError('update_downgrade')
     if shutil.disk_usage(updates).free<value['setup']['size']+256*1024*1024:raise UpdateError('update_disk_full')
     checkpoint()
     job=compatibility.plain(updates/uuid.uuid4().hex);job.mkdir()
@@ -657,7 +762,8 @@ def prepare(app,parent_pid,parent_started_ticks,progress=None,*,expected_sequenc
         helper=handoff_source(app);copy_owned(helper)
         copy_owned(compatibility.plain(Path(__file__).with_name('update-key.json')))
         write_owned('weplay-update.json',decode(envelope))
-        record={'format':'weplay-update-handoff-v1','app':str(app),'parent':parent,'backend':backend,'version':value['version'],'sequence':value['sequence']}
+        record={'format':'weplay-update-handoff-v1','app':str(app),'parent':parent,'backend':backend,'version':value['version'],'sequence':value['sequence'],
+                **({'selected':True} if selected else {})}
         write_owned('handoff.json',record)
         checkpoint()
         if job_inventory(job)!=marker['files']:raise UpdateError('update_invalid')

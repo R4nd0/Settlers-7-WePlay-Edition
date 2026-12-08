@@ -13,7 +13,7 @@ internal sealed record BackendTiming(TimeSpan Idle,TimeSpan Grace,TimeSpan Poll)
     internal static BackendTiming For(string action)=>new(action switch {
         "directory-list" or "lan-list" or "recovery-status"=>TimeSpan.FromSeconds(60),
         "diagnostics"=>TimeSpan.FromSeconds(10),
-        "update-check"=>TimeSpan.FromMinutes(3),
+        "update-check" or "update-versions"=>TimeSpan.FromMinutes(3),
         "detect" or "verify"=>TimeSpan.FromMinutes(10),
         _=>TimeSpan.FromMinutes(3)},TimeSpan.FromSeconds(5),TimeSpan.FromMilliseconds(100));
 }
@@ -24,7 +24,7 @@ internal static class Backend
     private static Session? operation;
     // These are dispatched before installation recovery. Other actions can
     // recover/mutate and remain cooperative-only even before a state frame.
-    private static readonly HashSet<string> ReadOnlyActions=["directory-list","update-check","recovery-status","diagnostics"];
+    private static readonly HashSet<string> ReadOnlyActions=["directory-list","update-check","update-versions","recovery-status","diagnostics"];
     public static string? Operation {get{lock(operationsLock)return operation?.Id;}}
 
     public static Task<JsonElement> Run(string action,object data,Action<JsonElement> receive,bool trackOperation=true,CancellationToken cancellationToken=default)
