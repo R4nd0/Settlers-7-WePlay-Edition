@@ -5,7 +5,9 @@ admit Gold, Ubisoft History and Steam History players, with any of them as
 host, up to four humans plus AI, NEO-Logistics chosen when the map is created,
 and save, rejoin and reload.
 
-This is a plan. Nothing below is implemented yet.
+This is a plan. Implemented so far: the room fixes, and the lobby gateway
+and seat protocol (`tools/installer/crossplay_lobby.py`), qualified on
+loopback.
 
 ## Where the product stands (rc4.18-dev.4)
 
@@ -149,6 +151,20 @@ Observed in the lab copies, loopback only, no EasyTier yet:
 - A guest may withdraw Ready after the teams were committed, until the host's
   Start is held. The host reopens the teams for the new roster, as before
   the commit.
+- Gold as host: save via the game menu, new room, reload. The 4.5 MB save
+  reached the History guest in 2,997 packets (~25 s), 1,100 matching turns.
+- Lobby gateway on loopback (2026-12-08): two launcher processes, the host
+  with `LobbyHost` and the room broker, the guest with `LobbyGuest` and its
+  `SeatGateway`. The guest's game reaches the broker only through the
+  gateway. A loopback stand-in replaces the overlay (as in
+  `tests/test_crossplay_lobby.py`); EasyTier was not part of the run.
+  - Gold host, History guest, CPU in seat 3 added after the guest's Ready:
+    996 matching turns, save via the game menu.
+  - New lobby, round 1: the Gold host loads the save, 539 matching turns.
+    The same waiting room reopened (generation 2), both games relaunched,
+    the save loaded again: 402 matching turns.
+  - History host, Gold guest, CPU in seat 3: 405 matching turns.
+  - No mismatch, no diagnostic error, every game exited with code 0.
 
 ## Testing
 
