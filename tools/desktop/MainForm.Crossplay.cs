@@ -129,7 +129,8 @@ internal sealed partial class MainForm
         string? kind=value.TryGetProperty("t",out var t)?t.GetString():null;
         if(kind=="roster")ShowLobbyRoster(value);
         else if(kind is "failed" or "start_failed" or "abort" or "kicked" or "closed" or "refused" or "lost" or "kick_failed")
-            status.Text=Lang.T("lobbyEvent_"+kind);
+            status.Text=Lang.T(kind=="failed"&&value.TryGetProperty("code",out var code)&&code.ValueKind==JsonValueKind.String
+                &&code.GetString()=="crossplay_member_left"?"lobbyEvent_left":"lobbyEvent_"+kind);
         UpdateInternetControls();
     }
 

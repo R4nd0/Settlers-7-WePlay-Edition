@@ -217,6 +217,13 @@ Implemented, synthetic tests only:
   directory; crossplay rows there open the same waiting room. The older
   Gold-host pair (`crossplay-create`/`crossplay-join`) stays in the backend
   but is no longer offered in the launcher.
+- Observed with games (lab copies, loopback overlay stand-in, no EasyTier,
+  no directory): two launcher processes drove `LobbyHost`/`LobbyGuest`
+  through `LobbyService`, the backend's threading model. History host, Gold
+  guest. Round 1: NEO on the map screen, CPU in seat 3, 318 matching turns,
+  both games exited with code 0, both waiting rooms reopened. Round 2
+  (generation 2): the host loaded a save, 24,074 packets, NEO restored on
+  the guest, 331 matching turns, no mismatch, exits 0.
 - Maps: Monhaim Valley is the only map verified in a room so far; the other
   four entries of `ROOM_MAPS` are standard four-player skirmish maps that
   still need a room run.

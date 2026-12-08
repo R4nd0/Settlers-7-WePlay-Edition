@@ -614,5 +614,6 @@
   "crossplay_start_failed": "The match could not be started. Check the game copies and try again.",
   "crossplay_launch_failed": "The game did not start on one PC.",
   "lobbyCreate": "Open lobby",
-  "lobbyJoin": "Join lobby"
+  "lobbyJoin": "Join lobby",
+  "lobbyEvent_left": "A player left the match or the lobby."
 }

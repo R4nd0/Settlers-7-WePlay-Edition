@@ -614,5 +614,6 @@
   "crossplay_start_failed": "Die Partie konnte nicht gestartet werden. Prüfe die Spielkopien und versuche es erneut.",
   "crossplay_launch_failed": "Das Spiel ist auf einem PC nicht gestartet.",
   "lobbyCreate": "Lobby öffnen",
-  "lobbyJoin": "Lobby beitreten"
+  "lobbyJoin": "Lobby beitreten",
+  "lobbyEvent_left": "Ein Spieler hat die Partie oder die Lobby verlassen."
 }

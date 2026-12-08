@@ -299,5 +299,111 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(owner.closed)
 
 
+class BackendLobbyTests(unittest.TestCase):
+    """lobby_play glue: overlay, service thread, one game per Start, leave by cancel."""
+    def setUp(self):
+        import tempfile
+        self.folder = tempfile.TemporaryDirectory(dir=ROOT / 'work')
+        self.addCleanup(self.folder.cleanup)
+        state = Path(self.folder.name)
+        backend = object.__new__(desktop_backend.Desktop)
+        backend.state, backend.operation, backend.package, backend.app = state, 'op1', state / 'package', state / 'app'
+        backend.cancel = state / 'cancel-op1'
+        backend.finalizing = False
+        backend.verification = lambda: nullcontext()
+        backend.package_manifest = Mock(return_value={'crossplay_mixed': True, 'game_directory': True})
+        backend.installed = Mock(return_value={'package_id': 'p'})
+        backend.package_id = Mock(return_value='p')
+        backend.game = Mock(return_value=state / 'game')
+        backend.verify_instance = Mock()
+        backend.check_start_memory = Mock()
+        backend.graphics_startup = lambda root: nullcontext(None)
+        backend.events = []
+        backend.emit = lambda kind, **fields: backend.events.append(dict(fields, kind=kind))
+        backend.last_progress = 0
+        self.backend = backend
+        self.channel = Mock()
+        self.channel.__enter__ = Mock(return_value=self.channel)
+        self.channel.__exit__ = Mock(return_value=False)
+        self.overlay = Mock()
+        catalog = Mock()
+        catalog.verify.return_value = CATALOG
+        import crossplay_content, crossplay_session, platform_standalone, internet_private_channel
+        import internet_room as room_module, easytier_elevation
+        self.addCleanup(patch.stopall)
+        patch.object(platform_standalone, 'load', return_value=(None, 'exe', None)).start()
+        patch.object(desktop_backend.content, 'digest', return_value='edition-digest').start()
+        patch.dict(crossplay_session.EXECUTABLE_EDITIONS, {'edition-digest': 1}).start()
+        patch.object(crossplay_content, 'package_catalog', return_value=catalog).start()
+        patch.object(desktop_backend.graphics, 'ensure_closed').start()
+        patch.object(desktop_backend.graphics, 'session_lock', return_value=nullcontext()).start()
+        patch.object(desktop_backend, 'enumerate_interfaces', return_value=()).start()
+        patch.object(internet_private_channel, 'PrivateChannel', return_value=self.channel).start()
+        patch.object(room_module, 'create', return_value='room').start()
+        patch.object(easytier_elevation, 'open_overlay', return_value=self.overlay).start()
+
+    def test_host_runs_two_rounds_then_leaves(self):
+        self.channel.read.return_value = None
+        owner = FakeHost()
+        runtime = Mock(closed=False)
+
+        def start():
+            owner.room = types.SimpleNamespace(runtime=runtime)
+            return 'binding-host'
+        owner.start = start
+        owner.invitation = Mock(return_value='weplayx2.fixture')
+        owner.roster = types.SimpleNamespace(public=lambda: roster(2))
+        games = []
+
+        def game(root, catalog, seat, startup=None):
+            seat.attach('game')
+            games.append(seat.binding)
+            if len(games) == 1:
+                (self.backend.state / 'lobby-op1').write_text('start')
+            else:
+                self.backend.cancel.write_text('cancel')
+            return {'exit_code': 0}
+        self.backend.crossplay_game = game
+        (self.backend.state / 'lobby-op1').write_text('start')
+        with patch.object(lobby, 'LobbyHost', return_value=owner) as host_class:
+            with self.assertRaises(desktop_backend.Cancelled):
+                self.backend.lobby_play(dict(player_name='Host', channel='weplay-internet-' + '0' * 32,
+                    map=lobby.ROOM_MAPS[0], mode='assisted', direct_endpoint=None, public_lobby=False,
+                    internet_consent=1), host=True)
+        self.assertEqual(host_class.call_args.kwargs['map_path'], lobby.ROOM_MAPS[0])
+        self.channel.invitation_ready.assert_called_once_with('weplayx2.fixture')
+        self.assertEqual(games, ['binding-host', 'binding-host'])
+        self.assertEqual(owner.ended, 2)
+        self.assertEqual(runtime.attach.call_count, 2)
+        self.assertTrue(owner.closed)
+        self.overlay.start.assert_called_once()
+        self.overlay.close.assert_called_once()
+        self.assertTrue(any(e['kind'] == 'lobby' and e.get('t') == 'roster' for e in self.backend.events))
+
+    def test_guest_reports_a_failed_launch_and_stays_in_the_waiting_room(self):
+        self.channel.read.return_value = lobby_invitation()
+        owner = FakeGuest([[{'t': 'start', 'values': 'v'}]])
+
+        def game(root, catalog, seat, startup=None):
+            self.backend.cancel.write_text('cancel')
+            raise RuntimeError('game_failed')
+        self.backend.crossplay_game = game
+        with patch.object(lobby, 'LobbyGuest', return_value=owner) as guest_class,                 patch.object(internet_room, 'check_overlap'):
+            with self.assertRaises(desktop_backend.Cancelled):
+                self.backend.lobby_play(dict(player_name='Guest', channel='weplay-internet-' + '0' * 32,
+                    game_id=None, internet_consent=1), host=False)
+        self.assertEqual(guest_class.call_args.kwargs['content'], CATALOG)
+        self.assertEqual(owner.reports, [(False, 'crossplay_launch_failed')])
+        self.assertEqual(owner.ended, 1)
+        self.assertTrue(owner.closed)
+        self.assertIn('game_failed', [e.get('code') for e in self.backend.events if e['kind'] == 'warning'])
+
+    def test_guest_refuses_another_catalog(self):
+        self.channel.read.return_value = lobby_invitation(bytes.fromhex(OTHER))
+        with self.assertRaisesRegex(ValueError, 'crossplay_content_changed'):
+            self.backend.lobby_play(dict(player_name='Guest', channel='weplay-internet-' + '0' * 32,
+                game_id=None, internet_consent=1), host=False)
+
+
 if __name__ == '__main__':
     unittest.main()
