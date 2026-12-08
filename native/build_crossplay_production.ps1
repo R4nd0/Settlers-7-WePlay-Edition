@@ -44,6 +44,10 @@ try{
     if($LASTEXITCODE){throw 'Production launch contract fixture did not compile'}
     & (Join-Path $out 'crossplay_production_launch_tests.exe')
     if($LASTEXITCODE){throw 'Production launch contract fixture failed'}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /D_WINSOCK_DEPRECATED_NO_WARNINGS /DS7_CROSSPLAY_ROOM_LOBBY ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_late_bind_tests.cpp') (Join-Path $PSScriptRoot 'crossplay_production_launch.cpp') (Join-Path $PSScriptRoot 'crossplay_production_context.cpp') /Fe:crossplay_late_bind_tests.exe /link bcrypt.lib ws2_32.lib /DYNAMICBASE /NXCOMPAT
+    if($LASTEXITCODE){throw 'Late room binding fixture did not compile'}
+    & (Join-Path $out 'crossplay_late_bind_tests.exe')
+    if($LASTEXITCODE){throw 'Late room binding fixture failed'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_gold_resume_postload_tests.cpp') /Fe:crossplay_gold_resume_postload_tests.exe /link /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Gold saved request policy/ABI fixture did not compile'}
     & (Join-Path $out 'crossplay_gold_resume_postload_tests.exe')

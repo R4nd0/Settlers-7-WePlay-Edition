@@ -29,6 +29,9 @@
 #if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_LOCAL_NETWORK_PUMP)
 #include "crossplay_configuration_observer.h"
 #endif
+#if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_NEO_LOGISTICS) && defined(S7_CROSSPLAY_ROOM_LOBBY)
+#include "crossplay_production_runtime.h"
+#endif
 #include "ai_catalog_unlock.h"
 #include "runtime_config.h"
 #include "local_connect_policy.h"
@@ -1629,6 +1632,27 @@ bool Install([[maybe_unused]] bool mixed_crossplay = false) {
 #endif
     return true;
 }
+#if defined(S7_NEO_LOGISTICS) && defined(S7_CROSSPLAY_ROOM_LOBBY)
+// Late room binding (docs/OPEN-ROOMS-PLAN.md, step A). A LAN process carries the
+// LAN NEO map patches; a room negotiates its own logistics policy through hooks
+// on the same original comparator, so the LAN patches must be released first.
+// Both directions are all-or-nothing and run on the bootstrap thread in the menu.
+bool SetLanNeoPatches(bool installed) {
+    if (initialization != 2 || GetCurrentThreadId() != bootstrap_thread || neo_map_installed == installed) return false;
+    size_t changed = 0;
+    for (; changed < std::size(NeoMapPatches); ++changed) {
+        if (!WritePatch(NeoMapPatches[changed], !installed)) {
+            for (size_t i = 0; i <= changed; ++i)
+                if (!WritePatch(NeoMapPatches[i], installed)) Stop(RollbackFailure);
+            return false;
+        }
+    }
+    neo_map_installed = installed;
+    return true;
+}
+bool ReleaseLanNeoPatches() { return SetLanNeoPatches(false); }
+bool RestoreLanNeoPatches() { return SetLanNeoPatches(true); }
+#endif
 }
 
 bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
@@ -1678,6 +1702,12 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
     InterlockedExchange(&initialization, 2);
 #if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_LOCAL_NETWORK_PUMP)
     if(local_connect_probe)CrossplayProduction::ConfigurationObserver::normalize_installed_resume=&NormalizeResumeDispatcher;
+#endif
+#if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_NEO_LOGISTICS) && defined(S7_CROSSPLAY_ROOM_LOBBY)
+    if (neo_map_installed) {
+        CrossplayProduction::late_bind_release_lan = &ReleaseLanNeoPatches;
+        CrossplayProduction::late_bind_restore_lan = &RestoreLanNeoPatches;
+    }
 #endif
     SetError(None);
     return true;

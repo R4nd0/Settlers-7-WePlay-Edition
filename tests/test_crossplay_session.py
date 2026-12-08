@@ -75,6 +75,24 @@ class CrossplaySessionTests(unittest.TestCase):
             self.assertNotIn(supplied.key.hex(), repr(supplied))
             self.assertEqual(parent['WEPLAY_CROSSPLAY_V1_KEY'], 'stale')
 
+    def test_late_bind_handoff_file_carries_the_environment_fields_once(self):
+        supplied = replace(room_binding(), host_slot=3, map_slots=(2, 3, 1))
+        environment = supplied.environment(self.root, self.exe, {})
+        prefix = 'WEPLAY_CROSSPLAY_ROOM_V2_'
+        expected = {key[len(prefix):]: value for key, value in environment.items() if key.startswith(prefix)}
+        text = supplied.handoff_text(self.root, self.exe)
+        lines = text.splitlines()
+        self.assertTrue(text.endswith('\n'))
+        self.assertEqual(dict(line.split('=', 1) for line in lines), expected)
+        self.assertEqual(len(lines), len(expected))
+        self.assertNotIn('WEPLAY_CROSSPLAY_ROOM_V2', {line.split('=', 1)[0] for line in lines})
+        path = supplied.write_handoff(self.root, self.exe)
+        self.assertEqual(path, self.profile / 'weplay-room-handoff.v2')
+        self.assertEqual(path.read_bytes(), text.encode('ascii'))
+        with self.assertRaises(FileExistsError):
+            supplied.write_handoff(self.root, self.exe)
+        path.unlink()
+
     def test_room_rejects_invalid_seats_paths_and_epochs(self):
         invalid = [{'host_slot': 4}, {'slot': True}, {'capacity': 2},
                    {'map_slots': (1, 1, 2)}, {'map_slots': (0, 2, 3)}, {'map_slots': (1, 2, 5)},

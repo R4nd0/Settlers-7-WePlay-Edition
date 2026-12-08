@@ -149,6 +149,46 @@ inline bool ParseRoom(const RoomLaunchInput& input,Crossplay::Edition edition,co
     output=std::move(next);
     return true;
 }
+// Late binding: the launcher hands the same room fields over as text (one
+// KEY=value line per field) instead of the process environment. The keys,
+// limits and validation are those of the environment handoff; only the Gold
+// ports are optional, and exactly for the Gold edition.
+inline bool ParseRoomHandoffText(const std::string& text,Crossplay::Edition edition,const Crossplay::Digest& executable,
+        const std::wstring& actual_profile,Launch& output){
+    output={};
+    if(text.empty() || text.size()>4096)return false;
+    RoomLaunchInput input;input.activation=L"1";
+    auto& common=input.common;
+    struct Field {const char* key;size_t maximum;std::wstring* target;bool gold_only;bool seen;};
+    Field fields[]={
+        {"SLOT",1,&input.slot,false,false},{"HOST_SLOT",1,&input.host_slot,false,false},
+        {"GENERATION",10,&input.generation,false,false},
+        {"MAP_SLOTS",Crossplay::RoomSnapshot::MaximumMembers,&input.map_slots,false,false},
+        {"MAP",CrossplaySessionConfig::MaximumPath,&input.map,false,false},{"CAPACITY",1,&input.capacity,false,false},
+        {"PORT",5,&common.port,false,false},{"SESSION",32,&common.session,false,false},{"KEY",64,&common.key,false,false},
+        {"IDENTITY",32,&common.identity,false,false},{"CONTENT",64,&common.content,false,false},
+        {"NAME",64,&common.name,false,false},{"PROFILE",259,&common.profile,false,false},
+        {"GOLD_AUTH_PORT",5,&common.gold_auth_port,true,false},{"GOLD_CONFIG_PORT",5,&common.gold_config_port,true,false}};
+    size_t at=0;
+    while(at<text.size()){
+        const auto end=text.find('\n',at);
+        if(end==std::string::npos)return false;
+        std::string line=text.substr(at,end-at);
+        if(!line.empty() && line.back()=='\r')line.pop_back();
+        at=end+1;
+        const auto equals=line.find('=');
+        if(equals==std::string::npos || !equals)return false;
+        const auto key=line.substr(0,equals),value=line.substr(equals+1);
+        Field* field=nullptr;
+        for(auto& candidate:fields)if(key==candidate.key)field=&candidate;
+        if(!field || field->seen || value.empty() || value.size()>field->maximum)return false;
+        for(const char c:value)if(c<32 || c>126)return false;
+        field->seen=true;field->target->assign(value.begin(),value.end());
+    }
+    for(const auto& field:fields)
+        if(field.seen!=(!field.gold_only || edition==Crossplay::Edition::Gold))return false;
+    return ParseRoom(input,edition,executable,actual_profile,output);
+}
 // Reads only this process's explicit launcher handoff. Empty-but-present
 // activation is invalid; an absent activation retains the existing mode.
 bool ReadLaunch(Crossplay::Edition edition,const Crossplay::Digest& executable,

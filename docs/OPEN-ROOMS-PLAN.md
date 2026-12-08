@@ -217,3 +217,56 @@ If the spike shows that one edition cannot switch without a restart, the plan
 stops there and goes back to the owner: either a restart for that edition
 (option 3a) or deeper native work.
 
+## Step A findings (code reading, 2026-12-08)
+
+Answers to the three spike questions for History, from the adapter sources:
+
+1. **Bootstrap (LAN vs room).** The offline bootstrap installs the same local
+   platform in LAN and in room mode. The only difference that matters for a
+   room is the LAN NEO map patches: they are installed in LAN
+   (`install_history_neo = local_connect_probe && !mixed_crossplay`) and hook the
+   same original comparator addresses (0x782ee0, 0x78f380, 0x782280, ...) that
+   the room's own NEO policy hooks on demand. They are released with the
+   original bytes when the room binds (`ReleaseLanNeoPatches`) and restored if
+   the room fails to start (`RestoreLanNeoPatches`).
+2. **Network guard.** No swap is needed. The LAN guard already allows loopback
+   (the room transport runs on 127.0.0.x), so a LAN process is a superset of a
+   room process. The room channel uses its own sockets, not the game's guarded
+   ones. LAN stays active while in a room, as decided (LAN always started).
+3. **Gold local login** is not touched in this slice (Gold comes in step B).
+
+Also found:
+
+- The UI console bridge (`weplay-crossplay-v1:<command>`) is installed in every
+  launch, not only rooms. Commands are capped at 80 characters, so the room
+  secrets cannot travel through it. The launcher writes them to
+  `<profile>/weplay-room-handoff.v2` (same fields and limits as the environment
+  handoff) and the game takes them with the short command `bind-room`.
+- The room Lua (`tools/gold/mixed_*.lua`) already reads the mode from the
+  console at run time, so the in-game UI follows a late bind.
+- The room's one-time instance rename (`IsolateHistoryRoomInstance`) exists for
+  several copies on one PC in the lab. It is not applied on a late bind.
+- Not solved yet: the room binding still fixes member count, map and map slots.
+  Open rooms (step C) and the in-game map choice have to relax that.
+
+### Implemented in the first slice
+
+- `ParseRoomHandoffText` (native): the environment handoff as text, same keys
+  and limits, exact key set, Gold ports only for Gold.
+- `BindRoomFromText` / `BindRoomFromFile` / `UnbindRoom` (native context): bind
+  once, on the owner thread, only a process that started unmixed; the file is
+  deleted when read, valid or not; at most 4096 bytes; no reparse points.
+- `LateBindRoom` (native runtime) and the console command `bind-room`:
+  bind, release the LAN-only patches, start the room runtime; on any failure
+  the launch is unbound and the LAN patches are restored.
+- `RoomBinding.handoff_text` / `write_handoff` (launcher): the same fields as
+  the environment, written exclusively to the profile folder.
+- Tests: `crossplay_late_bind_tests.cpp` (108 checks) in
+  `build_crossplay_production.ps1`; `test_crossplay_session.py`.
+
+### Not done yet (this slice)
+
+- A run in the game: a History client started in LAN mode that binds a room
+  from its main menu, joins a host and plays with matching checksums.
+- The in-game session browser flow after the bind (the room Lua pages are
+  created when the browser opens, so the bind must happen before it).

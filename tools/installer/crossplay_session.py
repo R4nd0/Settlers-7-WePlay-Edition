@@ -14,6 +14,7 @@ from platform_standalone import (GOLD,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12
                                  HISTORY_SAVED_REPLAY,HISTORY_FRAME_PUMP,HISTORY_SHADOW_BIAS,HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS4,HISTORY_LOBBY_ROOM,HISTORY_ROOM_IPV4,LOD_GOLD,LOD_HISTORY)
 
 PREFIX = 'WEPLAY_CROSSPLAY_'
+HANDOFF_NAME = 'weplay-room-handoff.v2'  # late binding, see docs/OPEN-ROOMS-PLAN.md
 EXECUTABLE_EDITIONS = {
     '76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab': 1,
     '4ef51632a8a193050ebe8ef3f3fe38a9b240b4aa57ff62a4f381bc0f539df64f': 2,
@@ -170,3 +171,20 @@ class RoomBinding:
                             {'SLOT': str(self.slot), 'HOST_SLOT': str(self.host_slot),
                              'GENERATION': str(self.generation), 'MAP': map_path, 'CAPACITY': str(self.capacity),
                              'MAP_SLOTS': ''.join(str(slot) for slot in self.map_slots)})
+
+    def handoff_text(self, root, executable):
+        """The same fields as environment(), as text for a running process (late binding)."""
+        prefix = 'WEPLAY_CROSSPLAY_ROOM_V2_'
+        values = self.environment(root, executable, {})
+        return ''.join(f'{key[len(prefix):]}={value}\n' for key, value in values.items() if key.startswith(prefix))
+
+    def write_handoff(self, root, executable):
+        """Create <profile>/weplay-room-handoff.v2 for a running solo/LAN process.
+
+        The adapter reads and deletes the file once. An existing file is never replaced.
+        """
+        path = profile_directory(root, self.edition) / HANDOFF_NAME
+        text = self.handoff_text(root, executable).encode('ascii')
+        with open(path, 'xb') as handle:
+            handle.write(text)
+        return path

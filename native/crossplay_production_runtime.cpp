@@ -686,6 +686,18 @@ bool PrepareRuntime(){
     }
     next->phase=Phase::Connecting;current=next.release();return true;
 }
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+bool LateBindRoom(){
+    ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
+    if(current || !BindRoomFromFile())return false;
+    const bool release=late_bind_release_lan!=nullptr;
+    if(release && !late_bind_release_lan()){UnbindRoom();return false;}
+    if(PrepareRuntime())return true;
+    UnbindRoom();
+    if(release && !late_bind_restore_lan())__fastfail(7);
+    return false;
+}
+#endif
 void PumpRuntime(){ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
     if(current)try{current->Pump();}catch(...){current->Fail();}
 }

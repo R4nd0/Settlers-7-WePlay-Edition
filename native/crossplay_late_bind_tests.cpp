@@ -1,0 +1,90 @@
+#define WIN32_LEAN_AND_MEAN
+
+#include <windows.h>
+#include "crossplay_production_launch.h"
+#include "crossplay_production_context.h"
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+// Late room binding contract (docs/OPEN-ROOMS-PLAN.md, step A): text handoff
+// parser and the once-only, owner-thread bind of a running solo/LAN process.
+namespace {
+unsigned checks=0;
+void Check(bool value){++checks;if(!value){std::fprintf(stderr,"Late-bind contract failed at check %u\n",checks);std::exit(1);}}
+using Crossplay::Edition;
+using namespace CrossplayProduction;
+std::wstring Profile;
+std::string Text(Edition edition,const std::string& profile,const std::string& skip=""){
+    std::vector<std::pair<std::string,std::string>> lines={
+        {"SLOT","2"},{"HOST_SLOT","1"},{"GENERATION","42"},{"MAP_SLOTS","413"},{"MAP","Maps/Skirmish/Monhaim"},{"CAPACITY","4"},
+        {"PORT","32100"},{"SESSION",std::string(32,'1')},{"KEY",std::string(64,'2')},{"IDENTITY","7b"+std::string(30,'0')},
+        {"CONTENT",std::string(64,'4')},{"NAME","WePlay Guest"},{"PROFILE",profile}};
+    if(edition==Edition::Gold){lines.push_back({"GOLD_AUTH_PORT","32101"});lines.push_back({"GOLD_CONFIG_PORT","32102"});}
+    std::string text;
+    for(const auto& line:lines)if(line.first!=skip)text+=line.first+"="+line.second+"\n";
+    return text;
+}
+std::string Narrow(const std::wstring& value){std::string text;for(const auto c:value)text.push_back(static_cast<char>(c));return text;}
+DWORD WINAPI ForeignBind(void* text){return BindRoomFromText(*static_cast<const std::string*>(text))?1:0;}
+}
+int main(){
+    wchar_t temp[MAX_PATH]{};Check(GetTempPathW(MAX_PATH,temp)>0);
+    Profile=std::wstring(temp)+L"s7-late-bind-"+std::to_wstring(GetCurrentProcessId());
+    Check(CreateDirectoryW(Profile.c_str(),nullptr)!=FALSE);
+    const std::string profile=Narrow(Profile);
+    Crossplay::Digest executable{};executable[0]=7;Launch output;
+    // Parser: same contract as the environment handoff.
+    for(const auto edition:{Edition::Gold,Edition::UbisoftHistory,Edition::SteamHistory}){
+        Check(ParseRoomHandoffText(Text(edition,profile),edition,executable,Profile,output) && output.IsRoom() && !output.host
+            && output.room.channel.slot==2 && output.room.channel.host_slot==1 && output.room.channel.member_count==3
+            && output.room.map=="Maps/Skirmish/Monhaim" && output.name=="WePlay Guest");
+        std::string crlf;for(const char c:Text(edition,profile)){if(c=='\n')crlf+='\r';crlf+=c;}
+        Check(ParseRoomHandoffText(crlf,edition,executable,Profile,output) && output.IsRoom());
+        for(const char* key:{"SLOT","HOST_SLOT","GENERATION","MAP_SLOTS","MAP","CAPACITY","PORT","SESSION","KEY","IDENTITY","CONTENT","NAME","PROFILE"})
+            Check(!ParseRoomHandoffText(Text(edition,profile,key),edition,executable,Profile,output) && !output.mixed);
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"SLOT=2\n",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"EXTRA=1\n",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"ROLE=host\n",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"SLOT",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"\n",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"=1\n",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile)+"NAME=\xc3\xa4\n",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText("",edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(std::string(4097,'a'),edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,"Z:\\Other\\Profile"),edition,executable,Profile,output));
+        Check(!ParseRoomHandoffText(Text(edition,profile),edition,Crossplay::Digest{},Profile,output));
+    }
+    // Gold ports belong to Gold only.
+    Check(!ParseRoomHandoffText(Text(Edition::Gold,profile),Edition::UbisoftHistory,executable,Profile,output));
+    Check(!ParseRoomHandoffText(Text(Edition::UbisoftHistory,profile),Edition::Gold,executable,Profile,output));
+    // Binding: only after a normal (unmixed) start, once, on the owner thread.
+    Check(!BindRoomFromText(Text(Edition::UbisoftHistory,profile)) && !CurrentLaunch());
+    Check(PrepareLaunch(Edition::UbisoftHistory,executable,Profile));
+    Check(CurrentLaunch() && !CurrentLaunch()->mixed && !RoomIsLateBound());
+    const auto text=Text(Edition::UbisoftHistory,profile);
+    Check(!BindRoomFromText("garbage") && !CurrentLaunch()->mixed);
+    std::string foreign_text=text;HANDLE thread=CreateThread(nullptr,0,&ForeignBind,&foreign_text,0,nullptr);
+    Check(thread!=nullptr);WaitForSingleObject(thread,INFINITE);DWORD code=7;GetExitCodeThread(thread,&code);CloseHandle(thread);
+    Check(code==0 && !CurrentLaunch()->mixed);
+    Check(BindRoomFromText(text) && RoomIsLateBound() && CurrentLaunch()->mixed && CurrentLaunch()->IsRoom() && !CurrentLaunch()->host);
+    Check(!BindRoomFromText(text) && !BindRoomFromFile());
+    UnbindRoom();Check(!RoomIsLateBound() && !CurrentLaunch()->mixed && !CurrentLaunch()->IsRoom());
+    // File: read once, deleted whether valid or not, size and reparse guarded.
+    const std::wstring file=Profile+L"\\weplay-room-handoff.v2";
+    auto write=[&](const std::string& body){
+        HANDLE handle=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        Check(handle!=INVALID_HANDLE_VALUE);DWORD put=0;Check(WriteFile(handle,body.data(),static_cast<DWORD>(body.size()),&put,nullptr) && put==body.size());
+        CloseHandle(handle);
+    };
+    auto exists=[&]{return GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES;};
+    Check(!BindRoomFromFile());
+    write("not a handoff\n");Check(!BindRoomFromFile() && !exists() && !CurrentLaunch()->mixed);
+    write(std::string(4097,'a'));Check(!BindRoomFromFile() && !exists());
+    write("");Check(!BindRoomFromFile() && !exists());
+    write(text);Check(BindRoomFromFile() && !exists() && RoomIsLateBound() && CurrentLaunch()->room.channel.slot==2);
+    write(text);Check(!BindRoomFromFile());DeleteFileW(file.c_str());
+    UnbindRoom();Check(CurrentLaunch() && !CurrentLaunch()->mixed);
+    RemoveDirectoryW(Profile.c_str());
+    std::printf("Late-bind contract: %u checks passed.\n",checks);
+}

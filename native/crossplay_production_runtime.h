@@ -5,6 +5,17 @@ enum class Phase { Dormant,LobbyCaptured,Connecting,Admitting,RosterBound,Closed
 // The ordinary entry point retains its mixed-mode gate until world/event/NEO
 // integration and final package qualification are complete.
 bool PrepareRuntime();
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+// Late binding (docs/OPEN-ROOMS-PLAN.md, step A). Takes the launcher's room
+// handoff file, binds this running solo/LAN process to the room and starts the
+// room runtime exactly as the startup path would have. Returns false without
+// side effects on the room when anything is missing or invalid; the process
+// stays a normal solo/LAN game. The hooks let the edition's bootstrap release
+// and restore patches that only exist outside a room (History LAN NEO).
+bool LateBindRoom();
+inline bool (*late_bind_release_lan)()=nullptr;
+inline bool (*late_bind_restore_lan)()=nullptr;
+#endif
 void PumpRuntime();
 bool CloseRuntime();
 Phase RuntimePhase();
