@@ -474,3 +474,21 @@ Stone matches 520-528 against the map data (218 sectors that the AIs owned): 94 
 and 81 of those got a stonecutter hut (86 %); of the 124 without stone piles, one did. So
 stonecutters are placed where stone is. The AIs own a stone sector without a hut in 82 % of
 the samples, and the stone stock sits at 10-49 for 86 % of them (median 21).
+
+## Stone sectors: building sites, placement (December 2026)
+
+Lab probes with `--global-script` (`global_probe_sites.lua`, `global_probe_log.lua`), match 520,
+Grassland Mesa:
+
+- `AI.GetBuildingSites(player)` returns the free building sites of a player as a list of
+  `{x, y}` (the group argument changes nothing). Counted per sector: 800-1,000 free sites in
+  every owned stone sector, also in conquered ones from turn 6,000. Missing space is not why only
+  one stone sector has stonecutter huts at a time (the second gets them after the first is
+  empty).
+- `AI.GetLog*` return nothing (the AI log is off; one `STOP` line).
+- Tried and removed (36 AI runs each, matches 520-528): stone goal need up to stock 60-80 and a
+  negative map of the own stonecutter huts in the placement helper (`Mode 1`, `Value -1`):
+  stone in total 174 against 176, points 7200 against 7530, huts in two sectors at once 19 %
+  of the time against 13 %. No gain.
+- Next step agreed with the owner: geologists earlier (street upgrade 0.98 and geologist 0.99
+  above the church and stronghold upgrades, below Consumers).
