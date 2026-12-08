@@ -107,6 +107,7 @@ FOOD_BOOST = {
     'WeavingMill': '16.0',
     'WheelmakersShop': '14.0',
     'Stable': '12.0',
+    'ToolmakersShop': '23.5',  # right behind the butcher (owner, December 2026)
 }
 
 

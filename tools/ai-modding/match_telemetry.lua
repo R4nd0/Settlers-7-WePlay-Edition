@@ -26,6 +26,7 @@
 --   vpstate,turn,vp_id,name,team,value               (GetPlayerStateForVP per player and victory point; lab probe)
 --   nloss,turn,owner_id,group,0,lost_total          (soldier losses of owners outside the match; owner 13 = neutrals)
 --   huts,turn,team,woodcutters,foresters,stonecutters (woodcutter, forester and stonecutter huts standing)
+--   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
@@ -327,6 +328,31 @@ local function sampleHuts(lines, turn)
     end
 end
 
+local stoneSites = {}
+local function sampleStoneSites(lines, turn)
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local perSector = {}
+            for _, hut in pairs(G.village.getBuildings(G.Data.Groups.StonecuttersHut, player) or {}) do
+                local x, y = G.village.getPosition(hut)
+                local sector = G.Data.GetSectorID(x, y)
+                perSector[sector] = (perSector[sector] or 0) + 1
+            end
+            local ids = {}
+            for sector in pairs(perSector) do ids[#ids + 1] = sector end
+            table.sort(ids)
+            local parts = {}
+            for _, sector in ipairs(ids) do parts[#parts + 1] = sector .. ":" .. perSector[sector] end
+            local text = table.concat(parts, ";")
+            if stoneSites[team] ~= text then
+                stoneSites[team] = text
+                row(lines, {"stonesites", turn, team, text})
+            end
+        end
+    end
+end
+
 local function sampleGeology(lines, turn)
     local groups, modes = G.Data.Groups, G.Data.BuildingProductionModes
     for team = 1, 4 do
@@ -550,6 +576,7 @@ return function()
     guarded(lines, turn, "victory-points", function() sampleVictoryPoints(lines, turn) end)
     if goods then guarded(lines, turn, "totals", function() sampleTotals(lines, turn) end) end
     guarded(lines, turn, "huts", function() sampleHuts(lines, turn) end)
+    guarded(lines, turn, "stonesites", function() sampleStoneSites(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
     guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)

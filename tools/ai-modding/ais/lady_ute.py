@@ -110,6 +110,7 @@ FOOD_BOOST = {
     'Coinage': '18.0',
     'GoldsmithsShop': '16.0',
     'WeavingMill': '14.0',
+    'ToolmakersShop': '23.5',  # right behind the butcher (owner, December 2026)
 }
 # Enemy land counts as a threat within this many sectors. With 2 (revision 2)
 # Glacier Vale counted as threatened from turn 2,005 on, so walls and the

@@ -155,7 +155,7 @@ FOOD_BOOST_PRIORITIES = {
     'GoldsmithsShop': '17.0',
     'Coinage': '19.0',
     'BlacksmithsShop': '14.0',
-    'ToolmakersShop': '12.0',
+    'ToolmakersShop': '23.5',  # right behind the butcher: tools 0 blocks every new worker (owner, December 2026)
 }
 RESEARCH_PREFERENCES = {
     # The goal preferences act relative to each other. Revision 3 shifts weight from
@@ -343,6 +343,111 @@ def add_goal_weights(raw, weights):
                        for name, value in weights.items() if name not in present)
     closing = b'</VariableList>'
     return replace_xml(raw, closing, entries + closing)
+
+
+STONE_RESERVE = 8  # stone below which church and well wait for a stonecutter (starting stock is 16)
+
+
+def _stone_variables():
+    return [ET.fromstring(
+        '<FLV><Name>StonecuttersHutCount</Name><SetList>'
+        '<Set><Type>3</Type><Name>Standing</Name><MinBound>0.5</MinBound><Peak>1</Peak>'
+        '<MaxBound>9999</MaxBound></Set></SetList></FLV>'),
+        ET.fromstring(
+        '<FLV><Name>StoneStock</Name><SetList>'
+        f'<Set><Type>3</Type><Name>Reserve</Name><MinBound>{STONE_RESERVE - 2}</MinBound>'
+        f'<Peak>{STONE_RESERVE}</Peak><MaxBound>100000</MaxBound></Set></SetList></FLV>'),
+        ET.fromstring(
+        '<FLV><Name>StoneSourceNeed</Name><SetList>'
+        '<Set><Type>3</Type><Name>NoSource</Name><MinBound>0.4</MinBound><Peak>0.7</Peak>'
+        '<MaxBound>100000</MaxBound></Set></SetList></FLV>')]
+
+
+def _stone_gate_term():
+    sep = chr(92) * 2
+    return ET.fromstring(
+        '<Term class="CFuzzyOperatorOR"><TermList>'
+        f'<Term class="CFuzzySetProxy"><Name>StonecuttersHutCount{sep}Standing</Name></Term>'
+        f'<Term class="CFuzzySetProxy"><Name>StoneStock{sep}Reserve</Name></Term>'
+        f'<Term class="CFuzzySetProxy"><Name>StoneSourceNeed{sep}NoSource</Name></Term>'
+        '</TermList></Term>')
+
+
+def stone_source_functor(raw):
+    """A resource analysis for rocks only (variable StoneSourceNeed).
+
+    CAnalyzeExpansionNeed reports how much the own sectors lack the listed resources
+    (the shared MilitaryExpansionNeed lists all of them). With StonePile alone it
+    says whether there is a stone source: a high value means none, so the stone gate
+    must not hold the church and the well back for ever. Behaviour checked in the lab."""
+    functors = ET.fromstring(raw)
+    if any(f.findtext('./Config/VariableName') == 'StoneSourceNeed' for f in functors.findall('Functor')):
+        return raw
+    functors.append(ET.fromstring(
+        '<Functor><Type>CAnalyzeExpansionNeed</Type><Config><VariableName>StoneSourceNeed</VariableName>'
+        '<ResourceList><Resource>StonePile</Resource></ResourceList></Config></Functor>'))
+    ET.indent(functors, space='    ')
+    return ET.tostring(functors, encoding='utf-8', xml_declaration=True)
+
+
+def stone_gate(raw):
+    """Place a stone-consuming building only while stone is in reserve, a stonecutter stands
+    or there is no stone source at all.
+
+    Lab match 521 (Highpriest Fab): church and well used the starting stone (16 -> 3)
+    before the stonecutter huts were placed, those never got built, and the housing
+    limit froze for the whole match. Every rule's antecedent gets the gate."""
+    goal = ET.fromstring(raw)
+    setup = goal.find('./Config/RuleSet/VariableSetup')
+    names = {flv.findtext('Name') for flv in setup.findall('FLV')}
+    for flv in _stone_variables():
+        if flv.findtext('Name') not in names:
+            setup.insert(0, flv)
+    for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule'):
+        antecedent = rule.find('Antecedent')
+        old = list(antecedent)
+        for child in old:
+            antecedent.remove(child)
+        terms = ET.SubElement(ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'}), 'TermList')
+        for child in old:
+            terms.append(child)
+        terms.append(_stone_gate_term())
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def gated_well_goal(archive):
+    """The shared water goal as a rule goal: a well only while water is short and stone allows."""
+    sep = chr(92) * 2
+    shared = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodWater.xml'))
+    place = shared.find('./PlanList/Plan[@classname="EAI::CPlanPlaceBuilding"]')
+    if shared.findtext('./Config/Good') != 'Water' or place is None             or place.findtext('./PlacementHelper/Group') != 'EcoBldgWell':
+        raise ValueError('Unexpected shared water goal.')
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>WellNeed</DecisionVariable><RuleSet><VariableSetup>'
+        '<FLV><Name>WaterStock</Name><SetList>'
+        '<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>3</Peak><MaxBound>8</MaxBound></Set>'
+        '</SetList></FLV>'
+        '<FLV><Name>WellNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+        f'<Term class="CFuzzySetProxy"><Name>WaterStock{sep}Low</Name></Term>'
+        '</TermList></Term></Antecedent><Consequence>'
+        f'<Term class="CFuzzySetProxy"><Name>WellNeed{sep}HighNeed</Name></Term></Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').append(place)
+    return stone_gate(ET.tostring(goal, encoding='utf-8', xml_declaration=True))
+
+
+def apply_stone_gate(files, archive):
+    """Church and well wait for the stonecutters (all AIs); files is the profile's file dict."""
+    if 'Goals/ChurchLvl0.xml' in files:
+        files['Goals/ChurchLvl0.xml'] = stone_gate(files['Goals/ChurchLvl0.xml'])
+    files['Goals/GoodWater.xml'] = gated_well_goal(archive)
+    files['Functors.xml'] = stone_source_functor(files['Functors.xml'])
 
 
 OWNER_SETTINGS = Path(__file__).with_name('owner-settings.json')
@@ -891,7 +996,7 @@ def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
 # good: (workshop group, stock bounds (low peak, low max, high min, high peak), start, limit, needs requests)
 LATE_MATERIAL = {
     'Plank': ('Sawmill', (25, 40, 30, 50), 1, 5, False),
-    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 1, 5, False),
+    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 1, 8, False),
     'Wood': ('WoodcuttersHut', (25, 40, 30, 50), 0, 6, False),
     'Grain': ('GrainBarn', (15, 30, 20, 35), 1, 6, False),
     'Tool': ('ToolmakersShop', (6, 12, 10, 16), 1, 3, True),
@@ -1092,7 +1197,7 @@ CONQUEROR_FOOD_BOOST = {
     'Butchery': '20.0',
     'HuntersHut': '18.0',
     'Brewery': '12.0',
-    'ToolmakersShop': '10.0',
+    'ToolmakersShop': '19.5',  # right behind the butcher (owner, December 2026)
 }
 CONQUEROR_NORMAL_POLICY = (
     'Goals/SendExpeditions.xml', 'Goals/BranchOfficeLvl0.xml', 'Goals/ChurchUpgrade.xml', 'Goals/ResearchTech.xml',
@@ -1419,6 +1524,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     source['Preferences.xml'] = cap_training_reserves(source['Preferences.xml'])
     # December 2026 (owner): he lacks prestige; the Highest Prestige goal is named Culture.
     source['Preferences.xml'] = add_goal_weights(source['Preferences.xml'], {'Culture': '3.0f'})
+    apply_stone_gate(source, archive)
     source['Preferences.xml'] = apply_owner_settings('Kingfredo', source['Preferences.xml'])
     apply_owner_goals('Kingfredo', source, archive)
     if variant == 'variable-probe':
