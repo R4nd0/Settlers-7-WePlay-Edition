@@ -380,6 +380,41 @@ class BackendLobbyTests(unittest.TestCase):
         self.overlay.close.assert_called_once()
         self.assertTrue(any(e['kind'] == 'lobby' and e.get('t') == 'roster' for e in self.backend.events))
 
+    def test_history_member_launches_under_the_room_session_lock(self):
+        # The room's HistorySessionService already holds LocalData/session.lock;
+        # taking it again failed the real History host with "game_running".
+        import crossplay_session
+        patch.dict(crossplay_session.EXECUTABLE_EDITIONS, {'edition-digest': 2}).start()
+        lock = patch.object(desktop_backend.graphics, 'session_lock',
+                            side_effect=ValueError('Der Spielstarter laeuft noch.')).start()
+        self.channel.read.return_value = None
+        owner = FakeHost()
+        runtime = Mock(closed=False)
+
+        def start():
+            owner.room = types.SimpleNamespace(runtime=runtime)
+            return 'binding-host'
+        owner.start = start
+        owner.invitation = Mock(return_value='weplayx2.fixture')
+        owner.roster = types.SimpleNamespace(public=lambda: roster(2))
+        games = []
+
+        def game(root, catalog, seat, startup=None):
+            seat.attach('game')
+            games.append(seat.binding)
+            self.backend.cancel.write_text('cancel')
+            return {'exit_code': 0}
+        self.backend.crossplay_game = game
+        (self.backend.state / 'lobby-op1').write_text('start')
+        with patch.object(lobby, 'LobbyHost', return_value=owner):
+            with self.assertRaises(desktop_backend.Cancelled):
+                self.backend.lobby_play(dict(player_name='Host', channel='weplay-internet-' + '0' * 32,
+                    map=lobby.ROOM_MAPS[0], mode='assisted', direct_endpoint=None, public_lobby=False,
+                    internet_consent=1), host=True)
+        self.assertEqual(games, ['binding-host'])
+        lock.assert_not_called()
+        self.assertNotIn('game_running', [e.get('code') for e in self.backend.events])
+
     def test_guest_reports_a_failed_launch_and_stays_in_the_waiting_room(self):
         self.channel.read.return_value = lobby_invitation()
         owner = FakeGuest([[{'t': 'start', 'values': 'v'}]])
