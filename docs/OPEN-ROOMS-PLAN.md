@@ -143,13 +143,77 @@ waiting-room UI and the old in-game restart path.
 - **Release gates:** T5 and T9 must be rerun with late joins; the existing
   "all members at once" evidence does not cover it.
 
-## Decisions needed from the owner
+## Owner decisions (2026-12-08)
 
-1. In-game Join: **3a restart** first (smaller) or go straight to **3b late
-   binding** (no restart, bigger)?
-2. Map choice: in the game lobby only (as in normal S7), or still also in the
-   launcher when offering a lobby?
-3. LAN in phase 4: start the LAN room with every **Start S7**, or only when LAN
-   is chosen in the game?
-4. Order: phase 1 to 4 as listed, or phase 3 (in-game list) earlier with the
-   current waiting room as a stopgap?
+1. In-game Join works **without a restart** (option 3b, late binding).
+2. The map is chosen in the **in-game lobby** only; the launcher no longer asks
+   for a map when offering a lobby.
+3. **LAN is always started** with **Start S7**.
+4. Order: left to the developer; see "Order of work" below.
+
+## Order of work
+
+Late binding comes first. Every other phase depends on it: with LAN always
+started and the mode chosen in the game, every S7 starts the same way and
+joins a room later. One-click Join from the launcher then becomes "start S7,
+then bind it", the same path as an in-game Join.
+
+| Step | Content | Gate |
+| --- | --- | --- |
+| A | Late binding spike on one edition (Ubisoft History): S7 started in LAN mode joins an existing fixed room from its main menu, without a restart | Observed in game: the client reaches the host's lobby of a loopback room and plays with matching checksums |
+| B | Late binding for Steam History and Gold | Same, per edition, each as guest and as host |
+| C | Open rooms (phase 1 above) on top of late binding | Loopback lab with late joins and leaves, save and reload |
+| D | In-game WePlay Online: list, Join, Create lobby (phase 3) | In-game join and create on each edition |
+| E | Launcher: **Start S7** (with LAN), lobby list Join = start S7 and bind (phases 2 and 4) | Self-test, T4, T5, T9 |
+
+## Step A: what late binding has to change
+
+Facts from the current adapter (`native/standalone_entry.cpp`,
+`native/crossplay_production_launch.cpp`, `native/gold_startup.cpp`,
+`native/runtime_config.cpp`):
+
+- The DLL entry gate reads the room handoff from the environment once
+  (`PrepareLaunch` → `ReadLaunch`, `WEPLAY_CROSSPLAY_ROOM_V2_*`) and fixes the
+  mode for the whole process (`CurrentLaunch()->mixed`, `IsRoom()`).
+- Mode-dependent setup runs before the game's own entry point:
+  - History: per-copy instance isolation (`IsolateHistoryRoomInstance`), the
+    offline bootstrap's `mixed_crossplay` flag, and either the LAN network
+    guard or the room's loopback guard.
+  - Gold: `IndependentSessionPrepare` patches, `ConfigureGoldLoopbackGuard`,
+    `LocalLoginInstall`.
+  - Both: `PrepareRuntime` for the room runtime, after the UI console bridge
+    is installed.
+- The room transport (`Channel::StartRoom`), native admission and turn
+  routing already run after startup, from the original lobby.
+
+Design for late binding:
+
+1. **One startup for every launch.** The entry gate always installs what a room
+   needs, dormant: instance isolation, the room runtime, the participant-event
+   bindings and the UI console bridge. LAN stays active as it is today.
+2. **Binding over the bridge.** The launcher delivers the room binding (the
+   same fields as `WEPLAY_CROSSPLAY_ROOM_V2_*`) through the existing local
+   console bridge, after a fixed request from the game (nonce, fixed command,
+   size limits; no secrets visible to Lua). `ReadLaunch` gets a second source;
+   the parser and validation (`ParseRoom`) stay the same.
+3. **Switch only in the main menu.** Binding is accepted only while no native
+   session exists (`SessionIsInSession` false). On binding: stop LAN discovery
+   and its guard, switch the network guard to the room's loopback rule, start
+   the room runtime, then open the original session browser.
+4. **Way back.** Leaving the room returns to the main menu and restores LAN
+   mode, without a restart.
+
+Unknowns the spike must answer, in this order:
+
+- Can the original online/login layer (offline bootstrap) switch from LAN to
+  the mixed-crossplay configuration while the game runs? If it cannot, the
+  bootstrap must start in a mode that serves both, or the spike fails.
+- Can the network guard be swapped at runtime without a window where the game
+  could reach other addresses?
+- Does Gold's local login (`LocalLoginInstall`) need to run before the game's
+  entry point, or can it run later?
+
+If the spike shows that one edition cannot switch without a restart, the plan
+stops there and goes back to the owner: either a restart for that edition
+(option 3a) or deeper native work.
+
