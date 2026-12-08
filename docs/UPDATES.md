@@ -66,6 +66,25 @@ increase the sequence even when a displayed version is reused. Do not sign two
 different payloads with the same sequence. Signing-key rotation needs a trusted
 launcher migration; silently replacing the key breaks the existing trust chain.
 
+### Version selection (switch back)
+
+From the first release after rc4.18-dev.5 the Updates tab has an opt-in **Show version selection**. It
+lists the signed releases of the selected channel (`update-versions`: up to 12
+manifests from the newest 50 GitHub releases; Stable lists only non-prerelease
+releases). Each entry is a verified signed manifest; the envelopes are cached in
+`State/Updates/versions.json` (`versions-stable.json`) so the install uses
+exactly what was shown and re-verifies it.
+
+`update-install` with `{"sequence":N,"selected":true}` installs that release,
+older ones included. It is refused for the installed sequence (`update_current`)
+and above the verified high-water mark (`update_downgrade`). The handoff record
+carries `"selected":true`; the native helper accepts a lower sequence only with
+that flag and still checks signature, Setup hash, channel and isolation. Without
+the flag an older manifest stays a refused downgrade. Listing can raise the
+high-water mark but never lowers it, so after switching back the newer releases
+are offered again. Releases older than this feature reinstall their own
+launcher, which offers the newest release again.
+
 ## Safe handoff and recovery boundary
 
 The backend checks the actual parent launcher PID, executable path and Windows

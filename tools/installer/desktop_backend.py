@@ -1343,6 +1343,11 @@ class Desktop:
         from update_client import check
         return check(self.app,progress=self.progress,cancelled=lambda:self.cancel.exists())
 
+    def list_update_versions(self):
+        if not self.read(self.package/'package.json',{}).get('update_patcher',False):raise ValueError('update_unavailable')
+        from update_client import list_versions
+        return list_versions(self.app,progress=self.progress,cancelled=lambda:self.cancel.exists())
+
     def change_update_channel(self,data):
         if not self.read(self.package/'package.json',{}).get('update_patcher',False):raise ValueError('update_unavailable')
         if not isinstance(data,dict) or set(data)!={'channel'}:raise ValueError('request_invalid')
@@ -1351,7 +1356,8 @@ class Desktop:
 
     def install_update(self,data):
         if not self.read(self.package/'package.json',{}).get('update_patcher',False):raise ValueError('update_unavailable')
-        if not isinstance(data,dict) or set(data)!={'sequence'} or type(data['sequence']) is not int or data['sequence']<1:
+        if (not isinstance(data,dict) or set(data) not in ({'sequence'},{'sequence','selected'})
+                or type(data['sequence']) is not int or data['sequence']<1 or data.get('selected',True) is not True):
             raise ValueError('request_invalid')
         if self.cancel.exists():raise Cancelled('cancelled')
         graphics.ensure_closed()
@@ -1359,7 +1365,7 @@ class Desktop:
         parent=process_info(os.getppid())
         if graphics._plain(parent['path'])!=self.app/'S7Launcher.exe':raise ValueError('update_parent_invalid')
         prepared=prepare(self.app,parent['pid'],parent['started_ticks'],progress=self.progress,
-                         expected_sequence=data['sequence'],cancelled=lambda:self.cancel.exists())
+                         expected_sequence=data['sequence'],selected='selected' in data,cancelled=lambda:self.cancel.exists())
         # The last download progress notification precedes final verification.
         # A cancellation during that work must never authorize an installer.
         if self.cancel.exists():
@@ -2164,6 +2170,7 @@ def dispatch(desktop,request):
         if request['action']=='update-channel':return desktop.change_update_channel(request['data'])
         if request['data']=={}:
             if request['action']=='update-check':return desktop.check_updates()
+            if request['action']=='update-versions':return desktop.list_update_versions()
             if request['action']=='directory-list':return desktop.directory_list()
             if request['action']=='recovery-status':return desktop.recovery_status()
             if request['action']=='diagnostics':return desktop.diagnostics()
@@ -2181,6 +2188,7 @@ def _dispatch(desktop,request):
     if not isinstance(data,dict):raise ValueError('request_invalid')
     # The signed-release network check never needs a game-operation lock.
     if action=='update-check' and not data:return desktop.check_updates()
+    if action=='update-versions' and not data:return desktop.list_update_versions()
     # This is an untrusted display hint only. Admission still recovers and
     # fully verifies under the mutation lock. No journal writes in this path.
     if action=='directory-list' and not data:return desktop.directory_list()

@@ -205,6 +205,66 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(client.UpdateError,'downgrade'):client.check(self.app,fetch=self.fetcher(self.signed(self.value(2))))
         self.assertEqual((self.app/'State/Updates/verified-envelope.json').read_bytes(),before)
 
+    def version_fetcher(self,envelopes):
+        values={client.verify(raw)['tag']:raw for raw in envelopes}
+        base='https://github.com/'+client.REPOSITORY+'/releases/download/'
+        def fetch(url,limit,**kwargs):
+            if url==client.VERSION_LIST:
+                return json.dumps([{'draft':False,'prerelease':True,'tag_name':tag,'assets':[
+                    {'name':client.MANIFEST,'browser_download_url':base+tag+'/'+client.MANIFEST}]} for tag in reversed(values)]).encode()
+            for tag,raw in values.items():
+                if url==base+tag+'/'+client.MANIFEST:return raw
+                if url==base+tag+'/Setup.exe':
+                    Path(kwargs['destination']).write_bytes(self.setup)
+                    return len(self.setup),hashlib.sha256(self.setup).hexdigest()
+            raise AssertionError(url)
+        return fetch
+
+    def test_version_list_allows_an_explicit_switch_back_and_keeps_newer_offers(self):
+        envelopes=[self.signed(self.value(n)) for n in (2,3,4)]
+        installed={**client.current(self.app),'update_sequence':4}
+        (self.app/'desktop-release.json').write_bytes(client.canonical(installed))
+        fetch=self.version_fetcher(envelopes)
+        listed=client.list_versions(self.app,fetch=fetch)
+        self.assertEqual([row['sequence'] for row in listed['versions']],[4,3,2])
+        self.assertEqual([row['installed'] for row in listed['versions']],[True,False,False])
+        self.assertEqual(listed['versions'][2]['tag'],'weplay-test-2')
+        _,updates=client.paths(self.app)
+        self.assertEqual(client.highwater(updates)['sequence'],4)
+        with self.assertRaisesRegex(client.UpdateError,'update_current'):
+            client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=4,selected=True)
+        with self.assertRaisesRegex(client.UpdateError,'update_changed'):
+            client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=7,selected=True)
+        # Without the explicit choice an older release stays a refused downgrade.
+        with self.assertRaisesRegex(client.UpdateError,'update_changed|update_downgrade'):
+            client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=2)
+        result=client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=2,selected=True)
+        job=Path(result['job']);self.assertEqual(result['sequence'],2)
+        record=json.loads((job/'handoff.json').read_bytes())
+        self.assertIs(record['selected'],True);self.assertEqual(record['sequence'],2)
+        self.assertEqual(client.verify((job/'weplay-update.json').read_bytes())['sequence'],2)
+        self.assertEqual((job/'Setup.exe').read_bytes(),self.setup)
+        # The high-water mark is untouched: after switching back, 4 is offered again.
+        self.assertEqual(client.highwater(updates)['sequence'],4)
+        (self.app/'desktop-release.json').write_bytes(client.canonical({**installed,'update_sequence':2}))
+        offered=client.check(self.app,fetch=self.fetcher(envelopes[2]))
+        self.assertTrue(offered['available']);self.assertEqual(offered['sequence'],4)
+
+    def test_version_list_cache_is_reverified_before_a_selected_install(self):
+        envelopes=[self.signed(self.value(n)) for n in (2,3)]
+        installed={**client.current(self.app),'update_sequence':3}
+        (self.app/'desktop-release.json').write_bytes(client.canonical(installed))
+        fetch=self.version_fetcher(envelopes);client.list_versions(self.app,fetch=fetch)
+        path=self.app/'State/Updates/versions.json';cache=json.loads(path.read_bytes())
+        forged=json.loads(envelopes[0]);forged['signature']='A'+forged['signature'][1:]
+        cache['envelopes'][1]=forged;path.write_bytes(client.canonical(cache))
+        with self.assertRaisesRegex(client.UpdateError,'signature'):
+            client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=2,selected=True)
+        # A listed sequence above the verified high-water mark is refused.
+        client.atomic(self.app/'State/Updates/highest.json',{'sequence':1,'payload_sha256':'0'*64})
+        client.list_versions(self.app,fetch=fetch)
+        self.assertEqual(client.highwater(client.paths(self.app)[1])['sequence'],3)
+
     def test_prepare_verifies_download_without_touching_saves_preferences_or_active_app(self):
         result=self.prepare(self.signed());job=Path(result['job'])
         self.assertEqual((job/'Setup.exe').read_bytes(),self.setup)

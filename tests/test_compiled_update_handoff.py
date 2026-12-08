@@ -61,6 +61,31 @@ class CompiledHandoffTests(legacy.WindowsHandoffTests):
         self.assertFalse((self.app/'setup.marker').exists());self.assertFalse((self.job.parent/'status.json').exists())
         self.assertTrue(all(p.poll() is None for p,_ in self.parents));self.preserved()
 
+    def validate(self):
+        helper=self.spawn([str(self.job/'WePlay.UpdateHelper.exe'),'--validate',str(self.job/'handoff.json')],diagnostics=True)
+        return helper
+
+    def test_explicitly_selected_older_release_is_accepted_only_with_the_selected_flag(self):
+        # Installed 3, newest seen 3 (another payload): the job installs signed 2.
+        self.write(self.app/'desktop-release.json',{'version':'2.0.0-rc3.6','update_sequence':3,'update_channel':'preview'})
+        self.write(self.job.parent/'highest.json',{'sequence':3,'payload_sha256':'a'*64})
+        self.finished(self.validate(),2)
+        self.write(self.job/'handoff.json',{**self.record,'selected':True})
+        self.finished(self.validate(),0)
+        self.write(self.job/'handoff.json',{**self.record,'selected':False})
+        self.finished(self.validate(),2)
+        self.assertFalse((self.app/'setup.marker').exists());self.preserved()
+
+    def test_selected_release_never_exceeds_high_water_or_repeats_the_installed_one(self):
+        self.write(self.job/'handoff.json',{**self.record,'selected':True})
+        self.write(self.job.parent/'highest.json',{'sequence':1,'payload_sha256':'a'*64})
+        self.finished(self.validate(),2)
+        self.write(self.app/'desktop-release.json',{'version':'2.0.0-rc3.5','update_sequence':2,'update_channel':'preview'})
+        self.write(self.job.parent/'highest.json',{'sequence':5,'payload_sha256':'a'*64})
+        helper=self.helper();self.finished(helper,2)
+        self.assertEqual(self.status()['code'],'update_current')
+        self.assertFalse((self.app/'setup.marker').exists());self.preserved()
+
     def test_invalid_job_location_cannot_write_status_before_app_scope_is_validated(self):
         malformed=self.job/'untrusted.json';malformed.write_text('{}',encoding='utf-8')
         helper=self.spawn([str(self.job/'WePlay.UpdateHelper.exe'),'--job',str(malformed)],diagnostics=True)

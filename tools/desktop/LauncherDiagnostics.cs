@@ -16,7 +16,7 @@ internal static class LauncherDiagnostics
     };
     private static readonly HashSet<string> Actions= new(StringComparer.Ordinal) {
         "snapshot","detect","install","repair","save","restore-graphics","play","lan-list","lan-play","lan-port",
-        "firewall","probe","verify","diagnostics","support-bundle","update-check","update-install",
+        "firewall","probe","verify","diagnostics","support-bundle","update-check","update-versions","update-install",
         "internet-create","internet-join","crossplay-create","crossplay-join","lobby-create","lobby-join",
         "directory-list","directory-connect","directory-join","discord-connect","discord-disconnect",
         "cleanup","cleanup-automatic","uninstall","reset-installation","recovery-status",
@@ -233,7 +233,7 @@ internal static class LauncherDiagnostics
     internal static void Record(string root,Entry entry)
     {
         if(entry.Action is "diagnostics" or "support-bundle"||(entry.Outcome=="ok"&&entry.Action is
-            ("snapshot" or "directory-list" or "update-check" or "recovery-status")))return;
+            ("snapshot" or "directory-list" or "update-check" or "update-versions" or "recovery-status")))return;
         lock(Gate) {
             var history=Histories.GetValueOrDefault(root)??Read(root);
             history.Entries.Add(entry.Safe());
