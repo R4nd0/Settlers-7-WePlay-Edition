@@ -1033,7 +1033,7 @@ EARLY_IRON = {
 
 
 def early_iron(archive, prefix):
-    goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False, gated=('IronOre', 'Iron'))
+    goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False)
     return goals
 
 

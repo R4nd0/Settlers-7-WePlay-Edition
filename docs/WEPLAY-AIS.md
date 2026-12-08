@@ -530,9 +530,11 @@ in almost no run.
 
 - `ToolmakersShop` fancy food right behind the butcher (23.5 against 24; 19.5 in Kingfredo's
   list against 20) lowered the empty-stock share from 11 % to 3 % earlier.
-- `EARLY_IRON`: one iron mine and one smelter, on demand, placed once the tool stock falls
-  below about 12-17 (the 20 starting tools are being used), then the normal late goals take
-  over. Series 520-528 against the geologist series: first iron at turn 13,042 against
+- `EARLY_IRON`: one iron mine and one smelter, on demand (not continuous), placed from the
+  start as soon as an iron deposit is owned; the normal late goals take over later. A first
+  version only placed them once the tool stock fell below about 12-17; Kingfredo's stock
+  stays near 16 until about turn 10,000, so he had no iron mine in 6 of 7 runs at turn 10,000
+  (owner saw it); without that gate the mine comes in the first minutes. Series 520-528 against the geologist series: first iron at turn 13,042 against
   16,325, iron by turn 30,000 16 against 15, tools by turn 30,000 24 against 21, empty tool
   stock 6 % / 11 % against 12 % / 13 %, points 7,981 against 7,671 (32 runs each).
 - Tried and removed: a second food boost goal that gives smelter, iron mine and coal mine
@@ -540,3 +542,17 @@ in almost no run.
   about a third of their points (5,082), first iron at turn 22,082. Two goals with
   `CPlanFoodBoost` do not work side by side; a change has to go into the single list.
 - New telemetry rows `staffing` (toolmakers, smelters, iron mines: standing and staffed).
+
+Series 520-528, three variants of `EARLY_IRON` (32 AI runs each; the geologist series is the
+baseline):
+
+| | baseline | with tool gate | without gate (current) |
+| --- | --- | --- | --- |
+| Points (mean / lowest) | 7,671 / 4,145 | 7,981 / 3,453 | 8,148 / 4,658 |
+| Tool stock 0 (10-30k / 30-54k) | 12 % / 13 % | 6 % / 11 % | 2 % / 4 % |
+| Tools by turn 30,000 | 21 | 24 | 27 |
+| Iron by turn 30,000 / 54,000 | 15 / 48 | 16 / 52 | 20 / 60 |
+| First iron ore / iron (median turn) | 14,600 / 16,325 | 15,555 / 13,042 | 13,056 / 9,286 |
+
+Kingfredo 6,879 -> 7,576 (first iron at turn 11,302, iron mine standing at turn 10,000 in
+more runs). One AI in a run of 9 stopped at turn 40,120 (match 526) and is left out.
