@@ -451,3 +451,26 @@ Matches 520-528 with sector telemetry (`sector`, `stonesites`, `storehouses`):
   stands. Result over 36 AI runs per series (same code otherwise): no stonecutter
   after turn 15,000 only 22 % of the time (before 51 %), stone in total 176 (153),
   mean points 7530 (7151), lowest 4896 (3338).
+
+## Map resources (December 2026)
+
+`tools/ai-modding/map_resources.py` reads the resource entities of a skirmish map from
+`Maps.bba` (nothing is written) and counts them per sector:
+
+- `MapData.bin.gz` is a `bin1` container, not gzip. Each entity is its name (one length
+  byte plus text) followed by a count word and three floats: world x, world y, amount.
+  Resource names: `StonePile`, `IronMine`, `GoldMine`, `CoalMine`, `FishingGround`,
+  `HuntingGround`.
+- `SectorData.xml` holds the sector borders as loops of int32 cell pairs; one world unit
+  is 1/100 cell, and the index of the sector in the file is the game's sector id. Check:
+  the castles from `Info.xml` land in the sectors where the lab AIs placed their first
+  stonecutters (Glacier Vale 15 / 9 / 26 / 21).
+
+Stone per map (sectors with stone piles, piles, total amount): Grassland Mesa 9 / 52 /
+9,473; Glacier Vale 13 / 47 / 7,992; Twin Peaks 12 / 58 / 9,518; Tower Island 16 / 76 /
+13,245. A home sector holds three piles (Glacier Vale 171 to 924).
+
+Stone matches 520-528 against the map data (218 sectors that the AIs owned): 94 hold stone,
+and 81 of those got a stonecutter hut (86 %); of the 124 without stone piles, one did. So
+stonecutters are placed where stone is. The AIs own a stone sector without a hut in 82 % of
+the samples, and the stone stock sits at 10-49 for 86 % of them (median 21).
