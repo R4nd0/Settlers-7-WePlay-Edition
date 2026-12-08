@@ -271,3 +271,24 @@ Also found:
 - NEO in a late-bound room (owner, 2026-12-08: NEO is not LAN-exclusive and must work in public lobbies): host and guest choose NEO in the in-game lobby, the room's NEO hooks install after the bind, and the match plays with matching checksums, as the rooms started with a handoff already do.
 - The in-game session browser flow after the bind (the room Lua pages are
   created when the browser opens, so the bind must happen before it).
+
+### Lab result 1 (2026-12-08): late bind reaches the room (observed in the game)
+
+Two History lab copies on this PC (Steam History host with the room handoff in
+its environment; Ubisoft History guest started as a plain game), both with the
+new adapter (hash d6e3950e8cf3..., lab-pinned only). The guest reached its main
+menu, the launcher side wrote `weplay-room-handoff.v2` and sent `bind-room`
+through the lab Lua bridge:
+
+- Guest mode before: `solo`. `bind-room` answered `1`; the handoff file was
+  gone (read once, deleted); guest mode after: `room-guest`.
+- The room broker listed both members as authenticated; guest and host both
+  reported phase `connecting`, which is where a normally started room waits
+  for the in-game lobby. No rejections. Both games exited with code 0.
+- Not yet shown: session creation by the host, the guest joining it, NEO, a
+  played match with matching checksums, and a Gold member.
+- Lab-only shortcuts, not product behaviour: the adapter hash was admitted by
+  patching the pin lists and the catalog adapter check in the lab script; the
+  per-copy graphics profile check was skipped because the swapped adapter does
+  not match its manifests. A release needs the hash as a real pin
+  (`platform_standalone`, `crossplay_content.renderer_adapter`).
