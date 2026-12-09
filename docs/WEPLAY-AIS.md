@@ -576,3 +576,16 @@ Measured with the new `bldgs` telemetry (series 520-528, 32 AI runs):
   set to `true`, one residence at a time). Series 520-528: points 8,528 against 7,795 (36 and
   32 runs), but buildings (133 against 131) and residences (18 against 20) did not change, so
   the gain is not explained; kept because it is the game's own behaviour.
+
+## Coins (December 2026)
+
+A game yields 112-165 coins (matches 520-528, series housing/build, 68 AI runs); the soldiers
+use about 80-100 of them, a general costs 10, and the stock averages 4-6 (0 in 10-14 % of the
+samples). Gold made (96-134) matches coins made, so gold limits coin; mints (1.6-2.3) and
+coal (145-208) do not. Each AI owns 1-2 gold deposits (map data), a mine gives about 69 gold
+in 90 minutes, and the first gold comes only at turn 9,000-18,000 (median 14,567; 10 of 36 AIs
+own no gold deposit at turn 10,000).
+
+Tried and removed: up to two gold mines on demand from the start (`EARLY_IRON['Gold']`, 36
+runs): first gold at turn 15,833 (14,567), gold 106 (120), coins 125 (126), points 8,155 (8,528).
+The wait is not the placement. Telemetry `staffing` now also lists gold mines and mints.
