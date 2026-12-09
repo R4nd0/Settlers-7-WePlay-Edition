@@ -617,3 +617,9 @@ turn 50,336 (King Balderus) and 52,851 (Princess Loretta), with 13-14 units aliv
 and 2-3 coins left in stock right after the hire, weapons 10-19, one stronghold each. Countess
 Emilia peaked at 35 units and hired none. So the original AIs recruit as rarely and as late as the
 WePlay AIs (turn 44,000-50,000); no trigger beyond the coins appeared.
+
+Tried and removed: `CoinPrefStock` 10.00f for all five AIs (owner idea: hold 10 coins for the general;
+the value is set at the start and cannot change later, so it applies from turn 1). Checked in the built
+Preferences.xml of every profile. 36 runs: a second general in 5 of 36 (as before), at turn 51,400
+(46,885), soldiers trained 52 (54), coin stock 5.8 (4.8), points 8,264 (8,528). A stock target on coins
+does not hold coins back from soldier training (unlike beer, books or garments for clerics and merchants).
