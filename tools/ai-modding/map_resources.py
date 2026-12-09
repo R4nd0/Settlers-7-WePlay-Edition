@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lan'))
 from bba import Archive  # noqa: E402
 
-RESOURCES = ('StonePile', 'IronMine', 'GoldMine', 'CoalMine', 'FishingGround', 'HuntingGround')
+RESOURCES = ('StonePile', 'IronMine', 'GoldMine', 'CoalMine', 'FishingGround', 'HuntingGroundSpawn')
 CELL = 100.0  # world units per sector cell, checked against the castles
 
 

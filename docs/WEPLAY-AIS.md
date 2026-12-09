@@ -623,3 +623,32 @@ the value is set at the start and cannot change later, so it applies from turn 1
 Preferences.xml of every profile. 36 runs: a second general in 5 of 36 (as before), at turn 51,400
 (46,885), soldiers trained 52 (54), coin stock 5.8 (4.8), points 8,264 (8,528). A stock target on coins
 does not hold coins back from soldier training (unlike beer, books or garments for clerics and merchants).
+
+## Food chains (December 2026)
+
+Owner, from the economy screens: plain food is easiest through fish, one fisher per fishing ground;
+meat through hunters, one per sector with game, and at least one butcher per hunter or pig farm.
+Map data (`map_resources.py`, now with `HuntingGroundSpawn`): game in 8-24 sectors, 40-62 spawns per
+map; fishing grounds in 6-12 sectors (4-5 in a home sector on Glacier Vale and Twin Peaks, none in the
+home sectors on Grassland Mesa and Tower Island).
+
+Before: first pig at turn 18,088 (median), first sausage 20,125, fancy food stock below 5 in 54 % of the
+samples up to turn 10,000 and 60 % from 10,000 to 30,000 (108 AI runs).
+
+Early goals (`EARLY_IRON` table, on demand, from the start): a pig farm (1), `Animal#hunt` hunters' huts
+(up to 3), `PlainFood#fish` fishers' huts (up to 4) and `butcher_per_source_goal` (a butcher is wanted while
+there are fewer butchers than hunters' huts plus pig farms, up to 6). The table keys may carry `#name`
+for several goals per good.
+
+Series 520-528 (36 AI runs each):
+
+| | base | pig farm + butcher | hunters + fishers + butchers per source |
+| --- | --- | --- | --- |
+| First animal / sausage (median) | 19,623 / 20,125 | 15,113 / 20,131 | **9,028 / 14,577** |
+| Sausage by turn 30,000 / 54,000 | 40 / 157 | 54 / 179 | **72 / 205** |
+| Fancy food stock < 5 (to 10k / 10-30k) | 54 % / 60 % | 47 % / 52 % | 53 % / **33 %** |
+| Goods points | 3,888 | 3,842 | 4,019 |
+| Points (mean) | 8,528 | 8,521 | 8,566 |
+
+The chain starts earlier, but the points do not move yet: brothers and fathers (4.0 / 0.89) still wait
+for books (first paper turn 33,000-39,000 for the cleric AIs).

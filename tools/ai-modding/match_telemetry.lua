@@ -28,7 +28,7 @@
 --   huts,turn,team,woodcutters,foresters,stonecutters (woodcutter, forester and stonecutter huts standing)
 --   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
---   staffing,turn,team,group,count,staffed            (toolmakers, iron smelters, iron mines, gold mines, mints)
+--   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
@@ -389,7 +389,8 @@ local function sampleStaffing(lines, turn)
     for team = 1, 4 do
         local player = teams[team]
         if player then
-            for _, name in ipairs({"ToolmakersShop", "IronSmelt", "IronMinersHut", "GoldMinersHut", "Coinage"}) do
+            for _, name in ipairs({"ToolmakersShop", "IronSmelt", "IronMinersHut", "GoldMinersHut", "Coinage", "PaperMill", "Bookbindery",
+                    "GoldsmithsShop", "Stable", "WheelmakersShop", "WeavingMill", "TailorsShop"}) do
                 local total, staffed = 0, 0
                 for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
                     if building.category == 13 then

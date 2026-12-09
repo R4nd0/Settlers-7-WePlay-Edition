@@ -1031,11 +1031,72 @@ LATE_SOURCES = {'Book': 'Config/AI/Shared/Goals/GoodBooks.xml'}
 EARLY_IRON = {
     'IronOre': ('IronMinersHut', (10, 20, 15, 25), 0, 1, False),
     'Iron': ('IronSmelt', (8, 15, 12, 20), 0, 1, False),
+    # Fancy food (sausage) is short for a long time: stock below 5 in 53 % of the samples to turn 10,000 and 60 % to
+    # 30,000; the first pig came at turn 18,088 and the first sausage at 20,125 (108 AI runs). One pig farm and one
+    # butcher from the start, on demand (owner, December 2026).
+    'Animal': ('Piggery', (8, 15, 12, 20), 0, 1, False),
+    # Owner (December 2026, from the economy screens): plain food is easiest through fish, one fisher per fishing
+    # ground; meat through hunters, one per sector with game, and at least one butcher per hunter or pig farm.
+    # Maps: game in 8-24 sectors and 40-62 spawns, fishing grounds in 6-12 sectors (4-5 in a home sector).
+    'Animal#hunt': ('HuntersHut', (8, 15, 12, 20), 0, 3, False),
+    'PlainFood#fish': ('FishersHut', (10, 20, 15, 25), 0, 4, False),
 }
+
+
+
+BUTCHER_LIMIT = 6
+
+
+def butcher_per_source_goal(archive, prefix):
+    """At least one butcher per hunter's hut or pig farm (owner, December 2026).
+
+    Rule (h, p): at least h hunters' huts and p pig farms and fewer than h + p butchers -> a butcher is needed.
+    The butcher placement and its production plan come from the shared fancy food goal."""
+    sep = chr(92) * 2
+    shared = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodFancyFood.xml'))
+    plans = [plan for plan in shared.findall('./PlanList/Plan')
+             if plan.get('classname') in ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction')
+             and (plan.findtext('./PlacementHelper/Group') or plan.findtext('Group')) == 'Butchery']
+    if len(plans) < 1 or plans[0].get('classname') != 'EAI::CPlanPlaceWorkshop':
+        raise ValueError('Unexpected shared fancy food goal.')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    def ge(variable, label, top):
+        return ''.join(f'<Set><Type>3</Type><Name>{label}{k}</Name><MinBound>{k - 0.5}</MinBound><Peak>{k}</Peak>'
+                       f'<MaxBound>9999</MaxBound></Set>' for k in range(1, top + 1))
+
+    lt = ''.join(f'<Set><Type>2</Type><Name>Lt{k}</Name><MinBound>-1</MinBound><Peak>{k - 1}</Peak>'
+                 f'<MaxBound>{k - 0.5}</MaxBound></Set>' for k in range(1, BUTCHER_LIMIT + 1))
+    need = f'{prefix}ButcherNeed'
+    rules = ''
+    for h in range(0, 4):
+        for p in range(0, 3):
+            if h + p < 1:
+                continue
+            terms = ''.join((term(f'HuntersHutCount{sep}H{h}') if h else '', term(f'PiggeryCount{sep}P{p}') if p else '',
+                             term(f'ButcheryCount{sep}Lt{h + p}')))
+            rules += (f'<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>{terms}</TermList></Term></Antecedent>'
+                      f'<Consequence>{term(need + sep + "HighNeed")}</Consequence></Rule>')
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        f'<DecisionVariable>{need}</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>HuntersHutCount</Name><SetList>{ge("HuntersHutCount", "H", 3)}</SetList></FLV>'
+        f'<FLV><Name>PiggeryCount</Name><SetList>{ge("PiggeryCount", "P", 2)}</SetList></FLV>'
+        f'<FLV><Name>ButcheryCount</Name><SetList>{lt}</SetList></FLV>'
+        f'<FLV><Name>{need}</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        f'</SetList></FLV></VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').extend(plans)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
 def early_iron(archive, prefix):
     goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False)
+    goals[f'Goals/{prefix}ButcherPerSource.xml'] = butcher_per_source_goal(archive, prefix)
     return goals
 
 
@@ -1052,7 +1113,9 @@ def late_material_goals(archive, prefix, table=None, suffix='Late', always=True,
         return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
 
     goals = {}
-    for good, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in (table or LATE_MATERIAL).items():
+    for key, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in (table or LATE_MATERIAL).items():
+        good = key.split('#')[0]  # 'Animal#hunt': a second goal for the same good
+        name = key.replace('#', '')
         shared = ET.fromstring(archive.read(LATE_SOURCES.get(good, f'Config/AI/Shared/Goals/Good{good}.xml')))
         place = [plan for plan in shared.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
                  if plan.findtext('./PlacementHelper/Group') == group]
@@ -1066,7 +1129,7 @@ def late_material_goals(archive, prefix, table=None, suffix='Late', always=True,
             # Building material: keep the new workshop producing (as the stone goal does).
             toggle = copy.deepcopy(sawmill_on)
             toggle.find('Group').text = group
-        need, stock, count = f'{prefix}{good}{suffix}Need', f'{good}Stock', f'{group}Count'
+        need, stock, count = f'{prefix}{name}{suffix}Need', f'{good}Stock', f'{group}Count'
         requests = f'{good}Requests'
         demand = (f'<FLV><Name>{requests}</Name><SetList>'
                   '<Set><Type>2</Type><Name>None</Name><MinBound>-1</MinBound><Peak>0</Peak><MaxBound>0.5</MaxBound></Set>'
@@ -1107,7 +1170,7 @@ def late_material_goals(archive, prefix, table=None, suffix='Late', always=True,
         plans = [place[0]] + ([toggle] if toggle is not None else [])
         goal.find('PlanList').extend(plans)
         ET.indent(goal, space='    ')
-        goals[f'Goals/{prefix}{good}{suffix}.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+        goals[f'Goals/{prefix}{name}{suffix}.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
     return goals
 
 
