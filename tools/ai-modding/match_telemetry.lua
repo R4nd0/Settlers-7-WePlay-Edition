@@ -30,6 +30,7 @@
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
+--   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
@@ -421,6 +422,34 @@ local function sampleBuildings(lines, turn)
     end
 end
 
+local upgradeState = {}
+local function sampleUpgrades(lines, turn)
+    local groups, B = G.Data.Groups, G.Buildings
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs({"Church", "Stronghold", "BranchOffice", "Cathedral"}) do
+                local count, maxLevel, maxPossible, upgradable = 0, -1, -1, 0
+                for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    count = count + 1
+                    local ok, level = _G.KingfredoProtect(B.GetBuildingUpgradeLevel, building.category, building.id)
+                    if ok and type(level) == "number" and level > maxLevel then maxLevel = level end
+                    local ok2, possible = _G.KingfredoProtect(B.GetBuildingMaxUpgradeLevel, building.category, building.id)
+                    if ok2 and type(possible) == "number" and possible > maxPossible then maxPossible = possible end
+                    local ok3, can = _G.KingfredoProtect(B.IsUpgradePossible, building.category, building.id)
+                    if ok3 and can then upgradable = upgradable + 1 end
+                end
+                local key = team .. name
+                local text = count .. "," .. maxLevel .. "," .. maxPossible .. "," .. upgradable
+                if upgradeState[key] ~= text then
+                    upgradeState[key] = text
+                    row(lines, {"upgrades", turn, team, name, count, maxLevel, maxPossible, upgradable})
+                end
+            end
+        end
+    end
+end
+
 local function sampleGeology(lines, turn)
     local groups, modes = G.Data.Groups, G.Data.BuildingProductionModes
     for team = 1, 4 do
@@ -648,6 +677,7 @@ return function()
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
     guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
+    guarded(lines, turn, "upgrades", function() sampleUpgrades(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
     guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)

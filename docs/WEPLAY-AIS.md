@@ -652,3 +652,14 @@ Series 520-528 (36 AI runs each):
 
 The chain starts earlier, but the points do not move yet: brothers and fathers (4.0 / 0.89) still wait
 for books (first paper turn 33,000-39,000 for the cleric AIs).
+
+## Upgrades of church, stronghold and branch office (telemetry, December 2026)
+
+Row `upgrades,turn,team,group,count,max_level,max_possible,upgradable` (on every change; groups Church,
+Stronghold, BranchOffice, Cathedral). Source: `Buildings.GetBuildingUpgradeLevel` (level of the best
+building; -1 while it is under construction, 0 when it stands), `GetBuildingMaxUpgradeLevel` (church 3,
+stronghold 2, branch office 2) and `IsUpgradePossible` (number of buildings that can be upgraded now).
+Probe match 520, 30,000 turns: Queen Marry X church built 8,523, upgrade possible from 12,546, level 1 at
+24,601 and level 2 at 29,620 (12,000 turns between possible and done); Highpriest Fab church upgrade
+possible from 20,078, none done by 30,000; Lord George II branch office level 1 at 29,119 (possible from
+25,105). The levels can now be matched with the first books, brothers, fathers and trade posts.
