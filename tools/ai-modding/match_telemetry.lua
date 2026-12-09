@@ -31,6 +31,7 @@
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
 --   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
+--   upgradecost,turn,team,group,cost    (lab probe: GetBuildingUpgradeCost while an upgrade is possible)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
@@ -438,6 +439,30 @@ local function sampleUpgrades(lines, turn)
                     if ok2 and type(possible) == "number" and possible > maxPossible then maxPossible = possible end
                     local ok3, can = _G.KingfredoProtect(B.IsUpgradePossible, building.category, building.id)
                     if ok3 and can then upgradable = upgradable + 1 end
+                end
+                if upgradable > 0 then
+                    -- What the next upgrade costs and what stands in stock (lab probe).
+                    for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                        local ok4, cost = _G.KingfredoProtect(B.GetBuildingUpgradeCost, building.category, building.id)
+                        if ok4 and type(cost) == "table" then
+                            local parts = {}
+                            local idName = {}
+                            for _, good in ipairs(goods or {}) do idName[good.id] = good.name end
+                            for k, v in pairs(cost) do
+                                parts[#parts + 1] = tostring(idName[k] or k) .. "=" .. (type(v) == "table" and "{" .. (function()
+                                    local q = {}
+                                    for k2, v2 in pairs(v) do q[#q + 1] = tostring(k2) .. ":" .. tostring(v2) end
+                                    return table.concat(q, "/")
+                                end)() .. "}" or tostring(v))
+                            end
+                            local costKey = team .. name .. "cost" .. table.concat(parts, ";")
+                            if upgradeState[costKey] == nil then
+                                upgradeState[costKey] = true
+                                row(lines, {"upgradecost", turn, team, name, table.concat(parts, ";")})
+                            end
+                        end
+                        break
+                    end
                 end
                 local key = team .. name
                 local text = count .. "," .. maxLevel .. "," .. maxPossible .. "," .. upgradable

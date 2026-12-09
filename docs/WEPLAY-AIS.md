@@ -663,3 +663,24 @@ Probe match 520, 30,000 turns: Queen Marry X church built 8,523, upgrade possibl
 24,601 and level 2 at 29,620 (12,000 turns between possible and done); Highpriest Fab church upgrade
 possible from 20,078, none done by 30,000; Lord George II branch office level 1 at 29,119 (possible from
 25,105). The levels can now be matched with the first books, brothers, fathers and trade posts.
+
+### What the upgrades cost and when they happen (series 520-528 with the upgrade telemetry)
+
+Probe row `upgradecost` (while an upgrade is possible): level 1 of church, stronghold and branch office
+costs 10 planks, 2 iron and 10 stone; level 2 of the church 10 planks, 3 iron, 10 stone.
+
+Cleric AIs (21 runs), median turn: church built 7,033, upgrade possible 17,078, level 1 31,714, level 2
+40,784; first brother 37,040 (1,016 turns after level 1 in every run), first book 38,190 (760 turns after
+level 1), first father 44,563; the bookbindery stood and was staffed at 25,133, so books and brothers
+wait for the church upgrade (owner's impression confirmed). Possible -> level 1: church 12,361 turns,
+stronghold 12,336, branch office 8,560. Per AI (church): Highpriest Fab possible 17,078, level 1 31,192;
+Kingfredo 13,035 and 38,693 (his street and geologist values 0.98/0.99 stand above the church upgrade
+0.97); Queen Marry X 19,585 and 31,714.
+
+Traders: a merchant prince follows branch office level 1 by 1,014 turns (82 % of the runs), a merchant
+lord only 16,399 turns after it (level 2 at about 35,000-48,000).
+
+The wait is not the material: in 65 % of the waiting samples plank >= 10, stone >= 10 and iron >= 2 were all
+in stock (iron missing in 21 %, plank 5 %, stone 3 %). After "possible" the order comes 4,000-12,000 turns
+later (flag drops to 0; median 10,084 Fab church, 8,051 Kingfredo, 7,334 Queen) and the upgrade is done 2,500-5,000
+turns after the order.
