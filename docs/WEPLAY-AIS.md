@@ -556,3 +556,23 @@ baseline):
 
 Kingfredo 6,879 -> 7,576 (first iron at turn 11,302, iron mine standing at turn 10,000 in
 more runs). One AI in a run of 9 stopped at turn 40,120 (match 526) and is left out.
+
+## Building and generals (December 2026)
+
+Owner: building material piles up while the construction queue is empty and there is free
+space; generals are rarely or never recruited.
+
+Measured with the new `bldgs` telemetry (series 520-528, 32 AI runs):
+
+- Net new buildings per 1,000 turns: 4.2 (to turn 10,000), 2.7, 2.2, 1.5, 0.7 (turn
+  40,000-54,000); in the same time plank 22 -> 36, stone 24 -> 45, wood 12 -> 63 in stock.
+- 2,400-4,100 free building sites per AI (`AI.GetBuildingSites`), 3 constructors for most
+  of the game (4-5 at the end), 13-24 residences after 90 minutes.
+- Generals: 1.0-1.3 alive at the end for all five AIs (Kingfredo exactly 1 in 6 of 6 runs).
+  The goal `TrainGenerals` already has policy High/Normal; a general costs 10 coins and 1
+  weapon, and coins reach 10 in only 9-24 % of the samples (both together 3-16 %); a whole game
+  yields about 100 coins, which the soldiers use up. So the coin economy limits generals.
+- `housing_goal`: `WaitForConstruction` back to `false` (the shared goal's value; it had been
+  set to `true`, one residence at a time). Series 520-528: points 8,528 against 7,795 (36 and
+  32 runs), but buildings (133 against 131) and residences (18 against 20) did not change, so
+  the gain is not explained; kept because it is the game's own behaviour.

@@ -598,7 +598,9 @@ def housing_goal(archive, *, smaller_buffer=False):
             or residence.findtext('WaitForConstruction') != 'false'):
         raise ValueError('Unexpected shared residence placement plan.')
     policy.text = 'High'
-    residence.find('WaitForConstruction').text = 'true'
+    # No longer 'true' (one residence at a time): matches 520-528 had 13-24 residences after 90 minutes, population at
+    # its limit, 2,400-4,100 free sites and plank/stone/wood piling up (owner, December 2026).
+    residence.find('WaitForConstruction').text = 'false'
     # Free places: high need up to about 12, low need from about 16. With the
     # usual mid-game limit of 120-170 that is a buffer of roughly 10 percent.
     bounds = {

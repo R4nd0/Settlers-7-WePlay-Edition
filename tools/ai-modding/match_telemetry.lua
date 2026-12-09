@@ -29,6 +29,7 @@
 --   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, iron smelters, iron mines)
+--   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
@@ -402,6 +403,23 @@ local function sampleStaffing(lines, turn)
     end
 end
 
+local function sampleBuildings(lines, turn)
+    local groups, stats = G.Data.Groups, G.LogicStats
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local standing = count(G.village.getBuildings(groups.Building, player))
+            local ok, produced = _G.KingfredoProtect(stats.GetTotalBuildingProduction, groups.Building, player)
+            local free = ""
+            local ok2, sites = _G.KingfredoProtect(G.AI.GetBuildingSites, player)
+            if ok2 and type(sites) == "table" then free = count(sites) end
+            local constructors = groups.Constructor and stats.GetSettlerCount(groups.Constructor, player, 0) or ""
+            local residences = groups.Residence and count(G.village.getBuildings(groups.Residence, player)) or ""
+            row(lines, {"bldgs", turn, team, standing, ok and tostring(produced) or "", free, constructors, residences})
+        end
+    end
+end
+
 local function sampleGeology(lines, turn)
     local groups, modes = G.Data.Groups, G.Data.BuildingProductionModes
     for team = 1, 4 do
@@ -628,6 +646,7 @@ return function()
     guarded(lines, turn, "stonesites", function() sampleStoneSites(lines, turn) end)
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
+    guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
     guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
