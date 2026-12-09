@@ -589,3 +589,17 @@ own no gold deposit at turn 10,000).
 Tried and removed: up to two gold mines on demand from the start (`EARLY_IRON['Gold']`, 36
 runs): first gold at turn 15,833 (14,567), gold 106 (120), coins 125 (126), points 8,155 (8,528).
 The wait is not the placement. Telemetry `staffing` now also lists gold mines and mints.
+
+## Second general (December 2026)
+
+Owner: one general leads at most 35 military units; the second general makes sense from about
+25 units. Lab: 94 runs with one general peaked at 35 units (median 27), 10 runs with two at up to
+60 (median 46). In 48 runs that reached 30 units with one general only 15 got a second one, although
+10 coins and a weapon were ready in 41 % of those samples.
+
+Tried and removed: one goal per extra general (`TrainGenerals` plan with a single general in its list,
+need from `MilitaryValue`), thresholds 30-36 (never acted), 12-18 and 8-14 (36 runs each): a second
+general in 8 of 36 runs, at turn 44,000-50,000 (median), often with a small army (1-18 units). The
+variable `MilitaryValue` is about half the number of units, but the timing did not follow the
+threshold, so something else decides when a general is hired (condition of the plan or the
+game). Points 8,790-9,220 against 8,528 in the base series: not a reliable gain.
