@@ -603,3 +603,17 @@ general in 8 of 36 runs, at turn 44,000-50,000 (median), often with a small army
 variable `MilitaryValue` is about half the number of units, but the timing did not follow the
 threshold, so something else decides when a general is hired (condition of the plan or the
 game). Points 8,790-9,220 against 8,528 in the base series: not a reliable gain.
+
+### Original AIs and the second general (December 2026)
+
+`run_tournament.py --seats 'A,B,C,D;E,F,G,H'` plays fixed seats (one list per match), here the eight
+original AIs (matches 600/601, Grassland Mesa, x20, 54,000 turns; names as in the game catalogue:
+Field Marshal Ludowig, Princess Zoe, King Balderus, Countess Emilia; Country Bumpkin Rupert, Princess
+Loretta, Maid Marielle, Druid Mystizia). Calling `run_bot_match.py` directly with these rosters hung
+at start (menu); through the tournament they run.
+
+Only 2 of the 8 hired a second general, both `GeneralB` (the first entry of the shared list), at
+turn 50,336 (King Balderus) and 52,851 (Princess Loretta), with 13-14 units alive (peaks 27-28)
+and 2-3 coins left in stock right after the hire, weapons 10-19, one stronghold each. Countess
+Emilia peaked at 35 units and hired none. So the original AIs recruit as rarely and as late as the
+WePlay AIs (turn 44,000-50,000); no trigger beyond the coins appeared.
