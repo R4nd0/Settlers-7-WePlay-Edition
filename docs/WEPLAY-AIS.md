@@ -684,3 +684,16 @@ The wait is not the material: in 65 % of the waiting samples plank >= 10, stone 
 in stock (iron missing in 21 %, plank 5 %, stone 3 %). After "possible" the order comes 4,000-12,000 turns
 later (flag drops to 0; median 10,084 Fab church, 8,051 Kingfredo, 7,334 Queen) and the upgrade is done 2,500-5,000
 turns after the order.
+
+### Upgrade goals (December 2026)
+
+`upgrade_goals` adds one high-policy goal per standing building type (church, stronghold, branch
+office) that orders `CPlanUpgradeConsumer` as soon as the strategy's own `<Group>Count` is Available
+(matches 520-528, 8 complete runs against the earlier series, points mean over 54,000 turns).
+
+- First level-1 turn (median): Highpriest Fab church 31,192 -> 23,738, Kingfredo church 38,693 -> 30,737;
+  Queen Marry X church unchanged (31,714 -> 32,668); strongholds and branch offices unchanged (28-47k).
+- Points: Queen 10,383 -> 11,552, Fab 9,031 -> 9,796, Lord George II 9,513 -> 7,957, Lady Ute 8,488 -> 8,551,
+  Kingfredo 8,190 -> 8,181; all AIs 9,103 -> 9,260. Eight runs per series: only the cleric gain is plausible,
+  George's drop needs a repeat. The goal alone does not fix stronghold/branch office timing; materials
+  (iron 21-26% missing) and the three builders remain the suspects.

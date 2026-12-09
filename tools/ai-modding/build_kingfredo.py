@@ -794,16 +794,13 @@ def material_goals(archive, prefix):
     return goals
 
 
-def church_upgrade_early(church, decision):
-    """Upgrade the church as soon as it stands (December 2026, owner).
+def upgrade_goal(count, group, decision):
+    """Order the upgrade of a standing building (December 2026, owner).
 
-    Brothers (tier 2) need the upgraded church; the original ChurchUpgrade goal
-    waits for CAnalyzeTechnologies to ask for it. ChurchCount comes from the
-    strategy's church goal; decision is this goal's own need variable."""
-    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
-                  if flv.findtext('Name') == 'ChurchCount'), None)
-    if count is None:
-        raise ValueError('Unexpected church count variable.')
+    The original goals wait for CAnalyzeTechnologies (church) or ask late (stronghold,
+    branch office): the upgrade was possible at turn ~17,000 and ordered 4,000-12,000
+    turns later. count is the strategy's own <Group>Count variable (building count
+    from its placement goal); decision is this goal's own need variable."""
     sep = chr(92) * 2
     goal = ET.fromstring(
         '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.2</MinValidity>'
@@ -812,13 +809,41 @@ def church_upgrade_early(church, decision):
         '<Set><Type>2</Type><Name>LowNeed</Name><MinBound>0.0</MinBound><Peak>0.0</Peak><MaxBound>0.2</MaxBound></Set>'
         '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
         '</SetList></FLV></VariableSetup><RuleSetup><Rule><Antecedent>'
-        f'<Term class="CFuzzySetProxy"><Name>ChurchCount{sep}Available</Name></Term></Antecedent>'
+        f'<Term class="CFuzzySetProxy"><Name>{group}Count{sep}Available</Name></Term></Antecedent>'
         f'<Consequence><Term class="CFuzzyHedgeVery"><Name>{decision}{sep}HighNeed</Name></Term></Consequence>'
         '</Rule></RuleSetup></RuleSet></Config><PlanList><Plan classname="EAI::CPlanUpgradeConsumer">'
-        '<Group>Church</Group></Plan></PlanList></Goal>')
+        f'<Group>{group}</Group></Plan></PlanList></Goal>')
     goal.find('./Config/RuleSet/VariableSetup').insert(0, count)
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def church_upgrade_early(church, decision):
+    """Upgrade the church as soon as it stands; ChurchCount comes from the church goal."""
+    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'ChurchCount'), None)
+    if count is None:
+        raise ValueError('Unexpected church count variable.')
+    return upgrade_goal(count, 'Church', decision)
+
+
+def upgrade_goals(files, prefix):
+    """Upgrade goals for church, stronghold and branch office, wherever the strategy
+    has a goal that defines the building's count variable."""
+    result = {}
+    for group in ('Church', 'Stronghold', 'BranchOffice'):
+        name = f'{prefix}{group}UpgradeEarly.xml'
+        if f'Goals/{name}' in files:
+            continue
+        for raw in list(files.values()):
+            if not isinstance(raw, bytes) or f'{group}Count'.encode() not in raw:
+                continue
+            count = next((flv for flv in ET.fromstring(raw).findall('./Config/RuleSet/VariableSetup/FLV')
+                          if flv.findtext('Name') == f'{group}Count'), None)
+            if count is not None:
+                result[f'Goals/{name}'] = upgrade_goal(count, group, f'{prefix}{group}UpgradeEarlyNeed')
+                break
+    return result
 
 
 def fish_first(archive):
@@ -1094,8 +1119,21 @@ def butcher_per_source_goal(archive, prefix):
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
 
 
-def early_iron(archive, prefix):
+# Cleric AIs only (owner, December 2026): a brother is worth 91 points and a father 133 (training + use), but the
+# paper mill came at turn 33,000-39,000, the bookbindery was still 0.1-0.3 at turn 30,000 and the book stock stayed
+# at the starting 3 until then (brothers 4-7 and fathers about 1 per game). One mill and one bindery from the start.
+EARLY_BOOKS = {
+    'Paper': ('PaperMill', (6, 12, 10, 16), 0, 1, False),
+    'Book': ('Bookbindery', (6, 12, 10, 16), 0, 1, False),
+}
+
+
+def early_iron(archive, prefix, books=False):
     goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False)
+    if books:
+        # Always producing: on demand the paper mill (placed at turn ~11,000) made nothing until the bookbindery stood
+        # (turn 25,000+), and the bookbindery did not come while there was no paper (matches 520-528, early books).
+        goals.update(late_material_goals(archive, prefix, EARLY_BOOKS, 'Early', always=True))
     goals[f'Goals/{prefix}ButcherPerSource.xml'] = butcher_per_source_goal(archive, prefix)
     return goals
 
@@ -1598,7 +1636,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     source.setdefault('Goals/KingfredoStone.xml', stone_goal(archive))
     source.update(material_goals(archive, 'Kingfredo'))
     source.update(late_material_goals(archive, 'Kingfredo'))
-    source.update(early_iron(archive, 'Kingfredo'))
+    source.update(early_iron(archive, 'Kingfredo', books=True))
     source['Goals/Forester.xml'] = balanced_forester_goal(archive)
     # December 2026 (owner): tier-2 research needs brothers, brothers need books;
     # Queen Marry X's bookbindery right after the church (local import: ais imports this module).
@@ -1607,6 +1645,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         b'QueenBookbinderyNeed', b'KingfredoBookbinderyNeed')
     source['Goals/KingfredoChurchUpgrade.xml'] = church_upgrade_early(
         source['Goals/ChurchLvl0.xml'], 'KingfredoChurchUpgradeNeed')
+    source.update(upgrade_goals(source, 'Kingfredo'))
     source['Preferences.xml'] = cap_training_reserves(source['Preferences.xml'])
     # December 2026 (owner): he lacks prestige; the Highest Prestige goal is named Culture.
     source['Preferences.xml'] = add_goal_weights(source['Preferences.xml'], {'Culture': '3.0f'})
