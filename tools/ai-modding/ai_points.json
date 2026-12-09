@@ -1,5 +1,5 @@
 {
- "_source": "AI_Points_Training.xlsx (owner, 2026-12-07)",
+ "_source": "AI_Points_Training.xlsx (owner, 2026-12-07; MerchantLord added 2026-12-09)",
  "scenario": {
   "game_minutes": 90,
   "turns": 54000,
@@ -76,6 +76,10 @@
   "MerchantPrince": {
    "train": 12.0,
    "use": 30.0
+  },
+  "MerchantLord": {
+   "train": 26.0,
+   "use": 52.0
   }
  },
  "generals_trained": {
