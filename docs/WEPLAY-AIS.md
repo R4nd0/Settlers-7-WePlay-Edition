@@ -776,3 +776,21 @@ princes 22 -> 17.2, lords 8.3 -> 6.1). The office comes about 3,500 turns earlie
 nothing downstream improves (level 1 is gated by prestige level 5), points are inside
 noise or lower. Left as lab switch `WEPLAY_GEORGE_GATE=1`, off by default. The stone
 goal has no rule set and was not gated.
+
+## Versus of the five mod AIs (December 2026)
+
+9 matches 520-528 at 54,000 turns, x20, four of the five AIs per match (rotating seats and
+maps), all current revisions, George's branch office gate off. Points table, mean (median),
+n = games with a complete score, wins = highest score in the match:
+
+| AI | n | mean | median | wins |
+|---|---|---|---|---|
+| Queen Marry X | 7 | 10,731 | 11,598 | 4 |
+| Highpriest Fab | 7 | 9,254 | 9,878 | 1 |
+| Kingfredo | 7 | 8,881 | 8,865 | 3 |
+| Lady Ute | 8 | 7,287 | 6,230 | 1 |
+| Lord George II | 7 | 6,711 | 6,633 | 0 |
+
+George scores 10k against three Rupert but only 6.7k against the mod AIs; Ute 8.4k vs 7.3k.
+The two traders lose ground when the opponents are not passive (military pressure and
+competition for sectors), Queen leads. Spread per AI is large (about +-3,000), n is small.
