@@ -1,5 +1,6 @@
 """George per match: prestige level 5, branch office built / level 1, points, traders (usage: dirs...)."""
-import csv, statistics, sys
+import csv, statistics, sys, os
+NAME = os.environ.get('SEAT_NAME', 'Lord George II')
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import ai_points
@@ -7,10 +8,12 @@ import ai_points
 for series in sys.argv[1:]:
     rows_out = []
     for case in sorted(Path(series).glob('match-5??')):
+        if not (case / 'telemetry.private.csv').exists():
+            continue
         m = ai_points.Match(case)
         if m.last_turn < 50000 or not m.score(54000):
             continue
-        seat = next((k for k, v in m.players.items() if v == 'Lord George II'), None)
+        seat = next((k for k, v in m.players.items() if v == NAME), None)
         if seat is None:
             continue
         rows = list(csv.reader((case / 'telemetry.private.csv').read_text(errors='replace').splitlines()))

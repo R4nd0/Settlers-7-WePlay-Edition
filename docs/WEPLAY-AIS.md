@@ -753,3 +753,16 @@ Without church (owner: whoever does not research needs no church; novices were n
 starting four) George has +13% points and clearly more traders. Revision 10 of `lord_george_ii.py` drops
 `trade_research_goals` (ChurchLvl0, ChurchUpgrade, ResearchTech) and the Low entries in owner-settings.
 Lady Ute still has the church; the same test is open for her.
+
+### Lady Ute with and without church (vs three Rupert, matches 520-528; lab switch `WEPLAY_NO_CHURCH=1`)
+
+With church (7 complete runs) / without (9): points 8,902 / 8,405, merchants 20.9 / 24.6, princes 8 / 8, lords 0 / 1.7,
+branch office level 1 at 28,870 / 27,160, prestige level 5 at 10,545 / 10,551. No gain for Ute (inside the noise),
+so she keeps the church; George's gain from dropping it is not transferable one to one.
+
+### Branch office timing: Rupert vs George
+
+Rupert places the branch office by turn 504 and it stands at 2,005 (all 27 cases); George places it at 4,525
+(8,036 without church) and it stands at 7,532 (10,555), with more buildings by turn 2,000 (31 against 21
+in match 522: stonecutters, foresters and further own goals). Which strategy folder Rupert uses is unknown
+(no mapping found in the archives). Idea: make George's own early goals wait for the branch office.
