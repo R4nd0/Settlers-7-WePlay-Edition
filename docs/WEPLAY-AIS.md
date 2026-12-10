@@ -794,3 +794,38 @@ n = games with a complete score, wins = highest score in the match:
 George scores 10k against three Rupert but only 6.7k against the mod AIs; Ute 8.4k vs 7.3k.
 The two traders lose ground when the opponents are not passive (military pressure and
 competition for sectors), Queen leads. Spread per AI is large (about +-3,000), n is small.
+
+## Versus on four more maps and conclusion (December 2026)
+
+Matches 530-538, same setup (54,000 turns, x20, four of five AIs, rotating seats), maps Crows
+Nest, The Race, Badland Ridge, Whitewater Falls (match 531 ended at 50,388 turns, no score):
+
+| AI | n | mean | median | wins |
+|---|---|---|---|---|
+| Kingfredo | 6 | 11,581 | 11,056 | 4 |
+| Lord George II | 6 | 10,596 | 12,439 | 3 |
+| Queen Marry X | 7 | 10,270 | 9,849 | 1 |
+| Highpriest Fab | 6 | 8,330 | 8,675 | 0 |
+| Lady Ute | 7 | 7,883 | 8,060 | 0 |
+
+George is map dependent (6.7k on the first four maps, 10.6k here). Both series together
+(17 matches, 8 maps):
+
+| AI | n | mean | median | wins |
+|---|---|---|---|---|
+| Queen Marry X | 14 | 10,501 | 10,123 | 5 |
+| Kingfredo | 13 | 10,127 | 9,945 | 7 |
+| Highpriest Fab | 13 | 8,827 | 8,787 | 1 |
+| Lord George II | 13 | 8,504 | 7,630 | 3 |
+| Lady Ute | 15 | 7,565 | 7,694 | 1 |
+
+### Final state of the five AIs
+
+Shipped as XML only (no Lua policies); lab switches stay off: `WEPLAY_EARLY_GOLDSMITH`,
+`WEPLAY_NO_CHURCH` (Ute keeps the church), `WEPLAY_GEORGE_GATE`.
+- Queen Marry X, Kingfredo: top group, church value 0.995.
+- Highpriest Fab: church value 0.995 (church level 1 about 31k -> 13-17k turns), mid field.
+- Lord George II: no church, upgrade or research (+13 % points), strong on some maps, weak on others.
+- Lady Ute: church kept; weakest on average, no tested change helped (church, goldsmith, upgrade goals).
+Tried and rejected: upgrade goals, early goldsmith, Culture 3.0, gating George's goals on the branch
+office. Differences below about 1,000 points are inside the noise at 9 matches.
