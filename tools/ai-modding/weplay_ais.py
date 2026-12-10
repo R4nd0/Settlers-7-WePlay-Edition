@@ -18,6 +18,7 @@ build_kingfredo.py adds every profile listed here, with its portrait, to the
 same archive pair as Kingfredo.
 """
 from dataclasses import dataclass
+import os
 import importlib
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -96,7 +97,10 @@ def strategy_files(archive, profile):
     files.update(build_kingfredo.material_goals(archive, profile.folder))
     files.update(build_kingfredo.late_material_goals(archive, profile.folder))
     files.update(build_kingfredo.early_iron(archive, profile.folder,
-                                            books=profile.folder in ('HighpriestFab', 'QueenMarryX')))
+                                            books=profile.folder in ('HighpriestFab', 'QueenMarryX'),
+                                            # lab only: WEPLAY_EARLY_GOLDSMITH=1 (early goldsmith, not used in play)
+                                            goldsmith=os.environ.get('WEPLAY_EARLY_GOLDSMITH') == '1'
+                                            and profile.folder in ('LordGeorgeII', 'LadyUte')))
     files['Goals/Forester.xml'] = build_kingfredo.balanced_forester_goal(archive)
     build_kingfredo.apply_stone_gate(files, archive)
     target =f'Config/AI/{profile.folder}/'

@@ -716,3 +716,14 @@ for another reason (builders, material or prestige order) and is still open. `up
   points 9,513 -> 6,866, Ute 8,488 -> 6,828. Not used (`EARLY_GOLDSMITH` stays in the code, parameter
   `goldsmith`, off). Without it George still reached only 7,353 and 2 lords, so his drop against the earlier
   series is not the goldsmith: run-to-run spread with nine matches is large (about +-1,000 points per AI).
+
+### George alone against three Country Bumpkin Rupert, with and without the early goldsmith (matches 520-528, 9 runs each)
+
+Lab only: `WEPLAY_EARLY_GOLDSMITH=1` switches the goldsmith on for George and Ute. Rupert is no proven
+peaceful AI (about 10-15 soldiers by turn 20,000, like George); no fights were analysed.
+George (mean per run): points 8,561 -> 6,588 (Rupert 7,801 -> 8,011); branch office level 1 at turn 27,677 -> 39,739
+(only 6 of 9 reached it); gold 118 -> 78, iron 47 -> 35, jewelry 25 -> 13 (less, not more), coins 217 -> 150,
+weapons 6.5 -> 2, musketeers 44 -> 31, pikemen 18 -> 14, merchants 26 -> 10, princes 10 -> 5; tools unchanged
+(46 / 45), horses and wheels unchanged. The goldsmith clearly costs George, in a field without attackers too, so
+the loss is not a result of fights. Owner (December 2026): George needs prestige to upgrade the trade post
+before his trade route activity starts, which fits the later level 1 and the missing princes and lords.
