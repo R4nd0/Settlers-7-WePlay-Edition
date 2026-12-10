@@ -1,5 +1,6 @@
 {
   "HighpriestFab": {
+    "ChurchUpgradeBPPrefValue": "0.995f",
     "AnimalPrefStock": "0.00f",
     "BranchOfficeUpgradeBPPrefValue": "0.1f",
     "CathedralUpgradeBPPrefValue": "0.1f",
@@ -37,7 +38,7 @@
     "CathedralUpgradeBPPrefValue": "0.8f",
     "ChurchLvl0": "5.0f",
     "ChurchUpgrade": "3.0f",
-    "ChurchUpgradeBPPrefValue": "0.97f",
+    "ChurchUpgradeBPPrefValue": "0.995f",
     "ClothPrefStock": "0.00f",
     "CoalPrefStock": "0.00f",
     "FancyFoodPrefStock": "10.00f",
@@ -149,6 +150,7 @@
     "StreetUpgradeBPPrefValue": "0.98f"
   },
   "QueenMarryX": {
+    "ChurchUpgradeBPPrefValue": "0.995f",
     "AnimalPrefStock": "0.00f",
     "ChurchUpgrade": "3.0f",
     "ClothPrefStock": "0.00f",

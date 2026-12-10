@@ -705,3 +705,14 @@ Ute 6,696, Kingfredo 8,947; all AIs 8,383 (first run 9,260, series without the g
 about 1,600 points in both runs. The upgrade is not held back by a missing goal; the order comes late
 for another reason (builders, material or prestige order) and is still open. `upgrade_goals` stays in
 `build_kingfredo.py` but is not called.
+
+### Church value 0.995 and early goldsmith (December 2026, matches 520-528, 9 runs each)
+
+- `ChurchUpgradeBPPrefValue 0.995f` for Fab, Queen Marry X and Kingfredo (above geologist 0.99): church level 1
+  (median) Fab 31,192 -> 13,293 / 17,057 (two series), Queen 31,714 -> 29,441 / 33,207, Kingfredo 38,693 ->
+  31,420 / 28,667. Points: Fab 9,031 -> 9,622 / 8,901, Queen 10,383 -> 10,379 / 9,353, Kingfredo 8,190 ->
+  8,156 / 9,279. Only Fab's upgrade is clearly earlier; the points effect is inside the noise. Kept.
+- Early goldsmith (one, on demand) for George and Ute made it worse: George lords 6.7 -> 0.1, jewelry 28 -> 4.7,
+  points 9,513 -> 6,866, Ute 8,488 -> 6,828. Not used (`EARLY_GOLDSMITH` stays in the code, parameter
+  `goldsmith`, off). Without it George still reached only 7,353 and 2 lords, so his drop against the earlier
+  series is not the goldsmith: run-to-run spread with nine matches is large (about +-1,000 points per AI).

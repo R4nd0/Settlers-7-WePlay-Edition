@@ -1128,12 +1128,19 @@ EARLY_BOOKS = {
 }
 
 
-def early_iron(archive, prefix, books=False):
+# Traders only (owner, December 2026): jewelry is 1 gold and feeds princes (12+30 points) and lords (26+52);
+# it came at turn 30,000-40,000. One goldsmith on demand from the start.
+EARLY_GOLDSMITH = {'Jewelery': ('GoldsmithsShop', (4, 8, 6, 10), 0, 1, False)}
+
+
+def early_iron(archive, prefix, books=False, goldsmith=False):
     goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False)
     if books:
         # Always producing: on demand the paper mill (placed at turn ~11,000) made nothing until the bookbindery stood
         # (turn 25,000+), and the bookbindery did not come while there was no paper (matches 520-528, early books).
         goals.update(late_material_goals(archive, prefix, EARLY_BOOKS, 'Early', always=True))
+    if goldsmith:
+        goals.update(late_material_goals(archive, prefix, EARLY_GOLDSMITH, 'Early', always=False))
     goals[f'Goals/{prefix}ButcherPerSource.xml'] = butcher_per_source_goal(archive, prefix)
     return goals
 
