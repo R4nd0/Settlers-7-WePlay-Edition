@@ -697,3 +697,11 @@ office) that orders `CPlanUpgradeConsumer` as soon as the strategy's own `<Group
   Kingfredo 8,190 -> 8,181; all AIs 9,103 -> 9,260. Eight runs per series: only the cleric gain is plausible,
   George's drop needs a repeat. The goal alone does not fix stronghold/branch office timing; materials
   (iron 21-26% missing) and the three builders remain the suspects.
+
+**Repeat (same matches 520-528, 8 complete runs) did not confirm it, so the goals are no longer used.**
+Church level 1 (median): Fab 32,197 and Kingfredo 31,998 (the 23,738 / 30,737 of the first run were noise),
+Queen 31,969; stronghold 34-42k, branch office 37-42k. Points: Queen 9,466, Fab 8,964, George 7,945,
+Ute 6,696, Kingfredo 8,947; all AIs 8,383 (first run 9,260, series without the goals 9,103). George lost
+about 1,600 points in both runs. The upgrade is not held back by a missing goal; the order comes late
+for another reason (builders, material or prestige order) and is still open. `upgrade_goals` stays in
+`build_kingfredo.py` but is not called.

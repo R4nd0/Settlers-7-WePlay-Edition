@@ -1645,7 +1645,7 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         b'QueenBookbinderyNeed', b'KingfredoBookbinderyNeed')
     source['Goals/KingfredoChurchUpgrade.xml'] = church_upgrade_early(
         source['Goals/ChurchLvl0.xml'], 'KingfredoChurchUpgradeNeed')
-    source.update(upgrade_goals(source, 'Kingfredo'))
+    # upgrade_goals (December 2026) tried and not used: docs/WEPLAY-AIS.md, upgrade goals.
     source['Preferences.xml'] = cap_training_reserves(source['Preferences.xml'])
     # December 2026 (owner): he lacks prestige; the Highest Prestige goal is named Culture.
     source['Preferences.xml'] = add_goal_weights(source['Preferences.xml'], {'Culture': '3.0f'})

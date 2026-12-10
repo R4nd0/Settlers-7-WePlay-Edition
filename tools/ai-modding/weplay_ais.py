@@ -97,7 +97,6 @@ def strategy_files(archive, profile):
     files.update(build_kingfredo.late_material_goals(archive, profile.folder))
     files.update(build_kingfredo.early_iron(archive, profile.folder,
                                             books=profile.folder in ('HighpriestFab', 'QueenMarryX')))
-    files.update(build_kingfredo.upgrade_goals(files, profile.folder))
     files['Goals/Forester.xml'] = build_kingfredo.balanced_forester_goal(archive)
     build_kingfredo.apply_stone_gate(files, archive)
     target =f'Config/AI/{profile.folder}/'
