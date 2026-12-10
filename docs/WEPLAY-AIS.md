@@ -727,3 +727,13 @@ weapons 6.5 -> 2, musketeers 44 -> 31, pikemen 18 -> 14, merchants 26 -> 10, pri
 (46 / 45), horses and wheels unchanged. The goldsmith clearly costs George, in a field without attackers too, so
 the loss is not a result of fights. Owner (December 2026): George needs prestige to upgrade the trade post
 before his trade route activity starts, which fits the later level 1 and the missing princes and lords.
+
+### George: prestige level 5 gates the branch office upgrade (matches 520-528, George vs three Rupert, 9 runs)
+
+Telemetry `prestige,turn,team,points,level,deployed,culture,used_culture` (Data.GetPrestige*, on change).
+Prestige level 5 first reached (turn) -> branch office level 1 (turn): 18,577 -> 23,094; 14,554 -> 33,237;
+25,638 -> 28,162; 29,656 -> 32,689; 18,628 -> 23,162; 9,553 -> 28,699; 12,052 -> 15,566; 26,630 -> 31,651;
+23,617 -> 29,142. In 7 of 9 runs level 1 follows level 5 by 2,500-5,500 turns (the build time); in two it
+comes about 19,000 turns later (other reasons). Level 5 itself comes at 9,500-29,700 (median 18,600), at
+15-35 prestige points. The owner's note (George needs prestige before the trade post upgrade) holds:
+the way to an earlier upgrade is earlier prestige, not a better upgrade goal.
