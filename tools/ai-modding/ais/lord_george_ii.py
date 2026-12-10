@@ -9,6 +9,7 @@ victory point). He keeps a defensive army that grows only when he falls far
 behind or a sector needs defence. Notes and lab results: lord_george_ii.md in
 the agents' notes folder.
 """
+import os
 import xml.etree.ElementTree as ET
 
 from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, add_preferences, armament_goal, constructor_goal, food_boost, housing_goal, mint_goal,
@@ -177,6 +178,35 @@ def defence_goal(archive):
     return _xml(goal)
 
 
+def after_branch_office(raw, branch_office):
+    """AND every rule of a goal with BranchOfficeCount Available (as Ute's armament).
+
+    Country Bumpkin Rupert places his branch office by turn 504 and it stands at
+    about 2,005; George's own early goals (constructors, housing) put 31
+    buildings down by 2,008 against Rupert's 21 and the office stood at 7,500.
+    """
+    goal = ET.fromstring(raw)
+    count = next((flv for flv in ET.fromstring(branch_office).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'BranchOfficeCount'), None)
+    setup = goal.find('./Config/RuleSet/VariableSetup')
+    if count is None or setup is None:
+        raise ValueError('Unexpected goal for the branch office gate.')
+    if all(flv.findtext('Name') != 'BranchOfficeCount' for flv in setup.findall('FLV')):
+        setup.insert(0, count)
+    for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule'):
+        antecedent = rule.find('Antecedent')
+        old = list(antecedent)
+        if len(old) != 1:
+            raise ValueError('Unexpected rule antecedent.')
+        antecedent.clear()
+        both = ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'})
+        terms = ET.SubElement(both, 'TermList')
+        gate = ET.SubElement(terms, 'Term', {'class': 'CFuzzySetProxy'})
+        ET.SubElement(gate, 'Name').text = 'BranchOfficeCount' + SEP + 'Available'
+        terms.append(old[0])
+    return _xml(goal)
+
+
 def trade_food_boost(archive):
     goal = ET.fromstring(food_boost(archive))
     priorities = goal.find('./PlanList/Plan[@classname="EAI::CPlanFoodBoost"]/FoodBoostData')
@@ -229,15 +259,19 @@ def strategy(archive, files):
     files['Goals/LordGeorgeFoodBoost.xml'] = trade_food_boost(archive)
     # Revision 4: constructors early, as Queen Marry X (branch office at 1,004)
     # and Kingfredo; his office came at 5,012 in match 54.
-    files['Goals/LordGeorgeConstructor.xml'] = _scoped(
-        constructor_goal(archive), 'KingfredoConstructorNeed', 'LordGeorgeConstructorNeed')
+    # Revision 14 (owner idea, December 2026): the constructor and housing goals wait for the branch office
+    # (lab switch WEPLAY_GEORGE_GATE=1; measured, not better, so off by default).
+    gate = (lambda raw: raw) if os.environ.get('WEPLAY_GEORGE_GATE') != '1' else (
+        lambda raw: after_branch_office(raw, files['Goals/BranchOfficeLvl0.xml']))
+    files['Goals/LordGeorgeConstructor.xml'] = gate(_scoped(
+        constructor_goal(archive), 'KingfredoConstructorNeed', 'LordGeorgeConstructorNeed'))
     # Revision 5: stonecutters placed first and always producing (Kingfredo's
     # stone goal). On Twin Peaks stone sat at 9 for about 30,000 turns while
     # planks piled up, and the branch office (10 stone) waited until 19,093 and 27,627.
     files['Goals/LordGeorgeStone.xml'] = stone_goal(archive)
     # Merchants take population places; build housing ahead of need.
-    files['Goals/Population.xml'] = _scoped(
-        housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LordGeorgePopulationNeed')
+    files['Goals/Population.xml'] = gate(_scoped(
+        housing_goal(archive, smaller_buffer=True), 'KingfredoPopulationNeed', 'LordGeorgePopulationNeed'))
 
     # Defence: walls only under threat, repairs always; arm when far behind.
     repair, fortify = threatened_fortifications(files['Goals/BuildFortifications.xml'])

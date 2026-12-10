@@ -766,3 +766,13 @@ Rupert places the branch office by turn 504 and it stands at 2,005 (all 27 cases
 (8,036 without church) and it stands at 7,532 (10,555), with more buildings by turn 2,000 (31 against 21
 in match 522: stonecutters, foresters and further own goals). Which strategy folder Rupert uses is unknown
 (no mapping found in the archives). Idea: make George's own early goals wait for the branch office.
+
+## George: constructor and housing goals wait for the branch office (December 2026)
+
+Idea from the Rupert comparison. George vs 3 Rupert, 9 matches, medians, against the
+no-church series: branch office placed/standing 8,036 -> 4,519, level 1 24,632 -> 24,704,
+level 5 prestige 20,613 -> 21,118, points 10,125 -> 8,959 (merchants 41.6 -> 37.4,
+princes 22 -> 17.2, lords 8.3 -> 6.1). The office comes about 3,500 turns earlier, but
+nothing downstream improves (level 1 is gated by prestige level 5), points are inside
+noise or lower. Left as lab switch `WEPLAY_GEORGE_GATE=1`, off by default. The stone
+goal has no rule set and was not gated.
