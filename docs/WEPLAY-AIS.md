@@ -737,3 +737,19 @@ Prestige level 5 first reached (turn) -> branch office level 1 (turn): 18,577 ->
 comes about 19,000 turns later (other reasons). Level 5 itself comes at 9,500-29,700 (median 18,600), at
 15-35 prestige points. The owner's note (George needs prestige before the trade post upgrade) holds:
 the way to an earlier upgrade is earlier prestige, not a better upgrade goal.
+
+### George: Culture 3.0 worse, no church better (George vs three Rupert, matches 520-528, 9 runs each)
+
+| George | base | Culture 3.0 | no church / upgrade / research |
+| --- | --- | --- | --- |
+| prestige level 5 (median) | 18,628 | 24,678 | 20,613 |
+| branch office built | 4,525 | 8,541 | 8,036 |
+| branch office level 1 | 28,699 | 31,168 | 24,632 |
+| points | 8,975 | 8,100 | 10,125 |
+| merchants / princes / lords | 28.1 / 14.4 / 6.7 | 23.6 / 10.7 / 3.6 | 41.6 / 22 / 8.3 |
+
+Culture 3.0 pulls building room and material to prestige sources and delays level 5 and the office: reverted.
+Without church (owner: whoever does not research needs no church; novices were never trained beyond the
+starting four) George has +13% points and clearly more traders. Revision 10 of `lord_george_ii.py` drops
+`trade_research_goals` (ChurchLvl0, ChurchUpgrade, ResearchTech) and the Low entries in owner-settings.
+Lady Ute still has the church; the same test is open for her.

@@ -251,7 +251,6 @@ def strategy(archive, files):
     files['Goals/LordGeorgeGoldMints.xml'] = gold_mint_goal(archive, 'LordGeorgeGoldMintNeed')
     # Revision 8: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
     files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'LordGeorge').items()})
-    # Revision 9: church after the first merchant, its upgrade and research.
-    files.update(trade_research_goals(archive))
-    files['Preferences.xml'] = add_goal_weights(files['Preferences.xml'], {'NovicePrefValue': '3.0f'})
+    # Revision 10 (owner, December 2026): no church, upgrade or research for George; whoever does not
+    # research needs no church (novices were never trained, the church only took stone, planks and iron).
     return files
