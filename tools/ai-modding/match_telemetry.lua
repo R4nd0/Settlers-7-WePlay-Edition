@@ -30,6 +30,7 @@
 --   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
 --   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
 --   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
+--   prestige,turn,team,points,level,deployed,culture,used_culture   (Data.GetPrestige*, emitted on change)
 --   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
 --   upgradecost,turn,team,group,cost    (lab probe: GetBuildingUpgradeCost while an upgrade is possible)
 --   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
@@ -285,6 +286,27 @@ local function sampleVictoryPoints(lines, turn)
         if vpState[id] ~= now then
             vpState[id] = now
             row(lines, {"vp", turn, id, vpName(id), now})
+        end
+    end
+end
+
+local prestigeState = {}
+local function samplePrestige(lines, turn)
+    local D = G.Data or _G.Data
+    for team = 1, 4 do
+        local player = teams[team]
+        if player and D then
+            local values = {}
+            for index, fn in ipairs({D.GetPrestigePoints, D.GetPrestigeLevel, D.GetPrestigeLevelDeployed,
+                                     D.GetCulture, D.GetUsedCulture}) do
+                local ok, value = _G.KingfredoProtect(fn, player)
+                values[index] = ok and tostring(value) or "error"
+            end
+            local now = table.concat(values, ",")
+            if prestigeState[team] ~= now then
+                prestigeState[team] = now
+                row(lines, {"prestige", turn, team, values[1], values[2], values[3], values[4], values[5]})
+            end
         end
     end
 end
@@ -702,6 +724,7 @@ return function()
     guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
     guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
     guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
+    guarded(lines, turn, "prestige", function() samplePrestige(lines, turn) end)
     guarded(lines, turn, "upgrades", function() sampleUpgrades(lines, turn) end)
     guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
     guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
