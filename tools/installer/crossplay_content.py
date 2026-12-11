@@ -35,6 +35,10 @@ APPROVED_DIGESTS = frozenset({
     # the three-edition acceptance against a WePlay AI with each edition as host
     # (save, reload in a new room, continued play without CRC mismatch).
     'aa6b0e18d1b3722326e5f7e8be34549e10d20857a2c4ccc2d3bfe31a2f89f3c4',
+    # The same catalog with open-seat room binding (History and Gold late bind in
+    # the game, the room broker and the Gold adapter ad7f6aa5). Digest approved by the
+    # owner in chat on 2026-12-11; the three-edition acceptance follows.
+    '47e12600f09868ea98383499380b1f43f4730bc2fe8d458e424f2cca47168935',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {
