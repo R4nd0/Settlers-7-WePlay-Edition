@@ -15,11 +15,7 @@ internal sealed partial class MainForm
     private string lobbySummary="";
     // Same list as crossplay_lobby.ROOM_MAPS; the backend refuses any other path.
     internal static readonly (string Path,string Name)[] RoomMaps=[
-        (@"Maps\Skirmish\s04_m06_Monhaim_Valley","Monhaim Valley"),
-        (@"Maps\Skirmish\s02_m06_Grassland_Mesa","Grassland Mesa"),
-        (@"Maps\Skirmish\s02_m05_Twin_Peaks","Twin Peaks"),
-        (@"Maps\Skirmish\s00_m03_Glacier_Vale","Glacier Vale"),
-        (@"Maps\Skirmish\s05_m02_Tower_Island","Tower Island")];
+        (@"Maps\Skirmish\s04_m06_Monhaim_Valley","Monhaim Valley")];
 
     /// <summary>Restart path: join the crossplay lobby chosen in the in-game list, silently, with a status line.</summary>
     private async Task JoinCrossplayLobby(string id)

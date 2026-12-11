@@ -9,7 +9,7 @@ local Strings={title="WePlay Online",refresh="Refresh",join="Join",create="Creat
     confirm="WePlay will join the crossplay lobby. Continue?",
     chooseMap="Choose the map of the new lobby (its player count sets the seats), then press Create lobby again.",players="players"}
 -- Same order as crossplay_lobby.ROOM_MAPS; the lobby gets the seats of the chosen map (id 0..0NN = map index).
-local MAPS={{"Monhaim Valley",4},{"Grassland Mesa",4},{"Twin Peaks",4},{"Glacier Vale",4},{"Tower Island",4},{"Boiling Point",2},{"Battle of Tanholm",2},{"Amber Coast",3},{"Fiery Chasm",3}}
+local MAPS={{"Monhaim Valley",4}}
 local mapMode=false
 local frame,list,joinButton,confirmation,nonce,revision,lastChange,lastRead,joiningUntil
 local rows={}

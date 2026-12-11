@@ -662,11 +662,11 @@ assert(state.items[1].enabled and state.items[1].id==("c"):rep(32))''')
         self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
 state.selected=1;state.buttons["Join"]();state.confirmed({userData=false});assert(#state.joined==0)
 -- first press: the maps are listed, nothing is requested
-state.buttons["Create lobby"]();assert(#state.joined==0 and #state.items==9 and state.items[1].text:find("Monhaim Valley   4 players"))
+state.buttons["Create lobby"]();assert(#state.joined==0 and #state.items==1 and state.items[1].text:find("Monhaim Valley   4 players"))
 state.selected=nil;state.buttons["Create lobby"]();assert(#state.joined==0)
 state.selected=1;state.buttons["Join"]();assert(not state.confirmed or #state.joined==0)
-state.selected=8;state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==("0"):rep(30).."07")
-state.joined={};state.clock=1500;c.tick();assert(#state.items==9)''')
+state.selected=1;state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==("0"):rep(30).."00")
+state.joined={};state.clock=1500;c.tick();assert(#state.items==1)''')
 
     def test_lua_map_table_matches_the_launcher_room_maps(self):
         import crossplay_lobby
