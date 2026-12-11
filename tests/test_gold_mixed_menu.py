@@ -658,10 +658,27 @@ c.open();assert(#state.items==3)
 assert(state.items[1].text:find("^%[LAN%]   Lan") and state.items[2].text:find("^%[Public%]   Net") and state.items[3].text:find("^Old"))
 assert(state.items[1].enabled and state.items[1].id==("c"):rep(32))''')
 
-    def test_create_uses_the_all_zero_id_and_a_declined_join_sends_nothing(self):
+    def test_create_lists_the_maps_first_and_requests_the_chosen_map_index(self):
         self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
 state.selected=1;state.buttons["Join"]();state.confirmed({userData=false});assert(#state.joined==0)
-state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==("0"):rep(32))''')
+-- first press: the maps are listed, nothing is requested
+state.buttons["Create lobby"]();assert(#state.joined==0 and #state.items==9 and state.items[1].text:find("Monhaim Valley   4 players"))
+state.selected=nil;state.buttons["Create lobby"]();assert(#state.joined==0)
+state.selected=1;state.buttons["Join"]();assert(not state.confirmed or #state.joined==0)
+state.selected=8;state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==("0"):rep(30).."07")
+state.joined={};state.clock=1500;c.tick();assert(#state.items==9)''')
+
+    def test_lua_map_table_matches_the_launcher_room_maps(self):
+        import crossplay_lobby
+        source=mixed_interface.fragment('mixed_lobby_choice.lua')
+        import re
+        found=re.search(r'local MAPS=\{(.*)\}',source).group(1)
+        entries=re.findall(r'\{"([^"]+)",(\d)\}',found)
+        self.assertEqual([int(n) for _,n in entries],[crossplay_lobby.MAP_PLAYERS[p] for p in crossplay_lobby.ROOM_MAPS])
+        for (name,_),path in zip(entries,crossplay_lobby.ROOM_MAPS):
+            self.assertEqual(name.replace(' ','_'),path.split('_',2)[2])
+        history=(Path(__file__).resolve().parents[1]/'tools/game-directory/session_list.lua').read_text(encoding='utf-8')
+        self.assertIn(re.search(r'local MAPS=\{.*\}',source).group(0),history)
 
     def test_only_a_plain_game_outside_a_session_offers_it_and_stale_data_is_refused(self):
         self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice

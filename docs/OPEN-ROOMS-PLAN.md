@@ -1007,3 +1007,41 @@ What a number-free open room therefore needs (options, none built):
 Recommendation: option 1 is the real answer to the owner's wording and is a multi-step native project (design, adapter,
 tests, pins, lab); option 2 is a small Lua change but only half of the wording. Decision for the owner, one sentence:
 build option 1 (native shrink at Start) as its own build after dev.8, or accept option 2 for dev.8?
+
+### Seats from the map (way 2, built for dev.8; way 1 follows as its own build)
+
+Owner decision 2026-12-11: dev.8 takes way 2, a later build takes way 1 (native shrink).
+
+**Way 2 (built).** The in-game Create button now lists the maps first (Gold `mixed_lobby_choice.lua`, History `session_list.lua`;
+the same table in both, checked against `crossplay_lobby.ROOM_MAPS` by a test). The second press with a map selected sends the
+create request with id `0`x30 + two hex digits (the map index; all zeros is the first map, so older requests stay valid).
+`crossplay_late_join.create_index` reads it; `LateJoin` opens the lobby (public or LAN) with that map and `map_seats(map)` human
+seats (`LobbyHost(capacity=seats, seats=seats)`); the launcher dialog has no number (a legacy `:N` is ignored for a new
+lobby). `ROOM_MAPS` has nine maps now; the four new ones are the two- and three-player skirmish maps present in Gold, Ubisoft
+and Steam (`Boiling_Point` 2, `Battle_of_Tanholm` 2, `Amber_Coast` 3, `Fiery_Chasm` 3). Player counts were read from each
+map's `Info.xml` (castles) in the Gold, Ubisoft and Steam `Maps.bba`.
+Consequences, as they stand: a four-player map needs four humans before the match can begin; a host who wants three humans
+picks a three-player map. The host cannot close a seat of the chosen map on the lobby screen; the list row shows the map's seats.
+**Unverified:** the native adapter has Monhaim-only checks in its AI-profile, player-option and setup-checkpoint code
+(`crossplay_ai_profile.h`, `crossplay_player_option_codec.h`, `crossplay_setup_checkpoint_native.h`); whether rooms on the other
+eight maps start and run in real games (Gold and both History editions) has not been observed and must be seen in the lab before
+the release (host with full occupation on a 2-, 3- and 4-player map).
+
+**Way 1 (design, not built; after dev.8).** A bound room game must be able to change its member set once, at the host's Start, before
+the first turn:
+
+- New room message kind (broker -> every seated game), `shrink`: body `count M (2..N)`, `host_slot`, the M member entries in the
+  existing roster layout (slot, edition, identities, projections), `generation` + 1 and the session id; authenticated like
+  every room frame. The broker sends it exactly once, when it receives the host's start signal and `M >= 2`; unheld seats are
+  closed (their launches dropped, addresses retired). After it, the normal roster (`_connected`) goes out for M members.
+- Start signal game -> room: a room event kind the host game emits at the original Start (after the original Start closed the
+  open seats), carrying the closed-seat set; the broker checks it against the authenticated members (a seat held by an
+  authenticated launch can never be reported closed).
+- Native side: `Channel` keeps `room_count`, `RoomSnapshot::member_count`, the admission masks `(1<<member_count)-1` and
+  `GroupRoster::MatchesRoom` expectations in one place that `shrink` replaces atomically before `Ready` is processed; every other
+  path keeps reading that place. Guests that already hold seats receive `shrink` too and re-derive map slots for the new set
+  (`map_slots` for M seats, positions renumbered, closed seats take the neutral preparation identity as in
+  `crossplay_room_closed_seat.h`).
+- Tests: native unit tests for `shrink` (count 2..N, host stays, bounds, replay, wrong generation/session, after-start refusal),
+  the broker's one-shot send, and lab runs with 2 and 3 humans at 4 seats in each host edition. Adapter rebuild, pins, pin
+  chains and catalog digest follow the usual release procedure.

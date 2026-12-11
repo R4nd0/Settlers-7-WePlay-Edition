@@ -212,9 +212,19 @@ return C
         self.start()
         self.assertIn('Lobby erstellen / Create lobby',self.context.buttons)
         self.context.accept=True;before=self.context.messages
+        # The first press lists the maps; the seats come from the chosen map and nothing is requested yet.
         self.context.buttons['Lobby erstellen / Create lobby']()
-        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'0'*32)
-        self.assertEqual((self.context.exits,self.context.messages),(0,before+1))
+        self.assertIsNone(self.context.command)
+        self.assertEqual(len(self.context.rows),9)
+        self.assertEqual(self.context.messages,before+1)
+        self.context.buttons['Lobby erstellen / Create lobby']()  # nothing selected: still nothing requested
+        self.assertIsNone(self.context.command)
+        self.context.selected=6
+        self.context.buttons['Beitreten / Join']()  # joining is off while choosing a map
+        self.assertIsNone(self.context.confirm)
+        self.context.buttons['Lobby erstellen / Create lobby']()
+        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'0'*30+'06')
+        self.assertEqual((self.context.exits,self.context.messages),(0,before+2))
         # An adapter without bind-room has no such button.
         self.setUp();self.start()
         self.assertNotIn('Lobby erstellen / Create lobby',self.context.buttons)

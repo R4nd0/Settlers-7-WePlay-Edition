@@ -7,6 +7,7 @@ import time
 
 import compatibility
 import game_directory
+from crossplay_late_join import create_index
 
 SNAPSHOT='global-games-v1.txt'
 REQUEST='global-join-v1.txt'
@@ -109,7 +110,7 @@ class Bridge:
                 if nonce == self.nonce:
                     request.unlink(missing_ok=True)
                     # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
-                    if identifier == '0'*32 or self.join_expiry.get(identifier, 0) > time.time():
+                    if create_index(identifier) is not None or self.join_expiry.get(identifier, 0) > time.time():
                         self.pending = identifier
                         self.pending_kind = self.kinds.get(identifier, 'public')
         except (ValueError,UnicodeError,OSError):pass

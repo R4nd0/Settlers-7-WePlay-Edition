@@ -6,12 +6,17 @@ local Strings = {title="WePlay Online",refresh="Aktualisieren / Refresh",join="B
     joining="WePlay tritt der Lobby bei. Das Spiel bleibt offen. / WePlay is joining the lobby. The game stays open.",
     create="Lobby erstellen / Create lobby",
     joiningFailed="Beitritt nicht moeglich. / Could not join the lobby.",
-    confirm="WePlay tritt der Crossplay-Lobby bei. Fortfahren? / WePlay will join the crossplay lobby. Continue?"}
+    confirm="WePlay tritt der Crossplay-Lobby bei. Fortfahren? / WePlay will join the crossplay lobby. Continue?",
+    chooseMap="Karte der neuen Lobby waehlen (ihre Spielerzahl bestimmt die Plaetze), dann erneut Lobby erstellen. / Choose the map of the new lobby (its player count sets the seats), then press Create lobby again.",
+    players="Spieler / players"}
+-- Same order as crossplay_lobby.ROOM_MAPS; the lobby gets the seats of the chosen map (id 0..0NN = map index).
+local MAPS={{"Monhaim Valley",4},{"Grassland Mesa",4},{"Twin Peaks",4},{"Glacier Vale",4},{"Tower Island",4},{"Boiling Point",2},{"Battle of Tanholm",2},{"Amber Coast",3},{"Fiery Chasm",3}}
 local List = G.require("local.ui.listControl").listControl
 local Confirm = G.require("local.ui.confirmDialog")
 local create, update, destroy = Panel.create, Panel.update, Panel.destroy
 local frame, list, notice, joinButton, confirmation, nonce, revision, lastChange, lastRead, joiningUntil
 local rows = {}
+local mapMode = false
 local function nativeVisible(visible)
     local action=visible and G.ui.show or G.ui.hide
     if State.sessionsList then action(State.sessionsList.getMainFrame()) end
@@ -24,6 +29,7 @@ local function hex(value)
 end
 local function validID(value) return _G.type(value)=="string" and #value==32 and not value:find("[^0-9a-f]") end
 local function read()
+    if mapMode then return true end
     local raw = bridge("weplay-directory-read-v1")
     if _G.type(raw)~="string" or #raw>32768 then return false end
     local current, serial, body=raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|(%d+)\n(.*)$")
@@ -47,12 +53,14 @@ local function read()
     return true
 end
 local function close()
+    mapMode=false
     if confirmation then confirmation.destroy();confirmation=nil end
     if frame then G.frame.destroy(frame);frame=nil end
     nativeVisible(true)
     list,notice,joinButton=nil,nil,nil;rows={}
 end
 local function join()
+    if mapMode then return end
     local row=list and list.getSelectedItemData()
     if not row or not row.enabled or not validID(nonce) or G.Network.SessionIsInSession()
         or not lastChange or G.Game.GetRunTime()-lastChange>35000 then return end
@@ -73,9 +81,20 @@ local function join()
         else G.ui.messageBox("WePlay",Strings.unavailable) end
     end,"WePlay")
 end
+local function showMaps()
+    mapMode=true;rows={}
+    list.removeAll()
+    for index,map in _G.ipairs(MAPS) do
+        list.addItem({id="map"..index,mapIndex=index-1,enabled=true,text=map[1].."   "..map[2].." "..Strings.players})
+    end
+    G.ui.messageBox("WePlay",Strings.chooseMap)
+end
 local function createLobby()
     if not validID(nonce) or G.Network.SessionIsInSession() or not lastChange or G.Game.GetRunTime()-lastChange>35000 then return end
-    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(32))==true then
+    if not mapMode then showMaps();return end
+    local row=list.getSelectedItemData()
+    if not row or not row.mapIndex then return end
+    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(30)..("%02x"):format(row.mapIndex))==true then
         joiningUntil=G.Game.GetRunTime()+120000
         G.ui.messageBox("WePlay",Strings.joining)
     else G.ui.messageBox("WePlay",Strings.unavailable) end
@@ -129,6 +148,6 @@ function Panel.update()
         if id then for index,row in _G.ipairs(rows) do if row.id==id then list.setSelectedIndex(index-1) end end end
     end
     local selected=list.getSelectedItemData()
-    if selected and selected.enabled then G.ui.enable(joinButton) else G.ui.disable(joinButton) end
+    if not mapMode and selected and selected.enabled then G.ui.enable(joinButton) else G.ui.disable(joinButton) end
 end
 function Panel.destroy() close();destroy() end

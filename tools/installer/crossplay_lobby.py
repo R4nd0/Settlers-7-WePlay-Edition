@@ -550,7 +550,19 @@ ROOM_MAPS = (
     r'Maps\Skirmish\s02_m05_Twin_Peaks',
     r'Maps\Skirmish\s00_m03_Glacier_Vale',
     r'Maps\Skirmish\s05_m02_Tower_Island',
+    # Two and three player skirmish maps of every edition (player count read from each map's Info.xml).
+    r'Maps\Skirmish\s00_m07_Boiling_Point',
+    r'Maps\Skirmish\s01_m02_Battle_of_Tanholm',
+    r'Maps\Skirmish\s00_m04_Amber_Coast',
+    r'Maps\Skirmish\s01_m03_Fiery_Chasm',
 )
+# Players (castles) of each room map. The lobby's human seats are the map's players (at most MAX_HUMANS): the map
+# decides the seats, the launcher asks for no number.
+MAP_PLAYERS = dict(zip(ROOM_MAPS, (4, 4, 4, 4, 4, 2, 2, 3, 3)))
+
+
+def map_seats(map_path):
+    return min(MAP_PLAYERS[map_path], MAX_HUMANS)
 
 
 def valid_name(value):
