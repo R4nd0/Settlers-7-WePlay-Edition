@@ -70,25 +70,32 @@ class Backend:
         return self.answer
 
 
-def run_seat(args, backend, listener, manifest):
+def run_seat(args, backend, listener, manifest, watch=lambda owner, service: None):
     """A launcher-started seat: join the first open LAN lobby, start the game with the room binding (the path a joining
     player takes without a running game; also the only way to run a second History game on this PC)."""
     import crossplay_content
     import crossplay_late_join
     import graphics_choice as choice
     import platform_standalone
-    deadline = time.monotonic() + 240
-    row = None
-    while row is None and time.monotonic() < deadline:
-        row = next((r for r in listener.rows() if r['state'] == 'open' and r['free_slots'] > 0), None)
-        time.sleep(1)
-    if row is None:
-        backend.emit('seat_failed', reason='no open LAN lobby seen')
-        return 2
-    backend.emit('seat_row', row=row['id'], title=row['title'], players=row['players'], capacity=row['capacity'])
     resources = []
     steps = crossplay_late_join.Steps(backend, args.root, listener)
-    owner, service, overlay = steps.open_lan(row['id'], args.name, resources, lambda: True)
+    if args.host_seat:
+        from crossplay_lobby import ROOM_MAPS, map_seats
+        path = ROOM_MAPS[args.map_index]
+        owner, service, overlay = steps.open_host_lan(args.name, map_seats(path), resources, lambda: True, map_path=path)
+        backend.emit('host_seat_lobby', map=path, seats=map_seats(path))
+        watch(owner, service)
+    else:
+        deadline = time.monotonic() + 240
+        row = None
+        while row is None and time.monotonic() < deadline:
+            row = next((r for r in listener.rows() if r['state'] == 'open' and r['free_slots'] > 0), None)
+            time.sleep(1)
+        if row is None:
+            backend.emit('seat_failed', reason='no open LAN lobby seen')
+            return 2
+        backend.emit('seat_row', row=row['id'], title=row['title'], players=row['players'], capacity=row['capacity'])
+        owner, service, overlay = steps.open_lan(row['id'], args.name, resources, lambda: True)
     binding, runtime = service.next_start(lambda: None)
     backend.emit('seat_bound', slot=binding.slot)
     catalog = crossplay_content.package_catalog(backend.package, manifest)
@@ -131,6 +138,8 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--pid', type=int, default=0)
     parser.add_argument('--seat', action='store_true', help='no plain game: join the first LAN lobby seen and start the game with the seat (launcher-started seat)')
+    parser.add_argument('--host-seat', action='store_true', help='with --seat: create the LAN lobby and start the HOST game with the room binding (launcher-started host)')
+    parser.add_argument('--map-index', type=int, default=0)
     parser.add_argument('--loopback', action='store_true', help='lab: 127.0.0.N addresses and unicast announcements (tools/lan_lab/lan_loopback.py)')
     parser.add_argument('--listen-port', type=int, default=0)
     parser.add_argument('--announce-ports', default='')
@@ -165,22 +174,12 @@ def main():
     manifest = backend.package_manifest()
     digest = crossplay_content.package_catalog(backend.package, manifest).digest.hex()
     listener = crossplay_lan.Listener(port=args.listen_port or crossplay_lan.ANNOUNCE_PORT, own=crossplay_lan.local_addresses).start()
-    if args.seat:
-        try:
-            return run_seat(args, backend, listener, manifest)
-        except BaseException as error:
-            import traceback
-            backend.emit('seat_crash', error=repr(error)[:300], trace=traceback.format_exc()[-2500:])
-            raise
-    bridge = ingame_directory.Bridge(args.root, None, {digest}, lan_rows=listener.rows).start()
-    game = Game(args.pid)
-
     def watch(owner, service):
         """Lab: log the host room's view every 3 s (members, rejections, roster, service failure)."""
         import threading
 
         def loop():
-            while game.poll() is None:
+            while True:
                 try:
                     broker = owner.room.broker if getattr(owner, 'room', None) is not None else None
                     backend.emit('room_watch', members=sorted(broker.members) if broker else None,
@@ -192,6 +191,16 @@ def main():
                     backend.emit('room_watch_error', error=repr(error)[:200])
                 time.sleep(3)
         threading.Thread(target=loop, daemon=True, name='lab-room-watch').start()
+    if args.seat:
+        try:
+            return run_seat(args, backend, listener, manifest, watch)
+        except BaseException as error:
+            import traceback
+            backend.emit('seat_crash', error=repr(error)[:300], trace=traceback.format_exc()[-2500:])
+            raise
+    bridge = ingame_directory.Bridge(args.root, None, {digest}, lan_rows=listener.rows).start()
+    game = Game(args.pid)
+
     original = crossplay_late_join.Steps.open_host_lan
 
     def traced(self, *a, **k):

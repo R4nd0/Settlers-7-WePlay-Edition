@@ -35,10 +35,10 @@ def enable():
 
 
 def address(index):
-    """127.0.0.2 for the first participant, then .3, .4 ..."""
+    """127.1.0.2 for the first participant, then .3, .4 ... (not 127.0.0.x: the room's own seat addresses are 127.0.0.2-9)"""
     if not 0 <= index <= 252:
         raise ValueError('index')
-    return f'127.0.0.{index + 2}'
+    return f'127.1.0.{index + 2}'
 
 
 def listen_port(index, base=19114):

@@ -1098,3 +1098,15 @@ the map was not shown to be the cause or not the cause. Not yet known: whether t
 a running game; the plan already says this path was never verified in the real UI) or to the lab (second History game next to a plain
 one). Next discriminating run: a launcher-started host (host seat with the room binding) against the same seat; if that reaches the
 world, the late-bound host is the defect.
+
+#### Lab observation S1 (2026-12-11): launcher-started host seat, same seat, same maps
+
+Separating run (observed): Steam host started by the launcher side with the room binding (`lan_participant.py --seat --host-seat`), Ubisoft seat
+as before, Boiling Point, loopback LAN. Result identical to H2: lobby with both humans, READY/START activated, roster sent, 15 relayed frames,
+then 0 broker connections, host at "NEO-Logistics: Einstellungen werden abgeglichen", Ubisoft loading, no map. So the late-bound host
+(Create from a running game) is **not** what makes the match fail in this lab. Moving the participants from 127.0.0.N to 127.1.0.N (the room's
+own seat addresses are 127.0.0.2-9) did not change it either (observed). Monhaim control (S1M): the guest never showed a READY control within
+120 s and its window showed a lobby with itself as the only player, so that run says nothing yet. Not yet known: whether the cause is the
+second History game of one PC, the LAN gateway relay between two launchers on one PC, or the lab driver (START/READY sequence); the dev.7
+acceptance used one launcher process holding all three seats (`LocalRoom`), which this lab does not. Not examined: NEO hook staging on the
+late-bound versus the launcher-started host.

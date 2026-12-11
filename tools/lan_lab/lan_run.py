@@ -28,6 +28,9 @@ CASES = {
     # A '*' guest is a launcher-started seat (joins the lobby, then starts its game with the room binding): the only way
     # to run a second History game on this PC (a plain second History game stops at "Settlers7 is already running").
     'H2': ('steam', ('ubisoft*',), 5, 'lan'),              # no Gold: History host (plain) + History seat, Boiling Point
+    # A '*' host is a launcher-started host seat (the participant creates the lobby and starts the host game with the room binding).
+    'S1': ('steam*', ('ubisoft*',), 5, 'lan'),             # separating run: launcher-started host + launcher seat, Boiling Point
+    'S1M': ('steam*', ('ubisoft*',), 0, 'lan'),            # the same on Monhaim Valley
     'H2M': ('steam', ('ubisoft*',), 0, 'lan'),             # control run: the same on Monhaim Valley (the map all earlier labs used)
     'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
     'L2': ('ubisoft', ('gold', 'steam*'), 7, 'lan'),       # Amber Coast, 3 players
@@ -134,14 +137,16 @@ class Lab:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import lan_loopback
         extra = {'prefix': 24} if kind == 'lan' else None
+        host_seat = host.endswith('*')
+        host = host.rstrip('*')
         seats = [g.rstrip('*') for g in guests if g.endswith('*')]
         guests = [g.rstrip('*') for g in guests]
         members = [host, *guests]
-        plain = [m for m in members if m not in seats]
+        plain = [m for m in members if m not in seats and not (host_seat and m == host)]
         owned, procs, bridges = {}, [], {}
         try:
             for index, name in enumerate(members):
-                if name in seats:
+                if name in seats or (host_seat and name == host):
                     continue
                 root = self.copies / name
                 game = self.start_game(name, index)
@@ -184,12 +189,17 @@ class Lab:
                     cmd += ['--loopback', '--listen-port', str(listen[name]), '--announce-ports', announce]
                 procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
             time.sleep(8)
-            # --- host: ask for a new lobby on the chosen map through the game's own console command (menu path) ---
-            nonce = self.nonce(bridges[host])
-            create = '0' * 30 + '%02x' % map_index
-            note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
-            self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 100, note, 'host-bound', bridges[host])
-            self.host_creates_session(bridges[host], note)
+            if host_seat:
+                # Launcher-started host: the participant creates the lobby and starts the host game with the room binding.
+                self.start_seat(case, host, 0, addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce,
+                                host_map=map_index)
+                self.host_creates_session(bridges[host], note)
+            else:
+                nonce = self.nonce(bridges[host])
+                create = '0' * 30 + '%02x' % map_index
+                note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
+                self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 100, note, 'host-bound', bridges[host])
+                self.host_creates_session(bridges[host], note)
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             for name in guests:
                 if name in seats:
@@ -223,7 +233,7 @@ class Lab:
             note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
             log.close()
 
-    def start_seat(self, case, name, index, addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce):
+    def start_seat(self, case, name, index, addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce, host_map=None):
         """A launcher-started seat: the participant joins the LAN lobby and starts the game with the room binding."""
         import platform_standalone
         from tools.graphics_lab.s7_lua_bridge import Bridge
@@ -237,6 +247,8 @@ class Lab:
                '--root', str(self.copies / name), '--package', str(self.package), '--seat', '--address', addresses[name],
                '--prefix', str(extra['prefix'] if extra else 24), '--name', 'Lab' + name.capitalize(), '--consent', 'late-join:yes',
                '--log', str(folder), '--x', x, '--y', y]
+        if host_map is not None:
+            cmd += ['--host-seat', '--map-index', str(host_map)]
         if kind == 'lan':
             cmd += ['--loopback', '--listen-port', str(listen[name]), '--announce-ports', announce]
         procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
