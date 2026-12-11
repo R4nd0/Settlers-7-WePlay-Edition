@@ -496,3 +496,19 @@ folders; the release stages that file (two builds from the same source gave the 
 hash). The Gold adapter does not need a new pin: the Gold protocol is unchanged and
 Gold has no late bind, so the release keeps the base's Gold adapter (omit
 `--gold-adapter`). The Lua archive hash comes from the package build.
+
+### Real package check (2026-12-11): what the release still has to bump
+
+A package staged from this branch with the pinned adapter (`stage_release`-style, History
+adapter taken from `adapter-build-latebind/`) passes `install.package_manifest`, the
+catalog check and `check_package.py`. A real launcher install of a History copy from it
+then fails at the first archive pin, as expected: `tools/game-directory/session_list.lua`
+changed, so every archive hash after the game-directory step changes. Measured on the
+copy (hash entering each step with the new script): NEO step `6985b22a...cec2`,
+Mittsommer step `99b16d98...90fe`, mixed UI step `666b8f16...0ae9`. The release has to
+recompute the chain, as in docs/WEPLAY-AIS-RELEASE.md: `neo-logistics/interface_patch.py`
+SOURCE, `midsummer/interface_patch.py` SOURCES, `gold/mixed_interface.py`
+HISTORY_MIDSUMMER, the `build_package.py` constants, `install.BOARD_RECOVERY_*`, the AI
+pack interface pins, and then approve the new crossplay catalog digest after the
+three-edition acceptance (T5, T9). I did not commit a partial bump (it would leave
+the chain inconsistent); the numbers above are the first three links.
