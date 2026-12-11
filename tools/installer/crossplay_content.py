@@ -16,6 +16,8 @@ MAX_FILES = 30000
 # and reproducible mixed menus. The RC4 signer separately requires installed
 # gameplay receipts for this exact package and every host edition.
 APPROVED_DIGESTS = frozenset({
+    # Gold late bind with the in-game lobby choice, recomputed pin chains (owner approval 2026-12-11).
+    'bd967f1eba5836f2e29061b74c0355c50511ef415f89fba6c18afe84784f7fb5',
     '4ef33244ee5a6ed86c37f26b4629a3477c6aeeeb511ca81e59d897b52cdfb6b8',
     # Same input inventory with the verified History board recovery patch.
     '2e3e58624335713d7011914c89c167fdacae492784aa4ca16e18049d83e4e85a',
