@@ -543,5 +543,7 @@
   "directoryListInfo": "Die Liste aktualisiert sich automatisch. Tritt im Spiel unter WePlay Online bei.",
   "directoryKind": "Art",
   "directoryKindLan": "LAN",
-  "directoryKindPublic": "Öffentlich"
+  "directoryKindPublic": "Öffentlich",
+  "lobbyHumansTitle": "Neues LAN-Spiel",
+  "lobbyHumansOk": "Erstellen"
 }

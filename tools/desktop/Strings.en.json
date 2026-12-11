@@ -543,5 +543,7 @@
   "directoryListInfo": "The list refreshes automatically. Join from inside the game under WePlay Online.",
   "directoryKind": "Type",
   "directoryKindLan": "LAN",
-  "directoryKindPublic": "Public"
+  "directoryKindPublic": "Public",
+  "lobbyHumansTitle": "New LAN game",
+  "lobbyHumansOk": "Create"
 }

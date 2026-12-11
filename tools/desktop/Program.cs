@@ -1255,7 +1255,7 @@ internal sealed partial class MainForm : Form
                 string answer;
                 if(chosen==null)answer="late-join:no";
                 else if(lanRow)answer="late-join:yes";
-                else if(chosen=="lan")answer="late-join:yes:"+SelectedHumans+":lan";
+                else if(chosen=="lan")answer=ChooseHumans() is int lanHumans?"late-join:yes:"+lanHumans+":lan":"late-join:no";
                 else
                 {
                     // A public lobby keeps the EasyTier consent dialog (with the seat count when creating) and needs an ASCII name.

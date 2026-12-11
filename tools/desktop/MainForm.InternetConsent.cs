@@ -4,6 +4,23 @@ internal sealed partial class MainForm
 {
     private Func<bool,bool>? testInternetConsent;
     private Func<string?>? testLobbyKind;
+    private Func<int?>? testHumans;
+    /// <summary>Seat count (2 to 4) of a new LAN lobby. A LAN lobby needs no Internet consent, but the number is asked
+    /// exactly as for a public lobby; null when the player cancels. The answer lands in <see cref="selectedHumans"/>.</summary>
+    private int? ChooseHumans()
+    {
+        if(testing&&testHumans!=null){int? chosen=testHumans();if(chosen.HasValue)selectedHumans=Math.Clamp(chosen.Value,2,4);return chosen;}
+        using var dialog=new Form {Text=Lang.T("lobbyHumansTitle"),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+            MaximizeBox=false,MinimizeBox=false,ClientSize=new Size(420,150)};
+        var humans=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=80,Left=20,Top=60,AccessibleName=Lang.T("crossplayHumans")};
+        humans.Items.AddRange(new object[]{"2","3","4"});humans.SelectedIndex=Math.Clamp(selectedHumans,2,4)-2;
+        var ok=new Button {Text=Lang.T("lobbyHumansOk"),DialogResult=DialogResult.OK,Left=190,Top=100,Width=100,Height=34};
+        var cancel=new Button {Text=Lang.T("cancel"),DialogResult=DialogResult.Cancel,Left=300,Top=100,Width=100,Height=34};
+        dialog.Controls.AddRange([new Label {Text=Lang.T("crossplayHumans"),Left=20,Top=20,Width=380,Height=30},humans,ok,cancel]);
+        dialog.AcceptButton=ok;dialog.CancelButton=cancel;
+        if(dialog.ShowDialog(this)!=DialogResult.OK)return null;
+        selectedHumans=humans.SelectedIndex+2;return selectedHumans;
+    }
     /// <summary>"lan" or "public" for a new lobby (the shared lobby list holds both); null when the player cancels.</summary>
     private string? ChooseLobbyKind()
     {
