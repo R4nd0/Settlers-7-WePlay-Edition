@@ -1045,3 +1045,21 @@ the first turn:
 - Tests: native unit tests for `shrink` (count 2..N, host stays, bounds, replay, wrong generation/session, after-start refusal),
   the broker's one-shot send, and lab runs with 2 and 3 humans at 4 seats in each host edition. Adapter rebuild, pins, pin
   chains and catalog digest follow the usual release procedure.
+
+### Impact on rc4.18-dev.7: session lock in the in-game join (found 2026-12-11 in the shared-lobby lab)
+
+The in-game join and create from a running plain game (`crossplay_late_join.LateJoin`, commit 8e865ab, first shipped in
+rc4.18-dev.7, the only tag containing it) opens the platform service of a History seat with `HistorySessionService`. That service
+took the copy's `LocalData/session.lock` with a non-blocking exclusive lock. The launcher already holds the same lock for the plain
+History game it started (`play_history` -> `launch_local.run` keeps the lock until the game exits), so the second lock always failed
+with `PermissionError [Errno 13]` and the lobby never opened. Observed in the lab with the real start path (Steam copy, plain start
+through `launch_local.run`, in-game Create): `late_join_bound` was never reached until the service stopped taking the lock.
+Affected in dev.7 (by this cause): Ubisoft and Steam copies started plain from the launcher, creating or joining a lobby from the in-game
+list (public and, later, LAN). Not affected: lobbies created or joined from the launcher itself (no plain game holds the lock there), and
+the Gold path (a Gold seat uses `gold_service_class`, which does not take this lock; by code reading, not observed here). Earlier
+lab runs did not see it because they started the game with `platform_standalone.launch` and not through `launch_local.run`.
+Fixed on this branch (`HistorySessionService(hold_lock=False)` for a late join, `crossplay_lobby._local_services`); not part of the
+catalog digest. Decision for the owner: whether dev.7 gets a note that the in-game join/create works for Gold only.
+Observed after the fix (lab, host only): Steam copy plain start, in-game Create with map index 5 (Boiling Point), `late_join_bound`, the
+game in room-host mode, session browser, Create session, lobby screen with START; room view: host member present, zero rejections, no
+service failure. Not yet observed: a guest joining (needs the extra LAN address).

@@ -47,7 +47,7 @@ class Backend:
             import traceback
             values['trace'] = traceback.format_exc()[-1500:]
         with self.log.open('a', encoding='utf-8') as stream:
-            stream.write(json.dumps(dict(t=round(time.time(), 3), kind=kind, **values), default=str) + '\n')
+            stream.write(json.dumps(dict(values, ts=round(time.time(), 3), kind=kind), default=str) + '\n')
 
     def progress(self, *args, **kwargs):
         return None

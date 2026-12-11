@@ -140,6 +140,19 @@ class Lab:
                 (case_dir / 'owned.private.json').write_text(json.dumps({k: v for k, v in owned[name].items() if k != 'game'}))
                 bridges[name] = Bridge(case_dir)
                 note(event='started', member=name, pid=game.pid)
+            import threading
+            stop_shots = threading.Event()
+
+            def shoot():
+                from PIL import ImageGrab
+                folder = Path(__file__).resolve().parents[2] / 'work/lan-lab-shots'
+                folder.mkdir(parents=True, exist_ok=True)
+                while not stop_shots.wait(6):
+                    try:
+                        ImageGrab.grab(all_screens=True).resize((2560, 720)).save(folder / f'{case}-{int(time.time())}.png')
+                    except Exception:
+                        pass
+            threading.Thread(target=shoot, daemon=True, name='lab-shots').start()
             time.sleep(25)
             for name, bridge in bridges.items():
                 note(event='bridge', member=name, result=str(bridge.inject(BRIDGE_BUILD))[:80])
@@ -157,24 +170,12 @@ class Lab:
                        'Lab' + name.capitalize(), '--consent', consent, '--log', str(runs / f'{case}-participants')]
                 procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
             time.sleep(8)
-            import threading
-            stop_shots = threading.Event()
-
-            def shoot():
-                from PIL import ImageGrab
-                folder = Path(__file__).resolve().parents[2] / 'work/lan-lab-shots'
-                folder.mkdir(parents=True, exist_ok=True)
-                while not stop_shots.wait(20):
-                    try:
-                        ImageGrab.grab(all_screens=True).resize((2560, 720)).save(folder / f'{case}-{int(time.time())}.png')
-                    except Exception:
-                        pass
-            threading.Thread(target=shoot, daemon=True, name='lab-shots').start()
             # --- host: ask for a new lobby on the chosen map through the game's own console command (menu path) ---
             nonce = self.nonce(bridges[host])
             create = '0' * 30 + '%02x' % map_index
             note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
             self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 100, note, 'host-bound', bridges[host])
+            self.host_creates_session(bridges[host], note)
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             for name in guests:
                 row = self.wait(lambda n=name: self.lobby_row(bridges[n], kind), 120, note, 'row-visible-' + name, bridges[name])
@@ -308,6 +309,19 @@ class Lab:
             note(event='shot-error', error=str(error)[:80])
         note(event='timeout', what=label, ui=tree)
         raise SystemExit(f'timeout waiting for {label}')
+
+    def host_creates_session(self, bridge, note):
+        """After the bind the game shows the session browser: the host presses Create session (and OK) as a player would."""
+        found = self.wait(lambda: [w for w in bridge.find(text='Create session') if w.get('enabled')], 60, note, 'create-session-button', bridge)
+        bridge.activate(found[0]['id'])
+        time.sleep(5)
+        note(event='after-create-session', ui=[(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:40])
+        ok = bridge.find(text='OK')
+        if ok:
+            bridge.activate(ok[0]['id'])
+            time.sleep(6)
+        note(event='host-lobby', mode=self.phase(bridge), in_session=bridge.query('return Network.SessionIsInSession()', timeout=8.0),
+             ui=[(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:40])
 
     def start_match(self, bridges, host, members, note):
         for name in members[1:]:
