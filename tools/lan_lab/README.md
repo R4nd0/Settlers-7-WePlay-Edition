@@ -34,3 +34,13 @@ READY/START, the match runs 60 s in the world, both exit, the address is removed
 
 Not covered by this lab: Windows firewall behaviour on the Private profile (the PC's own two addresses never cross the
 firewall as remote traffic), real adapter enumeration through the Windows helper, a second physical machine.
+
+## Rule: never full screen (owner rule, applies to every lab run)
+
+Games are started in a window only (1024x768, as the acceptance scripts do), never full screen, also when they start through
+`play` or `launch_local.run`. `lan_run.py` calls `force_windowed(copy)` before every start: it rewrites only the `Options.ini` of
+that lab copy under `<lab>/copies` (`FullScreen = 0`, `ScreenWidth = 1024`, `ScreenHeight = 768`; Gold keeps `FullScreen` in
+`[Quality]` and gets the size from the `-width/-height` launch arguments) and refuses any path outside the lab copies. Settings of
+the owner's installation or of an original copy are never touched. `graphics-choice.json` stays at its default (no display
+selection), so the launcher start does not pick a monitor mode of its own. The earlier probe runs H1 started the Steam copy
+full screen because its `Options.ini` said so (`FullScreen = 1`, 2560x1440); that is why the rule exists.

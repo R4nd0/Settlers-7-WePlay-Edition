@@ -200,10 +200,44 @@ class Lab:
             note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
             log.close()
 
+    def force_windowed(self, name):
+        """Owner rule: never full screen. Rewrites only this lab copy's Options.ini to a 1024x768 window before every start."""
+        import re
+        import platform_standalone
+        root = (self.copies / name).resolve()
+        if not root.is_relative_to(self.copies.resolve()):
+            raise SystemExit('refusing to touch settings outside the lab copies')
+        path = platform_standalone.options_path(root)
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Gold keeps FullScreen in [Quality] and takes its size from the launch arguments.
+            path.write_bytes(b'[Quality]\r\nFullScreen = 0\r\n' if name == 'gold'
+                             else b'[Display]\r\nFullScreen = 0\r\nScreenHeight = 768\r\nScreenWidth = 1024\r\n')
+            return
+        if name == 'gold':
+            raw = path.read_bytes()
+            text = __import__('re').sub(rb'(?im)^(FullScreen[ \t]*=[ \t]*)[01]([ \t]*\r?)$', rb'\g<1>0\g<2>', raw)
+            if text != raw:
+                path.write_bytes(text)
+            return
+        raw = path.read_bytes()
+        text = raw
+        for key, value in ((b'FullScreen', b'0'), (b'ScreenWidth', b'1024'), (b'ScreenHeight', b'768')):
+            pattern = re.compile(rb'(?im)^(' + key + rb'[ \t]*=[ \t]*)[0-9]+([ \t]*\r?)$')
+            if pattern.search(text):
+                text = pattern.sub(rb'\g<1>' + value + rb'\g<2>', text)
+            elif b'[Display]' in text:
+                text = text.replace(b'[Display]', b'[Display]\r\n' + key + b' = ' + value, 1)
+            else:
+                text += b'\r\n[Display]\r\n' + key + b' = ' + value + b'\r\n'
+        if text != raw:
+            path.write_bytes(text)
+
     def start_game(self, name, index):
         """Start one copy plain, the way the launcher does: Gold through platform_standalone, History through launch_local."""
         import platform_standalone
         root = self.copies / name
+        self.force_windowed(name)
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('S7_', 'WEPLAY_', 'DXVK_'))}
         if name == 'gold':
             import gold_graphics
