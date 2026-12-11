@@ -4,18 +4,14 @@ namespace S7Desktop;
 
 internal sealed partial class MainForm
 {
-    private TabPage directoryPage=null!;
     private bool directoryAvailable,directoryConnected,publicHostingAvailable,directoryLoadFailed;
     private readonly System.Windows.Forms.Timer directoryTimer=new() {Interval=15000};
-    private readonly TextBox directoryPlayer=new() { Dock=DockStyle.Fill,MaxLength=24 };
     private readonly Label directoryNotice=new() { AutoSize=true,MaximumSize=new Size(850,0) };
-    private readonly ListView directoryGames=new() { Dock=DockStyle.Top,Height=290,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false };
-    private Button directoryRefresh=null!,directoryJoin=null!,directoryConnect=null!;
+    private readonly ListView directoryGames=new() { Dock=DockStyle.Top,Height=200,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false };
+    private Button directoryRefresh=null!,directoryConnect=null!;
     private readonly List<JsonElement> directoryRows=[];
     private bool publicRoomOperation;
-    private readonly Label directoryProgress=new() { AutoSize=true,MaximumSize=new Size(850,0) };
-    private Button directoryHost=null!,directoryEnd=null!;
-    private bool directoryRefreshing,openingDirectory;
+    private bool directoryRefreshing;
     private long directoryGeneration;
     private readonly CancellationTokenSource backgroundLifetime=new();
     private CancellationTokenSource? directoryRequest;
@@ -29,53 +25,21 @@ internal sealed partial class MainForm
         obsolete?.Cancel();
     }
 
-    private TabPage BuildDirectory()
+    /// <summary>Display-only list of open games on the Start page. Joining happens in the game.</summary>
+    private void BuildDirectoryList()
     {
-        var page=new TabPage {BackColor=Color.White};Bind(page,"directoryTitle");
-        var scroll=new Panel {Dock=DockStyle.Fill,AutoScroll=true};page.Controls.Add(scroll);var stack=Stack(scroll);
-        var title=Label("directoryTitle");title.Font=new Font(Font.FontFamily,20,FontStyle.Bold);Add(stack,title);
-        Add(stack,Label("directoryIntro"));Add(stack,Field("player",directoryPlayer));
-        accessibleFields[directoryGames]="directoryTitle";
-        directoryGames.Columns.Add("",330);directoryGames.Columns.Add("",155);directoryGames.Columns.Add("",110);directoryGames.Columns.Add("",165);
-        directoryGames.SelectedIndexChanged+=(_,_)=>UpdateDirectoryControls();
+        accessibleFields[directoryGames]="startGamesTitle";
+        directoryGames.Columns.Add("",300);directoryGames.Columns.Add("",140);directoryGames.Columns.Add("",100);directoryGames.Columns.Add("",120);directoryGames.Columns.Add("",150);
         directoryRefresh=Button("directoryRefresh",()=>RefreshDirectoryCore(false),exclusive:false);
-        // Join captures a fresh selection before Guard invalidates background results.
-        directoryJoin=Button("directoryJoin",JoinDirectory,true,exclusive:false);
-        directoryConnect=Button("directoryConnect",ConnectDirectory);
-        Add(stack,directoryGames);Add(stack,directoryNotice);
-        Add(stack,Label("directoryHostInfo"));
-        BuildCrossplayControls(control=>Add(stack,control));
-        directoryHost=Button("directoryHost",HostPublicLobby);
-        Add(stack,directoryProgress);
-        BuildLobbyControls(control=>Add(stack,control));
-        directoryEnd=Button("internetLeave",()=>{
-            if(internetOperation&&!gameRunning)RequestCancellation();
-            return Task.CompletedTask;
-        },exclusive:false);
-        DockActions(page,Buttons(directoryJoin,directoryHost,directoryEnd,directoryRefresh,directoryConnect));
-        var discordSection=new GroupBox { AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(0,14,0,8),Font=new Font(Font.FontFamily,11,FontStyle.Bold) };
-        var discord=Stack(discordSection);discord.Font=Font;
-        var publisherTitle=Label("directoryPublisherTitle");publisherTitle.Font=discordSection.Font;Add(discord,publisherTitle);
-        Add(discord,Label("directoryPublisherInfo"));Add(discord,discordNotice);
-        Bind(discordPublish,"discordPublish");Add(discord,discordPublish);
-        Bind(discordOptions,"discordOptions");Add(discord,Buttons(OpenDiscordButton("discordFindPlayers"),discordOptions));
-        discordOptionsPanel=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1 };discordOptionsPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        accessibleFields[discordOptionsPanel]="discordOptions";
-        Add(discordOptionsPanel,Label("discordSetupSteps"));
-        discordConnect=Button("discordConnect",ConnectDiscord);discordDisconnect=Button("discordDisconnect",DisconnectDiscord);
-        Add(discordOptionsPanel,Buttons(discordConnect,discordDisconnect));
-        Add(discord,discordOptionsPanel);Add(stack,discordSection);
-        discordOptions.CheckedChanged+=(_,_)=>{UpdateInternetControls();FitMenuHeight();if(discordOptions.Checked)scroll.ScrollControlIntoView(discordOptionsPanel);};
         async Task RefreshVisible()
         {
-            if((testing&&testDirectoryFetch==null)||openingDirectory||busy||!Visible||WindowState==FormWindowState.Minimized||tabs.SelectedTab!=directoryPage||!directoryAvailable)return;
+            if((testing&&testDirectoryFetch==null)||busy||!Visible||WindowState==FormWindowState.Minimized||tabs.SelectedTab!=homePage||!directoryAvailable)return;
             await RefreshDirectoryCore(true);
         }
         directoryTimer.Tick+=async(_,_)=>await RefreshVisible();
         tabs.SelectedIndexChanged+=async(_,_)=>await RefreshVisible();
         Shown+=(_,_)=>{if(!testing)directoryTimer.Start();};
         FormClosed+=(_,_)=>{directoryGeneration++;backgroundLifetime.Cancel();directoryTimer.Dispose();};
-        return page;
     }
 
     private JsonElement? SelectedDirectoryGame()=>directoryGames.SelectedIndices.Count==1
@@ -95,6 +59,10 @@ internal sealed partial class MainForm
     private static bool DirectoryJoinable(JsonElement row)=>!DirectoryExpired(row)&&row.GetProperty("compatible").GetBoolean()
         &&row.GetProperty("state").GetString()=="open"&&row.GetProperty("free_slots").GetInt32()>0;
 
+    private static string? DirectoryKind(JsonElement row)=>row.TryGetProperty("kind",out var kind)&&kind.ValueKind==JsonValueKind.String
+        &&kind.GetString() is "lan" or "public"?kind.GetString():null;
+    private static string DirectoryKindLabel(JsonElement row)=>DirectoryKind(row) switch {"lan"=>Lang.T("directoryKindLan"),"public"=>Lang.T("directoryKindPublic"),_=>""};
+
     private static string DirectoryStateLabel(JsonElement row)=>Lang.T(DirectoryExpired(row)?"directoryExpired":
         !row.GetProperty("compatible").GetBoolean()||!CrossplayRow(row)?"directoryIncompatible":row.GetProperty("state").GetString()=="started"?"directoryStarted"
         :row.GetProperty("free_slots").GetInt32()==0?"directoryFull":"directoryOpen");
@@ -102,7 +70,10 @@ internal sealed partial class MainForm
     private void TranslateDirectoryRows()
     {
         for(int i=0;i<directoryRows.Count;i++)
+        {
             directoryGames.Items[i].SubItems[1].Text=DirectoryStateLabel(directoryRows[i]);
+            directoryGames.Items[i].SubItems[4].Text=DirectoryKindLabel(directoryRows[i]);
+        }
     }
 
     private void UpdateDirectoryControls()
@@ -110,27 +81,20 @@ internal sealed partial class MainForm
         if(directoryRefresh==null)return;
         directoryRefresh.Enabled=!busy&&!directoryRefreshing&&directoryAvailable&&directoryConnected;
         directoryConnect.Enabled=!busy&&directoryAvailable;
-        directoryPlayer.Enabled=!busy;
-        var selected=SelectedDirectoryGame();
-        directoryJoin.Enabled=!busy&&!directoryRefreshing&&!directoryLoadFailed&&directoryAvailable&&directoryConnected
-            &&selected.HasValue&&crossplayAvailable&&CrossplayRow(selected.Value)&&DirectoryJoinable(selected.Value);
-        string[] headings=["directoryGame","directoryState","directoryPlayers","directoryVersion"];
+        player.Enabled=!busy;
+        string[] headings=["directoryGame","directoryState","directoryPlayers","directoryVersion","directoryKind"];
         for(int i=0;i<headings.Length;i++)directoryGames.Columns[i].Text=Lang.T(headings[i]);
         directoryNotice.Text=Lang.T(!directoryAvailable?"directoryUnavailableInfo":directoryRefreshing?"directoryRefreshing":directoryLoadFailed?"directoryStale":
-            !directoryConnected?"directoryNotConnected":!crossplayAvailable?"internetUnavailable":directoryRows.Count==0?"directoryEmpty":"directoryJoinInfo");
-        // Every edition hosts a public crossplay lobby here.
-        if(directoryHost!=null)directoryHost.Enabled=!busy&&directoryAvailable&&crossplayAvailable&&directoryConnected&&publicHostingAvailable;
-        bool active=publicRoomOperation&&internetOperation;
-        if(directoryHost!=null)directoryHost.Visible=!active;
-        directoryProgress.Visible=active;
-        directoryProgress.Text=Lang.T(cancelRequested?"cancelRequested":gameRunning?"directoryPlaying":
-            internetStage=="connecting"?"directoryConnecting":internetStage=="hosting"
-                ?(internetCreating?"directoryHosting":"internetGuestEnding"):internetCreating?"directoryHostReady":"directoryGuestReady");
-        if(directoryEnd!=null)
+            !directoryConnected?"directoryNotConnected":directoryRows.Count==0?"directoryEmpty":"directoryListInfo");
+        // The list is a display only; the one start button lives on the Start page.
+        if(startButton!=null)
         {
-            directoryEnd.Visible=active;directoryEnd.Enabled=active&&!gameRunning&&!cancelRequested;
-            directoryEnd.Text=Lang.T(gameRunning?(internetCreating?"internetEndGameHost":"internetEndGameGuest"):
-                internetStage=="connecting"?"internetCancel":internetCreating?"internetEnd":"internetLeave");
+            startButton.Enabled=!busy;
+            bool active=internetOperation;
+            startCancel.Visible=active;startCancel.Enabled=active&&!gameRunning&&!cancelRequested;
+            startCancel.Text=Lang.T(internetStage=="connecting"?"internetCancel":"internetLeave");
+            if(active)status.Text=cancelRequested?Lang.T("cancelRequested"):!gameRunning&&internetStage!="hosting"&&lobbySummary.Length>0?lobbySummary:
+                Lang.T(gameRunning?"directoryPlaying":internetStage=="connecting"?"directoryConnecting":internetStage=="hosting"?"internetGuestEnding":"directoryGuestReady");
         }
     }
 
@@ -142,10 +106,12 @@ internal sealed partial class MainForm
         if(value.TryGetProperty("games",out var games))foreach(var row in games.EnumerateArray())
         {
             rows.Add(row.Clone());
-            var item=new ListViewItem([row.GetProperty("title").GetString()!,DirectoryStateLabel(row),row.GetProperty("players")+" / "+row.GetProperty("capacity"),Program.DisplayVersion(row.GetProperty("version").GetString()!)]);
+            var item=new ListViewItem([row.GetProperty("title").GetString()!,DirectoryStateLabel(row),row.GetProperty("players")+" / "+row.GetProperty("capacity"),Program.DisplayVersion(row.GetProperty("version").GetString()!),DirectoryKindLabel(row)]);
             items.Add(item);
             if(row.GetProperty("id").GetString()==select)item.Selected=true;
         }
+        // The "kind" column (LAN / public) appears as soon as the lobby backend delivers it.
+        directoryGames.Columns[4].Width=rows.Any(row=>DirectoryKind(row)!=null)?150:0;
         directoryGames.BeginUpdate();
         try
         {
@@ -204,20 +170,5 @@ internal sealed partial class MainForm
         finally{channel.Dispose();try{await pump;}catch(Exception){}}
         string? selected=result.TryGetProperty("game_id",out var id)&&id.ValueKind==JsonValueKind.String?id.GetString():null;
         ShowDirectory(await Backend.Run("directory-list",new {},Receive),selected);
-    }
-
-    private async Task JoinDirectory()
-    {
-        if(busy)return;
-        try
-        {
-            var selected=SelectedDirectoryGame();
-            if(directoryRefreshing||directoryLoadFailed||!directoryAvailable||!directoryConnected||
-                !selected.HasValue||!crossplayAvailable||!CrossplayRow(selected.Value)||!DirectoryJoinable(selected.Value))
-                throw new BackendError("directory_join_unavailable","");
-            string id=selected.Value.GetProperty("id").GetString()!;
-            await Guard(()=>testing&&testJoinDirectory!=null?testJoinDirectory(id):JoinCrossplayLobby(id));
-        }
-        catch(Exception error){ShowError(error);}
     }
 }

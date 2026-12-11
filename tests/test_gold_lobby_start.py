@@ -1,0 +1,82 @@
+"""A plain Gold start serves the in-game WePlay Online list and joins the lobby the player picks."""
+from contextlib import ExitStack
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/installer'))
+import desktop_backend
+
+
+class FakeBackend:
+    state = object()
+
+    def __init__(self, manifest, catalog='c' * 64):
+        self.manifest, self.catalog, self.events = manifest, catalog, []
+
+    def package_manifest(self):
+        return self.manifest
+
+    def lobby_catalog(self):
+        return self.catalog
+
+    def emit(self, kind, **values):
+        self.events.append((kind, values))
+
+
+ORDER = []
+
+
+def start(manifest, *, url='https://directory.invalid', capable=True):
+    backend, cleanup = FakeBackend(manifest), ExitStack()
+    ORDER.clear()
+    bridge = MagicMock()
+    bridge.start.return_value = bridge
+    bridge.close.side_effect = lambda: ORDER.append('bridge')
+    late = MagicMock()
+    late.start.return_value = late
+    late.close.side_effect = lambda: ORDER.append('late')
+    with patch('game_directory.configured', return_value=url), \
+            patch('ingame_directory.Bridge', return_value=bridge) as bridge_class, \
+            patch('platform_standalone.late_bind_capable', return_value=capable), \
+            patch('crossplay_late_join.LateJoin', return_value=late) as late_class, \
+            patch.object(desktop_backend.player_settings, 'load', return_value='Gold Player'):
+        result = desktop_backend.Desktop.start_gold_lobby(backend, Path('gold-root'), object(), cleanup)
+    return backend, cleanup, bridge, bridge_class, late, late_class, result
+
+
+class GoldLobbyStartTests(unittest.TestCase):
+    def test_bridge_and_late_join_start_and_close_in_order(self):
+        backend, cleanup, bridge, bridge_class, late, late_class, result = start({'game_directory': True, 'crossplay_mixed': True})
+        self.assertIs(result, bridge)
+        self.assertEqual(bridge_class.call_args.args[2], {'c' * 64})
+        self.assertEqual(late_class.call_args.kwargs['name'], 'Gold Player')
+        cleanup.close()
+        self.assertEqual(ORDER, ['late', 'bridge'])
+        self.assertEqual(backend.events, [])
+
+    def test_directory_without_late_bind_adapter_is_display_only(self):
+        _, cleanup, bridge, _, _, late_class, _ = start({'game_directory': True, 'crossplay_mixed': True}, capable=False)
+        late_class.assert_not_called()
+        cleanup.close()
+        bridge.close.assert_called_once()
+
+    def test_package_without_directory_or_url_leaves_a_plain_game(self):
+        for manifest, url in (({}, 'https://x.invalid'), ({'game_directory': True}, None)):
+            _, _, _, bridge_class, _, late_class, result = start(manifest, url=url)
+            self.assertIsNone(result)
+            bridge_class.assert_not_called()
+            late_class.assert_not_called()
+
+    def test_failed_bridge_warns_and_keeps_the_game_running(self):
+        backend, cleanup = FakeBackend({'game_directory': True}), ExitStack()
+        with patch('game_directory.configured', return_value='https://x.invalid'), \
+                patch('ingame_directory.Bridge', side_effect=OSError('busy')):
+            self.assertIsNone(desktop_backend.Desktop.start_gold_lobby(backend, Path('r'), object(), cleanup))
+        self.assertEqual(backend.events, [('warning', {'code': 'directory_unavailable'})])
+
+
+if __name__ == '__main__':
+    unittest.main()

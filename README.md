@@ -34,7 +34,7 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 
 - **Solo** for the campaign and skirmishes.
 - **Multiplayer** over LAN or EasyTier, with private invitations and a public lobby. **Mixed multiplayer** across Gold, Ubisoft History and Steam History is available as a preview. Use the same WePlay version on every PC.
-- **LAN discovery port on Windows.** The LAN tab lets you change the UDP discovery port or restore the default `9112`. Use the same port on every LAN PC.
+- **LAN discovery port on Windows.** Settings → Network (under *Advanced*) lets you change the UDP discovery port or restore the default `9112`. Use the same port on every LAN PC.
 - **WePlay AIs**: five new computer opponents (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in all three editions, in single player and multiplayer.
 - **Graphics** through DXVK 3.1.1 by default, with optional ReShade effects and model detail distances up to `+400%`. Under **Graphics → Graphics pipeline**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or native Windows D3D9 without Vulkan.
 - **On12 (experimental)** runs the game through Direct3D 12 with AMD FidelityFX Super Resolution 4 and optional frame generation (**Off / On / Auto**). It needs windowed mode with a fixed size; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
@@ -60,7 +60,7 @@ Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB S
 
 Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) stehen in allen drei Editionen im Einzel- und Mehrspieler zur Verfügung.
 
-Im **LAN-Tab** kannst du den UDP-Suchport ändern oder den Standard `9112` wiederherstellen. Alle beteiligten LAN-PCs müssen denselben Port verwenden.
+Unter **Einstellungen → Netzwerk → Erweitert** kannst du den UDP-Suchport ändern oder den Standard `9112` wiederherstellen. Alle beteiligten LAN-PCs müssen denselben Port verwenden.
 
 Nach einem Launcher-Fehler, Absturz oder Desync speicherst du unter **Hilfe** oder direkt in der **Einrichtung** mit **Supportpaket speichern** die Datei `S7-Supportpaket.zip` für den Support. Sie enthält den Diagnosebericht `S7-Diagnose.json` und die Spiel-Logs, Absturzberichte, Replays und den Desync-Spielstand der letzten 7 Tage. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
 

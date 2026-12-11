@@ -55,23 +55,21 @@ internal sealed partial class MainForm
                 throw new Exception("Discard left the unsaved windowed size in the per-display cache.");
         });
 
-        Check("expired-directory-row-cannot-launch-join",form=>{
-            form.directoryAvailable=form.crossplayAvailable=true;form.tabs.SelectedTab=form.directoryPage;
+        Check("expired-directory-row-is-labelled-expired",form=>{
+            form.directoryAvailable=form.crossplayAvailable=true;form.tabs.SelectedTab=form.homePage;
             var listing=JsonSerializer.SerializeToElement(new {connected=true,games=new[]{
                 new {id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",title="Expired test match",state="open",compatible=true,crossplay=true,
                     free_slots=3,version="rc4.10",players=1,capacity=4,expires_at=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-60}
             }});
             form.ShowDirectory(listing,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");Application.DoEvents();form.UpdateDirectoryControls();
-            if(form.directoryJoin.Enabled)
-                throw new Exception("The launcher offered an Internet connection to a match already expired in the directory.");
+            if(form.directoryGames.Items[0].SubItems[1].Text!=Lang.T("directoryExpired"))
+                throw new Exception("The launcher listed a match already expired in the directory as available.");
         });
 
         Check("gold-help-does-not-advertise-unavailable-History-routes",form=>{
             var gold=JsonNode.Parse(fixture.GetRawText())!.AsObject();gold["single_player_only"]=true;
             form.LoadSnapshot(JsonSerializer.SerializeToElement(gold),acceptGraphics:true);
             form.tabs.SelectedTab=form.helpPage;Application.DoEvents();
-            if(form.labels.Any(entry=>entry.Value is "roomGuide" or "invitationGuide"&&entry.Key.Visible))
-                throw new Exception("Gold Help linked to multiplayer modes that are absent on Gold.");
             if(!form.labels.Any(entry=>entry.Value=="verify"&&entry.Key.Visible))
                 throw new Exception("Game diagnostics should still be available on Gold.");
         });

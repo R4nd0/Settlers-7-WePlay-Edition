@@ -224,15 +224,9 @@ internal sealed partial class MainForm : Form
     private int savedLanDiscoveryPort=DefaultLanDiscoveryPort;
     // Backing field for the lobby's private room code; never shown, kept for the in-game invitation.
     private readonly TextBox internetInvite = new() { Dock = DockStyle.Fill, ReadOnly = true, UseSystemPasswordChar = true };
-    private readonly CheckBox discordOptions = new() { AutoSize=true };
-    private TableLayoutPanel discordOptionsPanel = null!;
     private bool internetCreating;
     private string internetStage = "connecting";
     private LinkLabel discordLink = null!;
-    private readonly CheckBox discordPublish = new() { AutoSize=true };
-    private readonly Label discordNotice = new() { AutoSize=true, MaximumSize=new Size(850,0) };
-    private Button discordConnect = null!, discordDisconnect = null!;
-    private bool discordAvailable, discordConnected;
     private bool internetOperation, internetAvailable;
     private readonly Label lanNotice = new() { AutoSize = true, MaximumSize = new Size(850,0) };
     private readonly ComboBox renderer = Combo(), gpu = Combo(), monitor = Combo(), window = Combo(), resolution = Combo();
@@ -272,7 +266,10 @@ internal sealed partial class MainForm : Form
     private readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Visible = false };
     private readonly ContextMenuStrip trayMenu = new();
     private readonly ToolStripMenuItem trayRestore = new(), trayExit = new();
-    private TabPage homePage = null!, lanPage = null!, graphicsPage = null!, helpPage = null!,updatesPage=null!;
+    // Three top-level tabs: Start, Settings (sections as sub-pages) and Help.
+    private TabPage homePage = null!, settingsPage = null!, helpPage = null!;
+    private TabPage graphicsPage = null!, networkPage = null!, updatesPage = null!, communityPage = null!;
+    private readonly TabControl settingsTabs = new() { Dock = DockStyle.Fill, Padding = new Point(14,6) };
     private bool automaticMenuHeight = true;
     private bool singlePlayerOnly;
     private bool compatSmaaAvailable;
@@ -390,7 +387,7 @@ internal sealed partial class MainForm : Form
     {
         if(!automaticMenuHeight||!Visible||WindowState!=FormWindowState.Normal)return;
         PerformLayout();
-        Panel? scroll=setup.Visible?setup:tabs.SelectedTab?.Controls.OfType<Panel>().FirstOrDefault(panel=>panel.AutoScroll);
+        Panel? scroll=setup.Visible?setup:ActiveScroll();
         if(scroll==null)return;
         scroll.PerformLayout();
         int extra=scroll.DisplayRectangle.Height-scroll.ClientSize.Height;
@@ -470,58 +467,118 @@ internal sealed partial class MainForm : Form
             ? $"{Lang.T(code)}{Environment.NewLine}{code}{Environment.NewLine}{lastError}"
             : Lang.T("setupHelpIntro");
     }
+    private TabPage Page(string key){var page=new TabPage{BackColor=Color.White};Bind(page,key);return page;}
+    private static Panel ScrollPanel(TabPage page){var scroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true };page.Controls.Add(scroll);return scroll;}
+    private static Label Heading(Label label){label.Font=new Font(label.Font.FontFamily,12,FontStyle.Bold);return label;}
+    private static Label Title(Label label){label.Font=new Font(label.Font.FontFamily,20,FontStyle.Bold);return label;}
+    private readonly Label homeGraphics=new() { AutoSize=true,MaximumSize=new Size(850,0),Margin=new Padding(0,10,12,6) };
+    private Button startButton=null!,startCancel=null!;
+    private FlowLayoutPanel startActionBar=null!;
+    private Control playerField=null!;
+    private readonly List<Control> lanOnly=[];
+
     private void BuildTabs()
     {
-        homePage = new TabPage(); Bind(homePage,"play"); homePage.BackColor = Color.White;
-        lanPage = new TabPage(); Bind(lanPage,"lan"); lanPage.BackColor = Color.White;
-        graphicsPage = new TabPage(); Bind(graphicsPage,"graphics"); graphicsPage.BackColor = Color.White;
-        helpPage = new TabPage(); Bind(helpPage,"help"); helpPage.BackColor = Color.White;
-        updatesPage=new TabPage();Bind(updatesPage,"updates");updatesPage.BackColor=Color.White;
-        directoryPage=BuildDirectory();
-        tabs.TabPages.AddRange([homePage,lanPage,directoryPage,graphicsPage,helpPage,updatesPage]);
-        var homeScroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true };homePage.Controls.Add(homeScroll);
-        var home = Stack(homeScroll); Add(home,homeTitle); Add(home,homeInfo);
-        Add(home,maintenanceNotice);
+        homePage=Page("tabStart");settingsPage=Page("tabSettings");helpPage=Page("help");
+        graphicsPage=Page("graphics");networkPage=Page("network");updatesPage=Page("updates");communityPage=Page("community");
+        tabs.TabPages.AddRange([homePage,settingsPage,helpPage]);
+        settingsPage.Controls.Add(settingsTabs);
+        settingsTabs.TabPages.AddRange([graphicsPage,networkPage,updatesPage,communityPage]);
+        BuildDirectoryList();BuildStartPage();BuildNetworkPage();BuildGraphicsPage();BuildHelpPage();BuildUpdatesPage();BuildCommunityPage();
+        TrackGraphicsDraft();
+    }
+
+    private void BuildStartPage()
+    {
+        var home=Stack(ScrollPanel(homePage));
+        Add(home,homeTitle);Add(home,homeInfo);Add(home,maintenanceNotice);
         maintenanceNotice.LinkClicked+=(_,_)=>{tabs.SelectedTab=helpPage;maintenanceCleanup.Focus();helpPage.Controls.OfType<Panel>().FirstOrDefault()?.ScrollControlIntoView(maintenanceCleanup);};
-        Add(home,BuildPlayModes());Add(home,Label("modeConsentInfo"));
-        homeScroll.ClientSizeChanged+=(_,_)=>ResizePlayModes(homeScroll);
-        ResizePlayModes(homeScroll);
-        openGraphics=Button("openGraphics",()=>{tabs.SelectedTab=graphicsPage;return Task.CompletedTask;},exclusive:false);
-        Add(home,Buttons(openGraphics));
+        playerField=Field("player",player);Add(home,playerField);
+        // The one and only start: Single player, LAN and WePlay Online are chosen inside the game.
+        startButton=Button("playButton",Play,true);
+        startCancel=Button("internetLeave",()=>{if(internetOperation&&!gameRunning)RequestCancellation();return Task.CompletedTask;},exclusive:false);
+        startCancel.Visible=false;
+        startActionBar=Buttons(startButton,startCancel);DockActions(homePage,startActionBar);
+        var gamesTitle=Heading(Label("startGamesTitle"));Add(home,gamesTitle);
+        Add(home,Label("startGamesInfo"));
+        Add(home,directoryGames);Add(home,directoryNotice);
+        Add(home,Buttons(directoryRefresh));
+        var graphicsRow=new FlowLayoutPanel { AutoSize=true,Dock=DockStyle.Top,WrapContents=true };
+        openGraphics=Button("startGraphicsChange",()=>{ShowSettings(graphicsPage);return Task.CompletedTask;},exclusive:false);
+        graphicsRow.Controls.Add(homeGraphics);graphicsRow.Controls.Add(openGraphics);Add(home,graphicsRow);
         Add(home,homeUpdateNotice);
         homeUpdateInstall=Button("updateInstall",InstallUpdate,true);
-        Add(home,Buttons(Button("updates",()=>{tabs.SelectedTab=updatesPage;return Task.CompletedTask;}),homeUpdateInstall));
-        var lanScroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true };lanPage.Controls.Add(lanScroll);var lan = Stack(lanScroll);
-        var lanTitle=Label("lanTitle");lanTitle.Font=new Font(Font.FontFamily,20,FontStyle.Bold);Add(lan,lanTitle);
-        Add(lan,Label("lanIntro"));Add(lan,Field("player",player));
-        lanActionBar=Buttons(Button("lanStart",()=>Play(true),true));DockActions(lanPage,lanActionBar);
-        Add(lan,Label("lanSteps"));Add(lan,Label("lanTrouble"));
-        Add(lan,Buttons(Button("lanPermission",Firewall)));
-        Add(lan,Field("lanDiscoveryPort",lanDiscoveryPort));
-        Add(lan,Label("lanDiscoveryPortInfo"));
-        Add(lan,Buttons(Button("lanSavePort",()=>SaveLanDiscoveryPort((int)lanDiscoveryPort.Value)),
+        Add(home,Buttons(homeUpdateInstall,Button("updateDetails",()=>{ShowSettings(updatesPage);return Task.CompletedTask;},exclusive:false)));
+    }
+
+    private void SelectPage(TabPage page){if(settingsTabs.TabPages.Contains(page))ShowSettings(page);else tabs.SelectedTab=page;}
+    private void ShowSettings(TabPage section){tabs.SelectedTab=settingsPage;settingsTabs.SelectedTab=section;}
+    private Panel? ActiveScroll()
+    {
+        var page=tabs.SelectedTab;
+        if(page==settingsPage)page=settingsTabs.SelectedTab;
+        return page?.Controls.OfType<Panel>().FirstOrDefault(panel=>panel.AutoScroll);
+    }
+
+    private void BuildNetworkPage()
+    {
+        var net=Stack(ScrollPanel(networkPage));
+        Add(net,Title(Label("networkTitle")));Add(net,Label("networkIntro"));
+        var permission=Button("lanPermission",Firewall);lanOnly.Add(permission);
+        var permissionInfo=Label("lanTrouble");lanOnly.Add(permissionInfo);
+        Add(net,permissionInfo);Add(net,Buttons(permission));
+        // The LAN discovery port is rarely needed: hidden behind "Advanced".
+        var advanced=new CheckBox { AutoSize=true,Margin=new Padding(0,10,0,6) };Bind(advanced,"networkAdvanced");lanOnly.Add(advanced);Add(net,advanced);
+        var advancedBody=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false };
+        advancedBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        Add(advancedBody,Field("lanDiscoveryPort",lanDiscoveryPort));Add(advancedBody,Label("lanDiscoveryPortInfo"));
+        Add(advancedBody,Buttons(Button("lanSavePort",()=>SaveLanDiscoveryPort((int)lanDiscoveryPort.Value)),
             Button("lanResetPort",()=>SaveLanDiscoveryPort(DefaultLanDiscoveryPort))));
-        Add(lan,lanNotice);
-        discordPublish.CheckedChanged+=(_,_)=>UpdateInternetControls();
-        BuildGraphicsPage();
-        var helpScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true }; helpPage.Controls.Add(helpScroll); var h = Stack(helpScroll);
+        Add(net,advancedBody);networkAdvanced=advanced;networkAdvancedBody=advancedBody;
+        advanced.CheckedChanged+=(_,_)=>{advancedBody.Visible=advanced.Checked;FitMenuHeight();};
+        lanOnly.Add(advancedBody);
+        Add(net,lanNotice);
+    }
+    private CheckBox networkAdvanced=null!;
+    private TableLayoutPanel networkAdvancedBody=null!;
+
+    private void BuildHelpPage()
+    {
+        var h=Stack(ScrollPanel(helpPage));
         Add(h,Label("helpIntro"));
-        var ways=Label("startGuideTitle");ways.Font=new Font(Font.FontFamily,12,FontStyle.Bold);Add(h,ways);
-        Add(h,Label("startGuide"));Add(h,Label("roomGuide"));Add(h,Label("invitationGuide"));
-        var maintenance=Label("maintenanceTitle");maintenance.Font=new Font(Font.FontFamily,12,FontStyle.Bold);Add(h,maintenance);
+        Add(h,Heading(Label("startGuideTitle")));
+        Add(h,Label("startGuide"));
+        Add(h,Heading(Label("maintenanceTitle")));
         Add(h,Label("maintenanceGuide"));
         Add(h,Buttons(Button("verify",Verify),Button("repair",ShowRepair)));
-        Add(h,Buttons(Button("probe",Probe),Button("lanPermission",Firewall)));
+        Add(h,Buttons(Button("probe",Probe)));
         maintenanceCleanup=Button("cleanup",Cleanup);
-        Add(h,Buttons(maintenanceCleanup,Button("diagnostics",Diagnostics))); Add(h,Label("details")); Add(h,details);
+        Add(h,Buttons(maintenanceCleanup,Button("diagnostics",Diagnostics)));Add(h,Label("details"));Add(h,details);
         Add(h,Label("discordTitle"));Add(h,Label("discordInfo"));
         var discordCode=new TextBox { Text=Community.DiscordCode,ReadOnly=true,Dock=DockStyle.Fill };
         Add(h,Field("discordSuggestedCode",discordCode));
         Add(h,Buttons(OpenDiscordButton("discordOpen"),
             Button("discordCopyLink",()=>{try{Clipboard.SetText(Community.DiscordUrl);status.Text=Lang.T("discordLinkCopied");}
                 catch(System.Runtime.InteropServices.ExternalException){throw new BackendError("internetClipboardFailed","");}return Task.CompletedTask;})));
-        var updateScroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true };updatesPage.Controls.Add(updateScroll);var u=Stack(updateScroll);
-        var updateTitle=Label("updatesTitle");updateTitle.Font=new Font(Font.FontFamily,20,FontStyle.Bold);Add(u,updateTitle);
+    }
+
+    private void BuildCommunityPage()
+    {
+        var c=Stack(ScrollPanel(communityPage));
+        Add(c,Title(Label("communityTitle")));
+        Add(c,Label("communityIntro"));
+        Add(c,Heading(Label("directoryTitle")));
+        Add(c,Label("directoryIntro"));
+        directoryConnect=Button("directoryConnect",ConnectDirectory);
+        Add(c,Buttons(directoryConnect));
+        Add(c,Heading(Label("discordTitle")));
+        Add(c,Buttons(OpenDiscordButton("discordOpen")));
+    }
+
+    private void BuildUpdatesPage()
+    {
+        var updateScroll=ScrollPanel(updatesPage);var u=Stack(updateScroll);
+        Add(u,Title(Label("updatesTitle")));
         Add(u,Label("updatesIntro"));
         Add(u,Field("updateChannel",updateChannelChoice));
         Add(u,Label("updateChannelHelp"));
@@ -549,21 +606,19 @@ internal sealed partial class MainForm : Form
         Add(u,Label("updatesPreserve"));
         Add(u,updateShowVersions);Add(u,updateVersionsPanel);
         accessibleFields[updateNotes]="updateNotes";
-        TrackGraphicsDraft();
     }
 
     private void ApplyLanguage()
     {
         foreach (var item in labels) item.Key.Text = Lang.T(item.Value);
         RefreshSetupDetails();
-        ApplyPlayModeLanguage();UpdateMaintenanceNotice();
+        UpdateMaintenanceNotice();
         UpdateGraphicsPresets();ApplyEditionCapabilities();if(recoveryVisible)ShowSettingsRecovery(recoveryStatus);
         foreach (var item in accessibleFields) item.Key.AccessibleName = Lang.T(item.Value);
         Text=Lang.T("app"); tray.Text=Lang.T("app");trayRestore.Text=Lang.T("show");trayExit.Text=Lang.T("exit");
         loading=true;
         int oldWindow=window.SelectedIndex;
         window.Items.Clear();window.Items.AddRange([Lang.T("windowed"),Lang.T("borderless")]); window.SelectedIndex=Math.Max(0,oldWindow);
-        ApplyCrossplayLanguage();
         ApplyNativeGraphicsLanguage();
         ApplyOn12Language();
         updateChannelChoice.Items.Clear();
@@ -664,8 +719,6 @@ internal sealed partial class MainForm : Form
         }
         internetAvailable=value.TryGetProperty("internet_available",out var available)&&available.GetBoolean();
         crossplayAvailable=value.TryGetProperty("crossplay_available",out var mixedCapability)&&mixedCapability.GetBoolean();
-        discordAvailable=value.TryGetProperty("discord_available",out var discordCapability)&&discordCapability.GetBoolean();
-        discordConnected=value.TryGetProperty("discord_connected",out var connected)&&connected.GetBoolean();
         directoryAvailable=value.TryGetProperty("directory_available",out var directoryCapability)&&directoryCapability.GetBoolean();
         publicHostingAvailable=value.TryGetProperty("public_directory_available",out var publicCapability)&&publicCapability.GetBoolean();
         if(!preserveDirectoryConnection)
@@ -678,9 +731,7 @@ internal sealed partial class MainForm : Form
                 directoryRows.Clear();directoryGames.Items.Clear();directoryLoadFailed=false;
             }
         }
-        if(replaceFields)directoryPlayer.Text=player.Text;
         UpdateDirectoryControls();
-        if(replaceFields)discordPublish.Checked=value.TryGetProperty("discord_publish_enabled",out var publication)&&publication.GetBoolean();
         var rendererModes=value.TryGetProperty("renderer_modes",out var modes)
             ? modes.EnumerateArray().Select(mode=>mode.GetString()!).ToArray() : new[]{"dxvk"};
         SetRendererModes(rendererModes,savedRenderer);
@@ -718,38 +769,25 @@ internal sealed partial class MainForm : Form
     }
     private void ApplyEditionCapabilities()
     {
-        if(modeGrid==null)return;
-        // Internet play is the public crossplay lobby for every edition (any mix, any host).
-        // History keeps the tab even without a directory; it then explains why nothing is listed.
-        bool lan=!singlePlayerOnly,online=lan||crossplayAvailable&&directoryAvailable;
-        foreach(var page in new[]{lanPage,directoryPage})
-            if(page==lanPage?!lan:!online)tabs.TabPages.Remove(page);
-        var visiblePages=new[]{homePage,lanPage,directoryPage,graphicsPage,helpPage,updatesPage}
-            .Where(page=>page==lanPage?lan:page!=directoryPage||online).ToArray();
-        for(int i=0;i<visiblePages.Length;i++)
-            if(!tabs.TabPages.Contains(visiblePages[i]))tabs.TabPages.Insert(Math.Min(i,tabs.TabPages.Count),visiblePages[i]);
-        foreach(var entry in playModes)
-        {
-            var mode=entry.Card.Mode;
-            entry.Card.Visible=mode==PlayMode.Solo||(mode==PlayMode.Lan&&lan)||(mode==PlayMode.PublicInternet&&online);
-            modeGrid.SetColumnSpan(entry.Card,(mode==PlayMode.Solo&&!lan&&!online)||(mode==PlayMode.PublicInternet&&lan)?2:1);
-            modeGrid.SetCellPosition(entry.Card,mode==PlayMode.Solo?new TableLayoutPanelCellPosition(0,0)
-                :mode==PlayMode.Lan||!lan?new TableLayoutPanelCellPosition(1,0):new TableLayoutPanelCellPosition(0,1));
-            if(entry.Card.Mode==PlayMode.Solo)
-            {
-                entry.Card.Summary=Lang.T(singlePlayerOnly?"goldSoloSummary":entry.Summary);
-                entry.Card.FeatureOne=Lang.T(singlePlayerOnly?"goldSoloFeatures":entry.One);
-                entry.Card.RefreshDescription();
-            }
-        }
-        foreach(var item in labels.Where(x=>x.Value=="modeConsentInfo"))item.Key.Visible=!singlePlayerOnly;
-        foreach(var item in labels.Where(x=>x.Value is "roomGuide" or "invitationGuide"))item.Key.Visible=!singlePlayerOnly;
-        foreach(var item in labels.Where(x=>x.Value=="startGuide"))item.Key.Text=Lang.T(singlePlayerOnly?IdleHomeInfo:"startGuide");
-        openGraphics.Visible=true;
+        if(startButton==null)return;
+        // One start for every edition. History takes the player name (LAN and WePlay Online are chosen in
+        // the game); Gold starts without a name until its in-game lobby is available.
+        bool lan=!singlePlayerOnly;
+        playerField.Visible=lan;
+        foreach(var control in lanOnly)control.Visible=lan&&(control!=networkAdvancedBody||networkAdvanced.Checked);
+        foreach(var item in labels.Where(x=>x.Value is "startGuide"))item.Key.Text=Lang.T(singlePlayerOnly?IdleHomeInfo:"startGuide");
         if(!gameRunning)homeInfo.Text=Lang.T(IdleHomeInfo);
-        UpdateCrossplayControls();
+        UpdateHomeGraphics();
     }
-    private string IdleHomeInfo=>singlePlayerOnly?(crossplayAvailable?"goldMixedIntro":"goldIntro"):"playIntro";
+    /// <summary>One line for the Start page: the renderer and display saved for the next start.</summary>
+    private void UpdateHomeGraphics()
+    {
+        string rendererName=renderer.SelectedItem?.ToString()??"";
+        string output=keepDisplay.Checked||monitor.SelectedItem==null||resolution.SelectedItem==null?Lang.T("startGraphicsGameDefault")
+            :resolution.SelectedItem+(window.SelectedIndex==1?" ("+Lang.T("borderless")+")":"");
+        homeGraphics.Text=string.Format(Lang.T("startGraphicsLine"),rendererName,output);
+    }
+    private string IdleHomeInfo=>singlePlayerOnly?(crossplayAvailable?"goldMixedIntro":"goldIntro"):"startIntro";
     private void SetGameRunning(bool running)
     {
         gameRunning=running;
@@ -1161,8 +1199,11 @@ internal sealed partial class MainForm : Form
         lanDiscoveryPort.Value=savedLanDiscoveryPort;
         status.Text=Lang.T("lanPortSaved");
     }
-    private async Task Play(bool lan)
+    private async Task Play()
     {
+        // The only start. History goes through the LAN start (player name, in-game lobby list and late join);
+        // Gold has no name until its in-game lobby exists.
+        bool lan=!singlePlayerOnly;
         string? name=lan?ValidName(player.Text):null;
         if(!await ResolveGraphicsDraft())return;
         JsonElement result;
@@ -1180,35 +1221,7 @@ internal sealed partial class MainForm : Form
     private Action<string>? testLateJoinCommand;
     private void UpdateInternetControls()
     {
-        // Crossplay lobbies are listed by the directory itself; Discord announcements are not offered for them.
-        discordPublish.Checked=false;discordPublish.Visible=false;discordOptions.Visible=false;
-        if(discordConnect!=null)discordConnect.Enabled=!busy&&discordAvailable;
-        if(discordDisconnect!=null)discordDisconnect.Enabled=!busy&&discordAvailable&&discordConnected;
-        if(discordOptionsPanel!=null)discordOptionsPanel.Visible=false;
-        discordNotice.Text=Lang.T(!discordAvailable?"discordUnavailableInfo":!discordConnected?"discordNotConnected":"directoryPublisherReady");
-        UpdateCrossplayControls();
         UpdateDirectoryControls();
-    }
-    private async Task ConnectDiscord()
-    {
-        using var dialog=new Form { Text=Lang.T("discordConnect"),ClientSize=new Size(650,290),
-            StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false };
-        var explanation=new Label {Text=Lang.T("discordConnectInfo"),Left=18,Top=18,Width=610,Height=142};
-        var code=new TextBox {Left=18,Top=172,Width=610,MaxLength=2048,UseSystemPasswordChar=true,AccessibleName=Lang.T("discordConnectionCode")};
-        var accept=new Button {Text=Lang.T("discordConnect"),Left=410,Top=226,Width=220,Height=38,DialogResult=DialogResult.OK};
-        var cancel=new Button {Text=Lang.T("cancel"),Left=250,Top=226,Width=150,Height=38,DialogResult=DialogResult.Cancel};
-        dialog.Controls.AddRange([explanation,code,accept,cancel]);dialog.AcceptButton=accept;dialog.CancelButton=cancel;
-        if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        string secret=code.Text;code.Clear();using var channel=new InternetChannel();
-        Task pump=channel.Run(secret,_=>{});secret="";
-        try{await Backend.Run("discord-connect",new {channel=channel.Name},Receive);}
-        finally{channel.Dispose();try{await pump;}catch(Exception){}}
-        LoadSnapshot(await Backend.Run("snapshot",new {},Receive));discordOptions.Checked=true;UpdateInternetControls();status.Text=discordNotice.Text;
-    }
-    private async Task DisconnectDiscord()
-    {
-        await Backend.Run("discord-disconnect",new {},Receive);
-        LoadSnapshot(await Backend.Run("snapshot",new {},Receive));status.Text=Lang.T("discordNotConnected");
     }
     private void BeginInternetOperation(bool create,bool publicRoom,bool direct)
     {
@@ -1216,42 +1229,13 @@ internal sealed partial class MainForm : Form
         activeInternetDirect=create?direct:null;
         internetCreating=create;internetStage="connecting";internetOperation=true;
         ResetLobby();internetInvite.Clear();SetBusy(true);
-        tabs.SelectedTab=directoryPage;
+        tabs.SelectedTab=homePage;
     }
     private void EndInternetOperation()
     {
         CloseGameInvitation();internetInvite.Clear();ResetLobby();
         internetOperation=false;publicRoomOperation=false;activeInternetDirect=null;
         UpdateInternetControls();
-    }
-    /// <summary>Open a public crossplay lobby: every edition joins from the directory.</summary>
-    private async Task HostPublicLobby()
-    {
-        if(!crossplayAvailable)throw new BackendError("crossplay_unavailable","");
-        if(!await ResolveGraphicsDraft())return;
-        string name=ValidName(directoryPlayer.Text);
-        if(name.Any(c=>c<32||c>126))throw new BackendError("crossplay_name_invalid","");
-        if(!ConfirmInternetConnection(publicLobby:true))return;
-        using var channel=testing&&testInternetChannelFactory!=null?testInternetChannelFactory():new InternetChannel();
-        BeginInternetOperation(true,true,false);
-        Task privateTask=channel.Run(null,code=>
-        {
-            void Accept(){if(internetOperation){internetInvite.Text=code;internetStage="ready";UpdateInternetControls();}}
-            if(InvokeRequired)BeginInvoke(new Action(Accept));else Accept();
-        });
-        try
-        {
-            await RunUiBackend("lobby-create",new {player_name=name,channel=channel.Name,map=SelectedRoomMap,
-                mode="assisted",direct_endpoint=(string?)null,public_lobby=true,internet_consent=1,humans=SelectedHumans});
-            channel.Dispose();await privateTask;
-            SetGameRunning(false);RestoreWindow();LoadSnapshot(await RunUiBackend("snapshot",new {}));status.Text=Lang.T("ready");
-        }
-        finally
-        {
-            channel.Dispose();
-            try{await privateTask;}catch(Exception){/* No private bytes enter exception details. */}
-            EndInternetOperation();
-        }
     }
     private void Receive(JsonElement value)
     {
@@ -1265,8 +1249,6 @@ internal sealed partial class MainForm : Form
             if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
             {
                 bool create=value.TryGetProperty("create",out var wantsLobby)&&wantsLobby.ValueKind==JsonValueKind.True;
-                // The backend offers the LAN choice only when it has a LAN transport (lan_create); a LAN row needs no
-                // Internet consent, a public lobby keeps the EasyTier consent dialog.
                 bool lanCreate=create&&value.TryGetProperty("lan_create",out var canLan)&&canLan.ValueKind==JsonValueKind.True;
                 bool lanRow=!create&&value.TryGetProperty("lobby_kind",out var rowKind)&&rowKind.ValueKind==JsonValueKind.String&&rowKind.GetString()=="lan";
                 string? chosen=lanCreate?ChooseLobbyKind():"public";
@@ -1274,7 +1256,13 @@ internal sealed partial class MainForm : Form
                 if(chosen==null)answer="late-join:no";
                 else if(lanRow)answer="late-join:yes";
                 else if(chosen=="lan")answer="late-join:yes:"+SelectedHumans+":lan";
-                else answer=ConfirmInternetConnection(publicLobby:true)?(create?"late-join:yes:"+SelectedHumans:"late-join:yes"):"late-join:no";
+                else
+                {
+                    // A public lobby keeps the EasyTier consent dialog (with the seat count when creating) and needs an ASCII name.
+                    bool nameUsable=player.Text.All(c=>c>=32&&c<=127);
+                    if(!nameUsable)status.Text=Lang.T("crossplay_name_invalid");
+                    answer=nameUsable&&ConfirmInternetConnection(publicLobby:true,create:create)?(create?"late-join:yes:"+SelectedHumans:"late-join:yes"):"late-join:no";
+                }
                 try{if(testing&&testLateJoinCommand!=null)testLateJoinCommand(answer);else Backend.LobbyCommand(answer);}
                 catch(BackendError){/* the operation ended meanwhile */}
             }
@@ -1330,7 +1318,7 @@ internal sealed partial class MainForm : Form
     {
         if(value)InvalidateDirectoryRefresh();
         busy=value;tabs.Enabled=!value||internetOperation;source.Enabled=destination.Enabled=installButton.Enabled=setupNetwork.Enabled=!value;language.Enabled=!value;
-        foreach(TabPage page in tabs.TabPages)page.Enabled=!value||(internetOperation&&page==directoryPage);
+        foreach(TabPage page in tabs.TabPages)page.Enabled=!value||(internetOperation&&page==homePage);
         foreach(var button in Descendants(setup).OfType<Button>())button.Enabled=!value;
         cancelButton.Visible=value&&setup.Visible;cancelButton.Enabled=true;
         if(value){status.Text=Lang.T("working");progress.Visible=true;progress.Style=ProgressBarStyle.Marquee;}
@@ -1450,7 +1438,10 @@ internal sealed partial class MainForm : Form
                 if(form.releaseVersion.Text!="rc4.18-dev.7"||Program.ReleaseVersion!="rc4.18-dev.7")throw new Exception("Release version label must be exactly rc4.18-dev.7");
                 if(Program.DisplayVersion("2.0.0-rc4.0+fixture")!="rc4.00")throw new Exception("Technical update version leaked into display");
                 form.LoadSnapshot(json.RootElement,acceptGraphics:true);form.ShowMain();form.Show();Application.DoEvents();
-                form.tabs.SelectedTab=form.lanPage;
+                form.ShowSettings(form.networkPage);
+                if(form.networkAdvancedBody.Visible)throw new Exception("The LAN discovery port must stay behind Advanced");
+                form.networkAdvanced.Checked=true;Application.DoEvents();
+                if(!form.networkAdvancedBody.Visible)throw new Exception("Advanced did not reveal the LAN discovery port");
                 if(form.lanDiscoveryPort.Value!=DefaultLanDiscoveryPort)throw new Exception("LAN discovery must default to 9112");
                 int requestedPort=0;
                 form.testUiBackend=(action,data)=>{
@@ -1467,7 +1458,7 @@ internal sealed partial class MainForm : Form
                     if(requestedPort!=DefaultLanDiscoveryPort||form.lanDiscoveryPort.Value!=DefaultLanDiscoveryPort)
                         throw new Exception("LAN port was not restored");
                 }
-                finally{form.testUiBackend=null;form.tabs.SelectedTab=form.homePage;}
+                finally{form.testUiBackend=null;form.networkAdvanced.Checked=false;form.tabs.SelectedTab=form.homePage;}
                 form.TestStandaloneEdition(json.RootElement,folder,language);
                 form.TestCrossplayEdition(json.RootElement,folder,language);
                 form.TestLauncherResilience(json.RootElement);
@@ -1479,24 +1470,18 @@ internal sealed partial class MainForm : Form
                 TestLauncherLifecycle(json.RootElement);
                 form.TestGameInvitation(folder,language);
                 form.tabs.SelectedTab=form.homePage;Application.DoEvents();
-                if(form.playModes.Count!=3||!form.playModes.Select(x=>x.Card.Mode).SequenceEqual(Enum.GetValues<PlayMode>()))
-                    throw new Exception("Four distinct play modes are required");
-                foreach(var entry in form.playModes)
-                {
-                    var cell=form.modeGrid.GetCellPosition(entry.Card);
-                    if(cell.Column!=(int)entry.Card.Mode%2||cell.Row!=(int)entry.Card.Mode/2||!entry.Card.TextFits())
-                        throw new Exception("Play mode card layout or translated text does not fit: "+entry.Card.Mode);
-                    if(!entry.Card.TabStop||entry.Card.AccessibleRole!=AccessibleRole.PushButton||
-                        entry.Card.AccessibleName!=entry.Card.Text||string.IsNullOrWhiteSpace(entry.Card.AccessibleDescription))
-                        throw new Exception("Play mode card lost keyboard/accessibility semantics");
-                }
-                foreach(var route in new[]{(PlayMode.Lan,form.lanPage),(PlayMode.PublicInternet,form.directoryPage)})
-                {
-                    form.playModes.Single(x=>x.Card.Mode==route.Item1).Card.PerformClick();Application.DoEvents();
-                    if(form.tabs.SelectedTab!=route.Item2||form.internetOperation||form.publicRoomOperation)
-                        throw new Exception("Mode card routed to the wrong page or joined a network");
-                    form.tabs.SelectedTab=form.homePage;
-                }
+                if(form.tabs.TabPages.Count!=3||!form.tabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.homePage,form.settingsPage,form.helpPage}))
+                    throw new Exception("The launcher must have exactly the tabs Start, Settings and Help");
+                if(!form.settingsTabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage}))
+                    throw new Exception("Settings must hold the sections Graphics, Network, Updates and Community");
+                var startKeys=Descendants(form).OfType<Button>().Where(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton" or "lanStart" or "openLan"
+                    or "directoryHost" or "directoryJoin" or "lobbyStart" or "lobbyCreate" or "lobbyJoin").Select(button=>form.labels[button]).ToArray();
+                if(!startKeys.SequenceEqual(new[]{"playButton"})||!form.startButton.Visible||form.startButton.Parent!=form.startActionBar)
+                    throw new Exception("There must be exactly one start button: "+string.Join(",",startKeys));
+                if(form.homePage.Controls.OfType<Panel>().Single(panel=>panel.AutoScroll).Controls.Cast<Control>().SelectMany(Descendants).OfType<Button>()
+                    .Any(button=>form.labels.TryGetValue(button,out var key)&&key is "directoryJoin"))
+                    throw new Exception("The open-games list must not offer joining");
+                if(form.homePage.Contains(form.directoryGames)==false||!form.playerField.Visible)throw new Exception("Start page lost the games list or the name field");
                 using var request=JsonDocument.Parse(JsonSerializer.Serialize(form.GraphicsRequest()));
                 var output=request.RootElement.GetProperty("choice").GetProperty("display");
                 if(output.GetProperty("mode").GetString()!="borderless"||output.GetProperty("width").GetInt32()!=1920||form.resolution.Enabled)throw new Exception("Borderless controls failed");
@@ -1545,7 +1530,7 @@ internal sealed partial class MainForm : Form
                         ||!new[]{"extended_detail","detailed_shadows","extended_shadow_range","enhanced_aa"}.All(name=>choice.GetProperty(name).GetBoolean()))
                         throw new Exception("Recommended graphics profile failed");
                 }
-                form.tabs.SelectedTab=form.graphicsPage;Application.DoEvents();
+                form.ShowSettings(form.graphicsPage);Application.DoEvents();
                 var beforeMaximum=JsonSerializer.SerializeToElement(form.GraphicsRequest()).GetProperty("choice");
                 form.graphicsMaximum.PerformClick();
                 var maximum=JsonSerializer.SerializeToElement(form.GraphicsRequest());
@@ -1618,7 +1603,7 @@ internal sealed partial class MainForm : Form
                 form.LoadSnapshot(json.RootElement,acceptGraphics:true);
                 form.visualDetailAvailable=true;form.DisplayEnabled();
                 if(!form.detailLevel.Enabled||!form.detailedShadows.Enabled||!form.extendedShadowRange.Enabled||!form.ultraShadows.Enabled)throw new Exception("DXVK visual detail controls unavailable");
-                form.tabs.SelectedTab=form.directoryPage;form.internetAvailable=true;form.discordAvailable=true;form.UpdateInternetControls();Application.DoEvents();
+                form.tabs.SelectedTab=form.homePage;form.internetAvailable=true;form.UpdateInternetControls();Application.DoEvents();
                 void Capture(string name)
                 {
                     Application.DoEvents();using var image=new Bitmap(form.Width,form.Height);
@@ -1626,52 +1611,37 @@ internal sealed partial class MainForm : Form
                 }
                 form.SetBusy(true);form.SetBusy(false);
                 if(form.status.Text!=Lang.T("ready"))throw new Exception("Navigation leaves a stale busy message");
-                form.tabs.SelectedTab=form.directoryPage;form.UpdateInternetControls();
-                if(form.discordOptions.Visible||form.discordOptionsPanel.Visible||form.discordPublish.Visible)
-                    throw new Exception("Crossplay lobbies must not offer Discord announcements");
+                if(Descendants(form).OfType<Control>().Any(control=>form.labels.TryGetValue(control,out var key)&&key is "discordPublish" or "discordOptions" or "discordConnect" or "discordDisconnect" or "discordFindPlayers"))
+                    throw new Exception("Lobbies must not offer Discord announcements");
                 string share=Community.InvitationMessage("weplay1.synthetic-pipe-fixture",language);
                 if(Community.InvitationCode(share)!="weplay1.synthetic-pipe-fixture"||!share.Contains(Community.DiscordUrl)||Community.DiscordCode!="j2eQgVzssc")
                     throw new Exception("Discord sharing failed");
                 foreach(string invalid in new[]{Community.DiscordUrl,"https://example.invalid/#weplay1.secret","text\nweplay1.secret","weplay1.secret\nuntrusted"})
                 {try{Community.InvitationCode(invalid);throw new Exception("Unsafe invitation accepted");}catch(BackendError){}}
-                form.tabs.SelectedTab=form.directoryPage;form.discordConnected=true;form.UpdateInternetControls();
-                if(form.discordNotice.Text!=Lang.T("directoryPublisherReady"))throw new Exception("Public host access status is unclear");
-                form.discordAvailable=false;form.UpdateInternetControls();
-                if(form.discordConnect.Enabled||form.discordPublish.Visible||form.discordNotice.Text!=Lang.T("discordUnavailableInfo"))
-                    throw new Exception("Unavailable Discord capability controls failed");
-                form.discordAvailable=true;form.UpdateInternetControls();
-                form.directoryAvailable=true;form.crossplayAvailable=true;form.directoryConnected=true;
-                form.publicHostingAvailable=true;form.discordConnected=false;form.UpdateInternetControls();
+                form.directoryAvailable=true;form.crossplayAvailable=true;form.directoryConnected=true;form.publicHostingAvailable=true;form.UpdateInternetControls();
                 using(var directory=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Community game","state":"open","players":1,"capacity":4,"free_slots":3,"version":"2.0.0-rc3.12","compatible":true,"crossplay":true}]}"""))
-                    form.ShowDirectory(directory.RootElement,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-                form.tabs.SelectedTab=form.directoryPage;Application.DoEvents();form.UpdateDirectoryControls();
-                if(!form.directoryJoin.Enabled)throw new Exception("Compatible open directory game cannot be selected");
-                if(!form.directoryHost.Enabled||form.discordPublish.Checked||form.discordPublish.Visible)
-                    throw new Exception("Public hosting requires Discord or silently enables Discord publication");
-                Capture("public-no-discord");
-                form.publicRoomOperation=true;form.internetOperation=true;form.internetStage="ready";
-                form.internetInvite.Text="weplay1.synthetic-private-bytes";form.SetBusy(true);Application.DoEvents();
-                if(!form.directoryPage.Enabled||!form.directoryProgress.Visible||form.lanPage.Enabled)
-                    throw new Exception("Public room operation leaked private invitation UI");
-                Capture("public-room-connected");form.publicRoomOperation=false;form.internetOperation=false;form.internetInvite.Clear();form.SetBusy(false);
-                form.SetBusy(true);if(form.directoryJoin.Enabled)throw new Exception("Directory join enabled during game operation");form.SetBusy(false);
+                    form.ShowDirectory(directory.RootElement);
+                form.tabs.SelectedTab=form.homePage;Application.DoEvents();form.UpdateDirectoryControls();
+                if(form.directoryGames.Items.Count!=1||!form.directoryRefresh.Enabled)throw new Exception("The open-games list did not show a compatible game");
+                Capture("start-with-games");
+                form.SetBusy(true);if(form.startButton.Enabled||form.directoryRefresh.Enabled)throw new Exception("Start enabled during another operation");form.SetBusy(false);
                 foreach(string row in new[]{"""{"compatible":false,"state":"open","free_slots":3}""","""{"compatible":true,"state":"full","free_slots":0}""","""{"compatible":true,"state":"started","free_slots":0}"""})
                 {using var unavailable=JsonDocument.Parse(row);if(DirectoryJoinable(unavailable.RootElement))throw new Exception("Unavailable directory game enabled");}
                 using(var switched=JsonDocument.Parse("""{"kind":"directory_switch","game_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"""))form.Receive(switched.RootElement);
                 if(form.busy||form.internetOperation)throw new Exception("Progress notification bypassed per-room consent");
                 form.status.Text=Lang.T("ready");
-                foreach(var page in new[]{form.homePage,form.lanPage,form.directoryPage,form.graphicsPage,form.helpPage,form.updatesPage})
+                foreach(var page in new[]{form.homePage,form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage,form.helpPage})
                 {
-                    form.tabs.SelectedTab=page;Application.DoEvents();form.FitMenuHeight();Application.DoEvents();
+                    form.SelectPage(page);Application.DoEvents();form.FitMenuHeight();Application.DoEvents();
                     var scroll=page.Controls.OfType<Panel>().Single(panel=>panel.AutoScroll);
                     int overflow=scroll.DisplayRectangle.Height-scroll.ClientSize.Height;
                     int available=Screen.FromControl(form).WorkingArea.Height-16;
                     if(overflow>0&&form.Height<available)throw new Exception("Menu has unused vertical screen space");
-                    menuLayouts.Add(new {language,page=form.tabs.SelectedIndex,height=form.Height,available,overflow});
+                    menuLayouts.Add(new {language,page=page.Text,height=form.Height,available,overflow});
                     using var bitmap=new Bitmap(form.Width,form.Height);
-                    form.DrawToBitmap(bitmap,new Rectangle(0,0,form.Width,form.Height));bitmap.Save(Path.Combine(folder,language+"-"+form.tabs.SelectedIndex+".png"));
+                    form.DrawToBitmap(bitmap,new Rectangle(0,0,form.Width,form.Height));bitmap.Save(Path.Combine(folder,language+"-"+Array.IndexOf(new[]{form.homePage,form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage,form.helpPage},page)+".png"));
                 }
-                form.tabs.SelectedTab=form.graphicsPage;form.ApplyQualityPreset(false);
+                form.ShowSettings(form.graphicsPage);form.ApplyQualityPreset(false);
                 var graphicsScroll=form.graphicsPage.Controls.OfType<Panel>().Single(panel=>panel.AutoScroll);
                 form.graphicsQualityDetails.Checked=true;form.graphicsEffectDetails.Checked=true;Application.DoEvents();
                 graphicsScroll.ScrollControlIntoView(form.qualities["ShaderQuality"]);Capture("graphics-quality");
@@ -1679,24 +1649,17 @@ internal sealed partial class MainForm : Form
                 form.visualDetailAvailable=true;form.DisplayEnabled();
                 graphicsScroll.ScrollControlIntoView(form.simple);Capture("graphics-detail");
                 Size normalSize=form.Size;form.automaticMenuHeight=false;form.Size=form.MinimumSize;
-                foreach(var page in new[]{form.homePage,form.lanPage,form.directoryPage,form.graphicsPage})
+                foreach(var page in new[]{form.homePage,form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage})
                 {
-                    form.tabs.SelectedTab=page;Capture("minimum-"+form.tabs.SelectedIndex);form.AssertPrimaryActionVisible(page);
-                    if(page==form.homePage)
-                    {
-                        var viewport=(Panel)page.Controls[0];
-                        foreach(var entry in form.playModes)
-                            if(!viewport.ClientRectangle.Contains(viewport.RectangleToClient(entry.Card.RectangleToScreen(entry.Card.ClientRectangle))))
-                                throw new Exception("A play mode requires scrolling at the minimum window size: "+entry.Card.Mode);
-                    }
+                    form.SelectPage(page);Capture("minimum-"+Array.IndexOf(new[]{form.homePage,form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage},page));form.AssertPrimaryActionVisible(page);
+                    if(page==form.homePage&&!form.startButton.Visible)throw new Exception("The one start button is not visible at the minimum window size");
                 }
-                if(form.playModes.Any(x=>!x.Card.TextFits()))throw new Exception("Mode card text clips at the minimum window width");
                 form.Size=normalSize;form.automaticMenuHeight=true;
                 var discordButtons = Descendants(form).OfType<ButtonBase>().Where(button => ReferenceEquals(button.Image, form.discordSymbol))
                     .Select(button => form.labels[button]).OrderBy(key => key, StringComparer.Ordinal).ToArray();
                 var discordMarks = Descendants(form).OfType<PictureBox>().Where(mark => ReferenceEquals(mark.Image, form.discordSymbol)).ToArray();
                 if(discordMarks.Length != 1 || discordMarks[0].Parent != form.discordLink.Parent
-                    ||!discordButtons.SequenceEqual(new[]{"discordFindPlayers","discordOpen"})
+                    ||!discordButtons.SequenceEqual(new[]{"discordOpen","discordOpen"})
                     ||Descendants(form).OfType<Label>().Any(label => ReferenceEquals(label.Image,form.discordSymbol))
                     ||form.labels.Any(item => (item.Value is "startGuide" or "roomGuide" or "invitationGuide") && item.Key.Padding.Left != 0))
                     throw new Exception("Discord symbols must appear only on controls that open Discord");
@@ -1717,7 +1680,7 @@ internal sealed partial class MainForm : Form
                 // Opt-in version selection: switching back defaults to the release below the installed one.
                 form.updateVersions=[(58,"rc4.18-dev.5",true),(57,"rc4.18-dev.4",false),(56,"rc4.18-dev.3",false)];
                 form.updateVersionsKey="updateVersionsReady";form.updateVersionChoice.SelectedIndex=-1;form.FillUpdateVersions();
-                form.tabs.SelectedTab=form.updatesPage;form.updateShowVersions.Checked=true;Application.DoEvents();
+                form.ShowSettings(form.updatesPage);form.updateShowVersions.Checked=true;Application.DoEvents();
                 if(!form.updateVersionsPanel.Visible||form.updateVersionChoice.SelectedIndex!=1||!form.updateVersionInstall.Enabled
                     ||form.updateVersionChoice.Items[0]?.ToString()?.Contains("rc4.18-dev.5 (")!=true||!form.updateVersionsNotice.Text.Contains('3'))
                     throw new Exception("Version selection must list signed releases and preselect the previous one");
@@ -1755,19 +1718,18 @@ internal sealed partial class MainForm : Form
             File.WriteAllText(Path.Combine(folder,"result.json"),JsonSerializer.Serialize(new {
                 native_graphics_ui_checked=true,
                 passed=true,checks=new[]{"translation_keys","release_version_exact_rc411_and_update_prefix_hidden","lan_port_save_and_restore","setup_help_and_error_details","setup_diagnostics_without_backend","setup_network_permission_opt_in","borderless_native_resolution","renderer_selection_and_draft","maximum_preset_uses_smaa_without_game_aa","exclusive_antialiasing_and_pipeline_options","compatibility_smaa_and_linked_lod_steps",
-                    "graphics_presets_and_filtering","bilingual_pages_rendered","internet_role_choices_and_disclosure","navigation_ready_status","invitation_join_guard","internet_game_lifecycle_guidance",
-                    "private_internet_controls","discord_community_and_share","discord_publisher_opt_in","minimum_window_pages_rendered","menus_fit_or_screen_height_limit","home_update_notice_and_busy_guard",
-                    "easytier_consent_defaults_denied","discord_symbols_only_on_community_links","room_switch_requires_fresh_consent","four_play_mode_cards","mode_card_navigation_without_network_join",
-                    "mode_card_accessibility_and_text_fit","four_modes_visible_at_minimum_size","public_hosting_without_discord_and_optional_listing",
+                    "graphics_presets_and_filtering","bilingual_pages_rendered","navigation_ready_status","invitation_join_guard","internet_game_lifecycle_guidance",
+                    "discord_community_and_share","no_discord_lobby_announcements","minimum_window_pages_rendered","menus_fit_or_screen_height_limit","home_update_notice_and_busy_guard",
+                    "easytier_consent_defaults_denied","discord_symbols_only_on_community_links","room_switch_requires_fresh_consent","three_tabs_and_four_settings_sections","one_start_button_and_display_only_game_list",
+                    "start_button_visible_at_minimum_size","lan_port_behind_advanced",
                     "ingame_invitation_run_and_role_guards","invitation_clipboard_failure_and_private_public_separation",
                     "graphics_draft_save_discard_cancel","hardware_refresh_preserves_draft","local_refresh_stale_and_obsolete_results",
                     "language_and_cancel_io_error_boundaries","primary_actions_visible_at_minimum_size",
-                    "public_join_actual_click_captures_before_busy","public_end_actual_click_cancels_while_busy",
+                    "silent_join_cancel_click_cancels_while_busy",
                     "save_refresh_failure_discard_save_uses_committed_generation","unsupported_modern_presets_explained_and_disabled",
                     "settings_conflict_diagnostics_confirm_stale_token_restore_detach_journey","recovery_actions_visible_at_125_150_percent",
                     "primary_actions_at_125_150_percent_geometry_and_text_scale",
-                    "mixed_package_gate_and_gold_host_history_guest_roles","mixed_host_requires_explicit_history_edition",
-                    "mixed_private_share_roundtrip","mixed_language_preserves_edition_and_gold_graphics"},menu_layouts=menuLayouts,private_pipe_roundtrip=pipeProbe!=null&&testPython!=null}));return 0;
+                    "gold_and_history_start_pages","lobby_consent_asks_seat_count_only_when_creating"},menu_layouts=menuLayouts,private_pipe_roundtrip=pipeProbe!=null&&testPython!=null}));return 0;
         }
         catch(Exception error){File.WriteAllText(Path.Combine(folder,"failure.txt"),error.ToString());return 2;}
     }

@@ -11,19 +11,21 @@ internal sealed partial class MainForm
         gold["single_player_only"]=true;gold["edition"]="gold";
         using var value=JsonDocument.Parse(gold.ToJsonString());
         LoadSnapshot(value.RootElement,acceptGraphics:true);SetBusy(false);ShowMain();Application.DoEvents();
-        if(tabs.TabPages.Count!=4||tabs.TabPages.Contains(lanPage)||!tabs.TabPages.Contains(graphicsPage)||
-           tabs.TabPages.Contains(directoryPage)||!openGraphics.Visible)
-            throw new Exception("Gold exposes unsupported History routes");
+        if(tabs.TabPages.Count!=3||settingsTabs.TabPages.Count!=4||!settingsTabs.TabPages.Contains(graphicsPage)||!openGraphics.Visible)
+            throw new Exception("Gold must show three tabs with Graphics among the settings sections");
+        ShowSettings(networkPage);Application.DoEvents();
+        if(playerField.Visible||lanOnly.Any(control=>control.Visible)||networkAdvanced.Visible)
+            throw new Exception("Gold exposes LAN-only network settings or a player name it cannot use yet");
+        tabs.SelectedTab=homePage;Application.DoEvents();
         if(renderer.Items.Count!=4||RendererMode!="dxvk")throw new Exception("Gold renderer options are unavailable");
         if(graphicsMaximum.Visible||maximumFx.Visible)throw new Exception("Gold exposes unqualified Maximum combination");
-        if(playModes.Count(x=>x.Card.Visible)!=1||!playModes.Single(x=>x.Card.Mode==PlayMode.Solo).Card.Visible)
-            throw new Exception("Gold must expose its local single-player route");
-        if(labels.Any(x=>x.Value=="modeConsentInfo"&&x.Key.Visible))throw new Exception("Gold exposes irrelevant Internet instructions");
+        if(!startButton.Visible||!startButton.Enabled||startButton.Text!=Lang.T("playButton"))
+            throw new Exception("Gold must expose its one start button");
         using(var image=new Bitmap(Width,Height))
         {DrawToBitmap(image,new Rectangle(0,0,Width,Height));image.Save(Path.Combine(folder,language+"-gold-main.png"));}
         gold["maximum_fx_supported"]=true;gold["midsummer_tone_supported"]=true;gold["visual_detail_supported"]=true;
         using(var fullhd=JsonDocument.Parse(gold.ToJsonString()))LoadSnapshot(fullhd.RootElement,acceptGraphics:true);
-        tabs.SelectedTab=graphicsPage;Application.DoEvents();DisplayEnabled();
+        ShowSettings(graphicsPage);Application.DoEvents();DisplayEnabled();
         if(graphicsMaximum.Visible||maximumFx.Visible||!detailLevel.Enabled||antialiasing.Items.Count!=3)
             throw new Exception("Gold must expose working effects and omit defective Maximum");
         graphicsEffectDetails.Checked=true;Application.DoEvents();
@@ -35,8 +37,10 @@ internal sealed partial class MainForm
         ApplyLanguage();
         if(renderer.Items.Count!=4||RendererMode!="dxvk")throw new Exception("Language refresh altered the Gold renderers");
         LoadSnapshot(history,acceptGraphics:true);SetBusy(false);tabs.SelectedTab=homePage;Application.DoEvents();
-        bool online=tabs.TabPages.Contains(directoryPage);
-        if(tabs.TabPages.Count!=(online?6:5)||!tabs.TabPages.Contains(lanPage)||playModes.Count(x=>x.Card.Visible)!=(online?3:2)||!openGraphics.Visible)
-            throw new Exception("History routes did not recover after Gold snapshot");
+        if(tabs.TabPages.Count!=3||!playerField.Visible||!startButton.Visible||!openGraphics.Visible)
+            throw new Exception("History start page did not recover after Gold snapshot");
+        ShowSettings(networkPage);Application.DoEvents();
+        if(!networkAdvanced.Visible)throw new Exception("History network settings did not recover after Gold snapshot");
+        tabs.SelectedTab=homePage;Application.DoEvents();
     }
 }

@@ -66,6 +66,7 @@ internal sealed partial class MainForm
     private void UpdateGraphicsDraft()
     {
         if(loading)return;
+        UpdateHomeGraphics();
         bool dirty=GraphicsDirty;
         graphicsDraftNotice.Text=Lang.T(dirty?"graphicsUnsaved":"graphicsSavedDraft");
         graphicsDraftNotice.ForeColor=dirty?Color.FromArgb(137,87,15):SystemColors.GrayText;
@@ -108,12 +109,11 @@ internal sealed partial class MainForm
     private void LoadGraphicsSettings(JsonElement value)
     {
         // Graphics operations leave independent inputs as the player entered them.
-        string name=player.Text,directoryName=directoryPlayer.Text,storage=destination.Text;
-        bool publish=discordPublish.Checked;
+        string name=player.Text,storage=destination.Text;
         decimal port=lanDiscoveryPort.Value;
         int savedPort=savedLanDiscoveryPort;
         LoadSnapshot(value,acceptGraphics:true);
-        player.Text=name;directoryPlayer.Text=directoryName;destination.Text=storage;discordPublish.Checked=publish;
+        player.Text=name;destination.Text=storage;
         savedLanDiscoveryPort=savedPort;lanDiscoveryPort.Value=port;
     }
     private async Task<bool> ResolveGraphicsDraft(DialogResult? decision=null,Func<Task>? save=null)

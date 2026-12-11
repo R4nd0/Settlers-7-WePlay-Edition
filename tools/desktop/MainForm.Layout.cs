@@ -2,7 +2,6 @@ namespace S7Desktop;
 
 internal sealed partial class MainForm
 {
-    private FlowLayoutPanel lanActionBar=null!;
     private bool updateCheckIncomplete;
     private CheckBox graphicsQualityDetails=null!,graphicsEffectDetails=null!;
     private int maintenanceCount;

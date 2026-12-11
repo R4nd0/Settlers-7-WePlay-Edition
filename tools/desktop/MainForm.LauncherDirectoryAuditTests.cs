@@ -37,21 +37,21 @@ internal sealed partial class MainForm
                 new {id=gameId,title,state="open",compatible=true,crossplay=true,free_slots=3,version="rc4.10",players=1,capacity=4}
             }});
 
-        Check("public-play-card-reports-its-explicit-refresh-failure",form=>{
+        Check("refresh-button-reports-its-explicit-refresh-failure",form=>{
             Online(form);
             var fetched=new TaskCompletionSource<JsonElement>();
             int requests=0;
             form.testDirectoryFetch=_=>{requests++;return fetched.Task;};
-            form.playModes.Single(entry=>entry.Card.Mode==PlayMode.PublicInternet).Card.PerformClick();
+            form.directoryRefresh.PerformClick();
             CheckStarted();
             fetched.SetException(new BackendError("directory_unavailable","Synthetic public page fetch"));
             Application.DoEvents();
             if(form.lastError!="Synthetic public page fetch")
-                throw new Exception("An automatic refresh suppressed the explicit Open Public action's failure.");
+                throw new Exception("An automatic refresh suppressed the explicit Refresh action's failure.");
             void CheckStarted()
             {
                 if(requests!=1||!form.directoryRefreshing)
-                    throw new Exception("Opening the directory did not start exactly one refresh.");
+                    throw new Exception("Refresh did not start exactly one request.");
             }
         });
 
@@ -59,26 +59,13 @@ internal sealed partial class MainForm
             form.directoryAvailable=true;form.ShowDirectory(Listing(),gameId);
             form.tabs.SelectedTab=form.homePage;Application.DoEvents();
             form.openGraphics.PerformClick();
-            if(form.tabs.SelectedTab!=form.graphicsPage||form.directoryLoadFailed)
+            if(form.tabs.SelectedTab!=form.settingsPage||form.settingsTabs.SelectedTab!=form.graphicsPage||form.directoryLoadFailed)
                 throw new Exception("Local tab navigation marked an unchanged backend listing stale.");
-        });
-
-        Check("stale-Discord-option-does-not-block-anonymous-hosting",form=>{
-            Online(form);form.directoryPlayer.Text="Lobby host";
-            form.directoryAvailable=form.directoryConnected=form.publicHostingAvailable=form.internetAvailable=true;
-            form.discordAvailable=true;form.discordConnected=true;form.discordPublish.Checked=true;
-            form.discordConnected=false;form.UpdateInternetControls();
-            int prompts=0;
-            form.testInternetConsent=publicRoom=>{if(publicRoom)prompts++;return false;};
-            form.tabs.SelectedTab=form.directoryPage;Application.DoEvents();
-            form.directoryHost.PerformClick();
-            if(prompts!=1||form.discordPublish.Checked)
-                throw new Exception("A disconnected, disabled publishing choice blocked public hosting.");
         });
 
         Check("directory-accessible-name-follows-language",form=>{
             form.language.SelectedIndex=Lang.Current=="de"?1:0;
-            if(form.directoryGames.AccessibleName!=Lang.T("directoryTitle"))
+            if(form.directoryGames.AccessibleName!=Lang.T("startGamesTitle"))
                 throw new Exception("The public game table's spoken name stayed in the former language.");
         });
 
@@ -104,19 +91,20 @@ internal sealed partial class MainForm
         });
 
         Check("failed-room-pipe-creation-leaves-no-active-room",form=>{
-            form.crossplayAvailable=true;form.directoryPlayer.Text="Lobby host";form.testInternetConsent=_=>true;
+            form.crossplayAvailable=true;form.player.Text="Lobby guest";form.testInternetConsent=_=>true;
             form.testInternetChannelFactory=()=>throw new BackendError("internet_channel_failed","");
-            try{AwaitUi(form.HostPublicLobby());throw new Exception("The pipe creation failure was ignored.");}
+            try{AwaitUi(form.JoinCrossplayLobby(gameId));throw new Exception("The pipe creation failure was ignored.");}
             catch(BackendError error)when(error.Code=="internet_channel_failed"){}
-            if(form.internetOperation||form.publicRoomOperation||form.directoryEnd.Visible||form.lobbyPanel.Visible)
-                throw new Exception("The launcher showed a room even though its private channel could not be created.");
+            if(form.internetOperation||form.publicRoomOperation||form.startCancel.Visible)
+                throw new Exception("The launcher showed a join even though its private channel could not be created.");
         });
 
-        Check("directory-browsing-does-not-advertise-unsupported-joining",form=>{
-            form.directoryAvailable=true;form.crossplayAvailable=false;form.tabs.SelectedTab=form.directoryPage;
-            form.ShowDirectory(Listing(),gameId);Application.DoEvents();form.UpdateDirectoryControls();
-            if(form.directoryJoin.Enabled||!form.directoryRefresh.Enabled)
-                throw new Exception("A package without Internet play support offered to join the selected listing.");
+        Check("unavailable-directory-explains-itself-and-never-offers-a-join",form=>{
+            form.directoryAvailable=false;form.UpdateDirectoryControls();
+            if(form.directoryRefresh.Enabled||form.directoryNotice.Text!=Lang.T("directoryUnavailableInfo"))
+                throw new Exception("A package without a game list did not say so.");
+            if(Descendants(form.homePage).OfType<Button>().Count(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton")!=1)
+                throw new Exception("The Start page must carry exactly one start button.");
         });
 
         if(failures.Count>0)throw new Exception(string.Join(Environment.NewLine,failures));

@@ -1759,11 +1759,39 @@ class Desktop:
                 warn=lambda level:self.emit('warning',code='memory_warning',level=level))
             cleanup.callback(observer.close)
             observer.start();self.emit('game_started',pid=game.pid,invitation_run=None);self.operation_state('live_game')
+            self.start_gold_lobby(root,game,cleanup)
             if startup is not None:startup.observe(game)
             code=game.wait(close=False)
         self.emit('game_finished',exit_code=code)
         if code:raise RuntimeError('game_failed')
         return {'exit_code':code}
+
+    def start_gold_lobby(self,root,game,cleanup):
+        """Serve the in-game WePlay Online list of a plain Gold game and join the lobby the player picks there.
+
+        The directory bridge writes the lobby snapshot into the game's LocalData and waits for the game's join
+        request; LateJoin then asks for consent, joins (or opens) the lobby and hands the seat to the running
+        game, which binds it without a restart. Anything missing (no directory, no late-bind adapter) leaves a
+        plain single-player Gold game."""
+        manifest=self.package_manifest()
+        if manifest.get('game_directory',False) is not True:return None
+        from game_directory import configured
+        from ingame_directory import Bridge
+        import platform_standalone
+        try:
+            url=configured(self.state)
+            if not url:return None
+            catalog=self.lobby_catalog()
+            bridge=Bridge(root,url,{catalog} if catalog else set()).start()
+            cleanup.callback(bridge.close)
+            if manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root):
+                from crossplay_late_join import LateJoin
+                late=LateJoin(self,root,game,bridge,name=player_settings.load(root)).start()
+                cleanup.callback(late.close)
+            return bridge
+        except (OSError,ValueError):
+            self.emit('warning',code='directory_unavailable')
+            return None
 
     @verified_operation
     def play(self,request=None,*,internet=None,invitation_ready=None):

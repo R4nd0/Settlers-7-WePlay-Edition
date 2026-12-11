@@ -22,7 +22,7 @@ internal sealed partial class MainForm
         try
         {
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
-            setup.Visible=false;tabs.Visible=true;tabs.SelectedTab=graphicsPage;
+            setup.Visible=false;tabs.Visible=true;ShowSettings(graphicsPage);
             for(int i=0;i<renderer.Items.Count;i++)if(renderer.Items[i] is Item {Key:"dxvk"})renderer.SelectedIndex=i;
             keepDisplay.Checked=false;monitor.SelectedIndex=0;window.SelectedIndex=0;
             if(resolution.Items.Count==0)throw new Exception("Native quality needs an explicit output fixture");
