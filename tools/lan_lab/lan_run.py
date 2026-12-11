@@ -25,9 +25,13 @@ import time
 CASES = {
     # case: (host edition, guest editions, map index (crossplay_lobby.ROOM_MAPS), kind)
     'L1': ('steam', ('gold',), 5, 'lan'),                  # Boiling Point, 2 players (two plain History games cannot run at once)
-    'L2': ('ubisoft', ('gold', 'steam'), 7, 'lan'),        # Amber Coast, 3 players
+    # A '*' guest is a launcher-started seat (joins the lobby, then starts its game with the room binding): the only way
+    # to run a second History game on this PC (a plain second History game stops at "Settlers7 is already running").
+    'H2': ('steam', ('ubisoft*',), 5, 'lan'),              # no Gold: History host (plain) + History seat, Boiling Point
+    'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
+    'L2': ('ubisoft', ('gold', 'steam*'), 7, 'lan'),       # Amber Coast, 3 players
     'L3': ('gold', ('ubisoft',), 6, 'lan'),                # Battle of Tanholm, 2 players
-    'L4': ('steam', ('ubisoft', 'gold', 'steam2'), 3, 'lan'),  # Glacier Vale, 4 players
+    'L4': ('steam', ('ubisoft*', 'gold', 'steam2*'), 3, 'lan'),  # Glacier Vale, 4 players
     'H1': ('steam', (), 5, 'lan'),                         # supervised probe: one host game only, no guest
     'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
 }
@@ -134,10 +138,15 @@ class Lab:
             probe.close()
         if kind == 'lan' and extra is None:
             raise SystemExit('lan case needs the extra address state file <lab>/extra.json (lan_extra_address.ps1 -Action Add)')
+        seats = [g.rstrip('*') for g in guests if g.endswith('*')]
+        guests = [g.rstrip('*') for g in guests]
         members = [host, *guests]
+        plain = [m for m in members if m not in seats]
         owned, procs, bridges = {}, [], {}
         try:
             for index, name in enumerate(members):
+                if name in seats:
+                    continue
                 root = self.copies / name
                 game = self.start_game(name, index)
                 exe = platform_standalone.layout(root, gold=(name == 'gold'))[0]
@@ -169,7 +178,7 @@ class Lab:
             addresses = {}
             for index, name in enumerate(members):
                 addresses[name] = extra['main'] if index == 0 else extra['address'] if extra else '127.0.0.1'
-            for name in members:
+            for name in plain:
                 consent = (f'late-join:yes:{kind}' if name == host else 'late-join:yes')
                 cmd = [sys.executable, '-I', '-B', str(self.repo / 'tools/lan_lab/lan_participant.py'), '--repo', str(self.repo),
                        '--root', str(self.copies / name), '--package', str(self.package), '--pid', str(owned[name]['pid']),
@@ -185,6 +194,9 @@ class Lab:
             self.host_creates_session(bridges[host], note)
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             for name in guests:
+                if name in seats:
+                    self.start_seat(case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note)
+                    continue
                 row = self.wait(lambda n=name: self.lobby_row(bridges[n], kind), 120, note, 'row-visible-' + name, bridges[name])
                 note(event='row', member=name, row=row)
                 nonce = self.nonce(bridges[name])
@@ -212,6 +224,42 @@ class Lab:
             self.services = []
             note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
             log.close()
+
+    def start_seat(self, case, name, index, addresses, extra, runs, owned, bridges, procs, note):
+        """A launcher-started seat: the participant joins the LAN lobby and starts the game with the room binding."""
+        import platform_standalone
+        from tools.graphics_lab.s7_lua_bridge import Bridge
+        self.force_windowed(name)
+        folder = runs / f'{case}-participants'
+        folder.mkdir(parents=True, exist_ok=True)
+        pidfile = folder / ('Lab' + name.capitalize() + '.pid')
+        pidfile.unlink(missing_ok=True)
+        x, y = POSITIONS[index]
+        cmd = [sys.executable, '-I', '-B', str(self.repo / 'tools/lan_lab/lan_participant.py'), '--repo', str(self.repo),
+               '--root', str(self.copies / name), '--package', str(self.package), '--seat', '--address', addresses[name],
+               '--prefix', str(extra['prefix'] if extra else 24), '--name', 'Lab' + name.capitalize(), '--consent', 'late-join:yes',
+               '--log', str(folder), '--x', x, '--y', y]
+        procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
+        pid = self.wait(lambda: int(pidfile.read_text()) if pidfile.is_file() and pidfile.read_text().strip() else None,
+                        240, note, 'seat-game-started-' + name, None)
+        exe = platform_standalone.layout(self.copies / name, gold=(name == 'gold'))[0]
+
+        class Handle:
+            def __init__(self, pid):
+                import ctypes
+                self.pid = pid
+                self.process = ctypes.windll.kernel32.OpenProcess(0x100000 | 0x1000, False, pid)
+
+            def poll(self):
+                import ctypes
+                return None if ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(self.process), 0) == 0x102 else 0
+        owned[name] = dict(pid=pid, path=str(exe), sha256=sha(exe), game=Handle(pid))
+        case_dir = self.folder / 'bridge' / f'{case}-{name}'
+        case_dir.mkdir(parents=True, exist_ok=True)
+        (case_dir / 'owned.private.json').write_text(json.dumps({k: v for k, v in owned[name].items() if k != 'game'}))
+        bridges[name] = Bridge(case_dir)
+        time.sleep(20)
+        note(event='bridge', member=name, result=str(bridges[name].inject(BRIDGE_BUILD))[:80])
 
     def force_windowed(self, name):
         """Owner rule: never full screen. Rewrites only this lab copy's Options.ini to a 1024x768 window before every start."""
@@ -333,7 +381,7 @@ class Lab:
                 return value
             time.sleep(3)
         try:
-            tree = [(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:60]
+            tree = [(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:60] if bridge is not None else None
         except Exception as error:
             tree = str(error)[:60]
         try:

@@ -69,11 +69,69 @@ class Backend:
         return self.answer
 
 
+def run_seat(args, backend, listener, manifest):
+    """A launcher-started seat: join the first open LAN lobby, start the game with the room binding (the path a joining
+    player takes without a running game; also the only way to run a second History game on this PC)."""
+    import crossplay_content
+    import crossplay_late_join
+    import graphics_choice as choice
+    import platform_standalone
+    deadline = time.monotonic() + 240
+    row = None
+    while row is None and time.monotonic() < deadline:
+        row = next((r for r in listener.rows() if r['state'] == 'open' and r['free_slots'] > 0), None)
+        time.sleep(1)
+    if row is None:
+        backend.emit('seat_failed', reason='no open LAN lobby seen')
+        return 2
+    backend.emit('seat_row', row=row['id'], title=row['title'], players=row['players'], capacity=row['capacity'])
+    resources = []
+    steps = crossplay_late_join.Steps(backend, args.root, listener)
+    owner, service, overlay = steps.open_lan(row['id'], args.name, resources, lambda: True)
+    binding, runtime = service.next_start(lambda: None)
+    backend.emit('seat_bound', slot=binding.slot)
+    catalog = crossplay_content.package_catalog(backend.package, manifest)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('DXVK_', 'S7_', 'WEPLAY_'))}
+    env = choice.saved_launch_environment(args.root, env, renderer='dxvk')
+    arguments = tuple(choice.game_arguments(args.root, renderer='dxvk')) + ('-noMapInMainMenu', '-width', '1024', '-height', '768',
+                                                                         '-x', args.x, '-y', args.y)
+    attached = [False]
+
+    def attach(game):
+        runtime.attach(game)
+        if not attached[0]:
+            attached[0] = True
+            service.launched(True)
+    options = None
+    if binding.edition == 1:
+        import gold_graphics
+        options = gold_graphics.launch_options(args.root)
+    game = platform_standalone.launch(args.root, environment=env, arguments=arguments, graphics_options=options,
+                                      crossplay=binding, crossplay_catalog=catalog, on_initialized=attach)
+    (args.log / (args.name + '.pid')).write_text(str(game.pid))
+    backend.emit('seat_game_started', pid=game.pid)
+    try:
+        while game.poll() is None:
+            time.sleep(1)
+    finally:
+        for close in reversed(resources):
+            try:
+                close()
+            except Exception:
+                pass
+        service.close()
+        backend.emit('participant_stopped')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ('repo', 'root', 'package', 'log'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--pid', type=int, required=True)
+    parser.add_argument('--pid', type=int, default=0)
+    parser.add_argument('--seat', action='store_true', help='no plain game: join the first LAN lobby seen and start the game with the seat (launcher-started seat)')
+    parser.add_argument('--x', default='460')
+    parser.add_argument('--y', default='100')
     parser.add_argument('--address', required=True)
     parser.add_argument('--prefix', type=int, default=24)
     parser.add_argument('--name', required=True)
@@ -97,6 +155,8 @@ def main():
     manifest = backend.package_manifest()
     digest = crossplay_content.package_catalog(backend.package, manifest).digest.hex()
     listener = crossplay_lan.Listener(own=crossplay_lan.local_addresses).start()
+    if args.seat:
+        return run_seat(args, backend, listener, manifest)
     bridge = ingame_directory.Bridge(args.root, None, {digest}, lan_rows=listener.rows).start()
     game = Game(args.pid)
 
@@ -137,4 +197,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
