@@ -33,6 +33,7 @@ CASES = {
     'S1M': ('steam*', ('ubisoft*',), 0, 'lan'),            # the same on Monhaim Valley
     # One-process room (as the dev.7 acceptance): the lab process holds all seats with one LocalRoom and starts every game room-bound.
     'B1': ('steam', ('ubisoft',), 5, 'local'),             # Boiling Point, one process, no gateway relay
+    'B2': ('steam', ('ubisoft',), 7, 'local'),             # Amber Coast (3 players): two humans + one computer seat
     'B1M': ('steam', ('ubisoft',), 0, 'local'),            # the same one-process room on Monhaim Valley (control for the map)
     'H2M': ('steam', ('ubisoft*',), 0, 'lan'),             # control run: the same on Monhaim Valley (the map all earlier labs used)
     'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
@@ -64,11 +65,30 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+class CopyMap:
+    """Installed instances of a release stage (<root>/1, 2, 3 = Gold, Ubisoft, Steam; each holds one instance folder)."""
+    NUMBER = {'gold': '1', 'ubisoft': '2', 'steam': '3'}
+
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+
+    def __truediv__(self, name):
+        if name not in self.NUMBER:
+            raise SystemExit(f'no instance for {name} in {self.root}')
+        folders = [p for p in (self.root / self.NUMBER[name]).iterdir() if p.is_dir()]
+        if len(folders) != 1:
+            raise SystemExit(f'expected exactly one instance in {self.root / self.NUMBER[name]}')
+        return folders[0]
+
+    def resolve(self):
+        return self.root
+
+
 class Lab:
     def __init__(self, args):
         self.repo, self.folder = Path(args.repo).resolve(), Path(args.lab).resolve()
-        self.package = self.repo / 'work/digest-measure/App/Package'
-        self.copies = self.folder / 'copies'
+        self.package = Path(args.package).resolve() if getattr(args, 'package', None) else self.repo / 'work/digest-measure/App/Package'
+        self.copies = CopyMap(args.copies_from) if getattr(args, 'copies_from', None) else self.folder / 'copies'
         self.services = []
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(self.repo / 'tools/installer'), str(self.repo)]
@@ -151,7 +171,7 @@ class Lab:
         for n in members:
             self.force_windowed(n)
         owned, bridges = {}, {}
-        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=len(members)) as room:
+        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=max(len(members), crossplay_lobby.MAP_PLAYERS[path])) as room:
             options = []
             for index, n in enumerate(members):
                 root = self.copies / n
@@ -572,6 +592,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--repo', required=True)
     parser.add_argument('--lab', required=True)
+    parser.add_argument('--copies-from', help='use the installed instances of a release stage (<dir>/1,2,3) instead of the lab copies')
+    parser.add_argument('--package', help='package folder matching the instances (default: the stage built from this tree)')
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--dry', action='store_true')
     parser.add_argument('--policy', action='store_true')
