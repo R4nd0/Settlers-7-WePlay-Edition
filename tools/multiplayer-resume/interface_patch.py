@@ -21,7 +21,7 @@ def decoded_view(raw):
     """Map decoded string-table references back to original source offsets."""
     source = raw.decode('utf-8-sig')
     names = re.match(r'local (\w+),(\w+),(\w+),(\w+)=_G', source)
-    table = re.search(r'=((?:\{\{)[\d.,{}]+\}),\{\},', source)
+    table = re.search(r'=((?:\{\{)[\d.,{}e+-]+\}),\{\},', source)
     if not names or not table:
         raise ValueError('Unknown Lua string-table header')
     rows = ast.literal_eval(table[1].replace('{', '[').replace('}', ']'))
