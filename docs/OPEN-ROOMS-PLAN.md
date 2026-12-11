@@ -798,3 +798,42 @@ Python failures (9 in the full run): all of them fail the same way on a clean ch
 that is before the Gold late bind commit (discord bot tests, public startup windows cases, setup artifacts refresh
 stage); the clean worktree even fails 20 because ignored package files are absent there.
 
+## One shared lobby list for LAN and public games (owner requirement 2026-12-11)
+
+Target: in every edition (Gold, Ubisoft History, Steam History) the player creating a multiplayer game chooses LAN or
+Public on the map page, and every game appears in the one multiplayer lobby the players join from: one list, not one for
+LAN and one for public, the kind shown on each row.
+
+Where we are (read from the code, nothing run in the lab for this section):
+
+| | History (Ubisoft, Steam) | Gold |
+| --- | --- | --- |
+| In-game list | Two lists. The original multiplayer browser lists LAN sessions through the native discovery (its network filter has the `lan` flag, `tools/multiplayer-resume/session_list.lua`); the separate "WePlay Online" page (`tools/game-directory/session_list.lua`) lists public crossplay lobbies from the launcher's directory snapshot. | One list: "WePlay Online" in the Play dialog (`tools/gold/mixed_lobby_choice.lua`), public lobbies only. Gold has no Multiplayer entry and no LAN transport in the product. |
+| Create | Map page of the original browser creates a native session (LAN, `SessionCreate(..., filter.lan, ...)`); public games are created with "Create lobby" on the WePlay Online page (late bind) or from the launcher. | "Create lobby" on the WePlay Online page (public only). |
+| Join | LAN row: native join. Public row: directory request, launcher joins the overlay, late bind. | Public row only (same request path). |
+| LAN/public choice at creation | Not on the map page; two different places. | Not possible (no LAN). |
+
+Met: public games can be created and joined from inside every edition (History page, Gold page); the request, launcher
+steps (`LateJoin`) and late bind are edition independent. Missing: (1) one list that shows LAN and public rows together,
+(2) LAN or Public chosen on the creation map page, (3) any LAN game for Gold, (4) a kind label on rows.
+
+Why it is not implemented in this release: (1) and (2) change the original History browser and creation pages (Lua in the
+archive), (3) needs a Gold LAN transport that does not exist, and none of it can be verified without running real games in
+the lab (not allowed without agreement). A half-done list would show rows that cannot be joined.
+
+Proposal (one model for all editions): treat a LAN game as a crossplay lobby whose transport is the LAN instead of the EasyTier
+overlay. The launcher already runs both services (LAN coordinator, `AUTOMATIC-LAN.md`; directory for public). It publishes one
+snapshot with a kind per row (`lan` or `public`, extension of `global-games-v1.txt`: one more field), the in-game list of every
+edition (History WePlay page, Gold page) shows it with the kind, and Create asks LAN or Public (a choice in the existing
+consent dialog of the launcher, `late-join:yes:<humans>` gets the kind). Join and create use `LateJoin` and the same late bind;
+only the lobby's network differs (overlay vs LAN addresses). The original History LAN browser stays reachable for the old way.
+Steps when approved: snapshot kind and `Bridge`/`LateJoin` kind handling (Python, tested), LAN-capable `LobbyHost/LobbyGuest`
+overlay, Lua kind label and Create choice in both list scripts, then a lab run per edition.
+
+Open design questions for the owner (one sentence each, with my proposal):
+1. Should the choice sit on the original History map page (creation page patch) or on the WePlay list's Create step?
+   Proposal: on the WePlay list's Create step (same place in all three editions), and the History map page keeps creating
+   native LAN sessions as today.
+2. Should LAN lobbies of other launchers on the same network appear in the list without internet access?
+   Proposal: yes, announced over the existing LAN directory, shown with the kind "LAN".
+
