@@ -317,3 +317,36 @@ Lab setup (not in the repository): `lab/late_bind.py` in the xp-only lab folder
 (two History copies, new adapter, lab-only pin patches); network scope rules
 for the two lab copies are still installed and must be removed with
 `platform_standalone.configure(root, 'remove')` when the lab ends.
+
+### Lab result 3 (2026-12-11): scripted match with a late-bound guest, with and without NEO
+
+Same two History copies (Steam host with the room handoff, Ubisoft guest started
+as a plain game and bound later), same lab-pinned adapter. Everything below was
+driven through the Lua bridge and the console commands, no mouse or OCR:
+
+1. Guest: `bind-room`, then `state.returnToMainMenu()`; it opened its prepared
+   lobby page by itself.
+2. Host: browser, Create session. The creation page picks its map from its own
+   list, which cannot be scripted (no `debug.getupvalue`). The lab wraps
+   `Network.SessionCreate` and `map.loadSetupMapConfig` in the host's Lua so
+   they get the room map (`room-map` console command); then OK. The host
+   created the session on Monhaim Valley and went to `roster-bound` with the
+   guest in the lobby. (Lab shortcut only; in the product the host picks the map
+   in the game lobby by hand.)
+3. Guest READY, host START.
+4. Plain match: both clients ran 2,207 finished turns each, identical turn by
+   turn within one turn of sampling, 0 CRC mismatches, 0 diagnostic errors;
+   both exited with code 0.
+5. NEO match: the host staged NEO on the lobby (`weplay-crossplay-neo-v1:stage:1`,
+   answered `1`); host and guest both reported NEO selected after the start;
+   about 1,470 finished turns on both, 0 CRC mismatches, 0 diagnostic errors;
+   both exited with code 0.
+
+So a History client that started without a room joins a room later, reaches the
+bound roster, starts a match and plays it, with and without NEO, without a
+restart. The per-turn summary reports `common_finished_turns: 0` because it
+counts three sources; the per-source counts are the evidence.
+
+Still open for step A: the same with Steam History as the late guest and with a
+Gold member (step B), a save and reload in a late-bound room, and the host side
+of a late bind (the host also starting as a plain game).
