@@ -1159,3 +1159,20 @@ Open for the product: whether the History host menu should force the room map as
 
 **dev.8 consequence**: until a room on a non-Monhaim map has been run successfully, the nine-map list is an unverified feature; fall back to
 Monhaim only (documented limit) if the forced-map run does not pass.
+
+#### Correction (2026-12-11, later): the product already forces the room map on a History host
+
+The conjecture above (host session on the game's default map) assumed the History host menu does not force the room map. It does:
+`tools/gold/mixed_room_menu.lua` runs for both editions (`mixed_interface.main_fragment`: the same `room` fragment, `gold` flag false for
+History) and, when the console mode is `room-host`, replaces `Network.SessionCreate` and `map.loadSetupMapConfig` so that the creation
+calls of an owned room host always get the room's map (`weplay-crossplay-v1:room-map`). So no Lua change is needed and the catalog digest does
+not move (`993754da...` stays). The lab's bridge wrap before the host's OK is redundant and harmless. What the lab shows therefore stays
+unexplained: the hang at "NEO-Logistics: Einstellungen werden abgeglichen" with the room map already forced. Not yet explained; the
+conjecture "default map" is withdrawn.
+
+Static trace of the Monhaim-only natives for a **room** (humans only, 2-player map, no CPU seat): the team delivery of rooms
+(`crossplay_room_teams.h`, `Deliver`) uses `PlayerOptionDetail::DeliverBound` with the room's own capture, not `Context` (the Monhaim check and
+the slots 1..2 limit belong to the two-human preparation `Deliver(edition, binding, ids, wire)`); the AI profile codec (Monhaim check) is
+reached through `crossplay_ai_preparation_source.h`, i.e. when a room has a CPU seat; `crossplay_setup_checkpoint_native.h` is included by
+`crossplay_active_setup_capture.h` only. By reading, a humans-only room on another map does not need those checks, a room with a CPU seat on
+another map would hit the AI profile codec. Not verified in a game; the lab remains the arbiter.
