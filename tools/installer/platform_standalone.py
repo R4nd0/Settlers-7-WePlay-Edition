@@ -36,6 +36,10 @@ HISTORY_SHADOW_BIAS4 = '8b6716a0710d68c467c64c972e86bf64650277901f4e33596e508016
 HISTORY_ROOM_IPV4 = '092348f0e5ba7d9f1861b17a354f2a6c5077d4ef3eddbadcfdbe1738ad9396a2'
 # Crossplay lobby rooms: closed-seat roster commit, NEO staged on the map screen (1c97fc5).
 HISTORY_LOBBY_ROOM = '45c7db6102e4d968e2c873232244ba76ced1037260c06722d4de319b60dad63e'
+# History adapters that carry bind-room (late room binding, docs/OPEN-ROOMS-PLAN.md). The release that
+# ships the new adapter and the menu scripts that poll for the room adds the adapter hash here; until
+# then the in-game join keeps its restart flow.
+LATE_BIND_ADAPTERS = ()
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -152,6 +156,15 @@ def policy_pins(*, refresh=False):
 
 def tool_sources():
     return tuple(('installer/'+name,name) for name in TOOLS) + tuple(('gold/'+name,name) for name in GOLD_SERVICE_TOOLS)
+
+
+def late_bind_capable(root):
+    """True when this History copy's adapter can take a room after it started."""
+    try:
+        value, _, adapter = load(root)
+        return value['files'].get(adapter.relative_to(content.plain(root)).as_posix()) in LATE_BIND_ADAPTERS
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def adapter_pins(*, gold=False):

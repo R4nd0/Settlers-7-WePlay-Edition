@@ -141,7 +141,9 @@ getSelectedItemData=function()return C.selected and C.rows[C.selected+1]end,setS
 local controls={templates={genericListWithBackground=1},itemTemplates={singleTextItemTemplate=1},create=function()return list end}
 local confirm={types={confirmYesNo=1},create=function(...)C.confirm=select(7,...);return {destroy=function()end}end}
 local G={UI={Anchor={Top=1,Left=1},WriteToConsole=function(command)
-if command=="weplay-directory-read-v1" then C.reads=C.reads+1;return C.raw end C.command=command;return C.accept end},
+if command=="weplay-directory-read-v1" then C.reads=C.reads+1;return C.raw end
+if command=="weplay-crossplay-v1:late-bound" then return C.late end
+C.command=command;return C.accept end},
 Game={GetRunTime=function()return C.time end},Network={SessionIsInSession=function()return C.session end},
 system={getScreenSize=function()return 1280,720 end,exitApi=function()C.exits=C.exits+1 end},
 defaultPriorities={todoHint=1},font={small=1},frame={create=function()return 1 end,destroy=function()end},
@@ -165,6 +167,15 @@ return C
         self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))
         self.assertEqual(self.context.exits,1)
         self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'b'*32)
+    def test_an_adapter_that_binds_a_room_late_keeps_the_game_open_and_reports_a_timeout(self):
+        self.start();self.context.selected=0;self.context.accept=True;self.context.late='0'
+        before=self.context.messages
+        self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))
+        self.assertEqual(self.context.exits,0)
+        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'b'*32)
+        self.assertEqual(self.context.messages,before+1)
+        self.context.time+=121000;self.context.Panel.update()
+        self.assertEqual((self.context.exits,self.context.messages),(0,before+2))
     def test_session_and_stale_data_guard_prevent_exit(self):
         for guard in ('session','stale'):
             self.setUp();self.start();self.context.selected=0

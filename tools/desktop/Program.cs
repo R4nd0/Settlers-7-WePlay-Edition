@@ -1177,6 +1177,7 @@ internal sealed partial class MainForm : Form
     }
     private bool? activeInternetDirect;
     private Func<InternetChannel>? testInternetChannelFactory;
+    private Action<string>? testLateJoinCommand;
     private void UpdateInternetControls()
     {
         // Crossplay lobbies are listed by the directory itself; Discord announcements are not offered for them.
@@ -1259,7 +1260,15 @@ internal sealed partial class MainForm : Form
         if(kind=="lobby"){ReceiveLobby(value);return;}
         if(kind=="directory_switch")
         {
-            // The awaited result owns the switch. Progress notifications may
+            // A running game joins the lobby chosen in its own list without a restart: the player's
+            // consent for the network comes from here and goes back through the operation's command file.
+            if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
+            {
+                string answer=ConfirmInternetConnection(publicLobby:true)?"late-join:yes":"late-join:no";
+                try{if(testing&&testLateJoinCommand!=null)testLateJoinCommand(answer);else Backend.LobbyCommand(answer);}
+                catch(BackendError){/* the operation ended meanwhile */}
+            }
+            // Otherwise the awaited result owns the switch. Progress notifications may
             // arrive later and must not change a subsequent operation's status.
             return;
         }

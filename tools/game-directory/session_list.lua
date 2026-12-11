@@ -3,11 +3,13 @@
 local G, Panel, State = ...
 local Strings = {title="WePlay Online",refresh="Aktualisieren / Refresh",join="Beitreten / Join",
     empty="Keine offenen Partien / No open games",unavailable="Spieleverzeichnis im Launcher verbinden. / Connect the directory in the launcher.",
-    confirm="WePlay beendet das Spiel und tritt der Crossplay-Lobby bei. Fortfahren? / WePlay closes the game and joins the crossplay lobby. Continue?"}
+    joining="WePlay tritt der Lobby bei. Das Spiel bleibt offen. / WePlay is joining the lobby. The game stays open.",
+    joiningFailed="Beitritt nicht moeglich. / Could not join the lobby.",
+    confirm="WePlay tritt der Crossplay-Lobby bei. Fortfahren? / WePlay will join the crossplay lobby. Continue?"}
 local List = G.require("local.ui.listControl").listControl
 local Confirm = G.require("local.ui.confirmDialog")
 local create, update, destroy = Panel.create, Panel.update, Panel.destroy
-local frame, list, notice, joinButton, confirmation, nonce, revision, lastChange, lastRead
+local frame, list, notice, joinButton, confirmation, nonce, revision, lastChange, lastRead, joiningUntil
 local rows = {}
 local function nativeVisible(visible)
     local action=visible and G.ui.show or G.ui.hide
@@ -58,7 +60,13 @@ local function join()
         confirmation.destroy();confirmation=nil
         if not accepted then return end
         if G.Network.SessionIsInSession() or token~=nonce or not lastChange or G.Game.GetRunTime()-lastChange>35000 then return end
-        if bridge("weplay-directory-join-v1:"..token..":"..selected)==true then G.system.exitApi()
+        if bridge("weplay-directory-join-v1:"..token..":"..selected)==true then
+            -- An adapter that can take a room after it started (bind-room) keeps the game running: the
+            -- launcher joins the lobby and the menu scripts return to the main menu in room mode.
+            if bridge("weplay-crossplay-v1:late-bound")~=nil and bridge("weplay-crossplay-v1:late-bound")~=false then
+                joiningUntil=G.Game.GetRunTime()+120000
+                G.ui.messageBox("WePlay",Strings.joining)
+            else G.system.exitApi() end
         else G.ui.messageBox("WePlay",Strings.unavailable) end
     end,"WePlay")
 end
@@ -90,6 +98,10 @@ function Panel.create(callbacks)
 end
 function Panel.update()
     update()
+    if joiningUntil and G.Game.GetRunTime()>joiningUntil then
+        joiningUntil=nil
+        G.ui.messageBox("WePlay",Strings.joiningFailed)
+    end
     if not frame then return end
     if G.Network.SessionIsInSession() then close();return end
     local now=G.Game.GetRunTime()

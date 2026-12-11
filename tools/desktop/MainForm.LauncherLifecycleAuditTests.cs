@@ -39,6 +39,20 @@ internal sealed partial class MainForm
                 throw new Exception("A failed operation started the queued room switch.");
         });
 
+        Check("late-join-consent-is-asked-only-while-the-game-runs-and-answers-the-operation",form=>{
+            form.crossplayAvailable=true;
+            var sent=new List<string>();bool approve=true;int asked=0;
+            form.testLateJoinCommand=sent.Add;form.testInternetConsent=_=>{asked++;return approve;};
+            var late=JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId,late=true});
+            form.Receive(late);
+            if(asked!=0||sent.Count!=0)throw new Exception("A late-join request without a running game asked for consent.");
+            form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
+            form.Receive(late);
+            approve=false;form.Receive(late);
+            if(asked!=2||!sent.SequenceEqual(new[]{"late-join:yes","late-join:no"}))
+                throw new Exception("The late-join consent answers were not sent: "+string.Join(",",sent));
+        });
+
         Check("stale-directory-switch-progress-does-not-replace-the-game-state",form=>{
             form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId}));

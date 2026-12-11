@@ -72,11 +72,8 @@ class Bridge:
         self.thread=threading.Thread(target=refresh,name='WePlay-global-games',daemon=True);self.thread.start()
         return self
 
-    def close(self):
-        if self.stop.is_set():
-            return
-        self.stop.set()
-        if self.thread:self.thread.join(timeout=7)
+    def check_request(self):
+        """Take the player's chosen lobby from the game's request file (while it runs or after it ended)."""
         request=compatibility.plain(self.data/REQUEST)
         try:
             if request.is_file() and request.stat().st_size==65:
@@ -86,7 +83,16 @@ class Bridge:
                     request.unlink(missing_ok=True)
                     if self.join_expiry.get(identifier, 0) > time.time():
                         self.pending = identifier
-        except (ValueError,UnicodeError):pass
+        except (ValueError,UnicodeError,OSError):pass
+        return self.pending
+
+    def close(self):
+        if self.stop.is_set():
+            return
+        self.stop.set()
+        if self.thread:self.thread.join(timeout=7)
+        try:
+            self.check_request()
         finally:
             path = compatibility.plain(self.data / SNAPSHOT)
             prefix = (HEADER + self.nonce + '|').encode('ascii')

@@ -436,3 +436,25 @@ Open: Gold (B), the no-restart in-game Join, an in-game Create lobby, the
 host's map choice in the game lobby for the binding (today the launcher's map
 choice is enforced in the host's Lua), release pins, and three-edition runs of
 the open-seat flow (T5/T9) once a package with the new adapter and archive exists.
+
+### In-game Join without a restart (2026-12-11, built, dormant until release)
+
+- **In-game list:** `session_list.lua` asks the adapter (`weplay-crossplay-v1:late-bound`); an
+  adapter that carries bind-room keeps S7 running after the join request,
+  shows "joining", and reports a failure after 120 seconds. Other adapters keep
+  the restart flow.
+- **Backend:** `crossplay_late_join.LateJoin` (thread in the play operation of a
+  LAN-started History game) takes the chosen lobby from the directory bridge,
+  waits for the launcher's consent (`directory_switch` with `late`, answer
+  `late-join:yes|no` through the operation's command file), joins the lobby over
+  the overlay, receives its open seat at once, attaches the running game to the
+  seat's runtime and writes the room handoff file. The game's menu scripts then
+  bind it and return to the main menu in room mode (lab results 2 to 4).
+- **Launcher:** shows the consent dialog for the running game and answers the
+  operation (`Receive` of `directory_switch` with `late`); self-tested.
+- **Gate:** `platform_standalone.LATE_BIND_ADAPTERS` is empty. The release that
+  ships the bind-room adapter (and the menu scripts that poll for the room) adds
+  its hash; until then nothing of this runs and the restart flow stays.
+- **Not verified in the game:** the overlay and directory steps run only against
+  mocks (unit tests); the bind and the room were shown in the lab with a
+  hand-made handoff.

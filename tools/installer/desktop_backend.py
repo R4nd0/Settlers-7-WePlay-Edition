@@ -1547,7 +1547,7 @@ class Desktop:
         try:raw=path.read_bytes()[:16]
         finally:path.unlink(missing_ok=True)
         text=raw.decode('ascii','replace').strip()
-        return text if re.fullmatch('start|kick:[2-8]',text) else None
+        return text if re.fullmatch('start|kick:[2-8]|late-join:(yes|no)',text) else None
 
     @verified_operation
     def lobby_play(self,request,*,host):
@@ -1818,17 +1818,27 @@ class Desktop:
                         directory_bridge[0]=Bridge(root,url,allowed).start()
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self
+            late_join=[None]
+            if (directory_bridge[0] is not None and request is not None and internet is None
+                    and self.package_manifest().get('crossplay_mixed',False) is True
+                    and __import__('platform_standalone').late_bind_capable(root)):
+                # A plain History game joins a lobby chosen in the in-game list without a restart.
+                from crossplay_late_join import LateJoin
+                late_join[0]=LateJoin(self,root,game,directory_bridge[0],name=request['player_name']).start()
             class GameObserver:
                 def close(self):
                     try:observer.close()
                     finally:
                         try:
-                            if invitation_bridge[0] is not None:invitation_bridge[0].close()
+                            if late_join[0] is not None:late_join[0].close()
                         finally:
                             try:
-                                if directory_bridge[0] is not None:directory_bridge[0].close()
+                                if invitation_bridge[0] is not None:invitation_bridge[0].close()
                             finally:
-                                if internet is not None:desktop.emit('game_finished',exit_code=game.poll())
+                                try:
+                                    if directory_bridge[0] is not None:directory_bridge[0].close()
+                                finally:
+                                    if internet is not None:desktop.emit('game_finished',exit_code=game.poll())
             return GameObserver()
         # Repair saved monitor selections after a real hotplug, before launch.
         probe=self.cached_graphics_probe()

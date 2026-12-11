@@ -1,0 +1,144 @@
+"""Join a crossplay lobby from inside a running plain History game (docs/OPEN-ROOMS-PLAN.md).
+
+The in-game WePlay list records the chosen lobby in the directory bridge. After the player's
+consent in the launcher this thread joins the lobby over the overlay, takes the free seat the
+open-seat host assigns at once, and hands the seat's room handoff to the running game. The
+game's menu scripts take it (bind-room) and return to the main menu in room mode. The game is
+never restarted. Failures leave the game as a plain game and report a warning.
+"""
+import threading
+import time
+
+from crossplay_lobby import LobbyError
+
+CONSENT_SECONDS = 120
+JOIN_SECONDS = 90
+
+
+class LateJoin:
+    def __init__(self, backend, root, game, bridge, *, name, steps=None):
+        self.backend, self.root, self.game, self.bridge, self.name = backend, root, game, bridge, name
+        self.steps = steps or Steps(backend, root)
+        self.stop = threading.Event()
+        self.thread = None
+        self.joining = False
+
+    def start(self):
+        self.thread = threading.Thread(target=self._run, name='WePlay-late-join', daemon=True)
+        self.thread.start()
+        return self
+
+    def close(self):
+        self.stop.set()
+        if self.thread is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=15)
+
+    def _alive(self):
+        return not self.stop.is_set() and self.game.poll() is None
+
+    def _run(self):
+        while self._alive():
+            pending = self.bridge.check_request()
+            if pending and not self.joining:
+                self.joining = True
+                try:
+                    self._join(pending)
+                except (LobbyError, ValueError, OSError, RuntimeError) as error:
+                    self.backend.emit('warning', code=getattr(error, 'code', None) or str(error)[:64] or 'crossplay_launch_failed')
+                finally:
+                    self.bridge.pending = None
+                    self.joining = False
+                return
+            self.stop.wait(.3)
+
+    def _consent(self, game_id):
+        """The launcher asks the player; the answer comes back through the operation's command file."""
+        self.backend.emit('directory_switch', game_id=game_id, late=True)
+        deadline = time.monotonic() + CONSENT_SECONDS
+        while self._alive() and time.monotonic() < deadline:
+            command = self.backend.lobby_command()
+            if command == 'late-join:yes':
+                return True
+            if command == 'late-join:no':
+                return False
+            self.stop.wait(.3)
+        return False
+
+    def _join(self, game_id):
+        if not self._consent(game_id):
+            return
+        steps = self.steps
+        resources = []
+        try:
+            owner, service, overlay = steps.open(game_id, self.name, resources, self._alive)
+            binding, runtime = service.next_start(self._check)
+            runtime.attach(self.game)
+            steps.hand_over(binding)
+            service.launched(True)
+            self.backend.emit('late_join_bound', slot=binding.slot)
+            while self._alive() and service.failure is None:
+                self.stop.wait(.5)
+        finally:
+            for close in reversed(resources):
+                try:
+                    close()
+                except Exception:  # cleanup must not hide the first failure
+                    pass
+
+    def _check(self):
+        if not self._alive():
+            raise LobbyError('crossplay_lobby_closed')
+
+
+class Steps:
+    """The network and lobby steps, kept apart so the thread logic can be tested without them."""
+    def __init__(self, backend, root):
+        self.backend, self.root = backend, root
+
+    def open(self, game_id, name, resources, alive):
+        import crossplay_content
+        import crossplay_lobby
+        import crossplay_session
+        import platform_standalone
+        from crossplay_directory import join_lobby
+        from crossplay_lobby_service import LobbyService
+        from easytier_elevation import open_overlay
+        from game_directory import configured
+        from internet_room import check_overlap
+        import compatibility
+        backend, root = self.backend, self.root
+        manifest = backend.package_manifest()
+        if manifest.get('crossplay_mixed', False) is not True:
+            raise ValueError('crossplay_unavailable')
+        _, executable, _ = platform_standalone.load(root)
+        edition = crossplay_session.EXECUTABLE_EDITIONS.get(compatibility.digest(executable))
+        if edition not in (2, 3):
+            raise ValueError('crossplay_edition_mismatch')
+        catalog = crossplay_content.package_catalog(backend.package, manifest)
+        digest = catalog.verify(root, edition)
+        url = configured(backend.state)
+        if url is None:
+            raise ValueError('directory_not_connected')
+        invitation = join_lobby(url, game_id, digest.hex(), root=backend.package,
+                                cancel=lambda: backend.progress('directory_join'), progress=backend.progress)
+        room, control, lobby_content = crossplay_lobby.parse_invitation(invitation)
+        if lobby_content != digest:
+            raise ValueError('crossplay_content_changed')
+        from lan_interfaces import enumerate_interfaces
+        check_overlap(room, enumerate_interfaces(allow_empty=True, include_all=True))
+        overlay = open_overlay(root, room, host=False, crossplay=True,
+                               cancel_check=lambda: backend.progress('internet_connect'), progress=backend.progress)
+        resources.append(overlay.close)
+        overlay.start()
+        owner = crossplay_lobby.LobbyGuest(root, catalog, edition=edition, name=name, overlay=overlay,
+                                           control_token=control, content=digest)
+        resources.append(owner.close)
+        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
+        resources.append(service.close)
+        service.start()
+        return owner, service, overlay
+
+    def hand_over(self, binding):
+        import platform_standalone
+        _, executable, _ = platform_standalone.load(self.root)
+        binding.write_handoff(self.root, executable)
