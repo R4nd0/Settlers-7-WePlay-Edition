@@ -482,3 +482,17 @@ by the normal pipeline adds that hash to `HISTORY_PINS`, `LATE_BIND_ADAPTERS`, t
 session lists and `renderer_adapter`, and rebuilds the Gold pin as well: the shared
 bind code changes the Gold adapter too. Until then the restart-free in-game Join and
 Create lobby stay dormant and the restart flow applies.
+
+### Release pin restored (2026-12-11)
+
+The withdrawal above was too cautious. The release pipeline does not rebuild adapters:
+`stage_release.py --history-adapter <dll>` stages a given DLL and asserts that its hash
+equals the pin, so a pin taken from a build is the normal workflow (the earlier
+`adapter-build-*` folders are such builds). The control builds only show that this
+machine's toolchain no longer reproduces the old release hashes, which does not matter
+for a staged DLL. The pin `HISTORY_LATE_BIND` (`d6e3950e...70a4`) is back, with the
+built file kept at `adapter-build-latebind/uplay_r1_loader.dll` next to the lab
+folders; the release stages that file (two builds from the same source gave the same
+hash). The Gold adapter does not need a new pin: the Gold protocol is unchanged and
+Gold has no late bind, so the release keeps the base's Gold adapter (omit
+`--gold-adapter`). The Lua archive hash comes from the package build.

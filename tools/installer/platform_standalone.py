@@ -36,14 +36,15 @@ HISTORY_SHADOW_BIAS4 = '8b6716a0710d68c467c64c972e86bf64650277901f4e33596e508016
 HISTORY_ROOM_IPV4 = '092348f0e5ba7d9f1861b17a354f2a6c5077d4ef3eddbadcfdbe1738ad9396a2'
 # Crossplay lobby rooms: closed-seat roster commit, NEO staged on the map screen (1c97fc5).
 HISTORY_LOBBY_ROOM = '45c7db6102e4d968e2c873232244ba76ced1037260c06722d4de319b60dad63e'
-# History adapters that carry bind-room (late room binding, docs/OPEN-ROOMS-PLAN.md). The release that
-# ships the new adapter and the menu scripts that poll for the room adds the adapter hash here; until
-# then the in-game join keeps its restart flow.
-LATE_BIND_ADAPTERS = ()
+# History adapters that carry bind-room (late room binding, docs/OPEN-ROOMS-PLAN.md), built from the
+# source of the commit that added this pin with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
+# -CrossplayRoom -GameDirectory -NeoLogistics (reproducible: two builds gave the same hash).
+HISTORY_LATE_BIND = 'd6e3950e8cf3849c8a785a11f0b82a70ef33c2ecddbe26812ee8e9b9be1170a4'
+LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND,)
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
-                (True,True):HISTORY_LOBBY_ROOM}
+                (True,True):HISTORY_LATE_BIND}
 GOLD_RC405 = '72fa857ebcef73b35f611873c6daf1535dadfe24034e05b4ac3279500023b989'
 LOD_GOLD = '92bd952f0efde03ae2e1357c019102854fb14df006b2fd7f0a91a11997a66dcd'
 GOLD_RC409 = '49a8db97405f805ac02e57b98df9e6dea5603b292e5ddf23869249c6c6424798'
@@ -69,7 +70,7 @@ GOLD = 'f432e1f20048ca25cf409eeaf9b1c97da20882466b6dbd80f4f6fadd1362d3d5'
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
-LEGACY_HISTORY_PINS = (HISTORY_ROOM_IPV4,HISTORY_SHADOW_BIAS4,HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS,HISTORY_FRAME_PUMP,HISTORY_SAVED_REPLAY,HISTORY_LOBBY_WAIT,HISTORY_MIXED_START,HISTORY_LOD400,HISTORY_RC409,LOD_HISTORY,HISTORY_RC405,'f4f2db08e92cd0229c2ac749a3cede76724955277c0c3ba68b5fdc8e76e33112',
+LEGACY_HISTORY_PINS = (HISTORY_LOBBY_ROOM,HISTORY_ROOM_IPV4,HISTORY_SHADOW_BIAS4,HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS,HISTORY_FRAME_PUMP,HISTORY_SAVED_REPLAY,HISTORY_LOBBY_WAIT,HISTORY_MIXED_START,HISTORY_LOD400,HISTORY_RC409,LOD_HISTORY,HISTORY_RC405,'f4f2db08e92cd0229c2ac749a3cede76724955277c0c3ba68b5fdc8e76e33112',
                        '6193d8af149182a4d54909ac514acdc4bc47c85e054dd557ee4699d88363ab14',
                        '597803dccfc37885a7d60f0530f36130cfcb0c3adeef259c22aaa5ff853b0ed4')
 LEGACY_GOLD_PINS = ('fcd996c475585a3cae61180d883a5405d4b519414da6f17ea7a41b51da120ba2',
