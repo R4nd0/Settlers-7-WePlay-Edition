@@ -31,6 +31,8 @@ CASES = {
     # A '*' host is a launcher-started host seat (the participant creates the lobby and starts the host game with the room binding).
     'S1': ('steam*', ('ubisoft*',), 5, 'lan'),             # separating run: launcher-started host + launcher seat, Boiling Point
     'S1M': ('steam*', ('ubisoft*',), 0, 'lan'),            # the same on Monhaim Valley
+    # One-process room (as the dev.7 acceptance): the lab process holds all seats with one LocalRoom and starts every game room-bound.
+    'B1': ('steam', ('ubisoft',), 5, 'local'),             # Boiling Point, one process, no gateway relay
     'H2M': ('steam', ('ubisoft*',), 0, 'lan'),             # control run: the same on Monhaim Valley (the map all earlier labs used)
     'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
     'L2': ('ubisoft', ('gold', 'steam*'), 7, 'lan'),       # Amber Coast, 3 players
@@ -118,7 +120,95 @@ class Lab:
             print(name, 'network scope installed')
 
     # ---- run -----------------------------------------------------------------------------------------------
+    def run_local_room(self, case):
+        """One lab process holds every seat (crossplay_room.LocalRoom, like the dev.7 acceptance); the games start room-bound."""
+        import platform_standalone
+        import crossplay_content
+        import crossplay_lobby
+        import crossplay_room
+        import graphics_choice as choice
+        import install
+        host, guests, map_index, _ = CASES[case]
+        runs = self.folder / 'runs'
+        runs.mkdir(exist_ok=True)
+        log = (runs / f'{case}-{time.strftime("%H%M%S")}.jsonl').open('x', encoding='utf-8', buffering=1)
+        began = time.monotonic()
+
+        def note(**record):
+            record['t'] = round(time.monotonic() - began, 1)
+            log.write(json.dumps(record, default=str) + '\n')
+            print(json.dumps(record, default=str), flush=True)
+        if self.running_games():
+            raise SystemExit('Another Settlers7R.exe is running: refusing to start.')
+        from tools.graphics_lab.s7_lua_bridge import Bridge
+        manifest = install.package_manifest(self.package)
+        catalog = crossplay_content.package_catalog(self.package, manifest)
+        members = [host, *guests]
+        path = crossplay_lobby.ROOM_MAPS[map_index]
+        players = tuple(crossplay_room.Player(self.copies / n, EDITION_OF[n], 'Lab' + n.capitalize()) for n in members)
+        slots = tuple(range(1, len(members) + 1))
+        for n in members:
+            self.force_windowed(n)
+        owned, bridges = {}, {}
+        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=len(members)) as room:
+            options = []
+            for index, n in enumerate(members):
+                root = self.copies / n
+                env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('S7_', 'WEPLAY_', 'DXVK_'))}
+                env = choice.saved_launch_environment(root, env)
+                arguments = ('-noMapInMainMenu', '-width', '1024', '-height', '768', '-x', POSITIONS[index][0], '-y', POSITIONS[index][1])
+                graphics = None
+                if n == 'gold':
+                    import gold_graphics
+                    graphics = gold_graphics.launch_options(root)
+                options.append(dict(environment=env, arguments=arguments, graphics_options=graphics))
+            futures = room.launch_all(tuple(options))
+            children = [future.result() for future in futures]
+            for n, child in zip(members, children):
+                exe = platform_standalone.layout(self.copies / n, gold=(n == 'gold'))[0]
+                owned[n] = dict(pid=child.pid, path=str(exe), sha256=sha(exe), game=child)
+                case_dir = self.folder / 'bridge' / f'{case}-{n}'
+                case_dir.mkdir(parents=True, exist_ok=True)
+                (case_dir / 'owned.private.json').write_text(json.dumps({k: v for k, v in owned[n].items() if k != 'game'}))
+                bridges[n] = Bridge(case_dir)
+                note(event='started', member=n, pid=child.pid)
+            broker = room.runtime.broker
+            try:
+                time.sleep(25)
+                for n, bridge in bridges.items():
+                    note(event='bridge', member=n, result=str(bridge.inject(BRIDGE_BUILD))[:80])
+                self.host_creates_session(bridges[host], note)
+                self.start_match(bridges, host, members, note)
+                for _ in range(40):
+                    time.sleep(6)
+                    state = {}
+                    for n in members:
+                        try:
+                            state[n] = bridges[n].in_map()
+                        except Exception as error:
+                            state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
+                    note(event='world-wait', in_map=state, ready=len(broker.members), roster_sent=getattr(broker, 'roster_sent', None),
+                         world=str(broker.world_summary())[:300] if hasattr(broker, 'world_summary') else None, rejections=broker.rejections)
+                    if all(value is True for value in state.values()):
+                        time.sleep(40)
+                        note(event='played', world=str(broker.world_summary())[:600])
+                        break
+            finally:
+                for n, record in owned.items():
+                    try:
+                        if record['game'].poll() is None and sha(record['path']) == record['sha256']:
+                            bridges[n].quit()
+                    except Exception as error:
+                        note(event='quit-error', member=n, error=str(error)[:80])
+                deadline = time.monotonic() + 40
+                while time.monotonic() < deadline and any(r['game'].poll() is None for r in owned.values()):
+                    time.sleep(1)
+                note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
+                log.close()
+
     def run(self, case):
+        if CASES[case][3] == 'local':
+            return self.run_local_room(case)
         import platform_standalone
         host, guests, map_index, kind = CASES[case]
         runs = self.folder / 'runs'
