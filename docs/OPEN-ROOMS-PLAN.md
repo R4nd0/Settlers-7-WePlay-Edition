@@ -636,3 +636,37 @@ approvals bypassed inside the lab process only, the package stages and its manif
 `check_package.py` in a normal process fails with `crossplay_catalog_unapproved`, as intended.
 Nothing was added to `APPROVED_DIGESTS`. The next steps need the owner: approve this digest (or
 a release worktree carries it uncommitted for the run), then T5/T9 with a Gold member.
+
+## Open items and what has to be done (2026-12-11)
+
+Everything below is implemented, tested and pushed except these. Order matters.
+
+1. **Approve the candidate catalog digest (owner).** The new History adapter `f2becfcf...`, the
+   new Gold adapter `09bb744f...` and the archive chain give the crossplay catalog digest
+   `47e12600f09868ea98383499380b1f43f4730bc2fe8d458e424f2cca47168935`. It is not in
+   `crossplay_content.APPROVED_DIGESTS`, so a staged package fails `crossplay_catalog_unapproved`
+   in every normal process, including the installed launcher backend. The owner decides whether
+   it is carried (uncommitted, in a release worktree) for the acceptance run; it is committed
+   only after the run passes. An agent edit of that list was refused by the permission
+   classifier, so this is a manual or explicitly authorized step.
+2. **Stage and install a package with the new adapters.** `lab/stage_check.py` (lab only, not
+   committed) stages `work/latebind-stage/App`; then build Setup (`build_rc2.compile_setup`,
+   compiler `work/build-tools/InnoSetup7/ISCC.exe`), T4 upgrade test, repair the three source
+   copies (Gold, Ubisoft History, Steam History) through the installed launcher backend.
+3. **Three-edition acceptance T5 (and T9) with a Gold member**, each edition as host, per the
+   `weplay-release` skill: temporary firewall rules (one UAC click by the owner), about 40
+   minutes with the PC untouched, `crossplay_acceptance.py` with `mixed_room_on12.py`. What it
+   must show with open seats: START, a match, NEO, save and reload with a Gold member, matching
+   checksums. Lab results 7 and 8 only cover a Gold guest taking an open seat and completing
+   admission; the lab bridge cannot drive Gold (no ticks), so this needs the click driver.
+4. **Only after 3 passes:** commit the digest to `APPROVED_DIGESTS`, recompute and commit the
+   Gold interface chain pins if they moved, then a release follows the normal release rules
+   (Development first; Stable needs explicit owner approval).
+5. **Gold late bind (step B), not built.** A Gold game cannot take a room after it started;
+   today a Gold member joins through the launcher with the room known at game start (works, see
+   lab results 7 and 8). A restart-free in-game Join for Gold needs Gold's login reverse
+   engineered (Gold has no in-game WePlay list). Not needed for the launcher's Join/Create.
+6. **Lab housekeeping:** remove the lab network-scope rules for c1, c2 and c3 when the lab ends
+   (`platform_standalone.configure(root,'remove')`, UAC), stop lab clients only after checking
+   their paths under `G:\Claude\Projects\Weplay\xp-only\lab\`, and leave the `work/ai-lab`
+   processes alone (other session).
