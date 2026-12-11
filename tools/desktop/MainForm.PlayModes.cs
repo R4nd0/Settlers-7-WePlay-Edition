@@ -10,7 +10,7 @@ internal sealed partial class MainForm
         modeGrid=new TableLayoutPanel { Name="play-modes",AutoSize=true,Dock=DockStyle.Top,ColumnCount=2,RowCount=2,Margin=Padding.Empty };
         modeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));modeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         modeGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));modeGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        AddMode(PlayMode.Solo,"startLocalTitle","startLocalInfo","modeSoloFeatures","modeSoloLocal","playButton",()=>Play(false));
+        AddMode(PlayMode.Solo,"startLocalTitle","startLocalInfo","modeSoloFeatures","modeSoloLocal","playButton",()=>Play(!singlePlayerOnly));
         AddMode(PlayMode.Lan,"startLanTitle","startLanInfo","modeLanFind","modeLanNetwork","openLan",()=>{tabs.SelectedTab=lanPage;return Task.CompletedTask;});
         AddMode(PlayMode.PublicInternet,"startPublicTitle","startPublicInfo","modeEasyTier","modeDiscord","startPublicAction",OpenPublicDirectory);
         return modeGrid;

@@ -421,3 +421,18 @@ the launcher (seats chosen at creation, joiners start S7 at once, the match is
 started in the game when all seats are in). Not covered: a guest leaving and a
 new one taking the seat with real games (unit tests only), more than two humans
 in the lab, Gold, and saves/reload in an open-seat room (a reload is a new lobby).
+
+### Final status of the autonomous run (2026-12-11)
+
+| Step | State |
+| --- | --- |
+| A, History late bind | Done in the lab (Ubisoft and Steam as late guest, plain and NEO matches). Release needs the adapter pin, the archive hash and the catalog entry. |
+| B, Gold late bind | Not done. Gold applies its room patches before the entry point; it needs them installed dormant and a Gold lab run. |
+| C, open rooms | Done as reserved seats: the host fixes 2 to 4 human seats, the room and the host's S7 exist from the start, joiners take a free seat and start S7 at once, the match is started in the game when all seats are in. Unit tests plus lab result 4. |
+| D, in-game list | The in-game list shows and joins crossplay lobbies only. Join still closes S7 and the launcher joins (the new seat starts S7 straight into the lobby); a no-restart in-game Join and an in-game Create lobby are not done. |
+| E, Start S7 | The home card now reads "Start S7" and starts History LAN-capable (LAN is always on); LAN, WePlay Online and solo are chosen in the game. The separate LAN and Internet cards remain as shortcuts to the launcher's lists. |
+
+Open: Gold (B), the no-restart in-game Join, an in-game Create lobby, the
+host's map choice in the game lobby for the binding (today the launcher's map
+choice is enforced in the host's Lua), release pins, and three-edition runs of
+the open-seat flow (T5/T9) once a package with the new adapter and archive exists.
