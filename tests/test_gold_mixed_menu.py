@@ -671,9 +671,25 @@ for _,raw in ipairs({"x",("weplay-games-ui-v1|zz|1\\n"),("weplay-games-ui-v1|"..
  if state.frames==1 then state.buttons["Back"]() end
 end''')
 
+    def test_history_console_commands_are_the_fallback_for_the_directory_bridge(self):
+        self.lua.execute('''
+local base=G.UI.WriteToConsole
+local historyJoined={}
+G.UI.WriteToConsole=function(command)
+ if command=="weplay-crossplay-v1:directory-read" then return false end
+ if command=="weplay-directory-read-v1" then return state.raw end
+ local token,id=command:match("^weplay%-directory%-join%-v1:([0-9a-f]+):([0-9a-f]+)$")
+ if token then historyJoined[#historyJoined+1]={token,id};return true end
+ if command:find("^weplay%-crossplay%-v1:directory%-join:") then return false end
+ return base(command) end
+assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
+assert(#state.items==1);state.selected=1;state.buttons["Join"]();state.confirmed({userData=true})
+assert(#historyJoined==1 and historyJoined[1][2]==("b"):rep(32) and #state.boxes==1)''')
+
     def test_main_menu_entry_is_added_to_the_play_dialog_only_for_plain_games(self):
         gold_play_button=('e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",')
         self.assertEqual(mixed_interface.gold_lobby_choice.__name__,'gold_lobby_choice')
+        self.assertEqual(mixed_interface.history_lobby_choice.__name__,'history_lobby_choice')
         self.assertIn('weplay-crossplay-v1:mode")=="solo"',Path(mixed_interface.__file__).read_text(encoding='utf-8'))
         self.assertIn(gold_play_button,Path(mixed_interface.__file__).read_text(encoding='utf-8'))
 

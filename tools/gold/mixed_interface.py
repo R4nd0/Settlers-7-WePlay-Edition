@@ -85,6 +85,22 @@ def gold_lobby_choice(raw):
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n')
 
 
+def history_lobby_choice(raw,decode):
+    """History: the Multiplayer button (native LAN browser) shares its Play-dialog row with a one-click WePlay Online button."""
+    raw=insert(raw,decode,'e["superMenu"]={["frame"]=nil,',
+        '\n;(function(...)\n'+fragment('mixed_lobby_choice.lua')+'\nend)(e)\n')
+    # Same row, half width each: Multiplayer (LAN, native browser) and WePlay Online (public lobbies).
+    source,body,offsets=decode(raw)
+    anchor='e["fancyDialog"]["addButton"](1,25,300+o,l+l,"Multiplayer",'
+    if body.count(anchor)!=1:raise ValueError('Mixed UI anchor mismatch')
+    at=body.index(anchor)+len(anchor)-len('l+l,"Multiplayer",')
+    raw=(source[:offsets[at]]+'l,"Multiplayer",'+source[offsets[at+len('l+l,"Multiplayer",')]:]).encode('utf-8')
+    return insert(raw,decode,'"Play against other Players. Create your own session or enter an already existing one.")',
+        'if e["UI"]["WriteToConsole"]("weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"] then '
+        'e["fancyDialog"]["addButton"](1,25+l,300+o,l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
+        '"Join a WePlay crossplay lobby or open one with this running game.")end\n',after=True)
+
+
 def build(raw,edition,*,history_decoder=None):
     expected=(SOURCES['history'],HISTORY_MIDSUMMER) if edition=='history' else (SOURCES.get(edition),)
     if hashlib.sha256(raw).hexdigest() not in expected:
@@ -113,6 +129,7 @@ def build(raw,edition,*,history_decoder=None):
         changes[GAME_MENU]=gold_game_menu(archive.read(GAME_MENU))
         changes[HUD]=gold_lobby_choice(archive.read(HUD))
     else:
+        changes[HUD]=history_lobby_choice(archive.read(HUD),decode)
         changes[BROWSER]=insert(archive.read(BROWSER),decode,'return a\n',
             '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r)\n')
     result=archive.replace(changes)

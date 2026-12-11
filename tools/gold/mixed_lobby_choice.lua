@@ -19,6 +19,8 @@ local function validID(value) return _G.type(value)=="string" and #value==32 and
 local function fresh() return lastChange and G.Game.GetRunTime()-lastChange<=35000 end
 local function read()
     local raw=bridge("directory-read")
+    -- History's own directory bridge answers on its original console command.
+    if _G.type(raw)~="string" then raw=G.UI.WriteToConsole("weplay-directory-read-v1") end
     if _G.type(raw)~="string" or #raw>32768 then return false end
     local current,serial,body=raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|(%d+)\n(.*)$")
     if not validID(current) or not serial or #serial>10 then return false end
@@ -43,6 +45,10 @@ local function close()
     if frame then G.frame.destroy(frame);frame=nil end
     list,joinButton=nil,nil;rows={}
 end
+local function requestJoin(token,id)
+    if bridge("directory-join:"..token..":"..id)=="1" then return true end
+    return G.UI.WriteToConsole("weplay-directory-join-v1:"..token..":"..id)==true
+end
 local function join()
     local row=list and list.getSelectedItemData()
     if not row or not row.enabled or not validID(nonce) or G.Network.SessionIsInSession() or not fresh() or confirmation then return end
@@ -52,7 +58,7 @@ local function join()
         local accepted=action.userData
         confirmation.destroy();confirmation=nil
         if not accepted or G.Network.SessionIsInSession() or token~=nonce or not fresh() then return end
-        if bridge("directory-join:"..token..":"..selected)=="1" then
+        if requestJoin(token,selected) then
             joiningUntil=G.Game.GetRunTime()+120000
             G.ui.messageBox("WePlay",Strings.joining)
         else G.ui.messageBox("WePlay",Strings.unavailable) end
@@ -60,7 +66,7 @@ local function join()
 end
 local function createLobby()
     if not validID(nonce) or G.Network.SessionIsInSession() or not fresh() then return end
-    if bridge("directory-join:"..nonce..":"..("0"):rep(32))=="1" then
+    if requestJoin(nonce,("0"):rep(32)) then
         joiningUntil=G.Game.GetRunTime()+120000
         G.ui.messageBox("WePlay",Strings.joining)
     else G.ui.messageBox("WePlay",Strings.unavailable) end
