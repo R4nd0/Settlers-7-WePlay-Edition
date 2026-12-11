@@ -24,9 +24,9 @@ import time
 
 CASES = {
     # case: (host edition, guest editions, map index (crossplay_lobby.ROOM_MAPS), kind)
-    'L1': ('steam', ('ubisoft',), 5, 'lan'),               # Boiling Point, 2 players
+    'L1': ('steam', ('gold',), 5, 'lan'),                  # Boiling Point, 2 players (two plain History games cannot run at once)
     'L2': ('ubisoft', ('gold', 'steam'), 7, 'lan'),        # Amber Coast, 3 players
-    'L3': ('gold', ('steam',), 6, 'lan'),                  # Battle of Tanholm, 2 players
+    'L3': ('gold', ('ubisoft',), 6, 'lan'),                # Battle of Tanholm, 2 players
     'L4': ('steam', ('ubisoft', 'gold', 'steam2'), 3, 'lan'),  # Glacier Vale, 4 players
     'H1': ('steam', (), 5, 'lan'),                         # supervised probe: one host game only, no guest
     'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
@@ -37,6 +37,12 @@ SOURCES = {  # managed lab copies whose RepairSource holds the originals
     'ubisoft': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/2/c2'),
     'steam': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/3/c3'),
     'steam2': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/3/c3'),
+}
+TEMPLATES = {  # complete Options.ini files of the same edition kind (Gold keeps its own format)
+    'gold': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/1/c1/LocalData/ProfileRoot/Profiles/Options.ini'),
+    'ubisoft': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/2/c2/LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'),
+    'steam': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/3/c3/LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'),
+    'steam2': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/3/c3/LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'),
 }
 BRIDGE_BUILD = Path('Z:/Users/Elfredo/Documents/Claude/Projects/7S_Patcher/work/lua-bridge-build-20261201-claude-05')
 BASE_ARGS = ('-noMapInMainMenu', '-width', '1024', '-height', '768')
@@ -52,6 +58,7 @@ class Lab:
         self.repo, self.folder = Path(args.repo).resolve(), Path(args.lab).resolve()
         self.package = self.repo / 'work/digest-measure/App/Package'
         self.copies = self.folder / 'copies'
+        self.services = []
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(self.repo / 'tools/installer'), str(self.repo)]
 
@@ -197,6 +204,12 @@ class Lab:
                 time.sleep(1)
             for process in procs:
                 process.terminate()
+            for service in self.services:
+                try:
+                    service.close()
+                except Exception as error:
+                    note(event='service-close-error', error=str(error)[:80])
+            self.services = []
             note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
             log.close()
 
@@ -209,11 +222,13 @@ class Lab:
             raise SystemExit('refusing to touch settings outside the lab copies')
         path = platform_standalone.options_path(root)
         if not path.is_file():
+            # A fresh copy has no options yet: seed them from a complete options file of the same edition kind
+            # (a minimal file makes the game exit at start), then the window values below are applied.
+            template = TEMPLATES[name]
+            if not template.is_file():
+                raise SystemExit(f'no Options.ini template for {name}: {template}')
             path.parent.mkdir(parents=True, exist_ok=True)
-            # Gold keeps FullScreen in [Quality] and takes its size from the launch arguments.
-            path.write_bytes(b'[Quality]\r\nFullScreen = 0\r\n' if name == 'gold'
-                             else b'[Display]\r\nFullScreen = 0\r\nScreenHeight = 768\r\nScreenWidth = 1024\r\n')
-            return
+            path.write_bytes(template.read_bytes())
         if name == 'gold':
             raw = path.read_bytes()
             text = __import__('re').sub(rb'(?im)^(FullScreen[ \t]*=[ \t]*)[01]([ \t]*\r?)$', rb'\g<1>0\g<2>', raw)
@@ -243,39 +258,21 @@ class Lab:
             import gold_graphics
             return platform_standalone.launch(root, environment=env, graphics_options=gold_graphics.launch_options(root),
                                               arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
-        import threading
-        from types import SimpleNamespace
-        sys.path.insert(0, str(self.repo / 'tools/offline-ui'))
+        # Two History copies must run at the same time here, which the product's single `play` never does and
+        # launch_local does not allow ("Settlers7 is already running"). So the lab holds the copy's session lock
+        # and local service itself (as the launcher's play does) and starts the game isolated through
+        # platform_standalone.launch like the earlier lab runs.
+        import uuid
         import graphics_choice as choice
-        import launch_local
+        from history_session import HistorySessionService
         preferred = choice._load_choice(root)
         choice.save_choice(root, preferred, renderer='dxvk')
-        holder = []
-
-        class Observer:
-            def close(self):
-                pass
-
-        def monitor(game):
-            holder.append(game)
-            return Observer()
-        args = SimpleNamespace(bundle=str(root), dotnet=str(root / 'Runtime/dotnet/dotnet.exe'), server=str(root / 'Server/S7Patcher.dll'),
-                               local_connect_probe=True, local_session_display_probe=False, launch_game=True, saved_graphics=True,
-                               before_game=None, game_monitor=monitor, game_startup=None, renderer=None)
-        errors = []
-
-        def run():
-            try:
-                launch_local.run(args)
-            except BaseException as error:  # reported by the waiting code below
-                errors.append(repr(error)[:300])
-        threading.Thread(target=run, name='lab-' + name, daemon=True).start()
-        deadline = time.monotonic() + 120
-        while not holder and not errors and time.monotonic() < deadline:
-            time.sleep(1)
-        if not holder:
-            raise SystemExit('History copy did not start: ' + ' '.join(errors))
-        return holder[0]
+        service = HistorySessionService(root, profile_id=str(uuid.uuid4()), name='Lab' + name.capitalize())
+        service.__enter__()
+        self.services.append(service)
+        env = choice.saved_launch_environment(root, env, renderer='dxvk')
+        arguments = tuple(choice.game_arguments(root, renderer='dxvk')) + BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1])
+        return platform_standalone.launch(root, environment=env, arguments=arguments)
 
     # ---- helpers (first version: the supervised run adjusts widget texts) -----------------------------------
     @staticmethod
@@ -288,6 +285,11 @@ class Lab:
         try:
             if bridge.query('return Network.SessionIsInSession()', timeout=6.0):
                 return False
+            # Gold shows its profile manager at every start: Continue, as the player would.
+            for widget in (bridge.find(text='Continue') or bridge.find(text='Continue', visible_only=False)):
+                if widget.get('enabled', True):
+                    bridge.activate(widget['id'])
+                    return False
             return len(bridge.ui_tree()) >= 6
         except Exception:
             return False
