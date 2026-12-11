@@ -1172,6 +1172,7 @@ internal sealed partial class MainForm : Form
             result=await Backend.Run("lan-play",new {player_name=name},Receive);
         }
         else result=await Backend.Run("play",new {},Receive);
+        QueueDirectorySwitch(result);
         SetGameRunning(false);RestoreWindow();LoadSnapshot(await Backend.Run("snapshot",new {},Receive));status.Text=Lang.T("ready");
     }
     private bool? activeInternetDirect;
@@ -1335,6 +1336,7 @@ internal sealed partial class MainForm : Form
         try{await action();}
         catch(Exception error)
         {
+            pendingDirectoryGame=null;
             if(showErrors)
             {
                 SetGameRunning(false);RestoreWindow();
@@ -1350,6 +1352,11 @@ internal sealed partial class MainForm : Form
         finally
         {
             SetBusy(false);
+        }
+        if(pendingDirectoryGame is string pending)
+        {
+            pendingDirectoryGame=null;RestoreWindow();
+            if(crossplayAvailable)await Guard(()=>JoinCrossplayLobby(pending));
         }
     }
     private void ShowError(Exception error)

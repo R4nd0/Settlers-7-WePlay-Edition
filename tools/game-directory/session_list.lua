@@ -3,7 +3,7 @@
 local G, Panel, State = ...
 local Strings = {title="WePlay Online",refresh="Aktualisieren / Refresh",join="Beitreten / Join",
     empty="Keine offenen Partien / No open games",unavailable="Spieleverzeichnis im Launcher verbinden. / Connect the directory in the launcher.",
-    confirm="WePlay startet das Spiel im Raum des Hosts neu. Danach die LAN-Partie waehlen. Fortfahren? / WePlay will restart the game in the host's room. Continue?"}
+    confirm="WePlay beendet das Spiel und tritt der Crossplay-Lobby bei. Fortfahren? / WePlay closes the game and joins the crossplay lobby. Continue?"}
 local List = G.require("local.ui.listControl").listControl
 local Confirm = G.require("local.ui.confirmDialog")
 local create, update, destroy = Panel.create, Panel.update, Panel.destroy
@@ -33,7 +33,7 @@ local function read()
         if not validID(id) or not title or #title>384 or #parsed>=128 then return false end
         title=hex(title);players,capacity=_G.tonumber(players),_G.tonumber(capacity)
         if not title or players>capacity then return false end
-        local labels={o="Offen / Open",f="Voll / Full",s="Gestartet / Started",i="Andere Spieldaten / Incompatible"}
+        local labels={o="Offen / Open",f="Voll / Full",s="Gestartet / Started",i="Andere WePlay-Version / Different WePlay version"}
         parsed[#parsed+1]={id=id,enabled=state=="o" and players<capacity,
             text=title:gsub("[{}]","").."   "..players.."/"..capacity.."   "..labels[state]}
     end

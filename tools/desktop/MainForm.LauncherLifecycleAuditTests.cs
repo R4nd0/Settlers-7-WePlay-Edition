@@ -29,10 +29,20 @@ internal sealed partial class MainForm
         }
 
         const string gameId="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        Check("failed-action-does-not-open-the-next-room-consent",form=>{
+            form.crossplayAvailable=true;form.pendingDirectoryGame=gameId;
+            int prompts=0;
+            form.testInternetConsent=_=>{prompts++;return false;};
+            form.testUiBackend=(action,data)=>Task.FromResult(JsonSerializer.SerializeToElement(new {pending=false}));
+            AwaitUi(form.Guard(()=>Task.FromException(new BackendError("operation_failed","Synthetic failure before room switch"))));
+            if(prompts!=0||form.pendingDirectoryGame!=null)
+                throw new Exception("A failed operation started the queued room switch.");
+        });
+
         Check("stale-directory-switch-progress-does-not-replace-the-game-state",form=>{
             form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId}));
-            if(form.status.Text!=Lang.T("running"))
+            if(form.status.Text!=Lang.T("running")||form.pendingDirectoryGame!=null)
                 throw new Exception("A delayed progress event replaced the running game's status with a consent notice.");
         });
 
@@ -55,6 +65,15 @@ internal sealed partial class MainForm
             form.Receive(JsonSerializer.SerializeToElement(new {kind="invitation_requested",run=gameId,mode="public"}));
             if(form.invitationDialog!=null||!form.gameRunning)
                 throw new Exception("An incomplete local invitation notification changed the running game.");
+        });
+
+        Check("invalid-next-game-id-is-never-queued",form=>{
+            form.QueueDirectorySwitch(JsonSerializer.SerializeToElement(new {directory_game_id="missing"}));
+            if(form.pendingDirectoryGame!=null)
+                throw new Exception("The launcher queued a room switch without a usable game ID.");
+            form.QueueDirectorySwitch(JsonSerializer.SerializeToElement(new {directory_game_id=gameId}));
+            if(form.pendingDirectoryGame!=gameId)
+                throw new Exception("A valid next-game selection was dropped.");
         });
 
         Check("escape-dismisses-the-modeless-game-invitation",form=>{

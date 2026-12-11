@@ -1809,7 +1809,9 @@ class Desktop:
                 try:
                     url=configured(self.state)
                     if url:
-                        allowed={self.network_id(root),*self.alternatives(root).values()}
+                        # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
+                        catalog=self.lobby_catalog()
+                        allowed={catalog} if catalog else set()
                         directory_bridge[0]=Bridge(root,url,allowed).start()
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self

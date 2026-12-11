@@ -84,6 +84,14 @@ internal sealed partial class MainForm
     private static bool DirectoryExpired(JsonElement row)=>row.TryGetProperty("expires_at",out var expiry)
         &&expiry.ValueKind==JsonValueKind.Number&&expiry.TryGetInt64(out long seconds)
         &&seconds<=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    // The in-game WePlay list closes S7 after a chosen lobby; the launcher then joins that crossplay lobby.
+    private string? pendingDirectoryGame;
+    private void QueueDirectorySwitch(JsonElement result)
+    {
+        if(result.TryGetProperty("directory_game_id",out var id)&&id.ValueKind==JsonValueKind.String
+            &&id.GetString() is {Length:32} gameId&&gameId.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            pendingDirectoryGame=gameId;
+    }
     private static bool DirectoryJoinable(JsonElement row)=>!DirectoryExpired(row)&&row.GetProperty("compatible").GetBoolean()
         &&row.GetProperty("state").GetString()=="open"&&row.GetProperty("free_slots").GetInt32()>0;
 
