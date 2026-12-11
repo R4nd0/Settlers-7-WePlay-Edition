@@ -626,3 +626,13 @@ Gold adapter `09bb744f...`): both clients reached `roster-bound` about 70 s afte
 start (`both_roster_bound: true`), members `[1, 2]`, no rejections. Still not run: START, a
 match and NEO with a Gold member (the lab bridge cannot drive Gold), so T5/T9 with a Gold
 member and the catalog digest approval remain open.
+
+### Candidate catalog (2026-12-11)
+
+A lab staging of the current source with both new adapters (History `f2becfcf...`, Gold
+`09bb744f...`) and the archive chain applied by `update_interface_chain` produces the crossplay
+catalog digest `47e12600f09868ea98383499380b1f43f4730bc2fe8d458e424f2cca47168935`. With
+approvals bypassed inside the lab process only, the package stages and its manifest verifies;
+`check_package.py` in a normal process fails with `crossplay_catalog_unapproved`, as intended.
+Nothing was added to `APPROVED_DIGESTS`. The next steps need the owner: approve this digest (or
+a release worktree carries it uncommitted for the run), then T5/T9 with a Gold member.
