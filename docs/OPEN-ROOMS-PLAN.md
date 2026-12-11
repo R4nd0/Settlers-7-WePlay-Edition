@@ -616,3 +616,13 @@ options) joining 7 seconds later with a seat assigned at the join:
   starts with the new Gold adapter and joins the room transport, not that Gold completes
   admission, NEO or a match. That needs the click-based driver (`crossplay_acceptance.py`)
   with a Gold member, which was not run.
+
+### Lab result 8 (2026-12-11): Gold guest in an open-seat room, admission completes
+
+Result 7 stalled only because the Gold lab copy had no profile (its first-run Profile Manager
+was open, so the Gold guest never reached its lobby). With the profile set, the same run
+(Steam History host, room first, Gold guest joining with a seat assigned at the join, rebuilt
+Gold adapter `09bb744f...`): both clients reached `roster-bound` about 70 s after the guest
+start (`both_roster_bound: true`), members `[1, 2]`, no rejections. Still not run: START, a
+match and NEO with a Gold member (the lab bridge cannot drive Gold), so T5/T9 with a Gold
+member and the catalog digest approval remain open.
