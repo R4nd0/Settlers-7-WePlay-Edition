@@ -286,6 +286,13 @@ def update_interface_chain(package):
                     new = all_pins[edition][kind].get(source)
                     if new is not None and new != old:
                         renamed[old] = new
+            # Gold ships one interface pair; when its input moved (new mixed menu), the first old output maps to the first new one.
+            if edition == 'gold':
+                for kind in ('interface', 'shr'):
+                    old_first = next(iter(kinds[kind].values()))
+                    new_first = next(iter(all_pins[edition][kind].values()))
+                    if old_first != new_first:
+                        renamed[old_first] = new_first
     if previous == current and not renamed:
         return None
     if previous != current and previous not in pins['interface'].values() and renamed.get(previous) != current:
