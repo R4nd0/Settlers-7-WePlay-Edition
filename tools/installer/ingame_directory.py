@@ -13,22 +13,33 @@ REQUEST='global-join-v1.txt'
 HEADER='weplay-games-ui-v1|'
 
 
+KINDS={'public':'p','lan':'l'}
+
+
+def with_kind(row,kind):
+    """A directory row plus the lobby's kind (the shared lobby list shows LAN and public games together)."""
+    if kind not in KINDS:raise game_directory.DirectoryError('directory_invalid')
+    return dict(row,kind=kind)
+
+
 def snapshot(nonce,sequence,rows,allowed):
     value=HEADER+nonce+'|'+str(sequence)+'\n'
     for row in rows:
-        row=game_directory.validate_game(row)
+        kind=row.get('kind','public')
+        row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
         state='i' if row['content_id'] not in allowed else {'open':'o','full':'f','started':'s'}[row['state']]
-        line='|'.join((row['id'],state,str(row['players']),str(row['capacity']),row['title'].encode('utf-8').hex()))+'\n'
+        line='|'.join((row['id'],state,str(row['players']),str(row['capacity']),row['title'].encode('utf-8').hex(),KINDS[kind]))+'\n'
         if len(value)+len(line)>32768:break
         value+=line
     return value.encode('ascii')
 
 
 class Bridge:
-    def __init__(self,root,url,allowed,*,transport=game_directory.request):
+    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None):
         self.data=compatibility.plain(Path(root)/'LocalData');self.url=url;self.allowed=set(allowed)
         self.transport=transport;self.nonce=secrets.token_hex(16);self.sequence=0;self.join_expiry={}
         self.stop=threading.Event();self.thread=None;self.pending=None
+        self.lan_rows=lan_rows;self.kinds={};self.pending_kind=None
 
     def write(self,rows):
         self.sequence+=1
@@ -40,6 +51,7 @@ class Bridge:
             os.replace(temporary,target)
         finally:temporary.unlink(missing_ok=True)
         displayed={line.split('|',1)[0] for line in raw.decode('ascii').splitlines()[1:]}
+        self.kinds={row['id']:row.get('kind','public') for row in rows}
         self.join_expiry={row['id']:row['expires_at'] for row in rows
                           if row['id'] in displayed and row['state']=='open'
                           and row['free_slots']>0 and row['content_id'] in self.allowed}
@@ -63,7 +75,7 @@ class Bridge:
                 now = time.time()
                 rows = [row for row in rows if row['expires_at'] > now]
                 if self.stop.is_set():break
-                try:self.write(rows)
+                try:self.write([with_kind(row,'public') for row in rows]+self.lan())
                 except OSError:
                     pass  # A temporary file-sharing failure should not end refresh.
                 except ValueError:
@@ -71,6 +83,20 @@ class Bridge:
                 self.stop.wait(10)
         self.thread=threading.Thread(target=refresh,name='WePlay-global-games',daemon=True);self.thread.start()
         return self
+
+    def lan(self):
+        """Unexpired LAN lobbies announced on this network (empty without a LAN source or on error)."""
+        if self.lan_rows is None:return []
+        try:found=list(self.lan_rows())
+        except (OSError,ValueError):return []
+        now=time.time()
+        result=[]
+        for row in found[:32]:
+            try:
+                row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
+            except game_directory.DirectoryError:continue
+            if row['expires_at']>now:result.append(with_kind(row,'lan'))
+        return result
 
     def check_request(self):
         """Take the player's chosen lobby from the game's request file (while it runs or after it ended)."""
@@ -84,6 +110,7 @@ class Bridge:
                     # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
                     if identifier == '0'*32 or self.join_expiry.get(identifier, 0) > time.time():
                         self.pending = identifier
+                        self.pending_kind = self.kinds.get(identifier, 'public')
         except (ValueError,UnicodeError,OSError):pass
         return self.pending
 

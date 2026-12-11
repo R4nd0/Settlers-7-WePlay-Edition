@@ -407,6 +407,8 @@
   "directory_join_failed": "The join could not be completed securely. Please try again.",
   "directory_not_connected": "No public directory configured. Update WePlay or select a directory code.",
   "directory_update_required": "A newer WePlay build is required for the game directory.",
+  "lobbyKindTitle": "Kind of game",
+  "lobbyKindQuestion": "Should the new game be offered on your local network (LAN) or publicly on the Internet?\n\nYes = LAN, No = Public, Cancel = no new game.",
   "internetConsentTitle": "Allow EasyTier connection",
   "internetConsentPublic": "WePlay Online: you connect to the PCs of a publicly offered game. When you create one, your game becomes visible in the shared WePlay game list.",
   "internetConsentPrivate": "Private room: You are connecting to the invited players’ PCs. This path does not list the match publicly. Share the invitation code only with the intended participants.",

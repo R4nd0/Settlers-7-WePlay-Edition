@@ -3,6 +3,14 @@ namespace S7Desktop;
 internal sealed partial class MainForm
 {
     private Func<bool,bool>? testInternetConsent;
+    private Func<string?>? testLobbyKind;
+    /// <summary>"lan" or "public" for a new lobby (the shared lobby list holds both); null when the player cancels.</summary>
+    private string? ChooseLobbyKind()
+    {
+        if(testing&&testLobbyKind!=null)return testLobbyKind();
+        var answer=MessageBox.Show(this,Lang.T("lobbyKindQuestion"),Lang.T("lobbyKindTitle"),MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+        return answer==DialogResult.Yes?"lan":answer==DialogResult.No?"public":null;
+    }
     /// <summary>Asks for the player's consent. When the player creates a lobby (<paramref name="create"/>),
     /// the dialog also asks how many humans (2 to 4) take part; the answer lands in <see cref="selectedHumans"/>.</summary>
     private bool ConfirmInternetConnection(bool publicLobby,bool create=false)

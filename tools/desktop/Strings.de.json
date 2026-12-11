@@ -407,6 +407,8 @@
   "directory_join_failed": "Der Beitritt konnte nicht sicher abgeschlossen werden. Bitte erneut versuchen.",
   "directory_not_connected": "Kein öffentliches Spieleverzeichnis eingerichtet. Aktualisiere WePlay oder wähle einen Verzeichnis-Code.",
   "directory_update_required": "Für das Spieleverzeichnis ist eine neuere WePlay-Ausgabe nötig.",
+  "lobbyKindTitle": "Art des Spiels",
+  "lobbyKindQuestion": "Soll das neue Spiel im lokalen Netzwerk (LAN) oder oeffentlich im Internet angeboten werden?\n\nJa = LAN, Nein = Oeffentlich, Abbrechen = kein neues Spiel.",
   "internetConsentTitle": "EasyTier-Verbindung erlauben",
   "internetConsentPublic": "WePlay Online: Du verbindest dich mit den PCs eines öffentlich angebotenen Spiels. Beim Erstellen wird deine Partie in der gemeinsamen WePlay-Spieleliste sichtbar.",
   "internetConsentPrivate": "Privater Raum: Du verbindest dich mit den PCs der eingeladenen Mitspieler. Die Partie wird über diesen Weg nicht öffentlich gelistet. Gib den Einladungscode nur an die vorgesehenen Mitspieler weiter.",

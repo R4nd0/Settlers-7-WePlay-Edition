@@ -650,6 +650,14 @@ state.selected=1;state.buttons["Join"]();assert(#state.joined==0 and state.confi
 state.confirmed({userData=true});assert(#state.joined==1 and state.joined[1][1]==("a"):rep(32) and state.joined[1][2]==("b"):rep(32))
 assert(#state.boxes==1)''')
 
+    def test_rows_carry_their_kind_label_and_a_snapshot_without_kind_still_lists(self):
+        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice
+local function hx(t)return (t:gsub(".",function(ch)return ("%02x"):format(ch:byte())end)) end
+state.raw="weplay-games-ui-v1|"..("a"):rep(32).."|1\\n"..("c"):rep(32).."|o|1|2|"..hx("Lan").."|l\\n"..("d"):rep(32).."|o|1|2|"..hx("Net").."|p\\n"..("b"):rep(32).."|o|1|2|"..hx("Old").."\\n"
+c.open();assert(#state.items==3)
+assert(state.items[1].text:find("^%[LAN%]   Lan") and state.items[2].text:find("^%[Public%]   Net") and state.items[3].text:find("^Old"))
+assert(state.items[1].enabled and state.items[1].id==("c"):rep(32))''')
+
     def test_create_uses_the_all_zero_id_and_a_declined_join_sends_nothing(self):
         self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
 state.selected=1;state.buttons["Join"]();state.confirmed({userData=false});assert(#state.joined==0)
