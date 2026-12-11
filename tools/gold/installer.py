@@ -20,7 +20,9 @@ INSTALLED = 'weplay-gold-install-v1'
 SOURCE_MENU_PINS = ('de8b63ab6934e2231a8279647414ec9c15422febc6a23d1aa8bb3485db657635',
                     '98cda030b82f94bcdb9ba8333ee8494831c3cf8ed8d26d9163d93060e5f76b92',
                     # mixed menu of the previous release (before the in-game lobby choice)
-                    '6188cf2a999eabb93427fa1df236f01226b47a61d6d3bd3c29df5d6556006734')
+                    '6188cf2a999eabb93427fa1df236f01226b47a61d6d3bd3c29df5d6556006734',
+                    # mixed menu of rc4.18-dev.7 (before the map choice on the Create page and the lobby kind labels)
+                    '52d61facd0e755029465c8c58f56989d9fafcd85f52bf5a0e9a1007b385f7796')
 SOURCE_STANDALONE_TOOLS = ('platform_standalone.py', 'isolated_process.py', 'standalone_entry.py',
                            'network_elevation.py', 'network_peer_policy.py')
 ROOM_MENU_TOOLS = ('mixed_interface.py', 'mixed_main.lua', 'mixed_menu.lua', 'mixed_browser.lua',

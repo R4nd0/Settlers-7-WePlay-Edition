@@ -12,7 +12,7 @@ spec = importlib.util.spec_from_file_location('weplay_neo_decoder', HERE.parent 
 decoder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decoder)
 # Archive after the resume and game-directory steps; changes whenever tools/game-directory/session_list.lua does.
-SOURCE = '6985b22acde5c799b5f27b3956df091883758b0c9e17bcecd4f62eded110cec2'
+SOURCE = '5db2ec732a38918d4a2c708b5936c58fe30397d4fb084c4ff8f8f76fd000cf71'
 SOURCE_BASE='c5d5816acb52054c6c3a8123c12755e0e00ab48d36d5925293c75b75cf4a5e0e'
 
 def build(raw):
