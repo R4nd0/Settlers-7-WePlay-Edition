@@ -61,6 +61,10 @@ BASE_ARGS = ('-noMapInMainMenu', '-width', '1024', '-height', '768')
 POSITIONS = {0: ('20', '40'), 1: ('460', '100'), 2: ('900', '40'), 3: ('20', '420')}
 
 
+def sha_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -397,6 +401,7 @@ class Lab:
                 path.write_bytes(text)
             return
         raw = path.read_bytes()
+        self.backup_options(name, path, raw)
         text = raw
         for key, value in ((b'FullScreen', b'0'), (b'ScreenWidth', b'1024'), (b'ScreenHeight', b'768')):
             pattern = re.compile(rb'(?im)^(' + key + rb'[ \t]*=[ \t]*)[0-9]+([ \t]*\r?)$')
@@ -408,6 +413,25 @@ class Lab:
                 text += b'\r\n[Display]\r\n' + key + b' = ' + value + b'\r\n'
         if text != raw:
             path.write_bytes(text)
+            self.record_options_change(name, path, raw, text)
+
+    def backup_options(self, name, path, raw):
+        """Keep the first version of every touched Options.ini (once per instance) under <lab>/options-backup."""
+        folder = self.folder / 'options-backup'
+        folder.mkdir(exist_ok=True)
+        target = folder / f'{name}-{hashlib.sha256(str(path).encode()).hexdigest()[:8]}.ini'
+        if not target.exists():
+            target.write_bytes(raw)
+
+    def record_options_change(self, name, path, before, after):
+        """Append what changed (display keys only) to <lab>/options-changes.jsonl: path, sha before/after, key lines before/after."""
+        def keys(data):
+            return [line.strip() for line in data.decode('utf-8', 'replace').splitlines()
+                    if line.strip().lower().startswith(('fullscreen', 'screenwidth', 'screenheight'))]
+        record = dict(t=time.strftime('%Y-%m-%d %H:%M:%S'), member=name, path=str(path), sha_before=sha_bytes(before),
+                      sha_after=sha_bytes(after), before=keys(before), after=keys(after))
+        with (self.folder / 'options-changes.jsonl').open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(record) + '\n')
 
     def start_game(self, name, index):
         """Start one copy plain, the way the launcher does: Gold through platform_standalone, History through launch_local."""

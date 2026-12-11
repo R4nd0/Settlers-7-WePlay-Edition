@@ -50,3 +50,10 @@ full screen because its `Options.ini` said so (`FullScreen = 1`, 2560x1440); tha
 No lab step adds, changes or removes an address, DHCP setting, route or DNS setting of a real adapter. LAN cases run over loopback
 addresses (`lan_loopback.py`); a run that needs a real second address uses a second machine or a Windows Sandbox guest with its own
 adapter, not the owner's adapter.
+
+## Options.ini of release instances
+
+When `lan_run.py` runs against installed release instances (`--copies-from`), `force_windowed` still only rewrites `Options.ini`
+(`FullScreen = 0`, `ScreenWidth = 1024`, `ScreenHeight = 768`). Before the first change it saves the original under
+`<lab>/options-backup/<member>-<hash of the path>.ini` (once per file) and every change appends a line to `<lab>/options-changes.jsonl`
+(path, sha256 before and after, the three display lines before and after). To undo, copy the backup over the file.
