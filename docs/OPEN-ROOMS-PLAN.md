@@ -599,3 +599,20 @@ one in `adapter-build-latebind/`), the previous `f432e1f2...` stays accepted as
 `f2becfcf...3e42`. A release stages both built DLLs. Python suite: the same failures as
 on develop (one test, `test_diagnostic_failure_keeps_system_codes...`, failed once in
 the full run and passes alone). Not run: a Gold member in a real room (UAC).
+
+### Lab result 7 (2026-12-11): a Gold guest in an open-seat room (UAC approved)
+
+Steam History host (new History adapter) with the room created first, Gold guest (t19 lab
+copy with the rebuilt Gold adapter `09bb744f...`, its local login service and graphics
+options) joining 7 seconds later with a seat assigned at the join:
+
+- The Gold game started with its room handoff, authenticated at once (members `[1, 2]`),
+  the broker sent the roster, no rejections, the host went to `admitting`.
+- The host stayed in `admitting` for the 200 seconds observed and never reached
+  `roster-bound` (with a History guest it takes about 8 seconds). The Gold guest's menu
+  and lobby were not driven (the lab bridge does not count ticks in a Gold copy, see the
+  notes of the lab bridge), so it is not known whether the Gold guest reached its
+  lobby page by itself. This run therefore shows that a Gold member takes an open seat,
+  starts with the new Gold adapter and joins the room transport, not that Gold completes
+  admission, NEO or a match. That needs the click-based driver (`crossplay_acceptance.py`)
+  with a Gold member, which was not run.
