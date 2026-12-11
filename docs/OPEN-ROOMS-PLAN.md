@@ -469,3 +469,15 @@ Gold adapter therefore keeps its startup-time room patches and the restart-free 
 applies to History only (Ubisoft and Steam). A Gold member in an open-seat room was
 prepared in the lab (copy and pins) but not run: the network-scope step needs an
 approved UAC prompt.
+
+### Release pin (2026-12-11)
+
+The History adapter with bind-room is pinned: `platform_standalone.HISTORY_LATE_BIND`
+(`d6e3950e...70a4`), reproducible (two builds from the same source gave the same
+hash). It is the fresh-install pin for the neo+room adapter, is accepted by the
+crossplay session and catalog lists, and enables `LATE_BIND_ADAPTERS`, so the
+in-game Join and Create lobby become active with a package that ships it; the
+previous room adapter stays accepted as a legacy pin. The package build must
+produce exactly this adapter (flags in the pin's comment) or it fails its pin
+check. The Lua archive hash comes from the package build as before. Still open:
+three-edition runs with a real package (a Gold member needs an approved UAC prompt).
