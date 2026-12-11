@@ -1,4 +1,4 @@
-"""Join a crossplay lobby from inside a running plain History game (docs/OPEN-ROOMS-PLAN.md).
+"""Join a crossplay lobby from inside a running plain History or Gold game (docs/OPEN-ROOMS-PLAN.md).
 
 The in-game WePlay list records the chosen lobby in the directory bridge. After the player's
 consent in the launcher this thread joins the lobby over the overlay, takes the free seat the
@@ -122,7 +122,7 @@ class Steps:
             raise ValueError('crossplay_unavailable')
         _, executable, _ = platform_standalone.load(root)
         edition = crossplay_session.EXECUTABLE_EDITIONS.get(compatibility.digest(executable))
-        if edition not in (2, 3):
+        if edition not in (1, 2, 3):
             raise ValueError('crossplay_edition_mismatch')
         catalog = crossplay_content.package_catalog(backend.package, manifest)
         digest = catalog.verify(root, edition)
@@ -141,7 +141,7 @@ class Steps:
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyGuest(root, catalog, edition=edition, name=name, overlay=overlay,
-                                           control_token=control, content=digest)
+                                           control_token=control, content=digest, late=True)
         resources.append(owner.close)
         service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
         resources.append(service.close)
@@ -171,7 +171,7 @@ class Steps:
             raise ValueError('crossplay_unavailable')
         _, executable, _ = platform_standalone.load(root)
         edition = crossplay_session.EXECUTABLE_EDITIONS.get(compatibility.digest(executable))
-        if edition not in (2, 3):
+        if edition not in (1, 2, 3):
             raise ValueError('crossplay_edition_mismatch')
         catalog = crossplay_content.package_catalog(backend.package, manifest)
         digest = catalog.verify(root, edition)
@@ -181,7 +181,7 @@ class Steps:
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyHost(root, catalog, edition=edition, name=name,
-                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=humans)
+                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=humans, late=True)
         resources.append(owner.close)
         listing = LobbyListing(name)
         listing.update(owner.roster.public())

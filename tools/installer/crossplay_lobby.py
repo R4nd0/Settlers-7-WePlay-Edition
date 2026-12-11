@@ -668,13 +668,18 @@ def parse_invitation(token):
 
 
 # Owners ------------------------------------------------------------------------
-def _local_services(resources, root, edition, name, launch, session):
+# A plain Gold start already runs with this account identity; a late-bound room login must use it
+# (docs/OPEN-ROOMS-PLAN.md, Gold late bind). The room display name travels in the handoff only.
+GOLD_PLAIN_IDENTITY = 'WePlayGoldLocal'
+
+
+def _local_services(resources, root, edition, name, launch, session, late=False):
     """Platform services stay local to each member, as in crossplay_room.LocalRoom."""
     import uuid
     from crossplay_host import gold_service_class
     from history_session import HistorySessionService
     if edition == 1:
-        auth = resources.enter_context(gold_service_class()(name=name, client_key=launch.key,
+        auth = resources.enter_context(gold_service_class()(name=GOLD_PLAIN_IDENTITY if late else name, client_key=launch.key,
             session=session, identity=launch.native_identity))
         return auth, dict(gold_auth_port=auth.auth_port, gold_config_port=auth.config_port)
     service = resources.enter_context(HistorySessionService(root, profile_id=str(uuid.uuid4()), name=name))
@@ -687,11 +692,15 @@ class LobbyHost:
     The caller owns the overlay. `pump()` runs on one service thread; it returns
     events for the launcher UI (roster changes, member results).
     """
-    def __init__(self, root, catalog, *, edition, name, map_path, overlay, capacity=4, seats=None):
+    def _late(self):
+        return {'late': True} if self.late else {}
+
+    def __init__(self, root, catalog, *, edition, name, map_path, overlay, capacity=4, seats=None, late=False):
         from crossplay_content import Catalog
         if type(catalog) is not Catalog:
             raise LobbyError('crossplay_catalog_invalid')
         self.root, self.catalog, self.edition, self.name = root, catalog, edition, name
+        self.late = late is True
         self.content = catalog.verify(root, edition)
         self.overlay = overlay
         self.control_token = secret()
@@ -729,7 +738,7 @@ class LobbyHost:
                 content=self.content, session=self.session, generation=1))
             host_launch = Launch(self.edition, secret(), native_identity(self.edition), self.content)
             broker.assign(1, host_launch)
-            service, ports = _local_services(resources, self.root, self.edition, self.name, host_launch, self.session)
+            service, ports = _local_services(resources, self.root, self.edition, self.name, host_launch, self.session, **self._late())
             binding = RoomBinding(edition=self.edition, port=broker.port, session=self.session, key=host_launch.key,
                 identity=host_launch.native_identity, content=self.content, name=self.name, slot=1, host_slot=1,
                 generation=broker.generation, map_path=self.roster.map_path, map_slots=self.map_slots,
@@ -858,7 +867,7 @@ class LobbyHost:
             with ExitStack() as resources:
                 broker = resources.enter_context(CrossplayRoomBroker(launches, host_slot=1, session=session,
                                                                      generation=self.roster.generation))
-                service, ports = _local_services(resources, self.root, self.edition, self.name, launches[0], session)
+                service, ports = _local_services(resources, self.root, self.edition, self.name, launches[0], session, **self._late())
                 binding = RoomBinding(edition=self.edition, port=broker.port, session=session, key=launches[0].key,
                     identity=launches[0].native_identity, content=self.content, name=self.name, slot=1, host_slot=1,
                     generation=broker.generation, map_path=self.roster.map_path, map_slots=slots,
@@ -940,7 +949,10 @@ class Room:
 
 class LobbyGuest:
     """Guest launcher: joins over the overlay, waits, then owns its seat."""
-    def __init__(self, root, catalog, *, edition, name, overlay, control_token, content):
+    def _late(self):
+        return {'late': True} if self.late else {}
+
+    def __init__(self, root, catalog, *, edition, name, overlay, control_token, content, late=False):
         from crossplay_content import Catalog
         if type(catalog) is not Catalog or not valid_name(name):
             raise LobbyError('crossplay_configuration_invalid')
@@ -948,6 +960,7 @@ class LobbyGuest:
         if own != content:
             raise LobbyError('crossplay_content_changed')
         self.root, self.catalog, self.edition, self.name = root, catalog, edition, name
+        self.late = late is True
         self.content, self.overlay = own, overlay
         self.channel = connect_control(overlay, control_token)
         self.channel.send({'t': 'hello', 'v': PROTOCOL, 'edition': edition, 'name': name, 'content': own.hex()})
@@ -990,7 +1003,7 @@ class LobbyGuest:
         with ExitStack() as resources:
             gateway = SeatGateway(self.overlay, slot=values['slot'], token=values['seat'])
             resources.callback(gateway.close)
-            service, ports = _local_services(resources, self.root, self.edition, self.name, launch, values['session'])
+            service, ports = _local_services(resources, self.root, self.edition, self.name, launch, values['session'], **self._late())
             binding = RoomBinding(edition=self.edition, port=gateway.port, session=values['session'],
                 key=values['key'], identity=values['identity'], content=values['content'], name=self.name,
                 slot=values['slot'], host_slot=values['host_slot'], generation=values['generation'],

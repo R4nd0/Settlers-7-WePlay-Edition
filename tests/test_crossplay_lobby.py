@@ -13,7 +13,7 @@ import sys
 import time
 import types
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'tools/gold'), str(ROOT / 'tools/installer')]
@@ -490,6 +490,29 @@ class EndToEndTests(Fixture):
                       lambda: seen.extend(second.pump()))
         self.assertEqual(start['values']['slot'], 2)
 
+
+
+class GoldLateIdentityTests(unittest.TestCase):
+    """A late-bound Gold room logs in with the plain identity of the running game; the room name stays the display name."""
+    def service_name(self, late):
+        gold = MagicMock()
+        with patch('crossplay_host.gold_service_class', return_value=gold):
+            lobby._local_services(ExitStack(), Path('root'), 1, 'Alice', types.SimpleNamespace(key=b'k' * 32, native_identity=b'i' * 16),
+                                  b's' * 16, **({'late': True} if late else {}))
+        return gold.call_args.kwargs['name']
+
+    def test_gold_late_service_uses_the_plain_identity_only_when_late(self):
+        self.assertEqual(self.service_name(True), 'WePlayGoldLocal')
+        self.assertEqual(self.service_name(False), 'Alice')
+
+    def test_owners_pass_the_late_flag_to_their_local_services(self):
+        for owner_class in (lobby.LobbyHost, lobby.LobbyGuest):
+            late = owner_class.__new__(owner_class)
+            late.late = True
+            plain = owner_class.__new__(owner_class)
+            plain.late = False
+            self.assertEqual(late._late(), {'late': True})
+            self.assertEqual(plain._late(), {})
 
 
 if __name__ == '__main__':
