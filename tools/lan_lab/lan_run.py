@@ -129,15 +129,10 @@ class Lab:
         if self.running_games():
             raise SystemExit('Another Settlers7R.exe is running: refusing to start.')
         from tools.graphics_lab.s7_lua_bridge import Bridge
-        extra = json.loads(Path(self.folder / 'extra.json').read_text()) if kind == 'lan' and (self.folder / 'extra.json').exists() else None
-        if kind == 'lan' and extra is None and not guests:
-            import socket
-            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            probe.connect(('192.168.1.1', 9))
-            extra = {'main': probe.getsockname()[0], 'address': None, 'prefix': 24}
-            probe.close()
-        if kind == 'lan' and extra is None:
-            raise SystemExit('lan case needs the extra address state file <lab>/extra.json (lan_extra_address.ps1 -Action Add)')
+        # LAN cases run over loopback addresses: nothing on the owner's adapters is changed (tools/lan_lab/lan_loopback.py).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import lan_loopback
+        extra = {'prefix': 24} if kind == 'lan' else None
         seats = [g.rstrip('*') for g in guests if g.endswith('*')]
         guests = [g.rstrip('*') for g in guests]
         members = [host, *guests]
@@ -175,15 +170,17 @@ class Lab:
             for name, bridge in bridges.items():
                 self.wait(lambda b=bridge: self.menu_ready(b), 240, note, 'main-menu-' + name, bridge)
             # Launcher side of every member next to its plain game.
-            addresses = {}
-            for index, name in enumerate(members):
-                addresses[name] = extra['main'] if index == 0 else extra['address'] if extra else '127.0.0.1'
+            addresses = {name: lan_loopback.address(index) for index, name in enumerate(members)}
+            listen = {name: lan_loopback.listen_port(index) for index, name in enumerate(members)}
+            announce = ','.join(str(listen[name]) for name in members[1:])
             for name in plain:
                 consent = (f'late-join:yes:{kind}' if name == host else 'late-join:yes')
                 cmd = [sys.executable, '-I', '-B', str(self.repo / 'tools/lan_lab/lan_participant.py'), '--repo', str(self.repo),
                        '--root', str(self.copies / name), '--package', str(self.package), '--pid', str(owned[name]['pid']),
                        '--address', addresses[name], '--prefix', str(extra['prefix'] if extra else 24), '--name',
                        'Lab' + name.capitalize(), '--consent', consent, '--log', str(runs / f'{case}-participants')]
+                if kind == 'lan':
+                    cmd += ['--loopback', '--listen-port', str(listen[name]), '--announce-ports', announce]
                 procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
             time.sleep(8)
             # --- host: ask for a new lobby on the chosen map through the game's own console command (menu path) ---
@@ -195,7 +192,7 @@ class Lab:
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             for name in guests:
                 if name in seats:
-                    self.start_seat(case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note)
+                    self.start_seat(case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce)
                     continue
                 row = self.wait(lambda n=name: self.lobby_row(bridges[n], kind), 120, note, 'row-visible-' + name, bridges[name])
                 note(event='row', member=name, row=row)
@@ -225,7 +222,7 @@ class Lab:
             note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
             log.close()
 
-    def start_seat(self, case, name, index, addresses, extra, runs, owned, bridges, procs, note):
+    def start_seat(self, case, name, index, addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce):
         """A launcher-started seat: the participant joins the LAN lobby and starts the game with the room binding."""
         import platform_standalone
         from tools.graphics_lab.s7_lua_bridge import Bridge
@@ -239,6 +236,8 @@ class Lab:
                '--root', str(self.copies / name), '--package', str(self.package), '--seat', '--address', addresses[name],
                '--prefix', str(extra['prefix'] if extra else 24), '--name', 'Lab' + name.capitalize(), '--consent', 'late-join:yes',
                '--log', str(folder), '--x', x, '--y', y]
+        if kind == 'lan':
+            cmd += ['--loopback', '--listen-port', str(listen[name]), '--announce-ports', announce]
         procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
         pid = self.wait(lambda: int(pidfile.read_text()) if pidfile.is_file() and pidfile.read_text().strip() else None,
                         240, note, 'seat-game-started-' + name, None)

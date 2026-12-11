@@ -7,7 +7,7 @@ Facts that shape the plan
 - Three game copies exist per stage: Gold, Ubisoft History, Steam History. A 4-player map with full occupation needs four
   humans, so it needs a fourth copy (a second Steam copy, about 15 minutes extra to install); without it the 4-player map is
   only checked with three humans on a four-seat room, which cannot start (seats must all be taken). That run is optional (L4).
-- Two LAN participants on one PC need the extra address (`lan_extra_address.ps1`). Map behaviour does not depend on the network,
+- Two LAN participants on one PC use loopback addresses (127.0.0.N, `lan_loopback.py`): no address is ever added to a real adapter. Map behaviour does not depend on the network,
   so the non-Monhaim map runs use the LAN transport and cover (a) and (b) together.
 - Tools still to write before the window, without owner input: `tools/lan_lab/lan_run.py` (starts the copies plain, runs
   `lan_participant.py` for each, drives the menus through the Lua bridge by widget ids as `lab/gold_late_open.py --drive` does,
@@ -36,9 +36,8 @@ Join, all seats in, START, 60 s in the world, turns and checksums compared, exit
 | L4 (optional, needs 4th copy) | Steam | Ubisoft, Gold, 2nd Steam | Glacier Vale (4) | 15 min |
 
 Command per run: `python -B tools/lan_lab/lan_run.py --case L1 --lab G:/Claude/Projects/Weplay/shared-lobby/lab --repo <worktree>`
-(the host participant runs on the main address, the guests on the extra address).
-Extra address: **UAC 2** before L1 `powershell -NoProfile -File tools/lan_lab/lan_extra_address.ps1 -Action Add -StateFile G:/Claude/Projects/Weplay/shared-lobby/extra.json`;
-**UAC 3** after the last run `... -Action Remove -StateFile (same file)` (verifies the address is gone).
+(the host participant runs on 127.0.0.2, the guests on 127.0.0.3, .4 ...).
+No address change and no UAC for it: every LAN participant uses its own 127.0.0.N address (README).
 Possible **UAC 4-6**: the LAN firewall rule per copy (`Configure-LAN-Firewall.ps1 -Bundle <copy>`), only if the first run shows
 the guest cannot reach TCP 9113 / UDP 9114 on the PC's own addresses (not known beforehand).
 
@@ -60,7 +59,7 @@ does) and the Lua bridge, not through the launcher window. Command:
 
 Stage 30 min (no input), then with quiet mouse and keyboard: L1 10 + L2 13 + L3 10 + P1 10 + C 12 = 55 min, plus L4 15 min if the
 4th copy exists (70 min). Plus about 5 min of UAC handling and teardown. Owner window: 60-75 minutes after the stage.
-UAC clicks: 3 sure (policy, address add, address remove), up to 3 more for LAN firewall rules.
+UAC clicks: 1 sure (policy, done once for the four copies), up to 3 more for LAN firewall rules (not expected for loopback).
 
 ## Fallbacks and what the lab cannot show
 

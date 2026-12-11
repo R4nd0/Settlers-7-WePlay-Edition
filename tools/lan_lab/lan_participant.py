@@ -130,6 +130,9 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--pid', type=int, default=0)
     parser.add_argument('--seat', action='store_true', help='no plain game: join the first LAN lobby seen and start the game with the seat (launcher-started seat)')
+    parser.add_argument('--loopback', action='store_true', help='lab: 127.0.0.N addresses and unicast announcements (tools/lan_lab/lan_loopback.py)')
+    parser.add_argument('--listen-port', type=int, default=0)
+    parser.add_argument('--announce-ports', default='')
     parser.add_argument('--x', default='460')
     parser.add_argument('--y', default='100')
     parser.add_argument('--address', required=True)
@@ -148,13 +151,19 @@ def main():
         def __contains__(self, item):
             return True
     crossplay_content.APPROVED_DIGESTS = Everything()
+    if args.loopback:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import lan_loopback
+        lan_loopback.enable()
+        ports = [int(item) for item in args.announce_ports.split(',') if item]
+        crossplay_lan.Announcer._send = lan_loopback.unicast_sender(ports)
     interface = LanInterface(args.address, args.prefix, 'LabLAN')
     crossplay_lan._enumerate = lambda: [interface]
     args.log.mkdir(parents=True, exist_ok=True)
     backend = Backend(args.package, args.consent, args.log / (args.name + '.jsonl'), None)
     manifest = backend.package_manifest()
     digest = crossplay_content.package_catalog(backend.package, manifest).digest.hex()
-    listener = crossplay_lan.Listener(own=crossplay_lan.local_addresses).start()
+    listener = crossplay_lan.Listener(port=args.listen_port or crossplay_lan.ANNOUNCE_PORT, own=crossplay_lan.local_addresses).start()
     if args.seat:
         return run_seat(args, backend, listener, manifest)
     bridge = ingame_directory.Bridge(args.root, None, {digest}, lan_rows=listener.rows).start()

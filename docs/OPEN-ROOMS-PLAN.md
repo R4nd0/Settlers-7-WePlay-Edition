@@ -1063,3 +1063,20 @@ catalog digest. Decision for the owner: whether dev.7 gets a note that the in-ga
 Observed after the fix (lab, host only): Steam copy plain start, in-game Create with map index 5 (Boiling Point), `late_join_bound`, the
 game in room-host mode, session browser, Create session, lobby screen with START; room view: host member present, zero rejections, no
 service failure. Not yet observed: a guest joining (needs the extra LAN address).
+
+### Lab network for two LAN participants on one PC (2026-12-11, after the DHCP incident)
+
+The first lab attempt added a static second address to the owner's WLAN adapter with `New-NetIPAddress`. On a DHCP adapter Windows
+then switches DHCP off for that interface: the main address disappeared, only an APIPA address without a default route remained
+(`ipconfig /renew`: adapter not enabled for DHCP). That script is removed and the rule "never add static addresses on a DHCP adapter,
+never change the owner's network configuration" is in `tools/lan_lab/README.md`.
+
+What the LAN transport really requires (read from `crossplay_lan.py` / `lobby_directory.py`): a `LanInterface` with a private address
+(`private_address`: 10/8, 172.16/12, 192.168/16) and a UDP broadcast on the subnet for the announcement; TCP 9113 per address is
+a plain bind. Loopback is refused by the address check and has no broadcast. Chosen way (a'): a lab-only mode
+(`tools/lan_lab/lan_loopback.py`, `lan_participant.py --loopback`) in which each participant uses its own `127.0.0.N` address, the two
+address checks accept loopback in that process only, and the announcement goes by unicast to the other participants' own listen ports.
+Covered: gateway on TCP 9113 per address, invitation request, control and seat streams, roster, late bind, the games themselves
+(tests: `tests/test_lan_lab_loopback.py`). Not covered: real adapter, broadcast delivery, Windows firewall, a second machine. Options
+(b) Windows Sandbox guest with its own adapter and (c) a second machine remain the way to cover those; neither was needed for the
+shared-list behaviour.
