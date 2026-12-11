@@ -396,3 +396,28 @@ Not done, with the reason:
   solo player adds a Windows network rule prompt that needs a decision.
 - **Release pins.** The new History adapter hash, the changed archive (Lua) and
   the catalog adapter list are release-time pins; the lab patched them locally.
+
+### Lab result 4 (2026-12-11): a guest joins after the host's lobby exists and S7 starts at the join
+
+Open seats (commit e5b6ad3): the room and the host's launch exist when the lobby is
+created; a joiner gets a free seat and its start message at once. Lab with the
+two History copies, using `OpenRoomBroker` directly (no launcher UI):
+
+- The Steam host started with the room handoff, created its session on the room
+  map (members `[1]`, phase `connecting`, in session), and waited.
+- 5 seconds later a seat was assigned and the Ubisoft guest's S7 started with
+  its room handoff (no late bind needed). The broker sent the roster as soon as
+  the guest authenticated, the host went to `roster-bound` within about 8
+  seconds, no rejections, and stayed there for the 60 seconds observed.
+- Lab limit: injecting the Lua bridge into a room guest after the roster went
+  out ended the room (host `failed`) in three runs (injection 12, 24 and 45
+  seconds after the guest start), while an uninjected guest stayed stable. So
+  READY and START could not be scripted in this scenario; the match itself was
+  shown earlier with a late-bound guest (results 2 and 3), which injects before
+  the room forms. The cause of the injection sensitivity is not investigated.
+
+Status of Step C: variant 1 (reserved seats) is implemented in the backend and
+the launcher (seats chosen at creation, joiners start S7 at once, the match is
+started in the game when all seats are in). Not covered: a guest leaving and a
+new one taking the seat with real games (unit tests only), more than two humans
+in the lab, Gold, and saves/reload in an open-seat room (a reload is a new lobby).
