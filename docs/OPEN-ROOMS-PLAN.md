@@ -469,3 +469,16 @@ Gold adapter therefore keeps its startup-time room patches and the restart-free 
 applies to History only (Ubisoft and Steam). A Gold member in an open-seat room was
 prepared in the lab (copy and pins) but not run: the network-scope step needs an
 approved UAC prompt.
+
+### Release pin withdrawn (2026-12-11)
+
+The adapter pin added in bab44af was reverted. A control build showed the hash is not
+a valid release pin: building `develop` with the same flags on this machine gave
+`e56254bc...` for History and `2a85f65d...` for Gold, not the pinned
+`45c7db61...` and `f432e1f2...`. The pins come from the release pipeline's builds (a
+different toolchain or flags), so a hash from a local build would fail the package
+build. `LATE_BIND_ADAPTERS` stays empty. The release that stages the adapter built
+by the normal pipeline adds that hash to `HISTORY_PINS`, `LATE_BIND_ADAPTERS`, the
+session lists and `renderer_adapter`, and rebuilds the Gold pin as well: the shared
+bind code changes the Gold adapter too. Until then the restart-free in-game Join and
+Create lobby stay dormant and the restart flow applies.
