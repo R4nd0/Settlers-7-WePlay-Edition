@@ -86,7 +86,7 @@ class LateJoinTests(unittest.TestCase):
         steps = Steps()
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': GAME_ID, 'late': True}))
+        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': GAME_ID, 'late': True, 'create': False}))
         self.assertEqual((steps.opened[0], steps.handed), ((GAME_ID, 'Player'), [2]))
         steps.runtime.attach.assert_called_once_with(game)
         steps.service.launched.assert_called_once_with(True)
