@@ -58,6 +58,11 @@ class Steps:
         resources.append(lambda: self.opened.append('closed'))
         return Mock(), self.service, Mock()
 
+    def open_host(self, name, humans, resources, alive):
+        self.opened.append(('host', name, humans))
+        resources.append(lambda: self.opened.append('closed'))
+        return Mock(), self.service, Mock()
+
     def hand_over(self, binding):
         self.handed.append(binding.slot)
 
@@ -71,8 +76,8 @@ def until(condition, seconds=5):
 
 
 class LateJoinTests(unittest.TestCase):
-    def run_join(self, commands, steps):
-        backend, game, bridge = Backend(commands), Game(), Bridge()
+    def run_join(self, commands, steps, pending=GAME_ID):
+        backend, game, bridge = Backend(commands), Game(), Bridge(pending)
         join = late.LateJoin(backend, Path('root'), game, bridge, name='Player', steps=steps).start()
         self.addCleanup(join.close)
         return backend, game, bridge, join
@@ -103,6 +108,20 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual(backend.events[-1], ('warning', {'code': 'crossplay_lobby_full'}))
         self.assertEqual(steps.handed, [])
         self.assertIsNone(bridge.pending)
+
+    def test_a_new_lobby_carries_the_chosen_seat_count_and_binds_the_game_as_the_host(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(['late-join:yes:3'], steps, pending=late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': late.CREATE_ID, 'late': True, 'create': True}))
+        self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 3), [2]))
+        steps.runtime.attach.assert_called_once_with(game)
+
+    def test_a_new_lobby_without_a_seat_count_defaults_to_two_humans(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual(steps.opened[0], ('host', 'Player', 2))
 
     def test_a_game_that_ends_while_waiting_for_consent_stops_the_thread(self):
         steps = Steps()

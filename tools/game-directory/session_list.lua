@@ -4,6 +4,7 @@ local G, Panel, State = ...
 local Strings = {title="WePlay Online",refresh="Aktualisieren / Refresh",join="Beitreten / Join",
     empty="Keine offenen Partien / No open games",unavailable="Spieleverzeichnis im Launcher verbinden. / Connect the directory in the launcher.",
     joining="WePlay tritt der Lobby bei. Das Spiel bleibt offen. / WePlay is joining the lobby. The game stays open.",
+    create="Lobby erstellen / Create lobby",
     joiningFailed="Beitritt nicht moeglich. / Could not join the lobby.",
     confirm="WePlay tritt der Crossplay-Lobby bei. Fortfahren? / WePlay will join the crossplay lobby. Continue?"}
 local List = G.require("local.ui.listControl").listControl
@@ -70,6 +71,13 @@ local function join()
         else G.ui.messageBox("WePlay",Strings.unavailable) end
     end,"WePlay")
 end
+local function createLobby()
+    if not validID(nonce) or G.Network.SessionIsInSession() or not lastChange or G.Game.GetRunTime()-lastChange>35000 then return end
+    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(32))==true then
+        joiningUntil=G.Game.GetRunTime()+120000
+        G.ui.messageBox("WePlay",Strings.joining)
+    else G.ui.messageBox("WePlay",Strings.unavailable) end
+end
 local function open()
     if frame or G.Network.SessionIsInSession() then return end
     nativeVisible(false)
@@ -85,6 +93,11 @@ local function open()
     G.ui.setSize(joinButton,220,45)
     local back=G.button.create(frame,{x=520,y=height-405},"Back",G.button.class.optionsButton,close,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
     G.ui.setSize(back,180,45)
+    -- A new crossplay lobby of this running game (late-bound adapters only; the launcher asks for consent).
+    if bridge("weplay-crossplay-v1:late-bound")~=nil and bridge("weplay-crossplay-v1:late-bound")~=false then
+        local create=G.button.create(frame,{x=715,y=height-405},{Strings.create,true},G.button.class.optionsButton,createLobby,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
+        G.ui.setSize(create,260,45)
+    end
     if not read() then G.ui.messageBox("WePlay",Strings.unavailable) end
 end
 function Panel.create(callbacks)

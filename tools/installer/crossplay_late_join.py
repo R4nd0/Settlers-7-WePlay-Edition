@@ -13,6 +13,8 @@ from crossplay_lobby import LobbyError
 
 CONSENT_SECONDS = 120
 JOIN_SECONDS = 90
+# The in-game list asks for a new lobby with this id instead of a lobby's id.
+CREATE_ID = '0' * 32
 
 
 class LateJoin:
@@ -52,25 +54,33 @@ class LateJoin:
             self.stop.wait(.3)
 
     def _consent(self, game_id):
-        """The launcher asks the player; the answer comes back through the operation's command file."""
-        self.backend.emit('directory_switch', game_id=game_id, late=True)
+        """The launcher asks the player; the answer comes back through the operation's command file.
+
+        Returns the number of human seats the player chose for a new lobby (2 when the answer has none),
+        or 0 when the player declined or did not answer.
+        """
+        self.backend.emit('directory_switch', game_id=game_id, late=True, create=game_id == CREATE_ID)
         deadline = time.monotonic() + CONSENT_SECONDS
         while self._alive() and time.monotonic() < deadline:
             command = self.backend.lobby_command()
-            if command == 'late-join:yes':
-                return True
             if command == 'late-join:no':
-                return False
+                return 0
+            if command and command.startswith('late-join:yes'):
+                return int(command[-1]) if command[-2:-1] == ':' and command[-1] in '234' else 2
             self.stop.wait(.3)
-        return False
+        return 0
 
     def _join(self, game_id):
-        if not self._consent(game_id):
+        humans = self._consent(game_id)
+        if not humans:
             return
         steps = self.steps
         resources = []
         try:
-            owner, service, overlay = steps.open(game_id, self.name, resources, self._alive)
+            if game_id == CREATE_ID:
+                owner, service, overlay = steps.open_host(self.name, humans, resources, self._alive)
+            else:
+                owner, service, overlay = steps.open(game_id, self.name, resources, self._alive)
             binding, runtime = service.next_start(self._check)
             runtime.attach(self.game)
             steps.hand_over(binding)
@@ -142,3 +152,47 @@ class Steps:
         import platform_standalone
         _, executable, _ = platform_standalone.load(self.root)
         binding.write_handoff(self.root, executable)
+
+    def open_host(self, name, humans, resources, alive):
+        """A new public lobby with open seats for this running game (it binds as the host)."""
+        import crossplay_content
+        import crossplay_lobby
+        import crossplay_session
+        import platform_standalone
+        import compatibility
+        from crossplay_directory import LobbyListing, LobbyReporter
+        from crossplay_lobby_service import LobbyService
+        from easytier_elevation import open_overlay
+        from internet_room import create
+        from lan_interfaces import enumerate_interfaces
+        backend, root = self.backend, self.root
+        manifest = backend.package_manifest()
+        if manifest.get('crossplay_mixed', False) is not True or not manifest.get('game_directory', False):
+            raise ValueError('crossplay_unavailable')
+        _, executable, _ = platform_standalone.load(root)
+        edition = crossplay_session.EXECUTABLE_EDITIONS.get(compatibility.digest(executable))
+        if edition not in (2, 3):
+            raise ValueError('crossplay_edition_mismatch')
+        catalog = crossplay_content.package_catalog(backend.package, manifest)
+        digest = catalog.verify(root, edition)
+        room = create(enumerate_interfaces(allow_empty=True, include_all=True), mode='assisted', direct_endpoint=None)
+        overlay = open_overlay(root, room, host=True, crossplay=True,
+                               cancel_check=lambda: backend.progress('internet_connect'), progress=backend.progress)
+        resources.append(overlay.close)
+        overlay.start()
+        owner = crossplay_lobby.LobbyHost(root, catalog, edition=edition, name=name,
+                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=humans)
+        resources.append(owner.close)
+        listing = LobbyListing(name)
+        listing.update(owner.roster.public())
+        reporter = LobbyReporter(backend.state, listing, digest.hex(), owner.invitation(),
+                                 backend.read(backend.app / 'desktop-release.json', {}).get('version'),
+                                 helper_root=backend.package,
+                                 warn=lambda code: backend.emit('warning', code=code))
+        reporter.poll()
+        resources.append(reporter.close)
+        reporter.start()
+        service = LobbyService(owner, host=True, emit=lambda event: backend.emit('lobby', **event), listing=listing)
+        resources.append(service.close)
+        service.start()
+        return owner, service, overlay

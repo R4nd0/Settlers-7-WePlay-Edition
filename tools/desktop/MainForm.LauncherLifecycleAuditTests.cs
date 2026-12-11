@@ -51,6 +51,11 @@ internal sealed partial class MainForm
             approve=false;form.Receive(late);
             if(asked!=2||!sent.SequenceEqual(new[]{"late-join:yes","late-join:no"}))
                 throw new Exception("The late-join consent answers were not sent: "+string.Join(",",sent));
+            // A new lobby carries the number of human seats chosen on the public tab.
+            approve=true;form.crossplayHumans.SelectedIndex=1;
+            form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=new string('0',32),late=true,create=true}));
+            form.crossplayHumans.SelectedIndex=0;
+            if(sent.Last()!="late-join:yes:3")throw new Exception("A new lobby did not carry its seat count: "+sent.Last());
         });
 
         Check("stale-directory-switch-progress-does-not-replace-the-game-state",form=>{

@@ -1264,7 +1264,8 @@ internal sealed partial class MainForm : Form
             // consent for the network comes from here and goes back through the operation's command file.
             if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
             {
-                string answer=ConfirmInternetConnection(publicLobby:true)?"late-join:yes":"late-join:no";
+                bool create=value.TryGetProperty("create",out var wantsLobby)&&wantsLobby.ValueKind==JsonValueKind.True;
+                string answer=ConfirmInternetConnection(publicLobby:true)?(create?"late-join:yes:"+SelectedHumans:"late-join:yes"):"late-join:no";
                 try{if(testing&&testLateJoinCommand!=null)testLateJoinCommand(answer);else Backend.LobbyCommand(answer);}
                 catch(BackendError){/* the operation ended meanwhile */}
             }

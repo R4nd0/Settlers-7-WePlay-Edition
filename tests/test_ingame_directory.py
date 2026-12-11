@@ -176,6 +176,17 @@ return C
         self.assertEqual(self.context.messages,before+1)
         self.context.time+=121000;self.context.Panel.update()
         self.assertEqual((self.context.exits,self.context.messages),(0,before+2))
+    def test_a_late_bound_adapter_offers_a_new_lobby_and_asks_the_launcher_for_it(self):
+        self.context.late='0'
+        self.start()
+        self.assertIn('Lobby erstellen / Create lobby',self.context.buttons)
+        self.context.accept=True;before=self.context.messages
+        self.context.buttons['Lobby erstellen / Create lobby']()
+        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'0'*32)
+        self.assertEqual((self.context.exits,self.context.messages),(0,before+1))
+        # An adapter without bind-room has no such button.
+        self.setUp();self.start()
+        self.assertNotIn('Lobby erstellen / Create lobby',self.context.buttons)
     def test_session_and_stale_data_guard_prevent_exit(self):
         for guard in ('session','stale'):
             self.setUp();self.start();self.context.selected=0

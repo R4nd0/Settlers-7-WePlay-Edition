@@ -81,7 +81,8 @@ class Bridge:
                 nonce,identifier=value.split(':')
                 if nonce == self.nonce:
                     request.unlink(missing_ok=True)
-                    if self.join_expiry.get(identifier, 0) > time.time():
+                    # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
+                    if identifier == '0'*32 or self.join_expiry.get(identifier, 0) > time.time():
                         self.pending = identifier
         except (ValueError,UnicodeError,OSError):pass
         return self.pending

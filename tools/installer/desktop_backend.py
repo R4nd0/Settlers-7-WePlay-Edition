@@ -1547,7 +1547,7 @@ class Desktop:
         try:raw=path.read_bytes()[:16]
         finally:path.unlink(missing_ok=True)
         text=raw.decode('ascii','replace').strip()
-        return text if re.fullmatch('start|kick:[2-8]|late-join:(yes|no)',text) else None
+        return text if re.fullmatch('start|kick:[2-8]|late-join:(yes(:[234])?|no)',text) else None
 
     @verified_operation
     def lobby_play(self,request,*,host):
