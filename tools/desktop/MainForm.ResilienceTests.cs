@@ -48,21 +48,21 @@ internal sealed partial class MainForm
         if(cancelRequested||status.Text!=Lang.T("cancel_request_failed"))throw new Exception("Failed cancellation is shown as requested");
         lastError="";details.Clear();status.Text=Lang.T("ready");
 
-        directoryAvailable=directoryConnected=internetAvailable=crossplayAvailable=true;tabs.SelectedTab=directoryPage;
+        directoryAvailable=directoryConnected=internetAvailable=crossplayAvailable=true;tabs.SelectedTab=homePage;
         using var listed=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"UI fixture game","compatible":true,"crossplay":true,"state":"open","free_slots":3,"players":1,"capacity":4,"version":"UI fixture"}]}""");
         ShowDirectory(listed.RootElement,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");Application.DoEvents();
         var completion=new TaskCompletionSource<JsonElement>();
         Task refresh=RefreshDirectoryCore(true,_=>completion.Task);
-        if(busy||!tabs.Enabled||directoryRows.Count!=1||directoryJoin.Enabled||!directoryRefreshing)
+        if(busy||!tabs.Enabled||directoryRows.Count!=1||!directoryRefreshing)
             throw new Exception("Background refresh locks navigation, clears rows or permits stale joining");
         using var obsolete=JsonDocument.Parse(listed.RootElement.GetRawText().Replace("UI fixture game","Obsolete result"));
         SetBusy(true);SetBusy(false);completion.SetResult(obsolete.RootElement.Clone());AwaitUi(refresh);
-        if(directoryRefreshing||directoryRows.Count!=1||directoryRows[0].GetProperty("title").GetString()!="UI fixture game"||directoryJoin.Enabled)
-            throw new Exception("Obsolete refresh overwrites current rows or restores joining without fresh data");
+        if(directoryRefreshing||directoryRows.Count!=1||directoryRows[0].GetProperty("title").GetString()!="UI fixture game")
+            throw new Exception("Obsolete refresh overwrites current rows without fresh data");
         var failed=RefreshDirectoryCore(true,_=>Task.FromException<JsonElement>(new IOException("Synthetic list failure")));AwaitUi(failed);
-        if(!directoryLoadFailed||directoryRows.Count!=1||directoryJoin.Enabled)throw new Exception("Failed refresh loses stale rows or enables joining");
+        if(!directoryLoadFailed||directoryRows.Count!=1)throw new Exception("Failed refresh loses stale rows");
         AwaitUi(RefreshDirectoryCore(true,_=>Task.FromResult(listed.RootElement.Clone())));
-        if(directoryLoadFailed||directoryRefreshing||!directoryJoin.Enabled)throw new Exception("Successful refresh does not restore safe joining");
+        if(directoryLoadFailed||directoryRefreshing)throw new Exception("Successful refresh does not clear the stale state");
         string firstId="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",secondId="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
         string firstRow=listed.RootElement.GetProperty("games")[0].GetRawText();
         using var twoGames=JsonDocument.Parse("{\"connected\":true,\"games\":["+firstRow+","+firstRow.Replace(firstId,secondId)+"]}");
@@ -83,8 +83,7 @@ internal sealed partial class MainForm
     }
     private void AssertPrimaryActionVisible(TabPage page)
     {
-        Control[] actions=page==lanPage?lanActionBar.Controls.Cast<Control>().ToArray():
-            page==directoryPage?[directoryJoin]:page==graphicsPage?[graphicsSave]:[];
+        Control[] actions=page==homePage?[startButton]:page==graphicsPage?[graphicsSave]:[];
         foreach(var action in actions)
         {
             if(!action.Visible)throw new Exception("Primary action hidden on "+page.Text);
@@ -109,10 +108,11 @@ internal sealed partial class MainForm
                 foreach(var item in fonts){var font=new Font(item.Font.FontFamily,item.Font.Size*scale,item.Font.Style);ownedFonts.Add(font);item.Control.Font=font;}
                 form.LoadSnapshot(fixture,acceptGraphics:true);form.ShowMain();form.automaticMenuHeight=false;
                 form.Size=form.MinimumSize;form.Show();Application.DoEvents();
-                foreach(var page in new[]{form.lanPage,form.directoryPage,form.graphicsPage})
+                foreach(var page in new[]{form.homePage,form.graphicsPage})
                 {
-                    form.tabs.SelectedTab=page;Application.DoEvents();form.AssertPrimaryActionVisible(page);
-                    if(page==form.directoryPage||page==form.graphicsPage)
+                    if(page==form.graphicsPage)form.ShowSettings(page);else form.tabs.SelectedTab=page;
+                    Application.DoEvents();form.AssertPrimaryActionVisible(page);
+                    if(page==form.homePage||page==form.graphicsPage)
                     {
                         using var render=new Bitmap(form.Width,form.Height);form.DrawToBitmap(render,new Rectangle(0,0,form.Width,form.Height));
                         render.Save(Path.Combine(folder,locale+"-scaled-"+(int)(scale*100)+"-"+form.tabs.SelectedIndex+".png"));

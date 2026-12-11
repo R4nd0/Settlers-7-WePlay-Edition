@@ -15,7 +15,7 @@ internal sealed partial class MainForm
         try
         {
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
-            setup.Visible=false;tabs.Visible=true;tabs.SelectedTab=graphicsPage;
+            setup.Visible=false;tabs.Visible=true;ShowSettings(graphicsPage);
             if(RendererMode!="on12")throw new Exception("The saved On12 renderer was not selected");
             if(!(renderer.SelectedItem as Item)!.Label.Contains("On12"))throw new Exception("On12 renderer label missing");
             DisplayEnabled();

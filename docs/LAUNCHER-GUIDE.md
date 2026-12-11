@@ -1,64 +1,73 @@
-# WePlay: Welcher Startweg ist richtig?
+# WePlay: So startest du
 
-Diese Anleitung beschreibt die überarbeitete Oberfläche im Entwicklungsstand.
-Der veröffentlichte RC3.5-Download verwendet teilweise noch die bisherigen
-Beschriftungen; Verbindungsablauf und Spielauswahl sind gleich.
+Der Starter hat drei Reiter: **Start**, **Einstellungen** und **Hilfe**. Es gibt
+genau einen Startknopf, **S7 starten**. Einzelspieler, LAN und WePlay Online
+wählst du danach im Spiel.
 
-| Du möchtest … | Startweg | Was passiert? |
-| --- | --- | --- |
-| S7 starten und im Spiel wählen | **S7 starten** | S7 startet mit LAN-Erkennung. Kampagne, KI, Kartograph, LAN und WePlay-Online wählst du im Spiel. |
-| Mit Freunden im selben Heimnetz spielen | **Im selben Netzwerk** → **LAN-Spiel öffnen** | WePlay findet die LAN-Gruppe automatisch. Alle starten diesen Modus; IP-Eingaben sind nicht nötig. |
-| Mit Freunden an anderen Orten spielen | **Internet (Crossplay)** → **Öffentliche Lobby öffnen** | Einer bietet eine öffentliche Crossplay-Lobby an, die anderen treten aus der Spieleliste bei. Gold, Ubisoft History und Steam History spielen zusammen. |
+| Du möchtest … | Was du tust |
+| --- | --- |
+| Allein spielen (Kampagne, KI, Kartograph) | **S7 starten**, im Spiel den Einzelspieler-Modus wählen. |
+| Mit Freunden im selben Heimnetz spielen | **S7 starten**, im Spiel **LAN** wählen. WePlay findet die LAN-Gruppe automatisch; IP-Eingaben sind nicht nötig. |
+| Mit Freunden an anderen Orten spielen | **S7 starten**, im Spiel **Mehrspieler → WePlay Online** wählen und eine Lobby erstellen oder beitreten. Gold, Ubisoft History und Steam History spielen zusammen. |
 
 Alle Mitspieler brauchen dieselbe WePlay-Version und ihre eigene unterstützte
-S7-Installation. Der Spielername lässt sich vor dem Start auf der LAN- oder
-Internetseite ändern.
+S7-Installation. Den Spielernamen änderst du auf der Startseite (nur History;
+Gold nimmt den Namen aus dem Spielprofil).
 
-## Offene Plätze und Beitritt aus dem Spiel
+## Die Startseite
 
-Beim Anbieten einer Lobby wählst du die Zahl der **Spieler (Menschen)**, 2 bis 4.
-Die Lobby gibt es sofort, dein S7 startet mit ihr. Wer beitritt, bekommt einen
-freien Platz und sein S7 startet gleich in die Lobby. Die Partie startest du im
-Spiel, sobald alle Plätze besetzt sind; wer vorher geht, macht den Platz wieder
-frei. Eine Lobby gilt für eine Partie; für ein Neuladen erstellst du eine neue.
+- **Spielername** und **S7 starten**.
+- **Offene Spiele**: eine reine Anzeige der Spieleliste. Beitreten kannst du nur
+  im Spiel. Sobald das Lobby-System es liefert, zeigt die Spalte **Art**, ob ein
+  Spiel im LAN oder öffentlich ist.
+- Eine **Grafikzeile** mit **Ändern** (führt zu Einstellungen → Grafik).
+- Ein Hinweis, wenn ein Update bereitsteht, mit **Installieren** und **Details**.
+
+## Einstellungen
+
+- **Grafik**: wie bisher. Beim Start fragt WePlay nach, wenn noch ungespeicherte
+  Grafikänderungen offen sind.
+- **Netzwerk**: **Privaten LAN-Zugriff erlauben** (Windows-Netzwerkfreigabe).
+  Unter **Erweitert** steht der LAN-Erkennungsport (Standard 9112; alle
+  LAN-PCs müssen denselben Port verwenden). WePlay Online braucht hier nichts.
+- **Updates**: Release-Kanal Stable oder Development, Prüfen, Installieren,
+  Versionshinweise und die Auswahl einer früheren Version.
+- **Community**: die Spieleliste verbinden (nur für einen Beitrittscode oder ein
+  anderes Verzeichnis) und der Discord-Link.
+
+## Hilfe
+
+Anleitung, **Prüfen**, **Reparieren**, **Grafikprüfung**, **Aufräumen**,
+**Supportpaket** und **Details**. Die Einrichtung (Quelle, Ziel, Installieren)
+erscheint wie bisher, wenn S7 noch nicht eingerichtet ist.
+
+## WePlay Online: die öffentliche Crossplay-Lobby
+
+Internetspiele laufen ausschließlich über die öffentliche Crossplay-Lobby. Jede
+Ausgabe – Gold, Ubisoft History und Steam History – kann eine Lobby erstellen
+oder beitreten, in jeder Mischung. Den früheren Weg **Privat im Internet** mit
+Raumeinladung gibt es nicht mehr.
 
 Im Spiel gibt es unter **Mehrspieler → WePlay Online** die Liste der Lobbys mit
 **Beitreten** und, wenn dein S7 es unterstützt, **Lobby erstellen**. Der Starter
-fragt dann einmal nach deiner Zustimmung zur Netzwerkverbindung; S7 bleibt offen.
-Ältere Pakete schließen S7 und der Starter tritt für dich bei.
+fragt dann einmal nach deiner Zustimmung zur Netzwerkverbindung; beim Erstellen
+wählst du dort auch die Zahl der **Spieler (Menschen)**, 2 bis 4. S7 bleibt
+offen. Wer beitritt, bekommt einen freien Platz; die Partie startest du im Spiel,
+sobald alle Plätze besetzt sind.
 
-## Internet: die öffentliche Crossplay-Lobby
+Ältere Pakete schließen S7 und der Starter tritt für dich bei. Das läuft ohne
+eigene Seite: die Statuszeile zeigt den Fortschritt, **Beitritt abbrechen**
+bricht ihn ab.
 
-Internetspiele laufen ausschließlich über die öffentliche Crossplay-Lobby
-(seit dem Stand nach rc4.18). Jede Ausgabe – Gold, Ubisoft History und Steam
-History – kann eine Lobby anbieten oder beitreten, in jeder Mischung. Den
-früheren Weg **Privat im Internet** mit Raumeinladung gibt es nicht mehr.
-
-**Du bietest eine Lobby an:**
-
-1. **Internet (Crossplay)** → **Öffentliche Lobby öffnen** wählen.
-2. Spielernamen und Karte wählen, dann **Öffentliches Spiel anbieten**. Bei
-   Bedarf die Windows-Netzwerkfreigabe bestätigen.
-3. Die Lobby erscheint in der Spieleliste. Im Warteraum siehst du, wer beigetreten ist.
-4. Sobald mindestens zwei Spieler da sind, **Starten** wählen. KI, Burgen,
-   NEO-Logistik oder einen Spielstand wählst du anschließend in der Spiel-Lobby.
-
-**Du trittst bei:**
-
-1. **Internet (Crossplay)** → **Öffentliche Lobby öffnen** wählen.
-2. Eine offene Lobby in der Liste auswählen und **Beitreten** wählen.
-3. Im Warteraum warten, bis der Host startet.
-
-Einträge als **Andere WePlay-Version** stammen von einer anderen Version (zum
-Beispiel ein älteres Spiel nur einer Ausgabe) und lassen sich nicht betreten.
-Alle Mitspieler brauchen dieselbe WePlay-Version.
+Einträge als **Andere WePlay-Version** stammen von einer anderen Version und
+lassen sich nicht betreten. Alle Mitspieler brauchen dieselbe WePlay-Version.
 
 ## Was macht Discord?
 
 Discord hilft beim **Finden von Mitspielern**. Es ist kein zusätzlicher
 Spielmodus, und zum Spielen oder Beitreten ist keine Discord-Verknüpfung nötig.
-Crossplay-Lobbys stehen in der Spieleliste des Starters; Discord kündigt sie
-nicht zusätzlich an.
+Der Starter kündigt Lobbys nicht auf Discord an; der Discord-Link steht unter
+Einstellungen → Community und in der Hilfe.
 
 Öffentliche EasyTier-Knoten helfen beim Verbindungsaufbau und können
 nötigenfalls Daten weiterleiten. Du brauchst keinen eigenen Server.

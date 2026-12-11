@@ -7,35 +7,29 @@ internal sealed partial class MainForm
 {
     private void TestFreshReviewWorkflows(JsonElement original)
     {
-        LoadSnapshot(original,acceptGraphics:true);ShowMain();tabs.SelectedTab=directoryPage;
+        LoadSnapshot(original,acceptGraphics:true);ShowMain();tabs.SelectedTab=homePage;
         directoryAvailable=directoryConnected=internetAvailable=crossplayAvailable=true;
         using var listed=JsonDocument.Parse("""{"connected":true,"games":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Click fixture","compatible":true,"crossplay":true,"state":"open","free_slots":3,"players":1,"capacity":4,"version":"fixture"}]}""");
         ShowDirectory(listed.RootElement,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");Application.DoEvents();
-        int joins=0,cancels=0;
-        testJoinDirectory=id=>{
-            if(id!="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"||!busy||!directoryLoadFailed)throw new Exception("Join must carry its pre-Guard selection into the exclusive operation");
-            joins++;return Task.CompletedTask;
-        };
+        int cancels=0;
+        // The list is a display: no row offers a join, and the start button is the only start.
+        if(directoryGames.Items.Count!=1||startButton.Text!=Lang.T("playButton"))throw new Exception("Start page lost its list or its one start button");
         try
         {
-            directoryJoin.PerformClick();Application.DoEvents();
-            if(joins!=1||busy)throw new Exception("Actual public Join click did not reach its operation");
-            directoryJoin.PerformClick();Application.DoEvents();
-            if(joins!=1)throw new Exception("Stale public Join accepted a second click");
             internetOperation=publicRoomOperation=true;internetStage="ready";gameRunning=false;
             testCancellation=()=>cancels++;SetBusy(true);
-            if(!directoryEnd.Enabled)throw new Exception("Public End is disabled before the game");
-            directoryEnd.PerformClick();Application.DoEvents();
-            if(cancels!=1||!cancelRequested||directoryEnd.Enabled)throw new Exception("Actual public End click did not cancel the active operation once");
-            directoryEnd.PerformClick();if(cancels!=1)throw new Exception("Public End repeats cancellation");
-            cancelRequested=false;gameRunning=true;UpdateDirectoryControls();directoryEnd.PerformClick();
-            if(cancels!=1||directoryEnd.Enabled)throw new Exception("Public End cancels a live game");
+            if(!startCancel.Enabled||startButton.Enabled)throw new Exception("A silent join must offer cancel and block a second start");
+            startCancel.PerformClick();Application.DoEvents();
+            if(cancels!=1||!cancelRequested||startCancel.Enabled)throw new Exception("Actual cancel click did not cancel the active operation once");
+            startCancel.PerformClick();if(cancels!=1)throw new Exception("Cancel repeats cancellation");
+            cancelRequested=false;gameRunning=true;UpdateDirectoryControls();startCancel.PerformClick();
+            if(cancels!=1||startCancel.Enabled)throw new Exception("Cancel stops a live game");
         }
-        finally{testJoinDirectory=null;testCancellation=null;gameRunning=false;internetOperation=publicRoomOperation=false;SetBusy(false);}
+        finally{testCancellation=null;gameRunning=false;internetOperation=publicRoomOperation=false;SetBusy(false);}
 
         // Exercise Save -> committed response without hardware -> edit -> Discard -> Save.
         // Hardware refresh can fail after a committed DXVK settings generation.
-        LoadSnapshot(original,acceptGraphics:true);tabs.SelectedTab=graphicsPage;
+        LoadSnapshot(original,acceptGraphics:true);ShowSettings(graphicsPage);
         qualities["TextureQuality"].SelectedIndex=2;int saves=0;
         testUiBackend=(action,data)=>{
             if(action!="save")throw new Exception("Unexpected workflow action: "+action);
@@ -63,7 +57,7 @@ internal sealed partial class MainForm
 
         var unavailable=JsonNode.Parse(original.GetRawText())!.AsObject();unavailable["probe"]!["devices"]=new JsonArray();
         unavailable["probe"]!["failure"]="unsupported";
-        LoadSnapshot(JsonSerializer.SerializeToElement(unavailable),acceptGraphics:true);tabs.SelectedTab=graphicsPage;
+        LoadSnapshot(JsonSerializer.SerializeToElement(unavailable),acceptGraphics:true);ShowSettings(graphicsPage);
         if(!graphicsRecommended.Enabled||!graphicsPresetNotice.Visible
             ||graphicsPresetNotice.Text!=Lang.T("graphicsProbeUnconfirmed")||gpu.Items.Count!=1)
             throw new Exception("Optional probe blocked automatic DXVK settings or lacks an explanation");

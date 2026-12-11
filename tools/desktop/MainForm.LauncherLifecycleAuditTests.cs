@@ -51,10 +51,10 @@ internal sealed partial class MainForm
             approve=false;form.Receive(late);
             if(asked!=2||!sent.SequenceEqual(new[]{"late-join:yes","late-join:no"}))
                 throw new Exception("The late-join consent answers were not sent: "+string.Join(",",sent));
-            // A new lobby carries the number of human seats chosen on the public tab.
-            approve=true;form.crossplayHumans.SelectedIndex=1;
+            // A new lobby carries the number of human seats chosen in the consent dialog.
+            approve=true;form.selectedHumans=3;
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=new string('0',32),late=true,create=true}));
-            form.crossplayHumans.SelectedIndex=0;
+            form.selectedHumans=2;
             if(sent.Last()!="late-join:yes:3")throw new Exception("A new lobby did not carry its seat count: "+sent.Last());
         });
 
@@ -65,15 +65,15 @@ internal sealed partial class MainForm
                 throw new Exception("A delayed progress event replaced the running game's status with a consent notice.");
         });
 
-        Check("public-host-end-action-follows-its-role",form=>{
-            form.tabs.SelectedTab=form.directoryPage;
-            form.internetOperation=form.publicRoomOperation=form.internetCreating=true;
-            form.internetStage="hosting";form.UpdateDirectoryControls();
-            if(!form.directoryEnd.Enabled||form.directoryEnd.Text!=Lang.T("internetEnd"))
-                throw new Exception("The public host was offered a guest's Leave action label.");
-            form.internetCreating=false;form.UpdateDirectoryControls();
-            if(form.directoryEnd.Text!=Lang.T("internetLeave"))
-                throw new Exception("The public guest must still see Leave.");
+        Check("silent-join-offers-cancel-only-while-it-runs",form=>{
+            form.tabs.SelectedTab=form.homePage;
+            form.UpdateDirectoryControls();
+            if(form.startCancel.Visible)throw new Exception("Cancel was offered without a running join.");
+            form.internetOperation=form.publicRoomOperation=true;form.internetStage="connecting";form.UpdateDirectoryControls();
+            if(!form.startCancel.Visible||!form.startCancel.Enabled||form.startCancel.Text!=Lang.T("internetCancel"))
+                throw new Exception("A connecting restart-path join cannot be cancelled.");
+            form.internetOperation=form.publicRoomOperation=false;form.UpdateDirectoryControls();
+            if(form.startCancel.Visible)throw new Exception("Cancel stayed visible after the join ended.");
         });
 
         Check("incomplete-invitation-notification-cannot-interrupt-an-active-game",form=>{

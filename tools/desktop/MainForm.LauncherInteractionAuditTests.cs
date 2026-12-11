@@ -29,7 +29,7 @@ internal sealed partial class MainForm
             var twoGpus=JsonNode.Parse(fixture.GetRawText())!.AsObject();
             twoGpus["probe"]!["devices"]=new JsonArray("Fixture GPU","Other GPU");
             form.LoadSnapshot(JsonSerializer.SerializeToElement(twoGpus),acceptGraphics:true);
-            form.tabs.SelectedTab=form.graphicsPage;
+            form.ShowSettings(form.graphicsPage);
             form.gpu.SelectedIndex=2;
             if(form.graphicsSave.Enabled||!form.graphicsDisplayUnavailable.Visible)
                 throw new Exception("The launcher offered to save a GPU that cannot drive the selected display.");
@@ -46,7 +46,7 @@ internal sealed partial class MainForm
                 return Task.FromResult(JsonSerializer.SerializeToElement(new {lan_discovery_port=19112}));
             };
             form.player.Clear();form.lanDiscoveryPort.Value=19112;
-            try{AwaitUi(form.Play(true));throw new Exception("The empty LAN name was accepted.");}
+            try{AwaitUi(form.Play());throw new Exception("The empty LAN name was accepted.");}
             catch(BackendError error)when(error.Code=="nameInvalid"){}
             if(portSaves!=0||form.savedLanDiscoveryPort==19112)
                 throw new Exception("The invalid play request persisted a pending port.");
@@ -54,22 +54,11 @@ internal sealed partial class MainForm
 
         Check("declining-consent-keeps-unrelated-player-name-drafts",form=>{
             form.crossplayAvailable=true;
-            form.player.Text="LAN draft";form.directoryPlayer.Text="Directory draft";
+            form.player.Text="LAN draft";
             form.testInternetConsent=publicLobby=>false;
             AwaitUi(form.JoinCrossplayLobby("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-            if(form.player.Text!="LAN draft"||form.directoryPlayer.Text!="Directory draft"||form.internetOperation)
-                throw new Exception("Declining a lobby connection changed names or opened a lobby.");
-        });
-
-        Check("declining-public-hosting-keeps-map-and-name",form=>{
-            form.directoryAvailable=form.directoryConnected=form.publicHostingAvailable=form.crossplayAvailable=true;
-            form.directoryPlayer.Text="Directory draft";form.crossplayMap.SelectedIndex=2;
-            form.testInternetConsent=publicLobby=>false;
-            form.tabs.SelectedTab=form.directoryPage;form.UpdateDirectoryControls();Application.DoEvents();
-            if(!form.directoryHost.Enabled)throw new Exception("The public-host fixture could not exercise the button.");
-            form.directoryHost.PerformClick();Application.DoEvents();
-            if(form.directoryPlayer.Text!="Directory draft"||form.crossplayMap.SelectedIndex!=2||form.internetOperation)
-                throw new Exception("A declined public lobby reset the map or name.");
+            if(form.player.Text!="LAN draft"||form.internetOperation)
+                throw new Exception("Declining a lobby connection changed the name or opened a lobby.");
         });
 
         Check("moving-window-keeps-automatic-layout",form=>{
@@ -102,7 +91,8 @@ internal sealed partial class MainForm
             form.publicRoomOperation=form.internetOperation=form.gameRunning=true;
             form.internetCreating=false;
             form.Receive(JsonSerializer.SerializeToElement(new {kind="game_finished"}));
-            if(form.directoryProgress.Text!=Lang.T("internetGuestEnding"))
+            form.internetStage="hosting";form.UpdateDirectoryControls();
+            if(form.status.Text!=Lang.T("internetGuestEnding"))
                 throw new Exception("The guest was told they were hosting after their game exited.");
         });
 

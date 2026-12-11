@@ -12,7 +12,6 @@ internal sealed partial class MainForm
 
     // In-process fixture boundaries. They cannot be activated by environment or IPC.
     private Func<string,object,Task<JsonElement>>? testUiBackend;
-    private Func<string,Task>? testJoinDirectory;
     private Action? testCancellation;
     private Func<string,bool>? testRecoveryConfirmation;
     private Task<JsonElement> RunUiBackend(string action,object data)=>testing&&testUiBackend!=null

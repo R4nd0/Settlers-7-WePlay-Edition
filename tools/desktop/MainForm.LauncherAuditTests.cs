@@ -104,7 +104,7 @@ internal sealed partial class MainForm
             var unavailable=JsonNode.Parse(fixture.GetRawText())!.AsObject();
             unavailable["displays"]=new JsonArray();
             form.LoadSnapshot(JsonSerializer.SerializeToElement(unavailable),acceptGraphics:true);
-            form.tabs.SelectedTab=form.graphicsPage;
+            form.ShowSettings(form.graphicsPage);
             if(form.keepDisplay.Checked||form.graphicsSave.Enabled||form.resolution.Enabled||!form.graphicsDisplayUnavailable.Visible)
                 throw new Exception("Invalid display controls advertised a save that the launcher would refuse.");
             form.keepDisplay.Checked=true;

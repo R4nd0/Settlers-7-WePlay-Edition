@@ -5,81 +5,67 @@ namespace S7Desktop;
 
 internal sealed partial class MainForm
 {
-    /// <summary>Internet play is the public crossplay lobby for every edition: no private tab,
-    /// no History-only games, any edition hosts and any mix joins.</summary>
+    /// <summary>One start for every edition: lobbies are created and joined in the game. The launcher shows a
+    /// display-only list of open games and a status line for the silent restart path.</summary>
     private void TestCrossplayEdition(JsonElement history,string folder,string language)
     {
         var gold=JsonNode.Parse(history.GetRawText())!.AsObject();
         gold["single_player_only"]=true;gold["edition"]="gold";gold["crossplay_available"]=true;
-        gold["internet_available"]=false;gold["directory_available"]=false;
-        using(var value=JsonDocument.Parse(gold.ToJsonString()))LoadSnapshot(value.RootElement,acceptGraphics:true);
-        SetBusy(false);ShowMain();Application.DoEvents();
-        if(tabs.TabPages.Count!=4||tabs.TabPages.Contains(lanPage)||tabs.TabPages.Contains(directoryPage)||playModes.Count(x=>x.Card.Visible)!=1)
-            throw new Exception("Gold without a directory must expose solo only");
-        gold["directory_available"]=true;gold["public_directory_available"]=true;gold["directory_connected"]=true;
+        gold["internet_available"]=false;gold["directory_available"]=true;gold["public_directory_available"]=true;gold["directory_connected"]=true;
         using(var value=JsonDocument.Parse(gold.ToJsonString()))LoadSnapshot(value.RootElement,acceptGraphics:true);
         SetBusy(false);ShowMain();tabs.SelectedTab=homePage;Application.DoEvents();
-        if(!tabs.TabPages.Contains(directoryPage)||tabs.TabPages.Contains(lanPage)||playModes.Count(x=>x.Card.Visible)!=2
-                ||!playModes.Single(x=>x.Card.Mode==PlayMode.PublicInternet).Card.Visible)
-            throw new Exception("Gold must play online through the public crossplay lobby: "+string.Join(",",tabs.TabPages.Cast<TabPage>().Select(x=>x.Text)));
+        if(tabs.TabPages.Count!=3||!startButton.Visible||!directoryGames.Visible||directoryRefresh==null)
+            throw new Exception("Gold must show the start button and the open-games list");
         CaptureMixed("gold-mixed-main");
-        tabs.SelectedTab=directoryPage;UpdateInternetControls();Application.DoEvents();
-        if(!crossplayMapField.Visible||!directoryHost.Enabled||lobbyPanel.Visible||discordPublish.Visible)
-            throw new Exception("Gold must host a public crossplay lobby with a map choice");
-        crossplayMap.SelectedIndex=1;ApplyLanguage();Application.DoEvents();
-        if(crossplayMap.SelectedIndex!=1||SelectedRoomMap!=RoomMaps[1].Path||renderer.Items.Count!=4)
-            throw new Exception("Language change altered the map choice or Gold renderer");
-        CaptureMixed("gold-mixed-host");
 
         var guest=JsonNode.Parse(history.GetRawText())!.AsObject();guest["crossplay_available"]=true;
         guest["directory_available"]=true;guest["public_directory_available"]=true;guest["directory_connected"]=true;
         using(var value=JsonDocument.Parse(guest.ToJsonString()))LoadSnapshot(value.RootElement,acceptGraphics:true);
         SetBusy(false);ShowMain();tabs.SelectedTab=homePage;Application.DoEvents();
-        if(!tabs.TabPages.Contains(lanPage)||!tabs.TabPages.Contains(directoryPage)||playModes.Count(x=>x.Card.Visible)!=3)
-            throw new Exception("History must offer solo, LAN and the public crossplay lobby");
-        tabs.SelectedTab=directoryPage;UpdateInternetControls();Application.DoEvents();
-        if(!crossplayMapField.Visible||!directoryHost.Enabled)throw new Exception("History must host a public crossplay lobby");
-        // Only crossplay lobbies are joinable; a game from an older release shows as another version.
+        if(tabs.TabPages.Count!=3||!playerField.Visible||!startButton.Enabled)
+            throw new Exception("History must offer the name field and one start button");
+        // The list shows every game but offers no way to join; a game from an older release shows as another version.
         using(var rows=JsonDocument.Parse("""
             {"connected":true,"games":[
             {"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Old History game","state":"open","players":1,"capacity":4,"free_slots":3,"version":"rc4.17","compatible":false,"crossplay":false},
             {"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","title":"Lobby","state":"open","players":1,"capacity":4,"free_slots":3,"version":"rc4.18","compatible":true,"crossplay":true}]}
             """))
-            ShowDirectory(rows.RootElement,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+            ShowDirectory(rows.RootElement);
         Application.DoEvents();
-        if(directoryJoin.Enabled||directoryGames.Items[0].SubItems[1].Text!=Lang.T("directoryIncompatible"))
-            throw new Exception("A non-crossplay game was offered for joining");
-        directoryGames.Items[0].Selected=false;directoryGames.Items[1].Selected=true;Application.DoEvents();
-        if(!directoryJoin.Enabled)throw new Exception("A crossplay lobby was not joinable");
+        if(directoryGames.Items.Count!=2||directoryGames.Items[0].SubItems[1].Text!=Lang.T("directoryIncompatible")
+                ||directoryGames.Items[1].SubItems[1].Text!=Lang.T("directoryOpen"))
+            throw new Exception("The open-games list did not label old and current games");
+        if(directoryGames.Columns[4].Width!=0)throw new Exception("The type column appeared although the lobby backend does not deliver it");
+        // The type column (LAN / public) shows up as soon as the backend delivers it.
+        using(var typed=JsonDocument.Parse("""{"connected":true,"games":[{"id":"cccccccccccccccccccccccccccccccc","title":"Home game","state":"open","players":1,"capacity":4,"free_slots":3,"version":"rc4.18","compatible":true,"crossplay":true,"kind":"lan"}]}"""))
+            ShowDirectory(typed.RootElement);
+        if(directoryGames.Columns[4].Width==0||directoryGames.Items[0].SubItems[4].Text!=Lang.T("directoryKindLan"))
+            throw new Exception("The LAN/public type column was not shown");
         CaptureMixed("history-mixed-directory");
 
-        BeginInternetOperation(true,true,false);
-        using(var roster=JsonDocument.Parse("""{"kind":"lobby","t":"roster","state":"open","host_slot":1,"map":"Maps\\Skirmish\\s04_m06_Monhaim_Valley","capacity":4,"startable":true,"members":[{"slot":1,"edition":2,"name":"Host"},{"slot":2,"edition":3,"name":"Steam"}]}"""))
+        // Silent restart path: no page, no waiting room; a status line and a cancel button while it runs.
+        BeginInternetOperation(false,false,false);
+        using(var roster=JsonDocument.Parse("""{"kind":"lobby","t":"roster","state":"open","host_slot":1,"map":"Maps\\Skirmish\\s04_m06_Monhaim_Valley","capacity":4,"startable":false,"seats":3,"members":[{"slot":1,"edition":2,"name":"Host"}]}"""))
             Receive(roster.RootElement);
         Application.DoEvents();
-        if(tabs.SelectedTab!=directoryPage||!lobbyPanel.Visible||!lobbyStart.Visible||!lobbyStart.Enabled
-                ||!lobbyRoster.Text.Contains("Monhaim Valley")||crossplayMapField.Visible||directoryHost.Visible)
-            throw new Exception("The waiting room did not show the History-only roster and Start on the public lobby tab");
-        string? sent=null;testLobbyCommand=command=>{sent=command;return Task.CompletedTask;};
-        lobbyStart.PerformClick();Application.DoEvents();
-        if(sent!="start")throw new Exception("Start did not reach the lobby");
-        CaptureMixed("history-mixed-waiting-room");
-        // Open seats: the lobby has a fixed number of seats, Start is not offered, the match starts in the game.
-        using(var open=JsonDocument.Parse("""{"kind":"lobby","t":"roster","state":"open","host_slot":1,"map":"Maps\\Skirmish\\s04_m06_Monhaim_Valley","capacity":4,"startable":false,"seats":3,"members":[{"slot":1,"edition":2,"name":"Host"}]}"""))
-            Receive(open.RootElement);
-        Application.DoEvents();
-        if(lobbyStart.Visible||!lobbyRoster.Text.Contains(string.Format(Lang.T("lobbyOpenSeats"),1,3))||SelectedHumans!=2)
-            throw new Exception("An open-seat lobby must show its free seats and no Start button");
-        crossplayHumans.SelectedIndex=2;if(SelectedHumans!=4)throw new Exception("The number of human seats was not read");crossplayHumans.SelectedIndex=0;
-        testLobbyCommand=null;EndInternetOperation();SetBusy(false);
-        if(lobbyRoster.Tag!=null||lobbyPanel.Visible)throw new Exception("Leaving kept the waiting room");
+        if(tabs.SelectedTab!=homePage||!startCancel.Visible||!status.Text.Contains("Monhaim Valley")
+                ||!status.Text.Contains(string.Format(Lang.T("lobbyOpenSeats"),1,3)))
+            throw new Exception("The silent join did not show its lobby in the status line");
+        EndInternetOperation();SetBusy(false);
+        if(startCancel.Visible||lobbySummary.Length!=0)throw new Exception("Leaving kept the silent-join state");
 
-        gold["crossplay_available"]=false;
-        using(var value=JsonDocument.Parse(gold.ToJsonString()))LoadSnapshot(value.RootElement,acceptGraphics:true);
-        SetBusy(false);ShowMain();tabs.SelectedTab=homePage;Application.DoEvents();
-        if(tabs.TabPages.Contains(directoryPage)||playModes.Count(x=>x.Card.Visible)!=1)
-            throw new Exception("Removing crossplay capability did not hide Gold network routes");
-        LoadSnapshot(history,acceptGraphics:true);crossplayMap.SelectedIndex=0;
+        // A new lobby created in the game carries its seat count from the consent dialog.
+        var (dialog,choice,connect)=BuildInternetConsent(true,create:true);
+        using(dialog)
+        {
+            if(dialog.Tag is not ComboBox humans||humans.Items.Count!=3||humans.SelectedIndex!=0)
+                throw new Exception("The consent dialog for a new lobby must ask for 2 to 4 humans");
+            choice.Checked=true;if(!connect.Enabled)throw new Exception("Consent did not enable connect");
+        }
+        var (joinDialog,_,_)=BuildInternetConsent(true);
+        using(joinDialog)if(joinDialog.Tag is ComboBox)throw new Exception("Joining a lobby must not ask for a seat count");
+
+        LoadSnapshot(history,acceptGraphics:true);
         SetBusy(false);tabs.SelectedTab=homePage;Application.DoEvents();
 
         void CaptureMixed(string name)
