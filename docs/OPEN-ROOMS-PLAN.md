@@ -567,3 +567,18 @@ at a time):
   after that timed out because the host game was busy loading; the run's clients were
   stopped by hand afterwards. So leave and replace is shown up to the second guest's
   start; its authentication was not observed.
+
+### Open finding from lab result 6 (2026-12-11): the host's room connection disappears
+
+Rerunning the leave-and-replace scenario three times (with the broker membership sampled
+every 3 seconds) showed the replacement guest B authenticating as expected (members
+`[2]`, seat 3 still free, no rejections, room not retired) while the host's own slot 1 was
+missing from the broker's members for the rest of the observation, although the host
+process kept running and the room was not retired. Before guest B started, the members were
+`[1]` (host present). The host's game bridge also stopped answering ("busy") around the
+time guest B's game started. So in this scenario the host's connection to the room broker
+is lost while the room is still incomplete; the cause is not found (candidates: the
+broker dropping the host's connection on a frame it refuses before the roster, or the host
+game stalling while the second guest game loads). A closed room with the same two games
+(lab result 5) does not show it. This needs to be understood before a replacement guest is
+relied on; leaving before the room is full works (the seat is freed, nothing else breaks).
