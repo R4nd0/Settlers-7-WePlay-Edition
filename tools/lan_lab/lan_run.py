@@ -76,7 +76,8 @@ class Lab:
                 print(f'{name}: exists, kept')
                 continue
             plan.append((name, source, target))
-        print('catalog', __import__('crossplay_content').package_catalog(self.package, manifest).digest.hex())
+        catalog = __import__('crossplay_content').package_catalog(self.package, manifest)
+        print('catalog', catalog.digest.hex())
         for name, source, target in plan:
             print(f'{name}: {source} -> {target}')
             if dry:
@@ -85,7 +86,13 @@ class Lab:
                 gold_support.prepare(self.package, source, target, network_runtime=manifest.get('internet_easytier', False), managed=True)
             else:
                 install.prepare(self.package, source, target, emit=lambda text: None, publish_starters=False, managed=True)
+                # The launcher's play step installs the DXVK renderer files into a History copy before it starts the game.
+                import graphics_profile
+                graphics_profile.install(target, self.package / 'Payload/Graphics/d3d9.dll')
             print(f'{name}: prepared')
+        if not dry:
+            for name in SOURCES:
+                print(name, 'catalog verify', catalog.verify(self.copies / name, EDITION_OF[name]) == catalog.digest)
         (self.folder / 'lab.json').write_text(json.dumps({'package': str(self.package), 'copies': {k: str(self.copies / k) for k in SOURCES}}, indent=1))
 
     def policy(self):
