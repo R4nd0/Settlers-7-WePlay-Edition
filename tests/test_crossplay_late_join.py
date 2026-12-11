@@ -119,11 +119,11 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 3), [2]))
         steps.runtime.attach.assert_called_once_with(game)
 
-    def test_a_new_lobby_without_a_seat_count_opens_every_seat_of_the_map(self):
+    def test_a_new_lobby_without_a_seat_count_keeps_two_seats_until_the_room_can_commit_fewer(self):
         steps = Steps()
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertEqual(steps.opened[0], ('host', 'Player', late.MAX_HUMANS))
+        self.assertEqual(steps.opened[0], ('host', 'Player', 2))
 
     def test_a_lan_choice_for_a_new_lobby_uses_the_lan_host_step(self):
         steps = Steps()

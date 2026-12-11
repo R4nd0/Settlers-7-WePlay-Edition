@@ -940,3 +940,38 @@ and a full open-seat lobby (host + guest, `LobbyHost`/`LobbyGuest`) with LAN-fla
 on this PC (not a game): UDP broadcast announcement received by the listener on the real LAN address. Not observed: two
 launchers on two LAN addresses, a real game in each edition, the Windows firewall behaviour, the launcher dialog in real use.
 Lab limit: one PC with one LAN address cannot host two LAN peers; a second machine or a second address (admin step) is needed.
+
+### Seats without a launcher number (2026-12-11; code reading, nothing run in a game)
+
+Owner wish: no seat count in the launcher; the map gives the seats and the host opens or closes seats in the game's lobby.
+
+What the room does today (read from `crossplay_lobby.py`, `crossplay_room_broker.py`):
+
+- A new lobby made from a running game (late bind create) is an open-seat room: `LobbyHost(seats=N)` creates an
+  `OpenRoomBroker(seats=N)` and the host's `RoomBinding` at once, with the fixed start map `ROOM_MAPS[0]`
+  (`s04_m06_Monhaim_Valley`), `map_slots` for N seats and `capacity = max(roster.capacity, N)`.
+- The broker sends the complete roster, and so lets the match begin, only when all N seats hold an authenticated launch
+  (`len(members) == count`). A seat that is not taken keeps the room waiting; it is never skipped.
+- The closed-seat roster commit (`native/crossplay_room_closed_seat.h`, docs/PUBLIC-CROSSPLAY-LOBBY.md P0) lets the original
+  Start close open seats inside the game for a room whose seats are all known to the launcher (the closed room of the
+  waiting-room flow, `LobbyHost.start`), not an open-seat room with unfilled seats. It is not shown to work with an open-seat
+  broker whose seats are not all taken.
+
+So the requirement "the map decides the seats, the host closes seats in the game" is **not met yet**. The launcher cannot open
+four seats and let two humans start: with `seats=4` the roster would never complete. An earlier commit of this branch
+(95813d0) defaulted a missing seat count to four; that was wrong for this reason and is reverted: a new lobby without a number
+keeps two seats (the pre-existing default), so a two-human game starts. Two human seats is the only layout that is both
+number-free and certain to start.
+
+Making the requirement true needs two pieces of work, in the room and adapter, not in the launcher:
+
+1. A signal from the game/adapter to the room: which seats the host closed (or the chosen map's player count), so the
+   broker can shrink to the seats actually held and send the roster at the host's Start. The room protocol has no such
+   message today.
+2. The map: the late-bound host starts on `ROOM_MAPS[0]`; whether a map chosen later on the host's map screen updates
+   `map_slots` and `capacity` for guests that already hold seats is not established (NEO staging on the map screen exists, a map
+   change for open seats is not described anywhere and was not observed).
+
+Known limit meanwhile (also for LAN lobbies): the directory row and the LAN announcement show the seats the lobby was created
+with (`roster.seats`) and the humans present. Seats the host closes in the game appear only when the match starts; the row
+does not shrink earlier. A live update would need the same game/adapter-to-room message as point 1.

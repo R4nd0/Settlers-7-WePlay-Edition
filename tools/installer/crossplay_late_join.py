@@ -9,7 +9,7 @@ never restarted. Failures leave the game as a plain game and report a warning.
 import threading
 import time
 
-from crossplay_lobby import LobbyError, MAX_HUMANS
+from crossplay_lobby import LobbyError
 
 CONSENT_SECONDS = 120
 JOIN_SECONDS = 90
@@ -56,7 +56,7 @@ class LateJoin:
     def _consent(self, game_id):
         """The launcher asks the player; the answer comes back through the operation's command file.
 
-        Returns (humans, kind): the number of human seats of a new lobby (the map's seats, MAX_HUMANS, when the
+        Returns (humans, kind): the number of human seats of a new lobby (2 when the
         answer has none) and where the lobby lives, 'public' or 'lan'. A join keeps the kind of the row
         the player picked; a new lobby takes the kind the player chose ('public' when the answer has none).
         Humans is 0 when the player declined or did not answer.
@@ -72,9 +72,11 @@ class LateJoin:
                 return 0, row_kind
             if command and command.startswith('late-join:yes'):
                 parts = command.split(':')[2:]
-                # No seat count from the launcher: the lobby opens every seat of the room's map and the host closes
-                # seats in the game's lobby screen (the room commits the closed-seat roster at Start).
-                humans = next((int(part) for part in parts if part in ('2', '3', '4')), MAX_HUMANS)
+                # The launcher dialog gives no seat count. An open-seat room (OpenRoomBroker) sends its roster only
+                # when every seat it was created with is taken, so opening all four seats would stop a game with
+                # fewer humans from ever starting. Two seats is the safe default until the room can commit fewer
+                # seats at the host's Start (docs/OPEN-ROOMS-PLAN.md, "Seats without a launcher number").
+                humans = next((int(part) for part in parts if part in ('2', '3', '4')), 2)
                 kind = next((part for part in parts if part in ('lan', 'public')), None)
                 return humans, (kind if create and kind else row_kind)
             self.stop.wait(.3)
