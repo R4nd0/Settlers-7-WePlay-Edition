@@ -1080,3 +1080,8 @@ Covered: gateway on TCP 9113 per address, invitation request, control and seat s
 (tests: `tests/test_lan_lab_loopback.py`). Not covered: real adapter, broadcast delivery, Windows firewall, a second machine. Options
 (b) Windows Sandbox guest with its own adapter and (c) a second machine remain the way to cover those; neither was needed for the
 shared-list behaviour.
+
+Verification status of LAN (to be repeated in the release notes): verified in the lab only over loopback addresses (127.0.0.N), not with a
+real adapter, UDP broadcast and the Windows firewall (the broadcast was seen once between two sockets of the same PC). The lab exception
+lives only in `tools/lan_lab` and the lab process; `tests/test_lan_lab_loopback.py` proves that no product file references it and that a
+fresh process refuses loopback, link-local and public addresses in `lobby_directory` and `crossplay_lan`.

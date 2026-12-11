@@ -77,5 +77,31 @@ class LoopbackModeTests(unittest.TestCase):
         self.assertEqual(listener.rows(), [])
 
 
+class ProductPathsStayPrivateTests(unittest.TestCase):
+    def test_no_product_file_knows_the_lab_switch(self):
+        for folder in ('tools/installer', 'tools/desktop', 'tools/gold', 'tools/game-directory'):
+            for path in (ROOT / folder).rglob('*'):
+                if path.suffix in ('.py', '.cs', '.lua') and path.is_file():
+                    text = path.read_text(encoding='utf-8', errors='replace')
+                    self.assertNotIn('lan_loopback', text, str(path))
+                    self.assertNotIn('--loopback', text, str(path))
+
+    def test_product_modules_refuse_loopback_and_public_addresses_in_a_fresh_process(self):
+        import subprocess
+        code = (
+            "import sys;sys.path.insert(0,r'%s')\n"
+            "import lobby_directory as d, crossplay_lan as l\n"
+            "for value in ('127.0.0.2','8.8.8.8','169.254.1.1'):\n"
+            "    for call in (lambda: d.private_address(value), lambda: d.LanInterface(value,24,'x'),\n"
+            "                 lambda: l.LanRoom('a'*32,'127.0.0.0/24',value)):\n"
+            "        try: call()\n"
+            "        except ValueError: continue\n"
+            "        raise SystemExit('accepted '+value)\n"
+            "assert d.private_address('192.168.1.5')=='192.168.1.5'\n"
+        ) % (ROOT / 'tools/installer')
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -13,3 +13,8 @@ Entwurf nur für den Abschnitt „gemeinsame Lobby“; die Hauptsession fasst di
 - **Create: LAN or Public.** When you create a game the launcher asks whether to offer it on the LAN or publicly. LAN needs no EasyTier and no Internet consent.
 - **The map decides the seats.** When creating, the host picks the map first; the map's player count (2, 3 or 4) is the number of seats. **In this version the host closes seats by choosing the map, not on the game's lobby screen.** A four-player map waits until all four seats are taken.
 - Known limits: the list row shows the map's seats, not seats the host closes later in the game. One launcher cannot host two lobbies at once.
+
+## Verifikationsstand / Verification status (honest)
+
+- LAN-Lobbys wurden im Lab nur über Loopback-Adressen (127.0.0.N) verifiziert, nicht mit echtem Adapter, UDP-Broadcast und Windows-Firewall. / LAN lobbies were verified in the lab over loopback addresses only, not with a real adapter, UDP broadcast and the Windows firewall.
+- Die Loopback-Ausnahme gibt es nur im Lab-Prozess; Launcher, Backend und Adapter akzeptieren weiter nur private LAN-Adressen (Test). / The loopback exception exists only in the lab process; launcher, backend and adapter still accept private LAN addresses only (tested).
