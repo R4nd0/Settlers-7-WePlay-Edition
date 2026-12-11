@@ -1,0 +1,261 @@
+"""Lab only: stage the game copies and run the shared-lobby cases (LAN, public, launcher start).
+
+    python -B lan_run.py --repo <worktree> --lab <lab folder> --prepare [--dry]   # install the copies (no input needed)
+    python -B lan_run.py --repo <worktree> --lab <lab folder> --policy            # per-copy network policy (UAC)
+    python -B lan_run.py --repo <worktree> --lab <lab folder> --case L1           # one run (owner keeps mouse/keyboard still)
+
+Copies (all under <lab>/copies): gold, ubisoft, steam, steam2 (the second Steam copy only for the 4-player run L4).
+The package is the stage built from the tree under test (`work/digest-measure/App/Package`), never the published one.
+Menu steps go through the Lua bridge by console commands and widget text (no OCR, no mouse clicks); everything the
+bridge cannot see is recorded in <lab>/runs/<case>-<time>.jsonl and stops the run instead of guessing.
+
+STATUS: `--prepare` and the participant plumbing are the finished part. The in-game menu driving (`drive_*`) is a first
+version written without a game running; the first supervised run is expected to need small corrections of widget texts.
+Only processes this script started are ended, after their path and hash were checked against the case record.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+CASES = {
+    # case: (host edition, guest editions, map index (crossplay_lobby.ROOM_MAPS), kind)
+    'L1': ('steam', ('ubisoft',), 5, 'lan'),               # Boiling Point, 2 players
+    'L2': ('ubisoft', ('gold', 'steam'), 7, 'lan'),        # Amber Coast, 3 players
+    'L3': ('gold', ('steam',), 6, 'lan'),                  # Battle of Tanholm, 2 players
+    'L4': ('steam', ('ubisoft', 'gold', 'steam2'), 3, 'lan'),  # Glacier Vale, 4 players
+    'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
+}
+EDITION_OF = {'gold': 1, 'ubisoft': 2, 'steam': 3, 'steam2': 3}
+SOURCES = {  # managed lab copies whose RepairSource holds the originals
+    'gold': Path('G:/Claude/Projects/Weplay/rc4.16-dev.2/g/1'),
+    'ubisoft': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/2/c2'),
+    'steam': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/3/c3'),
+    'steam2': Path('G:/Claude/Projects/Weplay/xp-only/lab/i/3/c3'),
+}
+BRIDGE_BUILD = Path('Z:/Users/Elfredo/Documents/Claude/Projects/7S_Patcher/work/lua-bridge-build-20261201-claude-05')
+BASE_ARGS = ('-noMapInMainMenu', '-width', '1024', '-height', '768')
+POSITIONS = {0: ('20', '40'), 1: ('460', '100'), 2: ('900', '40'), 3: ('20', '420')}
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class Lab:
+    def __init__(self, args):
+        self.repo, self.folder = Path(args.repo).resolve(), Path(args.lab).resolve()
+        self.package = self.repo / 'work/digest-measure/App/Package'
+        self.copies = self.folder / 'copies'
+        sys.dont_write_bytecode = True
+        sys.path[:0] = [str(self.repo / 'tools/installer'), str(self.repo)]
+
+    # ---- stage ---------------------------------------------------------------------------------------------
+    def running_games(self):
+        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Settlers7R.exe', '/FO', 'CSV', '/NH'],
+                             capture_output=True, text=True, encoding='mbcs', errors='replace').stdout or ''
+        return [line for line in out.splitlines() if 'Settlers7R' in line]
+
+    def prepare(self, dry):
+        import gold_support
+        import install
+        if self.running_games():
+            raise SystemExit('A Settlers7R.exe is running: not staging while a game runs.')
+        manifest = install.package_manifest(self.package)
+        self.copies.mkdir(parents=True, exist_ok=True)
+        plan = []
+        for name, source in SOURCES.items():
+            target = self.copies / name
+            if not source.is_dir():
+                raise SystemExit(f'source missing: {source}')
+            if target.exists():
+                print(f'{name}: exists, kept')
+                continue
+            plan.append((name, source, target))
+        print('catalog', __import__('crossplay_content').package_catalog(self.package, manifest).digest.hex())
+        for name, source, target in plan:
+            print(f'{name}: {source} -> {target}')
+            if dry:
+                continue
+            if name == 'gold':
+                gold_support.prepare(self.package, source, target, network_runtime=manifest.get('internet_easytier', False), managed=True)
+            else:
+                install.prepare(self.package, source, target, emit=lambda text: None, publish_starters=False, managed=True)
+            print(f'{name}: prepared')
+        (self.folder / 'lab.json').write_text(json.dumps({'package': str(self.package), 'copies': {k: str(self.copies / k) for k in SOURCES}}, indent=1))
+
+    def policy(self):
+        import platform_standalone
+        for name in SOURCES:
+            platform_standalone.configure(self.copies / name, 'install')
+            print(name, 'network scope installed')
+
+    # ---- run -----------------------------------------------------------------------------------------------
+    def run(self, case):
+        import platform_standalone
+        host, guests, map_index, kind = CASES[case]
+        runs = self.folder / 'runs'
+        runs.mkdir(exist_ok=True)
+        log = (runs / f'{case}-{time.strftime("%H%M%S")}.jsonl').open('x', encoding='utf-8', buffering=1)
+        began = time.monotonic()
+
+        def note(**record):
+            record['t'] = round(time.monotonic() - began, 1)
+            log.write(json.dumps(record, default=str) + '\n')
+            print(json.dumps(record, default=str), flush=True)
+        if self.running_games():
+            raise SystemExit('Another Settlers7R.exe is running: refusing to start.')
+        from tools.graphics_lab.s7_lua_bridge import Bridge
+        extra = json.loads(Path(self.folder / 'extra.json').read_text()) if kind == 'lan' and (self.folder / 'extra.json').exists() else None
+        if kind == 'lan' and extra is None:
+            raise SystemExit('lan case needs the extra address state file <lab>/extra.json (lan_extra_address.ps1 -Action Add)')
+        members = [host, *guests]
+        owned, procs, bridges = {}, [], {}
+        try:
+            for index, name in enumerate(members):
+                root = self.copies / name
+                import gold_graphics
+                env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('S7_', 'WEPLAY_', 'DXVK_'))}
+                options = gold_graphics.launch_options(root) if name == 'gold' else None
+                game = platform_standalone.launch(root, environment=env, graphics_options=options,
+                                                  arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
+                exe = platform_standalone.layout(root, gold=(name == 'gold'))[0]
+                owned[name] = dict(pid=game.pid, path=str(exe), sha256=sha(exe), game=game)
+                case_dir = self.folder / 'bridge' / f'{case}-{name}'
+                case_dir.mkdir(parents=True, exist_ok=True)
+                (case_dir / 'owned.private.json').write_text(json.dumps({k: v for k, v in owned[name].items() if k != 'game'}))
+                bridges[name] = Bridge(case_dir)
+                note(event='started', member=name, pid=game.pid)
+            time.sleep(25)
+            for name, bridge in bridges.items():
+                note(event='bridge', member=name, result=str(bridge.inject(BRIDGE_BUILD))[:80])
+            # Launcher side of every member next to its plain game.
+            addresses = {}
+            for index, name in enumerate(members):
+                addresses[name] = extra['main'] if index == 0 else extra['address'] if extra else '127.0.0.1'
+            for name in members:
+                consent = (f'late-join:yes:{kind}' if name == host else 'late-join:yes')
+                cmd = [sys.executable, '-I', '-B', str(self.repo / 'tools/lan_lab/lan_participant.py'), '--repo', str(self.repo),
+                       '--root', str(self.copies / name), '--package', str(self.package), '--pid', str(owned[name]['pid']),
+                       '--address', addresses[name], '--prefix', str(extra['prefix'] if extra else 24), '--name',
+                       'Lab' + name.capitalize(), '--consent', consent, '--log', str(runs / f'{case}-participants')]
+                procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
+            time.sleep(8)
+            # --- host: ask for a new lobby on the chosen map through the game's own console command (menu path) ---
+            nonce = self.nonce(bridges[host])
+            create = '0' * 30 + '%02x' % map_index
+            note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
+            self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 240, note, 'host-bound', bridges[host])
+            # --- guests: the shared list must show the row with its kind; join by the row id ---
+            for name in guests:
+                row = self.wait(lambda n=name: self.lobby_row(bridges[n], kind), 120, note, 'row-visible-' + name, bridges[name])
+                note(event='row', member=name, row=row)
+                nonce = self.nonce(bridges[name])
+                note(event='guest-join', member=name, answer=self.request(bridges[name], nonce, row['id']))
+                self.wait(lambda n=name: self.phase(bridges[n]) not in (None, 'solo'), 240, note, 'bound-' + name, bridges[name])
+            self.start_match(bridges, host, members, note)
+        finally:
+            for name, record in owned.items():
+                game = record['game']
+                try:
+                    if game.poll() is None and sha(record['path']) == record['sha256']:
+                        bridges[name].quit()
+                except Exception as error:
+                    note(event='quit-error', member=name, error=str(error)[:80])
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline and any(r['game'].poll() is None for r in owned.values()):
+                time.sleep(1)
+            for process in procs:
+                process.terminate()
+            note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
+            log.close()
+
+    # ---- helpers (first version: the supervised run adjusts widget texts) -----------------------------------
+    @staticmethod
+    def cmd(bridge, command):
+        return bridge.query('return UI.WriteToConsole("weplay-crossplay-v1:%s")' % command, timeout=10.0)
+
+    def nonce(self, bridge):
+        raw = self.cmd(bridge, 'directory-read')
+        if not isinstance(raw, str):
+            raw = bridge.query('return UI.WriteToConsole("weplay-directory-read-v1")', timeout=10.0)
+        return raw.split('|')[1]
+
+    def request(self, bridge, nonce, identifier):
+        return self.cmd(bridge, f'directory-join:{nonce}:{identifier}')
+
+    @staticmethod
+    def phase(bridge):
+        try:
+            return bridge.query('return UI.WriteToConsole("weplay-crossplay-v1:mode")', timeout=6.0)
+        except Exception:
+            return None
+
+    def lobby_row(self, bridge, kind):
+        raw = self.cmd(bridge, 'directory-read')
+        if not isinstance(raw, str):
+            raw = bridge.query('return UI.WriteToConsole("weplay-directory-read-v1")', timeout=10.0)
+        for line in raw.splitlines()[1:]:
+            parts = line.split('|')
+            if len(parts) == 6 and parts[5] == ('l' if kind == 'lan' else 'p') and parts[1] == 'o':
+                return dict(id=parts[0], state=parts[1], players=parts[2], capacity=parts[3], kind=parts[5])
+        return None
+
+    @staticmethod
+    def wait(predicate, seconds, note, label, bridge):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            value = predicate()
+            if value:
+                note(event='reached', what=label)
+                return value
+            time.sleep(3)
+        try:
+            tree = [(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:60]
+        except Exception as error:
+            tree = str(error)[:60]
+        note(event='timeout', what=label, ui=tree)
+        raise SystemExit(f'timeout waiting for {label}')
+
+    def start_match(self, bridges, host, members, note):
+        for name in members[1:]:
+            found = bridges[name].find(text='READY') or bridges[name].find(text='Ready')
+            note(event='ready-widget', member=name, found=[(w['id'], w.get('enabled')) for w in found])
+            if found:
+                bridges[name].activate(found[0]['id'])
+        time.sleep(4)
+        start = bridges[host].find(text='START')
+        note(event='start-widget', found=[(w['id'], w.get('enabled')) for w in start])
+        if start and start[0].get('enabled'):
+            bridges[host].activate(start[0]['id'])
+        for _ in range(10):
+            time.sleep(6)
+            note(event='world-wait', in_map={n: bridges[n].in_map() for n in members})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--repo', required=True)
+    parser.add_argument('--lab', required=True)
+    parser.add_argument('--prepare', action='store_true')
+    parser.add_argument('--dry', action='store_true')
+    parser.add_argument('--policy', action='store_true')
+    parser.add_argument('--case', choices=sorted(CASES))
+    args = parser.parse_args()
+    lab = Lab(args)
+    if args.prepare:
+        lab.prepare(args.dry)
+    elif args.policy:
+        lab.policy()
+    elif args.case:
+        lab.run(args.case)
+    else:
+        parser.error('one of --prepare, --policy, --case')
+
+
+if __name__ == '__main__':
+    main()
