@@ -706,3 +706,21 @@ Options:
 
 Recommendation: ship option 2 first so every edition can Join from inside the game, then do
 option 1 as a separate reverse-engineering task.
+
+### Gold late bind: decision and starting anchors (2026-12-11)
+
+Owner decision: true late bind only (no restart handoff). It is a long reverse-engineering task.
+Tooling: `pip install --target lab/pylib capstone pefile`; `lab/gdis.py <rva[:n]>...` disassembles
+the lab Gold executable (`lab/i/1/c1/Data/Base/_dbg/bin/release/Settlers7R.exe`, image base
+0x400000; the native code uses `image + rva`). Do not commit disassembly (AGENTS.md).
+
+Anchors from `gold_account_login.inc` / `gold_independent_session.inc`:
+- The account SDK login call site is RVA 0x2580df (`AccountSdkLogin`, return address
+  `image+0x6580df`, callee near 0x8482c0); it runs once per process and the patch refuses a
+  second dispatch (`local_login_dispatched`).
+- The `LocalLoginAccessKey` patch is at `image+0x655cfb` (call to 0xc2bb80).
+- Required state at that point: account object vtable `image+0xb5705c`, state field `+0x50`
+  (2 at login, 6 when logged in), backend pointer `+0x18`, context `+0x54`.
+- First questions to answer with a lab trace of a plain (non-room) Gold start: does the
+  original login call run and fail offline, what state is the account left in, and can a second
+  login be dispatched cleanly against the room's local service after bind.
