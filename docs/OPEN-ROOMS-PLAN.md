@@ -553,3 +553,17 @@ overlay replaced by the loopback test overlay), Steam host and Ubisoft guest cop
   the script. No rejections.
 - Not covered: the real overlay (EasyTier) and directory, a guest leaving and being
   replaced with real games, READY/START (lab bridge limit, see result 4), a Gold member.
+
+### Lab result 6 (2026-12-11): a guest leaves and another takes the seat, real games
+
+Same setup as result 5 with three seats (the host plus two seats, only one guest game
+at a time):
+
+- Guest A joined (seat 2, free `[3]`), its game authenticated (members `[1, 2]`, roster
+  not sent), then its game was stopped and its launcher left.
+- The seat was freed (free seats `[2, 3]`), the roster was not sent, the room was not
+  retired and the host stayed in `connecting` (not failed).
+- Guest B joined and was given seat 2 again (free `[3]`) and started its game. The check
+  after that timed out because the host game was busy loading; the run's clients were
+  stopped by hand afterwards. So leave and replace is shown up to the second guest's
+  start; its authentication was not observed.
