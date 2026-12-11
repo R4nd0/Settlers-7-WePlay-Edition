@@ -18,6 +18,7 @@ The log directory receives `<name>.jsonl` with every backend event (no secrets).
 import argparse
 import ctypes
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -165,7 +166,12 @@ def main():
     digest = crossplay_content.package_catalog(backend.package, manifest).digest.hex()
     listener = crossplay_lan.Listener(port=args.listen_port or crossplay_lan.ANNOUNCE_PORT, own=crossplay_lan.local_addresses).start()
     if args.seat:
-        return run_seat(args, backend, listener, manifest)
+        try:
+            return run_seat(args, backend, listener, manifest)
+        except BaseException as error:
+            import traceback
+            backend.emit('seat_crash', error=repr(error)[:300], trace=traceback.format_exc()[-2500:])
+            raise
     bridge = ingame_directory.Bridge(args.root, None, {digest}, lan_rows=listener.rows).start()
     game = Game(args.pid)
 
@@ -180,7 +186,8 @@ def main():
                     backend.emit('room_watch', members=sorted(broker.members) if broker else None,
                                  rejections=getattr(broker, 'rejections', None), roster_sent=getattr(broker, 'roster_sent', None),
                                  failure=str(getattr(service, 'failure', None)), state=getattr(owner.roster, 'state', None),
-                                 world=str(broker.world_summary())[:400] if broker and getattr(broker, 'roster_sent', False) else None)
+                                 world=str(broker.world_summary())[:400] if broker and hasattr(broker, 'world_summary') else None,
+                                 relayed=getattr(broker, 'relayed', None), connections=len(getattr(broker, 'connections', {}) or {}))
                 except Exception as error:
                     backend.emit('room_watch_error', error=repr(error)[:200])
                 time.sleep(3)

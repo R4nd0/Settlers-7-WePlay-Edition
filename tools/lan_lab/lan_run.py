@@ -28,6 +28,7 @@ CASES = {
     # A '*' guest is a launcher-started seat (joins the lobby, then starts its game with the room binding): the only way
     # to run a second History game on this PC (a plain second History game stops at "Settlers7 is already running").
     'H2': ('steam', ('ubisoft*',), 5, 'lan'),              # no Gold: History host (plain) + History seat, Boiling Point
+    'H2M': ('steam', ('ubisoft*',), 0, 'lan'),             # control run: the same on Monhaim Valley (the map all earlier labs used)
     'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
     'L2': ('ubisoft', ('gold', 'steam*'), 7, 'lan'),       # Amber Coast, 3 players
     'L3': ('gold', ('ubisoft',), 6, 'lan'),                # Battle of Tanholm, 2 players
@@ -408,18 +409,30 @@ class Lab:
 
     def start_match(self, bridges, host, members, note):
         for name in members[1:]:
-            found = bridges[name].find(text='READY') or bridges[name].find(text='Ready')
+            found = self.wait(lambda n=name: [w for w in (bridges[n].find(text='READY') or bridges[n].find(text='Ready'))
+                                              if w.get('enabled')], 120, note, 'ready-widget-' + name, bridges[name])
             note(event='ready-widget', member=name, found=[(w['id'], w.get('enabled')) for w in found])
-            if found:
-                bridges[name].activate(found[0]['id'])
-        time.sleep(4)
-        start = bridges[host].find(text='START')
+            bridges[name].activate(found[0]['id'])
+            time.sleep(3)
+        start = self.wait(lambda: [w for w in bridges[host].find(text='START') if w.get('enabled')], 90, note, 'start-enabled', bridges[host])
         note(event='start-widget', found=[(w['id'], w.get('enabled')) for w in start])
-        if start and start[0].get('enabled'):
-            bridges[host].activate(start[0]['id'])
-        for _ in range(10):
+        bridges[host].activate(start[0]['id'])
+        reached = {}
+        for _ in range(40):
             time.sleep(6)
-            note(event='world-wait', in_map={n: bridges[n].in_map() for n in members})
+            state = {}
+            for n in members:
+                try:
+                    state[n] = bridges[n].in_map()
+                except Exception as error:  # a loading game does not answer the bridge
+                    state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
+            note(event='world-wait', in_map=state)
+            if all(value is True for value in state.values()):
+                reached['world'] = True
+                break
+        if reached.get('world'):
+            time.sleep(40)  # play for a while; the participant's room view logs the broker's counters
+            note(event='played', in_map={n: bridges[n].in_map() for n in members})
 
 
 def main():

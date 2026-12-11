@@ -1085,3 +1085,16 @@ Verification status of LAN (to be repeated in the release notes): verified in th
 real adapter, UDP broadcast and the Windows firewall (the broadcast was seen once between two sockets of the same PC). The lab exception
 lives only in `tools/lan_lab` and the lab process; `tests/test_lan_lab_loopback.py` proves that no product file references it and that a
 fresh process refuses loopback, link-local and public addresses in `lobby_directory` and `crossplay_lan`.
+
+#### Lab observation H2 (2026-12-11): late-bound History host + launcher-started History seat, LAN over loopback
+
+Observed in real games (Steam host started plain, in-game Create on Boiling Point; Ubisoft started as a launcher seat; windowed 1024x768):
+the seat saw the LAN row (title, 1/2 players), joined, and the host's lobby showed both human players on Boiling Point (capacity 2 =
+the map's players); READY (guest) and START (host) were activated. The match did **not** start: the host stayed at the lobby
+message "NEO-Logistics: Einstellungen werden abgeglichen", the broker reported `roster_sent` true and 15 relayed frames, then 0 connections
+(both games left the broker), the Ubisoft game kept loading, the Steam game never reached the map. A control on Monhaim Valley did not
+get past the guest's READY step in the same run (the guest's READY control appeared only about 100 s after its start in this driver), so
+the map was not shown to be the cause or not the cause. Not yet known: whether the failure belongs to the late-bound host (Create from
+a running game; the plan already says this path was never verified in the real UI) or to the lab (second History game next to a plain
+one). Next discriminating run: a launcher-started host (host seat with the room binding) against the same seat; if that reaches the
+world, the late-bound host is the defect.
