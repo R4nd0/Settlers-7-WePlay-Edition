@@ -776,21 +776,23 @@ READY and START took both clients into the world, 3 players shown. Observed only
 turn/CRC comparison. The EasyTier overlay, UAC and firewall steps of `Steps` were not run in the lab (owner steps); the
 `Steps` code itself is covered only by the existing fake-steps tests plus the identity tests.
 
-Choice in the game: NOT built. What was found:
-- A plain Gold start has no Multiplayer entry in its Play menu (Campaign, Skirmish, Chronicles, Load), so there is no
-  session browser page to host a WePlay list. The History list is injected into `sessionList.lua`, which a plain Gold
-  player never opens.
-- The Gold adapter has no directory bridge (`game_directory_bridge.inc` exists only in the History build and reads its
-  data directory from the loader DLL path).
-- The request protocol itself is edition independent: `ingame_directory.Bridge` takes any `global-join-v1.txt` with the
-  right nonce, and `LateJoin` now handles it for Gold. I built and unit-tested a Gold native bridge (console prefix
-  `weplay-crossplay-v1:directory-read` / `directory-join`) and a Lua list copy, then removed them again unmerged: there
-  is no menu entry to show them and nothing could be verified in the real Gold UI.
-Smallest next step that is realistic: a "WePlay Online" entry in Gold's main/Play menu (Lua, `mainMenu.lua`/`multiplayerMenu.lua`
-in the Gold archive composition `mixed_interface.build`), the small native bridge (about 60 lines, a header with a data-root
-callback, fixture-tested) and the list script as copy of `session_list.lua`; that moves the Gold archive digests again.
-Until then, public pairings with Gold work through the launcher (lobby join/host starts Gold with the room at start,
-lab results 7 and 8), and a launcher or tool that writes the request file can late-join a plain Gold.
+Choice in the game (built after the owner asked for it, 2026-12-11): a plain Gold start has no Multiplayer entry and
+no WePlay list, so the entry is new. The Play dialog of the main menu gets a "WePlay Online" button (only in plain mode,
+`mixed_interface.gold_lobby_choice`, inserted into `hud.lua`); it opens the list of `tools/gold/mixed_lobby_choice.lua`
+(rows from the launcher's directory snapshot, Join with a confirmation, Create lobby, Back). The Lua reaches the launcher
+only through two console commands of the Gold adapter (`weplay-crossplay-v1:directory-read` and `directory-join:<nonce>:<id>`,
+`native/crossplay_directory_commands.h`, data root = `<copy>\LocalData`, one 65-byte request file written once, refused
+once the process is bound to a room). The launcher side is unchanged: `ingame_directory.Bridge` takes the request and
+`LateJoin` (now Gold-capable) joins or creates the lobby and hands the seat over; the plain-mode Lua tick polls `bind-room`.
+Verified in real Gold (lab, loopback): main menu -> Play -> WePlay Online shows the snapshot row "LateHost lobby 1/2 Open",
+Join -> confirmation -> request file with the right nonce and id -> handoff -> bind -> lobby -> READY/START -> world.
+Not verified in the real UI: Create lobby (new lobby for the running game, Gold as host) and the launcher's consent
+dialog (EasyTier/UAC steps are owner steps); the lab replaced the launcher by a script that served the snapshot and
+consumed the request. Tests: `crossplay_directory_commands_tests.cpp`, the 100-byte command bound in
+`crossplay_production_ui_tests.cpp`, `LobbyChoiceTests` (lupa). New adapter pin `GOLD` (535ec7f7...); the late-bind-only
+adapter is `GOLD_LATE_BIND` (still accepted and still late-bind capable). This moves the Gold archive digests again
+(`hud.lua`, `mixed_main.lua`): `MIXED_MENU_SHA256` and the catalog digest need recomputing from the original archive
+(owner step, nothing added to `APPROVED_DIGESTS`).
 
 Python failures (9 in the full run): all of them fail the same way on a clean checkout of `eb0a34c` (git worktree),
 that is before the Gold late bind commit (discord bot tests, public startup windows cases, setup artifacts refresh

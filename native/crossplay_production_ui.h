@@ -1,11 +1,15 @@
 #pragma once
 #include "crossplay_production_runtime.h"
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_directory_commands.h"
 namespace CrossplayProduction {
 // Read-only Lua UI metadata. These strings grant neither native readiness nor
 // start permission and expose no identity, profile, endpoint or secret.
 inline bool UiCommand(const std::string& command,std::string& output){
     output.clear();const auto* launch=CurrentLaunch();if(!launch)return false;
+    // Only a plain (not yet bound) process of an edition that registered a data root may use the in-game choice.
+    if(command.compare(0,10,"directory-")==0)
+        return directory_data_root && !launch->mixed && DirectoryCommands::Handle(command,directory_data_root(),output);
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
     if(command=="bind-room"){output=LateBindRoom()?"1":"0";return true;}
     if(command=="late-bound"){output=RoomIsLateBound()?"1":"0";return true;}
@@ -101,7 +105,9 @@ inline void PushBoolean(void* state,bool value){
     reinterpret_cast<void (__cdecl*)(void*,int)>(profile.push_boolean)(state,value?1:0);
 }
 inline bool BoundedCommand(const char* text,size_t length){
-    constexpr char selected[]="weplay-crossplay-neo-v1:select-file:";
+    constexpr char selected[]="weplay-crossplay-neo-v1:select-file:",lobby[]="weplay-crossplay-v1:directory-join:";
+    // The in-game lobby choice (nonce and lobby id, 32 hex each) is the one other command longer than 80 bytes.
+    if(length==sizeof(lobby)-1+65 && !memcmp(text,lobby,sizeof(lobby)-1))return true;
     return length<=80 || (length<=sizeof(selected)-1+32767 && length>sizeof(selected)-1
         && !memcmp(text,selected,sizeof(selected)-1));
 }

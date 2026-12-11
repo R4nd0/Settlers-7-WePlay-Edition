@@ -20,6 +20,7 @@
 #ifdef S7_PLATFORM_INDEPENDENT
 #include "crossplay_production_context.h"
 #include "crossplay_production_runtime.h"
+#include "crossplay_directory_commands.h"
 #endif
 #if defined(S7_GOLD_ACCOUNT_LOGIN) || defined(S7_PLATFORM_INDEPENDENT)
 #define S7_GOLD_NATIVE_SESSION_PROVIDER
@@ -578,6 +579,7 @@ bool Write(const Patch& patch, bool install) {
 #endif
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
 #include "gold_late_bind.inc"
+#include "gold_directory_root.inc"
 #endif
 }
 
@@ -662,7 +664,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     trace(12);
 #if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_CROSSPLAY_ROOM_LOBBY)
     // A plain launch may take a room later (bind-room); a room launch already has everything.
-    if(!independent_launch->mixed)GoldLateBindRegister();
+    if(!independent_launch->mixed){GoldLateBindRegister();CrossplayProduction::directory_data_root=&GoldDirectoryRoot;}
 #endif
     if (!WePlayAICatalog::Install(1)) return 0;
 #ifdef S7_GOLD_BOT_LAB

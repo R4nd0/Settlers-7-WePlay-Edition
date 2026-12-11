@@ -19,6 +19,7 @@ HISTORY_MIDSUMMER = '666b8f163b813c15ed1af1cb83f47e9457822533297114e31185416125d
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
+HUD='Script/local/menu/panel/hud.lua'
 
 
 def fragment(name):
@@ -74,6 +75,16 @@ def gold_game_menu(raw):
         ' f,l=o(i,l,"SAVE GAME",t["actions"]["save"])u=true\n',after=True)
 
 
+def gold_lobby_choice(raw):
+    """The plain-start lobby list module and its entry in the Play dialog of the main menu (Gold has no Multiplayer entry)."""
+    raw=insert(raw,gold_decode,'e["superMenu"]={["frame"]=nil,',
+        '\n;(function(...)\n'+fragment('mixed_lobby_choice.lua')+'\nend)(e)\n')
+    return insert(raw,gold_decode,'e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",',
+        'if e["UI"]["WriteToConsole"]("weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"] then '
+        'e["fancyDialog"]["addButton"](1,25,300+o,l+l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
+        '"Join a WePlay crossplay lobby or open one with this running game.")end\n')
+
+
 def build(raw,edition,*,history_decoder=None):
     expected=(SOURCES['history'],HISTORY_MIDSUMMER) if edition=='history' else (SOURCES.get(edition),)
     if hashlib.sha256(raw).hexdigest() not in expected:
@@ -100,6 +111,7 @@ def build(raw,edition,*,history_decoder=None):
             '\n;(function(...)\n'+fragment('mixed_browser.lua')+'\nend)(e,f,l,h,D)\n'
             '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,f,l,h)\n')
         changes[GAME_MENU]=gold_game_menu(archive.read(GAME_MENU))
+        changes[HUD]=gold_lobby_choice(archive.read(HUD))
     else:
         changes[BROWSER]=insert(archive.read(BROWSER),decode,'return a\n',
             '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r)\n')
