@@ -33,6 +33,7 @@ details in lady_ute.md in the agents' notes folder):
   CPlanFullfillQuest and need merchants: delivery quests are trade-post trades,
   expeditions claim trade posts. Both count for the trade/quest victory points.
 """
+import os
 import xml.etree.ElementTree as ET
 
 from build_kingfredo import (GRAIN_RESERVES, gold_mint_goal, armoury_goals, grain_goals, add_preferences, armament_goal, food_boost, housing_goal,
@@ -110,6 +111,7 @@ FOOD_BOOST = {
     'Coinage': '18.0',
     'GoldsmithsShop': '16.0',
     'WeavingMill': '14.0',
+    'ToolmakersShop': '23.5',  # right behind the butcher (owner, December 2026)
 }
 # Enemy land counts as a threat within this many sectors. With 2 (revision 2)
 # Glacier Vale counted as threatened from turn 2,005 on, so walls and the
@@ -345,6 +347,7 @@ def strategy(archive, files):
     # Revision 8: smelters and smithies while ore and iron pile up (build_kingfredo.armoury_goals).
     files.update({f'Goals/{name}': goal for name, goal in armoury_goals(archive, 'LadyUte').items()})
     # Revision 9: church after the first merchant, its upgrade and research.
-    files.update(trade_research_goals(archive))
-    files['Preferences.xml'] = add_goal_weights(files['Preferences.xml'], {'NovicePrefValue': '3.0f'})
+    if os.environ.get('WEPLAY_NO_CHURCH') != '1':  # lab switch, December 2026: Ute without church
+        files.update(trade_research_goals(archive))
+        files['Preferences.xml'] = add_goal_weights(files['Preferences.xml'], {'NovicePrefValue': '3.0f'})
     return files

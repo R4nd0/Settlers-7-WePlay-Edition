@@ -130,7 +130,7 @@ FOOD_BOOST = {
     'Coinage': '20.0',
     'BlacksmithsShop': '19.0',
     'Brewery': '16.0',
-    'ToolmakersShop': '12.0',
+    'ToolmakersShop': '23.5',  # right behind the butcher (owner, December 2026)
 }
 
 

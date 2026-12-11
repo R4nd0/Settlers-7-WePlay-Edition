@@ -1,0 +1,128 @@
+{
+ "_source": "AI_Points_Training.xlsx (owner, 2026-12-07; MerchantLord added 2026-12-09)",
+ "scenario": {
+  "game_minutes": 90,
+  "turns": 54000,
+  "speed": 20,
+  "note": "100 ms per turn at x1; x20 = 5 ms. x33/x50 (3/2 ms) stall at turn 1 in the bot lab."
+ },
+ "goods_produced": {
+  "Beer": 2.0,
+  "Plank": 1.5,
+  "Bread": 2.0,
+  "Book": 3.0,
+  "Iron": 2.0,
+  "IronOre": 1.0,
+  "Fish": 1.0,
+  "Animal": 1.8,
+  "Grain": 1.0,
+  "Gold": 1.0,
+  "Wood": 1.0,
+  "Garment": 3.0,
+  "Coal": 1.0,
+  "Flour": 2.0,
+  "Coin": 3.0,
+  "Paper": 2.0,
+  "Horse": 2.0,
+  "Wheel": 2.4,
+  "Jewelery": 3.5,
+  "Stone": 1.5,
+  "Cloth": 2.0,
+  "Weapon": 3.0,
+  "Water": 0.8,
+  "Tool": 2.8,
+  "Wool": 1.0,
+  "Meat": 2.5
+ },
+ "military": {
+  "Pikeman": {
+   "train": 12.0,
+   "kill": 30.0
+  },
+  "Musketeer": {
+   "train": 22.0,
+   "kill": 55.0
+  },
+  "Cavalier": {
+   "train": 25.0,
+   "kill": 62.0
+  },
+  "Cannon": {
+   "train": 40.0,
+   "kill": 100.0
+  },
+  "StandardBearer": {
+   "train": 65.0,
+   "kill": 0
+  }
+ },
+ "civil": {
+  "Novice": {
+   "train": 16.0,
+   "use": 40.0
+  },
+  "Brother": {
+   "train": 26.0,
+   "use": 65.0
+  },
+  "Father": {
+   "train": 38.0,
+   "use": 95.0
+  },
+  "Merchant": {
+   "train": 6.0,
+   "use": 15.0
+  },
+  "MerchantPrince": {
+   "train": 12.0,
+   "use": 30.0
+  },
+  "MerchantLord": {
+   "train": 26.0,
+   "use": 52.0
+  }
+ },
+ "generals_trained": {
+  "DefaultGeneral": 35.0,
+  "GeneralA": 35.0,
+  "GeneralB": 35.0,
+  "GeneralC": 35.0,
+  "GeneralD": 35.0,
+  "GeneralE": 35.0,
+  "GeneralF": 35.0,
+  "GeneralG": 35.0,
+  "GeneralH": 35.0
+ },
+ "workers_trained": {
+  "Woodcutter": 6.0,
+  "Forester": 6.0,
+  "Stonecutter": 6.0,
+  "CoalMiner": 6.0,
+  "IronMiner": 6.0,
+  "GoldMiner": 6.0,
+  "Fisher": 6.0,
+  "Hunter": 6.0,
+  "GrainFarmer": 6.0,
+  "Shepherd": 6.0,
+  "PigBreeder": 6.0,
+  "HorseBreeder": 6.0,
+  "SawMillWorker": 6.0,
+  "Miller": 6.0,
+  "Baker": 6.0,
+  "Butcher": 6.0,
+  "Brewer": 6.0,
+  "Charburner": 6.0,
+  "Ironsmelter": 6.0,
+  "Toolmaker": 6.0,
+  "Blacksmith": 6.0,
+  "Coiner": 6.0,
+  "Goldsmith": 6.0,
+  "Papermaker": 6.0,
+  "Bookbinder": 6.0,
+  "Weaver": 6.0,
+  "Tailor": 6.0,
+  "Wheelmaker": 6.0,
+  "Constructor": 6.0,
+  "Carrier": 2.0
+ }
+}

@@ -110,9 +110,13 @@ class Tournament:
             raise RuntimeError(f'build failed: {(done.stdout + done.stderr).strip().splitlines()[-1:]}')
         return target
 
-    def play(self, copy, number):
+    def play(self, copy, number, attempt=0):
         index = number - self.args.first_match + self.args.rotation_offset
         seats, teams = team_roster(index) if self.args.teams else (roster(index), None)
+        if self.args.seats:
+            # Fixed seats, one list per match (';' between matches): e.g. original AIs only.
+            lists = [item.split(',') for item in self.args.seats.split(';')]
+            seats, teams = lists[(number - self.args.first_match) % len(lists)], None
         map_name = self.args.maps[index % len(self.args.maps)]
         case = self.matches / f'match-{number}'
         entry = {'match': number, 'copy': str(copy), 'map': map_name.rsplit('/', 1)[-1], 'roster': seats}
@@ -130,6 +134,8 @@ class Tournament:
                    str(build), str(case), '--speed', str(self.args.speed), '--native-renderer', '--no-lab-policies',
                    '--roster', ','.join(seats), '--map', map_name,
                    '--max-minutes', str(self.args.max_minutes), '--stalemate-turns', str(self.args.stalemate_turns)]
+        if self.args.max_turns:
+            command += ['--max-turns', str(self.args.max_turns)]
         if teams:
             command += ['--teams', ','.join(map(str, teams))]
         if self.args.global_script:
@@ -152,6 +158,15 @@ class Tournament:
                 subprocess.run([sys.executable, str(HERE / 'analyze_match.py'), str(case), '--goods', 'all',
                                 '--output', str(report)], cwd=ROOT, capture_output=True)
         shutil.rmtree(build, ignore_errors=True)
+        # The game sometimes stops at turn 1 right after the start (about one match in three):
+        # keep that case aside and play the match again, at most twice.
+        last = entry.get('last') or ''
+        stalled = (not last or last.startswith('progress,0,')) and not entry.get('stalemate')             and not entry.get('time_limit')
+        if stalled and entry['restored'] and attempt < 2 and not self.stop.exists():
+            if case.exists():
+                case.rename(case.with_name(f'{case.name}-stalled{attempt + 1}'))
+            self.write(entry | {'stalled_start': True, 'retry': attempt + 1})
+            return self.play(copy, number, attempt + 1)
         self.write(entry)
         if not entry['restored']:
             # Never start another match on a copy whose archives may still be modified.
@@ -185,6 +200,8 @@ def main():
                         help='Two WePlay AIs as a team against two original AIs (Ludowig, Zoe, Balderus)')
     parser.add_argument('--speed', type=int, choices=(20, 50), default=20, help='Game speed: 20x or 50x')
     parser.add_argument('--max-minutes', type=float, default=28)
+    parser.add_argument('--max-turns', type=int, help='Stop every match at this turn (AI points scenario: 36000)')
+    parser.add_argument('--seats', help="Fixed seats instead of the rotation: 'A,B,C,D;E,F,G,H' (one list per match)")
     parser.add_argument('--stalemate-turns', type=int, default=60000)
     parser.add_argument('--global-script', help='Lua module run each turn in the global state (see run_bot_match.py)')
     parser.add_argument('--town-focus', type=float, help='Lab only: town sector value factor for every AI')

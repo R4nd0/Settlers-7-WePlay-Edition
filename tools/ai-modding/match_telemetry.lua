@@ -20,6 +20,20 @@
 --   defence,turn,team,fortifications,fortified_camps,nearest_enemy_steps (4 = farther than 3)
 --   goal,turn,team,goal_type,index,name,significance,details  (AI debug interface, every 2500 turns)
 --   aisector,turn,team,sector,military_value,military_threat,military_defense,conquer_value
+--   gtotal,turn,team,good,produced_total,lost_total  (cumulative since the start; AI points training)
+--   utotal,turn,team,group,trained_total,lost_total  (cumulative; lost = killed or consumed; groups: units,
+--                                                    clerics, merchants, generals, every profession, Carrier)
+--   vpstate,turn,vp_id,name,team,value               (GetPlayerStateForVP per player and victory point; lab probe)
+--   nloss,turn,owner_id,group,0,lost_total          (soldier losses of owners outside the match; owner 13 = neutrals)
+--   huts,turn,team,woodcutters,foresters,stonecutters (woodcutter, forester and stonecutter huts standing)
+--   stonesites,turn,team,sector:huts;...             (sector of every stonecutter hut; on every change)
+--   storehouses,turn,team,sector:count;...           (sector of every storehouse and castle; on every change)
+--   staffing,turn,team,group,count,staffed            (toolmakers, smelters, iron/gold mines, mints, paper mills, bookbinderies, goldsmiths, stables, wheelmakers, weavers, tailors)
+--   bldgs,turn,team,standing,produced_total,free_sites,constructors,residences  (all buildings, completed so far, AI free sites)
+--   prestige,turn,team,points,level,deployed,culture,used_culture   (Data.GetPrestige*, emitted on change)
+--   upgrades,turn,team,group,count,max_level,max_possible,upgradable   (church, stronghold, branch office, cathedral)
+--   upgradecost,turn,team,group,cost    (lab probe: GetBuildingUpgradeCost while an upgrade is possible)
+--   geology,turn,team,mines,staffed,geologist_mode,blueprint  (coal/iron/gold mines; blueprint 1 = geologist mode allowed)
 --   error,turn,section,message                      (first failure per section)
 local G, reportName, sampleTurns = ...
 local teams
@@ -196,6 +210,57 @@ local function sampleCivil(lines, turn)
     end
 end
 
+-- Cumulative totals for the AI points score (tools/ai-modding/ai_points.py).
+-- Goods produced, settlers trained and settlers lost per player, straight
+-- from the game's statistics, so no sample interval can miss any.
+local pointGroups = {"Pikeman", "Musketeer", "Cavalier", "Cannon", "StandardBearer", "Novice", "Brother", "Father",
+    "Merchant", "MerchantPrince", "MerchantLord", "Settler_General", "Carrier",
+    "Woodcutter", "Forester", "Stonecutter", "CoalMiner", "IronMiner", "GoldMiner", "Fisher", "Hunter",
+    "GrainFarmer", "Shepherd", "PigBreeder", "HorseBreeder", "SawMillWorker", "Miller", "Baker", "Butcher",
+    "Brewer", "Charburner", "Ironsmelter", "Toolmaker", "Blacksmith", "Coiner", "Goldsmith", "Papermaker",
+    "Bookbinder", "Weaver", "Tailor", "Wheelmaker", "Constructor"}
+local generalNames = {"DefaultGeneral", "GeneralA", "GeneralB", "GeneralC", "GeneralD", "GeneralE", "GeneralF",
+    "GeneralG", "GeneralH", "GeneralI"}
+local missingGroups
+
+local function sampleTotals(lines, turn)
+    local stats, groups = G.LogicStats, G.Data.Groups
+    if not missingGroups then
+        missingGroups = {}
+        for _, name in ipairs(pointGroups) do
+            if not groups[name] then missingGroups[#missingGroups + 1] = name end
+        end
+        for _, name in ipairs(generalNames) do
+            if not groups[name] then missingGroups[#missingGroups + 1] = name end
+        end
+        if #missingGroups > 0 then
+            row(lines, {"error", turn, "totals-groups", "no group: " .. table.concat(missingGroups, " ")})
+        end
+    end
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, good in ipairs(goods) do
+                local made = stats.GetTotalGoodProduction(good.id, player) or 0
+                local lost = stats.GetTotalGoodLoss(good.id, player) or 0
+                if made ~= 0 or lost ~= 0 then row(lines, {"gtotal", turn, team, good.name, made, lost}) end
+            end
+            local function unit(name, group)
+                row(lines, {"utotal", turn, team, name,
+                    stats.GetTotalSettlerProduction(group, player) or 0,
+                    stats.GetTotalSettlerLoss(group, player) or 0})
+            end
+            for _, name in ipairs(pointGroups) do
+                local group = groups[name == "Settler_General" and "Settler_General" or name]
+                if group then unit(name, group) end
+            end
+            for _, name in ipairs(generalNames) do
+                if groups[name] then unit(name, groups[name]) end
+            end
+        end
+    end
+end
+
 -- Who holds each victory point (as the developer statistics dumpVPStats.lua reads it).
 local vpState = {}
 
@@ -221,6 +286,239 @@ local function sampleVictoryPoints(lines, turn)
         if vpState[id] ~= now then
             vpState[id] = now
             row(lines, {"vp", turn, id, vpName(id), now})
+        end
+    end
+end
+
+local prestigeState = {}
+local function samplePrestige(lines, turn)
+    local D = G.Data or _G.Data
+    for team = 1, 4 do
+        local player = teams[team]
+        if player and D then
+            local values = {}
+            for index, fn in ipairs({D.GetPrestigePoints, D.GetPrestigeLevel, D.GetPrestigeLevelDeployed,
+                                     D.GetCulture, D.GetUsedCulture}) do
+                local ok, value = _G.KingfredoProtect(fn, player)
+                values[index] = ok and tostring(value) or "error"
+            end
+            local now = table.concat(values, ",")
+            if prestigeState[team] ~= now then
+                prestigeState[team] = now
+                row(lines, {"prestige", turn, team, values[1], values[2], values[3], values[4], values[5]})
+            end
+        end
+    end
+end
+
+-- Lab probe: the game's own per-player state of every victory point (the
+-- "kills" statistic is one of them) and losses of non-match owners (neutrals).
+local function sampleVpState(lines, turn)
+    local stats = G.LogicStats
+    for _, id in ipairs(stats.GetVictoryPointIDs() or {}) do
+        for team = 1, 4 do
+            local player = teams[team]
+            if player then
+                local ok, value = _G.KingfredoProtect(stats.GetPlayerStateForVP, id, player)
+                row(lines, {"vpstate", turn, id, vpName(id), team, ok and tostring(value) or "error"})
+            end
+        end
+    end
+    -- Lab probe: soldiers of owners outside the match (neutrals and bandits own sector ids 10-16 here).
+    local known = {}
+    for _, player in pairs(teams) do known[player] = true end
+    for owner = 0, 24 do
+        if not known[owner] then
+            for _, name in ipairs({"Settler_MilitaryUnit", "Settler_General", "Pikeman", "Musketeer", "Cavalier",
+                    "Cannon", "StandardBearer"}) do
+                local group = G.Data.Groups[name]
+                if group then
+                    local ok, lost = _G.KingfredoProtect(stats.GetTotalSettlerLoss, group, owner)
+                    if ok and (lost or 0) ~= 0 then
+                        row(lines, {"nloss", turn, owner, name, 0, tostring(lost)})
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function sampleHuts(lines, turn)
+    local groups = G.Data.Groups
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            row(lines, {"huts", turn, team, count(G.village.getBuildings(groups.WoodcuttersHut, player)),
+                count(G.village.getBuildings(groups.ForestersHut, player)),
+                count(G.village.getBuildings(groups.StonecuttersHut, player))})
+        end
+    end
+end
+
+local stoneSites = {}
+local function sampleStoneSites(lines, turn)
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local perSector = {}
+            for _, hut in pairs(G.village.getBuildings(G.Data.Groups.StonecuttersHut, player) or {}) do
+                local x, y = G.village.getPosition(hut)
+                local sector = G.Data.GetSectorID(x, y)
+                perSector[sector] = (perSector[sector] or 0) + 1
+            end
+            local ids = {}
+            for sector in pairs(perSector) do ids[#ids + 1] = sector end
+            table.sort(ids)
+            local parts = {}
+            for _, sector in ipairs(ids) do parts[#parts + 1] = sector .. ":" .. perSector[sector] end
+            local text = table.concat(parts, ";")
+            if stoneSites[team] ~= text then
+                stoneSites[team] = text
+                row(lines, {"stonesites", turn, team, text})
+            end
+        end
+    end
+end
+
+local storeState = {}
+local function sampleStorehouses(lines, turn)
+    local groups = G.Data.Groups
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local perSector = {}
+            for _, name in ipairs({"Building_Storehouse", "Castle"}) do
+                for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    local x, y = G.village.getPosition(building)
+                    local sector = G.Data.GetSectorID(x, y)
+                    perSector[sector] = (perSector[sector] or 0) + 1
+                end
+            end
+            local ids = {}
+            for sector in pairs(perSector) do ids[#ids + 1] = sector end
+            table.sort(ids)
+            local parts = {}
+            for _, sector in ipairs(ids) do parts[#parts + 1] = sector .. ":" .. perSector[sector] end
+            local text = table.concat(parts, ";")
+            if storeState[team] ~= text then
+                storeState[team] = text
+                row(lines, {"storehouses", turn, team, text})
+            end
+        end
+    end
+end
+
+local function sampleStaffing(lines, turn)
+    local groups = G.Data.Groups
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs({"ToolmakersShop", "IronSmelt", "IronMinersHut", "GoldMinersHut", "Coinage", "PaperMill", "Bookbindery",
+                    "GoldsmithsShop", "Stable", "WheelmakersShop", "WeavingMill", "TailorsShop"}) do
+                local total, staffed = 0, 0
+                for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    if building.category == 13 then
+                        total = total + 1
+                        if next(G.Buildings.GetSettlers(building.category, building.id)) then staffed = staffed + 1 end
+                    end
+                end
+                row(lines, {"staffing", turn, team, name, total, staffed})
+            end
+        end
+    end
+end
+
+local function sampleBuildings(lines, turn)
+    local groups, stats = G.Data.Groups, G.LogicStats
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local standing = count(G.village.getBuildings(groups.Building, player))
+            local ok, produced = _G.KingfredoProtect(stats.GetTotalBuildingProduction, groups.Building, player)
+            local free = ""
+            local ok2, sites = _G.KingfredoProtect(G.AI.GetBuildingSites, player)
+            if ok2 and type(sites) == "table" then free = count(sites) end
+            local constructors = groups.Constructor and stats.GetSettlerCount(groups.Constructor, player, 0) or ""
+            local residences = groups.Residence and count(G.village.getBuildings(groups.Residence, player)) or ""
+            row(lines, {"bldgs", turn, team, standing, ok and tostring(produced) or "", free, constructors, residences})
+        end
+    end
+end
+
+local upgradeState = {}
+local function sampleUpgrades(lines, turn)
+    local groups, B = G.Data.Groups, G.Buildings
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            for _, name in ipairs({"Church", "Stronghold", "BranchOffice", "Cathedral"}) do
+                local count, maxLevel, maxPossible, upgradable = 0, -1, -1, 0
+                for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    count = count + 1
+                    local ok, level = _G.KingfredoProtect(B.GetBuildingUpgradeLevel, building.category, building.id)
+                    if ok and type(level) == "number" and level > maxLevel then maxLevel = level end
+                    local ok2, possible = _G.KingfredoProtect(B.GetBuildingMaxUpgradeLevel, building.category, building.id)
+                    if ok2 and type(possible) == "number" and possible > maxPossible then maxPossible = possible end
+                    local ok3, can = _G.KingfredoProtect(B.IsUpgradePossible, building.category, building.id)
+                    if ok3 and can then upgradable = upgradable + 1 end
+                end
+                if upgradable > 0 then
+                    -- What the next upgrade costs and what stands in stock (lab probe).
+                    for _, building in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                        local ok4, cost = _G.KingfredoProtect(B.GetBuildingUpgradeCost, building.category, building.id)
+                        if ok4 and type(cost) == "table" then
+                            local parts = {}
+                            local idName = {}
+                            for _, good in ipairs(goods or {}) do idName[good.id] = good.name end
+                            for k, v in pairs(cost) do
+                                parts[#parts + 1] = tostring(idName[k] or k) .. "=" .. (type(v) == "table" and "{" .. (function()
+                                    local q = {}
+                                    for k2, v2 in pairs(v) do q[#q + 1] = tostring(k2) .. ":" .. tostring(v2) end
+                                    return table.concat(q, "/")
+                                end)() .. "}" or tostring(v))
+                            end
+                            local costKey = team .. name .. "cost" .. table.concat(parts, ";")
+                            if upgradeState[costKey] == nil then
+                                upgradeState[costKey] = true
+                                row(lines, {"upgradecost", turn, team, name, table.concat(parts, ";")})
+                            end
+                        end
+                        break
+                    end
+                end
+                local key = team .. name
+                local text = count .. "," .. maxLevel .. "," .. maxPossible .. "," .. upgradable
+                if upgradeState[key] ~= text then
+                    upgradeState[key] = text
+                    row(lines, {"upgrades", turn, team, name, count, maxLevel, maxPossible, upgradable})
+                end
+            end
+        end
+    end
+end
+
+local function sampleGeology(lines, turn)
+    local groups, modes = G.Data.Groups, G.Data.BuildingProductionModes
+    for team = 1, 4 do
+        local player = teams[team]
+        if player then
+            local total, staffed, geologist, allowed = 0, 0, 0, 0
+            for _, name in ipairs({"CoalMinersHut", "IronMinersHut", "GoldMinersHut"}) do
+                for _, mine in pairs(G.village.getBuildings(groups[name], player) or {}) do
+                    if mine.category == 13 then
+                        total = total + 1
+                        if next(G.Buildings.GetSettlers(mine.category, mine.id)) then staffed = staffed + 1 end
+                        if G.Data.GetProductionMode(mine.category, mine.id) == modes.Geologist then
+                            geologist = geologist + 1
+                        end
+                        if G.Data.GetProductionModeFeedback(mine.category, mine.id, modes.Geologist)
+                                ~= G.Feedback.ProductionMode.BlueprintRequired then
+                            allowed = 1
+                        end
+                    end
+                end
+            end
+            row(lines, {"geology", turn, team, total, staffed, geologist, allowed})
         end
     end
 end
@@ -420,6 +718,16 @@ return function()
     guarded(lines, turn, "civil", function() sampleCivil(lines, turn) end)
     guarded(lines, turn, "workshops", function() sampleWorkshops(lines, turn) end)
     guarded(lines, turn, "victory-points", function() sampleVictoryPoints(lines, turn) end)
+    if goods then guarded(lines, turn, "totals", function() sampleTotals(lines, turn) end) end
+    guarded(lines, turn, "huts", function() sampleHuts(lines, turn) end)
+    guarded(lines, turn, "stonesites", function() sampleStoneSites(lines, turn) end)
+    guarded(lines, turn, "storehouses", function() sampleStorehouses(lines, turn) end)
+    guarded(lines, turn, "staffing", function() sampleStaffing(lines, turn) end)
+    guarded(lines, turn, "bldgs", function() sampleBuildings(lines, turn) end)
+    guarded(lines, turn, "prestige", function() samplePrestige(lines, turn) end)
+    guarded(lines, turn, "upgrades", function() sampleUpgrades(lines, turn) end)
+    guarded(lines, turn, "geology", function() sampleGeology(lines, turn) end)
+    guarded(lines, turn, "vpstate", function() sampleVpState(lines, turn) end)
     guarded(lines, turn, "territory", function() sampleTerritory(lines, turn) end)
     guarded(lines, turn, "defence", function() sampleDefence(lines, turn) end)
     if #lines > 0 then append(reportName, table.concat(lines, "\n") .. "\n") end

@@ -39,6 +39,70 @@ SHARED_ANIMAL_GOAL = 'Config/AI/Shared/Goals/GoodAnimal.xml'
 SHARED_STONE_GOAL = 'Config/AI/Shared/Goals/GoodStone.xml'
 SHARED_PLANK_GOAL = 'Config/AI/Shared/Goals/GoodPlank.xml'
 SHARED_COIN_GOAL = 'Config/AI/Shared/Goals/GoodCoin.xml'
+FORESTER_LIMIT = 10
+
+
+def balanced_forester_goal(archive):
+    """Foresters and woodcutters one to one (December 2026, owner).
+
+    The shared forester goal asks for up to four more foresters whenever woodcutters
+    are inefficient, and the late wood goal added one with every woodcutter: matches
+    510-515 had 5.5 forester huts against 3.3 woodcutter huts on average. This goal
+    replaces Goals/Forester.xml: another forester hut is wanted only while fewer
+    forester huts stand than woodcutter huts (rule k: at least k woodcutter huts and
+    fewer than k forester huts), and none while there are as many. It keeps the
+    shared goal's placement plan."""
+    sep = chr(92) * 2
+    goal = ET.fromstring(archive.read('Config/AI/Shared/Goals/Forester.xml'))
+    if goal.findtext('./Config/DecisionVariable') != 'ForesterNeed':
+        raise ValueError('Unexpected shared forester goal.')
+    place = goal.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
+    if len(place) != 1 or place[0].findtext('./PlacementHelper/Group') != 'ForestersHut':
+        raise ValueError('Unexpected shared forester plan.')
+
+    def sets(prefix, kind):
+        out = []
+        for k in range(0, FORESTER_LIMIT + 1):
+            if kind == 'ge':   # at least k
+                out.append(f'<Set><Type>3</Type><Name>{prefix}Ge{k}</Name><MinBound>{k - 0.5}</MinBound>'
+                           f'<Peak>{k}</Peak><MaxBound>9999</MaxBound></Set>')
+            else:              # at most k (le) or fewer than k (lt)
+                top = k if kind == 'le' else k - 1
+                out.append(f'<Set><Type>2</Type><Name>{prefix}{kind.title()}{k}</Name><MinBound>-1</MinBound>'
+                           f'<Peak>{top}</Peak><MaxBound>{top + 0.5}</MaxBound></Set>')
+        return ''.join(out)
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    rules = ''
+    for k in range(1, FORESTER_LIMIT + 1):
+        rules += ('<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+                  f'{term("WoodcuttersHutCount" + sep + "WcGe" + str(k))}'
+                  f'{term("ForestersHutCount" + sep + "FoLt" + str(k))}'
+                  '</TermList></Term></Antecedent>'
+                  f'<Consequence>{term("ForesterNeed" + sep + "HighNeed")}</Consequence></Rule>')
+    for k in range(0, FORESTER_LIMIT + 1):
+        rules += ('<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+                  f'{term("WoodcuttersHutCount" + sep + "WcLe" + str(k))}'
+                  f'{term("ForestersHutCount" + sep + "FoGe" + str(k))}'
+                  '</TermList></Term></Antecedent>'
+                  f'<Consequence>{term("ForesterNeed" + sep + "LowNeed")}</Consequence></Rule>')
+    config = ET.fromstring(
+        '<Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>ForesterNeed</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>WoodcuttersHutCount</Name><SetList>{sets("Wc", "ge")}{sets("Wc", "le")}</SetList></FLV>'
+        f'<FLV><Name>ForestersHutCount</Name><SetList>{sets("Fo", "ge")}{sets("Fo", "lt")}</SetList></FLV>'
+        '<FLV><Name>ForesterNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        f'</SetList></FLV></VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config>')
+    goal.remove(goal.find('Config'))
+    goal.insert(0, config)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
 SHARED_IRON_GOAL = 'Config/AI/Shared/Goals/GoodIron.xml'
 SHARED_WEAPON_GOAL = 'Config/AI/Shared/Goals/GoodWeapon.xml'
 SHARED_GEOLOGIST_GOAL = 'Config/AI/Shared/Goals/GeologistOn.xml'
@@ -91,7 +155,7 @@ FOOD_BOOST_PRIORITIES = {
     'GoldsmithsShop': '17.0',
     'Coinage': '19.0',
     'BlacksmithsShop': '14.0',
-    'ToolmakersShop': '12.0',
+    'ToolmakersShop': '23.5',  # right behind the butcher: tools 0 blocks every new worker (owner, December 2026)
 }
 RESEARCH_PREFERENCES = {
     # The goal preferences act relative to each other. Revision 3 shifts weight from
@@ -281,6 +345,111 @@ def add_goal_weights(raw, weights):
     return replace_xml(raw, closing, entries + closing)
 
 
+STONE_RESERVE = 8  # stone below which church and well wait for a stonecutter (starting stock is 16)
+
+
+def _stone_variables():
+    return [ET.fromstring(
+        '<FLV><Name>StonecuttersHutCount</Name><SetList>'
+        '<Set><Type>3</Type><Name>Standing</Name><MinBound>0.5</MinBound><Peak>1</Peak>'
+        '<MaxBound>9999</MaxBound></Set></SetList></FLV>'),
+        ET.fromstring(
+        '<FLV><Name>StoneStock</Name><SetList>'
+        f'<Set><Type>3</Type><Name>Reserve</Name><MinBound>{STONE_RESERVE - 2}</MinBound>'
+        f'<Peak>{STONE_RESERVE}</Peak><MaxBound>100000</MaxBound></Set></SetList></FLV>'),
+        ET.fromstring(
+        '<FLV><Name>StoneSourceNeed</Name><SetList>'
+        '<Set><Type>3</Type><Name>NoSource</Name><MinBound>0.4</MinBound><Peak>0.7</Peak>'
+        '<MaxBound>100000</MaxBound></Set></SetList></FLV>')]
+
+
+def _stone_gate_term():
+    sep = chr(92) * 2
+    return ET.fromstring(
+        '<Term class="CFuzzyOperatorOR"><TermList>'
+        f'<Term class="CFuzzySetProxy"><Name>StonecuttersHutCount{sep}Standing</Name></Term>'
+        f'<Term class="CFuzzySetProxy"><Name>StoneStock{sep}Reserve</Name></Term>'
+        f'<Term class="CFuzzySetProxy"><Name>StoneSourceNeed{sep}NoSource</Name></Term>'
+        '</TermList></Term>')
+
+
+def stone_source_functor(raw):
+    """A resource analysis for rocks only (variable StoneSourceNeed).
+
+    CAnalyzeExpansionNeed reports how much the own sectors lack the listed resources
+    (the shared MilitaryExpansionNeed lists all of them). With StonePile alone it
+    says whether there is a stone source: a high value means none, so the stone gate
+    must not hold the church and the well back for ever. Behaviour checked in the lab."""
+    functors = ET.fromstring(raw)
+    if any(f.findtext('./Config/VariableName') == 'StoneSourceNeed' for f in functors.findall('Functor')):
+        return raw
+    functors.append(ET.fromstring(
+        '<Functor><Type>CAnalyzeExpansionNeed</Type><Config><VariableName>StoneSourceNeed</VariableName>'
+        '<ResourceList><Resource>StonePile</Resource></ResourceList></Config></Functor>'))
+    ET.indent(functors, space='    ')
+    return ET.tostring(functors, encoding='utf-8', xml_declaration=True)
+
+
+def stone_gate(raw):
+    """Place a stone-consuming building only while stone is in reserve, a stonecutter stands
+    or there is no stone source at all.
+
+    Lab match 521 (Highpriest Fab): church and well used the starting stone (16 -> 3)
+    before the stonecutter huts were placed, those never got built, and the housing
+    limit froze for the whole match. Every rule's antecedent gets the gate."""
+    goal = ET.fromstring(raw)
+    setup = goal.find('./Config/RuleSet/VariableSetup')
+    names = {flv.findtext('Name') for flv in setup.findall('FLV')}
+    for flv in _stone_variables():
+        if flv.findtext('Name') not in names:
+            setup.insert(0, flv)
+    for rule in goal.findall('./Config/RuleSet/RuleSetup/Rule'):
+        antecedent = rule.find('Antecedent')
+        old = list(antecedent)
+        for child in old:
+            antecedent.remove(child)
+        terms = ET.SubElement(ET.SubElement(antecedent, 'Term', {'class': 'CFuzzyOperatorAND'}), 'TermList')
+        for child in old:
+            terms.append(child)
+        terms.append(_stone_gate_term())
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def gated_well_goal(archive):
+    """The shared water goal as a rule goal: a well only while water is short and stone allows."""
+    sep = chr(92) * 2
+    shared = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodWater.xml'))
+    place = shared.find('./PlanList/Plan[@classname="EAI::CPlanPlaceBuilding"]')
+    if shared.findtext('./Config/Good') != 'Water' or place is None             or place.findtext('./PlacementHelper/Group') != 'EcoBldgWell':
+        raise ValueError('Unexpected shared water goal.')
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        '<DecisionVariable>WellNeed</DecisionVariable><RuleSet><VariableSetup>'
+        '<FLV><Name>WaterStock</Name><SetList>'
+        '<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>3</Peak><MaxBound>8</MaxBound></Set>'
+        '</SetList></FLV>'
+        '<FLV><Name>WellNeed</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        '</SetList></FLV></VariableSetup><RuleSetup>'
+        '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
+        f'<Term class="CFuzzySetProxy"><Name>WaterStock{sep}Low</Name></Term>'
+        '</TermList></Term></Antecedent><Consequence>'
+        f'<Term class="CFuzzySetProxy"><Name>WellNeed{sep}HighNeed</Name></Term></Consequence></Rule>'
+        '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').append(place)
+    return stone_gate(ET.tostring(goal, encoding='utf-8', xml_declaration=True))
+
+
+def apply_stone_gate(files, archive):
+    """Church and well wait for the stonecutters (all AIs); files is the profile's file dict."""
+    if 'Goals/ChurchLvl0.xml' in files:
+        files['Goals/ChurchLvl0.xml'] = stone_gate(files['Goals/ChurchLvl0.xml'])
+    files['Goals/GoodWater.xml'] = gated_well_goal(archive)
+    files['Functors.xml'] = stone_source_functor(files['Functors.xml'])
+
+
 OWNER_SETTINGS = Path(__file__).with_name('owner-settings.json')
 
 
@@ -429,7 +598,9 @@ def housing_goal(archive, *, smaller_buffer=False):
             or residence.findtext('WaitForConstruction') != 'false'):
         raise ValueError('Unexpected shared residence placement plan.')
     policy.text = 'High'
-    residence.find('WaitForConstruction').text = 'true'
+    # No longer 'true' (one residence at a time): matches 520-528 had 13-24 residences after 90 minutes, population at
+    # its limit, 2,400-4,100 free sites and plank/stone/wood piling up (owner, December 2026).
+    residence.find('WaitForConstruction').text = 'false'
     # Free places: high need up to about 12, low need from about 16. With the
     # usual mid-game limit of 120-170 that is a buffer of roughly 10 percent.
     bounds = {
@@ -623,16 +794,13 @@ def material_goals(archive, prefix):
     return goals
 
 
-def church_upgrade_early(church, decision):
-    """Upgrade the church as soon as it stands (December 2026, owner).
+def upgrade_goal(count, group, decision):
+    """Order the upgrade of a standing building (December 2026, owner).
 
-    Brothers (tier 2) need the upgraded church; the original ChurchUpgrade goal
-    waits for CAnalyzeTechnologies to ask for it. ChurchCount comes from the
-    strategy's church goal; decision is this goal's own need variable."""
-    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
-                  if flv.findtext('Name') == 'ChurchCount'), None)
-    if count is None:
-        raise ValueError('Unexpected church count variable.')
+    The original goals wait for CAnalyzeTechnologies (church) or ask late (stronghold,
+    branch office): the upgrade was possible at turn ~17,000 and ordered 4,000-12,000
+    turns later. count is the strategy's own <Group>Count variable (building count
+    from its placement goal); decision is this goal's own need variable."""
     sep = chr(92) * 2
     goal = ET.fromstring(
         '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.2</MinValidity>'
@@ -641,13 +809,41 @@ def church_upgrade_early(church, decision):
         '<Set><Type>2</Type><Name>LowNeed</Name><MinBound>0.0</MinBound><Peak>0.0</Peak><MaxBound>0.2</MaxBound></Set>'
         '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
         '</SetList></FLV></VariableSetup><RuleSetup><Rule><Antecedent>'
-        f'<Term class="CFuzzySetProxy"><Name>ChurchCount{sep}Available</Name></Term></Antecedent>'
+        f'<Term class="CFuzzySetProxy"><Name>{group}Count{sep}Available</Name></Term></Antecedent>'
         f'<Consequence><Term class="CFuzzyHedgeVery"><Name>{decision}{sep}HighNeed</Name></Term></Consequence>'
         '</Rule></RuleSetup></RuleSet></Config><PlanList><Plan classname="EAI::CPlanUpgradeConsumer">'
-        '<Group>Church</Group></Plan></PlanList></Goal>')
+        f'<Group>{group}</Group></Plan></PlanList></Goal>')
     goal.find('./Config/RuleSet/VariableSetup').insert(0, count)
     ET.indent(goal, space='    ')
     return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+def church_upgrade_early(church, decision):
+    """Upgrade the church as soon as it stands; ChurchCount comes from the church goal."""
+    count = next((flv for flv in ET.fromstring(church).findall('./Config/RuleSet/VariableSetup/FLV')
+                  if flv.findtext('Name') == 'ChurchCount'), None)
+    if count is None:
+        raise ValueError('Unexpected church count variable.')
+    return upgrade_goal(count, 'Church', decision)
+
+
+def upgrade_goals(files, prefix):
+    """Upgrade goals for church, stronghold and branch office, wherever the strategy
+    has a goal that defines the building's count variable."""
+    result = {}
+    for group in ('Church', 'Stronghold', 'BranchOffice'):
+        name = f'{prefix}{group}UpgradeEarly.xml'
+        if f'Goals/{name}' in files:
+            continue
+        for raw in list(files.values()):
+            if not isinstance(raw, bytes) or f'{group}Count'.encode() not in raw:
+                continue
+            count = next((flv for flv in ET.fromstring(raw).findall('./Config/RuleSet/VariableSetup/FLV')
+                          if flv.findtext('Name') == f'{group}Count'), None)
+            if count is not None:
+                result[f'Goals/{name}'] = upgrade_goal(count, group, f'{prefix}{group}UpgradeEarlyNeed')
+                break
+    return result
 
 
 def fish_first(archive):
@@ -817,7 +1013,7 @@ def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
 # goal places one more workshop while the stock is below a higher target, once
 # `start` workshops stand (the shared goal built the first ones), up to `limit`.
 # Building material always grows; every other good only while it is requested.
-# Wood has no opening gate and plants foresters where no woodcutter fits: the
+# Wood has no opening gate. Foresters come from balanced_forester_goal (one per woodcutter's hut). The
 # game tears down woodcutters of cut-down forests, and the shared forester goal
 # (Normal) waits for inefficient woodcutters; r25 match 215: Kingfredo had 0-1
 # wood from turn 6,000 on with his wood goal off (fewer than two woodcutters).
@@ -827,7 +1023,9 @@ def stock_workshop_goal(need_variable, stock, bounds, count, limit, plans):
 # good: (workshop group, stock bounds (low peak, low max, high min, high peak), start, limit, needs requests)
 LATE_MATERIAL = {
     'Plank': ('Sawmill', (25, 40, 30, 50), 1, 5, False),
-    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 1, 5, False),
+    # start 0: the three first stonecutters empty their rocks by turn 10,000-25,000 and are torn down; with
+    # none left a goal that needs one standing never acts again (matches 520-527: no hut in 50 % of the runs).
+    'Stone': ('StonecuttersHut', (25, 40, 30, 50), 0, 8, False),
     'Wood': ('WoodcuttersHut', (25, 40, 30, 50), 0, 6, False),
     'Grain': ('GrainBarn', (15, 30, 20, 35), 1, 6, False),
     'Tool': ('ToolmakersShop', (6, 12, 10, 16), 1, 3, True),
@@ -852,9 +1050,104 @@ LATE_MATERIAL = {
     'Jewelery': ('GoldsmithsShop', (4, 8, 6, 10), 1, 2, True),
 }
 LATE_SOURCES = {'Book': 'Config/AI/Shared/Goals/GoodBooks.xml'}
+# First 15 minutes (owner, December 2026): one iron mine and one smelter, on demand and not before the tool stock
+# starts to fall (starting stock 20); later the late goals above take over. Tools need iron, and the
+# smelter's own worker needs a tool: with stock 0 no smelter is staffed (Kingfredo's weak runs made 0 iron).
+EARLY_IRON = {
+    'IronOre': ('IronMinersHut', (10, 20, 15, 25), 0, 1, False),
+    'Iron': ('IronSmelt', (8, 15, 12, 20), 0, 1, False),
+    # Fancy food (sausage) is short for a long time: stock below 5 in 53 % of the samples to turn 10,000 and 60 % to
+    # 30,000; the first pig came at turn 18,088 and the first sausage at 20,125 (108 AI runs). One pig farm and one
+    # butcher from the start, on demand (owner, December 2026).
+    'Animal': ('Piggery', (8, 15, 12, 20), 0, 1, False),
+    # Owner (December 2026, from the economy screens): plain food is easiest through fish, one fisher per fishing
+    # ground; meat through hunters, one per sector with game, and at least one butcher per hunter or pig farm.
+    # Maps: game in 8-24 sectors and 40-62 spawns, fishing grounds in 6-12 sectors (4-5 in a home sector).
+    'Animal#hunt': ('HuntersHut', (8, 15, 12, 20), 0, 3, False),
+    'PlainFood#fish': ('FishersHut', (10, 20, 15, 25), 0, 4, False),
+}
 
 
-def late_material_goals(archive, prefix):
+
+BUTCHER_LIMIT = 6
+
+
+def butcher_per_source_goal(archive, prefix):
+    """At least one butcher per hunter's hut or pig farm (owner, December 2026).
+
+    Rule (h, p): at least h hunters' huts and p pig farms and fewer than h + p butchers -> a butcher is needed.
+    The butcher placement and its production plan come from the shared fancy food goal."""
+    sep = chr(92) * 2
+    shared = ET.fromstring(archive.read('Config/AI/Shared/Goals/GoodFancyFood.xml'))
+    plans = [plan for plan in shared.findall('./PlanList/Plan')
+             if plan.get('classname') in ('EAI::CPlanPlaceWorkshop', 'EAI::CPlanToggleAlwaysProduction')
+             and (plan.findtext('./PlacementHelper/Group') or plan.findtext('Group')) == 'Butchery']
+    if len(plans) < 1 or plans[0].get('classname') != 'EAI::CPlanPlaceWorkshop':
+        raise ValueError('Unexpected shared fancy food goal.')
+
+    def term(name):
+        return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
+
+    def ge(variable, label, top):
+        return ''.join(f'<Set><Type>3</Type><Name>{label}{k}</Name><MinBound>{k - 0.5}</MinBound><Peak>{k}</Peak>'
+                       f'<MaxBound>9999</MaxBound></Set>' for k in range(1, top + 1))
+
+    lt = ''.join(f'<Set><Type>2</Type><Name>Lt{k}</Name><MinBound>-1</MinBound><Peak>{k - 1}</Peak>'
+                 f'<MaxBound>{k - 0.5}</MaxBound></Set>' for k in range(1, BUTCHER_LIMIT + 1))
+    need = f'{prefix}ButcherNeed'
+    rules = ''
+    for h in range(0, 4):
+        for p in range(0, 3):
+            if h + p < 1:
+                continue
+            terms = ''.join((term(f'HuntersHutCount{sep}H{h}') if h else '', term(f'PiggeryCount{sep}P{p}') if p else '',
+                             term(f'ButcheryCount{sep}Lt{h + p}')))
+            rules += (f'<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>{terms}</TermList></Term></Antecedent>'
+                      f'<Consequence>{term(need + sep + "HighNeed")}</Consequence></Rule>')
+    goal = ET.fromstring(
+        '<Goal><Config type="Standard"><Policy>High</Policy><MinValidity>0.5</MinValidity>'
+        f'<DecisionVariable>{need}</DecisionVariable><RuleSet><VariableSetup>'
+        f'<FLV><Name>HuntersHutCount</Name><SetList>{ge("HuntersHutCount", "H", 3)}</SetList></FLV>'
+        f'<FLV><Name>PiggeryCount</Name><SetList>{ge("PiggeryCount", "P", 2)}</SetList></FLV>'
+        f'<FLV><Name>ButcheryCount</Name><SetList>{lt}</SetList></FLV>'
+        f'<FLV><Name>{need}</Name><SetList>'
+        '<Set><Type>1</Type><Name>LowNeed</Name><MinBound>0</MinBound><Peak>0.1</Peak><MaxBound>0.3</MaxBound></Set>'
+        '<Set><Type>1</Type><Name>HighNeed</Name><MinBound>0.6</MinBound><Peak>0.9</Peak><MaxBound>1</MaxBound></Set>'
+        f'</SetList></FLV></VariableSetup><RuleSetup>{rules}</RuleSetup></RuleSet></Config><PlanList/></Goal>')
+    goal.find('PlanList').extend(plans)
+    ET.indent(goal, space='    ')
+    return ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+
+
+# Cleric AIs only (owner, December 2026): a brother is worth 91 points and a father 133 (training + use), but the
+# paper mill came at turn 33,000-39,000, the bookbindery was still 0.1-0.3 at turn 30,000 and the book stock stayed
+# at the starting 3 until then (brothers 4-7 and fathers about 1 per game). One mill and one bindery from the start.
+EARLY_BOOKS = {
+    'Paper': ('PaperMill', (6, 12, 10, 16), 0, 1, False),
+    'Book': ('Bookbindery', (6, 12, 10, 16), 0, 1, False),
+}
+
+
+# Traders only (owner, December 2026): jewelry is 1 gold and feeds princes (12+30 points) and lords (26+52);
+# it came at turn 30,000-40,000. One goldsmith on demand from the start.
+EARLY_GOLDSMITH = {'Jewelery': ('GoldsmithsShop', (4, 8, 6, 10), 0, 1, False)}
+
+
+def early_iron(archive, prefix, books=False, goldsmith=False):
+    goals = late_material_goals(archive, prefix, EARLY_IRON, 'Early', always=False)
+    if books:
+        # Always producing: on demand the paper mill (placed at turn ~11,000) made nothing until the bookbindery stood
+        # (turn 25,000+), and the bookbindery did not come while there was no paper (matches 520-528, early books).
+        goals.update(late_material_goals(archive, prefix, EARLY_BOOKS, 'Early', always=True))
+    if goldsmith:
+        goals.update(late_material_goals(archive, prefix, EARLY_GOLDSMITH, 'Early', always=False))
+    goals[f'Goals/{prefix}ButcherPerSource.xml'] = butcher_per_source_goal(archive, prefix)
+    return goals
+
+
+def late_material_goals(archive, prefix, table=None, suffix='Late', always=True, gated=()):
+    """Late placing goals per good (table: LATE_MATERIAL). always: workshops of goods that are not
+    requested run continuously; gated: goods whose goal only acts while the tool stock falls."""
     sep = chr(92) * 2
     toggle_path = "./PlanList/Plan[@classname='EAI::CPlanToggleAlwaysProduction']"
     sawmill_on = ET.fromstring(archive.read(SHARED_PLANK_GOAL)).find(toggle_path)
@@ -865,7 +1158,9 @@ def late_material_goals(archive, prefix):
         return f'<Term class="CFuzzySetProxy"><Name>{name}</Name></Term>'
 
     goals = {}
-    for good, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in LATE_MATERIAL.items():
+    for key, (group, (low_peak, low_max, high_min, high_peak), start, limit, requested) in (table or LATE_MATERIAL).items():
+        good = key.split('#')[0]  # 'Animal#hunt': a second goal for the same good
+        name = key.replace('#', '')
         shared = ET.fromstring(archive.read(LATE_SOURCES.get(good, f'Config/AI/Shared/Goals/Good{good}.xml')))
         place = [plan for plan in shared.findall("./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
                  if plan.findtext('./PlacementHelper/Group') == group]
@@ -875,16 +1170,19 @@ def late_material_goals(archive, prefix):
         if multi is not None:
             place[0].remove(multi)  # one workshop each time the goal acts
         toggle = next((plan for plan in shared.findall(toggle_path) if plan.findtext('Group') == group), None)
-        if toggle is None and not requested:
+        if toggle is None and not requested and always:
             # Building material: keep the new workshop producing (as the stone goal does).
             toggle = copy.deepcopy(sawmill_on)
             toggle.find('Group').text = group
-        need, stock, count = f'{prefix}{good}LateNeed', f'{good}Stock', f'{group}Count'
+        need, stock, count = f'{prefix}{name}{suffix}Need', f'{good}Stock', f'{group}Count'
         requests = f'{good}Requests'
         demand = (f'<FLV><Name>{requests}</Name><SetList>'
                   '<Set><Type>2</Type><Name>None</Name><MinBound>-1</MinBound><Peak>0</Peak><MaxBound>0.5</MaxBound></Set>'
                   '<Set><Type>3</Type><Name>Some</Name><MinBound>0</MinBound><Peak>0.5</Peak><MaxBound>100000</MaxBound></Set>'
                   '</SetList></FLV>') if requested else ''
+        gate_var = ('<FLV><Name>ToolStock</Name><SetList><Set><Type>2</Type><Name>Falling</Name>'
+                    '<MinBound>-1</MinBound><Peak>12</Peak><MaxBound>17</MaxBound></Set></SetList></FLV>'
+                    ) if good in gated else ''
         opening = (f'<Set><Type>2</Type><Name>Opening</Name><MinBound>-1</MinBound><Peak>{start - 1}</Peak>'
                    f'<MaxBound>{start - 0.5}</MaxBound></Set>') if start > 0 else ''
         goal = ET.fromstring(
@@ -893,7 +1191,7 @@ def late_material_goals(archive, prefix):
             f'<FLV><Name>{stock}</Name><SetList>'
             f'<Set><Type>2</Type><Name>Low</Name><MinBound>-1</MinBound><Peak>{low_peak}</Peak><MaxBound>{low_max}</MaxBound></Set>'
             f'<Set><Type>3</Type><Name>High</Name><MinBound>{high_min}</MinBound><Peak>{high_peak}</Peak><MaxBound>100000</MaxBound></Set>'
-            f'</SetList></FLV>{demand}<FLV><Name>{count}</Name><SetList>'
+            f'</SetList></FLV>{demand}{gate_var}<FLV><Name>{count}</Name><SetList>'
             + opening +
             f'<Set><Type>3</Type><Name>Started</Name><MinBound>{start - 0.5}</MinBound><Peak>{start}</Peak><MaxBound>9999</MaxBound></Set>'
             f'<Set><Type>2</Type><Name>Few</Name><MinBound>-1</MinBound><Peak>{limit - 1}</Peak><MaxBound>{limit - 0.5}</MaxBound></Set>'
@@ -905,6 +1203,7 @@ def late_material_goals(archive, prefix):
             '<Rule><Antecedent><Term class="CFuzzyOperatorAND"><TermList>'
             f'{term(stock + sep + "Low")}{term(count + sep + "Started")}{term(count + sep + "Few")}'
             f'{term(requests + sep + "Some") if requested else ""}'
+            f'{term("ToolStock" + sep + "Falling") if good in gated else ""}'
             '</TermList></Term></Antecedent>'
             f'<Consequence>{term(need + sep + "HighNeed")}</Consequence></Rule>'
             + ''.join(f'<Rule><Antecedent>{term(name)}</Antecedent>'
@@ -914,15 +1213,9 @@ def late_material_goals(archive, prefix):
                       + ([requests + sep + 'None'] if requested else []))
             + '</RuleSetup></RuleSet></Config><PlanList/></Goal>')
         plans = [place[0]] + ([toggle] if toggle is not None else [])
-        if good == 'Wood':
-            forester = ET.fromstring(archive.read('Config/AI/Shared/Goals/Forester.xml')).findall(
-                "./PlanList/Plan[@classname='EAI::CPlanPlaceWorkshop']")
-            if len(forester) != 1 or forester[0].findtext('./PlacementHelper/Group') != 'ForestersHut':
-                raise ValueError('Unexpected shared forester goal.')
-            plans.insert(1, forester[0])
         goal.find('PlanList').extend(plans)
         ET.indent(goal, space='    ')
-        goals[f'Goals/{prefix}{good}Late.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
+        goals[f'Goals/{prefix}{name}{suffix}.xml'] = ET.tostring(goal, encoding='utf-8', xml_declaration=True)
     return goals
 
 
@@ -1034,7 +1327,7 @@ CONQUEROR_FOOD_BOOST = {
     'Butchery': '20.0',
     'HuntersHut': '18.0',
     'Brewery': '12.0',
-    'ToolmakersShop': '10.0',
+    'ToolmakersShop': '19.5',  # right behind the butcher (owner, December 2026)
 }
 CONQUEROR_NORMAL_POLICY = (
     'Goals/SendExpeditions.xml', 'Goals/BranchOfficeLvl0.xml', 'Goals/ChurchUpgrade.xml', 'Goals/ResearchTech.xml',
@@ -1350,6 +1643,8 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
     source.setdefault('Goals/KingfredoStone.xml', stone_goal(archive))
     source.update(material_goals(archive, 'Kingfredo'))
     source.update(late_material_goals(archive, 'Kingfredo'))
+    source.update(early_iron(archive, 'Kingfredo', books=True))
+    source['Goals/Forester.xml'] = balanced_forester_goal(archive)
     # December 2026 (owner): tier-2 research needs brothers, brothers need books;
     # Queen Marry X's bookbindery right after the church (local import: ais imports this module).
     from ais.queen_marry_x import bookbindery_goal
@@ -1357,9 +1652,11 @@ def strategy(archive, variant=DEFAULT_STRATEGY):
         b'QueenBookbinderyNeed', b'KingfredoBookbinderyNeed')
     source['Goals/KingfredoChurchUpgrade.xml'] = church_upgrade_early(
         source['Goals/ChurchLvl0.xml'], 'KingfredoChurchUpgradeNeed')
+    # upgrade_goals (December 2026) tried and not used: docs/WEPLAY-AIS.md, upgrade goals.
     source['Preferences.xml'] = cap_training_reserves(source['Preferences.xml'])
     # December 2026 (owner): he lacks prestige; the Highest Prestige goal is named Culture.
     source['Preferences.xml'] = add_goal_weights(source['Preferences.xml'], {'Culture': '3.0f'})
+    apply_stone_gate(source, archive)
     source['Preferences.xml'] = apply_owner_settings('Kingfredo', source['Preferences.xml'])
     apply_owner_goals('Kingfredo', source, archive)
     if variant == 'variable-probe':

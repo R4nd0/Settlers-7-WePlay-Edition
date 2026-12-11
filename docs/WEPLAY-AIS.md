@@ -323,3 +323,509 @@ winner) against 3 — within the spread of four matches; mean WePlay plank
 stock at 20k rose from 18 to 30, stone from 26 to 32, wood from 7 to 15.
 Revisions: Kingfredo 21, Queen Marry X 12, Highpriest Fab 14, Lord George II
 13, Lady Ute 13. Pack `b90563f0…`.
+
+## AI points score (90-minute scenario)
+
+The AIs are tuned by points for what they do, in a scenario of fixed length:
+54,000 turns = 90 game minutes (100 ms per turn at x1, 5 ms at x20; 60 minutes
+showed hardly any fights between the AIs). Speeds above x20 do not work in the
+bot lab: 3 ms (x33) and 2 ms (x50) stall at turn 1. Run with `--max-turns 54000`
+(also in `run_tournament.py`) and score the case directories:
+
+    python tools/ai-modding/ai_points.py work/ai-lab/matches-X
+
+The table is [ai_points.json](../tools/ai-modding/ai_points.json) (owner's
+AI_Points_Training.xlsx): goods produced, soldiers / clerics / merchants /
+generals / workers trained, enemy soldiers killed, clerics and merchants used
+up. The report gives each AI's mean at 10/20/30/40/60/90 minutes, the category
+sums (kills split into players and neutrals), the top goods and units, and the
+team sides.
+
+Telemetry: `gtotal` / `utotal` (cumulative `GetTotalGoodProduction`,
+`GetTotalSettlerProduction`, `GetTotalSettlerLoss`), `vpstate` and `nloss`.
+
+Kills, checked in three 4-AI free-for-all matches (500-502, x20, 54,000 turns):
+
+- Players: the victory-point statistic `Generalissimo` (`GetPlayerStateForVP`)
+  counts soldiers killed per player, exactly, and only soldiers of other
+  players. AI soldier losses minus these kills match the neutrals' losses
+  (match 501: 162 - 53 = 109 against 112 neutral losses). Fights with neutrals
+  are not in the statistic.
+- Neutrals own sector id 13 (previous owner of most sectors); their soldier
+  losses are `nloss` (88 / 112 / 96 per match). The game does not say who killed
+  them: per 500-turn interval they are credited to the AIs in proportion to
+  their own soldier losses. The sum is exact (equals the neutral losses), the
+  split between the AIs is an estimate.
+- Player kills are valued at the mean kill points of the soldier types the AIs
+  lost (the statistic counts soldiers, not types).
+- "Use" is the loss of clerics and merchants, assumed to be research and trade
+  consumption; it is not separated from other deaths.
+
+Baseline, matches 500-502 (mean points after 90 minutes; Kingfredo / Highpriest
+Fab / Queen Marry X: 2 matches, Lady Ute / Lord George II: 3):
+Kingfredo 8956, Highpriest Fab 8284, Queen Marry X 7950, Lady Ute 7021,
+Lord George II 5299. Lord George II lags in goods (2890 against about 3700) and
+in clerics (research/trade use 100 against 1300).
+
+## Foresters one to one (December 2026)
+
+Owner: Kingfredo built more forester huts than woodcutter huts. Matches 510-515
+(baseline, hut counts from telemetry `huts`, mean after turn 6,000): 5.5 forester
+against 3.3 woodcutter huts (Kingfredo 5.3 : 3.5, Queen Marry X 6.6 : 3.3, Lord
+George II 5.6 : 3.0, Lady Ute 5.0 : 2.6). Causes: the shared forester goal wants up
+to four more foresters while woodcutters are inefficient, and the late wood goal
+placed a forester with every woodcutter. `build_kingfredo.balanced_forester_goal`
+replaces `Goals/Forester.xml` for all five AIs: a forester hut is wanted only while
+fewer stand than woodcutter huts; the late wood goal no longer places foresters.
+
+Same maps and seats again (matches 510, 511, 513, 514): woodcutter : forester huts
+3.2 : 3.2 (Kingfredo), 3.4 : 3.2, 3.6 : 3.8, 3.3 : 3.2. Wood and plank production
+unchanged. Points after 90 minutes differ between the two series (Kingfredo 9024
+-> 6860, Lord George II 7131 -> 6392), but single matches vary by up to 10,000
+points for one AI (Kingfredo 3,028 to 13,032 with the same code), so three or four
+matches cannot show an effect; compare only series of many matches. Two of six
+matches in each series did not start (turn 0) or stopped early.
+
+## Stone drought (December 2026)
+
+Outliers (3,000 against 9,000-13,000 points for the same AI) come from stone:
+housing needs stone, and when stone production stops the population limit freezes
+(66-88 against 170-215), so no further soldiers, clerics or workers are trained.
+Matches 500-528 (telemetry `huts` with stonecutter huts, `geology`):
+
+- Stone from stonecutters ends at 65-100 in total (nearby rocks gone, stonecutter
+  huts back to 0 by 30,000 turns). Further stone: geologists (miners switched
+  to geologist mode, blueprint from the street upgrade), conquest rewards, trade.
+- Geologist mode runs from 20,000-40,000 turns with 3-9 mines; in several matches
+  Highpriest Fab, Lord George II and Queen Marry X never get the blueprint.
+- Highpriest Fab (match 521): church and well took the starting stone (16 -> 3),
+  the three stonecutter huts were placed at turn 2,500-5,000 and never finished
+  (stone stuck at 3, zero produced).
+- Tried: goal name weight 3.0 on the stone goals ("stone first"): no effect (first
+  stonecutter at turn 4,365 against 3,922, stone to 30,000 turns 82 against 83); removed.
+- Lab: 3 of 9 matches per series stop at turn 0 (start hang), which costs
+  measuring time.
+
+## Stone gate, tools, start hang (December 2026)
+
+Series of 9 matches on the same maps and seats (520-528), 4 AIs each, 54,000 turns;
+only matches that started count (24, 24 and 20 AI runs):
+
+| Series | Mean points | Median | Lowest | Tool stock 0 | Tools made | Stone to 30k / total |
+| --- | --- | --- | --- | --- | --- | --- |
+| baseline | 7035 | 7193 | 2518 | 11 % | 38 | 83 / 153 |
+| stone gate (church and well wait for a stonecutter, stock 8 or no stone source) | 7581 | 7385 | 4604 | 11 % | 37 | 94 / 161 |
+| + toolmaker food boost right behind the butcher, up to 8 stonecutters | 7450 | 7470 | 4987 | 3 % | 44 | 92 / 157 |
+
+- The gate removes the stone dead ends (lowest value 2518 -> 4604) but delays the
+  first church (mean turn 5,265 -> 9,196; Lady Ute 17,000). Kingfredo fell from 9429
+  to 6325 in that series (4 matches, one church at turn 10,589; may be spread).
+- Toolmaker food priority (`ToolmakersShop` 23.5 behind the butcher at 24; 19.5 in
+  Kingfredo's conqueror list behind the butcher at 20; new for Lady Ute and Lord
+  George II): tool stock 0 only 3 % of the samples instead of 11 %.
+- Stone from stonecutters stays at about 157 in total, whatever the limit: the AIs
+  own 4-8 sectors but stonecutter huts stand in only 1-3 of them (telemetry
+  `stonesites`). Stone sources of conquered sectors stay unused (owner screenshot,
+  match at turn 25,053: stone markers with 40 left and no hut next to them).
+- `StoneSourceNeed` (CAnalyzeExpansionNeed with StonePile only) is in the gate as
+  "no stone source", its values are not verified.
+- Start hang: about one match in three stops at turn 1 right after the start (same
+  first telemetry rows as healthy matches). `run_tournament.py` now plays such a
+  match again, at most twice, and keeps the hung case as `match-N-stalledK`.
+
+## Stonecutters after the first rocks (December 2026)
+
+Matches 520-528 with sector telemetry (`sector`, `stonesites`, `storehouses`):
+
+- Conquered sectors get a storehouse in 143 of 146 cases, a median 1,016 turns after
+  the conquest; so a missing storehouse is not why stonecutters are missing.
+- Only 38 of the 146 conquered sectors ever get a stonecutter hut (median 11,340
+  turns after the conquest). Which of them hold rocks is not known; the game
+  gives no per-sector rock count to the XML (`CAnalyzeResources` writes maps only).
+- Every AI builds exactly three stonecutter huts at the start, in the home sector.
+  They empty their rocks at turn 10,000-25,000 and are torn down; with none left the
+  late stone goal (it needed one standing: `start=1`) never acted again, so in about
+  half of the runs no stonecutter came back for the rest of the match (zero huts
+  51 % of the time after turn 15,000).
+- `LATE_MATERIAL['Stone']` now has `start=0` (like wood): the goal also places when none
+  stands. Result over 36 AI runs per series (same code otherwise): no stonecutter
+  after turn 15,000 only 22 % of the time (before 51 %), stone in total 176 (153),
+  mean points 7530 (7151), lowest 4896 (3338).
+
+## Map resources (December 2026)
+
+`tools/ai-modding/map_resources.py` reads the resource entities of a skirmish map from
+`Maps.bba` (nothing is written) and counts them per sector:
+
+- `MapData.bin.gz` is a `bin1` container, not gzip. Each entity is its name (one length
+  byte plus text) followed by a count word and three floats: world x, world y, amount.
+  Resource names: `StonePile`, `IronMine`, `GoldMine`, `CoalMine`, `FishingGround`,
+  `HuntingGround`.
+- `SectorData.xml` holds the sector borders as loops of int32 cell pairs; one world unit
+  is 1/100 cell, and the index of the sector in the file is the game's sector id. Check:
+  the castles from `Info.xml` land in the sectors where the lab AIs placed their first
+  stonecutters (Glacier Vale 15 / 9 / 26 / 21).
+
+Stone per map (sectors with stone piles, piles, total amount): Grassland Mesa 9 / 52 /
+9,473; Glacier Vale 13 / 47 / 7,992; Twin Peaks 12 / 58 / 9,518; Tower Island 16 / 76 /
+13,245. A home sector holds three piles (Glacier Vale 171 to 924).
+
+Stone matches 520-528 against the map data (218 sectors that the AIs owned): 94 hold stone,
+and 81 of those got a stonecutter hut (86 %); of the 124 without stone piles, one did. So
+stonecutters are placed where stone is. The AIs own a stone sector without a hut in 82 % of
+the samples, and the stone stock sits at 10-49 for 86 % of them (median 21).
+
+## Stone sectors: building sites, placement (December 2026)
+
+Lab probes with `--global-script` (`global_probe_sites.lua`, `global_probe_log.lua`), match 520,
+Grassland Mesa:
+
+- `AI.GetBuildingSites(player)` returns the free building sites of a player as a list of
+  `{x, y}` (the group argument changes nothing). Counted per sector: 800-1,000 free sites in
+  every owned stone sector, also in conquered ones from turn 6,000. Missing space is not why only
+  one stone sector has stonecutter huts at a time (the second gets them after the first is
+  empty).
+- `AI.GetLog*` return nothing (the AI log is off; one `STOP` line).
+- Tried and removed (36 AI runs each, matches 520-528): stone goal need up to stock 60-80 and a
+  negative map of the own stonecutter huts in the placement helper (`Mode 1`, `Value -1`):
+  stone in total 174 against 176, points 7200 against 7530, huts in two sectors at once 19 %
+  of the time against 13 %. No gain.
+- Next step agreed with the owner: geologists earlier (street upgrade 0.98 and geologist 0.99
+  above the church and stronghold upgrades, below Consumers).
+
+## Geologists earlier (December 2026)
+
+Owner: raise the geologist blueprint above the church and stronghold upgrades.
+`owner-settings.json` for all five AIs: `StreetUpgradeBPPrefValue` 0.98 (the geologist is
+its child), `GeologistBPPrefValue` 0.99, `ConsumersBPPrefValue` 1.0 (church, branch office and
+stronghold must stay first; Kingfredo's base had 0.9).
+
+Matches 520-528 (32 AI runs; match 520 ended by victory points at turn 25,857 and is left
+out), against the series with the same code and the old values (36 runs):
+
+| | before | after |
+| --- | --- | --- |
+| Geologist blueprint reached | 25 of 36 | 32 of 32 |
+| Median turn of the blueprint | 22,152 | 11,832 |
+| First mine switched to geologist (median) | 25,677 | 17,370 |
+| Mines in geologist mode (mean peak) | 4.8 | 6.7 |
+| First church (mean turn) | 6,852 | 6,205 |
+| Stone to 30,000 / in total | 91 / 176 | 108 / 199 |
+| Points after 90 minutes (mean) | 7,530 | 7,671 |
+
+Per AI (points, blueprint): Fab 8,720, Queen Marry X 8,548, George 7,243, Lady Ute 7,177,
+Kingfredo 6,879 (each 6-7 runs). The church did not come later. Hung starts: 4 of 12
+starts, replayed by the retry (match 528 twice).
+
+## Tools and iron (December 2026)
+
+Kingfredo's weak runs (lowest third of 49 runs, 5,298 points against 9,792): not lost
+fights (0.1 sectors lost against 0.4) and not fewer resources (same sectors and mines at turn
+15,000), but an economy that lags from the start: grain, flour, coal, novices and cloth begin
+4,000-17,000 turns later, and the tool stock is empty for 23 % (turns 10,000-30,000) and 39 %
+(30,000-54,000) of the time against 3 % in the strong runs. Tools need iron; the iron
+smelter's own worker needs a tool, so with tool stock 0 no smelter is staffed (in the worst
+runs ore was mined and coal stood, but 0 iron came). The first smelter stood at turn 10,000
+in almost no run.
+
+- `ToolmakersShop` fancy food right behind the butcher (23.5 against 24; 19.5 in Kingfredo's
+  list against 20) lowered the empty-stock share from 11 % to 3 % earlier.
+- `EARLY_IRON`: one iron mine and one smelter, on demand (not continuous), placed from the
+  start as soon as an iron deposit is owned; the normal late goals take over later. A first
+  version only placed them once the tool stock fell below about 12-17; Kingfredo's stock
+  stays near 16 until about turn 10,000, so he had no iron mine in 6 of 7 runs at turn 10,000
+  (owner saw it); without that gate the mine comes in the first minutes. Series 520-528 against the geologist series: first iron at turn 13,042 against
+  16,325, iron by turn 30,000 16 against 15, tools by turn 30,000 24 against 21, empty tool
+  stock 6 % / 11 % against 12 % / 13 %, points 7,981 against 7,671 (32 runs each).
+- Tried and removed: a second food boost goal that gives smelter, iron mine and coal mine
+  fancy food while ore or coal stock is low (owner idea: only at the start): all five AIs lost
+  about a third of their points (5,082), first iron at turn 22,082. Two goals with
+  `CPlanFoodBoost` do not work side by side; a change has to go into the single list.
+- New telemetry rows `staffing` (toolmakers, smelters, iron mines: standing and staffed).
+
+Series 520-528, three variants of `EARLY_IRON` (32 AI runs each; the geologist series is the
+baseline):
+
+| | baseline | with tool gate | without gate (current) |
+| --- | --- | --- | --- |
+| Points (mean / lowest) | 7,671 / 4,145 | 7,981 / 3,453 | 8,148 / 4,658 |
+| Tool stock 0 (10-30k / 30-54k) | 12 % / 13 % | 6 % / 11 % | 2 % / 4 % |
+| Tools by turn 30,000 | 21 | 24 | 27 |
+| Iron by turn 30,000 / 54,000 | 15 / 48 | 16 / 52 | 20 / 60 |
+| First iron ore / iron (median turn) | 14,600 / 16,325 | 15,555 / 13,042 | 13,056 / 9,286 |
+
+Kingfredo 6,879 -> 7,576 (first iron at turn 11,302, iron mine standing at turn 10,000 in
+more runs). One AI in a run of 9 stopped at turn 40,120 (match 526) and is left out.
+
+## Building and generals (December 2026)
+
+Owner: building material piles up while the construction queue is empty and there is free
+space; generals are rarely or never recruited.
+
+Measured with the new `bldgs` telemetry (series 520-528, 32 AI runs):
+
+- Net new buildings per 1,000 turns: 4.2 (to turn 10,000), 2.7, 2.2, 1.5, 0.7 (turn
+  40,000-54,000); in the same time plank 22 -> 36, stone 24 -> 45, wood 12 -> 63 in stock.
+- 2,400-4,100 free building sites per AI (`AI.GetBuildingSites`), 3 constructors for most
+  of the game (4-5 at the end), 13-24 residences after 90 minutes.
+- Generals: 1.0-1.3 alive at the end for all five AIs (Kingfredo exactly 1 in 6 of 6 runs).
+  The goal `TrainGenerals` already has policy High/Normal; a general costs 10 coins and 1
+  weapon, and coins reach 10 in only 9-24 % of the samples (both together 3-16 %); a whole game
+  yields about 100 coins, which the soldiers use up. So the coin economy limits generals.
+- `housing_goal`: `WaitForConstruction` back to `false` (the shared goal's value; it had been
+  set to `true`, one residence at a time). Series 520-528: points 8,528 against 7,795 (36 and
+  32 runs), but buildings (133 against 131) and residences (18 against 20) did not change, so
+  the gain is not explained; kept because it is the game's own behaviour.
+
+## Coins (December 2026)
+
+A game yields 112-165 coins (matches 520-528, series housing/build, 68 AI runs); the soldiers
+use about 80-100 of them, a general costs 10, and the stock averages 4-6 (0 in 10-14 % of the
+samples). Gold made (96-134) matches coins made, so gold limits coin; mints (1.6-2.3) and
+coal (145-208) do not. Each AI owns 1-2 gold deposits (map data), a mine gives about 69 gold
+in 90 minutes, and the first gold comes only at turn 9,000-18,000 (median 14,567; 10 of 36 AIs
+own no gold deposit at turn 10,000).
+
+Tried and removed: up to two gold mines on demand from the start (`EARLY_IRON['Gold']`, 36
+runs): first gold at turn 15,833 (14,567), gold 106 (120), coins 125 (126), points 8,155 (8,528).
+The wait is not the placement. Telemetry `staffing` now also lists gold mines and mints.
+
+## Second general (December 2026)
+
+Owner: one general leads at most 35 military units; the second general makes sense from about
+25 units. Lab: 94 runs with one general peaked at 35 units (median 27), 10 runs with two at up to
+60 (median 46). In 48 runs that reached 30 units with one general only 15 got a second one, although
+10 coins and a weapon were ready in 41 % of those samples.
+
+Tried and removed: one goal per extra general (`TrainGenerals` plan with a single general in its list,
+need from `MilitaryValue`), thresholds 30-36 (never acted), 12-18 and 8-14 (36 runs each): a second
+general in 8 of 36 runs, at turn 44,000-50,000 (median), often with a small army (1-18 units). The
+variable `MilitaryValue` is about half the number of units, but the timing did not follow the
+threshold, so something else decides when a general is hired (condition of the plan or the
+game). Points 8,790-9,220 against 8,528 in the base series: not a reliable gain.
+
+### Original AIs and the second general (December 2026)
+
+`run_tournament.py --seats 'A,B,C,D;E,F,G,H'` plays fixed seats (one list per match), here the eight
+original AIs (matches 600/601, Grassland Mesa, x20, 54,000 turns; names as in the game catalogue:
+Field Marshal Ludowig, Princess Zoe, King Balderus, Countess Emilia; Country Bumpkin Rupert, Princess
+Loretta, Maid Marielle, Druid Mystizia). Calling `run_bot_match.py` directly with these rosters hung
+at start (menu); through the tournament they run.
+
+Only 2 of the 8 hired a second general, both `GeneralB` (the first entry of the shared list), at
+turn 50,336 (King Balderus) and 52,851 (Princess Loretta), with 13-14 units alive (peaks 27-28)
+and 2-3 coins left in stock right after the hire, weapons 10-19, one stronghold each. Countess
+Emilia peaked at 35 units and hired none. So the original AIs recruit as rarely and as late as the
+WePlay AIs (turn 44,000-50,000); no trigger beyond the coins appeared.
+
+Tried and removed: `CoinPrefStock` 10.00f for all five AIs (owner idea: hold 10 coins for the general;
+the value is set at the start and cannot change later, so it applies from turn 1). Checked in the built
+Preferences.xml of every profile. 36 runs: a second general in 5 of 36 (as before), at turn 51,400
+(46,885), soldiers trained 52 (54), coin stock 5.8 (4.8), points 8,264 (8,528). A stock target on coins
+does not hold coins back from soldier training (unlike beer, books or garments for clerics and merchants).
+
+## Food chains (December 2026)
+
+Owner, from the economy screens: plain food is easiest through fish, one fisher per fishing ground;
+meat through hunters, one per sector with game, and at least one butcher per hunter or pig farm.
+Map data (`map_resources.py`, now with `HuntingGroundSpawn`): game in 8-24 sectors, 40-62 spawns per
+map; fishing grounds in 6-12 sectors (4-5 in a home sector on Glacier Vale and Twin Peaks, none in the
+home sectors on Grassland Mesa and Tower Island).
+
+Before: first pig at turn 18,088 (median), first sausage 20,125, fancy food stock below 5 in 54 % of the
+samples up to turn 10,000 and 60 % from 10,000 to 30,000 (108 AI runs).
+
+Early goals (`EARLY_IRON` table, on demand, from the start): a pig farm (1), `Animal#hunt` hunters' huts
+(up to 3), `PlainFood#fish` fishers' huts (up to 4) and `butcher_per_source_goal` (a butcher is wanted while
+there are fewer butchers than hunters' huts plus pig farms, up to 6). The table keys may carry `#name`
+for several goals per good.
+
+Series 520-528 (36 AI runs each):
+
+| | base | pig farm + butcher | hunters + fishers + butchers per source |
+| --- | --- | --- | --- |
+| First animal / sausage (median) | 19,623 / 20,125 | 15,113 / 20,131 | **9,028 / 14,577** |
+| Sausage by turn 30,000 / 54,000 | 40 / 157 | 54 / 179 | **72 / 205** |
+| Fancy food stock < 5 (to 10k / 10-30k) | 54 % / 60 % | 47 % / 52 % | 53 % / **33 %** |
+| Goods points | 3,888 | 3,842 | 4,019 |
+| Points (mean) | 8,528 | 8,521 | 8,566 |
+
+The chain starts earlier, but the points do not move yet: brothers and fathers (4.0 / 0.89) still wait
+for books (first paper turn 33,000-39,000 for the cleric AIs).
+
+## Upgrades of church, stronghold and branch office (telemetry, December 2026)
+
+Row `upgrades,turn,team,group,count,max_level,max_possible,upgradable` (on every change; groups Church,
+Stronghold, BranchOffice, Cathedral). Source: `Buildings.GetBuildingUpgradeLevel` (level of the best
+building; -1 while it is under construction, 0 when it stands), `GetBuildingMaxUpgradeLevel` (church 3,
+stronghold 2, branch office 2) and `IsUpgradePossible` (number of buildings that can be upgraded now).
+Probe match 520, 30,000 turns: Queen Marry X church built 8,523, upgrade possible from 12,546, level 1 at
+24,601 and level 2 at 29,620 (12,000 turns between possible and done); Highpriest Fab church upgrade
+possible from 20,078, none done by 30,000; Lord George II branch office level 1 at 29,119 (possible from
+25,105). The levels can now be matched with the first books, brothers, fathers and trade posts.
+
+### What the upgrades cost and when they happen (series 520-528 with the upgrade telemetry)
+
+Probe row `upgradecost` (while an upgrade is possible): level 1 of church, stronghold and branch office
+costs 10 planks, 2 iron and 10 stone; level 2 of the church 10 planks, 3 iron, 10 stone.
+
+Cleric AIs (21 runs), median turn: church built 7,033, upgrade possible 17,078, level 1 31,714, level 2
+40,784; first brother 37,040 (1,016 turns after level 1 in every run), first book 38,190 (760 turns after
+level 1), first father 44,563; the bookbindery stood and was staffed at 25,133, so books and brothers
+wait for the church upgrade (owner's impression confirmed). Possible -> level 1: church 12,361 turns,
+stronghold 12,336, branch office 8,560. Per AI (church): Highpriest Fab possible 17,078, level 1 31,192;
+Kingfredo 13,035 and 38,693 (his street and geologist values 0.98/0.99 stand above the church upgrade
+0.97); Queen Marry X 19,585 and 31,714.
+
+Traders: a merchant prince follows branch office level 1 by 1,014 turns (82 % of the runs), a merchant
+lord only 16,399 turns after it (level 2 at about 35,000-48,000).
+
+The wait is not the material: in 65 % of the waiting samples plank >= 10, stone >= 10 and iron >= 2 were all
+in stock (iron missing in 21 %, plank 5 %, stone 3 %). After "possible" the order comes 4,000-12,000 turns
+later (flag drops to 0; median 10,084 Fab church, 8,051 Kingfredo, 7,334 Queen) and the upgrade is done 2,500-5,000
+turns after the order.
+
+### Upgrade goals (December 2026)
+
+`upgrade_goals` adds one high-policy goal per standing building type (church, stronghold, branch
+office) that orders `CPlanUpgradeConsumer` as soon as the strategy's own `<Group>Count` is Available
+(matches 520-528, 8 complete runs against the earlier series, points mean over 54,000 turns).
+
+- First level-1 turn (median): Highpriest Fab church 31,192 -> 23,738, Kingfredo church 38,693 -> 30,737;
+  Queen Marry X church unchanged (31,714 -> 32,668); strongholds and branch offices unchanged (28-47k).
+- Points: Queen 10,383 -> 11,552, Fab 9,031 -> 9,796, Lord George II 9,513 -> 7,957, Lady Ute 8,488 -> 8,551,
+  Kingfredo 8,190 -> 8,181; all AIs 9,103 -> 9,260. Eight runs per series: only the cleric gain is plausible,
+  George's drop needs a repeat. The goal alone does not fix stronghold/branch office timing; materials
+  (iron 21-26% missing) and the three builders remain the suspects.
+
+**Repeat (same matches 520-528, 8 complete runs) did not confirm it, so the goals are no longer used.**
+Church level 1 (median): Fab 32,197 and Kingfredo 31,998 (the 23,738 / 30,737 of the first run were noise),
+Queen 31,969; stronghold 34-42k, branch office 37-42k. Points: Queen 9,466, Fab 8,964, George 7,945,
+Ute 6,696, Kingfredo 8,947; all AIs 8,383 (first run 9,260, series without the goals 9,103). George lost
+about 1,600 points in both runs. The upgrade is not held back by a missing goal; the order comes late
+for another reason (builders, material or prestige order) and is still open. `upgrade_goals` stays in
+`build_kingfredo.py` but is not called.
+
+### Church value 0.995 and early goldsmith (December 2026, matches 520-528, 9 runs each)
+
+- `ChurchUpgradeBPPrefValue 0.995f` for Fab, Queen Marry X and Kingfredo (above geologist 0.99): church level 1
+  (median) Fab 31,192 -> 13,293 / 17,057 (two series), Queen 31,714 -> 29,441 / 33,207, Kingfredo 38,693 ->
+  31,420 / 28,667. Points: Fab 9,031 -> 9,622 / 8,901, Queen 10,383 -> 10,379 / 9,353, Kingfredo 8,190 ->
+  8,156 / 9,279. Only Fab's upgrade is clearly earlier; the points effect is inside the noise. Kept.
+- Early goldsmith (one, on demand) for George and Ute made it worse: George lords 6.7 -> 0.1, jewelry 28 -> 4.7,
+  points 9,513 -> 6,866, Ute 8,488 -> 6,828. Not used (`EARLY_GOLDSMITH` stays in the code, parameter
+  `goldsmith`, off). Without it George still reached only 7,353 and 2 lords, so his drop against the earlier
+  series is not the goldsmith: run-to-run spread with nine matches is large (about +-1,000 points per AI).
+
+### George alone against three Country Bumpkin Rupert, with and without the early goldsmith (matches 520-528, 9 runs each)
+
+Lab only: `WEPLAY_EARLY_GOLDSMITH=1` switches the goldsmith on for George and Ute. Rupert is no proven
+peaceful AI (about 10-15 soldiers by turn 20,000, like George); no fights were analysed.
+George (mean per run): points 8,561 -> 6,588 (Rupert 7,801 -> 8,011); branch office level 1 at turn 27,677 -> 39,739
+(only 6 of 9 reached it); gold 118 -> 78, iron 47 -> 35, jewelry 25 -> 13 (less, not more), coins 217 -> 150,
+weapons 6.5 -> 2, musketeers 44 -> 31, pikemen 18 -> 14, merchants 26 -> 10, princes 10 -> 5; tools unchanged
+(46 / 45), horses and wheels unchanged. The goldsmith clearly costs George, in a field without attackers too, so
+the loss is not a result of fights. Owner (December 2026): George needs prestige to upgrade the trade post
+before his trade route activity starts, which fits the later level 1 and the missing princes and lords.
+
+### George: prestige level 5 gates the branch office upgrade (matches 520-528, George vs three Rupert, 9 runs)
+
+Telemetry `prestige,turn,team,points,level,deployed,culture,used_culture` (Data.GetPrestige*, on change).
+Prestige level 5 first reached (turn) -> branch office level 1 (turn): 18,577 -> 23,094; 14,554 -> 33,237;
+25,638 -> 28,162; 29,656 -> 32,689; 18,628 -> 23,162; 9,553 -> 28,699; 12,052 -> 15,566; 26,630 -> 31,651;
+23,617 -> 29,142. In 7 of 9 runs level 1 follows level 5 by 2,500-5,500 turns (the build time); in two it
+comes about 19,000 turns later (other reasons). Level 5 itself comes at 9,500-29,700 (median 18,600), at
+15-35 prestige points. The owner's note (George needs prestige before the trade post upgrade) holds:
+the way to an earlier upgrade is earlier prestige, not a better upgrade goal.
+
+### George: Culture 3.0 worse, no church better (George vs three Rupert, matches 520-528, 9 runs each)
+
+| George | base | Culture 3.0 | no church / upgrade / research |
+| --- | --- | --- | --- |
+| prestige level 5 (median) | 18,628 | 24,678 | 20,613 |
+| branch office built | 4,525 | 8,541 | 8,036 |
+| branch office level 1 | 28,699 | 31,168 | 24,632 |
+| points | 8,975 | 8,100 | 10,125 |
+| merchants / princes / lords | 28.1 / 14.4 / 6.7 | 23.6 / 10.7 / 3.6 | 41.6 / 22 / 8.3 |
+
+Culture 3.0 pulls building room and material to prestige sources and delays level 5 and the office: reverted.
+Without church (owner: whoever does not research needs no church; novices were never trained beyond the
+starting four) George has +13% points and clearly more traders. Revision 10 of `lord_george_ii.py` drops
+`trade_research_goals` (ChurchLvl0, ChurchUpgrade, ResearchTech) and the Low entries in owner-settings.
+Lady Ute still has the church; the same test is open for her.
+
+### Lady Ute with and without church (vs three Rupert, matches 520-528; lab switch `WEPLAY_NO_CHURCH=1`)
+
+With church (7 complete runs) / without (9): points 8,902 / 8,405, merchants 20.9 / 24.6, princes 8 / 8, lords 0 / 1.7,
+branch office level 1 at 28,870 / 27,160, prestige level 5 at 10,545 / 10,551. No gain for Ute (inside the noise),
+so she keeps the church; George's gain from dropping it is not transferable one to one.
+
+### Branch office timing: Rupert vs George
+
+Rupert places the branch office by turn 504 and it stands at 2,005 (all 27 cases); George places it at 4,525
+(8,036 without church) and it stands at 7,532 (10,555), with more buildings by turn 2,000 (31 against 21
+in match 522: stonecutters, foresters and further own goals). Which strategy folder Rupert uses is unknown
+(no mapping found in the archives). Idea: make George's own early goals wait for the branch office.
+
+## George: constructor and housing goals wait for the branch office (December 2026)
+
+Idea from the Rupert comparison. George vs 3 Rupert, 9 matches, medians, against the
+no-church series: branch office placed/standing 8,036 -> 4,519, level 1 24,632 -> 24,704,
+level 5 prestige 20,613 -> 21,118, points 10,125 -> 8,959 (merchants 41.6 -> 37.4,
+princes 22 -> 17.2, lords 8.3 -> 6.1). The office comes about 3,500 turns earlier, but
+nothing downstream improves (level 1 is gated by prestige level 5), points are inside
+noise or lower. Left as lab switch `WEPLAY_GEORGE_GATE=1`, off by default. The stone
+goal has no rule set and was not gated.
+
+## Versus of the five mod AIs (December 2026)
+
+9 matches 520-528 at 54,000 turns, x20, four of the five AIs per match (rotating seats and
+maps), all current revisions, George's branch office gate off. Points table, mean (median),
+n = games with a complete score, wins = highest score in the match:
+
+| AI | n | mean | median | wins |
+|---|---|---|---|---|
+| Queen Marry X | 7 | 10,731 | 11,598 | 4 |
+| Highpriest Fab | 7 | 9,254 | 9,878 | 1 |
+| Kingfredo | 7 | 8,881 | 8,865 | 3 |
+| Lady Ute | 8 | 7,287 | 6,230 | 1 |
+| Lord George II | 7 | 6,711 | 6,633 | 0 |
+
+George scores 10k against three Rupert but only 6.7k against the mod AIs; Ute 8.4k vs 7.3k.
+The two traders lose ground when the opponents are not passive (military pressure and
+competition for sectors), Queen leads. Spread per AI is large (about +-3,000), n is small.
+
+## Versus on four more maps and conclusion (December 2026)
+
+Matches 530-538, same setup (54,000 turns, x20, four of five AIs, rotating seats), maps Crows
+Nest, The Race, Badland Ridge, Whitewater Falls (match 531 ended at 50,388 turns, no score):
+
+| AI | n | mean | median | wins |
+|---|---|---|---|---|
+| Kingfredo | 6 | 11,581 | 11,056 | 4 |
+| Lord George II | 6 | 10,596 | 12,439 | 3 |
+| Queen Marry X | 7 | 10,270 | 9,849 | 1 |
+| Highpriest Fab | 6 | 8,330 | 8,675 | 0 |
+| Lady Ute | 7 | 7,883 | 8,060 | 0 |
+
+George is map dependent (6.7k on the first four maps, 10.6k here). Both series together
+(17 matches, 8 maps):
+
+| AI | n | mean | median | wins |
+|---|---|---|---|---|
+| Queen Marry X | 14 | 10,501 | 10,123 | 5 |
+| Kingfredo | 13 | 10,127 | 9,945 | 7 |
+| Highpriest Fab | 13 | 8,827 | 8,787 | 1 |
+| Lord George II | 13 | 8,504 | 7,630 | 3 |
+| Lady Ute | 15 | 7,565 | 7,694 | 1 |
+
+### Final state of the five AIs
+
+Shipped as XML only (no Lua policies); lab switches stay off: `WEPLAY_EARLY_GOLDSMITH`,
+`WEPLAY_NO_CHURCH` (Ute keeps the church), `WEPLAY_GEORGE_GATE`.
+- Queen Marry X, Kingfredo: top group, church value 0.995.
+- Highpriest Fab: church value 0.995 (church level 1 about 31k -> 13-17k turns), mid field.
+- Lord George II: no church, upgrade or research (+13 % points), strong on some maps, weak on others.
+- Lady Ute: church kept; weakest on average, no tested change helped (church, goldsmith, upgrade goals).
+Tried and rejected: upgrade goals, early goldsmith, Culture 3.0, gating George's goals on the branch
+office. Differences below about 1,000 points are inside the noise at 9 matches.
