@@ -1255,13 +1255,13 @@ internal sealed partial class MainForm : Form
                 string answer;
                 if(chosen==null)answer="late-join:no";
                 else if(lanRow)answer="late-join:yes";
-                else if(chosen=="lan")answer="late-join:yes:"+SelectedHumans+":lan";
+                else if(chosen=="lan")answer="late-join:yes:lan";
                 else
                 {
                     // A public lobby keeps the EasyTier consent dialog (with the seat count when creating) and needs an ASCII name.
                     bool nameUsable=player.Text.All(c=>c>=32&&c<=127);
                     if(!nameUsable)status.Text=Lang.T("crossplay_name_invalid");
-                    answer=nameUsable&&ConfirmInternetConnection(publicLobby:true,create:create)?(create?"late-join:yes:"+SelectedHumans:"late-join:yes"):"late-join:no";
+                    answer=nameUsable&&ConfirmInternetConnection(publicLobby:true)?"late-join:yes":"late-join:no";
                 }
                 try{if(testing&&testLateJoinCommand!=null)testLateJoinCommand(answer);else Backend.LobbyCommand(answer);}
                 catch(BackendError){/* the operation ended meanwhile */}

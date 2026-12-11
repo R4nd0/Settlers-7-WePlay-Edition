@@ -67,10 +67,10 @@ class LateJoin:
     def _consent(self, game_id):
         """The launcher asks the player; the answer comes back through the operation's command file.
 
-        Returns (humans, kind): the number of human seats of a new lobby (2 when the
-        answer has none) and where the lobby lives, 'public' or 'lan'. A join keeps the kind of the row
+        Returns (seats, kind): the seats of a new lobby (the players of the map the host chose in the game;
+        the player is not asked) and where the lobby lives, 'public' or 'lan'. A join keeps the kind of the row
         the player picked; a new lobby takes the kind the player chose ('public' when the answer has none).
-        Humans is 0 when the player declined or did not answer.
+        The answer is late-join:yes[:lan|public]. Seats is 0 when the player declined or did not answer.
         """
         create = create_index(game_id) is not None
         row_kind = getattr(self.bridge, 'pending_kind', None) or 'public'
@@ -83,10 +83,8 @@ class LateJoin:
                 return 0, row_kind
             if command and command.startswith('late-join:yes'):
                 parts = command.split(':')[2:]
-                # The launcher dialog gives no seat count. An open-seat room (OpenRoomBroker) sends its roster only
-                # when every seat it was created with is taken, so opening all four seats would stop a game with
-                # fewer humans from ever starting. Two seats is the safe default until the room can commit fewer
-                # seats at the host's Start (docs/OPEN-ROOMS-PLAN.md, "Seats without a launcher number").
+                # An open-seat room sends its roster only when every seat it was created with is taken, so the seats
+                # are the players of the map the host chose (docs/OPEN-ROOMS-PLAN.md, "Seats from the map").
                 # The map the host chose decides the seats; no number comes from the launcher (a legacy ':N' is ignored).
                 humans = map_seats(ROOM_MAPS[create_index(game_id)]) if create else 2
                 kind = next((part for part in parts if part in ('lan', 'public')), None)
@@ -95,8 +93,8 @@ class LateJoin:
         return 0, row_kind
 
     def _join(self, game_id):
-        humans, kind = self._consent(game_id)
-        if not humans:
+        seats, kind = self._consent(game_id)
+        if not seats:
             return
         steps = self.steps
         resources = []
@@ -104,7 +102,7 @@ class LateJoin:
             index = create_index(game_id)
             if index is not None:
                 opener = steps.open_host_lan if kind == 'lan' else steps.open_host
-                owner, service, overlay = opener(self.name, humans, resources, self._alive, map_path=ROOM_MAPS[index])
+                owner, service, overlay = opener(self.name, seats, resources, self._alive, map_path=ROOM_MAPS[index])
             else:
                 opener = steps.open_lan if kind == 'lan' else steps.open
                 owner, service, overlay = opener(game_id, self.name, resources, self._alive)

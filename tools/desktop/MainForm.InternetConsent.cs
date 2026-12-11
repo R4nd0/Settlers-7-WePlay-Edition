@@ -11,19 +11,15 @@ internal sealed partial class MainForm
         var answer=MessageBox.Show(this,Lang.T("lobbyKindQuestion"),Lang.T("lobbyKindTitle"),MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
         return answer==DialogResult.Yes?"lan":answer==DialogResult.No?"public":null;
     }
-    /// <summary>Asks for the player's consent. When the player creates a lobby (<paramref name="create"/>),
-    /// the dialog also asks how many humans (2 to 4) take part; the answer lands in <see cref="selectedHumans"/>.</summary>
-    private bool ConfirmInternetConnection(bool publicLobby,bool create=false)
+    private bool ConfirmInternetConnection(bool publicLobby)
     {
         if(testing&&testInternetConsent!=null)return testInternetConsent(publicLobby);
-        var consent=BuildInternetConsent(publicLobby,create);
+        var consent=BuildInternetConsent(publicLobby);
         using var dialog=consent.Dialog;
-        bool accepted=dialog.ShowDialog(this)==DialogResult.OK&&consent.Choice.Checked;
-        if(accepted&&dialog.Tag is ComboBox humans)selectedHumans=Math.Clamp(humans.SelectedIndex,0,2)+2;
-        return accepted;
+        return dialog.ShowDialog(this)==DialogResult.OK&&consent.Choice.Checked;
     }
 
-    private static (Form Dialog,CheckBox Choice,Button Connect) BuildInternetConsent(bool publicLobby,bool create=false)
+    private static (Form Dialog,CheckBox Choice,Button Connect) BuildInternetConsent(bool publicLobby)
     {
         var dialog=new Form {
             Text=Lang.T("internetConsentTitle"),StartPosition=FormStartPosition.CenterParent,
@@ -43,14 +39,6 @@ internal sealed partial class MainForm
         var buttons=new FlowLayoutPanel {AutoSize=true,Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
         buttons.Controls.Add(connect);buttons.Controls.Add(cancel);
         choice.CheckedChanged+=(_,_)=>connect.Enabled=choice.Checked;
-        if(create)
-        {
-            var humans=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=80,AccessibleName=Lang.T("crossplayHumans")};
-            humans.Items.AddRange(new object[]{"2","3","4"});humans.SelectedIndex=0;dialog.Tag=humans;
-            var row=new FlowLayoutPanel {AutoSize=true,Dock=DockStyle.Fill,Margin=new Padding(0,8,0,0)};
-            row.Controls.Add(new Label {AutoSize=true,Text=Lang.T("crossplayHumans"),Margin=new Padding(0,6,10,0)});row.Controls.Add(humans);
-            body.Controls.Add(row);row.Dock=DockStyle.Bottom;
-        }
         layout.Controls.Add(body,0,0);layout.Controls.Add(choice,0,1);layout.Controls.Add(buttons,0,2);
         dialog.Controls.Add(layout);dialog.CancelButton=cancel;dialog.AcceptButton=connect;
         dialog.Shown+=(_,_)=>cancel.Focus();

@@ -207,7 +207,7 @@ internal static class Backend
     }
     /// <summary>Waiting-room command for the running lobby-create request (start, kick:N).</summary>
     public static void LobbyCommand(string command) {
-        if(command!="start"&&!System.Text.RegularExpressions.Regex.IsMatch(command,@"\A(kick:[2-8]|late-join:(yes(:[234])?(:(lan|public))?|no))\z"))
+        if(command!="start"&&!System.Text.RegularExpressions.Regex.IsMatch(command,@"\A(kick:[2-8]|late-join:(yes(:(lan|public))?|no))\z"))
             throw new BackendError("crossplay_lobby_failed","");
         Session? current;lock(operationsLock)current=operation;
         if(current==null)throw new BackendError("crossplay_lobby_failed","");

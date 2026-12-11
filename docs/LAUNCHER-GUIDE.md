@@ -51,9 +51,10 @@ Raumeinladung gibt es nicht mehr.
 Im Spiel gibt es unter **Mehrspieler → WePlay Online** die Liste der Lobbys mit
 **Beitreten** und, wenn dein S7 es unterstützt, **Lobby erstellen**. Der Starter
 fragt dann einmal nach deiner Zustimmung zur Netzwerkverbindung; beim Erstellen
-wählst du dort auch die Zahl der **Spieler (Menschen)**, 2 bis 4. S7 bleibt
-offen. Wer beitritt, bekommt einen freien Platz; die Partie startest du im Spiel,
-sobald alle Plätze besetzt sind.
+fragt er zuerst, ob das Spiel im LAN oder öffentlich angeboten wird. Eine Zahl der
+Spieler gibt es nicht: die Karte gibt die Plätze vor, und in der Lobby des Spiels
+lässt du Plätze offen oder machst sie zu. S7 bleibt offen. Wer beitritt, bekommt
+einen freien Platz; die Partie startest du im Spiel.
 
 Ältere Pakete schließen S7 und der Starter tritt für dich bei. Das läuft ohne
 eigene Seite: die Statuszeile zeigt den Fortschritt, **Beitritt abbrechen**

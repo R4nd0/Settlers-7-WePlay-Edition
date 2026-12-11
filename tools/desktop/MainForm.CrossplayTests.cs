@@ -54,16 +54,13 @@ internal sealed partial class MainForm
         EndInternetOperation();SetBusy(false);
         if(startCancel.Visible||lobbySummary.Length!=0)throw new Exception("Leaving kept the silent-join state");
 
-        // A new lobby created in the game carries its seat count from the consent dialog.
-        var (dialog,choice,connect)=BuildInternetConsent(true,create:true);
+        // Creating a lobby asks no seat count: the consent dialog is the same for joining and creating.
+        var (dialog,choice,connect)=BuildInternetConsent(true);
         using(dialog)
         {
-            if(dialog.Tag is not ComboBox humans||humans.Items.Count!=3||humans.SelectedIndex!=0)
-                throw new Exception("The consent dialog for a new lobby must ask for 2 to 4 humans");
+            if(Descendants(dialog).OfType<ComboBox>().Any())throw new Exception("The consent dialog must not ask for a number of humans");
             choice.Checked=true;if(!connect.Enabled)throw new Exception("Consent did not enable connect");
         }
-        var (joinDialog,_,_)=BuildInternetConsent(true);
-        using(joinDialog)if(joinDialog.Tag is ComboBox)throw new Exception("Joining a lobby must not ask for a seat count");
 
         LoadSnapshot(history,acceptGraphics:true);
         SetBusy(false);tabs.SelectedTab=homePage;Application.DoEvents();
