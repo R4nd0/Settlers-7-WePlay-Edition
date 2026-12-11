@@ -12,7 +12,7 @@ from crossplay_broker import CrossplayBroker, HEADER, Launch, MAX_BUFFERED, MAX_
 
 
 class CrossplayRoomBroker(CrossplayBroker):
-    def __init__(self, launches, *, host_slot, session=None, generation=1):
+    def __init__(self, launches, *, host_slot, session=None, generation=1, open_seats=False):
         if (type(launches) is not tuple or not 2 <= len(launches) <= 8
                 or not all(isinstance(value, Launch) and value.valid() for value in launches)
                 or len({value.key for value in launches}) != len(launches)
@@ -25,6 +25,9 @@ class CrossplayRoomBroker(CrossplayBroker):
         if type(session) is not bytes or len(session) != 16 or not any(session):
             raise ValueError('Expected a fresh nonzero room identifier')
         self.launches, self.session = launches, session
+        # Open seats (docs/OPEN-ROOMS-PLAN.md): until the complete roster went out, a seat holder
+        # that leaves frees its seat instead of retiring the room, so another player can take it.
+        self.open_seats, self.roster_sent = open_seats is True, False
         self.host_slot, self.generation = host_slot, generation
         self.count = len(launches)
         self.allowed_addresses = tuple(f'127.0.0.{slot+1}' for slot in range(1,self.count+1))
@@ -45,6 +48,15 @@ class CrossplayRoomBroker(CrossplayBroker):
         order = [host_slot]+[slot for slot in slots if slot != host_slot]
         self.logical_slots = tuple(order.index(slot)+1 for slot in slots)
         self._open_listener()
+
+    def _drop(self, connection):
+        if (self.open_seats and not self.roster_sent and not self.retired and connection.authenticated
+                and connection.sock in self.connections):
+            self.connections.pop(connection.sock)
+            self.selector.unregister(connection.sock);connection.sock.close()
+            self.members.pop(connection.slot, None)
+            return
+        super()._drop(connection)
 
     def _queue(self, connection, kind, source, body):
         if len(body) > MAX_PAYLOAD or connection.sequence_out >= 2**64-1:
@@ -94,6 +106,7 @@ class CrossplayRoomBroker(CrossplayBroker):
                     raise ValueError('Room launch binding mismatch')
                 connection.slot = source;connection.authenticated = True;self.members[source] = connection
                 if len(self.members) == self.count:
+                    self.roster_sent = True
                     for slot, member in self.members.items():
                         self._queue(member, 2, 0, self._connected(slot))
             else:

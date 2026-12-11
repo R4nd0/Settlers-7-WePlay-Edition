@@ -118,6 +118,25 @@ class RoomBrokerTests(unittest.TestCase):
         forged = self.frame(1)[:-1]+bytes((self.frame(1)[-1] ^ 1,));self.rejected(self.client(1), forged)
         self.rejected(self.client(2), self.frame(1));self.assertFalse(self.broker.members)
 
+    def test_open_seat_is_freed_before_the_roster_and_retires_the_room_after_it(self):
+        self.broker.close()
+        self.broker = CrossplayRoomBroker(self.launches, host_slot=3, generation=7, open_seats=True)
+        first, second = self.client(1), self.client(2)
+        first.sendall(self.frame(1));second.sendall(self.frame(2))
+        self.pump(lambda: len(self.broker.members) == 2)
+        second.close()
+        self.pump(lambda: len(self.broker.members) == 1)
+        self.assertFalse(self.broker.retired)
+        # Another player takes the freed seat; the room still completes once.
+        again, third = self.client(2), self.client(3)
+        again.sendall(self.frame(2));third.sendall(self.frame(3))
+        self.pump(lambda: len(self.broker.members) == 3 and self.broker.roster_sent)
+        for slot, sock in ((1, first), (2, again), (3, third)):
+            header, body = self.receive(sock, slot)[0]
+            self.assertEqual((header[2], body[:3]), (2, bytes((3, 3, slot))))
+        again.close()
+        self.pump(lambda: self.broker.retired)
+
     def test_event_before_third_member_retires_room(self):
         sock = self.client(1);sock.sendall(self.frame(1));self.pump(lambda: 1 in self.broker.members)
         self.rejected(sock, self.frame(1, 3, 2, b'not-a-native-result'));self.assertTrue(self.broker.retired);self.assertEqual(self.broker.relayed, 0)

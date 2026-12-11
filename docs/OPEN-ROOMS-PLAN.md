@@ -383,6 +383,11 @@ Not done, with the reason:
      the map in the game lobby, the host's pick has to reach the launcher first
      (the lab does it by wrapping `Network.SessionCreate` in Lua), so guests bind
      after the host's session exists; the host would also bind late.
+  Broker part of variant 1 is in: `CrossplayRoomBroker(open_seats=True)` frees a
+  seat when its holder leaves before the complete roster went out and retires
+  the room only after that (loopback test in `crossplay_room_broker_tests.py`).
+  Still missing: the lobby service that creates the broker with all seats up
+  front, hands a free seat to each joiner, and starts S7 at Join.
 - **Step D, in-game Create lobby and an in-game Join without closing S7.** The
   in-game Join still closes S7 and the launcher joins; the no-restart Join needs
   steps B and C plus a launcher-to-game request channel.
