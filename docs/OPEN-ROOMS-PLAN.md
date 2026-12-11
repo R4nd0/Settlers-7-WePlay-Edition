@@ -538,3 +538,18 @@ Left for the release: the package's crossplay catalog lists the final History
 catalog is regenerated; its new digest must be added to `APPROVED_DIGESTS` after the
 three-edition acceptance (T5/T9, which needs the approved UAC prompt for a Gold
 member). I did not add an approval.
+
+### Lab result 5 (2026-12-11): the open-seat lobby service with real games
+
+`LobbyHost(seats=2)` and `LobbyGuest` with the real `LobbyService`, gateway and broker (the
+overlay replaced by the loopback test overlay), Steam host and Ubisoft guest copies:
+
+- The host's lobby existed first; its S7 started with the lobby's binding and created its
+  session (phase `connecting`).
+- The guest launcher joined over the gateway and got seat 2 at once (free seats `[]`),
+  then started its S7 with the seat's binding. The roster went out, the host reached
+  `admitting` and then `roster-bound` about 8 seconds after the guest's start, and the
+  lobby state became `running`. The host exited with code 0; the guest was stopped by
+  the script. No rejections.
+- Not covered: the real overlay (EasyTier) and directory, a guest leaving and being
+  replaced with real games, READY/START (lab bridge limit, see result 4), a Gold member.
