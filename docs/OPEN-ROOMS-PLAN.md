@@ -715,7 +715,7 @@ the lab Gold executable (`lab/i/1/c1/Data/Base/_dbg/bin/release/Settlers7R.exe`,
 0x400000; the native code uses `image + rva`). Do not commit disassembly (AGENTS.md).
 
 Anchors from `gold_account_login.inc` / `gold_independent_session.inc`:
-- The account SDK login call site is RVA 0x2580df (`AccountSdkLogin`, return address
+- The account SDK login call site is RVA 0x6580df (`AccountSdkLogin`, return address
   `image+0x6580df`, callee near 0x8482c0); it runs once per process and the patch refuses a
   second dispatch (`local_login_dispatched`).
 - The `LocalLoginAccessKey` patch is at `image+0x655cfb` (call to 0xc2bb80).
