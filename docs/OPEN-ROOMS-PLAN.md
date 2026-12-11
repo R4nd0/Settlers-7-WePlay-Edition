@@ -670,3 +670,39 @@ Everything below is implemented, tested and pushed except these. Order matters.
    (`platform_standalone.configure(root,'remove')`, UAC), stop lab clients only after checking
    their paths under `G:\Claude\Projects\Weplay\xp-only\lab\`, and leave the `work/ai-lab`
    processes alone (other session).
+
+## Gold late bind: findings so far (2026-12-11, owner: Gold needs it)
+
+What History does and Gold does not: the History adapter binds a room late through
+`LateBindRoom` (console command `bind-room`, shared production code, also linked into the Gold
+adapter) and its Lua kernel restarts the menu in room mode. Gold has no equivalent because every
+room-specific Gold patch is installed once at process start, and only when that start already
+carries a room (`gold_startup.cpp` ~L627-690):
+
+- `IndependentSessionPrepare` (`gold_independent_session.inc`) needs `mixed`, a host or room,
+  `gold_auth_port` and `gold_config_port` >= 1024, validates five code guards, copies the
+  player name and the local secret into static buffers and adds the `LocalLoginAccessKey`
+  patch at RVA 0x655cfb plus the `AccountLoginPrepare` patches. It refuses to run when
+  `local_login_dispatched`, `local_login_backend` or `local_login_context` is already set,
+  that is, after the game's own startup login ran.
+- `LocalLoginInstall()` starts the owned local login/config service for exactly those ports.
+- The world check (`gold_network_session.inc`) then depends on `launch->mixed` and
+  `launch->IsRoom()` for `GoldWorldOwnsStartedSession` and `GoldWorldHumanSeats`.
+
+So a plain-started Gold has already completed (or skipped) its account login before any room is
+known; binding later means re-running that login against the room's local service in a live
+process and then returning the menu to the network entry. That is new reverse engineering of
+Gold's account/session constructors (no source, x86, lab can only drive Gold by clicks).
+
+Options:
+1. **True late bind (owner's request):** make the five guards and the login patches installable
+   at bind time (write them on the game thread while no login is in flight), reset the
+   `local_login_*` state, re-dispatch the account login to the room's ports, then return to the
+   main menu in room mode. Needs disassembly of the login dispatch path (RVAs near 0x655cfb,
+   0x791ff0-0x847e50) and a click-driven lab to verify; no safe estimate yet.
+2. **Restart handoff (fallback, small):** Gold's in-game "WePlay" Join asks the launcher, which
+   closes that Gold process and starts a fresh one with the room (what works today from the
+   launcher: lab results 7 and 8). Not restart-free, but the player action is the same.
+
+Recommendation: ship option 2 first so every edition can Join from inside the game, then do
+option 1 as a separate reverse-engineering task.
