@@ -6,13 +6,26 @@ Beschriftungen; Verbindungsablauf und Spielauswahl sind gleich.
 
 | Du möchtest … | Startweg | Was passiert? |
 | --- | --- | --- |
-| Kampagne, gegen KI oder im Kartographen spielen | **Allein spielen** → **S7 allein starten** | S7 startet mit deinen Einstellungen; andere PCs werden nicht verbunden. |
+| S7 starten und im Spiel wählen | **S7 starten** | S7 startet mit LAN-Erkennung. Kampagne, KI, Kartograph, LAN und WePlay-Online wählst du im Spiel. |
 | Mit Freunden im selben Heimnetz spielen | **Im selben Netzwerk** → **LAN-Spiel öffnen** | WePlay findet die LAN-Gruppe automatisch. Alle starten diesen Modus; IP-Eingaben sind nicht nötig. |
 | Mit Freunden an anderen Orten spielen | **Internet (Crossplay)** → **Öffentliche Lobby öffnen** | Einer bietet eine öffentliche Crossplay-Lobby an, die anderen treten aus der Spieleliste bei. Gold, Ubisoft History und Steam History spielen zusammen. |
 
 Alle Mitspieler brauchen dieselbe WePlay-Version und ihre eigene unterstützte
 S7-Installation. Der Spielername lässt sich vor dem Start auf der LAN- oder
 Internetseite ändern.
+
+## Offene Plätze und Beitritt aus dem Spiel
+
+Beim Anbieten einer Lobby wählst du die Zahl der **Spieler (Menschen)**, 2 bis 4.
+Die Lobby gibt es sofort, dein S7 startet mit ihr. Wer beitritt, bekommt einen
+freien Platz und sein S7 startet gleich in die Lobby. Die Partie startest du im
+Spiel, sobald alle Plätze besetzt sind; wer vorher geht, macht den Platz wieder
+frei. Eine Lobby gilt für eine Partie; für ein Neuladen erstellst du eine neue.
+
+Im Spiel gibt es unter **Mehrspieler → WePlay Online** die Liste der Lobbys mit
+**Beitreten** und, wenn dein S7 es unterstützt, **Lobby erstellen**. Der Starter
+fragt dann einmal nach deiner Zustimmung zur Netzwerkverbindung; S7 bleibt offen.
+Ältere Pakete schließen S7 und der Starter tritt für dich bei.
 
 ## Internet: die öffentliche Crossplay-Lobby
 
