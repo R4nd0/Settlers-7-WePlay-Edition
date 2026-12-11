@@ -512,3 +512,29 @@ HISTORY_MIDSUMMER, the `build_package.py` constants, `install.BOARD_RECOVERY_*`,
 pack interface pins, and then approve the new crossplay catalog digest after the
 three-edition acceptance (T5, T9). I did not commit a partial bump (it would leave
 the chain inconsistent); the numbers above are the first three links.
+
+### History archive pin chain bumped (2026-12-11)
+
+The note above is superseded: the History chain is now recomputed and committed.
+Measured on a real install run (inputs and outputs per step):
+
+| Step | Input | Output |
+| --- | --- | --- |
+| game directory | c5d5816a... | 6985b22a... |
+| NEO | 6985b22a... | 99b16d98... |
+| Mittsommer | 99b16d98... | 666b8f16... |
+| mixed UI | 666b8f16... | 38a6c28f... (`BOARD_RECOVERY_SOURCE`) |
+| board recovery | 38a6c28f... | 99bcbbba... (`BOARD_RECOVERY_ARCHIVE`) |
+| AI pack | 99bcbbba... | 2962a7cc... (final `patched_archive_sha256`) |
+
+Updated: NEO `SOURCE`, Mittsommer `SOURCES` (old inputs kept), `HISTORY_MIDSUMMER`, the
+`build_package.py` constants, `BOARD_RECOVERY_SOURCE` and `BOARD_RECOVERY_ARCHIVE`, and
+the AI pack interface pin (`ai-pack-pins.json`, old entries kept). The legacy
+board-recovery constant is unchanged (it only serves packages that carry their own
+installer). Python suite: the same 10 failures as on develop, none new.
+
+Left for the release: the package's crossplay catalog lists the final History
+`Interface.bba`, so a staged package fails `crossplay_content_changed` until the
+catalog is regenerated; its new digest must be added to `APPROVED_DIGESTS` after the
+three-edition acceptance (T5/T9, which needs the approved UAC prompt for a Gold
+member). I did not add an approval.

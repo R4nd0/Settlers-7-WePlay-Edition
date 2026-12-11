@@ -11,7 +11,8 @@ from bba import Archive
 spec = importlib.util.spec_from_file_location('weplay_neo_decoder', HERE.parent / 'multiplayer-resume/interface_patch.py')
 decoder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decoder)
-SOURCE = '62183971c169dd3f202c160a65e4433513331295b4ae2ae21ecce21169113595'
+# Archive after the resume and game-directory steps; changes whenever tools/game-directory/session_list.lua does.
+SOURCE = '6985b22acde5c799b5f27b3956df091883758b0c9e17bcecd4f62eded110cec2'
 SOURCE_BASE='c5d5816acb52054c6c3a8123c12755e0e00ab48d36d5925293c75b75cf4a5e0e'
 
 def build(raw):
