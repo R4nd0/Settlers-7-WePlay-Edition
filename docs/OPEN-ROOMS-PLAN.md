@@ -582,3 +582,20 @@ broker dropping the host's connection on a frame it refuses before the roster, o
 game stalling while the second guest game loads). A closed room with the same two games
 (lab result 5) does not show it. This needs to be understood before a replacement guest is
 relied on; leaving before the room is full works (the seat is freed, nothing else breaks).
+
+### Fix for the finding above, and the Gold re-pin (2026-12-11)
+
+Cause: the native channel gave up 60 seconds after its start while waiting for the room's
+roster (`crossplay_channel.cpp`, the Authenticating window). A room with open seats that is
+still filling lost its host (and any early guest) at that point. A room's Authenticating
+wait is now six hours; the launcher ends the wait by closing the room. Lab with real games
+(three seats, one guest leaves, another takes the seat): both stayed authenticated past
+100 seconds with no rejections, the seat was freed and re-assigned.
+
+The shared channel code is in the Gold adapter too, so Gold was rebuilt and re-pinned:
+`platform_standalone.GOLD` is now `09bb744f...3963` (built file kept next to the History
+one in `adapter-build-latebind/`), the previous `f432e1f2...` stays accepted as
+`GOLD_LOBBY_ROOM` (older copies, session and catalog lists). The History pin moved to
+`f2becfcf...3e42`. A release stages both built DLLs. Python suite: the same failures as
+on develop (one test, `test_diagnostic_failure_keeps_system_codes...`, failed once in
+the full run and passes alone). Not run: a Gold member in a real room (UAC).
