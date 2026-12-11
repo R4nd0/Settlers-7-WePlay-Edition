@@ -16,8 +16,9 @@ MAX_FILES = 30000
 # and reproducible mixed menus. The RC4 signer separately requires installed
 # gameplay receipts for this exact package and every host edition.
 APPROVED_DIGESTS = frozenset({
-    # One-click WePlay Online entries in the History and Gold main menus (owner approval 2026-12-11; replaces bd967f1e...).
-    '9b5f112695d7fe6992ca483b66a37d1e2b51979845d2dd9117a6d45f956b6320',
+    # One-click WePlay Online entries in the History and Gold main menus with the tuned WePlay AIs
+    # (f603348). Approved by the owner in chat on 2026-12-11; replaces 9b5f1126...
+    '0665d3823c8825b252f93a4f2bfdc439d6220b196cb7772b4f50f2e725560e8a',
     '4ef33244ee5a6ed86c37f26b4629a3477c6aeeeb511ca81e59d897b52cdfb6b8',
     # Same input inventory with the verified History board recovery patch.
     '2e3e58624335713d7011914c89c167fdacae492784aa4ca16e18049d83e4e85a',
