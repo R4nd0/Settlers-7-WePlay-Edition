@@ -1122,3 +1122,40 @@ stops the match. Open: whether the cause is the map (Boiling Point, a 2-player m
 step of the room start for these staged copies, or the driver's START/READY sequence. The Monhaim control (B1M) is not comparable by
 itself: with two humans on the four-player map the other two seats must be set to "Against computer" or closed before READY/START become
 available, which the driver does not do yet.
+
+### Why a room can hang at "NEO-Logistics: Einstellungen werden abgeglichen" (code reading, 2026-12-11; nothing run for this section)
+
+**Facts from the code**
+- The message is not an error: `tools/neo-logistics/lobby_ui.lua` shows it whenever the native `network-state` is neither `0` nor `1`, and
+  then disables START and every READY button of the lobby until it is (`lobby_ui.lua`, `refresh`).
+- `network-state` (`native/neo_logistics_bridge.inc`) is `NeoNetworkChoice` (`neo_logistics_wire.inc`): it fails when there is no native session,
+  and returns the host's own `neo_wire_local` (0 or 1) for the session host or `neo_wire_received` (2 until the host's NEO frame arrived)
+  for a guest. A guest therefore legitimately shows the message until the host's NEO selection reached it.
+- In the production room runtime the NEO selection of a seat is only "current" (`NeoSelectionCurrent`, `crossplay_production_runtime.cpp`)
+  when `NeoContext` can capture the lobby: it requires the session's map to equal the bootstrap/room map (`first.map != bootstrap.map` ->
+  Invalid), the flags and map template to match the bound room, a staged NEO choice, and the configuration digest of the host and the
+  guest to agree. Anything else leaves the state at "reconcile" and the buttons disabled.
+- The room's map is known to the game: `weplay-crossplay-v1:room-map` (`crossplay_production_ui.h`). Gold's room menu forces it onto
+  `Network.SessionCreate` (`tools/gold/mixed_room_menu.lua`); the dev.7 acceptance (`crossplay_acceptance.py`) clicks the room map in the game's
+  map list; the earlier lab scripts forced it through the bridge. The History host menu does not force it in the code I read.
+- Monhaim assumptions in native code: `crossplay_ai_profile.h`, `crossplay_ai_profile_codec.h`, `crossplay_player_option_codec.h`
+  (`Context`, and slots 1..2 only), `crossplay_setup_checkpoint_native.h` (`FreshReadyMap`), `crossplay_closed_preparation.h` and
+  `crossplay_preparation_positions.h` accept only `Maps\Skirmish\s04_m06_Monhaim_Valley`. They belong to the AI-profile, player-option,
+  setup-checkpoint and neutral-setup paths; which of them a room on another map reaches was not traced to the end.
+- docs/PUBLIC-CROSSPLAY-LOBBY.md already says: "Monhaim Valley is the only map verified in a room so far; the other four entries of
+  `ROOM_MAPS` need a room run". The four 2- and 3-player maps added for the map-chooses-the-seats change (and the four-player maps other than
+  Monhaim) are therefore unverified in rooms.
+
+**Observed in the lab (separate from the reading above)**: Steam host + Ubisoft guest on Boiling Point hung at the message in every
+constellation (late-bound host, launcher-started host, one-process room). The lab driver pressed the game's OK on the map list **without
+selecting or forcing the room map** (it forced nothing; the dev.7 acceptance clicks Monhaim in the list).
+
+**Conjecture (not verified)**: the host's session was created on the game's default map, not on the room's map; then `NeoContext` rejects the
+configuration (`first.map != bootstrap.map`), NEO never reconciles, START/READY stay disabled and the guest, which follows the room map, sits
+in a different session (Monhaim run: the guest showed its own lobby). That would make the hang a driver defect and, for the product, a hazard:
+a History host that picks another map than the room's in the game's list would leave the room stuck. Driver fix in this branch (not yet run):
+force the room map on `SessionCreate`/`loadSetupMapConfig` through the bridge before the host's OK, as the earlier lab scripts did.
+Open for the product: whether the History host menu should force the room map as Gold's room menu does (small Lua change, moves the catalog digest).
+
+**dev.8 consequence**: until a room on a non-Monhaim map has been run successfully, the nine-map list is an unverified feature; fall back to
+Monhaim only (documented limit) if the forced-map run does not pass.

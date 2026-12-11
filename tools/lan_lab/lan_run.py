@@ -493,6 +493,16 @@ class Lab:
         bridge.activate(found[0]['id'])
         time.sleep(5)
         note(event='after-create-session', ui=[(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:40])
+        # The host must create its session on the ROOM's map: the game's own map list would start on its default selection, and
+        # the native room compares the session's map with the bound room map (NEO reconciliation, ready and start checks).
+        # The dev.7 acceptance clicks the map in the list; the earlier lab scripts force it through the bridge like this.
+        forced = bridge.query('''local m=UI.WriteToConsole("weplay-crossplay-v1:room-map")
+if type(m)~="string" or m=="" then return false end
+local origCreate, origLoad = Network.SessionCreate, map.loadSetupMapConfig
+Network.SessionCreate = function(path, ...) return origCreate(m, ...) end
+map.loadSetupMapConfig = function(path, ...) return origLoad(m, ...) end
+return m''')
+        note(event='room-map-forced', map=forced)
         ok = bridge.find(text='OK')
         if ok:
             bridge.activate(ok[0]['id'])
