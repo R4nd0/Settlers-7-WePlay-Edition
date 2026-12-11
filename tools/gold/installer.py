@@ -27,6 +27,8 @@ ROOM_MENU_TOOLS = ('mixed_interface.py', 'mixed_main.lua', 'mixed_menu.lua', 'mi
                    'mixed_guest_browser.lua', 'mixed_guest_prepare.lua', 'mixed_guest_lobby.lua',
                    'mixed_saved_start.lua', 'mixed_room_menu.lua', 'room_ai_guest.lua', 'mixed_lobby_choice.lua')
 GOLD_ROOM_MENU_TOOLS = (*ROOM_MENU_TOOLS, 'neo_lobby.lua', 'neo_runtime_interface.py')
+# Room menu tools a published base package may lack; the staged package must carry them.
+ROOM_MENU_TOOLS_ADDED_LATER = ('mixed_lobby_choice.lua',)
 
 
 def inventory(root, folders):
@@ -105,7 +107,8 @@ def verify_package(app, *, source_package=False):
             not room or any(('Tools/'+name) not in value['files'] for name in AI_PACK_TOOLS
                             if not (source_package and name in AI_PACK_TOOLS_ADDED_LATER)))):
         raise ValueError('Gold-KI-Paket unvollständig.')
-    if room and (any(('Tools/gold/'+name) not in value['files'] for name in GOLD_ROOM_MENU_TOOLS)
+    if room and (any(('Tools/gold/'+name) not in value['files'] for name in GOLD_ROOM_MENU_TOOLS
+                     if not (source_package and name in ROOM_MENU_TOOLS_ADDED_LATER))
                  or 'Tools/neo-logistics/runtime.lua' not in value['files']):
         raise ValueError('Gold-Raummenü unvollständig.')
     adapters=(ADAPTER_SHA256,)
