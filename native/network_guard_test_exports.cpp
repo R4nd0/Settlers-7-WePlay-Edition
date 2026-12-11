@@ -20,6 +20,9 @@ extern "C" __declspec(dllexport) bool __cdecl S7TestInstallGuard() {
 extern "C" __declspec(dllexport) bool __cdecl S7TestGoldLoopback(unsigned int slot) {
     return ConfigureGoldLoopbackGuard(slot);
 }
+extern "C" __declspec(dllexport) bool __cdecl S7TestLateGoldLoopback(unsigned int slot) {
+    return slot ? BindLateGoldLoopbackGuard(slot) : ReleaseLateGoldLoopbackGuard();
+}
 #endif
 extern "C" __declspec(dllexport) bool __cdecl S7TestEndpoint(const sockaddr* address, int length) {
     return IsOfflineEndpointAllowed(address, length);

@@ -4,8 +4,8 @@ local G, State, expectedMode, route, prepare, present, roomMenu = ...
 if not G.UI or _G.type(G.UI.WriteToConsole)~="function" then return {tick=function()end} end
 local mode=G.UI.WriteToConsole("weplay-crossplay-v1:mode")
 if mode=="room-host" or mode=="room-guest" then return {tick=roomMenu(G,State,mode)} end
-if mode=="solo" and expectedMode=="guest" then
- -- Late room binding (docs/OPEN-ROOMS-PLAN.md): a History game that started
+if mode=="solo" then
+ -- Late room binding (docs/OPEN-ROOMS-PLAN.md): a History or Gold game that started
  -- without a room takes the launcher's room handoff when it appears. The
  -- console reads and deletes the handoff file and starts the room runtime; the
  -- original menu scripts are then rebuilt with the game's own return to the

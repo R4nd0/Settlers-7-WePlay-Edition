@@ -40,7 +40,6 @@ HISTORY_LOBBY_ROOM = '45c7db6102e4d968e2c873232244ba76ced1037260c06722d4de319b60
 # source of the commit that added this pin with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
 # -CrossplayRoom -GameDirectory -NeoLogistics (reproducible: two builds gave the same hash).
 HISTORY_LATE_BIND = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8a3e42'
-LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND,)
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -69,7 +68,12 @@ GOLD_ROOM_IPV4 = '43195e7d972f5c8693da2a9a2119e7908ad396a19fe687f8cec12ba970082f
 # Previous Gold adapter: its room channel gave up after 60 seconds, so it stays accepted for older copies only.
 GOLD_LOBBY_ROOM = 'f432e1f20048ca25cf409eeaf9b1c97da20882466b6dbd80f4f6fadd1362d3d5'
 # Rooms wait for their roster beyond 60 seconds (open seats); built with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom.
-GOLD = '09bb744f2f62b99af8465e33d3b8076e56b3ce26aa074619d4db92b2d5773963'
+# Previous Gold adapter (rooms wait for their roster, no late bind); stays accepted for older copies.
+GOLD_ROOM_WAIT = '09bb744f2f62b99af8465e33d3b8076e56b3ce26aa074619d4db92b2d5773963'
+# True late room binding (bind-room, docs/OPEN-ROOMS-PLAN.md step B); built with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom.
+GOLD = 'ad7f6aa54e19b77c1c1558762d501f323436d3b5a235e83747a172feb3d44561'
+# Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
+LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, GOLD)
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
@@ -172,7 +176,7 @@ def late_bind_capable(root):
 
 
 def adapter_pins(*, gold=False):
-    current = (GOLD,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
+    current = (GOLD,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
     legacy = LEGACY_GOLD_PINS if gold else LEGACY_HISTORY_PINS
     return tuple(dict.fromkeys((*current, *legacy)))
 
@@ -370,7 +374,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             if mode not in (*graphics.ASYNC_RENDERERS,'native'):
                 raise ValueError('renderer_payload_invalid')
             if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
-                    GOLD,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+                    GOLD,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
                 raise ValueError('update_required')
             config = (graphics.prepare_async_config(root / 'LocalData')
                       if mode=='async' else executable.with_name('dxvk.conf'))

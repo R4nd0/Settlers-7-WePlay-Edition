@@ -15,6 +15,13 @@ bool PrepareRuntime();
 bool LateBindRoom();
 inline bool (*late_bind_release_lan)()=nullptr;
 inline bool (*late_bind_restore_lan)()=nullptr;
+// Gold only (no LAN NEO hooks there): its room patches and account login exist
+// only in a room launch, so a late bind installs them (after the handoff is
+// bound, before the runtime starts), removes them again if the runtime does not
+// start, and finally starts the account login against the room's local service.
+inline bool (*late_bind_install)()=nullptr;
+inline bool (*late_bind_uninstall)()=nullptr;
+inline bool (*late_bind_activate)()=nullptr;
 #endif
 void PumpRuntime();
 bool CloseRuntime();

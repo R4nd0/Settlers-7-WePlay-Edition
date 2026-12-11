@@ -692,7 +692,18 @@ bool LateBindRoom(){
     if(current || !BindRoomFromFile())return false;
     const bool release=late_bind_release_lan!=nullptr;
     if(release && !late_bind_release_lan()){UnbindRoom();return false;}
-    if(PrepareRuntime())return true;
+    const bool install=late_bind_install!=nullptr;
+    if(install && !late_bind_install()){
+        UnbindRoom();
+        if(release && !late_bind_restore_lan())__fastfail(7);
+        return false;
+    }
+    if(PrepareRuntime()){
+        // The runtime is up; a login that cannot start leaves a room without an account.
+        if(late_bind_activate && !late_bind_activate()){if(!CloseRuntime())__fastfail(7);}
+        else return true;
+    }
+    if(install && !late_bind_uninstall())__fastfail(7);
     UnbindRoom();
     if(release && !late_bind_restore_lan())__fastfail(7);
     return false;

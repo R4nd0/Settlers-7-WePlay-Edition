@@ -496,6 +496,9 @@ bool PlayingRowsViews(){
 #include "gold_visual_tests.inc"
 #include "gold_account_tests.inc"
 #include "gold_background_pacing_tests.inc"
+#if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_CROSSPLAY_ROOM_LOBBY)
+#include "gold_late_bind_tests.inc"
+#endif
 int main(int argc,char** argv) {
     if (argc==3 && !strcmp(argv[1],"renderer-probe")) {
         if (!ModernRenderer()) return 30;
@@ -572,6 +575,9 @@ int main(int argc,char** argv) {
     if (!GoldAccountGuards()) return 36;
     if (!RejectedChild(23)) return 103;
     for (unsigned int mode=19;mode<=21;++mode) if (!RejectedChild(mode)) return 80+static_cast<int>(mode);
+#endif
+#if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_CROSSPLAY_ROOM_LOBBY)
+    if (!GoldLateBindGuards()) return 39;
 #endif
 #ifdef S7_GOLD_LOCAL_SIMULATION
     if (!LocalSimulationAbi() || !LocalPatchGuards() || !PlayingRowsViews()) return 33;

@@ -8,6 +8,9 @@ bool InstallOfflineNetworkGuard();
 // Startup-only loopback slot, before installing hooks. Keeps native fixed UDP
 // ports independent when several owned Gold clients run on one computer.
 bool ConfigureGoldLoopbackGuard(unsigned int slot);
+// Late room binding only: takes/releases the slot after the guard started (plain Gold start).
+bool BindLateGoldLoopbackGuard(unsigned int slot);
+bool ReleaseLateGoldLoopbackGuard();
 #endif
 // Startup-only, immutable explicit two-peer mode. Does not permit general LAN access.
 bool ConfigureLanNetworkGuard(const char* local, const char* peer);

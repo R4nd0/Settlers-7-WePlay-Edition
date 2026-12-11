@@ -576,6 +576,9 @@ bool Write(const Patch& patch, bool install) {
 #ifdef S7_PLATFORM_INDEPENDENT
 #include "gold_independent_session.inc"
 #endif
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+#include "gold_late_bind.inc"
+#endif
 }
 
 // Called explicitly before the suspended game's entry point, never in DllMain.
@@ -657,6 +660,10 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     if(independent_launch->mixed && !LocalLoginInstall())return 0;
 #endif
     trace(12);
+#if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_CROSSPLAY_ROOM_LOBBY)
+    // A plain launch may take a room later (bind-room); a room launch already has everything.
+    if(!independent_launch->mixed)GoldLateBindRegister();
+#endif
     if (!WePlayAICatalog::Install(1)) return 0;
 #ifdef S7_GOLD_BOT_LAB
     // Lab-only native AI classes; a mismatch leaves the original factory untouched.

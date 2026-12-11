@@ -16,6 +16,8 @@ unsigned int local_login_port = 0;
 ULONGLONG local_login_start = 0;
 bool local_login_key_set = false, local_login_dispatched = false;
 char local_login_name[65]{}, local_login_secret[65]{};
+// The name other players see; equals the login name except after a late bind.
+char local_participant_name[65]{};
 void* local_login_context = nullptr;
 void* local_login_backend = nullptr;
 LONG local_login_busy = 0;

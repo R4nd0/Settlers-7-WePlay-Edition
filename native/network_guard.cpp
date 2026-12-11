@@ -32,6 +32,7 @@ std::atomic<bool> lan_group{false};
 #ifdef S7_GOLD_STARTUP
 std::atomic<unsigned long> gold_loopback{0};
 std::atomic<bool> gold_guard_started{false};
+std::atomic<bool> gold_loopback_late{false};
 #endif
 SRWLOCK membership_lock = SRWLOCK_INIT;
 lan_membership::Snapshot membership;
@@ -75,6 +76,22 @@ bool ConfigureGoldLoopbackGuard(unsigned int slot) {
     if (slot < 2 || slot > 9 || lan_configured.load() || gold_guard_started.load()) return false;
     unsigned long unset = 0;
     return gold_loopback.compare_exchange_strong(unset, htonl(0x7f000000u | slot));
+}
+// Late room binding of a plain Gold start (docs/OPEN-ROOMS-PLAN.md): the slot is taken
+// after the guard started, for sockets created from now on, and only when no other slot
+// or LAN mode exists. The release restores the plain state exactly once.
+bool BindLateGoldLoopbackGuard(unsigned int slot) {
+    if (slot < 2 || slot > 9 || lan_configured.load() || !gold_guard_started.load() || gold_loopback_late.load()) return false;
+    unsigned long unset = 0;
+    if (!gold_loopback.compare_exchange_strong(unset, htonl(0x7f000000u | slot))) return false;
+    gold_loopback_late.store(true);
+    return true;
+}
+bool ReleaseLateGoldLoopbackGuard() {
+    if (!gold_loopback_late.load()) return false;
+    gold_loopback.store(0);
+    gold_loopback_late.store(false);
+    return true;
 }
 #endif
 bool ConfigureLanNetworkGuard(const char* local, const char* peer) {

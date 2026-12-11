@@ -32,8 +32,9 @@ unsigned int __stdcall AccountCreateParticipant(void* session, const GoldStartup
     if (caller != image + 0x686752 && caller != image + 0x687bf1) Stop();
     const char* phase = "account-local-participant-identity-supplied";
     const bool supplied = AccountParticipantNameEligible(session, name, principal, &phase);
-    const unsigned int length = static_cast<unsigned int>(strlen(local_login_name));
-    const GoldStartup::AsciiString local{local_login_name, length, length, 0};
+    char* participant = local_participant_name[0] ? local_participant_name : local_login_name;
+    const unsigned int length = static_cast<unsigned int>(strlen(participant));
+    const GoldStartup::AsciiString local{participant, length, length, 0};
     using Original = unsigned int (__stdcall*)(void*, const GoldStartup::AsciiString*,
         unsigned int, unsigned int, unsigned int, unsigned int, unsigned int);
     const unsigned int result = reinterpret_cast<Original>(image + 0x652610)(session,

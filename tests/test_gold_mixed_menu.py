@@ -428,17 +428,25 @@ bound=true;session=true;clock=2000;tick(e,l);assert(queries==2 and returned==0)
 session=false;tick(e,l);assert(queries==3 and returned==1)
 ''')
 
-    def test_plain_gold_start_never_polls_for_a_late_room(self):
+    def test_plain_gold_start_polls_for_a_late_room_and_returns_to_the_menu_once_bound(self):
         self.lua.globals().source=mixed_interface.main_fragment('gold')
         self.lua.execute('''
+local queries,returned,bound,session,clock=0,0,false,false,0
 local e={UI={WriteToConsole=function(command)
  if command=='weplay-crossplay-v1:mode' then return 'solo' end
- error('Gold must not query anything else: '..command) end},
- require=function()error('inactive UI must not resolve mixed pages')end,
- Network={IsLoggedIn=function()return true end,SessionIsInSession=function()return false end}}
+ if command=='weplay-crossplay-v1:bind-room' then queries=queries+1;return bound and '1' or '0' end end},
+ require=function()error('a plain start must not resolve mixed pages')end,
+ Game={GetRunTime=function()return clock end},
+ state={returnToMainMenu=function()returned=returned+1 end},
+ Network={IsLoggedIn=function()return true end,SessionIsInSession=function()return session end}}
 local l={}
 local tick=assert(loadstring('return function(e,l) '..source..' end'))()
-tick(e,l);tick(e,l)
+tick(e,l);assert(queries==1 and returned==0)
+tick(e,l);tick(e,l);assert(queries==1)
+clock=500;tick(e,l);assert(queries==1)
+clock=1000;tick(e,l);assert(queries==2 and returned==0)
+bound=true;session=true;clock=2000;tick(e,l);assert(queries==2 and returned==0)
+session=false;tick(e,l);assert(queries==3 and returned==1)
 ''')
 
     def test_composed_history_fragment_presents_only_applied_setup_after_boolean_success(self):

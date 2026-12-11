@@ -99,7 +99,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Crossplay priority command fixtures failed ($LASTEXITCODE)." }
     & cl.exe @common /LD /DS7_GUARD_TESTING (Join-Path $nativeSource 'network_guard.cpp') (Join-Path $nativeSource 'network_guard_test_exports.cpp') /Fe:network_guard_test.dll /link ws2_32.lib winhttp.lib shell32.lib
     if ($LASTEXITCODE -ne 0) { throw 'Gold network fixture DLL build failed.' }
-    foreach ($testName in @('network_guard_tests','gold_network_tests')) {
+    foreach ($testName in @('network_guard_tests','gold_network_tests','gold_late_loopback_tests')) {
         & cl.exe @common (Join-Path $nativeSource "$testName.cpp") "/Fe:$testName.exe" /link network_guard_test.lib ws2_32.lib winhttp.lib wininet.lib shell32.lib "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
         if ($LASTEXITCODE -ne 0) { throw "Gold $testName build failed." }
         & (Join-Path $nativeOutput "$testName.exe")

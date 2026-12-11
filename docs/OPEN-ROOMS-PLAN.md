@@ -364,12 +364,7 @@ Done and verified:
 
 Not done, with the reason:
 
-- **Step B, Gold late bind.** The Gold adapter applies its room patches
-  (`IndependentSessionPrepare`, loopback guard, local login) before the game's
-  entry point, from the room handoff. A plain Gold start has none of them, so
-  Gold needs the room infrastructure installed dormant at startup and switched on
-  at bind. Not started; needs its own spike and a Gold lab run (the lab bridge
-  does not count ticks in the product Gold copy).
+- **Step B, Gold late bind:** done natively, see "Gold late bind: result" at the end (real Gold in the lab, 2026-12-11).
 - **Step C, open rooms.** Native admission (`RoomLobbyAdmission`) and the WPX2
   broker take the complete roster, map and map slots at start. Growing a roster
   in a live lobby means incremental admission in all three adapters. Two
@@ -427,7 +422,7 @@ in the lab, Gold, and saves/reload in an open-seat room (a reload is a new lobby
 | Step | State |
 | --- | --- |
 | A, History late bind | Done in the lab (Ubisoft and Steam as late guest, plain and NEO matches). Release needs the adapter pin, the archive hash and the catalog entry. |
-| B, Gold late bind | Not done. Gold applies its room patches before the entry point; it needs them installed dormant and a Gold lab run. |
+| B, Gold late bind | Done (lab, real Gold): a plain Gold start takes a room through `bind-room`; see the result section. Launcher side for Gold (in-game choice, service name) open. |
 | C, open rooms | Done as reserved seats: the host fixes 2 to 4 human seats, the room and the host's S7 exist from the start, joiners take a free seat and start S7 at once, the match is started in the game when all seats are in. Unit tests plus lab result 4. |
 | D, in-game list | The in-game list shows and joins crossplay lobbies only. Join still closes S7 and the launcher joins (the new seat starts S7 straight into the lobby); a no-restart in-game Join and an in-game Create lobby are not done. |
 | E, Start S7 | The home card now reads "Start S7" and starts History LAN-capable (LAN is always on); LAN, WePlay Online and solo are chosen in the game. The separate LAN and Internet cards remain as shortcuts to the launcher's lists. |
@@ -662,10 +657,7 @@ Everything below is implemented, tested and pushed except these. Order matters.
 4. **Only after 3 passes:** commit the digest to `APPROVED_DIGESTS`, recompute and commit the
    Gold interface chain pins if they moved, then a release follows the normal release rules
    (Development first; Stable needs explicit owner approval).
-5. **Gold late bind (step B), not built.** A Gold game cannot take a room after it started;
-   today a Gold member joins through the launcher with the room known at game start (works, see
-   lab results 7 and 8). A restart-free in-game Join for Gold needs Gold's login reverse
-   engineered (Gold has no in-game WePlay list). Not needed for the launcher's Join/Create.
+5. **Gold late bind (step B), built.** True late bind works in real Gold (see "Gold late bind: result"). The launcher still has to start the Gold service with the plain identity name and offer the choice (Gold has no in-game WePlay list).
 6. **Lab housekeeping:** remove the lab network-scope rules for c1, c2 and c3 when the lab ends
    (`platform_standalone.configure(root,'remove')`, UAC), stop lab clients only after checking
    their paths under `G:\Claude\Projects\Weplay\xp-only\lab\`, and leave the `work/ai-lab`
@@ -724,3 +716,50 @@ Anchors from `gold_account_login.inc` / `gold_independent_session.inc`:
 - First questions to answer with a lab trace of a plain (non-room) Gold start: does the
   original login call run and fail offline, what state is the account left in, and can a second
   login be dispatched cleanly against the room's local service after bind.
+
+## Gold late bind: result (2026-12-11)
+
+Verified in real Gold (lab copy c1, Gold guest) against a History host (c3) with the room broker and the real Gold
+login service: Gold started plain (no room), the launcher side wrote `weplay-room-handoff.v2`, the Lua kernel's
+`bind-room` poll (`mixed_main.lua`, now for Gold too) took it, the native adapter ran a second account login against the
+room's local service (account 0 -> 2 -> 3 -> 5 -> 6), the menu returned to the main menu in room mode and showed the
+host's lobby ("Join Match", own row with the display name), READY and the host's START took both clients into the
+world (screenshots; both games on the map). This was run with the final adapter hash (`GOLD`, ad7f6aa5...) and with a
+trace build before it. Not verified: turn/CRC agreement over a longer match (the open-seat broker has no world
+summary), a late bind into an open-seat room with more than two humans, Internet transport (loopback lab only).
+
+What a plain Gold start does (traced): the game calls `Account::Login(false)` at startup (vtable 0xb5705c slot 13,
+rva 0x658520). The state machine goes 0 -> 1 -> 2, the original online-config fetch (`OnlineConfigClient`, vtable
+0xaec42c, `account+0x24`) fails offline (context state 3, result 0x800a0003, "FetchConfig call failed") and the account
+returns to state 0. The SDK login call (0x6580da) is never reached, nothing retries.
+
+How the late bind works (`native/gold_late_bind.inc`, hooks `late_bind_install/uninstall/activate` in
+`LateBindRoom`), all on the game thread while the account is idle (state 0, no backend, original Login slot, RendezVous
+not logged in):
+1. Install the same guarded patches a room start has (`IndependentSessionPrepare`) at runtime, set the access key
+   through the original setter (0x82bb80), install the message hook. Undone if the runtime does not start.
+2. Take the Gold loopback slot 127.0.0.2 after the guard started (`BindLateGoldLoopbackGuard`): the room's config
+   service answers only that source address (without it the config request got HTTP 400, login stayed at 0).
+3. Replace the config client's host string (`client+0x20`, client = `*(image+0xccf26c)`) with the room's
+   `127.0.0.1:<config port>` through the original QString destructor/constructor (0x794180/0x794120). Without it the
+   guarded URI check stops the process (the client resolved the stock host while it was constructed).
+4. Call `Account::Login(false)` again. Native code does the rest; nothing is written to account/context/backend fields.
+5. The login name must be the plain identity of the process (`WePlayGoldLocal`): the account's name (`+0x3c`) is looked
+   up in the game's local profile list in state 3 (0x5d98c0), another name ends in "Login failed ... code 47" and
+   state 0. The room participant keeps `launch.name` (`local_participant_name`). So for a late bind the launcher must
+   create the Gold service with name `WePlayGoldLocal` and the handoff NAME stays the display name.
+
+Gate: `LATE_BIND_ADAPTERS` now contains the Gold adapter (`GOLD`, built with `build_gold.ps1 -PlatformIndependent
+-LocalSimulation -CrossplayRoom`, two builds give the same hash); the previous Gold adapter is `GOLD_ROOM_WAIT`
+(accepted for older copies). The in-game launcher flow `crossplay_late_join.Steps` still refuses Gold (editions 2/3
+only) and Gold has no in-game WePlay list, so no launcher path starts a Gold late bind yet. The Lua change also moves the
+mixed Gold menu archive (`MIXED_MENU_SHA256` in `tools/gold/prepare.py` was already stale after the History poll
+commit); it has to be recomputed from the original archive together with the catalog digest (owner step). No digest was
+added to `APPROVED_DIGESTS`.
+
+Lab notes: the Lua bridge gets no answers in Gold, so the lab used a lab-only native trigger in the first runs and then
+the real Lua poll with a Gold `Interface.bba` carrying the new `mixed_main.lua` block; the Profile Manager screen of the
+plain start and READY were clicked with mouse events. Lab scripts are outside the repository (`lab/gold_late_open.py`,
+`gold_lua_late.py`, `gold_swap.py`, `lab_cycle.py`). Native tests: `gold_late_bind_tests.inc` (idle/duplicate/refusal
+guards, ordered host replacement then one Login call), `gold_late_loopback_tests.cpp` (slot after guard start).
+
