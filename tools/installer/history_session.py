@@ -27,13 +27,16 @@ def launcher_module():
 
 
 class HistorySessionService:
-    def __init__(self,root,*,profile_id,name,cancel_check=None):
+    def __init__(self,root,*,profile_id,name,cancel_check=None,hold_lock=True):
         if (not isinstance(profile_id,str) or len(profile_id)!=36
                 or str(uuid.UUID(profile_id))!=profile_id or uuid.UUID(profile_id).int==0
                 or not isinstance(name,str) or not 1<=len(name)<=64
                 or any(not 32<=ord(c)<=126 for c in name)):
             raise ValueError('crossplay_configuration_invalid')
         self.root=content.plain(root);self.profile_id=profile_id;self.name=name
+        # False only when the launcher already holds this copy's session lock for the plain game it started
+        # (a lobby joined from inside the running game); a second lock would always fail.
+        self.hold_lock=hold_lock is True
         self.cancel_check = cancel_check
         self.process=self.lock=self.output=self.errors=None
         self.runtime=self.owned_runtime=self.previous_runtime=None
@@ -47,10 +50,11 @@ class HistorySessionService:
         try:
             if self.cancel_check:
                 self.cancel_check()
-            self.lock=content.plain(data/'session.lock').open('a+b')
-            if self.lock.tell()==0:self.lock.write(b'0');self.lock.flush()
-            self.lock.seek(0)
-            portable_lock.locking(self.lock.fileno(),portable_lock.LK_NBLCK,1)
+            if self.hold_lock:
+                self.lock=content.plain(data/'session.lock').open('a+b')
+                if self.lock.tell()==0:self.lock.write(b'0');self.lock.flush()
+                self.lock.seek(0)
+                portable_lock.locking(self.lock.fileno(),portable_lock.LK_NBLCK,1)
             self.runtime=content.plain(data/'s7-local-runtime.ini')
             if self.runtime.exists():
                 info=self.runtime.stat()

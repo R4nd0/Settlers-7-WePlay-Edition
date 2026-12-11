@@ -28,6 +28,7 @@ CASES = {
     'L2': ('ubisoft', ('gold', 'steam'), 7, 'lan'),        # Amber Coast, 3 players
     'L3': ('gold', ('steam',), 6, 'lan'),                  # Battle of Tanholm, 2 players
     'L4': ('steam', ('ubisoft', 'gold', 'steam2'), 3, 'lan'),  # Glacier Vale, 4 players
+    'H1': ('steam', (), 5, 'lan'),                         # supervised probe: one host game only, no guest
     'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
 }
 EDITION_OF = {'gold': 1, 'ubisoft': 2, 'steam': 3, 'steam2': 3}
@@ -118,6 +119,12 @@ class Lab:
             raise SystemExit('Another Settlers7R.exe is running: refusing to start.')
         from tools.graphics_lab.s7_lua_bridge import Bridge
         extra = json.loads(Path(self.folder / 'extra.json').read_text()) if kind == 'lan' and (self.folder / 'extra.json').exists() else None
+        if kind == 'lan' and extra is None and not guests:
+            import socket
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(('192.168.1.1', 9))
+            extra = {'main': probe.getsockname()[0], 'address': None, 'prefix': 24}
+            probe.close()
         if kind == 'lan' and extra is None:
             raise SystemExit('lan case needs the extra address state file <lab>/extra.json (lan_extra_address.ps1 -Action Add)')
         members = [host, *guests]
@@ -125,11 +132,7 @@ class Lab:
         try:
             for index, name in enumerate(members):
                 root = self.copies / name
-                import gold_graphics
-                env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('S7_', 'WEPLAY_', 'DXVK_'))}
-                options = gold_graphics.launch_options(root) if name == 'gold' else None
-                game = platform_standalone.launch(root, environment=env, graphics_options=options,
-                                                  arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
+                game = self.start_game(name, index)
                 exe = platform_standalone.layout(root, gold=(name == 'gold'))[0]
                 owned[name] = dict(pid=game.pid, path=str(exe), sha256=sha(exe), game=game)
                 case_dir = self.folder / 'bridge' / f'{case}-{name}'
@@ -140,6 +143,8 @@ class Lab:
             time.sleep(25)
             for name, bridge in bridges.items():
                 note(event='bridge', member=name, result=str(bridge.inject(BRIDGE_BUILD))[:80])
+            for name, bridge in bridges.items():
+                self.wait(lambda b=bridge: self.menu_ready(b), 240, note, 'main-menu-' + name, bridge)
             # Launcher side of every member next to its plain game.
             addresses = {}
             for index, name in enumerate(members):
@@ -152,11 +157,24 @@ class Lab:
                        'Lab' + name.capitalize(), '--consent', consent, '--log', str(runs / f'{case}-participants')]
                 procs.append(subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
             time.sleep(8)
+            import threading
+            stop_shots = threading.Event()
+
+            def shoot():
+                from PIL import ImageGrab
+                folder = Path(__file__).resolve().parents[2] / 'work/lan-lab-shots'
+                folder.mkdir(parents=True, exist_ok=True)
+                while not stop_shots.wait(20):
+                    try:
+                        ImageGrab.grab(all_screens=True).resize((2560, 720)).save(folder / f'{case}-{int(time.time())}.png')
+                    except Exception:
+                        pass
+            threading.Thread(target=shoot, daemon=True, name='lab-shots').start()
             # --- host: ask for a new lobby on the chosen map through the game's own console command (menu path) ---
             nonce = self.nonce(bridges[host])
             create = '0' * 30 + '%02x' % map_index
             note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
-            self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 240, note, 'host-bound', bridges[host])
+            self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 100, note, 'host-bound', bridges[host])
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             for name in guests:
                 row = self.wait(lambda n=name: self.lobby_row(bridges[n], kind), 120, note, 'row-visible-' + name, bridges[name])
@@ -181,10 +199,63 @@ class Lab:
             note(event='exited', exits={n: r['game'].poll() for n, r in owned.items()})
             log.close()
 
+    def start_game(self, name, index):
+        """Start one copy plain, the way the launcher does: Gold through platform_standalone, History through launch_local."""
+        import platform_standalone
+        root = self.copies / name
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('S7_', 'WEPLAY_', 'DXVK_'))}
+        if name == 'gold':
+            import gold_graphics
+            return platform_standalone.launch(root, environment=env, graphics_options=gold_graphics.launch_options(root),
+                                              arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
+        import threading
+        from types import SimpleNamespace
+        sys.path.insert(0, str(self.repo / 'tools/offline-ui'))
+        import graphics_choice as choice
+        import launch_local
+        preferred = choice._load_choice(root)
+        choice.save_choice(root, preferred, renderer='dxvk')
+        holder = []
+
+        class Observer:
+            def close(self):
+                pass
+
+        def monitor(game):
+            holder.append(game)
+            return Observer()
+        args = SimpleNamespace(bundle=str(root), dotnet=str(root / 'Runtime/dotnet/dotnet.exe'), server=str(root / 'Server/S7Patcher.dll'),
+                               local_connect_probe=True, local_session_display_probe=False, launch_game=True, saved_graphics=True,
+                               before_game=None, game_monitor=monitor, game_startup=None, renderer=None)
+        errors = []
+
+        def run():
+            try:
+                launch_local.run(args)
+            except BaseException as error:  # reported by the waiting code below
+                errors.append(repr(error)[:300])
+        threading.Thread(target=run, name='lab-' + name, daemon=True).start()
+        deadline = time.monotonic() + 120
+        while not holder and not errors and time.monotonic() < deadline:
+            time.sleep(1)
+        if not holder:
+            raise SystemExit('History copy did not start: ' + ' '.join(errors))
+        return holder[0]
+
     # ---- helpers (first version: the supervised run adjusts widget texts) -----------------------------------
     @staticmethod
     def cmd(bridge, command):
         return bridge.query('return UI.WriteToConsole("weplay-crossplay-v1:%s")' % command, timeout=10.0)
+
+    @staticmethod
+    def menu_ready(bridge):
+        """The bridge answers and the main menu is up (several visible widgets, not in a session)."""
+        try:
+            if bridge.query('return Network.SessionIsInSession()', timeout=6.0):
+                return False
+            return len(bridge.ui_tree()) >= 6
+        except Exception:
+            return False
 
     def nonce(self, bridge):
         raw = self.cmd(bridge, 'directory-read')
@@ -193,7 +264,10 @@ class Lab:
         return raw.split('|')[1]
 
     def request(self, bridge, nonce, identifier):
-        return self.cmd(bridge, f'directory-join:{nonce}:{identifier}')
+        answer = self.cmd(bridge, f'directory-join:{nonce}:{identifier}')
+        if answer in (None, False):  # History answers on its own console command
+            answer = bridge.query('return UI.WriteToConsole("weplay-directory-join-v1:%s:%s")' % (nonce, identifier), timeout=10.0)
+        return answer
 
     @staticmethod
     def phase(bridge):
@@ -225,6 +299,13 @@ class Lab:
             tree = [(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:60]
         except Exception as error:
             tree = str(error)[:60]
+        try:
+            from PIL import ImageGrab
+            shots = Path(__file__).resolve().parents[2] / 'work/lan-lab-shots'
+            shots.mkdir(parents=True, exist_ok=True)
+            ImageGrab.grab(all_screens=True).save(shots / f'{label}-{int(time.time())}.png')
+        except Exception as error:
+            note(event='shot-error', error=str(error)[:80])
         note(event='timeout', what=label, ui=tree)
         raise SystemExit(f'timeout waiting for {label}')
 

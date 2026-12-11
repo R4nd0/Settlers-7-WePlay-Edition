@@ -779,7 +779,8 @@ def _local_services(resources, root, edition, name, launch, session, late=False)
         auth = resources.enter_context(gold_service_class()(name=GOLD_PLAIN_IDENTITY if late else name, client_key=launch.key,
             session=session, identity=launch.native_identity))
         return auth, dict(gold_auth_port=auth.auth_port, gold_config_port=auth.config_port)
-    service = resources.enter_context(HistorySessionService(root, profile_id=str(uuid.uuid4()), name=name))
+    # A late join runs next to the plain game the launcher started, which already holds the copy's session lock.
+    service = resources.enter_context(HistorySessionService(root, profile_id=str(uuid.uuid4()), name=name, hold_lock=not late))
     return service, {}
 
 

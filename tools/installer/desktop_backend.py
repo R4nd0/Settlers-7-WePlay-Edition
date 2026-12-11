@@ -1780,13 +1780,20 @@ class Desktop:
         import platform_standalone
         try:
             url=configured(self.state)
-            if not url:return None
             catalog=self.lobby_catalog()
-            bridge=Bridge(root,url,{catalog} if catalog else set()).start()
+            lan=None
+            late_bind=manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root)
+            if catalog and late_bind:
+                # LAN lobbies of this network join the same list, also without Internet (and without a directory).
+                import crossplay_lan
+                lan=crossplay_lan.Listener(own=crossplay_lan.local_addresses).start()
+                cleanup.callback(lan.close)
+            if not url and lan is None:return None
+            bridge=Bridge(root,url,{catalog} if catalog else set(),lan_rows=lan.rows if lan is not None else None).start()
             cleanup.callback(bridge.close)
-            if manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root):
-                from crossplay_late_join import LateJoin
-                late=LateJoin(self,root,game,bridge,name=player_settings.load(root)).start()
+            if late_bind:
+                from crossplay_late_join import LateJoin,Steps
+                late=LateJoin(self,root,game,bridge,name=player_settings.load(root),steps=Steps(self,root,lan)).start()
                 cleanup.callback(late.close)
             return bridge
         except (OSError,ValueError):
