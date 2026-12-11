@@ -90,6 +90,10 @@ int main(){
     Check(U::BoundedCommand((selected+std::string(300,'x')).c_str(),selected.size()+300));
     Check(U::BoundedCommand((selected+std::string(32767,'x')).c_str(),selected.size()+32767));
     Check(!U::BoundedCommand((selected+std::string(32768,'x')).c_str(),selected.size()+32768));
+    const std::string lobby="weplay-crossplay-v1:directory-join:",lobby_id(65,'a');
+    Check(U::BoundedCommand((lobby+lobby_id).c_str(),lobby.size()+65));
+    Check(!U::BoundedCommand((lobby+lobby_id+"a").c_str(),lobby.size()+66));
+    Check(!U::BoundedCommand(("weplay-crossplay-v1:directory-xxxx:"+lobby_id).c_str(),lobby.size()+65));
     const std::string unknown="weplay-crossplay-neo-v1:restore:"+std::string(300,'x');
     Check(!U::BoundedCommand(unknown.c_str(),unknown.size()));
     std::string metadata="stale";uint32_t flags=99;

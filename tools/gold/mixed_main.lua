@@ -12,6 +12,7 @@ if mode=="solo" then
  -- main menu, and this binder starts again in room mode. Never inside a session.
  local nextPoll=0
  return {tick=function()
+  if G.weplayLobbyChoice then G.weplayLobbyChoice.tick() end
   if G.Network.SessionIsInSession() then return end
   if G.Game and _G.type(G.Game.GetRunTime)=="function" then
    local now=G.Game.GetRunTime()

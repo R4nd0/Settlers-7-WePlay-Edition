@@ -614,4 +614,68 @@ end
 ''')
 
 
+@unittest.skipUnless(LuaRuntime,'Lua 5.1 test runtime is required')
+class LobbyChoiceTests(unittest.TestCase):
+    """The plain-start WePlay list: exact console commands, plain-mode gating, stale data and the Play-dialog entry."""
+    def setUp(self):
+        self.lua=LuaRuntime(unpack_returned_tuples=True)
+        self.lua.globals().source=mixed_interface.fragment('mixed_lobby_choice.lua')
+        self.lua.execute('''
+local nonce=("a"):rep(32);local lobby=("b"):rep(32)
+state={mode="solo",clock=0,session=false,joined={},raw=nil,boxes={},confirmed=nil,buttons={},items={},selected=nil,frames=0}
+state.raw="weplay-games-ui-v1|"..nonce.."|1\\n"..lobby.."|o|1|2|"..("Host"):gsub(".",function(c)return ("%02x"):format(c:byte())end).."\\n"
+local function control(name)return function(...)return {name=name} end end
+local list={removeAll=function()state.items={}end,addItem=function(row)state.items[#state.items+1]=row end,
+ getSelectedItemData=function()return state.items[state.selected] end,setSelectedIndex=function(i)state.selected=i+1 end}
+G={UI={WriteToConsole=function(command)
+  if command=="weplay-crossplay-v1:mode" then return state.mode end
+  if command=="weplay-crossplay-v1:directory-read" then return state.raw or false end
+  local token,id=command:match("^weplay%-crossplay%-v1:directory%-join:([0-9a-f]+):([0-9a-f]+)$")
+  if token then state.joined[#state.joined+1]={token,id};return "1" end end,Anchor={Top=1,Left=2}},
+ Game={GetRunTime=function()return state.clock end},Network={SessionIsInSession=function()return state.session end},
+ system={getScreenSize=function()return 1024,768 end},font={small=1},defaultPriorities={confirmDialog=100},desktop={frame=0},
+ frame={create=function()state.frames=state.frames+1;return {} end,destroy=function()state.frames=state.frames-1 end},
+ image={create=function()return {} end,setColor=function()end},label={create=function()return {} end},
+ ui={setSize=function()end,enable=function()end,disable=function()end,messageBox=function(_,text)state.boxes[#state.boxes+1]=text end},
+ button={class={optionsButton=1},create=function(_,_,text,_,callback)state.buttons[text[1] or text]=callback;return {} end},
+ require=function(name)
+  if name=="local.ui.listControl" then return {listControl={create=function()return list end,templates={genericListWithBackground=1},itemTemplates={singleTextItemTemplate=1}}} end
+  return {types={confirmYesNo=1},create=function(_,_,_,_,_,_,callback)state.confirmed=callback;return {destroy=function()end} end} end}
+''')
+
+    def test_open_lists_rows_and_join_sends_the_exact_command_after_confirmation(self):
+        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;assert(c.available())
+c.open();assert(state.frames==1 and #state.items==1 and state.items[1].enabled and state.items[1].text:find("Host"))
+state.selected=1;state.buttons["Join"]();assert(#state.joined==0 and state.confirmed)
+state.confirmed({userData=true});assert(#state.joined==1 and state.joined[1][1]==("a"):rep(32) and state.joined[1][2]==("b"):rep(32))
+assert(#state.boxes==1)''')
+
+    def test_create_uses_the_all_zero_id_and_a_declined_join_sends_nothing(self):
+        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
+state.selected=1;state.buttons["Join"]();state.confirmed({userData=false});assert(#state.joined==0)
+state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==("0"):rep(32))''')
+
+    def test_only_a_plain_game_outside_a_session_offers_it_and_stale_data_is_refused(self):
+        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice
+state.mode="room-guest";assert(not c.available());c.open();assert(state.frames==0)
+state.mode="solo";state.session=true;c.open();assert(state.frames==0);state.session=false
+c.open();assert(state.frames==1);state.session=true;c.tick();assert(state.frames==0);state.session=false
+c.open();state.clock=40000;state.raw=state.raw;state.buttons["Join"]();assert(#state.joined==0)
+state.mode="room-host";c.tick();assert(state.frames==0)''')
+
+    def test_malformed_snapshots_are_rejected(self):
+        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice
+for _,raw in ipairs({"x",("weplay-games-ui-v1|zz|1\\n"),("weplay-games-ui-v1|"..("a"):rep(32).."|1\\n"..("b"):rep(32).."|o|3|2|41\\n"),
+  ("weplay-games-ui-v1|"..("a"):rep(32).."|1\\n"..("b"):rep(31).."|o|1|2|41\\n")})do
+ state.raw=raw;c.open();assert(#state.items==0,raw);state.boxes={};c.tick()
+ if state.frames==1 then state.buttons["Back"]() end
+end''')
+
+    def test_main_menu_entry_is_added_to_the_play_dialog_only_for_plain_games(self):
+        gold_play_button=('e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",')
+        self.assertEqual(mixed_interface.gold_lobby_choice.__name__,'gold_lobby_choice')
+        self.assertIn('weplay-crossplay-v1:mode")=="solo"',Path(mixed_interface.__file__).read_text(encoding='utf-8'))
+        self.assertIn(gold_play_button,Path(mixed_interface.__file__).read_text(encoding='utf-8'))
+
+
 if __name__=='__main__':unittest.main()
