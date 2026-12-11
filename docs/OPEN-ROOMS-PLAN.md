@@ -458,3 +458,14 @@ the open-seat flow (T5/T9) once a package with the new adapter and archive exist
 - **Not verified in the game:** the overlay and directory steps run only against
   mocks (unit tests); the bind and the room were shown in the lab with a
   hand-made handoff.
+
+### Gold and the late bind
+
+With open seats a joining Gold player's S7 starts at the join with its room handoff in
+the environment, so Gold already gets "Join starts S7 straight into the lobby" and
+"Create lobby" from the launcher without any late bind. A late bind is only needed to
+join or create from inside a running game, and Gold has no in-game WePlay list; the
+Gold adapter therefore keeps its startup-time room patches and the restart-free Join
+applies to History only (Ubisoft and Steam). A Gold member in an open-seat room was
+prepared in the lab (copy and pins) but not run: the network-scope step needs an
+approved UAC prompt.
