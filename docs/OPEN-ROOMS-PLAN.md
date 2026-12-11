@@ -350,3 +350,44 @@ counts three sources; the per-source counts are the evidence.
 Still open for step A: the same with Steam History as the late guest and with a
 Gold member (step B), a save and reload in a late-bound room, and the host side
 of a late bind (the host also starting as a plain game).
+
+## Status after the autonomous run (2026-12-11)
+
+Done and verified:
+
+| Plan item | State |
+| --- | --- |
+| Step A, History late bind | Native bind, console command, handoff file, LAN-NEO swap; Ubisoft and Steam as late guest each played a scripted match with NEO (about 950 to 1,470 turns, 0 CRC mismatches, exit 0). Lab only until the adapter hash is a release pin. |
+| Lua: take the room after a plain start | `mixed_main.lua` polls `bind-room` once a second outside sessions (History only) and calls `state.returnToMainMenu()` when bound. Lupa tests pass. Reaches players only with the next package build (new archive hash). |
+| Phase 3, in-game list | The in-game WePlay list now enables crossplay lobbies only (other rows: "Andere WePlay-Version"); the chosen lobby closes S7 and the launcher joins it (`directory_game_id` hand-over restored, self-test covers it). |
+| Crossplay-only launcher | Done earlier (branch `claude/public-crossplay-only`). |
+
+Not done, with the reason:
+
+- **Step B, Gold late bind.** The Gold adapter applies its room patches
+  (`IndependentSessionPrepare`, loopback guard, local login) before the game's
+  entry point, from the room handoff. A plain Gold start has none of them, so
+  Gold needs the room infrastructure installed dormant at startup and switched on
+  at bind. Not started; needs its own spike and a Gold lab run (the lab bridge
+  does not count ticks in the product Gold copy).
+- **Step C, open rooms.** Native admission (`RoomLobbyAdmission`) and the WPX2
+  broker take the complete roster, map and map slots at start. Growing a roster
+  in a live lobby means incremental admission in all three adapters. Two
+  cheaper variants came out of the lab work and are worth deciding between:
+  1. *Reserved seats:* the host fixes the number of humans (2 to 4) when the
+     lobby is created; joiners take free seats, start S7 at once and sit in their
+     prepared lobby until every seat is taken (the broker only sends the roster
+     when all members are authenticated, so this needs only Python: free a seat
+     when a member leaves before the roster is sent, per-seat keys up front).
+  2. *Map before guests:* the map is part of the binding. With the host picking
+     the map in the game lobby, the host's pick has to reach the launcher first
+     (the lab does it by wrapping `Network.SessionCreate` in Lua), so guests bind
+     after the host's session exists; the host would also bind late.
+- **Step D, in-game Create lobby and an in-game Join without closing S7.** The
+  in-game Join still closes S7 and the launcher joins; the no-restart Join needs
+  steps B and C plus a launcher-to-game request channel.
+- **Step E, launcher reduced to Start S7 with LAN always started.** Not started:
+  it only makes sense once Join no longer restarts S7, and starting LAN for every
+  solo player adds a Windows network rule prompt that needs a decision.
+- **Release pins.** The new History adapter hash, the changed archive (Lua) and
+  the catalog adapter list are release-time pins; the lab patched them locally.
