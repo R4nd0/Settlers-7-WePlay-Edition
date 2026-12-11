@@ -475,6 +475,8 @@
   "internetPrivateTitle": "Privater Raum per Einladung",
   "internetPrivateInfo": "Öffne einen Raum für gezielt eingeladene Mitspieler oder füge deren Einladung ein. Dieser Weg veröffentlicht deine Partie nicht im Spieleverzeichnis oder auf dem Discord-Board.",
   "internetNetworkSummary": "Für eure private Partie richtet EasyTier ein verschlüsseltes virtuelles Netzwerk ein. Vor jeder neuen Verbindung erhältst du eine Erklärung und entscheidest ausdrücklich, ob du sie erlaubst.",
+  "lobbyKindTitle": "Art des Spiels",
+  "lobbyKindQuestion": "Soll das neue Spiel im lokalen Netzwerk (LAN) oder oeffentlich im Internet angeboten werden?\n\nJa = LAN, Nein = Oeffentlich, Abbrechen = kein neues Spiel.",
   "internetConsentTitle": "EasyTier-Verbindung erlauben",
   "internetConsentPublic": "Öffentliche Lobby: Du verbindest dich mit den PCs eines öffentlich angebotenen Spiels. Beim Anbieten wird deine öffentliche Partie im WePlay-Verzeichnis und gegebenenfalls auf dem Discord-Board sichtbar.",
   "internetConsentPrivate": "Privater Raum: Du verbindest dich mit den PCs der eingeladenen Mitspieler. Die Partie wird über diesen Weg nicht öffentlich gelistet. Gib den Einladungscode nur an die vorgesehenen Mitspieler weiter.",

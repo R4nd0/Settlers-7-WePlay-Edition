@@ -56,31 +56,41 @@ class LateJoin:
     def _consent(self, game_id):
         """The launcher asks the player; the answer comes back through the operation's command file.
 
-        Returns the number of human seats the player chose for a new lobby (2 when the answer has none),
-        or 0 when the player declined or did not answer.
+        Returns (humans, kind): the number of human seats the player chose for a new lobby (2 when the
+        answer has none) and where the lobby lives, 'public' or 'lan'. A join keeps the kind of the row
+        the player picked; a new lobby takes the kind the player chose ('public' when the answer has none).
+        Humans is 0 when the player declined or did not answer.
         """
-        self.backend.emit('directory_switch', game_id=game_id, late=True, create=game_id == CREATE_ID)
+        create = game_id == CREATE_ID
+        row_kind = getattr(self.bridge, 'pending_kind', None) or 'public'
+        self.backend.emit('directory_switch', game_id=game_id, late=True, create=create,
+                          lobby_kind=row_kind, lan_create=bool(create and getattr(self.steps, 'lan_supported', False)))
         deadline = time.monotonic() + CONSENT_SECONDS
         while self._alive() and time.monotonic() < deadline:
             command = self.backend.lobby_command()
             if command == 'late-join:no':
-                return 0
+                return 0, row_kind
             if command and command.startswith('late-join:yes'):
-                return int(command[-1]) if command[-2:-1] == ':' and command[-1] in '234' else 2
+                parts = command.split(':')[2:]
+                humans = next((int(part) for part in parts if part in ('2', '3', '4')), 2)
+                kind = next((part for part in parts if part in ('lan', 'public')), None)
+                return humans, (kind if create and kind else row_kind)
             self.stop.wait(.3)
-        return 0
+        return 0, row_kind
 
     def _join(self, game_id):
-        humans = self._consent(game_id)
+        humans, kind = self._consent(game_id)
         if not humans:
             return
         steps = self.steps
         resources = []
         try:
             if game_id == CREATE_ID:
-                owner, service, overlay = steps.open_host(self.name, humans, resources, self._alive)
+                opener = steps.open_host_lan if kind == 'lan' else steps.open_host
+                owner, service, overlay = opener(self.name, humans, resources, self._alive)
             else:
-                owner, service, overlay = steps.open(game_id, self.name, resources, self._alive)
+                opener = steps.open_lan if kind == 'lan' else steps.open
+                owner, service, overlay = opener(game_id, self.name, resources, self._alive)
             binding, runtime = service.next_start(self._check)
             runtime.attach(self.game)
             steps.hand_over(binding)
@@ -102,8 +112,18 @@ class LateJoin:
 
 class Steps:
     """The network and lobby steps, kept apart so the thread logic can be tested without them."""
+    # A LAN lobby needs a LAN network for the lobby gateway (docs/OPEN-ROOMS-PLAN.md, shared lobby list).
+    # Until that transport exists the launcher offers no LAN choice and refuses a LAN row cleanly.
+    lan_supported = False
+
     def __init__(self, backend, root):
         self.backend, self.root = backend, root
+
+    def open_lan(self, game_id, name, resources, alive):
+        raise ValueError('lan_lobby_unavailable')
+
+    def open_host_lan(self, name, humans, resources, alive):
+        raise ValueError('lan_lobby_unavailable')
 
     def open(self, game_id, name, resources, alive):
         import crossplay_content

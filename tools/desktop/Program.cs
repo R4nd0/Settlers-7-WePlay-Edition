@@ -1265,7 +1265,16 @@ internal sealed partial class MainForm : Form
             if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
             {
                 bool create=value.TryGetProperty("create",out var wantsLobby)&&wantsLobby.ValueKind==JsonValueKind.True;
-                string answer=ConfirmInternetConnection(publicLobby:true)?(create?"late-join:yes:"+SelectedHumans:"late-join:yes"):"late-join:no";
+                // The backend offers the LAN choice only when it has a LAN transport (lan_create); a LAN row needs no
+                // Internet consent, a public lobby keeps the EasyTier consent dialog.
+                bool lanCreate=create&&value.TryGetProperty("lan_create",out var canLan)&&canLan.ValueKind==JsonValueKind.True;
+                bool lanRow=!create&&value.TryGetProperty("lobby_kind",out var rowKind)&&rowKind.ValueKind==JsonValueKind.String&&rowKind.GetString()=="lan";
+                string? chosen=lanCreate?ChooseLobbyKind():"public";
+                string answer;
+                if(chosen==null)answer="late-join:no";
+                else if(lanRow)answer="late-join:yes";
+                else if(chosen=="lan")answer="late-join:yes:"+SelectedHumans+":lan";
+                else answer=ConfirmInternetConnection(publicLobby:true)?(create?"late-join:yes:"+SelectedHumans:"late-join:yes"):"late-join:no";
                 try{if(testing&&testLateJoinCommand!=null)testLateJoinCommand(answer);else Backend.LobbyCommand(answer);}
                 catch(BackendError){/* the operation ended meanwhile */}
             }

@@ -837,3 +837,68 @@ Open design questions for the owner (one sentence each, with my proposal):
 2. Should LAN lobbies of other launchers on the same network appear in the list without internet access?
    Proposal: yes, announced over the existing LAN directory, shown with the kind "LAN".
 
+
+### Shared lobby list: design and status (2026-12-11, branch `claude/shared-lobby-3f8bd4`)
+
+Owner decisions (2026-12-11): one lobby list for LAN and public; "Create" asks LAN or Public in the launcher; LAN lobbies of
+other launchers in the same network appear without Internet; Gold has no LAN today.
+
+Answers to the two open questions: (1) the choice sits on the launcher's Create step (the existing consent dialog flow), the
+History map page keeps creating native LAN sessions; (2) yes, LAN lobbies are shown without Internet, labelled "LAN".
+
+**Done and tested (synthetic, no real game run yet)**
+
+- `ingame_directory`: every snapshot line gets a sixth field, the kind (`l` LAN, `p` public). `Bridge(lan_rows=...)` merges
+  rows of a LAN source (validated, unexpired, at most 32, errors ignored) with the public directory rows, so LAN rows still show
+  when the Internet directory fails. The bridge remembers each shown row's kind and hands the kind of the requested row to
+  `LateJoin` (`pending_kind`).
+- Lua (`session_list.lua`, `mixed_lobby_choice.lua`): the parser accepts the six-field line and prefixes the row with
+  `[LAN]` or `[Public]`; a line without the field (older launcher) still lists. This changes two archive files, so the catalog
+  digest moves (owner step below).
+- `LateJoin`: consent answer `late-join:yes[:N][:lan|public]`; a join keeps the picked row's kind, a new lobby takes the
+  chosen kind; LAN goes to `Steps.open_lan` / `Steps.open_host_lan`. The event `directory_switch` carries `lobby_kind` and
+  `lan_create` (true only when `Steps.lan_supported`).
+- Launcher (C#): for a new lobby with `lan_create` the player is asked "LAN or Public" (`ChooseLobbyKind`; Yes LAN, No
+  Public, Cancel nothing); LAN needs no EasyTier/Internet consent, Public keeps the consent dialog; joining a LAN row asks no
+  Internet consent. `Backend.LobbyCommand` accepts the new suffix.
+- **Not built:** `Steps.lan_supported` is `False`; `open_lan` / `open_host_lan` raise `lan_lobby_unavailable`, and no LAN source is wired
+  into `Bridge`. So today no LAN row exists and the dialog never offers LAN. Nothing is shown that cannot be joined.
+
+**The missing piece: a LAN network for the lobby (smallest realistic way)**
+
+`LobbyHost`/`LobbyGuest` need an `overlay` object only for: `room` (network, coordinator address), `address`, `snapshot()`
+(interface + peers), `device_name`, `host`, `crossplay`, tunnel liveness. All of it is checks on the EasyTier tunnel
+(`tunnel_alive`, `tunnel_state`, prefix 24, coordinator == own address, interface name). The control gateway listens on the
+overlay address (TCP 9113) and the seats' room traffic goes over the same overlay addresses, so a lobby's network is one
+address-bound IPv4 /24 plus a liveness check. Smallest path:
+
+1. A `LanOverlay` with the same attributes as the EasyTier overlay but backed by the player's chosen LAN interface
+   (`lan_interfaces.enumerate_interfaces`): `address` = interface address, `room.network` = its subnet, no tunnel. Liveness =
+   interface still present with the same address. Relax `_host_interface`/`tunnel_state` to accept it (`overlay.kind == 'lan'`),
+   keep the preface and control token (a LAN guest still needs the invitation, so a stranger on the LAN cannot take a seat).
+2. Announcement: the host launcher answers a bounded LAN lookup (existing `lan_discovery` beacon on UDP 9112, new room format
+   `s7-lan-crossplay-v1` carrying id, title, players, capacity, state, content digest, host address, **no** secret). A guest
+   launcher lists those as `kind=lan` rows (the `lan_rows` source of the bridge).
+3. Join: the guest asks the host launcher over the LAN for the invitation (a small request/response on TCP 9113 before the
+   control preface, only for the same catalog digest and only while a seat is free) and then runs the normal `LobbyGuest` over
+   the LAN address. Create: `LobbyHost` on the LAN overlay plus the beacon; no directory report.
+4. Gold: nothing edition-specific. A Gold seat already runs on the room protocol (late bind); the transport it uses is the
+   overlay address of the seat gateway, so a LAN overlay serves Gold exactly like History. This is the "Gold room over the room
+   protocol in the LAN" the owner asked about; no native Gold LAN code is needed.
+5. Firewall: TCP 9113 and UDP 9112 inbound on the LAN profile (`Configure-LAN-Firewall.ps1` already covers 9110-9112; 9113
+   would be added) - an owner/UAC step.
+
+Why not built in this pass: items 1-3 change the lobby gateway checks that the Internet path relies on (a mistake there is a
+security regression for public lobbies) and must be proven with two real launchers on two LAN addresses plus a game in each
+edition; I did not run real games for this section.
+
+**Owner decision needed (one sentence each)**
+
+1. May the LAN lobby accept a guest without EasyTier/UAC but still with the lobby invitation fetched over the LAN? Proposal:
+   yes, the invitation is only handed to a LAN peer for the same catalog digest while a seat is free.
+2. May the lobby gateway open TCP 9113 on the LAN profile (firewall rule, UAC)? Proposal: yes, same rule shape as the 9110-9112
+   LAN rules, removed with them.
+
+**Catalog digest:** the two Lua changes alter the Gold and History archives (`hud.lua`/`mixed_main.lua` chain via
+`mixed_lobby_choice.lua`, History `session_list.lua`). The new digest has to be measured from the original archives by the
+owner-approved script and approved by the owner; nothing is added to `APPROVED_DIGESTS` here.

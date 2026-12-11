@@ -3,6 +3,14 @@ namespace S7Desktop;
 internal sealed partial class MainForm
 {
     private Func<bool,bool>? testInternetConsent;
+    private Func<string?>? testLobbyKind;
+    /// <summary>"lan" or "public" for a new lobby (the shared lobby list holds both); null when the player cancels.</summary>
+    private string? ChooseLobbyKind()
+    {
+        if(testing&&testLobbyKind!=null)return testLobbyKind();
+        var answer=MessageBox.Show(this,Lang.T("lobbyKindQuestion"),Lang.T("lobbyKindTitle"),MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+        return answer==DialogResult.Yes?"lan":answer==DialogResult.No?"public":null;
+    }
     private bool ConfirmInternetConnection(bool publicLobby)
     {
         if(testing&&testInternetConsent!=null)return testInternetConsent(publicLobby);

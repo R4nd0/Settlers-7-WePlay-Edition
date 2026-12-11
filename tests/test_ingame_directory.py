@@ -41,7 +41,7 @@ class BridgeTests(unittest.TestCase):
             instance.write = Mock()
             current = row(expires_at=1005)
             self.run_refresh(instance, [[current], OSError(), OSError()], [1000, 1001, 1010])
-            self.assertEqual([call.args[0] for call in instance.write.call_args_list], [[], [current], [current], []])
+            self.assertEqual([call.args[0] for call in instance.write.call_args_list], [[], [bridge.with_kind(current,'public')], [bridge.with_kind(current,'public')], []])
 
     def test_temporary_snapshot_write_error_does_not_end_live_refresh(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
@@ -49,15 +49,37 @@ class BridgeTests(unittest.TestCase):
             instance.write = Mock(side_effect=[None, PermissionError(), None])
             later = row(title='New match', expires_at=1100)
             self.run_refresh(instance, [[row()], [later]], [1000, 1010])
-            instance.write.assert_called_with([later])
+            instance.write.assert_called_with([bridge.with_kind(later,'public')])
             self.assertEqual(instance.write.call_count, 3)
 
     def test_snapshot_is_data_only_bounded_and_marks_incompatible_games(self):
         raw=bridge.snapshot('c'*32,1,[row(title='";os.execute()')],{CONTENT})
         self.assertNotIn(b'os.execute',raw);self.assertNotIn(b'weplay1.',raw)
-        self.assertIn(b'|o|1|4|',raw)
+        self.assertIn(b'|o|1|4|',raw);self.assertTrue(raw.rstrip(b'\n').endswith(b'|p'))
         self.assertIn(b'|i|1|4|',bridge.snapshot('c'*32,2,[row()],set()))
         self.assertLessEqual(len(bridge.snapshot('c'*32,2,[row(title='x'*48)]*128,{CONTENT})),32768)
+
+    def test_lan_rows_join_the_one_list_with_their_kind_even_without_internet(self):
+        lan=row(id='c'*32,title='LAN game')
+        with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
+            instance=bridge.Bridge(Path(folder),'unused',{CONTENT},lan_rows=lambda:[lan,dict(lan,id='bad')])
+            instance.write=Mock()
+            self.run_refresh(instance,[OSError()],[1000])
+            self.assertEqual(instance.write.call_args_list[-1].args[0],[bridge.with_kind(lan,'lan')])
+        raw=bridge.snapshot('c'*32,1,[bridge.with_kind(lan,'lan'),bridge.with_kind(row(),'public')],{CONTENT}).decode()
+        self.assertEqual([line.rsplit('|',1)[1] for line in raw.splitlines()[1:]],['l','p'])
+        with self.assertRaises(bridge.game_directory.DirectoryError):bridge.with_kind(row(),'other')
+
+    def test_a_request_for_a_lan_row_records_its_kind_and_a_lan_source_error_is_ignored(self):
+        lan=row(id='c'*32,expires_at=4000000000)
+        with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
+            root=Path(folder);(root/'LocalData').mkdir()
+            instance=bridge.Bridge(root,'unused',{CONTENT},lan_rows=lambda:[lan])
+            instance.write([bridge.with_kind(lan,'lan')])
+            (root/'LocalData'/bridge.REQUEST).write_text(instance.nonce+':'+'c'*32)
+            self.assertEqual((instance.check_request(),instance.pending_kind),('c'*32,'lan'))
+            def fail():raise OSError()
+            self.assertEqual(bridge.Bridge(root,'unused',{CONTENT},lan_rows=fail).lan(),[])
 
     def test_only_current_run_displayed_open_game_can_request_switch(self):
         base=Path(os.environ.get('S7_TEST_TEMP_ROOT',ROOT/'work/test-temp'));base.mkdir(exist_ok=True,parents=True)
@@ -187,6 +209,14 @@ return C
         # An adapter without bind-room has no such button.
         self.setUp();self.start()
         self.assertNotIn('Lobby erstellen / Create lobby',self.context.buttons)
+    def test_history_list_labels_lan_and_public_rows_in_the_one_list(self):
+        self.start([bridge.with_kind(row(title='Nearby',id='c'*32),'lan'),bridge.with_kind(row(),'public')])
+        self.assertEqual(len(self.context.rows),2)
+        self.assertTrue(str(self.context.rows[1].text).startswith('[LAN]   Nearby'))
+        self.assertTrue(str(self.context.rows[2].text).startswith('[Oeffentlich / Public]   '))
+        self.context.selected=0;self.context.accept=True
+        self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))
+        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'c'*32)
     def test_session_and_stale_data_guard_prevent_exit(self):
         for guard in ('session','stale'):
             self.setUp();self.start();self.context.selected=0

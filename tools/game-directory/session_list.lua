@@ -32,13 +32,15 @@ local function read()
     if G.Game.GetRunTime()-lastChange>35000 then return false end
     local parsed={}
     for line in body:gmatch("[^\n]+") do
-        local id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsi])|([1-4])|([1-4])|([0-9a-f]+)$")
+        -- The sixth field is the lobby kind (l = LAN, p = public); a snapshot without it lists public games only.
+        local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsi])|([1-4])|([1-4])|([0-9a-f]+)|([lp])$")
+        if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsi])|([1-4])|([1-4])|([0-9a-f]+)$") end
         if not validID(id) or not title or #title>384 or #parsed>=128 then return false end
         title=hex(title);players,capacity=_G.tonumber(players),_G.tonumber(capacity)
         if not title or players>capacity then return false end
         local labels={o="Offen / Open",f="Voll / Full",s="Gestartet / Started",i="Andere WePlay-Version / Different WePlay version"}
         parsed[#parsed+1]={id=id,enabled=state=="o" and players<capacity,
-            text=title:gsub("[{}]","").."   "..players.."/"..capacity.."   "..labels[state]}
+            text=(kind=="l" and "[LAN]   " or kind=="p" and "[Oeffentlich / Public]   " or "")..title:gsub("[{}]","").."   "..players.."/"..capacity.."   "..labels[state]}
     end
     if list then list.removeAll();for _,row in _G.ipairs(parsed) do list.addItem(row) end end
     rows=parsed

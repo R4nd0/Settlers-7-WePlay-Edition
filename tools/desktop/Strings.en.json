@@ -475,6 +475,8 @@
   "internetPrivateTitle": "Private room by invitation",
   "internetPrivateInfo": "Open a room for selected guests or paste their invitation. This path does not publish your match in the directory or on the Discord board.",
   "internetNetworkSummary": "EasyTier sets up an encrypted virtual network for your private match. Before each new connection, you receive an explanation and choose explicitly whether to allow it.",
+  "lobbyKindTitle": "Kind of game",
+  "lobbyKindQuestion": "Should the new game be offered on your local network (LAN) or publicly on the Internet?\n\nYes = LAN, No = Public, Cancel = no new game.",
   "internetConsentTitle": "Allow EasyTier connection",
   "internetConsentPublic": "Public lobby: You are connecting to the PCs in a publicly offered game. When hosting, your public match appears in the WePlay directory and, where configured, on the Discord board.",
   "internetConsentPrivate": "Private room: You are connecting to the invited players’ PCs. This path does not list the match publicly. Share the invitation code only with the intended participants.",

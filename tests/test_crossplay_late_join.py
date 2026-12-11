@@ -76,8 +76,9 @@ def until(condition, seconds=5):
 
 
 class LateJoinTests(unittest.TestCase):
-    def run_join(self, commands, steps, pending=GAME_ID):
+    def run_join(self, commands, steps, pending=GAME_ID, kind=None):
         backend, game, bridge = Backend(commands), Game(), Bridge(pending)
+        bridge.pending_kind = kind
         join = late.LateJoin(backend, Path('root'), game, bridge, name='Player', steps=steps).start()
         self.addCleanup(join.close)
         return backend, game, bridge, join
@@ -86,7 +87,7 @@ class LateJoinTests(unittest.TestCase):
         steps = Steps()
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': GAME_ID, 'late': True, 'create': False}))
+        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': GAME_ID, 'late': True, 'create': False, 'lobby_kind': 'public', 'lan_create': False}))
         self.assertEqual((steps.opened[0], steps.handed), ((GAME_ID, 'Player'), [2]))
         steps.runtime.attach.assert_called_once_with(game)
         steps.service.launched.assert_called_once_with(True)
@@ -113,7 +114,7 @@ class LateJoinTests(unittest.TestCase):
         steps = Steps()
         backend, game, bridge, join = self.run_join(['late-join:yes:3'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': late.CREATE_ID, 'late': True, 'create': True}))
+        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': late.CREATE_ID, 'late': True, 'create': True, 'lobby_kind': 'public', 'lan_create': False}))
         self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 3), [2]))
         steps.runtime.attach.assert_called_once_with(game)
 
@@ -122,6 +123,32 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
         self.assertEqual(steps.opened[0], ('host', 'Player', 2))
+
+    def test_a_lan_choice_for_a_new_lobby_uses_the_lan_host_step(self):
+        steps = Steps()
+        steps.lan_supported = True
+        steps.open_host_lan = lambda name, humans, resources, alive: (steps.opened.append(('lan-host', name, humans)),
+                                                                      (Mock(), steps.service, Mock()))[1]
+        backend, game, bridge, join = self.run_join(['late-join:yes:4:lan'], steps, pending=late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertTrue(backend.events[0][1]['lan_create'])
+        self.assertEqual(steps.opened[0], ('lan-host', 'Player', 4))
+
+    def test_a_lan_row_joins_over_the_lan_and_a_public_row_ignores_a_lan_answer(self):
+        steps = Steps()
+        calls = []
+        steps.open_lan = lambda game_id, name, resources, alive: (calls.append(game_id), (Mock(), steps.service, Mock()))[1]
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps, kind='lan')
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual((calls, steps.opened), ([GAME_ID], []))
+        self.assertEqual(backend.events[0][1]['lobby_kind'], 'lan')
+
+    def test_a_lan_lobby_is_refused_cleanly_while_no_lan_transport_exists(self):
+        steps = late.Steps(Backend(), Path('root'))
+        self.assertFalse(steps.lan_supported)
+        for call in (lambda: steps.open_lan(GAME_ID, 'P', [], None), lambda: steps.open_host_lan('P', 2, [], None)):
+            with self.assertRaisesRegex(ValueError, 'lan_lobby_unavailable'):
+                call()
 
     def test_a_game_that_ends_while_waiting_for_consent_stops_the_thread(self):
         steps = Steps()
