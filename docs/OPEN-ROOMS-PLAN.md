@@ -1110,3 +1110,15 @@ own seat addresses are 127.0.0.2-9) did not change it either (observed). Monhaim
 second History game of one PC, the LAN gateway relay between two launchers on one PC, or the lab driver (START/READY sequence); the dev.7
 acceptance used one launcher process holding all three seats (`LocalRoom`), which this lab does not. Not examined: NEO hook staging on the
 late-bound versus the launcher-started host.
+
+#### Lab observation B1 (2026-12-11): one process, one LocalRoom, no gateway relay
+
+Steam host + Ubisoft guest on Boiling Point, both room-bound from one lab process with `crossplay_room.LocalRoom` (the structure of the dev.7
+acceptance), windowed 1024x768. Observed: the lobby came up in under 50 s, the guest's READY control was found at once, START (host) was
+enabled and pressed at 50 s, and the match still did not start: the host stayed at "NEO-Logistics: Einstellungen werden abgeglichen", the guest
+window showed WARTEN and the same message, no map in either game after more than 100 s. So the failure does **not** need the LAN gateway
+relay or two launcher processes: it appears with the dev.7 acceptance structure on this map. Consequence: the LAN transport is not what
+stops the match. Open: whether the cause is the map (Boiling Point, a 2-player map; native code has Monhaim-only checks), the NEO settings
+step of the room start for these staged copies, or the driver's START/READY sequence. The Monhaim control (B1M) is not comparable by
+itself: with two humans on the four-player map the other two seats must be set to "Against computer" or closed before READY/START become
+available, which the driver does not do yet.

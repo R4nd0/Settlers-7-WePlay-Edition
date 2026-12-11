@@ -33,6 +33,7 @@ CASES = {
     'S1M': ('steam*', ('ubisoft*',), 0, 'lan'),            # the same on Monhaim Valley
     # One-process room (as the dev.7 acceptance): the lab process holds all seats with one LocalRoom and starts every game room-bound.
     'B1': ('steam', ('ubisoft',), 5, 'local'),             # Boiling Point, one process, no gateway relay
+    'B1M': ('steam', ('ubisoft',), 0, 'local'),            # the same one-process room on Monhaim Valley (control for the map)
     'H2M': ('steam', ('ubisoft*',), 0, 'lan'),             # control run: the same on Monhaim Valley (the map all earlier labs used)
     'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
     'L2': ('ubisoft', ('gold', 'steam*'), 7, 'lan'),       # Amber Coast, 3 players
