@@ -182,7 +182,10 @@ struct Channel::Impl {
             if(!Accept() || !CompleteEofInput())return false;
             return !incoming.empty() || !input.empty();
         }
-        const bool expired=GetTickCount64()-started>60000;
+        // A room with open seats (docs/OPEN-ROOMS-PLAN.md) waits for its roster until the last seat is taken;
+        // the launcher ends the wait by closing the room. TCP connect and every other peer keep 60 seconds.
+        const ULONGLONG window=(IsRoom() && state==State::Authenticating)?6ULL*3600*1000:60000;
+        const bool expired=GetTickCount64()-started>window;
         if(state==State::Connecting) {
             if(expired)return false;
             fd_set writes,errors;FD_ZERO(&writes);FD_ZERO(&errors);FD_SET(socket,&writes);FD_SET(socket,&errors);

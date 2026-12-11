@@ -39,7 +39,7 @@ HISTORY_LOBBY_ROOM = '45c7db6102e4d968e2c873232244ba76ced1037260c06722d4de319b60
 # History adapters that carry bind-room (late room binding, docs/OPEN-ROOMS-PLAN.md), built from the
 # source of the commit that added this pin with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
 # -CrossplayRoom -GameDirectory -NeoLogistics (reproducible: two builds gave the same hash).
-HISTORY_LATE_BIND = 'd6e3950e8cf3849c8a785a11f0b82a70ef33c2ecddbe26812ee8e9b9be1170a4'
+HISTORY_LATE_BIND = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8a3e42'
 LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND,)
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
