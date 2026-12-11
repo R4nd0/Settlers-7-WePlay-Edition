@@ -179,21 +179,10 @@ class Lab:
                 for n, bridge in bridges.items():
                     note(event='bridge', member=n, result=str(bridge.inject(BRIDGE_BUILD))[:80])
                 self.host_creates_session(bridges[host], note)
+                if len(members) < crossplay_lobby.MAP_PLAYERS[path]:
+                    self.set_ai_for_open_slots(bridges[host], note)
                 self.start_match(bridges, host, members, note)
-                for _ in range(40):
-                    time.sleep(6)
-                    state = {}
-                    for n in members:
-                        try:
-                            state[n] = bridges[n].in_map()
-                        except Exception as error:
-                            state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
-                    note(event='world-wait', in_map=state, ready=len(broker.members), roster_sent=getattr(broker, 'roster_sent', None),
-                         world=str(broker.world_summary())[:300] if hasattr(broker, 'world_summary') else None, rejections=broker.rejections)
-                    if all(value is True for value in state.values()):
-                        time.sleep(40)
-                        note(event='played', world=str(broker.world_summary())[:600])
-                        break
+                self.wait_world(bridges, members, note, broker)
             finally:
                 for n, record in owned.items():
                     try:
@@ -302,6 +291,7 @@ class Lab:
                 note(event='guest-join', member=name, answer=self.request(bridges[name], nonce, row['id']))
                 self.wait(lambda n=name: self.phase(bridges[n]) not in (None, 'solo'), 240, note, 'bound-' + name, bridges[name])
             self.start_match(bridges, host, members, note)
+            self.wait_world(bridges, members, note)
         finally:
             for name, record in owned.items():
                 game = record['game']
@@ -520,7 +510,25 @@ class Lab:
         start = self.wait(lambda: [w for w in bridges[host].find(text='START') if w.get('enabled')], 90, note, 'start-enabled', bridges[host])
         note(event='start-widget', found=[(w['id'], w.get('enabled')) for w in start])
         bridges[host].activate(start[0]['id'])
-        reached = {}
+
+    def wait_world(self, bridges, members, note, broker=None):
+        """Wait for the map in every game (4 minutes at most), then sample 70 s of the match: broker counters and in-map state."""
+        def texts(bridge, needle):
+            try:
+                return [r.get('text') for r in bridge.ui_tree() if needle in (r.get('text') or '')][:4]
+            except Exception:
+                return None
+
+        def counters():
+            if broker is None:
+                return {}
+            try:
+                return dict(ready=len(broker.members), roster_sent=getattr(broker, 'roster_sent', None), rejections=broker.rejections,
+                            relayed=getattr(broker, 'relayed', None),
+                            world=str(broker.world_summary())[:400] if hasattr(broker, 'world_summary') else None)
+            except Exception as error:
+                return dict(counters_error=str(error)[:80])
+        reached = False
         for _ in range(40):
             time.sleep(6)
             state = {}
@@ -529,13 +537,25 @@ class Lab:
                     state[n] = bridges[n].in_map()
                 except Exception as error:  # a loading game does not answer the bridge
                     state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
-            note(event='world-wait', in_map=state)
+            note(event='world-wait', in_map=state, neo=texts(bridges[members[0]], 'NEO'), **counters())
             if all(value is True for value in state.values()):
-                reached['world'] = True
+                reached = True
                 break
-        if reached.get('world'):
-            time.sleep(40)  # play for a while; the participant's room view logs the broker's counters
-            note(event='played', in_map={n: bridges[n].in_map() for n in members})
+        if reached:
+            for _ in range(7):
+                time.sleep(10)
+                note(event='played', in_map={n: bridges[n].in_map() for n in members}, **counters())
+
+    def set_ai_for_open_slots(self, bridge, note):
+        """Four-player map with two humans: the two other seats are set to "Against computer" (not closed)."""
+        rows = bridge.ui_tree()
+        against = [r for r in rows if 'Against' in (r.get('text') or '') and r.get('enabled')]
+        opens = {r['id'] for r in rows if 'Open' in (r.get('text') or '')}
+        chosen = [r for r in against if r['id'] + 3 in opens]
+        note(event='ai-slots', against=[r['id'] for r in against], open=sorted(opens), chosen=[r['id'] for r in chosen])
+        for row in chosen[:2]:
+            bridge.activate(row['id'])
+            time.sleep(2)
 
 
 def main():
