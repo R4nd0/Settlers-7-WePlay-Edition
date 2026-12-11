@@ -70,6 +70,15 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual([line.rsplit('|',1)[1] for line in raw.splitlines()[1:]],['l','p'])
         with self.assertRaises(bridge.game_directory.DirectoryError):bridge.with_kind(row(),'other')
 
+    def test_lan_rows_show_without_a_directory_url(self):
+        lan=row(id='c'*32)
+        with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
+            instance=bridge.Bridge(Path(folder),None,{CONTENT},lan_rows=lambda:[lan])
+            instance.write=Mock()
+            with patch.object(bridge.game_directory,'listing',side_effect=AssertionError('no directory without a url')):
+                self.run_refresh(instance,[],[1000])
+            self.assertEqual(instance.write.call_args_list[-1].args[0],[bridge.with_kind(lan,'lan')])
+
     def test_a_request_for_a_lan_row_records_its_kind_and_a_lan_source_error_is_ignored(self):
         lan=row(id='c'*32,expires_at=4000000000)
         with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:

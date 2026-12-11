@@ -28,7 +28,7 @@ import time
 
 PORT = 9113
 MAGIC = b'WPL1'
-CONTROL, SEAT = 1, 2
+CONTROL, SEAT, INVITE = 1, 2, 3
 PREFACE = struct.Struct('!4sBBH32s')
 MAX_PENDING = 16
 MAX_MESSAGE = 16 * 1024
@@ -54,9 +54,40 @@ def gateway_module():
 _gateway = gateway_module()
 GatewayError = _gateway.GatewayError
 StreamBridge = _gateway.StreamBridge
-pin_interface = _gateway.pin_interface
-tunnel_alive = _gateway.tunnel_alive
-tunnel_state = _gateway.tunnel_state
+_pin_interface = _gateway.pin_interface
+_tunnel_alive = _gateway.tunnel_alive
+_tunnel_state = _gateway.tunnel_state
+
+
+def is_lan(overlay):
+    """A LAN lobby's network (crossplay_lan.LanOverlay) instead of the EasyTier overlay."""
+    return getattr(overlay, 'lan', False) is True
+
+
+def pin_interface(sock, interface):
+    from lobby_directory import LanInterface
+    # LAN sockets are bound to the LAN interface address and talk to peers of the same subnet.
+    if not isinstance(interface, LanInterface):
+        _pin_interface(sock, interface)
+
+
+def tunnel_alive(overlay):
+    return overlay.alive() is True if is_lan(overlay) else _tunnel_alive(overlay)
+
+
+def tunnel_state(overlay, peer):
+    """The verified interface for talking to `peer` (EasyTier: the tunnel checks; LAN: same interface and subnet)."""
+    if not is_lan(overlay):
+        return _tunnel_state(overlay, peer)
+    if not tunnel_alive(overlay):
+        raise GatewayError('owned-crossplay-tunnel-required')
+    interface, _ = overlay.snapshot()
+    address = ipaddress.IPv4Address(peer)
+    if (interface.address != overlay.address or address not in overlay.room.network or peer == overlay.address
+            or bool(overlay.host) != (overlay.address == overlay.room.coordinator)
+            or (not overlay.host and peer != overlay.room.coordinator)):
+        raise GatewayError('tunnel-peer-or-interface-mismatch')
+    return interface
 
 
 class LobbyError(ValueError):
@@ -71,8 +102,8 @@ def secret():
 
 
 def preface(kind, slot, token):
-    if (kind not in (CONTROL, SEAT) or type(slot) is not int or not 0 <= slot <= 8
-            or (kind == CONTROL) != (slot == 0) or type(token) is not bytes or len(token) != 32):
+    if (kind not in (CONTROL, SEAT, INVITE) or type(slot) is not int or not 0 <= slot <= 8
+            or (kind == SEAT) == (slot == 0) or type(token) is not bytes or len(token) != 32):
         raise LobbyError('crossplay_lobby_invalid')
     return PREFACE.pack(MAGIC, kind, slot, 0, token)
 
@@ -86,10 +117,14 @@ def _host_interface(overlay):
             or not tunnel_alive(overlay)):
         raise GatewayError('owned-crossplay-tunnel-required')
     interface, peers = overlay.snapshot()
+    if is_lan(overlay):
+        if interface.address != overlay.address or overlay.address != overlay.room.coordinator:
+            raise GatewayError('tunnel-peer-or-interface-mismatch')
+        return interface, peers
     if (interface.address != overlay.address or interface.name != overlay.device_name
             or interface.prefix_length != 24 or overlay.address != overlay.room.coordinator):
         raise GatewayError('tunnel-peer-or-interface-mismatch')
-    return interface, frozenset(peers)
+    return interface, peers
 
 
 class _Pending:
@@ -106,17 +141,20 @@ class LobbyGateway:
     """
     STATUS_INTERVAL = .25
 
-    def __init__(self, overlay, *, control_token, preface_seconds=10):
+    def __init__(self, overlay, *, control_token, preface_seconds=10, invite=None):
         if (type(control_token) is not bytes or len(control_token) != 32 or not any(control_token)
                 or type(preface_seconds) is not int or not 2 <= preface_seconds <= 60):
             raise ValueError('Invalid lobby gateway bounds')
         self.overlay, self.control_token = overlay, control_token
         self.preface_seconds = preface_seconds
+        # LAN lobbies only: invite(content_digest) -> invitation text, or None when no seat is free.
+        self.invite = invite if is_lan(overlay) else None
         self.listener = None
         self.pending, self.controls = [], []
         self.routes, self.bridges = {}, {}
         self.closed = False
-        self.interface, self.peers = _host_interface(overlay)
+        self.interface, peers = _host_interface(overlay)
+        self.peers = peers if is_lan(overlay) else frozenset(peers)
         self.checked_at = time.monotonic()
         try:
             self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -163,7 +201,7 @@ class LobbyGateway:
         interface, peers = _host_interface(self.overlay)
         if interface != self.interface:
             raise GatewayError('tunnel-interface-changed')
-        self.peers, self.checked_at = peers, now
+        self.peers, self.checked_at = (peers if is_lan(self.overlay) else frozenset(peers)), now
 
     def _admissible(self, address):
         peer = ipaddress.IPv4Address(address)
@@ -192,6 +230,14 @@ class LobbyGateway:
     def _settle(self, item):
         magic, kind, slot, reserved, token = PREFACE.unpack(bytes(item.buffer))
         if magic != MAGIC or reserved:
+            return False
+        if kind == INVITE and slot == 0 and self.invite is not None:
+            # A LAN peer of the same catalog gets the invitation while a seat is free; the connection ends here.
+            text = self.invite(token)
+            if text is not None:
+                data = text.encode('ascii')
+                item.sock.settimeout(1)
+                item.sock.sendall(struct.pack('!H', len(data)) + data)
             return False
         if kind == CONTROL and slot == 0 and hmac.compare_digest(token, self.control_token):
             self.controls.append((item.sock, item.peer))
@@ -445,6 +491,36 @@ class Channel:
                 pass
 
 
+def fetch_invitation(host, content, *, interface_address, seconds=5, connect=None):
+    """LAN guest: ask the host launcher for the lobby invitation (same catalog digest, a seat must be free)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(seconds)
+        sock.bind((interface_address, 0))
+        (connect or sock.connect)((host, PORT))
+        sock.sendall(preface(INVITE, 0, content))
+        head = b''
+        while len(head) < 2:
+            chunk = sock.recv(2 - len(head))
+            if not chunk:
+                raise LobbyError('crossplay_lobby_full')
+            head += chunk
+        size = struct.unpack('!H', head)[0]
+        if not 0 < size <= 2048:
+            raise LobbyError('crossplay_invitation_invalid')
+        body = b''
+        while len(body) < size:
+            chunk = sock.recv(size - len(body))
+            if not chunk:
+                raise LobbyError('crossplay_invitation_invalid')
+            body += chunk
+        return body.decode('ascii')
+    except (OSError, UnicodeError):
+        raise LobbyError('crossplay_lobby_full') from None
+    finally:
+        sock.close()
+
+
 def connect_control(overlay, control_token, seconds=10):
     """Guest launcher: authenticated control connection to the host launcher."""
     interface = tunnel_state(overlay, overlay.room.coordinator)
@@ -645,6 +721,12 @@ def invitation(room, control_token, content):
 def parse_invitation(token):
     import base64
     from internet_room import parse as parse_room
+    if isinstance(token, str) and token.startswith('weplaylan1.'):
+        import crossplay_lan
+        try:
+            return crossplay_lan.parse_invitation(token)
+        except crossplay_lan.LanError:
+            raise LobbyError('crossplay_invitation_invalid') from None
     try:
         if not isinstance(token, str) or not token.startswith(PREFIX) or len(token) > 2048:
             raise ValueError()
@@ -707,7 +789,7 @@ class LobbyHost:
         self.roster = Roster(edition=edition, name=name, content=self.content, map_path=map_path,
                              capacity=capacity, seats=seats)
         self.open_seats = seats is not None
-        self.gateway = LobbyGateway(overlay, control_token=self.control_token)
+        self.gateway = LobbyGateway(overlay, control_token=self.control_token, invite=self._invite)
         self.unidentified, self.events = [], []
         self.room = None
         self.closed = False
@@ -763,7 +845,20 @@ class LobbyHost:
             map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat))
 
     def invitation(self):
+        if is_lan(self.overlay):
+            import crossplay_lan
+            return crossplay_lan.invitation(self.overlay.room, self.control_token, self.content)
         return invitation(self.overlay.room, self.control_token, self.content)
+
+    def _invite(self, digest):
+        """LAN only: the invitation for a peer with the same catalog while a seat is free."""
+        if not hmac.compare_digest(digest, self.content):
+            return None
+        roster = self.roster.public()
+        seats = roster.get('seats') or min(roster['capacity'], MAX_HUMANS)
+        if roster['state'] != 'open' or len(roster['members']) >= seats:
+            return None
+        return self.invitation()
 
     def _broadcast(self):
         roster = self.roster.public()

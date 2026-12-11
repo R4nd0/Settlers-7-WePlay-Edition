@@ -5,6 +5,7 @@ import threading
 import time
 import types
 import unittest
+import unittest.mock
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/installer'))
@@ -143,12 +144,22 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual((calls, steps.opened), ([GAME_ID], []))
         self.assertEqual(backend.events[0][1]['lobby_kind'], 'lan')
 
-    def test_a_lan_lobby_is_refused_cleanly_while_no_lan_transport_exists(self):
+    def test_lan_steps_are_offered_only_with_a_listener_and_a_lan_interface(self):
+        import crossplay_lan
         steps = late.Steps(Backend(), Path('root'))
         self.assertFalse(steps.lan_supported)
-        for call in (lambda: steps.open_lan(GAME_ID, 'P', [], None), lambda: steps.open_host_lan('P', 2, [], None)):
-            with self.assertRaisesRegex(ValueError, 'lan_lobby_unavailable'):
-                call()
+        steps = late.Steps(Backend(), Path('root'), lan=object())
+        with unittest.mock.patch.object(crossplay_lan, 'default_interface', return_value=object()):
+            self.assertTrue(steps.lan_supported)
+        with unittest.mock.patch.object(crossplay_lan, 'default_interface', side_effect=crossplay_lan.LanError('x')):
+            self.assertFalse(steps.lan_supported)
+
+    def test_a_lan_row_that_vanished_is_refused_cleanly(self):
+        steps = late.Steps(Backend(), Path('root'), lan=types.SimpleNamespace(host_of=lambda identifier: None))
+        with self.assertRaisesRegex(ValueError, 'crossplay_lobby_gone'):
+            steps.open_lan(GAME_ID, 'P', [], None)
+        with self.assertRaisesRegex(ValueError, 'lan_lobby_unavailable'):
+            late.Steps(Backend(), Path('root')).open_lan(GAME_ID, 'P', [], None)
 
     def test_a_game_that_ends_while_waiting_for_consent_stops_the_thread(self):
         steps = Steps()

@@ -70,8 +70,9 @@ class Bridge:
         def refresh():
             rows = []
             while not self.stop.is_set():
-                try:rows=game_directory.listing(self.url,transport=self.transport)
-                except (OSError, ValueError):pass
+                if self.url is not None:
+                    try:rows=game_directory.listing(self.url,transport=self.transport)
+                    except (OSError, ValueError):pass
                 now = time.time()
                 rows = [row for row in rows if row['expires_at'] > now]
                 if self.stop.is_set():break

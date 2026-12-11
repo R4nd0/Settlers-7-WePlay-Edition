@@ -902,3 +902,41 @@ edition; I did not run real games for this section.
 **Catalog digest:** the two Lua changes alter the Gold and History archives (`hud.lua`/`mixed_main.lua` chain via
 `mixed_lobby_choice.lua`, History `session_list.lua`). The new digest has to be measured from the original archives by the
 owner-approved script and approved by the owner; nothing is added to `APPROVED_DIGESTS` here.
+
+### Shared lobby list: LAN transport built (owner answers 2026-12-11: yes to both decisions)
+
+Owner approved: (1) a LAN guest may fetch the lobby invitation over the LAN, only for the same catalog digest while a seat is
+free; (2) the lobby gateway may listen on TCP 9113 on the LAN.
+
+What exists now (`tools/installer/crossplay_lan.py`, `crossplay_lobby.py`, `crossplay_late_join.py`, `desktop_backend.py`):
+
+- `LanOverlay` stands in for the EasyTier overlay (`lan`, `crossplay`, `host`, `address`, `device_name`, `room`, `alive()`,
+  `snapshot()`); `LanRoom` is the subnet and the host that coordinates it. `crossplay_lobby` wraps `tunnel_alive` /
+  `tunnel_state` / `pin_interface` / the host-interface check: for a LAN overlay they verify the interface is still present
+  with the same address and the peer sits in the same subnet and is the coordinator (guest) / any subnet peer but the host
+  (host). The EasyTier checks are untouched for every other overlay. Sockets are bound to the LAN address instead of being
+  pinned to a tunnel device.
+- Invitation: preface kind 3 (`INVITE`, slot 0, token = catalog digest). Only a gateway of a LAN overlay answers it, only with
+  the same digest and while `LobbyHost._invite` finds a free seat; the reply is a 2-byte length plus the `weplaylan1.`
+  invitation (room id, subnet, host address, control secret, digest), then the connection ends. An Internet overlay never
+  serves it. A guest then connects as a normal `LobbyGuest` (control preface with the secret).
+- Announcement: UDP broadcast on port 9114 (host: every 3 s, row id/title/seats/state/digest/own address/version, no secret;
+  listener: `Listener`, own addresses ignored, rows last 10 s, at most 32, sender address must equal the host field,
+  every row passes `game_directory.validate_game`). The listener feeds `Bridge(lan_rows=...)`; rows get the kind `lan`.
+  The bridge now also runs without a directory URL, so LAN rows show without Internet.
+- `Steps.open_lan` / `open_host_lan` implement join and create; `Steps.lan_supported` is true with a listener and a private
+  interface, which makes the backend report `lan_create` and the launcher ask "LAN or Public". A LAN lobby is not reported to
+  the public directory.
+- Gold: no edition-specific code (the seat runs on the same room protocol and late bind).
+- Firewall: no new rule is needed if the player already ran the LAN release of the game copy: `Configure-LAN-Firewall.ps1`
+  allows inbound TCP and UDP for `Runtime\python\python.exe` on the Private profile from the local subnet, which covers
+  9113 and 9114. If the backend runs from another Python (the app package), that program needs the same rule; not checked.
+
+Limits: a LAN lobby uses one interface (default route first) and its subnet; guests must be in that subnet. Two lobbies of one
+host are not supported (one launcher, one lobby).
+
+Tested (synthetic): overlay/invitation/announcement units, the invitation request through a real `LobbyGateway` on loopback,
+and a full open-seat lobby (host + guest, `LobbyHost`/`LobbyGuest`) with LAN-flagged overlays on loopback addresses. Observed
+on this PC (not a game): UDP broadcast announcement received by the listener on the real LAN address. Not observed: two
+launchers on two LAN addresses, a real game in each edition, the Windows firewall behaviour, the launcher dialog in real use.
+Lab limit: one PC with one LAN address cannot host two LAN peers; a second machine or a second address (admin step) is needed.

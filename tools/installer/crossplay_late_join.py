@@ -112,18 +112,93 @@ class LateJoin:
 
 class Steps:
     """The network and lobby steps, kept apart so the thread logic can be tested without them."""
-    # A LAN lobby needs a LAN network for the lobby gateway (docs/OPEN-ROOMS-PLAN.md, shared lobby list).
-    # Until that transport exists the launcher offers no LAN choice and refuses a LAN row cleanly.
-    lan_supported = False
-
-    def __init__(self, backend, root):
+    def __init__(self, backend, root, lan=None):
         self.backend, self.root = backend, root
+        self.lan = lan  # crossplay_lan.Listener: the LAN rows of the shared lobby list
+
+    @property
+    def lan_supported(self):
+        """A new LAN lobby needs a private LAN interface and a running announcement listener."""
+        if self.lan is None:
+            return False
+        import crossplay_lan
+        try:
+            crossplay_lan.default_interface()
+        except (crossplay_lan.LanError, OSError, ValueError):
+            return False
+        return True
+
+    def _edition_catalog(self):
+        import crossplay_content
+        import crossplay_session
+        import platform_standalone
+        import compatibility
+        backend, root = self.backend, self.root
+        manifest = backend.package_manifest()
+        if manifest.get('crossplay_mixed', False) is not True:
+            raise ValueError('crossplay_unavailable')
+        _, executable, _ = platform_standalone.load(root)
+        edition = crossplay_session.EXECUTABLE_EDITIONS.get(compatibility.digest(executable))
+        if edition not in (1, 2, 3):
+            raise ValueError('crossplay_edition_mismatch')
+        catalog = crossplay_content.package_catalog(backend.package, manifest)
+        return manifest, edition, catalog, catalog.verify(root, edition)
 
     def open_lan(self, game_id, name, resources, alive):
-        raise ValueError('lan_lobby_unavailable')
+        """Join a LAN lobby of the shared list: invitation from the host launcher over the LAN, then the normal lobby."""
+        import crossplay_lan
+        import crossplay_lobby
+        from lobby_directory import LanInterface
+        from crossplay_lobby_service import LobbyService
+        if self.lan is None:
+            raise ValueError('lan_lobby_unavailable')
+        host = self.lan.host_of(game_id)
+        if host is None:
+            raise ValueError('crossplay_lobby_gone')
+        backend = self.backend
+        _, edition, catalog, digest = self._edition_catalog()
+        import ipaddress
+        interfaces = crossplay_lan._enumerate()
+        local = next((row for row in interfaces if ipaddress.IPv4Address(host) in row.network and row.address != host), None)
+        if local is None:
+            raise ValueError('crossplay_lan_not_reachable')
+        text = crossplay_lobby.fetch_invitation(host, digest, interface_address=local.address)
+        room, control, lobby_content = crossplay_lobby.parse_invitation(text)
+        if lobby_content != digest or room.coordinator != host:
+            raise ValueError('crossplay_content_changed')
+        overlay = crossplay_lan.LanOverlay(crossplay_lan.interface_for(room, interfaces), host=False, room=room)
+        resources.append(overlay.close)
+        owner = crossplay_lobby.LobbyGuest(self.root, catalog, edition=edition, name=name, overlay=overlay,
+                                           control_token=control, content=digest, late=True)
+        resources.append(owner.close)
+        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
+        resources.append(service.close)
+        service.start()
+        return owner, service, overlay
 
     def open_host_lan(self, name, humans, resources, alive):
-        raise ValueError('lan_lobby_unavailable')
+        """A new LAN lobby with open seats for this running game; announced on the LAN, not in the directory."""
+        import crossplay_lan
+        import crossplay_lobby
+        from crossplay_directory import LobbyListing
+        from crossplay_lobby_service import LobbyService
+        backend = self.backend
+        _, edition, catalog, digest = self._edition_catalog()
+        overlay = crossplay_lan.LanOverlay(crossplay_lan.default_interface(), host=True)
+        resources.append(overlay.close)
+        owner = crossplay_lobby.LobbyHost(self.root, catalog, edition=edition, name=name,
+                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=humans, late=True)
+        resources.append(owner.close)
+        listing = LobbyListing(name)
+        listing.update(owner.roster.public())
+        version = backend.read(backend.app / 'desktop-release.json', {}).get('version') or 'rc0'
+        announcer = crossplay_lan.Announcer(overlay, listing, digest.hex(), version)
+        resources.append(announcer.close)
+        announcer.start()
+        service = LobbyService(owner, host=True, emit=lambda event: backend.emit('lobby', **event), listing=listing)
+        resources.append(service.close)
+        service.start()
+        return owner, service, overlay
 
     def open(self, game_id, name, resources, alive):
         import crossplay_content

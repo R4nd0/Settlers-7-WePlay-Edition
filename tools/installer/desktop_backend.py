@@ -1774,7 +1774,7 @@ class Desktop:
             return self.play_history(root,request,internet=internet,invitation_ready=invitation_ready,startup=startup)
 
     def play_history(self,root,request,*,internet,invitation_ready,startup):
-        directory_bridge=[None]
+        directory_bridge=[None];lan_listener=[None]
         invitation_bridge=[None]
         self.progress('verify')
         self.package_manifest()
@@ -1811,11 +1811,17 @@ class Desktop:
                 from ingame_directory import Bridge
                 try:
                     url=configured(self.state)
-                    if url:
-                        # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
-                        catalog=self.lobby_catalog()
-                        allowed={catalog} if catalog else set()
-                        directory_bridge[0]=Bridge(root,url,allowed).start()
+                    # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
+                    catalog=self.lobby_catalog()
+                    allowed={catalog} if catalog else set()
+                    if (catalog and self.package_manifest().get('crossplay_mixed',False) is True
+                            and __import__('platform_standalone').late_bind_capable(root)):
+                        # LAN lobbies of this network join the same list, also without Internet.
+                        import crossplay_lan
+                        lan_listener[0]=crossplay_lan.Listener(own=crossplay_lan.local_addresses).start()
+                    if url or lan_listener[0] is not None:
+                        directory_bridge[0]=Bridge(root,url,allowed,
+                            lan_rows=lan_listener[0].rows if lan_listener[0] is not None else None).start()
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self
             late_join=[None]
@@ -1824,7 +1830,9 @@ class Desktop:
                     and __import__('platform_standalone').late_bind_capable(root)):
                 # A plain History game joins a lobby chosen in the in-game list without a restart.
                 from crossplay_late_join import LateJoin
-                late_join[0]=LateJoin(self,root,game,directory_bridge[0],name=request['player_name']).start()
+                from crossplay_late_join import Steps
+                late_join[0]=LateJoin(self,root,game,directory_bridge[0],name=request['player_name'],
+                                      steps=Steps(self,root,lan_listener[0])).start()
             class GameObserver:
                 def close(self):
                     try:observer.close()
@@ -1838,6 +1846,9 @@ class Desktop:
                                 try:
                                     if directory_bridge[0] is not None:directory_bridge[0].close()
                                 finally:
+                                  try:
+                                    if lan_listener[0] is not None:lan_listener[0].close()
+                                  finally:
                                     if internet is not None:desktop.emit('game_finished',exit_code=game.poll())
             return GameObserver()
         # Repair saved monitor selections after a real hotplug, before launch.
