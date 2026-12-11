@@ -56,10 +56,11 @@ class LateJoin:
     def _consent(self, game_id):
         """The launcher asks the player; the answer comes back through the operation's command file.
 
-        Returns (humans, kind): the number of human seats the player chose for a new lobby (2 when the
-        answer has none) and where the lobby lives, 'public' or 'lan'. A join keeps the kind of the row
-        the player picked; a new lobby takes the kind the player chose ('public' when the answer has none).
-        Humans is 0 when the player declined or did not answer.
+        Returns (seats, kind): the seats of a new lobby (the map's seats, crossplay_lobby.ROOM_SEATS; the player
+        is not asked, the host closes seats in the game) and where the lobby lives, 'public' or 'lan'. A join
+        keeps the kind of the row the player picked; a new lobby takes the kind the player chose ('public' when
+        the answer has none). The answer is late-join:yes[:lan|public]. Seats is 0 when the player declined or
+        did not answer.
         """
         create = game_id == CREATE_ID
         row_kind = getattr(self.bridge, 'pending_kind', None) or 'public'
@@ -72,22 +73,22 @@ class LateJoin:
                 return 0, row_kind
             if command and command.startswith('late-join:yes'):
                 parts = command.split(':')[2:]
-                humans = next((int(part) for part in parts if part in ('2', '3', '4')), 2)
+                from crossplay_lobby import ROOM_SEATS as humans
                 kind = next((part for part in parts if part in ('lan', 'public')), None)
                 return humans, (kind if create and kind else row_kind)
             self.stop.wait(.3)
         return 0, row_kind
 
     def _join(self, game_id):
-        humans, kind = self._consent(game_id)
-        if not humans:
+        seats, kind = self._consent(game_id)
+        if not seats:
             return
         steps = self.steps
         resources = []
         try:
             if game_id == CREATE_ID:
                 opener = steps.open_host_lan if kind == 'lan' else steps.open_host
-                owner, service, overlay = opener(self.name, humans, resources, self._alive)
+                owner, service, overlay = opener(self.name, seats, resources, self._alive)
             else:
                 opener = steps.open_lan if kind == 'lan' else steps.open
                 owner, service, overlay = opener(game_id, self.name, resources, self._alive)
@@ -176,7 +177,7 @@ class Steps:
         service.start()
         return owner, service, overlay
 
-    def open_host_lan(self, name, humans, resources, alive):
+    def open_host_lan(self, name, seats, resources, alive):
         """A new LAN lobby with open seats for this running game; announced on the LAN, not in the directory."""
         import crossplay_lan
         import crossplay_lobby
@@ -187,7 +188,7 @@ class Steps:
         overlay = crossplay_lan.LanOverlay(crossplay_lan.default_interface(), host=True)
         resources.append(overlay.close)
         owner = crossplay_lobby.LobbyHost(self.root, catalog, edition=edition, name=name,
-                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=humans, late=True)
+                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=seats, late=True)
         resources.append(owner.close)
         listing = LobbyListing(name)
         listing.update(owner.roster.public())
@@ -248,7 +249,7 @@ class Steps:
         _, executable, _ = platform_standalone.load(self.root)
         binding.write_handoff(self.root, executable)
 
-    def open_host(self, name, humans, resources, alive):
+    def open_host(self, name, seats, resources, alive):
         """A new public lobby with open seats for this running game (it binds as the host)."""
         import crossplay_content
         import crossplay_lobby
@@ -276,7 +277,7 @@ class Steps:
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyHost(root, catalog, edition=edition, name=name,
-                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=humans, late=True)
+                                          map_path=crossplay_lobby.ROOM_MAPS[0], overlay=overlay, seats=seats, late=True)
         resources.append(owner.close)
         listing = LobbyListing(name)
         listing.update(owner.roster.public())

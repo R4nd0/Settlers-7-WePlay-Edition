@@ -10,8 +10,6 @@ internal sealed partial class MainForm
 {
     private bool crossplayAvailable;
     private bool lobbyOpenSeats;
-    // Number of human seats of a lobby the player creates in the game (asked in the consent dialog).
-    private int selectedHumans=2;
     private bool lobbyStartable;
     private string lobbyState="";
     private string lobbySummary="";
@@ -22,8 +20,6 @@ internal sealed partial class MainForm
         (@"Maps\Skirmish\s02_m05_Twin_Peaks","Twin Peaks"),
         (@"Maps\Skirmish\s00_m03_Glacier_Vale","Glacier Vale"),
         (@"Maps\Skirmish\s05_m02_Tower_Island","Tower Island")];
-
-    private int SelectedHumans=>Math.Clamp(selectedHumans,2,4);
 
     /// <summary>Restart path: join the crossplay lobby chosen in the in-game list, silently, with a status line.</summary>
     private async Task JoinCrossplayLobby(string id)

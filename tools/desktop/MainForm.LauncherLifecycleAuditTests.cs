@@ -51,35 +51,29 @@ internal sealed partial class MainForm
             approve=false;form.Receive(late);
             if(asked!=2||!sent.SequenceEqual(new[]{"late-join:yes","late-join:no"}))
                 throw new Exception("The late-join consent answers were not sent: "+string.Join(",",sent));
-            // A new lobby carries the number of human seats chosen in the consent dialog.
-            approve=true;form.selectedHumans=3;
+            // A new lobby carries no seat count: the map gives the seats, the host closes them in the game.
+            approve=true;
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=new string('0',32),late=true,create=true}));
-            form.selectedHumans=2;
-            if(sent.Last()!="late-join:yes:3")throw new Exception("A new lobby did not carry its seat count: "+sent.Last());
+            if(sent.Last()!="late-join:yes")throw new Exception("A new lobby answered with a seat count: "+sent.Last());
         });
 
         Check("late-join-asks-lan-or-public-for-a-new-lobby-and-needs-no-internet-consent-for-lan",form=>{
             form.crossplayAvailable=true;form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
             var sent=new List<string>();int asked=0;string? kind="lan";
             form.testLateJoinCommand=sent.Add;form.testInternetConsent=_=>{asked++;return true;};form.testLobbyKind=()=>kind;
-            int humansAsked=0;int? humans=3;form.testHumans=()=>{humansAsked++;return humans;};
             var zero=new string('0',32);
             // Without a LAN transport the backend sends no lan_create: the Internet consent path is unchanged.
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=false}));
-            if(sent.Last()!="late-join:yes:2"||asked!=1)throw new Exception("A new lobby without the LAN choice changed: "+sent.Last());
+            if(sent.Last()!="late-join:yes"||asked!=1)throw new Exception("A new lobby without the LAN choice changed: "+sent.Last());
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=true}));
-            if(sent.Last()!="late-join:yes:3:lan"||asked!=1||humansAsked!=1)
-                throw new Exception("A LAN lobby asked for Internet consent, skipped the seat count or lost its kind: "+sent.Last());
-            humans=null;
+            if(sent.Last()!="late-join:yes:lan"||asked!=1)
+                throw new Exception("A LAN lobby asked for Internet consent, asked a seat count or lost its kind: "+sent.Last());
+            kind="public";
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=true}));
-            if(sent.Last()!="late-join:no"||humansAsked!=2)throw new Exception("Cancelling the LAN seat count still created a lobby: "+sent.Last());
-            humans=3;
-            kind="public";form.selectedHumans=2; // test consent bypasses the dialog that would set it
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=true}));
-            if(sent.Last()!="late-join:yes:2"||asked!=2)throw new Exception("A public lobby skipped the Internet consent: "+sent.Last());
+            if(sent.Last()!="late-join:yes"||asked!=2)throw new Exception("A public lobby skipped the Internet consent: "+sent.Last());
             kind=null;
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=true}));
-            if(sent.Last()!="late-join:no"||asked!=2||humansAsked!=2)throw new Exception("Cancelling the kind choice still created a lobby: "+sent.Last());
+            if(sent.Last()!="late-join:no"||asked!=2)throw new Exception("Cancelling the kind choice still created a lobby: "+sent.Last());
             // Joining a LAN row needs no Internet consent.
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId,late=true,create=false,lobby_kind="lan"}));
             if(sent.Last()!="late-join:yes"||asked!=2)throw new Exception("A LAN row asked for Internet consent: "+sent.Last());

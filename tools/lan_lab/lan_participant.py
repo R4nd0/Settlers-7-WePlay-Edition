@@ -10,7 +10,7 @@ Lab-only differences from the product, on purpose and visible here:
 * the catalog digest is accepted without being in APPROVED_DIGESTS (the new digest is not approved yet).
 
   python -I lan_participant.py --repo <worktree> --root <game copy> --package <App\\Package> --pid <game pid>
-         --address <LAN address> --prefix 24 --name LabHost --consent late-join:yes:2:lan --log <dir>
+         --address <LAN address> --prefix 24 --name LabHost --consent late-join:yes:lan --log <dir>
 
 Consent for the host: `late-join:yes:<humans>:lan` (answer to "Create lobby"); for the guest: `late-join:yes`.
 The log directory receives `<name>.jsonl` with every backend event (no secrets). Stops when the game exits.

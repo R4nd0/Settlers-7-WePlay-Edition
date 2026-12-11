@@ -21,7 +21,7 @@ READY/START, the match runs 60 s in the world, both exit, the address is removed
 1. Elevated: `powershell -File lan_extra_address.ps1 -Action Add -StateFile <lab>\extra.json` (prints the extra address X;
    main address M is the adapter's own).
 2. Start game copy A plain (as the lab scripts do for the late-bind lab) and `lan_participant.py --address M --consent
-   late-join:yes:2:lan --name LabHost ...` with A's pid, root and the staged `App\Package`.
+   late-join:yes:lan --name LabHost ...` with A's pid, root and the staged `App\Package`.
 3. Start game copy B plain and `lan_participant.py --address X --consent late-join:yes --name LabGuest ...`.
 4. Drive both menus through the Lua bridge by widget ids (as `lab/gold_late_open.py --drive/--create` does): A opens
    WePlay Online and presses Create lobby; B opens WePlay Online, waits for the row (title prefixed `[LAN]`), selects it,

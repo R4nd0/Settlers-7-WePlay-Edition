@@ -111,26 +111,26 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual(steps.handed, [])
         self.assertIsNone(bridge.pending)
 
-    def test_a_new_lobby_carries_the_chosen_seat_count_and_binds_the_game_as_the_host(self):
-        steps = Steps()
-        backend, game, bridge, join = self.run_join(['late-join:yes:3'], steps, pending=late.CREATE_ID)
-        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': late.CREATE_ID, 'late': True, 'create': True, 'lobby_kind': 'public', 'lan_create': False}))
-        self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 3), [2]))
-        steps.runtime.attach.assert_called_once_with(game)
-
-    def test_a_new_lobby_without_a_seat_count_defaults_to_two_humans(self):
+    def test_a_new_lobby_takes_the_map_seats_and_binds_the_game_as_the_host(self):
         steps = Steps()
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertEqual(steps.opened[0], ('host', 'Player', 2))
+        self.assertEqual(backend.events[0], ('directory_switch', {'game_id': late.CREATE_ID, 'late': True, 'create': True, 'lobby_kind': 'public', 'lan_create': False}))
+        self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 4), [2]))
+        steps.runtime.attach.assert_called_once_with(game)
+
+    def test_a_stray_seat_count_in_the_answer_is_ignored(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(['late-join:yes:2'], steps, pending=late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual(steps.opened[0], ('host', 'Player', 4))
 
     def test_a_lan_choice_for_a_new_lobby_uses_the_lan_host_step(self):
         steps = Steps()
         steps.lan_supported = True
-        steps.open_host_lan = lambda name, humans, resources, alive: (steps.opened.append(('lan-host', name, humans)),
+        steps.open_host_lan = lambda name, seats, resources, alive: (steps.opened.append(('lan-host', name, seats)),
                                                                       (Mock(), steps.service, Mock()))[1]
-        backend, game, bridge, join = self.run_join(['late-join:yes:4:lan'], steps, pending=late.CREATE_ID)
+        backend, game, bridge, join = self.run_join(['late-join:yes:lan'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
         self.assertTrue(backend.events[0][1]['lan_create'])
         self.assertEqual(steps.opened[0], ('lan-host', 'Player', 4))

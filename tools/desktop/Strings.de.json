@@ -495,7 +495,6 @@
   "crossplaySteam": "Steam History Edition",
   "goldMixedIntro": "Gold Edition: Kampagne und Gefecht auf diesem PC oder Crossplay mit History-Spielern.",
   "crossplay_name_invalid": "Für Crossplay bitte einen Spielernamen mit 1 bis 24 druckbaren ASCII-Zeichen ohne Umlaute verwenden.",
-  "crossplayHumans": "Spieler (Menschen)",
   "lobbyOpenSeats": "Warte auf Mitspieler: {0} von {1} Plätzen belegt. Die Partie startest du im Spiel, sobald alle da sind.",
   "crossplayGold": "Gold Edition",
   "lobbyStart": "Partie starten",
@@ -543,7 +542,5 @@
   "directoryListInfo": "Die Liste aktualisiert sich automatisch. Tritt im Spiel unter WePlay Online bei.",
   "directoryKind": "Art",
   "directoryKindLan": "LAN",
-  "directoryKindPublic": "Öffentlich",
-  "lobbyHumansTitle": "Neues LAN-Spiel",
-  "lobbyHumansOk": "Erstellen"
+  "directoryKindPublic": "Öffentlich"
 }
