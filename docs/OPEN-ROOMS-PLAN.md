@@ -975,3 +975,35 @@ Making the requirement true needs two pieces of work, in the room and adapter, n
 Known limit meanwhile (also for LAN lobbies): the directory row and the LAN announcement show the seats the lobby was created
 with (`roster.seats`) and the humans present. Seats the host closes in the game appear only when the match starts; the row
 does not shrink earlier. A live update would need the same game/adapter-to-room message as point 1.
+
+#### Why the broker alone cannot shrink the room at START (native findings, 2026-12-11)
+
+Checked in the native adapter (`native/crossplay_channel.cpp`, `crossplay_group_roster.h`, `crossplay_admission.cpp`,
+`crossplay_production_launch.h`):
+
+- The member count of a room game is fixed when the game binds: `Channel::StartRoom` stores `config.member_count`
+  (`MAP_SLOTS` of the handoff; 2 to 8) as `room_count`. The game's authenticated hello carries that count and the broker
+  checks it. The roster the broker sends at the end must list exactly those members: `GroupRoster::MatchesRoom` requires
+  `expected.members.size() == room.member_count` and one authenticated match per member; admission, the receipts and the
+  production runtime loop over `member_count` and use `(1 << member_count) - 1` as the "everybody" mask.
+- So a room that was bound for N seats needs N authenticated members; with fewer humans the roster the game receives
+  would not match its configured count. The Python room can therefore not "just send a smaller roster at START".
+- Closed seats in the existing flow (docs/PUBLIC-CROSSPLAY-LOBBY.md P0) work because the number of humans is known when
+  the games bind: `member_count` is the humans, and the game's map has more positions (CPU or closed). That is the case
+  the closed-seat commit supports.
+
+What a number-free open room therefore needs (options, none built):
+
+1. **Native shrink:** let a bound room game replace `member_count`, the roster and the "everybody" masks once, at the host's
+   Start, before any turn runs (a new adapter message "room shrink: members M, slots ..."; broker sends it to every
+   seated game; `StartRoom` state and the admission/roster paths take the new count). A native change across the
+   channel, admission and runtime paths: new adapter build, pins, pin chains, catalog digest, native tests, then lab with 2
+   and 3 humans at 4 seats. This is the only way to satisfy "the host just starts with open seats left".
+2. **Seats from the map before the host binds:** the in-game Create page (Lua, no native change) lets the host pick the
+   map first; the lobby is created with that map and its human seats (the map's player count), and the host closes seats
+   only by choosing a map with fewer players. The launcher shows no number. The host cannot close a seat of the chosen map in
+   the lobby screen afterwards (an unfilled seat still blocks the roster).
+
+Recommendation: option 1 is the real answer to the owner's wording and is a multi-step native project (design, adapter,
+tests, pins, lab); option 2 is a small Lua change but only half of the wording. Decision for the owner, one sentence:
+build option 1 (native shrink at Start) as its own build after dev.8, or accept option 2 for dev.8?
