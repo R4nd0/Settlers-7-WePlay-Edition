@@ -9,6 +9,18 @@ local requested, prepared, presented, busy = false, false, false, false
 local function callbacks()
     return State.actionManager.createCallbacks(State.currentPageModule)
 end
+-- The room's map is part of its binding. The host's own creation page picks its map from a list,
+-- so the creation calls of an owned room host always get the room's map (docs/OPEN-ROOMS-PLAN.md).
+if mode == "room-host" then
+    local roomMap = query("room-map")
+    if _G.type(roomMap) == "string" and roomMap ~= "" and G.Network and G.map then
+        local create, load = G.Network.SessionCreate, G.map.loadSetupMapConfig
+        if _G.type(create) == "function" and _G.type(load) == "function" then
+            G.Network.SessionCreate = function(_, ...) return create(roomMap, ...) end
+            G.map.loadSetupMapConfig = function(_, ...) return load(roomMap, ...) end
+        end
+    end
+end
 local function mapKey(path)
     if _G.type(path) == "string" then return path:gsub("\\", "/"):lower() end
 end

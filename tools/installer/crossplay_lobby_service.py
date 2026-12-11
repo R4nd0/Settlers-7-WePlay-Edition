@@ -102,6 +102,10 @@ class LobbyService:
             self.starts.put(None)
 
     def start(self):
+        if self.host and getattr(self.owner, 'open_seats', False):
+            # Open seats: the host's game starts with the lobby, guests start when they join.
+            self.in_room = True
+            self.starts.put((self.owner.open_binding, self.owner.room.runtime))
         self.thread = threading.Thread(target=self._loop, name='WePlay-crossplay-lobby', daemon=True)
         self.thread.start()
         return self

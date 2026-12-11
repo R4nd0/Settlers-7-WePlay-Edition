@@ -36,14 +36,7 @@ class CrossplayRoomBroker(CrossplayBroker):
                 or len(set(self.identities)) != self.count or session in self.identities
                 or any(value == launch.native_identity for value in self.identities for launch in launches)):
             raise ValueError('Room identity collision')
-        gold_view = tuple(launch.native_identity if launch.edition == 1 else
-                          (secrets.randbelow(0x7fffffff) + 1).to_bytes(4, 'little')+bytes(12)
-                          for launch in launches)
-        history_view = tuple(peer if launch.edition == 1 else launch.native_identity
-                             for launch, peer in zip(launches, self.identities))
-        if len(set(gold_view)) != self.count or len(set(history_view)) != self.count:
-            raise ValueError('Native projection collision; use a fresh room')
-        self.projections = tuple(gold_view if launch.edition == 1 else history_view for launch in launches)
+        self._project()
         slots = range(1,self.count+1)
         order = [host_slot]+[slot for slot in slots if slot != host_slot]
         self.logical_slots = tuple(order.index(slot)+1 for slot in slots)
@@ -57,6 +50,17 @@ class CrossplayRoomBroker(CrossplayBroker):
             self.members.pop(connection.slot, None)
             return
         super()._drop(connection)
+
+    def _project(self):
+        launches = self.launches
+        gold_view = tuple(launch.native_identity if launch.edition == 1 else
+                          (secrets.randbelow(0x7fffffff) + 1).to_bytes(4, 'little')+bytes(12)
+                          for launch in launches)
+        history_view = tuple(peer if launch.edition == 1 else launch.native_identity
+                             for launch, peer in zip(launches, self.identities))
+        if len(set(gold_view)) != self.count or len(set(history_view)) != self.count:
+            raise ValueError('Native projection collision; use a fresh room')
+        self.projections = tuple(gold_view if launch.edition == 1 else history_view for launch in launches)
 
     def _queue(self, connection, kind, source, body):
         if len(body) > MAX_PAYLOAD or connection.sequence_out >= 2**64-1:
@@ -88,7 +92,8 @@ class CrossplayRoomBroker(CrossplayBroker):
                 return
             magic, version, kind, session, sequence, source, target, reserved, length = HEADER.unpack_from(connection.input)
             if (magic != b'WPX2' or version != 2 or session != self.session or reserved or length > MAX_PAYLOAD
-                    or not 1 <= source <= self.count or connection.address != self.allowed_addresses[source-1]
+                    or not 1 <= source <= self.count or self.launches[source-1] is None
+                    or connection.address != self.allowed_addresses[source-1]
                     or sequence != connection.sequence_in+1 or sequence >= 2**64):
                 raise ValueError('Invalid room frame')
             total = HEADER.size+length+32
@@ -106,6 +111,8 @@ class CrossplayRoomBroker(CrossplayBroker):
                     raise ValueError('Room launch binding mismatch')
                 connection.slot = source;connection.authenticated = True;self.members[source] = connection
                 if len(self.members) == self.count:
+                    if self.projections is None:
+                        self._project()
                     self.roster_sent = True
                     for slot, member in self.members.items():
                         self._queue(member, 2, 0, self._connected(slot))
@@ -122,3 +129,57 @@ class CrossplayRoomBroker(CrossplayBroker):
                     self.relayed += 1
             connection.sequence_in = sequence
             del connection.input[:total]
+
+
+class OpenRoomBroker(CrossplayRoomBroker):
+    """A room whose seats are taken one by one (docs/OPEN-ROOMS-PLAN.md).
+
+    The room exists from the start with a fixed number of seats. A seat is
+    assigned to a player's launch when that player joins, and freed again when
+    the player leaves before the complete roster went out. The roster is sent,
+    exactly as for a closed room, when every seat is authenticated; afterwards
+    nobody can join and a leaving member retires the room.
+    """
+    def __init__(self, *, seats, host_slot, content, session=None, generation=1):
+        if (type(seats) is not int or not 2 <= seats <= 8 or type(host_slot) is not int or not 1 <= host_slot <= seats
+                or type(content) is not bytes or len(content) != 32 or not any(content)
+                or type(generation) is not int or not 1 <= generation <= 0xffffffff):
+            raise ValueError('Invalid open room seats, host slot or generation')
+        session = secrets.token_bytes(16) if session is None else session
+        if type(session) is not bytes or len(session) != 16 or not any(session):
+            raise ValueError('Expected a fresh nonzero room identifier')
+        self.launches, self.session, self.content = [None]*seats, session, content
+        self.host_slot, self.generation, self.count = host_slot, generation, seats
+        self.open_seats, self.roster_sent, self.projections = True, False, None
+        self.allowed_addresses = tuple(f'127.0.0.{slot+1}' for slot in range(1,seats+1))
+        self.identities = tuple(secrets.token_bytes(16) for _ in range(seats))
+        if not all(any(value) for value in self.identities) or len(set(self.identities)) != seats or session in self.identities:
+            raise ValueError('Room identity collision')
+        order = [host_slot]+[slot for slot in range(1,seats+1) if slot != host_slot]
+        self.logical_slots = tuple(order.index(slot)+1 for slot in range(1,seats+1))
+        self._open_listener()
+
+    def assign(self, slot, launch):
+        """Give a free seat to a player's launch (key, native identity, edition)."""
+        from crossplay_broker import Launch
+        if (self.roster_sent or self.retired or type(slot) is not int or not 1 <= slot <= self.count
+                or self.launches[slot-1] is not None or not isinstance(launch, Launch) or not launch.valid()
+                or launch.content != self.content
+                or any(other is not None and (other.key == launch.key or other.native_identity == launch.native_identity)
+                       for other in self.launches)
+                or launch.native_identity in self.identities or launch.native_identity == self.session):
+            raise ValueError('Invalid room seat assignment')
+        self.launches[slot-1] = launch
+
+    def free(self, slot):
+        """Release a seat before the roster went out (the holder left)."""
+        if self.roster_sent or self.retired or type(slot) is not int or not 1 <= slot <= self.count:
+            return False
+        connection = self.members.get(slot)
+        if connection is not None:
+            self._drop(connection)
+        self.launches[slot-1] = None
+        return True
+
+    def free_seats(self):
+        return [slot for slot, launch in enumerate(self.launches, 1) if launch is None]

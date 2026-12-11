@@ -592,6 +592,8 @@
   "goldMixedIntro": "Gold Edition: campaign and skirmish on this PC, or crossplay with History players.",
   "crossplay_name_invalid": "For crossplay, use a player name of 1–24 printable ASCII characters without accented letters.",
   "crossplayMap": "Map",
+  "crossplayHumans": "Players (humans)",
+  "lobbyOpenSeats": "Waiting for players: {0} of {1} seats taken. Start the match in the game once everyone is in.",
   "crossplayPublic": "List this lobby in the public lobby",
   "crossplayGold": "Gold Edition",
   "lobbyWaitingRoom": "Waiting room",

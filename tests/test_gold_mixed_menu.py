@@ -384,6 +384,29 @@ for _,value in ipairs({'solo','guest',false})do
 end
 ''')
 
+    def test_room_host_creation_always_uses_the_rooms_map(self):
+        self.lua.globals().source=mixed_interface.main_fragment('history')
+        self.lua.execute('''
+local main,browser,creation={},{},{}
+for _,p in ipairs({main,browser,creation})do p.isCreated=function()return true end end
+local pages={['sectionMenus.mainMenu']=main,['play.multiplayer.sessionList']=browser,
+ ['play.multiplayer.sessionCreation']=creation}
+local created,loaded={},{}
+local e={UI={WriteToConsole=function(command)
+ if command=='weplay-crossplay-v1:mode' then return 'room-host' end
+ if command=='weplay-crossplay-v1:room-map' then return 'Maps\\Skirmish\\room' end
+ if command=='weplay-crossplay-v1:phase' then return 'pending' end end},
+ require=function(path)return assert(pages[path:sub(#'local.menu.panel.menu.'+1)])end,
+ map={loadSetupMapConfig=function(map)loaded[#loaded+1]=map end},
+ Network={IsLoggedIn=function()return false end,SessionIsInSession=function()return false end,
+  SessionCreate=function(map)created[#created+1]=map;return true end}}
+local l={currentPageModule=main,actionManager={createCallbacks=function()return {toSessionList=function()end}end}}
+local tick=assert(loadstring('return function(e,l) '..source..' end'))()
+tick(e,l)
+e.map.loadSetupMapConfig('Maps\\Skirmish\\other');e.Network.SessionCreate('Maps\\Skirmish\\other',false)
+assert(loaded[1]=='Maps\\Skirmish\\room' and created[1]=='Maps\\Skirmish\\room')
+''')
+
     def test_plain_history_start_polls_for_a_late_room_and_returns_to_the_menu_once_bound(self):
         self.lua.globals().source=mixed_interface.main_fragment('history')
         self.lua.execute('''

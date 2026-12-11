@@ -58,7 +58,8 @@ class LobbyListing:
     def update(self, roster):
         """roster: Roster.public() of the host. A running room is listed as started."""
         players = len(roster['members'])
-        capacity = min(roster['capacity'], crossplay_lobby.MAX_HUMANS)
+        # Open seats list the seat count as the capacity; a full room is listed as full, a running match as started.
+        capacity = roster.get('seats') or min(roster['capacity'], crossplay_lobby.MAX_HUMANS)
         capacity = max(capacity, players)
         if roster['state'] != 'open':
             state, free = 'started', 0

@@ -136,6 +136,13 @@ class LobbyGateway:
             raise LobbyError('crossplay_lobby_invalid')
         self.routes[slot] = (token, broker_port)
 
+    def release_route(self, slot):
+        """Open seats: forget one seat's route (its player left before the room was complete)."""
+        self.routes.pop(slot, None)
+        entry = self.bridges.pop(slot, None)
+        if entry is not None:
+            entry[0].close()
+
     def clear_routes(self):
         self.routes.clear()
         for bridge, _ in self.bridges.values():
@@ -504,11 +511,15 @@ def map_slots(host_slot, count):
 
 class Roster:
     """Pure waiting-room state of the host launcher (slot 1 is always the host)."""
-    def __init__(self, *, edition, name, content, map_path, capacity=4):
+    def __init__(self, *, edition, name, content, map_path, capacity=4, seats=None):
         if (edition not in EDITIONS or not valid_name(name) or type(content) is not bytes
                 or len(content) != 32 or not valid_map(map_path) or type(capacity) is not int
-                or not 2 <= capacity <= 8):
+                or not 2 <= capacity <= 8 or (seats is not None and (type(seats) is not int
+                    or not 2 <= seats <= min(MAX_HUMANS, capacity)))):
             raise LobbyError('crossplay_lobby_invalid')
+        # Open seats: the number of human seats is fixed up front, players take free seats as
+        # they join and a leaving player does not move the others (docs/OPEN-ROOMS-PLAN.md).
+        self.seats = seats
         self.content, self.map_path, self.capacity = content, map_path, capacity
         self.members = {1: Member(1, edition, name)}
         self.state = 'open'  # open -> starting -> running | closed
@@ -524,12 +535,13 @@ class Roster:
             raise LobbyError('crossplay_lobby_invalid')
         if message['content'] != self.content.hex():
             raise LobbyError('crossplay_content_changed')
-        humans = min(MAX_HUMANS, self.capacity)
+        humans = self.seats or min(MAX_HUMANS, self.capacity)
         if len(self.members) >= humans:
             raise LobbyError('crossplay_lobby_full')
         if any(m.name == message['name'] for m in self.members.values()):
             raise LobbyError('crossplay_lobby_name_taken')
-        slot = len(self.members) + 1
+        slot = (min(s for s in range(2, humans + 1) if s not in self.members) if self.seats
+                else len(self.members) + 1)
         member = Member(slot, message['edition'], message['name'], channel)
         self.members[slot] = member
         return member
@@ -538,6 +550,8 @@ class Roster:
         if slot == 1 or slot not in self.members:
             return None
         member = self.members.pop(slot)
+        if self.seats:
+            return member
         # Keep slots dense so the room binding stays 1..n in join order.
         for index, other in enumerate(sorted(self.members.values(), key=lambda m: m.slot), 1):
             other.slot = index
@@ -546,9 +560,12 @@ class Roster:
 
     def public(self):
         editions = [m.edition for m in self.members.values()]
-        return {'t': 'roster', 'state': self.state, 'host_slot': 1, 'map': self.map_path,
-                'capacity': self.capacity, 'startable': startable(editions),
-                'members': [m.public() for m in sorted(self.members.values(), key=lambda m: m.slot)]}
+        value = {'t': 'roster', 'state': self.state, 'host_slot': 1, 'map': self.map_path,
+                 'capacity': self.capacity, 'startable': startable(editions) and not self.seats,
+                 'members': [m.public() for m in sorted(self.members.values(), key=lambda m: m.slot)]}
+        if self.seats:
+            value['seats'] = self.seats
+        return value
 
     def freeze(self):
         editions = [m.edition for m in sorted(self.members.values(), key=lambda m: m.slot)]
@@ -670,7 +687,7 @@ class LobbyHost:
     The caller owns the overlay. `pump()` runs on one service thread; it returns
     events for the launcher UI (roster changes, member results).
     """
-    def __init__(self, root, catalog, *, edition, name, map_path, overlay, capacity=4):
+    def __init__(self, root, catalog, *, edition, name, map_path, overlay, capacity=4, seats=None):
         from crossplay_content import Catalog
         if type(catalog) is not Catalog:
             raise LobbyError('crossplay_catalog_invalid')
@@ -678,11 +695,63 @@ class LobbyHost:
         self.content = catalog.verify(root, edition)
         self.overlay = overlay
         self.control_token = secret()
-        self.roster = Roster(edition=edition, name=name, content=self.content, map_path=map_path, capacity=capacity)
+        self.roster = Roster(edition=edition, name=name, content=self.content, map_path=map_path,
+                             capacity=capacity, seats=seats)
+        self.open_seats = seats is not None
         self.gateway = LobbyGateway(overlay, control_token=self.control_token)
         self.unidentified, self.events = [], []
         self.room = None
         self.closed = False
+        self.open_binding = None
+        if self.open_seats:
+            try:
+                self._open_room()
+            except BaseException:
+                self.gateway.close()
+                raise
+
+    def _open_room(self):
+        """Open seats: the room exists from the start; the host's game can launch at once."""
+        from contextlib import ExitStack
+        from crossplay_broker import Launch
+        from crossplay_room_broker import OpenRoomBroker
+        from crossplay_runtime import SessionPump
+        from crossplay_session import RoomBinding, native_identity
+        import platform_standalone
+        self.catalog.admitted_files(self.edition)
+        platform_standalone.load(self.root)
+        self.session = secrets.token_bytes(16)
+        self.map_slots = map_slots(1, self.roster.seats)
+        self.map_capacity = max(self.roster.capacity, self.roster.seats)
+        self.roster.generation = 1
+        with ExitStack() as resources:
+            broker = resources.enter_context(OpenRoomBroker(seats=self.roster.seats, host_slot=1,
+                content=self.content, session=self.session, generation=1))
+            host_launch = Launch(self.edition, secret(), native_identity(self.edition), self.content)
+            broker.assign(1, host_launch)
+            service, ports = _local_services(resources, self.root, self.edition, self.name, host_launch, self.session)
+            binding = RoomBinding(edition=self.edition, port=broker.port, session=self.session, key=host_launch.key,
+                identity=host_launch.native_identity, content=self.content, name=self.name, slot=1, host_slot=1,
+                generation=broker.generation, map_path=self.roster.map_path, map_slots=self.map_slots,
+                capacity=self.map_capacity, **ports)
+            runtime = SessionPump(broker=broker, services=(service,), game_limit=1).start()
+            self.room = Room(broker, runtime, binding, resources.pop_all())
+        self.open_binding = binding
+        self.roster.members[1].state = 'launched'
+
+    def _seat(self, member):
+        """Open seats: give a joining player its seat and its start message at once."""
+        from crossplay_broker import Launch
+        from crossplay_session import native_identity
+        broker = self.room.broker
+        launch = Launch(member.edition, secret(), native_identity(member.edition), self.content)
+        broker.assign(member.slot, launch)
+        seat = secret()
+        self.gateway.route(member.slot, seat, broker.port)
+        member.state = 'starting'
+        member.channel.send(start_message(member, launch=launch, session=self.session,
+            generation=broker.generation, host_slot=1, map_path=self.roster.map_path,
+            map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat))
 
     def invitation(self):
         return invitation(self.overlay.room, self.control_token, self.content)
@@ -706,7 +775,15 @@ class LobbyHost:
             messages = channel.pump()
             if messages:
                 try:
-                    self.roster.join(channel, messages[0])
+                    member = self.roster.join(channel, messages[0])
+                    if self.open_seats:
+                        try:
+                            self._seat(member)
+                        except (LobbyError, ValueError, OSError):
+                            self.roster.leave(member.slot)
+                            self.room.broker.free(member.slot)
+                            self.gateway.release_route(member.slot)
+                            raise LobbyError('crossplay_lobby_invalid')
                     changed = True
                 except LobbyError as error:
                     channel.send({'t': 'refused', 'code': str(error)})
@@ -732,11 +809,17 @@ class LobbyHost:
             if member.channel.closed:
                 if self.roster.state == 'open':
                     self.roster.leave(member.slot)
+                    if self.open_seats and self.room is not None:
+                        self.room.broker.free(member.slot)
+                        self.gateway.release_route(member.slot)
                     changed = True
                 elif member.state in ('starting', 'launched'):
                     member.state = 'failed'
                     self.events.append({'t': 'failed', 'slot': member.slot, 'name': member.name,
                                         'code': 'crossplay_member_left'})
+        if self.open_seats and self.room is not None and self.roster.state == 'open' and self.room.broker.roster_sent:
+            self.roster.state = 'running'
+            changed = True
         if changed:
             self._broadcast()
         events, self.events = self.events, []
@@ -762,7 +845,7 @@ class LobbyHost:
         from crossplay_runtime import SessionPump
         from crossplay_session import RoomBinding, native_identity
         import platform_standalone
-        if self.room is not None:
+        if self.room is not None or self.open_seats:
             raise LobbyError('crossplay_lobby_started')
         members = self.roster.freeze()
         try:
@@ -814,7 +897,11 @@ class LobbyHost:
         if self.room is not None:
             room, self.room = self.room, None
             room.close()
-        if self.roster.state != 'open':
+        if self.open_seats:
+            # Open seats serve one match; a new match is a new lobby.
+            self.roster.state = 'closed'
+            self._broadcast()
+        elif self.roster.state != 'open':
             self.roster.reopen()
             self._broadcast()
 

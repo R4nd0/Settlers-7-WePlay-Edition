@@ -10,6 +10,9 @@ internal sealed partial class MainForm
 {
     private bool crossplayAvailable;
     private readonly ComboBox crossplayMap=Combo();
+    private readonly ComboBox crossplayHumans=Combo();
+    private Control crossplayHumansField=null!;
+    private bool lobbyOpenSeats;
     private readonly Label crossplayNotice=new() {AutoSize=true,MaximumSize=new Size(850,0)};
     private readonly Label lobbyRoster=new() {AutoSize=true,MaximumSize=new Size(850,0)};
     private Control crossplayMapField=null!;
@@ -30,6 +33,9 @@ internal sealed partial class MainForm
     {
         crossplayMap.Items.AddRange(RoomMaps.Select(x=>(object)x.Name).ToArray());crossplayMap.SelectedIndex=0;
         crossplayMapField=Field("crossplayMap",crossplayMap);add(crossplayMapField);
+        // Open seats: the host fixes how many humans play (2 to 4); players take free seats as they join.
+        crossplayHumans.Items.AddRange(new object[]{"2","3","4"});crossplayHumans.SelectedIndex=0;
+        crossplayHumansField=Field("crossplayHumans",crossplayHumans);add(crossplayHumansField);
         Bind(crossplayNotice,"crossplayScope");add(crossplayNotice);
         crossplayMap.SelectedIndexChanged+=(_,_)=>UpdateInternetControls();
         ApplyCrossplayLanguage();
@@ -52,6 +58,7 @@ internal sealed partial class MainForm
         if(lobbyRoster.Tag is JsonElement roster)ShowLobbyRoster(roster);
     }
 
+    private int SelectedHumans=>Math.Clamp(crossplayHumans.SelectedIndex,0,2)+2;
     private string SelectedRoomMap=>RoomMaps[Math.Clamp(crossplayMap.SelectedIndex,0,RoomMaps.Length-1)].Path;
 
     private async Task LobbyCommand(string command)
@@ -99,6 +106,7 @@ internal sealed partial class MainForm
         lobbyRoster.Tag=roster.Clone();
         lobbyState=roster.GetProperty("state").GetString()??"";
         lobbyStartable=roster.GetProperty("startable").GetBoolean()&&lobbyState=="open";
+        lobbyOpenSeats=roster.TryGetProperty("seats",out var seatCount)&&seatCount.ValueKind==JsonValueKind.Number;
         var lines=new List<string>();
         foreach(var member in roster.GetProperty("members").EnumerateArray())
         {
@@ -109,7 +117,10 @@ internal sealed partial class MainForm
         string map=roster.GetProperty("map").GetString()??"";
         string mapName=RoomMaps.FirstOrDefault(x=>x.Path==map).Name??map;
         lines.Add(Lang.T("crossplayMap")+": "+mapName);
-        lines.Add(Lang.T(lobbyState=="open"?(lobbyStartable?"lobbyReady":"lobbyNeedsMix"):"lobbyRunning"));
+        if(lobbyOpenSeats)lines.Add(lobbyState=="open"
+            ?string.Format(Lang.T("lobbyOpenSeats"),roster.GetProperty("members").GetArrayLength(),seatCount.GetInt32())
+            :Lang.T("lobbyRunning"));
+        else lines.Add(Lang.T(lobbyState=="open"?(lobbyStartable?"lobbyReady":"lobbyNeedsMix"):"lobbyRunning"));
         lobbyRoster.Text=string.Join(Environment.NewLine,lines);
     }
 
@@ -127,12 +138,12 @@ internal sealed partial class MainForm
     private void UpdateCrossplayControls()
     {
         if(crossplayMapField==null)return;
-        crossplayMapField.Visible=crossplayNotice.Visible=!internetOperation;
-        crossplayMap.Enabled=!busy;
+        crossplayMapField.Visible=crossplayNotice.Visible=crossplayHumansField.Visible=!internetOperation;
+        crossplayMap.Enabled=crossplayHumans.Enabled=!busy;
         if(lobbyPanel!=null)
         {
             lobbyPanel.Visible=internetOperation;
-            lobbyStart.Visible=internetCreating;
+            lobbyStart.Visible=internetCreating&&!lobbyOpenSeats;
             lobbyStart.Enabled=internetCreating&&lobbyStartable&&!gameRunning&&!cancelRequested;
             if(lobbyRoster.Tag==null)lobbyRoster.Text=Lang.T(internetStage=="connecting"?"lobbyConnecting":"lobbyWaiting");
         }

@@ -105,6 +105,23 @@ class RosterTests(unittest.TestCase):
     def hello(self, edition, name, content=CONTENT):
         return {'t': 'hello', 'v': 1, 'edition': edition, 'name': name, 'content': content.hex()}
 
+    def test_open_seats_are_taken_in_the_lowest_free_slot_and_leaving_keeps_the_others(self):
+        roster = lobby.Roster(edition=2, name='Host', content=CONTENT, map_path=r'Maps\Skirmish\m', capacity=4, seats=3)
+        first = roster.join(None, self.hello(1, 'Gold'))
+        second = roster.join(None, self.hello(3, 'Steam'))
+        self.assertEqual((first.slot, second.slot), (2, 3))
+        with self.assertRaisesRegex(lobby.LobbyError, 'full'):
+            roster.join(None, self.hello(2, 'Late'))
+        roster.leave(2)
+        self.assertEqual(sorted(roster.members), [1, 3])  # the others do not move
+        again = roster.join(None, self.hello(2, 'Late'))
+        self.assertEqual(again.slot, 2)
+        public = roster.public()
+        self.assertEqual((public['seats'], public['startable']), (3, False))
+        for seats in (1, 5, True, 0):
+            with self.assertRaises(lobby.LobbyError):
+                lobby.Roster(edition=2, name='Host', content=CONTENT, map_path=r'Maps\Skirmish\m', seats=seats)
+
     def test_any_edition_hosts_and_slots_follow_join_order(self):
         for host in (1, 2, 3):
             roster = self.roster(host)
@@ -385,6 +402,94 @@ class EndToEndTests(Fixture):
         host.end_room()
         self.assertIsNone(host.room)
         self.assertEqual(host.roster.state, 'open')
+
+    def test_open_seats_start_the_host_at_once_and_each_guest_when_it_joins(self):
+        def local_services(resources, root, edition, name, launch, session):
+            service = Mock()
+            service.pump.return_value = None
+            ports = dict(gold_auth_port=40001, gold_config_port=40002) if edition == 1 else {}
+            return service, ports
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', local_services))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=3, name='SteamHost',
+                               map_path=r'Maps\Skirmish\s04_m06_Monhaim_Valley', overlay=overlay(True), seats=3)
+        self.addCleanup(host.close)
+        # The room and the host's launch exist before anybody joined.
+        binding = host.open_binding
+        self.assertEqual((binding.edition, binding.slot, binding.map_slots, binding.capacity), (3, 1, (1, 2, 3), 4))
+        self.assertEqual(host.room.broker.free_seats(), [2, 3])
+        with self.assertRaisesRegex(lobby.LobbyError, 'started'):
+            host.start()
+        events = []
+
+        def host_pump():
+            events.extend(host.pump())
+        guests = []
+        for edition, name in ((2, 'UbiGuest'), (1, 'GoldGuest')):
+            guest = lobby.LobbyGuest(Path('guest'), FakeCatalog(), edition=edition, name=name, overlay=overlay(False),
+                                     control_token=host.control_token, content=CONTENT)
+            self.addCleanup(guest.close)
+            seen = []
+            start = until(lambda: next((e for e in seen if e['t'] == 'start'), None),
+                          host_pump, lambda: seen.extend(guest.pump()))
+            guests.append((guest, guest.prepare(start['values'])))
+            guest.report(True)
+        self.assertEqual([(b.edition, b.slot, b.session, b.generation) for _, b in guests],
+                         [(2, 2, binding.session, 1), (1, 3, binding.session, 1)])
+        self.assertEqual(host.room.broker.free_seats(), [])
+        # Simulated native launches authenticate; the roster goes out when the last seat is in.
+        games = []
+        for item, source in ((binding, '127.0.0.2'), (guests[0][1], '127.0.0.3'), (guests[1][1], '127.0.0.4')):
+            sock = socket.create_connection(('127.0.0.1', item.port), timeout=3, source_address=(source, 0))
+            self.addCleanup(sock.close)
+            sock.sendall(self.hello_frame(item, 3))
+            sock.settimeout(.01)
+            games.append([sock, bytearray()])
+
+        def read():
+            for sock, data in games:
+                try:
+                    data.extend(sock.recv(4096))
+                except socket.timeout:
+                    pass
+        until(lambda: all(len(data) >= HEADER.size for _, data in games), host_pump, read, seconds=10)
+        self.assertTrue(host.room.broker.roster_sent)
+        until(lambda: host.roster.state == 'running', host_pump)
+        host.end_room()
+        self.assertEqual(host.roster.state, 'closed')
+
+    def test_a_guest_that_leaves_before_the_room_is_full_frees_its_seat_for_the_next_one(self):
+        def local_services(resources, root, edition, name, launch, session):
+            service = Mock()
+            service.pump.return_value = None
+            return service, {}
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', local_services))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=2, name='UbiHost',
+                               map_path=r'Maps\Skirmish\s04_m06_Monhaim_Valley', overlay=overlay(True), seats=3)
+        self.addCleanup(host.close)
+        events = []
+
+        def host_pump():
+            events.extend(host.pump())
+        first = lobby.LobbyGuest(Path('g'), FakeCatalog(), edition=3, name='One', overlay=overlay(False),
+                                 control_token=host.control_token, content=CONTENT)
+        seen = []
+        until(lambda: any(e['t'] == 'start' for e in seen), host_pump, lambda: seen.extend(first.pump()))
+        self.assertEqual(host.room.broker.free_seats(), [3])
+        first.close()
+        until(lambda: host.room.broker.free_seats() == [2, 3], host_pump)
+        self.assertEqual(sorted(host.roster.members), [1])
+        second = lobby.LobbyGuest(Path('g'), FakeCatalog(), edition=3, name='Two', overlay=overlay(False),
+                                  control_token=host.control_token, content=CONTENT)
+        self.addCleanup(second.close)
+        seen = []
+        start = until(lambda: next((e for e in seen if e['t'] == 'start'), None), host_pump,
+                      lambda: seen.extend(second.pump()))
+        self.assertEqual(start['values']['slot'], 2)
+
 
 
 if __name__ == '__main__':

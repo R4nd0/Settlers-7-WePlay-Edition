@@ -187,7 +187,7 @@ class BackendListingTests(unittest.TestCase):
         self.backend.package_manifest = Mock(return_value={'crossplay_mixed': True, 'game_directory': True})
         self.backend.verification = lambda: nullcontext()
         base = dict(player_name='Host', channel='weplay-internet-' + '0' * 32, map=lobby.ROOM_MAPS[0],
-                    mode='assisted', direct_endpoint=None, public_lobby=True, internet_consent=1)
+                    mode='assisted', direct_endpoint=None, public_lobby=True, internet_consent=1, humans=2)
         for change in ({'map': r'Maps\Other'}, {'public_lobby': 1}, {'internet_consent': 0},
                        {'mode': 'direct'}, {'extra': 1}, {'player_name': 'Hé'}):
             with self.assertRaises(ValueError):
@@ -343,15 +343,14 @@ class BackendLobbyTests(unittest.TestCase):
         patch.object(room_module, 'create', return_value='room').start()
         patch.object(easytier_elevation, 'open_overlay', return_value=self.overlay).start()
 
-    def test_host_runs_two_rounds_then_leaves(self):
+    def test_host_with_open_seats_launches_at_once_and_closes_after_its_match(self):
         self.channel.read.return_value = None
         owner = FakeHost()
         runtime = Mock(closed=False)
-
-        def start():
-            owner.room = types.SimpleNamespace(runtime=runtime)
-            return 'binding-host'
-        owner.start = start
+        # Open seats: the room and the host's launch exist when the lobby is created.
+        owner.open_seats = True
+        owner.open_binding = 'binding-host'
+        owner.room = types.SimpleNamespace(runtime=runtime)
         owner.invitation = Mock(return_value='weplayx2.fixture')
         owner.roster = types.SimpleNamespace(public=lambda: roster(2))
         games = []
@@ -359,27 +358,20 @@ class BackendLobbyTests(unittest.TestCase):
         def game(root, catalog, seat, startup=None):
             seat.attach('game')
             games.append(seat.binding)
-            if len(games) == 1:
-                (self.backend.state / 'lobby-op1').write_text('start')
-            else:
-                self.backend.cancel.write_text('cancel')
             return {'exit_code': 0}
         self.backend.crossplay_game = game
-        (self.backend.state / 'lobby-op1').write_text('start')
         with patch.object(lobby, 'LobbyHost', return_value=owner) as host_class:
-            with self.assertRaises(desktop_backend.Cancelled):
-                self.backend.lobby_play(dict(player_name='Host', channel='weplay-internet-' + '0' * 32,
-                    map=lobby.ROOM_MAPS[0], mode='assisted', direct_endpoint=None, public_lobby=False,
-                    internet_consent=1), host=True)
+            self.backend.lobby_play(dict(player_name='Host', channel='weplay-internet-' + '0' * 32,
+                map=lobby.ROOM_MAPS[0], mode='assisted', direct_endpoint=None, public_lobby=False,
+                internet_consent=1, humans=3), host=True)
         self.assertEqual(host_class.call_args.kwargs['map_path'], lobby.ROOM_MAPS[0])
+        self.assertEqual(host_class.call_args.kwargs['seats'], 3)
         self.channel.invitation_ready.assert_called_once_with('weplayx2.fixture')
-        self.assertEqual(games, ['binding-host', 'binding-host'])
-        self.assertEqual(owner.ended, 2)
-        self.assertEqual(runtime.attach.call_count, 2)
+        self.assertEqual(games, ['binding-host'])
+        self.assertEqual(owner.ended, 1)
+        self.assertEqual(runtime.attach.call_count, 1)
         self.assertTrue(owner.closed)
-        self.overlay.start.assert_called_once()
         self.overlay.close.assert_called_once()
-        self.assertTrue(any(e['kind'] == 'lobby' and e.get('t') == 'roster' for e in self.backend.events))
 
     def test_history_member_launches_under_the_room_session_lock(self):
         # The room's HistorySessionService already holds LocalData/session.lock;
@@ -392,10 +384,9 @@ class BackendLobbyTests(unittest.TestCase):
         owner = FakeHost()
         runtime = Mock(closed=False)
 
-        def start():
-            owner.room = types.SimpleNamespace(runtime=runtime)
-            return 'binding-host'
-        owner.start = start
+        owner.open_seats = True
+        owner.open_binding = 'binding-host'
+        owner.room = types.SimpleNamespace(runtime=runtime)
         owner.invitation = Mock(return_value='weplayx2.fixture')
         owner.roster = types.SimpleNamespace(public=lambda: roster(2))
         games = []
@@ -403,15 +394,12 @@ class BackendLobbyTests(unittest.TestCase):
         def game(root, catalog, seat, startup=None):
             seat.attach('game')
             games.append(seat.binding)
-            self.backend.cancel.write_text('cancel')
             return {'exit_code': 0}
         self.backend.crossplay_game = game
-        (self.backend.state / 'lobby-op1').write_text('start')
         with patch.object(lobby, 'LobbyHost', return_value=owner):
-            with self.assertRaises(desktop_backend.Cancelled):
-                self.backend.lobby_play(dict(player_name='Host', channel='weplay-internet-' + '0' * 32,
-                    map=lobby.ROOM_MAPS[0], mode='assisted', direct_endpoint=None, public_lobby=False,
-                    internet_consent=1), host=True)
+            self.backend.lobby_play(dict(player_name='Host', channel='weplay-internet-' + '0' * 32,
+                map=lobby.ROOM_MAPS[0], mode='assisted', direct_endpoint=None, public_lobby=False,
+                internet_consent=1, humans=2), host=True)
         self.assertEqual(games, ['binding-host'])
         lock.assert_not_called()
         self.assertNotIn('game_running', [e.get('code') for e in self.backend.events])

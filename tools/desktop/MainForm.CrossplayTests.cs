@@ -64,6 +64,13 @@ internal sealed partial class MainForm
         lobbyStart.PerformClick();Application.DoEvents();
         if(sent!="start")throw new Exception("Start did not reach the lobby");
         CaptureMixed("history-mixed-waiting-room");
+        // Open seats: the lobby has a fixed number of seats, Start is not offered, the match starts in the game.
+        using(var open=JsonDocument.Parse("""{"kind":"lobby","t":"roster","state":"open","host_slot":1,"map":"Maps\\Skirmish\\s04_m06_Monhaim_Valley","capacity":4,"startable":false,"seats":3,"members":[{"slot":1,"edition":2,"name":"Host"}]}"""))
+            Receive(open.RootElement);
+        Application.DoEvents();
+        if(lobbyStart.Visible||!lobbyRoster.Text.Contains(string.Format(Lang.T("lobbyOpenSeats"),1,3))||SelectedHumans!=2)
+            throw new Exception("An open-seat lobby must show its free seats and no Start button");
+        crossplayHumans.SelectedIndex=2;if(SelectedHumans!=4)throw new Exception("The number of human seats was not read");crossplayHumans.SelectedIndex=0;
         testLobbyCommand=null;EndInternetOperation();SetBusy(false);
         if(lobbyRoster.Tag!=null||lobbyPanel.Visible)throw new Exception("Leaving kept the waiting room");
 

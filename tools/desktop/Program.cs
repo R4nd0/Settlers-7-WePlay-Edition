@@ -1241,7 +1241,7 @@ internal sealed partial class MainForm : Form
         try
         {
             await RunUiBackend("lobby-create",new {player_name=name,channel=channel.Name,map=SelectedRoomMap,
-                mode="assisted",direct_endpoint=(string?)null,public_lobby=true,internet_consent=1});
+                mode="assisted",direct_endpoint=(string?)null,public_lobby=true,internet_consent=1,humans=SelectedHumans});
             channel.Dispose();await privateTask;
             SetGameRunning(false);RestoreWindow();LoadSnapshot(await RunUiBackend("snapshot",new {}));status.Text=Lang.T("ready");
         }

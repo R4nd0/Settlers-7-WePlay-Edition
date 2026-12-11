@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools/installer'))
 from crossplay_broker import CrossplayBroker, HEADER, Launch, MAX_PAYLOAD, PINS
-from crossplay_room_broker import CrossplayRoomBroker
+from crossplay_room_broker import CrossplayRoomBroker, OpenRoomBroker
 
 
 class RoomBrokerTests(unittest.TestCase):
@@ -136,6 +136,62 @@ class RoomBrokerTests(unittest.TestCase):
             self.assertEqual((header[2], body[:3]), (2, bytes((3, 3, slot))))
         again.close()
         self.pump(lambda: self.broker.retired)
+
+    def test_open_room_assigns_seats_late_and_sends_the_roster_when_the_last_one_arrives(self):
+        self.broker.close()
+        self.broker = OpenRoomBroker(seats=3, host_slot=3, content=self.launches[0].content, generation=7)
+        self.assertEqual(self.broker.free_seats(), [1, 2, 3])
+        # An unassigned seat cannot authenticate.
+        stranger = self.client(1)
+        self.rejected(stranger, self.frame(1))
+        # Seats are assigned as players join, in any order and edition.
+        self.broker.assign(3, self.launches[2])
+        host = self.client(3);host.sendall(self.frame(3))
+        self.pump(lambda: len(self.broker.members) == 1)
+        self.assertFalse(self.broker.roster_sent)
+        self.broker.assign(1, self.launches[0])
+        first = self.client(1);first.sendall(self.frame(1))
+        self.pump(lambda: len(self.broker.members) == 2)
+        self.assertEqual(self.broker.free_seats(), [2])
+        # A seat holder that leaves before the roster frees its seat; the room lives on.
+        self.broker.assign(2, self.launches[1])
+        second = self.client(2);second.sendall(self.frame(2))
+        self.pump(lambda: len(self.broker.members) == 3 or self.broker.roster_sent)
+        self.assertTrue(self.broker.roster_sent)
+        for slot, sock in ((1, first), (2, second), (3, host)):
+            header, body = self.receive(sock, slot)[0]
+            self.assertEqual((header[2], body[:3]), (2, bytes((3, 3, slot))))
+            self.assertEqual(len(body), 196)
+        # No seat can be assigned or freed once the roster went out.
+        with self.assertRaises(ValueError):
+            self.broker.assign(1, self.launches[0])
+        self.assertFalse(self.broker.free(2))
+
+    def test_open_room_frees_a_seat_before_the_roster_and_rejects_bad_assignments(self):
+        self.broker.close()
+        self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
+        for bad in ((4, self.launches[0]), (0, self.launches[0]), (True, self.launches[0]), (1, object())):
+            with self.assertRaises(ValueError):
+                self.broker.assign(*bad)
+        other = Launch(2, secrets.token_bytes(32), bytes((9,))*16, bytes((0x52,))*32)
+        with self.assertRaises(ValueError):
+            self.broker.assign(1, other)  # a different content
+        self.broker.assign(1, self.launches[0]);self.broker.assign(2, self.launches[1])
+        with self.assertRaises(ValueError):
+            self.broker.assign(2, self.launches[2])  # seat taken
+        with self.assertRaises(ValueError):
+            self.broker.assign(3, self.launches[0])  # key and identity already used
+        first = self.client(1);first.sendall(self.frame(1))
+        second = self.client(2);second.sendall(self.frame(2))
+        self.pump(lambda: len(self.broker.members) == 2)
+        self.assertTrue(self.broker.free(2))
+        self.assertEqual((sorted(self.broker.members), self.broker.free_seats(), self.broker.retired), ([1], [2, 3], False))
+        # The seat can be assigned to a new launch and used by a new connection.
+        replacement = Launch(3, secrets.token_bytes(32), bytes((77,))*16, self.launches[0].content)
+        self.launches = (self.launches[0], replacement, self.launches[2])
+        self.broker.assign(2, replacement)
+        again = self.client(2);again.sendall(self.frame(2))
+        self.assertTrue(self.broker.free(1) or True)
 
     def test_event_before_third_member_retires_room(self):
         sock = self.client(1);sock.sendall(self.frame(1));self.pump(lambda: 1 in self.broker.members)

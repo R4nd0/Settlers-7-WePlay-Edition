@@ -1561,7 +1561,7 @@ class Desktop:
         manifest=self.package_manifest()
         if manifest.get('crossplay_mixed',False) is not True:raise ValueError('crossplay_unavailable')
         import crossplay_lobby
-        required=({'player_name','channel','map','mode','direct_endpoint','public_lobby','internet_consent'} if host
+        required=({'player_name','channel','map','mode','direct_endpoint','public_lobby','internet_consent','humans'} if host
                   else {'player_name','channel','game_id','internet_consent'})
         if type(host) is not bool or not isinstance(request,dict) or set(request)!=required:raise ValueError('request_invalid')
         if type(request['internet_consent']) is not int or request['internet_consent']!=1:
@@ -1572,6 +1572,7 @@ class Desktop:
                 or request['mode'] not in ('assisted','direct')
                 or (request['mode']=='direct')!=(request['direct_endpoint'] is not None)):
             raise ValueError('request_invalid')
+        if host and (type(request['humans']) is not int or not 2<=request['humans']<=crossplay_lobby.MAX_HUMANS):raise ValueError('request_invalid')
         if host and request['public_lobby'] and not manifest.get('game_directory',False):raise ValueError('directory_unavailable')
         if not host and request['game_id'] is not None and not isinstance(request['game_id'],str):raise ValueError('request_invalid')
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
@@ -1614,7 +1615,8 @@ class Desktop:
             emit=lambda event:self.emit('lobby',**event)
             listing=None
             if host:
-                owner=crossplay_lobby.LobbyHost(root,catalog,edition=edition,name=name,map_path=request['map'],overlay=overlay)
+                # Open seats: the room exists from the start; guests join into free seats until the room is full.
+                owner=crossplay_lobby.LobbyHost(root,catalog,edition=edition,name=name,map_path=request['map'],overlay=overlay,seats=request['humans'])
                 resources.callback(owner.close)
                 if request['public_lobby']:
                     from crossplay_directory import LobbyListing,LobbyReporter
@@ -1671,6 +1673,7 @@ class Desktop:
                         except ValueError:pass
                 finally:
                     service.finished()
+                if host:break  # open seats serve one match; the next match is a new lobby
                 self.operation_state('cancellable')
 
     def crossplay_game(self,root,catalog,owner,*,invitation_ready=None,startup=None):
