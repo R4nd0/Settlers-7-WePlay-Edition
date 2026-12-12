@@ -175,7 +175,7 @@ class Lab:
         for n in members:
             self.force_windowed(n)
         owned, bridges = {}, {}
-        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=max(len(members), crossplay_lobby.MAP_PLAYERS[path])) as room:
+        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=len(members)) as room:
             options = []
             for index, n in enumerate(members):
                 root = self.copies / n
@@ -592,6 +592,12 @@ return m''')
                 except Exception as error:  # a loading game does not answer the bridge
                     state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
             note(event='world-wait', in_map=state, neo=texts(bridges[members[0]], 'NEO'), **counters())
+            if _ % 4 == 0:
+                for n in members:
+                    try:
+                        note(event='ui', member=n, texts=[(r['id'], (r.get('text') or '')[:60], r.get('enabled')) for r in bridges[n].ui_tree() if r.get('text')][:30])
+                    except Exception as error:
+                        note(event='ui', member=n, error=str(error)[:60])
             if all(value is True for value in state.values()):
                 reached = True
                 break

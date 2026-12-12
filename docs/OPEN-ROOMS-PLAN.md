@@ -1176,3 +1176,16 @@ the slots 1..2 limit belong to the two-human preparation `Deliver(edition, bindi
 reached through `crossplay_ai_preparation_source.h`, i.e. when a room has a CPU seat; `crossplay_setup_checkpoint_native.h` is included by
 `crossplay_active_setup_capture.h` only. By reading, a humans-only room on another map does not need those checks, a room with a CPU seat on
 another map would hit the AI profile codec. Not verified in a game; the lab remains the arbiter.
+
+### Release-stand lab runs on rc4.18-dev.8-t5/i (2026-12-12, loopback, windowed 1024x768, Steam host + Ubisoft guest, one-process room)
+
+Observed:
+- B1 (Boiling Point, 2 seats, 2 humans): reaches the room lobby, READY and START are pressed; afterwards START is disabled on the host, the guest shows
+  UNREADY (it is ready), no NEO text, `roster_sent` true, 15 relayed frames and no further frame for 300 s; neither game reaches the map. Repeated twice.
+- B2 (Amber Coast, 3 seats): with the room's seats = map seats (3) and 2 humans START never becomes enabled (the roster is not complete); with the room's
+  seats = humans (2) the guest never shows a READY button (it shows host-like controls, so it is not in the host's lobby).
+- B1M (Monhaim, 4 seats, 2 humans): the same two outcomes as B2 for the two seat settings.
+- The broker is a pure relay of kind 3 frames; the silence after 15 frames comes from the games.
+Not observed / not resolved: a started match on any non-Monhaim map; a Monhaim control with all four seats human (needs Gold, blocked by the Profile Manager
+"Continue" click); the native cause of the B1 hang (no native log of the room runtime is written to the instance folders).
+Consequence: two humans on a map with more seats do not work in this lab, as the native shrink design above predicts; the two-seat map hang is open.
