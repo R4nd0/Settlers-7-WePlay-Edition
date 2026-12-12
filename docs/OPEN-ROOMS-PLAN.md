@@ -1189,3 +1189,26 @@ Observed:
 Not observed / not resolved: a started match on any non-Monhaim map; a Monhaim control with all four seats human (needs Gold, blocked by the Profile Manager
 "Continue" click); the native cause of the B1 hang (no native log of the room runtime is written to the instance folders).
 Consequence: two humans on a map with more seats do not work in this lab, as the native shrink design above predicts; the two-seat map hang is open.
+
+### Cause and fix of the room hang on non-Monhaim maps (2026-12-12)
+
+**Cause (observed with a diagnostic adapter build).** The host's held START failed: the room phase went to `failed` at the START press on Boiling Point.
+A read-only console command `room-diag` (integer stage codes only) showed the failing stage inside the setup-root capture (`CaptureRoom`, third check):
+`CrossplayPreparationCapture::Detail::Positions` required the player count byte of the original row buffer (offset 0x8db8 History, 0x9078 Gold) to be
+exactly 4. Four more places had the same constant for the room path: `crossplay_history_map_reload.h`, `crossplay_neutral_setup_codec.h`,
+`crossplay_gold_guest_row.h` (and the capture itself). They now accept 2..4 players (`CrossplayDiag::PlayerCount`); `CaptureView` already ties the byte to
+the room capacity.
+
+**Second finding (lab, not product).** The host adopts CPU seats one at a time (`AddedSeat`, as the original chooser dialog adds them); the lab set both CPU
+seats of a four-player map at once and failed the room. The lab now sets them one by one after the guest joined, through the original host APIs
+(`MapSetup.SetProfileID`, `Network.SetPlayerSlotState`, as `pair_ai_roster.lua` does).
+
+**Observed (loopback lab, windowed 1024x768, one-process room, release instances, diagnostic History adapter in both History copies):** all nine room maps
+reach the map in both games, with two humans and the map's other seats filled by CPU players, for Steam host + Ubisoft guest (M0..M8) and Ubisoft host + Steam guest
+(U0..U8): both `in_map`, relayed frames keep growing for 70 s (about 1560 to 1800), `rejections` 0.
+**Not observed:** matching turns/checksums (the lab has no desync report), Gold in any role, three or more humans, the product's open-seat room with fewer
+humans than map seats (needs the native shrink above), the real launcher path (the lab opens the room with `LocalRoom`).
+
+**Static check of the remaining fixed numbers:** the remaining Monhaim/four-player constants (`FreshConfig`, `Context`, `FreshReadyMap`, `PlayerOption`,
+`SessionConfig` slot rules for index < 4) belong to the two-human pair preparation, not to the room path. The room AI path allows CPU seats in slots 3 and 4 only
+(`crossplay_room_ai.h`, `crossplay_ai_preparation*.h`): enough for 2 to 4 players where humans fill slots 1..3. Lua: only `pair_ai_roster.lua` (pair lab) fixes four slots.
