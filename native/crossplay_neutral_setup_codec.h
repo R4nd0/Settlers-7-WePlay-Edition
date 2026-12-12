@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_neutral_setup.h"
 #include "crossplay_player_option_codec.h"
 #include "crossplay_session_map_observer.h"
@@ -50,7 +51,7 @@ inline bool TeamValue(Crossplay::Edition edition,const CrossplayNative::Particip
         if(!binding.CaptureLobby(snapshot) || !CrossplayNative::GoldGuestRowDetail::Guest(snapshot,ids.guest,ids.host)
             || !CrossplayNative::GoldGuestRowDetail::Capture(snapshot,view))return false;
         rows=reinterpret_cast<unsigned char*>(view.rows);
-    }else if(!ReadyStateDetail::Preparation(edition,binding,ids,snapshot,rows) || !Detail::Readable(rows,0x8dc0) || rows[0x8db8]!=4)return false;
+    }else if(!ReadyStateDetail::Preparation(edition,binding,ids,snapshot,rows) || !Detail::Readable(rows,0x8dc0) || !CrossplayDiag::PlayerCount(rows[0x8db8]))return false;
     auto* cache=gold?SessionConfigDetail::GoldConfiguration():ReadyStateDetail::HistoryConfiguration(edition);if(!cache)return false;
     const auto* slots=*reinterpret_cast<const unsigned char* const*>(cache+(gold?0x48:0x44));const auto* closed=slots+(slot-1)*0x18;
     if(!Detail::Readable(closed,24) || CrossplayChat::Word(closed)!=2 || closed[4]!=1

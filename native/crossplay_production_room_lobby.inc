@@ -600,7 +600,7 @@
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(room_saved_started)return HoldRoomSavedStart(event);
 #endif
-        if(!launch.host || !room_held_start.empty())return false;
+        if(!launch.host || !room_held_start.empty())return CrossplayDiag::Hold(1);
         bool deferred=false;
         if(!RoomAllHumansReadyObserved()){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
@@ -610,27 +610,27 @@
             if(launch.channel.edition==Crossplay::Edition::Gold || room_team_phase!=TeamPhase::Idle
                 || !room_configuration_complete || room_ready_after.empty() || !room_ready_requests.empty()
                 || !ReadRoomSnapshot(ready) || ready!=room_ready_after || !RoomReadySnapshot(ready)
-                || !RoomAIMatches(ready))return false;
+                || !RoomAIMatches(ready))return CrossplayDiag::Hold(2);
             deferred=true;
 #else
-            return false;
+            return CrossplayDiag::Hold(3);
 #endif
         }
         if(!deferred && room_team_phase!=TeamPhase::Idle){
             CrossplayRoomTeams::Teams actual;
-            if(room_team_phase!=TeamPhase::Confirmed || !ReadRoomTeams(actual) || actual!=room_teams)return false;
+            if(room_team_phase!=TeamPhase::Confirmed || !ReadRoomTeams(actual) || actual!=room_teams)return CrossplayDiag::Hold(4);
         }
         const auto p=GameStartDetail::Pin(launch.channel.edition);
         std::vector<unsigned char> wire;
         if(!GameStartDetail::Source(p,event,room_local_routes.host)
-            || !Detail::Encode(p,event,wire) || !CrossplayGameStart::Inspect(wire,room_local_routes.host))return false;
+            || !Detail::Encode(p,event,wire) || !CrossplayGameStart::Inspect(wire,room_local_routes.host))return CrossplayDiag::Hold(5);
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         const bool needs_root=true;
 #else
         const bool needs_root=room_ai_seats!=0;
 #endif
         if(needs_root && !deferred && !CrossplaySetupRootCapture::CaptureRoom(launch.channel.edition,room_local_routes.capacity,
-            [&]{return RoomTeamsConfirmed() && RoomAllHumansReadyObserved();},room_held_setup))return false;
+            [&]{return RoomTeamsConfirmed() && RoomAllHumansReadyObserved();},room_held_setup))return CrossplayDiag::Hold(6);
         room_held_start=std::move(wire);
         room_held_start_at=GetTickCount64();
         return true;

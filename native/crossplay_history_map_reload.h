@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_ready_state_codec.h"
 
 // Experimental two-human/open-slot lobby only. MapSetup.Load reconstructs the
@@ -104,7 +105,7 @@ class HistoryMapReload {
         auto* config=*reinterpret_cast<unsigned char* const*>(current+((manager_mode-1)&1)*0xc4+0x98);
         if(reinterpret_cast<uintptr_t>(config)!=configuration || !Readable(config,8))return nullptr;
         auto* rows=*reinterpret_cast<unsigned char* const*>(config+4);
-        if(!Readable(rows,0x8dc0) || *reinterpret_cast<unsigned char* const*>(config)!=rows || rows[0x8db8]!=4)return nullptr;
+        if(!Readable(rows,0x8dc0) || *reinterpret_cast<unsigned char* const*>(config)!=rows || !CrossplayDiag::PlayerCount(rows[0x8db8]))return nullptr;
         auto* native_cache=CrossplayNativeCodec::ReadyStateDetail::HistoryConfiguration(edition);
         std::string current_map;
         if(reinterpret_cast<uintptr_t>(native_cache)!=cache || !native_cache

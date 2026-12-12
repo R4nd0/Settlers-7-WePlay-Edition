@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_production_runtime.h"
 #include "crossplay_load_progress_codec.h"
 #include "crossplay_directory_commands.h"
@@ -22,6 +23,11 @@ inline bool UiCommand(const std::string& command,std::string& output){
         if(command=="room-ready-action"){output=RoomGuestReadyActionAvailable()?"1":"0";return true;}
         if(command=="room-all-ready"){output=RoomAllHumansReadyObserved()?"1":"0";return true;}
         if(command=="room-start-capture"){output=RoomStartCaptureState();return true;}
+        if(command=="room-diag"){
+            output="reject="+std::to_string(CrossplayDiag::reject)+";bound="+std::to_string(CrossplayDiag::bound)
+                +";hold="+std::to_string(CrossplayDiag::hold)+";root="+std::to_string(CrossplayDiag::root)
+                +";view="+std::to_string(CrossplayDiag::view);return true;
+        }
         if(command=="room-sync-teams"){output=RoomSynchronizeTeams()?"1":"0";return true;}
         if(command=="room-teams-confirmed"){output=RoomTeamsConfirmed()?"1":"0";return true;}
         if(command=="room-setup-confirmed"){output=RoomSetupConfirmed()?"1":"0";return true;}

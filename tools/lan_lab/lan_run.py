@@ -96,6 +96,19 @@ class Lab:
         self.services = []
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(self.repo / 'tools/installer'), str(self.repo)]
+        diag = os.environ.get('S7LAB_DIAG_ADAPTER')
+        if diag:  # lab process only: a diagnostic adapter build is reported as the pinned release adapter
+            import compatibility
+            digest = compatibility.digest
+            release = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8a3e42'
+
+            def disguised(path, _digest=digest):
+                value = _digest(path)
+                return release if value == diag else value
+            compatibility.digest = disguised
+            import isolated_process
+            plain_digest = isolated_process.digest
+            isolated_process.digest = lambda path, _d=plain_digest: release if _d(path) == diag else _d(path)
 
     # ---- stage ---------------------------------------------------------------------------------------------
     def running_games(self):
@@ -198,6 +211,12 @@ class Lab:
                 bridges[n] = Bridge(case_dir)
                 note(event='started', member=n, pid=child.pid)
             broker = room.runtime.broker
+            queue = broker._queue
+
+            def traced(connection, kind, source, body, _queue=queue):
+                note(event='frame', to=connection.slot, kind=kind, source=source, length=len(body), head=bytes(body[:12]).hex())
+                return _queue(connection, kind, source, body)
+            broker._queue = traced
             try:
                 time.sleep(25)
                 for n, bridge in bridges.items():
@@ -562,6 +581,7 @@ return m''')
             bridges[name].activate(found[0]['id'])
             time.sleep(3)
         start = self.wait(lambda: [w for w in bridges[host].find(text='START') if w.get('enabled')], 90, note, 'start-enabled', bridges[host])
+        self.dump_state(bridges, note, 'before-start')
         note(event='start-widget', found=[(w['id'], w.get('enabled')) for w in start])
         bridges[host].activate(start[0]['id'])
 
@@ -592,6 +612,8 @@ return m''')
                 except Exception as error:  # a loading game does not answer the bridge
                     state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
             note(event='world-wait', in_map=state, neo=texts(bridges[members[0]], 'NEO'), **counters())
+            if _ in (0, 1, 3, 8):
+                self.dump_state(bridges, note, f'wait-{_}')
             if _ % 4 == 0:
                 for n in members:
                     try:
@@ -605,6 +627,29 @@ return m''')
             for _ in range(7):
                 time.sleep(10)
                 note(event='played', in_map={n: bridges[n].in_map() for n in members}, **counters())
+
+    DUMP = ('Network.InNetworkMode()', 'Network.IsHost()', 'Network.SessionIsInSession()', 'Network.IsLoggedIn()',
+            'Network.GetLocalPlayerSlot()', 'Network.GetNbPlayerSlots()', 'Network.GetMap()', 'Network.GetMapForgeTemplateName()',
+            'Network.GetGameMode()', 'Network.GetIsTeams()', 'Network.GetIsCoop()', 'Network.IsQuickMatch()',
+            *[f'Network.GetPlayerSlotState({i})' for i in range(0, 10)],
+            'map.FilePath()', 'Game.InMapMode()')
+
+    def dump_state(self, bridges, note, tag):
+        for n, bridge in bridges.items():
+            state = {}
+            for expression in self.DUMP:
+                try:
+                    state[expression] = bridge.eval(expression, timeout=6)
+                except Exception as error:
+                    state[expression] = 'ERR ' + str(error).replace(chr(10), ' ')[:50]
+            for command in ('mode', 'room-map', 'room-capacity', 'room-players', 'room-configured', 'room-ready-action', 'room-all-ready',
+                            'room-start-capture', 'room-sync-teams', 'room-teams-confirmed', 'room-setup-confirmed', 'room-world-state',
+                            'room-ai-configured', 'room-saved-state', 'network-state', 'phase', 'room-diag'):
+                try:
+                    state['console:' + command] = bridge.eval(f'UI.WriteToConsole("weplay-crossplay-v1:{command}")', timeout=6)
+                except Exception as error:
+                    state['console:' + command] = 'ERR ' + str(error).replace(chr(10), ' ')[:50]
+            note(event='dump', tag=tag, member=n, state=state)
 
     def set_ai_for_open_slots(self, bridge, note):
         """Four-player map with two humans: the two other seats are set to "Against computer" (not closed)."""

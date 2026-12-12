@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_ai_preparation_source.h"
 #include "crossplay_admission.h"
 #include "crossplay_load_progress_codec.h"
@@ -71,7 +72,7 @@ inline bool Capture(const LobbySnapshot& lobby,Interval& output){
     if(!Detail::Readable(configuration,8))return false;
     const auto rows=CrossplayChat::Word(configuration+4);
     if(CrossplayChat::Word(configuration)!=rows || !Detail::Readable(reinterpret_cast<const void*>(rows),0x9079)
-        || *reinterpret_cast<const unsigned char*>(rows+0x9078)!=4)return false;
+        || !CrossplayDiag::PlayerCount(*reinterpret_cast<const unsigned char*>(rows+0x9078)))return false;
     output={lobby.instance,reinterpret_cast<uintptr_t>(manager),reinterpret_cast<uintptr_t>(configuration),rows,mode};
     return *reinterpret_cast<const unsigned char* const*>(0x10f834c)==manager && manager[4]==mode
         && CrossplayChat::Word(buffer+0xa4)==output.configuration;
