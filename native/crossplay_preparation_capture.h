@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_active_setup_capture.h"
 #include "crossplay_preparation_writer.h"
 
@@ -15,7 +16,7 @@ namespace Detail {
 inline bool Positions(const unsigned char* rows,bool gold,Crossplay::Digest& digest) {
     digest={};
     const size_t begin=gold?0x9078:0x8db8,extent=gold?0x9094:0x8dcc;
-    if(!CrossplayActiveSetupCapture::Detail::Readable(rows,extent) || rows[begin]!=4)return false;
+    if(!CrossplayActiveSetupCapture::Detail::Readable(rows,extent) || !CrossplayDiag::PlayerCount(rows[begin]))return false;
     using CrossplayActiveSetupCapture::Detail::Append;
     std::vector<unsigned char> bytes;
     if(!Append(bytes,rows+begin,extent-begin))return false;

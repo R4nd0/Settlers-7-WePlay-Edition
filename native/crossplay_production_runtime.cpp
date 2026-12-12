@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include "crossplay_diag.h"
 #include <winsock2.h>
 #include <windows.h>
 #include <intrin.h>
@@ -132,7 +133,8 @@ struct Runtime {
     UINT_PTR timer=0;
     bool lobby_end_notice=false;
     explicit Runtime(const Launch& input):launch(input){}
-    bool Fail(){
+    bool Fail(unsigned line=__builtin_LINE()){
+        if(!CrossplayDiag::fail_line){CrossplayDiag::fail_line=line;CrossplayDiag::failed_at=CrossplayDiag::last;}
         if(phase==Phase::Connecting || phase==Phase::Admitting)lobby_end_notice=true;
         phase=Phase::Failed;channel.Close();original.Reset();return false;
     }

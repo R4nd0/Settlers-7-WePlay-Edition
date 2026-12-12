@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_preparation_capture.h"
 #include "crossplay_setup_root_dependencies.h"
 #include "crossplay_setup_root_writer.h"
@@ -92,32 +93,32 @@ inline bool CaptureRoom(Crossplay::Edition edition,unsigned capacity,Owned owned
     CrossplaySetupRootWriter::Pin writer{};
     CrossplaySetupSignatureNative::Pin rules{};
     CrossplayAIPreparationSource::View view;
-    unsigned stage=0;
+    unsigned& stage=CrossplayDiag::view;stage=0;
     if(!owned() || !CrossplaySetupRootWriter::Layout(edition,writer) || !CrossplaySetupRootWriter::Methods(edition,writer)
         || !CrossplaySetupSignatureNative::Layout(edition,rules)
-        || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage) || view.getrows!=view.rows)return false;
+        || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage) || view.getrows!=view.rows)return CrossplayDiag::Root(1);
     const bool gold=edition==Crossplay::Edition::Gold;
     auto* root=const_cast<unsigned char*>(view.buffer+0x34);
     const auto* profile_slot=reinterpret_cast<const unsigned char* const*>(ProfilePointer(edition));
     if(!Detail::Readable(root,rules.root_size) || !Detail::Readable(profile_slot,4)
         || CrossplayChat::Word(root+(gold?0x70:0x64))!=reinterpret_cast<uintptr_t>(view.writer)
-        || !CrossplayNative::HistoryRoleDetail::Writable(root+(gold?0x64:0x58),4))return false;
+        || !CrossplayNative::HistoryRoleDetail::Writable(root+(gold?0x64:0x58),4))return CrossplayDiag::Root(2);
     const auto* profile=*profile_slot;
     Crossplay::Digest rules_before{},players_before{},positions_before{};
     if(!CrossplaySetupRootDependencies::Capture(root,profile,gold,rules_before)
         || !CrossplayActiveSetupCapture::Detail::Dependencies(view.rows,gold,players_before)
-        || !CrossplayPreparationCapture::Detail::Positions(view.rows,gold,positions_before))return false;
+        || !CrossplayPreparationCapture::Detail::Positions(view.rows,gold,positions_before))return CrossplayDiag::Root(3);
     const size_t extent=25*view.row_size;
-    if(!Detail::Readable(view.rows,extent))return false;
+    if(!Detail::Readable(view.rows,extent))return CrossplayDiag::Root(4);
     const std::vector<unsigned char> original(view.rows,view.rows+extent);
     std::vector<unsigned char> serialized;
     if(!Serialize(edition,writer,root,2,serialized) || !owned() || !view.Stable()
         || *profile_slot!=profile || !Detail::Readable(view.rows,extent)
-        || memcmp(view.rows,original.data(),extent))return false;
+        || memcmp(view.rows,original.data(),extent))return CrossplayDiag::Root(5);
     Crossplay::Digest rules_after{},players_after{},positions_after{};
     if(!CrossplaySetupRootDependencies::Capture(root,profile,gold,rules_after) || rules_after!=rules_before
         || !CrossplayActiveSetupCapture::Detail::Dependencies(view.rows,gold,players_after) || players_after!=players_before
-        || !CrossplayPreparationCapture::Detail::Positions(view.rows,gold,positions_after) || positions_after!=positions_before)return false;
+        || !CrossplayPreparationCapture::Detail::Positions(view.rows,gold,positions_after) || positions_after!=positions_before)return CrossplayDiag::Root(6);
     output=std::move(serialized);
     return true;
 }

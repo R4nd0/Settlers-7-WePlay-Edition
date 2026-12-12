@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_history_host_ready.h"
 #include "crossplay_game_start_codec.h"
 #include "crossplay_outgoing_observer.h"
@@ -52,14 +53,14 @@ struct HistoryStartHold {
         return hash==pin.fingerprint && CrossplayNativeCodec::GameStartDetail::Methods(edition)
             && CrossplayProduction::OutgoingObserver::Methods(edition);
     }
-    static void Reject(unsigned stage){auto& state=Current();if(!state.failed)state.failure=stage;state.failed=true;}
+    static void Reject(unsigned stage){auto& state=Current();if(!state.failed)state.failure=stage;state.failed=true;if(!CrossplayDiag::reject)CrossplayDiag::reject=stage;}
     static bool Bound(const State& state,bool ready){
         const auto* launch=CrossplayProduction::CurrentLaunch();
         const auto pin=Pin(state.edition);
         if(!launch || !launch->mixed || !launch->host || launch->channel.edition!=state.edition || !pin.site
             || state.owner!=GetCurrentThreadId() || !state.binding
             || !state.map_size || state.map_size>CrossplaySessionConfig::MaximumPath
-            || state.map[state.map_size])return false;
+            || state.map[state.map_size])return CrossplayDiag::Bound(1);
         using namespace CrossplayNativeCodec;CrossplayNative::LobbySnapshot lobby;uintptr_t send=0;
         CrossplaySessionConfig::Connections ids{};
         CrossplaySessionConfig::RoomConnections routes;
@@ -68,37 +69,37 @@ struct HistoryStartHold {
             if(!launch->IsRoom() || launch->room.channel.slot!=state.room_slot || launch->room.capacity!=state.room_capacity
                 || !state.room->Resolve(state.room_slot,false,local) || !local.local || !local.host
                 || local.receiver_cid!=state.host_connection || local.receiver!=state.edition
-                || !state.room->CaptureConfigurationRoutes(state.room_capacity,routes) || routes.host!=state.host_connection)return false;
+                || !state.room->CaptureConfigurationRoutes(state.room_capacity,routes) || routes.host!=state.host_connection)return CrossplayDiag::Bound(2);
         }else{
-            if(!state.admission || launch->channel.expected_peer!=Crossplay::Edition::Gold)return false;
+            if(!state.admission || launch->channel.expected_peer!=Crossplay::Edition::Gold)return CrossplayDiag::Bound(3);
             ids={state.admission->OwnConnection(),state.admission->PeerLocalConnection()};
-            if(ids.host!=state.host_connection || !SessionConfigDetail::Roster(*state.binding,ids,true))return false;
+            if(ids.host!=state.host_connection || !SessionConfigDetail::Roster(*state.binding,ids,true))return CrossplayDiag::Bound(4);
         }
         if(!state.binding->CaptureLobby(lobby) || !lobby.host
             || lobby.instance!=state.roots.session
             || reinterpret_cast<uintptr_t>(CrossplayNativeCodec::Detail::Transport(state.edition,send))!=state.manager
-            || !state.manager || send!=pin.send)return false;
+            || !state.manager || send!=pin.send)return CrossplayDiag::Bound(5);
         if(!Detail::Readable(reinterpret_cast<void*>(pin.main),4)
-            || *reinterpret_cast<const uintptr_t*>(pin.main)!=state.main)return false;
+            || *reinterpret_cast<const uintptr_t*>(pin.main)!=state.main)return CrossplayDiag::Bound(6);
         const auto* main=reinterpret_cast<const unsigned char*>(state.main);
         const auto* session=reinterpret_cast<const unsigned char*>(lobby.instance);
         if(!Detail::Readable(main,0x18) || CrossplayChat::Word(main)!=pin.main_vt
             || CrossplayChat::Word(main+0x10)!=state.manager || CrossplayChat::Word(main+0x14)!=lobby.instance
-            || !Detail::Readable(session,0x2c) || (!state.room && CrossplayChat::Word(session+0x28)!=2))return false;
+            || !Detail::Readable(session,0x2c) || (!state.room && CrossplayChat::Word(session+0x28)!=2))return CrossplayDiag::Bound(7);
         auto* cache=ReadyStateDetail::HistoryConfiguration(state.edition);
-        if(reinterpret_cast<uintptr_t>(cache)!=state.roots.cache)return false;
+        if(reinterpret_cast<uintptr_t>(cache)!=state.roots.cache)return CrossplayDiag::Bound(8);
         if(!ready)return true;
-        CrossplayAIProfile::CacheLock lock(state.edition,cache);if(!lock.acquired)return false;
+        CrossplayAIProfile::CacheLock lock(state.edition,cache);if(!lock.acquired)return CrossplayDiag::Bound(9);
         std::string map,save;
         if(!SessionConfigDetail::NativeString(cache+0x24,map) || map!=std::string(state.map.data(),state.map_size)
-            || !SessionConfigDetail::NativeString(cache+0x34,save) || save!=state.save_token)return false;
+            || !SessionConfigDetail::NativeString(cache+0x34,save) || save!=state.save_token)return CrossplayDiag::Bound(10);
         const auto configuration=SessionConfigDetail::Pin(state.edition);
         if(state.room)return SessionConfigDetail::FieldsChecked(configuration,cache+0x24,cache+0x34,cache+0x44,
             [&](size_t index,unsigned bit,unsigned privacy,uint32_t slot,uint32_t station,uint32_t kind){
                 return CrossplaySessionConfig::RoomSlotValid(index,bit,privacy,slot,station,kind,routes,true)
                     && (routes.stations[index]==UINT32_MAX || bit==1);
             },state.save_token);
-        if(!SessionConfigDetail::Fields(configuration,cache+0x24,cache+0x34,cache+0x44,ids))return false;
+        if(!SessionConfigDetail::Fields(configuration,cache+0x24,cache+0x34,cache+0x44,ids))return CrossplayDiag::Bound(11);
         const auto* slots=*reinterpret_cast<const unsigned char* const*>(cache+0x44);
         // Capture may precede delivery of the original UI's closed-slot events.
         // Full neutral/AI preparation and setup-root equality belong to the
