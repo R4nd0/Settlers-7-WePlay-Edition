@@ -43,6 +43,9 @@ CASES = {
     'H1': ('steam', (), 5, 'lan'),                         # supervised probe: one host game only, no guest
     'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
 }
+for _index in range(9):  # every room map, one-process room, both host/guest orders (the AI fills the seats of the map)
+    CASES[f'M{_index}'] = ('steam', ('ubisoft',), _index, 'local')
+    CASES[f'U{_index}'] = ('ubisoft', ('steam',), _index, 'local')
 EDITION_OF = {'gold': 1, 'ubisoft': 2, 'steam': 3, 'steam2': 3}
 SOURCES = {  # managed lab copies whose RepairSource holds the originals
     'gold': Path('G:/Claude/Projects/Weplay/rc4.16-dev.2/g/1'),
@@ -188,7 +191,7 @@ class Lab:
         for n in members:
             self.force_windowed(n)
         owned, bridges = {}, {}
-        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=len(members)) as room:
+        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=max(len(members), crossplay_lobby.MAP_PLAYERS[path])) as room:
             options = []
             for index, n in enumerate(members):
                 root = self.copies / n
@@ -222,9 +225,7 @@ class Lab:
                 for n, bridge in bridges.items():
                     note(event='bridge', member=n, result=str(bridge.inject(BRIDGE_BUILD))[:80])
                 self.host_creates_session(bridges[host], note)
-                if len(members) < crossplay_lobby.MAP_PLAYERS[path]:
-                    self.set_ai_for_open_slots(bridges[host], note)
-                self.start_match(bridges, host, members, note)
+                self.start_match(bridges, host, members, note, seats=crossplay_lobby.MAP_PLAYERS[path])
                 self.wait_world(bridges, members, note, broker)
             finally:
                 for n, record in owned.items():
@@ -573,13 +574,17 @@ return m''')
         note(event='host-lobby', mode=self.phase(bridge), in_session=bridge.query('return Network.SessionIsInSession()', timeout=8.0),
              ui=[(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:40])
 
-    def start_match(self, bridges, host, members, note):
+    def start_match(self, bridges, host, members, note, seats=None):
         for name in members[1:]:
             found = self.wait(lambda n=name: [w for w in (bridges[n].find(text='READY') or bridges[n].find(text='Ready'))
                                               if w.get('enabled')], 120, note, 'ready-widget-' + name, bridges[name])
             note(event='ready-widget', member=name, found=[(w['id'], w.get('enabled')) for w in found])
+            if seats and seats > len(members) and name == members[-1]:
+                self.fill_open_slots(bridges[host], seats, note, humans=len(members))
             bridges[name].activate(found[0]['id'])
             time.sleep(3)
+        time.sleep(4)
+        self.dump_state(bridges, note, 'after-ready')
         start = self.wait(lambda: [w for w in bridges[host].find(text='START') if w.get('enabled')], 90, note, 'start-enabled', bridges[host])
         self.dump_state(bridges, note, 'before-start')
         note(event='start-widget', found=[(w['id'], w.get('enabled')) for w in start])
@@ -650,6 +655,46 @@ return m''')
                 except Exception as error:
                     state['console:' + command] = 'ERR ' + str(error).replace(chr(10), ' ')[:50]
             note(event='dump', tag=tag, member=n, state=state)
+
+    AI_CHUNK = """
+local N, M = Network, MapSetup
+local states = N.Services.SessionConfig.PlayerSlotState
+local humans, seats, difficulty = %d, %d, %d
+local players = M.GetActivePlayers(true)
+if _G.type(players) ~= 'table' or #players ~= seats then return 'layout:' .. _G.tostring(players and #players) end
+local profiles, known = {}, {}
+for _, row in _G.ipairs(M.GetAINamesListSorted()) do
+  local id = _G.type(row) == 'table' and row.profileID
+  if id and not known[id] then
+    known[id] = true
+    profiles[#profiles + 1] = id
+    if #profiles == seats - humans then break end
+  end
+end
+if #profiles ~= seats - humans then return 'profiles:' .. #profiles end
+for slot = humans + 1, seats do
+  local profile = profiles[slot - humans]
+  M.SetProfileID(slot, profile)
+  M.SetAIDifficultyLevelByPlayerID(players[slot], difficulty)
+  M.SetAIPeacefulFlagByPlayerID(players[slot], false)
+  N.SetPlayerSlotState(slot, states.CPU)
+  N.SetAIPlayerProfileID(slot, profile)
+end
+return 'requested'
+"""
+
+    def fill_open_slots(self, bridge, count, note, humans=2):
+        """After every human joined: the host gives each remaining seat an AI through the original host AI APIs (as the Gold pair roster does)."""
+        def states():
+            return [int(bridge.eval(f'Network.GetPlayerSlotState({i})')) for i in range(1, count + 1)]
+        time.sleep(3)
+        note(event='slots', stage='before', states=states())
+        try:
+            note(event='ai-requested', result=bridge.call(self.AI_CHUNK % (humans, count, 2), timeout=20))
+        except Exception as error:
+            note(event='ai-requested', error=str(error)[:200])
+        time.sleep(3)
+        note(event='slots', stage='after', states=states())
 
     def set_ai_for_open_slots(self, bridge, note):
         """Four-player map with two humans: the two other seats are set to "Against computer" (not closed)."""
