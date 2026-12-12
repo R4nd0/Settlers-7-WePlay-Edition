@@ -581,6 +581,14 @@ return m''')
             note(event='ready-widget', member=name, found=[(w['id'], w.get('enabled')) for w in found])
             if seats and seats > len(members) and name == members[-1]:
                 self.fill_open_slots(bridges[host], seats, note, humans=len(members))
+                time.sleep(8)
+                self.dump_state(bridges, note, 'after-ai')
+                try:
+                    found = self.wait(lambda n=name: [w for w in (bridges[n].find(text='READY') or bridges[n].find(text='Ready'))
+                                                      if w.get('enabled')], 40, note, 'ready-widget-again-' + name, bridges[name])
+                except SystemExit:
+                    self.dump_state(bridges, note, 'ready-timeout')
+                    raise
             bridges[name].activate(found[0]['id'])
             time.sleep(3)
         time.sleep(4)
@@ -659,7 +667,7 @@ return m''')
     AI_CHUNK = """
 local N, M = Network, MapSetup
 local states = N.Services.SessionConfig.PlayerSlotState
-local humans, seats, difficulty = %d, %d, %d
+local humans, seats, difficulty, only = %d, %d, %d, %d
 local players = M.GetActivePlayers(true)
 if _G.type(players) ~= 'table' or #players ~= seats then return 'layout:' .. _G.tostring(players and #players) end
 local profiles, known = {}, {}
@@ -672,7 +680,7 @@ for _, row in _G.ipairs(M.GetAINamesListSorted()) do
   end
 end
 if #profiles ~= seats - humans then return 'profiles:' .. #profiles end
-for slot = humans + 1, seats do
+for slot = only, only do
   local profile = profiles[slot - humans]
   M.SetProfileID(slot, profile)
   M.SetAIDifficultyLevelByPlayerID(players[slot], difficulty)
@@ -689,10 +697,21 @@ return 'requested'
             return [int(bridge.eval(f'Network.GetPlayerSlotState({i})')) for i in range(1, count + 1)]
         time.sleep(3)
         note(event='slots', stage='before', states=states())
-        try:
-            note(event='ai-requested', result=bridge.call(self.AI_CHUNK % (humans, count, 2), timeout=20))
-        except Exception as error:
-            note(event='ai-requested', error=str(error)[:200])
+        for slot in range(humans + 1, count + 1):  # one seat at a time, as the original chooser dialog adds them
+            try:
+                note(event='ai-requested', slot=slot, result=bridge.call(self.AI_CHUNK % (humans, count, 2, slot), timeout=20))
+            except Exception as error:
+                note(event='ai-requested', slot=slot, error=str(error)[:200])
+            deadline = time.monotonic() + 30
+            time.sleep(3)
+            while time.monotonic() < deadline:
+                try:
+                    if bridge.eval('UI.WriteToConsole("weplay-crossplay-v1:room-configured")') == '1' and states()[slot - 1] == 4:
+                        break
+                except Exception:
+                    pass
+                time.sleep(1)
+            note(event='slots', stage=f'seat-{slot}-done', states=states())
         time.sleep(3)
         note(event='slots', stage='after', states=states())
 

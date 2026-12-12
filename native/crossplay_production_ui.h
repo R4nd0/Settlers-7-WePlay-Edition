@@ -26,7 +26,8 @@ inline bool UiCommand(const std::string& command,std::string& output){
         if(command=="room-diag"){
             output="reject="+std::to_string(CrossplayDiag::reject)+";bound="+std::to_string(CrossplayDiag::bound)
                 +";hold="+std::to_string(CrossplayDiag::hold)+";root="+std::to_string(CrossplayDiag::root)
-                +";view="+std::to_string(CrossplayDiag::view);return true;
+                +";view="+std::to_string(CrossplayDiag::view)+";last="+std::to_string(CrossplayDiag::last)
+                +";failed_at="+std::to_string(CrossplayDiag::failed_at)+";fail_line="+std::to_string(CrossplayDiag::fail_line);return true;
         }
         if(command=="room-sync-teams"){output=RoomSynchronizeTeams()?"1":"0";return true;}
         if(command=="room-teams-confirmed"){output=RoomTeamsConfirmed()?"1":"0";return true;}
