@@ -11,30 +11,18 @@ import time
 
 import re
 
-from crossplay_lobby import LobbyError, ROOM_MAPS, map_seats
+from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
 
 CONSENT_SECONDS = 120
 JOIN_SECONDS = 90
-# The in-game list asks for a new lobby with an id of this shape instead of a lobby's id: 30 zeros and the index of
-# the map the host chose (crossplay_lobby.ROOM_MAPS). All zeros is the first map.
+# The in-game list asks for a new lobby with this id instead of a lobby's id. The lobby has no map yet: the host picks
+# any map in the game's own browser and closes the room (the lock request, ingame_directory.Bridge.take_lock).
 CREATE_ID = '0' * 32
-CREATE_SHAPE = re.compile('0{30}[0-9a-f]{2}')
-
-
-# The host's "close the room" button in the game's lobby sends this id (index ff is no map): the launcher locks the
-# room's open seats (docs/OPEN-ROOMS-PLAN.md, room lock).
-LOCK_ID = '0' * 30 + 'ff'
-
-
-def is_lock(game_id):
-    return game_id == LOCK_ID
 
 
 def create_index(game_id):
-    """Map index of a create request id, or None when the id names an existing lobby."""
-    if isinstance(game_id, str) and CREATE_SHAPE.fullmatch(game_id) and int(game_id[30:], 16) < len(ROOM_MAPS):
-        return int(game_id[30:], 16)
-    return None
+    """0 for the create request id (a new lobby), None when the id names an existing lobby."""
+    return 0 if game_id == CREATE_ID else None
 
 
 class LateJoin:
@@ -95,7 +83,7 @@ class LateJoin:
                 # An open-seat room sends its roster only when every seat it was created with is taken, so the seats
                 # are the players of the map the host chose (docs/OPEN-ROOMS-PLAN.md, "Seats from the map").
                 # The map the host chose decides the seats; no number comes from the launcher (a legacy ':N' is ignored).
-                humans = map_seats(ROOM_MAPS[create_index(game_id)]) if create else 2
+                humans = MAX_HUMANS if create else 2
                 kind = next((part for part in parts if part in ('lan', 'public')), None)
                 return humans, (kind if create and kind else row_kind)
             self.stop.wait(.3)
@@ -111,7 +99,7 @@ class LateJoin:
             index = create_index(game_id)
             if index is not None:
                 opener = steps.open_host_lan if kind == 'lan' else steps.open_host
-                owner, service, overlay = opener(self.name, seats, resources, self._alive, map_path=ROOM_MAPS[index])
+                owner, service, overlay = opener(self.name, seats, resources, self._alive, map_path=HOST_CHOICE_MAP)
             else:
                 opener = steps.open_lan if kind == 'lan' else steps.open
                 owner, service, overlay = opener(game_id, self.name, resources, self._alive)
@@ -121,9 +109,10 @@ class LateJoin:
             service.launched(True)
             self.backend.emit('late_join_bound', slot=binding.slot)
             while self._alive() and service.failure is None:
-                if index is not None and self.bridge.take_lock():
+                lock = self.bridge.take_lock() if index is not None else None
+                if lock:
                     try:
-                        humans = service.lock()
+                        humans = service.lock(*lock)
                         self.backend.emit('room_locked', humans=humans)
                     except LobbyError as error:
                         self.backend.emit('warning', code=str(error))
@@ -206,7 +195,7 @@ class Steps:
         service.start()
         return owner, service, overlay
 
-    def open_host_lan(self, name, humans, resources, alive, map_path=ROOM_MAPS[0]):
+    def open_host_lan(self, name, humans, resources, alive, map_path=HOST_CHOICE_MAP):
         """A new LAN lobby with open seats for this running game; announced on the LAN, not in the directory."""
         import crossplay_lan
         import crossplay_lobby
@@ -278,7 +267,7 @@ class Steps:
         _, executable, _ = platform_standalone.load(self.root)
         binding.write_handoff(self.root, executable)
 
-    def open_host(self, name, humans, resources, alive, map_path=ROOM_MAPS[0]):
+    def open_host(self, name, humans, resources, alive, map_path=HOST_CHOICE_MAP):
         """A new public lobby with open seats for this running game (it binds as the host)."""
         import crossplay_content
         import crossplay_lobby

@@ -138,7 +138,7 @@ class LobbyService:
         if not self.host:
             self._run(lambda: self.owner.report(ok, code))
 
-    def lock(self):
+    def lock(self, map_path=None, players=None):
         """Host: close the open seats now (room lock). Raises LobbyError if the held seats cannot be locked."""
         if not self.host:
             raise LobbyError('crossplay_lobby_invalid')
@@ -146,7 +146,7 @@ class LobbyService:
 
         def call():
             try:
-                result.append(self.owner.lock())
+                result.append(self.owner.lock(map_path, players))
             except LobbyError as error:  # a refused lock must not stop the service thread
                 result.append(error)
         self._run(call)

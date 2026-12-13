@@ -506,6 +506,51 @@ class EndToEndTests(Fixture):
         with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
             host.lock()
 
+    def test_a_room_without_a_map_starts_its_guests_at_the_lock_with_the_hosts_map(self):
+        def local_services(resources, root, edition, name, launch, session):
+            service = Mock()
+            service.pump.return_value = None
+            return service, {}
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', local_services))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=3, name='SteamHost',
+                               map_path=lobby.HOST_CHOICE_MAP, overlay=overlay(True), seats=4)
+        self.addCleanup(host.close)
+        binding = host.open_binding
+        self.assertEqual((binding.map_path, binding.capacity, len(binding.map_slots)), (lobby.HOST_CHOICE_MAP, 4, 4))
+        events = []
+
+        def host_pump():
+            events.extend(host.pump())
+        guest = lobby.LobbyGuest(Path('guest'), FakeCatalog(), edition=2, name='UbiGuest', overlay=overlay(False),
+                                 control_token=host.control_token, content=CONTENT)
+        self.addCleanup(guest.close)
+        seen = []
+        until(lambda: len(host.roster.members) == 2, host_pump, lambda: seen.extend(guest.pump()))
+        # The seat is taken but the guest gets no start message while the host's map is unknown.
+        for _ in range(20):
+            host_pump();seen.extend(guest.pump());time.sleep(.02)
+        self.assertFalse([e for e in seen if e['t'] == 'start'])
+        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+            host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3)  # the host's game has not connected
+        sock = socket.create_connection(('127.0.0.1', binding.port), timeout=3, source_address=('127.0.0.2', 0))
+        self.addCleanup(sock.close)
+        sock.sendall(self.hello_frame(binding, 4))
+        until(lambda: 1 in host.room.broker.members, host_pump)
+        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+            host.lock(lobby.HOST_CHOICE_MAP, 3)  # the placeholder is no map
+        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+            host.lock(r'Maps\Skirmish\s00_m07_Boiling_Point', 1)  # fewer players than humans
+        self.assertEqual(host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3), 2)
+        start = until(lambda: next((e for e in seen if e['t'] == 'start'), None), host_pump, lambda: seen.extend(guest.pump()))
+        values = start['values']
+        self.assertEqual((values['map_path'], values['map_slots'], values['capacity']),
+                         (r'Maps\Skirmish\s00_m04_Amber_Coast', (1, 2), 3))
+        self.assertEqual((host.roster.seats, host.roster.state, host.roster.map_path), (2, 'running', r'Maps\Skirmish\s00_m04_Amber_Coast'))
+        with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
+            host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3)
+
     def test_a_guest_that_leaves_before_the_room_is_full_frees_its_seat_for_the_next_one(self):
         def local_services(resources, root, edition, name, launch, session):
             service = Mock()

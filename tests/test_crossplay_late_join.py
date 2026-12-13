@@ -138,18 +138,18 @@ class LateJoinTests(unittest.TestCase):
     def test_the_hosts_lock_button_locks_the_room_of_a_new_lobby_only(self):
         steps = Steps()
         steps.service.lock = Mock(return_value=2)
-        locks = [False, False, True]
+        locks = [None, None, ('Maps\\Skirmish\\s00_m04_Amber_Coast', 3)]
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
         bridge.take_lock = lambda: locks.pop(0) if locks else False
         until(lambda: any(kind == 'room_locked' for kind, _ in backend.events))
         self.assertIn(('room_locked', {'humans': 2}), backend.events)
-        steps.service.lock.assert_called_once_with()
+        steps.service.lock.assert_called_once_with('Maps\\Skirmish\\s00_m04_Amber_Coast', 3)
 
     def test_a_refused_lock_is_a_warning_and_the_room_stays_open(self):
         steps = Steps()
         steps.service.lock = Mock(side_effect=LobbyError('crossplay_lobby_lock_refused'))
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
-        bridge.take_lock = lambda: True
+        bridge.take_lock = lambda: ('Maps\\Skirmish\\x', 2)
         until(lambda: any(kind == 'warning' for kind, _ in backend.events))
         self.assertIn(('warning', {'code': 'crossplay_lobby_lock_refused'}), backend.events)
         self.assertTrue(join.thread.is_alive())
@@ -173,15 +173,13 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual((calls, steps.opened), ([GAME_ID], []))
         self.assertEqual(backend.events[0][1]['lobby_kind'], 'lan')
 
-    def test_the_chosen_map_decides_the_seats_and_the_map_path(self):
-        from crossplay_lobby import ROOM_MAPS, MAP_PLAYERS
-        for index, path in enumerate(ROOM_MAPS):
-            steps = Steps()
-            create = '0' * 30 + '%02x' % index
-            backend, game, bridge, join = self.run_join(['late-join:yes:4'], steps, pending=create)
-            until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-            self.assertEqual((steps.opened[0], steps.maps), (('host', 'Player', min(MAP_PLAYERS[path], 4)), [path]))
-            join.close()
+    def test_a_new_lobby_has_four_seats_and_no_map_until_the_host_closes_the_room(self):
+        from crossplay_lobby import HOST_CHOICE_MAP
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual(steps.opened[0], ('host', 'Player', 4))
+        self.assertEqual(steps.maps, [HOST_CHOICE_MAP])
 
     def test_create_ids_outside_the_map_list_are_ordinary_lobby_ids(self):
         self.assertIsNone(late.create_index('0' * 30 + '09'))

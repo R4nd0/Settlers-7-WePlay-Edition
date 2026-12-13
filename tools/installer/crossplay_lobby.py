@@ -564,6 +564,11 @@ ROOM_MAPS = (
 MAP_PLAYERS = dict(zip(ROOM_MAPS, (4, 4, 4, 4, 4, 2, 2, 3, 3)))
 
 
+# A lobby created from a running game has no map yet: the host picks any map in the game's own browser and the room
+# learns it when the host closes the room (LobbyHost.lock). The game's launch handoff carries this placeholder path.
+HOST_CHOICE_MAP = r'Maps\Skirmish\weplay_host_choice'
+
+
 def map_seats(map_path):
     return min(MAP_PLAYERS[map_path], MAX_HUMANS)
 
@@ -810,6 +815,7 @@ class LobbyHost:
         self.room = None
         self.closed = False
         self.open_binding = None
+        self.deferred = False
         if self.open_seats:
             try:
                 self._open_room()
@@ -828,9 +834,11 @@ class LobbyHost:
         self.catalog.admitted_files(self.edition)
         platform_standalone.load(self.root)
         self.session = secrets.token_bytes(16)
+        self.held_starts = {}
         self.map_slots = map_slots(1, self.roster.seats)
         self.map_capacity = max(self.roster.capacity, self.roster.seats)
         self.roster.generation = 1
+        self.deferred = self.roster.map_path == HOST_CHOICE_MAP
         with ExitStack() as resources:
             broker = resources.enter_context(OpenRoomBroker(seats=self.roster.seats, host_slot=1,
                 content=self.content, session=self.session, generation=1))
@@ -856,6 +864,10 @@ class LobbyHost:
         seat = secret()
         self.gateway.route(member.slot, seat, broker.port)
         member.state = 'starting'
+        if self.deferred:
+            # The host's map is not known yet: the guest keeps its seat and gets its start message at the lock.
+            self.held_starts[member.slot] = (launch, seat)
+            return
         member.channel.send(start_message(member, launch=launch, session=self.session,
             generation=broker.generation, host_slot=1, map_path=self.roster.map_path,
             map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat))
@@ -945,19 +957,34 @@ class LobbyHost:
         events, self.events = self.events, []
         return events
 
-    def lock(self):
+    def lock(self, map_path=None, players=None):
         """Room lock (docs/OPEN-ROOMS-PLAN.md): the host closes the open seats from the game's lobby.
 
-        The broker sends the roster for the seats held now (2..seats, contiguous from seat 1); the
-        guests' map positions need no change because held seats are a prefix of the map's positions.
-        Returns the number of humans. Raises LobbyError when the held seats cannot be locked yet.
+        The room learns the host's map and its player count now, keeps the seats taken so far (2..4, contiguous from
+        seat 1) and gives every waiting guest its start message with that map. The broker sends the roster as soon as
+        all of them are connected. Returns the number of humans; raises LobbyError when it cannot be locked.
         """
         if not self.open_seats or self.room is None or self.roster.state != 'open':
             raise LobbyError('crossplay_lobby_invalid')
-        count = self.room.broker.lock()
+        broker = self.room.broker
+        if self.deferred:
+            humans = len(self.roster.members)
+            if (not valid_map(map_path or '') or map_path == HOST_CHOICE_MAP or type(players) is not int
+                    or not 2 <= players <= MAX_HUMANS or humans > players):
+                raise LobbyError('crossplay_lobby_lock_refused')
+        count = broker.lock()
         if count is None:
             raise LobbyError('crossplay_lobby_lock_refused')
         self.roster.seats = count
+        if self.deferred:
+            self.roster.map_path, self.roster.capacity = map_path, players
+            self.map_slots, self.map_capacity = map_slots(1, count), players
+            for slot, (launch, seat) in sorted(self.held_starts.items()):
+                member = self.roster.members[slot]
+                member.channel.send(start_message(member, launch=launch, session=self.session,
+                    generation=broker.generation, host_slot=1, map_path=map_path,
+                    map_slots_=self.map_slots, capacity=players, seat=seat))
+            self.held_starts = {}
         self.roster.state = 'running'
         self._broadcast()
         return count

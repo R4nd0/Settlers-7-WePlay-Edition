@@ -27,7 +27,7 @@ class CrossplayRoomBroker(CrossplayBroker):
         self.launches, self.session = launches, session
         # Open seats (docs/OPEN-ROOMS-PLAN.md): until the complete roster went out, a seat holder
         # that leaves frees its seat instead of retiring the room, so another player can take it.
-        self.open_seats, self.roster_sent = open_seats is True, False
+        self.open_seats, self.roster_sent, self.locked = open_seats is True, False, False
         self.host_slot, self.generation = host_slot, generation
         self.count = len(launches)
         self.allowed_addresses = tuple(f'127.0.0.{slot+1}' for slot in range(1,self.count+1))
@@ -43,7 +43,7 @@ class CrossplayRoomBroker(CrossplayBroker):
         self._open_listener()
 
     def _drop(self, connection):
-        if (self.open_seats and not self.roster_sent and not self.retired and connection.authenticated
+        if (self.open_seats and not self.roster_sent and not self.locked and not self.retired and connection.authenticated
                 and connection.sock in self.connections):
             self.connections.pop(connection.sock)
             self.selector.unregister(connection.sock);connection.sock.close()
@@ -150,7 +150,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
             raise ValueError('Expected a fresh nonzero room identifier')
         self.launches, self.session, self.content = [None]*seats, session, content
         self.host_slot, self.generation, self.count = host_slot, generation, seats
-        self.open_seats, self.roster_sent, self.projections = True, False, None
+        self.open_seats, self.roster_sent, self.projections, self.locked = True, False, None, False
         self.allowed_addresses = tuple(f'127.0.0.{slot+1}' for slot in range(1,seats+1))
         self.identities = tuple(secrets.token_bytes(16) for _ in range(seats))
         if not all(any(value) for value in self.identities) or len(set(self.identities)) != seats or session in self.identities:
@@ -162,7 +162,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
     def assign(self, slot, launch):
         """Give a free seat to a player's launch (key, native identity, edition)."""
         from crossplay_broker import Launch
-        if (self.roster_sent or self.retired or type(slot) is not int or not 1 <= slot <= self.count
+        if (self.roster_sent or self.locked or self.retired or type(slot) is not int or not 1 <= slot <= self.count
                 or self.launches[slot-1] is not None or not isinstance(launch, Launch) or not launch.valid()
                 or launch.content != self.content
                 or any(other is not None and (other.key == launch.key or other.native_identity == launch.native_identity)
@@ -173,7 +173,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
 
     def free(self, slot):
         """Release a seat before the roster went out (the holder left)."""
-        if self.roster_sent or self.retired or type(slot) is not int or not 1 <= slot <= self.count:
+        if self.roster_sent or self.locked or self.retired or type(slot) is not int or not 1 <= slot <= self.count:
             return False
         connection = self.members.get(slot)
         if connection is not None:
@@ -185,22 +185,22 @@ class OpenRoomBroker(CrossplayRoomBroker):
         return [slot for slot, launch in enumerate(self.launches, 1) if launch is None]
 
     def lockable(self):
-        """Seat count M if the room can be locked now: the seats 1..M are held and authenticated, M >= 2."""
-        if self.roster_sent or self.retired:
+        """Seat count M if seats 1..M are assigned (host among them), M >= 2 and the room is not locked yet."""
+        if self.roster_sent or self.retired or self.locked:
             return None
         held = [slot for slot, launch in enumerate(self.launches, 1) if launch is not None]
         count = len(held)
-        if count < 2 or held != list(range(1, count+1)) or set(self.members) != set(held) or self.host_slot > count:
+        if count < 2 or held != list(range(1, count+1)) or self.host_slot > count or self.host_slot not in self.members:
             return None
         return count
 
     def lock(self):
-        """Room lock (docs/OPEN-ROOMS-PLAN.md): send the roster for the seats held now.
+        """Room lock (docs/OPEN-ROOMS-PLAN.md): the room keeps the seats assigned now and sends the roster for them.
 
-        The games were bound for `seats` seats; the roster they receive lists only the held seats
-        1..M and the native channel takes M as the room's member count. One shot: afterwards nobody
-        joins and a leaving member retires the room, as for a roster that was full.
-        Returns M, or None if the held seats are not lockable yet.
+        The games were bound for `seats` seats; the host's hello said so. From here on a seat holder's hello
+        carries M, the roster lists seats 1..M and the native channel takes M as the member count. The
+        roster goes out as soon as all M seats are authenticated (at once when they already are). One shot.
+        Returns M, or None if the assigned seats cannot be locked.
         """
         count = self.lockable()
         if count is None:
@@ -209,10 +209,13 @@ class OpenRoomBroker(CrossplayRoomBroker):
         self.identities = self.identities[:count]
         self.allowed_addresses = self.allowed_addresses[:count]
         self.count = count
+        self.locked = True
         order = [self.host_slot]+[slot for slot in range(1, count+1) if slot != self.host_slot]
         self.logical_slots = tuple(order.index(slot)+1 for slot in range(1, count+1))
-        self._project()
-        self.roster_sent = True
-        for slot, member in self.members.items():
-            self._queue(member, 2, 0, self._connected(slot))
+        self.projections = None
+        if set(self.members) == set(range(1, count+1)):
+            self._project()
+            self.roster_sent = True
+            for slot, member in self.members.items():
+                self._queue(member, 2, 0, self._connected(slot))
         return count

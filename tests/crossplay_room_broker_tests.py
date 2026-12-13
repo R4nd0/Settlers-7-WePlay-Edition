@@ -200,8 +200,16 @@ class RoomBrokerTests(unittest.TestCase):
         self.pump(lambda: len(self.broker.members) == 2)
         self.assertIsNone(self.broker.lock())  # seats 1 and 3: a hole at 2
         self.broker.free(3);self.broker.assign(2, self.launches[1])
-        self.assertIsNone(self.broker.lock())  # seat 2 assigned but its game has not connected
-        self.assertFalse(self.broker.roster_sent)
+        # Seat 2 is assigned but its game has not connected: the room locks and waits for it.
+        self.assertEqual(self.broker.lock(), 2)
+        self.assertEqual((self.broker.locked, self.broker.roster_sent), (True, False))
+        second = self.client(2);second.sendall(self.frame(2))
+        self.pump(lambda: self.broker.roster_sent)
+        for slot, sock in ((1, host), (2, second)):
+            header, body = self.receive(sock, slot)[0]
+            self.assertEqual((header[2], body[:3]), (2, bytes((2, 1, slot))))
+        with self.assertRaises(ValueError):
+            self.broker.assign(3, self.launches[2])
 
     def test_open_room_frees_a_seat_before_the_roster_and_rejects_bad_assignments(self):
         self.broker.close()
