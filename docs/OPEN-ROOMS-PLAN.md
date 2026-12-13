@@ -1281,3 +1281,36 @@ humans than map seats (needs the native shrink above), the real launcher path (t
 **Static check of the remaining fixed numbers:** the remaining Monhaim/four-player constants (`FreshConfig`, `Context`, `FreshReadyMap`, `PlayerOption`,
 `SessionConfig` slot rules for index < 4) belong to the two-human pair preparation, not to the room path. The room AI path allows CPU seats in slots 3 and 4 only
 (`crossplay_room_ai.h`, `crossplay_ai_preparation*.h`): enough for 2 to 4 players where humans fill slots 1..3. Lua: only `pair_ai_roster.lua` (pair lab) fixes four slots.
+
+### Any map from the game's own browser: smallest protocol step (design, 2026-12-13; nothing built, nothing run)
+
+State after the merge of the lab branch: the NEO hang of H2/S1/B1 is explained (the fixed "exactly 4 players" checks, see "Cause and fix" above, fixed
+in dev.8/dev.9); matrix M0..M8/U0..U8 (one-process room, CPU seats, Steam/Ubisoft hosts) reach the map. The lab branch is merged here (`0d21619`).
+The release-stage copies `G:/Claude/Projects/Weplay/rc4.18-dev.8-t5/i/{1,2,3}` now hold two instance folders per edition (a repair created a second
+one), so `lan_run.py --copies-from` stops at "expected exactly one instance"; the lab needs a copy set with one instance (or `CopyMap` must pick the
+newest) before any run, and a run of the product's open-seat path (`LateJoin`, LAN kind) with the lock request is not in the case table yet.
+
+**Why the map cannot simply come later.** Three places hold the map before the host chooses it: (1) the host's room menu forces `SessionCreate` to
+`room-map` (`mixed_room_menu.lua`); (2) the native host and guest runtimes compare every room configuration with `launch.room.map` and use it for the
+start hold, the saved-game paths and `room.capacity`; (3) a guest binds when it joins (`LobbyHost._seat` sends the start message at once, carrying
+`map_path`, `map_slots`, `capacity`), so its game already has a fixed map before the host's choice exists.
+
+**Smallest viable step (three parts, all needed):**
+1. *Guests bind at the lock, not at the join.* In an open-seat room created without a map, `_seat` keeps the seat and the control channel but sends the
+   start message when the host locks the room (the same moment M is fixed), with the host's map, `map_slots` for M and the map's player count as
+   `capacity`. Until then a joining guest stays in the launcher's waiting state with its game plain (the list row shows "waiting for the host's map").
+   Pure Python (`crossplay_lobby.py`, `crossplay_late_join.py`), unit-testable.
+2. *The host game reports its map at the lock.* A new native console command `weplay-crossplay-v1:lock-room` (next to `directory-join` in
+   `crossplay_directory_commands.h`, and `game_directory_bridge.inc` for History) checks the snapshot nonce like the directory request, reads the
+   chosen map of the host's session (the config cache string at `cache+0x24` that `SessionConfigDetail::NativeString` already reads) and the map's
+   player count (the same row-buffer byte `CrossplayDiag::PlayerCount` reads), and writes `room-lock-v1.txt` (map path, count) into `LocalData`. The Lua
+   button calls this command instead of sending the lock id. `ingame_directory.Bridge` reads the file; `LateJoin` then calls `LobbyHost.lock(map, count)`.
+3. *Native runtimes take the map at `Connected`.* `launch.room.map`/`capacity` become runtime state that the host sets from the lock report (and the
+   guests from their start message) before `room_admission.Begin`; the room forcing in `mixed_room_menu.lua` is dropped when `room-map` is empty. The
+   checks against `layout.map` stay, they now compare with the map the host really chose.
+
+The room is bound for the maximum number of seats (`MAX_HUMANS`, 4) at create time; the lock fixes M; the held seats are a prefix of the map positions.
+`ROOM_MAPS`/`MAP_PLAYERS` and the Lua map list can go once part 1 to 3 run; the lock button stays (it is the only host event before Ready).
+Risks: the console-thread read of the session config cache and the player-count byte must be proven safe in a game (read-only, bounded, on the owner
+thread); a host that changes the map after the lock is refused by the existing config checks; saved-game rooms keep their bound map. Needs a lab run
+per edition before any pin; the pins `71e551af`/`f348c69f` of this branch do not contain parts 1 to 3.
