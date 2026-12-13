@@ -43,10 +43,14 @@ HISTORY_LATE_BIND = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8
 # Room setup accepts 2 to 4 players (was a hard 4), read-only room-diag markers; clean git-archive build of the commit that added this pin
 # with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash).
 HISTORY_ROOM_MAPS = '1b6feaa83063a3cd3cf257e75512c1ec1d5f73833214c7d060ae2408807b6c76'
+# Room lock (a roster for fewer seats than the room was bound for; docs/OPEN-ROOMS-PLAN.md); clean git-archive build of
+# 7cf8dbb at G:/Claude/Projects/Weplay/adapter-build-roomlock/src with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
+# -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). Not run in a game yet.
+HISTORY_ROOM_LOCK = '71e551afbb3c6efb7da7233cdc4ac4265e1d67d3493e5f3e006304edab503124'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
-                (True,True):HISTORY_ROOM_MAPS}
+                (True,True):HISTORY_ROOM_LOCK}
 GOLD_RC405 = '72fa857ebcef73b35f611873c6daf1535dadfe24034e05b4ac3279500023b989'
 LOD_GOLD = '92bd952f0efde03ae2e1357c019102854fb14df006b2fd7f0a91a11997a66dcd'
 GOLD_RC409 = '49a8db97405f805ac02e57b98df9e6dea5603b292e5ddf23869249c6c6424798'
@@ -80,9 +84,12 @@ GOLD_LATE_BIND = 'ad7f6aa54e19b77c1c1558762d501f323436d3b5a235e83747a172feb3d445
 GOLD_DIRECTORY_CHOICE = '535ec7f7f2f33f575e8e9a93993ace6e1cb2e9c079ee9aa049bb63890b530acf'
 # Room setup accepts 2 to 4 players (was a hard 4), read-only room-diag markers; clean git-archive build of the commit that added this pin
 # with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Not run in a game yet.
-GOLD = '82ad4ffc1797f9ff62394fb5fe458c113c47e2ee0761ba3a778ea4fcf3bfcf66'
+GOLD_ROOM_MAPS = '82ad4ffc1797f9ff62394fb5fe458c113c47e2ee0761ba3a778ea4fcf3bfcf66'
+# Room lock; clean git-archive build of 7cf8dbb at G:/Claude/Projects/Weplay/adapter-build-roomlock/src with build_gold.ps1
+# -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Not run in a game yet.
+GOLD = 'f348c69f0b53abbe0c2c87115f3b063e7c6924b235d9ffd6b9472275044abdf0'
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
-LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, HISTORY_ROOM_MAPS, GOLD_LATE_BIND, GOLD_DIRECTORY_CHOICE, GOLD)
+LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK, GOLD_LATE_BIND, GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS, GOLD)
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
@@ -185,7 +192,7 @@ def late_bind_capable(root):
 
 
 def adapter_pins(*, gold=False):
-    current = (GOLD,GOLD_DIRECTORY_CHOICE,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
+    current = (GOLD,GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
     legacy = LEGACY_GOLD_PINS if gold else LEGACY_HISTORY_PINS
     return tuple(dict.fromkeys((*current, *legacy)))
 
@@ -383,7 +390,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             if mode not in (*graphics.ASYNC_RENDERERS,'native'):
                 raise ValueError('renderer_payload_invalid')
             if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
-                    GOLD,GOLD_DIRECTORY_CHOICE,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+                    GOLD,GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
                 raise ValueError('update_required')
             config = (graphics.prepare_async_config(root / 'LocalData')
                       if mode=='async' else executable.with_name('dxvk.conf'))
