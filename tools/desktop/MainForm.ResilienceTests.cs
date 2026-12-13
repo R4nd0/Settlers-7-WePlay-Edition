@@ -83,7 +83,15 @@ internal sealed partial class MainForm
     }
     private void AssertPrimaryActionVisible(TabPage page)
     {
-        Control[] actions=page==homePage?[startButton]:page==graphicsPage?[graphicsSave]:[];
+        if(page==homePage)
+        {
+            // The one start button lives in the header: it must be visible and fully inside it, never behind a scroll.
+            if(!startButton.Visible)throw new Exception("Primary action hidden on "+page.Text);
+            Rectangle headerBounds=headerBar.RectangleToClient(startButton.RectangleToScreen(startButton.ClientRectangle));
+            if(!headerBar.ClientRectangle.Contains(headerBounds))throw new Exception("Primary action does not fit the header on "+page.Text);
+            return;
+        }
+        Control[] actions=page==graphicsPage?[graphicsSave]:[];
         foreach(var action in actions)
         {
             if(!action.Visible)throw new Exception("Primary action hidden on "+page.Text);
