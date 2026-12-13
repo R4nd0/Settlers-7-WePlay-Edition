@@ -151,6 +151,9 @@ def main():
     parser.add_argument('--consent', required=True, help='late-join:yes[:N][:lan] or late-join:no')
     args = parser.parse_args()
     sys.path.insert(0, str(args.repo / 'tools/installer'))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lab_disguise
+    lab_disguise.apply()
     import crossplay_content
     import crossplay_lan
     import crossplay_late_join

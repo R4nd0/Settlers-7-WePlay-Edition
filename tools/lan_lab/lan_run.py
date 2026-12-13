@@ -109,19 +109,12 @@ class Lab:
         self.services = []
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(self.repo / 'tools/installer'), str(self.repo)]
-        diag = os.environ.get('S7LAB_DIAG_ADAPTER')
-        if diag:  # lab process only: a diagnostic adapter build is reported as the pinned release adapter
-            import compatibility
-            digest = compatibility.digest
-            release = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8a3e42'
-
-            def disguised(path, _digest=digest):
-                value = _digest(path)
-                return release if value == diag else value
-            compatibility.digest = disguised
-            import isolated_process
-            plain_digest = isolated_process.digest
-            isolated_process.digest = lambda path, _d=plain_digest: release if _d(path) == diag else _d(path)
+        # Lab process only: an adapter build that is not part of the staged copy's manifests is reported under the digest the
+        # copy recorded. S7LAB_DIAG_ADAPTER is "<built sha>=<recorded sha>[,<built sha>=<recorded sha>...]" (a single sha means
+        # the dev.8 release adapter f2becfcf).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import lab_disguise
+        lab_disguise.apply()
 
     # ---- stage ---------------------------------------------------------------------------------------------
     def running_games(self):
