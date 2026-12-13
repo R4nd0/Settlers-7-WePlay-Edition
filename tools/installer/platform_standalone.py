@@ -43,10 +43,10 @@ HISTORY_LATE_BIND = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8
 # Room setup accepts 2 to 4 players (was a hard 4), read-only room-diag markers; clean git-archive build of the commit that added this pin
 # with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash).
 HISTORY_ROOM_MAPS = '1b6feaa83063a3cd3cf257e75512c1ec1d5f73833214c7d060ae2408807b6c76'
-# Room lock (a roster for fewer seats than the room was bound for; docs/OPEN-ROOMS-PLAN.md); clean git-archive build of
-# 7cf8dbb at G:/Claude/Projects/Weplay/adapter-build-roomlock/src with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
+# Room lock and rooms without a map (docs/OPEN-ROOMS-PLAN.md); clean git-archive build of
+# 5871efe at G:/Claude/Projects/Weplay/adapter-build-roomlock2/src with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
 # -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). Not run in a game yet.
-HISTORY_ROOM_LOCK = '71e551afbb3c6efb7da7233cdc4ac4265e1d67d3493e5f3e006304edab503124'
+HISTORY_ROOM_LOCK = 'ab46b19a7e32dcbb4385f6c06373fa96820fca5a482d63541947646631b35e70'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -85,9 +85,9 @@ GOLD_DIRECTORY_CHOICE = '535ec7f7f2f33f575e8e9a93993ace6e1cb2e9c079ee9aa049bb638
 # Room setup accepts 2 to 4 players (was a hard 4), read-only room-diag markers; clean git-archive build of the commit that added this pin
 # with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Not run in a game yet.
 GOLD_ROOM_MAPS = '82ad4ffc1797f9ff62394fb5fe458c113c47e2ee0761ba3a778ea4fcf3bfcf66'
-# Room lock; clean git-archive build of 7cf8dbb at G:/Claude/Projects/Weplay/adapter-build-roomlock/src with build_gold.ps1
+# Room lock and rooms without a map; clean git-archive build of 5871efe at G:/Claude/Projects/Weplay/adapter-build-roomlock2/src with build_gold.ps1
 # -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Not run in a game yet.
-GOLD = 'f348c69f0b53abbe0c2c87115f3b063e7c6924b235d9ffd6b9472275044abdf0'
+GOLD = 'c2f5da74b276b1d3d55b1299c019080eaaf016790a8d42a925e94d938397f9e0'
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
 LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK, GOLD_LATE_BIND, GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS, GOLD)
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
