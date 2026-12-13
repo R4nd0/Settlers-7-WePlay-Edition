@@ -1122,3 +1122,48 @@ stops the match. Open: whether the cause is the map (Boiling Point, a 2-player m
 step of the room start for these staged copies, or the driver's START/READY sequence. The Monhaim control (B1M) is not comparable by
 itself: with two humans on the four-player map the other two seats must be set to "Against computer" or closed before READY/START become
 available, which the driver does not do yet.
+
+### Way 1 (native room shrink) and any map: ordering finding and design (2026-12-13, code reading only, nothing built or run)
+
+Branch `claude/room-shrink-any-map-783a55`. The lab tooling (`tools/lan_lab`) is already in this branch.
+
+**Finding that changes the way-1 design above.** The way-1 text assumes the roster can be replaced "at the host's Start, before Ready".
+The native order is the opposite (`crossplay_production_room_lobby.inc`, `PumpRoomLobby`): the game waits in `Phase::Connecting`
+for the broker's `Connected` roster; then admission (`room_admission.Begin`), room configuration, Ready of every guest, and only
+then the host's original Start is held and `PumpRoomStartClosure` closes the open map positions. So `Connected` must exist
+**before** Ready, i.e. before the host can press START with guests ready. A "shrink at START" is too late: the room could never
+reach Ready with fewer humans than bound seats, which is what dev.8 shows (room with N seats, fewer humans: the roster never
+completes). What the native side already supports is a room whose `member_count` M is the humans and whose map has more
+positions (CPU or closed): the original Start closes the rest (P0 closed-seat commit, tested live). So the work is not "shrink at
+Start" but **"fix M before Connected"**: the broker must send `Connected` for the M seats held at a moment the host chooses
+("lock"), instead of waiting for all N seats.
+
+**Design.**
+1. Hello keeps carrying the bound seat count N (upper bound, `Channel::StartRoom`), the broker accepts it as today.
+2. New broker behaviour `lock(M)`: sends `Connected` with `count = M` (2..N) for the held seats. Held seats must be contiguous
+   `1..M` with the host among them (seats are assigned lowest-free-first; a hole left by a leaving guest blocks the lock until
+   filled or the guest set is renumbered by re-seating, not by renumbering a bound game: a game's `config.slot` is fixed).
+3. Native `Channel::AcceptRoom` accepts `body[0] = M` with `2 <= M <= room_count` and then sets `room_count = M` (so
+   `RoomSnapshot::member_count`, admission masks `(1<<member_count)-1`, `GroupRoster::MatchesRoom`, runtime loops all read M).
+   Nothing else in admission/runtime needs a separate count, they already read `room->member_count`; `Channel::Send/Broadcast`
+   bound checks use `room_count` after acceptance. A second `Connected` is refused (one-shot).
+4. Guest `map_slots`/`capacity`: map positions stay those of the host's chosen map (N_map). `map_slots` for M humans is
+   computed by the broker/lobby after the lock (humans take positions in join order, the host first) and sent with the lock;
+   a guest that already holds a seat before the lock receives the final `map_slots` in the lock message (decision: the lobby
+   row and the guests' start message carry the map's seats as a preliminary value, the lock message is authoritative).
+5. **Lock trigger (open decision for the owner).** There is no host-side event the room can see before Ready except a launcher/Lua
+   action. Options: (a) a "Raum schließen / Close room" action in the game's lobby Lua for the host (explicit, one click, shows
+   the humans present); (b) automatic lock when the host's lobby shows all present guests ready (needs the Ready state before
+   `Connected`, which today only exists after it: not possible without more native work); (c) lock when the host presses the
+   original START in the lobby and let the host game re-enter `Connecting` (large native change). Recommended: (a).
+6. Any map: the host picks the map in the game's own create screen. The game reports the chosen map in the lobby state that
+   native already captures (`bootstrap.map`, `CaptureRoom/Positions`); the room is bound without a map and the lobby row learns
+   the map from the game (late-bound host: `bind-room` today carries `map_path`/`map_slots`/`capacity`). The seat bound N is the
+   maximum (4, or the Gold/History limit) until the map is known; the lock then fixes M. Remaining Monhaim-only native checks
+   (`crossplay_ai_profile.h`, `crossplay_player_option_codec.h`, `crossplay_setup_checkpoint_native.h`) are still to be located
+   and relaxed, each with a test and a lab observation per edition.
+7. Tests: native `Channel` tests for `Connected` with M < N (accepted once; M=1, M>N, second Connected, wrong host, hole refused),
+   broker tests for `lock`, `LobbyHost` tests for the position map, then lab runs per host edition with 2 and 3 humans on 4-,
+   3- and 2-player maps.
+
+Status: design only. No native or Python code changed yet. Blocking decision: the lock trigger (point 5).
