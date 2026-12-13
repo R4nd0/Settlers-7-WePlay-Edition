@@ -19,7 +19,8 @@ inline bool UiCommand(const std::string& command,std::string& output){
     if(command=="late-bound"){output=RoomIsLateBound()?"1":"0";return true;}
     if(launch->IsRoom()){
         if(command=="mode"){output=launch->host?"room-host":"room-guest";return true;}
-        if(command=="room-map"){output=launch->room.map;return true;}
+        // A host bound without a map reports none (its game forces nothing): it picks the map in its own browser.
+        if(command=="room-map"){output=launch->room.map==CrossplaySessionConfig::HostChoiceMap?std::string():launch->room.map;return true;}
         if(command=="room-capacity"){output=std::to_string(launch->room.capacity);return true;}
         if(command=="room-players"){output=std::to_string(launch->room.channel.member_count);return true;}
         if(command=="room-configured"){output=RoomConfigurationApplied()?"1":"0";return true;}
