@@ -13,7 +13,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools/gold'))
 from crossplay_server import CrossplayBroker, Launch, PINS
-from crossplay_room_broker import CrossplayRoomBroker
+from crossplay_room_broker import CrossplayRoomBroker, OpenRoomBroker
 
 
 class AlteredBroker(CrossplayBroker):
@@ -97,16 +97,23 @@ class AlteredRoomBroker(CrossplayRoomBroker):
                 raise ValueError('Unknown mutation')
         return bytes(body)
 
-def run_room(executable, editions, host_slot, mutation=None, *, admission=False, delay=False, stall_readback=False):
+def run_room(executable, editions, host_slot, mutation=None, *, admission=False, delay=False, stall_readback=False, bound=None):
     launches=tuple(Launch(int(edition), secrets.token_bytes(32),
                           bytes([42+i])+bytes(15) if edition=='1' else bytes([42+i])*16,
                           bytes([0x51])*32)
                    for i,edition in enumerate(editions))
-    broker=AlteredRoomBroker(launches,host_slot,mutation) if mutation else CrossplayRoomBroker(
-        launches,host_slot=host_slot,generation=7)
+    if bound:
+        broker=OpenRoomBroker(seats=bound,host_slot=host_slot,content=launches[0].content,generation=7)
+        for slot,launch in enumerate(launches,1):
+            broker.assign(slot,launch)
+    else:
+        broker=AlteredRoomBroker(launches,host_slot,mutation) if mutation else CrossplayRoomBroker(
+            launches,host_slot=host_slot,generation=7)
     with broker:
         environment=os.environ.copy()
         environment['WEPLAY_CROSSPLAY_TEST_SESSION']=broker.session.hex()
+        if bound:
+            environment['WEPLAY_CROSSPLAY_TEST_BOUND']=str(bound)
         for slot,launch in enumerate(launches,1):
             environment[f'WEPLAY_CROSSPLAY_ROOM_KEY_{slot}']=launch.key.hex()
             environment[f'WEPLAY_CROSSPLAY_ROOM_EXE_{slot}']=PINS[launch.edition].hex()
@@ -117,6 +124,9 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
                 deadline=time.monotonic()+(76 if delay else 15)
                 while child.poll() is None and time.monotonic()<deadline:
                     broker.pump(.01)
+                    if bound and not broker.roster_sent and len(broker.members)==len(editions):
+                        if broker.lock()!=len(editions):
+                            raise RuntimeError('Room lock was refused')
                 if child.poll() is None:
                     raise RuntimeError('Native room test exceeded its deadline')
                 _,errors=child.communicate(timeout=1)
@@ -149,6 +159,8 @@ def main():
            ('3122311',7),('12312312',8)]
     for editions,host in cases:
         run_room(executable,editions,host)
+    for editions,host,bound in (('13',1,3),('12',2,4),('313',1,8),('22',1,2),('3312',1,4)):
+        run_room(executable,editions,host,bound=bound)
     mutations=['generation','edition','projection','duplicate','slot']
     for mutation in mutations:
         run_room(executable,'123',2,mutation)

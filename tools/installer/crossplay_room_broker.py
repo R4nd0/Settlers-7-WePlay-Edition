@@ -183,3 +183,36 @@ class OpenRoomBroker(CrossplayRoomBroker):
 
     def free_seats(self):
         return [slot for slot, launch in enumerate(self.launches, 1) if launch is None]
+
+    def lockable(self):
+        """Seat count M if the room can be locked now: the seats 1..M are held and authenticated, M >= 2."""
+        if self.roster_sent or self.retired:
+            return None
+        held = [slot for slot, launch in enumerate(self.launches, 1) if launch is not None]
+        count = len(held)
+        if count < 2 or held != list(range(1, count+1)) or set(self.members) != set(held) or self.host_slot > count:
+            return None
+        return count
+
+    def lock(self):
+        """Room lock (docs/OPEN-ROOMS-PLAN.md): send the roster for the seats held now.
+
+        The games were bound for `seats` seats; the roster they receive lists only the held seats
+        1..M and the native channel takes M as the room's member count. One shot: afterwards nobody
+        joins and a leaving member retires the room, as for a roster that was full.
+        Returns M, or None if the held seats are not lockable yet.
+        """
+        count = self.lockable()
+        if count is None:
+            return None
+        self.launches = self.launches[:count]
+        self.identities = self.identities[:count]
+        self.allowed_addresses = self.allowed_addresses[:count]
+        self.count = count
+        order = [self.host_slot]+[slot for slot in range(1, count+1) if slot != self.host_slot]
+        self.logical_slots = tuple(order.index(slot)+1 for slot in range(1, count+1))
+        self._project()
+        self.roster_sent = True
+        for slot, member in self.members.items():
+            self._queue(member, 2, 0, self._connected(slot))
+        return count

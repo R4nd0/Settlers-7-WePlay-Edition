@@ -81,14 +81,19 @@ struct Channel::Impl {
         ++sent;return true;
     }
     bool AcceptRoom(const unsigned char* body,size_t length) {
-        if(length!=RoomHeader+room_count*RoomMemberBytes || body[0]!=room_count
+        // A room bound for room_count seats may be locked by its broker with fewer members
+        // (docs/OPEN-ROOMS-PLAN.md, room lock): the roster lists the held seats 1..count.
+        if(length<RoomHeader)return false;
+        const size_t count=body[0];
+        if(count<2 || count>room_count || length!=RoomHeader+count*RoomMemberBytes
+            || room_host>count || config.slot>count
             || body[1]!=room_host || body[2]!=config.slot
             || body[3] || Get(body+4,4)!=room_generation
             || memcmp(body+8,config.content.data(),config.content.size()))return false;
 
-        RoomSnapshot candidate{room_host,room_count,config.slot,room_generation,config.session,config.content,{}};
+        RoomSnapshot candidate{room_host,static_cast<unsigned char>(count),config.slot,room_generation,config.session,config.content,{}};
         unsigned next_guest_slot=2;
-        for(size_t i=0;i<room_count;++i) {
+        for(size_t i=0;i<count;++i) {
             auto& member=candidate.members[i];
             const auto* item=body+RoomHeader+i*RoomMemberBytes;
             const auto slot=i+1;
@@ -116,10 +121,11 @@ struct Channel::Impl {
                     || member.in_local_namespace==other.in_local_namespace)return false;
             }
         }
-        for(size_t i=0;i<room_count;++i)
-            for(size_t j=0;j<room_count;++j)
+        for(size_t i=0;i<count;++i)
+            for(size_t j=0;j<count;++j)
                 if(candidate.members[i].id==candidate.members[j].native_identity)return false;
         room=candidate;
+        room_count=static_cast<unsigned char>(count);
         return true;
     }
     bool Accept() {

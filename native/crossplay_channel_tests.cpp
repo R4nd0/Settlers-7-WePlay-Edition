@@ -35,6 +35,9 @@ int RunRoom(uint16_t port,const char* editions,unsigned char host,bool reject,bo
     const auto count=std::strlen(editions);
     Check(count>=2 && count<=RoomSnapshot::MaximumMembers && host>=1 && host<=count);
     const auto session=EnvironmentHex<16>("WEPLAY_CROSSPLAY_TEST_SESSION");
+    // Room lock: the games are bound for `bound` seats, the broker locks the room with the `count` held ones.
+    unsigned bound=static_cast<unsigned>(count);
+    {char text[8]{};if(GetEnvironmentVariableA("WEPLAY_CROSSPLAY_TEST_BOUND",text,sizeof(text))){bound=static_cast<unsigned>(std::strtoul(text,nullptr,10));Check(bound>=count && bound<=RoomSnapshot::MaximumMembers);}}
     std::vector<std::unique_ptr<Channel>> clients;
     std::vector<RoomConfig> configs;
     for(size_t i=0;i<count;++i) {
@@ -43,7 +46,7 @@ int RunRoom(uint16_t port,const char* editions,unsigned char host,bool reject,bo
         config.edition=static_cast<Edition>(editions[i]-'0');
         config.slot=static_cast<unsigned char>(i+1);
         config.host_slot=host;
-        config.member_count=static_cast<unsigned char>(count);
+        config.member_count=static_cast<unsigned char>(bound);
         config.generation=7;
         config.session=session;
         std::string slot=std::to_string(config.slot);
