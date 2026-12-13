@@ -7,6 +7,10 @@ import os
 
 
 def apply():
+    if os.environ.get('S7LAB_PARALLEL_COPIES'):
+        # Lab copies are separate folders: another copy's running game does not block preparing this one.
+        import graphics_profile
+        graphics_profile.ensure_closed = lambda: None
     diag = os.environ.get('S7LAB_DIAG_ADAPTER')
     if not diag:
         return
