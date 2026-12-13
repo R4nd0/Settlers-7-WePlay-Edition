@@ -33,6 +33,7 @@ CASES = {
     'S1M': ('steam*', ('ubisoft*',), 0, 'lan'),            # the same on Monhaim Valley
     # One-process room (as the dev.7 acceptance): the lab process holds all seats with one LocalRoom and starts every game room-bound.
     'B1': ('steam', ('ubisoft',), 5, 'local'),             # Boiling Point, one process, no gateway relay
+    'B2': ('steam', ('ubisoft',), 7, 'local'),             # Amber Coast (3 players): two humans + one computer seat
     'B1M': ('steam', ('ubisoft',), 0, 'local'),            # the same one-process room on Monhaim Valley (control for the map)
     'H2M': ('steam', ('ubisoft*',), 0, 'lan'),             # control run: the same on Monhaim Valley (the map all earlier labs used)
     'H3': ('steam', ('ubisoft*', 'steam2*'), 7, 'lan'),    # no Gold: three History games, Amber Coast (3 players)
@@ -42,6 +43,9 @@ CASES = {
     'H1': ('steam', (), 5, 'lan'),                         # supervised probe: one host game only, no guest
     'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
 }
+for _index in range(9):  # every room map, one-process room, both host/guest orders (the AI fills the seats of the map)
+    CASES[f'M{_index}'] = ('steam', ('ubisoft',), _index, 'local')
+    CASES[f'U{_index}'] = ('ubisoft', ('steam',), _index, 'local')
 EDITION_OF = {'gold': 1, 'ubisoft': 2, 'steam': 3, 'steam2': 3}
 SOURCES = {  # managed lab copies whose RepairSource holds the originals
     'gold': Path('G:/Claude/Projects/Weplay/rc4.16-dev.2/g/1'),
@@ -60,18 +64,54 @@ BASE_ARGS = ('-noMapInMainMenu', '-width', '1024', '-height', '768')
 POSITIONS = {0: ('20', '40'), 1: ('460', '100'), 2: ('900', '40'), 3: ('20', '420')}
 
 
+def sha_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class CopyMap:
+    """Installed instances of a release stage (<root>/1, 2, 3 = Gold, Ubisoft, Steam; each holds one instance folder)."""
+    NUMBER = {'gold': '1', 'ubisoft': '2', 'steam': '3'}
+
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+
+    def __truediv__(self, name):
+        if name not in self.NUMBER:
+            raise SystemExit(f'no instance for {name} in {self.root}')
+        folders = [p for p in (self.root / self.NUMBER[name]).iterdir() if p.is_dir()]
+        if len(folders) != 1:
+            raise SystemExit(f'expected exactly one instance in {self.root / self.NUMBER[name]}')
+        return folders[0]
+
+    def resolve(self):
+        return self.root
 
 
 class Lab:
     def __init__(self, args):
         self.repo, self.folder = Path(args.repo).resolve(), Path(args.lab).resolve()
-        self.package = self.repo / 'work/digest-measure/App/Package'
-        self.copies = self.folder / 'copies'
+        self.package = Path(args.package).resolve() if getattr(args, 'package', None) else self.repo / 'work/digest-measure/App/Package'
+        self.copies = CopyMap(args.copies_from) if getattr(args, 'copies_from', None) else self.folder / 'copies'
         self.services = []
         sys.dont_write_bytecode = True
         sys.path[:0] = [str(self.repo / 'tools/installer'), str(self.repo)]
+        diag = os.environ.get('S7LAB_DIAG_ADAPTER')
+        if diag:  # lab process only: a diagnostic adapter build is reported as the pinned release adapter
+            import compatibility
+            digest = compatibility.digest
+            release = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8a3e42'
+
+            def disguised(path, _digest=digest):
+                value = _digest(path)
+                return release if value == diag else value
+            compatibility.digest = disguised
+            import isolated_process
+            plain_digest = isolated_process.digest
+            isolated_process.digest = lambda path, _d=plain_digest: release if _d(path) == diag else _d(path)
 
     # ---- stage ---------------------------------------------------------------------------------------------
     def running_games(self):
@@ -151,7 +191,7 @@ class Lab:
         for n in members:
             self.force_windowed(n)
         owned, bridges = {}, {}
-        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=len(members)) as room:
+        with crossplay_room.LocalRoom(players, catalog, host_slot=1, map_path=path, map_slots=slots, capacity=max(len(members), crossplay_lobby.MAP_PLAYERS[path])) as room:
             options = []
             for index, n in enumerate(members):
                 root = self.copies / n
@@ -174,14 +214,18 @@ class Lab:
                 bridges[n] = Bridge(case_dir)
                 note(event='started', member=n, pid=child.pid)
             broker = room.runtime.broker
+            queue = broker._queue
+
+            def traced(connection, kind, source, body, _queue=queue):
+                note(event='frame', to=connection.slot, kind=kind, source=source, length=len(body), head=bytes(body[:12]).hex())
+                return _queue(connection, kind, source, body)
+            broker._queue = traced
             try:
                 time.sleep(25)
                 for n, bridge in bridges.items():
                     note(event='bridge', member=n, result=str(bridge.inject(BRIDGE_BUILD))[:80])
                 self.host_creates_session(bridges[host], note)
-                if len(members) < crossplay_lobby.MAP_PLAYERS[path]:
-                    self.set_ai_for_open_slots(bridges[host], note)
-                self.start_match(bridges, host, members, note)
+                self.start_match(bridges, host, members, note, seats=crossplay_lobby.MAP_PLAYERS[path])
                 self.wait_world(bridges, members, note, broker)
             finally:
                 for n, record in owned.items():
@@ -377,6 +421,7 @@ class Lab:
                 path.write_bytes(text)
             return
         raw = path.read_bytes()
+        self.backup_options(name, path, raw)
         text = raw
         for key, value in ((b'FullScreen', b'0'), (b'ScreenWidth', b'1024'), (b'ScreenHeight', b'768')):
             pattern = re.compile(rb'(?im)^(' + key + rb'[ \t]*=[ \t]*)[0-9]+([ \t]*\r?)$')
@@ -388,6 +433,25 @@ class Lab:
                 text += b'\r\n[Display]\r\n' + key + b' = ' + value + b'\r\n'
         if text != raw:
             path.write_bytes(text)
+            self.record_options_change(name, path, raw, text)
+
+    def backup_options(self, name, path, raw):
+        """Keep the first version of every touched Options.ini (once per instance) under <lab>/options-backup."""
+        folder = self.folder / 'options-backup'
+        folder.mkdir(exist_ok=True)
+        target = folder / f'{name}-{hashlib.sha256(str(path).encode()).hexdigest()[:8]}.ini'
+        if not target.exists():
+            target.write_bytes(raw)
+
+    def record_options_change(self, name, path, before, after):
+        """Append what changed (display keys only) to <lab>/options-changes.jsonl: path, sha before/after, key lines before/after."""
+        def keys(data):
+            return [line.strip() for line in data.decode('utf-8', 'replace').splitlines()
+                    if line.strip().lower().startswith(('fullscreen', 'screenwidth', 'screenheight'))]
+        record = dict(t=time.strftime('%Y-%m-%d %H:%M:%S'), member=name, path=str(path), sha_before=sha_bytes(before),
+                      sha_after=sha_bytes(after), before=keys(before), after=keys(after))
+        with (self.folder / 'options-changes.jsonl').open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(record) + '\n')
 
     def start_game(self, name, index):
         """Start one copy plain, the way the launcher does: Gold through platform_standalone, History through launch_local."""
@@ -493,6 +557,16 @@ class Lab:
         bridge.activate(found[0]['id'])
         time.sleep(5)
         note(event='after-create-session', ui=[(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:40])
+        # The host must create its session on the ROOM's map: the game's own map list would start on its default selection, and
+        # the native room compares the session's map with the bound room map (NEO reconciliation, ready and start checks).
+        # The dev.7 acceptance clicks the map in the list; the earlier lab scripts force it through the bridge like this.
+        forced = bridge.query('''local m=UI.WriteToConsole("weplay-crossplay-v1:room-map")
+if type(m)~="string" or m=="" then return false end
+local origCreate, origLoad = Network.SessionCreate, map.loadSetupMapConfig
+Network.SessionCreate = function(path, ...) return origCreate(m, ...) end
+map.loadSetupMapConfig = function(path, ...) return origLoad(m, ...) end
+return m''')
+        note(event='room-map-forced', map=forced)
         ok = bridge.find(text='OK')
         if ok:
             bridge.activate(ok[0]['id'])
@@ -500,14 +574,27 @@ class Lab:
         note(event='host-lobby', mode=self.phase(bridge), in_session=bridge.query('return Network.SessionIsInSession()', timeout=8.0),
              ui=[(r['id'], r.get('text')) for r in bridge.ui_tree() if r.get('text')][:40])
 
-    def start_match(self, bridges, host, members, note):
+    def start_match(self, bridges, host, members, note, seats=None):
         for name in members[1:]:
             found = self.wait(lambda n=name: [w for w in (bridges[n].find(text='READY') or bridges[n].find(text='Ready'))
                                               if w.get('enabled')], 120, note, 'ready-widget-' + name, bridges[name])
             note(event='ready-widget', member=name, found=[(w['id'], w.get('enabled')) for w in found])
+            if seats and seats > len(members) and name == members[-1]:
+                self.fill_open_slots(bridges[host], seats, note, humans=len(members))
+                time.sleep(8)
+                self.dump_state(bridges, note, 'after-ai')
+                try:
+                    found = self.wait(lambda n=name: [w for w in (bridges[n].find(text='READY') or bridges[n].find(text='Ready'))
+                                                      if w.get('enabled')], 40, note, 'ready-widget-again-' + name, bridges[name])
+                except SystemExit:
+                    self.dump_state(bridges, note, 'ready-timeout')
+                    raise
             bridges[name].activate(found[0]['id'])
             time.sleep(3)
+        time.sleep(4)
+        self.dump_state(bridges, note, 'after-ready')
         start = self.wait(lambda: [w for w in bridges[host].find(text='START') if w.get('enabled')], 90, note, 'start-enabled', bridges[host])
+        self.dump_state(bridges, note, 'before-start')
         note(event='start-widget', found=[(w['id'], w.get('enabled')) for w in start])
         bridges[host].activate(start[0]['id'])
 
@@ -538,6 +625,14 @@ class Lab:
                 except Exception as error:  # a loading game does not answer the bridge
                     state[n] = 'loading' if 'No bridge answer' in str(error) else str(error)[:40]
             note(event='world-wait', in_map=state, neo=texts(bridges[members[0]], 'NEO'), **counters())
+            if _ in (0, 1, 3, 8):
+                self.dump_state(bridges, note, f'wait-{_}')
+            if _ % 4 == 0:
+                for n in members:
+                    try:
+                        note(event='ui', member=n, texts=[(r['id'], (r.get('text') or '')[:60], r.get('enabled')) for r in bridges[n].ui_tree() if r.get('text')][:30])
+                    except Exception as error:
+                        note(event='ui', member=n, error=str(error)[:60])
             if all(value is True for value in state.values()):
                 reached = True
                 break
@@ -545,6 +640,80 @@ class Lab:
             for _ in range(7):
                 time.sleep(10)
                 note(event='played', in_map={n: bridges[n].in_map() for n in members}, **counters())
+
+    DUMP = ('Network.InNetworkMode()', 'Network.IsHost()', 'Network.SessionIsInSession()', 'Network.IsLoggedIn()',
+            'Network.GetLocalPlayerSlot()', 'Network.GetNbPlayerSlots()', 'Network.GetMap()', 'Network.GetMapForgeTemplateName()',
+            'Network.GetGameMode()', 'Network.GetIsTeams()', 'Network.GetIsCoop()', 'Network.IsQuickMatch()',
+            *[f'Network.GetPlayerSlotState({i})' for i in range(0, 10)],
+            'map.FilePath()', 'Game.InMapMode()')
+
+    def dump_state(self, bridges, note, tag):
+        for n, bridge in bridges.items():
+            state = {}
+            for expression in self.DUMP:
+                try:
+                    state[expression] = bridge.eval(expression, timeout=6)
+                except Exception as error:
+                    state[expression] = 'ERR ' + str(error).replace(chr(10), ' ')[:50]
+            for command in ('mode', 'room-map', 'room-capacity', 'room-players', 'room-configured', 'room-ready-action', 'room-all-ready',
+                            'room-start-capture', 'room-sync-teams', 'room-teams-confirmed', 'room-setup-confirmed', 'room-world-state',
+                            'room-ai-configured', 'room-saved-state', 'network-state', 'phase', 'room-diag'):
+                try:
+                    state['console:' + command] = bridge.eval(f'UI.WriteToConsole("weplay-crossplay-v1:{command}")', timeout=6)
+                except Exception as error:
+                    state['console:' + command] = 'ERR ' + str(error).replace(chr(10), ' ')[:50]
+            note(event='dump', tag=tag, member=n, state=state)
+
+    AI_CHUNK = """
+local N, M = Network, MapSetup
+local states = N.Services.SessionConfig.PlayerSlotState
+local humans, seats, difficulty, only = %d, %d, %d, %d
+local players = M.GetActivePlayers(true)
+if _G.type(players) ~= 'table' or #players ~= seats then return 'layout:' .. _G.tostring(players and #players) end
+local profiles, known = {}, {}
+for _, row in _G.ipairs(M.GetAINamesListSorted()) do
+  local id = _G.type(row) == 'table' and row.profileID
+  if id and not known[id] then
+    known[id] = true
+    profiles[#profiles + 1] = id
+    if #profiles == seats - humans then break end
+  end
+end
+if #profiles ~= seats - humans then return 'profiles:' .. #profiles end
+for slot = only, only do
+  local profile = profiles[slot - humans]
+  M.SetProfileID(slot, profile)
+  M.SetAIDifficultyLevelByPlayerID(players[slot], difficulty)
+  M.SetAIPeacefulFlagByPlayerID(players[slot], false)
+  N.SetPlayerSlotState(slot, states.CPU)
+  N.SetAIPlayerProfileID(slot, profile)
+end
+return 'requested'
+"""
+
+    def fill_open_slots(self, bridge, count, note, humans=2):
+        """After every human joined: the host gives each remaining seat an AI through the original host AI APIs (as the Gold pair roster does)."""
+        def states():
+            return [int(bridge.eval(f'Network.GetPlayerSlotState({i})')) for i in range(1, count + 1)]
+        time.sleep(3)
+        note(event='slots', stage='before', states=states())
+        for slot in range(humans + 1, count + 1):  # one seat at a time, as the original chooser dialog adds them
+            try:
+                note(event='ai-requested', slot=slot, result=bridge.call(self.AI_CHUNK % (humans, count, 2, slot), timeout=20))
+            except Exception as error:
+                note(event='ai-requested', slot=slot, error=str(error)[:200])
+            deadline = time.monotonic() + 30
+            time.sleep(3)
+            while time.monotonic() < deadline:
+                try:
+                    if bridge.eval('UI.WriteToConsole("weplay-crossplay-v1:room-configured")') == '1' and states()[slot - 1] == 4:
+                        break
+                except Exception:
+                    pass
+                time.sleep(1)
+            note(event='slots', stage=f'seat-{slot}-done', states=states())
+        time.sleep(3)
+        note(event='slots', stage='after', states=states())
 
     def set_ai_for_open_slots(self, bridge, note):
         """Four-player map with two humans: the two other seats are set to "Against computer" (not closed)."""
@@ -562,6 +731,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--repo', required=True)
     parser.add_argument('--lab', required=True)
+    parser.add_argument('--copies-from', help='use the installed instances of a release stage (<dir>/1,2,3) instead of the lab copies')
+    parser.add_argument('--package', help='package folder matching the instances (default: the stage built from this tree)')
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--dry', action='store_true')
     parser.add_argument('--policy', action='store_true')

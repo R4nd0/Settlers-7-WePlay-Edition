@@ -1191,3 +1191,93 @@ Not built: choosing any map in the game's own create screen. The native room con
 (`layout.map==launch.room.map`, `crossplay_production_room_lobby.inc`, saved-game paths too), and guests learn the map from the
 launcher's start message. Taking the host's later choice needs the map to travel from the host game to the launcher and the guests
 before their games bind: a separate native/protocol step. The nine-map list stays.
+
+### Why a room can hang at "NEO-Logistics: Einstellungen werden abgeglichen" (code reading, 2026-12-11; nothing run for this section)
+
+**Facts from the code**
+- The message is not an error: `tools/neo-logistics/lobby_ui.lua` shows it whenever the native `network-state` is neither `0` nor `1`, and
+  then disables START and every READY button of the lobby until it is (`lobby_ui.lua`, `refresh`).
+- `network-state` (`native/neo_logistics_bridge.inc`) is `NeoNetworkChoice` (`neo_logistics_wire.inc`): it fails when there is no native session,
+  and returns the host's own `neo_wire_local` (0 or 1) for the session host or `neo_wire_received` (2 until the host's NEO frame arrived)
+  for a guest. A guest therefore legitimately shows the message until the host's NEO selection reached it.
+- In the production room runtime the NEO selection of a seat is only "current" (`NeoSelectionCurrent`, `crossplay_production_runtime.cpp`)
+  when `NeoContext` can capture the lobby: it requires the session's map to equal the bootstrap/room map (`first.map != bootstrap.map` ->
+  Invalid), the flags and map template to match the bound room, a staged NEO choice, and the configuration digest of the host and the
+  guest to agree. Anything else leaves the state at "reconcile" and the buttons disabled.
+- The room's map is known to the game: `weplay-crossplay-v1:room-map` (`crossplay_production_ui.h`). Gold's room menu forces it onto
+  `Network.SessionCreate` (`tools/gold/mixed_room_menu.lua`); the dev.7 acceptance (`crossplay_acceptance.py`) clicks the room map in the game's
+  map list; the earlier lab scripts forced it through the bridge. The History host menu does not force it in the code I read.
+- Monhaim assumptions in native code: `crossplay_ai_profile.h`, `crossplay_ai_profile_codec.h`, `crossplay_player_option_codec.h`
+  (`Context`, and slots 1..2 only), `crossplay_setup_checkpoint_native.h` (`FreshReadyMap`), `crossplay_closed_preparation.h` and
+  `crossplay_preparation_positions.h` accept only `Maps\Skirmish\s04_m06_Monhaim_Valley`. They belong to the AI-profile, player-option,
+  setup-checkpoint and neutral-setup paths; which of them a room on another map reaches was not traced to the end.
+- docs/PUBLIC-CROSSPLAY-LOBBY.md already says: "Monhaim Valley is the only map verified in a room so far; the other four entries of
+  `ROOM_MAPS` need a room run". The four 2- and 3-player maps added for the map-chooses-the-seats change (and the four-player maps other than
+  Monhaim) are therefore unverified in rooms.
+
+**Observed in the lab (separate from the reading above)**: Steam host + Ubisoft guest on Boiling Point hung at the message in every
+constellation (late-bound host, launcher-started host, one-process room). The lab driver pressed the game's OK on the map list **without
+selecting or forcing the room map** (it forced nothing; the dev.7 acceptance clicks Monhaim in the list).
+
+**Conjecture (not verified)**: the host's session was created on the game's default map, not on the room's map; then `NeoContext` rejects the
+configuration (`first.map != bootstrap.map`), NEO never reconciles, START/READY stay disabled and the guest, which follows the room map, sits
+in a different session (Monhaim run: the guest showed its own lobby). That would make the hang a driver defect and, for the product, a hazard:
+a History host that picks another map than the room's in the game's list would leave the room stuck. Driver fix in this branch (not yet run):
+force the room map on `SessionCreate`/`loadSetupMapConfig` through the bridge before the host's OK, as the earlier lab scripts did.
+Open for the product: whether the History host menu should force the room map as Gold's room menu does (small Lua change, moves the catalog digest).
+
+**dev.8 consequence**: until a room on a non-Monhaim map has been run successfully, the nine-map list is an unverified feature; fall back to
+Monhaim only (documented limit) if the forced-map run does not pass.
+
+#### Correction (2026-12-11, later): the product already forces the room map on a History host
+
+The conjecture above (host session on the game's default map) assumed the History host menu does not force the room map. It does:
+`tools/gold/mixed_room_menu.lua` runs for both editions (`mixed_interface.main_fragment`: the same `room` fragment, `gold` flag false for
+History) and, when the console mode is `room-host`, replaces `Network.SessionCreate` and `map.loadSetupMapConfig` so that the creation
+calls of an owned room host always get the room's map (`weplay-crossplay-v1:room-map`). So no Lua change is needed and the catalog digest does
+not move (`993754da...` stays). The lab's bridge wrap before the host's OK is redundant and harmless. What the lab shows therefore stays
+unexplained: the hang at "NEO-Logistics: Einstellungen werden abgeglichen" with the room map already forced. Not yet explained; the
+conjecture "default map" is withdrawn.
+
+Static trace of the Monhaim-only natives for a **room** (humans only, 2-player map, no CPU seat): the team delivery of rooms
+(`crossplay_room_teams.h`, `Deliver`) uses `PlayerOptionDetail::DeliverBound` with the room's own capture, not `Context` (the Monhaim check and
+the slots 1..2 limit belong to the two-human preparation `Deliver(edition, binding, ids, wire)`); the AI profile codec (Monhaim check) is
+reached through `crossplay_ai_preparation_source.h`, i.e. when a room has a CPU seat; `crossplay_setup_checkpoint_native.h` is included by
+`crossplay_active_setup_capture.h` only. By reading, a humans-only room on another map does not need those checks, a room with a CPU seat on
+another map would hit the AI profile codec. Not verified in a game; the lab remains the arbiter.
+
+### Release-stand lab runs on rc4.18-dev.8-t5/i (2026-12-12, loopback, windowed 1024x768, Steam host + Ubisoft guest, one-process room)
+
+Observed:
+- B1 (Boiling Point, 2 seats, 2 humans): reaches the room lobby, READY and START are pressed; afterwards START is disabled on the host, the guest shows
+  UNREADY (it is ready), no NEO text, `roster_sent` true, 15 relayed frames and no further frame for 300 s; neither game reaches the map. Repeated twice.
+- B2 (Amber Coast, 3 seats): with the room's seats = map seats (3) and 2 humans START never becomes enabled (the roster is not complete); with the room's
+  seats = humans (2) the guest never shows a READY button (it shows host-like controls, so it is not in the host's lobby).
+- B1M (Monhaim, 4 seats, 2 humans): the same two outcomes as B2 for the two seat settings.
+- The broker is a pure relay of kind 3 frames; the silence after 15 frames comes from the games.
+Not observed / not resolved: a started match on any non-Monhaim map; a Monhaim control with all four seats human (needs Gold, blocked by the Profile Manager
+"Continue" click); the native cause of the B1 hang (no native log of the room runtime is written to the instance folders).
+Consequence: two humans on a map with more seats do not work in this lab, as the native shrink design above predicts; the two-seat map hang is open.
+
+### Cause and fix of the room hang on non-Monhaim maps (2026-12-12)
+
+**Cause (observed with a diagnostic adapter build).** The host's held START failed: the room phase went to `failed` at the START press on Boiling Point.
+A read-only console command `room-diag` (integer stage codes only) showed the failing stage inside the setup-root capture (`CaptureRoom`, third check):
+`CrossplayPreparationCapture::Detail::Positions` required the player count byte of the original row buffer (offset 0x8db8 History, 0x9078 Gold) to be
+exactly 4. Four more places had the same constant for the room path: `crossplay_history_map_reload.h`, `crossplay_neutral_setup_codec.h`,
+`crossplay_gold_guest_row.h` (and the capture itself). They now accept 2..4 players (`CrossplayDiag::PlayerCount`); `CaptureView` already ties the byte to
+the room capacity.
+
+**Second finding (lab, not product).** The host adopts CPU seats one at a time (`AddedSeat`, as the original chooser dialog adds them); the lab set both CPU
+seats of a four-player map at once and failed the room. The lab now sets them one by one after the guest joined, through the original host APIs
+(`MapSetup.SetProfileID`, `Network.SetPlayerSlotState`, as `pair_ai_roster.lua` does).
+
+**Observed (loopback lab, windowed 1024x768, one-process room, release instances, diagnostic History adapter in both History copies):** all nine room maps
+reach the map in both games, with two humans and the map's other seats filled by CPU players, for Steam host + Ubisoft guest (M0..M8) and Ubisoft host + Steam guest
+(U0..U8): both `in_map`, relayed frames keep growing for 70 s (about 1560 to 1800), `rejections` 0.
+**Not observed:** matching turns/checksums (the lab has no desync report), Gold in any role, three or more humans, the product's open-seat room with fewer
+humans than map seats (needs the native shrink above), the real launcher path (the lab opens the room with `LocalRoom`).
+
+**Static check of the remaining fixed numbers:** the remaining Monhaim/four-player constants (`FreshConfig`, `Context`, `FreshReadyMap`, `PlayerOption`,
+`SessionConfig` slot rules for index < 4) belong to the two-human pair preparation, not to the room path. The room AI path allows CPU seats in slots 3 and 4 only
+(`crossplay_room_ai.h`, `crossplay_ai_preparation*.h`): enough for 2 to 4 players where humans fill slots 1..3. Lua: only `pair_ai_roster.lua` (pair lab) fixes four slots.
