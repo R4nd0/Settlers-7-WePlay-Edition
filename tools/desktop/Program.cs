@@ -1252,9 +1252,9 @@ internal sealed partial class MainForm : Form
             if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
             {
                 bool create=value.TryGetProperty("create",out var wantsLobby)&&wantsLobby.ValueKind==JsonValueKind.True;
-                bool lanCreate=create&&value.TryGetProperty("lan_create",out var canLan)&&canLan.ValueKind==JsonValueKind.True;
                 bool lanRow=!create&&value.TryGetProperty("lobby_kind",out var rowKind)&&rowKind.ValueKind==JsonValueKind.String&&rowKind.GetString()=="lan";
-                string? chosen=lanCreate?ChooseLobbyKind():"public";
+                // WePlay Online is always public (no LAN/Public question); LAN is the game's own LAN menu.
+                string? chosen="public";
                 string answer;
                 if(chosen==null)answer="late-join:no";
                 else if(lanRow)answer="late-join:yes";

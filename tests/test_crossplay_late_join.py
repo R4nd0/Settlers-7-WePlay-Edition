@@ -132,15 +132,15 @@ class LateJoinTests(unittest.TestCase):
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
         self.assertEqual(steps.opened[0], ('host', 'Player', 4))
 
-    def test_a_lan_choice_for_a_new_lobby_uses_the_lan_host_step(self):
+    def test_a_new_lobby_is_always_public_and_a_lan_answer_is_ignored(self):
         steps = Steps()
         steps.lan_supported = True
         steps.open_host_lan = lambda name, humans, resources, alive, map_path=None: (steps.opened.append(('lan-host', name, humans)),
                                                                       (Mock(), steps.service, Mock()))[1]
         backend, game, bridge, join = self.run_join(['late-join:yes:lan'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
-        self.assertTrue(backend.events[0][1]['lan_create'])
-        self.assertEqual(steps.opened[0], ('lan-host', 'Player', 4))
+        self.assertFalse(backend.events[0][1]['lan_create'])
+        self.assertEqual(steps.opened[0], ('host', 'Player', 4))
 
     def test_a_lan_row_joins_over_the_lan_and_a_public_row_ignores_a_lan_answer(self):
         steps = Steps()
