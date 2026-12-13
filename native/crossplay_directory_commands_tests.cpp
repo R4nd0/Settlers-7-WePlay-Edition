@@ -25,6 +25,15 @@ int main(){
     if(!CrossplayProduction::DirectoryCommands::Read(request,written)||written!=nonce+":"+id)return 8;
     if(Handle("directory-join:"+nonce+":"+id,data,out))return 9;
     DeleteFileW(request.c_str());
+    const std::wstring lock=data+L"\\room-lock-v1.txt";const std::string map="4d6170735c536b69726d6973685c78";
+    if(Handle("room-lock:"+other+":3:"+map,data,out)||Handle("room-lock:"+nonce+":5:"+map,data,out)||Handle("room-lock:"+nonce+":1:"+map,data,out)
+        ||Handle("room-lock:"+nonce+":3:"+map+"0",data,out)||Handle("room-lock:"+nonce+":3:",data,out)||Handle("room-lock:"+nonce+":3:zz",data,out)
+        ||Handle("room-lock:"+nonce+";3:"+map,data,out)||Handle("room-lock:"+nonce+":3:"+std::string(512,'a'),data,out)
+        ||GetFileAttributesW(lock.c_str())!=INVALID_FILE_ATTRIBUTES)return 13;
+    if(!Handle("room-lock:"+nonce+":3:"+map,data,out)||out!="1")return 14;
+    if(!CrossplayProduction::DirectoryCommands::Read(lock,written)||written!=nonce+":3:"+map)return 15;
+    if(Handle("room-lock:"+nonce+":3:"+map,data,out))return 16;
+    DeleteFileW(lock.c_str());
     Put(data+L"\\global-games-v1.txt",std::string(32769,'x'));
     if(Handle("directory-read",data,out))return 11;
     Put(data+L"\\global-games-v1.txt","wrong-header|"+nonce+"|1\n");

@@ -52,6 +52,29 @@ bool RequestDirectoryJoin(const char* command, size_t length) {
     DWORD count = 0; const bool okay = WriteFile(file, command + start, 65, &count, nullptr) && count == 65;
     CloseHandle(file); return okay;
 }
+// Room lock (docs/OPEN-ROOMS-PLAN.md): the host's lobby button reports the map it chose and its player count.
+// weplay-room-lock-v1:<nonce 32 hex>:<players 2..4>:<map path as hex, 1..255 bytes>; the nonce is the directory
+// snapshot's; the launcher validates the path. One file, created once (repeated clicks are coalesced).
+bool RequestRoomLock(const char* command, size_t length) {
+    constexpr char prefix[] = "weplay-room-lock-v1:";
+    constexpr size_t start = sizeof(prefix) - 1;
+    if (!command || length < start + 32 + 1 + 1 + 1 + 2 || length > start + 32 + 3 + 510 || memcmp(command, prefix, start) != 0
+        || command[start + 32] != ':' || command[start + 34] != ':' || command[start + 33] < '2' || command[start + 33] > '4') return false;
+    const size_t map = length - (start + 35);
+    if (map % 2 || !DirectoryHex(command + start, 32) || !DirectoryHex(command + start + 35, map)) return false;
+    std::string snapshot;
+    constexpr char header[] = "weplay-games-ui-v1|";
+    constexpr size_t offset = sizeof(header) - 1;
+    if (!ReadDirectorySnapshot(snapshot) || snapshot.size() < offset + 34 || snapshot.compare(0, offset, header) != 0
+        || snapshot.compare(offset, 32, command + start, 32) != 0) return false;
+    const auto path = DirectoryDataPath(L"room-lock-v1.txt"); if (path.empty()) return false;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const DWORD size = static_cast<DWORD>(length - start); DWORD count = 0;
+    const bool okay = WriteFile(file, command + start, size, &count, nullptr) && count == size;
+    CloseHandle(file); return okay;
+}
 bool InvitationSnapshotMatches(const std::string& snapshot, const char* nonce) {
     constexpr char header[] = "weplay-invitation-ui-v1|";
     constexpr size_t offset = sizeof(header) - 1;
@@ -96,6 +119,12 @@ int __cdecl DirectoryConsole(void* state) {
         if (command && length >= sizeof(invitePrefix) - 1 && length <= 128
             && memcmp(command, invitePrefix, sizeof(invitePrefix) - 1) == 0) {
             Native<void (__cdecl*)(void*, int)>(0x44C6E0)(state, RequestInvitation(command, length) ? 1 : 0);
+            SetLastError(incoming); return 1;
+        }
+        constexpr char lockPrefix[] = "weplay-room-lock-v1:";
+        if (command && length >= sizeof(lockPrefix) - 1 && length <= 600
+            && memcmp(command, lockPrefix, sizeof(lockPrefix) - 1) == 0) {
+            Native<void (__cdecl*)(void*, int)>(0x44C6E0)(state, RequestRoomLock(command, length) ? 1 : 0);
             SetLastError(incoming); return 1;
         }
         constexpr char read[] = "weplay-directory-read-v1";

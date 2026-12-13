@@ -6,10 +6,7 @@ if not G.UI or _G.type(G.UI.WriteToConsole)~="function" then return end
 local Strings={title="WePlay Online",refresh="Refresh",join="Join",create="Create lobby",back="Back",
     empty="No open games",unavailable="Connect the game directory in the launcher.",
     joining="WePlay is joining the lobby. The game stays open.",joiningFailed="Could not join the lobby.",
-    confirm="WePlay will join the crossplay lobby. Continue?",
-    chooseMap="Choose the map of the new lobby (its player count sets the seats), then press Create lobby again.",players="players"}
--- Same order as crossplay_lobby.ROOM_MAPS; the lobby gets the seats of the chosen map (id 0..0NN = map index).
-local MAPS={{"Monhaim Valley",4},{"Grassland Mesa",4},{"Twin Peaks",4},{"Glacier Vale",4},{"Tower Island",4},{"Boiling Point",2},{"Battle of Tanholm",2},{"Amber Coast",3},{"Fiery Chasm",3}}
+    confirm="WePlay will join the crossplay lobby. Continue?",players="players"}
 local mapMode=false
 local frame,list,joinButton,confirmation,nonce,revision,lastChange,lastRead,joiningUntil
 local rows={}
@@ -73,20 +70,10 @@ local function join()
         else G.ui.messageBox("WePlay",Strings.unavailable) end
     end,"WePlay")
 end
-local function showMaps()
-    mapMode=true;rows={}
-    list.removeAll()
-    for index,map in _G.ipairs(MAPS) do
-        list.addItem({id="map"..index,mapIndex=index-1,enabled=true,text=map[1].."   "..map[2].." "..Strings.players})
-    end
-    G.ui.messageBox("WePlay",Strings.chooseMap)
-end
 local function createLobby()
     if not validID(nonce) or G.Network.SessionIsInSession() or not fresh() then return end
-    if not mapMode then showMaps();return end
-    local row=list.getSelectedItemData()
-    if not row or not row.mapIndex then return end
-    if requestJoin(nonce,("0"):rep(30)..("%02x"):format(row.mapIndex)) then
+    -- A new lobby has no map: the host picks any map in the game's own browser and closes the room there.
+    if requestJoin(nonce,("0"):rep(32)) then
         joiningUntil=G.Game.GetRunTime()+120000
         G.ui.messageBox("WePlay",Strings.joining)
     else G.ui.messageBox("WePlay",Strings.unavailable) end

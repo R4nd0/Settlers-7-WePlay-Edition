@@ -8,6 +8,9 @@
 // agreement or simulation permission is provided by this frame.
 namespace CrossplaySessionConfig {
 constexpr uint32_t Class=0xbcffb9e9,Type=7u|(25u<<16);
+// The map a room host's game binds with when the host picks any map in the game's own browser (docs/OPEN-ROOMS-PLAN.md):
+// the room's map is the host's session map, read when the roster arrives.
+inline constexpr char HostChoiceMap[]="Maps\\Skirmish\\weplay_host_choice";
 constexpr size_t Header=44,MaximumPath=255,Slots=8,SlotBytes=11,MaximumWire=13+2*(8+MaximumPath+1)+4+Slots*SlotBytes;
 struct Connections {uint32_t host=UINT32_MAX,guest=UINT32_MAX;};
 struct Layout {size_t slots_at=0;std::string map;};

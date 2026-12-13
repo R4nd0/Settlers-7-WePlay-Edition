@@ -7,10 +7,7 @@ local Strings = {title="WePlay Online",refresh="Aktualisieren / Refresh",join="B
     create="Lobby erstellen / Create lobby",
     joiningFailed="Beitritt nicht moeglich. / Could not join the lobby.",
     confirm="WePlay tritt der Crossplay-Lobby bei. Fortfahren? / WePlay will join the crossplay lobby. Continue?",
-    chooseMap="Karte der neuen Lobby waehlen (ihre Spielerzahl bestimmt die Plaetze), dann erneut Lobby erstellen. / Choose the map of the new lobby (its player count sets the seats), then press Create lobby again.",
     players="Spieler / players"}
--- Same order as crossplay_lobby.ROOM_MAPS; the lobby gets the seats of the chosen map (id 0..0NN = map index).
-local MAPS={{"Monhaim Valley",4},{"Grassland Mesa",4},{"Twin Peaks",4},{"Glacier Vale",4},{"Tower Island",4},{"Boiling Point",2},{"Battle of Tanholm",2},{"Amber Coast",3},{"Fiery Chasm",3}}
 local List = G.require("local.ui.listControl").listControl
 local Confirm = G.require("local.ui.confirmDialog")
 local create, update, destroy = Panel.create, Panel.update, Panel.destroy
@@ -81,20 +78,10 @@ local function join()
         else G.ui.messageBox("WePlay",Strings.unavailable) end
     end,"WePlay")
 end
-local function showMaps()
-    mapMode=true;rows={}
-    list.removeAll()
-    for index,map in _G.ipairs(MAPS) do
-        list.addItem({id="map"..index,mapIndex=index-1,enabled=true,text=map[1].."   "..map[2].." "..Strings.players})
-    end
-    G.ui.messageBox("WePlay",Strings.chooseMap)
-end
 local function createLobby()
     if not validID(nonce) or G.Network.SessionIsInSession() or not lastChange or G.Game.GetRunTime()-lastChange>35000 then return end
-    if not mapMode then showMaps();return end
-    local row=list.getSelectedItemData()
-    if not row or not row.mapIndex then return end
-    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(30)..("%02x"):format(row.mapIndex))==true then
+    -- A new lobby has no map: the host picks any map in the game's own browser and closes the room there.
+    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(32))==true then
         joiningUntil=G.Game.GetRunTime()+120000
         G.ui.messageBox("WePlay",Strings.joining)
     else G.ui.messageBox("WePlay",Strings.unavailable) end

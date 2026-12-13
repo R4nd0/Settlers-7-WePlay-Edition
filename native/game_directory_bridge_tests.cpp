@@ -47,6 +47,18 @@ int main() {
         check(DirectoryConsole(&state)==1 && state.boolean==0 && GetLastError()==4444);
     }
     check(!RequestInvitation(nullptr,0));
+    // Room lock: malformed commands are refused before any file is touched (no data directory exists here either).
+    {
+        const std::string n(32,'a'),m="4d6170";
+        for (const auto& command : {std::string("weplay-room-lock-v1:"+n+":1:"+m),std::string("weplay-room-lock-v1:"+n+":5:"+m),
+                std::string("weplay-room-lock-v1:"+n+":3:"),std::string("weplay-room-lock-v1:"+n+":3:zz"),std::string("weplay-room-lock-v1:"+n+";3:"+m),
+                std::string("weplay-room-lock-v1:"+n+":3:"+m+"0"),std::string("weplay-room-lock-v1:"+n+":3:"+m)}) {
+            check(!RequestRoomLock(command.data(),command.size()));
+            state.input=command;state.boolean=-1;
+            check(DirectoryConsole(&state)==1 && state.boolean==0);
+        }
+        check(!RequestRoomLock(nullptr,0));
+    }
     const std::string nonce(32,'a'), header="weplay-invitation-ui-v1|"+nonce;
     check(InvitationSnapshotMatches(header+"|private\n",nonce.c_str()));
     check(InvitationSnapshotMatches(header+"|public\n",nonce.c_str()));

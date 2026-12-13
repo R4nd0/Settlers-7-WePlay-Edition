@@ -9,6 +9,9 @@ namespace CrossplayProduction {
 inline bool UiCommand(const std::string& command,std::string& output){
     output.clear();const auto* launch=CurrentLaunch();if(!launch)return false;
     // Only a plain (not yet bound) process of an edition that registered a data root may use the in-game choice.
+    // The host of a bound room reports its map and player count when it closes the room (docs/OPEN-ROOMS-PLAN.md).
+    if(command.compare(0,10,"room-lock:")==0)
+        return directory_data_root && launch->IsRoom() && launch->host && DirectoryCommands::Handle(command,directory_data_root(),output);
     if(command.compare(0,10,"directory-")==0)
         return directory_data_root && !launch->mixed && DirectoryCommands::Handle(command,directory_data_root(),output);
 #ifdef S7_CROSSPLAY_ROOM_LOBBY

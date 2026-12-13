@@ -895,6 +895,28 @@
         return true;
     }
 
+    // A room bound without a map (the host chooses any map in the game's browser): take the host's session map and the
+    // player count of its map setup before the room configuration, the start hold or the saved paths read them.
+    bool ResolveRoomMap() {
+        if(!launch.host || launch.room.map!=CrossplaySessionConfig::HostChoiceMap)return true;
+        using namespace CrossplayNativeCodec;
+        const auto edition=launch.channel.edition;
+        const auto* cache=CrossplayConfigurationNative::Cache(edition);
+        std::string map;
+        if(!cache || !Detail::Readable(cache,0x34) || !SessionConfigDetail::NativeString(cache+0x24,map)
+            || !CrossplaySessionConfig::RelativeMap(map) || map==CrossplaySessionConfig::HostChoiceMap)return CrossplayDiag::Mark(__LINE__);
+        unsigned capacity=0;
+        for(unsigned candidate=4;candidate>=2 && !capacity;--candidate){
+            CrossplayAIPreparationSource::View view;unsigned stage=0;
+            if(CrossplayAIPreparationSource::CaptureView(edition,candidate,view,stage))capacity=candidate;
+        }
+        const auto* room=channel.GetRoom();
+        if(!room || !capacity || room->member_count>capacity)return CrossplayDiag::Mark(__LINE__);
+        for(unsigned i=0;i<room->member_count;++i)if(launch.room.map_slots[i]>capacity)return CrossplayDiag::Mark(__LINE__);
+        launch.room.map=map;launch.room.capacity=static_cast<unsigned char>(capacity);
+        return true;
+    }
+
     bool PumpRoomLobby() {
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(room_world_queued)return PumpRoomWorld();
@@ -902,6 +924,7 @@
         const auto* snapshot=channel.GetRoom();
         if(phase==Phase::Connecting) {
             if(!snapshot || !lobby_captured)return true;
+            if(!ResolveRoomMap())return false;
             const auto* event=static_cast<const unsigned char*>(original.Get());
             if(!event || !InstallGoldSlot()
                 || !room_admission.Begin(channel,snapshot->local_slot,launch.room.map_slots,event+0x44,extra))return CrossplayDiag::Mark(__LINE__);

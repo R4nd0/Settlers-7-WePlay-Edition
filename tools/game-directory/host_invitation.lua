@@ -1,8 +1,8 @@
 -- Original WePlay replacement for the unavailable Ubisoft invitation overlay.
 -- Only a nonce and mode cross this bridge. Room credentials stay in the launcher.
 local G = ...
--- Room lock (docs/OPEN-ROOMS-PLAN.md): in a room that opened with open seats this button closes them instead.
-local LOCK_ID=("0"):rep(30).."ff"
+-- Room lock (docs/OPEN-ROOMS-PLAN.md): in a room that opened with open seats this button closes them instead and
+-- reports the host's map and its player count.
 local function lockRoom()
     local raw=G.UI.WriteToConsole("weplay-directory-read-v1")
     local nonce=_G.type(raw)=="string" and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|") or nil
@@ -10,6 +10,12 @@ local function lockRoom()
         G.ui.messageBox("WePlay","Raum kann nicht geschlossen werden. / The room cannot be closed.")
         return
     end
+    local map,players=G.Network.GetMap(),G.Network.GetNbPlayerSlots()
+    if _G.type(map)~="string" or #map<1 or #map>255 or _G.type(players)~="number" or players<2 or players>4 then
+        G.ui.messageBox("WePlay","Bitte zuerst eine Karte waehlen. / Choose a map first.")
+        return
+    end
+    local mapHex=map:gsub(".",function(c) return ("%02x"):format(c:byte()) end)
     local Confirm=G.require("local.ui.confirmDialog")
     local dialog
     dialog=Confirm.create(Confirm.types.confirmYesNo,
@@ -18,7 +24,7 @@ local function lockRoom()
             local accepted=action.userData
             dialog.destroy()
             if not accepted then return end
-            local ok=G.UI.WriteToConsole("weplay-directory-join-v1:"..nonce..":"..LOCK_ID)==true
+            local ok=G.UI.WriteToConsole("weplay-room-lock-v1:"..nonce..":"..players..":"..mapHex)==true
             G.ui.messageBox("WePlay",ok and "Raum wird geschlossen. / Closing the room."
                 or "Raum kann nicht geschlossen werden. / The room cannot be closed.")
         end,"WePlay")

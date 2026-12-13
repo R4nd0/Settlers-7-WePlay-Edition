@@ -9,8 +9,7 @@ if mixed == nil then
     mixed = mode == "host" or mode == "guest" or mode == "room-host" or mode == "room-guest"
 end
 -- Room lock (docs/OPEN-ROOMS-PLAN.md): the host of a room that opened with open seats closes them here. The
--- launcher locks the room for the humans present; the request is the directory request with the lock id.
-local LOCK_ID = ("0"):rep(30) .. "ff"
+-- launcher locks the room for the humans present and learns the host's map and its player count from this button.
 local function lockRoom()
     local raw = G.UI.WriteToConsole("weplay-crossplay-v1:directory-read")
     if _G.type(raw) ~= "string" then raw = G.UI.WriteToConsole("weplay-directory-read-v1") end
@@ -19,6 +18,12 @@ local function lockRoom()
         G.ui.messageBox("WePlay", "Raum kann nicht geschlossen werden. / The room cannot be closed.")
         return
     end
+    local map, players = G.Network.GetMap(), G.Network.GetNbPlayerSlots()
+    if _G.type(map) ~= "string" or #map < 1 or #map > 255 or _G.type(players) ~= "number" or players < 2 or players > 4 then
+        G.ui.messageBox("WePlay", "Bitte zuerst eine Karte waehlen. / Choose a map first.")
+        return
+    end
+    local mapHex = map:gsub(".", function(c) return ("%02x"):format(c:byte()) end)
     local Confirm = G.require("local.ui.confirmDialog")
     local dialog
     dialog = Confirm.create(Confirm.types.confirmYesNo,
@@ -27,8 +32,7 @@ local function lockRoom()
             local accepted = action.userData
             dialog.destroy()
             if not accepted then return end
-            local ok = G.UI.WriteToConsole("weplay-crossplay-v1:directory-join:" .. nonce .. ":" .. LOCK_ID) == "1"
-                or G.UI.WriteToConsole("weplay-directory-join-v1:" .. nonce .. ":" .. LOCK_ID) == true
+            local ok = G.UI.WriteToConsole("weplay-crossplay-v1:room-lock:" .. nonce .. ":" .. players .. ":" .. mapHex) == "1"
             G.ui.messageBox("WePlay", ok and "Raum wird geschlossen. / Closing the room."
                 or "Raum kann nicht geschlossen werden. / The room cannot be closed.")
         end, "WePlay")

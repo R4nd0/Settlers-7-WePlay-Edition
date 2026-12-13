@@ -92,7 +92,7 @@ bool RoundTrip(Crossplay::Edition edition,const void* event){
     return okay;
 }
 struct Runtime {
-    const Launch launch;
+    Launch launch; // a room host's map and capacity are filled in when its roster arrives (ResolveRoomMap)
     const DWORD owner=GetCurrentThreadId();
     Phase phase=Phase::Dormant;
     Crossplay::Channel channel;

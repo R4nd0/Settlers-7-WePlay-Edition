@@ -13,7 +13,8 @@ end
 -- so the creation calls of an owned room host always get the room's map (docs/OPEN-ROOMS-PLAN.md).
 if mode == "room-host" then
     local roomMap = query("room-map")
-    if _G.type(roomMap) == "string" and roomMap ~= "" and G.Network and G.map then
+    -- A room without a map (the host picks it in the game's browser) forces nothing.
+    if _G.type(roomMap) == "string" and roomMap ~= "" and roomMap ~= "Maps\\Skirmish\\weplay_host_choice" and G.Network and G.map then
         local create, load = G.Network.SessionCreate, G.map.loadSetupMapConfig
         if _G.type(create) == "function" and _G.type(load) == "function" then
             G.Network.SessionCreate = function(_, ...) return create(roomMap, ...) end

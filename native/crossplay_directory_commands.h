@@ -34,6 +34,20 @@ inline bool Handle(const std::string& command,const std::wstring& data,std::stri
         if(!Read(data+L"\\global-games-v1.txt",snapshot)||snapshot.compare(0,offset,header)!=0)return false;
         output=snapshot;return true;
     }
+    // "room-lock:<nonce 32 hex>:<players 2..4>:<map path as hex>": the host's lobby button (docs/OPEN-ROOMS-PLAN.md).
+    constexpr char lock[]="room-lock:";constexpr size_t lock_start=sizeof(lock)-1;
+    if(command.compare(0,lock_start,lock)==0){
+        if(command.size()<lock_start+35+2||command.size()>lock_start+35+510||command[lock_start+32]!=':'||command[lock_start+34]!=':'
+            ||command[lock_start+33]<'2'||command[lock_start+33]>'4'||(command.size()-(lock_start+35))%2
+            ||!Hex(command.data()+lock_start,32)||!Hex(command.data()+lock_start+35,command.size()-(lock_start+35)))return false;
+        if(!Read(data+L"\\global-games-v1.txt",snapshot)||snapshot.size()<offset+34||snapshot.compare(0,offset,header)!=0
+            ||snapshot.compare(offset,32,command,lock_start,32)!=0)return false;
+        HANDLE file=CreateFileW((data+L"\\room-lock-v1.txt").c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file==INVALID_HANDLE_VALUE)return false;
+        const DWORD size=static_cast<DWORD>(command.size()-lock_start);DWORD written=0;
+        const bool okay=WriteFile(file,command.data()+lock_start,size,&written,nullptr)&&written==size;
+        CloseHandle(file);if(okay)output="1";return okay;
+    }
     constexpr char join[]="directory-join:";constexpr size_t start=sizeof(join)-1;
     if(command.size()!=start+65||command.compare(0,start,join)!=0||command[start+32]!=':'
         ||!Hex(command.data()+start,32)||!Hex(command.data()+start+33,32))return false;

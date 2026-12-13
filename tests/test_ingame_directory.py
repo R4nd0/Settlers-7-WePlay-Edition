@@ -35,6 +35,23 @@ class BridgeTests(unittest.TestCase):
                 patch('time.time', side_effect=lambda: times[current[0]]):
             instance.start()
 
+    def test_the_room_lock_request_reports_the_hosts_map_and_players_for_this_nonce_only(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
+            instance = bridge.Bridge(Path(folder), 'unused', {CONTENT})
+            data = Path(folder) / 'LocalData'
+            data.mkdir()
+            path = data / bridge.LOCK_REQUEST
+            self.assertIsNone(instance.take_lock())
+            mapname = 'Maps\\Skirmish\\s00_m04_Amber_Coast'
+            for text in (instance.nonce + ':3:' + mapname.encode().hex(), 'c' * 32 + ':3:' + mapname.encode().hex(),
+                         instance.nonce + ':33:' + mapname.encode().hex(), instance.nonce + ':3:zz', instance.nonce + ':3:'):
+                path.write_text(text)
+                result = instance.take_lock()
+                self.assertFalse(path.exists())
+                self.assertEqual(result, (mapname, 3) if text == instance.nonce + ':3:' + mapname.encode().hex() else None)
+            path.write_text('x' * 2000)
+            self.assertIsNone(instance.take_lock())
+
     def test_one_catalogue_fetch_error_keeps_unexpired_rows_visible(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
             instance = bridge.Bridge(Path(folder), 'unused', {CONTENT})
@@ -212,19 +229,10 @@ return C
         self.start()
         self.assertIn('Lobby erstellen / Create lobby',self.context.buttons)
         self.context.accept=True;before=self.context.messages
-        # The first press lists the maps; the seats come from the chosen map and nothing is requested yet.
+        # A new lobby has no map: one press asks the launcher at once (the host picks any map in the game's browser).
         self.context.buttons['Lobby erstellen / Create lobby']()
-        self.assertIsNone(self.context.command)
-        self.assertEqual(len(self.context.rows),9)
-        self.assertEqual(self.context.messages,before+1)
-        self.context.buttons['Lobby erstellen / Create lobby']()  # nothing selected: still nothing requested
-        self.assertIsNone(self.context.command)
-        self.context.selected=6
-        self.context.buttons['Beitreten / Join']()  # joining is off while choosing a map
-        self.assertIsNone(self.context.confirm)
-        self.context.buttons['Lobby erstellen / Create lobby']()
-        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'0'*30+'06')
-        self.assertEqual((self.context.exits,self.context.messages),(0,before+2))
+        self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'0'*32)
+        self.assertEqual((self.context.exits,self.context.messages),(0,before+1))
         # An adapter without bind-room has no such button.
         self.setUp();self.start()
         self.assertNotIn('Lobby erstellen / Create lobby',self.context.buttons)
