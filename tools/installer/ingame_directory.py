@@ -7,7 +7,7 @@ import time
 
 import compatibility
 import game_directory
-from crossplay_late_join import create_index
+from crossplay_late_join import create_index, is_lock
 
 SNAPSHOT='global-games-v1.txt'
 REQUEST='global-join-v1.txt'
@@ -40,7 +40,7 @@ class Bridge:
         self.data=compatibility.plain(Path(root)/'LocalData');self.url=url;self.allowed=set(allowed)
         self.transport=transport;self.nonce=secrets.token_hex(16);self.sequence=0;self.join_expiry={}
         self.stop=threading.Event();self.thread=None;self.pending=None
-        self.lan_rows=lan_rows;self.kinds={};self.pending_kind=None
+        self.lan_rows=lan_rows;self.kinds={};self.pending_kind=None;self.lock_requested=False
 
     def write(self,rows):
         self.sequence+=1
@@ -110,11 +110,19 @@ class Bridge:
                 if nonce == self.nonce:
                     request.unlink(missing_ok=True)
                     # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
-                    if create_index(identifier) is not None or self.join_expiry.get(identifier, 0) > time.time():
+                    if is_lock(identifier):
+                        self.lock_requested=True
+                    elif create_index(identifier) is not None or self.join_expiry.get(identifier, 0) > time.time():
                         self.pending = identifier
                         self.pending_kind = self.kinds.get(identifier, 'public')
         except (ValueError,UnicodeError,OSError):pass
         return self.pending
+
+    def take_lock(self):
+        """True once after the host pressed the room-lock button in the game's lobby."""
+        self.check_request()
+        value, self.lock_requested = self.lock_requested, False
+        return value
 
     def close(self):
         if self.stop.is_set():

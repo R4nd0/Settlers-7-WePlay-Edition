@@ -459,6 +459,53 @@ class EndToEndTests(Fixture):
         host.end_room()
         self.assertEqual(host.roster.state, 'closed')
 
+    def test_room_lock_closes_the_open_seat_and_sends_the_roster_for_the_humans_present(self):
+        def local_services(resources, root, edition, name, launch, session):
+            service = Mock()
+            service.pump.return_value = None
+            return service, {}
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', local_services))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=3, name='SteamHost',
+                               map_path=r'Maps\Skirmish\s04_m06_Monhaim_Valley', overlay=overlay(True), seats=4)
+        self.addCleanup(host.close)
+        binding = host.open_binding
+        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+            host.lock()  # alone
+        events = []
+
+        def host_pump():
+            events.extend(host.pump())
+        guest = lobby.LobbyGuest(Path('guest'), FakeCatalog(), edition=2, name='UbiGuest', overlay=overlay(False),
+                                 control_token=host.control_token, content=CONTENT)
+        self.addCleanup(guest.close)
+        seen = []
+        start = until(lambda: next((e for e in seen if e['t'] == 'start'), None), host_pump, lambda: seen.extend(guest.pump()))
+        guest_binding = guest.prepare(start['values'])
+        guest.report(True)
+        games = []
+        for item, source in ((binding, '127.0.0.2'), (guest_binding, '127.0.0.3')):
+            sock = socket.create_connection(('127.0.0.1', item.port), timeout=3, source_address=(source, 0))
+            self.addCleanup(sock.close)
+            sock.sendall(self.hello_frame(item, 4))
+            sock.settimeout(.01)
+            games.append([sock, bytearray()])
+        until(lambda: len(host.room.broker.members) == 2, host_pump)
+        self.assertFalse(host.room.broker.roster_sent)
+        self.assertEqual(host.lock(), 2)
+        self.assertEqual((host.roster.seats, host.roster.state), (2, 'running'))
+
+        def read():
+            for sock, data in games:
+                try:
+                    data.extend(sock.recv(4096))
+                except socket.timeout:
+                    pass
+        until(lambda: all(len(data) >= HEADER.size + 40 + 2 * 52 for _, data in games), host_pump, read, seconds=10)
+        with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
+            host.lock()
+
     def test_a_guest_that_leaves_before_the_room_is_full_frees_its_seat_for_the_next_one(self):
         def local_services(resources, root, edition, name, launch, session):
             service = Mock()

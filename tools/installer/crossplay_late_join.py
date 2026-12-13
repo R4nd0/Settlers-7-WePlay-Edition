@@ -21,6 +21,15 @@ CREATE_ID = '0' * 32
 CREATE_SHAPE = re.compile('0{30}[0-9a-f]{2}')
 
 
+# The host's "close the room" button in the game's lobby sends this id (index ff is no map): the launcher locks the
+# room's open seats (docs/OPEN-ROOMS-PLAN.md, room lock).
+LOCK_ID = '0' * 30 + 'ff'
+
+
+def is_lock(game_id):
+    return game_id == LOCK_ID
+
+
 def create_index(game_id):
     """Map index of a create request id, or None when the id names an existing lobby."""
     if isinstance(game_id, str) and CREATE_SHAPE.fullmatch(game_id) and int(game_id[30:], 16) < len(ROOM_MAPS):
@@ -112,6 +121,12 @@ class LateJoin:
             service.launched(True)
             self.backend.emit('late_join_bound', slot=binding.slot)
             while self._alive() and service.failure is None:
+                if index is not None and self.bridge.take_lock():
+                    try:
+                        humans = service.lock()
+                        self.backend.emit('room_locked', humans=humans)
+                    except LobbyError as error:
+                        self.backend.emit('warning', code=str(error))
                 self.stop.wait(.5)
         finally:
             for close in reversed(resources):

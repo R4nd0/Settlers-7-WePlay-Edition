@@ -945,6 +945,23 @@ class LobbyHost:
         events, self.events = self.events, []
         return events
 
+    def lock(self):
+        """Room lock (docs/OPEN-ROOMS-PLAN.md): the host closes the open seats from the game's lobby.
+
+        The broker sends the roster for the seats held now (2..seats, contiguous from seat 1); the
+        guests' map positions need no change because held seats are a prefix of the map's positions.
+        Returns the number of humans. Raises LobbyError when the held seats cannot be locked yet.
+        """
+        if not self.open_seats or self.room is None or self.roster.state != 'open':
+            raise LobbyError('crossplay_lobby_invalid')
+        count = self.room.broker.lock()
+        if count is None:
+            raise LobbyError('crossplay_lobby_lock_refused')
+        self.roster.seats = count
+        self.roster.state = 'running'
+        self._broadcast()
+        return count
+
     def kick(self, slot):
         member = self.roster.members.get(slot)
         if member is None or member.channel is None or self.roster.state != 'open':

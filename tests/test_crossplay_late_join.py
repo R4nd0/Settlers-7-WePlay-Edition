@@ -43,6 +43,9 @@ class Bridge:
             self.pending = self.requests.pop(0)
         return self.pending
 
+    def take_lock(self):
+        return False
+
 
 class Steps:
     def __init__(self, failure=None):
@@ -131,6 +134,25 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(['late-join:yes:2'], steps, pending=late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
         self.assertEqual(steps.opened[0], ('host', 'Player', 4))
+
+    def test_the_hosts_lock_button_locks_the_room_of_a_new_lobby_only(self):
+        steps = Steps()
+        steps.service.lock = Mock(return_value=2)
+        locks = [False, False, True]
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
+        bridge.take_lock = lambda: locks.pop(0) if locks else False
+        until(lambda: any(kind == 'room_locked' for kind, _ in backend.events))
+        self.assertIn(('room_locked', {'humans': 2}), backend.events)
+        steps.service.lock.assert_called_once_with()
+
+    def test_a_refused_lock_is_a_warning_and_the_room_stays_open(self):
+        steps = Steps()
+        steps.service.lock = Mock(side_effect=LobbyError('crossplay_lobby_lock_refused'))
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps, pending=late.CREATE_ID)
+        bridge.take_lock = lambda: True
+        until(lambda: any(kind == 'warning' for kind, _ in backend.events))
+        self.assertIn(('warning', {'code': 'crossplay_lobby_lock_refused'}), backend.events)
+        self.assertTrue(join.thread.is_alive())
 
     def test_a_lan_choice_for_a_new_lobby_uses_the_lan_host_step(self):
         steps = Steps()
