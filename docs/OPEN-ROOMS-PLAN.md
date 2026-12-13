@@ -1167,3 +1167,27 @@ Start" but **"fix M before Connected"**: the broker must send `Connected` for th
    3- and 2-player maps.
 
 Status: design only. No native or Python code changed yet. Blocking decision: the lock trigger (point 5).
+
+#### Room lock: what is built (2026-12-13, owner decision: lobby button)
+
+Owner chose the lock trigger (a): a button in the host's game lobby. Built and unit-tested (no game run yet):
+
+- Native `Channel::AcceptRoom` (`native/crossplay_channel.cpp`): a `Connected` roster may list M held seats with `2 <= M <= bound`;
+  `room_count` becomes M, so `RoomSnapshot::member_count`, admission masks and the runtime loops see M. Hello still carries the bound
+  count N. One shot (state machine unchanged). Native tests: `tests/crossplay_channel_tests.py` runs five locked rooms
+  (bound 3/4/8/2/4 with 2..4 members) against the Python broker.
+- Broker `OpenRoomBroker.lock()` (`crossplay_room_broker.py`): held seats must be 1..M and all authenticated, M >= 2; shrinks the room
+  and sends `Connected` for M. Refused (None) on a hole, a not yet connected seat, one human, or after the roster.
+- `LobbyHost.lock()` / `LobbyService.lock()`: seats = M, state running, roster broadcast. Guests' `map_slots` need no change: the held
+  seats are a prefix of the map positions (host first, then join order).
+- Request path: the lobby button sends the directory request with id `0`x30+`ff` (`crossplay_late_join.LOCK_ID`); `ingame_directory.Bridge`
+  turns it into `take_lock()`; `LateJoin` calls `service.lock()` and emits `room_locked` or a warning. No native console change.
+- Lua: Gold `tools/gold/neo_lobby.lua` adds "Raum schliessen / Close room" to the host lobby (late-bound room host only), History
+  `tools/game-directory/host_invitation.lua` repurposes the invite button for a late-bound room host. Both ask for confirmation.
+  These Lua changes alter the History/Gold interface archives: the pin chain (NEO, Mittsommer, mixed UI, board recovery, AI pack) and the
+  crossplay catalog digest must be recomputed before a release (not done here).
+
+Not built: choosing any map in the game's own create screen. The native room configuration is checked against the bound map
+(`layout.map==launch.room.map`, `crossplay_production_room_lobby.inc`, saved-game paths too), and guests learn the map from the
+launcher's start message. Taking the host's later choice needs the map to travel from the host game to the launcher and the guests
+before their games bind: a separate native/protocol step. The nine-map list stays.
