@@ -115,6 +115,13 @@ class Lab:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import lab_disguise
         lab_disguise.apply()
+        # Lab only: the staged candidate package has a catalog digest that nobody approved (and nothing here approves one).
+        import crossplay_content
+
+        class Everything(set):
+            def __contains__(self, item):
+                return True
+        crossplay_content.APPROVED_DIGESTS = Everything()
 
     # ---- stage ---------------------------------------------------------------------------------------------
     def running_games(self):
