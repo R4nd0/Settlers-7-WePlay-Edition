@@ -1,7 +1,33 @@
 -- Original WePlay replacement for the unavailable Ubisoft invitation overlay.
 -- Only a nonce and mode cross this bridge. Room credentials stay in the launcher.
 local G = ...
+-- Room lock (docs/OPEN-ROOMS-PLAN.md): in a room that opened with open seats this button closes them instead.
+local LOCK_ID=("0"):rep(30).."ff"
+local function lockRoom()
+    local raw=G.UI.WriteToConsole("weplay-directory-read-v1")
+    local nonce=_G.type(raw)=="string" and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|") or nil
+    if not nonce or #nonce~=32 then
+        G.ui.messageBox("WePlay","Raum kann nicht geschlossen werden. / The room cannot be closed.")
+        return
+    end
+    local Confirm=G.require("local.ui.confirmDialog")
+    local dialog
+    dialog=Confirm.create(Confirm.types.confirmYesNo,
+        "Freie Plaetze schliessen und mit den anwesenden Spielern starten? Danach kann niemand mehr beitreten. / Close the open seats and play with the players present? Nobody can join afterwards.",
+        true,false,nil,nil,function(action)
+            local accepted=action.userData
+            dialog.destroy()
+            if not accepted then return end
+            local ok=G.UI.WriteToConsole("weplay-directory-join-v1:"..nonce..":"..LOCK_ID)==true
+            G.ui.messageBox("WePlay",ok and "Raum wird geschlossen. / Closing the room."
+                or "Raum kann nicht geschlossen werden. / The room cannot be closed.")
+        end,"WePlay")
+end
 return function()
+    if G.UI.WriteToConsole("weplay-crossplay-v1:mode")=="room-host" then
+        local late=G.UI.WriteToConsole("weplay-crossplay-v1:late-bound")
+        if late~=nil and late~=false and late~="0" then lockRoom();return end
+    end
     local raw=G.UI.WriteToConsole("weplay-invitation-read-v1")
     local nonce,mode
     if _G.type(raw)=="string" and #raw<=96 then

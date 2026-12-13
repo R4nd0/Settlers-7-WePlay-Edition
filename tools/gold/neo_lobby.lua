@@ -8,6 +8,31 @@ local mode = G.UI.WriteToConsole("weplay-crossplay-v1:mode")
 if mixed == nil then
     mixed = mode == "host" or mode == "guest" or mode == "room-host" or mode == "room-guest"
 end
+-- Room lock (docs/OPEN-ROOMS-PLAN.md): the host of a room that opened with open seats closes them here. The
+-- launcher locks the room for the humans present; the request is the directory request with the lock id.
+local LOCK_ID = ("0"):rep(30) .. "ff"
+local function lockRoom()
+    local raw = G.UI.WriteToConsole("weplay-crossplay-v1:directory-read")
+    if _G.type(raw) ~= "string" then raw = G.UI.WriteToConsole("weplay-directory-read-v1") end
+    local nonce = _G.type(raw) == "string" and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|") or nil
+    if not nonce or #nonce ~= 32 then
+        G.ui.messageBox("WePlay", "Raum kann nicht geschlossen werden. / The room cannot be closed.")
+        return
+    end
+    local Confirm = G.require("local.ui.confirmDialog")
+    local dialog
+    dialog = Confirm.create(Confirm.types.confirmYesNo,
+        "Freie Plaetze schliessen und mit den anwesenden Spielern starten? Danach kann niemand mehr beitreten. / Close the open seats and play with the players present? Nobody can join afterwards.",
+        true, false, nil, nil, function(action)
+            local accepted = action.userData
+            dialog.destroy()
+            if not accepted then return end
+            local ok = G.UI.WriteToConsole("weplay-crossplay-v1:directory-join:" .. nonce .. ":" .. LOCK_ID) == "1"
+                or G.UI.WriteToConsole("weplay-directory-join-v1:" .. nonce .. ":" .. LOCK_ID) == true
+            G.ui.messageBox("WePlay", ok and "Raum wird geschlossen. / Closing the room."
+                or "Raum kann nicht geschlossen werden. / The room cannot be closed.")
+        end, "WePlay")
+end
 local function syncRoomStart()
     if mode ~= "room-host" then return end
     local state = getState()
@@ -87,6 +112,11 @@ function Panel.create(...)
     item = group.addItem("NEO-Logistik",
         "FIFO-Transport mit Einzelprioritaeten. Die Auswahl gilt fuer alle Spieler dieser Partie.")
     refresh()
+    if mode == "room-host" and G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") == "1" and G.Network.IsHost() then
+        local lock = G.button.create(State.frame, {x=width-size-20,y=height-215}, {"Raum schliessen / Close room", true},
+            G.button.class.optionsButton, lockRoom, nil, G.UI.Anchor.Top, G.UI.Anchor.Left)
+        G.ui.setSize(lock, size, 45)
+    end
 end
 function Panel.update(...)
     update(...)

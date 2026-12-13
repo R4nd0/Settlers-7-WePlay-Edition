@@ -99,7 +99,7 @@ class LuaTests(unittest.TestCase):
                 context=lua.execute('''
 local C={messages=0,requests=0,accept=true}
 C.G={UI={WriteToConsole=function(command)
-if command=="weplay-invitation-read-v1" then return C.raw end C.command=command;C.requests=C.requests+1;return C.accept end},
+if command=="weplay-invitation-read-v1" then return C.raw end if command=="weplay-crossplay-v1:mode" then return "solo" end C.command=command;C.requests=C.requests+1;return C.accept end},
 Network={ShowInviteOverlay=function()error("Legacy overlay must never be called")end},
 ui={messageBox=function(title,text)C.messages=C.messages+1;C.text=text end}}
 return C
@@ -111,5 +111,26 @@ return C
                 if context.requests:
                     self.assertEqual(context.command,'weplay-invitation-open-v1:'+'a'*32)
                     context.accept=False;action();self.assertEqual(context.messages,1)
+
+    def test_the_host_of_a_late_bound_room_closes_its_open_seats_with_the_lock_request(self):
+        source=(ROOT/'tools/game-directory/host_invitation.lua').read_text(encoding='utf-8')
+        lua=LuaRuntime(unpack_returned_tuples=True)
+        context=lua.execute('''
+local C={messages=0,sent={}}
+C.G={UI={WriteToConsole=function(command)
+if command=="weplay-crossplay-v1:mode" then return "room-host" end
+if command=="weplay-crossplay-v1:late-bound" then return "1" end
+if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n" end
+C.sent[#C.sent+1]=command;return true end},
+Network={ShowInviteOverlay=function()error("Legacy overlay must never be called")end},
+ui={messageBox=function(title,text)C.messages=C.messages+1 end},
+require=function(name)return {types={confirmYesNo=1},create=function(kind,text,a,b,c,d,callback,title)
+C.callback=callback;return {destroy=function()end}end}end}
+return C
+''')
+        action=lua.execute(source,context.G);action()
+        self.assertEqual(len(context.sent),0)  # nothing is sent before the host confirms
+        context.callback({'userData':True} if False else lua.eval('{userData=true}'))
+        self.assertEqual(list(context.sent.values()),['weplay-directory-join-v1:'+'b'*32+':'+'0'*30+'ff'])
 
 if __name__=='__main__':unittest.main()
