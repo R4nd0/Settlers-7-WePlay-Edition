@@ -183,6 +183,7 @@ def main():
                 try:
                     broker = owner.room.broker if getattr(owner, 'room', None) is not None else None
                     backend.emit('room_watch', members=sorted(broker.members) if broker else None,
+                                 humans=len(owner.roster.members), locked=getattr(broker, 'locked', None),
                                  rejections=getattr(broker, 'rejections', None), roster_sent=getattr(broker, 'roster_sent', None),
                                  failure=str(getattr(service, 'failure', None)), state=getattr(owner.roster, 'state', None),
                                  world=str(broker.world_summary())[:400] if broker and hasattr(broker, 'world_summary') else None,

@@ -43,6 +43,16 @@ CASES = {
     'H1': ('steam', (), 5, 'lan'),                         # supervised probe: one host game only, no guest
     'P1': ('gold', ('steam',), 5, 'public'),               # Boiling Point over the public path (directory stand-in)
 }
+# Open rooms (the product path): the host creates a lobby without a map, picks a map (the lab forces the map the host's browser
+# would show), guests join and wait, the host closes the room with fewer humans than the map has seats (the lock request the
+# lobby button sends), the remaining seats are CPU. case: (host, guests, ROOM_MAPS index of the map the lab picks, kind).
+OPEN_CASES = {
+    'O1': ('steam', ('ubisoft*',), 7, 'lan'),      # Amber Coast, 3 seats, 2 humans
+    'O2': ('ubisoft', ('steam*',), 3, 'lan'),      # Glacier Vale, 4 seats, 2 humans
+    'O3': ('gold', ('ubisoft',), 3, 'lan'),        # Glacier Vale, 4 seats, 2 humans, Gold host
+    'O4': ('steam', ('ubisoft*', 'gold'), 3, 'lan'),  # Glacier Vale, 4 seats, 3 humans
+}
+CASES.update(OPEN_CASES)
 for _index in range(9):  # every room map, one-process room, both host/guest orders (the AI fills the seats of the map)
     CASES[f'M{_index}'] = ('steam', ('ubisoft',), _index, 'local')
     CASES[f'U{_index}'] = ('ubisoft', ('steam',), _index, 'local')
@@ -245,6 +255,7 @@ class Lab:
             return self.run_local_room(case)
         import platform_standalone
         host, guests, map_index, kind = CASES[case]
+        open_room = case in OPEN_CASES
         runs = self.folder / 'runs'
         runs.mkdir(exist_ok=True)
         log = (runs / f'{case}-{time.strftime("%H%M%S")}.jsonl').open('x', encoding='utf-8', buffering=1)
@@ -320,21 +331,41 @@ class Lab:
                 self.host_creates_session(bridges[host], note)
             else:
                 nonce = self.nonce(bridges[host])
-                create = '0' * 30 + '%02x' % map_index
+                create = '0' * 32 if open_room else '0' * 30 + '%02x' % map_index
                 note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
                 self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 100, note, 'host-bound', bridges[host])
-                self.host_creates_session(bridges[host], note)
+                self.host_creates_session(bridges[host], note, force_map=self.map_of(map_index) if open_room else None)
             # --- guests: the shared list must show the row with its kind; join by the row id ---
+            import threading
+            seat_threads, waiting = [], []
             for name in guests:
                 if name in seats:
-                    self.start_seat(case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce)
+                    args = (case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce)
+                    if open_room:  # the seat's game starts only after the lock: do not wait for it here
+                        thread = threading.Thread(target=self.start_seat, args=args, daemon=True)
+                        thread.start()
+                        seat_threads.append(thread)
+                    else:
+                        self.start_seat(*args)
                     continue
                 row = self.wait(lambda n=name: self.lobby_row(bridges[n], kind), 120, note, 'row-visible-' + name, bridges[name])
                 note(event='row', member=name, row=row)
                 nonce = self.nonce(bridges[name])
                 note(event='guest-join', member=name, answer=self.request(bridges[name], nonce, row['id']))
+                if open_room:
+                    waiting.append(name)
+                    continue
                 self.wait(lambda n=name: self.phase(bridges[n]) not in (None, 'solo'), 240, note, 'bound-' + name, bridges[name])
-            self.start_match(bridges, host, members, note)
+            if open_room:
+                self.wait(lambda: self.humans_seated(runs / f'{case}-participants' / ('Lab' + host.capitalize() + '.jsonl')) >= len(members),
+                          180, note, 'all-humans-seated', None)
+                self.lock_room(bridges[host], host, note)
+                for thread in seat_threads:
+                    thread.join(300)
+                for name in waiting:
+                    self.wait(lambda n=name: self.phase(bridges[n]) not in (None, 'solo'), 240, note, 'bound-' + name, bridges[name])
+            seats = int(bridges[host].eval('Network.GetNbPlayerSlots()')) if open_room else None
+            self.start_match(bridges, host, members, note, seats=seats)
             self.wait_world(bridges, members, note)
         finally:
             for name, record in owned.items():
@@ -551,7 +582,38 @@ class Lab:
         note(event='timeout', what=label, ui=tree)
         raise SystemExit(f'timeout waiting for {label}')
 
-    def host_creates_session(self, bridge, note):
+    @staticmethod
+    def map_of(index):
+        import crossplay_lobby
+        return crossplay_lobby.ROOM_MAPS[index]
+
+    @staticmethod
+    def humans_seated(path):
+        """Humans in the host participant's roster (the last room_watch record), 0 while nothing was logged."""
+        try:
+            last = 0
+            for line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
+                if '"room_watch"' in line:
+                    last = int(json.loads(line).get('humans') or 0)
+            return last
+        except (OSError, ValueError):
+            return 0
+
+    def lock_room(self, bridge, host, note):
+        """What the lobby button sends: the host's map and its player count, with the directory snapshot's nonce."""
+        nonce = self.nonce(bridge)
+        players = int(bridge.eval('Network.GetNbPlayerSlots()'))
+        path = bridge.eval('Network.GetMap()')
+        encoded = str(path).encode('ascii').hex()
+        if host == 'gold':
+            answer = self.cmd(bridge, f'room-lock:{nonce}:{players}:{encoded}')
+        else:
+            answer = bridge.query('return UI.WriteToConsole("weplay-room-lock-v1:%s:%d:%s")' % (nonce, players, encoded), timeout=10.0)
+        note(event='room-lock', players=players, map=path, answer=answer)
+        if answer in (None, False, '0', 0):
+            raise SystemExit('the room lock request was not accepted')
+
+    def host_creates_session(self, bridge, note, force_map=None):
         """After the bind the game shows the session browser: the host presses Create session (and OK) as a player would."""
         found = self.wait(lambda: [w for w in bridge.find(text='Create session') if w.get('enabled')], 60, note, 'create-session-button', bridge)
         bridge.activate(found[0]['id'])
@@ -560,12 +622,16 @@ class Lab:
         # The host must create its session on the ROOM's map: the game's own map list would start on its default selection, and
         # the native room compares the session's map with the bound room map (NEO reconciliation, ready and start checks).
         # The dev.7 acceptance clicks the map in the list; the earlier lab scripts force it through the bridge like this.
+        # A room without a map reports none (`room-map` is empty): the lab then stands in for the host's choice in the game's own
+        # map list and forces `force_map` the same way.
+        fallback = str(force_map or '').replace('\\', '\\\\')
         forced = bridge.query('''local m=UI.WriteToConsole("weplay-crossplay-v1:room-map")
-if type(m)~="string" or m=="" then return false end
+if type(m)~="string" or m=="" then m="%s" end
+if m=="" then return false end
 local origCreate, origLoad = Network.SessionCreate, map.loadSetupMapConfig
 Network.SessionCreate = function(path, ...) return origCreate(m, ...) end
 map.loadSetupMapConfig = function(path, ...) return origLoad(m, ...) end
-return m''')
+return m''' % fallback)
         note(event='room-map-forced', map=forced)
         ok = bridge.find(text='OK')
         if ok:
