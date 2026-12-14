@@ -1388,3 +1388,14 @@ History guest crash with a Gold host and closed seats, narrowed again (lab trace
 - Skipping the `Probe` of the received root (the game's reader on a scratch root) does not help: the guest still dies before that point (marker after the probe never written). So the crash is not in `Probe`; the pump work between capture and probe is only hashing/stream bookkeeping, which points to the game's own update (`Settlers7R+0x8c70c0` area) running on the guest rows rather than to our code.
 - The dumped roots (Gold host 33479 B, History host 32998 B) differ from byte 0 (different maps, different seat counts), so a plain byte diff is not informative. Gold host root names preset `occult3`, History host `default`; Forest Realm with a Gold host (no closed seats) used the same names and works.
 - Still open: what the guest's own game update dereferences (address 1) once READY and the roster hold closed seats written by a Gold host. Not verified: reload, 3 humans, a complete Gold-host room with closed seats in the world.
+
+## Update 2026-12-14 (night 7): where the crash site sits (static, no game run)
+
+Disassembly of the Ubisoft `Settlers7R.exe` around the guest crash `0x00cb92be`:
+
+- The faulting function starts at `0x00cb92a0`, is a `thiscall` taking one message pointer (`[ebp+0xc]`, `ESI`) and is slot 1 of the vtable at `0x010940f4` (RTTI `storm::SocketScheduler`). It checks the pointer for null, then does `mov eax,[esi]; call [eax+4]` (a type query) and, if the message type matches `[0x135b704]`, copies `[esi+0xc]` to `this+0x10` and forwards `esi+4`.
+- The crash has `ESI=1`: a message-list entry that is the value 1 instead of an object pointer (null is guarded, 1 is not). So the guest's socket scheduler is handed a bogus message entry, not a bad player row read.
+- The surrounding frame (`0x00ca01f0`, `this+0x4e0` message list, `call [msg+0x188]`) is the game's network message dispatch; the guest dies in the first dispatch round after READY.
+- The log of the guest shows `SessionManager: Player connected with invalid slot (2)` / `SessionConfig: ... unknown network slot (2)` at start, but it also appears in runs that work (History host), so it does not separate the cases.
+
+Open: who produces the entry `1` in the guest's message list. Next lab runs (need the owner's PC idle): (a) Gold host, 3-seat map, 2 humans (one closed seat); (b) Gold host, 4-seat map, 3 humans (one closed seat); (c) Gold host, 4-seat map, AI-filled seats, to separate "closed" from "Gold host". Plan: read the guest's message list at the crash with a trace on the guest.
