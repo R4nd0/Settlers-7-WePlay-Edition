@@ -913,7 +913,12 @@
         const auto* room=channel.GetRoom();
         if(!room || !capacity || room->member_count>capacity)return CrossplayDiag::Mark(__LINE__);
         for(unsigned i=0;i<room->member_count;++i)if(launch.room.map_slots[i]>capacity)return CrossplayDiag::Mark(__LINE__);
-        launch.room.map=map;launch.room.capacity=static_cast<unsigned char>(capacity);
+        // The host bound all seats it offered; the roster holds only the humans that are present (the lock),
+        // and the admission accepts map positions for exactly those members.
+        auto slots=launch.room.map_slots;
+        for(size_t i=room->member_count;i<slots.size();++i)slots[i]=0;
+        if(!CrossplayProduction::ResolveHostChoice(map,static_cast<unsigned char>(capacity),slots))return CrossplayDiag::Mark(__LINE__);
+        launch.room.map_slots=slots;launch.room.map=map;launch.room.capacity=static_cast<unsigned char>(capacity);
         return true;
     }
 

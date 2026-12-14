@@ -33,6 +33,11 @@ bool BindRoomFromText(const std::string& text){
     if(!ParseRoomHandoffText(text,prepared_edition,prepared_executable,prepared_profile,next) || !next.mixed || !next.IsRoom())return false;
     unbound=std::move(launch);launch=std::move(next);late_bound=true;return true;
 }
+bool ResolveHostChoice(const std::string& map,unsigned char capacity,const std::array<unsigned char,Crossplay::RoomSnapshot::MaximumMembers>& map_slots){
+    if(!owner || owner!=GetCurrentThreadId() || !launch.mixed || !launch.IsRoom() || !launch.host
+        || launch.room.map!=CrossplaySessionConfig::HostChoiceMap || capacity<2 || capacity>4 || map.empty())return false;
+    launch.room.map=map;launch.room.capacity=capacity;launch.room.map_slots=map_slots;return true;
+}
 bool BindRoomFromFile(){
     struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}} error;
     if(!owner || owner!=GetCurrentThreadId() || late_bound || launch.mixed || prepared_profile.empty())return false;

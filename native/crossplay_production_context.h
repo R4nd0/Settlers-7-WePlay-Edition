@@ -17,5 +17,8 @@ bool BindRoomFromText(const std::string& text);
 bool BindRoomFromFile();
 void UnbindRoom();
 bool RoomIsLateBound();
+// A room host bound without a map (HostChoiceMap) takes the map it chose, the capacity of that map and the map positions of the
+// humans present once its roster is known. Owner thread only; refuses any other launch.
+bool ResolveHostChoice(const std::string& map,unsigned char capacity,const std::array<unsigned char,Crossplay::RoomSnapshot::MaximumMembers>& map_slots);
 #endif
 }
