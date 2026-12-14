@@ -44,9 +44,9 @@ HISTORY_LATE_BIND = 'f2becfcf83917bc7d2f462ba20a2f74c9935eac87307494803e36c4dea8
 # with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash).
 HISTORY_ROOM_MAPS = '1b6feaa83063a3cd3cf257e75512c1ec1d5f73833214c7d060ae2408807b6c76'
 # Room lock and rooms without a map (docs/OPEN-ROOMS-PLAN.md); clean git-archive build of
-# 5871efe at G:/Claude/Projects/Weplay/adapter-build-roomlock2/src with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
-# -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). Not run in a game yet.
-HISTORY_ROOM_LOCK = 'ab46b19a7e32dcbb4385f6c06373fa96820fca5a482d63541947646631b35e70'
+# 0005e53 at G:/Claude/Projects/Weplay/adapter-build-roomlock3/src with build.ps1 -PlatformIndependent -MaximumPhysicalCores 4
+# -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). Lab: Steam and Ubisoft hosts, 2 humans of 3/4 seats, both clients in the map, relayed frames rising.
+HISTORY_ROOM_LOCK = '8fbb8ed976da158e56b90a08634084e2e501f518ca5798b2d05e37fe35166e7a'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
@@ -83,11 +83,11 @@ GOLD_LATE_BIND = 'ad7f6aa54e19b77c1c1558762d501f323436d3b5a235e83747a172feb3d445
 # Late bind plus the in-game WePlay Online choice of a plain Gold start (directory bridge in the console); stays accepted for older copies.
 GOLD_DIRECTORY_CHOICE = '535ec7f7f2f33f575e8e9a93993ace6e1cb2e9c079ee9aa049bb63890b530acf'
 # Room setup accepts 2 to 4 players (was a hard 4), read-only room-diag markers; clean git-archive build of the commit that added this pin
-# with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Not run in a game yet.
+# with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Lab: Steam and Ubisoft hosts, 2 humans of 3/4 seats, both clients in the map, relayed frames rising.
 GOLD_ROOM_MAPS = '82ad4ffc1797f9ff62394fb5fe458c113c47e2ee0761ba3a778ea4fcf3bfcf66'
-# Room lock and rooms without a map; clean git-archive build of 5871efe at G:/Claude/Projects/Weplay/adapter-build-roomlock2/src with build_gold.ps1
-# -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Not run in a game yet.
-GOLD = 'c2f5da74b276b1d3d55b1299c019080eaaf016790a8d42a925e94d938397f9e0'
+# Room lock and rooms without a map; clean git-archive build of 0005e53 at G:/Claude/Projects/Weplay/adapter-build-roomlock3/src with build_gold.ps1
+# -PlatformIndependent -LocalSimulation -CrossplayRoom (two builds, same hash). Lab: Steam and Ubisoft hosts, 2 humans of 3/4 seats, both clients in the map, relayed frames rising.
+GOLD = '2dab978828934578c52cc0705010ab2806a299634aad6af693f42c6c278e9fca'
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
 LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK, GOLD_LATE_BIND, GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS, GOLD)
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
