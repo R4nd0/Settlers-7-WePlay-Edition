@@ -117,30 +117,28 @@ return C
         lua=LuaRuntime(unpack_returned_tuples=True)
         context=lua.execute('''
 local C={messages=0,sent={},started=0}
-local network={StartGame=function()C.started=C.started+1 end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,
- IsHost=function()return true end}
 C.G={UI={WriteToConsole=function(command)
 if command=="weplay-crossplay-v1:mode" then return "room-host" end
 if command=="weplay-crossplay-v1:late-bound" then return "1" end
 if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n" end
 C.sent[#C.sent+1]=command;return true end},
-Network=network,require=function()return {weplayNeoLogistics={networkState=function()return "1" end}} end,
-ui={messageBox=function(title,text)C.messages=C.messages+1 end,enable=function()end,isEnabled=function()return C.ready end},
-label={create=function()return 1 end,setContent=function()end},system={getScreenSize=function()return 1024,768 end},
-font={small=1},UI2=nil}
+Network={GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,IsHost=function()return true end},
+require=function()return {weplayNeoLogistics={networkState=function()return "1" end}} end,
+ui={messageBox=function(title,text)C.messages=C.messages+1 end,enable=function(id,on)C.enabled=on end,isEnabled=function()return C.ready end},
+button={create=function(frame,position,text,class,callback)C.click=callback;return 1 end},
+label={create=function()return 1 end,setContent=function()end},system={getScreenSize=function()return 1024,768 end},font={small=1}}
 C.G.UI.Anchor={Top=1,Left=1}
-C.Panel={create=function()end,update=function()end,destroy=function()end}
-C.state={startButton=1}
+C.Panel={create=function()C.G.button.create(nil,nil,"START",nil,function()C.started=C.started+1 end)end,update=function()end,destroy=function()end}
 return C
 ''')
         lua.execute(source,context.G,context.Panel,lua.eval('function() return {startButton=1} end'))
-        start=context.G.Network.StartGame
-        start()
-        self.assertEqual(context.started,0)  # the room closes; the game waits for the guests
+        context.Panel.create()
+        context.click()
+        self.assertEqual(context.started,0)  # the click closes the room instead of the original START refusing to go on
         self.assertEqual(list(context.sent.values()),['weplay-room-lock-v1:'+'b'*32+':3:'+'Maps\\Skirmish\\a'.encode().hex()])
         context.Panel.update();self.assertEqual(context.started,0)  # nobody is ready yet
         context.ready=True;context.Panel.update()
-        self.assertEqual(context.started,1)  # ONE click started the game once everyone was ready
+        self.assertEqual(context.started,1)  # one click started the game once everyone was ready
         context.Panel.update();self.assertEqual(context.started,1)
 
 if __name__=='__main__':unittest.main()

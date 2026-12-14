@@ -15,18 +15,17 @@ local function lockRoom()
     local mapHex=map:gsub(".",function(c) return ("%02x"):format(c:byte()) end)
     return G.UI.WriteToConsole("weplay-room-lock-v1:"..nonce..":"..players..":"..mapHex)==true
 end
-local startGame=G.Network.StartGame
-local late=G.UI.WriteToConsole("weplay-crossplay-v1:late-bound")
-local lateRoom=G.UI.WriteToConsole("weplay-crossplay-v1:mode")=="room-host" and late~=nil and late~=false and late~="0"
-if lateRoom then
-    G.Network.StartGame=function(...)
-        if roomLocked then return startGame(...) end
-        if lockRoom() then
-            roomLocked,startPending=true,true
-            G.ui.messageBox("WePlay","Raum geschlossen. Das Spiel startet, sobald alle bereit sind. / Room closed. The game starts as soon as everyone is ready.")
-        else
-            G.ui.messageBox("WePlay","Raum kann nicht geschlossen werden. / The room cannot be closed.")
-        end
+local lateRoom=G.UI.WriteToConsole("weplay-crossplay-v1:mode")=="room-host" and (function() local late=G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") return late~=nil and late~=false and late~="0" end)()
+local pendingClick
+-- The host's START in an open room: close the room instead of starting (the original START refuses to go on without another human
+-- in the session); the original click is replayed once everyone is ready.
+local function startClicked(callback,...)
+    if lockRoom() then
+        roomLocked,startPending=true,true
+        pendingClick={callback,{...}}
+        G.ui.messageBox("WePlay","Raum geschlossen. Das Spiel startet, sobald alle bereit sind. / Room closed. The game starts as soon as everyone is ready.")
+    else
+        G.ui.messageBox("WePlay","Raum kann nicht geschlossen werden. / The room cannot be closed.")
     end
 end
 local function refresh()
@@ -46,7 +45,25 @@ local function refresh()
     end
 end
 function Panel.create(...)
-    create(...)
+    local createButton=G.button.create
+    if lateRoom then
+        G.button.create=function(frame,position,text,class,callback,...)
+            local id
+            local wrapped=callback
+            if _G.type(callback)=="function" then
+                wrapped=function(...)
+                    local state=getState()
+                    if not roomLocked and state and id and state.startButton==id and G.Network.IsHost() then return startClicked(callback,...) end
+                    return callback(...)
+                end
+            end
+            id=createButton(frame,position,text,class,wrapped,...)
+            return id
+        end
+    end
+    local created,failure=_G.pcall(create,...)
+    G.button.create=createButton
+    if not created then _G.error(failure,0) end
     local State=getState()
     if State.frame then
         local _,height=G.system.getScreenSize()
@@ -63,7 +80,7 @@ function Panel.update(...)
     end
     if startPending and G.Network.IsHost() then
         local State=getState()
-        if State and State.startButton and G.ui.isEnabled(State.startButton) then startPending=false;startGame() end
+        if State and State.startButton and G.ui.isEnabled(State.startButton) then startPending=false;local click=pendingClick;pendingClick=nil;if click then click[1](_G.unpack(click[2])) end end
     end
 end
 function Panel.destroy(...) label=nil;return destroy(...) end
