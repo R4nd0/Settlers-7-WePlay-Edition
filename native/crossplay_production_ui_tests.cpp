@@ -93,6 +93,11 @@ int main(){
     const std::string lobby="weplay-crossplay-v1:directory-join:",lobby_id(65,'a');
     Check(U::BoundedCommand((lobby+lobby_id).c_str(),lobby.size()+65));
     Check(!U::BoundedCommand((lobby+lobby_id+"a").c_str(),lobby.size()+66));
+    const std::string lock="weplay-crossplay-v1:room-lock:";
+    Check(U::BoundedCommand((lock+std::string(35,'a')+std::string(120,'b')).c_str(),lock.size()+35+120));
+    Check(U::BoundedCommand((lock+std::string(35,'a')+std::string(510,'b')).c_str(),lock.size()+35+510));
+    Check(!U::BoundedCommand((lock+std::string(35,'a')+std::string(511,'b')).c_str(),lock.size()+35+511));
+    Check(!U::BoundedCommand((lock+std::string(35,'a')).c_str(),lock.size()+35));
     Check(!U::BoundedCommand(("weplay-crossplay-v1:directory-xxxx:"+lobby_id).c_str(),lobby.size()+65));
     const std::string unknown="weplay-crossplay-neo-v1:restore:"+std::string(300,'x');
     Check(!U::BoundedCommand(unknown.c_str(),unknown.size()));
