@@ -22,7 +22,8 @@ local function lockRoom()
     return G.UI.WriteToConsole("weplay-crossplay-v1:room-lock:" .. nonce .. ":" .. players .. ":" .. mapHex) == "1"
 end
 local startGame = G.Network.StartGame
-if mode == "room-host" and G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") == "1" then
+local lateRoom = mode == "room-host" and G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") == "1"
+if lateRoom then
     G.Network.StartGame = function(...)
         if roomLocked then return startGame(...) end
         if lockRoom() then
@@ -57,7 +58,8 @@ local function syncRoomStart()
         ready = G.UI.WriteToConsole(prefix .. "room-teams-confirmed") == "1"
     end
     if not ready then
-        G.ui.enable(state.startButton, false)
+        -- An open room has no roster before the closing START: that START must be clickable.
+        G.ui.enable(state.startButton, lateRoom and not roomLocked)
     elseif not startReady then
         Panel.updatePlayerSlots()
     end

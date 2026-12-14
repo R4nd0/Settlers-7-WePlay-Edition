@@ -17,7 +17,8 @@ local function lockRoom()
 end
 local startGame=G.Network.StartGame
 local late=G.UI.WriteToConsole("weplay-crossplay-v1:late-bound")
-if G.UI.WriteToConsole("weplay-crossplay-v1:mode")=="room-host" and late~=nil and late~=false and late~="0" then
+local lateRoom=G.UI.WriteToConsole("weplay-crossplay-v1:mode")=="room-host" and late~=nil and late~=false and late~="0"
+if lateRoom then
     G.Network.StartGame=function(...)
         if roomLocked then return startGame(...) end
         if lockRoom() then
@@ -56,6 +57,10 @@ function Panel.create(...)
 end
 function Panel.update(...)
     update(...);refresh()
+    if lateRoom and not roomLocked and G.Network.IsHost() then
+        local State=getState()
+        if State and State.startButton then G.ui.enable(State.startButton,true) end -- the closing START must be clickable
+    end
     if startPending and G.Network.IsHost() then
         local State=getState()
         if State and State.startButton and G.ui.isEnabled(State.startButton) then startPending=false;startGame() end
