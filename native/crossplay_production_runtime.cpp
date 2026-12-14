@@ -131,11 +131,17 @@ struct Runtime {
     bool neo_world_queued=false;
     uintptr_t neo_world_session=0;
     UINT_PTR timer=0;
-    bool lobby_end_notice=false;
+    bool lobby_end_notice=false,room_end_notice=false;
     explicit Runtime(const Launch& input):launch(input){}
     bool Fail(unsigned line=__builtin_LINE()){
         if(!CrossplayDiag::fail_line){CrossplayDiag::fail_line=line;CrossplayDiag::failed_at=CrossplayDiag::last;}
         if(phase==Phase::Connecting || phase==Phase::Admitting)lobby_end_notice=true;
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        // A room that fails after the roster but before the world starts leaves the game in a lobby whose
+        // network hooks are gone: say so, and stop the game loop on the message until the player closes it.
+        else if(launch.IsRoom() && phase==Phase::RosterBound && !room_world_arming && !room_world_queued && !room_world_running)
+            lobby_end_notice=room_end_notice=true;
+#endif
         phase=Phase::Failed;channel.Close();original.Reset();return false;
     }
     bool Owned()const{return owner==GetCurrentThreadId() && CurrentLaunch() && CurrentLaunch()->mixed;}
@@ -529,6 +535,14 @@ struct Runtime {
                 // participant callback and retiring the authenticated channel.
                 lobby_end_notice=false;
                 const bool german=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_GERMAN;
+                if(room_end_notice){
+                    room_end_notice=false;
+                    MessageBoxW(GetActiveWindow(),german
+                        ?L"Der Raum wurde beendet, bevor das Spiel startete (Abgleich der Spieleinstellungen oder Verbindung fehlgeschlagen). Schlie\u00dfe das Spiel und tritt dem Raum in WePlay erneut bei."
+                        :L"The room ended before the game started (setup comparison or connection failed). Close the game and join the room again in WePlay.",
+                        L"WePlay Crossplay",MB_OK|MB_ICONWARNING);
+                    return;
+                }
                 MessageBoxW(GetActiveWindow(),german
                     ?L"Die Verbindung wurde beim Aufbau der Crossplay-Lobby beendet. Schlie\u00dfe das Spiel und \u00f6ffne den Raum in WePlay neu oder tritt erneut bei."
                     :L"The connection ended while setting up the crossplay lobby. Close the game and reopen or rejoin the room in WePlay.",
