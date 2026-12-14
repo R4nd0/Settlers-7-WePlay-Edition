@@ -1401,3 +1401,14 @@ Disassembly of the Ubisoft `Settlers7R.exe` around the guest crash `0x00cb92be`:
 Open: who produces the entry `1` in the guest's message list. Next lab runs (need the owner's PC idle): (a) Gold host, 3-seat map, 2 humans (one closed seat); (b) Gold host, 4-seat map, 3 humans (one closed seat); (c) Gold host, 4-seat map, AI-filled seats, to separate "closed" from "Gold host". Plan: read the guest's message list at the crash with a trace on the guest.
 
 Lab run 2026-12-14 (Gold host, third map row of the browser at client y=426, 2 humans, History guest): same result. Guest root capture 33863 B ok, then the guest dies (one process left, same `0xcb92be`). Three different 4-seat maps now crash the same way; Forest Realm (2 seats, no closed seat) works. Not yet separated: "one closed seat" vs "two closed seats", and "closed" vs "Gold host" (needs a 3-seat map, a third human or AI fill with a Gold host; the click flow has no AI fill).
+
+## Update 2026-12-14 (night 8): the guest rejects the Gold host's setup root, then dies about 48 s later
+
+Lab trace builds (not committed), Gold host (Throne of Tandria, 2 humans, 2 closed seats), History guest:
+
+- The guest does not crash at once. It receives the first root chunk (`total=33475`) and compares it with its own capture (`33479` bytes). `CrossplaySetupRootStream::Receiver::Accept` fails on the size, the room pump returns false ("rr accept-failed"), and the guest game dies in the socket scheduler about 48 s later (`0xcb92be`, bogus message entry 1). So the crash is the failure path of a rejected root, not a bad row read, and the closed-seat event path (`DeliverSlotClosed`) is never reached (no `rt-closing` line; a sender-id experiment was therefore moot).
+- First chunk (16384 B) compared with the guest's own capture (same size class, same map): the host root differs in one byte at `0x974` (a per-seat value 1 on the host, 0 on the guest) and in a list at `0x22a1`: host `03 00 00 00 | 18 16 15 | 02 01`, guest `05 00 00 00 | 18 16 15 03 04 | 02 01`. The guest lists seats 3 and 4 (the closed seats) where the Gold host does not.
+- Skipping `ApplyRoomClosedSeats` on the guest when the host is Gold does not change that (still 33479 vs 33475), so the extra seat entries are not written by our closed-seat identity; they come from the guest's own session state for closed seats (roster commit / team phase).
+- Forest Realm with a Gold host has no closed seat and matches; a History host with closed seats matches (both ends are History). The root equality check therefore fails exactly for closed seats between a Gold host and a History guest.
+
+Open design question: either make the guest state for closed seats match what a Gold host serializes (find which guest step adds seats 3/4 to that list, and the seat value at `0x974`), or compare only the roots' common part for cross-edition closed seats. Not verified: any fix, reload, 3 humans.
