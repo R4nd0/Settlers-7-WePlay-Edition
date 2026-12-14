@@ -1314,3 +1314,12 @@ The room is bound for the maximum number of seats (`MAX_HUMANS`, 4) at create ti
 Risks: the console-thread read of the session config cache and the player-count byte must be proven safe in a game (read-only, bounded, on the owner
 thread); a host that changes the map after the lock is refused by the existing config checks; saved-game rooms keep their bound map. Needs a lab run
 per edition before any pin; the pins `71e551af`/`f348c69f` of this branch do not contain parts 1 to 3.
+
+## Any map: build and lab status (2026-12-14)
+
+Built and committed (see branch `claude/room-shrink-any-map-783a55`): guests bind at the lock, `weplay-room-lock-v1` / `weplay-crossplay-v1:room-lock` console commands, runtimes take the map at `Connected` (`ResolveRoomMap`), nine-map list removed from Lua. Adapter pins: History `ab46b19a7e32dcbb4385f6c06373fa96820fca5a482d63541947646631b35e70`, Gold `c2f5da74b276b1d3d55b1299c019080eaaf016790a8d42a925e94d938397f9e0` (two clean `git archive` builds each, identical). Candidate catalog digest `cf6dba15fc38022c5ebb662be2c97e30f207c96c7e9ba0673b7839be9b37ee27`: reported, NOT approved, not in `APPROVED_DIGESTS`.
+
+Lab (copies in `room-lock-lab`, History host Steam + Ubisoft seat, Amber Coast, 2 humans of 3 seats):
+- Verified: lobby opens with the sentinel map, both humans seated, lock request accepted (3 players, Amber Coast), guest receives map and capacity 3, roster sent after both games connect, both games launched.
+- NOT verified: after the roster both game bridges stop answering; the host lobby shows no admitted guest; no frames, no world, no reload. Non-open room M0 with the same adapters relays frames (65+ relayed), so the stall is specific to the locked open room. Cause not yet found (suspects: host path after `Connected` with M<N, `ResolveRoomMap`).
+- Gold as host: not run. The Lua bridge does not answer in Gold's profile manager; Gold needs the click/OCR acceptance driver.
