@@ -61,9 +61,8 @@ function Panel.create(...)
             return id
         end
     end
-    local created,failure=_G.pcall(create,...)
+    create(...)
     G.button.create=createButton
-    if not created then _G.error(failure,0) end
     local State=getState()
     if State.frame then
         local _,height=G.system.getScreenSize()
