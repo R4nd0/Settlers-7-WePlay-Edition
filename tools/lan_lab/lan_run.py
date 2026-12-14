@@ -51,6 +51,7 @@ OPEN_CASES = {
     'O2': ('ubisoft', ('steam*',), 3, 'lan'),      # Glacier Vale, 4 seats, 2 humans
     'O3': ('gold', ('ubisoft',), 3, 'lan'),        # Glacier Vale, 4 seats, 2 humans, Gold host
     'O4': ('steam', ('ubisoft*', 'gold'), 3, 'lan'),  # Glacier Vale, 4 seats, 3 humans
+    'G1': ('gold', ('ubisoft*',), 3, 'lan'),       # Gold host driven by hand/clicks (its Lua bridge is silent); the seat starts at the lock
 }
 CASES.update(OPEN_CASES)
 for _index in range(9):  # every room map, one-process room, both host/guest orders (the AI fills the seats of the map)
@@ -306,9 +307,14 @@ class Lab:
                         pass
             threading.Thread(target=shoot, daemon=True, name='lab-shots').start()
             time.sleep(25)
+            manual = case == 'G1'  # Gold host: no bridge queries, the operator clicks (stop file ends the run)
             for name, bridge in bridges.items():
+                if manual and name == 'gold':
+                    continue
                 note(event='bridge', member=name, result=str(bridge.inject(BRIDGE_BUILD))[:80])
             for name, bridge in bridges.items():
+                if manual and name == 'gold':
+                    continue
                 self.wait(lambda b=bridge: self.menu_ready(b), 240, note, 'main-menu-' + name, bridge)
             # Launcher side of every member next to its plain game.
             addresses = {name: lan_loopback.address(index) for index, name in enumerate(members)}
@@ -329,6 +335,8 @@ class Lab:
                 self.start_seat(case, host, 0, addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce,
                                 host_map=map_index)
                 self.host_creates_session(bridges[host], note)
+            elif manual:
+                note(event='gold-manual', pid=owned[host]['pid'])
             else:
                 nonce = self.nonce(bridges[host])
                 create = '0' * 32 if open_room else '0' * 30 + '%02x' % map_index
@@ -338,6 +346,18 @@ class Lab:
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             import threading
             seat_threads, waiting = [], []
+            if manual:
+                for name in guests:
+                    args = (case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce)
+                    thread = threading.Thread(target=self.start_seat, args=args, daemon=True)
+                    thread.start()
+                    seat_threads.append(thread)
+                stop = self.folder / (case + '.stop')
+                stop.unlink(missing_ok=True)
+                while not stop.exists() and time.monotonic() - began < 1500:
+                    time.sleep(2)
+                note(event='manual-end')
+                return
             for name in guests:
                 if name in seats:
                     args = (case, name, members.index(name), addresses, extra, runs, owned, bridges, procs, note, kind, listen, announce)
