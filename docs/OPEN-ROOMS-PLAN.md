@@ -1323,3 +1323,13 @@ Lab (copies in `room-lock-lab`, History host Steam + Ubisoft seat, Amber Coast, 
 - Verified: lobby opens with the sentinel map, both humans seated, lock request accepted (3 players, Amber Coast), guest receives map and capacity 3, roster sent after both games connect, both games launched.
 - NOT verified: after the roster both game bridges stop answering; the host lobby shows no admitted guest; no frames, no world, no reload. Non-open room M0 with the same adapters relays frames (65+ relayed), so the stall is specific to the locked open room. Cause not yet found (suspects: host path after `Connected` with M<N, `ResolveRoomMap`).
 - Gold as host: not run. The Lua bridge does not answer in Gold's profile manager; Gold needs the click/OCR acceptance driver.
+
+### Update 2026-12-14: post-roster stall found and fixed
+
+Two defects, both found with a lab trace build (kept out of the repo, `G:/Claude/Projects/Weplay/room-trace`):
+1. The host kept all bound map positions; the admission requires zero positions beyond the present members (`ValidRoomSlots`). `ResolveRoomMap` now zeroes them.
+2. `ResolveRoomMap` changed only the runtime's copy of the launch; the History start hold validates against the process launch (`Bound(2)`, capacity mismatch). New `CrossplayProduction::ResolveHostChoice` updates the process launch.
+
+Final release adapters (clean `git archive` of 0005e53, two builds each, identical): History `8fbb8ed976da158e56b90a08634084e2e501f518ca5798b2d05e37fe35166e7a`, Gold `2dab978828934578c52cc0705010ab2806a299634aad6af693f42c6c278e9fca`. Catalog digest unchanged at `cf6dba15fc38022c5ebb662be2c97e30f207c96c7e9ba0673b7839be9b37ee27` (not approved, not entered).
+
+Lab with the release History adapter, host + one guest seat, 2 humans, map without 4 humans: O1 Steam host + Ubisoft, Amber Coast (3 seats): both in the map, relayed frames 1532. O2 Ubisoft host + Steam, Glacier Vale (4 seats): both in the map, relayed 1185. Not verified: reload, 3 humans, Gold as host or guest (the Lua bridge does not answer in Gold), the in-game lock button, one earlier O2 run where the host admission poll failed once (not reproduced in three later runs).
