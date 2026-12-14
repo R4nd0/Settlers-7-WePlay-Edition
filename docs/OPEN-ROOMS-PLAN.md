@@ -1358,3 +1358,12 @@ Gold host, Ubisoft guest, Throne of Tandria, candidate package copies (catalog d
 - The open room now has no extra button. The host's one click on START closes the room (the original START refuses without another human, so the lobby hook replaces the START callback; `pcall` does not exist in the interface script environment, which broke the lobby once).
 - After that click the roster went out, the guest lobby showed the host, the two closed seats appeared as "Neutral Player / Empty Slot", the guest got READY.
 - The Ubisoft guest then crashed again at the same address (0x00cb92be, read from 1) while the closed seats were applied, **before any world load**: the crash is at the closed-seat identity on a History guest with a Gold host, not in the world start. The host's automatic START therefore never fired. History host + History guest with closed seats works (O2); Gold host + History guest without closed seats works (Forest Realm).
+
+### Update 2026-12-14 (night 2): closed seats on a History guest, what the traces say
+
+Trace builds (lab only, not committed) dumped the guest's player rows (1448 bytes per row) around the closed-seat identity:
+- My earlier statement "History host with closed seats runs (O2)" was wrong: O2 fills the open seats with computers (`fill_open_slots`). New lab switch `S7LAB_NO_FILL=1` leaves them closed.
+- History host + History guest with closed seats (O2 with `S7LAB_NO_FILL`, 4 seats, 2 humans): both clients reached the map. So closed seats work on a History guest when the host is History.
+- Gold host + History guest with closed seats (G1, Throne of Tandria): the guest crashes at 0x00cb92be (core update, read from 1), reproduced five times, also with the closed-seat identity skipped on the guest. Gold host without closed seats works (Forest Realm).
+- The only visible difference in the guest's rows: the host's row field at +0x18 holds `a653a554` (a profile/principal value) with a Gold host and `01000000` with a History host. Seats 3 and 4 look the same in both (slot, state 1, kind 4 after the identity; profile fields 1d/1e/03 are leftovers).
+Not found: why the History core update then reads a pointer 1. Next step would be a Gold-host trace build that dumps the host rows and the start event, or a Gold host with a Steam instead of an Ubisoft guest to rule out the edition.

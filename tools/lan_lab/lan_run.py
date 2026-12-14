@@ -666,7 +666,7 @@ return m''' % fallback)
             found = self.wait(lambda n=name: [w for w in (bridges[n].find(text='READY') or bridges[n].find(text='Ready'))
                                               if w.get('enabled')], 120, note, 'ready-widget-' + name, bridges[name])
             note(event='ready-widget', member=name, found=[(w['id'], w.get('enabled')) for w in found])
-            if seats and seats > len(members) and name == members[-1]:
+            if seats and seats > len(members) and name == members[-1] and not os.environ.get('S7LAB_NO_FILL'):  # S7LAB_NO_FILL: leave the seats closed
                 self.fill_open_slots(bridges[host], seats, note, humans=len(members))
                 time.sleep(8)
                 self.dump_state(bridges, note, 'after-ai')
