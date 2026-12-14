@@ -1333,3 +1333,12 @@ Two defects, both found with a lab trace build (kept out of the repo, `G:/Claude
 Final release adapters (clean `git archive` of 0005e53, two builds each, identical): History `8fbb8ed976da158e56b90a08634084e2e501f518ca5798b2d05e37fe35166e7a`, Gold `2dab978828934578c52cc0705010ab2806a299634aad6af693f42c6c278e9fca`. Catalog digest unchanged at `cf6dba15fc38022c5ebb662be2c97e30f207c96c7e9ba0673b7839be9b37ee27` (not approved, not entered).
 
 Lab with the release History adapter, host + one guest seat, 2 humans, map without 4 humans: O1 Steam host + Ubisoft, Amber Coast (3 seats): both in the map, relayed frames 1532. O2 Ubisoft host + Steam, Glacier Vale (4 seats): both in the map, relayed 1185. Not verified: reload, 3 humans, Gold as host or guest (the Lua bridge does not answer in Gold), the in-game lock button, one earlier O2 run where the host admission poll failed once (not reproduced in three later runs).
+
+### Update 2026-12-14 (evening): Gold host driven through the real UI
+
+Driven by hand with clicks (Gold's Lua bridge is silent; lab case G1, candidate package, own lab copies): Gold host, WePlay Online, Create lobby, the game's own map browser (all 28 skirmish maps, not nine), host lobby with the lock button, Ubisoft seat joined, lock, guest READY, START.
+Two more defects found this way and fixed: (1) `directory-read` was refused in a bound room, so the lock button could not read its nonce; (2) the Gold console bound (80 bytes) dropped the room-lock command (it carries the map path as hex).
+Result with the final adapters (History `4f8f634e05b859378e71028d2a8f6c27eae30194d7f59f1f31ef96c353e802ab`, Gold `ca5b0d7995387c646f7031f7fdf47c84e06ed8180a91a362ad15ceeb6ab12d4f`, two clean builds each of 94c8d4d):
+- Forest Realm (2 players, not one of the old nine), Gold host + Ubisoft guest, 2 humans: both in the world, relayed frames 623 -> 1336 and rising.
+- Throne of Tandria (4 players, 2 humans, two seats closed): lock accepted, roster sent, the host showed the two closed seats, but the Ubisoft guest game crashed (access violation) when the host pressed START. Not reproduced or explained: a second attempt was disturbed by the owner using the PC (the driver clicks real windows and must not run unattended).
+- The lock button overlaps the START button (cosmetic, `neo_lobby.lua`); not changed to keep the interface pin chain.
