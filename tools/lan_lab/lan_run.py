@@ -512,6 +512,7 @@ class Lab:
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('S7_', 'WEPLAY_', 'DXVK_'))}
         if name == 'gold':
             import gold_graphics
+            env.update(DXVK_LOG_PATH=str(root / 'LocalData'))  # the renderer log must not become an extra asset of the copy
             return platform_standalone.launch(root, environment=env, graphics_options=gold_graphics.launch_options(root),
                                               arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
         # Two History copies must run at the same time here, which the product's single `play` never does and
