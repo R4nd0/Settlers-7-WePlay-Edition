@@ -15,7 +15,7 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            '655b3f090dfd0db7dda5a283526e1315c074375f061c5c2e0af79405b169aa45',
            'd2530f6f5b1ade7a3f3acd21ff84568267dc69652ad2d71922c33e99972e57d8',
            # After the NEO step with the in-game list script that takes a room late (session_list.lua).
-           'e80a62f762d239704050da89038142c987f5a3bbccb4caf899731110ddb7dba2')
+           '80077834ae27771808bd09c02f5f59cb953ff2011ed7be025ef69a919f3ee48c')
 
 
 def camera_preferences(raw):

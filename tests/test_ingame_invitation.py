@@ -112,25 +112,35 @@ return C
                     self.assertEqual(context.command,'weplay-invitation-open-v1:'+'a'*32)
                     context.accept=False;action();self.assertEqual(context.messages,1)
 
-    def test_the_host_of_a_late_bound_room_closes_its_open_seats_with_the_lock_request(self):
-        source=(ROOT/'tools/game-directory/host_invitation.lua').read_text(encoding='utf-8')
+    def test_one_start_of_a_late_bound_room_host_closes_the_room_and_starts_when_everyone_is_ready(self):
+        source=(ROOT/'tools/neo-logistics/lobby_ui.lua').read_text(encoding='utf-8')
         lua=LuaRuntime(unpack_returned_tuples=True)
         context=lua.execute('''
-local C={messages=0,sent={}}
+local C={messages=0,sent={},started=0}
+local network={StartGame=function()C.started=C.started+1 end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,
+ IsHost=function()return true end}
 C.G={UI={WriteToConsole=function(command)
 if command=="weplay-crossplay-v1:mode" then return "room-host" end
 if command=="weplay-crossplay-v1:late-bound" then return "1" end
 if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n" end
 C.sent[#C.sent+1]=command;return true end},
-Network={ShowInviteOverlay=function()error("Legacy overlay must never be called")end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end},
-ui={messageBox=function(title,text)C.messages=C.messages+1 end},
-require=function(name)return {types={confirmYesNo=1},create=function(kind,text,a,b,c,d,callback,title)
-C.callback=callback;return {destroy=function()end}end}end}
+Network=network,require=function()return {weplayNeoLogistics={networkState=function()return "1" end}} end,
+ui={messageBox=function(title,text)C.messages=C.messages+1 end,enable=function()end,isEnabled=function()return C.ready end},
+label={create=function()return 1 end,setContent=function()end},system={getScreenSize=function()return 1024,768 end},
+font={small=1},UI2=nil}
+C.G.UI.Anchor={Top=1,Left=1}
+C.Panel={create=function()end,update=function()end,destroy=function()end}
+C.state={startButton=1}
 return C
 ''')
-        action=lua.execute(source,context.G);action()
-        self.assertEqual(len(context.sent),0)  # nothing is sent before the host confirms
-        context.callback({'userData':True} if False else lua.eval('{userData=true}'))
+        lua.execute(source,context.G,context.Panel,lua.eval('function() return {startButton=1} end'))
+        start=context.G.Network.StartGame
+        start()
+        self.assertEqual(context.started,0)  # the room closes; the game waits for the guests
         self.assertEqual(list(context.sent.values()),['weplay-room-lock-v1:'+'b'*32+':3:'+'Maps\\Skirmish\\a'.encode().hex()])
+        context.Panel.update();self.assertEqual(context.started,0)  # nobody is ready yet
+        context.ready=True;context.Panel.update()
+        self.assertEqual(context.started,1)  # ONE click started the game once everyone was ready
+        context.Panel.update();self.assertEqual(context.started,1)
 
 if __name__=='__main__':unittest.main()
