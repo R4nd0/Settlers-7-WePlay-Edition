@@ -122,6 +122,9 @@ inline bool BoundedCommand(const char* text,size_t length){
     constexpr char selected[]="weplay-crossplay-neo-v1:select-file:",lobby[]="weplay-crossplay-v1:directory-join:";
     // The in-game lobby choice (nonce and lobby id, 32 hex each) is the one other command longer than 80 bytes.
     if(length==sizeof(lobby)-1+65 && !memcmp(text,lobby,sizeof(lobby)-1))return true;
+    // The room lock carries the host's map path as hex: nonce (32) ":" players ":" map hex (up to 510).
+    constexpr char lock[]="weplay-crossplay-v1:room-lock:";
+    if(length>sizeof(lock)-1+35 && length<=sizeof(lock)-1+35+510 && !memcmp(text,lock,sizeof(lock)-1))return true;
     return length<=80 || (length<=sizeof(selected)-1+32767 && length>sizeof(selected)-1
         && !memcmp(text,selected,sizeof(selected)-1));
 }
