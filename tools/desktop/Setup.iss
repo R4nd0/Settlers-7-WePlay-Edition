@@ -4,7 +4,7 @@
 #ifndef Output
   #error Output must point to an existing output directory
 #endif
-#define WePlayDisplayVersion "rc4.18-dev.11"
+#define WePlayDisplayVersion "rc4.18-dev.12"
 
 [Setup]
 #ifdef InstallerTest

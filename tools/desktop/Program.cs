@@ -29,10 +29,40 @@ internal static class Program
     internal static string ReleaseVersion => DisplayVersion(Assembly.GetExecutingAssembly()
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
         ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "");
+    // One Windows prompt per launcher start instead of one per network rule, per room and per
+    // game start: the launcher (and with it the game it starts) runs elevated. Self-test,
+    // uninstall and WEPLAY_NO_ELEVATE=1 (lab/test runs) keep the unelevated path.
+    private static bool NeedsElevation(string[] args)
+    {
+        if (args.Contains("--self-test") || args.Contains("--uninstall")) return false;
+        if (Environment.GetEnvironmentVariable("WEPLAY_NO_ELEVATE") == "1") return false;
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return !new System.Security.Principal.WindowsPrincipal(identity)
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    }
+    private static int RelaunchElevated(string[] args)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(Environment.ProcessPath ?? Path.Combine(AppRoot, "S7Launcher.exe"))
+            { UseShellExecute = true, Verb = "runas", WorkingDirectory = AppRoot };
+            foreach (var argument in args) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+            return 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show("WePlay braucht Administratorrechte, damit Spielstart, Netzwerkregeln und Internetraum nur einmal nachfragen.\n\n"
+                + "WePlay needs administrator rights so game start, network rules and the Internet room ask only once.",
+                "WePlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
+        }
+    }
     [STAThread]
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (NeedsElevation(args)) return RelaunchElevated(args);
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppRoot.ToLowerInvariant())))[..24];
         if(Mutex.TryOpenExisting("Local\\S7Launcher-Update-"+key,out var applyingUpdate))
         {applyingUpdate.Dispose();return 1;}
@@ -1438,7 +1468,7 @@ internal sealed partial class MainForm : Form
                     consentImage.Save(Path.Combine(folder,language+(publicLobby?"-public-consent.png":"-private-consent.png")));dialog.Close();
                 }
                 Lang.Set(language,false);using var form=new MainForm(false,true);form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-30000,-30000);form.ShowInTaskbar=false;
-                if(form.releaseVersion.Text!="rc4.18-dev.11"||Program.ReleaseVersion!="rc4.18-dev.11")throw new Exception("Release version label must be exactly rc4.18-dev.11");
+                if(form.releaseVersion.Text!="rc4.18-dev.12"||Program.ReleaseVersion!="rc4.18-dev.12")throw new Exception("Release version label must be exactly rc4.18-dev.12");
                 if(Program.DisplayVersion("2.0.0-rc4.0+fixture")!="rc4.00")throw new Exception("Technical update version leaked into display");
                 form.LoadSnapshot(json.RootElement,acceptGraphics:true);form.ShowMain();form.Show();Application.DoEvents();
                 form.ShowSettings(form.networkPage);
