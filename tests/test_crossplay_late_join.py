@@ -107,6 +107,16 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual((steps.opened, steps.handed), ([], []))
         self.assertEqual([kind for kind, _ in backend.events], ['directory_switch'])
 
+    def test_a_declined_consent_lets_the_player_click_again(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(['late-join:no'], steps, pending=late.CREATE_ID)
+        until(lambda: bridge.pending is None and not join.joining and backend.events)
+        self.assertEqual(steps.opened, [])
+        backend.commands.append('late-join:yes')
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 4), [2]))
+
     def test_a_failed_join_reports_a_warning_and_leaves_the_game_plain(self):
         steps = Steps(failure=LobbyError('crossplay_lobby_full'))
         backend, game, bridge, join = self.run_join(['late-join:yes'], steps)

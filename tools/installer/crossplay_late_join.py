@@ -32,6 +32,7 @@ class LateJoin:
         self.stop = threading.Event()
         self.thread = None
         self.joining = False
+        self.bound = False
 
     def start(self):
         self.thread = threading.Thread(target=self._run, name='WePlay-late-join', daemon=True)
@@ -58,7 +59,10 @@ class LateJoin:
                 finally:
                     self.bridge.pending = None
                     self.joining = False
-                return
+                # A declined consent or a failed attempt leaves the game open and the player may click again:
+                # keep answering requests. Once the game is bound to a room this thread has nothing left to do.
+                if self.bound:
+                    return
             self.stop.wait(.3)
 
     def _consent(self, game_id):
@@ -107,6 +111,7 @@ class LateJoin:
             runtime.attach(self.game)
             steps.hand_over(binding)
             service.launched(True)
+            self.bound = True
             self.backend.emit('late_join_bound', slot=binding.slot)
             while self._alive() and service.failure is None:
                 lock = self.bridge.take_lock() if index is not None else None

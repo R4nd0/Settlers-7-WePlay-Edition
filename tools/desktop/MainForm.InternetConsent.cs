@@ -15,7 +15,10 @@ internal sealed partial class MainForm
     {
         var dialog=new Form {
             Text=Lang.T("internetConsentTitle"),StartPosition=FormStartPosition.CenterParent,
-            ClientSize=new Size(720,590),MinimumSize=new Size(620,480),MaximizeBox=false,MinimizeBox=false
+            ClientSize=new Size(720,590),MinimumSize=new Size(620,480),MaximizeBox=false,MinimizeBox=false,
+            // The consent can be asked while the game runs in front: stay above it, otherwise the player waits for a
+            // dialog hidden behind the game window (rc4.18-dev.10: "Create lobby" looked frozen).
+            TopMost=true,ShowInTaskbar=true
         };
         var layout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(20)};
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -33,7 +36,7 @@ internal sealed partial class MainForm
         choice.CheckedChanged+=(_,_)=>connect.Enabled=choice.Checked;
         layout.Controls.Add(body,0,0);layout.Controls.Add(choice,0,1);layout.Controls.Add(buttons,0,2);
         dialog.Controls.Add(layout);dialog.CancelButton=cancel;dialog.AcceptButton=connect;
-        dialog.Shown+=(_,_)=>cancel.Focus();
+        dialog.Shown+=(_,_)=>{dialog.Activate();cancel.Focus();};
         return (dialog,choice,connect);
     }
 }
