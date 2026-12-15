@@ -8,6 +8,16 @@ inline DWORD owner=0;inline bool (*ready)()=nullptr;
 inline uint32_t (*policy)(const GoldLogisticsBinding::World&,const GoldLogisticsBinding::Request&,const GoldLogisticsBinding::Request&,bool)=nullptr;
 inline unsigned observed=0,excluded=0;inline bool installed=false;
 inline bool Guard();
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+// Fixtures model the entry at its pinned address without the original code around it.
+inline bool (*test_guard)()=nullptr;
+#endif
+inline bool Fingerprint() {
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+ if(test_guard)return test_guard();
+#endif
+ return Guard();
+}
 __declspec(naked) inline void Replay() {
  __asm {
   push ebp
@@ -86,7 +96,7 @@ inline bool Install(DWORD thread,bool (*predicate)()) {
  const DWORD error=GetLastError();LoadProgressDetail::FpScope fp;
  if(installed || entry!=0x91ad00 || resume!=0x91ad05 || caller!=0x93b5f3
   || GoldLogisticsBinding::logic_global!=0x10f8354 || original!=reinterpret_cast<uintptr_t>(&Replay)
-  || thread!=GetCurrentThreadId() || !predicate || !Guard())return false;
+  || thread!=GetCurrentThreadId() || !predicate || !Fingerprint())return false;
  unsigned char before[5]{};memcpy(before,reinterpret_cast<void*>(entry),5);
  constexpr unsigned char expected[]={0x55,0x8b,0xec,0x8b,0x08};if(memcmp(before,expected,5))return false;
  unsigned char patch[5]={0xe9};const int32_t delta=static_cast<int32_t>(reinterpret_cast<uintptr_t>(&Bridge)-(entry+5));memcpy(patch+1,&delta,4);
@@ -103,6 +113,13 @@ inline bool Install(DWORD thread,bool (*predicate)()) {
  }
  owner=thread;ready=predicate;installed=true;SetLastError(error);return true;
 }
+// The entry still holds exactly this module's jump (what Rollback requires before it restores).
+inline bool Releasable() {
+ constexpr uintptr_t at=0x91ad00;
+ if(!installed || owner!=GetCurrentThreadId() || !Detail::Readable(reinterpret_cast<const void*>(at),5))return false;
+ int32_t delta=0;memcpy(&delta,reinterpret_cast<const void*>(at+1),4);
+ return *reinterpret_cast<const unsigned char*>(at)==0xe9 && at+5+delta==reinterpret_cast<uintptr_t>(&GoldLogisticsSort::Bridge);
+}
 inline void Rollback() {
  constexpr uintptr_t at=0x91ad00;const unsigned char bytes[]={0x55,0x8b,0xec,0x8b,0x08};
  int32_t delta=0;memcpy(&delta,reinterpret_cast<const void*>(at+1),4);
@@ -111,7 +128,7 @@ inline void Rollback() {
  memcpy(reinterpret_cast<void*>(at),bytes,5);DWORD ignored=0;
  const bool flushed=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(at),5)!=FALSE;
  const bool protected_again=VirtualProtect(reinterpret_cast<void*>(at),5,old,&ignored)!=FALSE;
- if(!flushed || !protected_again || !GoldLogisticsSort::Guard())__fastfail(7);
+ if(!flushed || !protected_again || !GoldLogisticsSort::Fingerprint())__fastfail(7);
  GoldLogisticsSort::installed=false;GoldLogisticsSort::owner=0;GoldLogisticsSort::ready=nullptr;GoldLogisticsSort::policy=nullptr;
 }
 

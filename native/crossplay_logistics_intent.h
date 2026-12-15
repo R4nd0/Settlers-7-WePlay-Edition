@@ -101,12 +101,50 @@ __declspec(naked) inline void HistoryBridge(){__asm{
  jmp dword ptr [resume]
 }}
 inline bool OriginalGuards(Crossplay::Edition value);
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+// Fixtures model the entry at its pinned address without the original code around it.
+inline bool (*test_guards)(Crossplay::Edition)=nullptr;
+#endif
+inline bool Fingerprint(Crossplay::Edition value){
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+ if(test_guards)return test_guards(value);
+#endif
+ return OriginalGuards(value);
+}
+inline void OriginalPrefix(Crossplay::Edition value,unsigned char* bytes){
+ const unsigned char history[6]={0x55,0x8b,0xec,0x6a,0xff,0},gold[6]={0x55,0x8b,0xec,0x83,0xe4,0xf8};
+ memcpy(bytes,value==Crossplay::Edition::Gold?gold:history,6);
+}
+// The entry still holds exactly this module's jump: the only state Release restores over.
+inline bool Releasable(){
+ if(!installed || owner!=GetCurrentThreadId() || !pin.entry || (pin.prefix!=5 && pin.prefix!=6)
+  || !CrossplayNativeCodec::Detail::Readable(reinterpret_cast<const void*>(pin.entry),pin.prefix))return false;
+ const auto* code=reinterpret_cast<const unsigned char*>(pin.entry);int32_t delta=0;memcpy(&delta,code+1,4);
+ const auto target=reinterpret_cast<uintptr_t>(edition==Crossplay::Edition::Gold?&GoldBridge:&HistoryBridge);
+ return code[0]==0xe9 && pin.entry+5+delta==target && (pin.prefix==5 || code[5]==0x90);
+}
+// Leaving a room (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3): the entry gets its original bytes back, never over a
+// foreign change, and the module forgets everything. A later Install starts like the first one. Release before
+// CrossplayLogisticsActive::Release, on the owner thread, outside the simulation.
+inline bool Release(){
+ CrossplayLogisticsBinding::ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
+ if(!Releasable())return false;
+ const auto value=edition;const auto p=pin;unsigned char original[6]{};OriginalPrefix(value,original);
+ DWORD protection=0,ignored_protection=0;
+ if(!VirtualProtect(reinterpret_cast<void*>(p.entry),p.prefix,PAGE_EXECUTE_READWRITE,&protection))return false;
+ memcpy(reinterpret_cast<void*>(p.entry),original,p.prefix);
+ const bool flushed=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(p.entry),p.prefix)!=FALSE;
+ const bool restored=VirtualProtect(reinterpret_cast<void*>(p.entry),p.prefix,protection,&ignored_protection)!=FALSE;
+ if(!flushed || !restored || !Fingerprint(value))__fastfail(7);
+ installed=false;owner=0;edition={};resume=0;pin={};accepted=ignored=0;
+ return true;
+}
 inline bool Install(Crossplay::Edition value,DWORD thread){
  CrossplayLogisticsBinding::ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
  if(installed || thread!=GetCurrentThreadId() || !CrossplayLogisticsActive::installed
-  || CrossplayLogisticsActive::edition!=value || !OriginalGuards(value))return false;
+  || CrossplayLogisticsActive::edition!=value || !Fingerprint(value))return false;
  const auto p=Pin(value);if(!p.entry)return false;
- unsigned char expected[6]={0x55,0x8b,0xec,0x6a,0xff,0};if(value==Crossplay::Edition::Gold){expected[3]=0x83;expected[4]=0xe4;expected[5]=0xf8;}
+ unsigned char expected[6]{};OriginalPrefix(value,expected);
  if(memcmp(reinterpret_cast<const void*>(p.entry),expected,p.prefix))return false;
  unsigned char patch[6]={0xe9,0,0,0,0,0x90};const auto target=value==Crossplay::Edition::Gold?&GoldBridge:&HistoryBridge;
  const int32_t delta=static_cast<int32_t>(reinterpret_cast<uintptr_t>(target)-(p.entry+5));memcpy(patch+1,&delta,4);

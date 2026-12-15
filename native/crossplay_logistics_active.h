@@ -133,10 +133,53 @@ __declspec(naked) inline void HistoryBridge(){__asm{
  lea esp,[esp+4]
  ret
 }}
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+// Fixtures model the comparator entry at its pinned address without the original code around it.
+inline bool (*test_guards)(Crossplay::Edition)=nullptr;
+#endif
+inline bool Fingerprint(Crossplay::Edition value){
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+ if(test_guards)return test_guards(value);
+#endif
+ return CrossplayLogisticsBinding::OriginalGuards(value) && CrossplayNativeClock::Guard(CrossplayNativeClock::Pin(value));
+}
+// The comparator entries still hold exactly this module's jumps: the only state Release restores over.
+inline bool Releasable(){
+ if(!installed || owner!=GetCurrentThreadId())return false;
+ if(edition==Crossplay::Edition::Gold)return GoldLogisticsSort::Releasable() && GoldLogisticsInline::Releasable();
+ if(!history_entry || !CrossplayNativeCodec::Detail::Readable(reinterpret_cast<const void*>(history_entry),5))return false;
+ const auto* code=reinterpret_cast<const unsigned char*>(history_entry);int32_t delta=0;memcpy(&delta,code+1,4);
+ return code[0]==0xe9 && history_entry+5+delta==reinterpret_cast<uintptr_t>(&HistoryBridge);
+}
+// Leaving a room (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3): the comparator gets its original bytes back, never
+// over a foreign change, and ledger, resume and counters are forgotten, so a later Install and world start like the
+// first. Release CrossplayLogisticsIntent first; owner thread only, outside the simulation.
+inline bool Release(){
+ CrossplayLogisticsBinding::ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
+ if(!Releasable())return false;
+ const auto value=edition;
+ if(value==Crossplay::Edition::Gold){
+  // Both Gold entries were checked above; each stops the process rather than leave one of them installed.
+  GoldLogisticsInline::Rollback();GoldLogisticsSort::Rollback();
+ }else{
+  unsigned char original[5]={0xa1};memcpy(original+1,&history_global,4);
+  DWORD protection=0,ignored=0;
+  if(!VirtualProtect(reinterpret_cast<void*>(history_entry),5,PAGE_EXECUTE_READWRITE,&protection))return false;
+  memcpy(reinterpret_cast<void*>(history_entry),original,5);
+  const bool flushed=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(history_entry),5)!=FALSE;
+  const bool restored=VirtualProtect(reinterpret_cast<void*>(history_entry),5,protection,&ignored)!=FALSE;
+  if(!flushed || !restored)__fastfail(7);
+ }
+ if(!Fingerprint(value))__fastfail(7);
+ ledger.Clear();edition={};owner=0;ready=nullptr;installed=begun=selected=false;
+ resume_armed=resume_restored=false;resume_unrestored_comparisons=0;resume_payload.clear();resume_replay_turn=0;
+ comparisons=changes=excluded=0;pending_reason=0;pending_turn=UINT32_MAX;
+ history_entry=history_resume=history_global=history_original=0;CrossplayLogisticsBinding::pin={};
+ return true;
+}
 inline bool Install(Crossplay::Edition value,DWORD thread,bool (*predicate)()){
  CrossplayLogisticsBinding::ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
- if(installed || thread!=GetCurrentThreadId() || !predicate || !CrossplayLogisticsBinding::OriginalGuards(value)
-  || !CrossplayNativeClock::Guard(CrossplayNativeClock::Pin(value)))return false;
+ if(installed || thread!=GetCurrentThreadId() || !predicate || !Fingerprint(value))return false;
  edition=value;owner=thread;ready=predicate;CrossplayLogisticsBinding::pin=CrossplayLogisticsBinding::Pin(value);
  if(value==Crossplay::Edition::Gold){
   if(!GoldLogisticsSort::Install(thread,predicate))return false;

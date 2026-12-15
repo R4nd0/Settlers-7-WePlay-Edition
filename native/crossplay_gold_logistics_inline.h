@@ -9,6 +9,16 @@ inline uint32_t (*policy)(const GoldLogisticsBinding::World&,const GoldLogistics
 inline bool installed=false;
 inline unsigned observed=0,excluded=0;
 inline bool Guard();
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+// Fixtures model the site at its pinned address without the original code around it.
+inline bool (*test_guard)()=nullptr;
+#endif
+inline bool Fingerprint() {
+#ifdef S7_CROSSPLAY_LOGISTICS_TESTING
+ if(test_guard)return test_guard();
+#endif
+ return Guard();
+}
 inline bool TaskRequest(const GoldLogisticsBinding::World& world,uint32_t task,GoldLogisticsBinding::Request& out) {
  uint32_t reservation=0;
  return task && GoldLogisticsBinding::Word(task+0x70,reservation)
@@ -57,7 +67,7 @@ __declspec(naked) inline void Bridge() {
 inline bool Install(DWORD thread,bool (*predicate)()) {
  GoldLogisticsBinding::ErrorScope error;LoadProgressDetail::FpScope fp;
  if(installed || thread!=GetCurrentThreadId() || !predicate || resume!=Resume
-  || GoldLogisticsBinding::logic_global!=0x10f8354 || !Guard())return false;
+  || GoldLogisticsBinding::logic_global!=0x10f8354 || !Fingerprint())return false;
  const unsigned char expected[]={0x8b,0x5b,0x14,0x3b,0x58,0x14,0x0f,0x9c,0xc0};
  if(!Detail::Readable(reinterpret_cast<void*>(Site),sizeof(expected)) || memcmp(reinterpret_cast<void*>(Site),expected,sizeof(expected)))return false;
  unsigned char patch[sizeof(expected)]{};memset(patch,0x90,sizeof(patch));patch[0]=0xe9;
@@ -73,6 +83,26 @@ inline bool Install(DWORD thread,bool (*predicate)()) {
   if(!back || !protected_again)__fastfail(7);return false;
  }
  owner=thread;ready=predicate;installed=true;return true;
+}
+// The site still holds exactly this module's jump and padding.
+inline bool Releasable() {
+ if(!installed || owner!=GetCurrentThreadId() || !Detail::Readable(reinterpret_cast<const void*>(Site),9))return false;
+ const auto* code=reinterpret_cast<const unsigned char*>(Site);int32_t delta=0;memcpy(&delta,code+1,4);
+ if(code[0]!=0xe9 || Site+5+delta!=reinterpret_cast<uintptr_t>(&Bridge))return false;
+ for(unsigned i=5;i<9;++i)if(code[i]!=0x90)return false;
+ return true;
+}
+// Same contract as GoldLogisticsSort::Rollback: restore the original comparison only over this module's own jump,
+// and stop the process rather than leave a half-restored site.
+inline void Rollback() {
+ const unsigned char original[]={0x8b,0x5b,0x14,0x3b,0x58,0x14,0x0f,0x9c,0xc0};
+ if(!Releasable())__fastfail(7);
+ DWORD old=0,ignored=0;if(!VirtualProtect(reinterpret_cast<void*>(Site),sizeof(original),PAGE_EXECUTE_READWRITE,&old))__fastfail(7);
+ memcpy(reinterpret_cast<void*>(Site),original,sizeof(original));
+ const bool flushed=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(Site),sizeof(original))!=FALSE;
+ const bool protected_again=VirtualProtect(reinterpret_cast<void*>(Site),sizeof(original),old,&ignored)!=FALSE;
+ if(!flushed || !protected_again || !Fingerprint())__fastfail(7);
+ installed=false;owner=0;ready=nullptr;policy=nullptr;observed=excluded=0;
 }
 }
 #include "crossplay_gold_logistics_inline_guards.h"
