@@ -32,6 +32,24 @@ inline bool Apply(const Profile& p,DWORD owner,bool& changed) {
     return get()==0 && *reinterpret_cast<const unsigned char*>(p.flag)==0;
 }
 inline bool Prepare(Crossplay::Edition edition,DWORD owner,bool& changed){return Apply(Pin(edition),owner,changed);}
+// Leaving a late-bound room whose world start cleared the Gold flag through the original setter: the flag gets the
+// value it had before (1), written at the pinned address and read back through the original getter. Only Gold ever
+// changes the flag; History has nothing to restore.
+inline bool Restorable(const Profile& p,DWORD owner) {
+    ErrorScope error;LoadProgressDetail::FpScope fp;
+    if(!p.gold || !owner || owner!=GetCurrentThreadId() || !Guard(p) || !Detail::Readable(reinterpret_cast<void*>(p.flag),1)
+        || !FlagWritable(p.flag))return false;
+    const auto value=*reinterpret_cast<const unsigned char*>(p.flag);
+    return value<=1 && reinterpret_cast<unsigned char(__cdecl*)()>(p.getter)()==value;
+}
+inline bool Restore(const Profile& p,DWORD owner) {
+    ErrorScope error;LoadProgressDetail::FpScope fp;
+    if(!Restorable(p,owner))return false;
+    *reinterpret_cast<unsigned char*>(p.flag)=1;
+    return reinterpret_cast<unsigned char(__cdecl*)()>(p.getter)()==1;
+}
+inline bool Restorable(Crossplay::Edition edition,DWORD owner){return Restorable(Pin(edition),owner);}
+inline bool Restore(Crossplay::Edition edition,DWORD owner){return Restore(Pin(edition),owner);}
 inline bool Verify(Crossplay::Edition edition,DWORD owner) {
     ErrorScope error;LoadProgressDetail::FpScope fp;const auto p=Pin(edition);
     return owner && owner==GetCurrentThreadId() && Guard(p) && Detail::Readable(reinterpret_cast<void*>(p.flag),1)

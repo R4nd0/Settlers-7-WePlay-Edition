@@ -7,7 +7,14 @@
 namespace CrossplayProduction {
 namespace SessionObserver {
 struct Profile {uintptr_t table=0,dispatcher=0,participant=0;size_t event_bytes=0,local_at=0;bool gold=false;};
+#ifdef S7_PRODUCTION_OBSERVER_TESTING
+// Fixtures model the dispatcher table in their own memory instead of the pinned address.
+inline Profile test_profile{};
+#endif
 inline Profile Pin(Crossplay::Edition edition){
+#ifdef S7_PRODUCTION_OBSERVER_TESTING
+    if(test_profile.table)return test_profile;
+#endif
     if(edition==Crossplay::Edition::Gold)return {0xf569bc,0xa510e0,0xf56238,0x9c,0x98,true};
     if(edition==Crossplay::Edition::UbisoftHistory)return {0x11403fc,0xed9160,0x113f2f4,0x94,0x90,false};
     if(edition==Crossplay::Edition::SteamHistory)return {0x113e924,0xed8850,0x113d814,0x94,0x90,false};

@@ -22,6 +22,24 @@ inline bool (*late_bind_restore_lan)()=nullptr;
 inline bool (*late_bind_install)()=nullptr;
 inline bool (*late_bind_uninstall)()=nullptr;
 inline bool (*late_bind_activate)()=nullptr;
+// Leaving a late-bound room (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3): the process returns to the state of
+// its plain start, so "bind-room" works again, as host or as guest. Owner thread only. Refused, with nothing
+// changed, when the process is not late-bound, while the original game is in a lobby or a started session, or when
+// a hook is not exactly the one the room installed. After the first release a failure stops the process.
+bool LateUnbindRoom();
+// The late-bound room is over (its runtime failed or closed): the menu script uses this, not a script flag, to tell
+// a player who came back from the lobby or a match from one who was just bound and still has to open the browser.
+bool RoomDeparted();
+// The edition's bootstrap answers whether its own part can be undone now (read-only; pending lists the sites that
+// still carry the room's NEO hooks) and then undoes it: History puts the LAN/solo NEO patches back, Gold keeps its
+// late-bind installation and the account login for the next room.
+inline bool (*late_unbind_ready)(const uintptr_t* pending,size_t count)=nullptr;
+inline bool (*late_unbind_edition)()=nullptr;
+#ifdef S7_LATE_UNBIND_TESTING
+// Fixture only: the room runtime starts without the original game behind it (no native binding, no room channel),
+// and the fixture says whether the original game is inside a session.
+inline bool test_detached_runtime=false,test_session_present=false;
+#endif
 #endif
 void PumpRuntime();
 bool CloseRuntime();

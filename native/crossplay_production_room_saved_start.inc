@@ -41,8 +41,7 @@
         if(room_saved_world_prepared || !RoomSavedStartReady(room)
             || (!launch.host && !RoomSavedStreamCurrent()))return false;
         const auto edition=launch.channel.edition;
-        bool changed=false;
-        if(!SharedEngineMode::Prepare(edition,owner,changed) || !SharedEngineMode::Verify(edition,owner)
+        if(!PrepareEngineMode() || !SharedEngineMode::Verify(edition,owner)
             || !InstallWorldMath() || !CrossplayLogisticsActive::ArmResume(launch.host?room_saved_source.payload:resume_payload,
                 room_saved_checkpoint.logic_turn,room_saved_checkpoint.replay_turn,room_saved_checkpoint.enabled))return false;
         const bool history_guest=!launch.host && room.members[room.host_slot-1].edition!=Crossplay::Edition::Gold;
