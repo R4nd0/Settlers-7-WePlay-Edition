@@ -195,6 +195,38 @@ assert(N.returned==1 and G.Network.SessionCreate==create and G.map.loadSetupMapC
 G.Network.SessionCreate("Maps\\\\Skirmish\\\\other");assert(created[2]=="Maps\\\\Skirmish\\\\other")
 ''')
 
+    def test_the_composed_main_menu_kernel_leaves_and_the_rebuilt_kernel_is_plain_again(self):
+        for edition in ('gold','history'):
+            self.lua.globals().source=mixed_interface.main_fragment(edition)
+            self.lua.execute('''
+local main,browser={},{}
+local bound,returned,joins,binds,unbinds=true,0,{},0,0
+local e={UI={WriteToConsole=function(command)
+ local name=command:match("^weplay%-crossplay%-v1:(.*)$")
+ if name=="mode" then return bound and "room-guest" or "solo" end
+ if name=="late-bound" then return bound and "1" or "0" end
+ if name=="room-departed" then return bound and "1" or "0" end
+ if name=="unbind-room" then unbinds=unbinds+1;if bound then bound=false;return "1" end return "0" end
+ if name=="bind-room" then binds=binds+1;return "0" end
+ if name=="phase" then return "failed" end
+ if name=="directory-read" then return "weplay-games-ui-v1|"..("a"):rep(32).."|3\\n" end
+ if name and name:match("^directory%-join:") then joins[#joins+1]=name;return "1" end
+end},
+ require=function(path) return path:match("mainMenu$") and main or browser end,
+ Game={GetRunTime=function() return 0 end},
+ state={returnToMainMenu=function() returned=returned+1 end},
+ Network={IsLoggedIn=function() return true end,SessionIsInSession=function() return false end}}
+local tick=assert(loadstring('return function(e,l) '..source..' end'))()
+-- The menu kernel built after the match: room mode, the room is over.
+local l={currentPageModule=main,actionManager={createCallbacks=function() error("a departed room is not routed") end}}
+tick(e,l)
+assert(unbinds==1 and returned==1 and #joins==1 and joins[1]=="directory-join:"..("a"):rep(32)..":"..("0"):rep(31).."3")
+tick(e,l);assert(unbinds==1 and returned==1 and binds==0)
+-- The game rebuilt its menus: the new kernel is the plain one and waits for the next room.
+local rebuilt={currentPageModule=main}
+tick(e,rebuilt);assert(binds==1 and unbinds==1 and returned==1 and #joins==1)
+''')
+
     def test_both_composed_menus_carry_the_leave_path(self):
         for edition in ('gold','history'):
             fragment=mixed_interface.main_fragment(edition)
