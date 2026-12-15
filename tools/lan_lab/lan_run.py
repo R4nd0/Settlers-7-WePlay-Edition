@@ -51,6 +51,7 @@ OPEN_CASES = {
     'O2': ('ubisoft', ('steam*',), 3, 'lan'),      # Glacier Vale, 4 seats, 2 humans
     'O3': ('gold', ('ubisoft',), 3, 'lan'),        # Glacier Vale, 4 seats, 2 humans, Gold host
     'O4': ('steam', ('ubisoft*', 'gold'), 3, 'lan'),  # Glacier Vale, 4 seats, 3 humans
+    'O5': ('steam', ('ubisoft*', 'steam2*'), 3, 'lan'),  # Glacier Vale, 4 seats, 3 History humans (one closed seat)
     'G1': ('gold', ('ubisoft*',), 3, 'lan'),       # Gold host driven by hand/clicks (its Lua bridge is silent); the seat starts at the lock
 }
 CASES.update(OPEN_CASES)

@@ -1454,3 +1454,16 @@ Implemented (owner decision: the Gold host sends the root from before its Start 
 - Not verified: reload, 3 humans, a Gold guest of a Gold host with closed seats, History host paths after this change (only the Gold-host branch changed), real START hook for History.
 
 Pinned (night 12): clean git-archive builds of 646d1d7 at `G:/Claude/Projects/Weplay/adapter-build-roomlock6/src`, two builds each, identical hashes: History `8befaa79…14fb` (`HISTORY_ROOM_LOCK`), Gold `92394bd6…b4ab` (`GOLD`). Catalog digest (measured with every digest accepted, NOT entered into `APPROVED_DIGESTS`): `2fc764733cde43f6a272895bc7e7b0a66f5e1ab9b411330a1347c0cd452d0b08`; the package check reports `crossplay_catalog_unapproved` until the owner approves it. The lab runs above used trace builds of the same source, not these exact binaries: the pinned adapters themselves have not been run in the lab.
+
+## Update 2026-12-15 (night 12, verification of the pinned adapters)
+
+Lab runs with the **pinned binaries themselves** (History `8befaa79…`, Gold `92394bd6…`, built from 646d1d7, copies carry them; the runner is the 646d1d7 tools with the digest mapping `built=recorded`, because the staged copies record the previous pins):
+
+| Case | Result |
+|---|---|
+| G1: Gold host (by hand), Ubisoft guest, Throne of Tandria, 4 seats, 2 humans, closed seats | both in the world, relayed 1425 and rising, no desync in either game log |
+| O1: Steam host, Ubisoft seat, Amber Coast (3 seats, 2 humans) | `played`, both in the map (History host paths unchanged) |
+| O2: Ubisoft host, Steam seat, Glacier Vale (4 seats, 2 humans) | `played`, both in the map |
+| O5 (new case): Steam host, Ubisoft seat, Steam seat, Glacier Vale (4 seats, **3 History humans**, one closed seat) | `played`, all three in the map |
+
+Not run: **O4** (Steam host, Ubisoft seat, Gold guest) and any Gold guest: the Gold client has no Lua bridge, so the runner cannot drive it as a guest (`main-menu-gold` timeout); it needs a click flow. A **Gold guest of a Gold host** needs a second Gold copy. **Reload** (save in the room game and load it into a room again) and the **START hook of History in a real game** are not covered by these lab cases.
