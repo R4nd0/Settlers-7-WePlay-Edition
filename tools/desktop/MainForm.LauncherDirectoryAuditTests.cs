@@ -103,8 +103,8 @@ internal sealed partial class MainForm
             form.directoryAvailable=false;form.UpdateDirectoryControls();
             if(form.directoryRefresh.Enabled||form.directoryNotice.Text!=Lang.T("directoryUnavailableInfo"))
                 throw new Exception("A package without a game list did not say so.");
-            if(Descendants(form.homePage).OfType<Button>().Count(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton")!=1)
-                throw new Exception("The Start page must carry exactly one start button.");
+            if(Descendants(form).OfType<Button>().Count(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton")!=1)
+                throw new Exception("The launcher must carry exactly one start button (in the header).");
         });
 
         if(failures.Count>0)throw new Exception(string.Join(Environment.NewLine,failures));

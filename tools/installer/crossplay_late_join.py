@@ -72,7 +72,7 @@ class LateJoin:
         create = create_index(game_id) is not None
         row_kind = getattr(self.bridge, 'pending_kind', None) or 'public'
         self.backend.emit('directory_switch', game_id=game_id, late=True, create=create,
-                          lobby_kind=row_kind, lan_create=bool(create and getattr(self.steps, 'lan_supported', False)))
+                          lobby_kind=row_kind, lan_create=False)
         deadline = time.monotonic() + CONSENT_SECONDS
         while self._alive() and time.monotonic() < deadline:
             command = self.backend.lobby_command()
@@ -84,8 +84,8 @@ class LateJoin:
                 # are the players of the map the host chose (docs/OPEN-ROOMS-PLAN.md, "Seats from the map").
                 # The map the host chose decides the seats; no number comes from the launcher (a legacy ':N' is ignored).
                 humans = MAX_HUMANS if create else 2
-                kind = next((part for part in parts if part in ('lan', 'public')), None)
-                return humans, (kind if create and kind else row_kind)
+                # WePlay Online lobbies are always public; a 'lan' answer from an older launcher is ignored.
+                return humans, row_kind
             self.stop.wait(.3)
         return 0, row_kind
 

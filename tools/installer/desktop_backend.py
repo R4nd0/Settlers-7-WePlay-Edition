@@ -1783,11 +1783,7 @@ class Desktop:
             catalog=self.lobby_catalog()
             lan=None
             late_bind=manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root)
-            if catalog and late_bind:
-                # LAN lobbies of this network join the same list, also without Internet (and without a directory).
-                import crossplay_lan
-                lan=crossplay_lan.Listener(own=crossplay_lan.local_addresses).start()
-                cleanup.callback(lan.close)
+            # WePlay Online is always public: the in-game list holds public lobbies only (LAN is the game's own LAN menu).
             if not url and lan is None:return None
             bridge=Bridge(root,url,{catalog} if catalog else set(),lan_rows=lan.rows if lan is not None else None).start()
             cleanup.callback(bridge.close)
@@ -1849,11 +1845,7 @@ class Desktop:
                     # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
                     catalog=self.lobby_catalog()
                     allowed={catalog} if catalog else set()
-                    if (catalog and self.package_manifest().get('crossplay_mixed',False) is True
-                            and __import__('platform_standalone').late_bind_capable(root)):
-                        # LAN lobbies of this network join the same list, also without Internet.
-                        import crossplay_lan
-                        lan_listener[0]=crossplay_lan.Listener(own=crossplay_lan.local_addresses).start()
+                    # WePlay Online is always public: no LAN rows in the in-game list.
                     if url or lan_listener[0] is not None:
                         directory_bridge[0]=Bridge(root,url,allowed,
                             lan_rows=lan_listener[0].rows if lan_listener[0] is not None else None).start()

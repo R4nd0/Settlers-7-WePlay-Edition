@@ -303,18 +303,18 @@ internal sealed partial class MainForm : Form
         ClientSize = new Size(1020,1040); MinimumSize = new Size(880,620); StartPosition = FormStartPosition.CenterScreen;
         using(var iconStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("WePlay.Icon.ico"))
             if(iconStream!=null)Icon=new Icon(iconStream);
-        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 94, Padding = new Padding(22,10,22,8), ColumnCount = 3, RowCount = 2 };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,150));
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 94, Padding = new Padding(22,10,22,8), ColumnCount = 4, RowCount = 2 };headerBar=header;
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,150));
         var title = new PictureBox { SizeMode=PictureBoxSizeMode.Zoom, Dock=DockStyle.Left, Width=360, Height=54,
             AccessibleName=Lang.T("app"), Margin=Padding.Empty };
         using(var logoStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("WePlay.Logo.png"))
             if(logoStream!=null)title.Image=new Bitmap(logoStream);
         header.Controls.Add(title,0,0);
-        header.Controls.Add(releaseVersion,1,0);
+        header.Controls.Add(releaseVersion,2,0);
         language.Items.AddRange([new Item("de","Deutsch"),new Item("en","English")]); language.SelectedIndex = Lang.Current == "de" ? 0 : 1;
-        header.Controls.Add(language,2,0);
+        header.Controls.Add(language,3,0);
         var motto=new Label { AutoSize=true,ForeColor=Color.DimGray,Font=new Font("Segoe UI",9),Margin=new Padding(0,6,0,0) };
-        Bind(motto,"motto");header.Controls.Add(motto,0,1);header.SetColumnSpan(motto,3);
+        Bind(motto,"motto");header.Controls.Add(motto,0,1);header.SetColumnSpan(motto,4);
         var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(22,2,22,2),ColumnCount=5,RowCount=2 };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -472,6 +472,7 @@ internal sealed partial class MainForm : Form
     private static Label Heading(Label label){label.Font=new Font(label.Font.FontFamily,12,FontStyle.Bold);return label;}
     private static Label Title(Label label){label.Font=new Font(label.Font.FontFamily,20,FontStyle.Bold);return label;}
     private readonly Label homeGraphics=new() { AutoSize=true,MaximumSize=new Size(850,0),Margin=new Padding(0,10,12,6) };
+    private TableLayoutPanel headerBar=null!;
     private Button startButton=null!,startCancel=null!;
     private FlowLayoutPanel startActionBar=null!;
     private Control playerField=null!;
@@ -498,7 +499,9 @@ internal sealed partial class MainForm : Form
         startButton=Button("playButton",Play,true);
         startCancel=Button("internetLeave",()=>{if(internetOperation&&!gameRunning)RequestCancellation();return Task.CompletedTask;},exclusive:false);
         startCancel.Visible=false;
-        startActionBar=Buttons(startButton,startCancel);DockActions(homePage,startActionBar);
+        // The start button lives in the header so it is reachable from every tab.
+        startActionBar=Buttons(startButton,startCancel);startActionBar.Dock=DockStyle.None;startActionBar.Anchor=AnchorStyles.Right;startActionBar.Margin=new Padding(0,0,12,0);
+        headerBar.Controls.Add(startActionBar,1,0);startActionBar.Visible=tabs.Visible;tabs.VisibleChanged+=(_,_)=>startActionBar.Visible=tabs.Visible;
         var gamesTitle=Heading(Label("startGamesTitle"));Add(home,gamesTitle);
         Add(home,Label("startGamesInfo"));
         Add(home,directoryGames);Add(home,directoryNotice);
@@ -1249,9 +1252,9 @@ internal sealed partial class MainForm : Form
             if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
             {
                 bool create=value.TryGetProperty("create",out var wantsLobby)&&wantsLobby.ValueKind==JsonValueKind.True;
-                bool lanCreate=create&&value.TryGetProperty("lan_create",out var canLan)&&canLan.ValueKind==JsonValueKind.True;
                 bool lanRow=!create&&value.TryGetProperty("lobby_kind",out var rowKind)&&rowKind.ValueKind==JsonValueKind.String&&rowKind.GetString()=="lan";
-                string? chosen=lanCreate?ChooseLobbyKind():"public";
+                // WePlay Online is always public (no LAN/Public question); LAN is the game's own LAN menu.
+                string? chosen="public";
                 string answer;
                 if(chosen==null)answer="late-join:no";
                 else if(lanRow)answer="late-join:yes";
