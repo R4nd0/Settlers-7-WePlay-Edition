@@ -14,12 +14,12 @@ import unicodedata
 import compatibility
 
 IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING = 'idle', 'consent', 'verifying', 'connecting', 'waiting', 'binding'
-IN_LOBBY, CLOSED, RESTARTING, FAILED = 'in_lobby', 'closed', 'restarting', 'failed'
-STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, CLOSED, RESTARTING, FAILED)
+IN_LOBBY, RESTARTING, FAILED = 'in_lobby', 'restarting', 'failed'
+# When a room ends the state returns to idle: the launcher answers the next request like the first. Whether the
+# game process can take another room (unbind-room) or needs the restart is known to the game's panel, not here.
+STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED)
 # An attempt is in progress: a further click is answered by the status line, not by a second attempt.
 BUSY = frozenset((CONSENT, VERIFYING, CONNECTING, WAITING, BINDING))
-# Late binding is one-shot per game process: after it the game can only restart for another lobby.
-BOUND = frozenset((IN_LOBBY, CLOSED, RESTARTING))
 
 REASONS = ('consent_missing', 'name_invalid', 'files_changed', 'directory_down', 'lobby_gone', 'lobby_full',
            'overlay_failed', 'game_not_bound', 'internal')
@@ -100,10 +100,6 @@ class Session:
     @property
     def busy(self):
         return self.state in BUSY
-
-    @property
-    def bound(self):
-        return self.state in BOUND
 
 
 def _record(path, limit=4096):

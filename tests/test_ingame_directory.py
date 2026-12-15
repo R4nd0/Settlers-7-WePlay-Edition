@@ -334,12 +334,12 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(instance.take_request(owner=False))
         self.assertTrue((data/bridge.REQUEST).exists())
 
-    def test_restart_and_cancel_ids_are_requests_but_never_a_pending_lobby(self):
-        from crossplay_late_join import CANCEL_ID,RESTART_ID
+    def test_restart_cancel_and_left_ids_are_requests_but_never_a_pending_lobby(self):
+        from crossplay_late_join import CANCEL_ID,LEFT_ID,RESTART_ID
         instance,data=self.make()
-        instance.write([row(id=RESTART_ID,expires_at=4000000000)])
-        self.assertFalse(instance.joinable(RESTART_ID))
-        for identifier in (RESTART_ID,CANCEL_ID):
+        instance.write([row(id=RESTART_ID,expires_at=4000000000),row(id=LEFT_ID,expires_at=4000000000)])
+        self.assertFalse(instance.joinable(RESTART_ID) or instance.joinable(LEFT_ID))
+        for identifier in (RESTART_ID,CANCEL_ID,LEFT_ID):
             self.assertTrue(adapter_join(data,instance.nonce,identifier))
             self.assertIsNone(instance.check_request())
             self.assertFalse((data/bridge.REQUEST).exists())

@@ -12,7 +12,7 @@ import time
 
 import compatibility
 import game_directory
-from crossplay_late_join import CANCEL_ID, CREATE_ID, RESTART_ID, RESTART_LOCK, create_index
+from crossplay_late_join import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index
 
 SNAPSHOT='global-games-v1.txt'
 REQUEST='global-join-v1.txt'
@@ -25,7 +25,7 @@ REQUEST_TEXT=re.compile(rb'([0-9a-f]{32}):([0-9a-f]{32})')
 AUTO_OPEN_SECONDS=90
 # A lobby whose host did not answer a join is listed as not joinable for this long.
 BLOCK_SECONDS=60
-RESERVED=frozenset((CREATE_ID,RESTART_ID,CANCEL_ID))
+RESERVED=frozenset((CREATE_ID,RESTART_ID,CANCEL_ID,LEFT_ID))
 
 
 KINDS={'public':'p','lan':'l'}
@@ -212,7 +212,7 @@ class Bridge:
         """Take the player's chosen lobby from the game's request file (while it runs or after it ended)."""
         identifier=self.take_request(owner=owner)
         # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
-        if identifier is not None and identifier not in (RESTART_ID,CANCEL_ID) and (
+        if identifier is not None and identifier not in (RESTART_ID,CANCEL_ID,LEFT_ID) and (
                 create_index(identifier) is not None or self.joinable(identifier)):
             self.pending=identifier
             self.pending_kind=self.kind_of(identifier)

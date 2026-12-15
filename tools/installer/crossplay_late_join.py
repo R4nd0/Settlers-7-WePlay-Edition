@@ -3,7 +3,9 @@
 The in-game WePlay list records the chosen lobby in the directory bridge. This thread joins the
 lobby over the overlay, takes the free seat the open-seat host assigns at once, and hands the
 seat's room handoff to the running game. The game's menu scripts take it (bind-room) and return
-to the main menu in room mode. The game is never restarted for a first lobby.
+to the main menu in room mode. The game is not restarted: when the player leaves a room and the adapter
+could unbind it (the game's "left" request), the same game process takes the next room like the first.
+A restart request is the fallback for a process that stays bound (an older adapter, or unbind refused).
 
 Nothing here opens a window (docs/CROSSPLAY-USABILITY-PLAN.md, "Stage 2 design"): the thread owns
 one session state, every step reports into it, the bridge writes it into the snapshot the panel
@@ -17,7 +19,7 @@ import re
 
 import online_session
 from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
-from online_session import BINDING, CLOSED, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING, WAITING
+from online_session import BINDING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING, WAITING
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
@@ -28,10 +30,12 @@ RESTART_SECONDS = 30
 # The in-game list asks for a new lobby with this id instead of a lobby's id. The lobby has no map yet: the host picks
 # any map in the game's own browser and closes the room (the lock request, ingame_directory.Bridge.take_lock).
 CREATE_ID = '0' * 32
-# Further reserved ids of the same request file: restart the game for a new lobby (a game process binds once),
-# and cancel the attempt in progress.
+# Further reserved ids of the same request file: restart the game for a new lobby (the fallback for a process
+# that stays bound), cancel the attempt in progress, and "left": the game unbound its room (console command
+# unbind-room answered 1) and is a plain game again, so the room is freed and the next click works like the first.
 RESTART_ID = '0' * 31 + '1'
 CANCEL_ID = '0' * 31 + '2'
+LEFT_ID = '0' * 31 + '3'
 # The Gold host of a bound room asks for the restart through the room-lock file (ingame_directory.RESTART_LOCK).
 RESTART_LOCK = 'weplay:restart'
 
@@ -64,8 +68,11 @@ class LateJoin:
         self.stop = threading.Event()
         self.thread = None
         self.joining = False
+        # bound: the game holds a room right now. hosting: it holds it as the host (lock button).
         self.bound = False
         self.hosting = False
+        # A game that was a host may stay bound after its room (no unbind): its restart request comes through the lock file.
+        self.hosted = False
         # The player asked for a restart and the launcher agreed: the launcher starts the game again when it exits.
         self.restart = False
         self.restart_deadline = None
@@ -107,21 +114,35 @@ class LateJoin:
     def _failed(self, error):
         """An attempt ended with a failure: the reason goes to the panel, the next click works."""
         if self.bound:
-            # The game took a room once and cannot take another: only the restart offer is left.
-            self.session.set(CLOSED, detail=online_session.error_code(error))
+            # The room was live and ended with an error: it is freed like any ended room; the code goes to the history.
+            self._freed(online_session.error_code(error))
             return None
         return self.session.fail(error)
 
+    def _freed(self, detail=''):
+        """The room of this game is closed: the launcher is idle again and answers the next request like the first.
+
+        Whether the game process can take another room is the game's side: after `unbind-room` it is a plain game
+        and its panel asks for a lobby; a process that stays bound shows the restart offer and asks for the restart.
+        """
+        self.bound = self.hosting = False
+        if self.restart:
+            self._restart()
+        else:
+            self.session.set(IDLE, detail=detail)
+
     def _poll(self):
-        """One request of the game, consumed: ('restart'|'cancel', None), ('lock', (map, players)), ('request', id)."""
+        """One request of the game, consumed: ('restart'|'cancel'|'left', None), ('lock', (map, players)), ('request', id)."""
         identifier = self.bridge.take_request()
         if identifier == RESTART_ID:
             return 'restart', None
         if identifier == CANCEL_ID:
             return 'cancel', None
+        if identifier == LEFT_ID:
+            return 'left', None
         if identifier is not None:
             return 'request', identifier
-        if self.hosting:
+        if self.hosted:
             lock = self.bridge.take_lock()
             if lock:
                 return ('restart', None) if lock[0] == RESTART_LOCK else ('lock', lock)
@@ -131,16 +152,17 @@ class LateJoin:
         if self.session.state == RESTARTING and self.clock() >= self.restart_deadline:
             # The game did not exit: no restart follows a later, unrelated exit.
             self.restart = False
-            self.session.set(CLOSED if self.bound else IDLE)
+            self.session.set(IDLE)
         event = self._poll()
         if event is None:
             return
         kind, value = event
         if kind == 'restart':
             self._restart()
-        elif kind == 'request' and not self.bound and not self.restart:
-            # After a bound lobby the game cannot take another room; the panel offers the restart instead.
+        elif kind == 'request' and not self.restart:
+            # Also after an earlier room of this game: a create or join runs like the first one.
             self._attempt(value)
+        # 'left' and 'cancel' with nothing in progress, and a lock without a room, are consumed and need no answer.
 
     def _restart(self):
         self.remember_restart()
@@ -165,12 +187,11 @@ class LateJoin:
             if not usable_name(self.name):
                 raise ValueError('name_invalid')
             self._join(game_id, kind, title)
-            if self.restart:
-                self._restart()
-            else:
-                self.session.set(CLOSED)
+            # The room ended (the player left, the room connection closed, or a restart was asked for).
+            self._freed()
         except Cancelled:
-            self.session.set(CLOSED if self.bound else IDLE)
+            self.bound = self.hosting = False
+            self.session.set(IDLE)
         except Exception as error:
             code = self._failed(error)
             if code == 'directory_join_unavailable' and not create:
@@ -206,6 +227,7 @@ class LateJoin:
                 self.stop.wait(.2)
             taken = True
             self.bound, self.hosting = True, index is not None
+            self.hosted = self.hosted or self.hosting
             service.launched(True)
             # Only now the lobby is reported to the directory: a lobby in the list can be joined.
             steps.publish(service)
@@ -215,6 +237,10 @@ class LateJoin:
                 event = self._poll()
                 if event and event[0] == 'restart':
                     self.restart = True
+                    break
+                if event and event[0] == 'left':
+                    # The game unbound the room and is a plain game again: free the room now (the directory entry
+                    # goes, the lobby service and the overlay stop), not only when the game exits.
                     break
                 if event and event[0] == 'lock':
                     try:
