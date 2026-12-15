@@ -213,7 +213,9 @@ account is still logged in with its backend. Otherwise it answers `0`.
   on the same two ports, alive between rooms; a new room attaches to it. With
   new ports the Gold game must be restarted.
 - Write a new `weplay-room-handoff.v2` only after the unbind report or when
-  `late-bound` answers `0`; a bound process refuses it and deletes the file.
+  `late-bound` answers `0`. A bound process does not take it: the file (with
+  the room secrets) would stay on disk until the game is plain again, when the
+  plain menu polls `bind-room` once a second.
 
 ### Lab checklist (orchestrating session)
 
