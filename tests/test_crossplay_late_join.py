@@ -422,14 +422,22 @@ class LateJoinTests(unittest.TestCase):
 
     def test_the_handoff_is_taken_when_the_game_deleted_it_and_a_leftover_never_blocks_the_next_one(self):
         import tempfile
+        import crossplay_session
         with tempfile.TemporaryDirectory() as folder:
-            handle = Path(folder) / 'weplay-room-handoff.v2'
-            steps = late.Steps(Backend(), Path(folder))
-            handle.write_text('room')
-            self.assertFalse(steps.taken(handle))
-            steps.withdraw(handle)
-            self.assertTrue(steps.taken(handle))
-            steps.withdraw(handle)  # nothing left: no error
+            for suffix in ('Profiles', 'THE SETTLERS 7 - History Edition'):
+                profile = Path(folder) / 'LocalData/ProfileRoot' / suffix
+                profile.mkdir(parents=True)
+                handle = profile / crossplay_session.HANDOFF_NAME
+                steps = late.Steps(Backend(), Path(folder))
+                handle.write_text('room')
+                self.assertFalse(steps.taken(handle))
+                # Without a path (game start, before a hand-over): whatever an earlier room left in the profile.
+                self.assertTrue(steps.withdraw())
+                self.assertTrue(steps.taken(handle))
+                handle.write_text('room')
+                steps.withdraw(handle)
+                self.assertTrue(steps.taken(handle))
+                self.assertFalse(steps.withdraw(handle))  # nothing left: no error
 
     def test_publish_turns_on_the_listing_of_the_lobby_service(self):
         listing = Mock()

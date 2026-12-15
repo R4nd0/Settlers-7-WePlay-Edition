@@ -401,11 +401,11 @@ class Steps:
 
     def hand_over(self, binding):
         """Write the room handoff for the running game; returns its path (the game deletes it when it takes the room)."""
-        import crossplay_session
         import platform_standalone
         _, executable, _ = platform_standalone.load(self.root)
-        # write_handoff never replaces a file: one the game did not take must not block this attempt.
-        self.withdraw(crossplay_session.profile_directory(self.root, binding.edition) / crossplay_session.HANDOFF_NAME)
+        # One join runs at a time, so a file that is already there was left by an earlier room and is stale;
+        # write_handoff never replaces a file and would refuse this room.
+        self.withdraw()
         return binding.write_handoff(self.root, executable)
 
     def taken(self, handle):
@@ -413,17 +413,11 @@ class Steps:
         return not handle.exists()
 
     def withdraw(self, handle=None):
-        """Remove a handoff the game did not take (without a path: the one an earlier run may have left)."""
-        if handle is None:
-            import compatibility
-            import crossplay_session
-            import platform_standalone
-            _, executable, _ = platform_standalone.load(self.root)
-            edition = crossplay_session.EXECUTABLE_EDITIONS.get(compatibility.digest(executable))
-            if edition not in (1, 2, 3):
-                return
-            handle = crossplay_session.profile_directory(self.root, edition) / crossplay_session.HANDOFF_NAME
-        handle.unlink(missing_ok=True)
+        """Remove a handoff no game took (crossplay_session.discard_handoff): the game never binds a dead room."""
+        import crossplay_session
+        if handle is not None:
+            handle.unlink(missing_ok=True)
+        return crossplay_session.discard_handoff(self.root)
 
     def publish(self, service):
         """The host's game took the room: from now on the lobby is reported to the directory (or the LAN)."""
