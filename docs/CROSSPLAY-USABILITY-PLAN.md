@@ -143,6 +143,35 @@ lobby gone, content changed) shows its reason in the panel and allows a retry.
   system path instead of one hash per Windows build.
 - One local connection between game and launcher instead of polled files.
 
+Status, 2026-12-15:
+
+- **Create leads to the map screen: moved to stage 2.** It needs no adapter
+  change. `tools/gold/mixed_room_menu.lua` leaves a room host in the stock
+  browser after `toSessionList()`; the browser already exports
+  `weplayOpenMixedCreation()` for a room host. One call there puts the host on
+  the map screen and shares the stage 2 catalog digest.
+- **System DLL trust: built, not yet qualified.** `native/windows_system_file.h`
+  accepts a loaded Windows component by its system-directory path plus the
+  Windows catalog signature (APIs resolved at run time, no new static imports,
+  30 to 46 ms per check, x86 fixture `native/windows_system_file_build.ps1`).
+  The On12 host uses it for `apphelp.dll` in place of the hash pins (host code
+  105). Open: lab start with the shim engine loaded (compat layer on the lab
+  copy's exe path), and the owner's yes for the new payload manifest digest in
+  `QUALIFIED_PAYLOADS`. The DXVK native graphics host
+  (`native/supersampling_hook.cpp`, failure 202) carries the same single pin; it
+  is not shipped (`QUALIFIED_BUILDS` is empty) and must get the same check
+  before it ever is.
+- **Second lobby without a restart: deferred.** After activation the Gold
+  adapter has redirected the account client and dispatched the login
+  (`GoldLateBindActivate`); `GoldLateBindUninstall` refuses to undo that, and
+  `UnbindRoom` restores only the launch record. Re-binding needs a reviewed
+  teardown per edition and a new three-host acceptance. Stage 2's automatic
+  restart gives the player the same result in about 15 s.
+- **Local connection instead of files: deferred.** With one state owner in the
+  backend and requests that are always consumed (stage 2), the files are no
+  longer a source of dead ends. Revisit only if the chain test shows timing
+  problems.
+
 ## Working rules
 
 - The agent tests. The owner plays only at the end.
