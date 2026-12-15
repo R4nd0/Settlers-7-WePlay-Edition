@@ -16,6 +16,13 @@
     std::vector<unsigned char> room_ready_before,room_ready_after;
     std::vector<unsigned char> room_held_start;
     std::vector<unsigned char> room_held_setup;
+    // Root sent to the guests: the Gold host's own original Start rewrites its
+    // setup root when it closes the seats (flag set, closed seats dropped from
+    // the list), a form no other edition's writer produces. The guests compare
+    // against the root taken before the closure; the host keeps checking its
+    // own live root against room_held_setup.
+    std::vector<unsigned char> room_wire_setup;
+    bool room_closed_deferred=false;
     ULONGLONG room_held_start_at=0;
     ULONGLONG room_ready_started=0;
     enum class TeamPhase { Idle, AwaitingReceipts, Applying, AwaitingCommit, Confirmed, GoldConfirmingPlayers, GoldRestoringReady };
@@ -180,6 +187,8 @@
             || !channel.BroadcastRoom(room_offer))return CrossplayDiag::Mark(__LINE__);
         ResetRoomTeams();
         room_teams_reopened=true;
+        room_wire_setup.clear();
+        if(launch.channel.edition==Crossplay::Edition::Gold)room_wire_setup=room_held_setup;
         room_held_setup.clear();
         room_receipts=1u<<(room.local_slot-1);
         room_configuration_complete=false;
@@ -189,12 +198,15 @@
 
     // Give every closed seat of the applied roster the neutral preparation
     // identity the host's original lobby wrote with the closure.
-    bool ApplyRoomClosedSeats(const std::vector<unsigned char>& roster) {
+    bool ApplyRoomClosedSeats(const std::vector<unsigned char>& roster,bool gold_host) {
         CrossplaySessionConfig::Layout layout;
         if(launch.host || !CrossplaySessionConfig::InspectRoom(roster,room_local_routes,layout,true))return CrossplayDiag::Mark(__LINE__);
         for(uint32_t i=0;i<room_local_routes.capacity;++i){
             if(room_local_routes.stations[i]!=UINT32_MAX || (room_ai_seats&(1u<<(i+1)))
                 || roster[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=2)continue;
+            // A Gold host closes its seats in its own root after the exchange;
+            // the root it sends still lists them open with its closed flag set.
+            if(gold_host && launch.channel.edition!=Crossplay::Edition::Gold){room_closed_deferred=true;continue;}
             bool changed=false;
             if(!CrossplayRoomClosedSeat::Apply(launch.channel.edition,room_local_routes.capacity,i+1,changed))return CrossplayDiag::Mark(__LINE__);
         }
@@ -887,7 +899,7 @@
             return ApplyHistoryRoomReady(launch.channel.edition,original,room_admission,room_local_routes,
                 ready.player_slot,ready.value,room_ready_projection);
         }
-        if(!ApplyRoomClosedSeats(readback))return CrossplayDiag::Mark(__LINE__);
+        if(!ApplyRoomClosedSeats(readback,room.members[room.host_slot-1].edition==Crossplay::Edition::Gold))return CrossplayDiag::Mark(__LINE__);
         std::vector<unsigned char> receipt;
         if(!CrossplayRoomConfiguration::Acknowledge(room_offer,room_local_routes,readback,receipt)
             || !channel.SendRoom(receipt,room.host_slot))return CrossplayDiag::Mark(__LINE__);

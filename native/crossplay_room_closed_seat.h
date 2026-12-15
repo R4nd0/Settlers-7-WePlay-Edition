@@ -68,6 +68,23 @@ inline bool DeliverSlotClosed(Crossplay::Edition edition,uint32_t host,uint32_t 
     return okay;
 }
 
+// A Gold host's setup root carries the closed-seat flag (root+0x58 in History's
+// layout) while the seats are still listed open; no History writer sets it.
+// Take the host's value for it, and only it: the root exchange afterwards still
+// demands byte equality of the whole root.
+inline bool SetRootClosedFlag(Crossplay::Edition edition,unsigned capacity,uint32_t value,bool& changed) {
+    CrossplayAIPreparationSource::View view;unsigned stage=0;changed=false;
+    if(edition==Crossplay::Edition::Gold || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage))return false;
+    auto* flag_at=const_cast<unsigned char*>(view.buffer)+0x34+0x58;
+    if(!CrossplayNative::HistoryRoleDetail::Writable(flag_at,4))return false;
+    if(CrossplayChat::Word(flag_at)==value)return view.Stable();
+    CrossplayChat::Put(flag_at,value);
+    changed=true;
+    CrossplayAIPreparationSource::View after;
+    return CrossplayChat::Word(const_cast<unsigned char*>(view.buffer)+0x34+0x58)==value
+        && CrossplayAIPreparationSource::CaptureView(edition,capacity,after,stage) && after.buffer==view.buffer && after.Stable();
+}
+
 // slot is the 1-based room seat. changed reports a native write.
 inline bool Apply(Crossplay::Edition edition,unsigned capacity,uint32_t slot,bool& changed) {
     changed=false;

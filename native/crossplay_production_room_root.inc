@@ -26,14 +26,15 @@
 
     bool SendRoomRoot(const Crossplay::RoomSnapshot& room) {
         std::vector<unsigned char> current_root;
-        if(room_held_setup.empty() || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup
-            || !CrossplaySetupSignatureNative::Hash(current_root,room_root_digest))return false;
+        if(room_held_setup.empty() || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return false;
+        const auto& wire_root=room_wire_setup.empty()?current_root:room_wire_setup;
+        if(!CrossplaySetupSignatureNative::Hash(wire_root,room_root_digest))return false;
         for(unsigned char slot=1;slot<=room.member_count;++slot){
             if(slot==room.host_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<std::vector<unsigned char>> frames;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
-                || !CrossplaySetupRootStream::Encode(guest.peer,1,2,current_root,frames))return false;
+                || !CrossplaySetupRootStream::Encode(guest.peer,1,2,wire_root,frames))return false;
             for(const auto& frame:frames)if(!channel.SendRoom(frame,slot))return false;
         }
         room_root_receipts=1u<<(room.local_slot-1);
@@ -42,11 +43,30 @@
         return true;
     }
 
+    // A Gold host's root carries a closed-seat flag no History writer sets
+    // (whether it is set depends on the map). Find the flag's byte by
+    // serializing the own root with it clear and set, and take the host's value
+    // from the first chunk. The whole root is still compared byte for byte.
+    bool AdoptHostRootFlag(const std::vector<unsigned char>& first_chunk) {
+        const auto edition=launch.channel.edition;
+        bool changed=false;
+        std::vector<unsigned char> clear,set;
+        if(!CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,0,changed) || !CaptureCurrentRoomRoot(clear)
+            || !CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,1,changed) || !CaptureCurrentRoomRoot(set)
+            || clear.size()!=set.size())return false;
+        size_t at=0,differing=0;
+        for(size_t i=0;i<clear.size();++i)if(clear[i]!=set[i]){at=i;++differing;}
+        if(differing!=1 || first_chunk.size()<=CrossplaySetupRootStream::Header+at
+            || first_chunk[CrossplaySetupRootStream::Header+at]>1)return false;
+        return CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,first_chunk[CrossplaySetupRootStream::Header+at],changed);
+    }
+
     bool ReceiveRoomRoot(const Crossplay::RoomSnapshot& room,const Crossplay::RoomEvent& event) {
         if(event.source_slot!=room.host_slot)return false;
         if(room_root_phase==RoomRootPhase::Idle) {
             CrossplayNative::RoomRoute host;
             if(!room_admission.Resolve(room.host_slot,false,host) || !host.host || host.local
+                || (room_closed_deferred && !AdoptHostRootFlag(event.bytes))
                 || !CaptureCurrentRoomRoot(room_held_setup)
                 || !CrossplaySetupSignatureNative::Hash(room_held_setup,room_root_digest)
                 || !room_root_receiver.Bind(host.peer,{1,2,static_cast<uint32_t>(room_held_setup.size()),room_root_digest}))return false;
@@ -92,6 +112,14 @@
             if(event.source_slot!=room.host_slot || !RoomRootSignal(RoomRootCommitted,event.bytes)
                 || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return false;
             room_root_phase=RoomRootPhase::Confirmed;
+            if(room_closed_deferred){
+                // The root now matched the Gold host's byte for byte. Only now
+                // give the closed seats their neutral rows, as the host did when
+                // its original Start closed them, and hold the result.
+                std::vector<unsigned char> roster;
+                if(!ReadRoomSnapshot(roster) || !ApplyRoomClosedSeats(roster,false) || !CaptureCurrentRoomRoot(room_held_setup))return false;
+                room_closed_deferred=false;
+            }
             return true;
         }
         while(channel.ReceiveRoom(event)){
