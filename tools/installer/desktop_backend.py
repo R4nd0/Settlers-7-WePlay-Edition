@@ -613,6 +613,23 @@ class Desktop:
         if policy=='on12':return self.on12_renderer()
         return (policy,self.package) if policy!='dxvk' else None
 
+    def allow_running_renderer(self):
+        """A late join verifies the game copy while the game runs: admit the pinned On12 renderer files.
+
+        An On12 start deploys dxwrapper, d3d9on12 and its ini beside the game (on12_pipeline.apply_renderer).
+        Without this the catalog check of a running On12 game fails (crossplay_content_changed)."""
+        import crossplay_content,on12_pipeline
+        try:
+            files=on12_pipeline.payload(None,directory=Path(self.package)/on12_pipeline.PACKAGE_DIRECTORY)
+            pins=files['_pins']
+            crossplay_content.allow_running_renderer({
+                'd3d9.dll':{on12_pipeline.STUB_SHA256,on12_pipeline.DXVK_SHA256},
+                'dxwrapper.dll':{on12_pipeline.WRAPPER_SHA256},
+                'd3d9on12.dll':{pins[on12_pipeline.RUNTIME]},
+                'dxwrapper.ini':{hashlib.sha256(on12_pipeline.dxwrapper_ini()).hexdigest()}})
+        except (OSError,ValueError,KeyError):
+            crossplay_content.allow_running_renderer(None)
+
     def on12_renderer(self):
         """A prepared On12 session, or None: the game then starts with DXVK.
 
@@ -1789,6 +1806,7 @@ class Desktop:
             cleanup.callback(bridge.close)
             if late_bind:
                 from crossplay_late_join import LateJoin,Steps
+                self.allow_running_renderer()
                 late=LateJoin(self,root,game,bridge,name=player_settings.load(root),steps=Steps(self,root,lan)).start()
                 cleanup.callback(late.close)
             return bridge
@@ -1858,6 +1876,7 @@ class Desktop:
                 # A plain History game joins a lobby chosen in the in-game list without a restart.
                 from crossplay_late_join import LateJoin
                 from crossplay_late_join import Steps
+                self.allow_running_renderer()
                 late_join[0]=LateJoin(self,root,game,directory_bridge[0],name=request['player_name'],
                                       steps=Steps(self,root,lan_listener[0])).start()
             class GameObserver:

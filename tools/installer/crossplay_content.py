@@ -91,6 +91,34 @@ def plain_asset(path):
     return compatibility.plain(path)
 
 
+_RENDERER_PINS = {}
+ON12_JOURNAL = 'LocalData/on12-renderer.json'
+
+
+def allow_running_renderer(pins):
+    """Name the On12 renderer files (relative to the game's Bin folder) a running game may carry.
+
+    A late join verifies the copy while the game runs. An On12 start deploys dxwrapper, d3d9on12 and its ini
+    beside the game and swaps d3d9.dll (on12_pipeline.apply_renderer); they are pinned renderer files and do not
+    touch the simulation. {name: digests} or None for strict verification (rc4.18-dev.10 refused every
+    in-game "Create lobby" with crossplay_content_changed on an On12 start)."""
+    global _RENDERER_PINS
+    _RENDERER_PINS = {name.casefold(): frozenset(pins_) for name, pins_ in (pins or {}).items()}
+
+
+def running_renderer(root):
+    """{relative casefolded name: digests} while this copy's On12 journal shows a deployed renderer, else {}."""
+    if not _RENDERER_PINS:
+        return {}
+    journal = Path(root) / ON12_JOURNAL
+    if not journal.is_file():
+        return {}
+    import platform_standalone
+    _, executable, _ = platform_standalone.load(root)
+    folder = Path(executable).parent.relative_to(root).as_posix()
+    return {(folder + '/' + name).casefold(): pins for name, pins in _RENDERER_PINS.items()}
+
+
 def asset_names(root,edition):
     """Enumerate the full game scope without reading any file contents.
 
@@ -178,17 +206,28 @@ class Catalog:
             root=plain_asset(root)
             expected={name.casefold() for name,_ in files
                       if name.casefold().startswith(GAME_SCOPE[edition].casefold()+'/')}
-            if asset_names(root,edition)!=expected:raise ValueError('crossplay_content_changed')
+            running=running_renderer(root)
+
+            def scope_ok():
+                # The only files besides the catalog are the pinned On12 renderer files of a running game.
+                names=asset_names(root,edition)
+                return not (names-expected-set(running)) and not (expected-names)
+            if not scope_ok():raise ValueError('crossplay_content_changed')
             for name,digest in files:
                 path=plain_asset(root/name);before=path.stat()
                 if not path.is_file():raise ValueError('crossplay_content_changed')
                 actual=compatibility.digest(path)
-                if actual!=digest and not self.renderer_adapter(edition,name,digest,actual):
+                if (actual!=digest and not self.renderer_adapter(edition,name,digest,actual)
+                        and actual not in running.get(name.casefold(),())):
                     raise ValueError('crossplay_content_changed')
                 path=plain_asset(path);after=path.stat()
                 if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):
                     raise ValueError('crossplay_content_changed')
-            if asset_names(root,edition)!=expected:raise ValueError('crossplay_content_changed')
+            for name,pins in running.items():
+                path=root/name
+                if name not in expected and path.is_file() and compatibility.digest(path) not in pins:
+                    raise ValueError('crossplay_content_changed')
+            if not scope_ok():raise ValueError('crossplay_content_changed')
         except (OSError,ValueError):
             raise ValueError('crossplay_content_changed') from None
         return self.digest

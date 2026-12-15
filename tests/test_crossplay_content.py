@@ -129,6 +129,31 @@ class CrossplayContentTests(unittest.TestCase):
             (self.roots[edition]/content.GAME_SCOPE[edition]/'static.log').write_bytes(b'changed suffix file')
             with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(self.roots[edition],edition)
 
+    def test_a_running_on12_game_may_carry_exactly_its_pinned_renderer_files(self):
+        root=self.roots[2];binary=root/'Base/Bin'
+        stub=binary/'d3d9.dll';stub.write_bytes(b'dxvk d3d9')
+        rows=self.data['editions'][1]['files'];rows.append({'id':'Base/Bin/d3d9.dll','sha256':sha(b'dxvk d3d9')})
+        rows.sort(key=lambda row:row['id'])
+        catalog=self.catalog();self.approve(catalog)
+        pins={'d3d9.dll':{sha(b'stub')},'dxwrapper.dll':{sha(b'wrapper')},'d3d9on12.dll':{sha(b'runtime')},'dxwrapper.ini':{sha(b'ini')}}
+        standalone=SimpleNamespace(load=lambda r:(None,binary/'Settlers7R.exe',None))
+        def deploy():
+            stub.write_bytes(b'stub');(binary/'dxwrapper.dll').write_bytes(b'wrapper')
+            (binary/'d3d9on12.dll').write_bytes(b'runtime');(binary/'dxwrapper.ini').write_bytes(b'ini')
+            journal=root/content.ON12_JOURNAL;journal.parent.mkdir(parents=True,exist_ok=True);journal.write_text('{"renderer":"on12"}')
+        self.addCleanup(content.allow_running_renderer,None)
+        with patch.dict(sys.modules,{'platform_standalone':standalone}):
+            deploy()
+            with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,2)   # strict until allowed
+            content.allow_running_renderer(pins)
+            self.assertEqual(catalog.verify(root,2),catalog.digest)
+            (binary/'dxwrapper.dll').write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,2)
+            (binary/'dxwrapper.dll').write_bytes(b'wrapper');(binary/'extra.dll').write_bytes(b'unlisted')
+            with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,2)
+            (binary/'extra.dll').unlink();(root/content.ON12_JOURNAL).unlink()
+            with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,2)   # no journal: no tolerance
+
     def test_file_added_during_hashing_is_detected_by_the_final_set_check(self):
         catalog=self.catalog();self.approve(catalog)
         original=content.compatibility.digest
