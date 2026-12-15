@@ -321,6 +321,42 @@ end
 discovery={State=2};assert(P.weplayCanPrepareMixedGuest())
 ''')
 
+    def test_history_browser_exports_its_own_creation_callback_for_a_room_host_only(self):
+        self.lua.globals().source=mixed_interface.fragment('mixed_guest_browser.lua')
+        self.lua.execute('''
+local mode,login,session,discovery,selected='room-host',true,false,{State=2},{lan=false}
+local created=0
+local G={UI={WriteToConsole=function()return mode end},Network={
+ IsLoggedIn=function()return login end,SessionIsInSession=function()return session end,
+ SessionGetDiscovery=function(lan)assert(lan==false);return discovery end}}
+local S={frame={},lastDiscoveryFinished=true,sessionListState=7,sessionsFilterList={getSelectedItemData=function()return selected end}}
+local P={};assert(loadstring(source))(G,P,S,{idle=7},function()created=created+1 end)
+assert(P.weplayCanOpenMixedCreation() and P.weplayOpenMixedCreation()==true and created==1)
+-- Only the host of a room; never a guest, a plain game or the launcher-driven host mode of Gold.
+for _,bad in ipairs({'room-guest','guest','host','solo',false})do
+ mode=bad;assert(not P.weplayCanOpenMixedCreation() and P.weplayOpenMixedCreation()==false)
+end
+mode='room-host';assert(created==1)
+S.lastDiscoveryFinished=false;assert(not P.weplayCanOpenMixedCreation());S.lastDiscoveryFinished=true
+S.sessionListState=8;assert(not P.weplayCanOpenMixedCreation());S.sessionListState=7
+S.frame=nil;assert(not P.weplayCanOpenMixedCreation());S.frame={}
+login=false;assert(not P.weplayCanOpenMixedCreation());login=true
+session=true;assert(not P.weplayCanOpenMixedCreation());session=false
+selected=nil;assert(not P.weplayCanOpenMixedCreation());selected={lan='x'};assert(not P.weplayCanOpenMixedCreation());selected={lan=true}
+discovery={State=1};assert(not P.weplayCanOpenMixedCreation());discovery={State=2}
+assert(P.weplayOpenMixedCreation()==true and created==2)
+-- The guest export is unchanged by the callback.
+mode='room-guest';assert(P.weplayCanPrepareMixedGuest())
+-- Without a callback (the Gold menu, which has its own export) nothing is exported here.
+local Q={};assert(loadstring(source))(G,Q,S,{idle=7})
+assert(Q.weplayCanOpenMixedCreation==nil and Q.weplayOpenMixedCreation==nil and Q.weplayCanPrepareMixedGuest)
+''')
+        composer=Path(mixed_interface.__file__).read_text(encoding='utf-8')
+        self.assertIn("end)(e,a,l,r,C)",composer)
+        self.assertIn("if browser_body.count(HISTORY_CREATE)!=1:raise ValueError('Mixed UI anchor mismatch')",composer)
+        # The Gold browser keeps its four arguments: its export stays the one of mixed_browser.lua.
+        self.assertIn("fragment('mixed_guest_browser.lua')+'\\nend)(e,f,l,h)\\n')",composer)
+
     def test_gold_browser_uses_only_original_completed_discovery_and_selected_filter(self):
         self.lua.globals().source=mixed_interface.fragment('mixed_browser.lua')
         self.lua.execute('''

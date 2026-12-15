@@ -15,11 +15,13 @@ SOURCES={
  'history':'a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
 }
 # Archive after the Mittsommer step; changes whenever the in-game list script (session_list.lua) does.
-HISTORY_MIDSUMMER = '8d2307c7f96eaf3acabba7086bdd1d0e91f0b3005954ad43141ec58ad8ec7207'
+HISTORY_MIDSUMMER = '4d7f9b97548dbe0666ee92d55544f80a95f807d4387756cd66eaff30ceb779c6'
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
 HUD='Script/local/menu/panel/hud.lua'
+HISTORY_CREATE=('local function C()e["Network"]["SetPresence"]("MPLobby")local e=l["sessionsFilterList"]["getSelectedItemData"]()'
+                'l["callbacks"]["toSessionCreation"]({["lanMode"]=e["lan"]})end')
 
 
 def fragment(name):
@@ -133,8 +135,12 @@ def build(raw,edition,*,history_decoder=None):
         changes[HUD]=gold_lobby_choice(archive.read(HUD))
     else:
         changes[HUD]=history_lobby_choice(archive.read(HUD),decode)
+        # C is the original browser's "Create session" callback (one definition, checked here): the host of a
+        # late-bound room is taken to the creation page through it (mixed_room_menu.lua).
+        _,browser_body,_=decode(archive.read(BROWSER))
+        if browser_body.count(HISTORY_CREATE)!=1:raise ValueError('Mixed UI anchor mismatch')
         changes[BROWSER]=insert(archive.read(BROWSER),decode,'return a\n',
-            '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r)\n')
+            '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r,C)\n')
     result=archive.replace(changes)
     verified=Archive(result)
     if archive.entries.keys()!=verified.entries.keys():raise ValueError('Mixed UI member set changed')

@@ -15,7 +15,9 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            '655b3f090dfd0db7dda5a283526e1315c074375f061c5c2e0af79405b169aa45',
            'd2530f6f5b1ade7a3f3acd21ff84568267dc69652ad2d71922c33e99972e57d8',
            # After the NEO step with the in-game list script that takes a room late (session_list.lua).
-           '60d2c506a2caddd6b0d6d71eddb8955bffcdb14338fec76717ffb4b0d2f5c43c')
+           '60d2c506a2caddd6b0d6d71eddb8955bffcdb14338fec76717ffb4b0d2f5c43c',
+           # ... with the list script that opens the WePlay Online panel and skips the launcher's status line.
+           '4c2d2f9c01a937fc2a35cd8ac27e6f81de7c8e1c5ca68b5fac18eed9cb5e9018')
 
 
 def camera_preferences(raw):
