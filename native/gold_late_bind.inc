@@ -11,6 +11,12 @@
 constexpr uintptr_t kAccountVtable = 0xb5705c, kAccountLoginSlot = 0xb57090, kAccountLogin = 0x658520;
 std::vector<Patch> late_bind_patches;
 bool late_bind_installed = false, late_bind_activated = false;
+// Leaving a late-bound room (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3). The original account cannot be brought
+// back to its idle state: no logout is established for this executable, and the guarded SDK login is one per
+// process. So the installation and the login are kept ("parked") while the process is a plain game again, and the
+// next room reuses them. That only works while the launcher keeps the same local Gold service: a later bind is
+// refused unless its login and configuration ports are the ones the account logged in with.
+bool late_bind_parked = false, late_bind_rebinding = false;
 
 uintptr_t GoldLateBindAccount() {
     const uintptr_t main = *reinterpret_cast<uintptr_t*>(image + 0xcf83dc);
@@ -44,9 +50,33 @@ bool GoldLateBindAccountIdle(uintptr_t& account) {
         && !*reinterpret_cast<void**>(account + 0x18);
 }
 
+// The room login completed and is still the one this process dispatched: account state 6 with its own backend.
+bool GoldLateBindAccountLoggedIn() {
+    return AccountLocalSceneAllowed() && GoldLateBindAccount() == account_login_owner;
+}
+
+// The login this bind started ended in the original configuration step and never reached the SDK: the account is
+// idle again exactly as before the bind, so the whole installation can be removed.
+bool GoldLateBindLoginNeverDispatched() {
+    uintptr_t account = 0;
+    return !local_login_dispatched && !local_login_backend && !local_login_context && GoldLateBindAccountIdle(account);
+}
+
 bool GoldLateBindInstall() {
     const auto* launch = CrossplayProduction::CurrentLaunch();
     uintptr_t account = 0;
+    if (late_bind_parked) {
+        // The next room of this process: nothing is installed or logged in again. Only the name other players see
+        // changes; the account keeps the identity and the service it logged in with.
+        if (!late_bind_installed || !late_bind_activated || late_bind_rebinding || !launch || !launch->mixed || !launch->IsRoom()
+            || GetCurrentThreadId() != owner_thread.load()
+            || launch->gold_auth_port != local_login_port || launch->gold_config_port != account_config_port
+            || !GoldLateBindAccountLoggedIn() || strcpy_s(local_participant_name, launch->name.c_str())) return false;
+        late_bind_rebinding = true;
+        local_multiplayer_enabled = true;
+        LocalLoginReport("late-bind-reused");
+        return true;
+    }
     if (late_bind_installed || !launch || !launch->mixed || !launch->IsRoom()
         || GetCurrentThreadId() != owner_thread.load() || local_login_hook
         || !GoldLateBindAccountIdle(account) || !LocalLoginRendezVous()) return false;
@@ -78,6 +108,13 @@ bool GoldLateBindInstall() {
 }
 
 bool GoldLateBindUninstall() {
+    if (late_bind_parked) {
+        // A reused installation whose room runtime did not start stays parked for the next attempt.
+        if (GetCurrentThreadId() != owner_thread.load()) return false;
+        late_bind_rebinding = false;
+        local_multiplayer_enabled = false;
+        return true;
+    }
     if (!late_bind_installed || late_bind_activated || local_login_dispatched
         || GetCurrentThreadId() != owner_thread.load()) return false;
     if (local_login_hook && !UnhookWindowsHookEx(local_login_hook)) return false;
@@ -93,6 +130,13 @@ bool GoldLateBindUninstall() {
 
 bool GoldLateBindActivate() {
     uintptr_t account = 0;
+    if (late_bind_parked) {
+        // The room runtime of the next room is up: the kept login serves it. No second Login call.
+        if (!late_bind_rebinding || GetCurrentThreadId() != owner_thread.load() || !GoldLateBindAccountLoggedIn()) return false;
+        late_bind_parked = late_bind_rebinding = false;
+        LocalLoginReport("late-bind-login-reused");
+        return true;
+    }
     if (!late_bind_installed || late_bind_activated || GetCurrentThreadId() != owner_thread.load()
         || !GoldLateBindAccountIdle(account) || !LocalLoginRendezVous()) return false;
     // The original online-config client resolved its host while it was constructed at
@@ -114,8 +158,34 @@ bool GoldLateBindActivate() {
     return true;
 }
 
+// unbind-room, edition part. Read-only: can the Gold side be left now?
+bool GoldLateUnbindReady(const uintptr_t*, size_t) {
+    return late_bind_installed && late_bind_activated && !late_bind_parked
+        && GetCurrentThreadId() == owner_thread.load()
+        && (GoldLateBindAccountLoggedIn() || GoldLateBindLoginNeverDispatched());
+}
+
+// Called after the room runtime closed. A logged-in account is parked with its installation; an account whose
+// login never reached the SDK is idle, so the installation goes away like after a failed bind.
+bool GoldLateUnbind() {
+    if (!GoldLateUnbindReady(nullptr, 0)) return false;
+    if (GoldLateBindAccountLoggedIn()) {
+        late_bind_parked = true;
+        // Without a room no original session of this process may be admitted to the local simulation.
+        local_multiplayer_enabled = false;
+        LocalLoginReport("late-bind-parked");
+        return true;
+    }
+    late_bind_activated = false;
+    if (!GoldLateBindUninstall()) { late_bind_activated = true; return false; }
+    local_multiplayer_enabled = false;
+    return true;
+}
+
 void GoldLateBindRegister() {
     CrossplayProduction::late_bind_install = &GoldLateBindInstall;
     CrossplayProduction::late_bind_uninstall = &GoldLateBindUninstall;
     CrossplayProduction::late_bind_activate = &GoldLateBindActivate;
+    CrossplayProduction::late_unbind_ready = &GoldLateUnbindReady;
+    CrossplayProduction::late_unbind_edition = &GoldLateUnbind;
 }
