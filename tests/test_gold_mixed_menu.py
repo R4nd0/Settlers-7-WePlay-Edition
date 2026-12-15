@@ -615,6 +615,71 @@ end
 ''')
 
 
+    HOST_SETUP='''
+function room(mode,map)
+    local main,browser,creation={},{},{}
+    local R={values={phase="connecting",["room-map"]=map},ready=false,opened=0,listed=0,main=main,browser=browser,creation=creation}
+    R.State={currentPageModule=main}
+    browser.weplayCanOpenMixedCreation=function() return R.ready end
+    browser.weplayOpenMixedCreation=function() R.opened=R.opened+1;R.State.currentPageModule=creation;return true end
+    browser.weplayCanPrepareMixedGuest=function() return false end
+    local G={UI={WriteToConsole=function(command) return R.values[command:sub(#"weplay-crossplay-v1:"+1)] end},
+      require=function(path) return path:match("mainMenu$") and main or browser end,
+      Network={IsLoggedIn=function() return true end,SessionIsInSession=function() return false end,
+        IsHost=function() return true end,GetLocalPlayerSlot=function() return 1 end},map={}}
+    R.State.actionManager={createCallbacks=function() return {toSessionList=function() R.listed=R.listed+1;R.State.currentPageModule=browser end} end}
+    R.tick=assert(loadstring(source))(G,R.State,mode,true)
+    return R
+end
+'''
+
+    @unittest.skipIf(LuaRuntime is None, 'Lua5.1 runtime required')
+    def test_the_host_of_a_room_without_a_map_lands_on_the_map_screen_once(self):
+        lua=LuaRuntime()
+        lua.globals().source=mixed_interface.fragment('mixed_room_menu.lua')
+        lua.execute(self.HOST_SETUP+'''
+for _,map in ipairs({"","Maps\\\\Skirmish\\\\weplay_host_choice"}) do
+    local R=room("room-host",map)
+    R.tick();assert(R.listed==1 and R.State.currentPageModule==R.browser and R.opened==0)
+    -- Not before the original browser finished its discovery and allows the creation.
+    R.tick();R.tick();assert(R.opened==0)
+    R.ready=true;R.tick();assert(R.opened==1 and R.State.currentPageModule==R.creation,map)
+    R.tick();R.tick();assert(R.opened==1)
+    -- Back from the map screen: the browser stays (LOAD GAME for a saved room), the creation is not opened again.
+    R.State.currentPageModule=R.browser
+    for i=1,5 do R.tick() end
+    assert(R.opened==1 and R.listed==1 and R.State.currentPageModule==R.browser,map)
+end
+''')
+
+    @unittest.skipIf(LuaRuntime is None, 'Lua5.1 runtime required')
+    def test_a_room_with_a_map_a_guest_and_a_failed_room_are_not_routed_to_the_map_screen(self):
+        lua=LuaRuntime()
+        lua.globals().source=mixed_interface.fragment('mixed_room_menu.lua')
+        lua.execute(self.HOST_SETUP+'''
+-- The room already has its map: the host stays in the browser as before.
+local R=room("room-host","Maps\\\\Skirmish\\\\s02_m05_Twin_Peaks");R.ready=true
+for i=1,5 do R.tick() end
+assert(R.listed==1 and R.opened==0 and R.State.currentPageModule==R.browser)
+-- A guest is never sent to a creation page.
+R=room("room-guest","");R.ready=true
+for i=1,5 do R.tick() end
+assert(R.opened==0)
+-- A failed room routes nothing at all.
+R=room("room-host","");R.ready=true;R.values.phase="failed"
+for i=1,5 do R.tick() end
+assert(R.listed==0 and R.opened==0)
+-- The failure arrives after the browser opened: still no creation page.
+R=room("room-host","");R.tick();R.values.phase="failed";R.ready=true
+for i=1,5 do R.tick() end
+assert(R.listed==1 and R.opened==0)
+-- A browser without the creation export (an edition that has none) is left alone.
+R=room("room-host","");R.browser.weplayOpenMixedCreation=nil;R.ready=true
+for i=1,5 do R.tick() end
+assert(R.opened==0 and R.State.currentPageModule==R.browser)
+''')
+
+
 @unittest.skipUnless(LuaRuntime,'Lua 5.1 test runtime is required')
 class LobbyChoiceTests(unittest.TestCase):
     """The WePlay Online panel: one status line from the launcher, no message box, exact console commands."""
@@ -703,8 +768,8 @@ c.tick();assert(state.on["Create lobby"]==false and state.boxes==0 and state.con
 
     def test_a_failure_shows_its_reason_as_text_and_enables_the_buttons_again(self):
         self.lua.execute('''local c=load_panel();c.open();state.selected=1
-local reasons={consent_missing="Allow the Internet connection in the launcher first (Settings, Network), then try again.",
- name_invalid="Enter a player name without special characters in the launcher, then try again.",
+local reasons={consent_missing="The Internet connection is not allowed yet. Quit the game, allow it in the launcher (Settings, Network) and start again.",
+ name_invalid="The player name has special characters. Quit the game and change the name in the launcher.",
  files_changed="The game files do not match this WePlay version. Repair the game in the launcher.",
  directory_down="The game list is not reachable. Check the Internet connection and try again.",
  lobby_gone="This lobby is no longer available.",lobby_full="This lobby is full.",
@@ -841,9 +906,23 @@ local c=load_panel();c.open()
 assert(#state.items==1);state.selected=1;state.buttons["Join"]()
 assert(#state.historyJoined==1 and state.historyJoined[1][1]==nonce and state.historyJoined[1][2]==lobby and state.boxes==0)''')
 
-    def test_after_a_bound_lobby_one_click_asks_the_launcher_for_a_restart_and_the_game_exits_when_it_agreed(self):
+    def test_a_game_that_left_its_room_and_was_unbound_is_a_plain_game_again(self):
+        self.lua.execute('''local c=load_panel()
+-- Bound to a room: the panel is the restart offer, nothing is listed.
+state.mode="room-guest";state.late="1";state.history=true;snap("#s|in_lobby|-|e|1")
+assert(not c.available() and c.offered())
+-- The player left, unbind-room answered 1: mode solo, late-bound 0. The launcher freed the room (idle).
+state.mode="solo";state.late="0";state.history=false;snap("#s|idle|-|e|2")
+assert(c.available() and c.offered())
+c.open();assert(state.frames==1 and #state.items==1 and state.on["Create lobby"]==true)
+-- A second lobby in the same game process: Create goes out like the first time, no restart is asked for.
+state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==CREATE)
+snap("#s|connecting|-|e|3");advance(c,250);assert(state.status=="Connecting ...")
+assert(state.exits==0 and #state.historyJoined==0 and #state.locks==0)''')
+
+    def test_a_game_that_stays_bound_asks_the_launcher_for_a_restart_with_one_click_and_exits_when_it_agreed(self):
         self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1"
-snap("#s|closed|-|e|4")
+snap("#s|idle|-|e|4")
 local c=load_panel();assert(not c.available() and c.offered())
 c.open();assert(state.frames==1 and c.active())
 assert(state.on["Create lobby"]==false and state.on["Join"]==false)
@@ -858,7 +937,7 @@ advance(c,250);assert(state.exits==1)''')
 
     def test_a_bound_gold_host_asks_through_its_lock_command_and_a_gold_guest_is_told_to_restart_by_hand(self):
         self.lua.execute('''state.mode="room-host";state.late="1";state.accept=false;state.lockAccept=true
-snap("#s|closed|-|e|4")
+snap("#s|idle|-|e|4")
 local c=load_panel();c.open();c.tick()
 assert(#state.locks==1 and state.locks[1]==nonce..":2:"..hx("weplay:restart"),state.locks[1])
 snap("#s|restarting|-|e|5");advance(c,250);assert(state.exits==1)''')
@@ -871,7 +950,7 @@ for i=1,20 do advance(c,1000) end
 assert(state.exits==0 and #state.joined==0 and #state.locks==0 and state.boxes==0)''')
         self.setUp()
         self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1";state.accept=false
-snap("#s|closed|-|e|4")
+snap("#s|idle|-|e|4")
 local c=load_panel();c.open();c.tick()
 assert(state.status=="For another lobby quit the game and start it again with the launcher.",state.status)
 advance(c,250);assert(state.exits==0)''')
@@ -943,6 +1022,7 @@ open=true;kernel.tick();assert(calls.room==2 and calls.panel==1)''')
             for reason in online_session.REASONS:self.assertIn(' r_'+reason+'=',table.replace(',r_',', r_').replace('\n',' '))
             for name in online_session.STATES:
                 if name not in ('idle','failed'):self.assertIn('s_'+name+'=',table)
+            self.assertIn('stillBound=',table)
         # No personal data and no player name in any text.
         self.assertNotRegex(source,'(?i)GetPlayerName|player_name|%USERNAME%')
         self.assertTrue(all(ord(c)<128 for c in source))

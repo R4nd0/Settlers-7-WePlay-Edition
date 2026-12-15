@@ -4,6 +4,8 @@
 -- One status line says what the launcher is doing or why an attempt failed (docs/CROSSPLAY-USABILITY-PLAN.md,
 -- "Stage 2 design"): the launcher writes its session state into the snapshot (`#s|state|reason|flags|count`),
 -- this panel shows it. No message box, no confirmation, no fixed timer for the join itself.
+-- A game that left its room and could unbind it (mixed_main.lua / mixed_room_menu.lua) is a plain game again and
+-- this panel works like the first time. A game that stays bound asks the launcher for a restart instead.
 local G = ...
 if not G.UI or _G.type(G.UI.WriteToConsole)~="function" then return end
 local CREATE,RESTART,CANCEL=("0"):rep(32),("0"):rep(31).."1",("0"):rep(31).."2"
@@ -20,11 +22,11 @@ e={title="WePlay Online",join="Join",create="Create lobby",cancel="Cancel",back=
  asking="Asking the launcher ...",cancelling="Cancelling ...",
  s_consent="Checking ...",s_verifying="Checking the game files ...",s_connecting="Connecting ...",
  s_waiting="Joined. Waiting until the host starts the room.",s_binding="Room ready. Opening the lobby ...",
- s_in_lobby="Room ready.",s_closed="This game was in a lobby already. A new lobby needs a restart of the game.",
+ s_in_lobby="Room ready.",stillBound="This game is still tied to its last lobby. A new lobby needs a restart of the game.",
  s_restarting="The game restarts for a new lobby ...",
  restartManual="For another lobby quit the game and start it again with the launcher.",
- r_consent_missing="Allow the Internet connection in the launcher first (Settings, Network), then try again.",
- r_name_invalid="Enter a player name without special characters in the launcher, then try again.",
+ r_consent_missing="The Internet connection is not allowed yet. Quit the game, allow it in the launcher (Settings, Network) and start again.",
+ r_name_invalid="The player name has special characters. Quit the game and change the name in the launcher.",
  r_files_changed="The game files do not match this WePlay version. Repair the game in the launcher.",
  r_directory_down="The game list is not reachable. Check the Internet connection and try again.",
  r_lobby_gone="This lobby is no longer available.",r_lobby_full="This lobby is full.",
@@ -41,11 +43,11 @@ d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbre
  asking="Der Launcher wird gefragt ...",cancelling="Wird abgebrochen ...",
  s_consent="Pruefung ...",s_verifying="Spieldateien werden geprueft ...",s_connecting="Verbindung wird aufgebaut ...",
  s_waiting="Beigetreten. Warte, bis der Host den Raum startet.",s_binding="Raum bereit. Die Lobby wird geoeffnet ...",
- s_in_lobby="Raum bereit.",s_closed="Dieses Spiel war schon in einer Lobby. Eine neue Lobby braucht einen Neustart des Spiels.",
+ s_in_lobby="Raum bereit.",stillBound="Dieses Spiel haengt noch an seiner letzten Lobby. Eine neue Lobby braucht einen Neustart des Spiels.",
  s_restarting="Das Spiel startet fuer eine neue Lobby neu ...",
  restartManual="Fuer eine weitere Lobby das Spiel beenden und ueber den Launcher neu starten.",
- r_consent_missing="Zuerst im Launcher die Internetverbindung erlauben (Einstellungen, Netzwerk), dann erneut versuchen.",
- r_name_invalid="Im Launcher einen Spielernamen ohne Sonderzeichen eintragen, dann erneut versuchen.",
+ r_consent_missing="Die Internetverbindung ist noch nicht erlaubt. Spiel beenden, im Launcher erlauben (Einstellungen, Netzwerk) und neu starten.",
+ r_name_invalid="Der Spielername enthaelt Sonderzeichen. Spiel beenden und den Namen im Launcher aendern.",
  r_files_changed="Die Spieldateien passen nicht zu dieser WePlay-Version. Das Spiel im Launcher reparieren.",
  r_directory_down="Die Partieliste ist nicht erreichbar. Internetverbindung pruefen und erneut versuchen.",
  r_lobby_gone="Diese Lobby gibt es nicht mehr.",r_lobby_full="Diese Lobby ist voll.",
@@ -168,7 +170,7 @@ local function statusText()
     if boundPanel then
         if launcher.state=="restarting" then return text("s_restarting") end
         if problem or note then return text("restartManual") end
-        return text(pending and "s_restarting" or "s_closed")
+        return text(pending and "s_restarting" or "stillBound")
     end
     if problem=="none" then return text("noLauncher") end
     if problem then return text("stale") end
