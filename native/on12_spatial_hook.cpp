@@ -1736,7 +1736,9 @@ extern "C" DWORD WINAPI WePlayOn12SpatialInitialize(void* opaque) {
         wrapper = GetModuleHandleW((bin + L"\\dxwrapper.dll").c_str());
         if (!Module(wrapper, Wrapper) || !Module(GetModuleHandleW((bin + L"\\d3d9.dll").c_str()), Stub)) return 104;
         apphelp = GetModuleHandleW(L"apphelp.dll");
-        if (apphelp && !Module(apphelp, "34655b97cbcaa5b93733da1d9118e0663735c442eb0016671a98389f3cde863e")) return 105;
+        // apphelp.dll is a Windows component: accept each qualified build (Windows servicing replaces it).
+        if (apphelp && !Module(apphelp, "34655b97cbcaa5b93733da1d9118e0663735c442eb0016671a98389f3cde863e")
+            && !Module(apphelp, "8a12089d4a7381b427b4fbaa9c9bf2c9a92ebf21fb33ee7b7b64af8c07f1907b")) return 105;
         original_getter = reinterpret_cast<Getter>(GetProcAddress(GetModuleHandleW(L"vbase90.dll"), GetterName)); if (!original_getter) return 106;
         std::vector<Slot> slots;
         if (!Import(GetModuleHandleW(nullptr), slots, GetterName, reinterpret_cast<void*>(original_getter), reinterpret_cast<void*>(HookGetter))
