@@ -83,6 +83,9 @@ QUALIFIED_PAYLOADS = {
     # (FSR without auto-exposure, 5d1f740); runtime and probe unchanged. Lab
     # 2026-12-05: 0.0005 % flickering pixels paused with FG, user-confirmed calm.
     '4d15986cbf0fe4d89468b8c6170038b1413c59c9584d97d61086f8a6085ab108',
+    # Host 0643bbcb: the same host source, now also accepting the apphelp.dll of Windows 11 10.0.26100.9549
+    # (the single pinned apphelp build made the start fail with code 105). Rebuilt on this PC; owner approved 2026-12-15.
+    '0fd1850d39c584eca88f0a777052f4ac91bc3034de44c22baf57fa3294bb55e2',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).
