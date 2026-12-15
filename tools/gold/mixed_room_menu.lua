@@ -15,10 +15,13 @@ if mode == "room-host" then
     local roomMap = query("room-map")
     -- A room without a map (the host picks it in the game's browser) forces nothing.
     if _G.type(roomMap) == "string" and roomMap ~= "" and roomMap ~= "Maps\\Skirmish\\weplay_host_choice" and G.Network and G.map then
-        local create, load = G.Network.SessionCreate, G.map.loadSetupMapConfig
-        if _G.type(create) == "function" and _G.type(load) == "function" then
-            G.Network.SessionCreate = function(_, ...) return create(roomMap, ...) end
-            G.map.loadSetupMapConfig = function(_, ...) return load(roomMap, ...) end
+        -- The originals are kept once: a rebuilt menu wraps them, not an earlier wrapper, and leaving a
+        -- late-bound room puts them back (a later LAN game or room must not get this room's map).
+        local kept = G.weplayRoomMapOriginals or {create = G.Network.SessionCreate, load = G.map.loadSetupMapConfig}
+        if _G.type(kept.create) == "function" and _G.type(kept.load) == "function" then
+            G.weplayRoomMapOriginals = kept
+            G.Network.SessionCreate = function(_, ...) return kept.create(roomMap, ...) end
+            G.map.loadSetupMapConfig = function(_, ...) return kept.load(roomMap, ...) end
         end
     end
 end
@@ -116,6 +119,10 @@ local function leave()
     end
     if query("unbind-room") ~= "1" then return departed end
     unbound = true
+    local kept = G.weplayRoomMapOriginals
+    if kept and G.Network and G.map then
+        G.Network.SessionCreate, G.map.loadSetupMapConfig, G.weplayRoomMapOriginals = kept.create, kept.load, nil
+    end
     reportUntil = (now or 0) + 5000
     finish()
     return true

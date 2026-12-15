@@ -1299,6 +1299,44 @@ int main() {
 #ifndef S7_GAME_DIRECTORY
     check(*reinterpret_cast<uint32_t*>(PatchAddress(NeoMapConsolePatch)) == OriginalPointer(NeoMapConsolePatch));
 #endif
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+    {
+        // Leaving a late-bound room (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3): the LAN/solo NEO patches go back
+        // only over original bytes. A site that still carries a room hook counts only when it is named as pending.
+        const auto old_thread = bootstrap_thread.load(); const LONG old_initialization = initialization;
+        bootstrap_thread = GetCurrentThreadId(); initialization = 2;
+        const auto originals = [] {
+            for (const auto& patch : NeoMapPatches) {
+                const bool same = patch.pointer_slot
+                    ? *reinterpret_cast<uint32_t*>(PatchAddress(patch)) == OriginalPointer(patch)
+                    : memcmp(PatchAddress(patch), OriginalBytes(patch), patch.raw_length ? patch.raw_length : 5) == 0;
+                if (!same) return false;
+            }
+            return true;
+        };
+        const uintptr_t sites[3] = {reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[0])),
+            reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[1])), reinterpret_cast<uintptr_t>(PatchAddress(NeoMapPatches[2]))};
+        check(!neo_map_installed && originals() && LanNeoRestoreReady(nullptr, 0) && LanNeoRestoreReady(sites, 2));
+        check(!LanNeoRestoreReady(sites, 3));
+        initialization = 1; check(!LanNeoRestoreReady(nullptr, 0) && !RestoreLanNeoPatches()); initialization = 2;
+        bootstrap_thread = GetCurrentThreadId() + 1; check(!LanNeoRestoreReady(nullptr, 0) && !RestoreLanNeoPatches());
+        bootstrap_thread = GetCurrentThreadId();
+        // Foreign bytes on the first two sites (as the room's own hooks would be).
+        check(WritePatch(NeoMapPatches[0], false) && WritePatch(NeoMapPatches[1], false) && !originals());
+        check(!LanNeoRestoreReady(nullptr, 0) && !LanNeoRestoreReady(sites, 1) && !LanNeoRestoreReady(sites + 2, 1));
+        check(LanNeoRestoreReady(sites, 2));
+        // The restore itself accepts no pending site: nothing is written, the other sites stay original.
+        check(!RestoreLanNeoPatches() && !neo_map_installed
+            && memcmp(PatchAddress(NeoMapPatches[2]), OriginalBytes(NeoMapPatches[2]), 5) == 0);
+        check(WritePatch(NeoMapPatches[0], true) && !RestoreLanNeoPatches() && !neo_map_installed);
+        check(WritePatch(NeoMapPatches[1], true) && originals());
+        // Now everything is original: the LAN mode returns, and a later room can release it again.
+        check(RestoreLanNeoPatches() && neo_map_installed && !originals() && !LanNeoRestoreReady(nullptr, 0) && !RestoreLanNeoPatches());
+        check(ReleaseLanNeoPatches() && !neo_map_installed && originals() && !ReleaseLanNeoPatches());
+        check(RestoreLanNeoPatches() && ReleaseLanNeoPatches() && originals() && !neo_map_installed);
+        bootstrap_thread = old_thread; initialization = old_initialization;
+    }
+#endif
     check(memcmp(PatchAddress(ConnectPatches[0]), OriginalBytes(ConnectPatches[0]), 5) != 0);
     for (const auto* patch : selected) check(WritePatch(*patch, true));
 #endif

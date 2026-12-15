@@ -176,6 +176,25 @@ for _,late in ipairs({"0",false}) do
 end
 ''')
 
+    def test_leaving_a_host_room_with_a_map_restores_the_original_creation_calls(self):
+        self.lua.execute('''
+local _,C,N,State,main,browser,G=fixture("room-host",false)
+C.map="Maps\\\\Skirmish\\\\room"
+local created,loaded={},{}
+local create=function(map) created[#created+1]=map;return true end
+local load=function(map) loaded[#loaded+1]=map end
+G.Network.SessionCreate,G.map.loadSetupMapConfig=create,load
+-- Two menu kernels of the same room (a rebuild): both force the room's map onto the same originals.
+local first=assert(loadstring(source))(G,State,"room-host",false)
+local tick=assert(loadstring(source))(G,State,"room-host",false)
+G.Network.SessionCreate("Maps\\\\Skirmish\\\\other");G.map.loadSetupMapConfig("Maps\\\\Skirmish\\\\other")
+assert(created[1]=="Maps\\\\Skirmish\\\\room" and loaded[1]=="Maps\\\\Skirmish\\\\room" and #created==1)
+assert(G.Network.SessionCreate~=create and G.weplayRoomMapOriginals.create==create)
+C.departed="1";C.unbind="1";tick()
+assert(N.returned==1 and G.Network.SessionCreate==create and G.map.loadSetupMapConfig==load and G.weplayRoomMapOriginals==nil)
+G.Network.SessionCreate("Maps\\\\Skirmish\\\\other");assert(created[2]=="Maps\\\\Skirmish\\\\other")
+''')
+
     def test_both_composed_menus_carry_the_leave_path(self):
         for edition in ('gold','history'):
             fragment=mixed_interface.main_fragment(edition)
