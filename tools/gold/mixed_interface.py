@@ -76,11 +76,14 @@ def gold_game_menu(raw):
 
 
 def gold_lobby_choice(raw):
-    """The plain-start lobby list module and its entry in the Play dialog of the main menu (Gold has no Multiplayer entry)."""
+    """The plain-start lobby list module and its entry in the Play dialog of the main menu (Gold has no Multiplayer entry).
+
+    The entry is offered to a plain game and to a game that was bound late (`offered` in mixed_lobby_choice.lua):
+    after a lobby ended a click asks the launcher for a restart instead of leaving a dead end."""
     raw=insert(raw,gold_decode,'e["superMenu"]={["frame"]=nil,',
         '\n;(function(...)\n'+fragment('mixed_lobby_choice.lua')+'\nend)(e)\n')
     return insert(raw,gold_decode,'e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",',
-        'if e["UI"]["WriteToConsole"]("weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"] then '
+        'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25,300+o,l+l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n')
 
@@ -96,7 +99,7 @@ def history_lobby_choice(raw,decode):
     at=body.index(anchor)+len(anchor)-len('l+l,"Multiplayer",')
     raw=(source[:offsets[at]]+'l,"Multiplayer",'+source[offsets[at+len('l+l,"Multiplayer",')]:]).encode('utf-8')
     return insert(raw,decode,'"Play against other Players. Create your own session or enter an already existing one.")',
-        'if e["UI"]["WriteToConsole"]("weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"] then '
+        'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25+l,300+o,l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n',after=True)
 

@@ -30,12 +30,20 @@ def lobby_room(invitation):
         raise DirectoryError('directory_invalid') from None
 
 
-def title_for(name):
-    """Directory titles follow native_games: 1..48 printable, no contact markers."""
-    title = ('Crossplay ' + name)[:48].strip() if isinstance(name, str) else ''
+DEFAULT_TITLE = 'WePlay Lobby'
+
+
+def title_for(title, identifier=''):
+    """The public title of a lobby: what the player typed for it, else a neutral one.
+
+    The player's name is never published (owner decision, docs/CROSSPLAY-USABILITY-PLAN.md): a lobby without a
+    typed title is listed as "WePlay Lobby" and four characters of its listing id, so two lobbies stay apart.
+    Directory titles follow native_games: 1..48 printable, no contact markers.
+    """
+    title = title[:48].strip() if isinstance(title, str) else ''
     if (not title or any(unicodedata.category(c) in ('Cc', 'Cf') for c in title)
             or any(x in title.lower() for x in ('@', '://', 'weplay1.', 'discord.gg'))):
-        return 'Crossplay'
+        return (DEFAULT_TITLE + ' ' + identifier[:4].upper()).strip()
     return title
 
 
@@ -47,13 +55,19 @@ def compatible(row, catalog_digest):
 
 class LobbyListing:
     """The one directory row of a hosted lobby, updated from the lobby's service thread."""
-    def __init__(self, name):
+    def __init__(self, title=None, *, published=True):
         self.id = secrets.token_hex(4)
         while self.id == '00000000':
             self.id = secrets.token_hex(4)
-        self.title = title_for(name)
+        self.title = title_for(title, self.id)
         self.lock = threading.Lock()
         self.current = []
+        # A lobby whose host game has not taken the room yet is not reported: only joinable lobbies are listed.
+        self.published = bool(published)
+
+    def publish(self):
+        with self.lock:
+            self.published = True
 
     def update(self, roster):
         """roster: Roster.public() of the host. A running room is listed as started."""
@@ -73,7 +87,7 @@ class LobbyListing:
 
     def rows(self):
         with self.lock:
-            return [dict(row) for row in self.current]
+            return [dict(row) for row in self.current] if self.published else []
 
 
 class LobbyReporter(PublicReporter):

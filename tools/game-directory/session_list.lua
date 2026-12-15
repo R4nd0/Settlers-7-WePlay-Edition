@@ -1,17 +1,23 @@
 -- Original WePlay global browser. Public data is parsed as data, never loaded
 -- as a script. A room switch closes this menu-only game normally before launch.
+-- With the WePlay Online panel of the main menu present (tools/gold/mixed_lobby_choice.lua) this button
+-- opens that panel: one list, one status line, one behaviour. The list below is the fallback of a package
+-- without it. It shows its messages in its own title line (no message box) and skips the launcher's
+-- status line and every other line that starts with # (docs/CROSSPLAY-USABILITY-PLAN.md, "Stage 2 design").
 local G, Panel, State = ...
 local Strings = {title="WePlay Online",refresh="Aktualisieren / Refresh",join="Beitreten / Join",
-    empty="Keine offenen Partien / No open games",unavailable="Spieleverzeichnis im Launcher verbinden. / Connect the directory in the launcher.",
+    empty="Keine offenen Partien / No open games",
+    noLauncher="Der WePlay-Launcher laeuft nicht. / The WePlay launcher is not running.",
+    stale="Keine aktuelle Partieliste vom Launcher. / No fresh game list from the launcher.",
+    notAccepted="Die Anfrage wurde nicht angenommen. Gleich noch einmal versuchen. / The request was not accepted. Try again in a moment.",
     joining="WePlay tritt der Lobby bei. Das Spiel bleibt offen. / WePlay is joining the lobby. The game stays open.",
     create="Lobby erstellen / Create lobby",
-    joiningFailed="Beitritt nicht moeglich. / Could not join the lobby.",
     confirm="WePlay tritt der Crossplay-Lobby bei. Fortfahren? / WePlay will join the crossplay lobby. Continue?",
     players="Spieler / players"}
 local List = G.require("local.ui.listControl").listControl
 local Confirm = G.require("local.ui.confirmDialog")
 local create, update, destroy = Panel.create, Panel.update, Panel.destroy
-local frame, list, notice, joinButton, confirmation, nonce, revision, lastChange, lastRead, joiningUntil
+local frame, list, notice, joinButton, confirmation, nonce, revision, lastChange, lastRead, problem, shown
 local rows = {}
 local mapMode = false
 local function nativeVisible(visible)
@@ -25,26 +31,37 @@ local function hex(value)
     return (value:gsub("..",function(pair) return _G.string.char(_G.tonumber(pair,16)) end))
 end
 local function validID(value) return _G.type(value)=="string" and #value==32 and not value:find("[^0-9a-f]") end
+-- The title line doubles as the status line: what is wrong, or what WePlay is doing.
+local function say(key)
+    local value=key and Strings[key] or Strings.title
+    if notice and value~=shown then shown=value;G.label.setContent(notice,{value,true}) end
+end
 local function read()
     if mapMode then return true end
     local raw = bridge("weplay-directory-read-v1")
-    if _G.type(raw)~="string" or #raw>32768 then return false end
+    if _G.type(raw)~="string" then problem="noLauncher";return false end
+    if #raw>32768 then problem="stale";return false end
     local current, serial, body=raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|(%d+)\n(.*)$")
-    if not validID(current) or not serial or #serial>10 then return false end
+    if not validID(current) or not serial or #serial>10 then problem="stale";return false end
     if current~=nonce or serial~=revision then nonce,revision,lastChange=current,serial,G.Game.GetRunTime() end
-    if G.Game.GetRunTime()-lastChange>35000 then return false end
+    if G.Game.GetRunTime()-lastChange>35000 then problem="stale";return false end
     local parsed={}
     for line in body:gmatch("[^\n]+") do
+        -- A line that starts with # is not a lobby (the launcher's status line for the WePlay Online panel).
+        if line:sub(1,1)~="#" then
         -- The sixth field is the lobby kind (l = LAN, p = public); a snapshot without it lists public games only.
-        local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsi])|([1-4])|([1-4])|([0-9a-f]+)|([lp])$")
-        if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsi])|([1-4])|([1-4])|([0-9a-f]+)$") end
-        if not validID(id) or not title or #title>384 or #parsed>=128 then return false end
+        local id,state,players,capacity,title,kind=line:match("^([0-9a-f]+)|([ofsin])|([1-4])|([1-4])|([0-9a-f]+)|([lp])$")
+        if not id then id,state,players,capacity,title=line:match("^([0-9a-f]+)|([ofsin])|([1-4])|([1-4])|([0-9a-f]+)$") end
+        if not validID(id) or not title or #title>384 or #parsed>=128 then problem="stale";return false end
         title=hex(title);players,capacity=_G.tonumber(players),_G.tonumber(capacity)
-        if not title or players>capacity then return false end
-        local labels={o="Offen / Open",f="Voll / Full",s="Gestartet / Started",i="Andere WePlay-Version / Different WePlay version"}
+        if not title or players>capacity then problem="stale";return false end
+        local labels={o="Offen / Open",f="Voll / Full",s="Gestartet / Started",i="Andere WePlay-Version / Different WePlay version",
+            n="Gerade nicht beitretbar / Not joinable right now"}
         parsed[#parsed+1]={id=id,enabled=state=="o" and players<capacity,
             text=(kind=="l" and "[LAN]   " or kind=="p" and "[Oeffentlich / Public]   " or "")..title:gsub("[{}]","").."   "..players.."/"..capacity.."   "..labels[state]}
+        end
     end
+    problem=nil
     if list then list.removeAll();for _,row in _G.ipairs(parsed) do list.addItem(row) end end
     rows=parsed
     return true
@@ -54,7 +71,7 @@ local function close()
     if confirmation then confirmation.destroy();confirmation=nil end
     if frame then G.frame.destroy(frame);frame=nil end
     nativeVisible(true)
-    list,notice,joinButton=nil,nil,nil;rows={}
+    list,notice,joinButton=nil,nil,nil;rows={};shown=nil
 end
 local function join()
     if mapMode then return end
@@ -72,22 +89,22 @@ local function join()
             -- An adapter that can take a room after it started (bind-room) keeps the game running: the
             -- launcher joins the lobby and the menu scripts return to the main menu in room mode.
             if bridge("weplay-crossplay-v1:late-bound")~=nil and bridge("weplay-crossplay-v1:late-bound")~=false then
-                joiningUntil=G.Game.GetRunTime()+120000
-                G.ui.messageBox("WePlay",Strings.joining)
+                say("joining")
             else G.system.exitApi() end
-        else G.ui.messageBox("WePlay",Strings.unavailable) end
+        else say("notAccepted") end
     end,"WePlay")
 end
 local function createLobby()
     if not validID(nonce) or G.Network.SessionIsInSession() or not lastChange or G.Game.GetRunTime()-lastChange>35000 then return end
     -- A new lobby has no map: the host picks any map in the game's own browser and closes the room there.
-    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(32))==true then
-        joiningUntil=G.Game.GetRunTime()+120000
-        G.ui.messageBox("WePlay",Strings.joining)
-    else G.ui.messageBox("WePlay",Strings.unavailable) end
+    if bridge("weplay-directory-join-v1:"..nonce..":"..("0"):rep(32))==true then say("joining")
+    else say("notAccepted") end
 end
 local function open()
     if frame or G.Network.SessionIsInSession() then return end
+    -- The main menu's WePlay Online panel is the one implementation of this list when the package has it.
+    local panel=G.weplayLobbyChoice
+    if _G.type(panel)=="table" and _G.type(panel.offered)=="function" and panel.offered() then panel.open();return end
     nativeVisible(false)
     local width,height=G.system.getScreenSize()
     frame=G.frame.create("WePlay global games",State.browserFrame,45,205,width-90,height-340,G.defaultPriorities.todoHint+12)
@@ -106,7 +123,7 @@ local function open()
         local create=G.button.create(frame,{x=715,y=height-405},{Strings.create,true},G.button.class.optionsButton,createLobby,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
         G.ui.setSize(create,260,45)
     end
-    if not read() then G.ui.messageBox("WePlay",Strings.unavailable) end
+    if not read() then say(problem) end
 end
 function Panel.create(callbacks)
     create(callbacks)
@@ -119,10 +136,6 @@ function Panel.create(callbacks)
 end
 function Panel.update()
     update()
-    if joiningUntil and G.Game.GetRunTime()>joiningUntil then
-        joiningUntil=nil
-        G.ui.messageBox("WePlay",Strings.joiningFailed)
-    end
     if not frame then return end
     if G.Network.SessionIsInSession() then close();return end
     local now=G.Game.GetRunTime()
@@ -131,7 +144,7 @@ function Panel.update()
         -- Preserve the selected row while refreshing data and translated status.
         local selected=list.getSelectedItemData();local id=selected and selected.id
         local okay=read()
-        if not okay then list.removeAll();rows={} end
+        if not okay then list.removeAll();rows={};say(problem) elseif shown~=Strings.joining then say(nil) end
         if id then for index,row in _G.ipairs(rows) do if row.id==id then list.setSelectedIndex(index-1) end end end
     end
     local selected=list.getSelectedItemData()

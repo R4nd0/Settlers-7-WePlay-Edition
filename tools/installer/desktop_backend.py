@@ -1637,7 +1637,8 @@ class Desktop:
                 resources.callback(owner.close)
                 if request['public_lobby']:
                     from crossplay_directory import LobbyListing,LobbyReporter
-                    listing=LobbyListing(name);listing.update(owner.roster.public())
+                    # The public title never carries the player's name (a typed title comes from the launcher settings).
+                    listing=LobbyListing(__import__('online_session').settings(self.state)[1]);listing.update(owner.roster.public())
                     reporter=None
                     try:
                         reporter=LobbyReporter(self.state,listing,digest.hex(),owner.invitation(),
@@ -1776,24 +1777,45 @@ class Desktop:
                 warn=lambda level:self.emit('warning',code='memory_warning',level=level))
             cleanup.callback(observer.close)
             observer.start();self.emit('game_started',pid=game.pid,invitation_run=None);self.operation_state('live_game')
-            self.start_gold_lobby(root,game,cleanup)
+            late=[None]
+            self.start_gold_lobby(root,game,cleanup,late)
             if startup is not None:startup.observe(game)
             code=game.wait(close=False)
         self.emit('game_finished',exit_code=code)
         if code:raise RuntimeError('game_failed')
-        return {'exit_code':code}
+        return Desktop.play_result(code,late[0])
 
-    def start_gold_lobby(self,root,game,cleanup):
+    def panel_status(self):
+        """The in-game panel of this launcher package understands the status line; an older game copy does not."""
+        try:return self.installed()['package_id']==self.package_id()
+        except (OSError,ValueError,TypeError,KeyError):return False
+
+    def online_bridge(self,root,url,allowed,lan_rows=None):
+        """The directory bridge of a running game: lobby list, session status line and the game's requests."""
+        import online_session
+        from ingame_directory import Bridge
+        return Bridge(root,url,allowed,lan_rows=lan_rows,status=self.panel_status(),
+            language=online_session.language(self.state),
+            # After the player asked for a restart in the game the panel opens by itself on the main menu.
+            auto_open=online_session.take_restart(self.state)).start()
+
+    @staticmethod
+    def play_result(code,late):
+        """The player asked in the game for a restart (a new lobby after a bound one): the launcher starts again."""
+        result={'exit_code':code}
+        if late is not None and late.restart:result['weplay_restart']=True
+        return result
+
+    def start_gold_lobby(self,root,game,cleanup,started=None):
         """Serve the in-game WePlay Online list of a plain Gold game and join the lobby the player picks there.
 
         The directory bridge writes the lobby snapshot into the game's LocalData and waits for the game's join
-        request; LateJoin then asks for consent, joins (or opens) the lobby and hands the seat to the running
-        game, which binds it without a restart. Anything missing (no directory, no late-bind adapter) leaves a
-        plain single-player Gold game."""
+        request; LateJoin then joins (or opens) the lobby and hands the seat to the running game, which binds it
+        without a restart. Its session state goes into the snapshot (the panel's status line); no window opens.
+        Anything missing (no directory, no late-bind adapter) leaves a plain single-player Gold game."""
         manifest=self.package_manifest()
         if manifest.get('game_directory',False) is not True:return None
         from game_directory import configured
-        from ingame_directory import Bridge
         import platform_standalone
         try:
             url=configured(self.state)
@@ -1802,13 +1824,14 @@ class Desktop:
             late_bind=manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root)
             # WePlay Online is always public: the in-game list holds public lobbies only (LAN is the game's own LAN menu).
             if not url and lan is None:return None
-            bridge=Bridge(root,url,{catalog} if catalog else set(),lan_rows=lan.rows if lan is not None else None).start()
+            bridge=self.online_bridge(root,url,{catalog} if catalog else set(),lan.rows if lan is not None else None)
             cleanup.callback(bridge.close)
             if late_bind:
                 from crossplay_late_join import LateJoin,Steps
                 self.allow_running_renderer()
                 late=LateJoin(self,root,game,bridge,name=player_settings.load(root),steps=Steps(self,root,lan)).start()
                 cleanup.callback(late.close)
+                if started is not None:started[0]=late
             return bridge
         except (OSError,ValueError):
             self.emit('warning',code='directory_unavailable')
@@ -1824,7 +1847,7 @@ class Desktop:
 
     def play_history(self,root,request,*,internet,invitation_ready,startup):
         directory_bridge=[None];lan_listener=[None]
-        invitation_bridge=[None]
+        invitation_bridge=[None];late_join=[None]
         self.progress('verify')
         self.package_manifest()
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
@@ -1857,7 +1880,6 @@ class Desktop:
             self.operation_state('live_game')
             if self.package_manifest().get('game_directory',False):
                 from game_directory import configured
-                from ingame_directory import Bridge
                 try:
                     url=configured(self.state)
                     # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
@@ -1865,11 +1887,10 @@ class Desktop:
                     allowed={catalog} if catalog else set()
                     # WePlay Online is always public: no LAN rows in the in-game list.
                     if url or lan_listener[0] is not None:
-                        directory_bridge[0]=Bridge(root,url,allowed,
-                            lan_rows=lan_listener[0].rows if lan_listener[0] is not None else None).start()
+                        directory_bridge[0]=self.online_bridge(root,url,allowed,
+                            lan_listener[0].rows if lan_listener[0] is not None else None)
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self
-            late_join=[None]
             if (directory_bridge[0] is not None and request is not None and internet is None
                     and self.package_manifest().get('crossplay_mixed',False) is True
                     and __import__('platform_standalone').late_bind_capable(root)):
@@ -1961,7 +1982,7 @@ class Desktop:
             # required before connecting to the newly selected host's room.
             self.emit('directory_switch',game_id=directory_bridge[0].pending)
             return {'exit_code':code,'directory_game_id':directory_bridge[0].pending}
-        return {'exit_code':code}
+        return Desktop.play_result(code,late_join[0])
 
     def verify(self):
         # Requested by the player: read every byte again.

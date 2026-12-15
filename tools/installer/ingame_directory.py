@@ -1,18 +1,31 @@
-"""Bounded public-data bridge; room changes happen only after normal game exit."""
+"""Bounded public-data bridge; room changes happen only after normal game exit.
+
+The snapshot also carries the one status line of the running game's WePlay Online attempt
+(docs/CROSSPLAY-USABILITY-PLAN.md, "Stage 2 design"); the game's request file is always consumed.
+"""
 import os
 from pathlib import Path
+import re
 import secrets
 import threading
 import time
 
 import compatibility
 import game_directory
-from crossplay_late_join import create_index
+from crossplay_late_join import CANCEL_ID, CREATE_ID, RESTART_ID, RESTART_LOCK, create_index
 
 SNAPSHOT='global-games-v1.txt'
 REQUEST='global-join-v1.txt'
 LOCK_REQUEST='room-lock-v1.txt'
 HEADER='weplay-games-ui-v1|'
+STATUS='#s|'
+REQUEST_TEXT=re.compile(rb'([0-9a-f]{32}):([0-9a-f]{32})')
+# RESTART_LOCK: the Gold host of a bound room has no join command (the adapter refuses it); its restart request
+# for a new lobby comes through the room-lock file with this pseudo map path.
+AUTO_OPEN_SECONDS=90
+# A lobby whose host did not answer a join is listed as not joinable for this long.
+BLOCK_SECONDS=60
+RESERVED=frozenset((CREATE_ID,RESTART_ID,CANCEL_ID))
 
 
 KINDS={'public':'p','lan':'l'}
@@ -24,12 +37,28 @@ def with_kind(row,kind):
     return dict(row,kind=kind)
 
 
-def snapshot(nonce,sequence,rows,allowed):
+def status_line(state,reason='',flags='',count=0):
+    """`#s|<state>|<reason or ->|<flags or ->|<count>`: the launcher's session state for the in-game panel.
+
+    count is the number of requests of the game this bridge has taken: the panel sees its click was received
+    when the number changes, whatever the state is afterwards.
+    """
+    for part in (state,reason,flags):
+        if not isinstance(part,str) or not re.fullmatch('[a-z0-9_]{0,40}',part):raise game_directory.DirectoryError('directory_invalid')
+    if not state or type(count) is not int or not 0<=count<10**9:raise game_directory.DirectoryError('directory_invalid')
+    return STATUS+state+'|'+(reason or '-')+'|'+(flags or '-')+'|'+str(count)+'\n'
+
+
+def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=()):
+    """status: (state, reason, flags, count) for a panel of this launcher package, None for an older panel (no `#` line)."""
     value=HEADER+nonce+'|'+str(sequence)+'\n'
+    if status is not None:value+=status_line(*status)
     for row in rows:
         kind=row.get('kind','public')
         row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
         state='i' if row['content_id'] not in allowed else {'open':'o','full':'f','started':'s'}[row['state']]
+        # Listed, but its host did not answer a join a moment ago: not joinable now (an older panel knows no `n`).
+        if state=='o' and row['id'] in blocked:state='n' if status is not None else 's'
         line='|'.join((row['id'],state,str(row['players']),str(row['capacity']),row['title'].encode('utf-8').hex(),KINDS[kind]))+'\n'
         if len(value)+len(line)>32768:break
         value+=line
@@ -37,37 +66,71 @@ def snapshot(nonce,sequence,rows,allowed):
 
 
 class Bridge:
-    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None):
+    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None,status=False,language='',auto_open=False):
         self.data=compatibility.plain(Path(root)/'LocalData');self.url=url;self.allowed=set(allowed)
         self.transport=transport;self.nonce=secrets.token_hex(16);self.sequence=0;self.join_expiry={}
         self.stop=threading.Event();self.thread=None;self.pending=None
         self.lan_rows=lan_rows;self.kinds={};self.pending_kind=None
+        # One writer at a time: the refresh thread and the session's status changes share the file.
+        self.lock=threading.RLock();self.rows=[]
+        # Only a game copy of this launcher package gets the status line (an older panel rejects unknown lines).
+        self.status_lines=bool(status);self.state=('idle','')
+        self.language=language if language in ('d','e') else ''
+        self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
+        self.blocked={};self.malformed_since=None;self.taken=0
+
+    def flags(self):
+        if self.auto_open is not None and time.monotonic()>=self.auto_open:self.auto_open=None
+        return self.language+('a' if self.auto_open is not None else '')
 
     def write(self,rows):
-        self.sequence+=1
-        raw=snapshot(self.nonce,self.sequence,rows,self.allowed)
-        temporary=compatibility.plain(self.data/('directory-'+self.nonce+'.tmp'))
-        target=compatibility.plain(self.data/SNAPSHOT)
-        try:
-            with temporary.open('xb') as stream:stream.write(raw)
-            os.replace(temporary,target)
-        finally:temporary.unlink(missing_ok=True)
-        displayed={line.split('|',1)[0] for line in raw.decode('ascii').splitlines()[1:]}
-        self.kinds={row['id']:row.get('kind','public') for row in rows}
-        self.join_expiry={row['id']:row['expires_at'] for row in rows
-                          if row['id'] in displayed and row['state']=='open'
-                          and row['free_slots']>0 and row['content_id'] in self.allowed}
+        with self.lock:
+            now=time.time()
+            self.blocked={key:until for key,until in self.blocked.items() if until>now}
+            self.sequence+=1
+            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,
+                         status=(*self.state,self.flags(),self.taken) if self.status_lines else None)
+            temporary=compatibility.plain(self.data/('directory-'+self.nonce+'.tmp'))
+            target=compatibility.plain(self.data/SNAPSHOT)
+            try:
+                with temporary.open('xb') as stream:stream.write(raw)
+                os.replace(temporary,target)
+            finally:temporary.unlink(missing_ok=True)
+            self.rows=list(rows)
+            displayed={line.split('|',1)[0] for line in raw.decode('ascii').splitlines()[1:]}
+            self.kinds={row['id']:row.get('kind','public') for row in rows}
+            self.join_expiry={row['id']:row['expires_at'] for row in rows
+                              if row['id'] in displayed and row['state']=='open' and row['id'] not in self.blocked
+                              and row['id'] not in RESERVED
+                              and row['free_slots']>0 and row['content_id'] in self.allowed}
+
+    def rewrite(self):
+        """Write the current rows again at once (a changed status must not wait for the next refresh)."""
+        with self.lock:
+            try:self.write(self.rows)
+            except (OSError,ValueError):pass  # the regular refresh writes it a moment later
+
+    def set_status(self,state,reason='',detail=''):
+        """The session's state for the panel; the snapshot is rewritten at once."""
+        status_line(state,reason)
+        with self.lock:
+            if (state,reason)==self.state:return
+            self.state=(state,reason)
+            self.rewrite()
+
+    def block(self,identifier,seconds=BLOCK_SECONDS):
+        """A listed lobby that cannot be joined now (its host did not answer): shown as not joinable for a while."""
+        with self.lock:
+            self.blocked[identifier]=time.time()+seconds
+            self.rewrite()
 
     def start(self):
         self.data.mkdir(exist_ok=True)
-        for name in (SNAPSHOT,REQUEST):
+        # Leftovers of an earlier run. The adapter creates its request files with CREATE_NEW: a file that stays
+        # makes every later click fail, so each one is removed whatever it holds.
+        for name in (SNAPSHOT,REQUEST,LOCK_REQUEST):
             path=compatibility.plain(self.data/name)
-            if path.is_file():
-                if path.stat().st_size>32768:raise game_directory.DirectoryError('directory_invalid')
-                raw=path.read_bytes()
-                if name==SNAPSHOT and not raw.startswith(HEADER.encode('ascii')):raise game_directory.DirectoryError('directory_invalid')
-                if name==REQUEST and not __import__('re').fullmatch(rb'[0-9a-f]{32}:[0-9a-f]{32}',raw):raise game_directory.DirectoryError('directory_invalid')
-                path.unlink()
+            if path.is_file():path.unlink()
         self.write([])
         def refresh():
             rows = []
@@ -101,34 +164,74 @@ class Bridge:
             if row['expires_at']>now:result.append(with_kind(row,'lan'))
         return result
 
-    def check_request(self):
-        """Take the player's chosen lobby from the game's request file (while it runs or after it ended)."""
+    def take_request(self,*,owner=True):
+        """The id the game asked for with this bridge's nonce, once; else None. The file never stays.
+
+        A running bridge (`owner`) owns the request file: a request with another nonce, a leftover of an earlier
+        run or a file of the wrong size is deleted, because the adapter creates the file with CREATE_NEW and a file
+        that stays would make every later click fail. A malformed file is given one second (the adapter may still
+        be writing it). A bridge that was closed (`owner=False`) only takes requests with its own nonce.
+        """
         request=compatibility.plain(self.data/REQUEST)
         try:
-            if request.is_file() and request.stat().st_size==65:
-                value=request.read_bytes().decode('ascii')
-                nonce,identifier=value.split(':')
-                if nonce == self.nonce:
-                    request.unlink(missing_ok=True)
-                    # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
-                    if create_index(identifier) is not None or self.join_expiry.get(identifier, 0) > time.time():
-                        self.pending = identifier
-                        self.pending_kind = self.kinds.get(identifier, 'public')
-        except (ValueError,UnicodeError,OSError):pass
+            if not request.is_file():
+                self.malformed_since=None
+                return None
+            raw=request.read_bytes() if request.stat().st_size==65 else b''
+        except OSError:return None  # still being written, or just removed: the next poll sees it
+        match=REQUEST_TEXT.fullmatch(raw)
+        mine=match is not None and match.group(1).decode('ascii')==self.nonce
+        if not mine:
+            if not owner:return None
+            if match is None:
+                now=time.monotonic()
+                if self.malformed_since is None:self.malformed_since=now
+                if now-self.malformed_since<1:return None
+        self.malformed_since=None
+        try:request.unlink(missing_ok=True)
+        except OSError:return None
+        if not mine:return None
+        self.received()
+        return match.group(2).decode('ascii')
+
+    def received(self):
+        """A request of the game was taken: the panel sees the new count at once (its click arrived)."""
+        with self.lock:
+            self.auto_open=None  # the player is using the panel: no more opening by itself
+            self.taken+=1
+            self.rewrite()
+
+    def joinable(self,identifier):
+        """A lobby the current snapshot shows as open (the player can only have picked one of those)."""
+        with self.lock:return self.join_expiry.get(identifier,0)>time.time()
+
+    def kind_of(self,identifier):
+        with self.lock:return self.kinds.get(identifier,'public')
+
+    def check_request(self,*,owner=True):
+        """Take the player's chosen lobby from the game's request file (while it runs or after it ended)."""
+        identifier=self.take_request(owner=owner)
+        # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
+        if identifier is not None and identifier not in (RESTART_ID,CANCEL_ID) and (
+                create_index(identifier) is not None or self.joinable(identifier)):
+            self.pending=identifier
+            self.pending_kind=self.kind_of(identifier)
         return self.pending
 
     def take_lock(self):
         """(map path, players) once after the host pressed the room-lock button in the game's lobby, else None.
 
         The game writes `<nonce>:<players>:<map path as hex>` (native `weplay-room-lock-v1`, checked against this
-        bridge's nonce); the path is validated by LobbyHost.lock.
+        bridge's nonce); the path is validated by LobbyHost.lock. The file never stays, whatever it holds.
         """
         request=compatibility.plain(self.data/LOCK_REQUEST)
         try:
-            if not request.is_file() or request.stat().st_size>1024:return None
-            value=request.read_bytes().decode('ascii')
+            if not request.is_file():return None
+            size=request.stat().st_size
+            value=request.read_bytes().decode('ascii') if 0<size<=1024 else ''
             request.unlink(missing_ok=True)
             nonce,players,encoded=value.split(':')
+            if nonce==self.nonce and bytes.fromhex(encoded).decode('ascii')==RESTART_LOCK:self.received()
             if nonce!=self.nonce or len(players)!=1 or not players.isdigit() or len(encoded)%2 or not 2<=len(encoded)//2<=255:return None
             return bytes.fromhex(encoded).decode('ascii'),int(players)
         except (ValueError,UnicodeError,OSError):return None
@@ -139,7 +242,8 @@ class Bridge:
         self.stop.set()
         if self.thread:self.thread.join(timeout=7)
         try:
-            self.check_request()
+            # After the stop this bridge may have a successor: only a request with its own nonce is taken.
+            self.check_request(owner=False)
         finally:
             path = compatibility.plain(self.data / SNAPSHOT)
             prefix = (HEADER + self.nonce + '|').encode('ascii')

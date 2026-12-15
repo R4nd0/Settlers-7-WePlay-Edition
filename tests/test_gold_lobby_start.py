@@ -11,7 +11,14 @@ import desktop_backend
 
 
 class FakeBackend:
-    state = object()
+    state = Path('no-such-state-folder')
+    online_bridge = desktop_backend.Desktop.online_bridge
+
+    def panel_status(self):
+        return True
+
+    def allow_running_renderer(self):
+        pass
 
     def __init__(self, manifest, catalog='c' * 64):
         self.manifest, self.catalog, self.events = manifest, catalog, []
@@ -52,6 +59,9 @@ class GoldLobbyStartTests(unittest.TestCase):
         backend, cleanup, bridge, bridge_class, late, late_class, result = start({'game_directory': True, 'crossplay_mixed': True})
         self.assertIs(result, bridge)
         self.assertEqual(bridge_class.call_args.args[2], {'c' * 64})
+        # The panel of this package gets the status line; nothing asks it to open by itself without a restart request.
+        self.assertEqual({key: bridge_class.call_args.kwargs[key] for key in ('status', 'language', 'auto_open')},
+                         {'status': True, 'language': '', 'auto_open': False})
         self.assertEqual(late_class.call_args.kwargs['name'], 'Gold Player')
         cleanup.close()
         self.assertEqual(ORDER, ['late', 'bridge'])

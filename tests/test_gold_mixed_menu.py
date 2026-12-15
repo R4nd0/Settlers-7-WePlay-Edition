@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools/gold'))
+sys.path.append(str(ROOT/'tools/installer'))
 import mixed_interface
 try:
     from lupa.lua51 import LuaRuntime
@@ -616,107 +617,335 @@ end
 
 @unittest.skipUnless(LuaRuntime,'Lua 5.1 test runtime is required')
 class LobbyChoiceTests(unittest.TestCase):
-    """The plain-start WePlay list: exact console commands, plain-mode gating, stale data and the Play-dialog entry."""
+    """The WePlay Online panel: one status line from the launcher, no message box, exact console commands."""
     def setUp(self):
         self.lua=LuaRuntime(unpack_returned_tuples=True)
         self.lua.globals().source=mixed_interface.fragment('mixed_lobby_choice.lua')
         self.lua.execute('''
-local nonce=("a"):rep(32);local lobby=("b"):rep(32)
-state={mode="solo",clock=0,session=false,joined={},raw=nil,boxes={},confirmed=nil,buttons={},items={},selected=nil,frames=0}
-state.raw="weplay-games-ui-v1|"..nonce.."|1\\n"..lobby.."|o|1|2|"..("Host"):gsub(".",function(c)return ("%02x"):format(c:byte())end).."\\n"
-local function control(name)return function(...)return {name=name} end end
-local list={removeAll=function()state.items={}end,addItem=function(row)state.items[#state.items+1]=row end,
+nonce=("a"):rep(32);lobby=("b"):rep(32)
+CREATE=("0"):rep(32);RESTART=("0"):rep(31).."1";CANCEL=("0"):rep(31).."2"
+function hx(t)return (t:gsub(".",function(ch)return ("%02x"):format(ch:byte())end)) end
+state={mode="solo",late="0",clock=0,session=false,joined={},raw=nil,boxes=0,confirms=0,buttons={},items={},selected=nil,
+ frames=0,status=nil,on={},reads=0,exits=0,accept=true,history=false,historyJoined={},locks={},lockAccept=false,serial=0}
+-- snapshot of the launcher: status line (or none for an older launcher) and rows
+function snap(status,rows)
+ state.serial=state.serial+1
+ state.raw="weplay-games-ui-v1|"..nonce.."|"..state.serial.."\\n"..(status and (status.."\\n") or "")..(rows or (lobby.."|o|1|2|"..hx("Host").."|p\\n"))
+end
+snap("#s|idle|-|e|0")
+local list={removeAll=function()state.items={};state.selected=nil end,addItem=function(row)state.items[#state.items+1]=row end,
  getSelectedItemData=function()return state.items[state.selected] end,setSelectedIndex=function(i)state.selected=i+1 end}
 G={UI={WriteToConsole=function(command)
   if command=="weplay-crossplay-v1:mode" then return state.mode end
-  if command=="weplay-crossplay-v1:directory-read" then return state.raw or false end
+  if command=="weplay-crossplay-v1:late-bound" then return state.late end
+  if command=="weplay-crossplay-v1:directory-read" then
+   if state.history or state.noRead then return false end
+   state.reads=state.reads+1;return state.raw or false end
+  if command=="weplay-directory-read-v1" then
+   if not state.history then return nil end
+   state.reads=state.reads+1;return state.raw or false end
   local token,id=command:match("^weplay%-crossplay%-v1:directory%-join:([0-9a-f]+):([0-9a-f]+)$")
-  if token then state.joined[#state.joined+1]={token,id};return "1" end end,Anchor={Top=1,Left=2}},
+  if token then
+   if state.history or not state.accept then return "0" end
+   state.joined[#state.joined+1]={token,id};return "1" end
+  token,id=command:match("^weplay%-directory%-join%-v1:([0-9a-f]+):([0-9a-f]+)$")
+  if token then
+   if not state.history or not state.accept then return false end
+   state.historyJoined[#state.historyJoined+1]={token,id};return true end
+  local lock=command:match("^weplay%-crossplay%-v1:room%-lock:(.+)$")
+  if lock then if not state.lockAccept then return "0" end;state.locks[#state.locks+1]=lock;return "1" end
+  error("unexpected console command "..command) end,Anchor={Top=1,Left=2}},
  Game={GetRunTime=function()return state.clock end},Network={SessionIsInSession=function()return state.session end},
- system={getScreenSize=function()return 1024,768 end},font={small=1},defaultPriorities={confirmDialog=100},desktop={frame=0},
+ system={getScreenSize=function()return 1024,768 end,exitApi=function()state.exits=state.exits+1 end},
+ font={small=1},defaultPriorities={confirmDialog=100},desktop={frame=0},
  frame={create=function()state.frames=state.frames+1;return {} end,destroy=function()state.frames=state.frames-1 end},
- image={create=function()return {} end,setColor=function()end},label={create=function()return {} end},
- ui={setSize=function()end,enable=function()end,disable=function()end,messageBox=function(_,text)state.boxes[#state.boxes+1]=text end},
- button={class={optionsButton=1},create=function(_,_,text,_,callback)state.buttons[text[1] or text]=callback;return {} end},
+ image={create=function()return {} end,setColor=function()end},
+ label={create=function(_,_,text)return {text=text[1]} end,setContent=function(label,text)label.text=text[1];state.status=text[1] end},
+ ui={setSize=function()end,enable=function(c)state.on[c.name]=true end,disable=function(c)state.on[c.name]=false end,
+  messageBox=function()state.boxes=state.boxes+1 end},
+ -- A label in both languages ("Beitreten / Join") is also reachable by its English part.
+ button={class={optionsButton=1},create=function(_,_,text,_,callback)
+  local english=text[1]:match(" / (.+)$") or text[1]
+  state.buttons[text[1]]=callback;state.buttons[english]=callback;return {name=english} end},
  require=function(name)
   if name=="local.ui.listControl" then return {listControl={create=function()return list end,templates={genericListWithBackground=1},itemTemplates={singleTextItemTemplate=1}}} end
-  return {types={confirmYesNo=1},create=function(_,_,_,_,_,_,callback)state.confirmed=callback;return {destroy=function()end} end} end}
+  state.confirms=state.confirms+1
+  return {types={confirmYesNo=1},create=function()state.confirms=state.confirms+1;return {destroy=function()end} end} end}
+function load_panel() assert(loadstring(source))(G);return G.weplayLobbyChoice end
+function advance(c,ms) state.clock=state.clock+ms;c.tick() end
 ''')
 
-    def test_open_lists_rows_and_join_sends_the_exact_command_after_confirmation(self):
-        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;assert(c.available())
+    def test_join_is_two_clicks_without_any_box_and_the_status_line_follows_the_launcher(self):
+        self.lua.execute('''local c=load_panel();assert(c.available() and c.offered())
 c.open();assert(state.frames==1 and #state.items==1 and state.items[1].enabled and state.items[1].text:find("Host"))
-state.selected=1;state.buttons["Join"]();assert(#state.joined==0 and state.confirmed)
-state.confirmed({userData=true});assert(#state.joined==1 and state.joined[1][1]==("a"):rep(32) and state.joined[1][2]==("b"):rep(32))
-assert(#state.boxes==1)''')
+assert(state.status=="Pick a game and press Join, or create a lobby.",state.status)
+assert(state.on["Create lobby"]==true and state.on["Join"]==false and state.on["Cancel"]==false)
+state.selected=1;c.tick();assert(state.on["Join"]==true)
+state.buttons["Join"]()
+-- Sent at once: no confirmation, no message box. Until the launcher took it, both buttons are off.
+assert(#state.joined==1 and state.joined[1][1]==nonce and state.joined[1][2]==lobby)
+c.tick();assert(state.status=="Asking the launcher ...",state.status)
+assert(state.on["Join"]==false and state.on["Create lobby"]==false and state.on["Cancel"]==true)
+state.buttons["Join"]();state.buttons["Create lobby"]();assert(#state.joined==1)
+snap("#s|verifying|-|e|1");advance(c,250);assert(state.status=="Checking the game files ...",state.status)
+snap("#s|connecting|-|e|1");advance(c,250);assert(state.status=="Connecting ...",state.status)
+assert(state.on["Join"]==false and state.on["Create lobby"]==false)
+snap("#s|waiting|-|e|1");advance(c,250);assert(state.status=="Joined. Waiting until the host starts the room.")
+snap("#s|binding|-|e|1");advance(c,250);assert(state.status=="Room ready. Opening the lobby ...")
+-- The game took the room: its mode changes and the panel is done.
+state.mode="room-guest";c.tick();assert(state.frames==0)
+assert(state.boxes==0 and state.confirms==0)''')
 
-    def test_rows_carry_their_kind_label_and_a_snapshot_without_kind_still_lists(self):
-        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice
-local function hx(t)return (t:gsub(".",function(ch)return ("%02x"):format(ch:byte())end)) end
-state.raw="weplay-games-ui-v1|"..("a"):rep(32).."|1\\n"..("c"):rep(32).."|o|1|2|"..hx("Lan").."|l\\n"..("d"):rep(32).."|o|1|2|"..hx("Net").."|p\\n"..("b"):rep(32).."|o|1|2|"..hx("Old").."\\n"
+    def test_create_is_one_click_and_asks_for_a_new_lobby(self):
+        self.lua.execute('''local c=load_panel();c.open()
+state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==CREATE)
+c.tick();assert(state.on["Create lobby"]==false and state.boxes==0 and state.confirms==0)''')
+
+    def test_a_failure_shows_its_reason_as_text_and_enables_the_buttons_again(self):
+        self.lua.execute('''local c=load_panel();c.open();state.selected=1
+local reasons={consent_missing="Allow the Internet connection in the launcher first (Settings, Network), then try again.",
+ name_invalid="Enter a player name without special characters in the launcher, then try again.",
+ files_changed="The game files do not match this WePlay version. Repair the game in the launcher.",
+ directory_down="The game list is not reachable. Check the Internet connection and try again.",
+ lobby_gone="This lobby is no longer available.",lobby_full="This lobby is full.",
+ overlay_failed="The connection could not be established. Try again.",
+ game_not_bound="The game did not take the room. Try again.",
+ internal="That did not work. Try again; the launcher's diagnostics have the details.",
+ something_later="That did not work. Try again; the launcher's diagnostics have the details."}
+local count=0
+for reason,shown in pairs(reasons) do
+ state.joined={};state.buttons["Create lobby"]();assert(#state.joined==1,reason)
+ count=count+1
+ snap("#s|connecting|-|e|"..count);advance(c,250);assert(state.on["Create lobby"]==false)
+ snap("#s|failed|"..reason.."|e|"..count);advance(c,250)
+ assert(state.status==shown,reason..": "..state.status)
+ -- The retry needs nothing but another click.
+ assert(state.on["Create lobby"]==true and state.on["Cancel"]==false,reason)
+ state.selected=1;c.tick();assert(state.on["Join"]==true,reason)
+end
+assert(state.boxes==0 and state.frames==1)''')
+
+    def test_a_retry_that_fails_with_the_same_reason_is_still_seen_as_answered(self):
+        self.lua.execute('''local c=load_panel();c.open()
+state.buttons["Create lobby"]();snap("#s|failed|lobby_gone|e|1");advance(c,250);advance(c,600)
+assert(state.status=="This lobby is no longer available." and state.on["Create lobby"]==true)
+state.buttons["Create lobby"]();c.tick();assert(state.status=="Asking the launcher ...")
+-- The launcher took the click and failed again within one poll: the same state, a new count.
+snap("#s|failed|lobby_gone|e|2");advance(c,250);assert(state.status=="Asking the launcher ...")
+advance(c,600);assert(state.status=="This lobby is no longer available." and state.on["Create lobby"]==true,state.status)''')
+
+    def test_there_is_no_fixed_timer_while_the_launcher_reports_progress(self):
+        self.lua.execute('''local c=load_panel();c.open();state.selected=1;state.buttons["Join"]()
+snap("#s|waiting|-|e|1");advance(c,250)
+-- The host takes five minutes to choose a map: the panel keeps saying what it waits for.
+for i=1,300 do snap("#s|waiting|-|e|1");advance(c,1000) end
+assert(state.status=="Joined. Waiting until the host starts the room.",state.status)
+assert(state.boxes==0 and state.frames==1 and state.on["Cancel"]==true and state.on["Join"]==false)''')
+
+    def test_the_panel_says_what_is_actually_wrong_instead_of_one_catch_all(self):
+        self.lua.execute('''local c=load_panel()
+-- No snapshot at all: the launcher is not running. No language is known yet, so both in one short line.
+state.raw=nil;c.open();assert(state.frames==1)
+assert(state.status=="Der WePlay-Launcher laeuft nicht. Starte das Spiel ueber den Launcher. / The WePlay launcher is not running. Start the game with the launcher.",state.status)
+assert(state.on["Create lobby"]==false and state.on["Join"]==false)
+state.buttons["Create lobby"]();assert(#state.joined==0)
+-- The launcher appears: the list and the buttons come by themselves.
+snap("#s|idle|-|e|0");advance(c,1000);assert(#state.items==1 and state.on["Create lobby"]==true)
+-- A list that is not rewritten for 35 s is not fresh.
+for i=1,36 do advance(c,1000) end
+assert(state.status=="No fresh game list from the launcher. Is the launcher still running?",state.status)
+assert(#state.items==0 and state.on["Create lobby"]==false)
+snap("#s|idle|-|e|0");advance(c,1000);assert(state.on["Create lobby"]==true)
+-- The adapter refused the request (for example a request file that is still there).
+state.accept=false;state.buttons["Create lobby"]();c.tick()
+assert(state.status=="The request was not accepted. Try again in a moment.",state.status)
+assert(state.on["Create lobby"]==true)
+-- Accepted by the adapter, but nobody takes it: after ten seconds the panel says so and can be used again.
+state.accept=true;state.buttons["Create lobby"]();assert(#state.joined==1)
+for i=1,9 do snap("#s|idle|-|e|0");advance(c,1000) end
+assert(state.status=="Asking the launcher ...")
+for i=1,2 do snap("#s|idle|-|e|0");advance(c,1000) end
+assert(state.status=="The launcher does not answer. Is it still running?",state.status)
+assert(state.on["Create lobby"]==true and state.boxes==0)
+assert(not source:find("Connect the game directory",1,true) and not source:find("messageBox",1,true) and not source:find("120000",1,true))''')
+
+    def test_texts_follow_the_launcher_language_flag(self):
+        self.lua.execute('''local c=load_panel()
+snap("#s|idle|-|d|0");c.open()
+assert(state.buttons["Beitreten"] and state.buttons["Lobby erstellen"] and state.buttons["Abbrechen"] and state.buttons["Zurueck"])
+assert(state.status=="Partie waehlen und Beitreten druecken, oder eine Lobby erstellen.",state.status)
+assert(state.items[1].text=="[Oeffentlich]   Host   1/2   Offen",state.items[1].text)
+snap("#s|failed|overlay_failed|d|0");advance(c,1000);assert(state.status=="Die Verbindung kam nicht zustande. Erneut versuchen.")
+state.buttons["Zurueck"]();assert(state.frames==0)''')
+        self.setUp()
+        self.lua.execute('''local c=load_panel()
+snap(nil);c.open()  -- an older launcher writes no status line: short lines in both languages
+assert(state.buttons["Beitreten / Join"] and state.buttons["Lobby erstellen / Create lobby"],"bilingual buttons")
+assert(state.items[1].text=="[Oeffentlich]   / [Public]   Host   1/2   Offen / Open" or state.items[1].text:find("Offen / Open"),state.items[1].text)''')
+
+    def test_unknown_marked_lines_are_skipped_and_a_lobby_that_cannot_be_joined_now_is_not_open(self):
+        self.lua.execute('''local c=load_panel()
+snap("#s|idle|-|e|0\\n#x|something from a later launcher|1",("c"):rep(32).."|o|1|2|"..hx("Lan").."|l\\n"..("d"):rep(32).."|n|1|2|"..hx("Sleepy").."|p\\n"..("b"):rep(32).."|o|1|2|"..hx("Old").."\\n")
 c.open();assert(#state.items==3)
-assert(state.items[1].text:find("^%[LAN%]   Lan") and state.items[2].text:find("^%[Public%]   Net") and state.items[3].text:find("^Old"))
-assert(state.items[1].enabled and state.items[1].id==("c"):rep(32))''')
+assert(state.items[1].text:find("^%[LAN%]   Lan") and state.items[3].text:find("^Old"))
+assert(state.items[2].text=="[Public]   Sleepy   1/2   Not joinable right now",state.items[2].text)
+assert(state.items[1].enabled and not state.items[2].enabled)
+state.selected=2;c.tick();assert(state.on["Join"]==false);state.buttons["Join"]();assert(#state.joined==0)''')
 
-    def test_create_lists_the_maps_first_and_requests_the_chosen_map_index(self):
-        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
-state.selected=1;state.buttons["Join"]();state.confirmed({userData=false});assert(#state.joined==0)
--- first press: the maps are listed, nothing is requested
-state.buttons["Create lobby"]();assert(#state.joined==0 and #state.items==9 and state.items[1].text:find("Monhaim Valley   4 players"))
-state.selected=nil;state.buttons["Create lobby"]();assert(#state.joined==0)
-state.selected=1;state.buttons["Join"]();assert(not state.confirmed or #state.joined==0)
-state.selected=8;state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==("0"):rep(30).."07")
-state.joined={};state.clock=1500;c.tick();assert(#state.items==9)''')
+    def test_the_list_is_read_once_per_second_and_four_times_per_second_while_busy(self):
+        self.lua.execute('''local c=load_panel();c.open()
+local before=state.reads
+for i=1,40 do advance(c,100) end
+assert(state.reads-before==4,state.reads-before)
+state.buttons["Create lobby"]();snap("#s|connecting|-|e|1");advance(c,250)
+before=state.reads
+for i=1,40 do advance(c,100) end
+assert(state.reads-before>=13,state.reads-before)''')
 
-    def test_lua_map_table_matches_the_launcher_room_maps(self):
-        import crossplay_lobby
-        source=mixed_interface.fragment('mixed_lobby_choice.lua')
-        import re
-        found=re.search(r'local MAPS=\{(.*)\}',source).group(1)
-        entries=re.findall(r'\{"([^"]+)",(\d)\}',found)
-        self.assertEqual([int(n) for _,n in entries],[crossplay_lobby.MAP_PLAYERS[p] for p in crossplay_lobby.ROOM_MAPS])
-        for (name,_),path in zip(entries,crossplay_lobby.ROOM_MAPS):
-            self.assertEqual(name.replace(' ','_'),path.split('_',2)[2])
-        history=(Path(__file__).resolve().parents[1]/'tools/game-directory/session_list.lua').read_text(encoding='utf-8')
-        self.assertIn(re.search(r'local MAPS=\{.*\}',source).group(0),history)
+    def test_cancel_and_back_end_an_attempt_in_progress(self):
+        self.lua.execute('''local c=load_panel();c.open();state.selected=1;state.buttons["Join"]()
+snap("#s|waiting|-|e|1");advance(c,250);assert(state.on["Cancel"]==true)
+state.buttons["Cancel"]();assert(#state.joined==2 and state.joined[2][2]==CANCEL)
+c.tick();assert(state.status=="Cancelling ...",state.status)
+snap("#s|idle|-|e|2");advance(c,250);assert(state.on["Create lobby"]==true and state.on["Cancel"]==false)
+assert(state.status=="Pick a game and press Join, or create a lobby.",state.status)
+-- Nothing in progress: Cancel does nothing, Back only closes.
+state.buttons["Cancel"]();assert(#state.joined==2)
+state.buttons["Back"]();assert(state.frames==0 and #state.joined==2)
+-- Back during an attempt cancels it: the game is not bound later behind the player's back.
+snap("#s|idle|-|e|2");c.open();state.buttons["Create lobby"]();snap("#s|connecting|-|e|3");advance(c,250)
+state.buttons["Back"]();assert(state.frames==0 and state.joined[#state.joined][2]==CANCEL)''')
 
-    def test_only_a_plain_game_outside_a_session_offers_it_and_stale_data_is_refused(self):
-        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice
-state.mode="room-guest";assert(not c.available());c.open();assert(state.frames==0)
+    def test_only_a_plain_game_outside_a_session_offers_the_list_and_a_session_closes_it(self):
+        self.lua.execute('''local c=load_panel()
+state.mode="room-guest";assert(not c.available() and not c.offered());c.open();assert(state.frames==0)
 state.mode="solo";state.session=true;c.open();assert(state.frames==0);state.session=false
-c.open();assert(state.frames==1);state.session=true;c.tick();assert(state.frames==0);state.session=false
-c.open();state.clock=40000;state.raw=state.raw;state.buttons["Join"]();assert(#state.joined==0)
-state.mode="room-host";c.tick();assert(state.frames==0)''')
+c.open();assert(state.frames==1 and c.active());state.session=true;c.tick();assert(state.frames==0 and not c.active());state.session=false
+c.open();state.mode="room-host";c.tick();assert(state.frames==0)''')
 
     def test_malformed_snapshots_are_rejected(self):
-        self.lua.execute('''assert(loadstring(source))(G);local c=G.weplayLobbyChoice
-for _,raw in ipairs({"x",("weplay-games-ui-v1|zz|1\\n"),("weplay-games-ui-v1|"..("a"):rep(32).."|1\\n"..("b"):rep(32).."|o|3|2|41\\n"),
-  ("weplay-games-ui-v1|"..("a"):rep(32).."|1\\n"..("b"):rep(31).."|o|1|2|41\\n")})do
- state.raw=raw;c.open();assert(#state.items==0,raw);state.boxes={};c.tick()
- if state.frames==1 then state.buttons["Back"]() end
-end''')
+        self.lua.execute('''local c=load_panel()
+for _,raw in ipairs({"x",("weplay-games-ui-v1|zz|1\\n"),("weplay-games-ui-v1|"..nonce.."|1\\n"..lobby.."|o|3|2|41\\n"),
+  ("weplay-games-ui-v1|"..nonce.."|1\\n"..("b"):rep(31).."|o|1|2|41\\n"),
+  ("weplay-games-ui-v1|"..nonce.."|1\\n"..lobby.."|x|1|2|41\\n"),("weplay-games-ui-v1|"..nonce.."|1\\nreturn os.execute()\\n")})do
+ state.raw=raw;c.open();assert(#state.items==0,raw);c.tick()
+ assert(state.on["Create lobby"]==false and state.on["Join"]==false,raw)
+ state.buttons["Create lobby"]();assert(#state.joined==0,raw)
+ state.buttons["Back"]();assert(state.frames==0)
+end
+assert(state.boxes==0)''')
 
     def test_history_console_commands_are_the_fallback_for_the_directory_bridge(self):
-        self.lua.execute('''
-local base=G.UI.WriteToConsole
-local historyJoined={}
-G.UI.WriteToConsole=function(command)
- if command=="weplay-crossplay-v1:directory-read" then return false end
- if command=="weplay-directory-read-v1" then return state.raw end
- local token,id=command:match("^weplay%-directory%-join%-v1:([0-9a-f]+):([0-9a-f]+)$")
- if token then historyJoined[#historyJoined+1]={token,id};return true end
- if command:find("^weplay%-crossplay%-v1:directory%-join:") then return false end
- return base(command) end
-assert(loadstring(source))(G);local c=G.weplayLobbyChoice;c.open()
-assert(#state.items==1);state.selected=1;state.buttons["Join"]();state.confirmed({userData=true})
-assert(#historyJoined==1 and historyJoined[1][2]==("b"):rep(32) and #state.boxes==1)''')
+        self.lua.execute('''state.history=true
+local c=load_panel();c.open()
+assert(#state.items==1);state.selected=1;state.buttons["Join"]()
+assert(#state.historyJoined==1 and state.historyJoined[1][1]==nonce and state.historyJoined[1][2]==lobby and state.boxes==0)''')
 
-    def test_main_menu_entry_is_added_to_the_play_dialog_only_for_plain_games(self):
+    def test_after_a_bound_lobby_one_click_asks_the_launcher_for_a_restart_and_the_game_exits_when_it_agreed(self):
+        self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1"
+snap("#s|closed|-|e|4")
+local c=load_panel();assert(not c.available() and c.offered())
+c.open();assert(state.frames==1 and c.active())
+assert(state.on["Create lobby"]==false and state.on["Join"]==false)
+-- The request goes out by itself, through History's own console command (the crossplay one is refused when bound).
+c.tick();assert(#state.historyJoined==1 and state.historyJoined[1][2]==RESTART and #state.joined==0)
+assert(state.status=="The game restarts for a new lobby ...",state.status)
+assert(state.exits==0)
+advance(c,250);advance(c,250);assert(#state.historyJoined==1 and state.exits==0)
+-- Only the launcher's answer ends the game: without a launcher the player is not dropped to the desktop.
+snap("#s|restarting|-|e|5");advance(c,250);assert(state.exits==1,state.exits)
+advance(c,250);assert(state.exits==1)''')
+
+    def test_a_bound_gold_host_asks_through_its_lock_command_and_a_gold_guest_is_told_to_restart_by_hand(self):
+        self.lua.execute('''state.mode="room-host";state.late="1";state.accept=false;state.lockAccept=true
+snap("#s|closed|-|e|4")
+local c=load_panel();c.open();c.tick()
+assert(#state.locks==1 and state.locks[1]==nonce..":2:"..hx("weplay:restart"),state.locks[1])
+snap("#s|restarting|-|e|5");advance(c,250);assert(state.exits==1)''')
+        self.setUp()
+        self.lua.execute('''state.mode="room-guest";state.late="1";state.noRead=true;state.accept=false
+local c=load_panel();assert(c.offered());c.open();c.tick()
+-- No channel to the launcher from a bound Gold guest: the panel says what to do and never exits by itself.
+assert(state.status:find("quit the game and start it again with the launcher",1,true),state.status)
+for i=1,20 do advance(c,1000) end
+assert(state.exits==0 and #state.joined==0 and #state.locks==0 and state.boxes==0)''')
+        self.setUp()
+        self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1";state.accept=false
+snap("#s|closed|-|e|4")
+local c=load_panel();c.open();c.tick()
+assert(state.status=="For another lobby quit the game and start it again with the launcher.",state.status)
+advance(c,250);assert(state.exits==0)''')
+
+    def test_a_game_that_was_started_in_a_room_by_the_launcher_does_not_offer_the_entry(self):
+        self.lua.execute('''state.mode="room-host";state.late="0"
+local c=load_panel();assert(not c.offered());c.open();assert(state.frames==0)''')
+
+    def test_after_a_restart_the_panel_opens_by_itself_once_on_the_main_menu(self):
+        self.lua.execute('''local c=load_panel()
+snap("#s|idle|-|ea|0")
+local main=false
+c.tick(function()return main end);assert(state.frames==0)
+-- Not before the original main menu is the current page.
+state.clock=state.clock+1000;c.tick(function()return main end);assert(state.frames==0)
+main=true
+state.clock=state.clock+1000;c.tick(function()return main end);assert(state.frames==1 and #state.items==1)
+state.buttons["Back"]();assert(state.frames==0)
+-- Once: closing it does not bring it back.
+for i=1,5 do state.clock=state.clock+1000;c.tick(function()return main end) end
+assert(state.frames==0)''')
+        self.setUp()
+        self.lua.execute('''local c=load_panel()
+snap("#s|idle|-|e|0")
+for i=1,5 do state.clock=state.clock+1000;c.tick(function()return true end) end
+assert(state.frames==0)
+local before=state.reads
+for i=1,5 do state.clock=state.clock+1000;c.tick(function()return true end) end
+assert(state.reads==before,"after the answer the closed panel reads nothing")''')
+        self.setUp()
+        self.lua.execute('''local c=load_panel()
+state.mode="room-guest";snap("#s|idle|-|ea|0")
+for i=1,5 do state.clock=state.clock+1000;c.tick(function()return true end) end
+assert(state.frames==0 and state.reads==0)''')
+
+    def test_main_menu_entry_stays_for_plain_and_late_bound_games(self):
+        source=Path(mixed_interface.__file__).read_text(encoding='utf-8')
         gold_play_button=('e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",')
         self.assertEqual(mixed_interface.gold_lobby_choice.__name__,'gold_lobby_choice')
         self.assertEqual(mixed_interface.history_lobby_choice.__name__,'history_lobby_choice')
-        self.assertIn('weplay-crossplay-v1:mode")=="solo"',Path(mixed_interface.__file__).read_text(encoding='utf-8'))
-        self.assertIn(gold_play_button,Path(mixed_interface.__file__).read_text(encoding='utf-8'))
+        self.assertEqual(source.count('if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then'),2)
+        self.assertNotIn('weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"]',source)
+        self.assertIn(gold_play_button,source)
+
+    def test_the_room_mode_tick_runs_the_panel_only_while_it_is_open(self):
+        lua=LuaRuntime(unpack_returned_tuples=True)
+        lua.globals().source=mixed_interface.fragment('mixed_main.lua')
+        lua.execute('''
+calls={panel=0,room=0};open=false
+local G={UI={WriteToConsole=function(command) if command=="weplay-crossplay-v1:mode" then return "room-guest" end end},
+ weplayLobbyChoice={active=function()return open end,tick=function()calls.panel=calls.panel+1 end}}
+local kernel=assert(loadstring(source))(G,{},"guest",nil,nil,nil,function()return function()calls.room=calls.room+1 end end)
+kernel.tick();assert(calls.room==1 and calls.panel==0)
+open=true;kernel.tick();assert(calls.room==2 and calls.panel==1)''')
+
+    def test_reserved_request_ids_and_the_restart_lock_match_the_launcher(self):
+        import crossplay_late_join
+        source=mixed_interface.fragment('mixed_lobby_choice.lua')
+        self.assertIn('local CREATE,RESTART,CANCEL=("0"):rep(32),("0"):rep(31).."1",("0"):rep(31).."2"',source)
+        self.assertEqual((crossplay_late_join.CREATE_ID,crossplay_late_join.RESTART_ID,crossplay_late_join.CANCEL_ID),
+                         ('0'*32,'0'*31+'1','0'*31+'2'))
+        self.assertIn('RESTART_LOCK="'+crossplay_late_join.RESTART_LOCK.encode().hex()+'"',source)
+
+    def test_every_reason_and_state_of_the_launcher_has_a_text_in_both_languages(self):
+        import online_session
+        source=mixed_interface.fragment('mixed_lobby_choice.lua')
+        english,german=source[source.index('\ne={'):source.index('\nd={')],source[source.index('\nd={'):source.index('local BUSY=')]
+        for table in (english,german):
+            for reason in online_session.REASONS:self.assertIn(' r_'+reason+'=',table.replace(',r_',', r_').replace('\n',' '))
+            for name in online_session.STATES:
+                if name not in ('idle','failed'):self.assertIn('s_'+name+'=',table)
+        # No personal data and no player name in any text.
+        self.assertNotRegex(source,'(?i)GetPlayerName|player_name|%USERNAME%')
+        self.assertTrue(all(ord(c)<128 for c in source))
 
 
 if __name__=='__main__':unittest.main()

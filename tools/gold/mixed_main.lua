@@ -3,7 +3,15 @@
 local G, State, expectedMode, route, prepare, present, roomMenu = ...
 if not G.UI or _G.type(G.UI.WriteToConsole)~="function" then return {tick=function()end} end
 local mode=G.UI.WriteToConsole("weplay-crossplay-v1:mode")
-if mode=="room-host" or mode=="room-guest" then return {tick=roomMenu(G,State,mode)} end
+if mode=="room-host" or mode=="room-guest" then
+ -- A game that was bound late keeps the WePlay Online entry: its panel asks the launcher for a restart
+ -- (docs/CROSSPLAY-USABILITY-PLAN.md, stage 2). It ticks only while the player has it open.
+ local roomTick=roomMenu(G,State,mode)
+ return {tick=function()
+  if G.weplayLobbyChoice and G.weplayLobbyChoice.active() then G.weplayLobbyChoice.tick() end
+  return roomTick()
+ end}
+end
 if mode=="solo" then
  -- Late room binding (docs/OPEN-ROOMS-PLAN.md): a History or Gold game that started
  -- without a room takes the launcher's room handoff when it appears. The
@@ -11,8 +19,10 @@ if mode=="solo" then
  -- original menu scripts are then rebuilt with the game's own return to the
  -- main menu, and this binder starts again in room mode. Never inside a session.
  local nextPoll=0
+ -- After a restart the panel opens by itself, but only once the original main menu is the current page.
+ local function atMain() return State.currentPageModule==G.require("local.menu.panel.menu.sectionMenus.mainMenu") end
  return {tick=function()
-  if G.weplayLobbyChoice then G.weplayLobbyChoice.tick() end
+  if G.weplayLobbyChoice then G.weplayLobbyChoice.tick(atMain) end
   if G.Network.SessionIsInSession() then return end
   if G.Game and _G.type(G.Game.GetRunTime)=="function" then
    local now=G.Game.GetRunTime()

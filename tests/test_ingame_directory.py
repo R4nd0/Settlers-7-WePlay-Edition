@@ -151,6 +151,219 @@ class BridgeTests(unittest.TestCase):
             successor.close()
             self.assertEqual(successor.pending, 'b'*32)
 
+def adapter_join(data,nonce,identifier):
+    """The adapter's `directory-join` (native/crossplay_directory_commands.h): the snapshot must carry the
+    request's nonce, and the request file is created with CREATE_NEW, so an existing file refuses the click."""
+    try:raw=(data/bridge.SNAPSHOT).read_bytes()
+    except OSError:return False
+    header=bridge.HEADER.encode('ascii')
+    if not 0<len(raw)<=32768 or b'\0' in raw or not raw.startswith(header) or raw[len(header):len(header)+32]!=nonce.encode('ascii'):return False
+    try:
+        with open(data/bridge.REQUEST,'xb') as stream:stream.write((nonce+':'+identifier).encode('ascii'))
+    except FileExistsError:return False
+    return True
+
+
+class StatusTests(unittest.TestCase):
+    def make(self,**options):
+        folder=tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT'));self.addCleanup(folder.cleanup)
+        root=Path(folder.name);(root/'LocalData').mkdir()
+        return bridge.Bridge(root,'unused',{CONTENT},**options),root/'LocalData'
+
+    def lines(self,data):return (data/bridge.SNAPSHOT).read_text('ascii').splitlines()
+
+    def test_the_status_line_follows_the_header_and_a_change_rewrites_the_snapshot_at_once(self):
+        instance,data=self.make(status=True)
+        instance.write([row()])
+        self.assertEqual(self.lines(data)[:2],[bridge.HEADER+instance.nonce+'|1','#s|idle|-|-|0'])
+        self.assertTrue(self.lines(data)[2].startswith('b'*32+'|o|1|4|'))
+        instance.set_status('connecting')
+        # No waiting for the 10 s refresh: the file changed, with a new sequence and the same rows.
+        self.assertEqual(self.lines(data)[:2],[bridge.HEADER+instance.nonce+'|2','#s|connecting|-|-|0'])
+        self.assertEqual(len(self.lines(data)),3)
+        instance.set_status('failed','lobby_gone')
+        self.assertEqual(self.lines(data)[1],'#s|failed|lobby_gone|-|0')
+        instance.set_status('failed','lobby_gone')
+        self.assertTrue(self.lines(data)[0].endswith('|3'),'an unchanged status must not rewrite the file')
+
+    def test_an_older_panel_gets_the_old_format_without_any_new_line_or_state(self):
+        instance,data=self.make()
+        instance.write([row()])
+        instance.set_status('connecting')
+        instance.block('b'*32)
+        lines=self.lines(data)
+        self.assertEqual(len(lines),2)
+        self.assertFalse(any(line.startswith('#') for line in lines))
+        # A lobby that cannot be joined now is "started" for a panel that knows no `n`.
+        self.assertTrue(lines[1].startswith('b'*32+'|s|1|4|'))
+        self.assertEqual(lines,bridge.snapshot(instance.nonce,instance.sequence,[row(state='started',free_slots=0)],{CONTENT}).decode().splitlines())
+
+    def test_flags_carry_the_launcher_language_and_the_open_request_after_a_restart(self):
+        instance,data=self.make(status=True,language='d',auto_open=True)
+        instance.write([])
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|da|0')
+        # The first request shows the player uses the panel: it does not open by itself again.
+        (data/bridge.REQUEST).write_text(instance.nonce+':'+'0'*32)
+        self.assertEqual(instance.take_request(),'0'*32)
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|d|1')
+        expiring,data=self.make(status=True,language='e',auto_open=True)
+        expiring.auto_open=bridge.time.monotonic()-1
+        expiring.write([])
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|e|0')
+        self.assertEqual(self.make(status=True,language='fr')[0].flags(),'')
+
+    def test_a_blocked_lobby_is_listed_as_not_joinable_and_cannot_be_requested(self):
+        instance,data=self.make(status=True)
+        instance.write([row(expires_at=4000000000)])
+        self.assertTrue(instance.joinable('b'*32))
+        instance.block('b'*32)
+        self.assertTrue(self.lines(data)[2].startswith('b'*32+'|n|1|4|'))
+        self.assertFalse(instance.joinable('b'*32))
+        instance.blocked['b'*32]=bridge.time.time()-1
+        instance.write(instance.rows)
+        self.assertTrue(self.lines(data)[2].startswith('b'*32+'|o|1|4|'))
+        self.assertTrue(instance.joinable('b'*32))
+
+    def test_the_snapshot_with_a_status_line_stays_bounded_and_carries_no_free_text(self):
+        raw=bridge.snapshot('c'*32,7,[row(title='x'*48)]*128,{CONTENT},status=('failed','overlay_failed','da',12))
+        self.assertLessEqual(len(raw),32768)
+        self.assertTrue(raw.startswith(b'weplay-games-ui-v1|'+b'c'*32+b'|7\n#s|failed|overlay_failed|da|12\n'))
+        self.assertNotIn(b'\0',raw)
+        for state,reason,flags,count in (('Connecting','','',0),('failed','no spaces','',0),('failed','x|y','',0),('','','',0),
+                                         ('idle','','\n',0),('idle','','',-1),('idle','','','1'),('idle','','',10**9)):
+            with self.assertRaises(bridge.game_directory.DirectoryError):bridge.status_line(state,reason,flags,count)
+
+    def test_every_taken_request_raises_the_count_at_once_so_the_panel_sees_its_click_arrived(self):
+        instance,data=self.make(status=True)
+        instance.write([])
+        (data/bridge.REQUEST).write_text(instance.nonce+':'+'0'*32)
+        instance.take_request()
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|1')
+        # A request of another run is removed without counting.
+        (data/bridge.REQUEST).write_text('d'*32+':'+'0'*32)
+        instance.take_request()
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|1')
+        # The Gold host's restart request through the lock file counts as well; a real lock does not.
+        (data/bridge.LOCK_REQUEST).write_text(instance.nonce+':2:'+bridge.RESTART_LOCK.encode().hex())
+        instance.take_lock()
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|2')
+        mapname='Maps\\Skirmish\\x'
+        (data/bridge.LOCK_REQUEST).write_text(instance.nonce+':3:'+mapname.encode().hex())
+        self.assertEqual(instance.take_lock(),(mapname,3))
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|2')
+
+    def test_a_status_change_survives_a_locked_snapshot_and_the_next_write_carries_it(self):
+        instance,data=self.make(status=True)
+        instance.write([])
+        with patch.object(bridge.os,'replace',side_effect=PermissionError()):
+            instance.set_status('verifying')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|0')
+        instance.write([])
+        self.assertEqual(self.lines(data)[1],'#s|verifying|-|-|0')
+
+
+class RequestTests(unittest.TestCase):
+    def make(self,start=False):
+        folder=tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT'));self.addCleanup(folder.cleanup)
+        root=Path(folder.name);(root/'LocalData').mkdir()
+        instance=bridge.Bridge(root,None,{CONTENT},status=True)
+        if start:
+            instance.start();self.addCleanup(instance.close)
+        else:instance.write([])
+        return instance,root/'LocalData'
+
+    def test_a_request_of_this_run_is_taken_once_and_the_file_is_gone(self):
+        instance,data=self.make()
+        self.assertTrue(adapter_join(data,instance.nonce,'0'*32))
+        self.assertEqual(instance.take_request(),'0'*32)
+        self.assertFalse((data/bridge.REQUEST).exists())
+        self.assertIsNone(instance.take_request())
+        # The next click of the game is accepted again.
+        self.assertTrue(adapter_join(data,instance.nonce,'b'*32))
+
+    def test_a_leftover_request_of_an_earlier_run_never_blocks_the_next_click(self):
+        instance,data=self.make()
+        # An earlier launcher run died between the game's click and its own poll: the file stayed.
+        earlier='d'*32
+        (data/bridge.REQUEST).write_text(earlier+':'+'0'*32)
+        # This is the dead end of dev.12: the adapter creates the file with CREATE_NEW, so every click fails.
+        self.assertFalse(adapter_join(data,instance.nonce,'0'*32))
+        self.assertFalse(adapter_join(data,instance.nonce,'0'*32))
+        # One poll of the running bridge removes it without acting on it ...
+        self.assertIsNone(instance.take_request())
+        self.assertFalse((data/bridge.REQUEST).exists())
+        self.assertIsNone(instance.pending)
+        # ... and the very next click goes through and is acted on.
+        self.assertTrue(adapter_join(data,instance.nonce,'0'*32))
+        self.assertEqual(instance.take_request(),'0'*32)
+
+    def test_a_leftover_from_before_the_game_start_is_removed_by_the_start_whatever_it_holds(self):
+        for content in (b'd'*32+b':'+b'0'*32,b'garbage',b'',b'x'*70000):
+            with self.subTest(size=len(content)):
+                folder=tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT'));self.addCleanup(folder.cleanup)
+                root=Path(folder.name);data=root/'LocalData';data.mkdir()
+                for name in (bridge.REQUEST,bridge.LOCK_REQUEST,bridge.SNAPSHOT):(data/name).write_bytes(content)
+                instance=bridge.Bridge(root,None,{CONTENT},status=True).start();self.addCleanup(instance.close)
+                self.assertFalse((data/bridge.REQUEST).exists())
+                self.assertFalse((data/bridge.LOCK_REQUEST).exists())
+                self.assertTrue(adapter_join(data,instance.nonce,'0'*32))
+
+    def test_a_file_of_the_wrong_size_is_removed_but_a_write_in_progress_is_not_cut_off(self):
+        instance,data=self.make()
+        path=data/bridge.REQUEST
+        path.write_bytes((instance.nonce+':').encode('ascii'))  # the adapter is between CreateFile and WriteFile
+        self.assertIsNone(instance.take_request())
+        self.assertTrue(path.exists())
+        path.write_bytes((instance.nonce+':'+'b'*32).encode('ascii'))
+        self.assertEqual(instance.take_request(),'b'*32)
+        # A file that stays malformed is a leftover: gone after a second.
+        for content in (b'short',b'x'*65,b'y'*900,(instance.nonce+':'+'B'*32).encode('ascii')):
+            with self.subTest(content=content[:12]):
+                path.write_bytes(content)
+                self.assertIsNone(instance.take_request())
+                self.assertTrue(path.exists())
+                instance.malformed_since-=1.1
+                self.assertIsNone(instance.take_request())
+                self.assertFalse(path.exists())
+                self.assertTrue(adapter_join(data,instance.nonce,'0'*32))
+                self.assertEqual(instance.take_request(),'0'*32)
+
+    def test_a_closed_bridge_only_takes_its_own_request(self):
+        instance,data=self.make()
+        (data/bridge.REQUEST).write_text('d'*32+':'+'0'*32)
+        self.assertIsNone(instance.take_request(owner=False))
+        self.assertTrue((data/bridge.REQUEST).exists())
+
+    def test_restart_and_cancel_ids_are_requests_but_never_a_pending_lobby(self):
+        from crossplay_late_join import CANCEL_ID,RESTART_ID
+        instance,data=self.make()
+        instance.write([row(id=RESTART_ID,expires_at=4000000000)])
+        self.assertFalse(instance.joinable(RESTART_ID))
+        for identifier in (RESTART_ID,CANCEL_ID):
+            self.assertTrue(adapter_join(data,instance.nonce,identifier))
+            self.assertIsNone(instance.check_request())
+            self.assertFalse((data/bridge.REQUEST).exists())
+            self.assertTrue(adapter_join(data,instance.nonce,identifier))
+            self.assertEqual(instance.take_request(),identifier)
+
+    def test_a_request_for_a_lobby_that_is_not_listed_as_open_is_consumed_and_not_pending(self):
+        instance,data=self.make()
+        instance.write([row(state='started',free_slots=0)])
+        self.assertTrue(adapter_join(data,instance.nonce,'b'*32))
+        self.assertIsNone(instance.check_request())
+        self.assertFalse((data/bridge.REQUEST).exists())
+
+    def test_an_oversized_or_foreign_lock_file_never_stays(self):
+        instance,data=self.make()
+        path=data/bridge.LOCK_REQUEST
+        for content in ('x'*2000,'d'*32+':2:'+'ab'*4,''):
+            path.write_text(content)
+            self.assertIsNone(instance.take_lock())
+            self.assertFalse(path.exists())
+        path.write_text(instance.nonce+':2:'+bridge.RESTART_LOCK.encode().hex())
+        self.assertEqual(instance.take_lock(),(bridge.RESTART_LOCK,2))
+
+
 class InterfaceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -195,7 +408,7 @@ C.command=command;return C.accept end},
 Game={GetRunTime=function()return C.time end},Network={SessionIsInSession=function()return C.session end},
 system={getScreenSize=function()return 1280,720 end,exitApi=function()C.exits=C.exits+1 end},
 defaultPriorities={todoHint=1},font={small=1},frame={create=function()return 1 end,destroy=function()end},
-label={create=function()return 1 end},image={create=function()return 1 end,setColor=function()end},
+label={create=function()return 1 end,setContent=function(_,text)C.notice=text[1] end},image={create=function()return 1 end,setColor=function()end},
 ui={setSize=function()end,enable=function()end,disable=function()end,messageBox=function()C.messages=C.messages+1 end},
 button={class={optionsButton=1},create=function(parent,position,text,kind,callback)
 local key=type(text)=="table" and text[1] or text;C.buttons[key]=callback;return 1 end}}
@@ -215,24 +428,61 @@ return C
         self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))
         self.assertEqual(self.context.exits,1)
         self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'b'*32)
-    def test_an_adapter_that_binds_a_room_late_keeps_the_game_open_and_reports_a_timeout(self):
+    def test_an_adapter_that_binds_a_room_late_keeps_the_game_open_and_says_so_in_its_title_line(self):
         self.start();self.context.selected=0;self.context.accept=True;self.context.late='0'
-        before=self.context.messages
         self.context.buttons['Beitreten / Join']();self.context.confirm(self.lua.table(userData=True))
         self.assertEqual(self.context.exits,0)
         self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'b'*32)
-        self.assertEqual(self.context.messages,before+1)
+        self.assertIn('WePlay is joining the lobby',self.context.notice)
+        # No message box and no fixed timer that declares a failure after two minutes.
         self.context.time+=121000;self.context.Panel.update()
-        self.assertEqual((self.context.exits,self.context.messages),(0,before+2))
+        self.assertEqual((self.context.exits,self.context.messages),(0,0))
+        self.assertNotIn('Could not join',self.context.notice)
+    def test_the_fallback_list_says_what_is_wrong_without_a_message_box(self):
+        self.context.raw=False  # the adapter has the command, but there is no snapshot: the launcher is not running
+        self.context.Panel.create(None);self.context.buttons['WePlay Online']()
+        self.assertIn('The WePlay launcher is not running',self.context.notice)
+        self.assertEqual(self.context.messages,0)
+        self.setUp();self.context.late='0'
+        self.start();self.context.selected=0;self.context.accept=False
+        self.context.buttons['Lobby erstellen / Create lobby']()
+        self.assertIn('The request was not accepted',self.context.notice)
+        self.context.time=36000;self.context.Panel.update()
+        self.assertIn('No fresh game list from the launcher',self.context.notice)
+        self.assertEqual(self.context.messages,0)
+        source=(ROOT/'tools/game-directory/session_list.lua').read_text(encoding='utf-8')
+        for gone in ('messageBox','120000','Connect the directory in the launcher'):self.assertNotIn(gone,source)
+    def test_the_status_line_of_the_launcher_and_unknown_marked_lines_are_not_lobbies(self):
+        raw=bridge.snapshot('c'*32,1,[row(),row(id='d'*32,title='Sleepy')],{CONTENT},status=('connecting','','d',3),blocked={'d'*32}).decode('ascii')
+        self.context.raw=raw.replace('\n','\n#x|later addition\n',1)
+        self.context.Panel.create(None);self.context.buttons['WePlay Online']()
+        self.assertEqual(len(self.context.rows),2)
+        self.assertEqual(self.context.rows[1].id,'b'*32)
+        self.assertIn('Not joinable right now',str(self.context.rows[2].text))
+        self.assertFalse(self.context.rows[2].enabled)
+    def test_with_the_main_menu_panel_present_the_button_opens_that_panel(self):
+        def panel(offered):
+            return self.lua.eval('function(C,offered) C.opened=0;return {offered=function()return offered end,open=function()C.opened=C.opened+1 end} end')(self.context,offered)
+        self.context.G.weplayLobbyChoice=panel(True)
+        self.context.raw=bridge.snapshot('c'*32,1,[row()],{CONTENT}).decode('ascii')
+        self.context.Panel.create(None);self.context.buttons['WePlay Online']()
+        self.assertEqual(self.context.opened,1)
+        self.assertNotIn('Beitreten / Join',self.context.buttons)
+        # A game the panel is not offered to (started in a room by the launcher) keeps the list of this script.
+        self.setUp()
+        self.context.G.weplayLobbyChoice=panel(False)
+        self.start()
+        self.assertEqual(self.context.opened,0);self.assertIn('Beitreten / Join',self.context.buttons)
     def test_a_late_bound_adapter_offers_a_new_lobby_and_asks_the_launcher_for_it(self):
         self.context.late='0'
         self.start()
         self.assertIn('Lobby erstellen / Create lobby',self.context.buttons)
-        self.context.accept=True;before=self.context.messages
+        self.context.accept=True
         # A new lobby has no map: one press asks the launcher at once (the host picks any map in the game's browser).
         self.context.buttons['Lobby erstellen / Create lobby']()
         self.assertEqual(self.context.command,'weplay-directory-join-v1:'+'c'*32+':'+'0'*32)
-        self.assertEqual((self.context.exits,self.context.messages),(0,before+1))
+        self.assertEqual((self.context.exits,self.context.messages),(0,0))
+        self.assertIn('WePlay is joining the lobby',self.context.notice)
         # An adapter without bind-room has no such button.
         self.setUp();self.start()
         self.assertNotIn('Lobby erstellen / Create lobby',self.context.buttons)
