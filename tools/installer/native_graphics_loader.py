@@ -207,7 +207,11 @@ def _invoke(owned, dll, expected_sha256, config, export, *, renderer_sha256=DXVK
         finished = True
         stage, result = struct.unpack('<2I', read(data_base, 8))
         if stage != 3 or result != 1:
-            raise RuntimeError(f'Supersampling initializer refused startup (stage {stage}, result {result}).')
+            refused = RuntimeError(f'Supersampling initializer refused startup (stage {stage}, result {result}).')
+            # The launcher history keeps only numbers: 0x5750SSRR = stage SS (10 renderer d3d9.dll, 1 host DLL,
+            # 2 export, 3 initializer returned) and result RR, so a refused start explains itself.
+            refused.winerror = 0x57500000 | (stage & 0xff) << 8 | (result & 0xff)
+            raise refused
         return {'succeeded': True, 'export': export.rstrip(b'\0').decode('ascii'),
                 'dll_sha256': expected_sha256,
                 'original_entry_guarded': True, 'worker_code_rx': True}
