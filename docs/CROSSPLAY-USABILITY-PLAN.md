@@ -161,12 +161,20 @@ Status, 2026-12-15:
   (`native/supersampling_hook.cpp`, failure 202) carries the same single pin; it
   is not shipped (`QUALIFIED_BUILDS` is empty) and must get the same check
   before it ever is.
-- **Second lobby without a restart: deferred.** After activation the Gold
-  adapter has redirected the account client and dispatched the login
-  (`GoldLateBindActivate`); `GoldLateBindUninstall` refuses to undo that, and
-  `UnbindRoom` restores only the launch record. Re-binding needs a reviewed
-  teardown per edition and a new three-host acceptance. Stage 2's automatic
-  restart gives the player the same result in about 15 s.
+- **Second lobby without a restart: required (owner, 2026-12-15).** A restart
+  after a session must not be necessary. Branch `claude/crossplay-rebind`
+  builds the teardown in the adapters: console command `unbind-room` (runtime
+  closed, room hooks released, LAN neo patches restored, launch record back to
+  solo), a native answer to "freshly bound or came back from the room", and
+  the menu script that reports the reserved request id `0…03` ("left") and
+  rebuilds the main menu. Known obstacles: `CrossplayLogisticsActive` and
+  `CrossplayLogisticsIntent` have no `Release`; Gold has redirected the
+  account client and logged in (`GoldLateBindActivate`), which
+  `GoldLateBindUninstall` refuses to undo, so Gold needs either a reviewed
+  account teardown or a re-bind that keeps the Gold installation. The launcher
+  frees the room on the "left" request and returns to idle (stage 2). The
+  automatic restart stays only as the fallback for a process that cannot
+  unbind. New adapters need the three-host acceptance.
 - **Local connection instead of files: deferred.** With one state owner in the
   backend and requests that are always consumed (stage 2), the files are no
   longer a source of dead ends. Revisit only if the chain test shows timing
