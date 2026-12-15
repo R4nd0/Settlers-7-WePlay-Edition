@@ -45,6 +45,10 @@ APPROVED_DIGESTS = frozenset({
     # the game, the room broker and the Gold adapter ad7f6aa5). Digest approved by the
     # owner in chat on 2026-12-11; the three-edition acceptance follows.
     '47e12600f09868ea98383499380b1f43f4730bc2fe8d458e424f2cca47168935',
+    # Open rooms for any map: the host's room lock, guests bind at the lock, Gold host closed seats
+    # (adapters History 8befaa79, Gold 92394bd6). Digest approved by the owner in chat on 2026-12-15;
+    # the three-edition acceptance follows.
+    '2fc764733cde43f6a272895bc7e7b0a66f5e1ab9b411330a1347c0cd452d0b08',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {
