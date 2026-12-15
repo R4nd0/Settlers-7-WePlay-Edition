@@ -71,6 +71,9 @@ class Steps:
     def hand_over(self, binding):
         self.handed.append(binding.slot)
 
+    def discard_handoff(self):
+        self.discarded = getattr(self, 'discarded', 0) + 1
+
 
 def until(condition, seconds=5):
     deadline = time.monotonic() + seconds
@@ -116,6 +119,16 @@ class LateJoinTests(unittest.TestCase):
         bridge.requests.append(late.CREATE_ID)
         until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
         self.assertEqual((steps.opened[0], steps.handed), (('host', 'Player', 4), [2]))
+
+    def test_a_room_that_ends_removes_a_handoff_the_game_did_not_take(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        self.assertEqual(getattr(steps, 'discarded', 0), 0)
+        game.ended = True
+        until(lambda: 'closed' in steps.opened)
+        # Removed before the room's resources close, so a game that is still polling cannot bind a closing room.
+        self.assertEqual(steps.discarded, 1)
 
     def test_a_failed_join_reports_a_warning_and_leaves_the_game_plain(self):
         steps = Steps(failure=LobbyError('crossplay_lobby_full'))

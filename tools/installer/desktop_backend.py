@@ -1818,6 +1818,10 @@ class Desktop:
     def play(self,request=None,*,internet=None,invitation_ready=None):
         if request is not None:self.validate_lan(request)
         root=self.game()
+        # A room handoff left by an earlier game (its lobby attempt failed, or the launcher ended first) must not
+        # reach this start: the plain game would take the dead room at its main menu and stop with a message.
+        import crossplay_session
+        crossplay_session.discard_handoff(root)
         with self.graphics_startup(root) as startup:
             if self.is_gold():return self.play_gold(request,internet=internet,startup=startup)
             return self.play_history(root,request,internet=internet,invitation_ready=invitation_ready,startup=startup)

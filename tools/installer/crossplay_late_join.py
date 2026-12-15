@@ -125,6 +125,12 @@ class LateJoin:
                         self.backend.emit('warning', code=str(error))
                 self.stop.wait(.5)
         finally:
+            # A handoff the game did not take belongs to a room that is ending: remove it before the room closes, so
+            # neither this game nor the next start binds a dead room (the "connection ended" message on a fresh start).
+            try:
+                steps.discard_handoff()
+            except Exception:
+                pass
             for close in reversed(resources):
                 try:
                     close()
@@ -272,7 +278,14 @@ class Steps:
     def hand_over(self, binding):
         import platform_standalone
         _, executable, _ = platform_standalone.load(self.root)
+        # One join runs at a time, so a file that is already there was left by an earlier room and is stale;
+        # write_handoff never replaces a file and would refuse this room.
+        self.discard_handoff()
         binding.write_handoff(self.root, executable)
+
+    def discard_handoff(self):
+        import crossplay_session
+        return crossplay_session.discard_handoff(self.root)
 
     def open_host(self, name, humans, resources, alive, map_path=HOST_CHOICE_MAP):
         """A new public lobby with open seats for this running game (it binds as the host)."""

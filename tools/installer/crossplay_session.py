@@ -5,6 +5,7 @@ Content agreement belongs to admission; an arbitrary/generated digest is not a
 substitute for that agreement. Authentication material is never written here.
 """
 from dataclasses import dataclass, field
+from pathlib import Path
 import re
 import secrets
 
@@ -188,3 +189,24 @@ class RoomBinding:
         with open(path, 'xb') as handle:
             handle.write(text)
         return path
+
+
+def discard_handoff(root):
+    """Remove a room handoff that no game took. Returns True when a file was removed.
+
+    The adapter deletes the file when it reads it. A file that is still there after its room ended (the join failed
+    after the hand-over, the game or the launcher ended first) belongs to a dead room: the next plain game would take
+    it at its main menu, fail the room and show the "connection ended" message, and write_handoff would refuse every
+    later room because the file exists. Called when a late join ends and before every plain game start.
+    """
+    removed = False
+    for suffix in ('Profiles', 'THE SETTLERS 7 - History Edition'):
+        path = Path(root) / 'LocalData/ProfileRoot' / suffix / HANDOFF_NAME
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            path.unlink()
+            removed = True
+        except OSError:
+            pass
+    return removed

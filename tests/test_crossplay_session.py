@@ -93,6 +93,22 @@ class CrossplaySessionTests(unittest.TestCase):
             supplied.write_handoff(self.root, self.exe)
         path.unlink()
 
+    def test_a_handoff_no_game_took_is_removed_and_the_next_room_can_be_handed_over(self):
+        # 2026-12-15: a failed lobby attempt left the file; the next plain start took the dead room at its main menu
+        # ("connection ended" message, game had to be closed) and every later hand-over failed with FileExistsError.
+        supplied = room_binding()
+        self.assertFalse(session.discard_handoff(self.root))
+        path = supplied.write_handoff(self.root, self.exe)
+        self.assertTrue(session.discard_handoff(self.root))
+        self.assertFalse(path.exists())
+        self.assertFalse(session.discard_handoff(self.root))
+        supplied.write_handoff(self.root, self.exe).unlink()
+        # A folder or a link under that name is never followed or removed.
+        path.mkdir()
+        self.assertFalse(session.discard_handoff(self.root))
+        self.assertTrue(path.is_dir())
+        path.rmdir()
+
     def test_room_rejects_invalid_seats_paths_and_epochs(self):
         invalid = [{'host_slot': 4}, {'slot': True}, {'capacity': 2},
                    {'map_slots': (1, 1, 2)}, {'map_slots': (0, 2, 3)}, {'map_slots': (1, 2, 5)},
