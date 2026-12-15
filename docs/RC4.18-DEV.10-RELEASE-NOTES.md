@@ -1,6 +1,6 @@
 # WePlay rc4.18-dev.10 für Windows (Development)
 
-Dies ist ein Vorabstand auf dem Kanal **Development** (Kandidat, noch nicht veröffentlicht). Er enthält alles aus rc4.18-dev.9.
+Dies ist ein Vorabstand auf dem Kanal **Development**. Er enthält alles aus rc4.18-dev.9.
 
 - **„WePlay Online“ legt Spiele immer öffentlich an.** Keine Windows-Frage „LAN oder Öffentlich“ mehr. LAN bleibt der Weg über das normale LAN-Menü des Spiels.
 - **Jede Karte des spieleigenen Karten-Browsers.** Der Host wählt die Karte im Spiel selbst; die Neun-Karten-Liste entfällt. Der Raum legt die Plätze erst beim Schließen („Raum schließen“) fest, so kann der Host mit weniger Menschen als Kartenplätzen starten.
@@ -14,7 +14,7 @@ Dies ist ein Vorabstand auf dem Kanal **Development** (Kandidat, noch nicht ver�
 
 ## English
 
-Pre-release on the **Development** channel (candidate, not published). Contains everything from rc4.18-dev.9.
+Pre-release on the **Development** channel. Contains everything from rc4.18-dev.9.
 
 - **"WePlay Online" always creates public games.** No more Windows "LAN or Public" question. LAN stays the normal LAN menu of the game.
 - **Any map from the game's own map browser.** The host picks the map in the game; the nine-map list is gone. The room fixes its seats when closed ("Close room"), so the host can start with fewer humans than map seats.
@@ -25,3 +25,7 @@ Pre-release on the **Development** channel (candidate, not published). Contains 
 **Known limits:** Computer players in place of missing humans are verified in the lab only. Gold as guest with closed seats is not verified in a product run.
 
 **Everyone in a multiplayer room needs the same game version.** Close Settlers 7 before updating.
+
+Bei Problemen hilft das Supportpaket (oder die Datei `S7-Diagnose.json`) aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package (or `S7-Diagnose.json`) helps with troubleshooting.
+
+[Launcher-Anleitung / Launcher guide](LAUNCHER-GUIDE.md)
