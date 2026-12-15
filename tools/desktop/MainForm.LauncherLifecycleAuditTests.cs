@@ -39,37 +39,78 @@ internal sealed partial class MainForm
                 throw new Exception("A failed operation started the queued room switch.");
         });
 
-        Check("late-join-consent-is-asked-only-while-the-game-runs-and-answers-the-operation",form=>{
+        Check("nothing-opens-or-changes-in-the-launcher-while-the-game-handles-weplay-online",form=>{
             form.crossplayAvailable=true;
-            var sent=new List<string>();bool approve=true;int asked=0;
-            form.testLateJoinCommand=sent.Add;form.testInternetConsent=_=>{asked++;return approve;};
-            var late=JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId,late=true});
-            form.Receive(late);
-            if(asked!=0||sent.Count!=0)throw new Exception("A late-join request without a running game asked for consent.");
+            int asked=0;form.testInternetConsent=_=>{asked++;return true;};
             form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
-            form.Receive(late);
-            approve=false;form.Receive(late);
-            if(asked!=2||!sent.SequenceEqual(new[]{"late-join:yes","late-join:no"}))
-                throw new Exception("The late-join consent answers were not sent: "+string.Join(",",sent));
-            // A new lobby carries no seat count: the map gives the seats, the host closes them in the game.
-            approve=true;
+            string running=form.status.Text;
+            // An in-game Create or Join: the backend uses the remembered permission and reports through the game's
+            // own status line. Neither its events nor an older backend's late request open or change anything here.
+            form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId,late=true}));
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=new string('0',32),late=true,create=true}));
-            if(sent.Last()!="late-join:yes")throw new Exception("A new lobby answered with a seat count: "+sent.Last());
+            foreach(var state in new[]{"consent","verifying","connecting","failed","in_lobby","idle","restarting"})
+                form.Receive(JsonSerializer.SerializeToElement(new {kind="online_session",state,reason=state=="failed"?"overlay_failed":"",detail=""}));
+            form.Receive(JsonSerializer.SerializeToElement(new {kind="online_note",code="directory_unavailable"}));
+            // Warnings while the game runs are for the history only: no status line, no balloon.
+            form.Receive(JsonSerializer.SerializeToElement(new {kind="warning",code="directory_unavailable"}));
+            form.Receive(JsonSerializer.SerializeToElement(new {kind="warning",code="memory_warning",level="low"}));
+            if(asked!=0||form.status.Text!=running||form.tray.Visible||Application.OpenForms.OfType<Form>().Any(open=>open!=form&&open.Owner==form))
+                throw new Exception("The launcher asked, warned or opened a window while the game was running: "+form.status.Text);
         });
 
-        Check("late-join-new-lobby-is-always-public-and-never-asks-lan-or-public",form=>{
-            form.crossplayAvailable=true;form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
-            var sent=new List<string>();int asked=0;
-            form.testLateJoinCommand=sent.Add;form.testInternetConsent=_=>{asked++;return true;};
-            var zero=new string('0',32);
-            // A new lobby is always public and goes through the Internet consent; an older backend's lan_create is ignored.
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=false}));
-            if(sent.Last()!="late-join:yes"||asked!=1)throw new Exception("A new lobby did not go through the public consent: "+sent.Last());
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=zero,late=true,create=true,lan_create=true}));
-            if(sent.Last()!="late-join:yes"||asked!=2)throw new Exception("A new lobby offered LAN or skipped the consent: "+sent.Last());
-            // Joining a LAN row (an older list) still needs no Internet consent.
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId,late=true,create=false,lobby_kind="lan"}));
-            if(sent.Last()!="late-join:yes"||asked!=2)throw new Exception("A LAN row asked for Internet consent: "+sent.Last());
+        Check("the-internet-permission-is-asked-once-before-the-start-and-remembered-with-its-version",form=>{
+            string root=Path.Combine(Path.GetTempPath(),"weplay-consent-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                form.testOnlineSettingsRoot=root;form.LoadOnlineSettings();form.crossplayAvailable=true;
+                int asked=0;bool answer=false;form.testInternetConsent=_=>{asked++;return answer;};
+                // Declined: remembered as asked, so the next start does not ask again; no consent is stored.
+                form.AskInternetConsentBeforeStart();form.AskInternetConsentBeforeStart();
+                if(asked!=1||form.InternetConsentGiven||ReadOnlineSettings(root)!=new OnlineSettings(0,InternetConsentVersion,""))
+                    throw new Exception("A declined consent was not remembered as asked: "+asked);
+                // Settings, Network gives it later; the backend reads the same record at the next in-game click.
+                form.onlineConsent.Checked=true;
+                if(!form.InternetConsentGiven||ReadOnlineSettings(root).Consent!=InternetConsentVersion)
+                    throw new Exception("The settings checkbox did not store the consent.");
+                form.AskInternetConsentBeforeStart();
+                if(asked!=1||!form.ConfirmInternetConnection(true))throw new Exception("A remembered consent was asked again.");
+                // Withdrawn in Settings: gone at once, and not asked again by itself for the same text.
+                form.onlineConsent.Checked=false;
+                if(form.InternetConsentGiven||ReadOnlineSettings(root).Consent!=0)throw new Exception("The consent could not be withdrawn.");
+                // A consent for another text version does not count, and the launcher asks again.
+                WriteOnlineSettings(root,new OnlineSettings(InternetConsentVersion+1,InternetConsentVersion+1,"Friday round"));
+                form.LoadOnlineSettings();answer=true;
+                if(form.InternetConsentGiven||form.lobbyTitle.Text!="Friday round")throw new Exception("A consent of another text version was accepted.");
+                form.AskInternetConsentBeforeStart();
+                if(asked!=2||!form.InternetConsentGiven||ReadOnlineSettings(root)!=new OnlineSettings(InternetConsentVersion,InternetConsentVersion,"Friday round"))
+                    throw new Exception("A changed consent text did not ask again.");
+                // Never while the game runs: the in-game panel reports the missing permission instead.
+                form.onlineConsent.Checked=false;form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
+                if(form.ConfirmInternetConnection(true)||asked!=2)throw new Exception("The consent was asked while the game was running.");
+                // An edition without crossplay is never asked.
+                form.Receive(JsonSerializer.SerializeToElement(new {kind="game_finished",exit_code=0}));
+                WriteOnlineSettings(root,new OnlineSettings(0,0,""));form.LoadOnlineSettings();form.crossplayAvailable=false;
+                form.AskInternetConsentBeforeStart();
+                if(asked!=2)throw new Exception("An edition without WePlay Online was asked for the Internet permission.");
+            }
+            finally{form.testOnlineSettingsRoot=null;try{Directory.Delete(root,true);}catch(IOException){}}
+        });
+
+        Check("a-restart-asked-for-in-the-game-starts-s7-again-without-a-window",form=>{
+            form.singlePlayerOnly=true;form.crossplayAvailable=true;form.testInternetConsent=_=>true;
+            var actions=new List<string>();int plays=0;
+            form.testUiBackend=(action,data)=>{
+                actions.Add(action);
+                // The closing snapshot is not part of this check: the fixture ends there.
+                if(action!="play")return Task.FromException<JsonElement>(new BackendError("fixture_end",""));
+                return Task.FromResult(JsonSerializer.SerializeToElement(plays++==0?new {exit_code=0,weplay_restart=true}:new {exit_code=0,weplay_restart=false}));
+            };
+            try{AwaitUi(form.Play());}
+            catch(BackendError error)when(error.Code=="fixture_end"){}
+            finally{form.testUiBackend=null;}
+            if(!actions.SequenceEqual(new[]{"play","play","snapshot"}))
+                throw new Exception("The restart request did not start the game again exactly once: "+string.Join(",",actions));
         });
 
         Check("stale-directory-switch-progress-does-not-replace-the-game-state",form=>{

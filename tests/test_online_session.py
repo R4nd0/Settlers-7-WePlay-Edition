@@ -15,13 +15,16 @@ class SessionTests(unittest.TestCase):
     def test_every_change_reaches_the_listeners_once_and_an_unchanged_state_does_not(self):
         seen = []
         state = session.Session(lambda *values: seen.append(values))
-        self.assertEqual((state.state, state.busy, state.bound), ('idle', False, False))
+        self.assertEqual((state.state, state.busy), ('idle', False))
         self.assertTrue(state.set(session.CONNECTING))
         self.assertFalse(state.set(session.CONNECTING))
         self.assertTrue(state.busy)
         state.set(session.IN_LOBBY)
-        self.assertTrue(state.bound and not state.busy)
-        self.assertEqual(seen, [('connecting', '', ''), ('in_lobby', '', '')])
+        self.assertFalse(state.busy)
+        # A room that ended leaves no state of its own: the next request is answered like the first.
+        state.set(session.IDLE)
+        self.assertEqual(seen, [('connecting', '', ''), ('in_lobby', '', ''), ('idle', '', '')])
+        self.assertNotIn('closed', session.STATES)
 
     def test_unknown_states_and_reasons_are_refused(self):
         state = session.Session()
@@ -134,6 +137,28 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(int(version.group(1)), session.CONSENT_VERSION)
         for text in (session.SETTINGS_FILE, session.SETTINGS_FORMAT, 'easytier_consent', 'consent_asked', 'lobby_title'):
             self.assertIn('"' + text + '"', source)
+
+
+class LauncherTextTests(unittest.TestCase):
+    def test_every_reason_has_a_launcher_text_so_the_history_keeps_it(self):
+        # LauncherDiagnostics only records codes that are keys of the launcher strings.
+        for language in ('de', 'en'):
+            texts = json.loads((ROOT / 'tools/desktop' / ('Strings.%s.json' % language)).read_text(encoding='utf-8-sig'))
+            for reason in session.REASONS:
+                self.assertIn('online_' + reason, texts)
+        source = (ROOT / 'tools/desktop/LauncherDiagnostics.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('case "online_session":', source)
+        self.assertIn('Warn("online_"+String(item,"reason"));', source)
+
+    def test_the_launcher_neither_asks_nor_answers_while_the_game_handles_a_lobby(self):
+        program = (ROOT / 'tools/desktop/Program.cs').read_text(encoding='utf-8-sig')
+        consent = (ROOT / 'tools/desktop/MainForm.InternetConsent.cs').read_text(encoding='utf-8-sig')
+        # The consent dialog on top of the game and its late-join answer are gone from the UI.
+        self.assertNotIn('late-join:yes', program)
+        self.assertNotIn('TopMost=true', consent)
+        self.assertIn('if(gameRunning)return false;', consent)
+        self.assertIn('if(gameRunning||code.StartsWith("memory_",StringComparison.Ordinal))return;', program)
+        self.assertIn('AskInternetConsentBeforeStart();', program)
 
 
 if __name__ == '__main__':

@@ -54,12 +54,20 @@ internal sealed partial class MainForm
         EndInternetOperation();SetBusy(false);
         if(startCancel.Visible||lobbySummary.Length!=0)throw new Exception("Leaving kept the silent-join state");
 
-        // Creating a lobby asks no seat count: the consent dialog is the same for joining and creating.
-        var (dialog,choice,connect)=BuildInternetConsent(true);
+        // Creating a lobby asks no seat count: the consent question is the same for joining and creating. It is short;
+        // the long text opens on demand, and Allow needs no further tick.
+        var (dialog,consentDetails,consentBody,connect)=BuildInternetConsent(true);
         using(dialog)
         {
             if(Descendants(dialog).OfType<ComboBox>().Any())throw new Exception("The consent dialog must not ask for a number of humans");
-            choice.Checked=true;if(!connect.Enabled)throw new Exception("Consent did not enable connect");
+            if(Descendants(dialog).OfType<CheckBox>().Any()||!connect.Enabled)throw new Exception("The consent question must be answered with one button");
+            dialog.StartPosition=FormStartPosition.Manual;dialog.Location=new Point(-30000,-30000);
+            dialog.Show();Application.DoEvents();
+            if(consentBody.Visible)throw new Exception("The consent details were shown without being asked for");
+            consentDetails.Visible=false;consentBody.Visible=true;Application.DoEvents();
+            if(!Descendants(consentBody).OfType<Label>().Any(label=>label.Text.Contains(Lang.T("internetConsentDetails"))))
+                throw new Exception("The consent details are missing");
+            dialog.Close();
         }
 
         LoadSnapshot(history,acceptGraphics:true);

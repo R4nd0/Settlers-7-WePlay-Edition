@@ -165,6 +165,15 @@ internal static class LauncherDiagnostics
                     }
                     break;
                 case "warning": Warn(String(item,"code"));break;
+                // WePlay Online inside the game: a failed attempt shows its reason in the game's own panel. The
+                // history keeps the launcher code behind it, or at least the reason; nothing is shown in the launcher.
+                case "online_session":
+                    if(String(item,"state")=="failed") {
+                        Warn(String(item,"detail"));
+                        Warn("online_"+String(item,"reason"));
+                    }
+                    break;
+                case "online_note": Warn(String(item,"code"));break;
                 case "operation_state": lastActiveState=Status(String(item,"phase"))??lastActiveState;break;
                 case "game_started":gameStarted=true;break;
                 case "game_finished":gameExit=Number(item,"exit_code");break;

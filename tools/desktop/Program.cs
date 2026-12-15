@@ -571,6 +571,7 @@ internal sealed partial class MainForm : Form
         advanced.CheckedChanged+=(_,_)=>{advancedBody.Visible=advanced.Checked;FitMenuHeight();};
         lanOnly.Add(advancedBody);
         Add(net,lanNotice);
+        BuildOnlineSettings(net);
     }
     private CheckBox networkAdvanced=null!;
     private TableLayoutPanel networkAdvancedBody=null!;
@@ -752,6 +753,7 @@ internal sealed partial class MainForm : Form
         }
         internetAvailable=value.TryGetProperty("internet_available",out var available)&&available.GetBoolean();
         crossplayAvailable=value.TryGetProperty("crossplay_available",out var mixedCapability)&&mixedCapability.GetBoolean();
+        LoadOnlineSettings();
         directoryAvailable=value.TryGetProperty("directory_available",out var directoryCapability)&&directoryCapability.GetBoolean();
         publicHostingAvailable=value.TryGetProperty("public_directory_available",out var publicCapability)&&publicCapability.GetBoolean();
         if(!preserveDirectoryConnection)
@@ -808,6 +810,7 @@ internal sealed partial class MainForm : Form
         bool lan=!singlePlayerOnly;
         playerField.Visible=lan;
         foreach(var control in lanOnly)control.Visible=lan&&(control!=networkAdvancedBody||networkAdvanced.Checked);
+        foreach(var control in onlineOnly)control.Visible=crossplayAvailable;
         foreach(var item in labels.Where(x=>x.Value is "startGuide"))item.Key.Text=Lang.T(singlePlayerOnly?IdleHomeInfo:"startGuide");
         if(!gameRunning)homeInfo.Text=Lang.T(IdleHomeInfo);
         UpdateHomeGraphics();
@@ -1239,19 +1242,29 @@ internal sealed partial class MainForm : Form
         bool lan=!singlePlayerOnly;
         string? name=lan?ValidName(player.Text):null;
         if(!await ResolveGraphicsDraft())return;
-        JsonElement result;
-        if(lan)
+        // The Internet permission for WePlay Online is asked here, once, before S7 starts; never while the game runs.
+        SaveLobbyTitle();AskInternetConsentBeforeStart();
+        for(int starts=0;;starts++)
         {
-            if(lanDiscoveryPort.Value!=savedLanDiscoveryPort)await SaveLanDiscoveryPort((int)lanDiscoveryPort.Value);
-            result=await Backend.Run("lan-play",new {player_name=name},Receive);
+            JsonElement result;
+            if(lan)
+            {
+                if(lanDiscoveryPort.Value!=savedLanDiscoveryPort)await SaveLanDiscoveryPort((int)lanDiscoveryPort.Value);
+                result=await RunUiBackend("lan-play",new {player_name=name});
+            }
+            else result=await RunUiBackend("play",new {});
+            QueueDirectorySwitch(result);
+            // The player asked in the game for a restart (a new lobby in a game that stays bound to its old room):
+            // the same start again, without a window in between. The panel then opens by itself on the main menu.
+            if(!RestartRequested(result)||starts>=8)break;
+            SetGameRunning(false);status.Text=Lang.T("onlineRestarting");
         }
-        else result=await Backend.Run("play",new {},Receive);
-        QueueDirectorySwitch(result);
-        SetGameRunning(false);RestoreWindow();LoadSnapshot(await Backend.Run("snapshot",new {},Receive));status.Text=Lang.T("ready");
+        SetGameRunning(false);RestoreWindow();LoadSnapshot(await RunUiBackend("snapshot",new {}));status.Text=Lang.T("ready");
     }
+    private static bool RestartRequested(JsonElement result)=>result.ValueKind==JsonValueKind.Object
+        &&result.TryGetProperty("weplay_restart",out var restart)&&restart.ValueKind==JsonValueKind.True;
     private bool? activeInternetDirect;
     private Func<InternetChannel>? testInternetChannelFactory;
-    private Action<string>? testLateJoinCommand;
     private void UpdateInternetControls()
     {
         UpdateDirectoryControls();
@@ -1277,28 +1290,9 @@ internal sealed partial class MainForm : Form
         if(kind=="lobby"){ReceiveLobby(value);return;}
         if(kind=="directory_switch")
         {
-            // A running game joins the lobby chosen in its own list without a restart: the player's
-            // consent for the network comes from here and goes back through the operation's command file.
-            if(gameRunning&&crossplayAvailable&&value.TryGetProperty("late",out var late)&&late.ValueKind==JsonValueKind.True)
-            {
-                bool create=value.TryGetProperty("create",out var wantsLobby)&&wantsLobby.ValueKind==JsonValueKind.True;
-                bool lanRow=!create&&value.TryGetProperty("lobby_kind",out var rowKind)&&rowKind.ValueKind==JsonValueKind.String&&rowKind.GetString()=="lan";
-                // WePlay Online is always public (no LAN/Public question); LAN is the game's own LAN menu.
-                string? chosen="public";
-                string answer;
-                if(chosen==null)answer="late-join:no";
-                else if(lanRow)answer="late-join:yes";
-                else if(chosen=="lan")answer="late-join:yes:lan";
-                else
-                {
-                    // A public lobby keeps the EasyTier consent dialog (with the seat count when creating) and needs an ASCII name.
-                    bool nameUsable=player.Text.All(c=>c>=32&&c<=127);
-                    if(!nameUsable)status.Text=Lang.T("crossplay_name_invalid");
-                    answer=nameUsable&&ConfirmInternetConnection(publicLobby:true)?"late-join:yes":"late-join:no";
-                }
-                try{if(testing&&testLateJoinCommand!=null)testLateJoinCommand(answer);else Backend.LobbyCommand(answer);}
-                catch(BackendError){/* the operation ended meanwhile */}
-            }
+            // A running game joins or opens a lobby by itself (crossplay_late_join.py): it uses the permission the
+            // player gave before the start and reports through its own status line. Nothing opens here; an event
+            // marked "late" (an older backend) is not answered, so nothing connects without the remembered consent.
             // Otherwise the awaited result owns the switch. Progress notifications may
             // arrive later and must not change a subsequent operation's status.
             return;
@@ -1322,6 +1316,7 @@ internal sealed partial class MainForm : Form
         {
             CloseGameInvitation();
             if(value.TryGetProperty("invitation_run",out var run)&&run.ValueKind==JsonValueKind.String)invitationRun=run.GetString();
+            gameRanInOperation=true;
             SetGameRunning(true);status.Text=Lang.T("running");progress.Visible=false;
             if(internetOperation)internetStage="playing";UpdateInternetControls();
         }
@@ -1337,9 +1332,16 @@ internal sealed partial class MainForm : Form
             if(internetOperation)activeInternetDirect=value.GetProperty("mode").GetString()=="direct";
             UpdateInternetControls();
         }
+        else if(kind is "online_session" or "online_note")
+        {
+            // The in-game panel shows these; the launcher history records them. Nothing changes here.
+        }
         else if(kind=="warning")
         {
             string code=value.GetProperty("code").GetString()!;
+            // A quiet launcher while the game runs: no status line and no balloon for something the player cannot
+            // act on there. Memory notes are for the diagnostics only. The launcher history has every code.
+            if(gameRunning||code.StartsWith("memory_",StringComparison.Ordinal))return;
             if(!cancelRequested)status.Text=Lang.T(code);
             if(!testing)
             {
@@ -1372,20 +1374,23 @@ internal sealed partial class MainForm : Form
     private async Task Guard(Func<Task> action,bool showErrors=true)
     {
         if(busy)return;
-        SetBusy(true);
+        SetBusy(true);gameRanInOperation=false;
         try{await action();}
         catch(Exception error)
         {
             pendingDirectoryGame=null;
             if(showErrors)
             {
+                // A game that ran and ended with the generic failure: the status line and the history say so. No box
+                // for something the player cannot act on (the specific codes below keep their explanation).
+                bool quiet=gameRanInOperation&&error is BackendError {Code:"game_failed" or "operation_failed"};
                 SetGameRunning(false);RestoreWindow();
                 if(error is BackendError {Code:"graphics_start_reverted"})
                 {
                     try{LoadSnapshot(await RunUiBackend("snapshot",new {}),acceptGraphics:true);}
                     catch(BackendError){} // Keep the error that explains the completed rollback.
                 }
-                if(!await TryShowSettingsRecovery(error))ShowError(error);
+                if(!await TryShowSettingsRecovery(error))ShowError(error,quiet);
             }
             else status.Text=Lang.T(error is BackendError backend?backend.Code:"operation_failed");
         }
@@ -1399,7 +1404,8 @@ internal sealed partial class MainForm : Form
             if(crossplayAvailable)await Guard(()=>JoinCrossplayLobby(pending));
         }
     }
-    private void ShowError(Exception error)
+    private bool gameRanInOperation;
+    private void ShowError(Exception error,bool quiet=false)
     {
         string code=error is BackendError backend?backend.Code:"operation_failed";lastError=error.Message;details.Text=lastError;
         if(!testing)LauncherDiagnostics.RecordUiError(Program.AppRoot,error);
@@ -1412,7 +1418,7 @@ internal sealed partial class MainForm : Form
             if(setupDetails.Parent?.Parent is Panel scroll)scroll.ScrollControlIntoView(setupDetails);
         }
         visibleErrorCode=code;status.Text=Lang.T(code);
-        if(!testing)MessageBox.Show(this,Lang.T(code)+Environment.NewLine+Environment.NewLine+
+        if(!testing&&!quiet)MessageBox.Show(this,Lang.T(code)+Environment.NewLine+Environment.NewLine+
             string.Format(Lang.T("diagnosticErrorHint"),code),Lang.T("errorTitle"),MessageBoxButtons.OK,MessageBoxIcon.Warning);
     }
     private void RestoreWindow()
@@ -1459,11 +1465,12 @@ internal sealed partial class MainForm : Form
                 foreach(bool publicLobby in new[]{false,true})
                 {
                     var consent=BuildInternetConsent(publicLobby);using var dialog=consent.Dialog;
-                    if(consent.Choice.Checked||consent.Connect.Enabled)throw new Exception("EasyTier consent must start unchecked and disabled");
-                    consent.Choice.Checked=true;if(!consent.Connect.Enabled)throw new Exception("Explicit consent did not enable connect");
-                    consent.Choice.Checked=false;if(consent.Connect.Enabled)throw new Exception("Revoked consent left connect enabled");
+                    if(dialog.TopMost)throw new Exception("The consent dialog must never be forced on top of other windows");
+                    if(dialog.AcceptButton!=consent.Connect||consent.Connect.DialogResult!=DialogResult.OK)throw new Exception("Allow must answer the consent question");
                     dialog.StartPosition=FormStartPosition.Manual;dialog.Location=new Point(-30000,-30000);dialog.ShowInTaskbar=false;
-                    dialog.Show();Application.DoEvents();using var consentImage=new Bitmap(dialog.Width,dialog.Height);
+                    dialog.Show();Application.DoEvents();
+                    if(consent.Body.Visible||!consent.Details.Visible)throw new Exception("The consent question must start short, with its details on demand");
+                    using var consentImage=new Bitmap(dialog.Width,dialog.Height);
                     dialog.DrawToBitmap(consentImage,new Rectangle(0,0,dialog.Width,dialog.Height));
                     consentImage.Save(Path.Combine(folder,language+(publicLobby?"-public-consent.png":"-private-consent.png")));dialog.Close();
                 }
