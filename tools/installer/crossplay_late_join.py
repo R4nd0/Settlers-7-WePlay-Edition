@@ -56,6 +56,8 @@ class LateJoin:
                     self._join(pending)
                 except (LobbyError, ValueError, OSError, RuntimeError) as error:
                     self.backend.emit('warning', code=getattr(error, 'code', None) or str(error)[:64] or 'crossplay_launch_failed')
+                except Exception as error:  # any other failure must not end the thread: the player may click again
+                    self.backend.emit('warning', code='late_join_' + type(error).__name__)
                 finally:
                     self.bridge.pending = None
                     self.joining = False

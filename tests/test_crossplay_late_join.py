@@ -125,6 +125,16 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual(steps.handed, [])
         self.assertIsNone(bridge.pending)
 
+    def test_an_unexpected_failure_does_not_end_the_thread_and_the_player_may_click_again(self):
+        steps = Steps(failure=KeyError('boom'))
+        backend, game, bridge, join = self.run_join(['late-join:yes'], steps)
+        until(lambda: ('warning', {'code': 'late_join_KeyError'}) in backend.events and bridge.pending is None)
+        self.assertTrue(join.thread.is_alive())
+        steps.failure = None
+        backend.commands.append('late-join:yes')
+        bridge.requests.append(GAME_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+
     def test_a_new_lobby_takes_its_seats_from_the_map_and_binds_the_game_as_the_host(self):
         steps = Steps()
         backend, game, bridge, join = self.run_join(['late-join:yes:3'], steps, pending=late.CREATE_ID)
