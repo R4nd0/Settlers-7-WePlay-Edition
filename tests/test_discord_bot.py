@@ -108,6 +108,10 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result,2);self.assertNotIn(secret,output.getvalue())
 
 
+# discord.py belongs to the bot's own runtime (work/discord-bot-runtime, built from tools/discord/requirements-win314.lock,
+# see tools/discord/README.md), not to the launcher's Python. Without it these tests say so instead of failing.
+@unittest.skipUnless(importlib.util.find_spec('discord'),
+                     'discord.py is not installed in this interpreter; run with work/discord-bot-runtime (tools/discord/README.md)')
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         import discord
