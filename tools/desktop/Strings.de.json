@@ -433,6 +433,7 @@
   "online_lobby_full": "WePlay Online: Die Lobby war voll.",
   "online_overlay_failed": "WePlay Online: Die Verbindung kam nicht zustande.",
   "online_game_not_bound": "WePlay Online: Das Spiel hat den Raum nicht übernommen.",
+  "online_restart_needed": "WePlay Online: Dieses Spiel kann keine weitere Lobby aufnehmen; es muss neu gestartet werden.",
   "online_internal": "WePlay Online: Unerwarteter Fehler beim Erstellen oder Beitreten.",
   "internet_consent_required": "Vor dem Verbindungsaufbau ist deine ausdrückliche EasyTier-Zustimmung erforderlich.",
   "standalone_invalid": "Die mitgelieferte Standalone-Kopie ist unvollständig, beschädigt oder passt nicht zum Launcher. Entpacke den gesamten Export erneut in einen leeren, beschreibbaren Ordner. Eine Originalinstallation ist für einen vollständigen Export nicht erforderlich.",

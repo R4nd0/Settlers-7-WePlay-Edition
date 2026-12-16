@@ -433,6 +433,7 @@
   "online_lobby_full": "WePlay Online: the lobby was full.",
   "online_overlay_failed": "WePlay Online: the connection could not be established.",
   "online_game_not_bound": "WePlay Online: the game did not take the room.",
+  "online_restart_needed": "WePlay Online: this game cannot take another lobby; it has to be restarted.",
   "online_internal": "WePlay Online: unexpected failure while creating or joining.",
   "internet_consent_required": "Your explicit EasyTier consent is required before connecting.",
   "standalone_invalid": "The bundled standalone copy is incomplete, damaged or does not match this launcher. Extract the entire export again into an empty, writable folder. A complete export needs no original installation.",

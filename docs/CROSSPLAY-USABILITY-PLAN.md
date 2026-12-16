@@ -194,8 +194,10 @@ step of hosting and joining reports into it and nothing else decides what the pl
 | `verifying` | checking the game files against the crossplay catalog | busy |
 | `connecting` | directory grant and EasyTier connection | busy |
 | `waiting` | guest holds a seat, the host has not closed the room yet | busy, Cancel |
-| `binding` | room handed to the game, waiting until the game takes it | busy |
+| `binding` | room handed to the game, waiting until the game's room channel is connected | busy |
 | `in_lobby` | the game is bound to the room | panel closes by itself |
+| `cancelling` | the player's Cancel was read; the step in progress is ending | busy, no Cancel |
+| `closing` | a room that ended is being closed (lobby service, overlay) | busy, no Cancel |
 | `restarting` | the launcher restarts the game for a new lobby (fallback) | game exits |
 | `failed` | the attempt ended; the reason says why | reason text, buttons enabled |
 
@@ -215,13 +217,34 @@ Reason codes (sent with `failed`, never free text, never personal data):
 | `lobby_gone` | not listed any more, `directory_join_unavailable`, the host did not answer in 20 s, `crossplay_lobby_closed`/`_lost`/`_kicked`/`_refused`/`_started` |
 | `lobby_full` | `crossplay_lobby_full` |
 | `overlay_failed` | every `internet_*` code (EasyTier refused, timed out, overlapping network) |
-| `game_not_bound` | the game did not take the room within 45 s |
+| `game_not_bound` | the game's room channel did not appear: not within 20 s after the game read the handoff, or not within 45 s at all |
+| `restart_needed` | `gold_restart_needed`: the Gold login service of this game process is gone, no further room can be bound |
 | `internal` | anything else, including unexpected exceptions |
 
 The original error code goes to the launcher history: the backend emits `online_session`
 (`state`, `reason`, `detail`) and `online_note` (`code`), and `LauncherDiagnostics` records a
 failed attempt's code, or `online_<reason>` when the code is not one of the launcher's texts. The
 panel only gets the reason.
+
+### What counts as bound (dead-end fixes after the review of 2026-12-16)
+
+The handoff file disappearing proves nothing: the adapter deletes it when it reads it, valid or
+not (`BindRoomFromFile`), and `LateBindRoom` can still fail afterwards. The launcher's proof is
+the game's own room channel (`SessionPump.game_connected`): its slot is authenticated at the room
+broker of this launcher (host), or its stream is open at the seat gateway (guest), and still
+there one second later. Without it the attempt ends with `game_not_bound`, the room is closed and
+the lobby is never published. In a live room the same signal ends the room when the channel
+stayed away for five seconds (the host left the lobby and no `left` request came).
+
+`LateJoin` runs two threads. The reader takes every request of the game within a third of a
+second, whatever an attempt is doing, so a Cancel is read while a connection step blocks and no
+request file stays behind. The worker runs one attempt and its room; the cancel hooks of the
+directory grant and the EasyTier start ask the panel's Cancel first. `restart` is the session
+state `restarting` itself, not a flag beside it.
+
+Gold: one failed pump does not give the login service up (200 in a row do). A service the game
+logged in through that is gone is not replaced by one with other ports, which the adapter would
+refuse for every later room; the attempt fails with `restart_needed`.
 
 ### Status line in the snapshot
 

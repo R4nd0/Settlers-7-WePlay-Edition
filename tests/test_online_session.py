@@ -57,6 +57,17 @@ class SessionTests(unittest.TestCase):
             self.assertIn(reason, session.REASONS)
         self.assertLessEqual(len(session.REASONS), 10)
 
+    def test_the_two_short_states_are_states_but_not_an_attempt_in_progress_for_cancel(self):
+        state = session.Session()
+        for name in (session.CANCELLING, session.CLOSING):
+            self.assertIn(name, session.STATES)
+            state.set(name)
+            # Not "busy": the panel offers no Cancel for them, and they are no live room either.
+            self.assertFalse(state.busy)
+        import ingame_directory
+        self.assertEqual(ingame_directory.status_line('closing', '', 'd', 3), '#s|closing|-|d|3\n')
+        self.assertEqual(ingame_directory.status_line('failed', 'restart_needed', '', 0), '#s|failed|restart_needed|-|0\n')
+
     def test_an_unexpected_exception_becomes_a_code_without_its_message(self):
         state = session.Session()
         code = state.fail(KeyError('C:\\Users\\Someone\\secret path'))
