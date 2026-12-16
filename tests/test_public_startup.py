@@ -102,6 +102,9 @@ class PublicStartupTests(unittest.TestCase):
                 desktop.read=Mock(return_value={'version':'2.0.0-rc3.19'})
                 desktop.check_start_memory=Mock(side_effect=OSError('preflight failed') if preflight_error else None)
                 patcher(desktop_backend.install,'package_manifest',return_value={'game_directory':True})
+                # The copy check before every start has its own tests (test_verified_copy); this fixture has no copy.
+                patcher(desktop_backend.verified_copy,'verify')
+                for name in ('verify_progress','verify_record'):setattr(desktop,name,Mock())
                 patcher(desktop_backend.graphics,'ensure_closed')
                 patcher(desktop_backend.graphics,'session_lock',return_value=nullcontext())
                 patcher(desktop_backend.choice,'_load_choice',return_value=None)

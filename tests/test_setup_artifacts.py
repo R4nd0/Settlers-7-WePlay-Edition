@@ -33,6 +33,8 @@ class SetupArtifactTests(unittest.TestCase):
             'files':compatibility.inventory(self.app/'Package',('Payload','Runtime','Tools'))}
         self.release={'format':'s7-desktop-release-v1','source_commit':'1'*40,'source_tree_dirty':False,
                       'package_id':compatibility.fingerprint(self.manifest['files'])}
+        # refresh_stage reads the package manifest file itself before it asks the installer for it.
+        (self.app/'Package/package.json').write_text(json.dumps(self.manifest),encoding='utf-8')
         self.metadata=self.app/'desktop-release.json'
         self.metadata.write_text(json.dumps(self.release),encoding='utf-8')
         self.patch=patch.object(build.install,'package_manifest',return_value=self.manifest)
