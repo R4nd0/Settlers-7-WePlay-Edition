@@ -1495,16 +1495,19 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         reconstruction_device_ready=false;
         // The worker presentation is rebound with the new device generation.
         ReleasePresentation();
-        if (context) { const HRESULT drained = context->Drain(5000); if (FAILED(drained)) { ++errors; last_result = drained; Live(); return D3DERR_DEVICELOST; } }
+        // A Reset the game asked for and this host refuses is fatal for the game ("Could not reset Direct3D Device").
+        // Every refusal therefore leaves its stage (failure 601..606) and result in the live report.
+        const auto refuse=[&](DWORD stage,HRESULT hr){++errors;failure=stage;last_result=hr;Live();return D3DERR_DEVICELOST;};
+        if (context) { const HRESULT drained = context->Drain(5000); if (FAILED(drained)) return refuse(601,drained); }
         ++reconstruction_device_generation;reconstruction_reset_pending=true;reconstruction_ready_frame=0;reconstruction_ui_tick=0;
         native_jitter_remaining=projection_jitter_remaining=0;
-        automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return D3DERR_DEVICELOST;
+        automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr))return refuse(602,automatic_hr);
         if(motion_pose){motion_pose->Stop();motion_pose->InvalidateSource();}
-        if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr))return D3DERR_DEVICELOST;}mailbox_remaining=0;
-        if(projection_jitter&&FAILED(projection_jitter->Stop()))return D3DERR_DEVICELOST;
-        if(native_temporal&&FAILED(native_temporal->Scope().Stop()))return D3DERR_DEVICELOST;
+        if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr))return refuse(603,mailbox_hr);}mailbox_remaining=0;
+        if(projection_jitter){const HRESULT jitter_stopped=projection_jitter->Stop();if(FAILED(jitter_stopped))return refuse(604,jitter_stopped);}
+        if(native_temporal){const HRESULT scope_stopped=native_temporal->Scope().Stop();if(FAILED(scope_stopped))return refuse(605,scope_stopped);}
         temporal_inputs.Invalidate();
-        if(scene){HRESULT released=scene->ReleaseForReset();if(FAILED(released))return D3DERR_DEVICELOST;boundary->Reset();}
+        if(scene){HRESULT released=scene->ReleaseForReset();if(FAILED(released))return refuse(606,released);boundary->Reset();}
         DropOutput();
         ++resets;
     }
@@ -1518,7 +1521,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
         if(scene_extent_ready){render_width=resized.render_width;render_height=resized.render_height;}else render_width=render_height=0;
         reconstruction_device_ready=false;automatic_resume_pending=automatic_continuous_desired&&scene_extent_ready;
         failure=0;last_result=scene_extent_ready?S_OK:DXGI_ERROR_UNSUPPORTED;return S_OK;});
-    if(!internal&&d==admitted&&GetCurrentThreadId()==owner){Guard guard;Live();}
+    if(!internal&&d==admitted&&GetCurrentThreadId()==owner){Guard guard;if(FAILED(result)){++errors;failure=607;last_result=result;}Live();}
     return result;
 }
 bool Stop() {
