@@ -1824,12 +1824,23 @@ class Desktop:
             late_bind=manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root)
             # WePlay Online is always public: the in-game list holds public lobbies only (LAN is the game's own LAN menu).
             if not url and lan is None:return None
+            if late_bind:
+                # Everything the request reader needs is prepared before the list is shown: a list without a
+                # reader takes clicks nobody answers.
+                from crossplay_late_join import LateJoin,Steps
+                self.allow_running_renderer()
+                try:name=player_settings.load(root)
+                except (OSError,ValueError):
+                    # Unreadable local player settings: the default name; the panel reports a name the lobby cannot carry.
+                    name=player_settings.DEFAULT_NAME
             bridge=self.online_bridge(root,url,{catalog} if catalog else set(),lan.rows if lan is not None else None)
             cleanup.callback(bridge.close)
             if late_bind:
-                from crossplay_late_join import LateJoin,Steps
-                self.allow_running_renderer()
-                late=LateJoin(self,root,game,bridge,name=player_settings.load(root),steps=Steps(self,root,lan)).start()
+                try:
+                    late=LateJoin(self,root,game,bridge,name=name,steps=Steps(self,root,lan)).start()
+                except BaseException:
+                    bridge.close()  # no reader: no list either (the panel then says the launcher is not there)
+                    raise
                 cleanup.callback(late.close)
                 if started is not None:started[0]=late
             return bridge

@@ -269,7 +269,39 @@ class FakeGuest:
         self.closed = True
 
 
+class FailingGuest(FakeGuest):
+    def prepare(self, values):
+        raise lobby.LobbyError('crossplay_content_changed')
+
+
 class ServiceTests(unittest.TestCase):
+    def test_a_guest_seat_that_cannot_be_prepared_ends_the_in_game_join_with_its_reason(self):
+        start = {'t': 'start', 'values': {}}
+        owner = FailingGuest([[start]])
+        events = []
+        service = service_module.LobbyService(owner, host=False, emit=events.append, interval=.005,
+                                              start_failures=True).start()
+        try:
+            with self.assertRaisesRegex(lobby.LobbyError, '^crossplay_content_changed$'):
+                service.next_start(lambda: None)
+        finally:
+            service.close()
+        self.assertEqual(owner.reports, [(False, 'crossplay_launch_failed')])
+        self.assertIn({'t': 'start_failed', 'code': 'crossplay_content_changed'}, events)
+        # The launcher-driven waiting room keeps waiting for the next start, as before.
+        owner = FailingGuest([[start]])
+        service = service_module.LobbyService(owner, host=False, emit=events.append, interval=.005).start()
+        try:
+            deadline = time.monotonic() + .3
+
+            def check():
+                if time.monotonic() > deadline:
+                    raise TimeoutError()
+            with self.assertRaises(TimeoutError):
+                service.next_start(check)
+        finally:
+            service.close()
+
     def test_host_starts_kicks_and_reopens_on_the_service_thread(self):
         owner = FakeHost()
         commands = ['kick:3', 'bogus', 'start', 'start']

@@ -80,6 +80,37 @@ class GoldLobbyStartTests(unittest.TestCase):
             bridge_class.assert_not_called()
             late_class.assert_not_called()
 
+    def test_unreadable_player_settings_never_leave_a_list_without_a_request_reader(self):
+        # Dev.13 started the list first; a ValueError from the player settings then left it running without
+        # LateJoin: the panel took clicks nobody answered.
+        backend, cleanup = FakeBackend({'game_directory': True, 'crossplay_mixed': True}), ExitStack()
+        bridge, late = MagicMock(), MagicMock()
+        bridge.start.return_value = bridge
+        late.start.return_value = late
+        with patch('game_directory.configured', return_value='https://x.invalid'), \
+                patch('ingame_directory.Bridge', return_value=bridge), \
+                patch('platform_standalone.late_bind_capable', return_value=True), \
+                patch('crossplay_late_join.LateJoin', return_value=late) as late_class, \
+                patch.object(desktop_backend.player_settings, 'load', side_effect=ValueError('unknown settings')):
+            result = desktop_backend.Desktop.start_gold_lobby(backend, Path('gold-root'), object(), cleanup)
+        self.assertIs(result, bridge)
+        self.assertEqual(late_class.call_args.kwargs['name'], desktop_backend.player_settings.DEFAULT_NAME)
+        late.start.assert_called_once_with()
+        self.assertEqual(backend.events, [])
+
+    def test_a_reader_that_cannot_start_takes_the_list_down_with_it(self):
+        backend, cleanup = FakeBackend({'game_directory': True, 'crossplay_mixed': True}), ExitStack()
+        bridge = MagicMock()
+        bridge.start.return_value = bridge
+        with patch('game_directory.configured', return_value='https://x.invalid'), \
+                patch('ingame_directory.Bridge', return_value=bridge), \
+                patch('platform_standalone.late_bind_capable', return_value=True), \
+                patch('crossplay_late_join.LateJoin', side_effect=OSError('no thread')), \
+                patch.object(desktop_backend.player_settings, 'load', return_value='Gold Player'):
+            self.assertIsNone(desktop_backend.Desktop.start_gold_lobby(backend, Path('gold-root'), object(), cleanup))
+        bridge.close.assert_called()
+        self.assertEqual(backend.events, [('warning', {'code': 'directory_unavailable'})])
+
     def test_failed_bridge_warns_and_keeps_the_game_running(self):
         backend, cleanup = FakeBackend({'game_directory': True}), ExitStack()
         with patch('game_directory.configured', return_value='https://x.invalid'), \
