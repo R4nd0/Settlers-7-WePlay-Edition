@@ -419,19 +419,23 @@ the same walk reproduces every pin of the base commit `917a052`. How-to and scri
 | Gold: with the AI pack (catalog row `Data/Base/BBA/Interface.bba`) | `46b76b98…` | `d4c9546a…` |
 
 The dead-end fixes change `mixed_lobby_choice.lua` and `mixed_main.lua` once more (branch
-`claude/crossplay-deadends`). Their pins replace the last five rows and are the ones in the code:
+`claude/crossplay-deadends`), in two commits: the panel fixes, and on top of them the German
+panel texts with real umlauts (UTF-8, like the game's own menu scripts; whether the menu font
+shows them is checked in the first lab run, and that commit can be reverted alone). The pins in
+the code are the ones of the last column:
 
-| Step | rc4.18-dev.13 | with the panel fixes |
-| --- | --- | --- |
-| History: mixed | `0587d9ca…` | `96f4d68a…` |
-| History: board recovery | `cb1cac87…` | `ef900fd8…` |
-| History: with the AI pack | `5c385b89…` | `6bd399d4…` |
-| Gold: mixed menu | `5bec331f…` | `8a2c49d0…` |
-| Gold: with the AI pack | `d4c9546a…` | `099e4b7a…` |
-| Catalog digest (against the approved dev.13 catalog `5e517e89…`) | `5e517e89…` | `96bad8ae…` |
+| Step | rc4.18-dev.13 | with the panel fixes | and German umlauts |
+| --- | --- | --- | --- |
+| History: mixed | `0587d9ca…` | `96f4d68a…` | `823621b7…` |
+| History: board recovery | `cb1cac87…` | `ef900fd8…` | `4374b70a…` |
+| History: with the AI pack | `5c385b89…` | `6bd399d4…` | `72f5244f…` |
+| Gold: mixed menu | `5bec331f…` | `8a2c49d0…` | `23147a0c…` |
+| Gold: with the AI pack | `d4c9546a…` | `099e4b7a…` | `c15b9b6c…` |
+| Catalog digest (against the approved dev.13 catalog `5e517e89…`) | `5e517e89…` | `96bad8ae…` | `48cbbf7d…` |
 
-The new digest is not in `APPROVED_DIGESTS`; the line to approve is in
-`work/dev13-deadends-approval-ascii.patch`.
+Neither new digest is in `APPROVED_DIGESTS`. The lines to approve are in
+`work/dev13-deadends-approval.patch` (last column) and
+`work/dev13-deadends-approval-ascii.patch` (the panel fixes without the umlauts).
 
 Catalog digest of rc4.18-dev.13: `5e517e89…`, approved by the owner on 2026-12-16 together with
 the re-bind adapters. A digest that is not in `crossplay_content.APPROVED_DIGESTS` makes a staged

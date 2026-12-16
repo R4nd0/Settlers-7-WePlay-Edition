@@ -847,7 +847,7 @@ assert(state.boxes==0 and state.frames==1 and state.on["Cancel"]==true and state
         self.lua.execute('''local c=load_panel()
 -- No snapshot at all: the launcher is not running. No language is known yet, so both in one short line.
 state.raw=nil;c.open();assert(state.frames==1)
-assert(state.status=="Der WePlay-Launcher laeuft nicht. Starte das Spiel ueber den Launcher. / The WePlay launcher is not running. Start the game with the launcher.",state.status)
+assert(state.status=="Der WePlay-Launcher läuft nicht. Starte das Spiel über den Launcher. / The WePlay launcher is not running. Start the game with the launcher.",state.status)
 assert(state.on["Create lobby"]==false and state.on["Join"]==false)
 state.buttons["Create lobby"]();assert(#state.joined==0)
 -- The launcher appears: the list and the buttons come by themselves.
@@ -873,16 +873,16 @@ assert(not source:find("Connect the game directory",1,true) and not source:find(
     def test_texts_follow_the_launcher_language_flag(self):
         self.lua.execute('''local c=load_panel()
 snap("#s|idle|-|d|0");c.open()
-assert(state.buttons["Beitreten"] and state.buttons["Lobby erstellen"] and state.buttons["Abbrechen"] and state.buttons["Zurueck"])
-assert(state.status=="Partie waehlen und Beitreten druecken, oder eine Lobby erstellen.",state.status)
-assert(state.items[1].text=="[Oeffentlich]   Host   1/2   Offen",state.items[1].text)
+assert(state.buttons["Beitreten"] and state.buttons["Lobby erstellen"] and state.buttons["Abbrechen"] and state.buttons["Zurück"])
+assert(state.status=="Partie wählen und Beitreten drücken, oder eine Lobby erstellen.",state.status)
+assert(state.items[1].text=="[Öffentlich]   Host   1/2   Offen",state.items[1].text)
 snap("#s|failed|overlay_failed|d|0");advance(c,1000);assert(state.status=="Die Verbindung kam nicht zustande. Erneut versuchen.")
-state.buttons["Zurueck"]();assert(state.frames==0)''')
+state.buttons["Zurück"]();assert(state.frames==0)''')
         self.setUp()
         self.lua.execute('''local c=load_panel()
 snap(nil);c.open()  -- an older launcher writes no status line: short lines in both languages
 assert(state.buttons["Beitreten / Join"] and state.buttons["Lobby erstellen / Create lobby"],"bilingual buttons")
-assert(state.items[1].text=="[Oeffentlich]   / [Public]   Host   1/2   Offen / Open" or state.items[1].text:find("Offen / Open"),state.items[1].text)''')
+assert(state.items[1].text=="[Öffentlich]   / [Public]   Host   1/2   Offen / Open" or state.items[1].text:find("Offen / Open"),state.items[1].text)''')
 
     def test_unknown_marked_lines_are_skipped_and_a_lobby_that_cannot_be_joined_now_is_not_open(self):
         self.lua.execute('''local c=load_panel()
@@ -1163,7 +1163,13 @@ open=true;kernel.tick();assert(calls.room==2 and calls.panel==1)''')
             self.assertIn('stillBound=',table)
         # No personal data and no player name in any text.
         self.assertNotRegex(source,'(?i)GetPlayerName|player_name|%USERNAME%')
-        self.assertTrue(all(ord(c)<128 for c in source))
+        # German with real umlauts (UTF-8 in the script, like the game's own menu scripts); nothing else beyond ASCII,
+        # and no transliteration left in the German texts.
+        self.assertEqual({c for c in source if ord(c)>127}-set('äöüÄÖÜß'),set())
+        self.assertTrue(set('äöüÖ')<=set(german))
+        self.assertNotRegex(german,r'(?<![aeiouq])ue(?!l)|ae|oe')
+        self.assertTrue(all(ord(c)<128 for c in english))
+        self.assertEqual(mixed_interface.fragment('mixed_lobby_choice.lua').encode('utf-8').decode('utf-8'),source)
 
 
 if __name__=='__main__':unittest.main()

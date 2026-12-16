@@ -11,7 +11,7 @@ local G = ...
 if not G.UI or _G.type(G.UI.WriteToConsole)~="function" then return end
 local CREATE,RESTART,CANCEL=("0"):rep(32),("0"):rep(31).."1",("0"):rep(31).."2"
 local RESTART_LOCK="7765706c61793a72657374617274" -- "weplay:restart": the Gold host's restart request (room-lock file)
--- German without umlauts, like the other in-game texts of this project (the menu font is not verified for them).
+-- German with its umlauts, as UTF-8 like the game's own menu scripts (mixed_browser.lua does the same).
 local T={
 e={title="WePlay Online",join="Join",create="Create lobby",cancel="Cancel",back="Back",
  o="Open",f="Full",s="Started",i="Different WePlay version",n="Not joinable right now",lan="[LAN]   ",public="[Public]   ",
@@ -37,29 +37,29 @@ e={title="WePlay Online",join="Join",create="Create lobby",cancel="Cancel",back=
  r_game_not_bound="The game did not take the room. Try again.",
  r_restart_needed="This game cannot take another lobby. Quit the game and start it again with the launcher.",
  r_internal="That did not work. Try again; the launcher's diagnostics have the details."},
-d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbrechen",back="Zurueck",
- o="Offen",f="Voll",s="Gestartet",i="Andere WePlay-Version",n="Gerade nicht beitretbar",lan="[LAN]   ",public="[Oeffentlich]   ",
- hint="Partie waehlen und Beitreten druecken, oder eine Lobby erstellen.",empty="Keine offenen Partien. Erstelle eine Lobby, Freunde koennen beitreten.",
- noLauncher="Der WePlay-Launcher laeuft nicht. Starte das Spiel ueber den Launcher.",
- stale="Keine aktuelle Partieliste vom Launcher. Laeuft der Launcher noch?",
+d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbrechen",back="Zurück",
+ o="Offen",f="Voll",s="Gestartet",i="Andere WePlay-Version",n="Gerade nicht beitretbar",lan="[LAN]   ",public="[Öffentlich]   ",
+ hint="Partie wählen und Beitreten drücken, oder eine Lobby erstellen.",empty="Keine offenen Partien. Erstelle eine Lobby, Freunde können beitreten.",
+ noLauncher="Der WePlay-Launcher läuft nicht. Starte das Spiel über den Launcher.",
+ stale="Keine aktuelle Partieliste vom Launcher. Läuft der Launcher noch?",
  notAccepted="Die Anfrage wurde nicht angenommen. Gleich noch einmal versuchen.",
- noAnswer="Der Launcher antwortet nicht. Laeuft er noch?",
+ noAnswer="Der Launcher antwortet nicht. Läuft er noch?",
  asking="Der Launcher wird gefragt ...",cancelling="Wird abgebrochen ...",
- s_consent="Pruefung ...",s_verifying="Spieldateien werden geprueft ...",s_connecting="Verbindung wird aufgebaut ...",
- s_waiting="Beigetreten. Warte, bis der Host den Raum startet.",s_binding="Raum bereit. Die Lobby wird geoeffnet ...",
- s_in_lobby="Raum bereit.",stillBound="Dieses Spiel haengt noch an seiner letzten Lobby. Eine neue Lobby braucht einen Neustart des Spiels.",
- roomAlive="Dieses Spiel ist mit einer Lobby verbunden; sie oeffnet sich gleich. Neu starten nur, wenn nichts passiert.",
+ s_consent="Prüfung ...",s_verifying="Spieldateien werden geprüft ...",s_connecting="Verbindung wird aufgebaut ...",
+ s_waiting="Beigetreten. Warte, bis der Host den Raum startet.",s_binding="Raum bereit. Die Lobby wird geöffnet ...",
+ s_in_lobby="Raum bereit.",stillBound="Dieses Spiel hängt noch an seiner letzten Lobby. Eine neue Lobby braucht einen Neustart des Spiels.",
+ roomAlive="Dieses Spiel ist mit einer Lobby verbunden; sie öffnet sich gleich. Neu starten nur, wenn nichts passiert.",
  restart="Spiel neu starten",s_cancelling="Wird abgebrochen ...",s_closing="Der Raum wird geschlossen ...",
- s_restarting="Das Spiel startet fuer eine neue Lobby neu ...",
- restartManual="Fuer eine weitere Lobby das Spiel beenden und ueber den Launcher neu starten.",
+ s_restarting="Das Spiel startet für eine neue Lobby neu ...",
+ restartManual="Für eine weitere Lobby das Spiel beenden und über den Launcher neu starten.",
  r_consent_missing="Die Internetverbindung ist noch nicht erlaubt. Spiel beenden, im Launcher erlauben (Einstellungen, Netzwerk) und neu starten.",
- r_name_invalid="Der Spielername enthaelt Sonderzeichen. Spiel beenden und den Namen im Launcher aendern.",
+ r_name_invalid="Der Spielername enthält Sonderzeichen. Spiel beenden und den Namen im Launcher ändern.",
  r_files_changed="Die Spieldateien passen nicht zu dieser WePlay-Version. Das Spiel im Launcher reparieren.",
- r_directory_down="Die Partieliste ist nicht erreichbar. Internetverbindung pruefen und erneut versuchen.",
+ r_directory_down="Die Partieliste ist nicht erreichbar. Internetverbindung prüfen und erneut versuchen.",
  r_lobby_gone="Diese Lobby gibt es nicht mehr.",r_lobby_full="Diese Lobby ist voll.",
  r_overlay_failed="Die Verbindung kam nicht zustande. Erneut versuchen.",
- r_game_not_bound="Das Spiel hat den Raum nicht uebernommen. Erneut versuchen.",
- r_restart_needed="Dieses Spiel kann keine weitere Lobby aufnehmen. Spiel beenden und ueber den Launcher neu starten.",
+ r_game_not_bound="Das Spiel hat den Raum nicht übernommen. Erneut versuchen.",
+ r_restart_needed="Dieses Spiel kann keine weitere Lobby aufnehmen. Spiel beenden und über den Launcher neu starten.",
  r_internal="Das hat nicht geklappt. Erneut versuchen; Details stehen in der Diagnose des Launchers."}}
 local BUSY={consent=true,verifying=true,connecting=true,waiting=true,binding=true}
 local frame,list,statusLabel,joinButton,createButton,cancelButton
