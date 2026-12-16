@@ -112,6 +112,11 @@ and with DXVK, and once with a Gold host; the evidence is written down
 
 ### Stage 2: no popups (dev.13, launcher and menu script only)
 
+Status, 2026-12-16: built, unit tests only, not run in a game. Design, pins and
+lab checklist: "Stage 2 design" below. Two things changed against the list
+here: there is no `closed` state (a room that ends returns the launcher to
+idle), and the restart is only the fallback for a game that stays bound.
+
 One status channel instead of scattered message boxes. No adapter change, one
 catalog digest (the menu script changes `Interface.bba`).
 
@@ -136,21 +141,16 @@ lobby gone, content changed) shows its reason in the panel and allows a retry.
 
 ### Stage 3: like a built-in multiplayer (adapters, three-host acceptance)
 
-- Create leads straight to the map and seat screen, without the stock session
-  browser.
-- A second lobby without a restart (re-binding in the same process): built, see
-  "Second lobby without a restart" below.
-- The On12 host trusts Windows system DLLs by their Microsoft signature and
-  system path instead of one hash per Windows build.
-- One local connection between game and launcher instead of polled files.
+Status, 2026-12-16 (rc4.18-dev.13 carries all of it; nothing was run in a game):
 
-Status, 2026-12-15:
-
-- **Create leads to the map screen: moved to stage 2.** It needs no adapter
-  change. `tools/gold/mixed_room_menu.lua` leaves a room host in the stock
-  browser after `toSessionList()`; the browser already exports
-  `weplayOpenMixedCreation()` for a room host. One call there puts the host on
-  the map screen and shares the stage 2 catalog digest.
+- **Create leads to the map screen: done in stage 2**, without an adapter
+  change, for Gold and History hosts ("Create leads to the map screen" in the
+  stage 2 design).
+- **Second lobby without a restart: built** (owner decision 2026-12-15: a
+  restart after a session must not be necessary). Adapters and menu script:
+  "Second lobby without a restart" below. Launcher: "After a room" in the stage
+  2 design. The automatic restart stays as the fallback for a process that
+  cannot unbind. New adapters need the three-host acceptance.
 - **System DLL trust: built, not yet qualified.** `native/windows_system_file.h`
   accepts a loaded Windows component by its system-directory path plus the
   Windows catalog signature (APIs resolved at run time, no new static imports,
@@ -162,108 +162,10 @@ Status, 2026-12-15:
   (`native/supersampling_hook.cpp`, failure 202) carries the same single pin; it
   is not shipped (`QUALIFIED_BUILDS` is empty) and must get the same check
   before it ever is.
-- **Second lobby without a restart: required (owner, 2026-12-15).** A restart
-  after a session must not be necessary. Branch `claude/crossplay-rebind`
-  builds the teardown in the adapters: console command `unbind-room` (runtime
-  closed, room hooks released, LAN neo patches restored, launch record back to
-  solo), a native answer to "freshly bound or came back from the room", and
-  the menu script that reports the reserved request id `0…03` ("left") and
-  rebuilds the main menu. Known obstacles: `CrossplayLogisticsActive` and
-  `CrossplayLogisticsIntent` have no `Release`; Gold has redirected the
-  account client and logged in (`GoldLateBindActivate`), which
-  `GoldLateBindUninstall` refuses to undo, so Gold needs either a reviewed
-  account teardown or a re-bind that keeps the Gold installation. The launcher
-  frees the room on the "left" request and returns to idle (stage 2). The
-  automatic restart stays only as the fallback for a process that cannot
-  unbind. New adapters need the three-host acceptance.
 - **Local connection instead of files: deferred.** With one state owner in the
   backend and requests that are always consumed (stage 2), the files are no
   longer a source of dead ends. Revisit only if the chain test shows timing
   problems.
-
-## Second lobby without a restart (stage 3, built 2026-12-16, not run in a game)
-
-Owner decision, 2026-12-15: a game restart after a crossplay session must not be
-necessary. Built on branch `claude/crossplay-rebind-6122b1`; covered by native
-fixtures and Lua tests only. Nothing below was observed in a running game.
-
-### Contract (adapter, console prefix `weplay-crossplay-v1:`)
-
-- `unbind-room` answers `1` when the process is a plain game again: room runtime
-  closed, every hook the room installed released or inert, launch record
-  restored, `mode` answers `solo`, `late-bound` answers `0`, `directory-join` is
-  accepted again, and a later `bind-room` works like the first (host or guest).
-  It answers `0` and changes nothing when the process is not late-bound, on
-  another thread, while the original game has a lobby or a started session, when
-  a hook is not exactly the room's own, or when the edition cannot undo its part
-  now. A failure after the first release stops the process (`__fastfail`).
-- `room-departed` answers `1` while a late-bound room's runtime has ended
-  (failed or closed). It survives a menu rebuild; the menu script uses it to tell
-  "came back from the lobby or a match" from "freshly bound".
-- The menu script (`tools/gold/mixed_room_menu.lua`, both editions' kernels)
-  asks `unbind-room` once a second outside a session when the room is departed,
-  or when the player went to the browser and came back to the main menu without
-  a lobby. After `1` it sends `directory-join:<nonce>:0000000000000000000000000000003`
-  (History: `weplay-directory-join-v1:`), retried for five seconds, and calls
-  `G.state.returnToMainMenu()`.
-- A late-bound game no longer shows "close the game" when its room ends: no
-  notice when the lobby was already left, otherwise a notice to leave the lobby.
-
-### History (Ubisoft and Steam): full teardown
-
-`CloseRuntime` (room channel, timer, session/configuration/outgoing observers,
-start hold), then `CrossplayLogisticsIntent::Release` and
-`CrossplayLogisticsActive::Release` (original bytes only over their own jumps;
-ledger, resume and counters forgotten), then the LAN/solo NEO patches are
-written back (`RestoreLanNeoPatches`, now only over original bytes), then the
-launch record. Nothing of the room stays installed. Not released because it is
-not room-specific: the console bridge and the local platform of every start.
-The shared engine flag and the world-math modules are Gold-only.
-
-### Gold: re-bind variant (login kept)
-
-No logout is established for the Gold executable and the guarded SDK login is
-one per process, so the account is not brought back to idle. `unbind-room`:
-
-- closes the runtime (slot gate, Ready hold, start hold, local observer and the
-  observers), releases both NEO comparator hooks and the saved-game post-load
-  hooks, and writes the engine flag back to the value it had before the world;
-- keeps the late-bind patches, the loopback slot 127.0.0.2, the login hook and
-  the logged-in account ("parked"), and the six world-math modules (they have no
-  release and are inert without an owned world; a later room reuses them);
-- when the login never reached the SDK (configuration fetch failed) and the
-  account is idle, removes the installation like after a failed bind;
-- refuses in any other account state (login in flight, failed after dispatch).
-
-The next `bind-room` reuses the parked login only when `GOLD_AUTH_PORT` and
-`GOLD_CONFIG_PORT` of the handoff equal the ports of the first room and the
-account is still logged in with its backend. Otherwise it answers `0`.
-
-### What the launcher has to do (stage 2 side)
-
-- Treat lobby id `0000000000000000000000000000003` in `global-join-v1.txt` as
-  "this game left its room": end the room (lobby service, directory report,
-  overlay) and return the session state to idle. The report is best effort (it
-  needs a fresh directory snapshot), so the closed room channel of the game
-  must end the room as well.
-- Gold: keep one local Gold service (login and configuration) per game process,
-  on the same two ports, alive between rooms; a new room attaches to it. With
-  new ports the Gold game must be restarted.
-- Write a new `weplay-room-handoff.v2` only after the unbind report or when
-  `late-bound` answers `0`. A bound process does not take it: the file (with
-  the room secrets) would stay on disk until the game is plain again, when the
-  plain menu polls `bind-room` once a second.
-
-### Lab checklist (orchestrating session)
-
-For each edition, once as host and once as guest: bind, enter the lobby, leave
-it, check `mode` = `solo` and WePlay Online in the menu, bind again, play a
-match to matching checksums, leave, check `solo` again, then a stock LAN game
-(History) or a single-player game (Gold). Also: back out of the browser without
-a lobby; leave while the other side is still in the lobby; a saved-game room;
-NEO on in the first match and off in the second. If `unbind-room` keeps
-answering `0` at the main menu, read `room-diag` and whether the original
-session object is still readable as a lobby (main+0x14, phase 1).
 
 ## Working rules
 
@@ -367,7 +269,7 @@ CREATE_NEW. Reserved ids, all through the existing console commands:
 | 32 zeros | create a lobby | panel |
 | 31 zeros and `1` | restart the game for a new lobby (fallback) | panel of a game that stays bound |
 | 31 zeros and `2` | cancel the attempt in progress | panel (Cancel, Back) |
-| 31 zeros and `3` | left: the game unbound its room and is a plain game again | menu script after `unbind-room` answered `1` (branch `claude/crossplay-rebind`) |
+| 31 zeros and `3` | left: the game unbound its room and is a plain game again | menu script after `unbind-room` answered `1` (`mixed_room_menu.lua`) |
 | anything else | join the listed lobby with this id | panel |
 
 The running bridge always consumes the file: a valid request of its own nonce is acted on (or
@@ -385,10 +287,11 @@ returns to `idle` in three cases: the `left` request, the room connection closin
 keeps running (the lobby service ended), and an unexpected failure inside a live room. It keeps
 answering requests: a second Create or Join in the same game process runs like the first.
 
-Whether the process can bind again is decided in the game:
+Whether the process can bind again is decided in the game (the adapter's contract is in "Second
+lobby without a restart"):
 
-- `unbind-room` answered `1` (adapter of `claude/crossplay-rebind`): mode is `solo`, `late-bound`
-  is `0`, `directory-join` is accepted again. The panel is the normal list.
+- `unbind-room` answered `1`: mode is `solo`, `late-bound` is `0`, `directory-join` is accepted
+  again. The panel is the normal list.
 - The process stays bound (`unbind-room` answered `0`, or an older adapter): the main-menu entry
   stays visible (`offered` in `mixed_lobby_choice.lua`: plain, or bound late). One click opens the
   panel, which asks the launcher for the restart and exits the game only when the launcher
@@ -398,7 +301,8 @@ Whether the process can bind again is decided in the game:
     `weplay-directory-join-v1`, which has no such gate, with the restart id.
   - Gold host: `room-lock:<nonce>:2:<hex of "weplay:restart">` (file `room-lock-v1.txt`).
   - Gold guest: no channel to the launcher. The panel says so and the player restarts with the
-    launcher's start button. This gap closes with the Gold part of the re-bind work.
+    launcher's start button. With the re-bind adapter this only happens when `unbind-room`
+    answers `0`.
 
 For the restart the backend leaves `State/weplay-online-restart.json` (a time stamp), returns
 `weplay_restart` in the play result, and the launcher UI runs the same start again without a
@@ -406,9 +310,10 @@ window in between. The next bridge finds the marker (valid for 120 s), deletes i
 `a` flag, so the panel opens on the main menu. A game that does not exit within 30 s is not
 restarted later.
 
-Open on the launcher side for a second Gold room (from the re-bind hand-over, not built here):
-the Gold login and config services must keep their two ports for the whole game process. Today
-each room creates its own.
+The room also ends when the room pump of the game stopped while the game keeps running (its
+room channel closed). For Gold the login and configuration service is not part of the room: it
+belongs to the game process and keeps its two ports ("Launcher side" in "Second lobby without a
+restart").
 
 ### Create leads to the map screen
 
@@ -471,33 +376,28 @@ other in-game texts of this project.
 
 ### Pins and catalog digest
 
-The menu scripts are part of `Interface.bba` of all three editions. The History pin chain was
-recomputed in memory from the private resume fixture (two runs, identical; the same walk
-reproduces every pin of the base commit):
+The menu scripts are part of `Interface.bba` of all three editions. The pin chain is recomputed
+in memory from two private fixtures (the History resume fixture and the prepared Gold menu);
+the same walk reproduces every pin of the base commit `917a052`. How-to and scripts:
+`work/menu-pin-chain/` in the main checkout.
 
-| Step | Base (`917a052`) | Stage 2 |
+| Step | Base (`917a052`) | rc4.18-dev.13 (stage 2 and re-bind scripts) |
 | --- | --- | --- |
-| game directory (`neo-logistics` `SOURCE`) | `612829ef…` | `9fd745bb…` |
-| NEO (`midsummer` `SOURCES`) | `60d2c506…` | `4c2d2f9c…` |
-| Midsummer (`HISTORY_MIDSUMMER`) | `8d2307c7…` | `4d7f9b97…` |
-| mixed (`BOARD_RECOVERY_SOURCE`, `MIXED_MIDSUMMER_ARCHIVE_SHA256`) | `3a4cd8aa…` | `d6162cbb…` |
-| board recovery (`BOARD_RECOVERY_ARCHIVE`) | `fd9d0c44…` | `4877789e…` |
-| with the AI pack (catalog row `Base/BBA/Interface.bba`, Ubisoft and Steam) | `1e9a117b…` | `45a5e26d…` |
+| History: game directory (`neo-logistics` `SOURCE`) | `612829ef…` | `9fd745bb…` |
+| History: NEO (`midsummer` `SOURCES`) | `60d2c506…` | `4c2d2f9c…` |
+| History: Midsummer (`HISTORY_MIDSUMMER`) | `8d2307c7…` | `4d7f9b97…` |
+| History: mixed (`BOARD_RECOVERY_SOURCE`, `MIXED_MIDSUMMER_ARCHIVE_SHA256`) | `3a4cd8aa…` | `0587d9ca…` |
+| History: board recovery (`BOARD_RECOVERY_ARCHIVE`) | `fd9d0c44…` | `cb1cac87…` |
+| History: with the AI pack (catalog row `Base/BBA/Interface.bba`, Ubisoft and Steam) | `1e9a117b…` | `5c385b89…` |
+| Gold: mixed menu (`MIXED_MENU_SHA256`, `MIXED_INTERFACE_SHA256`) | `860eaa84…` | `5bec331f…` |
+| Gold: with the AI pack (catalog row `Data/Base/BBA/Interface.bba`) | `46b76b98…` | `d4c9546a…` |
 
-Gold, from the prepared Gold menu `9f8e4c7a…` (private baseline archive, same check against the
-base): mixed menu (`MIXED_MENU_SHA256`, `MIXED_INTERFACE_SHA256`) `860eaa84…` to `85826976…`;
-with the AI pack (catalog row `Data/Base/BBA/Interface.bba`) `46b76b98…` to `4e579d38…`.
-
-Catalog digest: the catalog of the rc4.18-dev.12 stage (`2fc76473…`, approved) with these three
-rows replaced, the way `build_rc2.update_interface_chain` does it, has the digest
-
-`4cf875865c26dfcb263a0c3fb27100d71d34a32c3524246ace71bd07474e764e`
-
-It is one digest for all three editions. It is not approved: `crossplay_content.APPROVED_DIGESTS`
-is unchanged and needs the owner's yes; until then a staged package reports
-`crossplay_catalog_unapproved`. Any further change to a menu script (the re-bind branch adds its
-own) moves these pins and the digest again, so the digest to approve is the one of the merged
-state, measured the same way.
+Catalog digest: not measured for rc4.18-dev.13 yet. It also depends on the adapter pins of the
+re-bind adapters, which are built and pinned on this branch next. The stage 2 branch alone
+(before the re-bind scripts) measured `4cf87586…` against the dev.12 catalog `2fc76473…`; that
+value is superseded and was never approved. `crossplay_content.APPROVED_DIGESTS` is unchanged and
+needs the owner's yes for the final digest; until then a staged package reports
+`crossplay_catalog_unapproved`.
 
 ### What the lab chain test has to check for stage 2
 
@@ -520,11 +420,119 @@ state, measured the same way.
    and disappears when the host leaves the lobby, when the game is closed, and within 45 s when
    the host's launcher is killed.
 7. The public title carries no player name; a typed title appears as typed.
-8. With the re-bind adapter: leave a lobby, Create or Join again in the same game process, twice
-   in a row, as host and as guest. Without it (or Gold): the entry stays, one click restarts the
-   game, the panel opens by itself on the main menu; a Gold guest gets the text to restart by
-   hand.
+8. After a lobby: Create or Join again in the same game process, twice in a row, as host and as
+   guest (the adapter side of this is the re-bind checklist below). For Gold the second room's
+   handoff carries the login and configuration ports of the first. When `unbind-room` answers
+   `0`: the entry stays, one click restarts the game, the panel opens by itself on the main
+   menu; a Gold guest gets the text to restart by hand.
 9. A host that creates a lobby (Gold, Ubisoft History, Steam History) lands on the map and seat
    screen; Back shows the browser (Gold: with LOAD GAME) and does not jump back.
 10. The older list inside History's session browser opens the same panel.
 11. Launcher history (diagnostics) contains the codes of the injected failures.
+
+## Second lobby without a restart (adapters and menu script, built 2026-12-16, not run in a game)
+
+Owner decision, 2026-12-15: a game restart after a crossplay session must not be
+necessary. Built on branch `claude/crossplay-rebind-6122b1`, merged into
+`release/rc4.18-dev.13`; covered by native fixtures and Lua tests only. Nothing
+below was observed in a running game.
+
+### Contract (adapter, console prefix `weplay-crossplay-v1:`)
+
+- `unbind-room` answers `1` when the process is a plain game again: room runtime
+  closed, every hook the room installed released or inert, launch record
+  restored, `mode` answers `solo`, `late-bound` answers `0`, `directory-join` is
+  accepted again, and a later `bind-room` works like the first (host or guest).
+  It answers `0` and changes nothing when the process is not late-bound, on
+  another thread, while the original game has a lobby or a started session, when
+  a hook is not exactly the room's own, or when the edition cannot undo its part
+  now. A failure after the first release stops the process (`__fastfail`).
+- `room-departed` answers `1` while a late-bound room's runtime has ended
+  (failed or closed). It survives a menu rebuild; the menu script uses it to tell
+  "came back from the lobby or a match" from "freshly bound".
+- The menu script (`tools/gold/mixed_room_menu.lua`, both editions' kernels)
+  asks `unbind-room` once a second outside a session when the room is departed,
+  or when the player went to the browser and came back to the main menu without
+  a lobby. After `1` it sends `directory-join:<nonce>:0000000000000000000000000000003`
+  (History: `weplay-directory-join-v1:`), retried for five seconds, and calls
+  `G.state.returnToMainMenu()`.
+- A late-bound game no longer shows "close the game" when its room ends: no
+  notice when the lobby was already left, otherwise a notice to leave the lobby.
+
+### History (Ubisoft and Steam): full teardown
+
+`CloseRuntime` (room channel, timer, session/configuration/outgoing observers,
+start hold), then `CrossplayLogisticsIntent::Release` and
+`CrossplayLogisticsActive::Release` (original bytes only over their own jumps;
+ledger, resume and counters forgotten), then the LAN/solo NEO patches are
+written back (`RestoreLanNeoPatches`, now only over original bytes), then the
+launch record. Nothing of the room stays installed. Not released because it is
+not room-specific: the console bridge and the local platform of every start.
+The shared engine flag and the world-math modules are Gold-only.
+
+### Gold: re-bind variant (login kept)
+
+No logout is established for the Gold executable and the guarded SDK login is
+one per process, so the account is not brought back to idle. `unbind-room`:
+
+- closes the runtime (slot gate, Ready hold, start hold, local observer and the
+  observers), releases both NEO comparator hooks and the saved-game post-load
+  hooks, and writes the engine flag back to the value it had before the world;
+- keeps the late-bind patches, the loopback slot 127.0.0.2, the login hook and
+  the logged-in account ("parked"), and the six world-math modules (they have no
+  release and are inert without an owned world; a later room reuses them);
+- when the login never reached the SDK (configuration fetch failed) and the
+  account is idle, removes the installation like after a failed bind;
+- refuses in any other account state (login in flight, failed after dispatch).
+
+The next `bind-room` reuses the parked login only when `GOLD_AUTH_PORT` and
+`GOLD_CONFIG_PORT` of the handoff equal the ports of the first room and the
+account is still logged in with its backend. Otherwise it answers `0`.
+
+### Launcher side (built, see "After a room" in the stage 2 design)
+
+- Lobby id `0000000000000000000000000000003` in `global-join-v1.txt` ends the
+  room (lobby service, directory report, overlay) and returns the session state
+  to idle. The report is best effort (it needs a fresh directory snapshot), so
+  the room also ends when the lobby service ends or the room pump of the game
+  stopped while the game keeps running.
+- Gold: `crossplay_lobby.GoldProcessService` keeps the login and configuration
+  service the game logged in through for the whole game process, on its two
+  ports, pumped also between rooms; every late-bound room gets a view of it and
+  its handoff names the same ports. A service nobody logged in through (the
+  first attempt ended before the login) is replaced, matching the adapter, which
+  then removes its installation and binds afresh.
+- A new `weplay-room-handoff.v2` is written only for a Create or Join request.
+  Those come from the panel of a plain game (mode `solo`), so after the unbind;
+  the panel of a game that stays bound sends only the restart request. A handoff
+  the game did not take within 45 s is removed again.
+
+### Lab checklist for the re-bind
+
+For each edition, once as host and once as guest: bind, enter the lobby, leave
+it, check `mode` = `solo` and WePlay Online in the menu, bind again, play a
+match to matching checksums, leave, check `solo` again, then a stock LAN game
+(History) or a single-player game (Gold). Also: back out of the browser without
+a lobby; leave while the other side is still in the lobby; a saved-game room;
+NEO on in the first match and off in the second. If `unbind-room` keeps
+answering `0` at the main menu, read `room-diag` and whether the original
+session object is still readable as a lobby (main+0x14, phase 1).
+
+## Open points of rc4.18-dev.13
+
+- Nothing of stage 2, the re-bind or the system DLL trust has run in a game. The lab chain test
+  and the two checklists above come first; the adapters need the three-host acceptance.
+- The adapters of the re-bind branch have to be built and pinned on this branch, then the
+  catalog digest measured and approved by the owner (together with the On12 payload manifest
+  digest of the system DLL trust).
+- A room that dies under a player who still sits in its lobby shows the adapter's native notice
+  to leave the lobby. It stays for now; the status line cannot reach a game that is inside a
+  lobby page.
+- A Gold guest whose game stays bound (`unbind-room` answered `0`) has no channel to the
+  launcher and restarts by hand.
+- A killed launcher or PC leaves its lobby listed for up to 45 s (directory constant).
+- With a missing Internet permission the player has to quit the game to give it: the launcher's
+  tabs are disabled while the game runs.
+- The launcher self-test (`--self-test`) of this branch has not run; it needs a staged App.
+- An On12 game dies on every secure-desktop switch (any UAC prompt); found in stage 1, a defect
+  of the On12 path of its own.
