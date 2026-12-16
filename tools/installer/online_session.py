@@ -23,6 +23,26 @@ BUSY = frozenset((CONSENT, VERIFYING, CONNECTING, WAITING, BINDING))
 
 REASONS = ('consent_missing', 'name_invalid', 'files_changed', 'directory_down', 'lobby_gone', 'lobby_full',
            'overlay_failed', 'game_not_bound', 'internal')
+# Request ids of the game's request file (global-join-v1.txt). They are here, not in crossplay_late_join.py, because
+# the directory bridge of every launcher (ingame_directory.py, also in the Linux launcher folder) reads them, and
+# this module loads nothing but the file helpers.
+# The in-game list asks for a new lobby with this id instead of a lobby's id. The lobby has no map yet: the host picks
+# any map in the game's own browser and closes the room (the lock request, ingame_directory.Bridge.take_lock).
+CREATE_ID = '0' * 32
+# Further reserved ids of the same request file: restart the game for a new lobby (the fallback for a process
+# that stays bound), cancel the attempt in progress, and "left": the game unbound its room (console command
+# unbind-room answered 1) and is a plain game again, so the room is freed and the next click works like the first.
+RESTART_ID = '0' * 31 + '1'
+CANCEL_ID = '0' * 31 + '2'
+LEFT_ID = '0' * 31 + '3'
+# The Gold host of a bound room asks for the restart through the room-lock file (ingame_directory.RESTART_LOCK).
+RESTART_LOCK = 'weplay:restart'
+
+
+def create_index(game_id):
+    """0 for the create request id (a new lobby), None when the id names an existing lobby."""
+    return 0 if game_id == CREATE_ID else None
+
 _REASON_OF = {
     'consent_missing': 'consent_missing',
     'name_invalid': 'name_invalid', 'crossplay_name_invalid': 'name_invalid',

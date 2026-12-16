@@ -187,6 +187,57 @@ with patch.object(install, 'package_manifest', return_value={'linux_native': Tru
             cwd=self.root, env=environment, capture_output=True, timeout=20)
         self.assertEqual(imported.returncode,0,imported.stderr.decode(errors='replace'))
 
+    def test_linux_launcher_file_list_holds_every_module_its_files_load(self):
+        # The installed Launcher folder has only the listed files. A module that one of them imports when it is
+        # loaded, and that is not listed, breaks the start (ingame_directory.py loaded crossplay_late_join.py and with it
+        # the lobby code from rc4.18-dev.8 to dev.12). The import in a child process below is the stronger check; this
+        # one names the missing module, covers the Internet file lists and needs no Linux.
+        import ast
+        import install
+        self.assertNotIn('crossplay_late_join', (ROOT/'tools/installer/ingame_directory.py').read_text(encoding='utf-8')
+                         .split('class ')[0], 'the directory bridge must not load the lobby code')
+        tools = ROOT/'tools'
+        known = {}
+        for path in tools.rglob('*.py'):
+            known.setdefault(path.stem, path)
+
+        def loaded(path):
+            names = set()
+            def visit(node):
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, ast.Import):
+                        names.update(alias.name.split('.')[0] for alias in child.names)
+                    elif isinstance(child, ast.ImportFrom):
+                        if child.module and not child.level: names.add(child.module.split('.')[0])
+                    elif not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                        visit(child)
+            visit(ast.parse(path.read_text(encoding='utf-8')))
+            return names
+
+        files = {'tools/installer/' + name: 'fixture' for name in
+                 ('portable_lock.py', 'host_runtime.py', 'lan_autoconnect.py', 'easytier-linux-runtime.json')}
+        files.update({'tools/linux/' + name: 'fixture' for name in
+                      ('linux_network.py', 'linux_elevation.py', 'linux_profiles.py')})
+        for extra in ({}, {'internet_easytier': True}, {'internet_easytier': True, 'game_directory': True,
+                                                         'public_game_directory': True}):
+            manifest = dict(linux_native=True, automatic_lan=True, graphics_choice=True, display_selection=True,
+                            files=files, **extra)
+            listed = {Path(target).stem: tools/source for source, target in install.launcher_sources(manifest)
+                      if target.endswith('.py')}
+            for source in listed.values():
+                self.assertTrue(source.is_file(), source)
+            # Everything the two entry modules load, directly or through another listed or local module.
+            reached, pending = {}, ['linux_launcher', 'linux_network']
+            while pending:
+                name = pending.pop()
+                path = listed.get(name) or known.get(name)
+                if name in reached or path is None: continue
+                reached[name] = path
+                pending.extend(loaded(path))
+            self.assertEqual(sorted(name for name in reached if name not in listed), [], extra)
+        for name in install.DIRECTORY_LAUNCHER_IMPORTS:
+            self.assertIn(Path(name).stem, listed)
+
     def test_manifest_member_resolves_actual_case_and_rejects_escape(self):
         target = self.root / 'Base/Bin/Settlers7R.exe'; target.parent.mkdir(parents=True); target.write_bytes(b'fixture')
         self.assertEqual(compatibility.member(self.root, 'base/bin/settlers7r.exe'), target)

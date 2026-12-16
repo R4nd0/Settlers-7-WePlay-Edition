@@ -68,7 +68,8 @@ def build(patch_package, server, output, *, compression, history_adapter, easyti
             continue
         original = ROOT / 'tools' / path.relative_to(output / 'Tools')
         if original.is_file(): shutil.copyfile(original, path)
-    for name in ('portable_lock.py', 'host_runtime.py', 'desktop_settings.py', 'release_policy.py'):
+    for name in ('portable_lock.py', 'host_runtime.py', 'desktop_settings.py', 'release_policy.py',
+                 *(Path(tool).name for tool in install.DIRECTORY_LAUNCHER_IMPORTS)):
         shutil.copyfile(ROOT / 'tools/installer' / name, output / 'Tools/installer' / name)
     for name in ('canonical_deflate.py','compression-runtime.json'):
         shutil.copyfile(ROOT/'tools/lan'/name,output/'Tools/lan'/name)

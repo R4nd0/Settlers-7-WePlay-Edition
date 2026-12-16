@@ -12,7 +12,7 @@ import time
 
 import compatibility
 import game_directory
-from crossplay_late_join import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index
+from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index
 
 SNAPSHOT='global-games-v1.txt'
 REQUEST='global-join-v1.txt'

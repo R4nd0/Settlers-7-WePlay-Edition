@@ -47,6 +47,9 @@ PUBLIC_DIRECTORY_PACKAGE_TOOLS = ('installer/public_directory.py',)
 DIRECTORY_PACKAGE_TOOLS = ('installer/game_directory.py','installer/join_crypto.py','installer/directory-service.json',
     'installer/ingame_directory.py','installer/ingame_invitation.py','game-directory/interface_patch.py',
     'game-directory/session_list.lua','game-directory/host_invitation.lua')
+# What the directory tools load besides themselves: ingame_directory.py takes the request ids and the session state
+# from online_session.py. A Linux launcher folder holds only listed files (tests/test_linux_support.py checks it).
+DIRECTORY_LAUNCHER_IMPORTS = ('installer/online_session.py',)
 UPDATE_PACKAGE_TOOLS = ('installer/update_client.py','installer/update_handoff.ps1','installer/update-key.json')
 ACHIEVEMENT_PACKAGE_TOOLS = ('installer/achievement_notifications.py','offline-ui/achievement-notifications.json')
 CARTOGRAPHER_PACKAGE_TOOLS = ('installer/cartographer_context.py','offline-ui/cartographer-context.json')
@@ -119,7 +122,7 @@ def launcher_sources(manifest):
         files.append(('linux/linux_runtime.py','linux_runtime.py'))
         files.append(('linux/launcher.py','linux_launcher.py'))
         files.append(('installer/windows_system.py','windows_system.py'))
-        for name in (*DIRECTORY_PACKAGE_TOOLS, *PUBLIC_DIRECTORY_PACKAGE_TOOLS, *DISCORD_PACKAGE_TOOLS):
+        for name in (*DIRECTORY_PACKAGE_TOOLS, *DIRECTORY_LAUNCHER_IMPORTS, *PUBLIC_DIRECTORY_PACKAGE_TOOLS, *DISCORD_PACKAGE_TOOLS):
             if name.startswith('installer/') and name.endswith(('.py', '.json')):
                 files.append((name, name.split('/')[-1]))
         for name in ('linux_network.py', 'linux_elevation.py', 'linux_profiles.py'):

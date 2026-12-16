@@ -20,6 +20,8 @@ import re
 import online_session
 from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
 from online_session import BINDING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING, WAITING
+# The request ids live with the session state: the directory bridge needs them without the lobby code behind this module.
+from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
@@ -27,24 +29,6 @@ BIND_SECONDS = 45
 GRANT_SECONDS = 20
 # After the launcher agreed to a restart the game has this long to exit by itself.
 RESTART_SECONDS = 30
-# The in-game list asks for a new lobby with this id instead of a lobby's id. The lobby has no map yet: the host picks
-# any map in the game's own browser and closes the room (the lock request, ingame_directory.Bridge.take_lock).
-CREATE_ID = '0' * 32
-# Further reserved ids of the same request file: restart the game for a new lobby (the fallback for a process
-# that stays bound), cancel the attempt in progress, and "left": the game unbound its room (console command
-# unbind-room answered 1) and is a plain game again, so the room is freed and the next click works like the first.
-RESTART_ID = '0' * 31 + '1'
-CANCEL_ID = '0' * 31 + '2'
-LEFT_ID = '0' * 31 + '3'
-# The Gold host of a bound room asks for the restart through the room-lock file (ingame_directory.RESTART_LOCK).
-RESTART_LOCK = 'weplay:restart'
-
-
-def create_index(game_id):
-    """0 for the create request id (a new lobby), None when the id names an existing lobby."""
-    return 0 if game_id == CREATE_ID else None
-
-
 def usable_name(name):
     """The lobby protocol carries plain ASCII names only."""
     return isinstance(name, str) and 0 < len(name) <= 24 and all(32 <= ord(c) <= 126 for c in name)
