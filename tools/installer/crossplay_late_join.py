@@ -99,6 +99,12 @@ class LateJoin:
         self.stop.set()
         if self.thread is not None and self.thread is not threading.current_thread():
             self.thread.join(timeout=15)
+        close = getattr(self.steps, 'close', None)
+        if callable(close):
+            try:
+                close()  # what outlives a room: the Gold login service of this game process
+            except Exception:
+                pass
 
     def _alive(self):
         return not self.stop.is_set() and self.game.poll() is None
@@ -233,7 +239,9 @@ class LateJoin:
             steps.publish(service)
             self.backend.emit('late_join_bound', slot=binding.slot)
             self.session.set(IN_LOBBY)
-            while self._alive() and service.failure is None:
+            # The room ends when the lobby service ends or the room pump of this game stopped (its room channel
+            # closed while the game keeps running): the room is then freed at once, not when the game exits.
+            while self._alive() and service.failure is None and getattr(runtime, 'closed', False) is not True:
                 event = self._poll()
                 if event and event[0] == 'restart':
                     self.restart = True
@@ -285,6 +293,20 @@ class Steps:
         self.backend, self.root = backend, root
         self.lan = lan  # crossplay_lan.Listener: the LAN rows of the shared lobby list
         self.report = lambda state: None  # the session state of the attempt (LateJoin sets it)
+        self._gold = None
+
+    @property
+    def gold(self):
+        """One Gold login service per game process, on the same two ports for every room (Gold re-bind)."""
+        if self._gold is None:
+            import crossplay_lobby
+            self._gold = crossplay_lobby.GoldProcessService()
+        return self._gold
+
+    def close(self):
+        """The game process ended."""
+        if self._gold is not None:
+            self._gold.close()
 
     def note(self, code):
         """Something for the launcher history while a lobby runs; never a window or a warning line."""
@@ -345,7 +367,7 @@ class Steps:
         overlay = crossplay_lan.LanOverlay(crossplay_lan.interface_for(room, interfaces), host=False, room=room)
         resources.append(overlay.close)
         owner = crossplay_lobby.LobbyGuest(self.root, catalog, edition=edition, name=name, overlay=overlay,
-                                           control_token=control, content=digest, late=True)
+                                           control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
         service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
         resources.append(service.close)
@@ -365,7 +387,7 @@ class Steps:
         overlay = crossplay_lan.LanOverlay(crossplay_lan.default_interface(), host=True)
         resources.append(overlay.close)
         owner = crossplay_lobby.LobbyHost(self.root, catalog, edition=edition, name=name,
-                                          map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True)
+                                          map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True, gold_service=self.gold)
         resources.append(owner.close)
         listing = LobbyListing(title, published=False)
         listing.update(owner.roster.public())
@@ -418,7 +440,7 @@ class Steps:
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyGuest(root, catalog, edition=edition, name=name, overlay=overlay,
-                                           control_token=control, content=digest, late=True)
+                                           control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
         service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
         resources.append(service.close)
@@ -481,7 +503,7 @@ class Steps:
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyHost(root, catalog, edition=edition, name=name,
-                                          map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True)
+                                          map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True, gold_service=self.gold)
         resources.append(owner.close)
         # Not reported until the host's game took the room (publish); the player's name is not in the title.
         listing = LobbyListing(title, published=False)

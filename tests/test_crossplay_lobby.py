@@ -601,10 +601,157 @@ class GoldLateIdentityTests(unittest.TestCase):
         for owner_class in (lobby.LobbyHost, lobby.LobbyGuest):
             late = owner_class.__new__(owner_class)
             late.late = True
+            late.gold_service = keeper = object()
             plain = owner_class.__new__(owner_class)
             plain.late = False
-            self.assertEqual(late._late(), {'late': True})
+            # A late-bound seat also names the Gold service of its game process (kept across rooms).
+            self.assertEqual(late._late(), {'late': True, 'gold': keeper})
             self.assertEqual(plain._late(), {})
+
+
+class FakeGoldService:
+    """The surface of gold_session.GoldSessionService the process service uses."""
+    ports = iter(range(40000, 50000, 2))
+
+    def __init__(self):
+        self.auth_port, self.config_port = next(self.ports), next(self.ports)
+        self.adapter = types.SimpleNamespace(registered=False)
+        self.gatherings = types.SimpleNamespace(records={'room': 1})
+        self.probes = types.SimpleNamespace(jobs=['probe'])
+        self.closed, self.pumps, self.fail = False, 0, False
+
+    def pump(self, timeout=0):
+        if self.fail:
+            raise OSError('socket gone')
+        self.pumps += 1
+
+    def summary(self):
+        return {'closed': self.closed}
+
+    def close(self):
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        self.close()
+
+
+def wait_for(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError('bounded test deadline exceeded')
+        time.sleep(.005)
+
+
+class GoldProcessServiceTests(unittest.TestCase):
+    """Gold re-bind: the adapter takes the next room only on the ports the account logged in with."""
+    def setUp(self):
+        self.created = []
+        self.keeper = lobby.GoldProcessService(interval=.001)
+        self.addCleanup(self.keeper.close)
+
+    def create(self):
+        self.created.append(FakeGoldService())
+        return self.created[-1]
+
+    def test_the_service_of_a_logged_in_game_keeps_its_two_ports_for_every_room_and_is_pumped_between_rooms(self):
+        first = self.keeper.room(self.create)
+        service = self.created[0]
+        self.assertEqual((first.auth_port, first.config_port), (service.auth_port, service.config_port))
+        wait_for(lambda: service.pumps > 3)
+        first.pump(0)  # the room pump only checks the view; it does not pump the kept service itself
+        service.adapter.registered = True  # the game logged in through it
+        # The room ends: its registrations go, the login service stays open and keeps answering the game.
+        first.close()
+        first.close()
+        self.assertFalse(service.closed)
+        self.assertEqual((service.gatherings.records, service.probes.jobs), ({}, []))
+        between = service.pumps
+        wait_for(lambda: service.pumps > between + 3)
+        with self.assertRaises(ValueError):
+            first.pump(0)
+        # The next room of the same game process: the same service, the same two ports in its handoff.
+        service.gatherings.records['old'] = 1
+        second = self.keeper.room(self.create)
+        self.assertEqual(len(self.created), 1)
+        self.assertEqual((second.auth_port, second.config_port), (first.auth_port, first.config_port))
+        self.assertEqual(service.gatherings.records, {})
+        second.pump(0)
+        third = self.keeper.room(self.create)
+        self.assertEqual((third.auth_port, len(self.created)), (first.auth_port, 1))
+
+    def test_a_service_nobody_logged_in_through_is_replaced_for_the_next_room(self):
+        # The first attempt ended before the login: the adapter binds afresh and the game logs in with the new
+        # room's secret, which only a new service knows.
+        first = self.keeper.room(self.create)
+        first.close()
+        second = self.keeper.room(self.create)
+        self.assertEqual(len(self.created), 2)
+        self.assertTrue(self.created[0].closed)
+        self.assertFalse(self.created[1].closed)
+        self.assertNotEqual(second.auth_port, first.auth_port)
+        with self.assertRaises(ValueError):
+            first.pump(0)
+
+    def test_a_failed_service_fails_its_room_and_is_replaced(self):
+        view = self.keeper.room(self.create)
+        service = self.created[0]
+        service.adapter.registered = True
+        service.fail = True
+        wait_for(lambda: self.keeper.failed)
+        with self.assertRaises(ValueError):
+            view.pump(0)
+        self.assertFalse(self.keeper.logged_in())
+        replacement = self.keeper.room(self.create)
+        self.assertEqual(len(self.created), 2)
+        self.assertTrue(service.closed)
+        replacement.pump(0)
+
+    def test_closing_with_the_game_process_closes_the_service_and_stops_the_pump(self):
+        view = self.keeper.room(self.create)
+        self.created[0].adapter.registered = True
+        self.keeper.close()
+        self.assertTrue(self.created[0].closed)
+        self.assertFalse(self.keeper.thread.is_alive())
+        with self.assertRaises(ValueError):
+            view.pump(0)
+        with self.assertRaises(lobby.LobbyError):
+            self.keeper.room(self.create)
+
+    def test_only_a_late_bound_gold_seat_uses_the_process_service(self):
+        launch = types.SimpleNamespace(key=b'k' * 32, native_identity=b'\x01' + bytes(15))
+        made = []
+
+        def service_class():
+            def build(**values):
+                made.append(values)
+                return self.create()
+            return build
+        with patch('crossplay_host.gold_service_class', service_class):
+            with ExitStack() as resources:
+                auth, ports = lobby._local_services(resources, Path('root'), 1, 'Player', launch, b's' * 16,
+                                                    late=True, gold=self.keeper)
+                self.assertIsInstance(auth, lobby.GoldRoomService)
+                self.assertEqual(ports, {'gold_auth_port': self.created[0].auth_port, 'gold_config_port': self.created[0].config_port})
+                self.assertEqual(made[0]['name'], lobby.GOLD_PLAIN_IDENTITY)
+                self.created[0].adapter.registered = True
+            # The room's resources closed: the service of the game process did not.
+            self.assertFalse(self.created[0].closed)
+            with ExitStack() as resources:
+                _, again = lobby._local_services(resources, Path('root'), 1, 'Player', launch, b't' * 16,
+                                                 late=True, gold=self.keeper)
+                self.assertEqual(again, ports)
+                self.assertEqual(len(made), 1)
+            # A launcher-started room (not late) keeps its own service per room, closed with the room.
+            with ExitStack() as resources:
+                auth, other = lobby._local_services(resources, Path('root'), 1, 'Player', launch, b'u' * 16)
+                self.assertIs(auth, self.created[-1])
+                self.assertNotEqual(other, ports)
+            self.assertTrue(self.created[-1].closed)
+            self.assertEqual(made[-1]['name'], 'Player')
 
 
 if __name__ == '__main__':

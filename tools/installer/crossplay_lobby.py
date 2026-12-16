@@ -775,14 +775,126 @@ def parse_invitation(token):
 GOLD_PLAIN_IDENTITY = 'WePlayGoldLocal'
 
 
-def _local_services(resources, root, edition, name, launch, session, late=False):
-    """Platform services stay local to each member, as in crossplay_room.LocalRoom."""
+class GoldProcessService:
+    """The local Gold login and configuration service of one late-bound Gold game process.
+
+    A Gold game logs in once per process. When it leaves a room the adapter keeps that login ("parked",
+    docs/CROSSPLAY-USABILITY-PLAN.md, "Gold: re-bind variant") and takes the next room only when the handoff names
+    the login and configuration ports of the first one. So the service the game logged in through stays alive for
+    the whole game process, on its two ports, and is pumped here also between rooms; every room of that process
+    gets a view of it. A service nobody logged in through (the first attempt ended before the login) is replaced:
+    the adapter then binds afresh and the game logs in with the new room's secret.
+    """
+    def __init__(self, *, interval=.005):
+        import threading
+        self.lock = threading.RLock()
+        self.stop = threading.Event()
+        self.thread = None
+        self.service = None
+        self.failed = False
+        self.interval = interval
+
+    def logged_in(self):
+        """The game holds a registered login on the kept service."""
+        service = self.service
+        return (service is not None and not self.failed and not service.closed
+                and getattr(service.adapter, 'registered', False) is True)
+
+    def room(self, create):
+        """The service view for a new room: the kept service after a login, else a new one from `create()`."""
+        import threading
+        with self.lock:
+            if self.stop.is_set():
+                raise LobbyError('crossplay_lobby_closed')
+            if self.logged_in():
+                self._forget_room()
+            else:
+                self._drop()
+                self.service, self.failed = create(), False
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run, name='WePlay Gold service', daemon=True)
+                self.thread.start()
+            return GoldRoomService(self, self.service)
+
+    def _run(self):
+        while not self.stop.is_set():
+            with self.lock:
+                service = self.service
+                if service is not None and not self.failed and not service.closed:
+                    try:
+                        service.pump(0)
+                    except Exception:
+                        # No payload is logged. The room's own pump sees the failure through its view.
+                        self.failed = True
+            self.stop.wait(self.interval)
+
+    def _forget_room(self):
+        """What one room left in the service: its session registrations and probe jobs. The login stays."""
+        service = self.service
+        if service is None:
+            return
+        service.gatherings.records.clear()
+        if service.probes is not None:
+            service.probes.jobs.clear()
+
+    def _drop(self):
+        service, self.service = self.service, None
+        if service is not None:
+            try:
+                service.close()
+            except Exception:
+                pass
+
+    def end_room(self, service):
+        with self.lock:
+            if service is self.service and not service.closed:
+                self._forget_room()
+
+    def close(self):
+        """The game process ended: the service goes with it."""
+        self.stop.set()
+        thread = self.thread
+        if thread is not None:
+            thread.join(timeout=5)
+        with self.lock:
+            self._drop()
+
+
+class GoldRoomService:
+    """One room's view of the process service: the room pump neither pumps nor closes the kept service."""
+    def __init__(self, owner, service):
+        self.owner, self.service, self.closed = owner, service, False
+        self.auth_port, self.config_port = service.auth_port, service.config_port
+
+    def __enter__(self): return self
+
+    def __exit__(self, *_args): self.close()
+
+    def pump(self, timeout=0):
+        if self.closed or self.owner.failed or self.owner.service is not self.service or self.service.closed:
+            raise ValueError('crossplay_service_closed')
+
+    def summary(self):
+        return self.service.summary()
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.owner.end_room(self.service)
+
+
+def _local_services(resources, root, edition, name, launch, session, late=False, gold=None):
+    """Platform services stay local to each member, as in crossplay_room.LocalRoom.
+
+    gold: the GoldProcessService of a late-bound Gold game process (its login service outlives the room)."""
     import uuid
     from crossplay_host import gold_service_class
     from history_session import HistorySessionService
     if edition == 1:
-        auth = resources.enter_context(gold_service_class()(name=GOLD_PLAIN_IDENTITY if late else name, client_key=launch.key,
-            session=session, identity=launch.native_identity))
+        def create():
+            return gold_service_class()(name=GOLD_PLAIN_IDENTITY if late else name, client_key=launch.key,
+                                        session=session, identity=launch.native_identity)
+        auth = resources.enter_context(gold.room(create) if late and gold is not None else create())
         return auth, dict(gold_auth_port=auth.auth_port, gold_config_port=auth.config_port)
     # A late join runs next to the plain game the launcher started, which already holds the copy's session lock.
     service = resources.enter_context(HistorySessionService(root, profile_id=str(uuid.uuid4()), name=name, hold_lock=not late))
@@ -796,14 +908,16 @@ class LobbyHost:
     events for the launcher UI (roster changes, member results).
     """
     def _late(self):
-        return {'late': True} if self.late else {}
+        return {'late': True, 'gold': self.gold_service} if self.late else {}
 
-    def __init__(self, root, catalog, *, edition, name, map_path, overlay, capacity=4, seats=None, late=False):
+    def __init__(self, root, catalog, *, edition, name, map_path, overlay, capacity=4, seats=None, late=False,
+                 gold_service=None):
         from crossplay_content import Catalog
         if type(catalog) is not Catalog:
             raise LobbyError('crossplay_catalog_invalid')
         self.root, self.catalog, self.edition, self.name = root, catalog, edition, name
         self.late = late is True
+        self.gold_service = gold_service  # GoldProcessService of a late-bound Gold game process
         self.content = catalog.verify(root, edition)
         self.overlay = overlay
         self.control_token = secret()
@@ -1105,9 +1219,10 @@ class Room:
 class LobbyGuest:
     """Guest launcher: joins over the overlay, waits, then owns its seat."""
     def _late(self):
-        return {'late': True} if self.late else {}
+        return {'late': True, 'gold': self.gold_service} if self.late else {}
 
-    def __init__(self, root, catalog, *, edition, name, overlay, control_token, content, late=False):
+    def __init__(self, root, catalog, *, edition, name, overlay, control_token, content, late=False,
+                 gold_service=None):
         from crossplay_content import Catalog
         if type(catalog) is not Catalog or not valid_name(name):
             raise LobbyError('crossplay_configuration_invalid')
@@ -1116,6 +1231,7 @@ class LobbyGuest:
             raise LobbyError('crossplay_content_changed')
         self.root, self.catalog, self.edition, self.name = root, catalog, edition, name
         self.late = late is True
+        self.gold_service = gold_service  # GoldProcessService of a late-bound Gold game process
         self.content, self.overlay = own, overlay
         self.channel = connect_control(overlay, control_token)
         self.channel.send({'t': 'hello', 'v': PROTOCOL, 'edition': edition, 'name': name, 'content': own.hex()})

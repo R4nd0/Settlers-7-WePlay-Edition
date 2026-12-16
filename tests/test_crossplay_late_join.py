@@ -387,6 +387,47 @@ class LateJoinTests(unittest.TestCase):
         until(lambda: len([1 for kind, _ in backend.events if kind == 'late_join_bound']) == 2)
         self.assertEqual(self.rooms(steps), 2)
 
+    def test_a_room_pump_that_stopped_while_the_game_keeps_running_frees_the_room(self):
+        # The game's room channel closed (the player left the lobby); the "left" request may come later or never.
+        steps = Steps()
+        steps.runtime.closed = False
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        time.sleep(.6)
+        self.assertEqual(backend.states()[-1], ('in_lobby', ''))
+        steps.runtime.closed = True
+        until(lambda: backend.states()[-1] == ('idle', ''))
+        self.assertIn('closed', steps.opened)
+        steps.runtime.closed = False
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: len([1 for kind, _ in backend.events if kind == 'late_join_bound']) == 2)
+        # The late "left" of the first room, arriving in the second one, would end that second room: the script
+        # sends it within five seconds of the unbind, long before a new room can be bound, so it is consumed in idle.
+
+    def test_what_outlives_a_room_is_closed_with_the_game_process_not_with_the_room(self):
+        steps = Steps()
+        steps.close = Mock()
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        bridge.requests.append(late.LEFT_ID)
+        until(lambda: backend.states()[-1] == ('idle', ''))
+        steps.close.assert_not_called()
+        join.close()
+        steps.close.assert_called_once_with()
+
+    def test_every_late_room_of_one_game_process_gets_the_same_gold_process_service(self):
+        import crossplay_lobby
+        steps = late.Steps(Backend(), Path('root'))
+        self.assertIsInstance(steps.gold, crossplay_lobby.GoldProcessService)
+        self.assertIs(steps.gold, steps.gold)
+        steps.close()
+        with self.assertRaises(LobbyError):
+            steps.gold.room(lambda: None)
+        import inspect
+        source = inspect.getsource(late.Steps)
+        self.assertEqual(source.count('late=True, gold_service=self.gold)'), 4)
+        self.assertNotIn('late=True)', source)
+
     def test_an_unexpected_failure_in_a_live_room_frees_it_and_keeps_its_code_for_the_history(self):
         steps = Steps()
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
