@@ -67,8 +67,10 @@ class Bridge:
 
 
 class Steps:
-    def __init__(self, failure=None, takes=True):
+    def __init__(self, failure=None, takes=True, connects=None):
         self.failure, self.handed, self.opened, self.takes = failure, [], [], takes
+        # takes: the game read the handoff file. connects: its room channel reached this launcher (the real proof).
+        self.connects = takes if connects is None else connects
         self.withdrawn, self.published, self.titles = [], [], []
         self.runtime = Mock()
         self.service = types.SimpleNamespace(failure=None, launched=Mock(),
@@ -102,6 +104,9 @@ class Steps:
     def taken(self, handle):
         return self.takes
 
+    def confirmed(self, runtime, binding):
+        return self.connects
+
     def withdraw(self, handle=None):
         self.withdrawn.append(handle)
 
@@ -118,6 +123,13 @@ def until(condition, seconds=5):
 
 
 class LateJoinTests(unittest.TestCase):
+    def setUp(self):
+        # The waits of the product (one second of a stable room channel, five without one) are shortened.
+        for name, value in (('CONFIRM_SECONDS', .05), ('LOST_SECONDS', .3)):
+            patcher = unittest.mock.patch.object(late, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def run_join(self, steps, *requests, consent=True, title='', name='Player', **bridge):
         backend, game, link = Backend(), Game(), Bridge(*requests, **bridge)
         self.restarts = []
@@ -144,7 +156,7 @@ class LateJoinTests(unittest.TestCase):
         steps.runtime.attach.assert_called_once_with(game)
         steps.service.launched.assert_called_once_with(True)
         game.ended = True
-        until(lambda: 'closed' in steps.opened)
+        until(lambda: 'closed' in steps.opened and not join.joining)
         self.assertIsNone(bridge.pending)
 
     def test_a_missing_consent_fails_at_once_without_a_network_and_the_next_click_works(self):
@@ -239,9 +251,202 @@ class LateJoinTests(unittest.TestCase):
         steps.service.launched.assert_called_once_with(False, 'crossplay_launch_failed')
         self.assertIn('closed', steps.opened)
         # The next click works.
-        steps.takes = True
+        steps.takes = steps.connects = True
         bridge.requests.append(late.CREATE_ID)
         until(lambda: self.bound(backend))
+
+    def test_a_handoff_the_game_read_without_binding_is_not_a_bound_room(self):
+        # The dead end of dev.13: the adapter deletes the handoff when it reads it, valid or not, and its bind can
+        # fail afterwards (for Gold: a login port it refuses). The file is gone, the game is still a plain game.
+        steps = Steps(takes=True, connects=False)
+        with unittest.mock.patch.object(late, 'GONE_SECONDS', .3):
+            backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+            until(lambda: backend.states()[-1:] == [('failed', 'game_not_bound')])
+        # Never "room ready", never listed, the room is closed, and nothing waits for ever.
+        self.assertNotIn(('in_lobby', ''), backend.states())
+        self.assertEqual(steps.published, [])
+        self.assertFalse(join.bound or join.hosting)
+        self.assertIn('closed', steps.opened)
+        steps.service.launched.assert_called_once_with(False, 'crossplay_launch_failed')
+        until(lambda: not join.joining)
+        # The next click works; this time the game's room channel arrives.
+        steps.connects = True
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        self.assertEqual(backend.states()[-1], ('in_lobby', ''))
+        self.assertEqual(steps.published, [steps.service])
+
+    def test_a_room_channel_that_drops_again_at_once_is_not_a_bound_room(self):
+        # The runtime came up and was closed in the same bind (a login that could not start).
+        steps = Steps(takes=True, connects=False)
+        flicker = iter([True, False, True, False, False])
+        steps.confirmed = lambda runtime, binding: next(flicker, False)
+        with unittest.mock.patch.object(late, 'CONFIRM_SECONDS', .5), unittest.mock.patch.object(late, 'GONE_SECONDS', .6):
+            backend, game, bridge, join = self.run_join(steps, GAME_ID)
+            until(lambda: backend.states()[-1:] == [('failed', 'game_not_bound')])
+        self.assertNotIn(('in_lobby', ''), backend.states())
+
+    def test_a_bound_game_whose_room_channel_stays_away_has_left_its_room(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        # A short gap is not the end of the room.
+        steps.connects = False
+        time.sleep(.1)
+        steps.connects = True
+        time.sleep(.5)
+        self.assertEqual(backend.states()[-1], ('in_lobby', ''))
+        # The channel stays away: the host left the lobby and no "left" request came (an older adapter, or the
+        # launcher list was not fresh). The public row must not stay until the game exits.
+        steps.connects = False
+        until(lambda: backend.states()[-1] == ('idle', ''))
+        self.assertIn('closed', steps.opened)
+        self.assertFalse(join.bound)
+
+    def test_while_an_ended_room_is_being_closed_the_panel_does_not_show_a_live_room(self):
+        steps = Steps()
+        release = threading.Event()
+        original = steps.open_host
+
+        def slow_close(name, humans, resources, alive, map_path=None, title=None):
+            result = original(name, humans, resources, alive, map_path=map_path, title=title)
+            resources.append(lambda: release.wait(5))  # the lobby service takes its time to stop
+            return result
+        steps.open_host = slow_close
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        bridge.requests.append(late.LEFT_ID)
+        until(lambda: backend.states()[-1] == ('closing', ''))
+        time.sleep(.3)
+        self.assertEqual(backend.states()[-1], ('closing', ''))
+        # A click during the cleanup is consumed at once (no request file stays behind) ...
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: not bridge.requests, seconds=1)
+        release.set()
+        until(lambda: backend.states()[-1] == ('idle', ''))
+        # ... and the next one after it runs like the first.
+        until(lambda: not join.joining)
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: len([1 for kind, _ in backend.events if kind == 'late_join_bound']) == 2)
+
+    def test_cancel_is_read_within_a_second_while_a_connection_step_blocks(self):
+        steps = Steps()
+        entered, leave = threading.Event(), threading.Event()
+
+        def blocking(game_id, name, resources, alive):
+            steps.report(online_session.CONNECTING)
+            entered.set()
+            leave.wait(5)  # a step without any cancel hook (for example the catalog check)
+            steps.check()
+            return Mock(), steps.service, Mock()
+        steps.open = blocking
+        backend, game, bridge, join = self.run_join(steps, GAME_ID)
+        until(entered.is_set)
+        started = time.monotonic()
+        bridge.requests.append(late.CANCEL_ID)
+        until(lambda: not bridge.requests and backend.states()[-1] == ('cancelling', ''), seconds=1)
+        self.assertLess(time.monotonic() - started, 1)
+        # Further clicks in that time are consumed too: no "request not accepted" for the rest of the game.
+        bridge.requests += [late.CANCEL_ID, late.CREATE_ID]
+        until(lambda: not bridge.requests, seconds=1)
+        self.assertEqual(backend.states()[-1], ('cancelling', ''))
+        leave.set()
+        until(lambda: backend.states()[-1] == ('idle', '') and not join.joining)
+        self.assertEqual(steps.handed, [])
+        # And the panel works again.
+        steps.open = lambda game_id, name, resources, alive: (Mock(), steps.service, Mock())
+        bridge.requests.append(GAME_ID)
+        until(lambda: self.bound(backend))
+
+    def test_a_step_that_asks_its_cancel_hook_ends_within_a_second_of_the_cancel(self):
+        steps = Steps()
+        entered = threading.Event()
+
+        def polling(game_id, name, resources, alive):
+            steps.report(online_session.CONNECTING)
+            entered.set()
+            while True:  # the directory grant wait and the EasyTier start ask their hook several times a second
+                steps.check()
+                time.sleep(.05)
+        steps.open = polling
+        backend, game, bridge, join = self.run_join(steps, GAME_ID)
+        until(entered.is_set)
+        started = time.monotonic()
+        bridge.requests.append(late.CANCEL_ID)
+        until(lambda: backend.states()[-1] == ('idle', ''), seconds=1.5)
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertFalse(steps.handed)
+
+    def test_the_cancel_hook_of_the_real_steps_asks_the_panel_first_then_the_launcher(self):
+        calls = []
+        backend = types.SimpleNamespace(progress=lambda phase: calls.append(('launcher', phase)))
+        steps = late.Steps(backend, Path('root'))
+        steps.check = lambda: calls.append(('panel',))
+        steps.cancellable('internet_connect')()
+        self.assertEqual(calls, [('panel',), ('launcher', 'internet_connect')])
+        import inspect
+        source = inspect.getsource(late.Steps)
+        self.assertEqual(source.count("self.cancellable('internet_connect')"), 2)
+        self.assertEqual(source.count("self.cancellable('directory_join')"), 1)
+        self.assertNotIn("lambda: backend.progress(", source)
+
+    def test_a_restart_that_cannot_be_remembered_leaves_no_restart_behind_and_the_next_click_works(self):
+        steps = Steps()
+        backend, game, bridge = Backend(), Game(), Bridge(late.CREATE_ID)
+        fail = [True]
+
+        def remember():
+            if fail[0]:
+                raise OSError('state folder not writable')
+        join = late.LateJoin(backend, Path('root'), game, bridge, name='Player', steps=steps,
+                             settings=lambda: (True, ''), remember_restart=remember).start()
+        self.addCleanup(join.close)
+        until(lambda: self.bound(backend))
+        # Asked for inside the live room: the room closes, the marker cannot be written.
+        bridge.requests.append(late.RESTART_ID)
+        until(lambda: backend.states()[-1] == ('failed', 'internal') and not join.joining)
+        self.assertFalse(join.restart)
+        # Dev.13 kept a flag set here and threw every later Create and Join away.
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: len([1 for kind, _ in backend.events if kind == 'late_join_bound']) == 2)
+        steps.connects = False
+        until(lambda: backend.states()[-1] == ('idle', '') and not join.joining)
+        steps.connects = True
+        # The same outside a room.
+        bridge.requests.append(late.RESTART_ID)
+        until(lambda: backend.states()[-1] == ('failed', 'internal'))
+        self.assertFalse(join.restart)
+        fail[0] = False
+        bridge.requests.append(late.RESTART_ID)
+        until(lambda: backend.states()[-1] == ('restarting', ''))
+        self.assertTrue(join.restart)
+
+    def test_restart_is_the_session_state_and_cannot_outlive_it(self):
+        steps = Steps()
+        backend, game, bridge, join = self.run_join(steps)
+        self.assertIsInstance(type(join).restart, property)
+        self.assertFalse(join.restart)
+        join.session.set(online_session.RESTARTING)
+        self.assertTrue(join.restart)
+        join.session.fail('something_new')
+        self.assertFalse(join.restart)
+
+    def test_a_guest_whose_seat_could_not_be_prepared_fails_with_the_reason_instead_of_waiting(self):
+        steps = Steps()
+
+        def refused(check):
+            raise LobbyError('crossplay_content_changed')
+        steps.service.next_start = refused
+        backend, game, bridge, join = self.run_join(steps, GAME_ID)
+        until(lambda: backend.states()[-1:] == [('failed', 'files_changed')])
+        self.assertEqual(backend.states()[-2], ('waiting', ''))
+        self.assertIn('closed', steps.opened)
+
+    def test_a_gold_game_whose_login_service_is_gone_is_told_to_restart(self):
+        steps = Steps(failure=LobbyError('gold_restart_needed'))
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: backend.states()[-1:] == [('failed', 'restart_needed')])
+        self.assertEqual(backend.details()[-1], 'gold_restart_needed')
 
     def test_a_leftover_handoff_of_an_earlier_run_is_removed_when_the_game_starts(self):
         steps = Steps()
@@ -253,7 +458,7 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
         until(lambda: ('binding', '') in backend.states())
         self.assertEqual(steps.published, [])
-        steps.takes = True
+        steps.takes = steps.connects = True
         until(lambda: self.bound(backend))
         self.assertEqual(steps.published, [steps.service])
         self.assertEqual(backend.states()[-1], ('in_lobby', ''))
@@ -432,7 +637,7 @@ class LateJoinTests(unittest.TestCase):
         steps = Steps()
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
         until(lambda: self.bound(backend))
-        bridge.take_lock = Mock(side_effect=KeyError('boom'))
+        steps.confirmed = Mock(side_effect=KeyError('boom'))
         until(lambda: backend.states()[-1] == ('idle', ''))
         self.assertEqual(backend.details()[-1], 'late_join_KeyError')
         self.assertIn('closed', steps.opened)

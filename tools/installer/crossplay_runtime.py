@@ -76,6 +76,17 @@ class SessionPump:
     def check(self):
         if self.failed: raise RuntimeError('crossplay_service_failed')
 
+    def game_connected(self, slot):
+        """The local game's native room channel is connected to this room right now.
+
+        Host: its slot is authenticated at the room broker. Guest: its stream is open at the seat gateway. This is
+        the launcher's proof that the game took the room; a handoff file that disappeared is not (the adapter
+        deletes it when it reads it, whether the bind then succeeds or not)."""
+        if self.closed or self.failed: return False
+        if self.broker is not None: return slot in self.broker.members
+        gateway = self.gateway
+        return gateway is not None and not gateway.closed and gateway.bridge is not None
+
     def close(self):
         self.stop.set()
         if self.thread is not None:
