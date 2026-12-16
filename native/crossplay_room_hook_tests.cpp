@@ -10,6 +10,7 @@
 #include "crossplay_gold_resource_math.h"
 #include "crossplay_gold_movement_wrapper.h"
 #include "crossplay_gold_animal_path_points.h"
+#include "crossplay_production_ui.h"
 #include <cstdio>
 #include <vector>
 // Room hooks against the fingerprints of original code (leaving and re-binding a room, docs/CROSSPLAY-USABILITY-PLAN.md
@@ -56,9 +57,11 @@ std::vector<Region> RuntimeGuards(Edition edition){
     }
     return out;
 }
-// Gold world hooks stay installed for the process, so a second room finds them in place from its first step.
+// The console entry of the menu bridge is hooked for the whole process in every edition. Gold world hooks stay
+// installed once a world started, so a second room finds them in place from its first step.
 std::vector<Site> PersistentSites(Edition edition){
-    std::vector<Site> out;if(edition!=Edition::Gold)return out;
+    std::vector<Site> out;out.push_back({CrossplayProduction::UiConsole::Pin(edition).entry,6});
+    if(edition!=Edition::Gold)return out;
     out.push_back({GoldWorkshopAngles::ConstructorCall,5});
     for(const auto table:GoldBuildingMath::tables)out.push_back({table+59*4,4});
     for(const auto table:GoldResourceMath::tables)out.push_back({table+39*4,4});
