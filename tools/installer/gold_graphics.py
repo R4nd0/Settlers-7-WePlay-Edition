@@ -10,7 +10,7 @@ import platform_standalone as platform
 EXE = 'Data/Base/_Dbg/Bin/Release/Settlers7R.exe'
 INTERFACE = 'Data/Base/BBA/Interface.bba'
 INTERFACE_SHA256 = '9f8e4c7a4d26732dccff437df09028656c7dd198bc1ce065e243016fd560f928'
-MIXED_INTERFACE_SHA256 = '858269761e5d85d9a12cad99234bc05416aee0239f7e973d426cd98d4e4a9d24'
+MIXED_INTERFACE_SHA256 = '5bec331f91f4665460f320c009e81d4eee3b8f2ee60e5426a28dcff8fcfc8820'
 OPTIONS = choice.RESHADE_OPTIONS
 
 
