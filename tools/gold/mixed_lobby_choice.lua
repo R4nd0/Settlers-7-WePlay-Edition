@@ -5,7 +5,8 @@
 -- "Stage 2 design"): the launcher writes its session state into the snapshot (`#s|state|reason|flags|count`),
 -- this panel shows it. No message box, no confirmation, no fixed timer for the join itself.
 -- A game that left its room and could unbind it (mixed_main.lua / mixed_room_menu.lua) is a plain game again and
--- this panel works like the first time. A game that stays bound asks the launcher for a restart instead.
+-- this panel works like the first time. In a game that is bound the panel only explains and offers a button:
+-- nothing restarts the game but a click on that button.
 local G = ...
 if not G.UI or _G.type(G.UI.WriteToConsole)~="function" then return end
 local CREATE,RESTART,CANCEL=("0"):rep(32),("0"):rep(31).."1",("0"):rep(31).."2"
@@ -23,6 +24,8 @@ e={title="WePlay Online",join="Join",create="Create lobby",cancel="Cancel",back=
  s_consent="Checking ...",s_verifying="Checking the game files ...",s_connecting="Connecting ...",
  s_waiting="Joined. Waiting until the host starts the room.",s_binding="Room ready. Opening the lobby ...",
  s_in_lobby="Room ready.",stillBound="This game is still tied to its last lobby. A new lobby needs a restart of the game.",
+ roomAlive="This game is connected to a lobby; it opens in a moment. Restart only if nothing happens.",
+ restart="Restart game",s_cancelling="Cancelling ...",s_closing="The room is being closed ...",
  s_restarting="The game restarts for a new lobby ...",
  restartManual="For another lobby quit the game and start it again with the launcher.",
  r_consent_missing="The Internet connection is not allowed yet. Quit the game, allow it in the launcher (Settings, Network) and start again.",
@@ -32,6 +35,7 @@ e={title="WePlay Online",join="Join",create="Create lobby",cancel="Cancel",back=
  r_lobby_gone="This lobby is no longer available.",r_lobby_full="This lobby is full.",
  r_overlay_failed="The connection could not be established. Try again.",
  r_game_not_bound="The game did not take the room. Try again.",
+ r_restart_needed="This game cannot take another lobby. Quit the game and start it again with the launcher.",
  r_internal="That did not work. Try again; the launcher's diagnostics have the details."},
 d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbrechen",back="Zurueck",
  o="Offen",f="Voll",s="Gestartet",i="Andere WePlay-Version",n="Gerade nicht beitretbar",lan="[LAN]   ",public="[Oeffentlich]   ",
@@ -44,6 +48,8 @@ d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbre
  s_consent="Pruefung ...",s_verifying="Spieldateien werden geprueft ...",s_connecting="Verbindung wird aufgebaut ...",
  s_waiting="Beigetreten. Warte, bis der Host den Raum startet.",s_binding="Raum bereit. Die Lobby wird geoeffnet ...",
  s_in_lobby="Raum bereit.",stillBound="Dieses Spiel haengt noch an seiner letzten Lobby. Eine neue Lobby braucht einen Neustart des Spiels.",
+ roomAlive="Dieses Spiel ist mit einer Lobby verbunden; sie oeffnet sich gleich. Neu starten nur, wenn nichts passiert.",
+ restart="Spiel neu starten",s_cancelling="Wird abgebrochen ...",s_closing="Der Raum wird geschlossen ...",
  s_restarting="Das Spiel startet fuer eine neue Lobby neu ...",
  restartManual="Fuer eine weitere Lobby das Spiel beenden und ueber den Launcher neu starten.",
  r_consent_missing="Die Internetverbindung ist noch nicht erlaubt. Spiel beenden, im Launcher erlauben (Einstellungen, Netzwerk) und neu starten.",
@@ -53,13 +59,14 @@ d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbre
  r_lobby_gone="Diese Lobby gibt es nicht mehr.",r_lobby_full="Diese Lobby ist voll.",
  r_overlay_failed="Die Verbindung kam nicht zustande. Erneut versuchen.",
  r_game_not_bound="Das Spiel hat den Raum nicht uebernommen. Erneut versuchen.",
+ r_restart_needed="Dieses Spiel kann keine weitere Lobby aufnehmen. Spiel beenden und ueber den Launcher neu starten.",
  r_internal="Das hat nicht geklappt. Erneut versuchen; Details stehen in der Diagnose des Launchers."}}
 local BUSY={consent=true,verifying=true,connecting=true,waiting=true,binding=true}
 local frame,list,statusLabel,joinButton,createButton,cancelButton
 local nonce,revision,lastChange,lastRead,language,problem,note,pending,shownText
 local rows={}
 local launcher={state="idle",reason="-",flags="-"}
-local boundPanel,restartAsked,exiting,autoDone=false,false,false,false
+local boundPanel,restartClicked,exiting,autoDone=false,false,false,false
 local autoTries,autoNext=0,0
 local enabled={}
 local function bridge(command) return G.UI.WriteToConsole("weplay-crossplay-v1:"..command) end
@@ -126,9 +133,13 @@ local function fill()
     end
 end
 local function close()
-    if frame then G.frame.destroy(frame);frame=nil end
+    -- The panel is gone before its frame is destroyed: if the engine refuses the destroy (a frame the menu
+    -- rebuild already took), the panel is still closed and never ticks again.
+    local old=frame
+    frame=nil
     list,statusLabel,joinButton,createButton,cancelButton=nil,nil,nil,nil,nil
     rows={};enabled={};shownText=nil;pending=nil;note=nil;boundPanel=false
+    if old then G.frame.destroy(old) end
 end
 -- One request file for everything: <nonce>:<id>. The adapter creates it only when the nonce is the snapshot's.
 local function send(id)
@@ -158,6 +169,12 @@ local function createLobby()
     -- A new lobby has no map: the host picks any map in the game's own browser and closes the room there.
     if ready() then request(CREATE,"create") end
 end
+-- The only way this panel restarts the game: a click on its Restart button in a game that is bound.
+local function restartGame()
+    if not boundPanel or problem or pending or launcher.state=="restarting" then return end
+    request(RESTART,"restart")
+    restartClicked=pending~=nil
+end
 local function cancel()
     if not boundPanel and (busy() or (pending and pending.kind~="cancel")) then request(CANCEL,"cancel") end
 end
@@ -168,9 +185,13 @@ local function back()
 end
 local function statusText()
     if boundPanel then
-        if launcher.state=="restarting" then return text("s_restarting") end
+        if launcher.state=="restarting" or (pending and pending.kind=="restart") then return text("s_restarting") end
+        -- No channel to the launcher from this game (a bound Gold guest), or the request was refused.
         if problem or note then return text("restartManual") end
-        return text(pending and "s_restarting" or "stillBound")
+        if launcher.state=="failed" then return text("r_"..launcher.reason) or text("r_internal") end
+        -- The room is alive on the launcher's side: the game is on its way into the lobby.
+        if launcher.state=="in_lobby" or launcher.state=="binding" then return text("roomAlive") end
+        return text("stillBound")
     end
     if problem=="none" then return text("noLauncher") end
     if problem then return text("stale") end
@@ -189,16 +210,23 @@ local function show()
     if not frame then return end
     local value=statusText()
     if value~=shownText then shownText=value;G.label.setContent(statusLabel,{value,true}) end
+    if boundPanel then
+        -- In a bound game the second button is Restart; nothing else can be asked for.
+        set(joinButton,false)
+        set(createButton,not problem and not pending and launcher.state~="restarting")
+        set(cancelButton,false)
+        return
+    end
     local selected=list.getSelectedItemData()
     set(joinButton,ready() and selected~=nil and selected.enabled==true)
     set(createButton,ready())
-    set(cancelButton,not boundPanel and (busy() or (pending~=nil and pending.kind~="cancel")))
+    set(cancelButton,busy() or (pending~=nil and pending.kind~="cancel"))
 end
 local function open()
     if frame or G.Network.SessionIsInSession() then return end
     local solo=plain()
     if not solo and not lateBound() then return end
-    boundPanel=not solo;restartAsked=false
+    boundPanel=not solo
     read()
     local List=G.require("local.ui.listControl").listControl
     local width,height=G.system.getScreenSize()
@@ -212,7 +240,8 @@ local function open()
     local y=height-405
     joinButton=G.button.create(frame,{x=20,y=y},{text("join"),true},G.button.class.optionsButton,join,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
     G.ui.setSize(joinButton,220,45)
-    createButton=G.button.create(frame,{x=255,y=y},{text("create"),true},G.button.class.optionsButton,createLobby,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
+    createButton=G.button.create(frame,{x=255,y=y},{text(boundPanel and "restart" or "create"),true},G.button.class.optionsButton,
+        boundPanel and restartGame or createLobby,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
     G.ui.setSize(createButton,260,45)
     cancelButton=G.button.create(frame,{x=530,y=y},{text("cancel"),true},G.button.class.optionsButton,cancel,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
     G.ui.setSize(cancelButton,200,45)
@@ -255,14 +284,13 @@ local function tick(atMain)
             pending=nil;note="noAnswer"
         end
     end
-    if boundPanel then
-        -- One click on WePlay Online after a lobby: ask the launcher for the restart, exit when it agreed.
-        if not restartAsked and not problem then
-            restartAsked=true
-            if launcher.state~="restarting" then request(RESTART,"restart") end
-        end
-        if launcher.state=="restarting" and not exiting then exiting=true;show();G.system.exitApi();return end
+    if launcher.state=="restarting" then
+        -- The launcher agreed to the restart this panel's button asked for: the game exits, once.
+        if boundPanel and restartClicked and not exiting then exiting=true;show();G.system.exitApi();return end
+    elseif not (pending and pending.kind=="restart") then
+        -- No restart is under way (any more): a later click on the button works again.
+        exiting=false;restartClicked=false
     end
     show()
 end
-G.weplayLobbyChoice={open=open,tick=tick,available=plain,offered=offered,active=function() return frame~=nil end}
+G.weplayLobbyChoice={open=open,tick=tick,close=close,available=plain,offered=offered,active=function() return frame~=nil end}

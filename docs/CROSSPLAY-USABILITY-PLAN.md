@@ -316,10 +316,13 @@ lobby without a restart"):
 - `unbind-room` answered `1`: mode is `solo`, `late-bound` is `0`, `directory-join` is accepted
   again. The panel is the normal list.
 - The process stays bound (`unbind-room` answered `0`, or an older adapter): the main-menu entry
-  stays visible (`offered` in `mixed_lobby_choice.lua`: plain, or bound late). One click opens the
-  panel, which asks the launcher for the restart and exits the game only when the launcher
-  answered `restarting`. The adapter refuses `directory-join` in a bound process
-  (`launch->mixed`), so the request goes:
+  stays visible (`offered` in `mixed_lobby_choice.lua`: plain, or bound late). A click opens the
+  panel, which only explains: a game that is on its way into its lobby gets a status line, a
+  game whose room is over the text that a new lobby needs a restart. Nothing restarts the game
+  but a click on the panel's "Restart game" button; the game then exits only when the launcher
+  answered `restarting`. (Before the dead-end fixes the first tick of the panel sent the restart,
+  so a second click on "WePlay Online" in a freshly bound game closed its new room.) The adapter
+  refuses `directory-join` in a bound process (`launch->mixed`), so the request goes:
   - History (Ubisoft and Steam), host or guest: the older console command
     `weplay-directory-join-v1`, which has no such gate, with the restart id.
   - Gold host: `room-lock:<nonce>:2:<hex of "weplay:restart">` (file `room-lock-v1.txt`).
@@ -415,12 +418,24 @@ the same walk reproduces every pin of the base commit `917a052`. How-to and scri
 | Gold: mixed menu (`MIXED_MENU_SHA256`, `MIXED_INTERFACE_SHA256`) | `860eaa84…` | `5bec331f…` |
 | Gold: with the AI pack (catalog row `Data/Base/BBA/Interface.bba`) | `46b76b98…` | `d4c9546a…` |
 
-Catalog digest: not measured for rc4.18-dev.13 yet. It also depends on the adapter pins of the
-re-bind adapters, which are built and pinned on this branch next. The stage 2 branch alone
-(before the re-bind scripts) measured `4cf87586…` against the dev.12 catalog `2fc76473…`; that
-value is superseded and was never approved. `crossplay_content.APPROVED_DIGESTS` is unchanged and
-needs the owner's yes for the final digest; until then a staged package reports
-`crossplay_catalog_unapproved`.
+The dead-end fixes change `mixed_lobby_choice.lua` and `mixed_main.lua` once more (branch
+`claude/crossplay-deadends`). Their pins replace the last five rows and are the ones in the code:
+
+| Step | rc4.18-dev.13 | with the panel fixes |
+| --- | --- | --- |
+| History: mixed | `0587d9ca…` | `96f4d68a…` |
+| History: board recovery | `cb1cac87…` | `ef900fd8…` |
+| History: with the AI pack | `5c385b89…` | `6bd399d4…` |
+| Gold: mixed menu | `5bec331f…` | `8a2c49d0…` |
+| Gold: with the AI pack | `d4c9546a…` | `099e4b7a…` |
+| Catalog digest (against the approved dev.13 catalog `5e517e89…`) | `5e517e89…` | `96bad8ae…` |
+
+The new digest is not in `APPROVED_DIGESTS`; the line to approve is in
+`work/dev13-deadends-approval-ascii.patch`.
+
+Catalog digest of rc4.18-dev.13: `5e517e89…`, approved by the owner on 2026-12-16 together with
+the re-bind adapters. A digest that is not in `crossplay_content.APPROVED_DIGESTS` makes a staged
+package report `crossplay_catalog_unapproved`.
 
 ### What the lab chain test has to check for stage 2
 
@@ -446,7 +461,7 @@ needs the owner's yes for the final digest; until then a staged package reports
 8. After a lobby: Create or Join again in the same game process, twice in a row, as host and as
    guest (the adapter side of this is the re-bind checklist below). For Gold the second room's
    handoff carries the login and configuration ports of the first. When `unbind-room` answers
-   `0`: the entry stays, one click restarts the game, the panel opens by itself on the main
+   `0`: the entry stays, the panel's Restart button restarts the game, the panel opens by itself on the main
    menu; a Gold guest gets the text to restart by hand.
 9. A host that creates a lobby (Gold, Ubisoft History, Steam History) lands on the map and seat
    screen; Back shows the browser (Gold: with LOAD GAME) and does not jump back.
