@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_production_observer.h"
+#include "crossplay_guard_regions.h"
 
 // Borrow original targeted/broadcast events before forwarding them exactly once.
 // The bridge preserves the complete incoming CPU state and tail-calls the
@@ -189,10 +190,15 @@ inline bool Install(Crossplay::Edition edition,DWORD thread,Callback observer){
     }
     installed=true;SetLastError(incoming);return true;
 }
-inline bool Release(){
-    const DWORD incoming=GetLastError();
+// Everything Release requires before it writes. A caller that must not fail half way asks this first.
+inline bool Releasable(){
     if(!installed || owner!=GetCurrentThreadId() || inside)return false;
     for(unsigned i=0;i<3;++i)if(!Matches(profile.sites[i],Bridge(profile,i)))return false;
+    return true;
+}
+inline bool Release(){
+    const DWORD incoming=GetLastError();
+    if(!Releasable())return false;
     unsigned changed=0;
     for(;changed<3;++changed)if(!Exchange(profile.sites[changed],Bridge(profile,changed),changed<2?profile.target:profile.broadcast))break;
     if(changed!=3){

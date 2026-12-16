@@ -3,6 +3,7 @@
 namespace GoldLogisticsInline {
 using namespace CrossplayNativeCodec;
 inline constexpr uintptr_t Site=0x91b747,Resume=0x91b750;
+inline constexpr unsigned char OriginalSite[9]={0x8b,0x5b,0x14,0x3b,0x58,0x14,0x0f,0x9c,0xc0};
 inline uintptr_t resume=Resume;
 inline DWORD owner=0;inline bool (*ready)()=nullptr;
 inline uint32_t (*policy)(const GoldLogisticsBinding::World&,const GoldLogisticsBinding::Request&,const GoldLogisticsBinding::Request&)=nullptr;
@@ -68,7 +69,7 @@ inline bool Install(DWORD thread,bool (*predicate)()) {
  GoldLogisticsBinding::ErrorScope error;LoadProgressDetail::FpScope fp;
  if(installed || thread!=GetCurrentThreadId() || !predicate || resume!=Resume
   || GoldLogisticsBinding::logic_global!=0x10f8354 || !Fingerprint())return false;
- const unsigned char expected[]={0x8b,0x5b,0x14,0x3b,0x58,0x14,0x0f,0x9c,0xc0};
+ const auto& expected=OriginalSite;
  if(!Detail::Readable(reinterpret_cast<void*>(Site),sizeof(expected)) || memcmp(reinterpret_cast<void*>(Site),expected,sizeof(expected)))return false;
  unsigned char patch[sizeof(expected)]{};memset(patch,0x90,sizeof(patch));patch[0]=0xe9;
  const int32_t delta=static_cast<int32_t>(reinterpret_cast<uintptr_t>(&Bridge)-(Site+5));memcpy(patch+1,&delta,4);
@@ -95,7 +96,7 @@ inline bool Releasable() {
 // Same contract as GoldLogisticsSort::Rollback: restore the original comparison only over this module's own jump,
 // and stop the process rather than leave a half-restored site.
 inline void Rollback() {
- const unsigned char original[]={0x8b,0x5b,0x14,0x3b,0x58,0x14,0x0f,0x9c,0xc0};
+ const auto& original=OriginalSite;
  if(!Releasable())__fastfail(7);
  DWORD old=0,ignored=0;if(!VirtualProtect(reinterpret_cast<void*>(Site),sizeof(original),PAGE_EXECUTE_READWRITE,&old))__fastfail(7);
  memcpy(reinterpret_cast<void*>(Site),original,sizeof(original));

@@ -243,11 +243,17 @@ inline uint64_t Hash(uintptr_t at,unsigned size){
     for(unsigned i=0;i<size;++i)value=(value^reinterpret_cast<const unsigned char*>(at)[i])*1099511628211ull;
     return value;
 }
+// The serializer exit, the scheduler entry, the predicate and, for a guest of a History host only, the original
+// request reset. The last one lies inside the fingerprint of GoldLogisticsInline (crossplay_room_hooks.h).
+inline constexpr CrossplayGuardRegions::Site HookSites[4]={{0x94688a,6},{0x901300,5},{0x949a90,5},{0x91b971,7}};
+inline constexpr CrossplayGuardRegions::Region GuardRegions[]={
+    {0x946750,320,0x18abd9fbaebad71cull},{0x901300,1121,0xa1d923e7d2cc3e42ull},{0x949a90,18,0x335103c9432c50f2ull},
+    {0x902d60,398,0x4436f1fc0a332341ull},{0xf4c6c8,4,0x27d7652dc429d973ull},{0xf4c6a0,4,0xd1fce427e570f253ull},
+};
 inline bool Methods(){
-    return GoldLogisticsBinding::OriginalGuards() && Hash(0x946750,320)==0x18abd9fbaebad71cull
-        && Hash(0x901300,1121)==0xa1d923e7d2cc3e42ull && Hash(0x949a90,18)==0x335103c9432c50f2ull
-        && Hash(0x902d60,398)==0x4436f1fc0a332341ull && Hash(0xf4c6c8,4)==0x27d7652dc429d973ull
-        && Hash(0xf4c6a0,4)==0xd1fce427e570f253ull;
+    if(!GoldLogisticsBinding::OriginalGuards())return false;
+    for(const auto& region:GuardRegions)if(Hash(region.at,region.length)!=region.hash)return false;
+    return true;
 }
 inline bool Patch(uintptr_t at,const unsigned char* before,const unsigned char* after,unsigned size){
     if(!CrossplayNativeCodec::Detail::Readable(reinterpret_cast<void*>(at),size) || memcmp(reinterpret_cast<void*>(at),before,size))return false;
@@ -267,14 +273,13 @@ inline bool Install(Crossplay::Edition edition,DWORD thread,uint32_t turn,bool (
     if(installed || thread!=GetCurrentThreadId() || !authorized || !notice || !Methods())return false;
     if(history_guest){
         constexpr unsigned char expected[]={0xc7,0x43,4,1,0,0,0,0xc7,0x43,0x18,0,0,0,0};
-        const auto* site=reinterpret_cast<const unsigned char*>(0x91b971);
+        const auto* site=reinterpret_cast<const unsigned char*>(HookSites[3].at);
         if(!CrossplayNativeCodec::Detail::Readable(site,sizeof(expected)) || memcmp(site,expected,sizeof(expected)))return false;
     }
     allow_history_guest_reset=history_guest;
-    hooks={{{0x94688a,reinterpret_cast<uintptr_t>(&SerializerExit),6,{},{}},
-        {0x901300,reinterpret_cast<uintptr_t>(&SchedulerEntry),5,{},{}},
-        {0x949a90,reinterpret_cast<uintptr_t>(&Predicate),5,{},{}},
-        {0x91b971,reinterpret_cast<uintptr_t>(&OriginalResetEntry),7,{},{}}}};
+    const uintptr_t targets[4]={reinterpret_cast<uintptr_t>(&SerializerExit),reinterpret_cast<uintptr_t>(&SchedulerEntry),
+        reinterpret_cast<uintptr_t>(&Predicate),reinterpret_cast<uintptr_t>(&OriginalResetEntry)};
+    for(unsigned i=0;i<4;++i)hooks[i]={HookSites[i].at,targets[i],HookSites[i].size,{},{}};
     for(unsigned i=0;i<HookCount();++i){
         auto& hook=hooks[i];
         memcpy(hook.before,reinterpret_cast<void*>(hook.at),hook.size);hook.after[0]=0xe9;

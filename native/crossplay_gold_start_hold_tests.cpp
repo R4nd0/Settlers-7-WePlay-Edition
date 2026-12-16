@@ -167,8 +167,11 @@ extern "C" __declspec(dllexport) uint32_t __cdecl WePlayGoldStartHoldReleaseCase
     if(variant==4)at[5]=0xcc;
     if(variant==5)state.roots.installed=false;
     unsigned char before[6]{};memcpy(before,at,6);
+    // Releasable answers exactly what Release is about to decide, and changes nothing.
+    const bool releasable=GoldStartHold::Releasable();
+    if(memcmp(at,before,6))return 0;
     const bool released=GoldStartHold::Release();
-    return GetLastError()==0x7777 && (variant?(!released && !memcmp(at,before,6))
+    return GetLastError()==0x7777 && releasable==released && (variant?(!released && !memcmp(at,before,6))
         :(released && !state.roots.installed && !memcmp(at,original,6)))?1u:0u;
 }
 int main(){

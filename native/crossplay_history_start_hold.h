@@ -183,10 +183,15 @@ public:
         next.roots.cache=reinterpret_cast<uintptr_t>(CrossplayNativeCodec::ReadyStateDetail::HistoryConfiguration(edition));
         return next.roots.cache && InstallPrepared(next,map);
     }
+    // Everything Release requires before it writes. A caller that must not fail half way asks this first.
+    static bool Releasable(){
+        const auto& state=Current();
+        return state.installed && !state.inside && state.owner==GetCurrentThreadId() && Jump(state.edition);
+    }
     static bool Release(){
         struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}} error;auto& state=Current();
         const auto site=Pin(state.edition).site;
-        if(!state.installed || state.inside || state.owner!=GetCurrentThreadId() || !Jump(state.edition))return false;
+        if(!Releasable())return false;
         auto* at=reinterpret_cast<unsigned char*>(site);const unsigned char original[5]={0x8b,0x50,0x14,0xff,0xd2};
         DWORD protection=0,unused=0;if(!VirtualProtect(at,5,PAGE_EXECUTE_READWRITE,&protection))return false;
         memcpy(at,original,5);const bool flushed=FlushInstructionCache(GetCurrentProcess(),at,5)!=FALSE;

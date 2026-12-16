@@ -120,14 +120,22 @@ struct GoldLocalObserver {
     }
     static bool Install(const CrossplayNative::ParticipantEvent& binding,Callback callback){return InstallFor(binding,callback,nullptr);}
     static bool InstallBound(const CrossplayNative::ParticipantEvent& binding,CrossplayNative::LobbyAdmission& admission,Callback callback){return InstallFor(binding,callback,&admission);}
-    static bool Release(){
-        const DWORD incoming=GetLastError();auto& state=Current();
+    static constexpr CrossplayGuardRegions::Site HookSite{0xa4e4cf,10};
+    // Everything Release requires before it writes. A caller that must not fail half way asks this first.
+    static bool Releasable(){
+        const auto& state=Current();
         using CrossplayNativeCodec::Detail::Readable;
         constexpr uintptr_t at=0xa4e4cf;
         if(!state.installed || state.inside || state.owner!=GetCurrentThreadId() || !Readable(reinterpret_cast<void*>(at),10))return false;
         const auto* code=reinterpret_cast<const unsigned char*>(at);int32_t relative=0;memcpy(&relative,code+1,4);
         if(code[0]!=0xe9 || at+5+relative!=reinterpret_cast<uintptr_t>(&GoldLocalBridge))return false;
         for(unsigned i=5;i<10;++i)if(code[i]!=0x90)return false;
+        return true;
+    }
+    static bool Release(){
+        const DWORD incoming=GetLastError();auto& state=Current();
+        constexpr uintptr_t at=0xa4e4cf;
+        if(!Releasable())return false;
         const unsigned char original[]={0x8b,0x47,0x18,0x50,0xff,0x15,0x4c,0xf0,0xeb,0x00};
         DWORD protection=0,unused=0;
         if(!VirtualProtect(reinterpret_cast<void*>(at),10,PAGE_EXECUTE_READWRITE,&protection))return false;

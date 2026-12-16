@@ -131,7 +131,7 @@ int main(){
     HistoryStartHold::probe=&Probe;Run();direction=true;Run();
     enter_from_producer=true;Run();direction=false;Run();
     history_start_resume=0;HistoryStartHold::probe=nullptr;
-    Check(!HistoryStartHold::Release());Check(GetLastError()==1973);
+    Check(!HistoryStartHold::Releasable());Check(!HistoryStartHold::Release());Check(GetLastError()==1973);
     CrossplayNative::ParticipantEvent binding;CrossplayNative::LobbyAdmission admission;
     Check(!HistoryStartHold::InstallBound(binding,admission,"",nullptr));
     printf("PASS %u History start hold ABI/FP/DF/stack/closed-scope checks; authored only, no original start or world qualified.\n",checks);return 0;

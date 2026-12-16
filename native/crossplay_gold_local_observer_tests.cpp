@@ -198,6 +198,9 @@ extern "C" __declspec(dllexport) uint32_t __cdecl WePlayLocalReleaseCase(uint32_
     if(variant==4)at[9]=0xcc;
     if(variant==5)state.installed=false;
     unsigned char before[10]{};memcpy(before,at,10);SetLastError(0x7777);
+    // Releasable answers exactly what Release is about to decide, and changes nothing.
+    const bool releasable=GoldLocalObserver::Releasable();
+    if(memcmp(at,before,10) || releasable!=!variant)return 0;
     const bool released=GoldLocalObserver::Release();
     const unsigned char original[]={0x8b,0x47,0x18,0x50,0xff,0x15,0x4c,0xf0,0xeb,0x00};
     return GetLastError()==0x7777 && (variant?(!released && !memcmp(at,before,10))
