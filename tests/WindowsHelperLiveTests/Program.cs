@@ -93,9 +93,19 @@ enable_encryption = true
 """);
             var startCore=new ProcessStartInfo(Path.Combine(et,"easytier-core.exe")){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=et,RedirectStandardOutput=true,RedirectStandardError=true};
             foreach(string argument in new[]{"-c",config,"--disable-env-parsing","--rpc-portal","127.0.0.1:"+rpc,"--rpc-portal-whitelist","127.0.0.1/32","--console-log-level","off","--file-log-level","off"})startCore.ArgumentList.Add(argument);
+            // The two rules of easytier-core stand before it starts (Windows asks about a program the moment it
+            // listens without a rule for its path); they need neither the adapter nor the overlay address.
+            internet=true;Call(helper,"internet-firewall",root,key,"prepare");
+            using(var read=JsonDocument.Parse(Call(helper,"inspect-firewall","S7ET-"+key+"-")))
+            {
+                Require(read.RootElement.GetArrayLength()==2,"two core rules before the core starts");
+                foreach(var rule in read.RootElement.EnumerateArray())
+                    Require(rule.GetProperty("name").GetString()!.Contains("-core-")&&rule.GetProperty("enabled").GetBoolean(),"only enabled core rules");
+            }
+            Checks.Add("core rules prepared before easytier-core starts");
             core=Process.Start(startCore)!;_=core.StandardOutput.ReadToEndAsync();_=core.StandardError.ReadToEndAsync();
             Until(()=>NetworkInterface.GetAllNetworkInterfaces().Any(x=>x.Name==name&&x.GetIPProperties().UnicastAddresses.Any(a=>a.Address.ToString()==address)),core);
-            internet=true;Call(helper,"internet-firewall",root,key,"apply",address,name);
+            Call(helper,"internet-firewall",root,key,"apply",address,name);
             using(var read=JsonDocument.Parse(Call(helper,"inspect-firewall","S7ET-"+key+"-")))
             {
                 Require(read.RootElement.GetArrayLength()==6,"six Internet rules");

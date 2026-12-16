@@ -18,6 +18,12 @@ ROOM = Room('a' * 32, 'b' * 64, '10.203.77.0/24')
 
 
 class ElevationTests(unittest.TestCase):
+    def setUp(self):
+        import windows_system
+        self.real_level=windows_system.internet_firewall_level
+        level=patch('windows_system.internet_firewall_level',return_value=3)
+        level.start();self.addCleanup(level.stop)
+
     def test_shell_execute_structure_has_native_windows_64_bit_layout(self):
         self.assertEqual(ctypes.sizeof(elevation.ShellExecuteInfo), 112 if ctypes.sizeof(ctypes.c_void_p) == 8 else 60)
 
@@ -332,10 +338,134 @@ class ElevationTests(unittest.TestCase):
                     patch.object(elevation,'write_state') as write,patch.object(elevation,'firewall') as firewall:
                 elevation.worker(request)
             self.assertIs(factory.call_args.kwargs['crossplay'],True)
-            firewall.assert_any_call(root,'a'*32,interface,crossplay=True)
-            firewall.assert_any_call(root,'a'*32,crossplay=True)
+            # Core rules first, then the room's rules with the program that accepts the lobby, then removal.
+            self.assertEqual([call for call in firewall.call_args_list],[
+                unittest.mock.call(root,'a'*32,crossplay=True,prepare=True),
+                unittest.mock.call(root,'a'*32,interface,crossplay=True,listener=image),
+                unittest.mock.call(root,'a'*32,crossplay=True)])
             self.assertTrue(any(call.args[1].get('crossplay') is True for call in write.call_args_list))
             overlay.close.assert_called_once();self.assertFalse(request.exists())
+
+    def worker_fixture(self,folder,crossplay=False):
+        root=Path(folder);private=root/'LocalData/easytier-uac-fixture';private.mkdir(parents=True)
+        image=root/'Runtime/python/python.exe';image.parent.mkdir(parents=True);image.write_bytes(b'python')
+        request=private/'request.json'
+        value=dict(format=elevation.FORMAT,root=str(root),room=ROOM.token(),host=True,parent_pid=123,parent_start=456,nonce='a'*32)
+        if crossplay:value['crossplay']=True
+        request.write_text(json.dumps(value))
+        return root,private,image,request
+
+    def test_the_core_rules_stand_before_easytier_core_starts(self):
+        # Windows asked about easytier-core at every "Create lobby" after an update: the core listened first and
+        # its rules came afterwards (lab run of rc4.18-dev.13, a "Windows Security" window five seconds into connecting).
+        with tempfile.TemporaryDirectory() as folder:
+            root,private,image,request=self.worker_fixture(folder)
+            order=[]
+            api=Mock();api.WaitForSingleObject.return_value=0x102
+            interface=LanInterface(ROOM.coordinator,24,'WePlay-12345678')
+            overlay=Mock();overlay.snapshot.return_value=(interface,{})
+            overlay.start.side_effect=lambda:(order.append('core starts'),interface)[1]
+            overlay.close.side_effect=lambda:order.append('core stops')
+            def rules(_root,_key,target=None,**options):
+                order.append('prepare' if options.get('prepare') else 'apply' if target is not None else 'remove')
+            def stop(_seconds):(private/'stop').touch()
+            with patch.object(elevation,'__file__',str(root/'Launcher/easytier_elevation.py')), \
+                    patch.object(elevation,'parent_process',return_value=(api,1,456,image)), \
+                    patch('easytier_runtime.EasyTier',return_value=overlay), \
+                    patch('launch_local.verify_bundle'),patch.object(elevation.time,'sleep',side_effect=stop), \
+                    patch.object(elevation,'write_state'),patch.object(elevation,'firewall',side_effect=rules) as firewall:
+                self.assertEqual(elevation.worker(request),0)
+            self.assertEqual(order,['prepare','core starts','apply','remove','core stops'])
+            # A private (not crossplay) room has no extra listener program.
+            self.assertEqual(firewall.call_args_list[0],unittest.mock.call(root,'a'*32,prepare=True))
+            self.assertEqual(firewall.call_args_list[1],unittest.mock.call(root,'a'*32,interface))
+
+    def test_without_its_rules_easytier_core_is_never_started_and_nothing_stays_behind(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root,private,image,request=self.worker_fixture(folder)
+            api=Mock();api.WaitForSingleObject.return_value=0x102
+            overlay=Mock()
+            calls=[]
+            def rules(_root,_key,target=None,**options):
+                calls.append(options)
+                if options.get('prepare'):raise InternetError('internet_firewall_failed')
+            with patch.object(elevation,'__file__',str(root/'Launcher/easytier_elevation.py')), \
+                    patch.object(elevation,'parent_process',return_value=(api,1,456,image)), \
+                    patch('easytier_runtime.EasyTier',return_value=overlay), \
+                    patch('launch_local.verify_bundle'),patch.object(elevation,'write_state') as write, \
+                    patch.object(elevation,'firewall',side_effect=rules):
+                self.assertEqual(elevation.worker(request),2)
+            overlay.start.assert_not_called()
+            # The removal still runs (a rule the failed call may have added) and the core object is closed.
+            self.assertEqual(calls,[{'prepare':True},{}])
+            overlay.close.assert_called_once()
+            self.assertEqual(write.call_args.args[1]['code'],'internet_firewall_failed')
+
+    def test_a_copy_with_an_older_helper_keeps_working_the_old_way(self):
+        # Tools newer than the helper beside them (a stage that did not replace the helper): no prepare call it
+        # would refuse and no listener argument; the room still opens, Windows may ask once as before.
+        with tempfile.TemporaryDirectory() as folder:
+            root,private,image,request=self.worker_fixture(folder,crossplay=True)
+            import compatibility,crossplay_session
+            executable=root/'Data/Base/_Dbg/Bin/Release/Settlers7R.exe'
+            executable.parent.mkdir(parents=True);executable.write_bytes(b'fixture executable')
+            adapter=root/'Launcher/weplay_gold_startup.dll'
+            profile={'files':{'Launcher/weplay_gold_startup.dll':'approved adapter'}}
+            api=Mock();api.WaitForSingleObject.return_value=0x102
+            interface=LanInterface(ROOM.coordinator,24,'WePlay-12345678')
+            overlay=Mock();overlay.start.return_value=interface;overlay.snapshot.return_value=(interface,{})
+            def stop(_seconds):(private/'stop').touch()
+            with patch.object(elevation,'__file__',str(root/'Launcher/easytier_elevation.py')), \
+                    patch.object(elevation,'parent_process',return_value=(api,1,456,image)), \
+                    patch('easytier_runtime.EasyTier',return_value=overlay), \
+                    patch('platform_standalone.load',return_value=(profile,executable,adapter)), \
+                    patch.dict(crossplay_session.EXECUTABLE_EDITIONS,{compatibility.digest(executable):1}), \
+                    patch.dict(crossplay_session.ADAPTER_PINS,{1:('approved adapter',)}), \
+                    patch('windows_system.internet_firewall_level',return_value=2), \
+                    patch.object(elevation.time,'sleep',side_effect=stop), \
+                    patch.object(elevation,'write_state'),patch.object(elevation,'firewall') as firewall:
+                self.assertEqual(elevation.worker(request),0)
+            self.assertEqual(firewall.call_args_list,[unittest.mock.call(root,'a'*32,interface,crossplay=True),
+                                                      unittest.mock.call(root,'a'*32,crossplay=True)])
+
+    def test_the_helper_level_is_read_from_its_capabilities_and_any_doubt_is_the_old_level(self):
+        import windows_system
+        root=Path('C:/fixture/copy')
+        cases=[(b'{"format":"weplay-windows-capabilities-v1","directory_crypto":1,"internet_firewall":3,"crossplay_firewall":1}',3),
+               (b'{"format":"weplay-windows-capabilities-v1","internet_firewall":2}',2),
+               (b'{"format":"other","internet_firewall":3}',0),(b'{"format":"weplay-windows-capabilities-v1","internet_firewall":"3"}',0),
+               (b'not json',0),(b'[]',0)]
+        for output,expected in cases:
+            with patch.object(windows_system,'command',return_value=output) as command:
+                self.assertEqual(self.real_level(root),expected)
+                self.assertEqual(command.call_args.args,('capabilities',))
+        with patch.object(windows_system,'command',side_effect=ValueError('helper_failed')):
+            self.assertEqual(self.real_level(root),0)
+
+    def test_prepare_and_listener_reach_the_helper_as_fixed_arguments(self):
+        import windows_system
+        root=Path('C:/fixture/copy');key='a'*32
+        interface=LanInterface(ROOM.coordinator,24,'WePlay-12345678')
+        listener=Path('C:/fixture/App/Package/Runtime/python/python.exe')
+        with patch.object(windows_system,'command') as command:
+            windows_system.internet_firewall(root,key,prepare=True)
+            self.assertEqual(command.call_args.args,('internet-firewall',root,key,'prepare'))
+            windows_system.internet_firewall(root,key,prepare=True,crossplay=True)
+            self.assertEqual(command.call_args.args,('internet-firewall',root,key,'prepare','crossplay'))
+            windows_system.internet_firewall(root,key,interface,crossplay=True,listener=listener)
+            self.assertEqual(command.call_args.args,('internet-firewall',root,key,'apply',interface.address,interface.name,
+                                                     'listener',str(listener),'crossplay'))
+            for wrong in (dict(interface=interface,prepare=True),dict(prepare=True,listener=listener),dict(listener=listener),
+                          dict(interface=interface,listener=listener),dict(prepare=1)):
+                target=wrong.pop('interface',None)
+                with self.assertRaises(ValueError):windows_system.internet_firewall(root,key,target,**wrong)
+        with patch('windows_system.internet_firewall') as helper:
+            elevation.firewall(root,key,crossplay=True,prepare=True)
+            self.assertEqual(helper.call_args,unittest.mock.call(root,key,None,crossplay=True,prepare=True))
+            elevation.firewall(root,key,interface,crossplay=True,listener=listener)
+            self.assertEqual(helper.call_args,unittest.mock.call(root,key,interface,crossplay=True,listener=listener))
+            elevation.firewall(root,key)
+            self.assertEqual(helper.call_args,unittest.mock.call(root,key,None))
 
     def test_temporary_status_command_timeout_does_not_end_owned_room(self):
         with tempfile.TemporaryDirectory() as folder:

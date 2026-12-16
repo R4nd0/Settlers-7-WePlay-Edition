@@ -24,7 +24,7 @@ internal static class Program
         Console.OutputEncoding=new UTF8Encoding(false);
         try
         {
-            if(args is ["capabilities"]){Print(new {format="weplay-windows-capabilities-v1",directory_crypto=1,internet_firewall=2,crossplay_firewall=1});return 0;}
+            if(args is ["capabilities"]){Print(new {format="weplay-windows-capabilities-v1",directory_crypto=1,internet_firewall=3,crossplay_firewall=1});return 0;}
             if(args is ["directory-crypto",string operation]){Print(DirectoryCrypto.Run(operation));return 0;}
             if(args is ["interfaces"]){Print(Interfaces());return 0;}
             if(args is ["processes"]){Print(Processes());return 0;}
@@ -54,13 +54,23 @@ internal static class Program
             }
             if(args.Length>0&&args[0] is "internet-firewall" or "plan-internet")
             {
-                if(args.Length is not (4 or 5 or 6 or 7)||!Regex.IsMatch(args[2],"\\A[0-9a-f]{32}\\z"))throw new InvalidDataException("helper_invalid");
-                bool crossplay=args[^1]=="crossplay",remove=args[3]=="remove";
-                int extra=crossplay?1:0;
-                if((remove&&args.Length!=4+extra)||(!remove&&(args[3]!="apply"||args.Length!=6+extra)))throw new InvalidDataException("helper_invalid");
+                // <root> <key> remove [listener <program>] [crossplay]
+                // <root> <key> prepare [crossplay]                      the two rules of easytier-core, before it starts
+                // <root> <key> apply <address> <adapter> [listener <program>] [crossplay]
+                if(args.Length is <4 or >9||!Regex.IsMatch(args[2],"\\A[0-9a-f]{32}\\z"))throw new InvalidDataException("helper_invalid");
+                var rest=args.Skip(3).ToList();
+                bool crossplay=rest[^1]=="crossplay";
+                if(crossplay)rest.RemoveAt(rest.Count-1);
+                if(rest.Count==0)throw new InvalidDataException("helper_invalid");
+                string mode=rest[0];rest.RemoveAt(0);
+                string? listener=null;
+                if(rest.Count>=2&&rest[^2]=="listener"){listener=rest[^1];rest.RemoveRange(rest.Count-2,2);}
+                bool remove=mode=="remove",prepare=mode=="prepare";
+                if(!(remove&&rest.Count==0||prepare&&rest.Count==0&&listener==null||mode=="apply"&&rest.Count==2)||listener!=null&&!crossplay)
+                    throw new InvalidDataException("helper_invalid");
                 string root=Bundle(args[1],crossplay);
                 // Removal needs only owned names; no live adapter is required after failure.
-                var rules=InternetRules(root,args[2],remove?null:args[4],remove?null:args[5],crossplay);
+                var rules=InternetRules(root,args[2],mode=="apply"?rest[0]:null,mode=="apply"?rest[1]:null,crossplay,listener,prepare);
                 if(plan){Print(rules);return 0;}
                 if(!IsAdmin())throw new UnauthorizedAccessException("helper_admin_required");
                 Apply(rules,remove);Print(new {ok=true});return 0;
@@ -128,8 +138,24 @@ internal static class Program
             result.Add(new($"S7LAN-{key}-{i}-{(protocol==6?"TCP":"UDP")}",SafePaths.FileAt(root,Programs[i]),protocol,2,"LocalSubnet"));
         return result;
     }
-    private static List<Rule> InternetRules(string root,string key,string? address,string? name,bool crossplay=false)
+    // The lobby of a crossplay room is accepted by the launcher's backend, and that is the Python of the app package,
+    // not the one of the game copy that rule 2 names. It gets its own rule, but only when it is byte for byte the
+    // interpreter of this verified copy: the firewall is never opened for any other program.
+    private static string? Listener(string root,string? program)
     {
+        if(program==null)return null;
+        string path=SafePaths.Plain(program),own=SafePaths.FileAt(root,Programs[2]);
+        if(!File.Exists(path)||!string.Equals(Path.GetFileName(path),"python.exe",StringComparison.OrdinalIgnoreCase)
+            ||SafePaths.Hash(path)!=SafePaths.Hash(own))throw new InvalidDataException("helper_invalid");
+        return string.Equals(path,own,StringComparison.OrdinalIgnoreCase)?null:path;
+    }
+    private static List<Rule> InternetRules(string root,string key,string? address,string? name,bool crossplay=false,string? listener=null,bool prepare=false)
+    {
+        string core=SafePaths.FileAt(root,"Runtime/easytier/easytier-core.exe");
+        var coreRules=new List<Rule>{new($"S7ET-{key}-core-TCP",core,6,int.MaxValue,"*",Port:"11010"),new($"S7ET-{key}-core-UDP",core,17,int.MaxValue,"*")};
+        // Before easytier-core starts: Windows asks about a program the moment it listens without a rule for it.
+        // These two rules need neither the overlay address nor the adapter, so they can stand before the core runs.
+        if(prepare)return coreRules;
         string local="*",remote="*";
         if(address!=null)
         {
@@ -156,9 +182,15 @@ internal static class Program
             };
             result.Add(new($"S7ET-{key}-{i}-{(protocol==6?"TCP":"UDP")}",SafePaths.FileAt(root,NetworkPrograms(root,crossplay)[i]),protocol,int.MaxValue,remote,local,name,port,port!=null));
         }
-        string core=SafePaths.FileAt(root,"Runtime/easytier/easytier-core.exe");
-        result.Add(new($"S7ET-{key}-core-TCP",core,6,int.MaxValue,"*",Port:"11010"));
-        result.Add(new($"S7ET-{key}-core-UDP",core,17,int.MaxValue,"*"));
+        if(crossplay)
+        {
+            // Same scope as rule 2 (overlay address, its /24, the adapter, TCP 9113). Removal without the program
+            // (an empty program) takes the rule by its name and this helper's group.
+            string? program=Listener(root,listener);
+            if(program!=null||listener==null)
+                result.Add(new($"S7ET-{key}-listener-TCP",program??"",6,int.MaxValue,remote,local,name,"9113",program!=null));
+        }
+        result.AddRange(coreRules);
         return result;
     }
     private static dynamic Com(string progId)=>Activator.CreateInstance(Type.GetTypeFromProgID(progId,true)!)!;
@@ -179,13 +211,15 @@ internal static class Program
                 {
                     try
                     {
-                        if(!string.Equals((string)existing.ApplicationName,plan.Program,StringComparison.OrdinalIgnoreCase)||
-                           (int)existing.Direction!=1||(int)existing.Action!=1)throw new InvalidDataException("helper_rule_conflict");
+                        // A plan without a program (removal of the listener rule) owns the rule by this helper's group.
+                        bool owned=plan.Program.Length==0?string.Equals((string)existing.Grouping,Group,StringComparison.Ordinal)
+                            :string.Equals((string)existing.ApplicationName,plan.Program,StringComparison.OrdinalIgnoreCase);
+                        if(!owned||(int)existing.Direction!=1||(int)existing.Action!=1)throw new InvalidDataException("helper_rule_conflict");
                         rules.Remove(plan.Name);
                     }
                     finally{Marshal.FinalReleaseComObject(existing);}
                 }
-                if(remove||!plan.Install)continue;
+                if(remove||!plan.Install||plan.Program.Length==0)continue;
                 dynamic rule=Com("HNetCfg.FWRule");
                 try
                 {

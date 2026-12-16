@@ -560,6 +560,35 @@ NEO on in the first match and off in the second. If `unbind-room` keeps
 answering `0` at the main menu, read `room-diag` and whether the original
 session object is still readable as a lobby (main+0x14, phase 1).
 
+## Windows firewall prompts (found in the first dev.13 host run, 2026-12-16)
+
+Windows asks about a program the moment it listens without a rule for its path. Three programs
+listen for WePlay, and two of them had no rule in time:
+
+| Program | Listens | Rule before this fix | Now |
+| --- | --- | --- | --- |
+| `<copy>\Runtime\easytier\easytier-core.exe` | TCP and UDP 11010, when the EasyTier worker starts it | `S7ET-<key>-core-TCP/UDP`, added after the core had started; the path is new with every game copy, so the prompt came back after every update | the worker calls `internet-firewall <root> <key> prepare` first: the two core rules stand before the core starts |
+| launcher backend, `<App>\Package\Runtime\python\python.exe` | TCP 9113 on the overlay address, when a crossplay lobby is hosted | none: rule `S7ET-<key>-2-TCP` names the game copy's `python.exe`, another file | `S7ET-<key>-listener-TCP` for the backend's interpreter, same scope (overlay address, its /24, the adapter, port 9113); the helper admits it only when it is byte for byte the copy's interpreter |
+| `<copy>\Runtime\python\python.exe` (LAN hub) and `<copy>\Runtime\dotnet\dotnet.exe` (S7Patcher) | on the LAN address at "Start S7" of a History copy | `S7LAN-<copy key>-*`: private profile, local subnet, applied at installation or update when "prepare the network" is ticked, or from Settings, Network | unchanged |
+
+Still open, to be decided or seen in the lab:
+
+- The S7LAN rules cover the private network profile only. On a network Windows treats as public,
+  or with "prepare the network" unticked, Windows asks about ".NET Host" and "Python" at "Start
+  S7", again for every new copy. Closing this means either rules for the public profile (wider
+  than today) or not listening on the LAN there; that is the owner's call.
+- A Windows-made block rule for the launcher's `python.exe` (the answer "Cancel" at an earlier
+  prompt; the app path does not change with updates) overrides the new allow rule: guests then
+  cannot reach port 9113. The lab should list application rules for that path.
+- Rules of replaced copies: the S7LAN rules are removed when the old copy is cleaned
+  (`cleanup_instance`, by its marker). S7ET rules belong to one room and go when the worker ends;
+  a worker that was killed leaves them (nothing sweeps them). Rules Windows made itself after a
+  prompt ("easytier-core", "Python", ".NET Host" per copy path) stay; they are not ours to remove.
+- The helper is `Runtime/dotnet/WePlay.WindowsHelper.*` in the package (`tools/windows/build_helpers.py`).
+  Its capability `internet_firewall` is 3 now (`build_package.py` expects it). A copy whose helper
+  still answers 2 keeps the old order, so nothing fails when a stage carries the old helper.
+- Only a lab run shows that no prompt appears: plan mode proves the rules, not Windows' decision.
+
 ## Open points of rc4.18-dev.13
 
 - Nothing of stage 2, the re-bind or the system DLL trust has run in a game. The lab chain test

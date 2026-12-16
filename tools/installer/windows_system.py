@@ -18,7 +18,7 @@ def helper_directory(root=None):
     return compatibility.plain(Path(root)/'Runtime/dotnet')
 
 def command(action,*arguments,root=None,timeout=30):
-    if action not in ('interfaces','processes','lan-firewall','internet-firewall','inspect-firewall','adapter-cleanup'):
+    if action not in ('interfaces','processes','lan-firewall','internet-firewall','inspect-firewall','adapter-cleanup','capabilities'):
         raise ValueError('helper_invalid')
     executable=compatibility.plain(helper_directory(root)/'WePlay.WindowsHelper.exe')
     environment={key:value for key,value in os.environ.items()
@@ -82,9 +82,37 @@ def lan_firewall(root,*,remove=False):
     root=compatibility.plain(root)
     return command('lan-firewall',root,'remove' if remove else 'apply',timeout=180)
 
-def internet_firewall(root,key,interface=None,*,crossplay=False):
-    if type(crossplay) is not bool: raise ValueError('helper_invalid')
-    args=(root,key,'remove') if interface is None else (root,key,'apply',interface.address,interface.name)
+def internet_firewall_level(root):
+    """What the helper of this copy can do for a room: 3 knows `prepare` and the listener rule, 2 does not.
+
+    A copy whose helper is older than its launcher tools keeps working the old way (its rules come after the core
+    started, so Windows may ask once); nothing fails because of the difference."""
+    try:
+        value=json.loads(command('capabilities',root=root,timeout=15))
+        level=value.get('internet_firewall') if isinstance(value,dict) and value.get('format')=='weplay-windows-capabilities-v1' else None
+        return level if type(level) is int else 0
+    except (OSError,ValueError,subprocess.TimeoutExpired):
+        return 0
+
+def internet_firewall(root,key,interface=None,*,crossplay=False,prepare=False,listener=None):
+    """The scoped firewall rules of one room: prepare (before easytier-core starts), apply (overlay is up), remove.
+
+    prepare installs only the two rules of easytier-core. They need neither the overlay address nor the adapter,
+    and they have to stand before the core listens: Windows asks about a program the moment it listens without a
+    rule for it. listener is the program that accepts the crossplay lobby (the launcher's backend Python when it
+    is not the game copy's own); the helper admits it only when it is byte for byte this copy's interpreter."""
+    if type(crossplay) is not bool or type(prepare) is not bool: raise ValueError('helper_invalid')
+    if prepare:
+        if interface is not None or listener is not None: raise ValueError('helper_invalid')
+        args=(root,key,'prepare')
+    elif interface is None:
+        if listener is not None: raise ValueError('helper_invalid')
+        args=(root,key,'remove')
+    else:
+        args=(root,key,'apply',interface.address,interface.name)
+        if listener is not None:
+            if not crossplay: raise ValueError('helper_invalid')
+            args += ('listener',str(compatibility.plain(listener)))
     if crossplay: args += ('crossplay',)
     return command('internet-firewall',*args,root=root)
 

@@ -76,7 +76,9 @@ class WindowsHelperTests(unittest.TestCase):
 
     def test_crossplay_plan_only_opens_python_broker_and_owned_easytier_core(self):
         key='a'*32;rows=json.loads(self.run_helper('plan-internet',self.root,key,'remove','crossplay').stdout)
-        self.assertEqual(len(rows),8)
+        # Eight rules as before and the removal-only name of the lobby listener's own rule.
+        self.assertEqual(len(rows),9)
+        self.assertEqual([row['Name'] for row in rows if 'listener' in row['Name']],['S7ET-'+key+'-listener-TCP'])
         admitted=[row for row in rows if row['Install'] and '-core-' not in row['Name']]
         self.assertEqual(len(admitted),1)
         self.assertEqual(admitted[0]['Name'],'S7ET-'+key+'-2-TCP')
@@ -84,6 +86,46 @@ class WindowsHelperTests(unittest.TestCase):
         self.assertEqual(Path(admitted[0]['Program']),self.root/'Runtime/python/python.exe')
         capabilities=json.loads(self.run_helper('capabilities').stdout)
         self.assertEqual(capabilities['crossplay_firewall'],1)
+        self.assertEqual(capabilities['internet_firewall'],3)
+
+    def test_prepare_plans_only_the_two_rules_of_easytier_core_and_needs_no_adapter(self):
+        key='a'*32
+        for scope in ((),('crossplay',)):
+            rows=json.loads(self.run_helper('plan-internet',self.root,key,'prepare',*scope).stdout)
+            self.assertEqual([(row['Name'],row['Protocol'],row['Port'],row['Install']) for row in rows],
+                             [('S7ET-'+key+'-core-TCP',6,'11010',True),('S7ET-'+key+'-core-UDP',17,None,True)])
+            for row in rows:
+                self.assertEqual(Path(row['Program']),self.root/'Runtime/easytier/easytier-core.exe')
+                self.assertIsNone(row['Interface'])
+        # The same names are in the removal plan, so the room's normal cleanup takes them away again.
+        removal={row['Name'] for row in json.loads(self.run_helper('plan-internet',self.root,key,'remove').stdout)}
+        self.assertTrue({'S7ET-'+key+'-core-TCP','S7ET-'+key+'-core-UDP'}<=removal)
+        for wrong in (('prepare','10.203.77.1','WePlay-12345678'),('prepare','listener',self.root/'Runtime/python/python.exe','crossplay'),
+                      ('prepared',),('prepare','crossplay','crossplay')):
+            self.run_helper('plan-internet',self.root,key,*wrong,success=False)
+
+    def test_the_lobby_listener_gets_a_rule_only_when_it_is_this_copys_interpreter_byte_for_byte(self):
+        key='a'*32
+        own=self.root/'Runtime/python/python.exe'
+        app=self.root.parent/(self.root.name+' app')/'Package/Runtime/python/python.exe'
+        app.parent.mkdir(parents=True);self.addCleanup(shutil.rmtree,app.parents[3],True)
+        shutil.copyfile(own,app)
+        rows=json.loads(self.run_helper('plan-internet',self.root,key,'remove','listener',app,'crossplay').stdout)
+        listener=[row for row in rows if row['Name']=='S7ET-'+key+'-listener-TCP']
+        self.assertEqual(len(listener),1)
+        self.assertEqual((Path(listener[0]['Program']),listener[0]['Protocol'],listener[0]['Port']),(app,6,'9113'))
+        # The copy's own python.exe is rule 2 already: no second rule for it.
+        rows=json.loads(self.run_helper('plan-internet',self.root,key,'remove','listener',own,'crossplay').stdout)
+        self.assertEqual([row['Name'] for row in rows if 'listener' in row['Name']],[])
+        # Another program, other bytes, a missing file, or a room that is not a crossplay room: refused.
+        app.write_bytes(b'MZ another program')
+        self.run_helper('plan-internet',self.root,key,'remove','listener',app,'crossplay',success=False)
+        shutil.copyfile(own,app)
+        renamed=app.with_name('pythonw.exe');shutil.copyfile(own,renamed)
+        self.run_helper('plan-internet',self.root,key,'remove','listener',renamed,'crossplay',success=False)
+        self.run_helper('plan-internet',self.root,key,'remove','listener',app.with_name('missing')/'python.exe','crossplay',success=False)
+        self.run_helper('plan-internet',self.root,key,'remove','listener',app,success=False)
+        self.run_helper('plan-internet',self.root,key,'remove','listener','crossplay',success=False)
 
     def test_crossplay_gold_root_requires_real_pinned_executable_and_portable_descriptor(self):
         exe=self.root/'Data/Base/_Dbg/Bin/Release/Settlers7R.exe';exe.parent.mkdir(parents=True)
