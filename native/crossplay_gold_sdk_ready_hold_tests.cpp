@@ -61,35 +61,41 @@ continued:
     popad
     ret
 }}
+// Drive loads markers into EBX, ESI and EDI to prove that the bridge preserves them. It is a naked function with
+// static operands: inside Run the compiler uses EBX as the frame register (it aligns that frame) and rejects
+// inline assembly that changes it (C4731), so the same block no longer compiled there.
+uintptr_t run_before=0,run_after=1;uint32_t run_seen_bx=0,run_seen_si=0,run_seen_di=0;
+unsigned short run_control=0x27f;uint32_t run_mxcsr=0x3f80,run_xmm=0x3fa00000;double run_value=7.25;
+__declspec(naked) void Drive(){__asm {
+    fxsave saved_fp
+    fninit
+    fldcw run_control
+    ldmxcsr run_mxcsr
+    fld qword ptr [run_value]
+    movd xmm2,run_xmm
+    push ebx
+    push esi
+    push edi
+    mov run_before,esp
+    mov ebx,0x11112222
+    mov esi,0x33334444
+    mov edi,0x55556666
+    call CallBridge
+    mov run_after,esp
+    mov run_seen_bx,ebx
+    mov run_seen_si,esi
+    mov run_seen_di,edi
+    pop edi
+    pop esi
+    pop ebx
+    fxrstor saved_fp
+    ret
+}}
 void Run(){
-    uintptr_t before=0,after=1;uint32_t seen_bx=0,seen_si=0,seen_di=0;
-    const unsigned short control=0x27f;const uint32_t mxcsr=0x3f80,xmm=0x3fa00000;const double value=7.25;
+    run_before=0;run_after=1;run_seen_bx=run_seen_si=run_seen_di=0;
     GoldSdkReadyHold::Current()={};SetLastError(1965);probes=0;arguments=fp=false;
-    __asm {
-        fxsave saved_fp
-        fninit
-        fldcw control
-        ldmxcsr mxcsr
-        fld qword ptr [value]
-        movd xmm2,xmm
-        push ebx
-        push esi
-        push edi
-        mov before,esp
-        mov ebx,0x11112222
-        mov esi,0x33334444
-        mov edi,0x55556666
-        call CallBridge
-        mov after,esp
-        mov seen_bx,ebx
-        mov seen_si,esi
-        mov seen_di,edi
-        pop edi
-        pop esi
-        pop ebx
-        fxrstor saved_fp
-    }
-    Check(before==after);Check(seen_bx==0x11112222 && seen_si==0x33334444 && seen_di==0x55556666);
+    Drive();
+    Check(run_before==run_after);Check(run_seen_bx==0x11112222 && run_seen_si==0x33334444 && run_seen_di==0x55556666);
     Check(seen_ax==0xabcddcba && seen_cx==0x12345678 && seen_dx==0xa4e430);
     Check((seen_flags&0xcd5)==(direction?0x444u:0x44u));Check(fp);Check(arguments && probes==1);
     Check(GetLastError()==1965);Check(GoldSdkReadyHold::Current().failed && !GoldSdkReadyHold::Current().captured

@@ -87,9 +87,14 @@ try{
         # modeled low game addresses. This is separate from the fixed oracle.
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) $source ('/Fe:'+ $fixture+'_runtime_tests.exe') /link /BASE:0x30000000 /DYNAMICBASE /NXCOMPAT
         if($LASTEXITCODE){throw "Gold bridge fixture did not compile: $fixture"}
-        & (Join-Path $out ($fixture+'_runtime_tests.exe'))
-        if($LASTEXITCODE -eq 77){Write-Output "Windows address-layout exclusion: $fixture not executed; qualify the fixed fixture offline."}
-        elseif($LASTEXITCODE){throw "Gold bridge fixture failed: $fixture"}
+        # Windows places heaps and stacks at random low addresses; a new process gets a new layout (exit code 77 =
+        # modeled address occupied). An ABI fixture that did not run proves nothing, so it is started again.
+        for($attempt=0;$attempt -lt 40;++$attempt){
+            & (Join-Path $out ($fixture+'_runtime_tests.exe'))
+            if($LASTEXITCODE -ne 77){break}
+        }
+        if($LASTEXITCODE -eq 77){throw "Gold bridge fixture could not model its addresses in 40 processes: $fixture"}
+        if($LASTEXITCODE){throw "Gold bridge fixture failed: $fixture"}
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) $source ('/Fe:'+ $fixture+'_guard_tests.exe') /link /BASE:0x24000000 /FIXED /DYNAMICBASE:NO /NXCOMPAT
         if($LASTEXITCODE){throw "Gold bridge emulator guard fixture did not compile: $fixture"}
     }
