@@ -15,11 +15,13 @@ SOURCES={
  'history':'a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
 }
 # Archive after the Mittsommer step; changes whenever the in-game list script (session_list.lua) does.
-HISTORY_MIDSUMMER = '8d2307c7f96eaf3acabba7086bdd1d0e91f0b3005954ad43141ec58ad8ec7207'
+HISTORY_MIDSUMMER = '4d7f9b97548dbe0666ee92d55544f80a95f807d4387756cd66eaff30ceb779c6'
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
 HUD='Script/local/menu/panel/hud.lua'
+HISTORY_CREATE=('local function C()e["Network"]["SetPresence"]("MPLobby")local e=l["sessionsFilterList"]["getSelectedItemData"]()'
+                'l["callbacks"]["toSessionCreation"]({["lanMode"]=e["lan"]})end')
 
 
 def fragment(name):
@@ -76,11 +78,14 @@ def gold_game_menu(raw):
 
 
 def gold_lobby_choice(raw):
-    """The plain-start lobby list module and its entry in the Play dialog of the main menu (Gold has no Multiplayer entry)."""
+    """The plain-start lobby list module and its entry in the Play dialog of the main menu (Gold has no Multiplayer entry).
+
+    The entry is offered to a plain game and to a game that was bound late (`offered` in mixed_lobby_choice.lua):
+    after a lobby ended a click asks the launcher for a restart instead of leaving a dead end."""
     raw=insert(raw,gold_decode,'e["superMenu"]={["frame"]=nil,',
         '\n;(function(...)\n'+fragment('mixed_lobby_choice.lua')+'\nend)(e)\n')
     return insert(raw,gold_decode,'e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",',
-        'if e["UI"]["WriteToConsole"]("weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"] then '
+        'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25,300+o,l+l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n')
 
@@ -96,7 +101,7 @@ def history_lobby_choice(raw,decode):
     at=body.index(anchor)+len(anchor)-len('l+l,"Multiplayer",')
     raw=(source[:offsets[at]]+'l,"Multiplayer",'+source[offsets[at+len('l+l,"Multiplayer",')]:]).encode('utf-8')
     return insert(raw,decode,'"Play against other Players. Create your own session or enter an already existing one.")',
-        'if e["UI"]["WriteToConsole"]("weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"] then '
+        'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25+l,300+o,l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n',after=True)
 
@@ -130,8 +135,12 @@ def build(raw,edition,*,history_decoder=None):
         changes[HUD]=gold_lobby_choice(archive.read(HUD))
     else:
         changes[HUD]=history_lobby_choice(archive.read(HUD),decode)
+        # C is the original browser's "Create session" callback (one definition, checked here): the host of a
+        # late-bound room is taken to the creation page through it (mixed_room_menu.lua).
+        _,browser_body,_=decode(archive.read(BROWSER))
+        if browser_body.count(HISTORY_CREATE)!=1:raise ValueError('Mixed UI anchor mismatch')
         changes[BROWSER]=insert(archive.read(BROWSER),decode,'return a\n',
-            '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r)\n')
+            '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r,C)\n')
     result=archive.replace(changes)
     verified=Archive(result)
     if archive.entries.keys()!=verified.entries.keys():raise ValueError('Mixed UI member set changed')

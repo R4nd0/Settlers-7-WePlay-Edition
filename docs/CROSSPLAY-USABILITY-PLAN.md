@@ -152,3 +152,257 @@ lobby gone, content changed) shows its reason in the panel and allows a retry.
 - Lab runs: S7 only windowed and small; own test copies only; lab runs on this
   PC need one UAC click from the owner while the lab launcher is not elevated,
   so batch them and say so in one line.
+
+## Stage 2 design
+
+Status: implemented on `claude/crossplay-ux-stage2-d5dfe8` with unit tests only. Nothing in this
+section has been run in a game. The lab chain test of stage 1 has to check it (list at the end).
+
+### One state, owned by the late-join thread
+
+`tools/installer/online_session.py` holds the state object (`Session`). `LateJoin` owns it; every
+step of hosting and joining reports into it and nothing else decides what the player sees.
+
+| State | Meaning | Panel |
+| --- | --- | --- |
+| `idle` | nothing in progress (also after a room ended) | list, Create and Join enabled |
+| `consent` | checking the remembered permission and the player name | busy |
+| `verifying` | checking the game files against the crossplay catalog | busy |
+| `connecting` | directory grant and EasyTier connection | busy |
+| `waiting` | guest holds a seat, the host has not closed the room yet | busy, Cancel |
+| `binding` | room handed to the game, waiting until the game takes it | busy |
+| `in_lobby` | the game is bound to the room | panel closes by itself |
+| `restarting` | the launcher restarts the game for a new lobby (fallback) | game exits |
+| `failed` | the attempt ended; the reason says why | reason text, buttons enabled |
+
+`failed` behaves like `idle` for the next click. There is no `closed` state: when a room ends the
+launcher closes it and is `idle` again (owner decision 2026-12-15, a restart after a crossplay
+session must not be necessary). Whether the game process can take another room is the game's own
+knowledge, see "After a room".
+
+Reason codes (sent with `failed`, never free text, never personal data):
+
+| Reason | Cause (launcher error codes) |
+| --- | --- |
+| `consent_missing` | the EasyTier permission is not remembered for this installation |
+| `name_invalid` | the player name is not plain ASCII |
+| `files_changed` | `crossplay_content_changed`, `crossplay_catalog_*`, `crossplay_edition_mismatch`, `crossplay_unavailable`, `version_mismatch` |
+| `directory_down` | `directory_unavailable`, `directory_not_connected`, `directory_invalid`, `directory_join_failed` |
+| `lobby_gone` | not listed any more, `directory_join_unavailable`, the host did not answer in 20 s, `crossplay_lobby_closed`/`_lost`/`_kicked`/`_refused`/`_started` |
+| `lobby_full` | `crossplay_lobby_full` |
+| `overlay_failed` | every `internet_*` code (EasyTier refused, timed out, overlapping network) |
+| `game_not_bound` | the game did not take the room within 45 s |
+| `internal` | anything else, including unexpected exceptions |
+
+The original error code goes to the launcher history: the backend emits `online_session`
+(`state`, `reason`, `detail`) and `online_note` (`code`), and `LauncherDiagnostics` records a
+failed attempt's code, or `online_<reason>` when the code is not one of the launcher's texts. The
+panel only gets the reason.
+
+### Status line in the snapshot
+
+`LocalData/global-games-v1.txt` keeps its header. One line follows it, before the lobby rows:
+
+```
+weplay-games-ui-v1|<nonce 32 hex>|<sequence>
+#s|<state>|<reason or ->|<flags or ->|<count>
+<lobby rows>
+```
+
+- Lines that start with `#` are not lobby rows. Both panels of this package skip every `#` line
+  they do not know, so later additions do not break them.
+- Flags are single letters: `d` or `e` is the launcher language (German, English); `a` asks the
+  panel to open by itself on the main menu (after a restart, cleared with the first request or
+  after 90 s).
+- `count` is the number of requests of the game this bridge has taken. The panel remembers it at
+  a click; when it changes, the launcher has the request and its state is the answer. Without a
+  change for 10 s the panel says that the launcher does not answer.
+- A lobby row may carry the state `n` (listed, but not joinable now: its host did not answer a
+  join a moment ago). Without the status line it is written as `s`.
+- The bridge writes the status line and the `n` state only when the installed game copy belongs
+  to this launcher package (`installation.json` package id equals the package's id). An older
+  panel rejects unknown lines; it then gets the old format.
+- `Bridge.set_status` rewrites the file at once. The regular 10 s refresh stays.
+- The adapter is unchanged: it still only checks the header, 32768 bytes and no NUL.
+
+The panel reads once per second and every 250 ms while a request is in progress. It derives three
+local conditions that the launcher cannot report: no snapshot at all (launcher not running), a
+snapshot whose sequence did not change for 35 s (list not fresh), and a request the adapter did
+not accept.
+
+`tools/game-directory/session_list.lua` (the older list inside History's session browser) opens
+the WePlay Online panel when the package has it. Its own list is the fallback of a package
+without the panel: it skips `#` lines, knows the `n` state and shows its messages in its title
+line instead of message boxes; the 120 s timer is gone there too.
+
+### Requests
+
+The request file stays `global-join-v1.txt` with `<nonce>:<id>`, written by the adapter with
+CREATE_NEW. Reserved ids, all through the existing console commands:
+
+| Id | Request | Sent by |
+| --- | --- | --- |
+| 32 zeros | create a lobby | panel |
+| 31 zeros and `1` | restart the game for a new lobby (fallback) | panel of a game that stays bound |
+| 31 zeros and `2` | cancel the attempt in progress | panel (Cancel, Back) |
+| 31 zeros and `3` | left: the game unbound its room and is a plain game again | menu script after `unbind-room` answered `1` (branch `claude/crossplay-rebind`) |
+| anything else | join the listed lobby with this id | panel |
+
+The running bridge always consumes the file: a valid request of its own nonce is acted on (or
+ignored while busy, the status line answers); a wrong nonce, a wrong size (older than one second,
+so a write in progress is not cut off) or a leftover of an earlier run is deleted. A bridge that
+was closed only takes requests with its own nonce, so it cannot delete its successor's. The same
+holds for `room-lock-v1.txt`, and a leftover `weplay-room-handoff.v2` is removed when a game
+starts and when an attempt ends before the game took it (`crossplay_session.discard_handoff`,
+stage 1).
+
+### After a room
+
+The launcher frees the room (directory entry withdrawn, lobby service and overlay stopped) and
+returns to `idle` in three cases: the `left` request, the room connection closing while the game
+keeps running (the lobby service ended), and an unexpected failure inside a live room. It keeps
+answering requests: a second Create or Join in the same game process runs like the first.
+
+Whether the process can bind again is decided in the game:
+
+- `unbind-room` answered `1` (adapter of `claude/crossplay-rebind`): mode is `solo`, `late-bound`
+  is `0`, `directory-join` is accepted again. The panel is the normal list.
+- The process stays bound (`unbind-room` answered `0`, or an older adapter): the main-menu entry
+  stays visible (`offered` in `mixed_lobby_choice.lua`: plain, or bound late). One click opens the
+  panel, which asks the launcher for the restart and exits the game only when the launcher
+  answered `restarting`. The adapter refuses `directory-join` in a bound process
+  (`launch->mixed`), so the request goes:
+  - History (Ubisoft and Steam), host or guest: the older console command
+    `weplay-directory-join-v1`, which has no such gate, with the restart id.
+  - Gold host: `room-lock:<nonce>:2:<hex of "weplay:restart">` (file `room-lock-v1.txt`).
+  - Gold guest: no channel to the launcher. The panel says so and the player restarts with the
+    launcher's start button. This gap closes with the Gold part of the re-bind work.
+
+For the restart the backend leaves `State/weplay-online-restart.json` (a time stamp), returns
+`weplay_restart` in the play result, and the launcher UI runs the same start again without a
+window in between. The next bridge finds the marker (valid for 120 s), deletes it and sets the
+`a` flag, so the panel opens on the main menu. A game that does not exit within 30 s is not
+restarted later.
+
+Open on the launcher side for a second Gold room (from the re-bind hand-over, not built here):
+the Gold login and config services must keep their two ports for the whole game process. Today
+each room creates its own.
+
+### Create leads to the map screen
+
+`mixed_room_menu.lua`: a room host whose room map is still the host-choice placeholder is taken
+from the session browser to the game's own creation page once per menu lifetime, as soon as the
+browser allows it (`weplayCanOpenMixedCreation`). Back reaches the browser (LOAD GAME for a saved
+room) and the page is not opened again. A room with a map, a guest and a failed room are
+untouched. The Gold menu exports its creation callback in `mixed_browser.lua`; for History
+`mixed_interface.py` passes the browser's own "Create session" callback (the local `C`, checked
+to exist exactly once in the pinned input) to `mixed_guest_browser.lua`, which exports it under
+the same two names for a room host only.
+
+### Consent record
+
+`State/weplay-online-v1.json`, written by the launcher UI, read by the backend at every click:
+
+```
+{"format":"weplay-online-settings-v1","easytier_consent":1,"consent_asked":1,"lobby_title":""}
+```
+
+`easytier_consent` is the version of the consent text the player accepted (0: none);
+`consent_asked` is the last version the start question was shown for, so a decline is asked once
+per text version and not at every start. The current version is `CONSENT_VERSION` in
+`online_session.py` and `InternetConsentVersion` in `MainForm.InternetConsent.cs`; a test keeps
+them equal. A changed text raises both. The launcher asks before S7 starts (two sentences, the
+long text behind "Show details"); Settings, Network has the checkbox to give or withdraw it.
+With a missing consent an in-game click fails at once with `consent_missing`; no dialog opens on
+top of the game. The launcher's tabs are disabled while the game runs, so the panel tells the
+player to quit the game, allow the connection and start again.
+
+### Quiet launcher
+
+While the game runs, warnings change neither the status line nor the tray; memory notes never
+do. In-game attempts report through the panel and the history only. A game that ran and ended
+with the generic `game_failed` or `operation_failed` shows its text in the status line without a
+message box; specific failures keep their explanation.
+
+### Lobby list
+
+- A hosted lobby is reported to the directory only after the host's game took the room. Until
+  then the report carries no game. It is withdrawn when the attempt fails, the room is freed
+  (see "After a room") or the game process ends (the reporter sends its DELETE).
+- A killed launcher or PC cannot withdraw: the directory drops the host 35 s after its last
+  refresh (worker constant, refresh every 10 s from the client). With the 10 s list refresh a
+  dead lobby is gone from other players' lists after at most 45 s. Shortening this needs the
+  worker.
+- A join first checks the list the panel shows (not listed: `lobby_gone` at once), then the
+  directory's own list, and waits at most 20 s for the host's grant instead of the 45 s ticket
+  time. A lobby whose host did not answer is shown as "not joinable" for 60 s.
+- Default title: `WePlay Lobby` and four characters of the listing id. The player name is not
+  published. `lobby_title` in the consent record is used instead when the player typed one in the
+  launcher (Settings, Network; same rules as before: 48 printable characters, no contact markers).
+
+### Texts
+
+The game's scripts expose no language setting that this project has verified, so the panel takes
+the launcher's language from the flags. Before the first snapshot (launcher not running) it shows
+short lines in both languages. German texts in the game are written without umlauts, like the
+other in-game texts of this project.
+
+### Pins and catalog digest
+
+The menu scripts are part of `Interface.bba` of all three editions. The History pin chain was
+recomputed in memory from the private resume fixture (two runs, identical; the same walk
+reproduces every pin of the base commit):
+
+| Step | Base (`917a052`) | Stage 2 |
+| --- | --- | --- |
+| game directory (`neo-logistics` `SOURCE`) | `612829ef…` | `9fd745bb…` |
+| NEO (`midsummer` `SOURCES`) | `60d2c506…` | `4c2d2f9c…` |
+| Midsummer (`HISTORY_MIDSUMMER`) | `8d2307c7…` | `4d7f9b97…` |
+| mixed (`BOARD_RECOVERY_SOURCE`, `MIXED_MIDSUMMER_ARCHIVE_SHA256`) | `3a4cd8aa…` | `d6162cbb…` |
+| board recovery (`BOARD_RECOVERY_ARCHIVE`) | `fd9d0c44…` | `4877789e…` |
+| with the AI pack (catalog row `Base/BBA/Interface.bba`, Ubisoft and Steam) | `1e9a117b…` | `45a5e26d…` |
+
+Gold, from the prepared Gold menu `9f8e4c7a…` (private baseline archive, same check against the
+base): mixed menu (`MIXED_MENU_SHA256`, `MIXED_INTERFACE_SHA256`) `860eaa84…` to `85826976…`;
+with the AI pack (catalog row `Data/Base/BBA/Interface.bba`) `46b76b98…` to `4e579d38…`.
+
+Catalog digest: the catalog of the rc4.18-dev.12 stage (`2fc76473…`, approved) with these three
+rows replaced, the way `build_rc2.update_interface_chain` does it, has the digest
+
+`4cf875865c26dfcb263a0c3fb27100d71d34a32c3524246ace71bd07474e764e`
+
+It is one digest for all three editions. It is not approved: `crossplay_content.APPROVED_DIGESTS`
+is unchanged and needs the owner's yes; until then a staged package reports
+`crossplay_catalog_unapproved`. Any further change to a menu script (the re-bind branch adds its
+own) moves these pins and the digest again, so the digest to approve is the one of the merged
+state, measured the same way.
+
+### What the lab chain test has to check for stage 2
+
+1. Zero windows besides the game from "Start S7" to the lobby, for Create and for Join: no
+   launcher dialog, no message box in the game, no balloon. The consent question appears once,
+   before the first start, and not again at the second start.
+2. The status line walks through its states for a host (checking, connecting, room ready) and a
+   guest (checking, connecting, waiting for the host, room ready), in German and in English.
+3. Each injected failure shows its reason and the next click works without a restart of
+   anything: consent withdrawn (`consent_missing`), directory unreachable (`directory_down`),
+   EasyTier refused or blocked (`overlay_failed`), lobby closed between list and click
+   (`lobby_gone`, at once), host launcher killed (`lobby_gone` after at most 20 s, the row then
+   "not joinable"), a changed game file (`files_changed`), a game that cannot take the room
+   (`game_not_bound`), a full lobby (`lobby_full`).
+4. Launcher not running, or killed while the panel is open: the panel says so within 35 s and
+   recovers by itself when a launcher writes the list again. A leftover `global-join-v1.txt`
+   from a killed launcher does not block the first click of the next start.
+5. Cancel and Back during "waiting for the host" free the seat; the game is not bound later.
+6. The host's lobby appears in another player's list only after the host's game took the room,
+   and disappears when the host leaves the lobby, when the game is closed, and within 45 s when
+   the host's launcher is killed.
+7. The public title carries no player name; a typed title appears as typed.
+8. With the re-bind adapter: leave a lobby, Create or Join again in the same game process, twice
+   in a row, as host and as guest. Without it (or Gold): the entry stays, one click restarts the
+   game, the panel opens by itself on the main menu; a Gold guest gets the text to restart by
+   hand.
+9. A host that creates a lobby (Gold, Ubisoft History, Steam History) lands on the map and seat
+   screen; Back shows the browser (Gold: with LOAD GAME) and does not jump back.
+10. The older list inside History's session browser opens the same panel.
+11. Launcher history (diagnostics) contains the codes of the injected failures.

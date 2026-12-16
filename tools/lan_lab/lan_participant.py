@@ -83,6 +83,8 @@ def run_seat(args, backend, listener, manifest, watch=lambda owner, service: Non
         from crossplay_lobby import ROOM_MAPS, map_seats
         path = ROOM_MAPS[args.map_index]
         owner, service, overlay = steps.open_host_lan(args.name, map_seats(path), resources, lambda: True, map_path=path)
+        # A launcher-started seat is joinable from the start (an in-game lobby is announced once its game took the room).
+        steps.publish(service)
         backend.emit('host_seat_lobby', map=path, seats=map_seats(path))
         watch(owner, service)
     else:
@@ -212,8 +214,11 @@ def main():
         watch(result[0], result[1])
         return result
     crossplay_late_join.Steps.open_host_lan = traced
+    # The late join no longer asks through the launcher: the lab's --consent stands for the remembered permission.
     join = crossplay_late_join.LateJoin(backend, args.root, game, bridge, name=args.name,
-                                        steps=crossplay_late_join.Steps(backend, args.root, listener)).start()
+                                        steps=crossplay_late_join.Steps(backend, args.root, listener),
+                                        settings=lambda: (args.consent.startswith('late-join:yes'), ''),
+                                        remember_restart=lambda: None).start()
     backend.emit('participant_ready', address=args.address, catalog=digest[:12], consent=args.consent)
     try:
         while game.poll() is None:

@@ -213,6 +213,38 @@ class DirectoryTests(unittest.TestCase):
             directory.join(ORIGIN, GAME, {CONTENT}, transport=transport, crypto=crypto,
                            clock=lambda: now[0])
 
+    def test_a_host_that_never_answers_ends_the_in_game_join_after_the_grant_time_not_the_ticket_time(self):
+        elapsed, polls, deleted = [10.], [], []
+        ticket = None
+
+        def transport(_url, path, method='GET', value=None, authorization=None):
+            nonlocal ticket
+            if path.endswith('/lobbies'):
+                return dict(format='weplay-games-directory-v2', games=[row()])
+            if method == 'POST':
+                ticket = dict(format='weplay-join-ticket-v1', id='c'*32, game_id=GAME,
+                              challenge=value['challenge'], expires_at=1045)
+                return ticket
+            if method == 'DELETE':
+                deleted.append(path)
+                return {'ok': True}
+            polls.append(elapsed[0])
+            return dict(ticket, format='weplay-join-delivery-v1', envelope=None)
+
+        def crypto(action, _value, **_options):
+            return dict(format=join_crypto.FORMAT, public_key='public', private_key='private')
+
+        def sleep(seconds):
+            elapsed[0] += seconds
+        with patch.object(directory.time, 'monotonic', side_effect=lambda: elapsed[0]):
+            with self.assertRaisesRegex(directory.DirectoryError, '^directory_join_unavailable$'):
+                directory.join(ORIGIN, GAME, {CONTENT}, transport=transport, crypto=crypto, clock=lambda: 1000,
+                               sleep=sleep, grant_seconds=20)
+        # The ticket would have allowed 45 s; the wait ended after 20 s and the ticket was given back.
+        self.assertGreater(len(polls), 5)
+        self.assertLessEqual(max(polls) - 10., 20)
+        self.assertEqual(len(deleted), 1)
+
     def test_clock_rollback_cannot_prolong_public_join_reservation(self):
         wall, elapsed = [1000], [10.]
         ticket = None

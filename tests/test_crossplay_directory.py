@@ -40,11 +40,11 @@ def roster(members=1, state='open', capacity=4):
 
 class ListingTests(unittest.TestCase):
     def test_row_follows_the_waiting_room(self):
-        listing = cd.LobbyListing('GoldHost')
+        listing = cd.LobbyListing('Friday round')
         self.assertRegex(listing.id, '^[0-9a-f]{8}$')
         self.assertNotEqual(listing.id, '00000000')
         listing.update(roster(1))
-        self.assertEqual(listing.rows(), [dict(id=listing.id, title='Crossplay GoldHost', state='open',
+        self.assertEqual(listing.rows(), [dict(id=listing.id, title='Friday round', state='open',
                                                players=1, capacity=4, free_slots=3)])
         listing.update(roster(4))
         self.assertEqual((listing.rows()[0]['state'], listing.rows()[0]['free_slots']), ('full', 0))
@@ -59,9 +59,31 @@ class ListingTests(unittest.TestCase):
                                             'games': listing.rows()}, OTHER)
 
     def test_titles_never_carry_contact_markers(self):
-        self.assertEqual(cd.title_for('a@b'), 'Crossplay')
-        self.assertEqual(cd.title_for('see discord.gg/x'), 'Crossplay')
+        self.assertEqual(cd.title_for('a@b'), 'WePlay Lobby')
+        self.assertEqual(cd.title_for('see discord.gg/x', 'ab12cd34'), 'WePlay Lobby AB12')
         self.assertEqual(len(cd.title_for('x' * 64)), 48)
+
+    def test_the_default_title_is_neutral_and_never_the_players_name(self):
+        # No typed title: the list shows a neutral title with four characters of the listing id, nothing personal.
+        for typed in (None, '', '   '):
+            listing = cd.LobbyListing(typed)
+            self.assertEqual(listing.title, 'WePlay Lobby ' + listing.id[:4].upper())
+            listing.update(roster(2))
+            discord_directory.native_games({'format': 's7-lobby-games-v1', 'content_id': OTHER,
+                                            'games': listing.rows()}, OTHER)
+        import inspect
+        self.assertNotIn('name', inspect.signature(cd.LobbyListing.__init__).parameters)
+        self.assertEqual(cd.LobbyListing('Friday round').title, 'Friday round')
+
+    def test_a_lobby_is_reported_only_once_it_is_published(self):
+        listing = cd.LobbyListing(published=False)
+        listing.update(roster(1))
+        # The host's game has not taken the room: the report carries no game, so nobody can try to join.
+        self.assertEqual(listing.rows(), [])
+        listing.update(roster(2))
+        self.assertEqual(listing.rows(), [])
+        listing.publish()
+        self.assertEqual((listing.rows()[0]['state'], listing.rows()[0]['players']), ('open', 2))
 
     def test_compatibility_is_the_catalog_digest(self):
         self.assertTrue(cd.compatible({'content_id': CATALOG.hex()}, CATALOG.hex()))
@@ -110,7 +132,7 @@ class DirectoryFlowTests(unittest.TestCase):
         self.assertEqual(clear['invitation'], invitation)
         self.assertIsNone(sealed[1])  # A started room seals nothing.
         games = [r[2]['games'] for r in reports if r[1] == '/v1/directory/report' and r[0] == 'PUT']
-        self.assertEqual(games[0][0]['title'], 'Crossplay UbiHost')
+        self.assertEqual(games[0][0]['title'], 'UbiHost')
         self.assertEqual(games[-1][0]['state'], 'started')
 
     def run_join(self, granted, listed=CATALOG.hex()):

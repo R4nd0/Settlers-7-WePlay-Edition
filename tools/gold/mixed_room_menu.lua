@@ -6,6 +6,14 @@ local function page(name) return G.require("local.menu.panel.menu." .. name) end
 local main = page("sectionMenus.mainMenu")
 local browser = page("play.multiplayer.sessionList")
 local requested, prepared, presented, busy = false, false, false, false
+-- The host of a room without a map (it picks any map itself) is taken from the session browser straight to the
+-- game's own map and seat screen, once per menu lifetime. Back from there reaches the browser as before (LOAD GAME
+-- for a saved room stays reachable) and the creation page is not opened again.
+local creationOpened = false
+local function hostPicksMap()
+    local map = query("room-map")
+    return map == "" or map == "Maps\\Skirmish\\weplay_host_choice"
+end
 local function callbacks()
     return State.actionManager.createCallbacks(State.currentPageModule)
 end
@@ -32,7 +40,16 @@ local function step()
         callbacks().toSessionList()
         return
     end
-    if mode == "room-host" then return end
+    if mode == "room-host" then
+        if not creationOpened and State.currentPageModule == browser and hostPicksMap()
+            and _G.type(browser.weplayCanOpenMixedCreation) == "function"
+            and _G.type(browser.weplayOpenMixedCreation) == "function"
+            and browser.weplayCanOpenMixedCreation() == true then
+            creationOpened = true
+            browser.weplayOpenMixedCreation()
+        end
+        return
+    end
     if not prepared then
         if State.currentPageModule ~= browser or not browser.weplayCanPrepareMixedGuest() then return end
         local map = query("room-map")

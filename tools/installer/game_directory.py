@@ -191,7 +191,7 @@ def validate_ticket(value,game_id,challenge,now):
 
 
 def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,root=None,
-         cancel=None,progress=None,clock=time.time,sleep=time.sleep,room_of=parse_room):
+         cancel=None,progress=None,clock=time.time,sleep=time.sleep,room_of=parse_room,grant_seconds=None):
     # room_of reads the overlay room of the granted invitation: an internet
     # room token here, a crossplay lobby invitation in crossplay_directory.
     if not isinstance(game_id,str) or not HEX32.fullmatch(game_id):raise DirectoryError('directory_invalid')
@@ -216,6 +216,9 @@ def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,ro
         wall_time = clock()
         ticket=validate_ticket(value,game_id,challenge,wall_time)
         deadline = received + (ticket['expires_at'] - wall_time)
+        # A host that is alive answers within its 10 s refresh: the in-game join does not wait for the whole ticket.
+        if grant_seconds is not None:
+            deadline = min(deadline, received + grant_seconds)
 
         def expired():
             return time.monotonic() >= deadline or clock() >= ticket['expires_at']
