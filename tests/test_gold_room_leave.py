@@ -85,6 +85,44 @@ for _,mode in ipairs({"room-host","room-guest"}) do for _,gold in ipairs({true,f
 end end
 ''')
 
+    def test_a_host_sent_to_the_map_screen_keeps_its_room_until_it_is_back_at_the_main_menu(self):
+        # Stage 2 routes the host of a room without a map from the browser to the creation page once; the leave
+        # logic of this file must not take that page, or the way back through the browser, for leaving.
+        self.lua.execute('''
+for _,gold in ipairs({true,false}) do
+ local tick,C,N,State,main,browser=fixture("room-host",gold)
+ local creation,opened,allowed={},0,false
+ browser.weplayCanOpenMixedCreation=function() return allowed end
+ browser.weplayOpenMixedCreation=function() opened=opened+1;State.currentPageModule=creation;return true end
+ tick();assert(N.browser==1)
+ State.currentPageModule=browser;tick();assert(opened==0 and N.unbind==0)
+ allowed=true;C.clock=1000;tick();assert(opened==1 and State.currentPageModule==creation)
+ -- On the map and seat screen, and in the lobby that follows, the room is alive and kept.
+ for i=1,5 do C.clock=C.clock+1000;tick() end
+ assert(opened==1 and N.unbind==0 and N.returned==0)
+ -- Back to the browser: still the room; the creation page is not opened a second time.
+ State.currentPageModule=browser
+ for i=1,5 do C.clock=C.clock+1000;tick() end
+ assert(opened==1 and N.unbind==0 and N.returned==0 and N.browser==1)
+ -- Back to the main menu without a lobby: the room is left, reported, and the menu rebuilt.
+ State.currentPageModule=main;C.unbind="1";C.clock=C.clock+1000;tick()
+ assert(N.unbind==1 and N.returned==1 and #N.joins==1 and N.joins[1]=="directory-join:"..RESERVED)
+ assert(opened==1 and N.browser==1)
+end
+''')
+
+    def test_a_room_that_died_under_the_host_on_the_map_screen_is_left_and_not_routed_again(self):
+        self.lua.execute('''
+local tick,C,N,State,main,browser=fixture("room-host",true)
+local creation,opened={},0
+browser.weplayCanOpenMixedCreation=function() return true end
+browser.weplayOpenMixedCreation=function() opened=opened+1;State.currentPageModule=creation;return true end
+tick();State.currentPageModule=browser;tick();assert(opened==1)
+-- The room ends while the host still looks at the creation page (no session yet).
+C.departed="1";C.phase="failed";C.unbind="1";C.clock=3000;tick()
+assert(N.unbind==1 and N.returned==1 and #N.joins==1 and opened==1)
+''')
+
     def test_a_departed_room_is_unbound_reported_and_the_menu_rebuilt_once(self):
         self.lua.execute('''
 for _,mode in ipairs({"room-host","room-guest"}) do for _,gold in ipairs({true,false}) do
