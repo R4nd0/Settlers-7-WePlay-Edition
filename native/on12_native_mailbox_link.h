@@ -28,6 +28,7 @@ public:
         return registered_?S_OK:E_FAIL;
     }
     bool Ready()const{return registered_;}
+    bool ReleasedWhileLost()const{return lost_release_;} // the last Shutdown skipped its flush wait (lost device)
     HRESULT Marker(DWORD token){
         if(!registered_||GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;if(!token)return E_INVALIDARG;
         RECT rectangle{0,0,1,1};return device_->ColorFill(surface_.Get(),&rectangle,token);
@@ -50,11 +51,16 @@ public:
         if(!owner_)return S_OK;if(GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;
         if(checked_out_){const HRESULT hr=bridge_->ReturnUnderlyingResource(surface_.Get(),0,nullptr,nullptr);if(FAILED(hr))return hr;checked_out_=false;}
         if(registered_){
-            Microsoft::WRL::ComPtr<IDirect3DQuery9> event;HRESULT hr=device_->CreateQuery(D3DQUERYTYPE_EVENT,&event);if(FAILED(hr))return hr;
-            hr=event->Issue(D3DISSUE_END);if(FAILED(hr))return hr;const auto start=GetTickCount64();BOOL complete=FALSE;
-            do{hr=event->GetData(&complete,sizeof(complete),D3DGETDATA_FLUSH);if(FAILED(hr))return hr;if(hr==S_OK&&complete)break;
+            // A lost device (another desktop took the input: a Windows security prompt, the lock screen) cannot
+            // flush: every step of this wait then answers D3DERR_DEVICELOST. The wait only lets the driver thread
+            // receive what was queued; a lost device submits nothing more, so the mailbox is released without it.
+            // Failing here would fail the game's own Reset, which the game treats as fatal.
+            Microsoft::WRL::ComPtr<IDirect3DQuery9> event;HRESULT hr=device_->CreateQuery(D3DQUERYTYPE_EVENT,&event);
+            if(SUCCEEDED(hr))hr=event->Issue(D3DISSUE_END);const auto start=GetTickCount64();BOOL complete=FALSE;
+            while(SUCCEEDED(hr)){hr=event->GetData(&complete,sizeof(complete),D3DGETDATA_FLUSH);if(FAILED(hr)||(hr==S_OK&&complete))break;
                 if(GetTickCount64()-start>=5000)return HRESULT_FROM_WIN32(WAIT_TIMEOUT);Sleep(1);
-            }while(true);
+            }
+            if(FAILED(hr)){if(hr!=D3DERR_DEVICELOST)return hr;lost_release_=true;}
             hr=Snapshot();if(FAILED(hr))return hr;auto stop=config_;stop.flags=1;status_=registration_(&stop);if(status_!=On12NativeMailbox::Accepted)return E_FAIL;
             registered_=false;
         }
@@ -62,7 +68,7 @@ public:
     }
 private:
     using Call=DWORD(WINAPI*)(void*);
-    DWORD owner_=0,status_=On12NativeMailbox::NoDevice;bool registered_=false,checked_out_=false;std::uint64_t sequence_=0;
+    DWORD owner_=0,status_=On12NativeMailbox::NoDevice;bool registered_=false,checked_out_=false,lost_release_=false;std::uint64_t sequence_=0;
     Call registration_=nullptr,queue_=nullptr,query_=nullptr;On12NativeMailbox::Registration config_;On12NativeMailbox::Query last_;
     Microsoft::WRL::ComPtr<IDirect3DDevice9> device_;Microsoft::WRL::ComPtr<IDirect3DDevice9On12> bridge_;
     Microsoft::WRL::ComPtr<ID3D12Device> native_;Microsoft::WRL::ComPtr<ID3D12CommandQueue> native_queue_;

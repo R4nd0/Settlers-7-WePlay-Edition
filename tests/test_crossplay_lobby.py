@@ -615,7 +615,7 @@ class FakeGoldService:
 
     def __init__(self):
         self.auth_port, self.config_port = next(self.ports), next(self.ports)
-        self.adapter = types.SimpleNamespace(registered=False)
+        self.adapter = types.SimpleNamespace(registered=False, events={})
         self.gatherings = types.SimpleNamespace(records={'room': 1})
         self.probes = types.SimpleNamespace(jobs=['probe'])
         self.closed, self.pumps, self.fail = False, 0, False
@@ -696,18 +696,54 @@ class GoldProcessServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             first.pump(0)
 
-    def test_a_failed_service_fails_its_room_and_is_replaced(self):
+    def test_one_failed_pump_does_not_cost_a_logged_in_game_its_login_service(self):
+        # Dev.13 gave the service up at the first exception; the next Gold room then got new ports, which the
+        # adapter refuses for a game that keeps its login: no later lobby of that game could bind.
         view = self.keeper.room(self.create)
         service = self.created[0]
         service.adapter.registered = True
+        service.fail = True
+        time.sleep(.05)
+        service.fail = False
+        before = service.pumps
+        wait_for(lambda: service.pumps > before + 3)
+        self.assertFalse(self.keeper.failed)
+        view.pump(0)
+        view.close()
+        again = self.keeper.room(self.create)
+        self.assertEqual((len(self.created), again.auth_port, again.config_port), (1, view.auth_port, view.config_port))
+
+    def test_a_login_service_that_is_gone_asks_for_a_restart_instead_of_new_ports(self):
+        view = self.keeper.room(self.create)
+        service = self.created[0]
+        service.adapter.events = {'login_answered': 1}  # logged in, not yet registered: the game still keeps it
+        self.assertTrue(self.keeper.login_seen())
+        self.keeper.FAILURES = 5
         service.fail = True
         wait_for(lambda: self.keeper.failed)
         with self.assertRaises(ValueError):
             view.pump(0)
         self.assertFalse(self.keeper.logged_in())
+        # No new service with other ports: the adapter would refuse every room made with it.
+        for _ in range(2):
+            with self.assertRaisesRegex(lobby.LobbyError, '^gold_restart_needed$'):
+                self.keeper.room(self.create)
+        self.assertEqual(len(self.created), 1)
+        import online_session
+        self.assertEqual(online_session.reason_for('gold_restart_needed'), 'restart_needed')
+
+    def test_a_failed_service_nobody_logged_in_through_is_replaced(self):
+        view = self.keeper.room(self.create)
+        service = self.created[0]
+        self.keeper.FAILURES = 5
+        service.fail = True
+        wait_for(lambda: self.keeper.failed)
+        with self.assertRaises(ValueError):
+            view.pump(0)
         replacement = self.keeper.room(self.create)
         self.assertEqual(len(self.created), 2)
         self.assertTrue(service.closed)
+        self.assertFalse(self.keeper.failed)
         replacement.pump(0)
 
     def test_closing_with_the_game_process_closes_the_service_and_stops_the_pump(self):

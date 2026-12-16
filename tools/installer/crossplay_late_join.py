@@ -12,6 +12,7 @@ one session state, every step reports into it, the bridge writes it into the sna
 shows, and every failure, expected or not, returns to a state from which the next click works.
 The Internet permission is the one the player gave in the launcher before the game started.
 """
+import queue
 import threading
 import time
 
@@ -19,12 +20,19 @@ import re
 
 import online_session
 from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
-from online_session import BINDING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING, WAITING
+from online_session import (BINDING, CANCELLING, CLOSING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING,
+                            WAITING)
 # The request ids live with the session state: the directory bridge needs them without the lobby code behind this module.
 from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
+# The game's room channel has to stay connected this long before the room counts as bound.
+CONFIRM_SECONDS = 1.0
+# After the game read the handoff its room channel must appear within this time, else the bind failed in the game.
+GONE_SECONDS = 20
+# A bound game whose room channel stayed away this long has left its room.
+LOST_SECONDS = 5
 # A join waits this long for the host's grant; a live host answers within its 10 s refresh.
 GRANT_SECONDS = 20
 # After the launcher agreed to a restart the game has this long to exit by itself.
@@ -39,6 +47,9 @@ class Cancelled(Exception):
 
 
 class LateJoin:
+    """Two threads: the reader takes every request of the game within a third of a second, whatever an attempt is
+    doing; the worker runs one attempt (join or create, the room, its end). So a Cancel is read while the worker
+    sits in a connection step, and no request file stays behind to refuse the next click."""
     def __init__(self, backend, root, game, bridge, *, name, steps=None, settings=None, remember_restart=None,
                  clock=time.monotonic):
         self.backend, self.root, self.game, self.bridge, self.name = backend, root, game, bridge, name
@@ -48,19 +59,34 @@ class LateJoin:
         self.settings = settings or (lambda: online_session.settings(backend.state))
         self.remember_restart = remember_restart or (lambda: online_session.request_restart(backend.state))
         self.session = online_session.Session(self._changed)
-        self.steps.report = self.session.set
+        # The steps report their progress and ask whether the player cancelled, also inside their waits.
+        self.steps.report = self._step
+        self.steps.check = self._check
         self.stop = threading.Event()
         self.thread = None
-        self.joining = False
+        self.worker = None
+        # The panel's Cancel for the attempt in progress, and the requests a live room acts on (restart, left, lock).
+        self.cancel = threading.Event()
+        self.events = queue.Queue()
         # bound: the game holds a room right now. hosting: it holds it as the host (lock button).
         self.bound = False
         self.hosting = False
         # A game that was a host may stay bound after its room (no unbind): its restart request comes through the lock file.
         self.hosted = False
-        # The player asked for a restart and the launcher agreed: the launcher starts the game again when it exits.
-        self.restart = False
-        self.restart_deadline = None
-        self.last_poll = 0
+        self.restart_asked = False
+        self.restart_deadline = 0
+
+    @property
+    def joining(self):
+        worker = self.worker
+        return worker is not None and worker.is_alive()
+
+    @property
+    def restart(self):
+        """The player asked for a restart and the launcher agreed: the launcher starts the game again when it exits.
+
+        This is the session state itself, not a flag beside it: nothing can leave it set after the state moved on."""
+        return self.session.state == RESTARTING
 
     def _changed(self, state, reason, detail):
         """Every change goes to the panel (snapshot, at once) and to the launcher history. No window, no warning."""
@@ -81,8 +107,9 @@ class LateJoin:
 
     def close(self):
         self.stop.set()
-        if self.thread is not None and self.thread is not threading.current_thread():
-            self.thread.join(timeout=15)
+        for thread in (self.worker, self.thread):
+            if thread is not None and thread is not threading.current_thread():
+                thread.join(timeout=15)
         close = getattr(self.steps, 'close', None)
         if callable(close):
             try:
@@ -93,33 +120,15 @@ class LateJoin:
     def _alive(self):
         return not self.stop.is_set() and self.game.poll() is None
 
+    # Reader thread ---------------------------------------------------------------
     def _run(self):
         while self._alive():
             try:
                 self._serve()
             except Exception as error:  # nothing may end this thread: the player may click again
-                self._failed(error)
+                if not self.joining:
+                    self._failed(error)
             self.stop.wait(.3)
-
-    def _failed(self, error):
-        """An attempt ended with a failure: the reason goes to the panel, the next click works."""
-        if self.bound:
-            # The room was live and ended with an error: it is freed like any ended room; the code goes to the history.
-            self._freed(online_session.error_code(error))
-            return None
-        return self.session.fail(error)
-
-    def _freed(self, detail=''):
-        """The room of this game is closed: the launcher is idle again and answers the next request like the first.
-
-        Whether the game process can take another room is the game's side: after `unbind-room` it is a plain game
-        and its panel asks for a lobby; a process that stays bound shows the restart offer and asks for the restart.
-        """
-        self.bound = self.hosting = False
-        if self.restart:
-            self._restart()
-        else:
-            self.session.set(IDLE, detail=detail)
 
     def _poll(self):
         """One request of the game, consumed: ('restart'|'cancel'|'left', None), ('lock', (map, players)), ('request', id)."""
@@ -139,32 +148,84 @@ class LateJoin:
         return None
 
     def _serve(self):
-        if self.session.state == RESTARTING and self.clock() >= self.restart_deadline:
+        if self.session.state == RESTARTING and self.clock() >= self.restart_deadline and not self.joining:
             # The game did not exit: no restart follows a later, unrelated exit.
-            self.restart = False
             self.session.set(IDLE)
         event = self._poll()
         if event is None:
             return
         kind, value = event
+        if self.joining:
+            if self.bound:
+                # A live room acts on these itself; a create or join while it runs is consumed, the status answers.
+                if kind in ('restart', 'left', 'lock'):
+                    self.events.put(event)
+            elif kind == 'cancel' and not self.cancel.is_set():
+                # Read at once, also while the worker sits in a connection step; the step ends at its next check.
+                self.cancel.set()
+                if self.session.busy:
+                    self.session.set(CANCELLING)
+            return
         if kind == 'restart':
             self._restart()
-        elif kind == 'request' and not self.restart:
+        elif kind == 'request' and self.session.state != RESTARTING:
             # Also after an earlier room of this game: a create or join runs like the first one.
-            self._attempt(value)
+            self.cancel.clear()
+            while not self.events.empty():
+                self.events.get_nowait()
+            self.worker = threading.Thread(target=self._attempt, args=(value,), name='WePlay-late-join-room', daemon=True)
+            self.worker.start()
         # 'left' and 'cancel' with nothing in progress, and a lock without a room, are consumed and need no answer.
 
     def _restart(self):
-        self.remember_restart()
-        self.restart = True
+        """Agree to the restart the player asked for. If the request for the next start cannot be remembered,
+        there is no restart and the next click works."""
+        self.restart_asked = False
+        try:
+            self.remember_restart()
+        except Exception as error:
+            self.session.fail(error)
+            return
         self.restart_deadline = self.clock() + RESTART_SECONDS
         self.session.set(RESTARTING)
 
+    # Worker thread ---------------------------------------------------------------
+    def _failed(self, error):
+        """An attempt ended with a failure: the reason goes to the panel, the next click works."""
+        if self.bound:
+            # The room was live and ended with an error: it is freed like any ended room; the code goes to the history.
+            self._freed(online_session.error_code(error))
+            return None
+        return self.session.fail(error)
+
+    def _freed(self, detail=''):
+        """The room of this game is closed: the launcher is idle again and answers the next request like the first.
+
+        Whether the game process can take another room is the game's side: after `unbind-room` it is a plain game
+        and its panel asks for a lobby; a process that stays bound shows the restart offer and asks for the restart.
+        """
+        self.bound = self.hosting = False
+        if self.restart_asked:
+            self._restart()
+        else:
+            self.session.set(IDLE, detail=detail)
+
+    def _check(self):
+        """Called from every wait of an attempt: the game ended, or the player cancelled in the panel."""
+        if not self._alive():
+            raise LobbyError('crossplay_lobby_closed')
+        if self.cancel.is_set():
+            raise Cancelled()
+
+    def _step(self, state):
+        """Progress of the attempt. A cancel ends it here instead of showing one more step."""
+        self._check()
+        self.session.set(state)
+
     def _attempt(self, game_id):
-        self.joining = True
         create = create_index(game_id) is not None
         try:
-            self.session.set(CONSENT)
+            self._step(CONSENT)
             kind = 'public' if create else self.bridge.kind_of(game_id)
             # The player can only have picked a lobby the list showed as open; one that left the list meanwhile
             # fails at once instead of after a connection attempt.
@@ -183,18 +244,22 @@ class LateJoin:
             self.bound = self.hosting = False
             self.session.set(IDLE)
         except Exception as error:
-            code = self._failed(error)
-            if code == 'directory_join_unavailable' and not create:
-                # Listed, but its host does not answer: not joinable for a while, so the next click is not the same wait.
-                self.bridge.block(game_id)
+            try:
+                code = self._failed(error)
+                if code == 'directory_join_unavailable' and not create:
+                    # Listed, but its host does not answer: not joinable for a while, so the next click is not the same wait.
+                    self.bridge.block(game_id)
+            except Exception as second:  # the report itself failed: still end in a state the next click works from
+                self.bound = self.hosting = False
+                self.session.fail(second)
         finally:
             self.bridge.pending = None
-            self.joining = False
+            self.cancel.clear()
 
     def _join(self, game_id, kind, title):
         steps = self.steps
         resources = []
-        handle, taken, service = None, False, None
+        handle, bound, service = None, False, None
         try:
             index = create_index(game_id)
             if index is not None:
@@ -204,18 +269,13 @@ class LateJoin:
                 opener = steps.open_lan if kind == 'lan' else steps.open
                 owner, service, overlay = opener(game_id, self.name, resources, self._alive)
                 # The seat is taken; the room starts when the host closes it in the game.
-                self.session.set(WAITING)
+                self._step(WAITING)
             binding, runtime = service.next_start(self._check)
             runtime.attach(self.game)
-            self.session.set(BINDING)
+            self._step(BINDING)
             handle = steps.hand_over(binding)
-            deadline = self.clock() + BIND_SECONDS
-            while not steps.taken(handle):
-                self._check()
-                if self.clock() >= deadline:
-                    raise ValueError('game_not_bound')
-                self.stop.wait(.2)
-            taken = True
+            self._confirm(steps, handle, runtime, binding)
+            bound = True
             self.bound, self.hosting = True, index is not None
             self.hosted = self.hosted or self.hosting
             service.launched(True)
@@ -223,31 +283,18 @@ class LateJoin:
             steps.publish(service)
             self.backend.emit('late_join_bound', slot=binding.slot)
             self.session.set(IN_LOBBY)
-            # The room ends when the lobby service ends or the room pump of this game stopped (its room channel
-            # closed while the game keeps running): the room is then freed at once, not when the game exits.
-            while self._alive() and service.failure is None and getattr(runtime, 'closed', False) is not True:
-                event = self._poll()
-                if event and event[0] == 'restart':
-                    self.restart = True
-                    break
-                if event and event[0] == 'left':
-                    # The game unbound the room and is a plain game again: free the room now (the directory entry
-                    # goes, the lobby service and the overlay stop), not only when the game exits.
-                    break
-                if event and event[0] == 'lock':
-                    try:
-                        humans = service.lock(*event[1])
-                        self.backend.emit('room_locked', humans=humans)
-                    except LobbyError as error:
-                        self.backend.emit('online_note', code=online_session.error_code(error))
-                self.stop.wait(.5)
+            self._room(steps, service, runtime, binding)
         finally:
-            if handle is not None and not taken:
+            if bound:
+                # Closing the room takes a moment (lobby service, overlay): the panel must not show a live room meanwhile.
+                self.session.set(CLOSING)
+            elif handle is not None:
                 # The game never took the room: the other side learns it and the next attempt finds no leftover.
                 try:
                     service.launched(False, 'crossplay_launch_failed')
                 except Exception:
                     pass
+            if handle is not None:
                 try:
                     steps.withdraw(handle)
                 except Exception:
@@ -258,17 +305,63 @@ class LateJoin:
                 except Exception:  # cleanup must not hide the first failure
                     pass
 
-    def _check(self):
-        """Called while an attempt waits: the game ended, or the player cancelled in the panel."""
-        if not self._alive():
-            raise LobbyError('crossplay_lobby_closed')
-        now = self.clock()
-        if now - self.last_poll >= .3:
-            self.last_poll = now
-            # A request while busy is consumed (the file never stays); the status line is the answer.
-            event = self._poll()
-            if event and event[0] == 'cancel':
-                raise Cancelled()
+    def _confirm(self, steps, handle, runtime, binding):
+        """Wait until the game really holds the room, or fail with game_not_bound.
+
+        The handoff file disappearing proves nothing: the adapter deletes it when it reads it, valid or not, and its
+        bind can still fail afterwards (a refused Gold login port, a hook that cannot be installed). What proves the
+        bind is the game's own room channel: authenticated at the room broker of this launcher (host), or its stream
+        open at the seat gateway (guest), and still there a moment later."""
+        deadline = self.clock() + BIND_SECONDS
+        gone = seen = None
+        while True:
+            self._check()
+            now = self.clock()
+            if steps.confirmed(runtime, binding):
+                seen = now if seen is None else seen
+                if now - seen >= CONFIRM_SECONDS:
+                    return
+            else:
+                seen = None
+                if steps.taken(handle):
+                    # Read by the game, and no room channel followed: the bind failed inside the game.
+                    gone = now if gone is None else gone
+                    if now - gone >= GONE_SECONDS:
+                        raise ValueError('game_not_bound')
+            if now >= deadline:
+                raise ValueError('game_not_bound')
+            self.stop.wait(.2)
+
+    def _room(self, steps, service, runtime, binding):
+        """The live room. It ends when the game left it (the left request, or its room channel stayed away), the
+        lobby service ended, the room pump stopped, a restart was asked for, or the game exited."""
+        lost = None
+        while self._alive() and service.failure is None and getattr(runtime, 'closed', False) is not True:
+            try:
+                event = self.events.get_nowait()
+            except queue.Empty:
+                event = None
+            if event and event[0] == 'restart':
+                self.restart_asked = True
+                return
+            if event and event[0] == 'left':
+                # The game unbound the room and is a plain game again: free the room now (the directory entry
+                # goes, the lobby service and the overlay stop), not only when the game exits.
+                return
+            if event and event[0] == 'lock':
+                try:
+                    humans = service.lock(*event[1])
+                    self.backend.emit('room_locked', humans=humans)
+                except LobbyError as error:
+                    self.backend.emit('online_note', code=online_session.error_code(error))
+            now = self.clock()
+            if steps.confirmed(runtime, binding):
+                lost = None
+            else:
+                lost = now if lost is None else lost
+                if now - lost >= LOST_SECONDS:
+                    return
+            self.stop.wait(.3)
 
 
 class Steps:
@@ -277,6 +370,7 @@ class Steps:
         self.backend, self.root = backend, root
         self.lan = lan  # crossplay_lan.Listener: the LAN rows of the shared lobby list
         self.report = lambda state: None  # the session state of the attempt (LateJoin sets it)
+        self.check = lambda: None  # raises when the player cancelled or the game ended (LateJoin sets it)
         self._gold = None
 
     @property
@@ -353,7 +447,8 @@ class Steps:
         owner = crossplay_lobby.LobbyGuest(self.root, catalog, edition=edition, name=name, overlay=overlay,
                                            control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
-        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
+        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event),
+                               start_failures=True)
         resources.append(service.close)
         service.start()
         return owner, service, overlay
@@ -413,20 +508,21 @@ class Steps:
         # The directory's own list is read first (a lobby that is gone fails here, before any connection), and the
         # host's grant is awaited for GRANT_SECONDS only.
         invitation = join_lobby(url, game_id, digest.hex(), root=backend.package, grant_seconds=GRANT_SECONDS,
-                                cancel=lambda: backend.progress('directory_join'), progress=backend.progress)
+                                cancel=self.cancellable('directory_join'), progress=backend.progress)
         room, control, lobby_content = crossplay_lobby.parse_invitation(invitation)
         if lobby_content != digest:
             raise ValueError('crossplay_content_changed')
         from lan_interfaces import enumerate_interfaces
         check_overlap(room, enumerate_interfaces(allow_empty=True, include_all=True))
         overlay = open_overlay(root, room, host=False, crossplay=True,
-                               cancel_check=lambda: backend.progress('internet_connect'), progress=backend.progress)
+                               cancel_check=self.cancellable('internet_connect'), progress=backend.progress)
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyGuest(root, catalog, edition=edition, name=name, overlay=overlay,
                                            control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
-        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event))
+        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event),
+                               start_failures=True)
         resources.append(service.close)
         service.start()
         return owner, service, overlay
@@ -441,8 +537,20 @@ class Steps:
         return binding.write_handoff(self.root, executable)
 
     def taken(self, handle):
-        """The game read and deleted the handoff: it is bound to the room."""
+        """The game read and deleted the handoff. That alone is no proof of a bind (see confirmed)."""
         return not handle.exists()
+
+    def confirmed(self, runtime, binding):
+        """The game's own room channel is connected to this room (crossplay_runtime.SessionPump.game_connected)."""
+        connected = getattr(runtime, 'game_connected', None)
+        return callable(connected) and connected(binding.slot) is True
+
+    def cancellable(self, phase):
+        """The cancel hook of a blocking step: the panel's Cancel first, then the launcher's own cancel file."""
+        def hook():
+            self.check()
+            self.backend.progress(phase)
+        return hook
 
     def withdraw(self, handle=None):
         """Remove a handoff no game took (crossplay_session.discard_handoff): the game never binds a dead room."""
@@ -483,7 +591,7 @@ class Steps:
         self.report(CONNECTING)
         room = create(enumerate_interfaces(allow_empty=True, include_all=True), mode='assisted', direct_endpoint=None)
         overlay = open_overlay(root, room, host=True, crossplay=True,
-                               cancel_check=lambda: backend.progress('internet_connect'), progress=backend.progress)
+                               cancel_check=self.cancellable('internet_connect'), progress=backend.progress)
         resources.append(overlay.close)
         overlay.start()
         owner = crossplay_lobby.LobbyHost(root, catalog, edition=edition, name=name,

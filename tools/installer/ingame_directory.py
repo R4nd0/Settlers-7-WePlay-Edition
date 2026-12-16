@@ -145,7 +145,12 @@ class Bridge:
                 except OSError:
                     pass  # A temporary file-sharing failure should not end refresh.
                 except ValueError:
-                    break
+                    # A row or a path this snapshot cannot carry. The refresh goes on (it ended here once, and the
+                    # panel then said "no fresh list" until the game was restarted): the launcher is alive, so the
+                    # status line is written with an empty list and the next round tries the rows again.
+                    rows = []
+                    try:self.write([])
+                    except (OSError,ValueError):pass
                 self.stop.wait(10)
         self.thread=threading.Thread(target=refresh,name='WePlay-global-games',daemon=True);self.thread.start()
         return self

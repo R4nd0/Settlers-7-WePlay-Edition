@@ -90,6 +90,11 @@ QUALIFIED_PAYLOADS = {
     # (windows_system_file.h); built from the rc4.18-dev.13 source at <release worktree>/work/on12-host-dev13 with
     # native/on12_spatial_build.ps1. Every other file as in 0fd1850d. Not run in a game when measured; owner approved 2026-12-16.
     'a566838b48c7c143397aacf22231a72e32ab8d1b99b490e36186877d9b0f45be',
+    # Host 26574479: a lost Direct3D device (Windows security prompt, lock screen) no longer fails the game's Reset in the
+    # mailbox flush wait, and every refused Reset records its stage (failure 601..607) in the live report (a5b989f);
+    # built at <release worktree>/work/on12-host-reset1. Every other file as in a566838b. Not run in a game when
+    # measured; owner approved 2026-12-17.
+    'c2751ee64873a440468b8f2e58a754ed0f6e558c2ee24737c408294ade2d6a63',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).

@@ -69,6 +69,18 @@ class BridgeTests(unittest.TestCase):
             instance.write.assert_called_with([bridge.with_kind(later,'public')])
             self.assertEqual(instance.write.call_count, 3)
 
+    def test_a_row_the_snapshot_cannot_carry_does_not_end_the_refresh(self):
+        # Dev.13 left the loop at any ValueError: the list then stayed "not fresh" until the game was restarted.
+        with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
+            instance = bridge.Bridge(Path(folder), 'unused', {CONTENT})
+            later = row(title='Later match', expires_at=1100)
+            instance.write = Mock(side_effect=[None, ValueError('bad row'), None, None])
+            self.run_refresh(instance, [[row(expires_at=1100)], [later]], [1000, 1010])
+            calls = [call.args[0] for call in instance.write.call_args_list]
+            # The start, the refused rows, an empty list in their place (the launcher is alive), then the next round.
+            self.assertEqual(calls, [[], [bridge.with_kind(row(expires_at=1100), 'public')], [],
+                                     [bridge.with_kind(later, 'public')]])
+
     def test_snapshot_is_data_only_bounded_and_marks_incompatible_games(self):
         raw=bridge.snapshot('c'*32,1,[row(title='";os.execute()')],{CONTENT})
         self.assertNotIn(b'os.execute',raw);self.assertNotIn(b'weplay1.',raw)

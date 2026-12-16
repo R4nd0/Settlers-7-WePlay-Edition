@@ -15,14 +15,17 @@ import compatibility
 
 IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING = 'idle', 'consent', 'verifying', 'connecting', 'waiting', 'binding'
 IN_LOBBY, RESTARTING, FAILED = 'in_lobby', 'restarting', 'failed'
+# Two short states between others: the player's Cancel was read and the step in progress is ending; a room that
+# ended is being closed (lobby service, overlay). A panel that does not know them shows its neutral busy line.
+CANCELLING, CLOSING = 'cancelling', 'closing'
 # When a room ends the state returns to idle: the launcher answers the next request like the first. Whether the
 # game process can take another room (unbind-room) or needs the restart is known to the game's panel, not here.
-STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED)
+STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED, CANCELLING, CLOSING)
 # An attempt is in progress: a further click is answered by the status line, not by a second attempt.
 BUSY = frozenset((CONSENT, VERIFYING, CONNECTING, WAITING, BINDING))
 
 REASONS = ('consent_missing', 'name_invalid', 'files_changed', 'directory_down', 'lobby_gone', 'lobby_full',
-           'overlay_failed', 'game_not_bound', 'internal')
+           'overlay_failed', 'game_not_bound', 'restart_needed', 'internal')
 # Request ids of the game's request file (global-join-v1.txt). They are here, not in crossplay_late_join.py, because
 # the directory bridge of every launcher (ingame_directory.py, also in the Linux launcher folder) reads them, and
 # this module loads nothing but the file helpers.
@@ -56,6 +59,8 @@ _REASON_OF = {
     'crossplay_lobby_refused': 'lobby_gone', 'crossplay_lobby_started': 'lobby_gone', 'lan_lobby_unavailable': 'lobby_gone',
     'crossplay_lobby_full': 'lobby_full',
     'game_not_bound': 'game_not_bound',
+    # This game process cannot take another room (its Gold login service is gone): only a restart helps.
+    'gold_restart_needed': 'restart_needed',
 }
 
 # Version of the EasyTier consent text. A changed text raises it (and InternetConsentVersion in the launcher UI),

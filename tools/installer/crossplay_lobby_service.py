@@ -17,8 +17,12 @@ TERMINAL = ('kicked', 'closed', 'refused', 'lost')
 
 
 class LobbyService:
-    def __init__(self, owner, *, host, emit, commands=None, listing=None, interval=.05, clock=time.monotonic):
+    def __init__(self, owner, *, host, emit, commands=None, listing=None, interval=.05, clock=time.monotonic,
+                 start_failures=False):
         self.owner, self.host, self.emit = owner, host, emit
+        # In-game join: a start this seat could not prepare ends next_start with its reason. The launcher-driven
+        # waiting room keeps its old behaviour (it shows start_failed and waits for the next start).
+        self.start_failures = start_failures is True
         self.commands, self.listing = commands, listing
         self.interval, self.clock = interval, clock
         self.starts = queue.Queue()
@@ -72,6 +76,9 @@ class LobbyService:
                 except (LobbyError, ValueError, OSError) as error:
                     self.owner.report(False, 'crossplay_launch_failed')
                     self.emit({'t': 'start_failed', 'code': str(error)[:64]})
+                    if self.start_failures:
+                        code = getattr(error, 'code', None) or str(error)[:64] or 'crossplay_launch_failed'
+                        self.starts.put(LobbyError(code))
                     continue
                 self.in_room = True
                 self.starts.put((binding, self.owner.seat.runtime))
@@ -132,6 +139,8 @@ class LobbyService:
                 continue
             if item is None:
                 continue
+            if isinstance(item, Exception):
+                raise item
             return item
 
     def launched(self, ok, code=None):

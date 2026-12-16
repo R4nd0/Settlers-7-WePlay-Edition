@@ -785,6 +785,10 @@ class GoldProcessService:
     gets a view of it. A service nobody logged in through (the first attempt ended before the login) is replaced:
     the adapter then binds afresh and the game logs in with the new room's secret.
     """
+    # One failed pump is a lost datagram (the protocol repeats it). Only a service that fails for this many pumps
+    # in a row, about a second, is given up.
+    FAILURES = 200
+
     def __init__(self, *, interval=.005):
         import threading
         self.lock = threading.RLock()
@@ -792,25 +796,42 @@ class GoldProcessService:
         self.thread = None
         self.service = None
         self.failed = False
+        self.failures = 0
         self.interval = interval
 
-    def logged_in(self):
-        """The game holds a registered login on the kept service."""
+    def login_seen(self):
+        """The game logged in through the kept service (its credentials were accepted, or it is registered).
+
+        From then on the adapter keeps that login when a room ends and names the next room's ports after it."""
         service = self.service
-        return (service is not None and not self.failed and not service.closed
-                and getattr(service.adapter, 'registered', False) is True)
+        if service is None:
+            return False
+        adapter = service.adapter
+        return (getattr(adapter, 'registered', False) is True
+                or getattr(adapter, 'events', {}).get('login_answered', 0) > 0)
+
+    def logged_in(self):
+        """The game holds a login on the kept service and the service is alive."""
+        service = self.service
+        return service is not None and not self.failed and not service.closed and self.login_seen()
 
     def room(self, create):
-        """The service view for a new room: the kept service after a login, else a new one from `create()`."""
+        """The service view for a new room: the kept service after a login, else a new one from `create()`.
+
+        A service the game logged in through that is gone cannot be replaced: the game keeps the login and would
+        refuse a handoff with other ports, so every later room of this process would fail. That is reported as it
+        is (gold_restart_needed) instead of opening a lobby nobody can enter."""
         import threading
         with self.lock:
             if self.stop.is_set():
                 raise LobbyError('crossplay_lobby_closed')
-            if self.logged_in():
+            if self.login_seen():
+                if self.failed or self.service.closed:
+                    raise LobbyError('gold_restart_needed')
                 self._forget_room()
             else:
                 self._drop()
-                self.service, self.failed = create(), False
+                self.service, self.failed, self.failures = create(), False, 0
             if self.thread is None:
                 self.thread = threading.Thread(target=self._run, name='WePlay Gold service', daemon=True)
                 self.thread.start()
@@ -823,9 +844,13 @@ class GoldProcessService:
                 if service is not None and not self.failed and not service.closed:
                     try:
                         service.pump(0)
+                        self.failures = 0
                     except Exception:
-                        # No payload is logged. The room's own pump sees the failure through its view.
-                        self.failed = True
+                        # No payload is logged. A single failure loses one datagram; a service that keeps failing
+                        # is given up, and the room's own pump sees that through its view.
+                        self.failures += 1
+                        if self.failures >= self.FAILURES:
+                            self.failed = True
             self.stop.wait(self.interval)
 
     def _forget_room(self):

@@ -26,7 +26,7 @@ NEO_ARCHIVE_SHA256='32ab1b8354db37a1c7accb87ef9eebc67511aea676b6c32f60512b95f39a
 NEO_DIRECTORY_ARCHIVE_SHA256='99b16d98e7502ccb5bef583678fcab8fbf7fbdde794818e2b3243115718890fe'
 MIDSUMMER_DIRECTORY_ARCHIVE_SHA256='666b8f163b813c15ed1af1cb83f47e9457822533297114e31185416125db0ae9'
 MIXED_DIRECTORY_ARCHIVE_SHA256='a8f9126758937fd732bd676a4c5814ce7f5fb97c6850f7a47c6e8c2d856e912e'
-MIXED_MIDSUMMER_ARCHIVE_SHA256='0587d9ca63340ca340f35dbd0e172b2bb86cd6117c8ace0b6cf12df2bc71db97'
+MIXED_MIDSUMMER_ARCHIVE_SHA256='823621b7c291909c50506278f171100b694258872b55f87fb78a4eec0bfa7bee'
 
 ASYNC_DISTRIBUTIONS = {
     'async': ('dxvk-async-1.10.3', 'b99a7bac95eec6cffa68128c0f493cd6020c385ecbea2aeed6259f76e9917002',
@@ -113,7 +113,9 @@ def build(adapter, service, dotnet, python_zip, output, *, dxvk_dll=None, dxvk_l
         helper=content.plain(Path(windows_helpers)/'System/WePlay.WindowsHelper.dll')
         probe=subprocess.run([str(dotnet/'dotnet.exe'),str(helper),'capabilities'],
             capture_output=True,timeout=30)
-        ordinary={'format':'weplay-windows-capabilities-v1','directory_crypto':1,'internet_firewall':2}
+        # internet_firewall 3: the core rules can be prepared before easytier-core starts, and the lobby listener has its own rule.
+        # network_rules 2: the copy's LAN rules cover every network profile, and own rules of removed copies can be swept.
+        ordinary={'format':'weplay-windows-capabilities-v1','directory_crypto':1,'internet_firewall':3,'network_rules':2}
         mixed={**ordinary,'crossplay_firewall':1}
         allowed=(mixed,) if platform_runtime is not None else (ordinary,mixed)
         if probe.returncode or json.loads(probe.stdout.decode('utf-8-sig')) not in allowed:

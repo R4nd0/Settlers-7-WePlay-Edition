@@ -847,7 +847,7 @@ assert(state.boxes==0 and state.frames==1 and state.on["Cancel"]==true and state
         self.lua.execute('''local c=load_panel()
 -- No snapshot at all: the launcher is not running. No language is known yet, so both in one short line.
 state.raw=nil;c.open();assert(state.frames==1)
-assert(state.status=="Der WePlay-Launcher laeuft nicht. Starte das Spiel ueber den Launcher. / The WePlay launcher is not running. Start the game with the launcher.",state.status)
+assert(state.status=="Der WePlay-Launcher läuft nicht. Starte das Spiel über den Launcher. / The WePlay launcher is not running. Start the game with the launcher.",state.status)
 assert(state.on["Create lobby"]==false and state.on["Join"]==false)
 state.buttons["Create lobby"]();assert(#state.joined==0)
 -- The launcher appears: the list and the buttons come by themselves.
@@ -873,16 +873,16 @@ assert(not source:find("Connect the game directory",1,true) and not source:find(
     def test_texts_follow_the_launcher_language_flag(self):
         self.lua.execute('''local c=load_panel()
 snap("#s|idle|-|d|0");c.open()
-assert(state.buttons["Beitreten"] and state.buttons["Lobby erstellen"] and state.buttons["Abbrechen"] and state.buttons["Zurueck"])
-assert(state.status=="Partie waehlen und Beitreten druecken, oder eine Lobby erstellen.",state.status)
-assert(state.items[1].text=="[Oeffentlich]   Host   1/2   Offen",state.items[1].text)
+assert(state.buttons["Beitreten"] and state.buttons["Lobby erstellen"] and state.buttons["Abbrechen"] and state.buttons["Zurück"])
+assert(state.status=="Partie wählen und Beitreten drücken, oder eine Lobby erstellen.",state.status)
+assert(state.items[1].text=="[Öffentlich]   Host   1/2   Offen",state.items[1].text)
 snap("#s|failed|overlay_failed|d|0");advance(c,1000);assert(state.status=="Die Verbindung kam nicht zustande. Erneut versuchen.")
-state.buttons["Zurueck"]();assert(state.frames==0)''')
+state.buttons["Zurück"]();assert(state.frames==0)''')
         self.setUp()
         self.lua.execute('''local c=load_panel()
 snap(nil);c.open()  -- an older launcher writes no status line: short lines in both languages
 assert(state.buttons["Beitreten / Join"] and state.buttons["Lobby erstellen / Create lobby"],"bilingual buttons")
-assert(state.items[1].text=="[Oeffentlich]   / [Public]   Host   1/2   Offen / Open" or state.items[1].text:find("Offen / Open"),state.items[1].text)''')
+assert(state.items[1].text=="[Öffentlich]   / [Public]   Host   1/2   Offen / Open" or state.items[1].text:find("Offen / Open"),state.items[1].text)''')
 
     def test_unknown_marked_lines_are_skipped_and_a_lobby_that_cannot_be_joined_now_is_not_open(self):
         self.lua.execute('''local c=load_panel()
@@ -956,25 +956,56 @@ state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==
 snap("#s|connecting|-|e|3");advance(c,250);assert(state.status=="Connecting ...")
 assert(state.exits==0 and #state.historyJoined==0 and #state.locks==0)''')
 
-    def test_a_game_that_stays_bound_asks_the_launcher_for_a_restart_with_one_click_and_exits_when_it_agreed(self):
+    def test_opening_the_panel_in_a_bound_game_never_restarts_it_only_its_restart_button_does(self):
         self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1"
-snap("#s|idle|-|e|4")
+-- The game has just taken its room (Gold waits for its login before it routes): the player clicks WePlay Online again.
+snap("#s|in_lobby|-|e|4")
 local c=load_panel();assert(not c.available() and c.offered())
 c.open();assert(state.frames==1 and c.active())
-assert(state.on["Create lobby"]==false and state.on["Join"]==false)
--- The request goes out by itself, through History's own console command (the crossplay one is refused when bound).
-c.tick();assert(#state.historyJoined==1 and state.historyJoined[1][2]==RESTART and #state.joined==0)
-assert(state.status=="The game restarts for a new lobby ...",state.status)
-assert(state.exits==0)
-advance(c,250);advance(c,250);assert(#state.historyJoined==1 and state.exits==0)
+for i=1,40 do advance(c,250) end
+-- Dev.13 sent the restart request with the first tick and closed the fresh room. Now: a status line, nothing sent.
+assert(#state.historyJoined==0 and #state.joined==0 and #state.locks==0 and state.exits==0)
+assert(state.status=="This game is connected to a lobby; it opens in a moment. Restart only if nothing happens.",state.status)
+assert(state.on["Join"]==false and state.on["Cancel"]==false and state.on["Restart game"]==true)
+assert(state.buttons["Create lobby"]==nil,"a bound game offers no Create")
+-- Even a launcher that says "restarting" does not end a game whose player did not press the button.
+snap("#s|restarting|-|e|4");advance(c,1000);assert(state.exits==0)
+snap("#s|in_lobby|-|e|4");advance(c,1000)
+-- The explicit click: the request goes out through History's own console command, once.
+state.buttons["Restart game"]()
+assert(#state.historyJoined==1 and state.historyJoined[1][2]==RESTART)
+c.tick();assert(state.status=="The game restarts for a new lobby ...",state.status)
+assert(state.on["Restart game"]==false and state.exits==0)
+state.buttons["Restart game"]();assert(#state.historyJoined==1)
 -- Only the launcher's answer ends the game: without a launcher the player is not dropped to the desktop.
+advance(c,250);advance(c,250);assert(state.exits==0)
 snap("#s|restarting|-|e|5");advance(c,250);assert(state.exits==1,state.exits)
 advance(c,250);assert(state.exits==1)''')
+
+    def test_after_a_room_ended_the_bound_game_says_so_and_a_refused_or_unanswered_restart_can_be_asked_again(self):
+        self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1"
+snap("#s|idle|-|e|4")
+local c=load_panel();c.open();c.tick()
+assert(state.status=="This game is still tied to its last lobby. A new lobby needs a restart of the game.",state.status)
+assert(#state.historyJoined==0 and state.on["Restart game"]==true)
+-- The launcher could not remember the restart (its answer is a failure): the reason is shown, the button works again.
+state.buttons["Restart game"]();assert(#state.historyJoined==1)
+snap("#s|failed|internal|e|5");advance(c,250);advance(c,700)
+assert(state.status=="That did not work. Try again; the launcher's diagnostics have the details.",state.status)
+assert(state.on["Restart game"]==true and state.exits==0)
+-- The launcher agreed, the game did not exit (the launcher gives up after its time): no stale flag keeps a
+-- later restart from working. Dev.13 never reset it.
+state.buttons["Restart game"]();assert(#state.historyJoined==2)
+snap("#s|restarting|-|e|6");advance(c,250);assert(state.exits==1)
+snap("#s|idle|-|e|6");advance(c,1000);assert(state.on["Restart game"]==true)
+state.buttons["Restart game"]();assert(#state.historyJoined==3)
+snap("#s|restarting|-|e|7");advance(c,250);assert(state.exits==2,state.exits)''')
 
     def test_a_bound_gold_host_asks_through_its_lock_command_and_a_gold_guest_is_told_to_restart_by_hand(self):
         self.lua.execute('''state.mode="room-host";state.late="1";state.accept=false;state.lockAccept=true
 snap("#s|idle|-|e|4")
-local c=load_panel();c.open();c.tick()
+local c=load_panel();c.open();c.tick();assert(#state.locks==0)
+state.buttons["Restart game"]()
 assert(#state.locks==1 and state.locks[1]==nonce..":2:"..hx("weplay:restart"),state.locks[1])
 snap("#s|restarting|-|e|5");advance(c,250);assert(state.exits==1)''')
         self.setUp()
@@ -982,14 +1013,41 @@ snap("#s|restarting|-|e|5");advance(c,250);assert(state.exits==1)''')
 local c=load_panel();assert(c.offered());c.open();c.tick()
 -- No channel to the launcher from a bound Gold guest: the panel says what to do and never exits by itself.
 assert(state.status:find("quit the game and start it again with the launcher",1,true),state.status)
+assert(state.on["Restart game"]==false)
+state.buttons["Restart game"]()
 for i=1,20 do advance(c,1000) end
 assert(state.exits==0 and #state.joined==0 and #state.locks==0 and state.boxes==0)''')
         self.setUp()
         self.lua.execute('''state.history=true;state.mode="room-guest";state.late="1";state.accept=false
 snap("#s|idle|-|e|4")
 local c=load_panel();c.open();c.tick()
+state.buttons["Restart game"]();c.tick()
 assert(state.status=="For another lobby quit the game and start it again with the launcher.",state.status)
 advance(c,250);assert(state.exits==0)''')
+
+    def test_the_panel_is_closed_even_when_the_engine_refuses_to_destroy_its_frame(self):
+        self.lua.execute('''local c=load_panel();c.open();assert(c.active())
+G.frame.destroy=function()error("frame already destroyed by the menu rebuild")end
+local ok=pcall(c.close);assert(not ok)
+-- Closed all the same: it does not tick, does not read, and the same error cannot come again.
+assert(not c.active())
+local reads=state.reads
+state.mode="room-guest";for i=1,5 do advance(c,1000) end
+assert(state.reads==reads)
+assert(pcall(c.close))''')
+
+    def test_the_two_short_launcher_states_have_their_own_line_and_offer_nothing(self):
+        self.lua.execute('''local c=load_panel();c.open()
+state.buttons["Create lobby"]();snap("#s|connecting|-|e|1");advance(c,250)
+state.buttons["Cancel"]();snap("#s|cancelling|-|e|2");advance(c,250);advance(c,700)
+assert(state.status=="Cancelling ...",state.status)
+assert(state.on["Create lobby"]==false and state.on["Join"]==false and state.on["Cancel"]==false)
+snap("#s|idle|-|e|2");advance(c,1000);assert(state.on["Create lobby"]==true)
+snap("#s|closing|-|e|2");advance(c,1000)
+assert(state.status=="The room is being closed ...",state.status)
+assert(state.on["Create lobby"]==false and state.on["Cancel"]==false)
+snap("#s|failed|restart_needed|e|2");advance(c,1000)
+assert(state.status=="This game cannot take another lobby. Quit the game and start it again with the launcher.",state.status)''')
 
     def test_a_game_that_was_started_in_a_room_by_the_launcher_does_not_offer_the_entry(self):
         self.lua.execute('''state.mode="room-host";state.late="0"
@@ -1031,6 +1089,49 @@ assert(state.frames==0 and state.reads==0)''')
         self.assertNotIn('weplay-crossplay-v1:mode")=="solo" and e["weplayLobbyChoice"]',source)
         self.assertIn(gold_play_button,source)
 
+    def test_a_failing_panel_never_keeps_a_bound_game_from_its_routing(self):
+        lua=LuaRuntime(unpack_returned_tuples=True)
+        lua.globals().source=mixed_interface.fragment('mixed_main.lua')
+        lua.execute('''
+calls={room=0,panel=0}
+local G={UI={WriteToConsole=function(command) if command=="weplay-crossplay-v1:mode" then return "room-host" end end},
+ weplayLobbyChoice={active=function()return true end,tick=function()calls.panel=calls.panel+1;error("stale frame")end}}
+local kernel=assert(loadstring(source))(G,{},"host",nil,nil,nil,function()return function()calls.room=calls.room+1 end end)
+-- The interface scripts have no pcall: an error in the panel ends the tick. The routing has run before it, every time.
+for i=1,3 do assert(not pcall(kernel.tick)) end
+assert(calls.room==3 and calls.panel==3)''')
+
+    def test_the_panel_is_closed_before_the_menus_are_rebuilt_and_a_failing_close_does_not_stop_the_rebuild(self):
+        for failing in (False,True):
+            lua=LuaRuntime(unpack_returned_tuples=True)
+            lua.globals().source=mixed_interface.fragment('mixed_main.lua')
+            lua.globals().failing=failing
+            lua.execute('''
+order={};bound=false;clock=0
+local G={UI={WriteToConsole=function(command)
+  if command=="weplay-crossplay-v1:mode" then return "solo" end
+  if command=="weplay-crossplay-v1:bind-room" then order[#order+1]="bind";return bound and "1" or "0" end end},
+ Game={GetRunTime=function()return clock end},Network={SessionIsInSession=function()return false end},
+ state={returnToMainMenu=function()order[#order+1]="rebuild" end},
+ weplayLobbyChoice={tick=function()order[#order+1]="panel-tick" end,
+  close=function()order[#order+1]="panel-close";if failing then error("frame is gone") end end}}
+local kernel=assert(loadstring(source))(G,{},"guest",nil,nil,nil,nil)
+kernel.tick();assert(table.concat(order,",")=="bind,panel-tick",table.concat(order,","))
+order={};bound=true;clock=1000
+local ok=pcall(kernel.tick)
+if failing then
+ -- Closing failed and ended this tick; the next one rebuilds the menus without trying the panel again.
+ assert(not ok and table.concat(order,",")=="bind,panel-close",table.concat(order,","))
+ kernel.tick()
+ assert(table.concat(order,",")=="bind,panel-close,rebuild",table.concat(order,","))
+else
+ -- The game is bound: the panel closes first, then the menus are rebuilt; the panel does not tick in between.
+ assert(ok and table.concat(order,",")=="bind,panel-close,rebuild",table.concat(order,","))
+end
+-- Bound once: no second bind poll, no second rebuild, no panel tick from this old kernel.
+order={};clock=5000;kernel.tick();kernel.tick()
+assert(#order==0,table.concat(order,","))''')
+
     def test_the_room_mode_tick_runs_the_panel_only_while_it_is_open(self):
         lua=LuaRuntime(unpack_returned_tuples=True)
         lua.globals().source=mixed_interface.fragment('mixed_main.lua')
@@ -1058,10 +1159,17 @@ open=true;kernel.tick();assert(calls.room==2 and calls.panel==1)''')
             for reason in online_session.REASONS:self.assertIn(' r_'+reason+'=',table.replace(',r_',', r_').replace('\n',' '))
             for name in online_session.STATES:
                 if name not in ('idle','failed'):self.assertIn('s_'+name+'=',table)
+            for key in ('restart=','roomAlive=','stillBound=','restartManual='):self.assertIn(key,table)
             self.assertIn('stillBound=',table)
         # No personal data and no player name in any text.
         self.assertNotRegex(source,'(?i)GetPlayerName|player_name|%USERNAME%')
-        self.assertTrue(all(ord(c)<128 for c in source))
+        # German with real umlauts (UTF-8 in the script, like the game's own menu scripts); nothing else beyond ASCII,
+        # and no transliteration left in the German texts.
+        self.assertEqual({c for c in source if ord(c)>127}-set('äöüÄÖÜß'),set())
+        self.assertTrue(set('äöüÖ')<=set(german))
+        self.assertNotRegex(german,r'(?<![aeiouq])ue(?!l)|ae|oe')
+        self.assertTrue(all(ord(c)<128 for c in english))
+        self.assertEqual(mixed_interface.fragment('mixed_lobby_choice.lua').encode('utf-8').decode('utf-8'),source)
 
 
 if __name__=='__main__':unittest.main()

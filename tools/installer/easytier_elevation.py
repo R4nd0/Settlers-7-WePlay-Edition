@@ -131,11 +131,14 @@ def write_state(directory, value):
             time.sleep(.02)
 
 
-def firewall(root, key, interface=None, *, crossplay=False):
+def firewall(root, key, interface=None, *, crossplay=False, prepare=False, listener=None):
     from windows_system import internet_firewall
+    options = {}
+    if crossplay: options['crossplay'] = True
+    if prepare: options['prepare'] = True
+    if listener is not None: options['listener'] = listener
     try:
-        if crossplay: internet_firewall(root,key,interface,crossplay=True)
-        else: internet_firewall(root,key,interface)
+        internet_firewall(root,key,interface,**options)
     except (OSError,ValueError,subprocess.TimeoutExpired):
         raise InternetError('internet_firewall_failed')
 
@@ -367,8 +370,19 @@ def worker(request):
         options=dict(host=value['host'],cancel_check=cancel)
         if crossplay: options['crossplay']=True
         overlay = EasyTier(root, parse(value['room']), **options)
+        from windows_system import internet_firewall_level
+        early = internet_firewall_level(root) >= 3
+        # The rules of easytier-core stand before it starts. Windows asks about a program the moment it listens
+        # without a rule for its path, and the core's path is new with every game copy (so after every update).
+        if early:
+            if crossplay: firewall(root, nonce, crossplay=True, prepare=True)
+            else: firewall(root, nonce, prepare=True)
         interface = overlay.start()
-        if crossplay: firewall(root, nonce, interface, crossplay=True)
+        # The crossplay lobby is accepted by the process that asked for this room (the launcher's backend). Its
+        # interpreter was verified above to be byte for byte this copy's Python, but it is another file, usually
+        # the app package's: the rule for the copy's own python.exe does not cover it.
+        if crossplay and early: firewall(root, nonce, interface, crossplay=True, listener=image)
+        elif crossplay: firewall(root, nonce, interface, crossplay=True)
         else: firewall(root, nonce, interface)
         request.unlink()  # The private core config is now the only copy on disk.
         deadline = time.monotonic() + 86400

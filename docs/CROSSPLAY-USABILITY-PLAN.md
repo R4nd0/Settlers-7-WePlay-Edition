@@ -194,8 +194,10 @@ step of hosting and joining reports into it and nothing else decides what the pl
 | `verifying` | checking the game files against the crossplay catalog | busy |
 | `connecting` | directory grant and EasyTier connection | busy |
 | `waiting` | guest holds a seat, the host has not closed the room yet | busy, Cancel |
-| `binding` | room handed to the game, waiting until the game takes it | busy |
+| `binding` | room handed to the game, waiting until the game's room channel is connected | busy |
 | `in_lobby` | the game is bound to the room | panel closes by itself |
+| `cancelling` | the player's Cancel was read; the step in progress is ending | busy, no Cancel |
+| `closing` | a room that ended is being closed (lobby service, overlay) | busy, no Cancel |
 | `restarting` | the launcher restarts the game for a new lobby (fallback) | game exits |
 | `failed` | the attempt ended; the reason says why | reason text, buttons enabled |
 
@@ -215,13 +217,34 @@ Reason codes (sent with `failed`, never free text, never personal data):
 | `lobby_gone` | not listed any more, `directory_join_unavailable`, the host did not answer in 20 s, `crossplay_lobby_closed`/`_lost`/`_kicked`/`_refused`/`_started` |
 | `lobby_full` | `crossplay_lobby_full` |
 | `overlay_failed` | every `internet_*` code (EasyTier refused, timed out, overlapping network) |
-| `game_not_bound` | the game did not take the room within 45 s |
+| `game_not_bound` | the game's room channel did not appear: not within 20 s after the game read the handoff, or not within 45 s at all |
+| `restart_needed` | `gold_restart_needed`: the Gold login service of this game process is gone, no further room can be bound |
 | `internal` | anything else, including unexpected exceptions |
 
 The original error code goes to the launcher history: the backend emits `online_session`
 (`state`, `reason`, `detail`) and `online_note` (`code`), and `LauncherDiagnostics` records a
 failed attempt's code, or `online_<reason>` when the code is not one of the launcher's texts. The
 panel only gets the reason.
+
+### What counts as bound (dead-end fixes after the review of 2026-12-16)
+
+The handoff file disappearing proves nothing: the adapter deletes it when it reads it, valid or
+not (`BindRoomFromFile`), and `LateBindRoom` can still fail afterwards. The launcher's proof is
+the game's own room channel (`SessionPump.game_connected`): its slot is authenticated at the room
+broker of this launcher (host), or its stream is open at the seat gateway (guest), and still
+there one second later. Without it the attempt ends with `game_not_bound`, the room is closed and
+the lobby is never published. In a live room the same signal ends the room when the channel
+stayed away for five seconds (the host left the lobby and no `left` request came).
+
+`LateJoin` runs two threads. The reader takes every request of the game within a third of a
+second, whatever an attempt is doing, so a Cancel is read while a connection step blocks and no
+request file stays behind. The worker runs one attempt and its room; the cancel hooks of the
+directory grant and the EasyTier start ask the panel's Cancel first. `restart` is the session
+state `restarting` itself, not a flag beside it.
+
+Gold: one failed pump does not give the login service up (200 in a row do). A service the game
+logged in through that is gone is not replaced by one with other ports, which the adapter would
+refuse for every later room; the attempt fails with `restart_needed`.
 
 ### Status line in the snapshot
 
@@ -293,10 +316,13 @@ lobby without a restart"):
 - `unbind-room` answered `1`: mode is `solo`, `late-bound` is `0`, `directory-join` is accepted
   again. The panel is the normal list.
 - The process stays bound (`unbind-room` answered `0`, or an older adapter): the main-menu entry
-  stays visible (`offered` in `mixed_lobby_choice.lua`: plain, or bound late). One click opens the
-  panel, which asks the launcher for the restart and exits the game only when the launcher
-  answered `restarting`. The adapter refuses `directory-join` in a bound process
-  (`launch->mixed`), so the request goes:
+  stays visible (`offered` in `mixed_lobby_choice.lua`: plain, or bound late). A click opens the
+  panel, which only explains: a game that is on its way into its lobby gets a status line, a
+  game whose room is over the text that a new lobby needs a restart. Nothing restarts the game
+  but a click on the panel's "Restart game" button; the game then exits only when the launcher
+  answered `restarting`. (Before the dead-end fixes the first tick of the panel sent the restart,
+  so a second click on "WePlay Online" in a freshly bound game closed its new room.) The adapter
+  refuses `directory-join` in a bound process (`launch->mixed`), so the request goes:
   - History (Ubisoft and Steam), host or guest: the older console command
     `weplay-directory-join-v1`, which has no such gate, with the restart id.
   - Gold host: `room-lock:<nonce>:2:<hex of "weplay:restart">` (file `room-lock-v1.txt`).
@@ -392,12 +418,28 @@ the same walk reproduces every pin of the base commit `917a052`. How-to and scri
 | Gold: mixed menu (`MIXED_MENU_SHA256`, `MIXED_INTERFACE_SHA256`) | `860eaa84…` | `5bec331f…` |
 | Gold: with the AI pack (catalog row `Data/Base/BBA/Interface.bba`) | `46b76b98…` | `d4c9546a…` |
 
-Catalog digest: not measured for rc4.18-dev.13 yet. It also depends on the adapter pins of the
-re-bind adapters, which are built and pinned on this branch next. The stage 2 branch alone
-(before the re-bind scripts) measured `4cf87586…` against the dev.12 catalog `2fc76473…`; that
-value is superseded and was never approved. `crossplay_content.APPROVED_DIGESTS` is unchanged and
-needs the owner's yes for the final digest; until then a staged package reports
-`crossplay_catalog_unapproved`.
+The dead-end fixes change `mixed_lobby_choice.lua` and `mixed_main.lua` once more (branch
+`claude/crossplay-deadends`), in two commits: the panel fixes, and on top of them the German
+panel texts with real umlauts (UTF-8, like the game's own menu scripts; whether the menu font
+shows them is checked in the first lab run, and that commit can be reverted alone). The pins in
+the code are the ones of the last column:
+
+| Step | rc4.18-dev.13 | with the panel fixes | and German umlauts |
+| --- | --- | --- | --- |
+| History: mixed | `0587d9ca…` | `96f4d68a…` | `823621b7…` |
+| History: board recovery | `cb1cac87…` | `ef900fd8…` | `4374b70a…` |
+| History: with the AI pack | `5c385b89…` | `6bd399d4…` | `72f5244f…` |
+| Gold: mixed menu | `5bec331f…` | `8a2c49d0…` | `23147a0c…` |
+| Gold: with the AI pack | `d4c9546a…` | `099e4b7a…` | `c15b9b6c…` |
+| Catalog digest (against the approved dev.13 catalog `5e517e89…`) | `5e517e89…` | `96bad8ae…` | `48cbbf7d…` |
+
+Neither new digest is in `APPROVED_DIGESTS`. The lines to approve are in
+`work/dev13-deadends-approval.patch` (last column) and
+`work/dev13-deadends-approval-ascii.patch` (the panel fixes without the umlauts).
+
+Catalog digest of rc4.18-dev.13: `5e517e89…`, approved by the owner on 2026-12-16 together with
+the re-bind adapters. A digest that is not in `crossplay_content.APPROVED_DIGESTS` makes a staged
+package report `crossplay_catalog_unapproved`.
 
 ### What the lab chain test has to check for stage 2
 
@@ -423,7 +465,7 @@ needs the owner's yes for the final digest; until then a staged package reports
 8. After a lobby: Create or Join again in the same game process, twice in a row, as host and as
    guest (the adapter side of this is the re-bind checklist below). For Gold the second room's
    handoff carries the login and configuration ports of the first. When `unbind-room` answers
-   `0`: the entry stays, one click restarts the game, the panel opens by itself on the main
+   `0`: the entry stays, the panel's Restart button restarts the game, the panel opens by itself on the main
    menu; a Gold guest gets the text to restart by hand.
 9. A host that creates a lobby (Gold, Ubisoft History, Steam History) lands on the map and seat
    screen; Back shows the browser (Gold: with LOAD GAME) and does not jump back.
@@ -517,6 +559,86 @@ a lobby; leave while the other side is still in the lobby; a saved-game room;
 NEO on in the first match and off in the second. If `unbind-room` keeps
 answering `0` at the main menu, read `room-diag` and whether the original
 session object is still readable as a lobby (main+0x14, phase 1).
+
+## No Windows prompt while the game runs (owner requirement, 2026-12-16)
+
+Requirement: after the one administrator start of the launcher no Windows dialog appears any
+more, neither user account control nor firewall nor anything else, at launcher start, "Start
+S7", "Create lobby", "Join", LAN or a second lobby. Everything that needs rights or a rule is
+done up front, under the rights the launcher already has. Found in the first dev.13 host run: a
+"Windows Security" window five seconds into `connecting`.
+
+### What Windows does (and what is not documented)
+
+Microsoft's description ("Windows Firewall rules", Microsoft Learn): the prompt comes when
+there is "no active application or administrator-defined allow rule" the first time a program
+listens; the answer creates rules for that program path, usually one for TCP and one for UDP,
+block rules after "Cancel"; they stay until deleted and a block rule wins over an allow rule.
+Rules have to be there "before the application's first launch" and should be created for all
+profiles. Not documented: whether a rule that is restricted to a port, a local address, an
+adapter, a remote scope or a profile counts as "active" for a listener it does not exactly
+describe. So the rules below are written so that the answer does not matter where that is
+possible, and the rest is a lab question (last list).
+
+### Every program that listens
+
+| Program | Listens (beyond loopback) | Rule, and when it is made |
+| --- | --- | --- |
+| `<copy>\Runtime\easytier\easytier-core.exe` | TCP and UDP 11010 when a room's EasyTier worker starts it | `S7ET-<room>-core-TCP/UDP`, all profiles. Made by `internet-firewall <root> <key> prepare` before the core starts (was: after), removed with the room |
+| launcher backend, `<App>\Package\Runtime\python\python.exe` | TCP 9113 on the overlay address while a crossplay lobby is hosted | `S7ET-<room>-listener-TCP` (overlay address, its /24, the adapter, port 9113), made when the overlay is up and before the lobby listens. Was missing: rule 2 names the game copy's `python.exe`, another file |
+| `<copy>\Base\Bin\Settlers7R.exe`, `<copy>\Runtime\dotnet\dotnet.exe` (S7Patcher), `<copy>\Runtime\python\python.exe` (LAN hub) | on the LAN address from "Start S7" of a History copy | `S7LAN-<copy>-0..2-TCP/UDP`: now every profile, no port, remote scope local subnet (was: private profile only). Made at installation or update with "set up network access", from Settings, Network, and now before every start when the copy has none or the old form |
+| Gold copy programs | nothing beyond loopback is known (services on loopback, no LAN hub); the Gold executable itself is not verified | none. If the lab shows a prompt for the Gold executable, it gets a rule that admits nothing (its game traffic stays on loopback) |
+
+### The step before every start (`Desktop.ensure_network`)
+
+Runs at the beginning of every `play`, before anything of the copy starts. With administrator
+rights and the player's agreement to the network setup (the installer checkbox, remembered in
+`State/network-setup.json`, or the copy's own marker) it makes the copy's S7LAN rules when the
+copy has none (new path after an update) or has the older form, and removes this project's own
+rules whose program file is gone (`firewall-sweep`: names `S7LAN-…`/`S7ET-…`, the helper's rule
+group, program path missing). Without administrator rights it does nothing, so it can never
+cause a prompt itself. A player who unticked the network setup gets no rules; Windows may then
+ask, which is that player's choice. The old copy's rules are also removed when the copy itself
+is cleaned (`cleanup_instance`, both marker versions).
+
+What the rules open: the three programs of a History copy accept connections from the local
+subnet in every network profile, also in a network Windows treats as public (before: private
+only; a player who answered Windows' own prompt with "Allow" got a rule without any remote
+limit). The checkbox text says so. The alternative, rules for public networks that admit
+nothing (no LAN play there, still no prompt), is a one-line change in `LanRules` if the owner
+prefers it.
+
+### Other Windows dialogs
+
+- User account control: the launcher asks once at its start (dev.12). The firewall helper
+  elevates itself only when it is not already elevated; the EasyTier worker is started with
+  `runas`, which does not ask again under an elevated parent; the network isolation helper runs
+  under the same rights. None of them is reached without the elevated launcher.
+- EasyTier's network adapter (Wintun): the driver comes with `wintun.dll` and is installed when
+  the first adapter is created. No dialog was seen in the lab run that showed the firewall
+  window, but that PC had the driver already. A first installation on a PC that never had it,
+  and Windows' "network found" question for the new adapter, are not covered by any evidence yet.
+
+### What only the lab can show
+
+1. A freshly updated copy (new path, no rules), default settings: zero windows at launcher
+   start, "Start S7", "Create lobby", "Join", second lobby. This is the release condition.
+2. The same on a network Windows treats as public, and on one it treats as private.
+3. Whether the listener rule (bound to the overlay address, the adapter and port 9113) is enough
+   to keep Windows silent for the lobby listener; if not, the rule needs to lose its adapter and
+   address limits and keep only port and remote scope.
+4. Whether the S7LAN rules (remote scope local subnet, no port) keep Windows silent for all
+   three History programs, including the game's own UDP sockets.
+5. A Gold copy: "Start S7" and "Create lobby" without a prompt for the Gold executable.
+6. A PC that never ran EasyTier (Windows Sandbox): driver installation and "network found".
+7. A block rule Windows made earlier for the launcher's `python.exe` (answer "Cancel"): it wins
+   over the new allow rule, guests cannot reach port 9113. List the rules for that path first.
+8. `firewall-sweep` after an update: the old copy's rules are gone, nothing else changed
+   (`inspect-firewall`, and Windows' own rules "easytier-core", "Python", ".NET Host" untouched).
+
+Helper: `Runtime/dotnet/WePlay.WindowsHelper.*` (`tools/windows/build_helpers.py`); capabilities
+`internet_firewall` 3 and `network_rules` 2, which `build_package.py` expects. A copy whose
+helper is older keeps the old behaviour; nothing fails because of the difference.
 
 ## Open points of rc4.18-dev.13
 

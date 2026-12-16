@@ -14,6 +14,29 @@ class RuntimeTests(unittest.TestCase):
         result = Mock(); result.closed = False
         return result
 
+    def test_the_local_games_room_channel_is_the_proof_of_a_bind(self):
+        # Host: the game's slot is authenticated at the room broker of this launcher.
+        broker = self.endpoint(); broker.members = {}
+        host = SessionPump(broker=broker)
+        self.assertFalse(host.game_connected(1))
+        broker.members[1] = object()
+        self.assertTrue(host.game_connected(1))
+        self.assertFalse(host.game_connected(2))
+        broker.members.clear()
+        self.assertFalse(host.game_connected(1))
+        broker.members[1] = object(); host.failed = True
+        self.assertFalse(host.game_connected(1))
+        # Guest: the game's stream is open at the seat gateway.
+        gateway = self.endpoint(); gateway.bridge = None
+        guest = SessionPump(gateway=gateway)
+        self.assertFalse(guest.game_connected(3))
+        gateway.bridge = object()
+        self.assertTrue(guest.game_connected(3))
+        gateway.closed = True
+        self.assertFalse(guest.game_connected(3))
+        gateway.closed = False; guest.closed = True
+        self.assertFalse(guest.game_connected(3))
+
     def test_owned_game_exit_closes_all_services_without_terminating_game(self):
         broker, gold, history, gateway = self.endpoint(), self.endpoint(), self.endpoint(), self.endpoint()
         game = Mock(); game.poll.return_value = None
