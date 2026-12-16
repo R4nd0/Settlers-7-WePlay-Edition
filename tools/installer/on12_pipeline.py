@@ -86,6 +86,10 @@ QUALIFIED_PAYLOADS = {
     # Host 0643bbcb: the same host source, now also accepting the apphelp.dll of Windows 11 10.0.26100.9549
     # (the single pinned apphelp build made the start fail with code 105). Rebuilt on this PC; owner approved 2026-12-15.
     '0fd1850d39c584eca88f0a777052f4ac91bc3034de44c22baf57fa3294bb55e2',
+    # Host f268607f: apphelp.dll is trusted as a catalog-signed Windows system file instead of one hash per Windows build
+    # (windows_system_file.h); built from the rc4.18-dev.13 source at <release worktree>/work/on12-host-dev13 with
+    # native/on12_spatial_build.ps1. Every other file as in 0fd1850d. Not run in a game when measured; owner approved 2026-12-16.
+    'a566838b48c7c143397aacf22231a72e32ab8d1b99b490e36186877d9b0f45be',
 }
 # Generated from Gfx.bba with high shader quality: identical for Gold, Ubisoft
 # History and Steam History, and for the ATI/ATIx/NV flavours (measured).
