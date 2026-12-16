@@ -226,7 +226,7 @@
   "lan_coordinator_timeout": "The local LAN service did not become reachable in time. Try starting LAN again.",
   "lan_coordinator_stopped": "The local LAN service stopped unexpectedly. Start LAN again.",
   "lan_discovery_timeout": "The local LAN group did not reply to discovery. Check private LAN access.",
-  "setupNetwork": "Set up Windows network permissions for this copy (network isolation and private LAN where available)",
+  "setupNetwork": "Set up Windows network access for this copy: network isolation and LAN in the local network (also where Windows treats it as public). Windows then asks nothing more while you play.",
   "setupNetworkTitle": "Windows network permissions",
   "phase_network_setup": "Setting up Windows network permissions. Confirm the Windows prompt.",
   "networkSetupPartial": "The game copy is ready. Some network permissions could not be set up.",

@@ -18,7 +18,8 @@ def helper_directory(root=None):
     return compatibility.plain(Path(root)/'Runtime/dotnet')
 
 def command(action,*arguments,root=None,timeout=30):
-    if action not in ('interfaces','processes','lan-firewall','internet-firewall','inspect-firewall','adapter-cleanup','capabilities'):
+    if action not in ('interfaces','processes','lan-firewall','internet-firewall','inspect-firewall','adapter-cleanup','capabilities',
+                      'firewall-sweep'):
         raise ValueError('helper_invalid')
     executable=compatibility.plain(helper_directory(root)/'WePlay.WindowsHelper.exe')
     environment={key:value for key,value in os.environ.items()
@@ -82,17 +83,29 @@ def lan_firewall(root,*,remove=False):
     root=compatibility.plain(root)
     return command('lan-firewall',root,'remove' if remove else 'apply',timeout=180)
 
+def capability(root,name):
+    """One number of the helper's capabilities (0 when the helper is older, missing or does not answer)."""
+    try:
+        value=json.loads(command('capabilities',root=root,timeout=15))
+        level=value.get(name) if isinstance(value,dict) and value.get('format')=='weplay-windows-capabilities-v1' else None
+        return level if type(level) is int else 0
+    except (OSError,ValueError,subprocess.TimeoutExpired):
+        return 0
+
 def internet_firewall_level(root):
     """What the helper of this copy can do for a room: 3 knows `prepare` and the listener rule, 2 does not.
 
     A copy whose helper is older than its launcher tools keeps working the old way (its rules come after the core
     started, so Windows may ask once); nothing fails because of the difference."""
-    try:
-        value=json.loads(command('capabilities',root=root,timeout=15))
-        level=value.get('internet_firewall') if isinstance(value,dict) and value.get('format')=='weplay-windows-capabilities-v1' else None
-        return level if type(level) is int else 0
-    except (OSError,ValueError,subprocess.TimeoutExpired):
-        return 0
+    return capability(root,'internet_firewall')
+
+def elevated():
+    """This process has administrator rights: the helper can change rules without a Windows prompt."""
+    return os.name=='nt' and bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+def firewall_sweep(root=None):
+    """Remove this project's own firewall rules whose program file is gone (game copies that were replaced)."""
+    return command('firewall-sweep',root=root,timeout=60)
 
 def internet_firewall(root,key,interface=None,*,crossplay=False,prepare=False,listener=None):
     """The scoped firewall rules of one room: prepare (before easytier-core starts), apply (overlay is up), remove.

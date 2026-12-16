@@ -55,9 +55,9 @@ internal static class Program
             {
                 Require(read.RootElement.GetArrayLength()==6,"six LAN rules");
                 foreach(var rule in read.RootElement.EnumerateArray())
-                    Require(rule.GetProperty("profiles").GetInt32()==2&&rule.GetProperty("remote").GetString()!.Equals("LocalSubnet",StringComparison.OrdinalIgnoreCase),"LAN scope");
+                    Require(rule.GetProperty("profiles").GetInt32()==int.MaxValue&&rule.GetProperty("remote").GetString()!.Equals("LocalSubnet",StringComparison.OrdinalIgnoreCase),"LAN scope");
             }
-            Checks.Add("six real LAN rules restricted to Private/LocalSubnet");
+            Checks.Add("six real LAN rules for every profile, restricted to LocalSubnet");
             Call(helper,"lan-firewall",root,"remove");lan=false;
             using(var read=JsonDocument.Parse(Call(helper,"inspect-firewall",prefix)))Require(read.RootElement.GetArrayLength()==0,"LAN removal");
             Checks.Add("LAN rules and marker removed");

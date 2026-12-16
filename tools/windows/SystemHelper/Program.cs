@@ -24,7 +24,7 @@ internal static class Program
         Console.OutputEncoding=new UTF8Encoding(false);
         try
         {
-            if(args is ["capabilities"]){Print(new {format="weplay-windows-capabilities-v1",directory_crypto=1,internet_firewall=3,crossplay_firewall=1});return 0;}
+            if(args is ["capabilities"]){Print(new {format="weplay-windows-capabilities-v1",directory_crypto=1,internet_firewall=3,crossplay_firewall=1,network_rules=2});return 0;}
             if(args is ["directory-crypto",string operation]){Print(DirectoryCrypto.Run(operation));return 0;}
             if(args is ["interfaces"]){Print(Interfaces());return 0;}
             if(args is ["processes"]){Print(Processes());return 0;}
@@ -36,6 +36,14 @@ internal static class Program
                 AdapterCleanup.Remove(args[2],args[3]);Print(new {ok=true});return 0;
             }
             bool plan=args.Length>0&&args[0].StartsWith("plan-",StringComparison.Ordinal);
+            if(args is ["firewall-sweep"] or ["plan-sweep"])
+            {
+                // Own rules whose program is gone (a game copy that was replaced and removed): nothing else.
+                var stale=StaleRules();
+                if(plan){Print(stale);return 0;}
+                if(!IsAdmin())throw new UnauthorizedAccessException("helper_admin_required");
+                RemoveRules(stale);Print(new {ok=true,removed=stale.Count});return 0;
+            }
             if(args.Length>0&&args[0] is "lan-firewall" or "plan-lan")
             {
                 if(args.Length!=3||args[2] is not ("apply" or "remove"))throw new InvalidDataException("helper_invalid");
@@ -48,7 +56,8 @@ internal static class Program
                 else
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
-                    WriteAtomic(marker,JsonSerializer.Serialize(new {format="s7-private-firewall-v1",key=LanKey(root)}));
+                    // v2: the rules cover every network profile (v1 was the private profile only).
+                    WriteAtomic(marker,JsonSerializer.Serialize(new {format="s7-private-firewall-v2",key=LanKey(root)}));
                 }
                 Print(new {ok=true});return 0;
             }
@@ -134,8 +143,11 @@ internal static class Program
     private static List<Rule> LanRules(string root)
     {
         var result=new List<Rule>();string key=LanKey(root);
+        // One rule per program and protocol, for every network profile, without a port: Windows asks about a
+        // program the moment it listens without a rule that covers that listener in the active profile, and many
+        // home networks are "public" to Windows. What limits the rule is the remote scope, the local subnet.
         for(int i=0;i<Programs.Length;i++)foreach(int protocol in new[]{6,17})
-            result.Add(new($"S7LAN-{key}-{i}-{(protocol==6?"TCP":"UDP")}",SafePaths.FileAt(root,Programs[i]),protocol,2,"LocalSubnet"));
+            result.Add(new($"S7LAN-{key}-{i}-{(protocol==6?"TCP":"UDP")}",SafePaths.FileAt(root,Programs[i]),protocol,int.MaxValue,"LocalSubnet"));
         return result;
     }
     // The lobby of a crossplay room is accepted by the launcher's backend, and that is the Python of the app package,
@@ -192,6 +204,35 @@ internal static class Program
         }
         result.AddRange(coreRules);
         return result;
+    }
+    // Rules of this helper's group with one of its two name forms whose program file no longer exists.
+    private static List<string> StaleRules()
+    {
+        dynamic policy=Com("HNetCfg.FwPolicy2"),rules=policy.Rules;var result=new List<string>();
+        try
+        {
+            foreach(dynamic rule in (IEnumerable)rules)
+            {
+                try
+                {
+                    string name=(string)rule.Name;
+                    if(!Regex.IsMatch(name,"\\A(?:S7LAN-[0-9A-F]{16}-[0-2]-(?:TCP|UDP)|S7ET-[0-9a-f]{32}-(?:[0-2]|core|listener)-(?:TCP|UDP))\\z"))continue;
+                    if(!string.Equals((string?)rule.Grouping,Group,StringComparison.Ordinal)||(int)rule.Direction!=1)continue;
+                    string? program=(string?)rule.ApplicationName;
+                    if(string.IsNullOrEmpty(program)||!Path.IsPathFullyQualified(program)||File.Exists(program))continue;
+                    if(result.Count<4096)result.Add(name);
+                }
+                finally{Marshal.FinalReleaseComObject(rule);}
+            }
+        }
+        finally{Marshal.FinalReleaseComObject(rules);Marshal.FinalReleaseComObject(policy);}
+        return result;
+    }
+    private static void RemoveRules(List<string> names)
+    {
+        dynamic policy=Com("HNetCfg.FwPolicy2"),rules=policy.Rules;
+        try{foreach(string name in names){try{rules.Remove(name);}catch(Exception error) when((uint)error.HResult==0x80070002){}}}
+        finally{Marshal.FinalReleaseComObject(rules);Marshal.FinalReleaseComObject(policy);}
     }
     private static dynamic Com(string progId)=>Activator.CreateInstance(Type.GetTypeFromProgID(progId,true)!)!;
     private static void Apply(List<Rule> plans,bool remove)

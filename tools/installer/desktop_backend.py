@@ -577,11 +577,45 @@ class Desktop:
                 return (isinstance(record,dict) and set(record)=={'format','prepare'}
                         and record['format']=='weplay-network-setup-v1' and record['prepare'] is True)
             if root is None:return False
-            marker=self.read(root/'LocalData/desktop-firewall.json',limit=1024)
-            key=hashlib.sha256(str(root).lower().encode('utf-8')).hexdigest()[:16].upper()
-            return marker=={'format':'s7-private-firewall-v1','key':key}
+            return self.lan_rules_marker(root) is not None
         except (OSError,ValueError):
             return False
+
+    def lan_rules_marker(self,root):
+        """1 or 2 when this copy's own LAN firewall rules are recorded (2: for every network profile), else None."""
+        marker=self.read(root/'LocalData/desktop-firewall.json',limit=1024)
+        key=hashlib.sha256(str(root).lower().encode('utf-8')).hexdigest()[:16].upper()
+        for version in (2,1):
+            if marker=={'format':'s7-private-firewall-v%d'%version,'key':key}:return version
+        return None
+
+    def ensure_network(self,root):
+        """Before anything of this copy starts: its firewall rules exist, so Windows asks nothing while the game runs.
+
+        Windows asks about a program the moment it listens without a rule for its path, and the path is new with
+        every game copy (so after every update). The player agreed to the network setup once (installation, or
+        Settings, Network); with that, a copy that has no rules yet, or rules of the older form (private profile
+        only), gets them here, under the administrator rights the launcher already has. Nothing here can raise a
+        Windows prompt: without administrator rights it does nothing. Own rules of copies that are gone are removed.
+        Returns the codes of what could not be done (for the history; the start goes on)."""
+        import windows_system
+        failures=[]
+        try:
+            if os.name!='nt' or not windows_system.elevated() or not self.network_setup_preferred(root):return failures
+            current=windows_system.capability(root,'network_rules')>=2
+            if not self.is_gold(root):
+                version=self.lan_rules_marker(root)
+                if version is None or (version<2 and current):
+                    try:windows_system.lan_firewall(root)
+                    except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
+                        failures.append('network_private_lan_setup_failed')
+            if current:
+                try:windows_system.firewall_sweep(root)
+                except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):pass
+        except (OSError,ValueError):
+            failures.append('network_private_lan_setup_failed')
+        for code in failures:self.emit('warning',code=code)
+        return failures
 
     def remember_network_setup(self, prepare):
         try:
@@ -1856,6 +1890,8 @@ class Desktop:
         # reach this start: the plain game would take the dead room at its main menu and stop with a message.
         import crossplay_session
         crossplay_session.discard_handoff(root)
+        # Every firewall rule this copy needs stands before any of its programs listens (no Windows prompt in the game).
+        self.ensure_network(root)
         with self.graphics_startup(root) as startup:
             if self.is_gold():return self.play_gold(request,internet=internet,startup=startup)
             return self.play_history(root,request,internet=internet,invitation_ready=invitation_ready,startup=startup)
@@ -2041,8 +2077,7 @@ class Desktop:
         if any(p and Path(p).is_relative_to(root) for p in paths):raise ValueError('managed_copy_busy')
         marker=self.read(root/'LocalData/desktop-firewall.json')
         if marker is not None:
-            key=hashlib.sha256(str(root).lower().encode('utf-8')).hexdigest()[:16].upper()
-            if marker!={'format':'s7-private-firewall-v1','key':key}:raise ValueError('ownership_invalid')
+            if self.lan_rules_marker(root) is None:raise ValueError('ownership_invalid')
             # Use the current app's helper, including cleanup of legacy copies.
             # Never execute an old script from a user-writable previous game copy.
             try:windows_system.lan_firewall(root,remove=True)
