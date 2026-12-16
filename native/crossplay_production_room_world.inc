@@ -164,10 +164,9 @@
     }
 
     bool PrepareRoomWorld(const Crossplay::RoomSnapshot& room,ULONGLONG now) {
-        bool changed=false;
         std::vector<unsigned char> actual;
         const auto edition=launch.channel.edition;
-        if(!SharedEngineMode::Prepare(edition,owner,changed) || !SharedEngineMode::Verify(edition,owner)
+        if(!PrepareEngineMode() || !SharedEngineMode::Verify(edition,owner)
             || !InstallWorldMath() || !InstallNeo()
             || !CaptureCurrentRoomRoot(actual) || actual!=room_held_setup)return false;
         if(!outgoing_installed){

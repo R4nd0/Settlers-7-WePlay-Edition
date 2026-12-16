@@ -20,6 +20,17 @@ try{
         & (Join-Path $out ($file+'.exe'))
         if($LASTEXITCODE){throw ('Shared logistics fixture failed: '+$name)}
     }
+    # Release of the installed hooks (leaving a late-bound room). The entries are modeled at their pinned low
+    # addresses, so the relocatable image and its first heap stay away from them.
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_CRT_SECURE_NO_WARNINGS ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_logistics_release_tests.cpp') /Fe:crossplay_logistics_release_tests.exe /link /BASE:0x30000000 /DYNAMICBASE /NXCOMPAT
+    if($LASTEXITCODE){throw 'Shared logistics release fixture did not compile'}
+    # Windows places heaps and stacks at random low addresses; a new process gets a new layout (exit code 77 = occupied).
+    for($attempt=0;$attempt -lt 40;++$attempt){
+        & (Join-Path $out 'crossplay_logistics_release_tests.exe')
+        if($LASTEXITCODE -ne 77){break}
+    }
+    if($LASTEXITCODE -eq 77){throw 'Shared logistics release fixture could not model its addresses in 40 processes'}
+    if($LASTEXITCODE){throw 'Shared logistics release fixture failed'}
     # This fixed high-base image is for offline guard emulation only.
     # Never execute it natively at the absolute original-game addresses.
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_CRT_SECURE_NO_WARNINGS ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_logistics_model_tests.cpp') /Fe:crossplay_logistics_guard_tests.exe /link /BASE:0x24000000 /FIXED /DYNAMICBASE:NO /NXCOMPAT

@@ -1650,8 +1650,29 @@ bool SetLanNeoPatches(bool installed) {
     neo_map_installed = installed;
     return true;
 }
+// WritePatch writes without looking. Putting the LAN patches back is only correct over the original bytes, so
+// every site is compared first; pending names sites that still carry the room's own NEO hooks, which the room
+// releases (to the original bytes) before the patches are written.
+bool LanNeoSitesOriginal(const uintptr_t* pending, size_t count) {
+    for (const auto& patch : NeoMapPatches) {
+        const auto* at = PatchAddress(patch);
+        bool skipped = false;
+        for (size_t i = 0; i < count; ++i) skipped = skipped || pending[i] == reinterpret_cast<uintptr_t>(at);
+        if (skipped) continue;
+        const bool original = patch.pointer_slot
+            ? *reinterpret_cast<const uint32_t*>(at) == OriginalPointer(patch)
+            : memcmp(at, OriginalBytes(patch), patch.raw_length ? patch.raw_length : 5) == 0;
+        if (!original) return false;
+    }
+    return true;
+}
+// Leaving a late-bound room (unbind-room): may the LAN/solo NEO patches go back now? Read-only.
+bool LanNeoRestoreReady(const uintptr_t* pending, size_t count) {
+    return initialization == 2 && GetCurrentThreadId() == bootstrap_thread && !neo_map_installed
+        && count <= 2 && LanNeoSitesOriginal(pending, count);
+}
 bool ReleaseLanNeoPatches() { return SetLanNeoPatches(false); }
-bool RestoreLanNeoPatches() { return SetLanNeoPatches(true); }
+bool RestoreLanNeoPatches() { return LanNeoSitesOriginal(nullptr, 0) && SetLanNeoPatches(true); }
 #endif
 }
 
@@ -1707,6 +1728,8 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
     if (neo_map_installed) {
         CrossplayProduction::late_bind_release_lan = &ReleaseLanNeoPatches;
         CrossplayProduction::late_bind_restore_lan = &RestoreLanNeoPatches;
+        CrossplayProduction::late_unbind_ready = &LanNeoRestoreReady;
+        CrossplayProduction::late_unbind_edition = &RestoreLanNeoPatches;
     }
 #endif
     SetError(None);

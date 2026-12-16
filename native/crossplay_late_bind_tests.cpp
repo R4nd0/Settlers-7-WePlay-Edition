@@ -85,6 +85,26 @@ int main(){
     write(text);Check(BindRoomFromFile() && !exists() && RoomIsLateBound() && CurrentLaunch()->room.channel.slot==2);
     write(text);Check(!BindRoomFromFile());DeleteFileW(file.c_str());
     UnbindRoom();Check(CurrentLaunch() && !CurrentLaunch()->mixed);
+    // Leaving a room restores the launch of the plain start every time, so the next bind is like the first:
+    // guest, then host, then guest again in the same process (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3).
+    const std::wstring plain_profile=CurrentLaunch()->profile;const std::string plain_name=CurrentLaunch()->name;
+    for(unsigned round=0;round<3;++round){
+        const bool host=round==1;
+        std::string next=text;
+        if(host)next.replace(next.find("SLOT=2"),6,"SLOT=1");
+        if(round&1)write(next);
+        Check((round&1?BindRoomFromFile():BindRoomFromText(next)) && !exists() && RoomIsLateBound());
+        Check(CurrentLaunch()->mixed && CurrentLaunch()->IsRoom() && CurrentLaunch()->host==host
+            && CurrentLaunch()->room.channel.slot==(host?1:2) && CurrentLaunch()->name=="WePlay Guest");
+        Check(!BindRoomFromText(next));
+        std::string other_thread=next;thread=CreateThread(nullptr,0,&ForeignBind,&other_thread,0,nullptr);
+        Check(thread!=nullptr);WaitForSingleObject(thread,INFINITE);code=7;GetExitCodeThread(thread,&code);CloseHandle(thread);
+        Check(code==0 && RoomIsLateBound());
+        UnbindRoom();
+        Check(!RoomIsLateBound() && CurrentLaunch() && !CurrentLaunch()->mixed && !CurrentLaunch()->IsRoom() && !CurrentLaunch()->host
+            && CurrentLaunch()->profile==plain_profile && CurrentLaunch()->name==plain_name);
+        UnbindRoom();Check(!RoomIsLateBound() && !CurrentLaunch()->mixed);
+    }
     RemoveDirectoryW(Profile.c_str());
     std::printf("Late-bind contract: %u checks passed.\n",checks);
 }

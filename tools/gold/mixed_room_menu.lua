@@ -23,10 +23,13 @@ if mode == "room-host" then
     local roomMap = query("room-map")
     -- A room without a map (the host picks it in the game's browser) forces nothing.
     if _G.type(roomMap) == "string" and roomMap ~= "" and roomMap ~= "Maps\\Skirmish\\weplay_host_choice" and G.Network and G.map then
-        local create, load = G.Network.SessionCreate, G.map.loadSetupMapConfig
-        if _G.type(create) == "function" and _G.type(load) == "function" then
-            G.Network.SessionCreate = function(_, ...) return create(roomMap, ...) end
-            G.map.loadSetupMapConfig = function(_, ...) return load(roomMap, ...) end
+        -- The originals are kept once: a rebuilt menu wraps them, not an earlier wrapper, and leaving a
+        -- late-bound room puts them back (a later LAN game or room must not get this room's map).
+        local kept = G.weplayRoomMapOriginals or {create = G.Network.SessionCreate, load = G.map.loadSetupMapConfig}
+        if _G.type(kept.create) == "function" and _G.type(kept.load) == "function" then
+            G.weplayRoomMapOriginals = kept
+            G.Network.SessionCreate = function(_, ...) return kept.create(roomMap, ...) end
+            G.map.loadSetupMapConfig = function(_, ...) return kept.load(roomMap, ...) end
         end
     end
 end
@@ -86,9 +89,64 @@ local function step()
         actions.toJoinLobby({fixedTeams=saved, fixedPositions=saved})
     end
 end
+-- Leaving a late-bound room (docs/CROSSPLAY-USABILITY-PLAN.md, stage 3): when the room is over, or the player went
+-- back to the main menu without a lobby, the game returns to its plain state without a restart. The adapter decides:
+-- "room-departed" survives a menu rebuild (these locals do not), and "unbind-room" refuses inside a session. The
+-- launcher learns of it through the normal request path with the reserved lobby id, then the menus are rebuilt.
+local late = query("late-bound") == "1"
+local leftMain, nextLeave, unbound, reportUntil = false, 0, false, nil
+local function clock()
+    if G.Game and _G.type(G.Game.GetRunTime) == "function" then return G.Game.GetRunTime() end
+end
+local function report()
+    local raw = query("directory-read")
+    -- History's own directory bridge answers on its original console commands.
+    if _G.type(raw) ~= "string" then raw = G.UI.WriteToConsole("weplay-directory-read-v1") end
+    local nonce = _G.type(raw) == "string" and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|")
+    if not nonce or #nonce ~= 32 then return false end
+    local left = nonce .. ":" .. ("0"):rep(31) .. "3"
+    return query("directory-join:" .. left) == "1" or G.UI.WriteToConsole("weplay-directory-join-v1:" .. left) == true
+end
+local function finish()
+    -- The launcher may not be listening right now: try for a few seconds, then return to the menu anyway.
+    local now = clock()
+    if not report() and now and reportUntil and now < reportUntil then return end
+    reportUntil = nil
+    if G.state and _G.type(G.state.returnToMainMenu) == "function" then G.state.returnToMainMenu() end
+end
+local function leave()
+    if unbound then
+        if reportUntil then finish() end
+        return true
+    end
+    if not late or G.Network.SessionIsInSession() then return false end
+    local departed = query("room-departed") == "1"
+    if not departed then
+        -- The room is alive: only a player who was sent to the browser and came back to the main menu leaves it.
+        if State.currentPageModule ~= main then
+            leftMain = leftMain or requested
+            return false
+        end
+        if not (requested and leftMain) then return false end
+    end
+    local now = clock()
+    if now then
+        if now < nextLeave then return departed end
+        nextLeave = now + 1000
+    end
+    if query("unbind-room") ~= "1" then return departed end
+    unbound = true
+    local kept = G.weplayRoomMapOriginals
+    if kept and G.Network and G.map then
+        G.Network.SessionCreate, G.map.loadSetupMapConfig, G.weplayRoomMapOriginals = kept.create, kept.load, nil
+    end
+    reportUntil = (now or 0) + 5000
+    finish()
+    return true
+end
 return function()
-    if busy or presented then return end
+    if busy then return end
     busy = true
-    step()
+    if not leave() and not presented then step() end
     busy = false
 end

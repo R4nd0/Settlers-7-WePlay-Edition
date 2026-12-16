@@ -20,6 +20,9 @@ inline bool UiCommand(const std::string& command,std::string& output){
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
     if(command=="bind-room"){output=LateBindRoom()?"1":"0";return true;}
     if(command=="late-bound"){output=RoomIsLateBound()?"1":"0";return true;}
+    // Leaving a late-bound room: "1" once the process is a plain solo/LAN game again (mode answers "solo").
+    if(command=="unbind-room"){output=LateUnbindRoom()?"1":"0";return true;}
+    if(command=="room-departed"){output=RoomDeparted()?"1":"0";return true;}
     if(launch->IsRoom()){
         if(command=="mode"){output=launch->host?"room-host":"room-guest";return true;}
         // A host bound without a map reports none (its game forces nothing): it picks the map in its own browser.

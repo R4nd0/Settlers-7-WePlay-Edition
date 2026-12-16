@@ -132,6 +132,14 @@ struct Runtime {
     uintptr_t neo_world_session=0;
     UINT_PTR timer=0;
     bool lobby_end_notice=false,room_end_notice=false;
+    // A world start cleared the Gold engine flag; leaving a late-bound room puts it back (LateUnbindRoom).
+    bool engine_mode_cleared=false;
+    bool PrepareEngineMode(){
+        bool changed=false;
+        const bool prepared=SharedEngineMode::Prepare(launch.channel.edition,owner,changed);
+        engine_mode_cleared=engine_mode_cleared || changed;
+        return prepared;
+    }
     explicit Runtime(const Launch& input):launch(input){}
     bool Fail(unsigned line=__builtin_LINE()){
         if(!CrossplayDiag::fail_line){CrossplayDiag::fail_line=line;CrossplayDiag::failed_at=CrossplayDiag::last;}
@@ -535,6 +543,19 @@ struct Runtime {
                 // participant callback and retiring the authenticated channel.
                 lobby_end_notice=false;
                 const bool german=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_GERMAN;
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+                // A late-bound game goes back to its plain state without a restart (unbind-room). A player who
+                // already left the lobby needs no notice; one who still sits in it is told to leave it.
+                if(RoomIsLateBound()){
+                    room_end_notice=false;
+                    if(!SessionPresent())return;
+                    MessageBoxW(GetActiveWindow(),german
+                        ?L"Der Raum wurde beendet (Abgleich der Spieleinstellungen oder Verbindung fehlgeschlagen). Verlasse die Lobby; danach kannst du \u00fcber WePlay Online erneut beitreten oder eine neue Lobby \u00f6ffnen."
+                        :L"The room ended (setup comparison or connection failed). Leave the lobby; you can then join again or open a new lobby through WePlay Online.",
+                        L"WePlay Crossplay",MB_OK|MB_ICONWARNING);
+                    return;
+                }
+#endif
                 if(room_end_notice){
                     room_end_notice=false;
                     MessageBoxW(GetActiveWindow(),german
@@ -599,6 +620,46 @@ struct Runtime {
                 if(!Readiness()){Fail();return;}
             }
         }
+    }
+    // The original game has a lobby or a started session this runtime can read. Never unbind inside one.
+    bool SessionPresent()const{
+#ifdef S7_LATE_UNBIND_TESTING
+        if(test_detached_runtime)return test_session_present;
+#endif
+        CrossplayNative::LobbySnapshot snapshot;
+        return original.CaptureLobby(snapshot) || original.CaptureStartedSession(snapshot);
+    }
+    // Everything CloseRuntime releases is still this runtime's own and not executing: checked before the first release.
+    bool Releasable()const{
+        using CrossplayNativeCodec::Detail::Readable;
+        const auto slot=[](uintptr_t at,uintptr_t expected){
+            return at && Readable(reinterpret_cast<void*>(at),4) && *reinterpret_cast<const uintptr_t*>(at)==expected;
+        };
+        if(!Owned())return false;
+        if(gate_installed && !slot(0xf4e074+0x34,reinterpret_cast<uintptr_t>(&GoldSlot)))return false;
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+        if(room_gold_sdk_ready_installed){
+            using Hold=CrossplayNativeReady::GoldSdkReadyHold;const auto& state=Hold::Current();
+            if(!state.roots.installed || state.inside || state.roots.owner!=owner || state.patched!=3 || !Hold::Jump(0) || !Hold::Jump(1))return false;
+        }
+        if(start_hold_installed && launch.IsRoom() && launch.channel.edition!=Crossplay::Edition::Gold){
+            using Hold=CrossplayNativeStart::HistoryStartHold;const auto& state=Hold::Current();
+            if(!state.installed || state.inside || state.owner!=owner || !Hold::Jump(state.edition))return false;
+        }else
+#endif
+        if(start_hold_installed){
+            const auto& state=CrossplayNativeStart::GoldStartHold::Current();
+            if(!state.roots.installed || state.roots.inside || state.roots.owner!=owner)return false;
+        }
+        if(gold_local_installed){
+            const auto& state=CrossplayNativeObserver::GoldLocalObserver::Current();
+            if(!state.installed || state.inside || state.owner!=owner)return false;
+        }
+        if(outgoing_installed && (!OutgoingObserver::installed || OutgoingObserver::inside || OutgoingObserver::owner!=owner))return false;
+        if(configuration_observer_installed && (!ConfigurationObserver::installed || ConfigurationObserver::owner!=owner
+            || !slot(ConfigurationObserver::profile.table+4,reinterpret_cast<uintptr_t>(&ConfigurationObserver::Dispatch))))return false;
+        return SessionObserver::installed && SessionObserver::owner==owner
+            && slot(SessionObserver::profile.table+4,reinterpret_cast<uintptr_t>(&SessionObserver::Dispatch));
     }
     bool Close(){
         if(!Owned())return false;
@@ -680,16 +741,23 @@ bool PrepareRuntime(){
     ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
     const auto* launch=CurrentLaunch();if(!launch || !launch->mixed || current)return false;
     std::unique_ptr<Runtime> next(new Runtime(*launch));
-    if(!next->original.Bind(launch->channel.edition))return false;
-    next->native_bound=true;
-#ifdef S7_CROSSPLAY_ROOM_LOBBY
-    if(launch->IsRoom()){
-        if(!next->channel.StartRoom(launch->room.channel))return false;
-    }else
+    bool native=true;
+#ifdef S7_LATE_UNBIND_TESTING
+    native=!test_detached_runtime;
 #endif
-    if(!next->channel.Start(launch->channel))return false;
+    if(native){
+        if(!next->original.Bind(launch->channel.edition))return false;
+        next->native_bound=true;
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+        if(launch->IsRoom()){
+            if(!next->channel.StartRoom(launch->room.channel))return false;
+        }else
+#endif
+        if(!next->channel.Start(launch->channel))return false;
+    }
     if(!SessionObserver::Install(launch->channel.edition,GetCurrentThreadId(),&CaptureLocal))return false;
-    if(!launch->host){
+    // (A detached fixture runtime has no original configuration consumer to observe.)
+    if(native && !launch->host){
         if(!ConfigurationObserver::Install(launch->channel.edition,GetCurrentThreadId(),&CaptureConfiguration)){
             SessionObserver::Release();return false;
         }
@@ -723,6 +791,39 @@ bool LateBindRoom(){
     UnbindRoom();
     if(release && !late_bind_restore_lan())__fastfail(7);
     return false;
+}
+bool RoomDeparted(){
+    return RoomIsLateBound() && current && current->Owned() && current->launch.IsRoom()
+        && (current->phase==Phase::Failed || current->phase==Phase::Closed);
+}
+bool LateUnbindRoom(){
+    ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
+    // Validate first. Everything that can refuse does so here, before anything is changed.
+    if(!RoomIsLateBound() || !current || !current->Owned() || !current->launch.IsRoom()
+        || current->SessionPresent() || !current->Releasable())return false;
+    const auto edition=current->launch.channel.edition;const DWORD owner=current->owner;
+    const bool intent=CrossplayLogisticsIntent::installed,active=CrossplayLogisticsActive::installed;
+    if((intent && (!active || !CrossplayLogisticsIntent::Releasable())) || (active && !CrossplayLogisticsActive::Releasable()))return false;
+    const bool resume=edition==Crossplay::Edition::Gold && CrossplayGoldResume::installed;
+    if(resume && (CrossplayGoldResume::owner!=owner || !CrossplayGoldResume::OwnsHooks()))return false;
+    const bool engine=current->engine_mode_cleared;
+    if(engine && !SharedEngineMode::Restorable(edition,owner))return false;
+    // The room's own NEO hooks sit on two of the sites the LAN/solo mode patches; they are released below.
+    uintptr_t pending[2]{};size_t count=0;
+    if(intent)pending[count++]=CrossplayLogisticsIntent::pin.entry;
+    if(active && edition!=Crossplay::Edition::Gold)pending[count++]=CrossplayLogisticsActive::history_entry;
+    if(late_unbind_ready && !late_unbind_ready(pending,count))return false;
+    // Point of no return: a release that fails now would leave a half-bound process, so it stops instead.
+    if(!CloseRuntime())__fastfail(7);
+    if(intent && !CrossplayLogisticsIntent::Release())__fastfail(7);
+    if(active && !CrossplayLogisticsActive::Release())__fastfail(7);
+    if(resume && !CrossplayGoldResume::Release())__fastfail(7);
+    if(engine && !SharedEngineMode::Restore(edition,owner))__fastfail(7);
+    if(late_unbind_edition && !late_unbind_edition())__fastfail(7);
+    UnbindRoom();
+    CrossplayDiag::reject=CrossplayDiag::bound=CrossplayDiag::hold=CrossplayDiag::root=CrossplayDiag::view=0;
+    CrossplayDiag::last=CrossplayDiag::failed_at=CrossplayDiag::fail_line=0;
+    return true;
 }
 #endif
 void PumpRuntime(){ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;

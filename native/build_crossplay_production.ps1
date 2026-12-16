@@ -48,6 +48,17 @@ try{
     if($LASTEXITCODE){throw 'Late room binding fixture did not compile'}
     & (Join-Path $out 'crossplay_late_bind_tests.exe')
     if($LASTEXITCODE){throw 'Late room binding fixture failed'}
+    # Leaving a late-bound room and binding again: the detached room runtime with a modeled session dispatcher table and
+    # the NEO entries modeled at their pinned low addresses, so the relocatable image stays away from them.
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_WINSOCK_DEPRECATED_NO_WARNINGS /DS7_CROSSPLAY_ROOM_LOBBY /DS7_CROSSPLAY_ROOM_WORLD /DS7_LATE_UNBIND_TESTING /DS7_CROSSPLAY_LOGISTICS_TESTING /DS7_PRODUCTION_OBSERVER_TESTING ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_late_unbind_tests.cpp') (Join-Path $PSScriptRoot 'crossplay_production_launch.cpp') (Join-Path $PSScriptRoot 'crossplay_production_context.cpp') @runtimeSources /Fe:crossplay_late_unbind_tests.exe /link bcrypt.lib ws2_32.lib /BASE:0x30000000 /DYNAMICBASE /NXCOMPAT
+    if($LASTEXITCODE){throw 'Late room unbinding fixture did not compile'}
+    # Windows places heaps and stacks at random low addresses; a new process gets a new layout (exit code 77 = occupied).
+    for($attempt=0;$attempt -lt 40;++$attempt){
+        & (Join-Path $out 'crossplay_late_unbind_tests.exe')
+        if($LASTEXITCODE -ne 77){break}
+    }
+    if($LASTEXITCODE -eq 77){throw 'Late room unbinding fixture could not model its addresses in 40 processes'}
+    if($LASTEXITCODE){throw 'Late room unbinding fixture failed'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_gold_resume_postload_tests.cpp') /Fe:crossplay_gold_resume_postload_tests.exe /link /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Gold saved request policy/ABI fixture did not compile'}
     & (Join-Path $out 'crossplay_gold_resume_postload_tests.exe')

@@ -82,13 +82,24 @@
     }
     bool InstallWorldMath(){
         if(world_math_installed)return true;
-        if(launch.channel.edition==Crossplay::Edition::Gold
-            && (!GoldWorkshopAngles::Install(owner,&WorldMathReady)
-                || !GoldBuildingMath::Install(owner,&WorldMathReady) || !GoldResourceMath::Install(owner,&WorldMathReady)
-                || !GoldMovementWrapper::Install(owner,&NeoWorldReady)
+        if(launch.channel.edition==Crossplay::Edition::Gold){
+            // These modules have no release: after the first room of a process they stay installed and are inert
+            // while their predicates see no owned world. A later room of the same process (re-bind) reuses a
+            // module only when it was installed by this owner with the same predicate; anything else installs.
+            const bool angles=GoldWorkshopAngles::owner==owner && GoldWorkshopAngles::ready==&WorldMathReady;
+            const bool building=GoldBuildingMath::installed && GoldBuildingMath::owner==owner && GoldBuildingMath::ready==&WorldMathReady;
+            const bool resource=GoldResourceMath::installed && GoldResourceMath::owner==owner && GoldResourceMath::ready==&WorldMathReady;
+            const bool movement=GoldMovementWrapper::installed && GoldMovementWrapper::owner==owner && GoldMovementPrecision::ready==&NeoWorldReady;
+            const bool points=GoldAnimalPathPoints::installed && GoldAnimalPathPoints::owner==owner && GoldAnimalPathPoints::ready==&NeoWorldReady;
+            const bool time=GoldAnimalMovementTime::installed && GoldAnimalMovementTime::owner==owner && GoldAnimalMovementTime::ready==&NeoWorldReady;
+            if((!angles && !GoldWorkshopAngles::Install(owner,&WorldMathReady))
+                || (!building && !GoldBuildingMath::Install(owner,&WorldMathReady))
+                || (!resource && !GoldResourceMath::Install(owner,&WorldMathReady))
+                || (!movement && !GoldMovementWrapper::Install(owner,&NeoWorldReady))
                 // Path-point guards include the original movement-time routine.
-                || !GoldAnimalPathPoints::Install(owner,&NeoWorldReady)
-                || !GoldAnimalMovementTime::Install(owner,&NeoWorldReady)))return false;
+                || (!points && !GoldAnimalPathPoints::Install(owner,&NeoWorldReady))
+                || (!time && !GoldAnimalMovementTime::Install(owner,&NeoWorldReady)))return false;
+        }
         world_math_installed=true;
         return true;
     }
@@ -98,8 +109,7 @@
         // world predicates accept. No Ready/start permission is granted here.
         if(world_mode_prepared && world_math_installed)return SharedEngineMode::Verify(launch.channel.edition,owner);
         if(!world_mode_prepared){
-            bool changed=false;
-            if(!SharedEngineMode::Prepare(launch.channel.edition,owner,changed) || !FreshWorldRoot())return false;
+            if(!PrepareEngineMode() || !FreshWorldRoot())return false;
             world_mode_prepared=true;
         }
         return SharedEngineMode::Verify(launch.channel.edition,owner) && InstallWorldMath() && FreshWorldRoot();
