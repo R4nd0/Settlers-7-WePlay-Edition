@@ -53,6 +53,9 @@ APPROVED_DIGESTS = frozenset({
     # (rc4.18-dev.13: menu scripts of stage 2 and of the re-bind in all three Interface.bba; adapters History 5919e394,
     # Gold f00ded53). Approved by the owner in chat on 2026-12-16.
     '5e517e89c132073de8030c10e659f4758858831d6933b911301ca240efbc71ef',
+    # WePlay Online panel after the dead-end review of rc4.18-dev.13 (the Restart button, the panel closed before the menu rebuild, German umlauts; commit a1d6a5b). Same adapters.
+    # Approved by the owner in chat on 2026-12-17.
+    '48cbbf7d11df07533a6e3521db40f4d1f68329c923964a7607307a6090161243',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {
