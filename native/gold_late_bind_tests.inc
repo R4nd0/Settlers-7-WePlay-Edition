@@ -141,8 +141,35 @@ bool GoldLateBindGuards() {
     if (!GoldLateBindActivate() || late_bind_parked || late_bind_rebinding || lb_sequence) return false;
     // Bound again: neither a second activation nor an uninstall, and the room can be left again.
     if (GoldLateBindActivate() || GoldLateBindUninstall() || !GoldLateUnbindReady(nullptr, 0)) return false;
-    if (!GoldLateUnbind() || !late_bind_parked || lb_sequence) return false;
+    // The answer stands: the account dropping its login after the question (the room's hooks are already gone
+    // then) still parks instead of failing, and the question is not kept for a later call.
+    account[0x50 / 4] = 0;
+    if (!GoldLateUnbind() || !late_bind_parked || local_multiplayer_enabled || lb_sequence) return false;
+    if (GoldLateUnbind() || GoldLateUnbindReady(nullptr, 0)) return false;
+    // Parked with the login gone: no later room can reuse it (the restart case), and a refusal changes nothing.
     CrossplayProduction::UnbindRoom();
+    if (!CrossplayProduction::BindRoomFromText(handoff(61233, 61234, "Third Room")) || GoldLateBindInstall() || GoldLateBindInstall()
+        || !late_bind_parked || late_bind_rebinding || local_multiplayer_enabled) return false;
+    // The same request is taken again once the login is there.
+    account[0x50 / 4] = 6;
+    if (!GoldLateBindInstall() || !late_bind_rebinding || !GoldLateBindUninstall() || late_bind_rebinding) return false;
+    CrossplayProduction::UnbindRoom();
+    // A first bind that does not happen leaves no room name, port, secret or simulation switch behind.
+    char kept_login[65]{}, kept_secret[65]{};
+    memcpy(kept_login, local_login_name, sizeof(kept_login)); memcpy(kept_secret, local_login_secret, sizeof(kept_secret));
+    strcpy_s(local_login_name, "PlainName"); memset(local_participant_name, 0, sizeof(local_participant_name));
+    local_login_port = 0; account_config_port = 0; local_multiplayer_enabled = false;
+    GoldLateBindRestorePlain();
+    if (strcmp(local_login_name, "PlainName") || late_bind_plain.held) return false;
+    GoldLateBindKeepPlain();
+    strcpy_s(local_login_name, "RoomIdentity"); strcpy_s(local_participant_name, "Room Player"); strcpy_s(local_login_secret, "0123456789abcdef");
+    local_login_port = 61233; account_config_port = 61234; local_multiplayer_enabled = true;
+    if (!late_bind_plain.held) return false;
+    GoldLateBindRestorePlain();
+    if (strcmp(local_login_name, "PlainName") || local_participant_name[0] || local_login_port || account_config_port
+        || local_multiplayer_enabled || late_bind_plain.held) return false;
+    for (const char c : local_login_secret) if (c) return false;
+    memcpy(local_login_name, kept_login, sizeof(kept_login)); memcpy(local_login_secret, kept_secret, sizeof(kept_secret));
     RemoveDirectoryW(wide.c_str());
     late_bind_parked = late_bind_rebinding = false; local_login_dispatched = account_login_observed = false;
     local_login_backend = nullptr; account_login_owner = 0; local_login_port = 0; local_multiplayer_enabled = false;
