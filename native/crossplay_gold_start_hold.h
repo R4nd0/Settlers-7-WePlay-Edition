@@ -19,12 +19,13 @@ struct GoldStartHold {
     static State& Current(){static State s;return s;}
     static bool Methods() {
         using CrossplayNativeCodec::Detail::Readable;
-        const auto* body=reinterpret_cast<const unsigned char*>(0xa35eb0);
-        if(!Readable(body,254))return false;
+        // The fingerprint covers the hook site, so it is only taken before the hook is installed.
+        const auto* body=reinterpret_cast<const unsigned char*>(GuardRegion.at);
+        if(!Readable(body,GuardRegion.length))return false;
         uint64_t hash=14695981039346656037ull;
-        for(size_t i=0;i<254;++i)hash=(hash^body[i])*1099511628211ull;
+        for(size_t i=0;i<GuardRegion.length;++i)hash=(hash^body[i])*1099511628211ull;
         const unsigned char site[]={0x89,0x5c,0x24,0x34,0xff,0xd2};
-        return hash==0x37a8fb622ea55f5cull && !memcmp(reinterpret_cast<void*>(0xa35f64),site,6);
+        return hash==GuardRegion.hash && !memcmp(reinterpret_cast<void*>(HookSite.at),site,sizeof(site));
     }
     static void __fastcall Send(void* manager,void* original,const void* event,uint32_t mode,uint32_t a,uint32_t b,uint32_t c) {
         const DWORD error=GetLastError();auto& s=Current();
@@ -90,12 +91,19 @@ public:
             && InstallPrepared(next,incoming);
     }
 #endif
-    static bool Release(){
-        const DWORD incoming=GetLastError();auto& s=Current();constexpr uintptr_t at=0xa35f64;
+    static constexpr CrossplayGuardRegions::Site HookSite{0xa35f64,6};
+    static constexpr CrossplayGuardRegions::Region GuardRegion{0xa35eb0,254,0x37a8fb622ea55f5cull};
+    // Everything Release requires before it writes. A caller that must not fail half way asks this first.
+    static bool Releasable(){
+        const auto& s=Current();constexpr uintptr_t at=0xa35f64;
         if(!s.roots.installed || s.roots.inside || s.roots.owner!=GetCurrentThreadId()
             || !CrossplayNativeCodec::Detail::Readable(reinterpret_cast<void*>(at),6))return false;
         const auto* code=reinterpret_cast<const unsigned char*>(at);int32_t relative=0;memcpy(&relative,code+1,4);
-        if(code[0]!=0xe9 || code[5]!=0x90 || at+5+relative!=reinterpret_cast<uintptr_t>(&GoldStartBridge))return false;
+        return code[0]==0xe9 && code[5]==0x90 && at+5+relative==reinterpret_cast<uintptr_t>(&GoldStartBridge);
+    }
+    static bool Release(){
+        const DWORD incoming=GetLastError();auto& s=Current();constexpr uintptr_t at=0xa35f64;
+        if(!Releasable())return false;
         const unsigned char original[]={0x89,0x5c,0x24,0x34,0xff,0xd2};DWORD protection=0,unused=0;
         if(!VirtualProtect(reinterpret_cast<void*>(at),6,PAGE_EXECUTE_READWRITE,&protection))return false;
         memcpy(reinterpret_cast<void*>(at),original,6);

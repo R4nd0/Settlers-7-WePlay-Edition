@@ -56,6 +56,7 @@
 #include "crossplay_resume_credit.h"
 #include "crossplay_resume_admission.h"
 #include "crossplay_gold_resume_postload.h"
+#include "crossplay_room_hooks.h"
 #include "crossplay_saved_ready_codec.h"
 #include <bcrypt.h>
 #include <deque>
@@ -638,24 +639,16 @@ struct Runtime {
         if(!Owned())return false;
         if(gate_installed && !slot(0xf4e074+0x34,reinterpret_cast<uintptr_t>(&GoldSlot)))return false;
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
-        if(room_gold_sdk_ready_installed){
-            using Hold=CrossplayNativeReady::GoldSdkReadyHold;const auto& state=Hold::Current();
-            if(!state.roots.installed || state.inside || state.roots.owner!=owner || state.patched!=3 || !Hold::Jump(0) || !Hold::Jump(1))return false;
-        }
+        // Each module answers with the very conditions its Release checks (owner thread, not executing, its own
+        // jump still in place), so a difference is a refusal here and never a stop after the point of no return.
+        if(room_gold_sdk_ready_installed && !CrossplayNativeReady::GoldSdkReadyHold::Releasable())return false;
         if(start_hold_installed && launch.IsRoom() && launch.channel.edition!=Crossplay::Edition::Gold){
-            using Hold=CrossplayNativeStart::HistoryStartHold;const auto& state=Hold::Current();
-            if(!state.installed || state.inside || state.owner!=owner || !Hold::Jump(state.edition))return false;
+            if(!CrossplayNativeStart::HistoryStartHold::Releasable())return false;
         }else
 #endif
-        if(start_hold_installed){
-            const auto& state=CrossplayNativeStart::GoldStartHold::Current();
-            if(!state.roots.installed || state.roots.inside || state.roots.owner!=owner)return false;
-        }
-        if(gold_local_installed){
-            const auto& state=CrossplayNativeObserver::GoldLocalObserver::Current();
-            if(!state.installed || state.inside || state.owner!=owner)return false;
-        }
-        if(outgoing_installed && (!OutgoingObserver::installed || OutgoingObserver::inside || OutgoingObserver::owner!=owner))return false;
+        if(start_hold_installed && !CrossplayNativeStart::GoldStartHold::Releasable())return false;
+        if(gold_local_installed && !CrossplayNativeObserver::GoldLocalObserver::Releasable())return false;
+        if(outgoing_installed && !OutgoingObserver::Releasable())return false;
         if(configuration_observer_installed && (!ConfigurationObserver::installed || ConfigurationObserver::owner!=owner
             || !slot(ConfigurationObserver::profile.table+4,reinterpret_cast<uintptr_t>(&ConfigurationObserver::Dispatch))))return false;
         return SessionObserver::installed && SessionObserver::owner==owner
@@ -808,18 +801,25 @@ bool LateUnbindRoom(){
     if(resume && (CrossplayGoldResume::owner!=owner || !CrossplayGoldResume::OwnsHooks()))return false;
     const bool engine=current->engine_mode_cleared;
     if(engine && !SharedEngineMode::Restorable(edition,owner))return false;
+    // The logistics releases stop the process when a fingerprint differs after their rollback. Take those
+    // fingerprints now, over the bytes the releases below will have written back.
+    if(!CrossplayRoomHooks::ReleaseFingerprints(edition))return false;
     // The room's own NEO hooks sit on two of the sites the LAN/solo mode patches; they are released below.
     uintptr_t pending[2]{};size_t count=0;
     if(intent)pending[count++]=CrossplayLogisticsIntent::pin.entry;
     if(active && edition!=Crossplay::Edition::Gold)pending[count++]=CrossplayLogisticsActive::history_entry;
     if(late_unbind_ready && !late_unbind_ready(pending,count))return false;
     // Point of no return: a release that fails now would leave a half-bound process, so it stops instead.
-    if(!CloseRuntime())__fastfail(7);
-    if(intent && !CrossplayLogisticsIntent::Release())__fastfail(7);
-    if(active && !CrossplayLogisticsActive::Release())__fastfail(7);
-    if(resume && !CrossplayGoldResume::Release())__fastfail(7);
-    if(engine && !SharedEngineMode::Restore(edition,owner))__fastfail(7);
-    if(late_unbind_edition && !late_unbind_edition())__fastfail(7);
+    // The order is data (crossplay_room_hooks.h): the Gold resume hooks go before the logistics hooks, whose
+    // fingerprint covers one of them, and the edition step comes last (History puts its LAN patches back there).
+    for(const auto step:CrossplayRoomHooks::ReleaseOrder)switch(step){
+    case CrossplayRoomHooks::Step::Runtime:if(!CloseRuntime())__fastfail(7);break;
+    case CrossplayRoomHooks::Step::GoldResume:if(resume && !CrossplayGoldResume::Release())__fastfail(7);break;
+    case CrossplayRoomHooks::Step::Intent:if(intent && !CrossplayLogisticsIntent::Release())__fastfail(7);break;
+    case CrossplayRoomHooks::Step::Active:if(active && !CrossplayLogisticsActive::Release())__fastfail(7);break;
+    case CrossplayRoomHooks::Step::EngineMode:if(engine && !SharedEngineMode::Restore(edition,owner))__fastfail(7);break;
+    case CrossplayRoomHooks::Step::Edition:if(late_unbind_edition && !late_unbind_edition())__fastfail(7);break;
+    }
     UnbindRoom();
     CrossplayDiag::reject=CrossplayDiag::bound=CrossplayDiag::hold=CrossplayDiag::root=CrossplayDiag::view=0;
     CrossplayDiag::last=CrossplayDiag::failed_at=CrossplayDiag::fail_line=0;

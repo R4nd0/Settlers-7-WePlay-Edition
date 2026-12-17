@@ -25,6 +25,8 @@ struct GoldSdkReadyHold {
     static State& Current(){static State state;return state;}
     static void Reject(unsigned stage){auto& state=Current();if(!state.failed)state.failure=stage;state.failed=true;}
     static uintptr_t Site(unsigned i){return i?0xaa8272:0xaa8198;}
+    // Each range holds one of the two sites; Methods() takes the fingerprint over a copy with the site restored.
+    static constexpr CrossplayGuardRegions::Region GuardRegions[2]={{0xaa80e0,217,0xb9dfcbbef57cccaeull},{0xaa81c0,211,0xe67ce863f3c39eaeull}};
     static uintptr_t Entry(unsigned i){return reinterpret_cast<uintptr_t>(i?&GoldSdkReadyClear:&GoldSdkReadyToggle);}
     static bool Jump(unsigned i){
         const auto at=Site(i);if(!CrossplayNativeCodec::Detail::Readable(reinterpret_cast<void*>(at),5))return false;
@@ -33,10 +35,9 @@ struct GoldSdkReadyHold {
     }
     static bool Methods(){
         using CrossplayNativeCodec::Detail::Readable;const auto& state=Current();
-        const struct Region {uintptr_t at;size_t bytes;uint64_t hash;} regions[]={
-            {0xaa80e0,217,0xb9dfcbbef57cccaeull},{0xaa81c0,211,0xe67ce863f3c39eaeull}};
+        struct Region {uintptr_t at;size_t bytes;uint64_t hash;};
         for(unsigned i=0;i<2;++i){
-            const auto& region=regions[i];std::array<unsigned char,217> bytes{};
+            const Region region{GuardRegions[i].at,GuardRegions[i].length,GuardRegions[i].hash};std::array<unsigned char,217> bytes{};
             if(!Readable(reinterpret_cast<void*>(region.at),region.bytes))return false;
             memcpy(bytes.data(),reinterpret_cast<void*>(region.at),region.bytes);
             const unsigned char original[5]={static_cast<unsigned char>(i?0x50:0x51),0x8b,0xcf,0xff,0xd2};
@@ -152,11 +153,16 @@ public:
         State next;next.binding=&binding;next.room=&admission;next.room_slot=slot;
         next.room_connection=local.receiver_cid;next.callback=callback;return InstallPrepared(next);
     }
+    // Everything Release requires before it writes. A caller that must not fail half way asks this first.
+    static bool Releasable(){
+        const auto& state=Current();
+        return state.roots.installed && !state.inside && state.roots.owner==GetCurrentThreadId() && state.patched==3
+            && Jump(0) && Jump(1);
+    }
     static bool Release(){
         struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}} error;
         auto& state=Current();
-        if(!state.roots.installed || state.inside || state.roots.owner!=GetCurrentThreadId() || state.patched!=3
-            || !Jump(0) || !Jump(1))return false;
+        if(!Releasable())return false;
         if(!Restore(0) || !Restore(1))__fastfail(7);state={};return true;
     }
 };

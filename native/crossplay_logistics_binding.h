@@ -1,5 +1,6 @@
 #pragma once
 #include "crossplay_load_progress_codec.h"
+#include "crossplay_guard_regions.h"
 // Read-only cross-edition logistics binding. No hooks or native calls.
 // Caller must bind the exact supported executable, its authenticated owned world
 // and the simulation owner thread. CaptureWorld alone grants no session rights.

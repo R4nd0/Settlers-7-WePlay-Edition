@@ -17,6 +17,32 @@ bool late_bind_installed = false, late_bind_activated = false;
 // next room reuses them. That only works while the launcher keeps the same local Gold service: a later bind is
 // refused unless its login and configuration ports are the ones the account logged in with.
 bool late_bind_parked = false, late_bind_rebinding = false;
+// What a first bind overwrites for its room (IndependentSessionPrepare): the login and participant names, the two
+// local ports and the switch that admits original sessions to the local simulation. A bind that does not happen
+// puts the plain values back and forgets the room's login secret.
+struct LateBindPlain {
+    char login_name[65]{}, participant_name[65]{};
+    unsigned int login_port = 0, config_port = 0;
+    bool multiplayer = false, held = false;
+} late_bind_plain;
+void GoldLateBindKeepPlain() {
+    memcpy(late_bind_plain.login_name, local_login_name, sizeof(late_bind_plain.login_name));
+    memcpy(late_bind_plain.participant_name, local_participant_name, sizeof(late_bind_plain.participant_name));
+    late_bind_plain.login_port = local_login_port;
+    late_bind_plain.config_port = account_config_port;
+    late_bind_plain.multiplayer = local_multiplayer_enabled;
+    late_bind_plain.held = true;
+}
+void GoldLateBindRestorePlain() {
+    if (!late_bind_plain.held) return;
+    memcpy(local_login_name, late_bind_plain.login_name, sizeof(late_bind_plain.login_name));
+    memcpy(local_participant_name, late_bind_plain.participant_name, sizeof(late_bind_plain.participant_name));
+    local_login_port = late_bind_plain.login_port;
+    account_config_port = late_bind_plain.config_port;
+    local_multiplayer_enabled = late_bind_plain.multiplayer;
+    SecureZeroMemory(local_login_secret, sizeof(local_login_secret));
+    late_bind_plain = {};
+}
 
 uintptr_t GoldLateBindAccount() {
     const uintptr_t main = *reinterpret_cast<uintptr_t*>(image + 0xcf83dc);
@@ -84,9 +110,12 @@ bool GoldLateBindInstall() {
     // The account was created with this process's plain identity and the game profile of
     // that name; the room login keeps it and only the room participant takes launch.name.
     char identity[65]{};
-    if (strcpy_s(identity, local_identity_name) || !IndependentSessionPrepare(patches, *launch, identity)) return false;
+    if (strcpy_s(identity, local_identity_name)) return false;
+    GoldLateBindKeepPlain();
+    if (!IndependentSessionPrepare(patches, *launch, identity)) { GoldLateBindRestorePlain(); return false; }
     for (size_t i = 0; i < patches.size(); ++i) if (!Write(patches[i], true)) {
         for (size_t undo = i; undo; --undo) if (!Write(patches[undo - 1], false)) Stop();
+        GoldLateBindRestorePlain();
         return false;
     }
     // The access key is normally set while the original RendezVous is constructed,
@@ -99,6 +128,7 @@ bool GoldLateBindInstall() {
         if (!local_login_hook) ReleaseLateGoldLoopbackGuard();
         for (size_t undo = patches.size(); undo; --undo) if (!Write(patches[undo - 1], false)) Stop();
         local_login_key_set = false;
+        GoldLateBindRestorePlain();
         return false;
     }
     late_bind_patches = std::move(patches);
@@ -125,6 +155,8 @@ bool GoldLateBindUninstall() {
     late_bind_patches.clear();
     local_login_key_set = false;
     late_bind_installed = false;
+    // The process is a plain game again: no room name, port, secret or simulation switch of the bind stays behind.
+    GoldLateBindRestorePlain();
     return true;
 }
 
@@ -158,18 +190,32 @@ bool GoldLateBindActivate() {
     return true;
 }
 
-// unbind-room, edition part. Read-only: can the Gold side be left now?
-bool GoldLateUnbindReady(const uintptr_t*, size_t) {
-    return late_bind_installed && late_bind_activated && !late_bind_parked
-        && GetCurrentThreadId() == owner_thread.load()
-        && (GoldLateBindAccountLoggedIn() || GoldLateBindLoginNeverDispatched());
+// unbind-room, edition part. A logged-in account is parked with its installation; an account whose login never
+// reached the SDK is idle, so the installation goes away like after a failed bind; anything else cannot be left.
+enum class LateUnbindPlan : unsigned char { None, Park, Remove };
+LateUnbindPlan late_unbind_plan = LateUnbindPlan::None;
+LateUnbindPlan GoldLateUnbindDecide() {
+    if (!late_bind_installed || !late_bind_activated || late_bind_parked
+        || GetCurrentThreadId() != owner_thread.load()) return LateUnbindPlan::None;
+    if (GoldLateBindAccountLoggedIn()) return LateUnbindPlan::Park;
+    return GoldLateBindLoginNeverDispatched() ? LateUnbindPlan::Remove : LateUnbindPlan::None;
 }
 
-// Called after the room runtime closed. A logged-in account is parked with its installation; an account whose
-// login never reached the SDK is idle, so the installation goes away like after a failed bind.
+// Can the Gold side be left now? Changes nothing but the remembered answer.
+bool GoldLateUnbindReady(const uintptr_t*, size_t) {
+    late_unbind_plan = GoldLateUnbindDecide();
+    return late_unbind_plan != LateUnbindPlan::None;
+}
+
+// Called after the room runtime closed, past the point of no return of LateUnbindRoom: it acts on the answer
+// GoldLateUnbindReady gave and does not read the account a second time, so a change in between cannot stop the
+// process. A call without that question decides now.
 bool GoldLateUnbind() {
-    if (!GoldLateUnbindReady(nullptr, 0)) return false;
-    if (GoldLateBindAccountLoggedIn()) {
+    const LateUnbindPlan plan = late_unbind_plan != LateUnbindPlan::None ? late_unbind_plan : GoldLateUnbindDecide();
+    late_unbind_plan = LateUnbindPlan::None;
+    if (plan == LateUnbindPlan::None || !late_bind_installed || !late_bind_activated || late_bind_parked
+        || GetCurrentThreadId() != owner_thread.load()) return false;
+    if (plan == LateUnbindPlan::Park) {
         late_bind_parked = true;
         // Without a room no original session of this process may be admitted to the local simulation.
         local_multiplayer_enabled = false;

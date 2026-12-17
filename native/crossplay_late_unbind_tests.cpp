@@ -5,6 +5,7 @@
 #include "crossplay_production_ui.h"
 #include "crossplay_production_observer.h"
 #include "crossplay_logistics_intent.h"
+#include "crossplay_room_hooks.h"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -72,6 +73,17 @@ bool UnbindReady(const uintptr_t* pending,size_t count){
     return ready_answer && !lan_installed;
 }
 bool Guards(Edition){return true;}
+// The code around the intent entry as the fingerprint of the intent step sees it (modeled; 64 bytes from the entry).
+uint64_t intent_range_hash=0;
+uint64_t RangeHash(){
+    uint64_t value=14695981039346656037ull;
+    for(unsigned i=0;i<64;++i)value=(value^reinterpret_cast<const unsigned char*>(IntentEntry)[i])*1099511628211ull;
+    return value;
+}
+size_t RoomGuards(Edition,CrossplayRoomHooks::Step step,CrossplayGuardRegions::Region* out,size_t capacity){
+    if(step!=CrossplayRoomHooks::Step::Intent || !capacity)return 0;
+    out[0]={IntentEntry,64,intent_range_hash};return 1;
+}
 DWORD WINAPI Foreign(void*){
     std::string output;
     return (LateUnbindRoom()?1u:0u)|(RoomDeparted()?2u:0u)|(UiCommand("unbind-room",output)?4u:0u)|(LateBindRoom()?8u:0u);
@@ -91,6 +103,7 @@ int main(){
     const auto global=CrossplayLogisticsBinding::Pin(Edition::UbisoftHistory).global;memcpy(CompareOriginal+1,&global,4);
     memcpy(reinterpret_cast<void*>(IntentEntry),IntentOriginal,5);memcpy(reinterpret_cast<void*>(CompareEntry),CompareOriginal,5);
     CrossplayLogisticsActive::test_guards=&Guards;CrossplayLogisticsIntent::test_guards=&Guards;
+    intent_range_hash=RangeHash();CrossplayRoomHooks::test_guards=&RoomGuards;
     wchar_t temp[MAX_PATH]{};CHECK(GetTempPathW(MAX_PATH,temp)>0);
     Profile=std::wstring(temp)+L"s7-late-unbind-"+std::to_wstring(GetCurrentProcessId());Data=Profile+L"-data";
     CHECK(CreateDirectoryW(Profile.c_str(),nullptr)!=FALSE && CreateDirectoryW(Data.c_str(),nullptr)!=FALSE);
@@ -155,6 +168,12 @@ int main(){
             auto* entry=reinterpret_cast<unsigned char*>(IntentEntry);entry[2]^=1;
             CHECK(Ask("unbind-room")=="0" && Ask("mode")==mode && ObserverInstalled() && CrossplayLogisticsActive::installed);
             entry[2]^=1;
+            // A foreign change next to it, inside the range the release fingerprints after its rollback: the
+            // release would stop the process there, so it is refused before the edition is asked or anything is released.
+            const unsigned asked_before=readies;entry[40]^=1;
+            CHECK(Ask("unbind-room")=="0" && readies==asked_before && Ask("mode")==mode && ObserverInstalled()
+                && CrossplayLogisticsActive::installed && CrossplayLogisticsIntent::installed && !lan_installed && !Originals());
+            entry[40]^=1;
         }
         const unsigned before=readies;
         CHECK(Ask("unbind-room")=="1");

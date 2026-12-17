@@ -121,7 +121,7 @@ extern "C" __declspec(dllexport) uint32_t __cdecl ProductionGoldSdkReadyHeldGuar
 }
 int main(){
     GoldSdkReadyHold::probe=&Probe;Run();direction=true;Run();GoldSdkReadyHold::probe=nullptr;
-    Check(!GoldSdkReadyHold::Release());Check(GetLastError()==1965);
+    Check(!GoldSdkReadyHold::Releasable());Check(!GoldSdkReadyHold::Release());Check(GetLastError()==1965);
     unsigned char notification[0x18]{};
     CrossplayChat::Put(notification,0xf562a8);CrossplayChat::Put(notification+4,CrossplayReady::Type);
     CrossplayChat::Put(notification+8,22);notification[12]=1;CrossplayChat::Put(notification+0x10,1);
