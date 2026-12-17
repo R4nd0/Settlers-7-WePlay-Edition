@@ -174,7 +174,7 @@ def system_language():
         return 'en'
 
 
-def language(state, *, system=system_language):
+def language(state, *, system=None):
     """'d' (German) or 'e' (English): the launcher language, as the flag of the snapshot's status line.
 
     Like the launcher: the player's saved choice (State/language.json), else the Windows display language. Without
@@ -185,7 +185,7 @@ def language(state, *, system=system_language):
         value = None
     chosen = value.get('language') if value else None
     if chosen not in ('de', 'en'):
-        chosen = system()
+        chosen = (system or system_language)()
     return {'de': 'd', 'en': 'e'}.get(chosen, '')
 
 

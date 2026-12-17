@@ -49,6 +49,7 @@ def start(manifest, *, url='https://directory.invalid', capable=True):
             patch('ingame_directory.Bridge', return_value=bridge) as bridge_class, \
             patch('platform_standalone.late_bind_capable', return_value=capable), \
             patch('crossplay_late_join.LateJoin', return_value=late) as late_class, \
+            patch('online_session.system_language', return_value='en'), \
             patch.object(desktop_backend.player_settings, 'load', return_value='Gold Player'):
         result = desktop_backend.Desktop.start_gold_lobby(backend, Path('gold-root'), object(), cleanup)
     return backend, cleanup, bridge, bridge_class, late, late_class, result
@@ -59,9 +60,10 @@ class GoldLobbyStartTests(unittest.TestCase):
         backend, cleanup, bridge, bridge_class, late, late_class, result = start({'game_directory': True, 'crossplay_mixed': True})
         self.assertIs(result, bridge)
         self.assertEqual(bridge_class.call_args.args[2], {'c' * 64})
-        # The panel of this package gets the status line; nothing asks it to open by itself without a restart request.
+        # The panel of this package gets the status line in the launcher's language (no saved choice: Windows);
+        # nothing asks it to open by itself without a restart request.
         self.assertEqual({key: bridge_class.call_args.kwargs[key] for key in ('status', 'language', 'auto_open')},
-                         {'status': True, 'language': '', 'auto_open': False})
+                         {'status': True, 'language': 'e', 'auto_open': False})
         self.assertEqual(late_class.call_args.kwargs['name'], 'Gold Player')
         cleanup.close()
         self.assertEqual(ORDER, ['late', 'bridge'])
