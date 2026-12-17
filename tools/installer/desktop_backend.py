@@ -571,21 +571,26 @@ class Desktop:
         return (*renderers,'on12') if on12_pipeline.package_available(self.package) else renderers
 
     def network_setup_preferred(self, root=None):
+        """The Windows network setup of the game copies is on unless the player switched it off.
+
+        Only a saved deselection counts: format v2 with prepare false, written from the setup page whose box starts
+        ticked. The earlier record (v1) came from a box that started empty, so its "false" was never a decision;
+        it, a missing record and an unreadable one all mean on. The launcher runs with administrator rights, which
+        is the one Windows question; with them the setup needs no further one."""
         try:
             record=self.read(self.state/'network-setup.json',limit=1024)
-            if record is not None:
-                return (isinstance(record,dict) and set(record)=={'format','prepare'}
-                        and record['format']=='weplay-network-setup-v1' and record['prepare'] is True)
-            if root is None:return False
-            return self.lan_rules_marker(root) is not None
         except (OSError,ValueError):
-            return False
+            return True
+        return not (isinstance(record,dict) and set(record)=={'format','prepare'}
+                    and record['format']=='weplay-network-setup-v2' and record['prepare'] is False)
 
     def lan_rules_marker(self,root):
-        """1 or 2 when this copy's own LAN firewall rules are recorded (2: for every network profile), else None."""
+        """1 to 3 when this copy's own firewall rules are recorded, else None.
+
+        2: for every network profile. 3: also the launcher's own Python, and a Gold copy has rules at all."""
         marker=self.read(root/'LocalData/desktop-firewall.json',limit=1024)
         key=hashlib.sha256(str(root).lower().encode('utf-8')).hexdigest()[:16].upper()
-        for version in (2,1):
+        for version in (3,2,1):
             if marker=={'format':'s7-private-firewall-v%d'%version,'key':key}:return version
         return None
 
@@ -593,33 +598,39 @@ class Desktop:
         """Before anything of this copy starts: its firewall rules exist, so Windows asks nothing while the game runs.
 
         Windows asks about a program the moment it listens without a rule for its path, and the path is new with
-        every game copy (so after every update). The player agreed to the network setup once (installation, or
-        Settings, Network); with that, a copy that has no rules yet, or rules of the older form (private profile
-        only), gets them here, under the administrator rights the launcher already has. Nothing here can raise a
-        Windows prompt: without administrator rights it does nothing. Own rules of copies that are gone are removed.
+        every game copy (so after every update). This is on by default: only a saved deselection switches it off
+        (network_setup_preferred). A copy of any edition that has no rules yet, or rules of an older form, gets
+        them here, under the administrator rights the launcher already has. Nothing here can raise a Windows
+        prompt: without administrator rights it does nothing. Own rules of copies that are gone are removed.
         Returns the codes of what could not be done (for the history; the start goes on)."""
         import windows_system
         failures=[]
         try:
-            if os.name!='nt' or not windows_system.elevated() or not self.network_setup_preferred(root):return failures
-            current=windows_system.capability(root,'network_rules')>=2
-            if not self.is_gold(root):
-                version=self.lan_rules_marker(root)
-                if version is None or (version<2 and current):
-                    try:windows_system.lan_firewall(root)
-                    except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
-                        failures.append('network_private_lan_setup_failed')
-            if current:
-                try:windows_system.firewall_sweep(root)
+            if os.name!='nt' or not windows_system.elevated() or not self.network_setup_preferred():return failures
+            level=windows_system.capability(None,'network_rules')
+            version=self.lan_rules_marker(root)
+            # A helper older than 3 knows no Gold copy; one older than 2 writes the first form only.
+            if (level>=3 or not self.is_gold(root)) and (version is None or version<min(level,3)):
+                try:self.lan_rules(root,level)
+                except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
+                    failures.append('network_private_lan_setup_failed')
+            if level>=2:
+                try:windows_system.firewall_sweep()
                 except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):pass
         except (OSError,ValueError):
             failures.append('network_private_lan_setup_failed')
         for code in failures:self.emit('warning',code=code)
         return failures
 
+    def lan_rules(self,root,level=None):
+        """This copy's standing firewall rules, with the rule of the launcher's own Python where the helper knows it."""
+        import windows_system
+        if level is None:level=windows_system.capability(None,'network_rules')
+        windows_system.lan_firewall(root,listener=windows_system.launcher_python(root) if level>=3 else None)
+
     def remember_network_setup(self, prepare):
         try:
-            self.write(self.state/'network-setup.json',{'format':'weplay-network-setup-v1','prepare':prepare})
+            self.write(self.state/'network-setup.json',{'format':'weplay-network-setup-v2','prepare':prepare})
             return True
         except (OSError,ValueError):
             return False
@@ -636,10 +647,11 @@ class Desktop:
         except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
             failures.append('network_isolation_cloud_path' if getattr(error,'code',None)=='network_isolation_cloud_path'
                             else 'network_isolation_setup_failed')
-        if not gold:
-            try:windows_system.lan_firewall(root)
-            except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
-                failures.append('network_private_lan_setup_failed')
+        try:
+            level=windows_system.capability(None,'network_rules')
+            if not gold or level>=3:self.lan_rules(root,level)
+        except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
+            failures.append('network_private_lan_setup_failed')
         return failures
 
     def launch_renderer(self):
@@ -2042,13 +2054,18 @@ class Desktop:
     def configure_firewall(self):
         if self.is_gold():
             import platform_standalone
+            import windows_system
             self.verify_instance(self.game());platform_standalone.configure(self.game())
+            try:
+                level=windows_system.capability(None,'network_rules')
+                if level>=3:self.lan_rules(self.game(),level)
+            except (OSError,ValueError,subprocess.TimeoutExpired):raise ValueError('permissionFailed')
             self.remember_network_setup(True)
             return {'configured':True}
         import windows_system
         self.package_manifest()
         root=self.game();content.verify(root)
-        try:windows_system.lan_firewall(root)
+        try:self.lan_rules(root)
         except (OSError,ValueError,subprocess.TimeoutExpired):raise ValueError('permissionFailed')
         self.remember_network_setup(True)
         return {'configured':True}

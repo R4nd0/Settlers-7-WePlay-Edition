@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import compatibility
 
@@ -79,9 +80,25 @@ def process_paths():
         paths.append(path)
     return paths
 
-def lan_firewall(root,*,remove=False):
+def lan_firewall(root,*,remove=False,listener=None):
+    """The standing firewall rules of one game copy (every network profile, local subnet): apply or remove.
+
+    listener is the launcher's own Python (launcher_python): it searches the LAN and accepts LAN lobbies in its own
+    process, so it needs a rule like the copy's programs. Only a helper with network_rules 3 knows it."""
     root=compatibility.plain(root)
-    return command('lan-firewall',root,'remove' if remove else 'apply',timeout=180)
+    extra=('listener',compatibility.plain(listener)) if listener is not None and not remove else ()
+    return command('lan-firewall',root,'remove' if remove else 'apply',*extra,timeout=180)
+
+def launcher_python(root):
+    """This process' interpreter when it is the app package's copy of the game copy's Python, else None.
+
+    The helper opens the firewall for no other program: same bytes as the copy's interpreter, name python.exe."""
+    try:
+        own=compatibility.plain(Path(sys.executable));copy=compatibility.plain(Path(root)/'Runtime/python/python.exe')
+        if own.name.casefold()!='python.exe' or os.path.normcase(str(own))==os.path.normcase(str(copy)):return None
+        return own if compatibility.digest(own)==compatibility.digest(copy) else None
+    except (OSError,ValueError):
+        return None
 
 def capability(root,name):
     """One number of the helper's capabilities (0 when the helper is older, missing or does not answer)."""

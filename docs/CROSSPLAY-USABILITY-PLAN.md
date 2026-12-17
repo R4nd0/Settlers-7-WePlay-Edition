@@ -585,28 +585,38 @@ possible, and the rest is a lab question (last list).
 | Program | Listens (beyond loopback) | Rule, and when it is made |
 | --- | --- | --- |
 | `<copy>\Runtime\easytier\easytier-core.exe` | TCP and UDP 11010 when a room's EasyTier worker starts it | `S7ET-<room>-core-TCP/UDP`, all profiles. Made by `internet-firewall <root> <key> prepare` before the core starts (was: after), removed with the room |
-| launcher backend, `<App>\Package\Runtime\python\python.exe` | TCP 9113 on the overlay address while a crossplay lobby is hosted | `S7ET-<room>-listener-TCP` (overlay address, its /24, the adapter, port 9113), made when the overlay is up and before the lobby listens. Was missing: rule 2 names the game copy's `python.exe`, another file |
-| `<copy>\Base\Bin\Settlers7R.exe`, `<copy>\Runtime\dotnet\dotnet.exe` (S7Patcher), `<copy>\Runtime\python\python.exe` (LAN hub) | on the LAN address from "Start S7" of a History copy | `S7LAN-<copy>-0..2-TCP/UDP`: now every profile, no port, remote scope local subnet (was: private profile only). Made at installation or update with "set up network access", from Settings, Network, and now before every start when the copy has none or the old form |
-| Gold copy programs | nothing beyond loopback is known (services on loopback, no LAN hub); the Gold executable itself is not verified | none. If the lab shows a prompt for the Gold executable, it gets a rule that admits nothing (its game traffic stays on loopback) |
+| launcher backend, `<App>\Package\Runtime\python\python.exe` | every edition: TCP 9113 on the overlay address while a crossplay lobby is hosted; a History start searches the LAN from sockets bound to the LAN address (`LanDiscovery`, in this process); the LAN lobby of the shared list (TCP 9113 on the LAN address, UDP 9114) is in the code but not switched on in dev.13 | standing rule `S7LAN-<copy>-3-TCP/UDP` (every profile, no port, local subnet), made with the copy's rules. For a room also `S7ET-<room>-listener-TCP` (overlay address, its /24, the adapter, port 9113). Both only when the file is byte for byte the copy's `python.exe` |
+| `<copy>\Base\Bin\Settlers7R.exe`, `<copy>\Runtime\dotnet\dotnet.exe` (S7Patcher), `<copy>\Runtime\python\python.exe` (LAN hub) | on the LAN address from "Start S7" of a History copy | `S7LAN-<copy>-0..2-TCP/UDP`: every profile, no port, remote scope local subnet (was: private profile only) |
+| Gold copy: `<copy>\Data\Base\_Dbg\Bin\Release\Settlers7R.exe` | not provable from the code. Everything the launcher gives the game is on loopback (login, configuration and peer services, the broker and the seat gateways bind 127.x), a Gold copy starts neither S7Patcher nor a LAN hub, and its network isolation admits loopback only. What sockets the game itself opens (the engine may bind its ports on every address) only a run shows | `S7LAN-<copy>-0-TCP/UDP`, same form, as a precaution: with the loopback-only isolation nothing reaches the game through it. Rules 1 and 2 are not made for a Gold copy |
+
+The services of a Gold game that run in the launcher (login server, peer server, broker) bind
+127.0.0.1 only; Windows does not ask about loopback listeners.
 
 ### The step before every start (`Desktop.ensure_network`)
 
-Runs at the beginning of every `play`, before anything of the copy starts. With administrator
-rights and the player's agreement to the network setup (the installer checkbox, remembered in
-`State/network-setup.json`, or the copy's own marker) it makes the copy's S7LAN rules when the
-copy has none (new path after an update) or has the older form, and removes this project's own
-rules whose program file is gone (`firewall-sweep`: names `S7LAN-…`/`S7ET-…`, the helper's rule
-group, program path missing). Without administrator rights it does nothing, so it can never
-cause a prompt itself. A player who unticked the network setup gets no rules; Windows may then
-ask, which is that player's choice. The old copy's rules are also removed when the copy itself
-is cleaned (`cleanup_instance`, both marker versions).
+Runs at the beginning of every `play`, before anything of the copy starts, for every edition.
+It is on by default: the administrator start of the launcher is the one Windows question, and
+with those rights the step needs no further one. Only a saved deselection switches it off:
+`State/network-setup.json` with `weplay-network-setup-v2` and `prepare: false`, written from the
+setup page, whose box now starts ticked and says that Windows asks during the game without it.
+No record (everyone who comes through the updater), an unreadable one and the earlier form
+(`…-v1`) all mean on: the v1 box started empty, so its `false` was never a decision.
 
-What the rules open: the three programs of a History copy accept connections from the local
-subnet in every network profile, also in a network Windows treats as public (before: private
-only; a player who answered Windows' own prompt with "Allow" got a rule without any remote
-limit). The checkbox text says so. The alternative, rules for public networks that admit
-nothing (no LAN play there, still no prompt), is a one-line change in `LanRules` if the owner
-prefers it.
+The step makes the copy's standing rules when the copy has none (new path after an update) or an
+older form (marker `LocalData/desktop-firewall.json`, `s7-private-firewall-v1..v3`; 3 is current),
+and removes this project's own rules whose program file is gone (`firewall-sweep`: names
+`S7LAN-…`/`S7ET-…`, the helper's rule group; the launcher rule `-3` goes when no other rule of
+its copy has its program). Without administrator rights it does nothing, so it can never cause a
+prompt itself. The rules are made by the app package's helper, so its capabilities decide. The
+setup page and Settings, Network make the same rules (`Desktop.lan_rules`). The old copy's rules
+are also removed when the copy itself is cleaned (`cleanup_instance`, every marker version).
+
+What the rules open: the listed programs accept connections from the local subnet in every
+network profile, also in a network Windows treats as public (before: private only; a player who
+answered Windows' own prompt with "Allow" got a rule without any remote limit). "Local subnet"
+includes the EasyTier network while a room is up. The checkbox text says what is opened. The
+alternative, rules for public networks that admit nothing (no LAN play there, still no prompt),
+is a small change in `LanRules` if the owner prefers it.
 
 ### Other Windows dialogs
 
@@ -624,21 +634,27 @@ prefers it.
 1. A freshly updated copy (new path, no rules), default settings: zero windows at launcher
    start, "Start S7", "Create lobby", "Join", second lobby. This is the release condition.
 2. The same on a network Windows treats as public, and on one it treats as private.
-3. Whether the listener rule (bound to the overlay address, the adapter and port 9113) is enough
-   to keep Windows silent for the lobby listener; if not, the rule needs to lose its adapter and
-   address limits and keep only port and remote scope.
+3. Whether the rules of the launcher's Python keep Windows silent for the lobby listener (TCP
+   9113 on the overlay address) and for the LAN search of a History start. The standing rule has
+   no port and no address; the room rule alone (overlay address, adapter, port) was the open
+   question of the first run.
 4. Whether the S7LAN rules (remote scope local subnet, no port) keep Windows silent for all
    three History programs, including the game's own UDP sockets.
-5. A Gold copy: "Start S7" and "Create lobby" without a prompt for the Gold executable.
+5. A Gold copy: "Start S7" and "Create lobby" without a prompt for the Gold game, and without one
+   for the launcher's Python. Whether the Gold game binds anything beyond loopback at all.
 6. A PC that never ran EasyTier (Windows Sandbox): driver installation and "network found".
 7. A block rule Windows made earlier for the launcher's `python.exe` (answer "Cancel"): it wins
    over the new allow rule, guests cannot reach port 9113. List the rules for that path first.
 8. `firewall-sweep` after an update: the old copy's rules are gone, nothing else changed
    (`inspect-firewall`, and Windows' own rules "easytier-core", "Python", ".NET Host" untouched).
+9. No `State/network-setup.json` at all (the updater case) and one with the earlier form and
+   `prepare: false`: the rules are made at the first start. With `weplay-network-setup-v2` and
+   `prepare: false`: none are made.
 
 Helper: `Runtime/dotnet/WePlay.WindowsHelper.*` (`tools/windows/build_helpers.py`); capabilities
-`internet_firewall` 3 and `network_rules` 2, which `build_package.py` expects. A copy whose
-helper is older keeps the old behaviour; nothing fails because of the difference.
+`internet_firewall` 3 and `network_rules` 3, which `build_package.py` expects. With an older
+helper in the app package the step keeps that helper's behaviour (2: no launcher rule, no Gold
+copy; below 2: private profile only); nothing fails because of the difference.
 
 ## Open points of rc4.18-dev.13
 

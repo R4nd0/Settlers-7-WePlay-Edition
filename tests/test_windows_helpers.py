@@ -72,6 +72,33 @@ class WindowsHelperTests(unittest.TestCase):
             self.assertIn(row['Protocol'],(6,17));self.assertTrue(Path(row['Program']).is_relative_to(self.root))
         self.assertFalse((self.root/'LocalData').exists())
 
+    def test_the_launchers_own_python_gets_a_standing_rule_only_when_it_is_this_copys_interpreter(self):
+        # The launcher's backend searches the LAN and accepts LAN lobbies in its own process: it is the Python of
+        # the app package, another file than the copy's Python that rule 2 names.
+        own=self.root/'Runtime/python/python.exe'
+        app=self.root.parent/(self.root.name+' app')/'Package/Runtime/python/python.exe'
+        app.parent.mkdir(parents=True);self.addCleanup(shutil.rmtree,app.parents[3],True)
+        shutil.copyfile(own,app)
+        rows=json.loads(self.run_helper('plan-lan',self.root,'apply','listener',app).stdout)
+        self.assertEqual(len(rows),8)
+        launcher=[row for row in rows if '-3-' in row['Name']]
+        self.assertEqual(sorted(row['Protocol'] for row in launcher),[6,17])
+        for row in launcher:
+            self.assertEqual((Path(row['Program']),row['Profiles'],row['Remote'],row['Port'],row['Install']),
+                             (app,0x7fffffff,'LocalSubnet',None,True))
+        # The copy's own interpreter needs no second rule; removal takes the rule by its name, without a program.
+        self.assertEqual(len(json.loads(self.run_helper('plan-lan',self.root,'apply','listener',own).stdout)),6)
+        rows=json.loads(self.run_helper('plan-lan',self.root,'remove').stdout)
+        self.assertEqual([(row['Program'],row['Install']) for row in rows if '-3-' in row['Name']],[('',False)]*2)
+        # Never another program: other bytes, another name, a missing file, a stray argument.
+        app.write_bytes(own.read_bytes()+b'x')
+        self.run_helper('plan-lan',self.root,'apply','listener',app,success=False)
+        renamed=app.with_name('pythonw.exe');shutil.copyfile(own,renamed)
+        self.run_helper('plan-lan',self.root,'apply','listener',renamed,success=False)
+        self.run_helper('plan-lan',self.root,'apply','listener',app.with_name('missing')/'python.exe',success=False)
+        self.run_helper('plan-lan',self.root,'apply','program',own,success=False)
+        self.run_helper('plan-lan',self.root,'apply','listener',success=False)
+
     def test_internet_removal_uses_only_exact_owned_rule_names(self):
         key='a'*32;rows=json.loads(self.run_helper('plan-internet',self.root,key,'remove').stdout)
         self.assertEqual(len(rows),8)
@@ -90,13 +117,13 @@ class WindowsHelperTests(unittest.TestCase):
         capabilities=json.loads(self.run_helper('capabilities').stdout)
         self.assertEqual(capabilities['crossplay_firewall'],1)
         self.assertEqual(capabilities['internet_firewall'],3)
-        self.assertEqual(capabilities['network_rules'],2)
+        self.assertEqual(capabilities['network_rules'],3)
 
     def test_the_sweep_plan_names_only_own_rules_and_reads_without_changing_anything(self):
         rows=json.loads(self.run_helper('plan-sweep').stdout)
         self.assertIsInstance(rows,list)
         for name in rows:
-            self.assertRegex(name,r'\A(S7LAN-[0-9A-F]{16}-[0-2]-(TCP|UDP)|S7ET-[0-9a-f]{32}-([0-2]|core|listener)-(TCP|UDP))\Z')
+            self.assertRegex(name,r'\A(S7LAN-[0-9A-F]{16}-[0-3]-(TCP|UDP)|S7ET-[0-9a-f]{32}-([0-2]|core|listener)-(TCP|UDP))\Z')
         self.assertEqual(json.loads(self.run_helper('plan-sweep').stdout),rows)
         for wrong in (('plan-sweep','all'),('firewall-sweep','S7LAN-'),('plan-sweep',self.root)):
             self.run_helper(*wrong,success=False)
@@ -147,12 +174,19 @@ class WindowsHelperTests(unittest.TestCase):
         descriptor=self.root/'Launcher/platform-standalone.json';descriptor.parent.mkdir()
         descriptor.write_text('{"format":"weplay-platform-independent-v1","edition":"gold"}')
         self.run_helper('plan-internet',self.root,'a'*32,'remove','crossplay',success=False)
+        # The standing rules are refused for it as well: a Gold copy is its pinned game or nothing.
+        self.run_helper('plan-lan',self.root,'apply',success=False)
         original=os.environ.get('S7_GOLD_PREPARED_EXE')
         if original:
             shutil.copyfile(original,exe)
             rows=json.loads(self.run_helper('plan-internet',self.root,'a'*32,'remove','crossplay').stdout)
             self.assertTrue(all(Path(row['Program'])==exe for row in rows if '-0-' in row['Name']))
             self.assertTrue(all(not row['Install'] for row in rows if '-0-' in row['Name']))
+            # The standing rules of a Gold copy: only its game listens, neither a LAN service nor a LAN hub.
+            rows=json.loads(self.run_helper('plan-lan',self.root,'apply').stdout)
+            self.assertEqual([(row['Name'][23],row['Install']) for row in rows],
+                             [('0',True),('0',True),('1',False),('1',False),('2',False),('2',False)])
+            self.assertTrue(all(Path(row['Program'])==exe for row in rows if row['Install']))
             descriptor.write_text('{"format":"weplay-platform-independent-v1","edition":"history"}')
             self.run_helper('plan-internet',self.root,'a'*32,'remove','crossplay',success=False)
 

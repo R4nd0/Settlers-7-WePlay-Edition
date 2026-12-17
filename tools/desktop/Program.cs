@@ -245,7 +245,7 @@ internal sealed partial class MainForm : Form
     private Button setupHelp = null!;
     private string? setupErrorCode;
     private readonly Button installButton, cancelButton;
-    private readonly CheckBox setupNetwork = new() { AutoSize = true, MaximumSize = new Size(820,0) };
+    private readonly CheckBox setupNetwork = new() { AutoSize = true, MaximumSize = new Size(820,0), Checked = true };
     private readonly Label homeTitle = new() { AutoSize = true, Font = new Font("Segoe UI",22,FontStyle.Bold) };
     private readonly Label homeInfo = new() { AutoSize = true, MaximumSize = new Size(850,0) };
     private readonly TextBox player = new() { Dock = DockStyle.Fill, MaxLength = 24 };
@@ -727,7 +727,8 @@ internal sealed partial class MainForm : Form
         if(replaceFields)
         {
             suspendedSmaa=false;
-            setupNetwork.Checked=value.TryGetProperty("network_setup_preferred",out var networkSetup)&&networkSetup.GetBoolean();
+            // On unless the player saved a deselection: without the setup Windows asks its questions while the game runs.
+            setupNetwork.Checked=!value.TryGetProperty("network_setup_preferred",out var networkSetup)||networkSetup.ValueKind!=JsonValueKind.False;
             savedLanDiscoveryPort=value.TryGetProperty("lan_discovery_port",out var port)&&port.TryGetInt32(out int savedPort)
                 &&savedPort is >=1024 and <=65535?savedPort:DefaultLanDiscoveryPort;
             lanDiscoveryPort.Value=savedLanDiscoveryPort;
@@ -1730,9 +1731,15 @@ internal sealed partial class MainForm : Form
                 {form.DrawToBitmap(versionsImage,new Rectangle(0,0,form.Width,form.Height));versionsImage.Save(Path.Combine(folder,language+"-update-versions.png"));}
                 form.updateShowVersions.Checked=false;
                 form.tabs.Visible=false;form.setup.Visible=true;form.source.Items.Add(new Item("C:\\Fixture\\Original","C:\\Fixture\\Original"));form.source.SelectedIndex=0;form.setupNotice.Text=Lang.T("found");Application.DoEvents();
-                if(!form.setupNetwork.Visible||!form.setupNetwork.Enabled||form.setupNetwork.Checked)
-                    throw new Exception("Setup network permissions must be visible and opt-in");
+                if(!form.setupNetwork.Visible||!form.setupNetwork.Enabled||!form.setupNetwork.Text.Contains("Windows"))
+                    throw new Exception("Setup network permissions must be visible and say what deselecting them means");
                 var savedSetup=System.Text.Json.Nodes.JsonNode.Parse(json.RootElement.GetRawText())!.AsObject();
+                savedSetup.Remove("network_setup_preferred");
+                form.LoadSnapshot(JsonSerializer.SerializeToElement(savedSetup),acceptGraphics:true);
+                if(!form.setupNetwork.Checked)throw new Exception("Setup network permissions must be on without a saved decision");
+                savedSetup["network_setup_preferred"]=false;
+                form.LoadSnapshot(JsonSerializer.SerializeToElement(savedSetup),acceptGraphics:true);
+                if(form.setupNetwork.Checked)throw new Exception("Setup did not restore the saved deselection of the network setup");
                 savedSetup["network_setup_preferred"]=true;
                 form.LoadSnapshot(JsonSerializer.SerializeToElement(savedSetup),acceptGraphics:true);
                 if(!form.setupNetwork.Checked)throw new Exception("Setup did not restore the saved network preference");
@@ -1757,7 +1764,7 @@ internal sealed partial class MainForm : Form
             }
             File.WriteAllText(Path.Combine(folder,"result.json"),JsonSerializer.Serialize(new {
                 native_graphics_ui_checked=true,
-                passed=true,checks=new[]{"translation_keys","release_version_exact_rc411_and_update_prefix_hidden","lan_port_save_and_restore","setup_help_and_error_details","setup_diagnostics_without_backend","setup_network_permission_opt_in","borderless_native_resolution","renderer_selection_and_draft","maximum_preset_uses_smaa_without_game_aa","exclusive_antialiasing_and_pipeline_options","compatibility_smaa_and_linked_lod_steps",
+                passed=true,checks=new[]{"translation_keys","release_version_exact_rc411_and_update_prefix_hidden","lan_port_save_and_restore","setup_help_and_error_details","setup_diagnostics_without_backend","setup_network_permission_default_on","borderless_native_resolution","renderer_selection_and_draft","maximum_preset_uses_smaa_without_game_aa","exclusive_antialiasing_and_pipeline_options","compatibility_smaa_and_linked_lod_steps",
                     "graphics_presets_and_filtering","bilingual_pages_rendered","navigation_ready_status","invitation_join_guard","internet_game_lifecycle_guidance",
                     "discord_community_and_share","no_discord_lobby_announcements","minimum_window_pages_rendered","menus_fit_or_screen_height_limit","home_update_notice_and_busy_guard",
                     "easytier_consent_defaults_denied","discord_symbols_only_on_community_links","room_switch_requires_fresh_consent","three_tabs_and_four_settings_sections","one_start_button_and_display_only_game_list",

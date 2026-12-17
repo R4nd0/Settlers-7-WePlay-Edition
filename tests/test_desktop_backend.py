@@ -690,21 +690,35 @@ class DesktopTests(unittest.TestCase):
             self.assertFalse(disabled['network_setup_preferred'])
             self.assertEqual(disabled['network_setup_failures'],[])
             permissions.assert_called_once()
+            # Only that saved deselection switches the setup off: without a record it is on.
+            (self.desktop.state/'network-setup.json').unlink()
+            self.assertTrue(self.desktop.snapshot()['network_setup_preferred'])
 
-    def test_persistent_permissions_skip_existing_isolation_and_use_only_gold_isolation(self):
+    def test_persistent_permissions_skip_existing_isolation_and_make_the_rules_of_every_edition(self):
         import platform_standalone
         import windows_system
         first=self.fixture.source
         with patch.object(platform_standalone,'enabled',return_value=True), \
                 patch.object(platform_standalone,'configure') as isolation, \
+                patch.object(windows_system,'capability',return_value=3), \
+                patch.object(windows_system,'launcher_python',return_value='launcher python'), \
                 patch.object(windows_system,'lan_firewall') as lan:
+            # A Gold copy gets its rules in the same step, with the one of the launcher's own Python.
             self.assertEqual(self.desktop.prepare_install_network(first,True),[])
             isolation.assert_called_once_with(first,'check')
-            lan.assert_not_called()
-            isolation.reset_mock()
+            lan.assert_called_once_with(first,listener='launcher python')
+            isolation.reset_mock();lan.reset_mock()
             isolation.side_effect=[RuntimeError('missing'),RuntimeError('declined')]
             self.assertEqual(self.desktop.prepare_install_network(first,False),['network_isolation_setup_failed'])
-            lan.assert_called_once_with(first)
+            lan.assert_called_once_with(first,listener='launcher python')
+        with patch.object(platform_standalone,'enabled',return_value=False), \
+                patch.object(windows_system,'capability',return_value=2), \
+                patch.object(windows_system,'lan_firewall') as lan:
+            # A helper before 3 refuses a Gold copy and knows no launcher rule.
+            self.assertEqual(self.desktop.prepare_install_network(first,True),[])
+            lan.assert_not_called()
+            self.assertEqual(self.desktop.prepare_install_network(first,False),[])
+            lan.assert_called_once_with(first,listener=None)
 
     def test_automatic_gpu_is_not_forced_to_the_adapter_at_the_display(self):
         self.prepare()

@@ -226,7 +226,7 @@
   "lan_coordinator_timeout": "Der lokale LAN-Dienst wurde nicht rechtzeitig erreichbar. Versuche den LAN-Start erneut.",
   "lan_coordinator_stopped": "Der lokale LAN-Dienst wurde unerwartet beendet. Starte die LAN-Verbindung erneut.",
   "lan_discovery_timeout": "Die lokale LAN-Gruppe antwortet nicht auf die LAN-Suche. Prüfe den Zugriff für privates LAN.",
-  "setupNetwork": "Windows-Netzwerkfreigaben für diese Kopie einrichten: Netzisolation und LAN im lokalen Netz (auch wenn Windows es als öffentlich einstuft). Windows fragt dann beim Spielen nicht mehr nach.",
+  "setupNetwork": "Windows-Netzwerkfreigaben für die Spielkopien einrichten (empfohlen): Netzisolation und Firewallregeln für das lokale Netz, auch wenn Windows es als öffentlich einstuft. WePlay erledigt das vor jedem Spielstart, auch nach Updates. Ohne diesen Haken fragt Windows während des Spiels nach.",
   "setupNetworkTitle": "Windows-Netzwerkfreigaben",
   "phase_network_setup": "Windows-Netzwerkfreigaben werden eingerichtet. Bestätige die Windows-Abfrage.",
   "networkSetupPartial": "Die Spielkopie ist eingerichtet. Einige Netzwerkfreigaben konnten nicht eingerichtet werden.",

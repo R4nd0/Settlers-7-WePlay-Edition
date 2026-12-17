@@ -24,7 +24,7 @@ internal static class Program
         Console.OutputEncoding=new UTF8Encoding(false);
         try
         {
-            if(args is ["capabilities"]){Print(new {format="weplay-windows-capabilities-v1",directory_crypto=1,internet_firewall=3,crossplay_firewall=1,network_rules=2});return 0;}
+            if(args is ["capabilities"]){Print(new {format="weplay-windows-capabilities-v1",directory_crypto=1,internet_firewall=3,crossplay_firewall=1,network_rules=3});return 0;}
             if(args is ["directory-crypto",string operation]){Print(DirectoryCrypto.Run(operation));return 0;}
             if(args is ["interfaces"]){Print(Interfaces());return 0;}
             if(args is ["processes"]){Print(Processes());return 0;}
@@ -46,8 +46,9 @@ internal static class Program
             }
             if(args.Length>0&&args[0] is "lan-firewall" or "plan-lan")
             {
-                if(args.Length!=3||args[2] is not ("apply" or "remove"))throw new InvalidDataException("helper_invalid");
-                string root=Bundle(args[1]);var rules=LanRules(root);
+                // <root> apply|remove [listener <program>]      a Gold copy is accepted like any other
+                if(args.Length is not (3 or 5)||args[2] is not ("apply" or "remove")||args.Length==5&&args[3]!="listener")throw new InvalidDataException("helper_invalid");
+                string root=Bundle(args[1],true);var rules=LanRules(root,args.Length==5?args[4]:null,args[2]=="remove");
                 if(plan){Print(rules);return 0;}
                 if(!IsAdmin())return Elevate(args);
                 Apply(rules,args[2]=="remove");
@@ -57,7 +58,8 @@ internal static class Program
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
                     // v2: the rules cover every network profile (v1 was the private profile only).
-                    WriteAtomic(marker,JsonSerializer.Serialize(new {format="s7-private-firewall-v2",key=LanKey(root)}));
+                    // v3: the launcher's own Python has a rule too, and a Gold copy has rules at all.
+                    WriteAtomic(marker,JsonSerializer.Serialize(new {format="s7-private-firewall-v3",key=LanKey(root)}));
                 }
                 Print(new {ok=true});return 0;
             }
@@ -140,14 +142,20 @@ internal static class Program
         return root;
     }
     private static string LanKey(string root)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToLowerInvariant())))[..16];
-    private static List<Rule> LanRules(string root)
+    private static List<Rule> LanRules(string root,string? listener=null,bool remove=false)
     {
-        var result=new List<Rule>();string key=LanKey(root);
+        var result=new List<Rule>();string key=LanKey(root);bool gold=GoldRoot(root);string[] programs=NetworkPrograms(root,true);
         // One rule per program and protocol, for every network profile, without a port: Windows asks about a
         // program the moment it listens without a rule that covers that listener in the active profile, and many
         // home networks are "public" to Windows. What limits the rule is the remote scope, the local subnet.
-        for(int i=0;i<Programs.Length;i++)foreach(int protocol in new[]{6,17})
-            result.Add(new($"S7LAN-{key}-{i}-{(protocol==6?"TCP":"UDP")}",SafePaths.FileAt(root,Programs[i]),protocol,int.MaxValue,"LocalSubnet"));
+        // A Gold copy runs neither the LAN service (1) nor the LAN hub (2): only its game gets a rule.
+        for(int i=0;i<programs.Length;i++)foreach(int protocol in new[]{6,17})
+            result.Add(new($"S7LAN-{key}-{i}-{(protocol==6?"TCP":"UDP")}",SafePaths.FileAt(root,programs[i]),protocol,int.MaxValue,"LocalSubnet",Install:!gold||i==0));
+        // 3: the launcher's backend, the Python of the app package. It searches the LAN and accepts LAN lobbies
+        // in its own process, for every edition. Removal takes the rule by its name and this helper's group.
+        string? program=remove?null:Listener(root,listener);
+        if(remove||program!=null)foreach(int protocol in new[]{6,17})
+            result.Add(new($"S7LAN-{key}-3-{(protocol==6?"TCP":"UDP")}",program??"",protocol,int.MaxValue,"LocalSubnet",Install:program!=null));
         return result;
     }
     // The lobby of a crossplay room is accepted by the launcher's backend, and that is the Python of the app package,
@@ -205,10 +213,12 @@ internal static class Program
         result.AddRange(coreRules);
         return result;
     }
-    // Rules of this helper's group with one of its two name forms whose program file no longer exists.
+    // Rules of this helper's group with one of its two name forms whose program file no longer exists. The rule
+    // of the launcher's Python (3) belongs to a game copy: it goes when no other rule of that copy has its program.
     private static List<string> StaleRules()
     {
         dynamic policy=Com("HNetCfg.FwPolicy2"),rules=policy.Rules;var result=new List<string>();
+        var launcher=new List<string>();var alive=new HashSet<string>();
         try
         {
             foreach(dynamic rule in (IEnumerable)rules)
@@ -216,16 +226,20 @@ internal static class Program
                 try
                 {
                     string name=(string)rule.Name;
-                    if(!Regex.IsMatch(name,"\\A(?:S7LAN-[0-9A-F]{16}-[0-2]-(?:TCP|UDP)|S7ET-[0-9a-f]{32}-(?:[0-2]|core|listener)-(?:TCP|UDP))\\z"))continue;
+                    if(!Regex.IsMatch(name,"\\A(?:S7LAN-[0-9A-F]{16}-[0-3]-(?:TCP|UDP)|S7ET-[0-9a-f]{32}-(?:[0-2]|core|listener)-(?:TCP|UDP))\\z"))continue;
                     if(!string.Equals((string?)rule.Grouping,Group,StringComparison.Ordinal)||(int)rule.Direction!=1)continue;
                     string? program=(string?)rule.ApplicationName;
-                    if(string.IsNullOrEmpty(program)||!Path.IsPathFullyQualified(program)||File.Exists(program))continue;
+                    if(string.IsNullOrEmpty(program)||!Path.IsPathFullyQualified(program))continue;
+                    bool lan=name.StartsWith("S7LAN-",StringComparison.Ordinal);
+                    if(lan&&name[23]=='3'){launcher.Add(name);continue;}
+                    if(File.Exists(program)){if(lan)alive.Add(name[..22]);continue;}
                     if(result.Count<4096)result.Add(name);
                 }
                 finally{Marshal.FinalReleaseComObject(rule);}
             }
         }
         finally{Marshal.FinalReleaseComObject(rules);Marshal.FinalReleaseComObject(policy);}
+        foreach(string name in launcher)if(!alive.Contains(name[..22])&&result.Count<4096)result.Add(name);
         return result;
     }
     private static void RemoveRules(List<string> names)
@@ -252,8 +266,10 @@ internal static class Program
                 {
                     try
                     {
-                        // A plan without a program (removal of the listener rule) owns the rule by this helper's group.
-                        bool owned=plan.Program.Length==0?string.Equals((string)existing.Grouping,Group,StringComparison.Ordinal)
+                        // The rules of the launcher's Python are owned by this helper's group: their program is not
+                        // part of the game copy and is not named at removal.
+                        bool owned=plan.Program.Length==0||Regex.IsMatch(plan.Name,"-(?:3|listener)-(?:TCP|UDP)\\z")
+                            ?string.Equals((string?)existing.Grouping,Group,StringComparison.Ordinal)
                             :string.Equals((string)existing.ApplicationName,plan.Program,StringComparison.OrdinalIgnoreCase);
                         if(!owned||(int)existing.Direction!=1||(int)existing.Action!=1)throw new InvalidDataException("helper_rule_conflict");
                         rules.Remove(plan.Name);
