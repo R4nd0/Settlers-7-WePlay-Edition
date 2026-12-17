@@ -50,6 +50,8 @@ internal sealed partial class MainForm
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=new string('0',32),late=true,create=true}));
             foreach(var state in new[]{"consent","verifying","connecting","failed","in_lobby","idle","restarting"})
                 form.Receive(JsonSerializer.SerializeToElement(new {kind="online_session",state,reason=state=="failed"?"overlay_failed":"",detail=""}));
+            foreach(var phase in new[]{"internet_connect","internet_connected","lan_search","lan_connect"})
+                form.Receive(JsonSerializer.SerializeToElement(new {kind="progress",phase,current=0L,total=0L}));
             form.Receive(JsonSerializer.SerializeToElement(new {kind="online_note",code="directory_unavailable"}));
             // Warnings while the game runs are for the history only: no status line, no balloon.
             form.Receive(JsonSerializer.SerializeToElement(new {kind="warning",code="directory_unavailable"}));

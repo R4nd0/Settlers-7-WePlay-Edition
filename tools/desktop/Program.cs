@@ -1307,6 +1307,9 @@ internal sealed partial class MainForm : Form
                 else if(phase is "internet_ready" or "starting")internetStage="ready";
                 UpdateInternetControls();
             }
+            // A room the game takes from its WePlay Online panel reports its steps there; the launcher keeps "the game is
+            // running" (chain lab 2026-12-17: it still said the room was being checked after the game had given up).
+            if(gameRunning)return;
             if(phase is "patch" or "verify" or "graphics_probe" or "graphics_apply" or "finish")cancelButton.Enabled=false;
             if(cancelRequested){status.Text=Lang.T("cancelRequested");progress.Style=ProgressBarStyle.Marquee;return;}
             status.Text=Lang.T("phase_"+phase)+((phase=="copy"||phase=="verify")&&total>0?"  "+(current/1073741824.0).ToString("0.0")+" / "+(total/1073741824.0).ToString("0.0")+" GB":"");
