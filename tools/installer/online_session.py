@@ -164,13 +164,29 @@ def settings(state):
     return type(consent) is int and consent == CONSENT_VERSION, lobby_title(value.get('lobby_title'))
 
 
-def language(state):
-    """'d' (German) or 'e' (English): the launcher language, as the flag of the snapshot's status line; '' if unknown."""
+def system_language():
+    """The launcher's default language when the player never picked one (Lang.Current in Program.cs): German for a
+    German Windows display language, else English."""
+    try:
+        import ctypes
+        return 'de' if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x07 else 'en'
+    except (AttributeError, OSError):
+        return 'en'
+
+
+def language(state, *, system=system_language):
+    """'d' (German) or 'e' (English): the launcher language, as the flag of the snapshot's status line.
+
+    Like the launcher: the player's saved choice (State/language.json), else the Windows display language. Without
+    the flag the in-game panel writes both languages into its one status line, which is too long for it."""
     try:
         value = _record(Path(state) / 'language.json')
     except OSError:
         value = None
-    return {'de': 'd', 'en': 'e'}.get(value.get('language') if value else None, '')
+    chosen = value.get('language') if value else None
+    if chosen not in ('de', 'en'):
+        chosen = system()
+    return {'de': 'd', 'en': 'e'}.get(chosen, '')
 
 
 def request_restart(state, *, clock=time.time):

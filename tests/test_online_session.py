@@ -119,10 +119,15 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(session.settings(self.state)[1], expected, typed)
 
     def test_the_launcher_language_becomes_a_flag(self):
-        self.assertEqual(session.language(self.state), '')
-        for value, flag in (('de', 'd'), ('en', 'e'), ('fr', '')):
+        # No saved choice: the Windows display language, as the launcher itself uses it.
+        self.assertEqual(session.language(self.state, system=lambda: 'de'), 'd')
+        self.assertEqual(session.language(self.state, system=lambda: 'en'), 'e')
+        self.assertIn(session.language(self.state), ('d', 'e'))
+        for value, flag in (('de', 'd'), ('en', 'e'), ('fr', 'd')):
             (self.state / 'language.json').write_bytes(b'\xef\xbb\xbf' + json.dumps({'language': value}).encode())
-            self.assertEqual(session.language(self.state), flag)
+            self.assertEqual(session.language(self.state, system=lambda: 'de'), flag)
+        (self.state / 'language.json').write_bytes(json.dumps({'language': 'de'}).encode())
+        self.assertEqual(session.language(self.state, system=lambda: 'en'), 'd')
 
     def test_a_restart_request_opens_the_panel_once_at_the_next_start_and_expires(self):
         now = [1000]
