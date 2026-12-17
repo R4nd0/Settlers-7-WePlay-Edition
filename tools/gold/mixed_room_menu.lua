@@ -17,6 +17,12 @@ end
 local function callbacks()
     return State.actionManager.createCallbacks(State.currentPageModule)
 end
+-- G is the game's global table, which the game locks once its scripts are loaded (Script/Shared/ProtectGlobal.lua):
+-- reading or writing a name it never declared raises an error. The kept originals are such a name, so they are
+-- only ever read and written raw. (A plain read here once stopped this kernel right after unbind-room: no report
+-- to the launcher, no menu rebuild, and so no plain kernel that could take the next room.)
+local MAP_ORIGINALS = "weplayRoomMapOriginals"
+local function mapOriginals() return _G.rawget(G, MAP_ORIGINALS) end
 -- The room's map is part of its binding. The host's own creation page picks its map from a list,
 -- so the creation calls of an owned room host always get the room's map (docs/OPEN-ROOMS-PLAN.md).
 if mode == "room-host" then
@@ -25,9 +31,9 @@ if mode == "room-host" then
     if _G.type(roomMap) == "string" and roomMap ~= "" and roomMap ~= "Maps\\Skirmish\\weplay_host_choice" and G.Network and G.map then
         -- The originals are kept once: a rebuilt menu wraps them, not an earlier wrapper, and leaving a
         -- late-bound room puts them back (a later LAN game or room must not get this room's map).
-        local kept = G.weplayRoomMapOriginals or {create = G.Network.SessionCreate, load = G.map.loadSetupMapConfig}
+        local kept = mapOriginals() or {create = G.Network.SessionCreate, load = G.map.loadSetupMapConfig}
         if _G.type(kept.create) == "function" and _G.type(kept.load) == "function" then
-            G.weplayRoomMapOriginals = kept
+            _G.rawset(G, MAP_ORIGINALS, kept)
             G.Network.SessionCreate = function(_, ...) return kept.create(roomMap, ...) end
             G.map.loadSetupMapConfig = function(_, ...) return kept.load(roomMap, ...) end
         end
@@ -136,9 +142,10 @@ local function leave()
     end
     if query("unbind-room") ~= "1" then return departed end
     unbound = true
-    local kept = G.weplayRoomMapOriginals
+    local kept = mapOriginals()
     if kept and G.Network and G.map then
-        G.Network.SessionCreate, G.map.loadSetupMapConfig, G.weplayRoomMapOriginals = kept.create, kept.load, nil
+        G.Network.SessionCreate, G.map.loadSetupMapConfig = kept.create, kept.load
+        _G.rawset(G, MAP_ORIGINALS, nil)
     end
     reportUntil = (now or 0) + 5000
     finish()
