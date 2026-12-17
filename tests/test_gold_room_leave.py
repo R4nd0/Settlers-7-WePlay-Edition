@@ -14,6 +14,12 @@ except ImportError:
     LuaRuntime=None
 
 FIXTURE='''
+-- The game locks its global table once its scripts are loaded (Script/Shared/ProtectGlobal.lua): reading or
+-- writing a name that was never declared raises an error. Every G of these fixtures is locked the same way.
+function lock(t)
+ return setmetatable(t,{__index=function(_,key) error('Attempt to read "'..tostring(key)..'" from the global table.') end,
+  __newindex=function(_,key) error('Attempt to write "'..tostring(key)..'" to the global table; the global table is locked.') end})
+end
 -- One authored game: console answers in C, pages, a clock, counters in N.
 function fixture(mode,gold)
  local main,browser={},{}
@@ -23,7 +29,7 @@ function fixture(mode,gold)
  local N={unbind=0,departed=0,returned=0,browser=0,joins={},creates=0,shown=0}
  local State={currentPageModule=main}
  browser.weplayCanPrepareMixedGuest=function() return C.discover and not C.session end
- local G={
+ local G=lock({
   UI={WriteToConsole=function(command)
    local name=command:match("^weplay%-crossplay%-v1:(.*)$")
    if name=="late-bound" then return C.late end
@@ -52,7 +58,7 @@ function fixture(mode,gold)
   Network={IsLoggedIn=function() return C.login end,SessionIsInSession=function() return C.session end,
    IsHost=function() return C.host end,GetLocalPlayerSlot=function() return C.slot end,SetIsPrivate=function() end,
    SessionCreate=function() N.creates=N.creates+1;C.session=true;return true end},
- }
+ })
  State.actionManager={createCallbacks=function() return {
   toSessionList=function() N.browser=N.browser+1 end,toHostLobby=function() end,
   toJoinLobby=function() N.shown=N.shown+1 end} end}
@@ -227,9 +233,9 @@ local first=assert(loadstring(source))(G,State,"room-host",false)
 local tick=assert(loadstring(source))(G,State,"room-host",false)
 G.Network.SessionCreate("Maps\\\\Skirmish\\\\other");G.map.loadSetupMapConfig("Maps\\\\Skirmish\\\\other")
 assert(created[1]=="Maps\\\\Skirmish\\\\room" and loaded[1]=="Maps\\\\Skirmish\\\\room" and #created==1)
-assert(G.Network.SessionCreate~=create and G.weplayRoomMapOriginals.create==create)
+assert(G.Network.SessionCreate~=create and rawget(G,"weplayRoomMapOriginals").create==create)
 C.departed="1";C.unbind="1";tick()
-assert(N.returned==1 and G.Network.SessionCreate==create and G.map.loadSetupMapConfig==load and G.weplayRoomMapOriginals==nil)
+assert(N.returned==1 and G.Network.SessionCreate==create and G.map.loadSetupMapConfig==load and rawget(G,"weplayRoomMapOriginals")==nil)
 G.Network.SessionCreate("Maps\\\\Skirmish\\\\other");assert(created[2]=="Maps\\\\Skirmish\\\\other")
 ''')
 
@@ -239,7 +245,7 @@ G.Network.SessionCreate("Maps\\\\Skirmish\\\\other");assert(created[2]=="Maps\\\
             self.lua.execute('''
 local main,browser={},{}
 local bound,returned,joins,binds,unbinds=true,0,{},0,0
-local e={UI={WriteToConsole=function(command)
+local e=lock({UI={WriteToConsole=function(command)
  local name=command:match("^weplay%-crossplay%-v1:(.*)$")
  if name=="mode" then return bound and "room-guest" or "solo" end
  if name=="late-bound" then return bound and "1" or "0" end
@@ -253,16 +259,72 @@ end},
  require=function(path) return path:match("mainMenu$") and main or browser end,
  Game={GetRunTime=function() return 0 end},
  state={returnToMainMenu=function() returned=returned+1 end},
- Network={IsLoggedIn=function() return true end,SessionIsInSession=function() return false end}}
+ Network={IsLoggedIn=function() return true end,SessionIsInSession=function() return false end},
+ -- Declared while the game loads its scripts (mixed_lobby_choice.lua), before the table is locked.
+ weplayLobbyChoice={active=function() return false end,tick=function() end,close=function() end}})
 local tick=assert(loadstring('return function(e,l) '..source..' end'))()
 -- The menu kernel built after the match: room mode, the room is over.
 local l={currentPageModule=main,actionManager={createCallbacks=function() error("a departed room is not routed") end}}
 tick(e,l)
 assert(unbinds==1 and returned==1 and #joins==1 and joins[1]=="directory-join:"..("a"):rep(32)..":"..("0"):rep(31).."3")
-tick(e,l);assert(unbinds==1 and returned==1 and binds==0)
--- The game rebuilt its menus: the new kernel is the plain one and waits for the next room.
+-- The room kernel dropped itself: the same menu state (the game did not rebuild it, chain lab 2026-12-17) builds
+-- the plain kernel on its next tick, and that one asks for the next room's handoff.
+assert(l.weplayMixedMenu==nil and l.weplayMixedMenuBuilding==false)
+tick(e,l);assert(unbinds==1 and returned==1 and binds==1 and l.weplayMixedMenu~=nil)
+-- A game that did rebuild its menus gets the plain kernel there as well.
 local rebuilt={currentPageModule=main}
-tick(e,rebuilt);assert(binds==1 and unbinds==1 and returned==1 and #joins==1)
+tick(e,rebuilt);assert(binds==2 and unbinds==1 and returned==1 and #joins==1)
+''')
+
+    def test_a_host_who_picked_the_map_leaves_at_the_main_menu_and_the_rebuilt_kernel_takes_the_next_room(self):
+        # Lab run dev13d-batch-2 (History host, stage b1eac0a): the room had no map of its own (the host picked it on the
+        # map screen), the host went back twice to the main menu, unbind-room answered 1, and then nothing: no report
+        # to the launcher, no menu rebuild, no bind-room for the next room. The kernel read an undeclared name of the
+        # game's locked global table right after the unbind, and its own busy flag kept it stopped from then on.
+        for edition in ('gold','history'):
+            self.lua.globals().source=mixed_interface.main_fragment(edition)
+            self.lua.execute('''
+local main,browser,creation={},{},{}
+local bound,rooms,returned,joins,binds,unbinds,opened=false,0,0,{},0,0,0
+local function snapshot() return "weplay-games-ui-v1|"..("b"):rep(32).."|5\\n" end
+local e=lock({UI={WriteToConsole=function(command)
+ local name=command:match("^weplay%-crossplay%-v1:(.*)$")
+ if name=="mode" then return bound and "room-host" or "solo" end
+ if name=="late-bound" then return bound and "1" or "0" end
+ if name=="room-departed" then return "0" end
+ if name=="room-map" then return "" end
+ if name=="phase" then return bound and "connecting" or "pending" end
+ if name=="unbind-room" then unbinds=unbinds+1;if bound then bound=false;return "1" end return "0" end
+ if name=="bind-room" then binds=binds+1;if not bound and rooms<2 then bound=true;rooms=rooms+1;return "1" end return "0" end
+ if name=="directory-read" or (name and name:match("^directory%-join:")) then return false end
+ if command=="weplay-directory-read-v1" then return snapshot() end
+ if command:match("^weplay%-directory%-join%-v1:") then joins[#joins+1]=command;return true end
+end},
+ require=function(path) if path:match("mainMenu$") then return main end if path:match("sessionList$") then return browser end return creation end,
+ Game={GetRunTime=function() return 0 end},
+ state={returnToMainMenu=function() returned=returned+1 end},
+ map={loadSetupMapConfig=function() end},
+ Network={IsLoggedIn=function() return true end,SessionIsInSession=function() return false end,SessionCreate=function() end},
+ weplayLobbyChoice={active=function() return false end,tick=function() end,close=function() end}})
+browser.weplayCanOpenMixedCreation=function() return true end
+local l
+browser.weplayOpenMixedCreation=function() opened=opened+1;l.currentPageModule=creation;return true end
+local function menu()
+ l={currentPageModule=main,actionManager={createCallbacks=function() return {toSessionList=function() l.currentPageModule=browser end} end}}
+ return l
+end
+local kernel=assert(loadstring('return function(e,l) '..source..' end'))()
+-- A plain game takes the first room and rebuilds its menus.
+local plain=menu();kernel(e,plain);assert(binds==1 and bound and returned==1)
+-- The room kernel sends the host to the browser and on to the map screen (no map of its own).
+local room=menu();kernel(e,room);assert(room.currentPageModule==browser)
+kernel(e,room);assert(opened==1 and room.currentPageModule==creation)
+-- Back, back: the main menu without a lobby. The room is left, reported and the menus are rebuilt.
+room.currentPageModule=browser;kernel(e,room);room.currentPageModule=main;kernel(e,room)
+assert(unbinds==1 and not bound and #joins==1 and joins[1]=="weplay-directory-join-v1:"..("b"):rep(32)..":"..("0"):rep(31).."3")
+assert(returned==2)
+-- The rebuilt kernel is the plain one: it asks for the next room and takes it.
+local again=menu();kernel(e,again);assert(binds==2 and bound and rooms==2 and returned==3)
 ''')
 
     def test_both_composed_menus_carry_the_leave_path(self):

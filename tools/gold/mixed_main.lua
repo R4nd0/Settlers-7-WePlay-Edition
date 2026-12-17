@@ -9,7 +9,13 @@ if mode=="room-host" or mode=="room-guest" then
  -- routing: nothing in the panel may keep a bound game from its lobby.
  local roomTick=roomMenu(G,State,mode)
  return {tick=function()
-  roomTick()
+  -- The room was left and the game is plain again. Returning to the main menu does not rebuild this menu state
+  -- when the player is already on the main menu (chain lab 2026-12-17: the next room's handoff was never asked
+  -- for), so this kernel drops itself and the next tick builds the plain one, which takes the next room.
+  if roomTick() then
+   if State.weplayMixedMenu then State.weplayMixedMenu=nil end
+   return
+  end
   if G.weplayLobbyChoice and G.weplayLobbyChoice.active() then G.weplayLobbyChoice.tick() end
  end}
 end
