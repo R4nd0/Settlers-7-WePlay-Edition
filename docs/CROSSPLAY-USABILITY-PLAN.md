@@ -673,4 +673,35 @@ copy; below 2: private profile only); nothing fails because of the difference.
   tabs are disabled while the game runs.
 - The launcher self-test (`--self-test`) of this branch has not run; it needs a staged App.
 - An On12 game dies on every secure-desktop switch (any UAC prompt); found in stage 1, a defect
-  of the On12 path of its own.
+  of the On12 path of its own. Fixed: with the reset payload a UAC prompt during a running On12
+  game costs one device reset and the game goes on (lab 2026-12-17, stage b1eac0a).
+
+### Lab state, 2026-12-17
+
+Observed in the lab (elevated launcher, DXVK, Steam History host, stage b1eac0a):
+
+- Launcher, "Start S7", panel, "Create lobby", map screen, lobby listed, Back to the main menu:
+  no Windows dialog, umlauts fine, the lobby is gone from the list after the leave.
+- Second "Create lobby" in the same game: the launcher prepared the room, the game never took
+  the handoff, and after 45 s the panel said the game did not take the room. Cause: the room
+  kernel of the main menu stayed after the leave (returning to the main menu does not rebuild the
+  menu state when the player is already there), so nothing asked for the next room. A hand-issued
+  `bind-room` bound it at once: the adapter is fine. Fix: the room kernel drops itself after the
+  leave and the next tick builds the plain kernel (`mixed_main.lua`, `mixed_room_menu.lua`, branch
+  `claude/crossplay-rebind-kernel`). It changes the three Interface.bba archives, so the catalog
+  digest becomes `8489784d…`; that digest waits for the owner's approval and nothing of the fix
+  has run in a game yet.
+- The panel status line in both languages was cut off; it now follows the launcher language, or
+  Windows' when none is chosen (`online_session.language`).
+- The in-game list of a launcher on a slow disk came about a minute late: after the game start
+  the package manifest and the catalog were checked again, and by then the operation's package
+  proof had expired, so the whole package was hashed again. Both start paths now take them once
+  before the start.
+- A guest in the Windows Sandbox cannot be tested any more: its game dies about 90 s after the
+  start (no Direct3D 9 in the Sandbox), before its list appeared. A guest join needs a machine
+  that renders S7.
+- Unelevated runs show one UAC prompt per Internet start (the EasyTier child). An elevated
+  launcher shows none. Each lab run therefore needs the owner's one UAC click.
+- Minor: while the game reports a failed room, the launcher's status line still says the room is
+  being checked (`phase_internet_connected`); the launcher ignores `online_session` events. Needs
+  a launcher (C#) rebuild.
