@@ -56,6 +56,11 @@ APPROVED_DIGESTS = frozenset({
     # WePlay Online panel after the dead-end review of rc4.18-dev.13 (the Restart button, the panel closed before the menu rebuild, German umlauts; commit a1d6a5b). Same adapters.
     # Approved by the owner in chat on 2026-12-17.
     '48cbbf7d11df07533a6e3521db40f4d1f68329c923964a7607307a6090161243',
+    # Room menu: the room leave reads its kept map originals raw (the game's locked global table) and the room
+    # kernel drops itself after the leave, so the same game takes a second lobby without a restart (commit
+    # 6895a0f; chain lab dev13d-batch-2, dev13d-rebind-probe-1). Same adapters.
+    # Approved by the owner in chat on 2026-12-17.
+    '2f5a9d8e8e5e3cbe2a251efe9bf0263fe762c5811f742e65631a4f5b7d98b673',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {
