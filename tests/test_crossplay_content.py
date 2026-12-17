@@ -154,6 +154,38 @@ class CrossplayContentTests(unittest.TestCase):
             (binary/'extra.dll').unlink();(root/content.ON12_JOURNAL).unlink()
             with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,2)   # no journal: no tolerance
 
+    def test_a_running_native_or_async_game_may_lack_or_swap_only_its_d3d9(self):
+        # Chain lab 2026-12-17: a native-renderer guest failed every late join with crossplay_content_changed.
+        import graphics_profile as graphics
+        self.assertEqual(content.LAUNCH_JOURNAL,graphics.RENDERER_JOURNAL)
+        for edition in (1,2):
+            root=self.roots[edition];binary=root/content.REQUIRED[edition][0]
+            binary=binary.parent;d3d9=binary/'d3d9.dll';d3d9.write_bytes(b'dxvk d3d9')
+            name=d3d9.relative_to(root).as_posix()
+            rows=self.data['editions'][edition-1]['files'];rows.append({'id':name,'sha256':sha(b'dxvk d3d9')})
+            rows.sort(key=lambda row:row['id'])
+        catalog=self.catalog();self.approve(catalog)
+        guard=patch.dict(graphics.ASYNC_RENDERERS,{'async':sha(b'async d3d9')});guard.start();self.addCleanup(guard.stop)
+        for edition in (1,2):
+            root=self.roots[edition];binary=(root/content.REQUIRED[edition][0]).parent;d3d9=binary/'d3d9.dll'
+            journal=root/content.LAUNCH_JOURNAL;journal.parent.mkdir(parents=True,exist_ok=True)
+            standalone=SimpleNamespace(load=lambda r,b=binary:(None,b/'Settlers7R.exe',None))
+            with self.subTest(edition=edition),patch.dict(sys.modules,{'platform_standalone':standalone}):
+                d3d9.unlink()
+                with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,edition)   # no journal
+                journal.write_text('{"renderer":"native"}')
+                self.assertEqual(catalog.verify(root,edition),catalog.digest)
+                d3d9.write_bytes(b'foreign d3d9')
+                with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,edition)
+                journal.write_text('{"renderer":"async"}');d3d9.write_bytes(b'async d3d9')
+                self.assertEqual(catalog.verify(root,edition),catalog.digest)
+                d3d9.unlink()
+                with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,edition)   # async keeps a d3d9
+                journal.write_text('{"renderer":"dxvk"}');d3d9.write_bytes(b'async d3d9')
+                with self.assertRaisesRegex(ValueError,'content_changed'):catalog.verify(root,edition)   # unknown mode
+                journal.unlink();d3d9.write_bytes(b'dxvk d3d9')
+                self.assertEqual(catalog.verify(root,edition),catalog.digest)
+
     def test_file_added_during_hashing_is_detected_by_the_final_set_check(self):
         catalog=self.catalog();self.approve(catalog)
         original=content.compatibility.digest

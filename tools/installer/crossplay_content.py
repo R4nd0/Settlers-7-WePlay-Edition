@@ -118,17 +118,50 @@ def allow_running_renderer(pins):
     _RENDERER_PINS = {name.casefold(): frozenset(pins_) for name, pins_ in (pins or {}).items()}
 
 
-def running_renderer(root):
-    """{relative casefolded name: digests} while this copy's On12 journal shows a deployed renderer, else {}."""
-    if not _RENDERER_PINS:
-        return {}
-    journal = Path(root) / ON12_JOURNAL
+LAUNCH_JOURNAL = 'LocalData/d3d9-launch.json'  # graphics_profile.RENDERER_JOURNAL
+ABSENT = 'absent'  # a running native-renderer game has no game-local d3d9.dll (graphics_profile.apply_launch_renderer)
+
+
+def launch_renderer(root):
+    """{relative casefolded d3d9 name: digests} while this copy's launch journal shows a swapped renderer, else {}.
+
+    A native start removes the game-local d3d9.dll and an async start replaces it with the pinned async DXVK for the
+    session (graphics_profile.apply_launch_renderer, journal LocalData/d3d9-launch.json); the exit restores the
+    catalog file. A late join verifies the copy while the game runs, so without this every native or async player
+    failed with crossplay_content_changed (chain lab dev13f-dcb6425-2, 2026-12-17). Renderer only, no simulation."""
+    journal = Path(root) / LAUNCH_JOURNAL
     if not journal.is_file():
+        return {}
+    import graphics_profile as graphics
+    try:
+        record = json.loads(journal.read_bytes()[:256].decode('utf-8'))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    mode = record.get('renderer') if isinstance(record, dict) and set(record) == {'renderer'} else None
+    if mode == 'native':
+        allowed = frozenset({ABSENT})
+    elif mode in graphics.ASYNC_RENDERERS:
+        allowed = frozenset({graphics.ASYNC_RENDERERS[mode]})
+    else:
         return {}
     import platform_standalone
     _, executable, _ = platform_standalone.load(root)
+    return {Path(executable).with_name('d3d9.dll').relative_to(root).as_posix().casefold(): allowed}
+
+
+def running_renderer(root):
+    """{relative casefolded name: digests} of the renderer a running game carries (On12 journal or launch journal)."""
+    result = launch_renderer(root)
+    if not _RENDERER_PINS:
+        return result
+    journal = Path(root) / ON12_JOURNAL
+    if not journal.is_file():
+        return result
+    import platform_standalone
+    _, executable, _ = platform_standalone.load(root)
     folder = Path(executable).parent.relative_to(root).as_posix()
-    return {(folder + '/' + name).casefold(): pins for name, pins in _RENDERER_PINS.items()}
+    result.update({(folder + '/' + name).casefold(): pins for name, pins in _RENDERER_PINS.items()})
+    return result
 
 
 def asset_names(root,edition):
@@ -219,13 +252,16 @@ class Catalog:
             expected={name.casefold() for name,_ in files
                       if name.casefold().startswith(GAME_SCOPE[edition].casefold()+'/')}
             running=running_renderer(root)
+            absent={name for name,pins in running.items() if ABSENT in pins}
 
             def scope_ok():
-                # The only files besides the catalog are the pinned On12 renderer files of a running game.
+                # The only files besides the catalog are the pinned renderer files of a running game; a running
+                # native game lacks only its d3d9.dll.
                 names=asset_names(root,edition)
-                return not (names-expected-set(running)) and not (expected-names)
+                return not (names-expected-set(running)) and not (expected-names-absent)
             if not scope_ok():raise ValueError('crossplay_content_changed')
             for name,digest in files:
+                if name.casefold() in absent and not (root/name).exists():continue
                 path=plain_asset(root/name);before=path.stat()
                 if not path.is_file():raise ValueError('crossplay_content_changed')
                 actual=compatibility.digest(path)
