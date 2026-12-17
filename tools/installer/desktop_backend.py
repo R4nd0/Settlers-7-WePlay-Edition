@@ -1795,7 +1795,8 @@ class Desktop:
         manifest=self.package_manifest()
         # The in-game list's manifest and catalog are taken before the start: checked again after it, the package
         # proof of this operation has expired and a slow disk hashes the whole package while the menu waits.
-        prepared=(manifest,self.lobby_catalog(manifest) if manifest.get('game_directory',False) is True else None)
+        try:prepared=(manifest,self.lobby_catalog(manifest) if manifest.get('game_directory',False) is True else None)
+        except (OSError,ValueError):prepared=None  # start_gold_lobby then reports the missing list as before
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
         root=self.game();self.progress('verify');self.verify_instance(root)
         graphics.ensure_closed();self.check_start_memory();self.progress('starting')
@@ -1922,7 +1923,9 @@ class Desktop:
         # proof of this operation has expired and a slow disk hashes the whole package while the menu waits (a
         # minute in the Windows Sandbox, chain lab 2026-12-17), so the list appeared late or never.
         directory_wanted=manifest.get('game_directory',False) is True
-        lobby_catalog=self.lobby_catalog(manifest) if directory_wanted else None
+        # An unreadable catalog leaves the game without the list (a warning), as it did when this ran later.
+        try:lobby_catalog=self.lobby_catalog(manifest) if directory_wanted else None
+        except (OSError,ValueError):lobby_catalog=False
         # The binary/ABI checks and the game manifest check remain in place.
         # Files unchanged since their last full check are not re-read; the
         # launch modules' own compatibility.verify calls then reuse the record.
@@ -1953,6 +1956,7 @@ class Desktop:
             if directory_wanted:
                 from game_directory import configured
                 try:
+                    if lobby_catalog is False:raise ValueError('catalog_unavailable')
                     url=configured(self.state)
                     # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
                     catalog=lobby_catalog
