@@ -259,10 +259,13 @@ local tick=assert(loadstring('return function(e,l) '..source..' end'))()
 local l={currentPageModule=main,actionManager={createCallbacks=function() error("a departed room is not routed") end}}
 tick(e,l)
 assert(unbinds==1 and returned==1 and #joins==1 and joins[1]=="directory-join:"..("a"):rep(32)..":"..("0"):rep(31).."3")
-tick(e,l);assert(unbinds==1 and returned==1 and binds==0)
--- The game rebuilt its menus: the new kernel is the plain one and waits for the next room.
+-- The room kernel dropped itself: the same menu state (the game did not rebuild it, chain lab 2026-12-17) builds
+-- the plain kernel on its next tick, and that one asks for the next room's handoff.
+assert(l.weplayMixedMenu==nil and l.weplayMixedMenuBuilding==false)
+tick(e,l);assert(unbinds==1 and returned==1 and binds==1 and l.weplayMixedMenu~=nil)
+-- A game that did rebuild its menus gets the plain kernel there as well.
 local rebuilt={currentPageModule=main}
-tick(e,rebuilt);assert(binds==1 and unbinds==1 and returned==1 and #joins==1)
+tick(e,rebuilt);assert(binds==2 and unbinds==1 and returned==1 and #joins==1)
 ''')
 
     def test_both_composed_menus_carry_the_leave_path(self):

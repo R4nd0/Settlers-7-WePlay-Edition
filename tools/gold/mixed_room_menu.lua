@@ -94,7 +94,7 @@ end
 -- "room-departed" survives a menu rebuild (these locals do not), and "unbind-room" refuses inside a session. The
 -- launcher learns of it through the normal request path with the reserved lobby id, then the menus are rebuilt.
 local late = query("late-bound") == "1"
-local leftMain, nextLeave, unbound, reportUntil = false, 0, false, nil
+local leftMain, nextLeave, unbound, reportUntil, over = false, 0, false, nil, false
 local function clock()
     if G.Game and _G.type(G.Game.GetRunTime) == "function" then return G.Game.GetRunTime() end
 end
@@ -112,6 +112,7 @@ local function finish()
     local now = clock()
     if not report() and now and reportUntil and now < reportUntil then return end
     reportUntil = nil
+    over = true
     if G.state and _G.type(G.state.returnToMainMenu) == "function" then G.state.returnToMainMenu() end
 end
 local function leave()
@@ -144,9 +145,11 @@ local function leave()
     finish()
     return true
 end
+-- Returns true once the room was left and the launcher told (or given up on): the caller drops this room kernel.
 return function()
-    if busy then return end
+    if busy then return over end
     busy = true
     if not leave() and not presented then step() end
     busy = false
+    return over
 end
