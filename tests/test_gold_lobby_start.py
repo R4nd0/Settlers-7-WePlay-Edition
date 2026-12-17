@@ -36,8 +36,8 @@ class FakeBackend:
 ORDER = []
 
 
-def start(manifest, *, url='https://directory.invalid', capable=True):
-    backend, cleanup = FakeBackend(manifest), ExitStack()
+def start(manifest, *, url='https://directory.invalid', capable=True, prepared=None, backend=None):
+    backend, cleanup = backend or FakeBackend(manifest), ExitStack()
     ORDER.clear()
     bridge = MagicMock()
     bridge.start.return_value = bridge
@@ -51,11 +51,31 @@ def start(manifest, *, url='https://directory.invalid', capable=True):
             patch('crossplay_late_join.LateJoin', return_value=late) as late_class, \
             patch('online_session.system_language', return_value='en'), \
             patch.object(desktop_backend.player_settings, 'load', return_value='Gold Player'):
-        result = desktop_backend.Desktop.start_gold_lobby(backend, Path('gold-root'), object(), cleanup)
+        result = desktop_backend.Desktop.start_gold_lobby(backend, Path('gold-root'), object(), cleanup, None, prepared)
     return backend, cleanup, bridge, bridge_class, late, late_class, result
 
 
 class GoldLobbyStartTests(unittest.TestCase):
+    def test_a_manifest_and_catalog_taken_before_the_start_are_not_checked_again(self):
+        # After the start the operation's package proof has expired: checked again, a slow disk hashes the whole
+        # package while the menu waits (a minute in the Windows Sandbox, chain lab 2026-12-17).
+        manifest = {'game_directory': True, 'crossplay_mixed': True}
+        backend = FakeBackend(manifest)
+        backend.package_manifest = backend.lobby_catalog = MagicMock(side_effect=AssertionError('checked after the start'))
+        _, cleanup, bridge, bridge_class, _, late_class, result = start(manifest, prepared=(manifest, 'd' * 64), backend=backend)
+        self.assertIs(result, bridge)
+        self.assertEqual(bridge_class.call_args.args[2], {'d' * 64})
+        self.assertTrue(late_class.called)
+        cleanup.close()
+
+    def test_the_history_start_takes_the_list_flags_and_catalog_before_the_game_runs(self):
+        import inspect
+        source = inspect.getsource(desktop_backend.Desktop.play_history)
+        monitor = source[source.index('def monitor('):source.index('class GameObserver')]
+        self.assertNotIn('self.package_manifest()', monitor)
+        self.assertNotIn('self.lobby_catalog(', monitor)
+        self.assertLess(source.index('self.lobby_catalog(manifest)'), source.index('def monitor('))
+
     def test_bridge_and_late_join_start_and_close_in_order(self):
         backend, cleanup, bridge, bridge_class, late, late_class, result = start({'game_directory': True, 'crossplay_mixed': True})
         self.assertIs(result, bridge)

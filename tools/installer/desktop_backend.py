@@ -1500,13 +1500,14 @@ class Desktop:
         self.write(self.state/'game-directory.json',{'format':FORMAT,'origin':url,'explicit_override':True})
         return {'connected':True,'game_id':game}
 
-    def lobby_catalog(self):
-        """Catalog digest of crossplay lobbies, or None without crossplay in this package."""
+    def lobby_catalog(self,manifest=None):
+        """Catalog digest of crossplay lobbies, or None without crossplay in this package (manifest: one this
+        operation verified already)."""
         metadata=install.package_metadata(self.package)
         if metadata.get('crossplay_mixed',False) is not True:return None
         try:
             import crossplay_content
-            return crossplay_content.package_catalog(self.package,self.package_manifest()).digest.hex()
+            return crossplay_content.package_catalog(self.package,manifest or self.package_manifest()).digest.hex()
         except (OSError,ValueError):return None
 
     def directory_list(self):
@@ -1791,7 +1792,10 @@ class Desktop:
 
     def play_gold(self,request=None,*,internet=None,startup=None):
         if request is not None or internet is not None:raise ValueError('gold_single_player_only')
-        self.package_manifest()
+        manifest=self.package_manifest()
+        # The in-game list's manifest and catalog are taken before the start: checked again after it, the package
+        # proof of this operation has expired and a slow disk hashes the whole package while the menu waits.
+        prepared=(manifest,self.lobby_catalog(manifest) if manifest.get('game_directory',False) is True else None)
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
         root=self.game();self.progress('verify');self.verify_instance(root)
         graphics.ensure_closed();self.check_start_memory();self.progress('starting')
@@ -1824,7 +1828,7 @@ class Desktop:
             cleanup.callback(observer.close)
             observer.start();self.emit('game_started',pid=game.pid,invitation_run=None);self.operation_state('live_game')
             late=[None]
-            self.start_gold_lobby(root,game,cleanup,late)
+            self.start_gold_lobby(root,game,cleanup,late,prepared)
             if startup is not None:startup.observe(game)
             code=game.wait(close=False)
         self.emit('game_finished',exit_code=code)
@@ -1852,20 +1856,20 @@ class Desktop:
         if late is not None and late.restart:result['weplay_restart']=True
         return result
 
-    def start_gold_lobby(self,root,game,cleanup,started=None):
+    def start_gold_lobby(self,root,game,cleanup,started=None,prepared=None):
         """Serve the in-game WePlay Online list of a plain Gold game and join the lobby the player picks there.
 
         The directory bridge writes the lobby snapshot into the game's LocalData and waits for the game's join
         request; LateJoin then joins (or opens) the lobby and hands the seat to the running game, which binds it
         without a restart. Its session state goes into the snapshot (the panel's status line); no window opens.
         Anything missing (no directory, no late-bind adapter) leaves a plain single-player Gold game."""
-        manifest=self.package_manifest()
+        manifest=prepared[0] if prepared else self.package_manifest()
         if manifest.get('game_directory',False) is not True:return None
         from game_directory import configured
         import platform_standalone
         try:
             url=configured(self.state)
-            catalog=self.lobby_catalog()
+            catalog=prepared[1] if prepared else self.lobby_catalog()
             lan=None
             late_bind=manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root)
             # WePlay Online is always public: the in-game list holds public lobbies only (LAN is the game's own LAN menu).
@@ -1912,8 +1916,13 @@ class Desktop:
         directory_bridge=[None];lan_listener=[None]
         invitation_bridge=[None];late_join=[None]
         self.progress('verify')
-        self.package_manifest()
+        manifest=self.package_manifest()
         if self.installed()['package_id']!=self.package_id():raise ValueError('update_required')
+        # The in-game list's flags and catalog are taken now, before the start: checked again after it, the package
+        # proof of this operation has expired and a slow disk hashes the whole package while the menu waits (a
+        # minute in the Windows Sandbox, chain lab 2026-12-17), so the list appeared late or never.
+        directory_wanted=manifest.get('game_directory',False) is True
+        lobby_catalog=self.lobby_catalog(manifest) if directory_wanted else None
         # The binary/ABI checks and the game manifest check remain in place.
         # Files unchanged since their last full check are not re-read; the
         # launch modules' own compatibility.verify calls then reuse the record.
@@ -1931,7 +1940,7 @@ class Desktop:
                 if game.poll() is None:game.terminate();game.wait(timeout=10)
                 raise
             invitation_run=None
-            if self.package_manifest().get('game_directory',False):
+            if directory_wanted:
                 from ingame_invitation import Bridge as InvitationBridge,configuration
                 try:
                     mode,public_code=configuration(request,internet,self.state)
@@ -1941,12 +1950,12 @@ class Desktop:
                 except (OSError,ValueError):self.emit('warning',code='invitation_unavailable')
             self.emit('game_started',pid=game.pid,invitation_run=invitation_run)
             self.operation_state('live_game')
-            if self.package_manifest().get('game_directory',False):
+            if directory_wanted:
                 from game_directory import configured
                 try:
                     url=configured(self.state)
                     # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
-                    catalog=self.lobby_catalog()
+                    catalog=lobby_catalog
                     allowed={catalog} if catalog else set()
                     # WePlay Online is always public: no LAN rows in the in-game list.
                     if url or lan_listener[0] is not None:
@@ -1955,7 +1964,7 @@ class Desktop:
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self
             if (directory_bridge[0] is not None and request is not None and internet is None
-                    and self.package_manifest().get('crossplay_mixed',False) is True
+                    and manifest.get('crossplay_mixed',False) is True
                     and __import__('platform_standalone').late_bind_capable(root)):
                 # A plain History game joins a lobby chosen in the in-game list without a restart.
                 from crossplay_late_join import LateJoin
