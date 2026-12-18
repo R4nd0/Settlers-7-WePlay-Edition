@@ -689,19 +689,37 @@ Observed in the lab (elevated launcher, DXVK, Steam History host, stage b1eac0a)
   `bind-room` bound it at once: the adapter is fine. Fix: the room kernel drops itself after the
   leave and the next tick builds the plain kernel (`mixed_main.lua`, `mixed_room_menu.lua`, branch
   `claude/crossplay-rebind-kernel`). It changes the three Interface.bba archives, so the catalog
-  digest becomes `8489784d…`; that digest waits for the owner's approval and nothing of the fix
-  has run in a game yet.
+  digest became `2f5a9d8e…` (with the raw read of the kept map originals), approved by the owner
+  on 2026-12-17 (dcb6425); see the lab state of 2026-12-18.
 - The panel status line in both languages was cut off; it now follows the launcher language, or
   Windows' when none is chosen (`online_session.language`).
 - The in-game list of a launcher on a slow disk came about a minute late: after the game start
   the package manifest and the catalog were checked again, and by then the operation's package
   proof had expired, so the whole package was hashed again. Both start paths now take them once
   before the start.
-- A guest in the Windows Sandbox cannot be tested any more: its game dies about 90 s after the
-  start (no Direct3D 9 in the Sandbox), before its list appeared. A guest join needs a machine
-  that renders S7.
+- A guest game in the Windows Sandbox dies about 90 s after the start (no Direct3D 9 in the
+  Sandbox). Its launcher still joins (see 2026-12-18); a played match needs a machine that renders S7.
 - Unelevated runs show one UAC prompt per Internet start (the EasyTier child). An elevated
   launcher shows none. Each lab run therefore needs the owner's one UAC click.
 - Minor: while the game reports a failed room, the launcher's status line still says the room is
-  being checked (`phase_internet_connected`); the launcher ignores `online_session` events. Needs
-  a launcher (C#) rebuild.
+  being checked (`phase_internet_connected`). Fixed in e2e18a9 (the launcher keeps "the game is
+  running").
+
+### Lab state, 2026-12-18
+
+Chain lab `dev13g-732f000-6`, stage 732f000, elevated launcher (one UAC click before the run, no
+Windows prompt after it), Ubisoft History host, Steam History guest in the Windows Sandbox: PASS
+with DXVK and with On12. Each run, in one game process: Create lobby, map screen, listed, Back,
+row gone, an injected failure shown in the panel, a second Create lobby, bound, map screen,
+listed; the guest's launcher joins from the request file, takes the seat (roster host + guest),
+the row shows two players, the host's START closes the room and hands the guest its room, both
+leave, the lobby is gone from the directory. Not run (Sandbox): the guest game taking the room and
+a played match.
+
+Found and fixed on the way:
+- Players with the native or async renderer could not join or create any Internet lobby: a
+  running game swaps or removes its game-local `d3d9.dll`, and the copy check while the game runs
+  said `crossplay_content_changed`. The check now admits exactly that renderer state from the
+  launch journal, like On12 (732f000). The catalog is unchanged.
+- An outage of the public EasyTier relay (`internet_relay_unavailable`) showed in the panel as
+  `overlay_failed`, without a Windows dialog; the next run passed again.
