@@ -40,6 +40,9 @@ CANCEL_ID = '0' * 31 + '2'
 LEFT_ID = '0' * 31 + '3'
 # The Gold host of a bound room asks for the restart through the room-lock file (ingame_directory.RESTART_LOCK).
 RESTART_LOCK = 'weplay:restart'
+# The host's game reports its map through the same file as soon as the host sits in its game lobby (before START):
+# the map path follows this prefix. Only then is a new lobby listed, so nobody joins a lobby without a map.
+MAP_ANNOUNCE = 'weplay:map:'
 
 
 def create_index(game_id):

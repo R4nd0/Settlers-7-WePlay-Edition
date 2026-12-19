@@ -23,9 +23,11 @@ O.create=function(frame,pos,width,height,a,font,kind,order,columns,placement,cal
 end
 C.G={require=function(name) assert(name=="local.ui.optionsGroup");return O end,
  UI={Anchor={}},font={small=1},system={getScreenSize=function()return C.width,1080 end},
+ button={create=function()return 1 end},
  Network={IsHost=function()return C.host end},ui={enable=function(widget,value)assert(widget==17);C.enabled=value end,isEnabled=function()return C.enabled end}}
 C.G.UI.WriteToConsole=function(command)
  if command=="weplay-crossplay-v1:mode" then return C.roomMode end
+ if command:sub(1,20)=="weplay-crossplay-v1:" then return false end -- room commands: an early-bound room (no lock)
  if C.mixed then
   assert(command:sub(1,24)=="weplay-crossplay-neo-v1:")
   command=command:sub(25)
@@ -107,6 +109,52 @@ return C
             self.c.Panel.create()
             self.assertGreaterEqual(self.c.position.x, 0)
             self.assertLessEqual(self.c.position.x+self.c.optionWidth, width)
+
+
+@unittest.skipIf(LuaRuntime is None, 'Lua 5.1 runtime unavailable')
+class GoldRoomHostLobbyTests(unittest.TestCase):
+    """The Gold host of a room without a map: map report, joined players, one START (no message boxes)."""
+    def test_the_host_reports_its_map_shows_who_joined_and_one_start_closes_the_room(self):
+        lua = LuaRuntime()
+        c = lua.execute('''
+local C={sent={},started=0,time=0,members="",text={},messages=0}
+local O={groupType={checkBoxGroup=1},arrangeOrder={heightFirst=1},buttonPlacement={toLeft=1}}
+O.create=function()return {addItem=function()return 1 end,setSelectedItem=function()end,getWidget=function()return 17 end} end
+C.G={require=function()return O end,UI={Anchor={}},font={small=1},system={getScreenSize=function()return 1920,1080 end},
+ Game={GetRunTime=function()C.time=C.time+600;return C.time end},
+ Network={IsHost=function()return true end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 2 end},
+ ui={enable=function()end,isEnabled=function(id)return id~=5 or C.ready end,messageBox=function()C.messages=C.messages+1 end},
+ label={create=function()return 9 end,setContent=function(id,content)C.text[id]=content[1] end},
+ button={create=function(frame,position,text,class,callback)C.click=callback;return 5 end}}
+C.G.UI.WriteToConsole=function(command)
+ if command=="weplay-crossplay-v1:mode" then return "room-host" end
+ if command=="weplay-crossplay-v1:late-bound" then return "1" end
+ if command=="weplay-crossplay-v1:directory-read" then return "weplay-games-ui-v1|"..string.rep("c",32).."|3\\n#s|in_lobby|-|e|0\\n"..C.members end
+ if command:sub(1,30)=="weplay-crossplay-v1:room-lock:" then C.sent[#C.sent+1]=command;return "1" end
+ return false
+end
+C.Panel={create=function()C.G.button.create(nil,nil,"START",nil,function()C.started=C.started+1 end)end,update=function()end,destroy=function()end}
+C.State={frame=7,startButton=5}
+return C
+''')
+        lua.execute(Path(__file__).with_name('neo_lobby.lua').read_text(encoding='utf-8'),
+                    c.G, c.Panel, lua.eval('function(c)return function()return c.State end end')(c), True)
+        c.Panel.create()
+        map_hex = 'Maps\\Skirmish\\a'.encode().hex()
+        self.assertEqual(list(c.sent.values()), ['weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + 'weplay:map:'.encode().hex() + map_hex])
+        self.assertEqual(c.text[9], 'WePlay: listed. Waiting for players to join.')
+        c.click()
+        self.assertEqual((c.started, len(c.sent), c.text[9]), (0, 1, 'WePlay: nobody has joined yet.'))
+        c.members = '#m|' + 'Host'.encode().hex() + ',' + 'Guest'.encode().hex() + '\n'
+        for _ in range(8):
+            c.Panel.update()
+        self.assertEqual(c.text[9], 'WePlay: joined Host, Guest (2/2). START starts the game.')
+        c.click()
+        self.assertEqual(list(c.sent.values())[1], 'weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + map_hex)
+        self.assertEqual(c.started, 0)
+        c.ready = True
+        c.Panel.update()
+        self.assertEqual((c.started, c.messages, len(c.sent)), (1, 0, 2))
 
 
 class MixedNeoLobbyTests(NeoLobbyTests):

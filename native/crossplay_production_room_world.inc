@@ -5,6 +5,41 @@
     CrossplayWorldEvents::Inbox room_world_events;
     ULONGLONG room_start_started=0,room_world_queued_at=0;
     bool room_world_arming=false,room_world_queued=false,room_world_running=false;
+    // The main menu runs its own world (Castle Forge) unless the game starts
+    // with -noMapInMainMenu. Its replay clock keeps ticking after the room
+    // start is queued, until the room's map replaces it. The NEO ledger must
+    // not begin on that menu clock (turn >1 there), so the room world counts
+    // as present only once the clock shows the replacement world.
+    static constexpr ULONGLONG RoomWorldLoadLimit=10ULL*60*1000;
+    uintptr_t room_menu_clock_root=0;
+    uint32_t room_menu_clock_turn=0;
+    bool room_menu_clock_gone=false,room_world_clock_fresh=false;
+
+    void CaptureRoomMenuClock(){
+        CrossplayNativeClock::Snapshot clock{};
+        room_menu_clock_gone=false;room_world_clock_fresh=false;
+        if(CrossplayNativeClock::Read(CrossplayNativeClock::Pin(launch.channel.edition),clock)){
+            room_menu_clock_root=clock.root;room_menu_clock_turn=clock.turn;
+        }else{
+            room_menu_clock_root=0;room_menu_clock_turn=0;room_menu_clock_gone=true;
+        }
+    }
+
+    bool RoomWorldClockFresh(){
+        if(room_world_clock_fresh)return true;
+        if(!room_world_queued)return false;
+        CrossplayNativeClock::Snapshot clock{};
+        if(!CrossplayNativeClock::Read(CrossplayNativeClock::Pin(launch.channel.edition),clock)){
+            room_menu_clock_gone=true;return false;
+        }
+        bool replaced=room_menu_clock_gone || clock.root!=room_menu_clock_root;
+        if(!replaced)replaced=CrossplayLogisticsActive::resume_armed
+            ?clock.turn==CrossplayLogisticsActive::resume_replay_turn && clock.turn!=room_menu_clock_turn
+            :clock.turn<=1 && clock.turn<room_menu_clock_turn;
+        if(!replaced)return false;
+        CrossplayDiag::Mark(__LINE__);
+        return room_world_clock_fresh=true;
+    }
     bool room_neo_selected=false,room_neo_offer_received=false;
     Crossplay::Digest room_lobby_neo_context{};
     CrossplayNeoSelection::Value room_lobby_neo_choice;
@@ -206,6 +241,7 @@
         start_hold_installed=false;
         room_neo_selected=neo_enabled;
         CrossplayLogisticsActive::selected=neo_enabled;
+        CaptureRoomMenuClock();
         room_world_arming=true;
         const bool queued=CrossplayNativeCodec::GameStartDetail::DecodeAndEnqueue(launch.channel.edition,wire,room_local_routes.host);
         room_world_arming=false;
@@ -321,7 +357,11 @@
         while(channel.ReceiveRoom(event))if(!room_world_events.PushRoom(event))return false;
         if(!RoomStarted())return !room_world_running && GetTickCount64()-room_world_queued_at<=30000;
         room_world_running=true;
-        if(!CrossplayLogisticsActive::Advance()){
+        if(!RoomWorldClockFresh()){
+            // Still the menu world: keep delivering load progress, start the
+            // ledger only on the room's own clock.
+            if(GetTickCount64()-room_world_queued_at>RoomWorldLoadLimit)return false;
+        }else if(!CrossplayLogisticsActive::Advance()){
             const auto reason=CrossplayLogisticsActive::pending_reason;
             if(CrossplayLogisticsActive::begun || (reason!=3 && reason!=4))return false;
         }

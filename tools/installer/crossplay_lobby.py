@@ -955,6 +955,7 @@ class LobbyHost:
         self.closed = False
         self.open_binding = None
         self.deferred = False
+        self.chosen = None  # (map path, players) the host's game reported from its lobby (choose_map)
         if self.open_seats:
             try:
                 self._open_room()
@@ -1023,7 +1024,7 @@ class LobbyHost:
             return None
         roster = self.roster.public()
         seats = roster.get('seats') or min(roster['capacity'], MAX_HUMANS)
-        if roster['state'] != 'open' or len(roster['members']) >= seats:
+        if roster['state'] != 'open' or len(roster['members']) >= seats or not self.map_chosen:
             return None
         return self.invitation()
 
@@ -1046,6 +1047,9 @@ class LobbyHost:
             messages = channel.pump()
             if messages:
                 try:
+                    if not self.map_chosen:
+                        # Not listed yet (the host has not chosen its map): an old directory row or LAN answer.
+                        raise LobbyError('crossplay_lobby_full')
                     member = self.roster.join(channel, messages[0])
                     if self.open_seats:
                         try:
@@ -1095,6 +1099,28 @@ class LobbyHost:
             self._broadcast()
         events, self.events = self.events, []
         return events
+
+    @property
+    def map_chosen(self):
+        """A room without a map up front lists itself only once the host's game reported its map (choose_map)."""
+        return not self.deferred or self.chosen is not None
+
+    def choose_map(self, map_path, players):
+        """The host sits in its game lobby with this map (before START): its seats shrink to the map's player count.
+
+        Until then the lobby is not listed and refuses joins, so no guest waits in a room without a map. The start
+        messages still go out at the lock (the native room takes its roster there). Repeated reports are ignored.
+        Returns True when the map was taken now."""
+        if not self.deferred or self.room is None or self.roster.state != 'open' or self.chosen is not None:
+            return False
+        if (not valid_map(map_path or '') or map_path == HOST_CHOICE_MAP or type(players) is not int
+                or not 2 <= players <= MAX_HUMANS or len(self.roster.members) > players):
+            raise LobbyError('crossplay_lobby_lock_refused')
+        self.chosen = (map_path, players)
+        self.roster.map_path, self.roster.capacity = map_path, players
+        self.roster.seats = min(self.roster.seats, players)
+        self._broadcast()
+        return True
 
     def lock(self, map_path=None, players=None):
         """Room lock (docs/OPEN-ROOMS-PLAN.md): the host closes the open seats from the game's lobby.

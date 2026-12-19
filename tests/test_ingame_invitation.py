@@ -116,29 +116,44 @@ return C
         source=(ROOT/'tools/neo-logistics/lobby_ui.lua').read_text(encoding='utf-8')
         lua=LuaRuntime(unpack_returned_tuples=True)
         context=lua.execute('''
-local C={messages=0,sent={},started=0}
+local C={messages=0,sent={},started=0,time=0,members="",text={}}
 C.G={UI={WriteToConsole=function(command)
 if command=="weplay-crossplay-v1:mode" then return "room-host" end
 if command=="weplay-crossplay-v1:late-bound" then return "1" end
-if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n" end
+if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n#s|in_lobby|-|d|0\\n"..C.members end
 C.sent[#C.sent+1]=command;return true end},
+Game={GetRunTime=function()C.time=C.time+600;return C.time end},
 Network={GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,IsHost=function()return true end},
 require=function()return {weplayNeoLogistics={networkState=function()return "1" end}} end,
 ui={messageBox=function(title,text)C.messages=C.messages+1 end,enable=function(id,on)C.enabled=on end,isEnabled=function()return C.ready end},
 button={create=function(frame,position,text,class,callback)C.click=callback;return 1 end},
-label={create=function()return 1 end,setContent=function()end},system={getScreenSize=function()return 1024,768 end},font={small=1}}
+label={create=function()C.labels=(C.labels or 0)+1;return C.labels end,setContent=function(id,content)C.text[id]=content[1] end},
+system={getScreenSize=function()return 1024,768 end},font={small=1}}
 C.G.UI.Anchor={Top=1,Left=1}
 C.Panel={create=function()C.G.button.create(nil,nil,"START",nil,function()C.started=C.started+1 end)end,update=function()end,destroy=function()end}
 return C
 ''')
-        lua.execute(source,context.G,context.Panel,lua.eval('function() return {startButton=1} end'))
+        lua.execute(source,context.G,context.Panel,lua.eval('function() return {startButton=1,frame=1} end'))
         context.Panel.create()
+        room=lambda:context.text[2]
+        mapHex='Maps\\Skirmish\\a'.encode().hex()
+        # In its lobby the host's game reports its map at once: only then is the lobby listed.
+        self.assertEqual(list(context.sent.values()),['weplay-room-lock-v1:'+'b'*32+':3:'+('weplay:map:'.encode().hex()+mapHex)])
+        self.assertEqual(room(),'WePlay: In der Liste. Warte auf Mitspieler.')
+        context.click()  # nobody joined: no lock, no message box, the line says why
+        self.assertEqual((context.started,len(context.sent),context.messages),(0,1,0))
+        self.assertEqual(room(),'WePlay: Noch ist niemand beigetreten.')
+        context.members='#m|'+'Host'.encode().hex()+','+'Gast'.encode().hex()+'\n'
+        for _ in range(8):context.Panel.update()  # the refusal goes after a few seconds, the names show
+        self.assertEqual(room(),'WePlay: Beigetreten Host, Gast (2/3). START startet das Spiel.')
         context.click()
         self.assertEqual(context.started,0)  # the click closes the room instead of the original START refusing to go on
-        self.assertEqual(list(context.sent.values()),['weplay-room-lock-v1:'+'b'*32+':3:'+'Maps\\Skirmish\\a'.encode().hex()])
+        self.assertEqual(list(context.sent.values())[1],'weplay-room-lock-v1:'+'b'*32+':3:'+mapHex)
+        self.assertEqual(room(),'WePlay: Raum geschlossen. Das Spiel startet, sobald alle bereit sind.')
         context.Panel.update();self.assertEqual(context.started,0)  # nobody is ready yet
         context.ready=True;context.Panel.update()
         self.assertEqual(context.started,1)  # one click started the game once everyone was ready
         context.Panel.update();self.assertEqual(context.started,1)
+        self.assertEqual((context.messages,len(context.sent)),(0,2))  # no message boxes, no further report or lock
 
 if __name__=='__main__':unittest.main()

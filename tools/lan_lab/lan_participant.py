@@ -214,6 +214,10 @@ def main():
         watch(result[0], result[1])
         return result
     crossplay_late_join.Steps.open_host_lan = traced
+    # Since dev.13 "Create lobby" always opens a public lobby (EasyTier overlay + directory). Two overlays cannot run on one
+    # PC, so the lab serves the same open-seat lobby over the LAN transport on its loopback address: everything after the
+    # overlay (seats, room lock, broker, room channel) is the product code path.
+    crossplay_late_join.Steps.open_host = lambda self, *a, **k: self.open_host_lan(*a, **k)
     # The late join no longer asks through the launcher: the lab's --consent stands for the remembered permission.
     join = crossplay_late_join.LateJoin(backend, args.root, game, bridge, name=args.name,
                                         steps=crossplay_late_join.Steps(backend, args.root, listener),

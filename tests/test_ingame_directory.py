@@ -236,6 +236,22 @@ class StatusTests(unittest.TestCase):
         self.assertTrue(self.lines(data)[2].startswith('b'*32+'|o|1|4|'))
         self.assertTrue(instance.joinable('b'*32))
 
+    def test_the_hosts_game_gets_the_names_in_its_lobby_after_the_status_line(self):
+        instance,data=self.make(status=True)
+        instance.write([row()])
+        instance.set_members(['Host','Gäst'])
+        lines=self.lines(data)
+        self.assertEqual(lines[1:3],['#s|idle|-|-|0','#m|'+'Host'.encode().hex()+','+'Gäst'.encode().hex()])
+        self.assertTrue(lines[3].startswith('b'*32+'|o|1|4|'))
+        sequence=lines[0]
+        instance.set_members(['Host','Gäst'])
+        self.assertEqual(self.lines(data)[0],sequence,'unchanged names must not rewrite the file')
+        instance.set_members([])
+        self.assertEqual(len(self.lines(data)),3)
+        # Bounded: at most four names of at most 32 characters; nothing without the status line (older panels).
+        self.assertEqual(bridge.members_line(['a'*33,'b','c','d','e','f']),'#m|62,63,64,65\n')
+        self.assertNotIn(b'#m|',bridge.snapshot('c'*32,1,[],{CONTENT},members=['Host']))
+
     def test_the_snapshot_with_a_status_line_stays_bounded_and_carries_no_free_text(self):
         raw=bridge.snapshot('c'*32,7,[row(title='x'*48)]*128,{CONTENT},status=('failed','overlay_failed','da',12))
         self.assertLessEqual(len(raw),32768)

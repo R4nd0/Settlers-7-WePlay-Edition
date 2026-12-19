@@ -703,7 +703,8 @@ bool __stdcall CaptureRoomGoldSdkReady(void* manager,const void* event){
 #endif
 bool NeoWorldReady(){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
-    if(current && current->launch.IsRoom())return current->RoomStarted() && current->NeoModules();
+    if(current && current->launch.IsRoom())
+        return current->RoomStarted() && current->NeoModules() && current->RoomWorldClockFresh();
 #endif
     return current && current->Owned() && current->phase==Phase::RosterBound && current->neo_world_queued
         && current->neo_world_agreement.Ready() && current->NeoModules()

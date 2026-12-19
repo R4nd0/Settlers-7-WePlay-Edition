@@ -472,6 +472,30 @@ class LateJoinTests(unittest.TestCase):
         self.assertEqual((steps.maps, steps.titles), ([HOST_CHOICE_MAP], ['Friday round']))
         self.assertEqual(backend.states(), [('consent', ''), ('verifying', ''), ('connecting', ''), ('binding', ''), ('in_lobby', '')])
 
+    def test_a_new_lobby_without_a_map_is_listed_only_after_the_hosts_game_reported_its_map(self):
+        steps = Steps()
+        steps.service.listable = False
+        steps.service.choose_map = Mock(return_value=True)
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        time.sleep(.4)
+        self.assertEqual(steps.published, [])  # bound, but the host has no map yet: nobody can join a lobby without one
+        bridge.locks.append((late.MAP_ANNOUNCE + 'Maps\\Skirmish\\s00_m04_Amber_Coast', 3))
+        until(lambda: steps.published == [steps.service])
+        steps.service.choose_map.assert_called_once_with('Maps\\Skirmish\\s00_m04_Amber_Coast', 3)
+        self.assertIn(('lobby_listed', {'players': 3}), backend.events)
+        self.assertEqual(backend.states()[-1], ('in_lobby', ''))
+
+    def test_the_hosts_game_is_told_who_joined_its_lobby(self):
+        steps = Steps()
+        steps.service.roster = {'members': [{'slot': 1, 'name': 'Player'}, {'slot': 2, 'name': 'Guest'}]}
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        names = []
+        bridge.set_members = lambda value: names.append(list(value))
+        until(lambda: ['Player', 'Guest'] in names)
+        game.ended = True
+        until(lambda: names and names[-1] == [])
+
     def test_the_hosts_lock_button_locks_the_room_of_a_new_lobby(self):
         steps = Steps()
         steps.service.lock = Mock(return_value=2)

@@ -9,30 +9,87 @@ if mixed == nil then
     mixed = mode == "host" or mode == "guest" or mode == "room-host" or mode == "room-guest"
 end
 -- Room lock (docs/OPEN-ROOMS-PLAN.md): a room that opened with open seats stays open for everyone until the host presses START.
--- That START closes the room for the humans present (the launcher learns the host's map and its player count here) and starts the
--- game as soon as everyone is ready: one click. Back leaves the lobby; the host's Back cancels the room.
-local roomLocked, startPending = false, false
-local function lockRoom()
+-- As soon as the host sits here with its map, the game reports that map: only then is the lobby listed, so nobody joins a lobby
+-- without a map. The players who joined are shown here (the game's own slots take them at START). START closes the room for the
+-- humans present and starts the game as soon as everyone is ready: one click. Back leaves the lobby; the host's Back cancels it.
+-- No message boxes: every state is a line of text in this lobby.
+local roomLocked, startPending, announced = false, false, false
+local MAP_ANNOUNCE = "weplay:map:" -- online_session.MAP_ANNOUNCE
+local roomLabel, note, noteUntil, shown, lastPump
+local function now() return G.Game.GetRunTime() end
+local function snapshot()
     local raw = G.UI.WriteToConsole("weplay-crossplay-v1:directory-read")
-    local nonce = _G.type(raw) == "string" and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|") or nil
+    return _G.type(raw) == "string" and #raw <= 32768 and raw or nil
+end
+local function english(raw)
+    local flags = raw and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")
+    return flags ~= nil and flags:find("e", 1, true) ~= nil
+end
+local function joined(raw)
+    local line = raw and raw:match("\n#m|([0-9a-f,]*)\n")
+    local names = {}
+    if not line then return names end
+    for value in line:gmatch("[0-9a-f]+") do
+        if #value % 2 == 0 and #names < 4 then
+            local name = value:gsub("..", function(pair) return _G.string.char(_G.tonumber(pair, 16)) end)
+            names[#names + 1] = (name:gsub("[{}]", ""))
+        end
+    end
+    return names
+end
+-- The room-lock request with the host's map: as the lock itself, or with MAP_ANNOUNCE in front as the map report.
+local function report(raw, prefix)
+    local nonce = raw and raw:match("^weplay%-games%-ui%-v1|([0-9a-f]+)|") or nil
     if not nonce or #nonce ~= 32 then return false end
     local map, players = G.Network.GetMap(), G.Network.GetNbPlayerSlots()
-    if _G.type(map) ~= "string" or #map < 1 or #map > 255 or _G.type(players) ~= "number" or players < 2 or players > 4 then return false end
-    local mapHex = map:gsub(".", function(c) return ("%02x"):format(c:byte()) end)
+    if _G.type(map) ~= "string" or #map < 1 or #map + #prefix > 255 or _G.type(players) ~= "number" or players < 2 or players > 4 then return false end
+    local mapHex = (prefix .. map):gsub(".", function(c) return ("%02x"):format(c:byte()) end)
     return G.UI.WriteToConsole("weplay-crossplay-v1:room-lock:" .. nonce .. ":" .. players .. ":" .. mapHex) == "1"
 end
 local lateRoom = mode == "room-host" and G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") == "1"
 local pendingClick
+local function showRoom(raw)
+    if not roomLabel then return end
+    local en = english(raw)
+    local names = joined(raw)
+    local value
+    if note then value = note
+    elseif not announced then value = en and "WePlay: the lobby is being listed ..." or "WePlay: Die Lobby wird in die Liste gestellt ..."
+    elseif #names < 2 then value = en and "WePlay: listed. Waiting for players to join." or "WePlay: In der Liste. Warte auf Mitspieler."
+    else
+        local players = G.Network.GetNbPlayerSlots()
+        value = (en and "WePlay: joined " or "WePlay: Beigetreten ") .. _G.table.concat(names, ", ") .. " (" .. #names .. "/"
+            .. (_G.type(players) == "number" and players or "?") .. ")" .. (en and ". START starts the game." or ". START startet das Spiel.")
+    end
+    if value ~= shown then shown = value; G.label.setContent(roomLabel, {value, true}) end
+end
 -- The host's START in an open room: close the room instead of starting (the original START refuses to go on without another human
 -- in the session); the original click is replayed once everyone is ready.
 local function startClicked(callback, ...)
-    if lockRoom() then
+    local raw = snapshot()
+    local en = english(raw)
+    if #joined(raw) < 2 then
+        note = en and "WePlay: nobody has joined yet." or "WePlay: Noch ist niemand beigetreten."
+    elseif report(raw, "") then
         roomLocked, startPending = true, true
         pendingClick = {callback, {...}}
-        G.ui.messageBox("WePlay", "Raum geschlossen. Das Spiel startet, sobald alle bereit sind. / Room closed. The game starts as soon as everyone is ready.")
+        note = en and "WePlay: room closed. The game starts as soon as everyone is ready." or "WePlay: Raum geschlossen. Das Spiel startet, sobald alle bereit sind."
     else
-        G.ui.messageBox("WePlay", "Raum kann nicht geschlossen werden. / The room cannot be closed.")
+        note = en and "WePlay: the room cannot be closed. Leave the lobby and create a new one." or "WePlay: Der Raum kann nicht geschlossen werden. Lobby verlassen und neu erstellen."
     end
+    noteUntil = not roomLocked and now() + 4000 or nil -- a refusal stays for a moment, the closed room for good
+    showRoom(raw)
+end
+-- Twice a second: report the map once (repeated until the launcher took it) and show who joined.
+local function pumpRoom()
+    if not lateRoom or not G.Network.IsHost() then return end
+    local time = now()
+    if lastPump and time - lastPump < 500 and time >= lastPump then return end
+    lastPump = time
+    local raw = snapshot()
+    if not announced and not roomLocked then announced = report(raw, MAP_ANNOUNCE) end
+    if noteUntil and time >= noteUntil then note, noteUntil = nil, nil end
+    showRoom(raw)
 end
 local function syncRoomStart()
     if mode ~= "room-host" then return end
@@ -132,12 +189,19 @@ function Panel.create(...)
         Options.buttonPlacement.toLeft, change)
     item = group.addItem("NEO-Logistik",
         "FIFO-Transport mit Einzelprioritaeten. Die Auswahl gilt fuer alle Spieler dieser Partie.")
+    if lateRoom and G.Network.IsHost() then
+        roomLabel = G.label.create(State.frame, {x=width-size-20,y=height-190}, {"", true}, G.font.small,
+            G.UI.Anchor.Top, G.UI.Anchor.Left, size)
+        shown, lastPump, announced = nil, nil, false -- a repeated report is ignored by the launcher
+        pumpRoom()
+    end
     refresh()
 end
 function Panel.update(...)
     update(...)
     refresh()
     syncRoomStart()
+    pumpRoom()
     if startPending and G.Network.IsHost() then
         local state = getState()
         if state and state.startButton and G.ui.isEnabled(state.startButton) then
@@ -162,6 +226,7 @@ function Panel.weplayPrepareSavedRoom(source)
 end
 function Panel.destroy(...)
     group, item, syncing, defaultRequested = nil, nil, nil, nil
+    roomLabel, shown = nil, nil
     teamsRequested, startReady, savedSource = nil, nil, nil
     return destroy(...)
 end

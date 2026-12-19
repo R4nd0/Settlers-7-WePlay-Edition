@@ -31,9 +31,12 @@ class LobbyService:
         self.thread = None
         self.failure = None
         self.in_room = False
+        self.roster = None
 
     # Service thread -------------------------------------------------------------
     def _roster(self, roster):
+        # The latest roster for other threads (the host's game shows who joined): replaced whole, never changed.
+        self.roster = dict(roster)
         self.emit(dict(roster, t='roster'))
         if self.listing is not None:
             self.listing.update(roster)
@@ -162,6 +165,27 @@ class LobbyService:
         if isinstance(result[0], LobbyError):
             raise result[0]
         return result[0]
+
+    def choose_map(self, map_path, players):
+        """Host: its game reported the map it sits with in its lobby (LobbyHost.choose_map). True when taken now."""
+        if not self.host:
+            raise LobbyError('crossplay_lobby_invalid')
+        result = []
+
+        def call():
+            try:
+                result.append(self.owner.choose_map(map_path, players))
+            except LobbyError as error:
+                result.append(error)
+        self._run(call)
+        if isinstance(result[0], LobbyError):
+            raise result[0]
+        return result[0]
+
+    @property
+    def listable(self):
+        """Host: the lobby may be listed (a room without a map up front only after the host chose one)."""
+        return getattr(self.owner, 'map_chosen', True) is True
 
     def finished(self):
         """The local game ended: drop the room, keep the waiting room."""

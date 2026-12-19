@@ -23,7 +23,7 @@ from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
 from online_session import (BINDING, CANCELLING, CLOSING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING,
                             WAITING)
 # The request ids live with the session state: the directory bridge needs them without the lobby code behind this module.
-from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
+from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, MAP_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
@@ -144,7 +144,11 @@ class LateJoin:
         if self.hosted:
             lock = self.bridge.take_lock()
             if lock:
-                return ('restart', None) if lock[0] == RESTART_LOCK else ('lock', lock)
+                if lock[0] == RESTART_LOCK:
+                    return 'restart', None
+                if lock[0].startswith(MAP_ANNOUNCE):
+                    return 'map', (lock[0][len(MAP_ANNOUNCE):], lock[1])
+                return 'lock', lock
         return None
 
     def _serve(self):
@@ -158,7 +162,7 @@ class LateJoin:
         if self.joining:
             if self.bound:
                 # A live room acts on these itself; a create or join while it runs is consumed, the status answers.
-                if kind in ('restart', 'left', 'lock'):
+                if kind in ('restart', 'left', 'lock', 'map'):
                     self.events.put(event)
             elif kind == 'cancel' and not self.cancel.is_set():
                 # Read at once, also while the worker sits in a connection step; the step ends at its next check.
@@ -205,10 +209,20 @@ class LateJoin:
         and its panel asks for a lobby; a process that stays bound shows the restart offer and asks for the restart.
         """
         self.bound = self.hosting = False
+        self._members([])
         if self.restart_asked:
             self._restart()
         else:
             self.session.set(IDLE, detail=detail)
+
+    def _members(self, names):
+        """The names in the host's lobby for its game (ingame_directory.Bridge.set_members); never fails the room."""
+        setter = getattr(self.bridge, 'set_members', None)
+        if callable(setter):
+            try:
+                setter(names)
+            except (OSError, ValueError):
+                pass
 
     def _check(self):
         """Called from every wait of an attempt: the game ended, or the player cancelled in the panel."""
@@ -279,8 +293,10 @@ class LateJoin:
             self.bound, self.hosting = True, index is not None
             self.hosted = self.hosted or self.hosting
             service.launched(True)
-            # Only now the lobby is reported to the directory: a lobby in the list can be joined.
-            steps.publish(service)
+            # Only now the lobby is reported to the directory: a lobby in the list can be joined. A new lobby has
+            # no map yet: it is listed once the host sits in its game lobby with the map it chose (event 'map').
+            if getattr(service, 'listable', True):
+                steps.publish(service)
             self.backend.emit('late_join_bound', slot=binding.slot)
             self.session.set(IN_LOBBY)
             self._room(steps, service, runtime, binding)
@@ -348,12 +364,24 @@ class LateJoin:
                 # The game unbound the room and is a plain game again: free the room now (the directory entry
                 # goes, the lobby service and the overlay stop), not only when the game exits.
                 return
+            if event and event[0] == 'map':
+                try:
+                    if service.choose_map(*event[1]):
+                        steps.publish(service)
+                        self.backend.emit('lobby_listed', players=event[1][1])
+                except LobbyError as error:
+                    self.backend.emit('online_note', code=online_session.error_code(error))
             if event and event[0] == 'lock':
                 try:
                     humans = service.lock(*event[1])
                     self.backend.emit('room_locked', humans=humans)
                 except LobbyError as error:
                     self.backend.emit('online_note', code=online_session.error_code(error))
+            if self.hosting:
+                # The host's game shows who joined its lobby (the native room takes them only at START).
+                roster = getattr(service, 'roster', None)
+                members = [m.get('name') for m in roster.get('members', ())] if isinstance(roster, dict) else []
+                self._members(members)
             now = self.clock()
             if steps.confirmed(runtime, binding):
                 lost = None

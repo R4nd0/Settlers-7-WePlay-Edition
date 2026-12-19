@@ -53,6 +53,9 @@ OPEN_CASES = {
     'O4': ('steam', ('ubisoft*', 'gold'), 3, 'lan'),  # Glacier Vale, 4 seats, 3 humans
     'O5': ('steam', ('ubisoft*', 'steam2*'), 3, 'lan'),  # Glacier Vale, 4 seats, 3 History humans (one closed seat)
     'G1': ('gold', ('ubisoft*',), 3, 'lan'),       # Gold host driven by hand/clicks (its Lua bridge is silent); the seat starts at the lock
+    # The player path of 2026-12-18: both games started plain, the host creates its lobby in the WePlay list, chooses
+    # its map, the guest joins from the list, the host's START closes the room. No launcher-started seat.
+    'O6': ('steam', ('ubisoft',), 7, 'lan'),       # Amber Coast, 3 seats, 2 humans
 }
 CASES.update(OPEN_CASES)
 for _index in range(9):  # every room map, one-process room, both host/guest orders (the AI fills the seats of the map)
@@ -94,6 +97,12 @@ class CopyMap:
     def __truediv__(self, name):
         if name not in self.NUMBER:
             raise SystemExit(f'no instance for {name} in {self.root}')
+        # A T5 lab keeps older instances next to the current one: its prepared record names the current instance.
+        prepared = self.root / 'prepared.private.json'
+        if prepared.is_file():
+            for edition in json.loads(prepared.read_text(encoding='utf-8')).get('editions', []):
+                if str(edition.get('edition')) == self.NUMBER[name]:
+                    return Path(edition['root'])
         folders = [p for p in (self.root / self.NUMBER[name]).iterdir() if p.is_dir()]
         if len(folders) != 1:
             raise SystemExit(f'expected exactly one instance in {self.root / self.NUMBER[name]}')
@@ -282,11 +291,13 @@ class Lab:
         plain = [m for m in members if m not in seats and not (host_seat and m == host)]
         owned, procs, bridges = {}, [], {}
         try:
+            starts = {name: self.prepare_game(name, index) for index, name in enumerate(members)
+                      if name not in seats and not (host_seat and name == host)}
             for index, name in enumerate(members):
-                if name in seats or (host_seat and name == host):
+                if name not in starts:
                     continue
                 root = self.copies / name
-                game = self.start_game(name, index)
+                game = starts[name]()
                 exe = platform_standalone.layout(root, gold=(name == 'gold'))[0]
                 owned[name] = dict(pid=game.pid, path=str(exe), sha256=sha(exe), game=game)
                 case_dir = self.folder / 'bridge' / f'{case}-{name}'
@@ -344,6 +355,9 @@ class Lab:
                 note(event='host-create', map_index=map_index, answer=self.request(bridges[host], nonce, create))
                 self.wait(lambda: self.phase(bridges[host]) not in (None, 'solo'), 100, note, 'host-bound', bridges[host])
                 self.host_creates_session(bridges[host], note, force_map=self.map_of(map_index) if open_room else None)
+                if open_room:
+                    time.sleep(3)
+                    self.announce_map(bridges[host], host, note)
             # --- guests: the shared list must show the row with its kind; join by the row id ---
             import threading
             seat_threads, waiting = [], []
@@ -506,7 +520,13 @@ class Lab:
             stream.write(json.dumps(record) + '\n')
 
     def start_game(self, name, index):
-        """Start one copy plain, the way the launcher does: Gold through platform_standalone, History through launch_local."""
+        return self.prepare_game(name, index)()
+
+    def prepare_game(self, name, index):
+        """Prepare one copy's plain start the way the launcher does and return the start itself.
+
+        The launcher's graphics preparation refuses while any S7 runs (one game per PC in the product); the lab runs
+        several, so every copy is prepared before the first one starts."""
         import platform_standalone
         root = self.copies / name
         self.force_windowed(name)
@@ -514,8 +534,9 @@ class Lab:
         if name == 'gold':
             import gold_graphics
             env.update(DXVK_LOG_PATH=str(root / 'LocalData'))  # the renderer log must not become an extra asset of the copy
-            return platform_standalone.launch(root, environment=env, graphics_options=gold_graphics.launch_options(root),
-                                              arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
+            options = gold_graphics.launch_options(root)
+            return lambda: platform_standalone.launch(root, environment=env, graphics_options=options,
+                                                      arguments=BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1]))
         # Two History copies must run at the same time here, which the product's single `play` never does and
         # launch_local does not allow ("Settlers7 is already running"). So the lab holds the copy's session lock
         # and local service itself (as the launcher's play does) and starts the game isolated through
@@ -530,7 +551,7 @@ class Lab:
         self.services.append(service)
         env = choice.saved_launch_environment(root, env, renderer='dxvk')
         arguments = tuple(choice.game_arguments(root, renderer='dxvk')) + BASE_ARGS + ('-x', POSITIONS[index][0], '-y', POSITIONS[index][1])
-        return platform_standalone.launch(root, environment=env, arguments=arguments)
+        return lambda: platform_standalone.launch(root, environment=env, arguments=arguments)
 
     # ---- helpers (first version: the supervised run adjusts widget texts) -----------------------------------
     @staticmethod
@@ -621,18 +642,23 @@ class Lab:
         except (OSError, ValueError):
             return 0
 
-    def lock_room(self, bridge, host, note):
+    def announce_map(self, bridge, host, note):
+        """What the host's lobby sends as soon as it is shown (lobby_ui.lua / neo_lobby.lua): its map behind the
+        MAP_ANNOUNCE prefix. A game copy whose menu Lua already sent it answers false here (the launcher ignores repeats)."""
+        self.lock_room(bridge, host, note, prefix='weplay:map:', required=False)
+
+    def lock_room(self, bridge, host, note, prefix='', required=True):
         """What the lobby button sends: the host's map and its player count, with the directory snapshot's nonce."""
         nonce = self.nonce(bridge)
         players = int(bridge.eval('Network.GetNbPlayerSlots()'))
         path = bridge.eval('Network.GetMap()')
-        encoded = str(path).encode('ascii').hex()
+        encoded = (prefix + str(path)).encode('ascii').hex()
         if host == 'gold':
             answer = self.cmd(bridge, f'room-lock:{nonce}:{players}:{encoded}')
         else:
             answer = bridge.query('return UI.WriteToConsole("weplay-room-lock-v1:%s:%d:%s")' % (nonce, players, encoded), timeout=10.0)
-        note(event='room-lock', players=players, map=path, answer=answer)
-        if answer in (None, False, '0', 0):
+        note(event='room-map' if prefix else 'room-lock', players=players, map=path, answer=answer)
+        if required and answer in (None, False, '0', 0):
             raise SystemExit('the room lock request was not accepted')
 
     def host_creates_session(self, bridge, note, force_map=None):

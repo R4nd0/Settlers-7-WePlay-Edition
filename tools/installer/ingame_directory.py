@@ -49,10 +49,16 @@ def status_line(state,reason='',flags='',count=0):
     return STATUS+state+'|'+(reason or '-')+'|'+(flags or '-')+'|'+str(count)+'\n'
 
 
-def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=()):
+def members_line(names):
+    """`#m|<name hex>,<name hex>...`: the players in the hosted lobby, host first (its game shows who joined)."""
+    names=[name for name in names if isinstance(name,str) and 0<len(name)<=32][:4]
+    return '#m|'+','.join(name.encode('utf-8').hex() for name in names)+'\n' if names else ''
+
+
+def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=()):
     """status: (state, reason, flags, count) for a panel of this launcher package, None for an older panel (no `#` line)."""
     value=HEADER+nonce+'|'+str(sequence)+'\n'
-    if status is not None:value+=status_line(*status)
+    if status is not None:value+=status_line(*status)+members_line(members)
     for row in rows:
         kind=row.get('kind','public')
         row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
@@ -78,6 +84,15 @@ class Bridge:
         self.language=language if language in ('d','e') else ''
         self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
         self.blocked={};self.malformed_since=None;self.taken=0
+        self.members=()
+
+    def set_members(self,names):
+        """The players in this game's hosted lobby (empty: none); the snapshot is rewritten only when they change."""
+        names=tuple(names)
+        with self.lock:
+            if names==self.members:return
+            self.members=names
+            self.rewrite()
 
     def flags(self):
         if self.auto_open is not None and time.monotonic()>=self.auto_open:self.auto_open=None
@@ -88,7 +103,7 @@ class Bridge:
             now=time.time()
             self.blocked={key:until for key,until in self.blocked.items() if until>now}
             self.sequence+=1
-            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,
+            raw=snapshot(self.nonce,self.sequence,rows,self.allowed,blocked=self.blocked,members=self.members,
                          status=(*self.state,self.flags(),self.taken) if self.status_lines else None)
             temporary=compatibility.plain(self.data/('directory-'+self.nonce+'.tmp'))
             target=compatibility.plain(self.data/SNAPSHOT)

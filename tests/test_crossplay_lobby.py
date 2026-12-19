@@ -523,12 +523,21 @@ class EndToEndTests(Fixture):
 
         def host_pump():
             events.extend(host.pump())
+        # The host's game reports its map from its lobby: only then can anybody join (the lobby is listed then).
+        self.assertFalse(host.map_chosen)
+        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+            host.choose_map(lobby.HOST_CHOICE_MAP, 3)
+        self.assertTrue(host.choose_map(r'Maps\Skirmish\s00_m04_Amber_Coast', 3))
+        self.assertFalse(host.choose_map(r'Maps\Skirmish\s00_m07_Boiling_Point', 2))  # a repeated report is ignored
+        self.assertTrue(host.map_chosen)
+        self.assertEqual((host.roster.seats, host.roster.capacity, host.roster.map_path),
+                         (3, 3, r'Maps\Skirmish\s00_m04_Amber_Coast'))
         guest = lobby.LobbyGuest(Path('guest'), FakeCatalog(), edition=2, name='UbiGuest', overlay=overlay(False),
                                  control_token=host.control_token, content=CONTENT)
         self.addCleanup(guest.close)
         seen = []
         until(lambda: len(host.roster.members) == 2, host_pump, lambda: seen.extend(guest.pump()))
-        # The seat is taken but the guest gets no start message while the host's map is unknown.
+        # The seat is taken but the guest gets no start message before the lock (the native room takes its roster there).
         for _ in range(20):
             host_pump();seen.extend(guest.pump());time.sleep(.02)
         self.assertFalse([e for e in seen if e['t'] == 'start'])
@@ -550,6 +559,31 @@ class EndToEndTests(Fixture):
         self.assertEqual((host.roster.seats, host.roster.state, host.roster.map_path), (2, 'running', r'Maps\Skirmish\s00_m04_Amber_Coast'))
         with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
             host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3)
+
+    def test_a_room_without_a_map_refuses_joins_until_the_host_reported_its_map(self):
+        def local_services(resources, root, edition, name, launch, session):
+            service = Mock()
+            service.pump.return_value = None
+            return service, {}
+        self.stack.enter_context(patch.object(crossplay_content, 'Catalog', FakeCatalog))
+        self.stack.enter_context(patch.object(lobby, '_local_services', local_services))
+        self.stack.enter_context(patch('platform_standalone.load', return_value=None))
+        host = lobby.LobbyHost(Path('host'), FakeCatalog(), edition=3, name='SteamHost',
+                               map_path=lobby.HOST_CHOICE_MAP, overlay=overlay(True), seats=4)
+        self.addCleanup(host.close)
+        self.assertIsNone(host._invite(CONTENT))  # LAN: no invitation either
+        guest = lobby.LobbyGuest(Path('guest'), FakeCatalog(), edition=2, name='UbiGuest', overlay=overlay(False),
+                                 control_token=host.control_token, content=CONTENT)
+        self.addCleanup(guest.close)
+        seen = []
+
+        def guest_pump():
+            try:
+                seen.extend(guest.pump())
+            except lobby.LobbyError as error:
+                seen.append({'t': 'error', 'code': str(error)})
+        until(lambda: any(e['t'] in ('refused', 'error') for e in seen), host.pump, guest_pump)
+        self.assertEqual(len(host.roster.members), 1)
 
     def test_a_guest_that_leaves_before_the_room_is_full_frees_its_seat_for_the_next_one(self):
         def local_services(resources, root, edition, name, launch, session):

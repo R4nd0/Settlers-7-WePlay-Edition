@@ -123,8 +123,15 @@ local function read()
     rows=parsed;problem=nil
     return true
 end
+local filled -- the rows the list shows now (id and text of each row): an unchanged snapshot does not redraw the list
 local function fill()
     if not list then return end
+    local key={}
+    for index,row in _G.ipairs(rows) do key[index]=row.id..":"..row.text end
+    key=_G.table.concat(key,"\n")
+    -- Redrawing the list on every read (once per second, four times while a join is under way) made it flicker.
+    if key==filled then return end
+    filled=key
     local selected=list.getSelectedItemData();local id=selected and selected.id
     list.removeAll()
     for index,row in _G.ipairs(rows) do
@@ -138,7 +145,7 @@ local function close()
     local old=frame
     frame=nil
     list,statusLabel,joinButton,createButton,cancelButton=nil,nil,nil,nil,nil
-    rows={};enabled={};shownText=nil;pending=nil;note=nil;boundPanel=false
+    rows={};enabled={};shownText=nil;pending=nil;note=nil;boundPanel=false;filled=nil
     if old then G.frame.destroy(old) end
 end
 -- One request file for everything: <nonce>:<id>. The adapter creates it only when the nonce is the snapshot's.
@@ -272,7 +279,7 @@ local function tick(atMain)
     -- Once per second; four times per second while something is in progress.
     if not lastRead or time-lastRead>=((pending or busy()) and 250 or 1000) then
         lastRead=time
-        if read() then fill() else list.removeAll();rows={} end
+        if read() then fill() elseif filled~="" then list.removeAll();rows={};filled="" end
     end
     if pending then
         if launcher.count~=pending.count then
