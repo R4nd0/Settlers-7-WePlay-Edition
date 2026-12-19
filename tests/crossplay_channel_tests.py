@@ -124,9 +124,10 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
                 deadline=time.monotonic()+(76 if delay else 15)
                 while child.poll() is None and time.monotonic()<deadline:
                     broker.pump(.01)
-                    if bound and not broker.roster_sent and len(broker.members)==len(editions):
+                    # Roster growth: the broker sends a roster per new member by itself; START ends the growth.
+                    if bound and not broker.locked and broker.listed==len(editions):
                         if broker.lock()!=len(editions):
-                            raise RuntimeError('Room lock was refused')
+                            raise RuntimeError('Room close was refused')
                 if child.poll() is None:
                     raise RuntimeError('Native room test exceeded its deadline')
                 _,errors=child.communicate(timeout=1)

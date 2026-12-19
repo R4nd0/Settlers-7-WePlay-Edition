@@ -46,6 +46,8 @@ struct RoomSnapshot {
     // The first member_count entries are indexed by transport slot minus one.
     static constexpr size_t MaximumMembers = 8;
     std::array<RoomMember,MaximumMembers> members{};
+    // Counts the accepted rosters: a larger value with the same session is a grown roster (more members).
+    uint32_t rosters = 0;
 };
 struct RoomEvent {
     unsigned char source_slot = 0;

@@ -1187,6 +1187,40 @@ Owner chose the lock trigger (a): a button in the host's game lobby. Built and u
   These Lua changes alter the History/Gold interface archives: the pin chain (NEO, Mittsommer, mixed UI, board recovery, AI pack) and the
   crossplay catalog digest must be recomputed before a release (not done here).
 
+#### Roster growth instead of the room lock (design, 2026-12-19; owner: "das 'Raum schließen um verbunden zu werden' muss weg")
+
+A guest must sit in the host's native lobby (slot, Ready, chat) as soon as it took a seat, not only after the host
+locked the room. The room therefore sends `Connected` early and **grows** it with every further guest until the host
+presses START. Layer by layer:
+
+1. **Broker** (`OpenRoomBroker.grow`, replaces `lock` as the trigger): whenever seats 1..M are assigned and
+   authenticated (contiguous, host among them, M >= 2) and M is larger than the last roster sent, every member gets
+   `Connected` for M. The existing members get it as a growth roster, the newcomer as its first one. The Hello keeps the
+   bound N. Identities, logical slots and projections of existing members never change: the projection of a new seat
+   is appended. Events go only to members of the roster sent. A seat that is assigned but not yet in a roster can still
+   be freed. `close()` at START (the host's original START, sent by the Lua lobby without any dialog) stops further
+   growth. A rostered guest leaving before START retires the room as today (shrink is a later step).
+2. **Channel** (`Channel::AcceptRoom`): the bound N stays separate from the roster count. A `Connected` in state
+   `Connected` is a growth roster: its count is larger than the current one and at most N, the host and the own slot
+   are unchanged, and every listed existing member is byte-identical. `RoomSnapshot::member_count` grows, a roster
+   counter tells the owner that it grew, and Event sources up to the new count are accepted.
+3. **Admission** (`RoomLobbyAdmission`): a grown roster in `AwaitingPeer` only widens the expected offers. In
+   `RosterBound` every member sends its Hello again (the newcomer missed the first ones), the bits for applied members
+   are cleared, and once all offers are in, the full roster is prepared again. Only the new members are added to the
+   native lobby (`Added` + `Confirmed`). After the readback matches, the new receipt goes out, and `RosterBound`
+   follows once all receipts are in. Growth during `Applying`/`AwaitingCommit` waits until `RosterBound`.
+4. **Lobby** (`crossplay_production_room_lobby.inc`): a grown roster takes the lobby back to `Admitting` while the
+   teams are idle and no START is held (otherwise growth is a failure: the broker must not grow after START). Room
+   configuration, configuration receipts and the Ready observation start again for all members. The History guest
+   projection (`backend_projected`) and NEO stay done once.
+5. **Lua**: the "Close room" button (Gold `neo_lobby.lua`, History invite button) goes. START sends the close request
+   on its own, without asking.
+6. **Tests**: channel growth (2→3→4, refused: smaller count, changed member, changed host, above N), broker growth
+   and close, admission growth with a fake native lobby, then lab runs. 1→2 runs over EasyTier with the Sandbox guest.
+   2→3 runs over loopback with three clients (T5 style), once per host edition.
+
+Status: design. Building it in this order.
+
 Not built: choosing any map in the game's own create screen. The native room configuration is checked against the bound map
 (`layout.map==launch.room.map`, `crossplay_production_room_lobby.inc`, saved-game paths too), and guests learn the map from the
 launcher's start message. Taking the host's later choice needs the map to travel from the host game to the launcher and the guests

@@ -167,47 +167,63 @@ class RoomBrokerTests(unittest.TestCase):
             self.broker.assign(1, self.launches[0])
         self.assertFalse(self.broker.free(2))
 
-    def test_room_lock_sends_the_roster_for_the_held_seats_only(self):
+    def test_the_roster_grows_with_each_guest_until_the_hosts_start(self):
         self.broker.close()
-        # Bound for three seats; the games say 3 in their hello, the roster lists 2.
+        # Bound for three seats; every hello says 3, the rosters list 2 and then 3 members.
         self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
         self.assertIsNone(self.broker.lock())  # nobody seated
         self.broker.assign(1, self.launches[0]);self.broker.assign(2, self.launches[1])
         host = self.client(1);host.sendall(self.frame(1))
-        self.assertIsNone(self.broker.lock())  # one human is not a room
+        self.pump(lambda: 1 in self.broker.members)
+        self.assertFalse(self.broker.roster_sent)  # one human is not a room
+        self.assertIsNone(self.broker.lock())
         guest = self.client(2);guest.sendall(self.frame(2))
-        self.pump(lambda: len(self.broker.members) == 2)
-        self.assertFalse(self.broker.roster_sent)
-        self.assertEqual(self.broker.lock(), 2)
-        self.assertTrue(self.broker.roster_sent)
+        self.pump(lambda: self.broker.roster_sent)
+        first = {}
         for slot, sock in ((1, host), (2, guest)):
             header, body = self.receive(sock, slot)[0]
             self.assertEqual((header[2], body[:3]), (2, bytes((2, 1, slot))))
             self.assertEqual(len(body), 40+2*52)
+            first[slot] = body
+        # Events relay between the two members of the roster.
+        host.sendall(self.frame(1, 3, 2, b'native-result', 2))
+        self.pump(lambda: self.broker.relayed == 1)
+        self.receive(guest, 2)
+        # A third guest grows the roster: everybody gets it, the members already listed are unchanged.
+        self.broker.assign(3, self.launches[2])
+        third = self.client(3);third.sendall(self.frame(3))
+        self.pump(lambda: self.broker.listed == 3)
+        for slot, sock in ((1, host), (2, guest), (3, third)):
+            header, body = self.receive(sock, slot)[-1]
+            self.assertEqual((header[2], body[:3]), (2, bytes((3, 1, slot))))
+            self.assertEqual(len(body), 40+3*52)
+            if slot in first:
+                self.assertEqual(body[8:40+2*52], first[slot][8:])
+        self.assertEqual(self.broker.lock(), 3)
         self.assertIsNone(self.broker.lock())  # one shot
         with self.assertRaises(ValueError):
             self.broker.assign(3, self.launches[2])
-        # Events relay between the two members only.
-        host.sendall(self.frame(1, 3, 2, b'native-result', 2))
-        self.pump(lambda: self.broker.relayed == 1)
 
-    def test_room_lock_refuses_a_hole_and_a_seat_that_is_not_connected(self):
+    def test_a_hole_holds_the_roster_and_the_start_gives_up_seats_outside_it(self):
         self.broker.close()
         self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
         self.broker.assign(1, self.launches[0]);self.broker.assign(3, self.launches[2])
         host = self.client(1);host.sendall(self.frame(1))
         third = self.client(3);third.sendall(self.frame(3))
         self.pump(lambda: len(self.broker.members) == 2)
-        self.assertIsNone(self.broker.lock())  # seats 1 and 3: a hole at 2
-        self.broker.free(3);self.broker.assign(2, self.launches[1])
-        # Seat 2 is assigned but its game has not connected: the room locks and waits for it.
-        self.assertEqual(self.broker.lock(), 2)
-        self.assertEqual((self.broker.locked, self.broker.roster_sent), (True, False))
+        self.assertFalse(self.broker.roster_sent)  # seats 1 and 3: a hole at 2
+        self.assertIsNone(self.broker.lock())
+        self.assertTrue(self.broker.free(3))
+        self.broker.assign(2, self.launches[1])
         second = self.client(2);second.sendall(self.frame(2))
         self.pump(lambda: self.broker.roster_sent)
         for slot, sock in ((1, host), (2, second)):
             header, body = self.receive(sock, slot)[0]
             self.assertEqual((header[2], body[:3]), (2, bytes((2, 1, slot))))
+        # A seat taken but not connected yet is given up by the host's START.
+        self.broker.assign(3, self.launches[2])
+        self.assertEqual(self.broker.lock(), 2)
+        self.assertEqual((self.broker.locked, self.broker.free_seats()), (True, [3]))
         with self.assertRaises(ValueError):
             self.broker.assign(3, self.launches[2])
 
@@ -225,11 +241,13 @@ class RoomBrokerTests(unittest.TestCase):
             self.broker.assign(2, self.launches[2])  # seat taken
         with self.assertRaises(ValueError):
             self.broker.assign(3, self.launches[0])  # key and identity already used
-        first = self.client(1);first.sendall(self.frame(1))
+        # The guest's game connects before the host's: no roster yet, so its seat can still be freed.
         second = self.client(2);second.sendall(self.frame(2))
-        self.pump(lambda: len(self.broker.members) == 2)
+        self.pump(lambda: len(self.broker.members) == 1)
         self.assertTrue(self.broker.free(2))
-        self.assertEqual((sorted(self.broker.members), self.broker.free_seats(), self.broker.retired), ([1], [2, 3], False))
+        self.assertEqual((sorted(self.broker.members), self.broker.free_seats(), self.broker.retired), ([], [2, 3], False))
+        first = self.client(1);first.sendall(self.frame(1))
+        self.pump(lambda: 1 in self.broker.members)
         # The seat can be assigned to a new launch and used by a new connection.
         replacement = Launch(3, secrets.token_bytes(32), bytes((77,))*16, self.launches[0].content)
         self.launches = (self.launches[0], replacement, self.launches[2])

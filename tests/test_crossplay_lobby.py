@@ -455,11 +455,15 @@ class EndToEndTests(Fixture):
                     pass
         until(lambda: all(len(data) >= HEADER.size for _, data in games), host_pump, read, seconds=10)
         self.assertTrue(host.room.broker.roster_sent)
-        until(lambda: host.roster.state == 'running', host_pump)
+        # Roster growth: the lobby stays open for further guests until the host's START closes it.
+        host_pump()
+        self.assertEqual(host.roster.state, 'open')
+        self.assertEqual(host.lock(), 3)
+        self.assertEqual(host.roster.state, 'running')
         host.end_room()
         self.assertEqual(host.roster.state, 'closed')
 
-    def test_room_lock_closes_the_open_seat_and_sends_the_roster_for_the_humans_present(self):
+    def test_the_roster_goes_out_with_the_first_guest_and_the_hosts_start_closes_the_room(self):
         def local_services(resources, root, edition, name, launch, session):
             service = Mock()
             service.pump.return_value = None
@@ -492,9 +496,6 @@ class EndToEndTests(Fixture):
             sock.settimeout(.01)
             games.append([sock, bytearray()])
         until(lambda: len(host.room.broker.members) == 2, host_pump)
-        self.assertFalse(host.room.broker.roster_sent)
-        self.assertEqual(host.lock(), 2)
-        self.assertEqual((host.roster.seats, host.roster.state), (2, 'running'))
 
         def read():
             for sock, data in games:
@@ -502,11 +503,16 @@ class EndToEndTests(Fixture):
                     data.extend(sock.recv(4096))
                 except socket.timeout:
                     pass
+        # No lock needed: both games get the roster for the two humans as soon as both are connected.
         until(lambda: all(len(data) >= HEADER.size + 40 + 2 * 52 for _, data in games), host_pump, read, seconds=10)
+        self.assertTrue(host.room.broker.roster_sent)
+        self.assertEqual(host.roster.state, 'open')
+        self.assertEqual(host.lock(), 2)
+        self.assertEqual((host.roster.seats, host.roster.state), (2, 'running'))
         with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
             host.lock()
 
-    def test_a_room_without_a_map_starts_its_guests_at_the_lock_with_the_hosts_map(self):
+    def test_a_room_without_a_map_starts_its_guests_at_once_with_the_hosts_map(self):
         def local_services(resources, root, edition, name, launch, session):
             service = Mock()
             service.pump.return_value = None
@@ -536,29 +542,24 @@ class EndToEndTests(Fixture):
                                  control_token=host.control_token, content=CONTENT)
         self.addCleanup(guest.close)
         seen = []
-        until(lambda: len(host.roster.members) == 2, host_pump, lambda: seen.extend(guest.pump()))
-        # The seat is taken but the guest gets no start message before the lock (the native room takes its roster there).
-        for _ in range(20):
-            host_pump();seen.extend(guest.pump());time.sleep(.02)
-        self.assertFalse([e for e in seen if e['t'] == 'start'])
-        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
-            host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3)  # the host's game has not connected
-        sock = socket.create_connection(('127.0.0.1', binding.port), timeout=3, source_address=('127.0.0.2', 0))
-        self.addCleanup(sock.close)
-        sock.sendall(self.hello_frame(binding, 4))
-        until(lambda: 1 in host.room.broker.members, host_pump)
-        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
-            host.lock(lobby.HOST_CHOICE_MAP, 3)  # the placeholder is no map
-        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
-            host.lock(r'Maps\Skirmish\s00_m07_Boiling_Point', 1)  # fewer players than humans
-        self.assertEqual(host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3), 2)
+        # The map is known: the guest gets its start message at once (roster growth, no lock needed).
         start = until(lambda: next((e for e in seen if e['t'] == 'start'), None), host_pump, lambda: seen.extend(guest.pump()))
         values = start['values']
         self.assertEqual((values['map_path'], values['map_slots'], values['capacity']),
-                         (r'Maps\Skirmish\s00_m04_Amber_Coast', (1, 2), 3))
+                         (r'Maps\Skirmish\s00_m04_Amber_Coast', (1, 2, 3), 3))
+        with self.assertRaisesRegex(lobby.LobbyError, 'lock_refused'):
+            host.lock()  # no roster yet: the games have not connected
+        guest_binding = guest.prepare(values)
+        guest.report(True)
+        for item, source in ((binding, '127.0.0.2'), (guest_binding, '127.0.0.3')):
+            sock = socket.create_connection(('127.0.0.1', item.port), timeout=3, source_address=(source, 0))
+            self.addCleanup(sock.close)
+            sock.sendall(self.hello_frame(item, 4))
+        until(lambda: host.room.broker.roster_sent, host_pump)
+        self.assertEqual(host.lock(), 2)
         self.assertEqual((host.roster.seats, host.roster.state, host.roster.map_path), (2, 'running', r'Maps\Skirmish\s00_m04_Amber_Coast'))
         with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
-            host.lock(r'Maps\Skirmish\s00_m04_Amber_Coast', 3)
+            host.lock()
 
     def test_a_room_without_a_map_refuses_joins_until_the_host_reported_its_map(self):
         def local_services(resources, root, edition, name, launch, session):

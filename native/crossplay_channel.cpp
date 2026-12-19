@@ -32,8 +32,8 @@ bool Identity(Edition edition,const Id& value) {
 }
 struct Channel::Impl {
     Config config{};Peer peer{};State state=State::New;
-    unsigned char room_host=0, room_count=0;
-    uint32_t room_generation=0;
+    unsigned char room_host=0, room_count=0, room_bound=0;
+    uint32_t room_generation=0, room_rosters=0;
     RoomSnapshot room{};
     DWORD owner=GetCurrentThreadId();SOCKET socket=INVALID_SOCKET;
     bool winsock=false;BCRYPT_ALG_HANDLE algorithm=nullptr;
@@ -83,9 +83,12 @@ struct Channel::Impl {
     bool AcceptRoom(const unsigned char* body,size_t length) {
         // A room bound for room_count seats may be locked by its broker with fewer members
         // (docs/OPEN-ROOMS-PLAN.md, room lock): the roster lists the held seats 1..count.
+        // Roster growth (docs/OPEN-ROOMS-PLAN.md): a connected room may receive a larger roster until the host
+        // starts; every member it already listed stays byte-identical, so routes and projections never change.
         if(length<RoomHeader)return false;
         const size_t count=body[0];
-        if(count<2 || count>room_count || length!=RoomHeader+count*RoomMemberBytes
+        const bool growth=state==State::Connected;
+        if(count<2 || count>room_bound || (growth && count<=room.member_count) || length!=RoomHeader+count*RoomMemberBytes
             || room_host>count || config.slot>count
             || body[1]!=room_host || body[2]!=config.slot
             || body[3] || Get(body+4,4)!=room_generation
@@ -120,10 +123,17 @@ struct Channel::Impl {
                 if(member.id==other.id || member.native_identity==other.native_identity
                     || member.in_local_namespace==other.in_local_namespace)return false;
             }
+            if(growth && i<room.member_count) {
+                const auto& known=room.members[i];
+                if(member.edition!=known.edition || member.logical_slot!=known.logical_slot || member.id!=known.id
+                    || member.native_identity!=known.native_identity
+                    || member.in_local_namespace!=known.in_local_namespace)return false;
+            }
         }
         for(size_t i=0;i<count;++i)
             for(size_t j=0;j<count;++j)
                 if(candidate.members[i].id==candidate.members[j].native_identity)return false;
+        candidate.rosters=++room_rosters;
         room=candidate;
         room_count=static_cast<unsigned char>(count);
         return true;
@@ -145,7 +155,7 @@ struct Channel::Impl {
             if(difference)return false;
             const auto* body=p+Header;
             if(kind==Connected) {
-                if(state!=State::Authenticating || p[32]!=0)return false;
+                if(p[32]!=0 || (state!=State::Authenticating && !(IsRoom() && state==State::Connected)))return false;
                 if(IsRoom()) {
                     if(!AcceptRoom(body,static_cast<size_t>(length)))return false;
                 } else if(!AcceptPair(body,static_cast<size_t>(length)))return false;
@@ -202,7 +212,7 @@ struct Channel::Impl {
             if(getsockopt(socket,SOL_SOCKET,SO_ERROR,reinterpret_cast<char*>(&error),&size) || error)return false;
             std::vector<unsigned char> hello{static_cast<unsigned char>(config.edition)};
             if(IsRoom()) {
-                hello.insert(hello.end(),{room_count,room_host,0});
+                hello.insert(hello.end(),{room_bound,room_host,0});
                 Put(hello,room_generation,4);
             } else {
                 hello.insert(hello.end(),{static_cast<unsigned char>(config.expected_peer),0,0});
@@ -269,6 +279,7 @@ bool Channel::StartRoom(const RoomConfig& config) {
         config.session,config.native_identity,config.key,config.executable,config.content};
     impl->room_host=config.host_slot;
     impl->room_count=config.member_count;
+    impl->room_bound=config.member_count;
     impl->room_generation=config.generation;
     if(!impl->Open())return false;
     // Send the local authenticated hello during initialization. Engine startup

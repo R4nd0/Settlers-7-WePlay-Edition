@@ -72,7 +72,8 @@ int RunRoom(uint16_t port,const char* editions,unsigned char host,bool reject,bo
                 Check(reject && !client->GetRoom());
                 return 0;
             }
-            if(client->GetRoom())++connected;
+            // An open room grows its roster with every member (docs/OPEN-ROOMS-PLAN.md): wait for the full one.
+            if(client->GetRoom() && client->GetRoom()->member_count==count)++connected;
         }
         if(connected==count)break;
         Sleep(1);
@@ -84,6 +85,8 @@ int RunRoom(uint16_t port,const char* editions,unsigned char host,bool reject,bo
         const auto& client=*clients[i];
         const auto* room=client.GetRoom();
         Check(room && room->host_slot==host && room->member_count==count && room->local_slot==i+1);
+        // A bound room received one roster per growth step (2..count members); a closed room exactly one.
+        Check(room->rosters>=1 && room->rosters<=count-1);
         Check(room->generation==7 && room->session==session && room->content==configs[i].content);
         Check(!client.GetPeer());
         for(size_t j=0;j<count;++j) {

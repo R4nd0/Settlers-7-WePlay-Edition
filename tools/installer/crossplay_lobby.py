@@ -1004,10 +1004,12 @@ class LobbyHost:
         seat = secret()
         self.gateway.route(member.slot, seat, broker.port)
         member.state = 'starting'
-        if self.deferred:
-            # The host's map is not known yet: the guest keeps its seat and gets its start message at the lock.
+        if not self.map_chosen:
+            # The host's map is not known yet (joins are refused then; kept for safety): start message at choose_map.
             self.held_starts[member.slot] = (launch, seat)
             return
+        # Roster growth (docs/OPEN-ROOMS-PLAN.md): the guest starts at once and enters the host's native lobby as
+        # soon as its game connected; no room lock is needed for that.
         member.channel.send(start_message(member, launch=launch, session=self.session,
             generation=broker.generation, host_slot=1, map_path=self.roster.map_path,
             map_slots_=self.map_slots, capacity=self.map_capacity, seat=seat))
@@ -1092,9 +1094,6 @@ class LobbyHost:
                     member.state = 'failed'
                     self.events.append({'t': 'failed', 'slot': member.slot, 'name': member.name,
                                         'code': 'crossplay_member_left'})
-        if self.open_seats and self.room is not None and self.roster.state == 'open' and self.room.broker.roster_sent:
-            self.roster.state = 'running'
-            changed = True
         if changed:
             self._broadcast()
         events, self.events = self.events, []
@@ -1119,37 +1118,39 @@ class LobbyHost:
         self.chosen = (map_path, players)
         self.roster.map_path, self.roster.capacity = map_path, players
         self.roster.seats = min(self.roster.seats, players)
+        self.map_slots, self.map_capacity = map_slots(1, self.roster.seats), players
+        broker = self.room.broker
+        for slot, (launch, seat) in sorted(self.held_starts.items()):
+            member = self.roster.members[slot]
+            member.channel.send(start_message(member, launch=launch, session=self.session,
+                generation=broker.generation, host_slot=1, map_path=map_path,
+                map_slots_=self.map_slots, capacity=players, seat=seat))
+        self.held_starts = {}
         self._broadcast()
         return True
 
     def lock(self, map_path=None, players=None):
-        """Room lock (docs/OPEN-ROOMS-PLAN.md): the host closes the open seats from the game's lobby.
+        """The host's START (docs/OPEN-ROOMS-PLAN.md, roster growth): no further guest joins.
 
-        The room learns the host's map and its player count now, keeps the seats taken so far (2..4, contiguous from
-        seat 1) and gives every waiting guest its start message with that map. The broker sends the roster as soon as
-        all of them are connected. Returns the number of humans; raises LobbyError when it cannot be locked.
+        The guests are already in the host's native lobby (the roster grew with each of them); seats that are not in
+        the roster yet are given up, and their holders are told the lobby is full. The map arguments are accepted
+        for older callers and ignored. Returns the number of humans; raises LobbyError before the first guest is in.
         """
         if not self.open_seats or self.room is None or self.roster.state != 'open':
             raise LobbyError('crossplay_lobby_invalid')
-        broker = self.room.broker
-        if self.deferred:
-            humans = len(self.roster.members)
-            if (not valid_map(map_path or '') or map_path == HOST_CHOICE_MAP or type(players) is not int
-                    or not 2 <= players <= MAX_HUMANS or humans > players):
-                raise LobbyError('crossplay_lobby_lock_refused')
-        count = broker.lock()
+        count = self.room.broker.lock()
         if count is None:
             raise LobbyError('crossplay_lobby_lock_refused')
+        for slot in sorted(self.roster.members):
+            member = self.roster.members[slot]
+            if slot > count and member.channel is not None:
+                member.channel.send({'t': 'refused', 'code': 'crossplay_lobby_full'})
+                member.channel.flush(1)
+                member.channel.close()
+                self.roster.leave(slot)
+                self.gateway.release_route(slot)
+        self.held_starts = {}
         self.roster.seats = count
-        if self.deferred:
-            self.roster.map_path, self.roster.capacity = map_path, players
-            self.map_slots, self.map_capacity = map_slots(1, count), players
-            for slot, (launch, seat) in sorted(self.held_starts.items()):
-                member = self.roster.members[slot]
-                member.channel.send(start_message(member, launch=launch, session=self.session,
-                    generation=broker.generation, host_slot=1, map_path=map_path,
-                    map_slots_=self.map_slots, capacity=players, seat=seat))
-            self.held_starts = {}
         self.roster.state = 'running'
         self._broadcast()
         return count
