@@ -1219,7 +1219,26 @@ presses START. Layer by layer:
    and close, admission growth with a fake native lobby, then lab runs. 1→2 runs over EasyTier with the Sandbox guest.
    2→3 runs over loopback with three clients (T5 style), once per host edition.
 
-Status: design. Building it in this order.
+Status (2026-12-19): layers 1–5 built, tests of layer 6 synthetic only, no lab run yet. As built, differing from the
+design above:
+- Admission: a grown roster restarts the admission in **any** state (`Grow`): every member sends its Hello again with
+  the grown header, the earlier receipts are void, and a member's frames from before its Hello for the grown roster are
+  dropped as stale. A Hello still carrying a smaller roster's header (sent before that member saw the growth; two
+  guests can join within one tick) counts as its offer but not as fresh. Members applied for an earlier roster stay in
+  the native lobby; `Apply` adds only the missing ones, and only once no native member is pending.
+- Lobby: `ResetRoomForGrowth` takes the lobby back to `Admitting` and clears configuration, receipts, Ready, teams,
+  CPU-seat adoption and the NEO lobby choice; the hooks that need routes wait (a Gold guest's Ready click during the
+  re-admission is dropped, the player clicks again). A held START, a setup root, a saved transfer or a world in progress
+  fails it. The host's map positions beyond the present members stay bound (`ResolveRoomMap`).
+- Saved rooms: the host offers the save only once every human seat of the save is taken; a guest without an offer
+  waits without a deadline. A human on a seat the save does not have still fails the room.
+- START: the Lua lobby sends the close request on START and replays the original START only after the launcher
+  reports the room closed (status flag `c`, `ingame_directory.Bridge.set_closed`), so no guest is admitted after the
+  host's START is held; no confirmation within 10 s leaves the room open with a text note. There was no separate
+  "Close room" button left; the closing START already existed.
+- Tests: `crossplay_room_admission_tests` `room-grow` (6 rooms growing one guest at a time, 3 with simultaneous
+  guests, through the Python broker and modeled game callbacks), channel growth, broker growth, lobby/late-join flags.
+  Not covered: the real games' native lobby during a growth (Gold and History), saved rooms with three humans.
 
 Not built: choosing any map in the game's own create screen. The native room configuration is checked against the bound map
 (`layout.map==launch.room.map`, `crossplay_production_room_lobby.inc`, saved-game paths too), and guests learn the map from the

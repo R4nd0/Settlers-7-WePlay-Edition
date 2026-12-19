@@ -15,11 +15,13 @@
     void RoomSavedProgress(){room_saved_progress=GetTickCount64();}
     bool RoomSavedProgressCurrent() const {return GetTickCount64()-room_saved_progress<=RoomSavedStallLimit;}
     bool room_saved_requested=false;
+    bool room_saved_waiting_humans=false;
 #include "crossplay_production_room_saved_file.inc"
 #include "crossplay_production_room_saved_ready.inc"
 #include "crossplay_production_room_saved_start.inc"
 
     bool CaptureRoomSavedSource(){
+        room_saved_waiting_humans=false;
         if(!launch.host || resume_ui_token.empty())return false;
         const auto edition=launch.channel.edition;
         const bool gold=edition==Crossplay::Edition::Gold;
@@ -39,6 +41,15 @@
             || room_saved_source.archive.bytes!=resume_ui_archive.bytes
             || room_saved_source.archive.sha256!=resume_ui_archive.sha256
             || !room_saved_source.players_observed)return false;
+        // The roster grows while the room is open (docs/OPEN-ROOMS-PLAN.md): the save is offered once every human
+        // seat of the save is taken. Fewer humans wait for the next guest; a human on a seat the save has not fails.
+        unsigned saved_humans=0;
+        for(unsigned slot=1;slot<=room_local_routes.capacity && slot<25;++slot){
+            const auto& row=room_saved_source.players.rows[slot];
+            if(row.kind==1 && row.controller==3 && row.index==slot)saved_humans|=1u<<slot;
+        }
+        room_saved_waiting_humans=saved_humans!=RoomHumanSeats() && !(RoomHumanSeats()&~saved_humans);
+        if(room_saved_waiting_humans)return false;
         if(!CrossplaySavedAI::FromArchive(room_saved_source.players,room_saved_ai_mask,room_saved_ai,RoomHumanSeats(),RoomSeats()))return false;
         CrossplayGoldChoices::Cache after;
         if(gold && (CrossplayGoldChoices::Snapshot(after)!=CrossplayGoldChoices::Observation::Captured
@@ -51,7 +62,7 @@
     }
 
     bool SendRoomSavedConfiguration(const Crossplay::RoomSnapshot& room){
-        if(!CaptureRoomSavedSource())return false;
+        if(!CaptureRoomSavedSource())return room_saved_waiting_humans;
         if(!outgoing_installed){
             if(!OutgoingObserver::Install(launch.channel.edition,owner,&CaptureOutgoing))return false;
             outgoing_installed=true;

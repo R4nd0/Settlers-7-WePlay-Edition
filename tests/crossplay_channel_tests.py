@@ -97,7 +97,8 @@ class AlteredRoomBroker(CrossplayRoomBroker):
                 raise ValueError('Unknown mutation')
         return bytes(body)
 
-def run_room(executable, editions, host_slot, mutation=None, *, admission=False, delay=False, stall_readback=False, bound=None):
+def run_room(executable, editions, host_slot, mutation=None, *, admission=False, delay=False, stall_readback=False, bound=None,
+             grow=False, burst=False):
     launches=tuple(Launch(int(edition), secrets.token_bytes(32),
                           bytes([42+i])+bytes(15) if edition=='1' else bytes([42+i])*16,
                           bytes([0x51])*32)
@@ -114,10 +115,13 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
         environment['WEPLAY_CROSSPLAY_TEST_SESSION']=broker.session.hex()
         if bound:
             environment['WEPLAY_CROSSPLAY_TEST_BOUND']=str(bound)
+        if burst:
+            environment['WEPLAY_CROSSPLAY_TEST_GROW_BURST']='1'
         for slot,launch in enumerate(launches,1):
             environment[f'WEPLAY_CROSSPLAY_ROOM_KEY_{slot}']=launch.key.hex()
             environment[f'WEPLAY_CROSSPLAY_ROOM_EXE_{slot}']=PINS[launch.edition].hex()
-        scenario = 'room-timeout' if stall_readback else 'room-delayed' if delay else 'room-reject' if mutation else 'room'
+        scenario = ('room-grow' if grow else 'room-timeout' if stall_readback else 'room-delayed' if delay
+                    else 'room-reject' if mutation else 'room')
         with subprocess.Popen([str(executable),str(broker.port),editions,str(host_slot),scenario],
                               env=environment,stderr=subprocess.PIPE) as child:
             try:
@@ -125,7 +129,7 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
                 while child.poll() is None and time.monotonic()<deadline:
                     broker.pump(.01)
                     # Roster growth: the broker sends a roster per new member by itself; START ends the growth.
-                    if bound and not broker.locked and broker.listed==len(editions):
+                    if bound and not grow and not broker.locked and broker.listed==len(editions):
                         if broker.lock()!=len(editions):
                             raise RuntimeError('Room close was refused')
                 if child.poll() is None:
@@ -135,7 +139,10 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
                     raise RuntimeError('Native room test failed: '+errors.decode('utf-8',errors='replace'))
                 relay_count=len(editions)*(len(editions)-1)
                 expected=relay_count if stall_readback else 2*relay_count if admission else relay_count+1
-                if mutation is None and (broker.relayed!=expected or broker.rejections):
+                if grow:
+                    if broker.rejections or broker.listed!=len(editions):
+                        raise RuntimeError('Unexpected room rejection or roster in the growth run')
+                elif mutation is None and (broker.relayed!=expected or broker.rejections):
                     raise RuntimeError('Unexpected room relay or rejection count')
             finally:
                 if child.poll() is None:
@@ -173,7 +180,14 @@ def main():
         for editions,host in cases:
             run_room(args.room_admission.resolve(),editions,host,admission=True)
         run_room(args.room_admission.resolve(),'123',2,admission=True,stall_readback=True)
-        print(f'PASS {len(cases)} delayed WPX2 admissions and the bounded native readback through modeled game callbacks.')
+        growth=(('123',1),('312',2),('1123',1),('3321',3),('22',1),('31231',1))
+        for editions,host in growth:
+            run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True)
+        bursts=(('1231',1),('3122',2),('21313',1))
+        for editions,host in bursts:
+            run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,burst=True)
+        print(f'PASS {len(cases)} delayed WPX2 admissions, the bounded native readback, {len(growth)} growing rooms '
+              f'and {len(bursts)} rooms with simultaneous guests through modeled game callbacks.')
 
 
 if __name__ == '__main__':

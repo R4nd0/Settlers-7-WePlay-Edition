@@ -85,6 +85,16 @@ class Bridge:
         self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
         self.blocked={};self.malformed_since=None;self.taken=0
         self.members=()
+        self.closed=False
+
+    def set_closed(self,closed):
+        """The host's START closed its room (flag `c`): its game starts the match only after that, so no guest
+        joins a room whose start is already held. Cleared when the room ends."""
+        closed=bool(closed)
+        with self.lock:
+            if closed==self.closed:return
+            self.closed=closed
+            self.rewrite()
 
     def set_members(self,names):
         """The players in this game's hosted lobby (empty: none); the snapshot is rewritten only when they change."""
@@ -96,7 +106,7 @@ class Bridge:
 
     def flags(self):
         if self.auto_open is not None and time.monotonic()>=self.auto_open:self.auto_open=None
-        return self.language+('a' if self.auto_open is not None else '')
+        return self.language+('a' if self.auto_open is not None else '')+('c' if self.closed else '')
 
     def write(self,rows):
         with self.lock:

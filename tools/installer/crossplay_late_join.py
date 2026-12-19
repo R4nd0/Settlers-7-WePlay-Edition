@@ -210,10 +210,20 @@ class LateJoin:
         """
         self.bound = self.hosting = False
         self._members([])
+        self._closed(False)
         if self.restart_asked:
             self._restart()
         else:
             self.session.set(IDLE, detail=detail)
+
+    def _closed(self, closed):
+        """The host's room is closed by its START (ingame_directory.Bridge.set_closed); never fails the room."""
+        setter = getattr(self.bridge, 'set_closed', None)
+        if callable(setter):
+            try:
+                setter(closed)
+            except (OSError, ValueError):
+                pass
 
     def _members(self, names):
         """The names in the host's lobby for its game (ingame_directory.Bridge.set_members); never fails the room."""
@@ -374,11 +384,12 @@ class LateJoin:
             if event and event[0] == 'lock':
                 try:
                     humans = service.lock(*event[1])
+                    self._closed(True)
                     self.backend.emit('room_locked', humans=humans)
                 except LobbyError as error:
                     self.backend.emit('online_note', code=online_session.error_code(error))
             if self.hosting:
-                # The host's game shows who joined its lobby (the native room takes them only at START).
+                # The host's game shows who joined its lobby (the native room binds each one as it joins).
                 roster = getattr(service, 'roster', None)
                 members = [m.get('name') for m in roster.get('members', ())] if isinstance(roster, dict) else []
                 self._members(members)

@@ -101,9 +101,66 @@ bool ParticipantEvent::EnqueueLocal(){
 bool ParticipantEvent::Reset(){impl->constructed={};return true;}
 }
 
+void Consume(size_t count) {for(size_t i=0;i<count;++i)Consume(models[i]);}
+
+// Roster growth: the room is open for `count` seats, the members join one after another and each one is bound
+// into the lobbies of those already admitted (no duplicate native add, routes for everyone).
+int Grow(std::array<Channel,RoomSnapshot::MaximumMembers>& channels,std::array<RoomLobbyAdmission,RoomSnapshot::MaximumMembers>& admissions,
+        const std::array<RoomConfig,RoomSnapshot::MaximumMembers>& configs,const std::array<unsigned char,RoomSnapshot::MaximumMembers>& slots,
+        size_t count,unsigned long host) {
+    const CrossplayCastleSetup::Value castle{{"woodland",{{"Keep",UINT32_MAX,0}}},"Default"};
+    const size_t first=std::max<size_t>(2,host);
+    const auto deadline=GetTickCount64()+12000;
+    std::array<bool,RoomSnapshot::MaximumMembers> begun{};
+    // Burst: every late member joins at once, so rosters grow while the earlier admission is still running.
+    char burst_text[4]{};
+    const bool burst=GetEnvironmentVariableA("WEPLAY_CROSSPLAY_TEST_GROW_BURST",burst_text,sizeof(burst_text))>0;
+    for(size_t present=first;present<=count;++present) {
+        if(present==first) {for(size_t i=0;i<first;++i)Check(channels[i].StartRoom(configs[i]),"native channel starts");}
+        else if(burst) {
+            for(size_t i=present-1;i<count;++i)Check(channels[i].StartRoom(configs[i]),"late members' channels start together");
+            present=count;
+        } else Check(channels[present-1].StartRoom(configs[present-1]),"late member's channel starts");
+        bool done=false;
+        while(GetTickCount64()<deadline && !done) {
+            Consume(present);
+            size_t bound=0;
+            for(size_t i=0;i<present;++i) {
+                if(!begun[i]) {
+                    Check(channels[i].Poll(),"room handshake");
+                    const auto* room=channels[i].GetRoom();
+                    if(!room)continue;
+                    Check(admissions[i].Begin(channels[i],static_cast<unsigned char>(i+1),slots,&castle,0),"begin in local lobby");
+                    begun[i]=true;
+                }
+                Check(admissions[i].Poll(),"admission poll while the roster grows");
+                const auto* room=channels[i].GetRoom();
+                if(admissions[i].GetState()==AdmissionState::RosterBound && room && room->member_count==present
+                    && models[i].lobby.members.size()==present && models[i].queued.empty())++bound;
+            }
+            done=bound==present;
+            Sleep(1);
+        }
+        Check(done,"every member bound into the grown roster");
+        for(size_t i=0;i<present;++i) {
+            for(unsigned char j=1;j<=present;++j) {
+                RoomRoute route;
+                Check(admissions[i].Resolve(j,false,route),"route for every member of the grown roster");
+                Check(route.host==(j==host) && route.local==(j==i+1) && route.player_slot==slots[j-1],"roles and map slots after growth");
+            }
+            RoomRoute beyond;
+            Check(!admissions[i].Resolve(static_cast<unsigned char>(present+1),false,beyond),"no route beyond the roster");
+        }
+    }
+    puts("PASS WPX2 room admission grows with every member through modeled game callbacks.");
+    return 0;
+}
+
 int main(int argc,char** argv) {
-    Check(argc==5 && (!std::strcmp(argv[4],"room") || !std::strcmp(argv[4],"room-timeout")),"fixture command line");
+    Check(argc==5 && (!std::strcmp(argv[4],"room") || !std::strcmp(argv[4],"room-timeout") || !std::strcmp(argv[4],"room-grow")),
+        "fixture command line");
     const bool stall_readback=!std::strcmp(argv[4],"room-timeout");
+    const bool grow=!std::strcmp(argv[4],"room-grow");
     const size_t count=std::strlen(argv[2]);
     const auto port=std::strtoul(argv[1],nullptr,10);
     const auto host=std::strtoul(argv[3],nullptr,10);
@@ -112,10 +169,11 @@ int main(int argc,char** argv) {
     std::array<Channel,RoomSnapshot::MaximumMembers> channels;
     std::array<RoomLobbyAdmission,RoomSnapshot::MaximumMembers> admissions;
     std::array<unsigned char,RoomSnapshot::MaximumMembers> slots{};
+    std::array<RoomConfig,RoomSnapshot::MaximumMembers> configs{};
     unsigned char next_slot=2;
     for(size_t i=0;i<count;++i) {
         const auto number=std::to_string(i+1);
-        RoomConfig config{};
+        auto& config=configs[i];
         config.edition=editions[i]=static_cast<Edition>(argv[2][i]-'0');
         config.port=static_cast<uint16_t>(port);
         config.slot=static_cast<unsigned char>(i+1);
@@ -131,8 +189,9 @@ int main(int argc,char** argv) {
         const uint32_t cid=config.edition==Edition::Gold?static_cast<uint32_t>(42+i):0;
         models[i].lobby={1+i,1,true,{{{cid,1,100u+static_cast<uint32_t>(i),cid,"Member"+number,true,true},2}}};
         slots[i]=i+1==host?1:next_slot++;
-        Check(channels[i].StartRoom(config),"native channel starts");
+        if(!grow)Check(channels[i].StartRoom(config),"native channel starts");
     }
+    if(grow)return Grow(channels,admissions,configs,slots,count,host);
     const auto deadline=GetTickCount64()+10000;
     while(GetTickCount64()<deadline) {
         size_t connected=0;

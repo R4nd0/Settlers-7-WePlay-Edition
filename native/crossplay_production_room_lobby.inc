@@ -785,7 +785,9 @@
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         saved=room_saved_started || (launch.host && !resume_ui_token.empty());
 #endif
-        if(!saved && now-room_configuration_started>10000)return CrossplayDiag::Mark(__LINE__);
+        // A guest without an offer waits for the host like any lobby (a saved room is offered once every human
+        // seat of its save is taken); each offer starts the deadline again.
+        if(!saved && (launch.host || !room_offer.empty()) && now-room_configuration_started>10000)return CrossplayDiag::Mark(__LINE__);
         if(!room_configuration_interval.cache) {
             const auto cache=CrossplayConfigurationNative::Cache(launch.channel.edition);
             if(!cache)return now-room_configuration_started<=10000;
@@ -925,12 +927,48 @@
         const auto* room=channel.GetRoom();
         if(!room || !capacity || room->member_count>capacity)return CrossplayDiag::Mark(__LINE__);
         for(unsigned i=0;i<room->member_count;++i)if(launch.room.map_slots[i]>capacity)return CrossplayDiag::Mark(__LINE__);
-        // The host bound all seats it offered; the roster holds only the humans that are present (the lock),
-        // and the admission accepts map positions for exactly those members.
+        // The host bound all seats it offered; the roster grows into them while the room is open
+        // (docs/OPEN-ROOMS-PLAN.md), so the positions beyond the present members stay, unless the chosen map has
+        // no such position: a guest for such a seat ends the admission instead of taking a position twice.
         auto slots=launch.room.map_slots;
-        for(size_t i=room->member_count;i<slots.size();++i)slots[i]=0;
+        for(size_t i=room->member_count;i<slots.size();++i)if(slots[i]>capacity)
+            for(size_t j=i;j<slots.size();++j)slots[j]=0;
         if(!CrossplayProduction::ResolveHostChoice(map,static_cast<unsigned char>(capacity),slots))return CrossplayDiag::Mark(__LINE__);
         launch.room.map_slots=slots;launch.room.map=map;launch.room.capacity=static_cast<unsigned char>(capacity);
+        return true;
+    }
+
+    // Roster growth (docs/OPEN-ROOMS-PLAN.md): a guest joined the open room. The admission binds it into the native
+    // lobby; the room configuration, Ready, teams and the NEO choice then start again for the grown roster, as after
+    // the first roster. Ready flags and CPU seats stay in the native lobby and travel in the new offer. A held START,
+    // a setup root or a world in progress cannot grow: the host's START closes the room before it is held.
+    bool ResetRoomForGrowth() {
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        // A saved room is offered only once every human seat of the save is taken (CaptureRoomSavedSource), so it
+        // grows until then like any room.
+        if(room_world_arming || room_world_queued || room_saved_started || room_root_phase!=RoomRootPhase::Idle)
+            return CrossplayDiag::Mark(__LINE__);
+        room_saved_selection_wait=0;room_saved_waiting_humans=false;
+        room_lobby_neo_context_bound=false;room_lobby_neo_context={};room_lobby_neo_choice={};
+#endif
+        if(!room_held_start.empty() || !room_held_setup.empty())return CrossplayDiag::Mark(__LINE__);
+        room_configuration_interval={};room_local_routes={};
+        room_offer.clear();room_expected_guest.clear();room_receipts=0;
+        room_ready_projection={};
+        room_consumer_seen=room_guest_receipt_sent=room_configuration_complete=room_primed=false;
+        room_gold_guest_rows_bound=room_history_rows_confirmed=false;
+        room_gold_ready_enqueued=false;
+        room_configuration_started=0;
+        room_changed_ready_slot=0;
+        room_ready_requests.clear();room_ready_before.clear();room_ready_after.clear();
+        room_ready_started=0;
+        ResetRoomTeams();room_teams_reopened=false;
+        room_ai_context={};room_ai_adoption_started=0;
+        // The host reads its CPU seats again with the new offer; a guest adopts them again from it.
+        room_ai_seats=room_ai_applied=0;room_ai={};
+        room_closing_seat=0;room_closed_deferred=false;
+        room_wire_setup.clear();
+        CrossplayDiag::Mark(__LINE__);
         return true;
     }
 
@@ -949,7 +987,14 @@
             phase=Phase::Admitting;
         }
         if(!room_admission.Poll())return CrossplayDiag::Mark(__LINE__);
-        if(room_admission.GetState()!=CrossplayNative::AdmissionState::RosterBound)return true;
+        if(room_admission.GetState()!=CrossplayNative::AdmissionState::RosterBound){
+            // The admission left RosterBound only for a grown roster.
+            if(phase==Phase::RosterBound){
+                if(!ResetRoomForGrowth())return false;
+                phase=Phase::Admitting;
+            }
+            return true;
+        }
         phase=Phase::RosterBound;
         snapshot=channel.GetRoom();
         if(!snapshot)return CrossplayDiag::Mark(__LINE__);

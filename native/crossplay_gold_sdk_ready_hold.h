@@ -96,6 +96,10 @@ struct GoldSdkReadyHold {
         if(mode!=2 || a || b || c){Reject(4);return;}
         if(continuation!=0xaa819d && continuation!=0xaa8277){Reject(5);return;}
         if(!Methods()){Reject(6);return;}
+        // While the room admits a guest who joined the open room, the roster has no routes: drop this click (the
+        // original's private bit is discarded anyway; the player clicks Ready again once the lobby shows the guest).
+        if(state.room && state.room->GetState()!=CrossplayNative::AdmissionState::RosterBound
+            && state.room->GetState()!=CrossplayNative::AdmissionState::Failed)return;
         if(!Bound(state)){Reject(7);return;}
         const auto connection=state.room?state.room_connection:state.admission->OwnConnection();
         const unsigned invalid=NotificationFailure(event,connection,continuation);

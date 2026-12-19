@@ -8,13 +8,19 @@ local mode = G.UI.WriteToConsole("weplay-crossplay-v1:mode")
 if mixed == nil then
     mixed = mode == "host" or mode == "guest" or mode == "room-host" or mode == "room-guest"
 end
--- Room lock (docs/OPEN-ROOMS-PLAN.md): a room that opened with open seats stays open for everyone until the host presses START.
+-- Open room (docs/OPEN-ROOMS-PLAN.md): a room that opened with open seats stays open for everyone until the host presses START.
 -- As soon as the host sits here with its map, the game reports that map: only then is the lobby listed, so nobody joins a lobby
--- without a map. The players who joined are shown here (the game's own slots take them at START). START closes the room for the
--- humans present and starts the game as soon as everyone is ready: one click. Back leaves the lobby; the host's Back cancels it.
--- No message boxes: every state is a line of text in this lobby.
+-- without a map. Every guest who joins takes its seat in the game's own lobby at once (slots, Ready, chat). START closes the room
+-- for the humans present; once the launcher reports it closed (flag `c`), the game starts as soon as everyone is ready: one click.
+-- Back leaves the lobby; the host's Back cancels it. No message boxes: every state is a line of text in this lobby.
 local roomLocked, startPending, announced = false, false, false
+local closingSince
 local MAP_ANNOUNCE = "weplay:map:" -- online_session.MAP_ANNOUNCE
+local CLOSE_WAIT = 10000 -- the launcher closes the room within a moment; otherwise the room stays open and START works again
+local function closed(raw)
+    local flags = raw and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")
+    return flags ~= nil and flags:find("c", 1, true) ~= nil
+end
 local roomLabel, note, noteUntil, shown, lastPump
 local function now() return G.Game.GetRunTime() end
 local function snapshot()
@@ -63,8 +69,8 @@ local function showRoom(raw)
     end
     if value ~= shown then shown = value; G.label.setContent(roomLabel, {value, true}) end
 end
--- The host's START in an open room: close the room instead of starting (the original START refuses to go on without another human
--- in the session); the original click is replayed once everyone is ready.
+-- The host's START in an open room: close the room first, so nobody joins a game that is starting; the original click is
+-- replayed once the launcher reports the room closed and everyone is ready.
 local function startClicked(callback, ...)
     local raw = snapshot()
     local en = english(raw)
@@ -72,8 +78,9 @@ local function startClicked(callback, ...)
         note = en and "WePlay: nobody has joined yet." or "WePlay: Noch ist niemand beigetreten."
     elseif report(raw, "") then
         roomLocked, startPending = true, true
+        closingSince = now()
         pendingClick = {callback, {...}}
-        note = en and "WePlay: room closed. The game starts as soon as everyone is ready." or "WePlay: Raum geschlossen. Das Spiel startet, sobald alle bereit sind."
+        note = en and "WePlay: closing the room ..." or "WePlay: Der Raum wird geschlossen ..."
     else
         note = en and "WePlay: the room cannot be closed. Leave the lobby and create a new one." or "WePlay: Der Raum kann nicht geschlossen werden. Lobby verlassen und neu erstellen."
     end
@@ -115,7 +122,7 @@ local function syncRoomStart()
         ready = G.UI.WriteToConsole(prefix .. "room-teams-confirmed") == "1"
     end
     if not ready then
-        -- An open room has no roster before the closing START: that START must be clickable.
+        -- The closing START of an open room must be clickable before everyone is ready (it closes the room first).
         G.ui.enable(state.startButton, lateRoom and not roomLocked)
     elseif not startReady then
         Panel.updatePlayerSlots()
@@ -202,7 +209,22 @@ function Panel.update(...)
     refresh()
     syncRoomStart()
     pumpRoom()
-    if startPending and G.Network.IsHost() then
+    if startPending and G.Network.IsHost() and closingSince then
+        local raw = snapshot()
+        local en = english(raw)
+        if closed(raw) then
+            closingSince = nil
+            note = en and "WePlay: room closed. The game starts as soon as everyone is ready." or "WePlay: Raum geschlossen. Das Spiel startet, sobald alle bereit sind."
+            showRoom(raw)
+        elseif now() - closingSince > CLOSE_WAIT or now() < closingSince then
+            -- Not closed: the room stays open and START can be pressed again.
+            roomLocked, startPending, closingSince, pendingClick = false, false, nil, nil
+            note = en and "WePlay: the room could not be closed. Press START again." or "WePlay: Der Raum konnte nicht geschlossen werden. START erneut druecken."
+            noteUntil = now() + 4000
+            showRoom(raw)
+        end
+    end
+    if startPending and not closingSince and G.Network.IsHost() then
         local state = getState()
         if state and state.startButton and G.ui.isEnabled(state.startButton) then
             startPending = false

@@ -500,19 +500,28 @@ class LateJoinTests(unittest.TestCase):
         steps = Steps()
         steps.service.lock = Mock(return_value=2)
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        closed = []
+        bridge.set_closed = closed.append
         until(lambda: self.bound(backend))
         bridge.locks.append(('Maps\\Skirmish\\s00_m04_Amber_Coast', 3))
         until(lambda: any(kind == 'room_locked' for kind, _ in backend.events))
         self.assertIn(('room_locked', {'humans': 2}), backend.events)
         steps.service.lock.assert_called_once_with('Maps\\Skirmish\\s00_m04_Amber_Coast', 3)
+        # The host's game starts the match only once the room is reported closed; the flag goes with the room.
+        self.assertEqual(closed, [True])
+        game.ended = True
+        until(lambda: closed[-1] is False)
 
     def test_a_refused_lock_goes_to_the_history_and_the_room_stays_open(self):
         steps = Steps()
         steps.service.lock = Mock(side_effect=LobbyError('crossplay_lobby_lock_refused'))
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        closed = []
+        bridge.set_closed = closed.append
         until(lambda: self.bound(backend))
         bridge.locks.append(('Maps\\Skirmish\\x', 2))
         until(lambda: ('online_note', {'code': 'crossplay_lobby_lock_refused'}) in backend.events)
+        self.assertNotIn(True, closed)  # the host's START stays a closing START, it is not replayed
         self.assertNotIn('warning', [kind for kind, _ in backend.events])
         self.assertTrue(join.thread.is_alive())
         self.assertEqual(backend.states()[-1], ('in_lobby', ''))

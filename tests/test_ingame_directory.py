@@ -224,6 +224,17 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(self.lines(data)[1],'#s|idle|-|e|0')
         self.assertEqual(self.make(status=True,language='fr')[0].flags(),'')
 
+    def test_the_hosts_closed_room_is_a_flag_its_start_waits_for(self):
+        instance,data=self.make(status=True,language='d')
+        instance.write([])
+        instance.set_closed(True)
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|dc|0')
+        sequence=self.lines(data)[0]
+        instance.set_closed(True)
+        self.assertEqual(self.lines(data)[0],sequence,'an unchanged flag must not rewrite the file')
+        instance.set_closed(False)
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|d|0')
+
     def test_a_blocked_lobby_is_listed_as_not_joinable_and_cannot_be_requested(self):
         instance,data=self.make(status=True)
         instance.write([row(expires_at=4000000000)])
