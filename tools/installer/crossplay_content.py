@@ -61,6 +61,10 @@ APPROVED_DIGESTS = frozenset({
     # 6895a0f; chain lab dev13d-batch-2, dev13d-rebind-probe-1). Same adapters.
     # Approved by the owner in chat on 2026-12-17.
     '2f5a9d8e8e5e3cbe2a251efe9bf0263fe762c5811f742e65631a4f5b7d98b673',
+    # Room join: guests bound into the host's lobby before START, the room end as a lobby line and the room broker
+    # shrunk to the map's seats (commits 114da4e..073bcc5; menu archives History 5232a87f, Gold 63aa6565; chain lab
+    # join-full-3/4 over EasyTier). Same adapters. Approved by the owner in chat on 2026-12-19.
+    'af4440d92690284377ad6557c0e44005ebf38644369ab5ebfbc2cc0d891c5910',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {
