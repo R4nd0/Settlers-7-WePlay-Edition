@@ -17,7 +17,9 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            # After the NEO step with the in-game list script that takes a room late (session_list.lua).
            '60d2c506a2caddd6b0d6d71eddb8955bffcdb14338fec76717ffb4b0d2f5c43c',
            # ... with the list script that opens the WePlay Online panel and skips the launcher's status line.
-           '4c2d2f9c01a937fc2a35cd8ac27e6f81de7c8e1c5ca68b5fac18eed9cb5e9018')
+           '4c2d2f9c01a937fc2a35cd8ac27e6f81de7c8e1c5ca68b5fac18eed9cb5e9018',
+           # ... with the lobby that binds guests before START and shows a room end as a line (lobby_ui.lua).
+           '1808be5886ef3633482d685c37ce56887d967f502560220ab0938e87b35a63ca')
 
 
 def camera_preferences(raw):

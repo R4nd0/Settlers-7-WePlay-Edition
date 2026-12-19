@@ -1115,11 +1115,14 @@ class LobbyHost:
         if (not valid_map(map_path or '') or map_path == HOST_CHOICE_MAP or type(players) is not int
                 or not 2 <= players <= MAX_HUMANS or len(self.roster.members) > players):
             raise LobbyError('crossplay_lobby_lock_refused')
+        broker = self.room.broker
+        seats = min(self.roster.seats, players)
+        if seats < broker.bound:
+            broker.shrink(seats)  # a guest's game says the map's seat count in its hello (lab run join-full-2)
         self.chosen = (map_path, players)
         self.roster.map_path, self.roster.capacity = map_path, players
-        self.roster.seats = min(self.roster.seats, players)
-        self.map_slots, self.map_capacity = map_slots(1, self.roster.seats), players
-        broker = self.room.broker
+        self.roster.seats = seats
+        self.map_slots, self.map_capacity = map_slots(1, seats), players
         for slot, (launch, seat) in sorted(self.held_starts.items()):
             member = self.roster.members[slot]
             member.channel.send(start_message(member, launch=launch, session=self.session,

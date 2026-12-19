@@ -24,6 +24,7 @@ end
 C.G={require=function(name) assert(name=="local.ui.optionsGroup");return O end,
  UI={Anchor={}},font={small=1},system={getScreenSize=function()return C.width,1080 end},
  button={create=function()return 1 end},
+ label={create=function()C.labels=(C.labels or 40)+1;return C.labels end,setContent=function(id,content)C.labelText=C.labelText or {};C.labelText[id]=content[1] end},
  Network={IsHost=function()return C.host end},ui={enable=function(widget,value)assert(widget==17);C.enabled=value end,isEnabled=function()return C.enabled end}}
 C.G.UI.WriteToConsole=function(command)
  if command=="weplay-crossplay-v1:mode" then return C.roomMode end
@@ -117,19 +118,19 @@ class GoldRoomHostLobbyTests(unittest.TestCase):
     def test_the_host_reports_its_map_shows_who_joined_and_one_start_closes_the_room(self):
         lua = LuaRuntime()
         c = lua.execute('''
-local C={sent={},started=0,time=0,members="",text={},messages=0}
+local C={sent={},started=0,time=0,members="",text={},messages=0,flags="e"}
 local O={groupType={checkBoxGroup=1},arrangeOrder={heightFirst=1},buttonPlacement={toLeft=1}}
 O.create=function()return {addItem=function()return 1 end,setSelectedItem=function()end,getWidget=function()return 17 end} end
 C.G={require=function()return O end,UI={Anchor={}},font={small=1},system={getScreenSize=function()return 1920,1080 end},
  Game={GetRunTime=function()C.time=C.time+600;return C.time end},
  Network={IsHost=function()return true end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 2 end},
  ui={enable=function()end,isEnabled=function(id)return id~=5 or C.ready end,messageBox=function()C.messages=C.messages+1 end},
- label={create=function()return 9 end,setContent=function(id,content)C.text[id]=content[1] end},
+ label={create=function()C.labels=(C.labels or 8)+1;return C.labels end,setContent=function(id,content)C.text[id]=content[1] end},
  button={create=function(frame,position,text,class,callback)C.click=callback;return 5 end}}
 C.G.UI.WriteToConsole=function(command)
  if command=="weplay-crossplay-v1:mode" then return "room-host" end
  if command=="weplay-crossplay-v1:late-bound" then return "1" end
- if command=="weplay-crossplay-v1:directory-read" then return "weplay-games-ui-v1|"..string.rep("c",32).."|3\\n#s|in_lobby|-|e|0\\n"..C.members end
+ if command=="weplay-crossplay-v1:directory-read" then return "weplay-games-ui-v1|"..string.rep("c",32).."|3\\n#s|in_lobby|-|"..C.flags.."|0\\n"..C.members end
  if command:sub(1,30)=="weplay-crossplay-v1:room-lock:" then C.sent[#C.sent+1]=command;return "1" end
  return false
 end
@@ -151,8 +152,11 @@ return C
         self.assertEqual(c.text[9], 'WePlay: joined Host, Guest (2/2). START starts the game.')
         c.click()
         self.assertEqual(list(c.sent.values())[1], 'weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + map_hex)
-        self.assertEqual(c.started, 0)
+        self.assertEqual((c.started, c.text[9]), (0, 'WePlay: closing the room ...'))
         c.ready = True
+        c.Panel.update()
+        self.assertEqual(c.started, 0)  # not before the launcher reports the room closed (flag c)
+        c.flags = 'ec'
         c.Panel.update()
         self.assertEqual((c.started, c.messages, len(c.sent)), (1, 0, 2))
 

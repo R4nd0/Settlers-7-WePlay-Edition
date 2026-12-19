@@ -204,6 +204,42 @@ class RoomBrokerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.broker.assign(3, self.launches[2])
 
+    def hello(self, slot, count):
+        launch = self.launches[slot-1]
+        body = bytes((launch.edition, count, self.broker.host_slot, 0))+(7).to_bytes(4, 'little')+PINS[launch.edition]+launch.content+launch.native_identity
+        return self.frame(slot, body=body)
+
+    def test_the_hosts_map_shrinks_the_seats_and_each_seat_says_the_count_it_was_bound_with(self):
+        # Lab run join-full-2 (2026-12-19): the host opened four seats, its map had two players. The host's game had
+        # bound all four (hello 4); the guest was bound with the map's two (hello 2) and must be taken.
+        self.broker.close()
+        self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
+        self.broker.assign(1, self.launches[0])
+        host = self.client(1);host.sendall(self.hello(1, 3))
+        self.pump(lambda: 1 in self.broker.members)
+        with self.assertRaises(ValueError):
+            self.broker.shrink(1)
+        self.broker.shrink(2)
+        with self.assertRaises(ValueError):
+            self.broker.assign(3, self.launches[2])  # beyond the map's seats
+        self.broker.assign(2, self.launches[1])
+        guest = self.client(2);guest.sendall(self.hello(2, 2))
+        self.pump(lambda: self.broker.roster_sent)
+        for slot, sock in ((1, host), (2, guest)):
+            header, body = self.receive(sock, slot)[0]
+            self.assertEqual((header[2], body[:3]), (2, bytes((2, 1, slot))))
+        with self.assertRaises(ValueError):
+            self.broker.shrink(2)  # a roster went out
+        self.assertEqual(self.broker.lock(), 2)
+
+    def test_a_seat_bound_after_the_shrink_that_says_the_old_count_is_refused(self):
+        self.broker.close()
+        self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
+        self.broker.assign(1, self.launches[0]);self.broker.shrink(2);self.broker.assign(2, self.launches[1])
+        guest = self.client(2);guest.sendall(self.hello(2, 3))
+        self.pump(lambda: self.broker.rejections == 1)
+        self.assertNotIn(2, self.broker.members)
+
     def test_a_hole_holds_the_roster_and_the_start_gives_up_seats_outside_it(self):
         self.broker.close()
         self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)

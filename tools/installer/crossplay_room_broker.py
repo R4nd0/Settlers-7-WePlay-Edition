@@ -152,6 +152,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
         self.host_slot, self.generation, self.count, self.bound = host_slot, generation, seats, seats
         self.open_seats, self.roster_sent, self.projections, self.locked = True, False, None, False
         self.listed = 0  # members in the last roster sent (0: none yet)
+        self.hello_counts = [seats]*seats  # the seat count each seat's binding was made with (its MAP_SLOTS)
         self.allowed_addresses = tuple(f'127.0.0.{slot+1}' for slot in range(1,seats+1))
         self.identities = tuple(secrets.token_bytes(16) for _ in range(seats))
         if not all(any(value) for value in self.identities) or len(set(self.identities)) != seats or session in self.identities:
@@ -182,6 +183,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
                 or launch.native_identity in self.identities or launch.native_identity == self.session):
             raise ValueError('Invalid room seat assignment')
         self.launches[slot-1] = launch
+        self.hello_counts[slot-1] = self.bound
 
     def free(self, slot):
         """Release a seat that is in no roster yet (its holder left)."""
@@ -192,6 +194,16 @@ class OpenRoomBroker(CrossplayRoomBroker):
             self._drop(connection)
         self.launches[slot-1] = None
         return True
+
+    def shrink(self, seats):
+        """The host's map has fewer players than the seats it opened: before anybody else holds a seat, the room keeps
+        only that many. A seat given from now on is bound with the smaller count (its MAP_SLOTS) and says it in its
+        hello; the host's seat keeps the count it was bound with (its adapter leaves the positions beyond the map empty)."""
+        if (self.retired or self.locked or self.listed or type(seats) is not int or not 2 <= seats <= self.bound
+                or any(launch is not None for launch in self.launches[seats:])
+                or any(slot > seats for slot in self.members)):
+            raise ValueError('Invalid room seat count')
+        self.bound = self.count = seats
 
     def free_seats(self):
         return [slot for slot, launch in enumerate(self.launches, 1) if launch is None]
@@ -251,7 +263,7 @@ class OpenRoomBroker(CrossplayRoomBroker):
             body = frame[HEADER.size:]
             if not connection.authenticated:
                 launch = self.launches[source-1]
-                expected = (bytes((launch.edition, self.bound, self.host_slot, 0))+self.generation.to_bytes(4, 'little')
+                expected = (bytes((launch.edition, self.hello_counts[source-1], self.host_slot, 0))+self.generation.to_bytes(4, 'little')
                             +PINS[launch.edition]+launch.content+launch.native_identity)
                 if self.retired or kind != 1 or target or sequence != 1 or source in self.members or body != expected:
                     raise ValueError('Room launch binding mismatch')

@@ -22,7 +22,7 @@ local function closed(raw)
     return flags ~= nil and flags:find("c", 1, true) ~= nil
 end
 local roomLabel, note, noteUntil, shown, lastPump
-local function now() return G.Game.GetRunTime() end
+local function now() local game = G.Game; return _G.type(game) == "table" and _G.type(game.GetRunTime) == "function" and game.GetRunTime() or 0 end
 local function snapshot()
     local raw = G.UI.WriteToConsole("weplay-crossplay-v1:directory-read")
     return _G.type(raw) == "string" and #raw <= 32768 and raw or nil
@@ -64,8 +64,9 @@ local END_TEXT = {
     lobby = {"WePlay: the connection ended while the lobby was set up. Close the game and join again.",
         "WePlay: Die Verbindung wurde beim Aufbau der Lobby beendet. Spiel schliessen und erneut beitreten."}}
 local function roomEnd()
+    if not mixed then return nil end -- only a crossplay game has a room that can end
     local time = now()
-    if lastEnd and time - lastEnd < 500 and time >= lastEnd then return ended end
+    if lastEnd and time > 0 and time - lastEnd < 500 and time >= lastEnd then return ended end
     lastEnd = time
     local kind = G.UI.WriteToConsole("weplay-crossplay-v1:room-end")
     local text = _G.type(kind) == "string" and END_TEXT[kind] or nil
@@ -230,8 +231,10 @@ function Panel.create(...)
         shown, lastPump, announced = nil, nil, false -- a repeated report is ignored by the launcher
         pumpRoom()
     end
-    endLabel = G.label.create(State.frame, {x=width-size-20,y=height-225}, {"", true}, G.font.small,
-        G.UI.Anchor.Top, G.UI.Anchor.Left, size)
+    if mixed then
+        endLabel = G.label.create(State.frame, {x=width-size-20,y=height-225}, {"", true}, G.font.small,
+            G.UI.Anchor.Top, G.UI.Anchor.Left, size)
+    end
     endShown, lastEnd = nil, nil
     refresh()
     endRoom()

@@ -551,10 +551,13 @@ class EndToEndTests(Fixture):
             host.lock()  # no roster yet: the games have not connected
         guest_binding = guest.prepare(values)
         guest.report(True)
+        # Each game says the seat count of its own binding, as the adapter does (len(MAP_SLOTS)): the host bound all
+        # four seats it offered, the guest the three of the map (lab run join-full-2: the broker refused the guest).
+        self.assertEqual((len(binding.map_slots), len(guest_binding.map_slots)), (4, 3))
         for item, source in ((binding, '127.0.0.2'), (guest_binding, '127.0.0.3')):
             sock = socket.create_connection(('127.0.0.1', item.port), timeout=3, source_address=(source, 0))
             self.addCleanup(sock.close)
-            sock.sendall(self.hello_frame(item, 4))
+            sock.sendall(self.hello_frame(item, len(item.map_slots)))
         until(lambda: host.room.broker.roster_sent, host_pump)
         self.assertEqual(host.lock(), 2)
         self.assertEqual((host.roster.seats, host.roster.state, host.roster.map_path), (2, 'running', r'Maps\Skirmish\s00_m04_Amber_Coast'))
