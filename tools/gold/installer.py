@@ -26,7 +26,9 @@ SOURCE_MENU_PINS = ('de8b63ab6934e2231a8279647414ec9c15422febc6a23d1aa8bb3485db6
                     # mixed menu of rc4.18-dev.9 (before rooms without a map and the room lock button)
                     'b9e69b5a60ea0aed4b13e02a2cc7e4c2ce916dc51fdea16ba93c5b7d63bd2955',
                     # mixed menu of rc4.18-dev.10 and dev.11 (before the status line panel and leaving a room without a restart)
-                    '860eaa8446dd1b3dbc12de0049f6e08c5c8e40ef01bc3202ef5c7de150fb00bf')
+                    '860eaa8446dd1b3dbc12de0049f6e08c5c8e40ef01bc3202ef5c7de150fb00bf',
+                    # mixed menu of rc4.18-dev.13 (before guests bound into the open room and the room-end line)
+                    'a8b8e65eae7953b56425f37e43ac40c2bc46354a0d24a04a6b6974d64a3417ae')
 SOURCE_STANDALONE_TOOLS = ('platform_standalone.py', 'isolated_process.py', 'standalone_entry.py',
                            'network_elevation.py', 'network_peer_policy.py')
 ROOM_MENU_TOOLS = ('mixed_interface.py', 'mixed_main.lua', 'mixed_menu.lua', 'mixed_browser.lua',
