@@ -42,6 +42,10 @@ inline bool test_detached_runtime=false,test_session_present=false;
 #endif
 #endif
 void PumpRuntime();
+// Which end of the room the lobby tells the player, as text in the game (no Windows dialog): "" while nothing ended,
+// "late" (late-bound: leave the lobby, then join again or open a new lobby), "room" (ended after the roster, before
+// the world), "lobby" (the connection ended while the lobby was set up). Read-only.
+std::string RoomEndNotice();
 bool CloseRuntime();
 Phase RuntimePhase();
 bool RoomConfigurationApplied();

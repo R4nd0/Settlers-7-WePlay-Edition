@@ -17,6 +17,8 @@ inline bool UiCommand(const std::string& command,std::string& output){
         return directory_data_root && DirectoryCommands::Handle(command,directory_data_root(),output);
     if(command.compare(0,10,"directory-")==0)
         return directory_data_root && !launch->mixed && DirectoryCommands::Handle(command,directory_data_root(),output);
+    // The lobby's line of text about a room that ended (no Windows dialog): "" while nothing ended.
+    if(command=="room-end"){output=RoomEndNotice();return true;}
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
     if(command=="bind-room"){output=LateBindRoom()?"1":"0";return true;}
     if(command=="late-bound"){output=RoomIsLateBound()?"1":"0";return true;}

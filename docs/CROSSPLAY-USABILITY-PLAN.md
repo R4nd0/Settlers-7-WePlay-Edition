@@ -628,6 +628,11 @@ is a small change in `LanRules` if the owner prefers it.
   the first adapter is created. No dialog was seen in the lab run that showed the firewall
   window, but that PC had the driver already. A first installation on a PC that never had it,
   and Windows' "network found" question for the new adapter, are not covered by any evidence yet.
+- The adapter's own messages (2026-12-19): a room that ends while the player sits in its lobby
+  used to stop the game on a Windows message box. The adapter now only records the kind of end
+  (`room-end`: `late`, `room` or `lobby`); the History and Gold lobby scripts show it as one line
+  of text in the lobby and keep START and Ready disabled there. The adapter opens no Windows
+  dialog of its own any more.
 
 ### What only the lab can show
 

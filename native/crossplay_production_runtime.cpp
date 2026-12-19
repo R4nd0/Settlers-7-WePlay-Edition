@@ -133,6 +133,9 @@ struct Runtime {
     uintptr_t neo_world_session=0;
     UINT_PTR timer=0;
     bool lobby_end_notice=false,room_end_notice=false;
+    // The end of a room is told in the game's own lobby (a line of text, no Windows dialog): the menu script reads
+    // this kind with "room-end" for as long as the failed runtime exists (late-bound: until the player left the room).
+    const char* end_notice="";
     // A world start cleared the Gold engine flag; leaving a late-bound room puts it back (LateUnbindRoom).
     bool engine_mode_cleared=false;
     bool PrepareEngineMode(){
@@ -147,7 +150,7 @@ struct Runtime {
         if(phase==Phase::Connecting || phase==Phase::Admitting)lobby_end_notice=true;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         // A room that fails after the roster but before the world starts leaves the game in a lobby whose
-        // network hooks are gone: say so, and stop the game loop on the message until the player closes it.
+        // network hooks are gone: the lobby says so and keeps START and Ready disabled (room-end).
         else if(launch.IsRoom() && phase==Phase::RosterBound && !room_world_arming && !room_world_queued && !room_world_running)
             lobby_end_notice=room_end_notice=true;
 #endif
@@ -540,35 +543,15 @@ struct Runtime {
         if(!Owned() || phase==Phase::Dormant || phase==Phase::Closed)return;
         if(phase==Phase::Failed){
             if(lobby_end_notice){
-                // The timer displays this once, after unwinding any native
-                // participant callback and retiring the authenticated channel.
+                // Decided once, after unwinding any native participant callback and retiring the authenticated
+                // channel. The lobby script shows it as text (UiCommand "room-end"); nothing here stops the game.
                 lobby_end_notice=false;
-                const bool german=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_GERMAN;
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
-                // A late-bound game goes back to its plain state without a restart (unbind-room). A player who
-                // already left the lobby needs no notice; one who still sits in it is told to leave it.
-                if(RoomIsLateBound()){
-                    room_end_notice=false;
-                    if(!SessionPresent())return;
-                    MessageBoxW(GetActiveWindow(),german
-                        ?L"Der Raum wurde beendet (Abgleich der Spieleinstellungen oder Verbindung fehlgeschlagen). Verlasse die Lobby; danach kannst du \u00fcber WePlay Online erneut beitreten oder eine neue Lobby \u00f6ffnen."
-                        :L"The room ended (setup comparison or connection failed). Leave the lobby; you can then join again or open a new lobby through WePlay Online.",
-                        L"WePlay Crossplay",MB_OK|MB_ICONWARNING);
-                    return;
-                }
+                // A late-bound game goes back to its plain state without a restart (unbind-room): leave the lobby,
+                // then join again or open a new lobby through WePlay Online.
+                if(RoomIsLateBound()){room_end_notice=false;end_notice="late";return;}
 #endif
-                if(room_end_notice){
-                    room_end_notice=false;
-                    MessageBoxW(GetActiveWindow(),german
-                        ?L"Der Raum wurde beendet, bevor das Spiel startete (Abgleich der Spieleinstellungen oder Verbindung fehlgeschlagen). Schlie\u00dfe das Spiel und tritt dem Raum in WePlay erneut bei."
-                        :L"The room ended before the game started (setup comparison or connection failed). Close the game and join the room again in WePlay.",
-                        L"WePlay Crossplay",MB_OK|MB_ICONWARNING);
-                    return;
-                }
-                MessageBoxW(GetActiveWindow(),german
-                    ?L"Die Verbindung wurde beim Aufbau der Crossplay-Lobby beendet. Schlie\u00dfe das Spiel und \u00f6ffne den Raum in WePlay neu oder tritt erneut bei."
-                    :L"The connection ended while setting up the crossplay lobby. Close the game and reopen or rejoin the room in WePlay.",
-                    L"WePlay Crossplay",MB_OK|MB_ICONWARNING);
+                end_notice=room_end_notice?"room":"lobby";room_end_notice=false;
             }
             return;
         }
@@ -827,6 +810,9 @@ bool LateUnbindRoom(){
     return true;
 }
 #endif
+std::string RoomEndNotice(){
+    return current && current->Owned() && current->phase==Phase::Failed ? current->end_notice : "";
+}
 void PumpRuntime(){ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
     if(current)try{current->Pump();}catch(...){current->Fail();}
 }

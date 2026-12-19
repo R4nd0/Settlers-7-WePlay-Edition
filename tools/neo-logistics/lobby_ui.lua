@@ -1,7 +1,7 @@
 local G,Panel,getState=...
 local M=G.require("local.tools.settings").weplayNeoLogistics
 local create,update,destroy=Panel.create,Panel.update,Panel.destroy
-local label,roomLabel
+local label,roomLabel,endLabel
 -- Open room (docs/OPEN-ROOMS-PLAN.md): a room that opened with open seats stays open for everyone until the host presses START.
 -- As soon as the host sits here with its map, the game reports that map: only then is the lobby listed, so nobody joins a lobby
 -- without a map. Every guest who joins takes its seat in the game's own lobby at once (slots, Ready, chat). START closes the room
@@ -46,6 +46,15 @@ local function report(raw,prefix)
 end
 local lateRoom=G.UI.WriteToConsole("weplay-crossplay-v1:mode")=="room-host" and (function() local late=G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") return late~=nil and late~=false and late~="0" end)()
 local pendingClick,note,noteUntil,shown,lastPump
+-- A room that ended (adapter "room-end"): one line for host and guest, START and Ready stay off. No Windows dialog.
+local ended,endShown,lastEnd
+local END_TEXT={
+    late={"WePlay: the room ended (connection or settings check failed). Leave the lobby, then join again or open a new lobby through WePlay Online.",
+        "WePlay: Der Raum wurde beendet (Verbindung oder Abgleich der Einstellungen fehlgeschlagen). Lobby verlassen, dann ueber WePlay Online erneut beitreten oder eine neue Lobby oeffnen."},
+    room={"WePlay: the room ended before the game started. Close the game and join the room again.",
+        "WePlay: Der Raum wurde vor dem Spielstart beendet. Spiel schliessen und dem Raum erneut beitreten."},
+    lobby={"WePlay: the connection ended while the lobby was set up. Close the game and join again.",
+        "WePlay: Die Verbindung wurde beim Aufbau der Lobby beendet. Spiel schliessen und erneut beitreten."}}
 local function now() return G.Game.GetRunTime() end
 local function showRoom(raw)
     if not roomLabel then return end
@@ -80,8 +89,25 @@ local function startClicked(callback,...)
     noteUntil=not roomLocked and now()+4000 or nil -- a refusal stays for a moment, the closed room for good
     showRoom(raw)
 end
+local function roomEnd()
+    local time=G.Game.GetRunTime()
+    if lastEnd and time-lastEnd<500 and time>=lastEnd then return ended end
+    lastEnd=time
+    local kind=G.UI.WriteToConsole("weplay-crossplay-v1:room-end")
+    local text=_G.type(kind)=="string" and END_TEXT[kind] or nil
+    ended=text and (english(snapshot()) and text[1] or text[2]) or nil
+    if endLabel and (ended or "")~=endShown then endShown=ended or "";G.label.setContent(endLabel,{endShown,true}) end
+    return ended
+end
 local function refresh()
     local State=getState()
+    if roomEnd() then
+        if State.startButton then G.ui.enable(State.startButton,false) end
+        for _,slot in _G.ipairs(State.slots or {}) do
+            if slot.readyButtonID then G.ui.enable(slot.readyButtonID,false) end
+        end
+        return
+    end
     local value=M.networkState()
     if label then G.label.setContent(label,{value=="1" and "NEO-Logistics: AN"
         or value=="0" and "NEO-Logistics: AUS" or "NEO-Logistics: Einstellungen werden abgeglichen",true}) end
@@ -131,6 +157,9 @@ function Panel.create(...)
         local _,height=G.system.getScreenSize()
         label=G.label.create(State.frame,{x=620,y=height-155},{"",true},
             G.font.small,G.UI.Anchor.Top,G.UI.Anchor.Left,900)
+        endLabel=G.label.create(State.frame,{x=620,y=height-215},{"",true},
+            G.font.small,G.UI.Anchor.Top,G.UI.Anchor.Left,900)
+        endShown,lastEnd=nil,nil
         if lateRoom and G.Network.IsHost() then
             roomLabel=G.label.create(State.frame,{x=620,y=height-185},{"",true},
                 G.font.small,G.UI.Anchor.Top,G.UI.Anchor.Left,900)
@@ -142,7 +171,7 @@ function Panel.create(...)
 end
 function Panel.update(...)
     update(...);refresh()
-    if lateRoom and not roomLocked and G.Network.IsHost() then
+    if lateRoom and not roomLocked and not ended and G.Network.IsHost() then
         local State=getState()
         if State and State.startButton then G.ui.enable(State.startButton,true) end -- the closing START must be clickable
     end
@@ -169,4 +198,4 @@ function Panel.update(...)
         end
     end
 end
-function Panel.destroy(...) label=nil;roomLabel=nil;shown=nil;return destroy(...) end
+function Panel.destroy(...) label=nil;roomLabel=nil;endLabel=nil;shown=nil;endShown=nil;return destroy(...) end

@@ -54,6 +54,34 @@ local function report(raw, prefix)
 end
 local lateRoom = mode == "room-host" and G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") == "1"
 local pendingClick
+-- A room that ended (adapter "room-end"): one line for host and guest, START and Ready stay off. No Windows dialog.
+local endLabel, ended, endShown, lastEnd
+local END_TEXT = {
+    late = {"WePlay: the room ended (connection or settings check failed). Leave the lobby, then join again or open a new lobby through WePlay Online.",
+        "WePlay: Der Raum wurde beendet (Verbindung oder Abgleich der Einstellungen fehlgeschlagen). Lobby verlassen, dann ueber WePlay Online erneut beitreten oder eine neue Lobby oeffnen."},
+    room = {"WePlay: the room ended before the game started. Close the game and join the room again.",
+        "WePlay: Der Raum wurde vor dem Spielstart beendet. Spiel schliessen und dem Raum erneut beitreten."},
+    lobby = {"WePlay: the connection ended while the lobby was set up. Close the game and join again.",
+        "WePlay: Die Verbindung wurde beim Aufbau der Lobby beendet. Spiel schliessen und erneut beitreten."}}
+local function roomEnd()
+    local time = now()
+    if lastEnd and time - lastEnd < 500 and time >= lastEnd then return ended end
+    lastEnd = time
+    local kind = G.UI.WriteToConsole("weplay-crossplay-v1:room-end")
+    local text = _G.type(kind) == "string" and END_TEXT[kind] or nil
+    ended = text and (english(snapshot()) and text[1] or text[2]) or nil
+    if endLabel and (ended or "") ~= endShown then endShown = ended or ""; G.label.setContent(endLabel, {endShown, true}) end
+    return ended
+end
+local function endRoom()
+    if not roomEnd() then return end
+    local state = getState()
+    if not state then return end
+    if state.startButton then G.ui.enable(state.startButton, false) end
+    for _, slot in _G.ipairs(state.slots or {}) do
+        if slot.readyButtonID then G.ui.enable(slot.readyButtonID, false) end
+    end
+end
 local function showRoom(raw)
     if not roomLabel then return end
     local en = english(raw)
@@ -123,7 +151,7 @@ local function syncRoomStart()
     end
     if not ready then
         -- The closing START of an open room must be clickable before everyone is ready (it closes the room first).
-        G.ui.enable(state.startButton, lateRoom and not roomLocked)
+        G.ui.enable(state.startButton, lateRoom and not roomLocked and not ended)
     elseif not startReady then
         Panel.updatePlayerSlots()
     end
@@ -202,7 +230,11 @@ function Panel.create(...)
         shown, lastPump, announced = nil, nil, false -- a repeated report is ignored by the launcher
         pumpRoom()
     end
+    endLabel = G.label.create(State.frame, {x=width-size-20,y=height-225}, {"", true}, G.font.small,
+        G.UI.Anchor.Top, G.UI.Anchor.Left, size)
+    endShown, lastEnd = nil, nil
     refresh()
+    endRoom()
 end
 function Panel.update(...)
     update(...)
@@ -233,6 +265,7 @@ function Panel.update(...)
             if click then click[1](_G.unpack(click[2])) end
         end
     end
+    endRoom()
 end
 -- Pair automation uses the same host action as the visible checkbox.
 function Panel.weplaySelectNEO(value)
@@ -248,7 +281,7 @@ function Panel.weplayPrepareSavedRoom(source)
 end
 function Panel.destroy(...)
     group, item, syncing, defaultRequested = nil, nil, nil, nil
-    roomLabel, shown = nil, nil
+    roomLabel, shown, endLabel, endShown = nil, nil, nil, nil
     teamsRequested, startReady, savedSource = nil, nil, nil
     return destroy(...)
 end
