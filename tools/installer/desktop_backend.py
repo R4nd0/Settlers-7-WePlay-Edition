@@ -2507,6 +2507,7 @@ def error_code(error):
         'native_graphics_payload_changed','native_graphics_display_required','native_graphics_resolution_invalid',
         'native_graphics_resolution_limit'))
     if text in known:return text
+    if '1 GiB zusaetzlicher Commit' in text:return 'memory_commit_low'
     if '4 GiB' in text:return 'memory_low'
     if 'laeuft' in text or 'running' in text or 'schliessen' in text:return 'game_running'
     if 'Speicher' in text and 'genug' in text:return 'disk_low'

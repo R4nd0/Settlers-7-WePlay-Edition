@@ -34,6 +34,20 @@ class Memory(C.Structure):
                                        'total_virtual', 'available_virtual', 'extended')]
 
 
+COMMIT_RESERVE = 1024**3
+
+
+def check_start_memory(memory):
+    """Refuse a start only when Windows has at most 1 GiB of commit left (memory_guard.require_game_headroom).
+
+    Free physical RAM is no quota: Windows pages and trims working sets when the game asks for memory. The former
+    4 GiB free-RAM rule refused starts on a PC with 10 GB of free commit (rc4.18-dev.16, 2026-12-20).
+    """
+    if memory.available_page <= COMMIT_RESERVE:
+        raise RuntimeError('Windows meldet akuten Speicherdruck: hoechstens 1 GiB zusaetzlicher Commit-Spielraum '
+                           'ist verfuegbar.')
+
+
 class Windows:
     def __init__(self):
         if os.name != 'nt' or C.sizeof(C.c_void_p) != 8:
@@ -324,8 +338,7 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
     else:
         memory = Memory(); memory.length = C.sizeof(memory)
         check(k.GlobalMemoryStatusEx(C.byref(memory)))
-        if memory.available < 4 * 1024**3:
-            raise RuntimeError('Für den Spielstart werden mindestens 4 GiB freier Arbeitsspeicher benötigt.')
+        check_start_memory(memory)
     locks, child, owned = [], Process(), None
     job, attribute_list, attributes_initialized = 0, None, False
     container_sids = []
