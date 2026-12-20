@@ -200,6 +200,12 @@ WePlay PCs in one network the host's WePlay Online lobby created its native sess
 service failed, the host's game crashed in its own session-create code (dev.15 field test). WePlay lobbies, LAN and
 Public, have their own services. Another PC's coordinator no longer blocks the start with `version_mismatch`.
 
+While the game runs, `crossplay_late_join.DiskWarmer` reads the copy's lobby-start folders (EasyTier, Launcher,
+Python, Windows helper) at background I/O priority, again every 5 minutes while no attempt runs, and reads one block
+past the file cache every minute so a hard disk does not spin down in the menu. In the dev.15 field test the copy sat
+on a 5400 rpm disk that sleeps after 20 minutes: cold reads made 30 of the 37 s of "connecting" (EasyTier, the
+adapter and the relay took about 5 s). It changes no file; the lobby start still checks everything itself.
+
 | State | Meaning | Panel |
 | --- | --- | --- |
 | `idle` | nothing in progress (also after a room ended) | list, Create and Join enabled |

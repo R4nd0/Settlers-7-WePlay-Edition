@@ -1,9 +1,12 @@
 """The in-game join of a running plain game: one session state, no window, seat, hand-over; no restart for a first lobby."""
+import os
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 import types
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 from unittest.mock import Mock
@@ -168,7 +171,8 @@ class LateJoinTests(unittest.TestCase):
         self.addCleanup(join.close)
         until(lambda: backend.states()[-1:] == [('failed', 'consent_missing')])
         self.assertEqual((steps.opened, steps.handed), ([], []))
-        self.assertFalse(join.joining)
+        # The state is reported before the attempt's thread has returned.
+        until(lambda: not join.joining)
         # The player gives the permission in the launcher's settings and clicks again: no restart of anything.
         allowed[0] = True
         bridge.requests.append(late.CREATE_ID)
@@ -220,7 +224,8 @@ class LateJoinTests(unittest.TestCase):
         steps = Steps(failure=ValueError('directory_join_unavailable'))
         backend, game, bridge, join = self.run_join(steps, GAME_ID)
         until(lambda: backend.states()[-1:] == [('failed', 'lobby_gone')])
-        self.assertEqual(bridge.blocked, [GAME_ID])
+        # Blocked right after the failure is shown.
+        until(lambda: bridge.blocked == [GAME_ID])
 
     def test_an_unexpected_failure_does_not_end_the_thread_and_the_player_may_click_again(self):
         steps = Steps(failure=KeyError('boom'))
@@ -799,6 +804,61 @@ class LateJoinTests(unittest.TestCase):
         late.Steps(Backend(), Path('root')).publish(types.SimpleNamespace(listing=listing))
         listing.publish.assert_called_once_with()
         late.Steps(Backend(), Path('root')).publish(types.SimpleNamespace())  # a guest has no listing
+
+
+class DiskWarmerTests(unittest.TestCase):
+    """rc4.18-dev.15: a sleeping hard disk made 30 of the 37 s of a lobby start; the warmer reads ahead, never writes."""
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT'))
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        for name, size in (('Runtime/easytier/easytier-core.exe', 3 * 1024 * 1024 + 5), ('Launcher/a.py', 10),
+                           ('Runtime/dotnet/sub/helper.dll', 8192), ('Base/Bin/game.exe', 99)):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'x' * size)
+
+    def test_reads_every_file_of_the_lobby_start_folders_only(self):
+        warmer = late.DiskWarmer(self.root)
+        before = {path: path.stat().st_mtime_ns for path in self.root.rglob('*') if path.is_file()}
+        names = sorted(path.relative_to(self.root).as_posix() for path in warmer.files())
+        self.assertEqual(names, ['Launcher/a.py', 'Runtime/dotnet/sub/helper.dll', 'Runtime/easytier/easytier-core.exe'])
+        self.assertEqual(warmer.warm(), 3 * 1024 * 1024 + 5 + 10 + 8192)
+        self.assertEqual({path: path.stat().st_mtime_ns for path in self.root.rglob('*') if path.is_file()}, before)
+        # A copy without the folders (or no copy at all) is simply nothing to read.
+        self.assertEqual(late.DiskWarmer(self.root / 'missing').warm(), 0)
+
+    @unittest.skipUnless(os.name == 'nt', 'unbuffered reads are a Windows API')
+    def test_keep_awake_read_bypasses_the_cache_without_changing_files(self):
+        self.assertTrue(late.DiskWarmer(self.root).awake())
+        self.assertFalse(late.DiskWarmer(self.root / 'missing').awake())
+
+    def test_no_full_read_while_an_attempt_runs_and_the_thread_ends_with_the_game(self):
+        now = [0.0]
+        busy = [True]
+        alive = [True]
+        warmer = late.DiskWarmer(self.root, busy=lambda: busy[0], alive=lambda: alive[0], clock=lambda: now[0])
+        warmer.awake = lambda: None
+        warmer.stop.wait = lambda seconds: alive.__setitem__(0, False) if now[0] >= 1000 else now.__setitem__(0, now[0] + 100)
+        thread = threading.Thread(target=warmer._run)
+        thread.start(); thread.join(5)
+        self.assertEqual(warmer.reads, 0)
+        busy[0] = False; alive[0] = True; now[0] = 0.0
+        thread = threading.Thread(target=warmer._run)
+        thread.start(); thread.join(5)
+        # At once, then every WARM_SECONDS (300): 0, 300, 600, 900.
+        self.assertEqual(warmer.reads, 4)
+
+    def test_late_join_starts_and_stops_its_warmer(self):
+        game = SimpleNamespace(poll=lambda: None)
+        join = late.LateJoin(SimpleNamespace(state=self.root, emit=lambda *a, **k: None), self.root, game,
+                             SimpleNamespace(set_status=lambda *a: None, take_request=lambda: None),
+                             name='Player', steps=SimpleNamespace(withdraw=lambda: None))
+        self.assertIsNotNone(join.warmer)
+        join.start(); join.close()
+        self.assertFalse(join.warmer.thread.is_alive())
+        self.assertIsNone(late.LateJoin(SimpleNamespace(state=self.root, emit=lambda *a, **k: None), self.root, game,
+                                        None, name='Player', steps=SimpleNamespace(), warm=False).warmer)
 
 
 class OnlineLogTests(unittest.TestCase):

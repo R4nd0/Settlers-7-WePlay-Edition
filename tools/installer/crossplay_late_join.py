@@ -14,6 +14,7 @@ The Internet permission is the one the player gave in the launcher before the ga
 """
 import datetime
 import json
+import os
 from pathlib import Path
 import queue
 import threading
@@ -40,6 +41,139 @@ LOST_SECONDS = 5
 GRANT_SECONDS = 20
 # After the launcher agreed to a restart the game has this long to exit by itself.
 RESTART_SECONDS = 30
+# The copy's folders a lobby start reads: EasyTier, the launcher tools, the Python of the elevated worker and the
+# Windows helper (Runtime/dotnet). Read cold from a hard disk that went to sleep they took 30 of the 37 s of
+# "connecting" (rc4.18-dev.15 field test, 2026-12-20); read warm they take under 2 s.
+WARM_FOLDERS = ('Runtime/easytier', 'Launcher', 'Runtime/python', 'Runtime/dotnet')
+WARM_LIMIT = 512 * 1024 * 1024
+# A full read again after this long (the file cache may have dropped them), and a keep-awake read of one block.
+WARM_SECONDS = 300
+AWAKE_SECONDS = 60
+
+
+class DiskWarmer:
+    """Keeps the copy's lobby-start files readable at once while the game runs; never changes a file.
+
+    Reads every file of WARM_FOLDERS once at the start and again every WARM_SECONDS while no lobby attempt runs, and
+    reads one block of the copy's disk past the file cache every AWAKE_SECONDS so a hard disk does not spin down in
+    the menu. The thread runs at background I/O priority, so the game's own reads come first. Every error is ignored:
+    this only saves time, the lobby start checks everything itself.
+    """
+    def __init__(self, root, *, busy=lambda: False, alive=lambda: True, clock=time.monotonic, folders=WARM_FOLDERS,
+                 warm_seconds=WARM_SECONDS, awake_seconds=AWAKE_SECONDS):
+        self.root, self.busy, self.alive, self.clock = Path(root), busy, alive, clock
+        self.folders, self.warm_seconds, self.awake_seconds = folders, warm_seconds, awake_seconds
+        self.stop = threading.Event()
+        self.thread = None
+        self.reads = 0
+
+    def files(self):
+        found = []
+        for folder in self.folders:
+            base = self.root / folder
+            try:
+                if base.is_symlink() or not base.is_dir():
+                    continue
+                for path in sorted(base.rglob('*')):
+                    if len(found) >= 4096:
+                        return found
+                    if not path.is_symlink() and path.is_file():
+                        found.append(path)
+            except OSError:
+                continue
+        return found
+
+    def warm(self):
+        """Read the files once (contents discarded). Returns the bytes read."""
+        total = 0
+        for path in self.files():
+            if self.stop.is_set() or total >= WARM_LIMIT:
+                break
+            try:
+                with open(path, 'rb') as stream:
+                    while total < WARM_LIMIT and not self.stop.is_set():
+                        block = stream.read(1024 * 1024)
+                        if not block:
+                            break
+                        total += len(block)
+            except OSError:
+                continue
+        self.reads += 1
+        return total
+
+    def awake(self):
+        """One 4 KiB read of the copy's disk that bypasses the file cache (a cached read leaves a sleeping disk asleep)."""
+        if os.name != 'nt':
+            return False
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                                    ctypes.c_void_p]
+        kernel.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
+        kernel.VirtualAlloc.restype = ctypes.c_void_p
+        kernel.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        for path in self.files():
+            try:
+                if path.stat().st_size < 4096:
+                    continue
+            except OSError:
+                continue
+            # GENERIC_READ, share read/write/delete, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING.
+            handle = kernel.CreateFileW(str(path), 0x80000000, 7, None, 3, 0x20000000, None)
+            if handle in (None, ctypes.c_void_p(-1).value):
+                continue
+            buffer = kernel.VirtualAlloc(None, 4096, 0x3000, 0x04)  # page-aligned, as unbuffered reads need
+            try:
+                if not buffer:
+                    return False
+                done = wintypes.DWORD()
+                return bool(kernel.ReadFile(handle, buffer, 4096, ctypes.byref(done), None))
+            finally:
+                if buffer:
+                    kernel.VirtualFree(buffer, 0, 0x8000)
+                kernel.CloseHandle(handle)
+        return False
+
+    def start(self):
+        self.thread = threading.Thread(target=self._run, name='WePlay-disk-warm', daemon=True)
+        self.thread.start()
+        return self
+
+    def close(self):
+        self.stop.set()
+        if self.thread is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=5)
+
+    def _run(self):
+        if os.name == 'nt':
+            try:
+                import ctypes
+                kernel = ctypes.WinDLL('kernel32')
+                kernel.GetCurrentThread.restype = ctypes.c_void_p
+                kernel.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+                kernel.SetThreadPriority(kernel.GetCurrentThread(), 0x00010000)  # THREAD_MODE_BACKGROUND_BEGIN
+            except (OSError, AttributeError):
+                pass
+        warmed = awoken = None
+        while not self.stop.is_set() and self.alive():
+            now = self.clock()
+            try:
+                if not self.busy() and (warmed is None or now - warmed >= self.warm_seconds):
+                    self.warm()
+                    warmed = awoken = self.clock()
+                elif awoken is None or now - awoken >= self.awake_seconds:
+                    self.awake()
+                    awoken = self.clock()
+            except Exception:
+                pass
+            self.stop.wait(5)
+
+
 def usable_name(name):
     """The lobby protocol carries plain ASCII names only."""
     return isinstance(name, str) and 0 < len(name) <= 24 and all(32 <= ord(c) <= 126 for c in name)
@@ -90,7 +224,7 @@ class LateJoin:
     doing; the worker runs one attempt (join or create, the room, its end). So a Cancel is read while the worker
     sits in a connection step, and no request file stays behind to refuse the next click."""
     def __init__(self, backend, root, game, bridge, *, name, steps=None, settings=None, remember_restart=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, warm=True):
         self.backend, self.root, self.game, self.bridge, self.name = backend, root, game, bridge, name
         self.steps = steps or Steps(backend, root)
         self.clock = clock
@@ -116,6 +250,8 @@ class LateJoin:
         self.hosted = False
         self.restart_asked = False
         self.restart_deadline = 0
+        # Ends with close() (the backend closes this object when the game ends); it never polls the game process.
+        self.warmer = DiskWarmer(root, busy=lambda: self.joining, alive=lambda: not self.stop.is_set()) if warm else None
 
     @property
     def joining(self):
@@ -146,10 +282,14 @@ class LateJoin:
             pass
         self.thread = threading.Thread(target=self._run, name='WePlay-late-join', daemon=True)
         self.thread.start()
+        if self.warmer is not None:
+            self.warmer.start()
         return self
 
     def close(self):
         self.stop.set()
+        if self.warmer is not None:
+            self.warmer.close()
         for thread in (self.worker, self.thread):
             if thread is not None and thread is not threading.current_thread():
                 thread.join(timeout=15)
