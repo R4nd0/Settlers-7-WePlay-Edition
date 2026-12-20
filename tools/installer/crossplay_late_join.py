@@ -12,6 +12,9 @@ one session state, every step reports into it, the bridge writes it into the sna
 shows, and every failure, expected or not, returns to a state from which the next click works.
 The Internet permission is the one the player gave in the launcher before the game started.
 """
+import datetime
+import json
+from pathlib import Path
 import queue
 import threading
 import time
@@ -46,6 +49,42 @@ class Cancelled(Exception):
     """The player cancelled the attempt in the panel."""
 
 
+LOG_NAME = 'weplay-online.jsonl'
+LOG_LIMIT = 512 * 1024
+LOG_FIELDS = ('state', 'reason', 'detail', 't', 'slot', 'code', 'players', 'humans')
+LOG_TEXT = re.compile(r'[A-Za-z0-9_.:-]{1,64}')
+
+
+class OnlineLog:
+    """States and codes of WePlay Online attempts on disk (the copy's LocalData/weplay-online.jsonl).
+
+    The launcher's own events reach only its window; this file lets a failed join or a room that ended be read
+    afterwards. It holds states, codes, slots and counts only: no names, titles, tokens or addresses. At
+    LOG_LIMIT the file moves to weplay-online.1.jsonl and a new one starts. Writing never fails an attempt."""
+    def __init__(self, root, clock=None):
+        self.path = Path(root) / 'LocalData' / LOG_NAME
+        self.lock = threading.Lock()
+        self.clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
+
+    def write(self, kind, **fields):
+        row = {'time': self.clock().isoformat(timespec='milliseconds'), 'kind': kind}
+        for key in LOG_FIELDS:
+            value = fields.get(key)
+            if type(value) is int or (isinstance(value, str) and LOG_TEXT.fullmatch(value)):
+                row[key] = value
+        line = json.dumps(row, separators=(',', ':')) + '\n'
+        with self.lock:
+            try:
+                if not self.path.parent.is_dir():
+                    return
+                if self.path.is_file() and self.path.stat().st_size > LOG_LIMIT:
+                    self.path.replace(self.path.with_name('weplay-online.1.jsonl'))
+                with self.path.open('a', encoding='utf-8') as stream:
+                    stream.write(line)
+            except OSError:
+                pass
+
+
 class LateJoin:
     """Two threads: the reader takes every request of the game within a third of a second, whatever an attempt is
     doing; the worker runs one attempt (join or create, the room, its end). So a Cancel is read while the worker
@@ -58,10 +97,12 @@ class LateJoin:
         # (consent given, lobby title): read again at every click, so the launcher's Settings take effect at once.
         self.settings = settings or (lambda: online_session.settings(backend.state))
         self.remember_restart = remember_restart or (lambda: online_session.request_restart(backend.state))
+        self.log = OnlineLog(root)
         self.session = online_session.Session(self._changed)
         # The steps report their progress and ask whether the player cancelled, also inside their waits.
         self.steps.report = self._step
         self.steps.check = self._check
+        self.steps.log = self.log.write
         self.stop = threading.Event()
         self.thread = None
         self.worker = None
@@ -94,6 +135,8 @@ class LateJoin:
             self.bridge.set_status(state, reason)
         finally:
             self.backend.emit('online_session', state=state, reason=reason, detail=detail)
+            # After the panel and the launcher: the log never delays what the player sees.
+            self.log.write('session', state=state, reason=reason, detail=detail)
 
     def start(self):
         try:
@@ -202,6 +245,11 @@ class LateJoin:
             return None
         return self.session.fail(error)
 
+    def _note(self, code):
+        """Something for the launcher history and the log while a room runs; never a window."""
+        self.backend.emit('online_note', code=code)
+        self.log.write('note', code=code)
+
     def _freed(self, detail=''):
         """The room of this game is closed: the launcher is idle again and answers the next request like the first.
 
@@ -261,9 +309,9 @@ class LateJoin:
                 raise ValueError('consent_missing')
             if not usable_name(self.name):
                 raise ValueError('name_invalid')
-            self._join(game_id, kind, title)
+            ended = self._join(game_id, kind, title)
             # The room ended (the player left, the room connection closed, or a restart was asked for).
-            self._freed()
+            self._freed(ended or '')
         except Cancelled:
             self.bound = self.hosting = False
             self.session.set(IDLE)
@@ -309,7 +357,9 @@ class LateJoin:
                 steps.publish(service)
             self.backend.emit('late_join_bound', slot=binding.slot)
             self.session.set(IN_LOBBY)
-            self._room(steps, service, runtime, binding)
+            ended = self._room(steps, service, runtime, binding)
+            self.log.write('room_end', reason=ended[0], code=ended[1])
+            return ended[0]
         finally:
             if bound:
                 # Closing the room takes a moment (lobby service, overlay): the panel must not show a live room meanwhile.
@@ -369,25 +419,25 @@ class LateJoin:
                 event = None
             if event and event[0] == 'restart':
                 self.restart_asked = True
-                return
+                return 'room_restart', None
             if event and event[0] == 'left':
                 # The game unbound the room and is a plain game again: free the room now (the directory entry
                 # goes, the lobby service and the overlay stop), not only when the game exits.
-                return
+                return 'room_left', None
             if event and event[0] == 'map':
                 try:
                     if service.choose_map(*event[1]):
                         steps.publish(service)
                         self.backend.emit('lobby_listed', players=event[1][1])
                 except LobbyError as error:
-                    self.backend.emit('online_note', code=online_session.error_code(error))
+                    self._note(online_session.error_code(error))
             if event and event[0] == 'lock':
                 try:
                     humans = service.lock(*event[1])
                     self._closed(True)
                     self.backend.emit('room_locked', humans=humans)
                 except LobbyError as error:
-                    self.backend.emit('online_note', code=online_session.error_code(error))
+                    self._note(online_session.error_code(error))
             if self.hosting:
                 # The host's game shows who joined its lobby (the native room binds each one as it joins).
                 roster = getattr(service, 'roster', None)
@@ -399,8 +449,13 @@ class LateJoin:
             else:
                 lost = now if lost is None else lost
                 if now - lost >= LOST_SECONDS:
-                    return
+                    return 'room_channel_lost', None
             self.stop.wait(.3)
+        if service.failure is not None:
+            return 'room_service_failed', online_session.error_code(service.failure)
+        if getattr(runtime, 'closed', False) is True:
+            return 'room_pump_closed', None
+        return ('game_exited' if self.game.poll() is not None else 'launcher_stopped'), None
 
 
 class Steps:
@@ -409,6 +464,7 @@ class Steps:
         self.backend, self.root = backend, root
         self.lan = lan  # crossplay_lan.Listener: the LAN rows of the shared lobby list
         self.report = lambda state: None  # the session state of the attempt (LateJoin sets it)
+        self.log = lambda kind, **fields: None  # OnlineLog.write of the attempt (LateJoin sets it)
         self.check = lambda: None  # raises when the player cancelled or the game ended (LateJoin sets it)
         self._gold = None
 
@@ -428,6 +484,13 @@ class Steps:
     def note(self, code):
         """Something for the launcher history while a lobby runs; never a window or a warning line."""
         self.backend.emit('online_note', code=code)
+        self.log('note', code=code)
+
+    def lobby_event(self, event):
+        """A lobby service event for the launcher window; all but the frequent roster updates also go to the log."""
+        self.backend.emit('lobby', **event)
+        if event.get('t') != 'roster':
+            self.log('lobby', t=event.get('t'), slot=event.get('slot'), code=event.get('code'))
 
     @property
     def lan_supported(self):
@@ -486,7 +549,7 @@ class Steps:
         owner = crossplay_lobby.LobbyGuest(self.root, catalog, edition=edition, name=name, overlay=overlay,
                                            control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
-        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event),
+        service = LobbyService(owner, host=False, emit=self.lobby_event,
                                start_failures=True)
         resources.append(service.close)
         service.start()
@@ -513,7 +576,7 @@ class Steps:
         announcer = crossplay_lan.Announcer(overlay, listing, digest.hex(), version)
         resources.append(announcer.close)
         announcer.start()
-        service = LobbyService(owner, host=True, emit=lambda event: backend.emit('lobby', **event), listing=listing)
+        service = LobbyService(owner, host=True, emit=self.lobby_event, listing=listing)
         resources.append(service.close)
         service.start()
         return owner, service, overlay
@@ -560,7 +623,7 @@ class Steps:
         owner = crossplay_lobby.LobbyGuest(root, catalog, edition=edition, name=name, overlay=overlay,
                                            control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
-        service = LobbyService(owner, host=False, emit=lambda event: backend.emit('lobby', **event),
+        service = LobbyService(owner, host=False, emit=self.lobby_event,
                                start_failures=True)
         resources.append(service.close)
         service.start()
@@ -646,7 +709,7 @@ class Steps:
         reporter.poll()
         resources.append(reporter.close)
         reporter.start()
-        service = LobbyService(owner, host=True, emit=lambda event: backend.emit('lobby', **event), listing=listing)
+        service = LobbyService(owner, host=True, emit=self.lobby_event, listing=listing)
         resources.append(service.close)
         service.start()
         return owner, service, overlay

@@ -801,5 +801,63 @@ class LateJoinTests(unittest.TestCase):
         late.Steps(Backend(), Path('root')).publish(types.SimpleNamespace())  # a guest has no listing
 
 
+class OnlineLogTests(unittest.TestCase):
+    """A failed join or an ended room can be read afterwards (owner request 2026-12-20)."""
+    def setUp(self):
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / 'LocalData').mkdir()
+
+    def rows(self, name=late.LOG_NAME):
+        import json
+        return [json.loads(line) for line in (self.root / 'LocalData' / name).read_text(encoding='utf-8').splitlines()]
+
+    def test_only_states_codes_slots_and_counts_are_written(self):
+        log = late.OnlineLog(self.root)
+        log.write('session', state='failed', reason='lobby_gone', detail='directory_join_unavailable')
+        log.write('lobby', t='joined', slot=2, code=None, name='Player Two', token='secret')
+        log.write('note', code='has spaces and @mail')
+        rows = self.rows()
+        self.assertEqual([row['kind'] for row in rows], ['session', 'lobby', 'note'])
+        self.assertEqual(rows[0]['detail'], 'directory_join_unavailable')
+        self.assertEqual({k: v for k, v in rows[1].items() if k != 'time'}, {'kind': 'lobby', 't': 'joined', 'slot': 2})
+        self.assertNotIn('code', rows[2])
+        self.assertNotIn('Player', (self.root / 'LocalData' / late.LOG_NAME).read_text(encoding='utf-8'))
+
+    def test_a_full_log_moves_aside_and_a_missing_folder_writes_nothing(self):
+        log = late.OnlineLog(self.root)
+        (self.root / 'LocalData' / late.LOG_NAME).write_text('x' * (late.LOG_LIMIT + 1), encoding='utf-8')
+        log.write('note', code='first_after_rotation')
+        self.assertEqual([row['code'] for row in self.rows()], ['first_after_rotation'])
+        self.assertTrue((self.root / 'LocalData' / 'weplay-online.1.jsonl').is_file())
+        late.OnlineLog(self.root / 'missing').write('note', code='x')
+        self.assertFalse((self.root / 'missing').exists())
+
+    def test_the_end_of_a_room_and_its_reason_are_logged(self):
+        steps = Steps()
+        backend, game, bridge = Backend(), Game(), Bridge()
+        join = late.LateJoin(backend, self.root, game, bridge, name='Host', steps=steps,
+                             settings=lambda: (True, ''), remember_restart=lambda: None)
+        for name, value in (('CONFIRM_SECONDS', .05), ('LOST_SECONDS', .3)):
+            patcher = unittest.mock.patch.object(late, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        join.start()
+        self.addCleanup(join.close)
+        bridge.requests.append(late.CREATE_ID)
+        until(lambda: any(kind == 'late_join_bound' for kind, _ in backend.events))
+        bridge.requests.append(late.LEFT_ID)
+        until(lambda: backend.states()[-1] == ('idle', ''))
+        self.assertIn('room_left', backend.details())
+        until(lambda: any(row['kind'] == 'room_end' for row in self.rows()))
+        ends = [row for row in self.rows() if row['kind'] == 'room_end']
+        self.assertEqual([row['reason'] for row in ends], ['room_left'])
+        states = [row['state'] for row in self.rows() if row['kind'] == 'session']
+        self.assertEqual(states[:2], ['consent', 'verifying'])
+        self.assertIn('in_lobby', states)
+
+
 if __name__ == '__main__':
     unittest.main()

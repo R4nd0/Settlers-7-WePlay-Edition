@@ -188,6 +188,12 @@ section has been run in a game. The lab chain test of stage 1 has to check it (l
 `tools/installer/online_session.py` holds the state object (`Session`). `LateJoin` owns it; every
 step of hosting and joining reports into it and nothing else decides what the player sees.
 
+Every state change, failure code, lobby event (except roster updates) and the end of a room with its
+reason (`room_left`, `room_restart`, `room_channel_lost`, `room_service_failed` with the service's code,
+`room_pump_closed`, `game_exited`, `launcher_stopped`) is also written to the game copy's
+`LocalData/weplay-online.jsonl` (2026-12-20): one JSON line each, UTC time, states, codes, slots and
+counts only, never names, titles, tokens or addresses. At 512 KB it moves to `weplay-online.1.jsonl`.
+
 | State | Meaning | Panel |
 | --- | --- | --- |
 | `idle` | nothing in progress (also after a room ended) | list, Create and Join enabled |
