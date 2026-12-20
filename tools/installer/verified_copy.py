@@ -19,6 +19,7 @@ A copy without a registered record is checked in full, as before.
 import hashlib
 import json
 import os
+import threading
 from pathlib import Path
 
 import compatibility
@@ -27,13 +28,57 @@ FORMAT = 's7-verified-stamps-v1'
 RECORD_LIMIT = 8 * 1024 * 1024
 PROGRESS_STEP = 32 * 1024 * 1024
 BLOCK = 1024 * 1024
+KNOWN_LIMIT = 100000
 
 _full_verify = compatibility.verify
+_full_digest = compatibility.digest
 _records = {}
+# Files this process proved equal to a known hash (a copy check, or a crossplay catalog check that read them):
+# normalized path -> (stamp, sha256 hex). A file whose stamp still matches is not read again by a catalog check.
+_known = {}
+_known_lock = threading.Lock()
+_trusting = threading.local()
 
 
 def _key(root):
     return str(compatibility.plain(root)).casefold()
+
+
+def _path_key(path):
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def learn(path, item, sha):
+    """path had this stamp while it was proven to hash to sha."""
+    with _known_lock:
+        if len(_known) >= KNOWN_LIMIT:
+            _known.clear()
+        _known[_path_key(path)] = (list(item), sha)
+
+
+def known_digest(path):
+    """compatibility.digest inside a crossplay catalog check: the proven hash of a file whose size, modification
+    time and file ID are unchanged since this process checked it (owner decision 2026-12-20, the same trust as the
+    game start since 2026-12-07); every other file is read, and remembered when it did not change while read."""
+    try:
+        before = stamp(path)
+    except (OSError, TypeError, ValueError):
+        return _full_digest(path)
+    with _known_lock:
+        item = _known.get(_path_key(path))
+    if item is not None and item[0] == before:
+        return item[1]
+    sha = _full_digest(path)
+    try:
+        if stamp(path) == before:
+            learn(path, before, sha)
+    except OSError:
+        pass
+    return sha
+
+
+def _digest(path):
+    return known_digest(path) if getattr(_trusting, 'depth', 0) else _full_digest(path)
 
 
 def register(root, record):
@@ -167,9 +212,13 @@ def verify(root, *, progress=None, full=False, record=None):
         if record is not None:
             forget(record)
         raise compatibility.InventoryMismatch(expected['files'], files, changed)
-    if record is not None and (pending or saved != before):
+    unchanged = {key: stamp(path) for key, path in found} == before
+    if unchanged:
         # Record only what did not change while it was being read.
-        if {key: stamp(path) for key, path in found} == before:
+        for key, path in found:
+            if key in wanted:
+                learn(path, before[key], wanted[key])
+        if record is not None and (pending or saved != before):
             remember(record, expected['content_id'], before)
     return expected
 
@@ -213,12 +262,14 @@ def files_check(original, *, record, full=False, progress=None):
             done += before[name][0] if name in before else 0
             if progress is not None:
                 progress(done, total)
-        if pending or saved != before:
-            try:
-                unchanged = all(stamp(root / name) == before[name] for name in files)
-            except (OSError, KeyError):
-                unchanged = False
-            if unchanged:
+        try:
+            unchanged = all(stamp(root / name) == before[name] for name in files)
+        except (OSError, KeyError):
+            unchanged = False
+        if unchanged:
+            for name in files:
+                learn(root / name, before[name], files[name])
+            if pending or saved != before:
                 remember(record, content_id, before)
 
     return check
@@ -263,3 +314,34 @@ def install():
     cached.verified_copy = True
     cached.__doc__ = verify.__doc__
     compatibility.verify = cached
+    install_catalog()
+
+
+def install_catalog():
+    """Let this process's crossplay catalog checks reuse what its copy checks proved (owner decision 2026-12-20).
+
+    A lobby create or join checked the whole catalog (about 6 GB) twice per click, although the game start had
+    just checked the same files. Inside Catalog.verify, compatibility.digest takes known_digest; everywhere else
+    (adapter pins, executable identity, full checks) it still reads the file. Done here and not in
+    crossplay_content.py: that file is part of the game copy's identity."""
+    try:
+        import crossplay_content
+    except ImportError:  # a package without crossplay
+        return
+    if not getattr(compatibility.digest, 'verified_copy', False):
+        _digest.verified_copy = True
+        compatibility.digest = _digest
+    original = crossplay_content.Catalog.verify
+    if getattr(original, 'verified_copy', False):
+        return
+
+    def verify_catalog(self, root, edition):
+        _trusting.depth = getattr(_trusting, 'depth', 0) + 1
+        try:
+            return original(self, root, edition)
+        finally:
+            _trusting.depth -= 1
+
+    verify_catalog.verified_copy = True
+    verify_catalog.__doc__ = original.__doc__
+    crossplay_content.Catalog.verify = verify_catalog

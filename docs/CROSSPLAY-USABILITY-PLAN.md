@@ -133,7 +133,8 @@ catalog digest (the menu script changes `Interface.bba`).
   leave the list within about 30 s; a join that cannot work fails at once.
 - After a bound lobby ended, WePlay Online stays in the menu; the launcher
   restarts the game by itself and returns the player to the list.
-- Neutral default lobby titles. Texts follow the game language.
+- Default lobby titles name the game id, the host and the map (owner decision 2026-12-20). Texts follow the
+  game language.
 
 Done when: the chain test passes with zero windows other than the game between
 click and lobby, and every injected failure (overlay refused, directory down,
@@ -389,8 +390,10 @@ message box; specific failures keep their explanation.
 - A join first checks the list the panel shows (not listed: `lobby_gone` at once), then the
   directory's own list, and waits at most 20 s for the host's grant instead of the 45 s ticket
   time. A lobby whose host did not answer is shown as "not joinable" for 60 s.
-- Default title: `WePlay Lobby` and four characters of the listing id. The player name is not
-  published. `lobby_title` in the consent record is used instead when the player typed one in the
+- Default title (owner decision 2026-12-20, replaces the neutral title): four characters of the listing
+  id, the host's player name and the map, as `4E4E - WePlay Test - Monhaim Valley`. The map part comes
+  when the host chose its map in the game (the lobby is listed only then); a long host name is shortened.
+  Without host and map it stays `WePlay Lobby 4E4E`. `lobby_title` in the consent record is used instead when the player typed one in the
   launcher (Settings, Network; same rules as before: 48 printable characters, no contact markers).
 
 ### Texts
@@ -461,7 +464,7 @@ package report `crossplay_catalog_unapproved`.
 6. The host's lobby appears in another player's list only after the host's game took the room,
    and disappears when the host leaves the lobby, when the game is closed, and within 45 s when
    the host's launcher is killed.
-7. The public title carries no player name; a typed title appears as typed.
+7. The public title shows game id, host and map; a typed title appears as typed.
 8. After a lobby: Create or Join again in the same game process, twice in a row, as host and as
    guest (the adapter side of this is the re-bind checklist below). For Gold the second room's
    handoff carries the login and configuration ports of the first. When `unbind-room` answers

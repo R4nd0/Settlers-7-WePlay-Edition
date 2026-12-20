@@ -33,18 +33,52 @@ def lobby_room(invitation):
 DEFAULT_TITLE = 'WePlay Lobby'
 
 
-def title_for(title, identifier=''):
-    """The public title of a lobby: what the player typed for it, else a neutral one.
+TITLE_LIMIT = 48
+TITLE_SEPARATOR = ' - '
 
-    The player's name is never published (owner decision, docs/CROSSPLAY-USABILITY-PLAN.md): a lobby without a
-    typed title is listed as "WePlay Lobby" and four characters of its listing id, so two lobbies stay apart.
-    Directory titles follow native_games: 1..48 printable, no contact markers.
+
+def _allowed(text):
+    """native_games accepts it in a title: printable, no contact markers."""
+    return not (any(unicodedata.category(c) in ('Cc', 'Cf') for c in text)
+                or any(x in text.lower() for x in ('@', '://', 'weplay1.', 'discord.gg')))
+
+
+def _listable(text):
+    """A name for a title part, spaces collapsed, or '' when it may not stand in a directory title."""
+    text = ' '.join(text.split()) if isinstance(text, str) else ''
+    return text if _allowed(text) else ''
+
+
+def map_title(map_path):
+    """The map's name for a title: r'Maps\\Skirmish\\s04_m06_Monhaim_Valley' -> 'Monhaim Valley'.
+
+    The host's placeholder map (crossplay_lobby.HOST_CHOICE_MAP, no map chosen yet) has no name."""
+    if not isinstance(map_path, str) or map_path == crossplay_lobby.HOST_CHOICE_MAP:
+        return ''
+    name = re.split(r'[\\/]', map_path.strip())[-1]
+    return _listable(re.sub(r'^s\d+_m\d+_', '', name, flags=re.IGNORECASE).replace('_', ' '))
+
+
+def title_for(title, identifier='', *, host=None, map_path=None):
+    """The public title of a lobby: what the player typed for it, else its game id, host and map.
+
+    Owner decision 2026-12-20 (supersedes the earlier rule without the player's name): a lobby without a typed
+    title is listed as "4E4E - Host - Monhaim Valley", four characters of its listing id first, so two lobbies of
+    one host stay apart. Without host and map it stays "WePlay Lobby 4E4E". Directory titles follow native_games:
+    1..48 printable, no contact markers; a long host name is shortened, the id and the map are kept.
     """
-    title = title[:48].strip() if isinstance(title, str) else ''
-    if (not title or any(unicodedata.category(c) in ('Cc', 'Cf') for c in title)
-            or any(x in title.lower() for x in ('@', '://', 'weplay1.', 'discord.gg'))):
-        return (DEFAULT_TITLE + ' ' + identifier[:4].upper()).strip()
-    return title
+    typed = title[:TITLE_LIMIT].strip() if isinstance(title, str) else ''
+    if typed and _allowed(typed):
+        return typed
+    tag = identifier[:4].upper()
+    name, place = _listable(host), map_title(map_path)
+    if not name and not place:
+        return (DEFAULT_TITLE + ' ' + tag).strip()
+    fixed = TITLE_SEPARATOR.join(part for part in (tag, place) if part)
+    room = TITLE_LIMIT - len(fixed) - len(TITLE_SEPARATOR)
+    name = name[:room].strip() if room > 0 else ''
+    parts = [part for part in (tag, name, place) if part]
+    return TITLE_SEPARATOR.join(parts)[:TITLE_LIMIT].strip()
 
 
 def compatible(row, catalog_digest):
@@ -55,11 +89,12 @@ def compatible(row, catalog_digest):
 
 class LobbyListing:
     """The one directory row of a hosted lobby, updated from the lobby's service thread."""
-    def __init__(self, title=None, *, published=True):
+    def __init__(self, title=None, *, published=True, host=None, map_path=None):
         self.id = secrets.token_hex(4)
         while self.id == '00000000':
             self.id = secrets.token_hex(4)
-        self.title = title_for(title, self.id)
+        self.typed, self.host = title, host
+        self.title = title_for(title, self.id, host=host, map_path=map_path)
         self.lock = threading.Lock()
         self.current = []
         # A lobby whose host game has not taken the room yet is not reported: only joinable lobbies are listed.
@@ -68,6 +103,13 @@ class LobbyListing:
     def publish(self):
         with self.lock:
             self.published = True
+
+    def set_map(self, map_path):
+        """The host chose its map in the game: the title names it from now on (a typed title stays as typed)."""
+        title = title_for(self.typed, self.id, host=self.host, map_path=map_path)
+        with self.lock:
+            self.title = title
+            self.current = [dict(row, title=title) for row in self.current]
 
     def update(self, roster):
         """roster: Roster.public() of the host. A running room is listed as started."""
@@ -81,8 +123,8 @@ class LobbyListing:
             state, free = 'full', 0
         else:
             state, free = 'open', capacity - players
-        row = dict(id=self.id, title=self.title, state=state, players=players, capacity=capacity, free_slots=free)
         with self.lock:
+            row = dict(id=self.id, title=self.title, state=state, players=players, capacity=capacity, free_slots=free)
             self.current = [row]
 
     def rows(self):

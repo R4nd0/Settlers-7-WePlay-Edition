@@ -180,6 +180,9 @@ class LobbyService:
         self._run(call)
         if isinstance(result[0], LobbyError):
             raise result[0]
+        if result[0] is True and self.listing is not None:
+            # The lobby is listed from now on: its title names the map the host chose.
+            self.listing.set_map(map_path)
         return result[0]
 
     @property

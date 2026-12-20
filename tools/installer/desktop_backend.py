@@ -1684,8 +1684,8 @@ class Desktop:
                 resources.callback(owner.close)
                 if request['public_lobby']:
                     from crossplay_directory import LobbyListing,LobbyReporter
-                    # The public title never carries the player's name (a typed title comes from the launcher settings).
-                    listing=LobbyListing(__import__('online_session').settings(self.state)[1]);listing.update(owner.roster.public())
+                    # Game id, host and map (owner decision 2026-12-20); a typed title comes from the launcher settings.
+                    listing=LobbyListing(__import__('online_session').settings(self.state)[1],host=name,map_path=request['map']);listing.update(owner.roster.public())
                     reporter=None
                     try:
                         reporter=LobbyReporter(self.state,listing,digest.hex(),owner.invitation(),

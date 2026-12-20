@@ -111,6 +111,7 @@ class VerifiedCopyTests(unittest.TestCase):
     def test_installed_hook_routes_compatibility_verify_and_keeps_its_result(self):
         original = compatibility.verify
         self.addCleanup(setattr, compatibility, 'verify', original)
+        restore_catalog_hooks(self)
         compatibility.verify = verified_copy._full_verify
         verified_copy.install()
         verified_copy.install()
@@ -118,6 +119,67 @@ class VerifiedCopyTests(unittest.TestCase):
         expected = verified_copy._full_verify(self.root)
         self.assertEqual(compatibility.verify(self.root), expected)
         self.assertEqual(compatibility.verify(self.root), expected)
+
+
+def restore_catalog_hooks(case):
+    import crossplay_content
+    case.addCleanup(setattr, compatibility, 'digest', compatibility.digest)
+    case.addCleanup(setattr, crossplay_content.Catalog, 'verify', crossplay_content.Catalog.verify)
+    case.addCleanup(verified_copy._known.clear)
+
+
+class CatalogReuseTests(VerifiedCopyTests):
+    """A lobby create or join reuses what the game start proved (owner decision 2026-12-20)."""
+    def reads(self, call):
+        read = []
+        real = verified_copy._full_digest
+        def counted(path):
+            read.append(Path(path).relative_to(self.root).as_posix())
+            return real(path)
+        with patch.object(verified_copy, '_full_digest', side_effect=counted):
+            result = call()
+        return result, sorted(read)
+
+    def install(self):
+        import crossplay_content
+        restore_catalog_hooks(self)
+        files = [('Base/Bin/Settlers7R.exe'), ('Base/BBA/map.bba')]
+
+        def fake_verify(catalog, root, edition):
+            # Stands in for crossplay_content.Catalog.verify: it hashes through compatibility.digest.
+            return [compatibility.digest(Path(root)/name) for name in files]
+        crossplay_content.Catalog.verify = fake_verify
+        verified_copy.install_catalog()
+        verified_copy.install_catalog()
+        return crossplay_content.Catalog
+
+    def test_catalog_check_after_the_start_check_reads_nothing(self):
+        catalog = self.install()
+        self.hashed()  # the game start's check
+        expected = [compatibility.member(self.root, name).read_bytes() for name in ('base/bin/settlers7r.exe', 'base/bba/map.bba')]
+        import hashlib
+        result, read = self.reads(lambda: catalog.verify(None, self.root, 2))
+        self.assertEqual(read, [])
+        self.assertEqual(result, [hashlib.sha256(data).hexdigest() for data in expected])
+
+    def test_a_touched_file_is_read_and_a_catalog_check_alone_teaches_the_next_one(self):
+        catalog = self.install()
+        _, read = self.reads(lambda: catalog.verify(None, self.root, 2))
+        self.assertEqual(read, ['Base/BBA/map.bba', 'Base/Bin/Settlers7R.exe'])
+        _, read = self.reads(lambda: catalog.verify(None, self.root, 2))
+        self.assertEqual(read, [])
+        path = self.root/'Base/BBA/map.bba'
+        path.write_bytes(b'changed' * 5000)
+        result, read = self.reads(lambda: catalog.verify(None, self.root, 2))
+        self.assertEqual(read, ['Base/BBA/map.bba'])
+        import hashlib
+        self.assertEqual(result[1], hashlib.sha256(b'changed' * 5000).hexdigest())
+
+    def test_outside_a_catalog_check_every_digest_reads_the_file(self):
+        self.install()
+        self.hashed()
+        _, read = self.reads(lambda: compatibility.digest(self.root/'Base/BBA/map.bba'))
+        self.assertEqual(read, ['Base/BBA/map.bba'])
 
 
 class GoldFilesCheckTests(unittest.TestCase):

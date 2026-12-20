@@ -507,7 +507,7 @@ class Steps:
         owner = crossplay_lobby.LobbyHost(self.root, catalog, edition=edition, name=name,
                                           map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True, gold_service=self.gold)
         resources.append(owner.close)
-        listing = LobbyListing(title, published=False)
+        listing = LobbyListing(title, published=False, host=name)
         listing.update(owner.roster.public())
         version = backend.read(backend.app / 'desktop-release.json', {}).get('version') or 'rc0'
         announcer = crossplay_lan.Announcer(overlay, listing, digest.hex(), version)
@@ -637,7 +637,7 @@ class Steps:
                                           map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True, gold_service=self.gold)
         resources.append(owner.close)
         # Not reported until the host's game took the room (publish); the player's name is not in the title.
-        listing = LobbyListing(title, published=False)
+        listing = LobbyListing(title, published=False, host=name)
         listing.update(owner.roster.public())
         reporter = LobbyReporter(backend.state, listing, digest.hex(), owner.invitation(),
                                  backend.read(backend.app / 'desktop-release.json', {}).get('version'),

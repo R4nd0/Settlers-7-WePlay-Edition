@@ -63,17 +63,49 @@ class ListingTests(unittest.TestCase):
         self.assertEqual(cd.title_for('see discord.gg/x', 'ab12cd34'), 'WePlay Lobby AB12')
         self.assertEqual(len(cd.title_for('x' * 64)), 48)
 
-    def test_the_default_title_is_neutral_and_never_the_players_name(self):
-        # No typed title: the list shows a neutral title with four characters of the listing id, nothing personal.
+    def test_without_host_and_map_the_default_title_is_the_game_id(self):
         for typed in (None, '', '   '):
             listing = cd.LobbyListing(typed)
             self.assertEqual(listing.title, 'WePlay Lobby ' + listing.id[:4].upper())
             listing.update(roster(2))
             discord_directory.native_games({'format': 's7-lobby-games-v1', 'content_id': OTHER,
                                             'games': listing.rows()}, OTHER)
-        import inspect
-        self.assertNotIn('name', inspect.signature(cd.LobbyListing.__init__).parameters)
         self.assertEqual(cd.LobbyListing('Friday round').title, 'Friday round')
+
+    def test_the_default_title_names_game_id_host_and_map(self):
+        # Owner decision 2026-12-20: "Spiel-ID, Host, Karte".
+        self.assertEqual(cd.title_for(None, 'ab12cd34', host='WePlay Test', map_path=r'Maps\Skirmish\s04_m06_Monhaim_Valley'),
+                         'AB12 - WePlay Test - Monhaim Valley')
+        self.assertEqual(cd.map_title('Maps/Skirmish/s01_m02_Battle_of_Tanholm'), 'Battle of Tanholm')
+        # The host's placeholder is no map: the title has only id and host until the map is chosen.
+        self.assertEqual(cd.title_for('', 'ab12cd34', host='Host', map_path=cd.crossplay_lobby.HOST_CHOICE_MAP),
+                         'AB12 - Host')
+        # A typed title still wins; a host name with contact markers is left out.
+        self.assertEqual(cd.title_for('Friday round', 'ab12cd34', host='Host', map_path=r'Maps\Skirmish\s02_m05_Twin_Peaks'),
+                         'Friday round')
+        self.assertEqual(cd.title_for(None, 'ab12cd34', host='me@mail', map_path=r'Maps\Skirmish\s02_m05_Twin_Peaks'),
+                         'AB12 - Twin Peaks')
+        # A long host name is shortened; id and map stay whole and the title fits the directory.
+        long = cd.title_for(None, 'ab12cd34', host='H' * 60, map_path=r'Maps\Skirmish\s00_m07_Boiling_Point')
+        self.assertLessEqual(len(long), 48)
+        self.assertTrue(long.startswith('AB12 - HHH') and long.endswith(' - Boiling Point'), long)
+        for title in (long, 'AB12 - WePlay Test - Monhaim Valley'):
+            discord_directory.native_games({'format': 's7-lobby-games-v1', 'content_id': OTHER, 'games': [dict(
+                id='00000001', title=title, state='open', players=1, capacity=3, free_slots=2)]}, OTHER)
+
+    def test_the_title_names_the_map_once_the_host_chose_it(self):
+        listing = cd.LobbyListing(None, published=False, host='WePlay Test')
+        tag = listing.id[:4].upper()
+        listing.update(roster(1))
+        self.assertEqual(listing.title, tag + ' - WePlay Test')
+        listing.set_map(r'Maps\Skirmish\s00_m03_Glacier_Vale')
+        listing.publish()
+        self.assertEqual([row['title'] for row in listing.rows()], [tag + ' - WePlay Test - Glacier Vale'])
+        listing.update(roster(2))
+        self.assertEqual(listing.rows()[0]['title'], tag + ' - WePlay Test - Glacier Vale')
+        typed = cd.LobbyListing('Friday round', host='WePlay Test')
+        typed.set_map(r'Maps\Skirmish\s00_m03_Glacier_Vale')
+        self.assertEqual(typed.title, 'Friday round')
 
     def test_a_lobby_is_reported_only_once_it_is_published(self):
         listing = cd.LobbyListing(published=False)
