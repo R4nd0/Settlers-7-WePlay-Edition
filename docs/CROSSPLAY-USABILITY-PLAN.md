@@ -194,6 +194,12 @@ reason (`room_left`, `room_restart`, `room_channel_lost`, `room_service_failed` 
 `LocalData/weplay-online.jsonl` (2026-12-20): one JSON line each, UTC time, states, codes, slots and
 counts only, never names, titles, tokens or addresses. At 512 KB it moves to `weplay-online.1.jsonl`.
 
+The S7 start (`lan-play`) serves its game's native sessions only from this PC's own LAN coordinator
+(`desktop_backend.own_lan_hub`, 2026-12-20). It used to join the first coordinator found on the LAN, so with two
+WePlay PCs in one network the host's WePlay Online lobby created its native session on the other PC; when that
+service failed, the host's game crashed in its own session-create code (dev.15 field test). WePlay lobbies, LAN and
+Public, have their own services. Another PC's coordinator no longer blocks the start with `version_mismatch`.
+
 | State | Meaning | Panel |
 | --- | --- | --- |
 | `idle` | nothing in progress (also after a room ended) | list, Create and Join enabled |

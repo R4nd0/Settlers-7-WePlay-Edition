@@ -298,6 +298,22 @@ class Console(io.TextIOBase):
     def flush(self):pass
 
 
+def own_lan_hub(name):
+    """launch_auto_lan picker: the S7 start's local session service is this PC's own coordinator, never another PC's.
+
+    The launcher used to join the first coordinator it found on the LAN. Two WePlay PCs in one network then ran one
+    game's sessions on the other PC: its WePlay Online lobby (whose platform services are local to each member) still
+    created its native session there, and when that service failed the game crashed in its own session-create code
+    (rc4.18-dev.15, 2026-12-20). WePlay lobbies, LAN and Public, have their own services and need no shared one.
+    enumerate_interfaces() already refused a PC without a private LAN; the first interface is the one the automatic
+    start tried first.
+    """
+    name=player_settings.player_name(name)
+    def pick(root,directory,interfaces,expected):
+        return {'action':'create','network':0,'display_name':name}
+    return pick
+
+
 class Desktop:
     def __init__(self, app, emit=lambda *a,**k:None, operation=None):
         self.app=graphics._plain(app)
@@ -1384,9 +1400,12 @@ class Desktop:
         # DXVK is required on this PC; discovery cannot select another pipeline.
         self.renderer(root,'dxvk')
         current=self.network_id(root)
+        # Only this PC's own coordinator can serve its game (own_lan_hub): another PC's coordinator, of whatever
+        # version, no longer blocks or changes this start.
         room=discover_preferred(directory,current,
             progress=self.progress,cancel_check=lambda:self.progress('lan_search'))
-        if room is not None and current!=room.content_id:raise ValueError('version_mismatch')
+        own={interface.address for interface in interfaces}
+        if room is not None and room.endpoint.host in own and current!=room.content_id:raise ValueError('version_mismatch')
 
     def connect_discord(self,data):
         if not self.package_manifest().get('discord_directory',False):raise ValueError('discord_unavailable')
@@ -2049,7 +2068,7 @@ class Desktop:
             code=launch_auto_lan.run(SimpleNamespace(bundle=root,check_only=False,saved_graphics=True,renderer=renderer,
                 player_name=request['player_name'],discovery_port=discovery_port,progress=self.progress,
                 cancel_check=lambda:self.progress('lan_search'),before_game=before,game_monitor=monitor,
-                game_startup=startup.observe))
+                game_startup=startup.observe),picker=own_lan_hub(request['player_name']))
         self.emit('game_finished',exit_code=code)
         self.operation_state('cancellable')
         if code:raise RuntimeError('game_failed')

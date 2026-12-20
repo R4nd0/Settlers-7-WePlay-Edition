@@ -251,6 +251,29 @@ class AutomaticLauncherTests(unittest.TestCase):
         hub.assert_called_once()
         stop.assert_not_called()
 
+    def test_own_hub_choice_ignores_another_pcs_coordinator(self):
+        # desktop_backend.own_lan_hub: a coordinator of another WePlay PC in the network is listed, but the start
+        # runs no election, starts this PC's own hub and gives the game its own address as coordinator.
+        choice = dict(action='create', network=0, display_name='Anna')
+        foreign = LobbyRoom('f' * 32, 'WePlay LAN', 'a' * 64, LobbyEndpoint('lan-direct', '192.168.1.30'), self.interface)
+        directory = Mock()
+        directory.list_rooms.return_value = [foreign]
+        with patch.object(launcher.launch_local, 'choose_graphics_environment', return_value={}), \
+                patch.object(launcher, 'start_hub') as hub, \
+                patch.object(launcher.lan_autoconnect, 'connect') as election, \
+                patch.object(launcher, 'Membership') as membership, \
+                patch.object(launcher.launch_lan, 'remote_configuration', return_value={'content_id': 'a' * 64}) as remote, \
+                patch.object(launcher.launch_local, 'write_configuration', return_value=None) as configure, \
+                patch.object(launcher.launch_local, 'spawn_game'), \
+                patch.object(launcher.launch_local, 'wait_for_graphics_game', return_value=0):
+            self.assertEqual(launcher.run(self.args, picker=lambda *_: choice,
+                                          network=lambda: ([self.interface], directory)), 0)
+        election.assert_not_called()
+        self.assertEqual(hub.call_args.args[1], self.interface)
+        self.assertEqual(membership.call_args.args[1:3], ('192.168.1.10', '192.168.1.10'))
+        self.assertEqual(remote.call_args.args, ('192.168.1.10', '192.168.1.10'))
+        self.assertEqual(configure.call_args.kwargs['address'], '192.168.1.10')
+
     @unittest.skipUnless(sys.platform == 'win32', 'Windows child exit codes preserve Winsock diagnostics')
     def test_hub_start_preserves_winsock_code_from_child_exit(self):
         status = LanHubError('lan_discovery_port_busy', winsock_code=10013).startup_status()
