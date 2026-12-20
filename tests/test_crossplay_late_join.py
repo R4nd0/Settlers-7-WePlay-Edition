@@ -806,6 +806,75 @@ class LateJoinTests(unittest.TestCase):
         late.Steps(Backend(), Path('root')).publish(types.SimpleNamespace())  # a guest has no listing
 
 
+class SteadyOverlayTests(unittest.TestCase):
+    """rc4.18-dev.18: a helper call that ran past its 15 s while the game loaded its map ended the room."""
+    class Overlay:
+        def __init__(self):
+            self.calls, self.answers, self.living, self.closed = 0, [], True, False
+            self.address, self.host = '10.144.3.1', True
+
+        def alive(self):
+            return self.living
+
+        def snapshot(self, wait_for_initial_state=False):
+            self.calls += 1
+            answer = self.answers.pop(0) if self.answers else ('eth', {'10.144.3.2': 'relay'})
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def close(self):
+            self.closed = True
+
+    def make(self):
+        now = [100.0]
+        inner = self.Overlay()
+        return inner, late.SteadyOverlay(inner, clock=lambda: now[0]), now
+
+    def test_reads_the_overlay_at_most_every_two_seconds_and_passes_everything_else_through(self):
+        inner, steady, now = self.make()
+        first = steady.snapshot()
+        now[0] += 1.9
+        self.assertIs(steady.snapshot(), first)
+        self.assertEqual(inner.calls, 1)
+        now[0] += 0.2
+        steady.snapshot()
+        self.assertEqual(inner.calls, 2)
+        self.assertEqual((steady.address, steady.host), ('10.144.3.1', True))
+        steady.close()
+        self.assertTrue(inner.closed)
+
+    def test_a_slow_helper_keeps_the_last_verified_state_for_a_while_then_fails(self):
+        import subprocess
+        inner, steady, now = self.make()
+        verified = steady.snapshot()
+        for _ in range(3):
+            now[0] += 10
+            inner.answers.append(subprocess.TimeoutExpired('WePlay.WindowsHelper.exe', 15))
+            self.assertIs(steady.snapshot(), verified)
+        now[0] += 16  # 46 s since the last verified state
+        inner.answers.append(subprocess.TimeoutExpired('WePlay.WindowsHelper.exe', 15))
+        with self.assertRaises(subprocess.TimeoutExpired):
+            steady.snapshot()
+
+    def test_without_a_verified_state_a_dead_overlay_or_a_real_error_is_raised_at_once(self):
+        import subprocess
+        inner, steady, now = self.make()
+        inner.answers.append(subprocess.TimeoutExpired('helper', 15))
+        with self.assertRaises(subprocess.TimeoutExpired):
+            steady.snapshot()
+        steady.snapshot()
+        now[0] += 3
+        inner.answers.append(ValueError('internet_disconnected'))
+        with self.assertRaises(ValueError):
+            steady.snapshot()
+        # A dead overlay is read every time (no cached answer hides it).
+        inner.living = False
+        before = inner.calls
+        steady.snapshot(); steady.snapshot()
+        self.assertEqual(inner.calls, before + 2)
+
+
 class DiskWarmerTests(unittest.TestCase):
     """rc4.18-dev.15: a sleeping hard disk made 30 of the 37 s of a lobby start; the warmer reads ahead, never writes."""
     def setUp(self):

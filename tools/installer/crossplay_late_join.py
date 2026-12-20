@@ -21,6 +21,7 @@ import threading
 import time
 
 import re
+import subprocess
 
 import online_session
 from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
@@ -172,6 +173,49 @@ class DiskWarmer:
             except Exception:
                 pass
             self.stop.wait(5)
+
+
+# The lobby's tunnel checks read the overlay at most this often (the host checked 4 times a second, each check a new
+# Windows helper process listing the network adapters), and a check the helper could not answer in time keeps the last
+# verified state this long while the overlay itself stays alive.
+SNAPSHOT_SECONDS = 2.0
+SNAPSHOT_GRACE = 45.0
+
+
+class SteadyOverlay:
+    """The EasyTier overlay of a lobby, as the lobby's tunnel checks read it.
+
+    `snapshot()` lists the network adapters through WePlay.WindowsHelper.exe with a 15 s limit. The host's gateway called
+    it every 0.25 s, so a helper process was starting all the time; while the game loaded a map (disk and memory busy)
+    one call ran past its limit and the TimeoutExpired ended the room, leaving every player on the loading screen
+    (rc4.18-dev.18 field test, 2026-12-20). Here a verified snapshot is reused for SNAPSHOT_SECONDS, and a check that
+    only failed because the helper was slow (TimeoutExpired, OSError) keeps the last verified one for SNAPSHOT_GRACE.
+    Every real change still counts at once: the overlay's own process must be alive on each read, and a snapshot that
+    answers with another adapter, address or an error state from the elevated worker is raised as before.
+    """
+    def __init__(self, overlay, *, clock=time.monotonic, seconds=SNAPSHOT_SECONDS, grace=SNAPSHOT_GRACE):
+        self._overlay, self._clock, self._seconds, self._grace = overlay, clock, seconds, grace
+        self._last = None
+        self._at = None
+
+    def __getattr__(self, name):
+        return getattr(self._overlay, name)
+
+    def snapshot(self, *args, **kwargs):
+        if self._overlay.alive() is not True:
+            # The same answer the overlay gives for a process that ended.
+            return self._overlay.snapshot(*args, **kwargs)
+        now = self._clock()
+        if self._last is not None and now - self._at < self._seconds:
+            return self._last
+        try:
+            value = self._overlay.snapshot(*args, **kwargs)
+        except (subprocess.TimeoutExpired, OSError):
+            if self._last is None or now - self._at >= self._grace:
+                raise
+            return self._last
+        self._last, self._at = value, now
+        return value
 
 
 def usable_name(name):
@@ -760,6 +804,7 @@ class Steps:
                                cancel_check=self.cancellable('internet_connect'), progress=backend.progress)
         resources.append(overlay.close)
         overlay.start()
+        overlay = SteadyOverlay(overlay)
         owner = crossplay_lobby.LobbyGuest(root, catalog, edition=edition, name=name, overlay=overlay,
                                            control_token=control, content=digest, late=True, gold_service=self.gold)
         resources.append(owner.close)
@@ -836,6 +881,7 @@ class Steps:
                                cancel_check=self.cancellable('internet_connect'), progress=backend.progress)
         resources.append(overlay.close)
         overlay.start()
+        overlay = SteadyOverlay(overlay)
         owner = crossplay_lobby.LobbyHost(root, catalog, edition=edition, name=name,
                                           map_path=map_path, overlay=overlay, capacity=humans, seats=humans, late=True, gold_service=self.gold)
         resources.append(owner.close)
