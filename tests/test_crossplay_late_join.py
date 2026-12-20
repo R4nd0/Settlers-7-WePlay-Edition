@@ -1,4 +1,5 @@
 """The in-game join of a running plain game: one session state, no window, seat, hand-over; no restart for a first lobby."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -804,6 +805,99 @@ class LateJoinTests(unittest.TestCase):
         late.Steps(Backend(), Path('root')).publish(types.SimpleNamespace(listing=listing))
         listing.publish.assert_called_once_with()
         late.Steps(Backend(), Path('root')).publish(types.SimpleNamespace())  # a guest has no listing
+
+
+class BrokerWatchTests(unittest.TestCase):
+    """rc4.18-dev.20: the broker's drop reasons and frame counts reach weplay-online.jsonl as codes."""
+    class Log:
+        def __init__(self):
+            self.rows = []
+
+        def write(self, kind, **fields):
+            self.rows.append(dict(fields, kind=kind))
+
+    class Broker:
+        def __init__(self):
+            self.members, self.connections, self.relayed, self.retired = {}, {}, 7, False
+            self.dropped = []
+
+        def _drop(self, connection):
+            if connection.sock not in self.connections:
+                return
+            self.connections.pop(connection.sock)
+            self.dropped.append(connection.slot)
+            if connection.authenticated:
+                self.retired = True
+                self.members.pop(connection.slot, None)
+                for other in tuple(self.members.values()):
+                    if not other.output:
+                        self._drop(other)
+
+        def _reject(self, connection):
+            self._drop(connection)
+
+        def fail(self, connection, error):
+            try:
+                raise error
+            except (ValueError, OSError):
+                self._reject(connection)
+
+    def make(self):
+        from crossplay_broker import Connection
+        broker, log, now = self.Broker(), self.Log(), [10.0]
+        members = []
+        for slot in (1, 2):
+            connection = Connection(object(), '127.0.0.%d' % (slot + 1), 0.0, slot=slot, authenticated=True)
+            broker.members[slot] = broker.connections[connection.sock] = connection
+            members.append(connection)
+        return broker, log, now, members, late.BrokerWatch(broker, log, clock=lambda: now[0])
+
+    def test_a_rejected_host_names_the_reason_and_the_cascade(self):
+        broker, log, now, (host, guest), watch = self.make()
+        guest.output.extend(b'x' * 3000)
+        host.sequence_in, guest.sequence_out = 40, 39
+        watch.flush()
+        broker.fail(host, ValueError('Room fanout would exceed a bound'))
+        broker._drop(guest)
+        watch.flush(final=True)
+        rows = [(r['kind'], r.get('t'), r.get('code'), r.get('slot')) for r in log.rows]
+        self.assertIn(('broker', 'stat', 'i40-o0-q0', 1), rows)
+        self.assertIn(('broker', 'stat', 'i0-o39-q2', 2), rows)
+        self.assertIn(('broker', 'reject', 'broker_fanout_budget', 1), rows)
+        self.assertIn(('broker', 'drop', 'broker_closed', 2), rows)
+        self.assertEqual(rows[-1], ('broker', 'end', 'retired', None))
+        self.assertEqual(log.rows[-1]['players'], 7)
+        self.assertEqual(broker.dropped, [1, 2])
+
+    def test_codes_samples_and_failures_stay_bounded(self):
+        broker, log, now, (host, guest), watch = self.make()
+        self.assertEqual(late.broker_reason(None), 'broker_auth_timeout')
+        self.assertEqual(late.broker_reason(ConnectionResetError(10054, 'reset')), 'broker_os_10054')
+        self.assertEqual(late.broker_reason(ValueError('Invalid room frame')), 'broker_bad_frame')
+        self.assertEqual(late.broker_reason(KeyError('x')), 'broker_keyerror')
+        watch.flush(); count = len(log.rows)
+        now[0] += 1; watch.flush()
+        self.assertEqual(len(log.rows), count)  # not due yet
+        now[0] += 5; watch.flush()
+        self.assertEqual(len(log.rows), count)  # due, but nothing changed
+        host.sequence_in = 3; now[0] += 5; watch.flush()
+        self.assertEqual(len(log.rows), count + 2)
+        broker.members = None  # a broken broker never breaks the room loop
+        now[0] += 5; watch.flush(); watch.flush(final=True)
+        for row in log.rows:
+            self.assertTrue(late.LOG_TEXT.fullmatch(row.get('code') or 'x'))
+
+    def test_the_host_room_writes_the_watch_into_the_online_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'LocalData').mkdir()
+            log = late.OnlineLog(folder)
+            broker, _, now, (host, guest), _ = self.make()
+            watch = late.BrokerWatch(broker, log, clock=lambda: now[0])
+            broker.fail(guest, ConnectionAbortedError(10053, 'aborted'))
+            watch.flush(final=True)
+            rows = [json.loads(line) for line in (Path(folder) / 'LocalData' / late.LOG_NAME).read_text().splitlines()]
+            self.assertIn({'kind': 'broker', 't': 'reject', 'code': 'broker_os_10053', 'slot': 2, 'players': 1},
+                          [{k: v for k, v in r.items() if k != 'time'} for r in rows])
 
 
 class SteadyOverlayTests(unittest.TestCase):

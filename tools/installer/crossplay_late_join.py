@@ -22,6 +22,8 @@ import time
 
 import re
 import subprocess
+import sys
+import collections
 
 import online_session
 from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
@@ -261,6 +263,103 @@ class OnlineLog:
                     stream.write(line)
             except OSError:
                 pass
+
+
+# Room broker diagnostics (rc4.18-dev.20): why the broker dropped a connection, and how many frames went each way.
+BROKER_REASONS = (
+    ('Outgoing channel budget', 'broker_out_budget'), ('Room fanout would exceed a bound', 'broker_fanout_budget'),
+    ('Incoming channel budget', 'broker_in_budget'), ('Outgoing channel bound', 'broker_out_bound'),
+    ('Invalid room frame', 'broker_bad_frame'), ('Invalid room authenticator', 'broker_bad_tag'),
+    ('No complete room owns this event', 'broker_event_refused'), ('Room launch binding mismatch', 'broker_bind_mismatch'),
+    ('Outgoing room budget', 'broker_out_budget'), ('Outgoing room bound', 'broker_out_bound'),
+    ('Invalid channel frame', 'broker_bad_frame'), ('Invalid channel authenticator', 'broker_bad_tag'),
+    ('No connected peer owns this event', 'broker_event_refused'), ('Launch or session binding mismatch', 'broker_bind_mismatch'),
+    ('Native projection collision', 'broker_projection_collision'))
+BROKER_SAMPLE_SECONDS = 5.0
+
+
+def broker_reason(error):
+    """A short code for the error the broker is handling while it rejects a connection (no text, no address)."""
+    if error is None:
+        return 'broker_auth_timeout'
+    if isinstance(error, OSError):
+        number = getattr(error, 'winerror', None) or getattr(error, 'errno', None)
+        return 'broker_os_%d' % number if type(number) is int and 0 < number < 100000 else 'broker_os_error'
+    text = str(error)
+    for start, code in BROKER_REASONS:
+        if text.startswith(start):
+            return code
+    return 'broker_' + type(error).__name__.lower()[:40]
+
+
+class BrokerWatch:
+    """Watches the room broker of a hosted room from outside; the broker itself is not changed (its file is part of
+    the game copy's identity).
+
+    Two lab-to-field gaps (2026-12-20) are invisible without it: between two PCs in one home network both games
+    loaded the map and then waited for each other; over a phone hotspot the broker dropped the host's own game 11 s
+    after the guest started (room_channel_lost). The broker records neither why it dropped a connection nor how much
+    went each way. `_reject` and `_drop` are wrapped on this one broker object: while the broker is handling an error
+    in pump(), its exception names the reason. Records are taken from the broker's thread and written from the room
+    loop: codes, slots and frame counts only."""
+    def __init__(self, broker, log, clock=time.monotonic, seconds=BROKER_SAMPLE_SECONDS):
+        self.broker, self.log, self.clock, self.seconds = broker, log, clock, seconds
+        self.records = collections.deque(maxlen=64)
+        self.last, self.sampled = None, None
+        self.rejecting = None
+        reject, drop = broker._reject, broker._drop
+
+        def watched_reject(connection):
+            try:
+                self.records.append(('reject', broker_reason(sys.exc_info()[1]), connection.slot,
+                                     connection.authenticated))
+            except Exception:
+                pass
+            self.rejecting = connection
+            try:
+                return reject(connection)
+            finally:
+                self.rejecting = None
+
+        def watched_drop(connection):
+            try:
+                if (connection is not self.rejecting and connection.authenticated
+                        and connection.sock in getattr(broker, 'connections', {})):
+                    self.records.append(('drop', 'broker_eof' if connection.eof else 'broker_closed',
+                                         connection.slot, True))
+            except Exception:
+                pass
+            return drop(connection)
+        broker._reject, broker._drop = watched_reject, watched_drop
+
+    def stats(self):
+        rows = []
+        try:
+            for slot, connection in sorted(dict(self.broker.members).items()):
+                backlog = len(connection.output) // 1024
+                rows.append((slot, 'i%d-o%d-q%d' % (connection.sequence_in, connection.sequence_out, backlog)))
+        except Exception:
+            return None
+        return tuple(rows)
+
+    def flush(self, final=False):
+        while self.records:
+            kind, code, slot, authenticated = self.records.popleft()
+            self.log.write('broker', t=kind, code=code, slot=slot, players=int(bool(authenticated)))
+        now = self.clock()
+        if not final and self.sampled is not None and now - self.sampled < self.seconds:
+            return
+        self.sampled = now
+        rows = self.stats()
+        if rows is None or (rows == self.last and not final):
+            return
+        self.last = rows
+        for slot, code in rows:
+            self.log.write('broker', t='stat', slot=slot, code=code)
+        if final:
+            relayed = getattr(self.broker, 'relayed', None)
+            self.log.write('broker', t='end', code='retired' if getattr(self.broker, 'retired', False) else 'live',
+                           players=relayed if type(relayed) is int else None)
 
 
 class LateJoin:
@@ -541,7 +640,23 @@ class LateJoin:
                 steps.publish(service)
             self.backend.emit('late_join_bound', slot=binding.slot)
             self.session.set(IN_LOBBY)
-            ended = self._room(steps, service, runtime, binding)
+            broker = getattr(runtime, 'broker', None)
+            watch = None
+            if broker is not None:
+                try:
+                    watch = BrokerWatch(broker, self.log)
+                except Exception:  # diagnostics never stop a room
+                    watch = None
+            self.watch = watch
+            try:
+                ended = self._room(steps, service, runtime, binding)
+            finally:
+                self.watch = None
+                if watch is not None:
+                    try:
+                        watch.flush(final=True)
+                    except Exception:
+                        pass
             self.log.write('room_end', reason=ended[0], code=ended[1])
             return ended[0]
         finally:
@@ -627,6 +742,12 @@ class LateJoin:
                 roster = getattr(service, 'roster', None)
                 members = [m.get('name') for m in roster.get('members', ())] if isinstance(roster, dict) else []
                 self._members(members)
+            watch = getattr(self, 'watch', None)
+            if watch is not None:
+                try:
+                    watch.flush()
+                except Exception:
+                    pass
             now = self.clock()
             if steps.confirmed(runtime, binding):
                 lost = None
