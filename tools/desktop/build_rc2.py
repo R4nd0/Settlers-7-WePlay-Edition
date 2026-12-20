@@ -16,9 +16,9 @@ import build_package
 import compatibility as content
 import install
 
-RELEASE_GUIDE = REPO/'docs/RC4.18-DEV.14-RELEASE-NOTES.md'
-RELEASE_TAG = 'rc4.18-dev.14'
-UPDATE_SEQUENCE = 68
+RELEASE_GUIDE = REPO/'docs/RC4.18-DEV.15-RELEASE-NOTES.md'
+RELEASE_TAG = 'rc4.18-dev.15'
+UPDATE_SEQUENCE = 69
 UPDATE_CHANNEL = 'preview'
 
 
