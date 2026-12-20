@@ -83,6 +83,57 @@ class SupportBundleTests(unittest.TestCase):
         self.assertEqual(manifest['format'],'s7-support-bundle-v1')
         self.assertEqual(list(desktop.state.iterdir()),[desktop.state/backend.SUPPORT_BUNDLE])
 
+    def local(self,name,data):
+        path=self.root/'LocalData'/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def test_weplay_diagnostics_keep_codes_only(self):
+        self.local('weplay-online.jsonl',
+                   b'{"time":"2026-12-20T20:41:18.658+00:00","kind":"lobby","t":"launched","slot":2}\n'
+                   b'{"time":"2026-12-20T20:41:19.000+00:00","kind":"session","state":"in_lobby","title":"Alice game","token":"secret"}\n'
+                   b'{"kind":"note","code":"has space inside"}\nnot json\n')
+        self.local('native-status.txt',b'local-network-startup-enabled\r\nC:\\Users\\Alice\\x\r\nlocal-command-offset-unknown-latency-default\r\n')
+        self.local('graphics-choice.json',json.dumps({'format':'s7-graphics-choice-v1','choice':'Alice GPU 9000',
+            'extended_detail':True,'detail_level':5,'ultra_shadows':True,'link_shadow_range':True,
+            'display':{'device':'\\\\.\\DISPLAY3','width':2560,'height':1440,'mode':'borderless'},
+            'native_graphics':{'render_scale':100,'improved_water':False},'on12':{'upscale':'native'}}).encode())
+        self.local('graphics-quality.json',json.dumps({'ShaderQuality':2,'ObjectQuality':2,'SSAO':1}).encode())
+        self.write('Options.ini',b'[Quality]\r\nObjectQuality = 2\r\nScreenWidth = 2560\r\n[Effects]\r\nSSAO = 1\r\n[Sound]\r\nVolume = 3\r\n')
+        entries=dict((name,data) for name,data,_ in backend.collect_local_diagnostics(self.root,self.profile))
+        self.assertEqual(sorted(entries),['weplay/graphics-summary.json','weplay/native-status.txt','weplay/weplay-online.jsonl'])
+        online=entries['weplay/weplay-online.jsonl'].decode().splitlines()
+        self.assertEqual(json.loads(online[0]),{'time':'2026-12-20T20:41:18.658+00:00','kind':'lobby','t':'launched','slot':2})
+        self.assertEqual(json.loads(online[1]),{'time':'2026-12-20T20:41:19.000+00:00','kind':'session','state':'in_lobby'})
+        self.assertEqual(json.loads(online[2]),{'kind':'note'})
+        self.assertEqual(len(online),3)
+        self.assertEqual(entries['weplay/native-status.txt'],b'local-network-startup-enabled\nlocal-command-offset-unknown-latency-default\n')
+        summary=json.loads(entries['weplay/graphics-summary.json'])
+        self.assertEqual(summary['choice']['detail_level'],5)
+        self.assertTrue(summary['choice']['ultra_shadows']);self.assertTrue(summary['choice']['gpu_selected'])
+        self.assertEqual(summary['choice']['display'],{'width':2560,'height':1440,'mode':'borderless'})
+        self.assertEqual(summary['choice']['native_graphics'],{'render_scale':100,'improved_water':False})
+        self.assertEqual(summary['quality'],{'ShaderQuality':2,'ObjectQuality':2,'SSAO':1})
+        self.assertEqual(summary['options_ini'],{'quality':{'ObjectQuality':2,'ScreenWidth':2560},'effects':{'SSAO':1}})
+        text=b''.join(entries.values())
+        for private in (b'Alice',b'secret',b'DISPLAY3',b'Users'):self.assertNotIn(private,text)
+
+    def test_bundle_carries_weplay_diagnostics_beside_game_files(self):
+        self.write('Logfiles/'+LOG,b'log')
+        self.local('native-status.txt',b'local-network-startup-enabled\n')
+        desktop=backend.Desktop.__new__(backend.Desktop)
+        desktop.state=self.root/'State';desktop.state.mkdir()
+        with patch.object(backend.Desktop,'installed',return_value={'renderer_policy':'native'}), \
+                patch.object(backend.Desktop,'game',return_value=self.root), \
+                patch.object(backend.Desktop,'is_gold',return_value=False):
+            result=desktop.support_bundle()
+        with zipfile.ZipFile(result['path']) as archive:
+            names=archive.namelist()
+            manifest=json.loads(archive.read('support-manifest.json'))
+        self.assertEqual(names,['support-manifest.json','game/Logfiles/'+LOG,'weplay/native-status.txt'])
+        self.assertEqual(manifest['weplay_diagnostics'],'ok')
+
     def test_bundle_without_installation_still_contains_a_manifest(self):
         desktop=backend.Desktop.__new__(backend.Desktop)
         desktop.state=self.root/'State';desktop.state.mkdir()

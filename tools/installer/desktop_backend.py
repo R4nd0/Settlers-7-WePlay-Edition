@@ -153,6 +153,120 @@ def collect_support_files(profile, *, now=None, budget=SUPPORT_BUDGET):
     return entries,skipped
 
 
+ONLINE_LOGS=('weplay-online.jsonl','weplay-online.1.jsonl')
+ONLINE_LOG_LIMIT=256*1024
+NATIVE_STATUS='native-status.txt'
+NATIVE_LINE=re.compile(r'[a-z0-9][a-z0-9-]{0,95}')
+CHOICE_FLAGS=('simple_menu','anisotropic_filtering','extended_detail','link_shadow_range','detailed_shadows',
+              'extended_shadow_range','midsummer_tone','enhanced_aa','contact_shadows','ultra_shadows','maximum_fx')
+INI_SECTIONS=('quality','effects','display')
+INI_KEY=re.compile(r'[A-Za-z][A-Za-z0-9]{0,39}')
+
+
+def _small_file(path, limit):
+    """The last `limit` bytes of a regular file, or None."""
+    try:
+        info=path.lstat()
+        if not stat.S_ISREG(info.st_mode) or getattr(info,'st_file_attributes',0)&0x400:return None
+        with path.open('rb') as stream:
+            if info.st_size>limit:stream.seek(-limit,os.SEEK_END)
+            return stream.read(limit),info.st_mtime
+    except OSError:
+        return None
+
+
+def _online_rows(data):
+    """weplay-online.jsonl again through the online log's own filter: states, codes, slots and counts only."""
+    from crossplay_late_join import LOG_FIELDS,LOG_TEXT
+    rows=[]
+    for line in data.decode('utf-8','replace').splitlines():
+        try:value=json.loads(line)
+        except ValueError:continue
+        if not isinstance(value,dict) or not isinstance(value.get('kind'),str) or not LOG_TEXT.fullmatch(value['kind']):continue
+        row={'kind':value['kind']}
+        if isinstance(value.get('time'),str) and re.fullmatch(r'[0-9T:.+-]{10,40}',value['time']):row={'time':value['time'],**row}
+        for key in LOG_FIELDS:
+            item=value.get(key)
+            if type(item) is int or (isinstance(item,str) and LOG_TEXT.fullmatch(item)):row[key]=item
+        rows.append(json.dumps(row,separators=(',',':')))
+    return ('\n'.join(rows)+'\n').encode('utf-8') if rows else b''
+
+
+def _options_values(data):
+    """Numeric [Quality]/[Effects]/[Display] values of the game's Options.ini (what the game really ran with)."""
+    result,section={},None
+    for line in data.decode('utf-8','replace').splitlines():
+        line=line.strip()
+        if line.startswith('[') and line.endswith(']'):
+            section=line[1:-1].strip().casefold();continue
+        key,sep,value=line.partition('=')
+        key,value=key.strip(),value.strip()
+        if sep and section in INI_SECTIONS and INI_KEY.fullmatch(key) and re.fullmatch(r'-?[0-9]{1,6}',value):
+            result.setdefault(section,{})[key]=int(value)
+    return result
+
+
+def graphics_summary(root, profile):
+    """Graphics facts of one copy for comparing players: levels, effects, detail options, display mode and size.
+
+    No GPU name, path or account data (the diagnostics report lists the graphics devices separately)."""
+    summary={'format':'s7-graphics-summary-v1'}
+    found=False
+    raw=_small_file(graphics._plain(root/'LocalData/graphics-choice.json'),64*1024)
+    if raw:
+        try:choice=json.loads(raw[0])
+        except ValueError:choice=None
+        if isinstance(choice,dict):
+            found=True
+            picked={name:choice[name] for name in CHOICE_FLAGS if type(choice.get(name)) is bool}
+            if type(choice.get('detail_level')) is int and 0<=choice['detail_level']<=9:picked['detail_level']=choice['detail_level']
+            picked['gpu_selected']=choice.get('choice') is not None
+            screen=choice.get('display')
+            if isinstance(screen,dict):
+                picked['display']={name:screen[name] for name in ('width','height') if type(screen.get(name)) is int and 0<screen[name]<100000}
+                if screen.get('mode') in ('windowed','borderless','fullscreen'):picked['display']['mode']=screen['mode']
+            for group in ('native_graphics','on12'):
+                if isinstance(choice.get(group),dict):
+                    picked[group]={name:value for name,value in choice[group].items()
+                                   if isinstance(name,str) and INI_KEY.fullmatch(name.replace('_','')) and
+                                   (type(value) in (bool,int) or (isinstance(value,str) and re.fullmatch(r'[a-z0-9_]{1,24}',value)))}
+            summary['choice']=picked
+    raw=_small_file(graphics._plain(root/'LocalData/graphics-quality.json'),4096)
+    if raw:
+        try:quality=json.loads(raw[0])
+        except ValueError:quality=None
+        if isinstance(quality,dict):
+            found=True
+            summary['quality']={name:value for name,value in quality.items() if INI_KEY.fullmatch(str(name)) and type(value) is int}
+    if profile is not None:
+        raw=_small_file(graphics._plain(profile/'Options.ini'),64*1024)
+        if raw:
+            found=True
+            summary['options_ini']=_options_values(raw[0])
+    return summary if found else None
+
+
+def collect_local_diagnostics(root, profile):
+    """WePlay's own diagnostics of the copy for the support package (rc4.18-dev.21): the online log, the native
+    status markers and a graphics summary. Only codes, counts and numbers; entries are (name, bytes, mtime)."""
+    entries=[]
+    data=graphics._plain(root/'LocalData')
+    for name in ONLINE_LOGS:
+        raw=_small_file(data/name,ONLINE_LOG_LIMIT)
+        if raw:
+            text=_online_rows(raw[0])
+            if text:entries.append(('weplay/'+name,text,raw[1]))
+    raw=_small_file(data/NATIVE_STATUS,64*1024)
+    if raw:
+        lines=[line.strip() for line in raw[0].decode('ascii','replace').splitlines()]
+        lines=[line for line in lines if NATIVE_LINE.fullmatch(line)]
+        if lines:entries.append(('weplay/'+NATIVE_STATUS,('\n'.join(lines)+'\n').encode('ascii'),raw[1]))
+    summary=graphics_summary(root,profile)
+    if summary is not None:
+        entries.append(('weplay/graphics-summary.json',json.dumps(summary,indent=2,sort_keys=True).encode('utf-8'),time.time()))
+    return entries
+
+
 CRASH_LINE=re.compile(rb'ERROR: Exception (0x[0-9a-fA-F]{8}) at (0x[0-9a-fA-F]{8})')
 CRASH_ACCESS=re.compile(rb'(Read from|Write to|Execute at) location (0x[0-9a-fA-F]{8})')
 CRASH_MODULE=re.compile(rb'in\s+module ([A-Za-z0-9_.\-]{1,64}\.(?:exe|dll|vPlugin))',re.IGNORECASE)
@@ -2301,6 +2415,7 @@ class Desktop:
         import zipfile
         target=self.state/SUPPORT_BUNDLE
         entries,skipped,profile_status=[],[],'not_available'
+        local,local_status=[],'not_available'
         try:
             if self.installed():
                 root=self.game()
@@ -2308,9 +2423,15 @@ class Desktop:
                 if profile.is_dir():
                     entries,skipped=collect_support_files(profile)
                     profile_status='ok'
+                try:
+                    local=collect_local_diagnostics(root,profile if profile.is_dir() else None)
+                    local_status='ok'
+                except (OSError,ValueError,RuntimeError,ImportError):
+                    local_status='unreadable'
         except (OSError,ValueError,RuntimeError):
             profile_status='unreadable'
-        manifest={'format':'s7-support-bundle-v1','profile':profile_status,
+        entries=entries+local
+        manifest={'format':'s7-support-bundle-v1','profile':profile_status,'weplay_diagnostics':local_status,
                   'max_age_days':SUPPORT_MAX_AGE//86400,'skipped':skipped,
                   'files':[{'name':name,'bytes':len(data),
                             'modified_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(mtime))}
@@ -2321,7 +2442,7 @@ class Desktop:
                 archive.writestr('support-manifest.json',json.dumps(manifest,indent=2))
                 for name,data,mtime in entries:
                     stamp=time.localtime(max(mtime,315532800))[:6]
-                    archive.writestr(zipfile.ZipInfo('game/'+name,stamp),data,zipfile.ZIP_DEFLATED)
+                    archive.writestr(zipfile.ZipInfo(name if name.startswith('weplay/') else 'game/'+name,stamp),data,zipfile.ZIP_DEFLATED)
             os.replace(temporary,target)
         finally:
             if temporary.exists():temporary.unlink()
