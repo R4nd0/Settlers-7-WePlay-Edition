@@ -47,9 +47,9 @@
     // root is the host's (crossplay_room_root_flag.h). Without a match the receiver refuses the root as before.
     bool AdoptHostRootFlag(const std::vector<unsigned char>& first_chunk) {
         const auto edition=launch.channel.edition;
-        uint32_t current=0;
-        if(!CrossplayRoomClosedSeat::ReadRootMapFlag(edition,room_local_routes.capacity,current))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
-        CrossplayRoomRootFlag::Adopt<Crossplay::Digest>(first_chunk,current,
+        uint32_t own_flag=0;
+        if(!CrossplayRoomClosedSeat::ReadRootMapFlag(edition,room_local_routes.capacity,own_flag))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+        CrossplayRoomRootFlag::Adopt<Crossplay::Digest>(first_chunk,own_flag,
             [&](unsigned value){return CrossplayRoomClosedSeat::SetRootMapFlag(edition,room_local_routes.capacity,value);},
             [&](std::vector<unsigned char>& own){return CaptureCurrentRoomRoot(own);},
             [](const std::vector<unsigned char>& own,Crossplay::Digest& digest){return CrossplaySetupSignatureNative::Hash(own,digest);});
