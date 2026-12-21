@@ -27,14 +27,13 @@
     bool SendRoomRoot(const Crossplay::RoomSnapshot& room) {
         std::vector<unsigned char> current_root;
         if(room_held_setup.empty() || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
-        const auto& wire_root=room_wire_setup.empty()?current_root:room_wire_setup;
-        if(!CrossplaySetupSignatureNative::Hash(wire_root,room_root_digest))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+        if(!CrossplaySetupSignatureNative::Hash(current_root,room_root_digest))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         for(unsigned char slot=1;slot<=room.member_count;++slot){
             if(slot==room.host_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<std::vector<unsigned char>> frames;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
-                || !CrossplaySetupRootStream::Encode(guest.peer,1,2,wire_root,frames))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+                || !CrossplaySetupRootStream::Encode(guest.peer,1,2,current_root,frames))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             for(const auto& frame:frames)if(!channel.SendRoom(frame,slot))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         }
         room_root_receipts=1u<<(room.local_slot-1);
@@ -109,14 +108,6 @@
             if(event.source_slot!=room.host_slot || !RoomRootSignal(RoomRootCommitted,event.bytes)
                 || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             room_root_phase=RoomRootPhase::Confirmed;
-            if(room_closed_deferred){
-                // The root now matched the Gold host's byte for byte. Only now
-                // give the closed seats their neutral rows, as the host did when
-                // its original Start closed them, and hold the result.
-                std::vector<unsigned char> roster;
-                if(!ReadRoomSnapshot(roster) || !ApplyRoomClosedSeats(roster,false) || !CaptureCurrentRoomRoot(room_held_setup))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
-                room_closed_deferred=false;
-            }
             return true;
         }
         while(channel.ReceiveRoom(event)){

@@ -16,13 +16,6 @@
     std::vector<unsigned char> room_ready_before,room_ready_after;
     std::vector<unsigned char> room_held_start;
     std::vector<unsigned char> room_held_setup;
-    // Root sent to the guests: the Gold host's own original Start rewrites its
-    // setup root when it closes the seats (flag set, closed seats dropped from
-    // the list), a form no other edition's writer produces. The guests compare
-    // against the root taken before the closure; the host keeps checking its
-    // own live root against room_held_setup.
-    std::vector<unsigned char> room_wire_setup;
-    bool room_closed_deferred=false;
     ULONGLONG room_held_start_at=0;
     ULONGLONG room_ready_started=0;
     enum class TeamPhase { Idle, AwaitingReceipts, Applying, AwaitingCommit, Confirmed, GoldConfirmingPlayers, GoldRestoringReady };
@@ -188,8 +181,6 @@
             || !channel.BroadcastRoom(room_offer))return CrossplayDiag::Mark(__LINE__);
         ResetRoomTeams();
         room_teams_reopened=true;
-        room_wire_setup.clear();
-        if(launch.channel.edition==Crossplay::Edition::Gold)room_wire_setup=room_held_setup;
         room_held_setup.clear();
         room_receipts=1u<<(room.local_slot-1);
         room_configuration_complete=false;
@@ -199,15 +190,12 @@
 
     // Give every closed seat of the applied roster the neutral preparation
     // identity the host's original lobby wrote with the closure.
-    bool ApplyRoomClosedSeats(const std::vector<unsigned char>& roster,bool gold_host) {
+    bool ApplyRoomClosedSeats(const std::vector<unsigned char>& roster) {
         CrossplaySessionConfig::Layout layout;
         if(launch.host || !CrossplaySessionConfig::InspectRoom(roster,room_local_routes,layout,true))return CrossplayDiag::Mark(__LINE__);
         for(uint32_t i=0;i<room_local_routes.capacity;++i){
             if(room_local_routes.stations[i]!=UINT32_MAX || (room_ai_seats&(1u<<(i+1)))
                 || roster[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=2)continue;
-            // A Gold host closes its seats in its own root after the exchange;
-            // the root it sends still lists them open.
-            if(gold_host && launch.channel.edition!=Crossplay::Edition::Gold){room_closed_deferred=true;continue;}
             bool changed=false;
             if(!CrossplayRoomClosedSeat::Apply(launch.channel.edition,room_local_routes.capacity,i+1,changed))return CrossplayDiag::Mark(__LINE__);
         }
@@ -255,9 +243,17 @@
         return true;
     }
 
+    // Closed seats of the offered configuration; their teams are committed with the players' (crossplay_room_teams.h).
+    uint32_t RoomClosedSeats() const {
+        CrossplaySessionConfig::RoomConnections source;
+        std::vector<unsigned char> roster;
+        uint32_t seats=0;
+        return CrossplayRoomConfiguration::Decode(room_offer,source,roster)
+            && CrossplaySessionConfig::RoomClosedSeats(roster,source,seats)?seats:0;
+    }
     bool ReadRoomTeams(CrossplayRoomTeams::Teams& teams) {
         return CrossplayRoomTeams::Capture(launch.channel.edition,original,room_admission,
-            room_local_routes,session,teams,room_ai_seats);
+            room_local_routes,session,teams,room_ai_seats,RoomClosedSeats());
     }
     bool RoomSetupConfigurationCurrent() {
         std::vector<unsigned char> observed,expected;
@@ -273,7 +269,7 @@
             || !RoomSetupConfigurationCurrent())return CrossplayDiag::Mark(__LINE__);
         std::vector<unsigned char> frame;
         if(!CrossplaySetupSignatureNative::Hash(room_offer,room_team_config) || !ReadRoomTeams(room_teams)
-            || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,room_team_config,room_local_routes,room_teams,frame,room_ai_seats))return CrossplayDiag::Mark(__LINE__);
+            || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,room_team_config,room_local_routes,room_teams,frame,room_ai_seats,RoomClosedSeats()))return CrossplayDiag::Mark(__LINE__);
         if(!channel.BroadcastRoom(frame)){Fail();return CrossplayDiag::Mark(__LINE__);}
         room_team_receipts=1u<<(room.local_slot-1);
         room_team_started=GetTickCount64();
@@ -282,7 +278,7 @@
     }
 
     bool DeliverRoomTeams() {
-        if(!CrossplayRoomTeams::Deliver(launch.channel.edition,original,room_admission,room_local_routes,session,room_teams,room_ai_seats))return CrossplayDiag::Mark(__LINE__);
+        if(!CrossplayRoomTeams::Deliver(launch.channel.edition,original,room_admission,room_local_routes,session,room_teams,room_ai_seats,RoomClosedSeats()))return CrossplayDiag::Mark(__LINE__);
         room_team_phase=TeamPhase::Applying;
         return true;
     }
@@ -291,7 +287,7 @@
         if(launch.host || room_team_phase!=TeamPhase::Idle || event.source_slot!=room.host_slot
             || !RoomAllHumansReadyObserved() || !RoomSetupConfigurationCurrent()
             || !CrossplaySetupSignatureNative::Hash(room_offer,room_team_config)
-            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,event.bytes,room_team_config,room_local_routes,room_teams,room_ai_seats))return CrossplayDiag::Mark(__LINE__);
+            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,event.bytes,room_team_config,room_local_routes,room_teams,room_ai_seats,RoomClosedSeats()))return CrossplayDiag::Mark(__LINE__);
         room_team_started=GetTickCount64();
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(launch.channel.edition==Crossplay::Edition::Gold){
@@ -347,13 +343,13 @@
             while(channel.ReceiveRoom(event)){
                 if(!event.source_slot || event.source_slot>room.member_count
                     || (room_team_receipts&(1u<<(event.source_slot-1)))
-                    || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Applied,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats)
+                    || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Applied,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats,RoomClosedSeats())
                     || observed!=room_teams)return CrossplayDiag::Mark(__LINE__);
                 room_team_receipts|=1u<<(event.source_slot-1);
             }
             if(room_team_receipts!=((1u<<room.member_count)-1))return true;
             if(!ReadRoomTeams(observed) || observed!=room_teams
-                || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Committed,room_team_config,room_local_routes,room_teams,frame,room_ai_seats)
+                || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Committed,room_team_config,room_local_routes,room_teams,frame,room_ai_seats,RoomClosedSeats())
                 || !channel.BroadcastRoom(frame))return CrossplayDiag::Mark(__LINE__);
             room_team_phase=TeamPhase::Confirmed;
             // A held Start waits for the root from the recommitted roster.
@@ -362,14 +358,14 @@
         }
         if(room_team_phase==TeamPhase::Applying){
             if(!ReadRoomTeams(observed) || observed!=room_teams)return true;
-            if(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Applied,room_team_config,room_local_routes,room_teams,frame,room_ai_seats)
+            if(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Applied,room_team_config,room_local_routes,room_teams,frame,room_ai_seats,RoomClosedSeats())
                 || !channel.SendRoom(frame,room.host_slot))return CrossplayDiag::Mark(__LINE__);
             room_team_phase=TeamPhase::AwaitingCommit;
             return true;
         }
         if(!channel.ReceiveRoom(event))return true;
         if(event.source_slot!=room.host_slot
-            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Committed,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats)
+            || !CrossplayRoomTeams::Decode(CrossplayRoomTeams::Committed,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats,RoomClosedSeats())
             || observed!=room_teams || !ReadRoomTeams(observed) || observed!=room_teams)return CrossplayDiag::Mark(__LINE__);
         room_team_phase=TeamPhase::Confirmed;
         return true;
@@ -909,7 +905,7 @@
             return ApplyHistoryRoomReady(launch.channel.edition,original,room_admission,room_local_routes,
                 ready.player_slot,ready.value,room_ready_projection);
         }
-        if(!ApplyRoomClosedSeats(readback,room.members[room.host_slot-1].edition==Crossplay::Edition::Gold))return CrossplayDiag::Mark(__LINE__);
+        if(!ApplyRoomClosedSeats(readback))return CrossplayDiag::Mark(__LINE__);
         std::vector<unsigned char> receipt;
         if(!CrossplayRoomConfiguration::Acknowledge(room_offer,room_local_routes,readback,receipt)
             || !channel.SendRoom(receipt,room.host_slot))return CrossplayDiag::Mark(__LINE__);
@@ -974,8 +970,7 @@
         room_ai_context={};room_ai_adoption_started=0;
         // The host reads its CPU seats again with the new offer; a guest adopts them again from it.
         room_ai_seats=room_ai_applied=0;room_ai={};
-        room_closing_seat=0;room_closed_deferred=false;
-        room_wire_setup.clear();
+        room_closing_seat=0;
         CrossplayDiag::Mark(__LINE__);
         return true;
     }

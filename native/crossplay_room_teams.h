@@ -17,39 +17,44 @@ inline bool ValidAISeats(const CrossplaySessionConfig::RoomConnections& routes,u
         if((ai_seats&(1u<<slot)) && routes.stations[slot-1]!=UINT32_MAX)return false;
     return true;
 }
-inline bool Valid(const CrossplaySessionConfig::RoomConnections& routes,const Teams& teams,uint32_t ai_seats=0) {
-    if(!CrossplaySessionConfig::ValidRoomConnections(routes) || !ValidAISeats(routes,ai_seats))return false;
+// closed_seats: one bit per closed seat, like ai_seats. The host's original lobby gives every seat it closes a team no
+// player uses (hostLobby.lua, SetTeamID after the closure); in a LAN game that event reaches the guests. Without it a
+// closed seat stays the ally of a player on maps with default teams (Twin Peaks, Throne of Tandria).
+inline bool Valid(const CrossplaySessionConfig::RoomConnections& routes,const Teams& teams,uint32_t ai_seats=0,uint32_t closed_seats=0) {
+    if(!CrossplaySessionConfig::ValidRoomConnections(routes) || !ValidAISeats(routes,ai_seats)
+        || !ValidAISeats(routes,closed_seats) || (ai_seats&closed_seats))return false;
+    const uint32_t unmanned=ai_seats|closed_seats;
     for(size_t i=0;i<teams.size();++i) {
-        const bool occupied=routes.stations[i]!=UINT32_MAX || (i<31 && (ai_seats&(1u<<(i+1))));
+        const bool occupied=routes.stations[i]!=UINT32_MAX || (i<31 && (unmanned&(1u<<(i+1))));
         if(occupied ? (!teams[i] || teams[i]>routes.capacity) : teams[i]!=0)return false;
     }
     return true;
 }
 inline bool Frame(const unsigned char (&kind)[8],const Crossplay::Digest& config,
                   const CrossplaySessionConfig::RoomConnections& routes,const Teams& teams,
-                  std::vector<unsigned char>& output,uint32_t ai_seats=0) {
+                  std::vector<unsigned char>& output,uint32_t ai_seats=0,uint32_t closed_seats=0) {
     output.clear();
-    if(!Valid(routes,teams,ai_seats))return false;
+    if(!Valid(routes,teams,ai_seats,closed_seats))return false;
     output.assign(kind,kind+8);
     output.insert(output.end(),config.begin(),config.end());
     output.insert(output.end(),teams.begin(),teams.end());
     return true;
 }
 inline bool Decode(const unsigned char (&kind)[8],const std::vector<unsigned char>& frame,
-                   const Crossplay::Digest& config,const CrossplaySessionConfig::RoomConnections& routes,Teams& teams,uint32_t ai_seats=0) {
+                   const Crossplay::Digest& config,const CrossplaySessionConfig::RoomConnections& routes,Teams& teams,uint32_t ai_seats=0,uint32_t closed_seats=0) {
     teams={};
     if(frame.size()!=Header+teams.size() || memcmp(frame.data(),kind,8)
         || memcmp(frame.data()+8,config.data(),config.size()))return false;
     Teams candidate;
     std::copy(frame.begin()+Header,frame.end(),candidate.begin());
-    if(!Valid(routes,candidate,ai_seats))return false;
+    if(!Valid(routes,candidate,ai_seats,closed_seats))return false;
     teams=candidate;
     return true;
 }
 
 inline bool Capture(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
                     const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& routes,
-                    uintptr_t session,Teams& teams,uint32_t ai_seats=0) {
+                    uintptr_t session,Teams& teams,uint32_t ai_seats=0,uint32_t closed_seats=0) {
     teams={};
     CrossplaySessionConfig::RoomConnections actual;
     CrossplayNative::LobbySnapshot lobby;
@@ -76,7 +81,14 @@ inline bool Capture(Crossplay::Edition edition,const CrossplayNative::Participan
         if(cpu.slot!=ai_slot || cpu.controller!=1 || cpu.kind!=2 || cpu.team>routes.capacity)return false;
         observed[ai_slot-1]=static_cast<unsigned char>(cpu.team);
     }
-    if(!Valid(routes,observed,ai_seats) || !view.Stable()
+    if(!ValidAISeats(routes,closed_seats))return false;
+    for(uint32_t slot=1;slot<=routes.capacity;++slot){
+        if(!(closed_seats&(1u<<slot)))continue;
+        const auto seat=CrossplayAIPreparationSource::ReadRow(view,slot,true);
+        if(seat.slot!=slot || seat.controller!=1 || seat.kind!=4 || seat.team>routes.capacity)return false;
+        observed[slot-1]=static_cast<unsigned char>(seat.team);
+    }
+    if(!Valid(routes,observed,ai_seats,closed_seats) || !view.Stable()
         || !admission.CaptureConfigurationRoutes(routes.capacity,actual)
         || actual.host!=routes.host || actual.stations!=routes.stations)return false;
     teams=observed;
@@ -85,11 +97,11 @@ inline bool Capture(Crossplay::Edition edition,const CrossplayNative::Participan
 
 inline bool Deliver(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
                     const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& routes,
-                    uintptr_t session,const Teams& expected,uint32_t ai_seats=0) {
+                    uintptr_t session,const Teams& expected,uint32_t ai_seats=0,uint32_t closed_seats=0) {
     namespace Option=CrossplayNativeCodec::PlayerOptionDetail;
     Option::Spec spec{};
     Teams actual;
-    if(!Valid(routes,expected,ai_seats) || !Capture(edition,binding,admission,routes,session,actual,ai_seats)
+    if(!Valid(routes,expected,ai_seats,closed_seats) || !Capture(edition,binding,admission,routes,session,actual,ai_seats,closed_seats)
         || !Option::Layout(edition,CrossplayPlayerOption::Team,spec))return false;
     for(size_t i=0;i<expected.size();++i){
         if(expected[i]==actual[i])continue;
@@ -102,7 +114,7 @@ inline bool Deliver(Crossplay::Edition edition,const CrossplayNative::Participan
         wire[17]=expected[i];
         if(!Option::DeliverBound(edition,spec,wire,[&]{
             Teams current;
-            return Capture(edition,binding,admission,routes,session,current,ai_seats);
+            return Capture(edition,binding,admission,routes,session,current,ai_seats,closed_seats);
         }))return false;
     }
     return true;

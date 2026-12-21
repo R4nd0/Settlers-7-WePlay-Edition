@@ -1526,3 +1526,10 @@ Not run: **O4** (Steam host, Ubisoft seat, Gold guest) and any Gold guest: the G
 - Field (dev.24) and lab: a room on Twin Peaks ended about 1.5 s after START, with and without an AI. The roots differ at stream offset 2905 (`root+0x58`: host 1, guest 0) and in the closed-seat list that follows from it (guest 33949 bytes, host 33945).
 - Night 12 (646d1d7) already adopted this flag, but only for a Gold host, because no History host had been seen setting it. That was wrong: the History host's map screen sets it on Twin Peaks. The old way (find the one byte that differs) also needs both roots to have the same size, which does not hold once closed seats are applied.
 - Now every guest adopts it: `AdoptHostRootFlag` serializes the own root with both values and keeps the one whose digest is the host's (`crossplay_room_root_flag.h`). The whole root is still compared byte for byte; any other difference still ends the room.
+
+## Update 2026-12-22 (2): teams of closed seats, the cause of the "closed-seat list"
+
+- Lab with the flag fix alone: Twin Peaks still ended after START. A watch of both setup tables shows the second difference: START closes seats 3 and 4 and the host puts them on team 3; on the guest they stay on team 2 and stay allies of player 2 (ally lists 3/3/4/4 against 3/5/5/5).
+- Reason: `F` in the original `hostLobby.lua` calls `SetTeamID` for every seat it closes, with a team no player uses. In a LAN game that event reaches the guests. The room's team exchange carried only humans and CPUs.
+- This also explains 2026-12-14/15: the list `18 16 15 03 04` is the ally list of player 2, not a different writer. The writers agree; the state differed.
+- Now the team exchange after the closure also carries the closed seats (`closed_seats` in `crossplay_room_teams.h`), applied with the original team event. The detour for Gold hosts (send the root from before the closure, close the guest's seats afterwards) is gone: every guest closes its seats, takes the teams and the map flag, and then compares the host's live root.

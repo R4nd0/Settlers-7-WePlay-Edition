@@ -160,6 +160,14 @@ inline bool RoomStartClosed(const std::vector<unsigned char>& wire,const RoomCon
     if(!closed || !InspectRoom(result,room,layout,true))return false;
     output=std::move(result);return true;
 }
+// Closed seats of a roster, one bit per seat: 1u<<slot (slots start at 1).
+inline bool RoomClosedSeats(const std::vector<unsigned char>& wire,const RoomConnections& room,uint32_t& seats) {
+    seats=0;Layout layout;
+    if(!InspectRoom(wire,room,layout,true))return false;
+    for(size_t i=0;i<room.capacity;++i)
+        if(room.stations[i]==UINT32_MAX && wire[layout.slots_at+i*SlotBytes+10]==2)seats|=1u<<(i+1);
+    return true;
+}
 // The guest's roster still has open seats that the committed roster closed,
 // and nothing else differs. slot is the lowest such seat (1-based).
 inline bool RoomClosePending(const std::vector<unsigned char>& observed,const std::vector<unsigned char>& expected,

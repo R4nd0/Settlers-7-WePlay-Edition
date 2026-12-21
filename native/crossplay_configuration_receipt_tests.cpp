@@ -121,6 +121,22 @@ int main(){
             Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded,(1u<<3)|(1u<<4))
                 && decoded==teams);
             Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,routes,teams,frame,1u<<3));
+            // Seats the host's START closed carry the free team its lobby gave them (Twin Peaks: 1,2,3,3).
+            auto closed_roster=none;uint32_t closed_seats=0;
+            Check(CrossplaySessionConfig::RoomClosedSeats(none,two_routes,closed_seats) && !closed_seats);
+            Check(CrossplaySessionConfig::RoomClosedSeats(both,two_routes,closed_seats) && !closed_seats);
+            Check(CrossplaySessionConfig::RoomStartClosed(none,two_routes,closed_roster));
+            Check(CrossplaySessionConfig::RoomClosedSeats(closed_roster,two_routes,closed_seats) && closed_seats==((1u<<3)|(1u<<4)));
+            teams={1,2,3,3};
+            Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,two_routes,teams,frame,0,closed_seats));
+            Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded,0,closed_seats) && decoded==teams);
+            Check(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded));
+            Check(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded,0,1u<<3));
+            Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,two_routes,teams,frame,1u<<3,closed_seats));
+            Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,two_routes,teams,frame,1u<<3,1u<<4));
+            Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,routes,teams,frame,0,closed_seats));
+            teams={1,2,0,0};
+            Check(!CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,two_routes,teams,frame,0,closed_seats));
         }
         CrossplayRoomAI::Value selected{4,9,2,0,{}},native{};
         selected.catalog[0]=3;
