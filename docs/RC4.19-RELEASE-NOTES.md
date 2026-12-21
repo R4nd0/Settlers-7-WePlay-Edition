@@ -98,6 +98,6 @@ New Stable version after rc4.17. The focus is **WePlay Online**: Gold, Ubisoft H
 
 Close Settlers 7 before updating. Update through the launcher or run `Setup.exe`.
 
-Bei Problemen hilft das Supportpaket aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package helps with troubleshooting.
+Bei Problemen hilft das Supportpaket (`S7-Supportpaket.zip` mit `S7-Diagnose.json`) aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package (`S7-Supportpaket.zip` with `S7-Diagnose.json`) helps with troubleshooting.
 
 [Launcher-Anleitung / Launcher guide](LAUNCHER-GUIDE.md)
