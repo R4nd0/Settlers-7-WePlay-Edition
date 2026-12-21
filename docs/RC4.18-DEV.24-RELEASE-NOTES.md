@@ -7,9 +7,9 @@ Dies ist ein Vorabstand auf dem Kanal **Development**. Er enthält alles aus rc4
 - **Mehr Diagnose im Supportpaket.** `native-status.txt` nennt jetzt auch, worauf ein beitretendes Spiel wartet und warum ein Partiestart abgelehnt wurde. Die Zeilen enthalten nur Codes, keine Namen oder Adressen.
 - **Einmal „Aktualisieren / reparieren“.** Der WePlay-Adapter und das Spielmenü sind neu, deshalb muss jede Spielkopie einmal aktualisiert werden.
 
-Geprüft mit Ubisoft History und Steam History, jede Edition einmal als Host: Beitritt im Spiel, Start, Bauen auf beiden Seiten, kein Desync. Beide Spiele liefen dabei auf einem PC, nicht über das Internet.
+Geprüft: Beitritt im Spiel, Start und Bauen, ohne Desync. Ubisoft History und Steam History je einmal als Host, dazu Gold als Gast bei Ubisoft History. Die Spiele liefen dabei auf einem PC, nicht über das Internet.
 
-**Bekannte Grenzen:** Mit der Gold Edition sind der Beitritt im Spiel und die Weitergabe der Spielerbefehle noch nicht im Spiel geprüft. Spiele, die ohne WePlay Online direkt über die Mehrspieler-Sitzungsliste im LAN erstellt werden, sind auf anderen PCs nicht in dieser Liste zu sehen.
+**Bekannte Grenzen:** Die Gold Edition als Host ist mit diesem Stand noch nicht im Spiel geprüft. Spiele, die ohne WePlay Online direkt über die Mehrspieler-Sitzungsliste im LAN erstellt werden, sind auf anderen PCs nicht in dieser Liste zu sehen.
 
 **Alle Spieler in einem Mehrspielerraum müssen dieselbe Version nutzen.** Schließe Siedler 7 vor dem Update.
 
@@ -22,9 +22,9 @@ Pre-release on the **Development** channel. Contains everything from rc4.18-dev.
 - **More diagnostics in the support package.** `native-status.txt` now also says what a joining game waits for and why the start of a match was refused. The lines hold only codes, no names or addresses.
 - **One "Update / repair".** The WePlay adapter and the game menu are new, so every game copy needs one update.
 
-Checked with Ubisoft History and Steam History, each edition once as host: join in the game, start, building on both sides, no desync. Both games ran on one PC, not over the Internet.
+Checked: join in the game, start and building, without a desync. Ubisoft History and Steam History each once as host, and Gold as a guest of Ubisoft History. The games ran on one PC, not over the Internet.
 
-**Known limits:** the join in the game and the relay of player commands have not been checked in the game with the Gold Edition yet. Games created directly in the multiplayer session list on LAN, without WePlay Online, are not shown in that list on other PCs.
+**Known limits:** the Gold Edition as host has not been checked in the game with this version yet. Games created directly in the multiplayer session list on LAN, without WePlay Online, are not shown in that list on other PCs.
 
 **Everyone in a multiplayer room must use the same version.** Close Settlers 7 before updating.
 
