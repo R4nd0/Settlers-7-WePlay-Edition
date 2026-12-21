@@ -556,6 +556,37 @@ tick(e,l);assert(calls==2 and requires==3)
 
 
 class MixedArchiveGuardTests(unittest.TestCase):
+    def test_room_start_without_menu_map_creates_the_world_once_its_map_is_loaded(self):
+        # The simple main menu (-noMapInMainMenu) has no world loaded when a room starts: the original create
+        # returned early and the loading screen stayed forever. A stand-in create with the original anchors.
+        original=('local t={["create"]=function(f,o,l)e.created=e.created+1 '+mixed_interface.WORLD_EARLY_RETURN
+                  +'e.system.setUpdateFunctions("game.update",nil)'+mixed_interface.WORLD_CREATE_END+'}\nreturn t.create')
+        plain=lambda raw:(raw.decode('utf-8'),raw.decode('utf-8'),list(range(len(raw)+1)))
+        patched=mixed_interface.wait_for_room_world(original.encode(),plain).decode()
+        if LuaRuntime is None:self.skipTest('Lua 5.1 test runtime is required')
+        lua=LuaRuntime(unpack_returned_tuples=True)
+        lua.globals().patched=patched
+        lua.execute('''
+local function run(mode,map)
+ local s={map=map,update=nil,sets=0,starts=0}
+ local e={created=0,loadingScreen={close=function()end},
+  Game={InMapMode=function()return s.map end,GetGameTime=function()return 0 end},
+  system={setUpdateFunctions=function(u)s.update=u;s.sets=s.sets+1 end},
+  game={creationMode={singleplayer=1,multiplayer=2,restartUI=3},unpickle=function()end,
+   startGame=function()s.starts=s.starts+1 end}}
+ local f=assert(loadstring(patched));setfenv(f,{e=e});f()(mode)
+ return s
+end
+local s=run(2,false)
+assert(s.starts==0 and s.sets==1 and type(s.update)=="function")
+local waiter=s.update
+waiter();assert(s.starts==0)
+s.map=true;waiter();assert(s.starts==1 and s.update=="game.update")
+waiter();assert(s.starts==1)
+s=run(2,true);assert(s.starts==1 and s.sets==1 and s.update=="game.update")
+for _,mode in ipairs({1,3})do s=run(mode,false);assert(s.starts==0 and s.sets==0)end
+''')
+
     def test_builder_rejects_unknown_edition_and_unpinned_archive(self):
         for edition in ('gold','history','steam','unknown',None):
             with self.assertRaises(ValueError):mixed_interface.build(b'not a game archive',edition)

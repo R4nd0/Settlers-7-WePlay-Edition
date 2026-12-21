@@ -20,6 +20,7 @@ MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
 HUD='Script/local/menu/panel/hud.lua'
+GAME='Script/local/menu/game.lua'
 HISTORY_CREATE=('local function C()e["Network"]["SetPresence"]("MPLobby")local e=l["sessionsFilterList"]["getSelectedItemData"]()'
                 'l["callbacks"]["toSessionCreation"]({["lanMode"]=e["lan"]})end')
 
@@ -33,6 +34,36 @@ def insert(raw,decode,anchor,addition,*,after=False):
     if body.count(anchor)!=1:raise ValueError('Mixed UI anchor mismatch')
     at=body.index(anchor)+(len(anchor) if after else 0)
     return (source[:offsets[at]]+addition+source[offsets[at]:]).encode('utf-8')
+
+
+def replace(raw,decode,before,after):
+    source,body,offsets=decode(raw)
+    if body.count(before)!=1:raise ValueError('Mixed UI anchor mismatch')
+    at=body.index(before)
+    return (source[:offsets[at]]+after+source[offsets[at+len(before)]:]).encode('utf-8')
+
+
+# A multiplayer start leaves game.create early while no map is loaded; only the later game.update closes the
+# loading screen. With the 3D main menu its menu world is still loaded at that moment, so the original goes on.
+# With the simple menu (-noMapInMainMenu) a WePlay room's map arrives frames later: the HUD and the game's update
+# functions were never created and the world ran behind a loading screen that never closed (field tests
+# rc4.18-dev.18 to dev.21). The rest of game.create now runs once the map is loaded; with a map present at once.
+WORLD_EARLY_RETURN='e["loadingScreen"]["close"]()if not e["Game"]["InMapMode"]()then\nreturn;end\n'
+WORLD_CREATE_END='e["game"]["unpickle"]()e["game"]["lastSaveTime"]=e["Game"]["GetGameTime"]()e["game"]["startGame"]()end,'
+
+
+def wait_for_room_world(raw,decode):
+    raw=replace(raw,decode,WORLD_EARLY_RETURN,'e["loadingScreen"]["close"]()local weplayCreateWorld=function()\n')
+    return replace(raw,decode,WORLD_CREATE_END,WORLD_CREATE_END[:-1]+'''
+if e.Game.InMapMode() then
+weplayCreateWorld()
+elseif f==e.game.creationMode.multiplayer then
+local weplayWaiting=true
+e.system.setUpdateFunctions(function()
+if weplayWaiting and e.Game.InMapMode() then weplayWaiting=false weplayCreateWorld() end
+end,nil)
+end
+end,''')
 
 
 def main_fragment(edition):
@@ -133,8 +164,10 @@ def build(raw,edition,*,history_decoder=None):
             '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,f,l,h)\n')
         changes[GAME_MENU]=gold_game_menu(archive.read(GAME_MENU))
         changes[HUD]=gold_lobby_choice(archive.read(HUD))
+        changes[GAME]=wait_for_room_world(changes[GAME],decode)
     else:
         changes[HUD]=history_lobby_choice(archive.read(HUD),decode)
+        changes[GAME]=wait_for_room_world(archive.read(GAME),decode)
         # C is the original browser's "Create session" callback (one definition, checked here): the host of a
         # late-bound room is taken to the creation page through it (mixed_room_menu.lua).
         _,browser_body,_=decode(archive.read(BROWSER))
