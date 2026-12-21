@@ -78,6 +78,37 @@ bool NeoWorldReady();
 bool WorldMathReady();
 void CALLBACK Tick(HWND,UINT,UINT_PTR,DWORD);
 struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}};
+// The first failure of a launch goes into the copy's LocalData/native-status.txt, which the support package carries
+// (room drops in the field, 2026-12-21: the failing line was only readable through the lab's room-diag command).
+// Only the shipped adapters write: History's Base/Bin/uplay_r1_loader.dll and Gold's Launcher/weplay_gold_startup.dll.
+// Test fixtures and every other host of this code match neither path and write nothing.
+void ReportFailureLine(const char* line){
+    ErrorScope error;
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&ReportFailureLine),&module))return;
+    wchar_t path[MAX_PATH]{};
+    const DWORD length=GetModuleFileNameW(module,path,MAX_PATH);
+    if(!length || length>=MAX_PATH)return;
+    const std::wstring file(path,length);
+    std::wstring root;
+    for(const wchar_t* suffix:{L"\\Base\\Bin\\uplay_r1_loader.dll",L"\\Launcher\\weplay_gold_startup.dll"}){
+        const size_t size=wcslen(suffix);
+        if(file.size()>size && !_wcsicmp(file.c_str()+file.size()-size,suffix)){root=file.substr(0,file.size()-size);break;}
+    }
+    if(root.empty())return;
+    const HANDLE output=CreateFileW((root+L"\\LocalData\\native-status.txt").c_str(),FILE_APPEND_DATA,FILE_SHARE_READ,nullptr,
+        OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(output==INVALID_HANDLE_VALUE)return;
+    BY_HANDLE_FILE_INFORMATION info{};
+    if(GetFileInformationByHandle(output,&info) && !info.nFileSizeHigh && info.nFileSizeLow<65536
+        && !(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))){
+        DWORD written=0;
+        WriteFile(output,line,static_cast<DWORD>(strlen(line)),&written,nullptr);
+        WriteFile(output,"\r\n",2,&written,nullptr);
+    }
+    CloseHandle(output);
+}
 bool RoundTrip(Crossplay::Edition edition,const void* event){
     using namespace CrossplayNativeCodec::Detail;
     const auto p=Pin(edition);if(!Methods(p))return false;
@@ -147,7 +178,10 @@ struct Runtime {
     }
     explicit Runtime(const Launch& input):launch(input){}
     bool Fail(unsigned line=__builtin_LINE()){
-        if(!CrossplayDiag::fail_line){CrossplayDiag::fail_line=line;CrossplayDiag::failed_at=CrossplayDiag::last;}
+        if(!CrossplayDiag::fail_line){
+            CrossplayDiag::fail_line=line;CrossplayDiag::failed_at=CrossplayDiag::last;
+            ReportFailure();
+        }
         if(phase==Phase::Connecting || phase==Phase::Admitting)lobby_end_notice=true;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         // A room that fails after the roster but before the world starts leaves the game in a lobby whose
@@ -156,6 +190,22 @@ struct Runtime {
             lobby_end_notice=room_end_notice=true;
 #endif
         phase=Phase::Failed;channel.Close();original.Reset();return false;
+    }
+    void ReportFailure()const{
+        unsigned flags=launch.host?CrossplayDiag::Host:0u,receipts=0;
+        unsigned long long age=0;
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+        if(!room_offer.empty())flags|=CrossplayDiag::Offer;
+        if(room_consumer_seen)flags|=CrossplayDiag::ConsumerSeen;
+        if(room_guest_receipt_sent)flags|=CrossplayDiag::ReceiptSent;
+        if(room_configuration_complete)flags|=CrossplayDiag::ConfigurationComplete;
+        if(room_configuration_interval.cache)flags|=CrossplayDiag::CacheCaptured;
+        if(room_primed)flags|=CrossplayDiag::Primed;
+        receipts=room_receipts;
+        if(room_configuration_started)age=GetTickCount64()-room_configuration_started;
+#endif
+        char text[128]{};
+        if(CrossplayDiag::FailureLine(text,sizeof(text),static_cast<unsigned>(phase),flags,receipts,age))ReportFailureLine(text);
     }
     bool Owned()const{return owner==GetCurrentThreadId() && CurrentLaunch() && CurrentLaunch()->mixed;}
 #include "crossplay_production_start_setup.inc"

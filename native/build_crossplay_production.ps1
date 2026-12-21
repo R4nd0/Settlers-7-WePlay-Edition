@@ -26,6 +26,10 @@ try{
         & (Join-Path $out ($fixture+'_tests.exe'))
         if($LASTEXITCODE){throw ('Original AI/start fixture failed: '+$fixture)}
     }
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_diag_tests.cpp') /Fe:crossplay_diag_tests.exe /link /DYNAMICBASE /NXCOMPAT
+    if($LASTEXITCODE){throw 'Failure line fixture did not compile'}
+    & (Join-Path $out 'crossplay_diag_tests.exe')
+    if($LASTEXITCODE){throw 'Failure line fixture failed'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_world_event_queue_tests.cpp') /Fe:crossplay_world_event_queue_tests.exe /link /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Ordered world event fixture did not compile'}
     & (Join-Path $out 'crossplay_world_event_queue_tests.exe')
