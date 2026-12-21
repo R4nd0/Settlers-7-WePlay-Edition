@@ -1,5 +1,9 @@
 # Playing together on LAN
 
+> **This guide applies up to rc4.17.** Since rc4.19 you play with other PCs through
+> **WePlay Online**, also inside one home network ([launcher guide, German](LAUNCHER-GUIDE.md)).
+> Matches from the game's LAN menu are no longer visible on other PCs.
+
 [Deutsch](LAN-SPIELER.md) · [Download the current RC2.1](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/v2.0.0-rc2.1)
 
 Everyone uses the same current WePlay Setup.exe and their own supported

@@ -1,14 +1,14 @@
 # WePlay: So startest du
 
 Der Starter hat drei Reiter: **Start**, **Einstellungen** und **Hilfe**. Es gibt
-genau einen Startknopf, **S7 starten**. Einzelspieler, LAN und WePlay Online
+genau einen Startknopf, **S7 starten**. Einzelspieler oder WePlay Online
 wählst du danach im Spiel.
 
 | Du möchtest … | Was du tust |
 | --- | --- |
 | Allein spielen (Kampagne, KI, Kartograph) | **S7 starten**, im Spiel den Einzelspieler-Modus wählen. |
-| Mit Freunden im selben Heimnetz spielen | **S7 starten**, im Spiel **LAN** wählen. WePlay findet die LAN-Gruppe automatisch; IP-Eingaben sind nicht nötig. |
-| Mit Freunden an anderen Orten spielen | **S7 starten**, im Spiel **Mehrspieler → WePlay Online** wählen und eine Lobby erstellen oder beitreten. Gold, Ubisoft History und Steam History spielen zusammen. |
+| Mit Freunden spielen, im selben Heimnetz oder an anderen Orten | **S7 starten**, im Hauptmenü **WePlay Online** wählen und eine Lobby erstellen oder beitreten. Gold, Ubisoft History und Steam History spielen zusammen. Eine Internetverbindung ist nötig. |
+| Im LAN ohne Internet spielen | Das geht seit rc4.19 nicht mehr zwischen mehreren PCs. [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) unterstützt es noch. |
 
 Alle Mitspieler brauchen dieselbe WePlay-Version und ihre eigene unterstützte
 S7-Installation. Den Spielernamen änderst du auf der Startseite (nur History;
@@ -18,8 +18,7 @@ Gold nimmt den Namen aus dem Spielprofil).
 
 - **Spielername** und **S7 starten**.
 - **Offene Spiele**: eine reine Anzeige der Spieleliste. Beitreten kannst du nur
-  im Spiel. Sobald das Lobby-System es liefert, zeigt die Spalte **Art**, ob ein
-  Spiel im LAN oder öffentlich ist.
+  im Spiel.
 - Eine **Grafikzeile** mit **Ändern** (führt zu Einstellungen → Grafik).
 - Ein Hinweis, wenn ein Update bereitsteht, mit **Installieren** und **Details**.
 
@@ -27,9 +26,8 @@ Gold nimmt den Namen aus dem Spielprofil).
 
 - **Grafik**: wie bisher. Beim Start fragt WePlay nach, wenn noch ungespeicherte
   Grafikänderungen offen sind.
-- **Netzwerk**: **Privaten LAN-Zugriff erlauben** (Windows-Netzwerkfreigabe).
-  Unter **Erweitert** steht der LAN-Erkennungsport (Standard 9112; alle
-  LAN-PCs müssen denselben Port verwenden). WePlay Online braucht hier nichts.
+- **Netzwerk**: die Erlaubnis für die Internetverbindung von WePlay Online, ein
+  eigener Lobby-Titel und die Windows-Netzwerkfreigabe des Spiels.
 - **Updates**: Release-Kanal Stable oder Development, Prüfen, Installieren,
   Versionshinweise und die Auswahl einer früheren Version.
 - **Community**: die Spieleliste verbinden (nur für einen Beitrittscode oder ein
@@ -48,13 +46,12 @@ Ausgabe – Gold, Ubisoft History und Steam History – kann eine Lobby erstelle
 oder beitreten, in jeder Mischung. Den früheren Weg **Privat im Internet** mit
 Raumeinladung gibt es nicht mehr.
 
-Im Spiel gibt es unter **Mehrspieler → WePlay Online** die Liste der Lobbys mit
-**Beitreten** und, wenn dein S7 es unterstützt, **Lobby erstellen**. Der Starter
-fragt dann einmal nach deiner Zustimmung zur Netzwerkverbindung; beim Erstellen
-fragt er zuerst, ob das Spiel im LAN oder öffentlich angeboten wird. Eine Zahl der
-Spieler gibt es nicht: die Karte gibt die Plätze vor, und in der Lobby des Spiels
-lässt du Plätze offen oder machst sie zu. S7 bleibt offen. Wer beitritt, bekommt
-einen freien Platz; die Partie startest du im Spiel.
+Im Hauptmenü des Spiels öffnet **WePlay Online** die Liste der Lobbys mit
+**Beitreten** und **Lobby erstellen**. Der Starter fragt vor dem ersten Start
+einmal, ob er die Internetverbindung aufbauen darf, und merkt sich die Antwort.
+Beim Erstellen wählst du die Karte im Spiel; sie gibt die Plätze vor. Freie
+Plätze kannst du mit Computerspielern besetzen. S7 bleibt offen. Wer beitritt,
+bekommt einen freien Platz, bis du im Spiel START drückst.
 
 Ältere Pakete schließen S7 und der Starter tritt für dich bei. Das läuft ohne
 eigene Seite: die Statuszeile zeigt den Fortschritt, **Beitritt abbrechen**

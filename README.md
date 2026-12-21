@@ -1,8 +1,8 @@
 # Settlers 7: WePlay Edition
 
-**[Windows x64 — rc4.17 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.17/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
+**[Windows x64 — rc4.19 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.19/Setup.exe)** · **[Linux x64 — rc4.11](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/WePlay-rc4.11-Linux-x64.tar.gz)**
 
-[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.17/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
+[Windows release notes](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.19) · [Windows SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.19/SHA256SUMS) · [Linux SHA-256](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.11/SHA256SUMS) · [Discord](https://discord.gg/j2eQgVzssc)
 
 The Windows launcher defaults to **Stable**. Switch to **Development** under **Updates → Release channel**. [Release channels and branches](docs/RELEASE-CHANNELS.md)
 
@@ -33,13 +33,13 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 ## Play
 
 - **Solo** for the campaign and skirmishes.
-- **Multiplayer** over LAN or EasyTier, with private invitations and a public lobby. **Mixed multiplayer** across Gold, Ubisoft History and Steam History is available as a preview. Use the same WePlay version on every PC.
-- **LAN discovery port on Windows.** Settings → Network (under *Advanced*) lets you change the UDP discovery port or restore the default `9112`. Use the same port on every LAN PC.
+- **WePlay Online** connects Gold, Ubisoft History and Steam History in one public lobby list, in any mix. Create a lobby or join one inside the game under **WePlay Online**; no restart is needed. It needs an Internet connection, also between PCs in one home network. Every player needs the same WePlay version.
+- **LAN without Internet:** since rc4.19 matches from the game's LAN menu are not visible on other PCs. [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) still supports them.
 - **WePlay AIs**: five new computer opponents (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in all three editions, in single player and multiplayer.
 - **Graphics** through DXVK 3.1.1 by default, with optional ReShade effects and model detail distances up to `+400%`. Under **Graphics → Graphics pipeline**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or native Windows D3D9 without Vulkan.
 - **On12 (experimental)** runs the game through Direct3D 12 with AMD FidelityFX Super Resolution 4 and optional frame generation (**Off / On / Auto**). It needs windowed mode with a fixed size; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
 
-[LAN guide](docs/LAN-PLAYERS.md) · [Internet multiplayer](docs/RC3-INTERNET.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
+[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
 
 ## Modding
 
@@ -50,7 +50,7 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 
 ## Deutsch
 
-Mit **[Setup.exe für rc4.17 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.17/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
+Mit **[Setup.exe für rc4.19 Stable](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/download/rc4.19/Setup.exe)** installierst oder aktualisierst du WePlay für **Gold Edition 1.12.1396, Ubisoft History Edition und Steam History Edition**. WePlay verwendet deine Originaldateien, um eine getrennte Spielkopie mit eigenem Profil anzulegen.
 
 Unter **Updates → Release-Kanal** kannst du zwischen **Stable** und **Development** wechseln.
 
@@ -60,13 +60,13 @@ Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB S
 
 Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) stehen in allen drei Editionen im Einzel- und Mehrspieler zur Verfügung.
 
-Unter **Einstellungen → Netzwerk → Erweitert** kannst du den UDP-Suchport ändern oder den Standard `9112` wiederherstellen. Alle beteiligten LAN-PCs müssen denselben Port verwenden.
+**WePlay Online** verbindet Gold, Ubisoft History und Steam History in einer öffentlichen Lobby-Liste, in jeder Mischung. Du erstellst eine Lobby oder trittst bei, direkt im Spiel unter **WePlay Online** und ohne Neustart. Das braucht eine Internetverbindung, auch zwischen PCs im selben Heimnetz. Alle Spieler brauchen dieselbe WePlay-Version. **LAN ohne Internet:** Seit rc4.19 sind Partien aus dem LAN-Menü des Spiels auf anderen PCs nicht zu sehen. [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) unterstützt sie noch.
 
 Nach einem Launcher-Fehler, Absturz oder Desync speicherst du unter **Hilfe** oder direkt in der **Einrichtung** mit **Supportpaket speichern** die Datei `S7-Supportpaket.zip` für den Support. Sie enthält den Diagnosebericht `S7-Diagnose.json` und die Spiel-Logs, Absturzberichte, Replays und den Desync-Spielstand der letzten 7 Tage. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
 
 Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart für jede Adressart, die der PC hat. IPv4 ist Pflicht, IPv6 optional, daher funktionieren auch PCs mit abgeschaltetem IPv6. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
 
-[LAN auf Deutsch](docs/LAN-SPIELER.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
+[Launcher-Anleitung](docs/LAUNCHER-GUIDE.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
 
 **Modding:** [KI-Gegner und Verhalten bearbeiten](docs/MODDING-AI.md) · [Spielarchive entpacken und neu packen](tools/s7packer/README.md)
 
