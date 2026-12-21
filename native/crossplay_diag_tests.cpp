@@ -2,6 +2,8 @@
 #include "crossplay_room_clock.h"
 #include <cstring>
 #include <string>
+#include <array>
+#include "crossplay_room_root_flag.h"
 
 // The failure line must survive the support package filter [a-z0-9][a-z0-9-]{0,95} for any marker values.
 static bool Kept(const char* line){
@@ -59,6 +61,24 @@ int main(){
     frame[53]=64;CrossplayDiag::RootDifference({9,9,9,9,9},frame,92);
     CrossplayDiag::RootDifference({9},std::vector<unsigned char>(92,0),92);
     if(CrossplayDiag::wait.line!=862 || CrossplayDiag::wait.offset)return 16;
+    // The map flag: a guest takes the value whose whole root has the host's digest, also when the size changes with it.
+    {
+        using Digest=std::array<unsigned char,32>;
+        unsigned flag=0;
+        const auto root=[&](unsigned value){return value?std::vector<unsigned char>{7,1,9}:std::vector<unsigned char>{7,0,9,3,4};};
+        const auto hash=[](const std::vector<unsigned char>& own,Digest& digest){digest={};for(size_t i=0;i<own.size();++i)digest[i]=own[i];digest[31]=static_cast<unsigned char>(own.size());return true;};
+        const auto set=[&](unsigned value){flag=value;return true;};
+        const auto capture=[&](std::vector<unsigned char>& own){own=root(flag);return true;};
+        const auto announced=[&](const std::vector<unsigned char>& own){Digest digest;hash(own,digest);std::vector<unsigned char> f(60,0);f.insert(f.end(),digest.begin(),digest.end());return f;};
+        for(unsigned host:{0u,1u})for(unsigned own:{0u,1u}){
+            flag=own;
+            if(!CrossplayRoomRootFlag::Adopt<Digest>(announced(root(host)),own,set,capture,hash) || flag!=host)return 30;
+        }
+        flag=1;  // another difference stays a refusal, and the flag keeps its value
+        if(CrossplayRoomRootFlag::Adopt<Digest>(announced({7,1,8}),1,set,capture,hash) || flag!=1)return 31;
+        if(CrossplayRoomRootFlag::Adopt<Digest>(std::vector<unsigned char>(91,0),1,set,capture,hash) || flag!=1)return 32;
+        if(CrossplayRoomRootFlag::Adopt<Digest>(announced(root(0)),1,set,[](std::vector<unsigned char>&){return false;},hash) || flag!=1)return 33;
+    }
     // The room's match against the menu clock. Simple menu: the same object stands on turn 1 and the match starts on 1.
     using namespace CrossplayRoomClock;
     const Menu simple=Capture(true,0x5106638,1),menu3d=Capture(true,0x5106638,843),gone=Capture(false,0,0);

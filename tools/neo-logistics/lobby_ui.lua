@@ -123,12 +123,14 @@ local function refresh()
         return
     end
     local value=M.networkState()
-    if value~=neoDone then
+    -- Every join, Ready and START compares the settings again for a moment: tell that once, later only a real change.
+    local settled=value=="0" or value=="1"
+    if value~=neoDone and (settled or neoDone==nil) then
         local en=english(snapshot())
         local text=value=="1" and (en and "NEO-Logistics: ON" or "NEO-Logistics: AN")
             or value=="0" and (en and "NEO-Logistics: OFF" or "NEO-Logistics: AUS")
             or (en and "NEO-Logistics: settings are being compared" or "NEO-Logistics: Einstellungen werden abgeglichen")
-        if say("neo",text) then neoDone=value end
+        if say("neo",text) then neoDone=settled and value or "" end
     end
     if value~="0" and value~="1" then
         if State.startButton then G.ui.enable(State.startButton,false) end

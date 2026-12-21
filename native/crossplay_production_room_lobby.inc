@@ -206,7 +206,7 @@
             if(room_local_routes.stations[i]!=UINT32_MAX || (room_ai_seats&(1u<<(i+1)))
                 || roster[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=2)continue;
             // A Gold host closes its seats in its own root after the exchange;
-            // the root it sends still lists them open with its closed flag set.
+            // the root it sends still lists them open.
             if(gold_host && launch.channel.edition!=Crossplay::Edition::Gold){room_closed_deferred=true;continue;}
             bool changed=false;
             if(!CrossplayRoomClosedSeat::Apply(launch.channel.edition,room_local_routes.capacity,i+1,changed))return CrossplayDiag::Mark(__LINE__);

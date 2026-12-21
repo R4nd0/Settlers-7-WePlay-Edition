@@ -1520,3 +1520,9 @@ Lab runs with the **pinned binaries themselves** (History `8befaa79…`, Gold `9
 | O5 (new case): Steam host, Ubisoft seat, Steam seat, Glacier Vale (4 seats, **3 History humans**, one closed seat) | `played`, all three in the map |
 
 Not run: **O4** (Steam host, Ubisoft seat, Gold guest) and any Gold guest: the Gold client has no Lua bridge, so the runner cannot drive it as a guest (`main-menu-gold` timeout); it needs a click flow. A **Gold guest of a Gold host** needs a second Gold copy. **Reload** (save in the room game and load it into a room again) and the **START hook of History in a real game** are not covered by these lab cases.
+
+## Update 2026-12-22: the map flag of the setup root also comes from a History host
+
+- Field (dev.24) and lab: a room on Twin Peaks ended about 1.5 s after START, with and without an AI. The roots differ at stream offset 2905 (`root+0x58`: host 1, guest 0) and in the closed-seat list that follows from it (guest 33949 bytes, host 33945).
+- Night 12 (646d1d7) already adopted this flag, but only for a Gold host, because no History host had been seen setting it. That was wrong: the History host's map screen sets it on Twin Peaks. The old way (find the one byte that differs) also needs both roots to have the same size, which does not hold once closed seats are applied.
+- Now every guest adopts it: `AdoptHostRootFlag` serializes the own root with both values and keeps the one whose digest is the host's (`crossplay_room_root_flag.h`). The whole root is still compared byte for byte; any other difference still ends the room.

@@ -122,7 +122,7 @@ if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string
 C.sent[#C.sent+1]=command;return true end},
 Game={GetRunTime=function()C.time=C.time+600;return C.time end},
 Network={GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,IsHost=function()return true end},
-require=function()return {weplayNeoLogistics={networkState=function()return "1" end}} end,
+require=function()return {weplayNeoLogistics={networkState=function()return C.neo or "1" end}} end,
 ui={messageBox=function(title,text)C.messages=C.messages+1 end,enable=function(id,on)C.enabled=on end,isEnabled=function()return C.ready end},
 button={create=function(frame,position,text,class,callback)C.click=callback;return 1 end},
 label={create=function()C.labels=(C.labels or 0)+1;return C.labels end,setContent=function(id,content)C.text[id]=content[1] end},
@@ -132,9 +132,10 @@ C.Panel={create=function()C.G.button.create(nil,nil,"START",nil,function()C.star
 return C
 '''
 
-    def history_host(self):
+    def history_host(self,neo=None):
         lua=LuaRuntime(unpack_returned_tuples=True)
         context=lua.execute(self.HISTORY_HOST)
+        context.neo=neo
         lua.execute((ROOT/'tools/neo-logistics/lobby_ui.lua').read_text(encoding='utf-8'),context.G,context.Panel,
                     lua.eval('function(c) return function() return {startButton=1,frame=1,chatOutput={addChatMsg=function(text) c.chat[#c.chat+1]=text end}} end end')(context))
         context.Panel.create()
@@ -170,6 +171,18 @@ return C
         self.assertEqual(lines.count('NEO-Logistics: AN'),1)  # every distinct status text is posted once, not every frame
         self.assertEqual(len(lines),len(set(lines)))
         self.assertFalse(context.text[3] if 3 in context.text else '')  # no separate status labels any more
+
+    def test_the_neo_comparison_is_told_once_and_later_only_a_real_change(self):
+        context=self.history_host('unavailable')
+        neo=lambda:[line for line in context.chat.values() if line.startswith('NEO-Logistics:')]
+        # Every join, Ready and START compares the settings again for a moment (owner report 2026-12-22: the lines repeated).
+        for value in ('unavailable','0','unavailable','0','unavailable','0'):
+            context.neo=value;context.Panel.update()
+        self.assertEqual(neo(),['NEO-Logistics: Einstellungen werden abgeglichen','NEO-Logistics: AUS'])
+        context.neo='unavailable';context.Panel.update()
+        self.assertIs(context.enabled,False)  # START still waits for the comparison
+        context.neo='1';context.Panel.update()
+        self.assertEqual(neo()[2:],['NEO-Logistics: AN'])
 
     def test_a_room_the_launcher_does_not_close_stays_open_and_start_works_again(self):
         context=self.history_host()

@@ -43,22 +43,17 @@
         return true;
     }
 
-    // A Gold host's root carries a closed-seat flag no History writer sets
-    // (whether it is set depends on the map). Find the flag's byte by
-    // serializing the own root with it clear and set, and take the host's value
-    // from the first chunk. The whole root is still compared byte for byte.
+    // The host's map screen may set a flag the room configuration does not carry: take the value with which the own
+    // root is the host's (crossplay_room_root_flag.h). Without a match the receiver refuses the root as before.
     bool AdoptHostRootFlag(const std::vector<unsigned char>& first_chunk) {
         const auto edition=launch.channel.edition;
-        bool changed=false;
-        std::vector<unsigned char> clear,set;
-        if(!CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,0,changed) || !CaptureCurrentRoomRoot(clear)
-            || !CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,1,changed) || !CaptureCurrentRoomRoot(set)
-            || clear.size()!=set.size())return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
-        size_t at=0,differing=0;
-        for(size_t i=0;i<clear.size();++i)if(clear[i]!=set[i]){at=i;++differing;}
-        if(differing!=1 || first_chunk.size()<=CrossplaySetupRootStream::Header+at
-            || first_chunk[CrossplaySetupRootStream::Header+at]>1)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
-        return CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,first_chunk[CrossplaySetupRootStream::Header+at],changed);
+        uint32_t current=0;
+        if(!CrossplayRoomClosedSeat::ReadRootMapFlag(edition,room_local_routes.capacity,current))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+        CrossplayRoomRootFlag::Adopt<Crossplay::Digest>(first_chunk,current,
+            [&](unsigned value){return CrossplayRoomClosedSeat::SetRootMapFlag(edition,room_local_routes.capacity,value);},
+            [&](std::vector<unsigned char>& own){return CaptureCurrentRoomRoot(own);},
+            [](const std::vector<unsigned char>& own,Crossplay::Digest& digest){return CrossplaySetupSignatureNative::Hash(own,digest);});
+        return true;
     }
 
     bool ReceiveRoomRoot(const Crossplay::RoomSnapshot& room,const Crossplay::RoomEvent& event) {
@@ -66,7 +61,7 @@
         if(room_root_phase==RoomRootPhase::Idle) {
             CrossplayNative::RoomRoute host;
             if(!room_admission.Resolve(room.host_slot,false,host) || !host.host || host.local
-                || (room_closed_deferred && !AdoptHostRootFlag(event.bytes))
+                || !AdoptHostRootFlag(event.bytes)
                 || !CaptureCurrentRoomRoot(room_held_setup)
                 || !CrossplaySetupSignatureNative::Hash(room_held_setup,room_root_digest)
                 || !room_root_receiver.Bind(host.peer,{1,2,static_cast<uint32_t>(room_held_setup.size()),room_root_digest}))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
