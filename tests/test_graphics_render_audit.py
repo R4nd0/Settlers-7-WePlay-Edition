@@ -51,7 +51,7 @@ class ChoiceChecks(unittest.TestCase):
             self.assertEqual(desktop_settings.current_graphics(desktop, self.root)['choice']['detail_level'], 5)
             new = dict(self.selected, detail_level=4)
             choice.save_choice(self.root, new)
-            self.assertEqual(choice._load_choice(self.root), new)
+            self.assertEqual(choice._load_choice(self.root), dict(new, simple_menu=True))  # absent field: simple menu is the default
 
     def test_compatibility_smaa_falls_back_if_probed_gpu_is_on_other_display(self):
         requested = dict(self.selected, enhanced_aa=True,

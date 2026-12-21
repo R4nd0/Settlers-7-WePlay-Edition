@@ -117,8 +117,9 @@ def _record(raw):
 def _read_choice(root):
     path = graphics._plain(root / CHOICE_FILE)
     if not path.exists():
-        return {'format': FORMAT, 'choice': None}
-    return _record(graphics._read(path, MAX_RECORD))
+        return {'format': FORMAT, 'choice': None, 'simple_menu': True}
+    # Absent simple_menu means the new default (simple main menu); an explicit saved False stays False.
+    return {'simple_menu': True, **_record(graphics._read(path, MAX_RECORD))}
 
 
 def _load_choice(root):
@@ -138,9 +139,9 @@ def game_arguments(root, *, renderer='dxvk'):
     do not enumerate displays or write shared Options.ini settings.
     """
     selected = _load_choice(graphics._plain(root))
-    arguments = ('-vSynch', '-noMapInMainMenu') if selected.get('simple_menu', False) else ()
+    arguments = ('-vSynch', '-noMapInMainMenu') if selected.get('simple_menu', True) else ()
     import gold_graphics
-    if gold_graphics.is_gold(root) and not selected.get('simple_menu',False):arguments=('-vSynch','-mapInMainMenu')
+    if gold_graphics.is_gold(root) and not selected.get('simple_menu',True):arguments=('-vSynch','-mapInMainMenu')
     if selected.get('display') is not None:
         mode, _ = _renderer(graphics._plain(root), {})
         displays = display.enumerate_displays()

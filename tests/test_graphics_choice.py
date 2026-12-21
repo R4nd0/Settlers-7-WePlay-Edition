@@ -65,7 +65,7 @@ class GraphicsChoiceTests(unittest.TestCase):
         self.assertEqual(command[-2:], ['-RendererMode', 'dxvk'])
         self.assertEqual(runner.call_args.kwargs['creationflags'], subprocess.CREATE_NO_WINDOW)
         self.assertNotIn('shell', runner.call_args.kwargs)
-        self.assertEqual(json.loads(runner.call_args.kwargs['input'])['previous'], self.saved())
+        self.assertEqual(json.loads(runner.call_args.kwargs['input'])['previous'], dict(self.saved(), simple_menu=True))
         _, second = self.choose(self.result(), inherited)
         second.assert_called_once()
 
@@ -420,10 +420,12 @@ class GraphicsChoiceTests(unittest.TestCase):
         path.unlink()
 
     def test_simple_menu_defaults_legacy_toggle_and_fixed_arguments(self):
-        self.assertEqual(choice.game_arguments(self.root), ())
+        # Simple main menu is the default when nothing or no field is saved; explicit False stays False.
+        simple = ('-vSynch', '-noMapInMainMenu')
+        self.assertEqual(choice.game_arguments(self.root), simple)
         self.assertFalse((self.root / choice.CHOICE_FILE).exists())
         self.choose(self.result())  # Legacy v1 record, no new field.
-        self.assertEqual(choice.game_arguments(self.root), ())
+        self.assertEqual(choice.game_arguments(self.root), simple)
         before = content.verify(self.root)
         for enabled, expected in [(True, ('-vSynch', '-noMapInMainMenu')), (False, ())]:
             raw = graphics.encoded({'format': choice.FORMAT, 'choice': None, 'simple_menu': enabled})
@@ -444,7 +446,7 @@ class GraphicsChoiceTests(unittest.TestCase):
 
     def test_saved_bad_menu_bool_is_not_ignored_and_environment_cannot_enable_it(self):
         with patch.dict(os.environ, {'S7_SIMPLE_MENU': 'true', 'S7_GAME_ARGS': '-noMapInMainMenu'}):
-            self.assertEqual(choice.game_arguments(self.root), ())
+            self.assertEqual(choice.game_arguments(self.root), ('-vSynch', '-noMapInMainMenu'))
         path = self.root / choice.CHOICE_FILE; path.parent.mkdir(exist_ok=True)
         raw = graphics.encoded({'format': choice.FORMAT, 'choice': None, 'simple_menu': 1})
         path.write_bytes(raw)
@@ -624,7 +626,7 @@ $output | ConvertTo-Json -Compress
         self.assertEqual(value['selected'], 'NVIDIA Fixture')
         self.assertIsNone(value['stale'])
         self.assertIsNone(value['native'])
-        self.assertEqual(json.loads(value['automatic']), {'format': choice.FORMAT, 'choice': None, 'simple_menu': False})
+        self.assertEqual(json.loads(value['automatic']), {'format': choice.FORMAT, 'choice': None, 'simple_menu': True})
         self.assertEqual(json.loads(value['record'])['choice'], 'Other Vendor')
         self.assertIs(json.loads(value['simpleMenu'])['simple_menu'], True)
         self.assertIs(json.loads(value['filtering'])['anisotropic_filtering'], True)
