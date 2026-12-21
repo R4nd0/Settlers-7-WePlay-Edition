@@ -21,8 +21,21 @@ local function closed(raw)
     local flags = raw and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")
     return flags ~= nil and flags:find("c", 1, true) ~= nil
 end
-local roomLabel, note, noteUntil, shown, lastPump
+local roomStatus, note, noteUntil, shown, lastPump -- the room status goes into the lobby chat, not into a label
 local function now() local game = G.Game; return _G.type(game) == "table" and _G.type(game.GetRunTime) == "function" and game.GetRunTime() or 0 end
+-- One local chat line for each distinct status text, posted when it changes. The lobby chat exists only once the game created
+-- its room; until then the text is tried again on the next frame.
+local sentChat = {}
+local function say(key, text)
+    if _G.type(text) ~= "string" or text == "" then return true end
+    if sentChat[key] == text then return true end
+    local state = getState()
+    local output = state and state.chatOutput
+    if not output then return false end
+    output["addChatMsg"](text)
+    sentChat[key] = text
+    return true
+end
 local function snapshot()
     local raw = G.UI.WriteToConsole("weplay-crossplay-v1:directory-read")
     return _G.type(raw) == "string" and #raw <= 32768 and raw or nil
@@ -84,7 +97,7 @@ local function endRoom()
     end
 end
 local function showRoom(raw)
-    if not roomLabel then return end
+    if not roomStatus then return end
     local en = english(raw)
     local names = joined(raw)
     local value
@@ -96,7 +109,7 @@ local function showRoom(raw)
         value = (en and "WePlay: joined " or "WePlay: Beigetreten ") .. _G.table.concat(names, ", ") .. " (" .. #names .. "/"
             .. (_G.type(players) == "number" and players or "?") .. ")" .. (en and ". START starts the game." or ". START startet das Spiel.")
     end
-    if value ~= shown then shown = value; G.label.setContent(roomLabel, {value, true}) end
+    if value ~= shown and say("room", value) then shown = value end
 end
 -- The host's START in an open room: close the room first, so nobody joins a game that is starting; the original click is
 -- replayed once the launcher reports the room closed and everyone is ready.
@@ -218,6 +231,7 @@ function Panel.create(...)
     G.button.create = createButton
     local State = getState()
     if not State.frame then return end
+    sentChat = {}
     local width, height = G.system.getScreenSize()
     local size=width<540 and width-40 or 500
     group = Options.create(State.frame, {x=width-size-20,y=height-155}, size, 60, nil, G.font.small,
@@ -226,8 +240,7 @@ function Panel.create(...)
     item = group.addItem("NEO-Logistik",
         "FIFO-Transport mit Einzelprioritaeten. Die Auswahl gilt fuer alle Spieler dieser Partie.")
     if lateRoom and G.Network.IsHost() then
-        roomLabel = G.label.create(State.frame, {x=width-size-20,y=height-190}, {"", true}, G.font.small,
-            G.UI.Anchor.Top, G.UI.Anchor.Left, size)
+        roomStatus = true
         shown, lastPump, announced = nil, nil, false -- a repeated report is ignored by the launcher
         pumpRoom()
     end
@@ -284,7 +297,7 @@ function Panel.weplayPrepareSavedRoom(source)
 end
 function Panel.destroy(...)
     group, item, syncing, defaultRequested = nil, nil, nil, nil
-    roomLabel, shown, endLabel, endShown = nil, nil, nil, nil
+    roomStatus, shown, endLabel, endShown, sentChat = nil, nil, nil, nil, {}
     teamsRequested, startReady, savedSource = nil, nil, nil
     return destroy(...)
 end

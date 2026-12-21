@@ -46,7 +46,7 @@ function Resolve-PreferredChoice {
 }
 
 function ConvertTo-ChoiceJson {
-    param($Choice, $SimpleMenu = $false, $Display = $null, $AnisotropicFiltering = $false,
+    param($Choice, $SimpleMenu = $true, $Display = $null, $AnisotropicFiltering = $false,
           $ExtendedDetail = $false, $DetailedShadows = $false, $ExtendedShadowRange = $false, $MidsummerTone = $false,
           $EnhancedAa = $false, $ContactShadows = $false, $UltraShadows = $false, $MaximumFx = $false,
           $DetailLevel = $null, $LinkShadowRange = $false)
@@ -106,7 +106,7 @@ try {
     if ($fields.Count -lt 2 -or $fields.Count -gt 15 -or
         @($fields | Where-Object { $_ -cnotin @('format', 'choice', 'simple_menu','display','anisotropic_filtering','extended_detail','detail_level','link_shadow_range','detailed_shadows','extended_shadow_range','midsummer_tone','enhanced_aa','contact_shadows','ultra_shadows','maximum_fx') }).Count -gt 0 -or
         'choice' -cnotin $fields) { throw 'Unknown choice fields.' }
-    $simpleMenuEnabled = $false
+    $simpleMenuEnabled = $true
     $anisotropicFilteringEnabled = $false
     $extendedDetailEnabled = $false
     $detailedShadowsEnabled = $false

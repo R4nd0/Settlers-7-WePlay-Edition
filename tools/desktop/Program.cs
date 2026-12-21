@@ -733,7 +733,7 @@ internal sealed partial class MainForm : Form
                 &&savedPort is >=1024 and <=65535?savedPort:DefaultLanDiscoveryPort;
             lanDiscoveryPort.Value=savedLanDiscoveryPort;
             destination.Text=value.GetProperty("data_default").GetString(); player.Text=value.GetProperty("player_name").GetString();
-            simple.Checked=value.GetProperty("choice").TryGetProperty("simple_menu",out var simpleValue)&&simpleValue.GetBoolean();
+            simple.Checked=!value.GetProperty("choice").TryGetProperty("simple_menu",out var simpleValue)||simpleValue.ValueKind!=JsonValueKind.False;
             anisotropicFiltering.Checked=value.GetProperty("choice").TryGetProperty("anisotropic_filtering",out var filteringValue)&&filteringValue.GetBoolean();
             var graphicsChoice=value.GetProperty("choice");
             int savedDetail=graphicsChoice.TryGetProperty("detail_level",out var step)?step.GetInt32():

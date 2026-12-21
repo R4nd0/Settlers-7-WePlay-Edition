@@ -1,7 +1,8 @@
 local G,Panel,getState=...
 local M=G.require("local.tools.settings").weplayNeoLogistics
 local create,update,destroy=Panel.create,Panel.update,Panel.destroy
-local label,roomLabel,endLabel
+local endLabel
+local roomStatus -- the room status lines go into the lobby chat, not into a label under it
 -- Open room (docs/OPEN-ROOMS-PLAN.md): a room that opened with open seats stays open for everyone until the host presses START.
 -- As soon as the host sits here with its map, the game reports that map: only then is the lobby listed, so nobody joins a lobby
 -- without a map. Every guest who joins takes its seat in the game's own lobby at once (slots, Ready, chat). START closes the room
@@ -56,8 +57,21 @@ local END_TEXT={
     lobby={"WePlay: the connection ended while the lobby was set up. Close the game and join again.",
         "WePlay: Die Verbindung wurde beim Aufbau der Lobby beendet. Spiel schliessen und erneut beitreten."}}
 local function now() return G.Game.GetRunTime() end
+-- Status lines (room and NEO-Logistics): one local chat line for each distinct text, posted when it changes.
+-- The lobby chat exists only once the game created its room; until then the text is tried again on the next frame.
+local sentChat,neoDone={},nil
+local function say(key,text)
+    if _G.type(text)~="string" or text=="" then return true end
+    if sentChat[key]==text then return true end
+    local State=getState()
+    local output=State and State.chatOutput
+    if not output then return false end
+    output["addChatMsg"](text)
+    sentChat[key]=text
+    return true
+end
 local function showRoom(raw)
-    if not roomLabel then return end
+    if not roomStatus then return end
     local en=english(raw)
     local names=joined(raw)
     local value
@@ -69,7 +83,7 @@ local function showRoom(raw)
         value=(en and "WePlay: joined " or "WePlay: Beigetreten ").._G.table.concat(names,", ").." ("..#names.."/"..(_G.type(players)=="number" and players or "?")..")"
             ..(en and ". START starts the game." or ". START startet das Spiel.")
     end
-    if value~=shown then shown=value;G.label.setContent(roomLabel,{value,true}) end
+    if value~=shown and say("room",value) then shown=value end
 end
 -- The host's START in an open room: close the room first, so nobody joins a game that is starting; the original click is
 -- replayed once the launcher reports the room closed and everyone is ready.
@@ -109,8 +123,13 @@ local function refresh()
         return
     end
     local value=M.networkState()
-    if label then G.label.setContent(label,{value=="1" and "NEO-Logistics: AN"
-        or value=="0" and "NEO-Logistics: AUS" or "NEO-Logistics: Einstellungen werden abgeglichen",true}) end
+    if value~=neoDone then
+        local en=english(snapshot())
+        local text=value=="1" and (en and "NEO-Logistics: ON" or "NEO-Logistics: AN")
+            or value=="0" and (en and "NEO-Logistics: OFF" or "NEO-Logistics: AUS")
+            or (en and "NEO-Logistics: settings are being compared" or "NEO-Logistics: Einstellungen werden abgeglichen")
+        if say("neo",text) then neoDone=value end
+    end
     if value~="0" and value~="1" then
         if State.startButton then G.ui.enable(State.startButton,false) end
         for _,slot in _G.ipairs(State.slots or {}) do
@@ -155,14 +174,12 @@ function Panel.create(...)
     local State=getState()
     if State.frame then
         local _,height=G.system.getScreenSize()
-        label=G.label.create(State.frame,{x=620,y=height-155},{"",true},
-            G.font.small,G.UI.Anchor.Top,G.UI.Anchor.Left,900)
+        sentChat,neoDone,shown={},nil,nil
         endLabel=G.label.create(State.frame,{x=620,y=height-215},{"",true},
             G.font.small,G.UI.Anchor.Top,G.UI.Anchor.Left,900)
         endShown,lastEnd=nil,nil
         if lateRoom and G.Network.IsHost() then
-            roomLabel=G.label.create(State.frame,{x=620,y=height-185},{"",true},
-                G.font.small,G.UI.Anchor.Top,G.UI.Anchor.Left,900)
+            roomStatus=true
             shown,lastPump,announced=nil,nil,false -- a repeated report is ignored by the launcher
             pumpRoom()
         end
@@ -198,4 +215,4 @@ function Panel.update(...)
         end
     end
 end
-function Panel.destroy(...) label=nil;roomLabel=nil;endLabel=nil;shown=nil;endShown=nil;return destroy(...) end
+function Panel.destroy(...) roomStatus=nil;endLabel=nil;shown=nil;endShown=nil;sentChat,neoDone={},nil;return destroy(...) end

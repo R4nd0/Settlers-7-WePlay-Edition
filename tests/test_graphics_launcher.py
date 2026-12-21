@@ -94,7 +94,7 @@ class GraphicsLauncherTests(unittest.TestCase):
             self.assertEqual(launch_local.run(self.args), 0)
         self.assertNotIn('env', child.call_args_list[0].kwargs)
         self.assertEqual(child.call_args_list[1].kwargs['env'], selected)
-        self.assertEqual(child.call_args_list[1].args[0], [str(self.root / 'Base/Bin/Settlers7R.exe')])
+        self.assertEqual(child.call_args_list[1].args[0], [str(self.root / 'Base/Bin/Settlers7R.exe'), '-vSynch', '-noMapInMainMenu'])
         self.service.terminate.assert_called_once()
 
     def test_simple_menu_arguments_reach_only_the_owned_local_game(self):

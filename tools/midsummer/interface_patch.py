@@ -19,7 +19,9 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            # ... with the list script that opens the WePlay Online panel and skips the launcher's status line.
            '4c2d2f9c01a937fc2a35cd8ac27e6f81de7c8e1c5ca68b5fac18eed9cb5e9018',
            # ... with the lobby that binds guests before START and shows a room end as a line (lobby_ui.lua).
-           '1808be5886ef3633482d685c37ce56887d967f502560220ab0938e87b35a63ca')
+           '1808be5886ef3633482d685c37ce56887d967f502560220ab0938e87b35a63ca',
+           # ... with the room and NEO-Logistics status as lines in the lobby chat (lobby_ui.lua).
+           'dea36810ecd1d1f58afdd13f614063bc690afb721f468d1712d427ffeca4f4d5')
 
 
 def camera_preferences(raw):

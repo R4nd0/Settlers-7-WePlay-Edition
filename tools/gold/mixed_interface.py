@@ -15,12 +15,15 @@ SOURCES={
  'history':'a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
 }
 # Archive after the Mittsommer step; changes whenever the in-game list script (session_list.lua) does.
-HISTORY_MIDSUMMER = '00f1552fad5b249546fffc9965c8d9ddb8fcbab02eb8838fd46a82b53aaf7d49'
+HISTORY_MIDSUMMER = '88181d5e1cbe64d973ea922280f04c606d2bb454cb53a4dc394388f06df2297f'
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
 HUD='Script/local/menu/panel/hud.lua'
 GAME='Script/local/menu/game.lua'
+CARD='Script/local/menu/panel/menu/playerCard.lua'
+MAIN_MENU='Script/local/menu/panel/menu/sectionMenus/mainMenu.lua'
+HOST_LOBBY='Script/local/menu/panel/menu/play/multiplayer/hostLobby.lua'
 HISTORY_CREATE=('local function C()e["Network"]["SetPresence"]("MPLobby")local e=l["sessionsFilterList"]["getSelectedItemData"]()'
                 'l["callbacks"]["toSessionCreation"]({["lanMode"]=e["lan"]})end')
 
@@ -36,13 +39,6 @@ def insert(raw,decode,anchor,addition,*,after=False):
     return (source[:offsets[at]]+addition+source[offsets[at]:]).encode('utf-8')
 
 
-def replace(raw,decode,before,after):
-    source,body,offsets=decode(raw)
-    if body.count(before)!=1:raise ValueError('Mixed UI anchor mismatch')
-    at=body.index(before)
-    return (source[:offsets[at]]+after+source[offsets[at+len(before)]:]).encode('utf-8')
-
-
 # A multiplayer start leaves game.create early while no map is loaded; only the later game.update closes the
 # loading screen. With the 3D main menu its menu world is still loaded at that moment, so the original goes on.
 # With the simple menu (-noMapInMainMenu) a WePlay room's map arrives frames later: the HUD and the game's update
@@ -53,8 +49,8 @@ WORLD_CREATE_END='e["game"]["unpickle"]()e["game"]["lastSaveTime"]=e["Game"]["Ge
 
 
 def wait_for_room_world(raw,decode):
-    raw=replace(raw,decode,WORLD_EARLY_RETURN,'e["loadingScreen"]["close"]()local weplayCreateWorld=function()\n')
-    return replace(raw,decode,WORLD_CREATE_END,WORLD_CREATE_END[:-1]+'''
+    raw=replace_once(raw,decode,WORLD_EARLY_RETURN,'e["loadingScreen"]["close"]()local weplayCreateWorld=function()\n')
+    return replace_once(raw,decode,WORLD_CREATE_END,WORLD_CREATE_END[:-1]+'''
 if e.Game.InMapMode() then
 weplayCreateWorld()
 elseif f==e.game.creationMode.multiplayer then
@@ -137,6 +133,52 @@ def history_lobby_choice(raw,decode):
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n',after=True)
 
 
+def replace_once(raw,decode,before,after):
+    source,body,offsets=decode(raw)
+    if body.count(before)!=1:raise ValueError('Mixed UI anchor mismatch')
+    at=body.index(before)
+    return (source[:offsets[at]]+after+source[offsets[at+len(before)]:]).encode('utf-8')
+
+
+# Gold's menu (tools/gold/menu_interface.py) already has no profile icons, coin counter, Quickstart button or INVITE button.
+# History: the same clean-up by widget ids and names, not by position. The banner with the player name stays.
+CARD_QUIET=('local function weplayQuietCard()\n'
+            'for _,key in _G.ipairs({"leaderBoards","contacts","achievements","playerCash","cashButton","cashImage"})do\n'
+            'if e[key]then l["ui"]["hide"](e[key])end\nend\nend\n')
+
+
+def history_card(raw,decode):
+    """Hide the three icons (leaderboards, contacts, achievements) and the coin counter of the profile banner."""
+    raw=replace_once(raw,decode,'local l={}function l.create',CARD_QUIET+'local l={}function l.create')
+    raw=replace_once(raw,decode,'e["callbacks"]=o\nM()end','e["callbacks"]=o\nM()weplayQuietCard()end')
+    raw=replace_once(raw,decode,'function l.update()c()end','function l.update()c()weplayQuietCard()end')
+    # The icons made the banner wide; without them it is as wide as Gold's.
+    return replace_once(raw,decode,'local c,d=550,80','local c,d=340,80 ')
+
+
+QUICKSTART_BUTTON=('local t=e["button"]["create"](l["quickStartPanel"],{["x"]=0,["y"]=0},"",e["button"]["class"]["custom"],'
+                   'l["callbacks"]["toQuickStartSetup"],nil,e["UI"]["Anchor"]["Bottom"],e["UI"]["Anchor"]["Center"],'
+                   '{["name"]="Desktop_icons",["u"]=0,["v"]=0,["w"]=64,["h"]=73})'
+                   'e["ui"]["setToolTipData"](t,r["createDataPlainTextWidget"]("Start Singleplayer Session immediately.",nil,t))'
+                   'local t=e["UI"]["GetTextFromLoca"]("Quickstart",nil,a)'
+                   'local n=e["label"]["create"](l["quickStartPanel"],{["x"]=-2,["y"]=-10},'
+                   '{e["color"]["white"].."{outline}{center}"..t,true},e["font"]["tinyBold"],'
+                   'e["UI"]["Anchor"]["Top"],e["UI"]["Anchor"]["Center"])')
+
+
+def history_main_menu(raw,decode):
+    """No round Quickstart button: only its empty QuickStartPanel frame stays, which the menu creates and destroys."""
+    return replace_once(raw,decode,QUICKSTART_BUTTON,'')
+
+
+def history_host_lobby(raw,decode):
+    """The INVITE button and its ornament stay hidden, as in Gold (the invite overlay does nothing in WePlay)."""
+    raw=replace_once(raw,decode,'n["ui"]["show"](e["inviteButtonID"],e["InvitePossible"])',
+                     'n["ui"]["hide"](e["inviteButtonID"])')
+    return replace_once(raw,decode,'n["ui"]["show"](e["inviteButtonOrnamentID"],e["InvitePossible"])',
+                        'n["ui"]["hide"](e["inviteButtonOrnamentID"])')
+
+
 def build(raw,edition,*,history_decoder=None):
     expected=(SOURCES['history'],HISTORY_MIDSUMMER) if edition=='history' else (SOURCES.get(edition),)
     if hashlib.sha256(raw).hexdigest() not in expected:
@@ -168,6 +210,9 @@ def build(raw,edition,*,history_decoder=None):
     else:
         changes[HUD]=history_lobby_choice(archive.read(HUD),decode)
         changes[GAME]=wait_for_room_world(archive.read(GAME),decode)
+        changes[CARD]=history_card(archive.read(CARD),decode)
+        changes[MAIN_MENU]=history_main_menu(archive.read(MAIN_MENU),decode)
+        changes[HOST_LOBBY]=history_host_lobby(archive.read(HOST_LOBBY),decode)
         # C is the original browser's "Create session" callback (one definition, checked here): the host of a
         # late-bound room is taken to the creation page through it (mixed_room_menu.lua).
         _,browser_body,_=decode(archive.read(BROWSER))

@@ -118,7 +118,7 @@ class GoldRoomHostLobbyTests(unittest.TestCase):
     def test_the_host_reports_its_map_shows_who_joined_and_one_start_closes_the_room(self):
         lua = LuaRuntime()
         c = lua.execute('''
-local C={sent={},started=0,time=0,members="",text={},messages=0,flags="e"}
+local C={sent={},started=0,time=0,members="",text={},chat={},messages=0,flags="e"}
 local O={groupType={checkBoxGroup=1},arrangeOrder={heightFirst=1},buttonPlacement={toLeft=1}}
 O.create=function()return {addItem=function()return 1 end,setSelectedItem=function()end,getWidget=function()return 17 end} end
 C.G={require=function()return O end,UI={Anchor={}},font={small=1},system={getScreenSize=function()return 1920,1080 end},
@@ -135,7 +135,7 @@ C.G.UI.WriteToConsole=function(command)
  return false
 end
 C.Panel={create=function()C.G.button.create(nil,nil,"START",nil,function()C.started=C.started+1 end)end,update=function()end,destroy=function()end}
-C.State={frame=7,startButton=5}
+C.State={frame=7,startButton=5,chatOutput={addChatMsg=function(text)C.chat[#C.chat+1]=text end}}
 return C
 ''')
         lua.execute(Path(__file__).with_name('neo_lobby.lua').read_text(encoding='utf-8'),
@@ -143,16 +143,16 @@ return C
         c.Panel.create()
         map_hex = 'Maps\\Skirmish\\a'.encode().hex()
         self.assertEqual(list(c.sent.values()), ['weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + 'weplay:map:'.encode().hex() + map_hex])
-        self.assertEqual(c.text[9], 'WePlay: listed. Waiting for players to join.')
+        self.assertEqual(list(c.chat.values())[-1], 'WePlay: listed. Waiting for players to join.')
         c.click()
-        self.assertEqual((c.started, len(c.sent), c.text[9]), (0, 1, 'WePlay: nobody has joined yet.'))
+        self.assertEqual((c.started, len(c.sent), list(c.chat.values())[-1]), (0, 1, 'WePlay: nobody has joined yet.'))
         c.members = '#m|' + 'Host'.encode().hex() + ',' + 'Guest'.encode().hex() + '\n'
         for _ in range(8):
             c.Panel.update()
-        self.assertEqual(c.text[9], 'WePlay: joined Host, Guest (2/2). START starts the game.')
+        self.assertEqual(list(c.chat.values())[-1], 'WePlay: joined Host, Guest (2/2). START starts the game.')
         c.click()
         self.assertEqual(list(c.sent.values())[1], 'weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + map_hex)
-        self.assertEqual((c.started, c.text[9]), (0, 'WePlay: closing the room ...'))
+        self.assertEqual((c.started, list(c.chat.values())[-1]), (0, 'WePlay: closing the room ...'))
         c.ready = True
         c.Panel.update()
         self.assertEqual(c.started, 0)  # not before the launcher reports the room closed (flag c)

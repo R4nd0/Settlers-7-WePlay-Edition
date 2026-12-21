@@ -113,7 +113,7 @@ return C
                     context.accept=False;action();self.assertEqual(context.messages,1)
 
     HISTORY_HOST='''
-local C={messages=0,sent={},started=0,time=0,members="",text={},flags="d",ended=""}
+local C={messages=0,sent={},started=0,time=0,members="",text={},chat={},flags="d",ended=""}
 C.G={UI={WriteToConsole=function(command)
 if command=="weplay-crossplay-v1:mode" then return "room-host" end
 if command=="weplay-crossplay-v1:late-bound" then return "1" end
@@ -136,13 +136,13 @@ return C
         lua=LuaRuntime(unpack_returned_tuples=True)
         context=lua.execute(self.HISTORY_HOST)
         lua.execute((ROOT/'tools/neo-logistics/lobby_ui.lua').read_text(encoding='utf-8'),context.G,context.Panel,
-                    lua.eval('function() return {startButton=1,frame=1} end'))
+                    lua.eval('function(c) return function() return {startButton=1,frame=1,chatOutput={addChatMsg=function(text) c.chat[#c.chat+1]=text end}} end end')(context))
         context.Panel.create()
         return context
 
     def test_one_start_of_a_late_bound_room_host_closes_the_room_and_starts_when_everyone_is_ready(self):
         context=self.history_host()
-        room=lambda:context.text[3]  # labels: NEO-Logistics, room end, room
+        room=lambda:[line for line in context.chat.values() if line.startswith('WePlay:')][-1]  # the status lines are local lobby chat lines
         mapHex='Maps\\Skirmish\\a'.encode().hex()
         # In its lobby the host's game reports its map at once: only then is the lobby listed.
         self.assertEqual(list(context.sent.values()),['weplay-room-lock-v1:'+'b'*32+':3:'+('weplay:map:'.encode().hex()+mapHex)])
@@ -166,13 +166,17 @@ return C
         self.assertEqual(context.started,1)  # one click started the game once the room was closed and everyone was ready
         context.Panel.update();self.assertEqual(context.started,1)
         self.assertEqual((context.messages,len(context.sent)),(0,2))  # no message boxes, no further report or lock
+        lines=list(context.chat.values())
+        self.assertEqual(lines.count('NEO-Logistics: AN'),1)  # every distinct status text is posted once, not every frame
+        self.assertEqual(len(lines),len(set(lines)))
+        self.assertFalse(context.text[3] if 3 in context.text else '')  # no separate status labels any more
 
     def test_a_room_the_launcher_does_not_close_stays_open_and_start_works_again(self):
         context=self.history_host()
         context.members='#m|'+'Host'.encode().hex()+','+'Gast'.encode().hex()+'\n'
         context.ready=True;context.click()
         seen=set()
-        for _ in range(20):context.Panel.update();seen.add(context.text[3])  # no flag c within the wait
+        for _ in range(20):context.Panel.update();seen.update(context.chat.values())  # no flag c within the wait
         self.assertIn('WePlay: Der Raum konnte nicht geschlossen werden. START erneut druecken.',seen)
         self.assertEqual(context.started,0)
         context.click();self.assertEqual(len(context.sent),3)  # START closes again
@@ -184,12 +188,12 @@ return C
                 context=self.history_host()
                 context.ended=kind
                 for _ in range(2):context.Panel.update()
-                self.assertIn(text,context.text[2])
+                self.assertIn(text,context.text[1])
                 self.assertIs(context.enabled,False)  # START (and Ready) stay disabled in a lobby without a room
                 self.assertEqual(context.messages,0)
         context=self.history_host()
         for _ in range(2):context.Panel.update()
-        self.assertFalse(context.text[2])  # nothing ended: no line
+        self.assertFalse(context.text[1])  # nothing ended: no line
 
     def test_a_gold_room_that_ended_is_a_line_in_the_lobby_and_start_stays_off(self):
         lua=LuaRuntime(unpack_returned_tuples=True)
