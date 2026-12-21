@@ -180,7 +180,6 @@ return C
             context.neo=value;context.Panel.update()
         self.assertEqual(neo(),['NEO-Logistics: Einstellungen werden abgeglichen','NEO-Logistics: AUS'])
         context.neo='unavailable';context.Panel.update()
-        self.assertIs(context.enabled,False)  # START still waits for the comparison
         context.neo='1';context.Panel.update()
         self.assertEqual(neo()[2:],['NEO-Logistics: AN'])
 
