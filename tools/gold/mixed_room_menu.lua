@@ -76,7 +76,10 @@ local function step()
             created = G.Network.SessionCreate(map, false, 2, false, false, nil, false)
         else
             G.Network.SetIsPrivate(false)
-            created = G.Network.SessionCreate(map, false, false, count, false, false, nil, false)
+            -- The original multiplayer page always passes 2 here; it is not the number of seats. With the seat count of
+            -- a 4 player map the game filled its local lobby with CPU seats and opened them late: those seat events could
+            -- arrive after the guest was seated and threw it off its seat again (room dropped after 10 s, field dev.23).
+            created = G.Network.SessionCreate(map, false, false, 2, false, false, nil, false)
         end
         if created ~= true then
             G.ui.messageBox("WePlay", "Die Lobby dieses Raums konnte nicht erstellt werden.")

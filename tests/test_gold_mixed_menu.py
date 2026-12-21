@@ -632,9 +632,9 @@ class RoomMenuTests(unittest.TestCase):
         lua=LuaRuntime()
         lua.globals().source=mixed_interface.fragment('mixed_room_menu.lua')
         lua.execute('''
-local function test(gold,saved)
+local function test(gold,saved,seats)
     local main,browser={},{}
-    local values={phase="connecting",["room-map"]="maps/original",["room-players"]="3"}
+    local values={phase="connecting",["room-map"]="maps/original",["room-players"]=seats}
     local discover,inSession,host,slot = false,false,true,1
     local loads,creates,shown = 0,0,0
     local State={currentPageModule=main}
@@ -654,7 +654,8 @@ local function test(gold,saved)
           local args={...}
           assert(args[1]=="maps/original" and args[2]==false)
           if gold then assert(args[3]==2 and args[4]==false)
-          else assert(args[3]==false and args[4]==3) end
+          -- 2 is the original multiplayer argument for every map size, never the seat count (field dev.23).
+          else assert(args[3]==false and args[4]==2) end
           creates=creates+1; inSession=true; return true
         end}
     }
@@ -677,7 +678,7 @@ local function test(gold,saved)
     assert(shown==1)
 end
 for _,gold in ipairs({true,false}) do
-    for _,saved in ipairs({true,false}) do test(gold,saved) end
+    for _,saved in ipairs({true,false}) do for _,seats in ipairs({"3","4","8"}) do test(gold,saved,seats) end end
 end
 ''')
 
