@@ -45,6 +45,7 @@
 #include "crossplay_gold_resource_math.h"
 #include "crossplay_road_command_codec.h"
 #include "crossplay_priority_command_codec.h"
+#include "crossplay_logic_command_codec.h"
 #include "crossplay_world_event_queue.h"
 #include "crossplay_gold_animal_path_points.h"
 #include "crossplay_ai_playing_row.h"

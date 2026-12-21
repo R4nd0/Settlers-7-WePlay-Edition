@@ -1,6 +1,6 @@
     std::array<CrossplayFreshStart::Barrier,Crossplay::RoomSnapshot::MaximumMembers> room_start_barriers;
     std::array<CrossplayNeo::Agreement,Crossplay::RoomSnapshot::MaximumMembers> room_neo_agreements;
-    static constexpr auto RoomWorldKinds=static_cast<unsigned>(CrossplayWorldEvents::Kind::Priority)+1;
+    static constexpr auto RoomWorldKinds=static_cast<unsigned>(CrossplayWorldEvents::Kind::Logic)+1;
     std::array<std::array<uint32_t,RoomWorldKinds>,Crossplay::RoomSnapshot::MaximumMembers> room_world_sent{};
     CrossplayWorldEvents::Inbox room_world_events;
     ULONGLONG room_start_started=0,room_world_queued_at=0;
@@ -328,8 +328,12 @@
         if(!room || manager!=Detail::Transport(edition,send)
             || !room_admission.Resolve(room->local_slot,true,own) || !own.local){Fail();return;}
         if(logic){
-            if(!PriorityCommandDetail::Source(edition,event,own.receiver_cid,own.player_slot))return;
-            kind=Kind::Priority;
+            // Every own player command goes to the room (dev.20 sent only the
+            // priority command; buildings and roads stayed local and split the
+            // worlds). Commands of other players are the ones delivered here.
+            if(PriorityCommandDetail::Source(edition,event,own.receiver_cid,own.player_slot))kind=Kind::Priority;
+            else if(LogicCommandDetail::Source(edition,event,own.receiver_cid,own.player_slot))kind=Kind::Logic;
+            else return;
         }
         for(unsigned char slot=1;slot<=room->member_count;++slot){
             if(slot==room->local_slot)continue;
@@ -347,6 +351,8 @@
                 encoded=DesyncTurnDetail::EncodeRoom(edition,own,remote,sequence+1,event,frame);
             if(kind==Kind::Priority && sequence<UINT32_MAX)
                 encoded=PriorityCommandDetail::EncodeRoom(edition,own,remote,sequence+1,event,frame);
+            if(kind==Kind::Logic && sequence<UINT32_MAX)
+                encoded=LogicCommandDetail::EncodeRoom(edition,own,remote,sequence+1,event,frame);
             if(!encoded || !channel.SendRoom(frame,slot)){Fail();return;}
             ++sequence;
         }
@@ -375,6 +381,7 @@
                 case Kind::Turn:return TurnBatchDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Desync:return DesyncTurnDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Priority:return PriorityCommandDetail::EnqueueRoom(edition,room_admission,source,wire);
+                case Kind::Logic:return LogicCommandDetail::EnqueueRoom(edition,room_admission,source,wire);
                 default:return false;
                 }
             }))return false;

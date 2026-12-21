@@ -5,6 +5,7 @@
 #include "crossplay_build_command.h"
 #include "crossplay_road_command.h"
 #include "crossplay_priority_command.h"
+#include "crossplay_logic_command.h"
 #include "crossplay_admission.h"
 #include <array>
 #include <deque>
@@ -13,12 +14,13 @@
 // across native command classes: a later EOT must never overtake a build/road.
 // Native ownership/readiness remains the dispatcher's independent obligation.
 namespace CrossplayWorldEvents {
-enum class Kind : unsigned {Unknown,Progress,Turn,Desync,Build,Road,Priority};
+enum class Kind : unsigned {Unknown,Progress,Turn,Desync,Build,Road,Priority,Logic};
 inline Kind Identify(const std::vector<unsigned char>& frame){
     if(frame.size()<8)return Kind::Unknown;
     const unsigned char* magic[]={CrossplayLoadProgress::Magic,CrossplayTurnBatch::Magic,
-        CrossplayDesyncTurn::Magic,CrossplayBuildCommand::Magic,CrossplayRoadCommand::Magic,CrossplayPriorityCommand::Magic};
-    for(unsigned i=0;i<6;++i)if(!memcmp(frame.data(),magic[i],8))return static_cast<Kind>(i+1);
+        CrossplayDesyncTurn::Magic,CrossplayBuildCommand::Magic,CrossplayRoadCommand::Magic,CrossplayPriorityCommand::Magic,
+        CrossplayLogicCommand::Magic};
+    for(unsigned i=0;i<7;++i)if(!memcmp(frame.data(),magic[i],8))return static_cast<Kind>(i+1);
     return Kind::Unknown;
 }
 inline bool Bounded(Kind kind,size_t size){
@@ -30,6 +32,7 @@ inline bool Bounded(Kind kind,size_t size){
     case Kind::Build:return size==CrossplayBuildCommand::FrameSize;
     case Kind::Road:return size==CrossplayRoadCommand::FrameSize;
     case Kind::Priority:return size==CrossplayPriorityCommand::FrameSize;
+    case Kind::Logic:return CrossplayLogicCommand::Bounded(size);
     default:return false;
     }
 }
@@ -38,7 +41,7 @@ class Inbox {
     std::deque<Entry> queue_;
     // Stream zero is the legacy pair. Group counters stay separate per
     // authenticated sender, while all frames share one ordered queue.
-    std::array<std::array<uint32_t,7>,Crossplay::RoomSnapshot::MaximumMembers+1> received_{};
+    std::array<std::array<uint32_t,8>,Crossplay::RoomSnapshot::MaximumMembers+1> received_{};
     bool PushFrame(unsigned char source_slot,const std::vector<unsigned char>& frame) {
         const auto kind=Identify(frame);
         if(queue_.size()>=Maximum || !Bounded(kind,frame.size())
@@ -58,6 +61,7 @@ class Inbox {
         case Kind::Build:decoded=CrossplayBuildCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
         case Kind::Road:decoded=CrossplayRoadCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
         case Kind::Priority:decoded=CrossplayPriorityCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
+        case Kind::Logic:decoded=CrossplayLogicCommand::Decode(peer,previous,entry.frame,source,local_source,player,wire);break;
         default:return false;
         }
         if(!decoded || !dispatch(entry.kind,wire))return false;
