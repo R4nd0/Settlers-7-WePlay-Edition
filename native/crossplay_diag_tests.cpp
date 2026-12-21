@@ -1,4 +1,5 @@
 #include "crossplay_diag.h"
+#include "crossplay_room_clock.h"
 #include <cstring>
 #include <string>
 
@@ -45,5 +46,18 @@ int main(){
     if(CrossplayDiag::wait.offset!=6 || CrossplayDiag::wait.count!=0)return 10;
     CrossplayDiag::wait={99999,99999,9999,255,255,99999,99999,99999,999};
     if(!CrossplayDiag::WaitLine(line,sizeof(line)) || !Kept(line))return 11;
+    // The room's match against the menu clock. Simple menu: the same object stands on turn 1 and the match starts on 1.
+    using namespace CrossplayRoomClock;
+    const Menu simple=Capture(true,0x5106638,1),menu3d=Capture(true,0x5106638,843),gone=Capture(false,0,0);
+    if(!Idle(simple) || Idle(menu3d) || Idle(gone) || !gone.gone)return 20;
+    if(!Replaced(simple,0x5106638,1,false,0) || !Replaced(simple,0x5106638,2,false,0))return 21;
+    // 3D menu: its running clock never counts, the fall back to turn 1 does.
+    if(Replaced(menu3d,0x5106638,843,false,0) || Replaced(menu3d,0x5106638,900,false,0) || !Replaced(menu3d,0x5106638,1,false,0))return 22;
+    if(!Replaced(menu3d,0x5200000,900,false,0) || !Replaced(gone,0x5106638,7,false,0))return 23;
+    // A saved match: only its stored turn, also with the simple menu.
+    if(Replaced(simple,0x5106638,1,true,301) || !Replaced(simple,0x5106638,301,true,301))return 24;
+    if(Replaced(menu3d,0x5106638,843,true,301) || !Replaced(menu3d,0x5106638,301,true,301))return 25;
+    if(!RefusedLine(line,sizeof(line),false,false,2,4294967295u,simple)
+        || std::string(line)!="crossplay-world-refused-f0-b0-r2-t9999999-m1-g0" || !Kept(line))return 26;
     return 0;
 }

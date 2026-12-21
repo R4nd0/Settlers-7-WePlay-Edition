@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "crossplay_diag.h"
+#include "crossplay_room_clock.h"
 #include <winsock2.h>
 #include <windows.h>
 #include <intrin.h>

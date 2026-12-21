@@ -5,24 +5,19 @@
     CrossplayWorldEvents::Inbox room_world_events;
     ULONGLONG room_start_started=0,room_world_queued_at=0;
     bool room_world_arming=false,room_world_queued=false,room_world_running=false;
-    // The main menu runs its own world (Castle Forge) unless the game starts
-    // with -noMapInMainMenu. Its replay clock keeps ticking after the room
-    // start is queued, until the room's map replaces it. The NEO ledger must
-    // not begin on that menu clock (turn >1 there), so the room world counts
-    // as present only once the clock shows the replacement world.
+    // The 3D main menu runs its own world. Its replay clock keeps ticking after
+    // the room start is queued, until the room's map replaces it: the NEO ledger
+    // must not begin on it. The simple menu has no world and a standing clock
+    // (crossplay_room_clock.h).
     static constexpr ULONGLONG RoomWorldLoadLimit=10ULL*60*1000;
-    uintptr_t room_menu_clock_root=0;
-    uint32_t room_menu_clock_turn=0;
-    bool room_menu_clock_gone=false,room_world_clock_fresh=false;
+    CrossplayRoomClock::Menu room_menu_clock;
+    bool room_world_clock_fresh=false,room_world_refusal_reported=false;
 
     void CaptureRoomMenuClock(){
         CrossplayNativeClock::Snapshot clock{};
-        room_menu_clock_gone=false;room_world_clock_fresh=false;
-        if(CrossplayNativeClock::Read(CrossplayNativeClock::Pin(launch.channel.edition),clock)){
-            room_menu_clock_root=clock.root;room_menu_clock_turn=clock.turn;
-        }else{
-            room_menu_clock_root=0;room_menu_clock_turn=0;room_menu_clock_gone=true;
-        }
+        room_world_clock_fresh=room_world_refusal_reported=false;
+        const bool readable=CrossplayNativeClock::Read(CrossplayNativeClock::Pin(launch.channel.edition),clock);
+        room_menu_clock=CrossplayRoomClock::Capture(readable,clock.root,clock.turn);
     }
 
     bool RoomWorldClockFresh(){
@@ -30,13 +25,10 @@
         if(!room_world_queued)return false;
         CrossplayNativeClock::Snapshot clock{};
         if(!CrossplayNativeClock::Read(CrossplayNativeClock::Pin(launch.channel.edition),clock)){
-            room_menu_clock_gone=true;return false;
+            room_menu_clock.gone=true;return false;
         }
-        bool replaced=room_menu_clock_gone || clock.root!=room_menu_clock_root;
-        if(!replaced)replaced=CrossplayLogisticsActive::resume_armed
-            ?clock.turn==CrossplayLogisticsActive::resume_replay_turn && clock.turn!=room_menu_clock_turn
-            :clock.turn<=1 && clock.turn<room_menu_clock_turn;
-        if(!replaced)return false;
+        if(!CrossplayRoomClock::Replaced(room_menu_clock,clock.root,clock.turn,CrossplayLogisticsActive::resume_armed,
+            CrossplayLogisticsActive::resume_replay_turn))return false;
         CrossplayDiag::Mark(__LINE__);
         return room_world_clock_fresh=true;
     }
@@ -155,6 +147,13 @@
         if(command=="ready" && world_lua_begin && CrossplayLogisticsActive::Advance()
             && CrossplayLogisticsActive::begun && CrossplayLogisticsActive::ledger.enabled==room_neo_selected){
             world_lua_ready=true;output="1";return true;
+        }
+        if(command=="ready" && !room_world_refusal_reported){
+            // The scripts stop here without any message: leave the reason in the support package.
+            room_world_refusal_reported=true;
+            char text[96]{};
+            if(CrossplayRoomClock::RefusedLine(text,sizeof(text),room_world_clock_fresh,CrossplayLogisticsActive::begun,
+                CrossplayLogisticsActive::pending_reason,CrossplayLogisticsActive::pending_turn,room_menu_clock))ReportFailureLine(text);
         }
         if(command=="status" && world_lua_ready && CrossplayLogisticsActive::Advance()
             && CrossplayLogisticsActive::begun && CrossplayLogisticsActive::ledger.enabled==room_neo_selected){
