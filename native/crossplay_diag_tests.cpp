@@ -33,13 +33,17 @@ int main(){
     CrossplayDiag::Wait(871);
     const std::vector<unsigned char> offer{1,2,3,4,5},readback{1,2,9,4,7,0};
     CrossplayDiag::Difference(readback,offer,2);
-    if(!CrossplayDiag::WaitLine(line,sizeof(line)) || std::string(line)!="crossplay-wait-w871-d3-c2-x9-y3-s6-e5-t2" || !Kept(line))return 8;
+    if(!CrossplayDiag::WaitLine(line,sizeof(line)) || std::string(line)!="crossplay-wait-w871-d3-c2-x9-y3-s6-e5-t2-k0" || !Kept(line))return 8;
     CrossplayDiag::Difference(offer,offer,0);
-    if(!CrossplayDiag::WaitLine(line,sizeof(line)) || std::string(line)!="crossplay-wait-w871-d0-c0-x0-y0-s5-e5-t0")return 9;
+    if(!CrossplayDiag::WaitLine(line,sizeof(line)) || std::string(line)!="crossplay-wait-w871-d0-c0-x0-y0-s5-e5-t0-k0")return 9;
+    // The refused snapshot check stays across a later difference.
+    if(CrossplayDiag::Snap(21) || CrossplayDiag::wait.snap!=21)return 12;
+    CrossplayDiag::Difference(offer,offer,0);
+    if(!CrossplayDiag::WaitLine(line,sizeof(line)) || std::string(line)!="crossplay-wait-w871-d0-c0-x0-y0-s5-e5-t0-k21")return 13;
     const std::vector<unsigned char> longer{1,2,3,4,5,6};
     CrossplayDiag::Difference(longer,offer,0);
     if(CrossplayDiag::wait.offset!=6 || CrossplayDiag::wait.count!=0)return 10;
-    CrossplayDiag::wait={99999,99999,9999,255,255,99999,99999,99999};
+    CrossplayDiag::wait={99999,99999,9999,255,255,99999,99999,99999,999};
     if(!CrossplayDiag::WaitLine(line,sizeof(line)) || !Kept(line))return 11;
     return 0;
 }

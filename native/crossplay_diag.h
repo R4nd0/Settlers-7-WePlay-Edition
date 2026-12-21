@@ -25,12 +25,14 @@ inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsi
 // Why a guest has not sent its configuration receipt yet (room drops with the simple menu, 2026-12-21): the line of
 // the last wait in the receipt step, and the first difference between the game's room readback and the configuration
 // the host offered (offset plus one, 0 when equal), the count of differing bytes, both bytes there, both sizes and
-// the readback's slot table offset (0 when it cannot be read).
-struct WaitState {unsigned line=0,offset=0,count=0,actual=0,expected=0,actual_size=0,expected_size=0,slots_at=0;};
+// the readback's slot table offset (0 when it cannot be read), and the last refused check of the room snapshot read
+// (Snap codes in crossplay_configuration_native.h and the room lobby; 0 none).
+struct WaitState {unsigned line=0,offset=0,count=0,actual=0,expected=0,actual_size=0,expected_size=0,slots_at=0,snap=0;};
 inline WaitState wait{};
 inline bool Wait(unsigned n){wait.line=n;return true;}
+inline bool Snap(unsigned k){wait.snap=k>999?999:k;return false;}
 inline void Difference(const std::vector<unsigned char>& actual,const std::vector<unsigned char>& expected,size_t slots_at){
-    WaitState next{};next.line=wait.line;
+    WaitState next{};next.line=wait.line;next.snap=wait.snap;
     next.actual_size=static_cast<unsigned>(actual.size()>99999?99999:actual.size());
     next.expected_size=static_cast<unsigned>(expected.size()>99999?99999:expected.size());
     next.slots_at=static_cast<unsigned>(slots_at>99999?99999:slots_at);
@@ -44,8 +46,8 @@ inline void Difference(const std::vector<unsigned char>& actual,const std::vecto
     wait=next;
 }
 inline bool WaitLine(char* out,size_t size){
-    const int written=std::snprintf(out,size,"crossplay-wait-w%u-d%u-c%u-x%u-y%u-s%u-e%u-t%u",wait.line,wait.offset,
-        wait.count,wait.actual,wait.expected,wait.actual_size,wait.expected_size,wait.slots_at);
+    const int written=std::snprintf(out,size,"crossplay-wait-w%u-d%u-c%u-x%u-y%u-s%u-e%u-t%u-k%u",wait.line,wait.offset,
+        wait.count,wait.actual,wait.expected,wait.actual_size,wait.expected_size,wait.slots_at,wait.snap);
     return written>0 && static_cast<size_t>(written)<size && written<96;
 }
 }

@@ -42,7 +42,8 @@
 
     bool ValidateRoomSnapshot(const std::vector<unsigned char>& wire) {
         CrossplaySessionConfig::Layout layout;
-        return CrossplaySessionConfig::InspectRoom(wire,room_local_routes,layout) && layout.map==launch.room.map;
+        if(!CrossplaySessionConfig::InspectRoom(wire,room_local_routes,layout))return CrossplayDiag::Snap(30);
+        return layout.map==launch.room.map || CrossplayDiag::Snap(31);
     }
 
     bool ReadRoomSnapshot(std::vector<unsigned char>& wire) {
