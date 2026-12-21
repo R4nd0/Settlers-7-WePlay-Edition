@@ -15,6 +15,8 @@ inline bool Root(unsigned n){if(!root)root=n;return false;}
 // failing call, the last marked line, the runtime phase, the room configuration flags (Flags), the configuration
 // receipts, the age of the configuration step in tenths of a second, and the first markers above. Lower-case letters,
 // digits and hyphens only, under 96 characters: the support package keeps exactly such lines (desktop_backend).
+// Marked lines of the two files that run after START: room_root.inc and room_world.inc (line plus this base).
+constexpr unsigned RootFile=2000,WorldFile=4000;
 enum Flags : unsigned {Offer=1,ConsumerSeen=2,ReceiptSent=4,ConfigurationComplete=8,CacheCaptured=16,Primed=32,Host=64};
 inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsigned receipts,unsigned long long age_ms){
     const unsigned age=age_ms/100>9999?9999u:static_cast<unsigned>(age_ms/100);
@@ -44,6 +46,21 @@ inline void Difference(const std::vector<unsigned char>& actual,const std::vecto
     }
     if(!next.offset && actual.size()!=expected.size())next.offset=static_cast<unsigned>(n+1>99999?99999:n+1);
     wait=next;
+}
+// The first difference between a guest's own setup root and the host's first root chunk (the room ends right after START
+// when they differ): same fields as the room configuration above, reported as line RootFile.
+inline void RootDifference(const std::vector<unsigned char>& own,const std::vector<unsigned char>& frame,size_t header){
+    if(frame.size()<=header || header<56)return;
+    if(frame[52] || frame[53] || frame[54] || frame[55])return;  // only the chunk at offset 0
+    const std::vector<unsigned char> host(frame.begin()+static_cast<std::ptrdiff_t>(header),frame.end());
+    const size_t total=frame[48]|frame[49]<<8|frame[50]<<16;
+    const std::vector<unsigned char> mine(own.begin(),own.begin()+static_cast<std::ptrdiff_t>(own.size()<host.size()?own.size():host.size()));
+    WaitState kept=wait;
+    Difference(mine,host,0);
+    if(!wait.count && own.size()==total){wait=kept;return;}
+    wait.line=RootFile;
+    wait.actual_size=static_cast<unsigned>(own.size()>99999?99999:own.size());
+    wait.expected_size=static_cast<unsigned>(total>99999?99999:total);
 }
 inline bool WaitLine(char* out,size_t size){
     const int written=std::snprintf(out,size,"crossplay-wait-w%u-d%u-c%u-x%u-y%u-s%u-e%u-t%u-k%u",wait.line,wait.offset,

@@ -46,6 +46,19 @@ int main(){
     if(CrossplayDiag::wait.offset!=6 || CrossplayDiag::wait.count!=0)return 10;
     CrossplayDiag::wait={99999,99999,9999,255,255,99999,99999,99999,999};
     if(!CrossplayDiag::WaitLine(line,sizeof(line)) || !Kept(line))return 11;
+    // A guest whose setup root differs from the host's names the first differing byte of the first chunk.
+    std::vector<unsigned char> frame(92,0);frame[48]=5;frame.insert(frame.end(),{1,2,3,4,5});
+    CrossplayDiag::wait={};
+    CrossplayDiag::RootDifference({1,2,8,4,5},frame,92);
+    if(!CrossplayDiag::WaitLine(line,sizeof(line)) || std::string(line)!="crossplay-wait-w2000-d3-c1-x8-y3-s5-e5-t0-k0" || !Kept(line))return 14;
+    CrossplayDiag::RootDifference({1,2,3,4},frame,92);
+    if(CrossplayDiag::wait.offset!=5 || CrossplayDiag::wait.actual_size!=4 || CrossplayDiag::wait.expected_size!=5)return 15;
+    // An equal root, a later chunk or a frame without a payload leaves the earlier wait reason.
+    CrossplayDiag::wait={};CrossplayDiag::Wait(862);
+    CrossplayDiag::RootDifference({1,2,3,4,5},frame,92);
+    frame[53]=64;CrossplayDiag::RootDifference({9,9,9,9,9},frame,92);
+    CrossplayDiag::RootDifference({9},std::vector<unsigned char>(92,0),92);
+    if(CrossplayDiag::wait.line!=862 || CrossplayDiag::wait.offset)return 16;
     // The room's match against the menu clock. Simple menu: the same object stands on turn 1 and the match starts on 1.
     using namespace CrossplayRoomClock;
     const Menu simple=Capture(true,0x5106638,1),menu3d=Capture(true,0x5106638,843),gone=Capture(false,0,0);

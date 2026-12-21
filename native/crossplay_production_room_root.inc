@@ -26,16 +26,16 @@
 
     bool SendRoomRoot(const Crossplay::RoomSnapshot& room) {
         std::vector<unsigned char> current_root;
-        if(room_held_setup.empty() || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return false;
+        if(room_held_setup.empty() || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         const auto& wire_root=room_wire_setup.empty()?current_root:room_wire_setup;
-        if(!CrossplaySetupSignatureNative::Hash(wire_root,room_root_digest))return false;
+        if(!CrossplaySetupSignatureNative::Hash(wire_root,room_root_digest))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         for(unsigned char slot=1;slot<=room.member_count;++slot){
             if(slot==room.host_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<std::vector<unsigned char>> frames;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
-                || !CrossplaySetupRootStream::Encode(guest.peer,1,2,wire_root,frames))return false;
-            for(const auto& frame:frames)if(!channel.SendRoom(frame,slot))return false;
+                || !CrossplaySetupRootStream::Encode(guest.peer,1,2,wire_root,frames))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+            for(const auto& frame:frames)if(!channel.SendRoom(frame,slot))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         }
         room_root_receipts=1u<<(room.local_slot-1);
         room_root_started=GetTickCount64();
@@ -53,27 +53,29 @@
         std::vector<unsigned char> clear,set;
         if(!CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,0,changed) || !CaptureCurrentRoomRoot(clear)
             || !CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,1,changed) || !CaptureCurrentRoomRoot(set)
-            || clear.size()!=set.size())return false;
+            || clear.size()!=set.size())return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         size_t at=0,differing=0;
         for(size_t i=0;i<clear.size();++i)if(clear[i]!=set[i]){at=i;++differing;}
         if(differing!=1 || first_chunk.size()<=CrossplaySetupRootStream::Header+at
-            || first_chunk[CrossplaySetupRootStream::Header+at]>1)return false;
+            || first_chunk[CrossplaySetupRootStream::Header+at]>1)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         return CrossplayRoomClosedSeat::SetRootClosedFlag(edition,room_local_routes.capacity,first_chunk[CrossplaySetupRootStream::Header+at],changed);
     }
 
     bool ReceiveRoomRoot(const Crossplay::RoomSnapshot& room,const Crossplay::RoomEvent& event) {
-        if(event.source_slot!=room.host_slot)return false;
+        if(event.source_slot!=room.host_slot)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         if(room_root_phase==RoomRootPhase::Idle) {
             CrossplayNative::RoomRoute host;
             if(!room_admission.Resolve(room.host_slot,false,host) || !host.host || host.local
                 || (room_closed_deferred && !AdoptHostRootFlag(event.bytes))
                 || !CaptureCurrentRoomRoot(room_held_setup)
                 || !CrossplaySetupSignatureNative::Hash(room_held_setup,room_root_digest)
-                || !room_root_receiver.Bind(host.peer,{1,2,static_cast<uint32_t>(room_held_setup.size()),room_root_digest}))return false;
+                || !room_root_receiver.Bind(host.peer,{1,2,static_cast<uint32_t>(room_held_setup.size()),room_root_digest}))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             room_root_phase=RoomRootPhase::Receiving;
             room_root_started=GetTickCount64();
         }
-        if(!room_root_receiver.Accept(event.bytes))return false;
+        if(room_root_receiver.GetState()==CrossplaySetupRootStream::Receiver::State::Receiving)
+            CrossplayDiag::RootDifference(room_held_setup,event.bytes,CrossplaySetupRootStream::Header);
+        if(!room_root_receiver.Accept(event.bytes))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         if(room_root_receiver.GetState()!=CrossplaySetupRootStream::Receiver::State::Complete)return true;
         CrossplaySetupRootStream::Complete input;
         CrossplayAIPreparationSource::View view;
@@ -84,7 +86,7 @@
             || !CrossplayAIPreparationSource::CaptureView(launch.channel.edition,room_local_routes.capacity,view,stage)
             || !CrossplaySetupRootReader::Detail::Probe(launch.channel.edition,reinterpret_cast<uintptr_t>(view.rows),input.bytes,2,native)
             || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup
-            || !channel.SendRoom(RoomRootSignal(RoomRootApplied),room.host_slot))return false;
+            || !channel.SendRoom(RoomRootSignal(RoomRootApplied),room.host_slot))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         room_root_phase=RoomRootPhase::AwaitingCommit;
         return true;
     }
@@ -99,38 +101,38 @@
                 // Time spent in the ready lobby belongs to the host.
                 return GetTickCount64()-room_held_start_at<=10000;
 #endif
-            if(room_held_setup.empty() && !CaptureCurrentRoomRoot(room_held_setup))return false;
+            if(room_held_setup.empty() && !CaptureCurrentRoomRoot(room_held_setup))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             return SendRoomRoot(room);
         }
         if(room_root_phase!=RoomRootPhase::Idle
-            && GetTickCount64()-room_root_started>CrossplaySetupCheckpoint::Lifetime)return false;
+            && GetTickCount64()-room_root_started>CrossplaySetupCheckpoint::Lifetime)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         Crossplay::RoomEvent event;
         if(!launch.host){
             if(!channel.ReceiveRoom(event))return true;
             if(room_root_phase!=RoomRootPhase::AwaitingCommit)return ReceiveRoomRoot(room,event);
             std::vector<unsigned char> current_root;
             if(event.source_slot!=room.host_slot || !RoomRootSignal(RoomRootCommitted,event.bytes)
-                || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return false;
+                || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             room_root_phase=RoomRootPhase::Confirmed;
             if(room_closed_deferred){
                 // The root now matched the Gold host's byte for byte. Only now
                 // give the closed seats their neutral rows, as the host did when
                 // its original Start closed them, and hold the result.
                 std::vector<unsigned char> roster;
-                if(!ReadRoomSnapshot(roster) || !ApplyRoomClosedSeats(roster,false) || !CaptureCurrentRoomRoot(room_held_setup))return false;
+                if(!ReadRoomSnapshot(roster) || !ApplyRoomClosedSeats(roster,false) || !CaptureCurrentRoomRoot(room_held_setup))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
                 room_closed_deferred=false;
             }
             return true;
         }
         while(channel.ReceiveRoom(event)){
             if(!event.source_slot || event.source_slot>room.member_count
-                || (room_root_receipts&(1u<<(event.source_slot-1))) || !RoomRootSignal(RoomRootApplied,event.bytes))return false;
+                || (room_root_receipts&(1u<<(event.source_slot-1))) || !RoomRootSignal(RoomRootApplied,event.bytes))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             room_root_receipts|=1u<<(event.source_slot-1);
         }
         if(room_root_receipts!=((1u<<room.member_count)-1))return true;
         std::vector<unsigned char> current_root;
         if(!CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup
-            || !channel.BroadcastRoom(RoomRootSignal(RoomRootCommitted)))return false;
+            || !channel.BroadcastRoom(RoomRootSignal(RoomRootCommitted)))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         room_root_phase=RoomRootPhase::Confirmed;
         return true;
     }

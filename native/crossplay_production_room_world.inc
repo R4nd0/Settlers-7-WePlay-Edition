@@ -40,15 +40,15 @@
 
     bool BindRoomLobbyNeo(){
         if(room_lobby_neo_context_bound)return true;
-        if(room_offer.empty() || !CrossplaySetupSignatureNative::Hash(room_offer,room_lobby_neo_context))return false;
+        if(room_offer.empty() || !CrossplaySetupSignatureNative::Hash(room_offer,room_lobby_neo_context))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         room_lobby_neo_context_bound=true;
         return true;
     }
 
     bool SendRoomLobbyNeo(const Crossplay::RoomSnapshot& room){
-        if(!BindRoomLobbyNeo())return false;
+        if(!BindRoomLobbyNeo())return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(!launch.host || (room_lobby_neo_choice.revision && room_lobby_neo_choice.enabled==neo_choice))return true;
-        if(room_lobby_neo_choice.revision==UINT32_MAX || !NeoModules())return false;
+        if(room_lobby_neo_choice.revision==UINT32_MAX || !NeoModules())return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         const CrossplayNeoSelection::Value next{room_lobby_neo_choice.revision+1,neo_choice,
             launch.channel.content,room_lobby_neo_context};
         for(unsigned char slot=1;slot<=room.member_count;++slot){
@@ -56,7 +56,7 @@
             CrossplayNative::RoomRoute guest;
             std::vector<unsigned char> frame;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
-                || !CrossplayNeoSelection::Encode(guest.peer,next,frame) || !channel.SendRoom(frame,slot))return false;
+                || !CrossplayNeoSelection::Encode(guest.peer,next,frame) || !channel.SendRoom(frame,slot))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         }
         room_lobby_neo_choice=next;
         return true;
@@ -68,7 +68,7 @@
         if(launch.host || event.source_slot!=room.host_slot || !BindRoomLobbyNeo()
             || !room_admission.Resolve(room.host_slot,false,host) || host.local || !host.host
             || !CrossplayNeoSelection::Decode(host.peer,event.bytes,room_lobby_neo_choice.revision,
-                launch.channel.content,room_lobby_neo_context,next))return false;
+                launch.channel.content,room_lobby_neo_context,next))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         room_lobby_neo_choice=next;
         return true;
     }
@@ -181,17 +181,17 @@
         auto& agreement=room_neo_agreements[slot-1];
         auto& barrier=room_start_barriers[slot-1];
         CrossplayNative::RoomRoute remote;
-        if(agreement.Ready() || !room_admission.Resolve(slot,false,remote) || remote.local)return false;
+        if(agreement.Ready() || !room_admission.Resolve(slot,false,remote) || remote.local)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(!launch.host && !room_neo_offer_received){
             uint32_t kind=0;
             CrossplayNeo::Selection offer;
             if(slot!=room.host_slot || !CrossplayNeo::Decode(remote.peer,event.bytes,kind,offer) || kind!=1
                 || !room_lobby_neo_choice.revision || offer.enabled!=room_lobby_neo_choice.enabled
-                || !CrossplayNeo::Same(offer,RoomNeoSelection(offer.enabled)) || !OfferRoomNeo(slot,remote,offer.enabled))return false;
+                || !CrossplayNeo::Same(offer,RoomNeoSelection(offer.enabled)) || !OfferRoomNeo(slot,remote,offer.enabled))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             room_neo_offer_received=true;
         }
         std::vector<unsigned char> output;
-        if(!agreement.Consume(event.bytes,output) || (!output.empty() && !channel.SendRoom(output,slot)))return false;
+        if(!agreement.Consume(event.bytes,output) || (!output.empty() && !channel.SendRoom(output,slot)))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(!agreement.Ready())return true;
         return barrier.Bind(remote.peer,launch.host,{room.generation,room_root_digest},launch.channel.content,now)
             && barrier.Ready(now,output) && channel.SendRoom(output,slot) && barrier.Sent(now);
@@ -202,16 +202,16 @@
         const auto edition=launch.channel.edition;
         if(!PrepareEngineMode() || !SharedEngineMode::Verify(edition,owner)
             || !InstallWorldMath() || !InstallNeo()
-            || !CaptureCurrentRoomRoot(actual) || actual!=room_held_setup)return false;
+            || !CaptureCurrentRoomRoot(actual) || actual!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(!outgoing_installed){
-            if(!OutgoingObserver::Install(edition,owner,&CaptureOutgoing))return false;
+            if(!OutgoingObserver::Install(edition,owner,&CaptureOutgoing))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             outgoing_installed=true;
         }
         if(launch.host){
             for(unsigned char slot=1;slot<=room.member_count;++slot){
                 if(slot==room.local_slot)continue;
                 CrossplayNative::RoomRoute remote;
-                if(!room_admission.Resolve(slot,false,remote) || remote.local || !OfferRoomNeo(slot,remote,neo_choice))return false;
+                if(!room_admission.Resolve(slot,false,remote) || remote.local || !OfferRoomNeo(slot,remote,neo_choice))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             }
         }
         room_start_started=now;
@@ -220,22 +220,22 @@
 
     bool QueueRoomWorld(const std::vector<unsigned char>& wire,bool neo_enabled) {
         if(room_gold_sdk_ready_installed){
-            if(launch.host || !CrossplayNativeReady::GoldSdkReadyHold::Release())return false;
+            if(launch.host || !CrossplayNativeReady::GoldSdkReadyHold::Release())return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             room_gold_sdk_ready_installed=false;
         }
         if(launch.host){
-            if(!start_hold_installed)return false;
+            if(!start_hold_installed)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             if(launch.channel.edition==Crossplay::Edition::Gold){
                 const auto& hold=CrossplayNativeStart::GoldStartHold::Current();
                 if(!hold.attempted || !hold.captured || hold.failed || hold.roots.owner!=owner
-                    || hold.roots.session!=session || hold.host!=room_local_routes.host)return false;
+                    || hold.roots.session!=session || hold.host!=room_local_routes.host)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             }else{
                 const auto& hold=CrossplayNativeStart::HistoryStartHold::Current();
                 if(!hold.attempted || !hold.captured || hold.failed || hold.owner!=owner
                     || hold.roots.session!=session || hold.host_connection!=room_local_routes.host
-                    || hold.room!=&room_admission)return false;
+                    || hold.room!=&room_admission)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             }
-            if(!ReleaseStartHold())return false;
+            if(!ReleaseStartHold())return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         }
         start_hold_installed=false;
         room_neo_selected=neo_enabled;
@@ -244,7 +244,7 @@
         room_world_arming=true;
         const bool queued=CrossplayNativeCodec::GameStartDetail::DecodeAndEnqueue(launch.channel.edition,wire,room_local_routes.host);
         room_world_arming=false;
-        if(!queued)return false;
+        if(!queued)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         room_world_queued=true;
         room_world_queued_at=GetTickCount64();
         return true;
@@ -253,27 +253,27 @@
     bool PumpRoomStart(const Crossplay::RoomSnapshot& room) {
         using StartPhase=CrossplayFreshStart::Phase;
         const auto now=GetTickCount64();
-        if(!room_start_started && !PrepareRoomWorld(room,now))return false;
-        if(now-room_start_started>CrossplayFreshStart::Lifetime)return false;
+        if(!room_start_started && !PrepareRoomWorld(room,now))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+        if(now-room_start_started>CrossplayFreshStart::Lifetime)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         Crossplay::RoomEvent event;
         while(channel.ReceiveRoom(event)){
-            if(!event.source_slot || event.source_slot>room.member_count || event.source_slot==room.local_slot)return false;
+            if(!event.source_slot || event.source_slot>room.member_count || event.source_slot==room.local_slot)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             auto& barrier=room_start_barriers[event.source_slot-1];
             if(CrossplayWorldEvents::Identify(event.bytes)!=CrossplayWorldEvents::Kind::Unknown){
-                if((launch.host && !barrier.CanBufferWorldEvents(now)) || !room_world_events.PushRoom(event))return false;
+                if((launch.host && !barrier.CanBufferWorldEvents(now)) || !room_world_events.PushRoom(event))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
                 continue;
             }
-            if(!launch.host && event.source_slot!=room.host_slot)return false;
+            if(!launch.host && event.source_slot!=room.host_slot)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             if(Magic(event.bytes,CrossplayNeo::Magic)){
-                if(!ReceiveRoomNeo(room,event,now))return false;
+                if(!ReceiveRoomNeo(room,event,now))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
                 continue;
             }
             if(Magic(event.bytes,CrossplayFreshStart::ReadyMagic)){
-                if(!barrier.ReceiveReady(now,event.bytes))return false;
+                if(!barrier.ReceiveReady(now,event.bytes))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
                 continue;
             }
             if(launch.host){
-                if(!barrier.HostAttempt(now,event.bytes))return false;
+                if(!barrier.HostAttempt(now,event.bytes))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
                 continue;
             }
             CrossplayNative::RoomRoute host;
@@ -295,16 +295,16 @@
         }
         if(!agreed && !guest_queued)return true;
         std::vector<unsigned char> actual;
-        if(!CaptureCurrentRoomRoot(actual) || actual!=room_held_setup)return false;
-        if(guest_queued && !QueueRoomWorld(room_held_start,neo_choice))return false;
+        if(!CaptureCurrentRoomRoot(actual) || actual!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+        if(guest_queued && !QueueRoomWorld(room_held_start,neo_choice))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         for(unsigned char slot=1;slot<=room.member_count;++slot){
             if(slot==room.local_slot)continue;
             auto& barrier=room_start_barriers[slot-1];
             std::vector<unsigned char> frame;
             if(guest_queued){
-                if(!barrier.HostQueued(now,true))return false;
+                if(!barrier.HostQueued(now,true))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             }else if(!barrier.Start(now,room_held_start,room_local_routes.host,frame)
-                || !channel.SendRoom(frame,slot) || !barrier.Sent(now))return false;
+                || !channel.SendRoom(frame,slot) || !barrier.Sent(now))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         }
         return true;
     }
@@ -359,16 +359,16 @@
 
     bool PumpRoomWorld() {
         Crossplay::RoomEvent event;
-        while(channel.ReceiveRoom(event))if(!room_world_events.PushRoom(event))return false;
+        while(channel.ReceiveRoom(event))if(!room_world_events.PushRoom(event))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(!RoomStarted())return !room_world_running && GetTickCount64()-room_world_queued_at<=30000;
         room_world_running=true;
         if(!RoomWorldClockFresh()){
             // Still the menu world: keep delivering load progress, start the
             // ledger only on the room's own clock.
-            if(GetTickCount64()-room_world_queued_at>RoomWorldLoadLimit)return false;
+            if(GetTickCount64()-room_world_queued_at>RoomWorldLoadLimit)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         }else if(!CrossplayLogisticsActive::Advance()){
             const auto reason=CrossplayLogisticsActive::pending_reason;
-            if(CrossplayLogisticsActive::begun || (reason!=3 && reason!=4))return false;
+            if(CrossplayLogisticsActive::begun || (reason!=3 && reason!=4))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         }
         const auto edition=launch.channel.edition;
         using CrossplayWorldEvents::Kind;
@@ -381,9 +381,9 @@
                 case Kind::Desync:return DesyncTurnDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Priority:return PriorityCommandDetail::EnqueueRoom(edition,room_admission,source,wire);
                 case Kind::Logic:return LogicCommandDetail::EnqueueRoom(edition,room_admission,source,wire);
-                default:return false;
+                default:return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
                 }
-            }))return false;
+            }))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         }
         return true;
     }
