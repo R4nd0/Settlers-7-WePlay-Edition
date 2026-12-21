@@ -206,6 +206,7 @@ struct Runtime {
 #endif
         char text[128]{};
         if(CrossplayDiag::FailureLine(text,sizeof(text),static_cast<unsigned>(phase),flags,receipts,age))ReportFailureLine(text);
+        if(!launch.host && CrossplayDiag::WaitLine(text,sizeof(text)))ReportFailureLine(text);
     }
     bool Owned()const{return owner==GetCurrentThreadId() && CurrentLaunch() && CurrentLaunch()->mixed;}
 #include "crossplay_production_start_setup.inc"
@@ -858,6 +859,7 @@ bool LateUnbindRoom(){
     UnbindRoom();
     CrossplayDiag::reject=CrossplayDiag::bound=CrossplayDiag::hold=CrossplayDiag::root=CrossplayDiag::view=0;
     CrossplayDiag::last=CrossplayDiag::failed_at=CrossplayDiag::fail_line=0;
+    CrossplayDiag::wait={};
     return true;
 }
 #endif

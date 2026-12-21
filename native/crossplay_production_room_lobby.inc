@@ -790,7 +790,7 @@
         if(!saved && (launch.host || !room_offer.empty()) && now-room_configuration_started>10000)return CrossplayDiag::Mark(__LINE__);
         if(!room_configuration_interval.cache) {
             const auto cache=CrossplayConfigurationNative::Cache(launch.channel.edition);
-            if(!cache)return now-room_configuration_started<=10000;
+            if(!cache){CrossplayDiag::Wait(__LINE__);return now-room_configuration_started<=10000;}
             if(!room_admission.CaptureConfigurationRoutes(launch.room.capacity,room_local_routes))return CrossplayDiag::Mark(__LINE__);
             room_configuration_interval={owner,session,reinterpret_cast<uintptr_t>(cache)};
         }
@@ -850,7 +850,7 @@
         }
         if(room_offer.empty()) {
             Crossplay::RoomEvent event;
-            if(!channel.ReceiveRoom(event))return true;
+            if(!channel.ReceiveRoom(event))return CrossplayDiag::Wait(__LINE__);
 #ifdef S7_CROSSPLAY_ROOM_WORLD
             if(Magic(event.bytes,RoomSavedOffer))return ReceiveRoomSavedConfiguration(event);
 #endif
@@ -858,46 +858,53 @@
         }
         if(room_guest_receipt_sent){
             Crossplay::RoomEvent event;
-            if(!channel.ReceiveRoom(event))return true;
+            if(!channel.ReceiveRoom(event))return CrossplayDiag::Wait(__LINE__);
             if(event.source_slot!=room.host_slot || !CrossplayRoomConfiguration::MatchesCommit(room_offer,event.bytes)
                 || !ReadRoomSnapshot(readback) || readback!=room_expected_guest)return CrossplayDiag::Mark(__LINE__);
             if(!RoomAIMatches(readback))return CrossplayDiag::Mark(__LINE__);
             room_configuration_complete=room_primed=true;
             return true;
         }
-        if(!room_consumer_seen || !ReadRoomSnapshot(readback))return true;
-        if(room_ai_seats && !RoomAIApplied())return PumpRoomAI(room,readback);
+        if(!room_consumer_seen)return CrossplayDiag::Wait(__LINE__);
+        if(!ReadRoomSnapshot(readback))return CrossplayDiag::Wait(__LINE__);
+        {
+            CrossplaySessionConfig::Layout layout;
+            CrossplayDiag::Difference(readback,room_expected_guest,
+                CrossplaySessionConfig::InspectRoom(readback,room_local_routes,layout)?layout.slots_at:0);
+        }
+        if(room_ai_seats && !RoomAIApplied()){CrossplayDiag::Wait(__LINE__);return PumpRoomAI(room,readback);}
         if(!RoomAIMatches(readback))return CrossplayDiag::Mark(__LINE__);
         using namespace CrossplayNativeCodec;
         if(room_ready_projection.session) {
             const auto status=ObserveHistoryRoomReady(launch.channel.edition,original,room_admission,
                 room_local_routes,room_ready_projection);
             if(status==ReadyObservation::Invalid)return CrossplayDiag::Mark(__LINE__);
-            if(status!=ReadyObservation::Applied || readback!=room_expected_guest)return true;
+            if(status!=ReadyObservation::Applied || readback!=room_expected_guest)return CrossplayDiag::Wait(__LINE__);
         } else if(uint32_t closing=0;
                   readback!=room_expected_guest && CrossplaySessionConfig::RoomClosePending(readback,room_expected_guest,room_local_routes,closing)) {
             // Seats closed by the host reach History only through the
             // original seat event. One seat at a time, after its transition.
-            if(room_closing_seat==closing)return true;
+            if(room_closing_seat==closing)return CrossplayDiag::Wait(__LINE__);
             if(!CrossplayRoomClosedSeat::DeliverSlotClosed(launch.channel.edition,room_local_routes.host,closing))return CrossplayDiag::Mark(__LINE__);
             room_closing_seat=closing;
-            return true;
+            return CrossplayDiag::Wait(__LINE__);
         } else if(readback!=room_expected_guest) {
             // Project only the held seat, after the original consumer saw the
             // exact offer. Any other change still blocks the receipt.
             CrossplayConfigurationReadiness::RoomSeatReady ready;
             if(room_changed_ready_slot) {
                 if(!CrossplayConfigurationReadiness::RoomReadyChange(readback,room_expected_guest,room_local_routes,ready)
-                    || ready.player_slot!=room_changed_ready_slot)return true;
+                    || ready.player_slot!=room_changed_ready_slot)return CrossplayDiag::Wait(__LINE__);
             } else if(CrossplayConfigurationReadiness::CompareRoom(room_expected_guest,readback,room_local_routes,ready)
-                    !=CrossplayConfigurationReadiness::Difference::HostOnly)return true;
+                    !=CrossplayConfigurationReadiness::Difference::HostOnly)return CrossplayDiag::Wait(__LINE__);
             if(launch.channel.edition==Crossplay::Edition::Gold){
-                if(room_gold_ready_enqueued)return true;
+                if(room_gold_ready_enqueued)return CrossplayDiag::Wait(__LINE__);
                 const auto source=room_local_routes.stations[ready.player_slot-1];
                 if(!EnqueueRoomGoldReadyState(source,ready.player_slot,ready.value))return CrossplayDiag::Mark(__LINE__);
                 room_gold_ready_enqueued=true;
-                return true;
+                return CrossplayDiag::Wait(__LINE__);
             }
+            CrossplayDiag::Wait(__LINE__);
             return ApplyHistoryRoomReady(launch.channel.edition,original,room_admission,room_local_routes,
                 ready.player_slot,ready.value,room_ready_projection);
         }
