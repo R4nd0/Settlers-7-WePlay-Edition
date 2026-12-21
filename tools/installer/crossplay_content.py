@@ -65,6 +65,11 @@ APPROVED_DIGESTS = frozenset({
     # shrunk to the map's seats (commits 114da4e..073bcc5; menu archives History 5232a87f, Gold 63aa6565; chain lab
     # join-full-3/4 over EasyTier). Same adapters. Approved by the owner in chat on 2026-12-19.
     'af4440d92690284377ad6557c0e44005ebf38644369ab5ebfbc2cc0d891c5910',
+    # The game creates its world once the room's map is loaded (simple-menu loading screen hang), the simple menu
+    # as default, the quiet History banner without Quickstart, no INVITE and the lobby status in the chat (commits
+    # 3fd6b7a..91514dc; menu archives History 10d21e07, Gold c0cb8167). Same adapters.
+    # Approved by the owner in chat on 2026-12-21.
+    '2e12d383c9024ea16b268adad47ae083f8e8a8ef70a66b59fc775b6b20516c44',
 })
 PACKAGE_CATALOG = 'Payload/Crossplay/catalog.json'
 REQUIRED = {
