@@ -82,10 +82,16 @@ HISTORY_FAILURE_LINE = '7860abe0c712c56fb89b2fffdca20a61f2268dfa75023a43ff713a4f
 # -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). Two-copy lab real-1 and
 # swap-1: Ubisoft and Steam each as host, simple menu, built in both games, no desync. Owner approved in chat 2026-12-21.
 HISTORY_ROOM_START = 'c5cd90003a7715f1dc2f8d5f044980f4f63804019cf184bd14dd624b528863b7'
+# A guest keeps its seat in the next room of the same game process: after a match the game's names lie above 2 GB
+# (native/crossplay_history_preparation.h, commit 8e8f0f6), and every refused check of the seat change has its own code.
+# Clean git-archive build of 8e8f0f6 at G:/Claude/Projects/Weplay/adapter-build-root32 with build.ps1 -PlatformIndependent
+# -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). One-PC lab s4: five matches
+# in the same two processes, Ubisoft and Steam each as host, four maps. Owner approved in chat 2026-12-22.
+HISTORY_NEXT_ROOM = '7f708789622797c2fb8eba1a9534f565b2e0e808cd371c30eadeafc604821748'
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
                 (False,True):'393b1cb398b09c47aa93839b512222afdb7375dbe31e373fd6dad2c91ccf895a',
-                (True,True):HISTORY_ROOM_START}
+                (True,True):HISTORY_NEXT_ROOM}
 GOLD_RC405 = '72fa857ebcef73b35f611873c6daf1535dadfe24034e05b4ac3279500023b989'
 LOD_GOLD = '92bd952f0efde03ae2e1357c019102854fb14df006b2fd7f0a91a11997a66dcd'
 GOLD_RC409 = '49a8db97405f805ac02e57b98df9e6dea5603b292e5ddf23869249c6c6424798'
@@ -147,13 +153,17 @@ GOLD_FAILURE_LINE = 'fd60b2c813674eb1ed93e94d827d1f24adffb3ff6ebd5caf2a2fc93d4fe
 # Same room start as HISTORY_ROOM_START for Gold; clean git-archive build of f4485eb at
 # G:/Claude/Projects/Weplay/adapter-build-world26/src with build_gold.ps1 -PlatformIndependent -LocalSimulation
 # -CrossplayRoom (two builds, same hash). Native fixtures only; not run in a game when pinned. Owner approved in chat 2026-12-21.
-GOLD = '2be12f6e22f35007e87e679e2d62de2b476f99ee4f693032d692246bf8f2c35f'
+GOLD_ROOM_START = '2be12f6e22f35007e87e679e2d62de2b476f99ee4f693032d692246bf8f2c35f'
+# Same next room as HISTORY_NEXT_ROOM for Gold; clean git-archive build of 8e8f0f6 at
+# G:/Claude/Projects/Weplay/adapter-build-root32 with build_gold.ps1 -PlatformIndependent -LocalSimulation -CrossplayRoom
+# (two builds, same hash). One-PC lab s5: guest of an Ubisoft host that had played a match. Owner approved in chat 2026-12-22.
+GOLD = '5d0a20e32f5d1552557c6cf46e5c49229e1c8f2a4708902465861ee34c2e72dc'
 # Adapters that carry bind-room (late room binding); a plain start of these may take a room later.
-LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK,HISTORY_REBIND,HISTORY_UNBIND_GUARDS,HISTORY_ROOM_GROWTH,HISTORY_COMMAND_RELAY,HISTORY_FAILURE_LINE,HISTORY_ROOM_START, GOLD_LATE_BIND, GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_ROOM_LOCK,GOLD_REBIND,GOLD_UNBIND_GUARDS,GOLD_ROOM_GROWTH,GOLD_COMMAND_RELAY,GOLD_FAILURE_LINE, GOLD)
+LATE_BIND_ADAPTERS = (HISTORY_LATE_BIND, HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK,HISTORY_REBIND,HISTORY_UNBIND_GUARDS,HISTORY_ROOM_GROWTH,HISTORY_COMMAND_RELAY,HISTORY_FAILURE_LINE,HISTORY_ROOM_START,HISTORY_NEXT_ROOM, GOLD_LATE_BIND, GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_ROOM_LOCK,GOLD_REBIND,GOLD_UNBIND_GUARDS,GOLD_ROOM_GROWTH,GOLD_COMMAND_RELAY,GOLD_FAILURE_LINE,GOLD_ROOM_START, GOLD)
 GOLD_RC403 = 'a5e511148b04f99d05b99ea1605f435c805988ab1f2a1fc23d250769ae9d3453'
 # Known previous release adapters remain readable for safe upgrade/repair.
 # New preparation still requires GOLD/HISTORY_PINS, never this legacy set.
-LEGACY_HISTORY_PINS = (HISTORY_LATE_BIND,HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK,HISTORY_REBIND,HISTORY_UNBIND_GUARDS,HISTORY_ROOM_GROWTH,HISTORY_COMMAND_RELAY,HISTORY_FAILURE_LINE,HISTORY_LOBBY_ROOM,HISTORY_ROOM_IPV4,HISTORY_SHADOW_BIAS4,HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS,HISTORY_FRAME_PUMP,HISTORY_SAVED_REPLAY,HISTORY_LOBBY_WAIT,HISTORY_MIXED_START,HISTORY_LOD400,HISTORY_RC409,LOD_HISTORY,HISTORY_RC405,'f4f2db08e92cd0229c2ac749a3cede76724955277c0c3ba68b5fdc8e76e33112',
+LEGACY_HISTORY_PINS = (HISTORY_LATE_BIND,HISTORY_ROOM_MAPS,HISTORY_ROOM_LOCK,HISTORY_REBIND,HISTORY_UNBIND_GUARDS,HISTORY_ROOM_GROWTH,HISTORY_COMMAND_RELAY,HISTORY_FAILURE_LINE,HISTORY_ROOM_START,HISTORY_LOBBY_ROOM,HISTORY_ROOM_IPV4,HISTORY_SHADOW_BIAS4,HISTORY_ROOM_AI,HISTORY_SHADOW_BIAS,HISTORY_FRAME_PUMP,HISTORY_SAVED_REPLAY,HISTORY_LOBBY_WAIT,HISTORY_MIXED_START,HISTORY_LOD400,HISTORY_RC409,LOD_HISTORY,HISTORY_RC405,'f4f2db08e92cd0229c2ac749a3cede76724955277c0c3ba68b5fdc8e76e33112',
                        '6193d8af149182a4d54909ac514acdc4bc47c85e054dd557ee4699d88363ab14',
                        '597803dccfc37885a7d60f0530f36130cfcb0c3adeef259c22aaa5ff853b0ed4')
 LEGACY_GOLD_PINS = ('fcd996c475585a3cae61180d883a5405d4b519414da6f17ea7a41b51da120ba2',
@@ -252,7 +262,7 @@ def late_bind_capable(root):
 
 
 def adapter_pins(*, gold=False):
-    current = (GOLD,GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_ROOM_LOCK,GOLD_REBIND,GOLD_UNBIND_GUARDS,GOLD_ROOM_GROWTH,GOLD_COMMAND_RELAY,GOLD_FAILURE_LINE,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
+    current = (GOLD,GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_ROOM_LOCK,GOLD_REBIND,GOLD_UNBIND_GUARDS,GOLD_ROOM_GROWTH,GOLD_COMMAND_RELAY,GOLD_FAILURE_LINE,GOLD_ROOM_START,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_SHADOW_BIAS,GOLD_BACKGROUND_PACING,GOLD_SAVED_REPLAY,GOLD_LOBBY_WAIT,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405,GOLD_RC403) if gold else tuple(HISTORY_PINS.values())
     legacy = LEGACY_GOLD_PINS if gold else LEGACY_HISTORY_PINS
     return tuple(dict.fromkeys((*current, *legacy)))
 
@@ -450,7 +460,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             if mode not in (*graphics.ASYNC_RENDERERS,'native'):
                 raise ValueError('renderer_payload_invalid')
             if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()] not in (
-                    GOLD,GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_ROOM_LOCK,GOLD_REBIND,GOLD_UNBIND_GUARDS,GOLD_ROOM_GROWTH,GOLD_COMMAND_RELAY,GOLD_FAILURE_LINE,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
+                    GOLD,GOLD_DIRECTORY_CHOICE,GOLD_ROOM_MAPS,GOLD_ROOM_LOCK,GOLD_REBIND,GOLD_UNBIND_GUARDS,GOLD_ROOM_GROWTH,GOLD_COMMAND_RELAY,GOLD_FAILURE_LINE,GOLD_ROOM_START,GOLD_LATE_BIND,GOLD_ROOM_WAIT,GOLD_LOBBY_ROOM,GOLD_ROOM_IPV4,GOLD_SHADOW_BIAS4,GOLD_ON12_MODE,GOLD_AI_READY,GOLD_MIXED_START,GOLD_LOD400,GOLD_RC409,LOD_GOLD,GOLD_RC405):
                 raise ValueError('update_required')
             config = (graphics.prepare_async_config(root / 'LocalData')
                       if mode=='async' else executable.with_name('dxvk.conf'))
