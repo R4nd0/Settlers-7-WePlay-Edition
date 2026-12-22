@@ -38,15 +38,17 @@ template<class Read> bool MatchGuestRows(const Layout& pin,const LobbySnapshot& 
     }
     const auto* local_player=players[snapshot.local_slot-1];
     if(!host || !local_player || (target_slot && (target_slot>capacity || !players[target_slot-1])))return CrossplayDiag::Ready(25);
+    // The game may use all 4 GB of its address space. After a played match its strings do lie above 2 GB, so only
+    // ranges that wrap around are refused here.
     auto value=[&](uint32_t address,auto& result) {
-        return address>=0x10000 && address<=0x7fffffffu-sizeof(result) && read(address,&result,sizeof(result));
+        return address>=0x10000 && address<=UINT32_MAX-sizeof(result) && read(address,&result,sizeof(result));
     };
     uint32_t manager=0,type=0,configuration=0,rows=0,duplicate=0;uint8_t mode=0,slots=0;
-    if(!value(pin.manager_pointer,manager) || manager>0x7fffffff-0x190
+    if(!value(pin.manager_pointer,manager) || manager>UINT32_MAX-0x190
         || !value(manager,type) || type!=pin.manager_type || !value(manager+4,mode) || mode>1
-        || !value(manager+((mode-1)&1)*0xc4+0x98,configuration) || configuration>0x7fffffff-8
+        || !value(manager+((mode-1)&1)*0xc4+0x98,configuration) || configuration>UINT32_MAX-8
         || !value(configuration,duplicate) || !value(configuration+4,rows) || rows!=duplicate
-        || rows>0x7fffffff-0x8dc0 || !value(rows+0x8db8,slots) || slots!=capacity)return CrossplayDiag::Ready(26);
+        || rows>UINT32_MAX-0x8dc0 || !value(rows+0x8db8,slots) || slots!=capacity)return CrossplayDiag::Ready(26);
     // A single-seat update reads the same authenticated roster and backend,
     // but only needs the original preparation fields for its target row.
     for(unsigned i=0;i<capacity;++i) {
@@ -58,13 +60,13 @@ template<class Read> bool MatchGuestRows(const Layout& pin,const LobbySnapshot& 
         if(!value(row+0x60,state) || state!=3 || !value(row+0x64,kind) || kind!=1)return CrossplayDiag::Ready(43);
         if(!value(row+0x1c,data) || !value(row+0x20,name_capacity) || !value(row+0x24,length)
             || length!=players[i]->name.size() || name_capacity<length+1 || data<0x10000
-            || data>0x7fffffff-length-1)return CrossplayDiag::Ready(27);
+            || data>UINT32_MAX-length-1)return CrossplayDiag::Ready(27);
         char name[129]{};
         if(!read(data,name,length+1) || memcmp(name,players[i]->name.c_str(),length+1))return CrossplayDiag::Ready(28);
     }
     uint32_t backend=0,session=0,local_cid=0,host_cid=0;
-    if(!value(pin.backend_pointer,backend) || backend>0x7fffffff-0xa50
-        || !value(backend+0xa4c,session) || session>0x7fffffff-0x28
+    if(!value(pin.backend_pointer,backend) || backend>UINT32_MAX-0xa50
+        || !value(backend+0xa4c,session) || session>UINT32_MAX-0x28
         || !value(session,type) || type!=pin.session_type)return CrossplayDiag::Ready(44);
     if(!value(session+0x20,local_cid) || local_cid!=local_player->connection)return CrossplayDiag::Ready(45);
     if(!value(session+0x24,host_cid) || host_cid!=host->connection)return CrossplayDiag::Ready(29);

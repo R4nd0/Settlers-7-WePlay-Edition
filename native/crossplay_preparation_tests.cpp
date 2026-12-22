@@ -40,6 +40,17 @@ struct Fixture {
         Put(pin.backend_pointer,backend);Put(backend+0xa4c,session);Put(session,pin.session_type);
         Put(session+0x20,snapshot.members[1].player.connection);Put(session+0x24,snapshot.members[0].player.connection);
     }
+    // Everything the game allocates, moved above 2 GB (its memory after a played match); its own globals stay.
+    Fixture High() const {
+        constexpr uint32_t up=0x80000000u;
+        Fixture result=*this;result.memory.clear();
+        for(const auto& entry:memory)result.memory[entry.first>=0x200000 && entry.first<0x270000?entry.first+up:entry.first]=entry.second;
+        result.Put(pin.manager_pointer,manager+up);result.Put(manager+up+pointer_offset,configuration+up);
+        result.Put(configuration+up,rows+up);result.Put(configuration+up+4,rows+up);
+        for(const auto& member:snapshot.members)result.Put(rows+up+member.player.slot*0x5a8+0x1c,0x230000+up+member.player.slot*0x100);
+        result.Put(pin.backend_pointer,backend+up);result.Put(backend+up+0xa4c,session+up);
+        return result;
+    }
     bool Read(uint32_t at,void* out,size_t size) const {
         for(size_t i=0;i<size;++i) {
             auto found=memory.find(at+static_cast<uint32_t>(i));if(found==memory.end())return false;
@@ -61,6 +72,10 @@ int main() {
     Check(!CrossplayNative::HistoryPreparationDetail::LayoutFor(static_cast<Edition>(99),invalid),"unknown edition excluded");
     for(auto edition:{Edition::UbisoftHistory,Edition::SteamHistory})for(uint8_t mode:{uint8_t(0),uint8_t(1)}) {
         Fixture base(edition,mode);Check(base.Match(),"exact original guest preparation accepted in either buffer mode");
+        Check(base.High().Match(),"the same preparation above 2 GB accepted");
+        for(const auto& entry:base.High().memory) {
+            Fixture missing=base.High();missing.memory.erase(entry.first);Check(!missing.Match(),"unreadable required byte above 2 GB rejected");
+        }
         // Every byte used by the accepted snapshot is required, including the
         // complete native strings and their terminators.
         for(const auto& entry:base.memory) {

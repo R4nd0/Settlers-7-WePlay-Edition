@@ -16,9 +16,9 @@ struct Snapshot {
 template<class Read> bool Capture(uint32_t rows,Read read,Snapshot& result) {
     result={};Snapshot value;value.rows=rows;
     auto get=[&](uint32_t address,auto& output) {
-        return address>=0x10000 && address<=0x7fffffffu-sizeof(output) && read(address,&output,sizeof(output));
+        return address>=0x10000 && address<=UINT32_MAX-sizeof(output) && read(address,&output,sizeof(output));
     };
-    if(rows<0x10000 || rows>0x7fffffffu-0x8dcc)return false;
+    if(rows<0x10000 || rows>UINT32_MAX-0x8dcc)return false;
     uint8_t slots=0;
     if(!get(rows+0x8db8,slots) || slots!=4)return false;
     for(uint32_t index=0;index<Count;++index)
@@ -26,11 +26,11 @@ template<class Read> bool Capture(uint32_t rows,Read read,Snapshot& result) {
     for(unsigned list=0;list<2;++list) {
         const uint32_t field=rows+(list?0x8dc4:0x8dbc);
         uint32_t head=0,node=0,tail=0;
-        if(!get(field,head) || head<0x10000 || head>0x7fffffffu-12
+        if(!get(field,head) || head<0x10000 || head>UINT32_MAX-12
             || (list && value.heads[0]==head) || !get(head,node) || !get(head+4,tail))return false;
         value.heads[list]=head;uint32_t previous=head;
         while(node!=head) {
-            if(value.nodes>=Count || node<0x10000 || node>0x7fffffffu-12
+            if(value.nodes>=Count || node<0x10000 || node>UINT32_MAX-12
                 || node==value.heads[0] || (list && node==value.heads[1]))return false;
             for(uint32_t i=0;i<value.nodes;++i)if(value.addresses[i]==node)return false;
             uint32_t next=0,back=0;uint8_t index=0;
