@@ -59,6 +59,7 @@ bool RoomHistorySaveRoster(bool confirm,std::string& output);
 bool RoomGoldAIChoice(std::string& output);
 bool RoomAIConfigured();
 std::string RoomSavedState();
+std::string RoomSavedSeats();
 std::string RoomStartCaptureState();
 std::string BootstrapMap();
 bool BootstrapChoices(uint32_t& flags,std::string& map_template);

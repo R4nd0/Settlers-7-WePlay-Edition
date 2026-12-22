@@ -15,6 +15,7 @@ local function openDialog()
     local width, height = G.system.getScreenSize()
     dialog.setPosition(width / 2, height / 2, G.UI.Anchor.Center, G.UI.Anchor.Center)
 end
+function Panel.weplayOpenSaved() openDialog() end -- the map page of a WePlay Online lobby (mixed_room_menu.lua)
 local function loadSlot(slot)
     local record = Resume.lookup(slot)
     if not record then
@@ -37,11 +38,13 @@ local function loadSlot(slot)
     G.map.loadSetupMapConfig(record.map, template)
     G.Network.SetIsQuickMatch(false)
     G.Network.SetIsPrivate(false)
+    -- An open room passes the 2 of the original page: with more the game fills its lobby with computer players first
+    -- and opens those seats late, on top of a guest who has just joined (mixed_room_menu.lua).
     local humans = 0
     for _, player in _G.ipairs(record.players) do if player.role == 1 then humans = humans + 1 end end
     local State = getState()
     local filter = State.sessionsFilterList.getSelectedItemData()
-    if not G.Network.SessionCreate(record.map, false, not mixedRoomHost and filter.lan, humans, true, true, record.template, record.coop == 1) then
+    if not G.Network.SessionCreate(record.map, false, not mixedRoomHost and filter.lan, mixedRoomHost and 2 or humans, true, true, record.template, record.coop == 1) then
         G.ui.messageBox("WePlay", "Die Lobby konnte nicht erstellt werden.")
         return
     end

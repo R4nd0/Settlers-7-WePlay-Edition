@@ -357,6 +357,39 @@ assert(Q.weplayCanOpenMixedCreation==nil and Q.weplayOpenMixedCreation==nil and 
         # The Gold browser keeps its four arguments: its export stays the one of mixed_browser.lua.
         self.assertIn("fragment('mixed_guest_browser.lua')+'\\nend)(e,f,l,h)\\n')",composer)
 
+    def test_a_gold_host_of_a_room_without_a_map_loads_a_save_with_the_map_of_the_save(self):
+        self.lua.globals().source=mixed_interface.fragment('mixed_browser.lua')
+        self.lua.execute('''
+local roomMap,messages,opened,used,created,prepared='',0,nil,nil,nil,nil
+local action
+local G
+G={UI={Anchor={},WriteToConsole=function(command)if command=='weplay-crossplay-v1:mode'then return'room-host'end return roomMap end},
+ system={getScreenSize=function()return 1024,768 end},font={small=1},ui={setSize=function()end,messageBox=function()messages=messages+1 end},
+ button={class={},create=function(_,_,text,_,callback)opened=callback;return 1 end},
+ map={loadSetupMapConfig=function(map)used=map end},Game={GetSaveGameFileName=function(slot)return'save'..slot end},
+ MapSetup={IsValid=function()return true end,SetCoopMode=function()end,GetMapDataBySavegame=function()return{MapPath='Maps\\\\Skirmish\\\\b'}end},
+ Network={IsLoggedIn=function()return true end,SessionIsInSession=function()return false end,SessionGetDiscovery=function()return{State=2}end,
+  SessionCreate=function(map)created=map;return true end}}
+G.require=function(name)
+ if name:find('loadSaveDialogFactory')then return{createLoadMultiplayerGameDialog=function()return{setPosition=function()end,destroy=function()end,fetchActions=function()return action or{}end}end}end
+ if name:find('loadSaveListDialog')then return{actionTypes={confirm=1,cancel=2}}end
+ if name:find('settings')then return{weplayNeoLogistics={selectSaved=function()return true end}}end
+ return{weplayPrepareSavedRoom=function(value)prepared=value;return true end}
+end
+local lobbies=0
+local S={frame={},browserFrame=1,lastDiscoveryFinished=true,sessionListState=0,sessionsFilterList={getSelectedItemData=function()return{lan=false}end},
+ callbacks={toHostLobby=function()lobbies=lobbies+1 end}}
+local P={create=function()end,update=function()end,destroy=function()end}
+assert(loadstring(source))(G,P,S,{idle=0},function()end)
+P.create();opened()
+action={{actionType=1,data={itemData={data={slot=7}}}}}
+P.update()
+assert(messages==0 and lobbies==1 and prepared=='save7' and used=='Maps\\\\Skirmish\\\\b' and created==used)
+-- A room that has its map takes only a save of that map.
+roomMap='Maps\\\\Skirmish\\\\c';opened();P.update()
+assert(messages==1 and lobbies==1)
+''')
+
     def test_gold_browser_uses_only_original_completed_discovery_and_selected_filter(self):
         self.lua.globals().source=mixed_interface.fragment('mixed_browser.lua')
         self.lua.execute('''

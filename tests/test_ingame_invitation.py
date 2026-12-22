@@ -118,6 +118,7 @@ C.G={UI={WriteToConsole=function(command)
 if command=="weplay-crossplay-v1:mode" then return "room-host" end
 if command=="weplay-crossplay-v1:late-bound" then return "1" end
 if command=="weplay-crossplay-v1:room-end" then return C.ended end
+if command=="weplay-crossplay-v1:room-saved-seats" then return C.savedSeats or "" end
 if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n#s|in_lobby|-|"..C.flags.."|0\\n"..C.members end
 if C.busy then return false end C.sent[#C.sent+1]=command;return true end},
 Game={GetRunTime=function()C.time=C.time+600;return C.time end},
@@ -187,6 +188,10 @@ return C
         self.assertNotIn('kann nicht geschlossen',list(context.chat.values())[-1])
         context.busy=False;context.Panel.update()
         self.assertEqual(list(context.sent.values())[3:],['weplay-room-lock-v1:'+'b'*32+':3:'+'Maps\\Skirmish\\a'.encode().hex()])
+        context=self.history_host()
+        context.savedSeats='2'  # the host loaded a save of two people: the third seat is not for a guest
+        context.Panel.update()
+        self.assertEqual(list(context.sent.values())[1:],[place(2)])
 
     def test_the_neo_comparison_is_told_once_and_later_only_a_real_change(self):
         context=self.history_host('unavailable')

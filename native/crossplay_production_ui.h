@@ -50,6 +50,8 @@ inline bool UiCommand(const std::string& command,std::string& output){
         if(command=="room-gold-ai-choice")return RoomGoldAIChoice(output);
         if(command=="room-ai-configured"){output=RoomAIConfigured()?"1":"0";return true;}
         if(command=="room-saved-state"){output=RoomSavedState();return true;}
+        // The number of people in the save the host selected for its room, "" without one.
+        if(command=="room-saved-seats"){output=RoomSavedSeats();return true;}
         if(command!="phase" && command!="saved-start")return false;
     }
 #endif

@@ -1038,6 +1038,16 @@ bool RoomAIConfigured(){
     return false;
 #endif
 }
+std::string RoomSavedSeats(){
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+    if(current && current->Owned() && current->launch.IsRoom() && current->launch.host && current->room_saved_seats){
+        unsigned count=0;
+        for(uint32_t rest=current->room_saved_seats;rest;rest&=rest-1)++count;
+        return std::to_string(count);
+    }
+#endif
+    return {};
+}
 std::string RoomSavedState(){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     const auto* room=current && current->Owned()?current->channel.GetRoom():nullptr;
@@ -1198,7 +1208,11 @@ bool NeoCommand(const std::string& command,std::string& output){
         if(current->phase!=Phase::Connecting || current->lobby_captured || current->bootstrap_sent || !current->launch.host)return false;
         CrossplayResumeSource::ArchiveIdentity identity{};std::string token;
         if(!CrossplaySelectedSavedSource::SelectFile(current->launch,command.substr(12),identity,token))return false;
-        current->resume_ui_archive=identity;current->resume_ui_token=std::move(token);output="1";return true;
+        current->resume_ui_archive=identity;current->resume_ui_token=std::move(token);
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        current->SelectRoomSavedSeats();
+#endif
+        output="1";return true;
     }
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     if(current->launch.IsRoom())return current->RoomNeoCommand(command,output);

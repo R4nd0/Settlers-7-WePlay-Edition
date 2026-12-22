@@ -12,7 +12,8 @@ TOOLS = Path(__file__).resolve().parent.parent / 'tools'
 CALL = re.compile(r'(?<![\w=.])(?:G\.)?Network\.SessionCreate\(([^()]*(?:\([^()]*\)[^()]*)*)\)')
 # Loading a multiplayer save passes the number of humans and then applies every seat itself (Resume.applyRoster). The
 # original has no page for this. Known difference: change it only with a three-player reload in the game.
-KNOWN = {('multiplayer-resume/session_list.lua', 'humans')}
+# An open room (WePlay Online) passes the 2 like every other room.
+KNOWN = {('multiplayer-resume/session_list.lua', 'mixedRoomHost and 2 or humans')}
 
 
 def arguments(text):

@@ -39,6 +39,31 @@ if mode == "room-host" then
         end
     end
 end
+-- LOAD GAME on the map page of a new lobby: the saves are listed by the session browser, one page back.
+local savedFrame, savedWanted
+local function savedRoom()
+    if mode ~= "room-host" then return end
+    local current = State.currentPageModule
+    local onMapPage = current ~= nil and current ~= main and current ~= browser and hostPicksMap()
+        and not G.Network.SessionIsInSession() and _G.type(browser.weplayOpenSaved) == "function"
+        and current == page("play.multiplayer.sessionCreation")
+    if onMapPage and not savedFrame then
+        savedFrame = G.frame.create("WePlay saved room", G.desktop.frame, 765, 930, 240, 45, G.defaultPriorities.confirmDialog - 10)
+        local button = G.button.create(savedFrame, {x=0, y=0}, "LOAD GAME", G.button.class.optionsButton, function()
+            savedWanted = true
+            callbacks().toSessionList()
+        end, nil, G.UI.Anchor.Top, G.UI.Anchor.Left)
+        G.ui.setSize(button, 240, 45)
+    elseif not onMapPage and savedFrame then
+        local old = savedFrame
+        savedFrame = nil
+        G.frame.destroy(old)
+    end
+    if savedWanted and current == browser and browser.weplayCanOpenMixedCreation() == true then
+        savedWanted = false
+        browser.weplayOpenSaved()
+    end
+end
 local function mapKey(path)
     if _G.type(path) == "string" then return path:gsub("\\", "/"):lower() end
 end
@@ -159,6 +184,7 @@ end
 return function()
     if busy then return over end
     busy = true
+    savedRoom()
     if not leave() and not presented then step() end
     busy = false
     return over

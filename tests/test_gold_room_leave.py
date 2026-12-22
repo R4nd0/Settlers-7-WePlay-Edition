@@ -117,6 +117,27 @@ for _,gold in ipairs({true,false}) do
 end
 ''')
 
+    def test_the_map_page_of_a_new_lobby_offers_load_game_and_leads_to_the_list_of_saves(self):
+        self.lua.execute('''
+for _,gold in ipairs({true,false}) do
+ local tick,C,N,State,main,browser,G=fixture("room-host",gold)
+ local creation,opened,saves,frames,click={},0,0,0,nil
+ local require=G.require
+ rawset(G,"require",function(name) if name:find("sessionCreation") then return creation end return require(name) end)
+ rawset(G,"desktop",{frame=1});rawset(G,"defaultPriorities",{confirmDialog=100});G.UI.Anchor={}
+ rawset(G,"frame",{create=function() frames=frames+1;return 9 end,destroy=function(id) assert(id==9);frames=frames-1 end})
+ rawset(G,"button",{class={},create=function(_,_,text,_,callback) assert(text=="LOAD GAME");click=callback;return 3 end})
+ rawset(G,"ui",{setSize=function() end})
+ browser.weplayCanOpenMixedCreation=function() return true end
+ browser.weplayOpenMixedCreation=function() opened=opened+1;State.currentPageModule=creation;return true end
+ browser.weplayOpenSaved=function() saves=saves+1 end
+ tick();State.currentPageModule=browser;tick();assert(opened==1 and frames==0)
+ tick();tick();assert(frames==1 and saves==0)
+ click();State.currentPageModule=browser;C.clock=C.clock+1000;tick();tick()
+ assert(frames==0 and saves==1 and opened==1 and N.unbind==0)
+end
+''')
+
     def test_a_room_that_died_under_the_host_on_the_map_screen_is_left_and_not_routed_again(self):
         self.lua.execute('''
 local tick,C,N,State,main,browser=fixture("room-host",true)

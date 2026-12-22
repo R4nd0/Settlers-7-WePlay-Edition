@@ -72,6 +72,8 @@ local function report(raw, prefix)
 end
 -- Seats for people now (taken or open; a computer player or a closed seat is none): the lobby list shows a room without one as full.
 local function places()
+    local saved = _G.tonumber(G.UI.WriteToConsole("weplay-crossplay-v1:room-saved-seats") or nil)
+    if saved then return saved end -- a save is for the people who played it
     local states, count = G.Network.Services.SessionConfig.PlayerSlotState, 0
     for slot = 1, G.Network.GetNbPlayerSlots() do
         local state = G.Network.GetPlayerSlotState(slot)

@@ -445,8 +445,15 @@
         std::array<bool,CrossplaySessionConfig::Slots> invited{};
         if(!ReadRoomSeatStates(states,invited))return 0;
         const auto free=[&](uint32_t slot,unsigned state){return !(taken&(1u<<slot)) && states[slot-1]==state;};
-        // A saved game brings its own seats: players take them in order.
+        // A saved game brings its own seats: players take the ones people had in it, in order.
         if(!resume_ui_token.empty()){
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+            if(room_saved_seats){
+                for(uint32_t slot=2;slot<=launch.room.capacity;++slot)
+                    if((room_saved_seats&(1u<<slot)) && !(taken&(1u<<slot)))return static_cast<unsigned char>(slot);
+                return 0;
+            }
+#endif
             for(uint32_t slot=2;slot<=launch.room.capacity;++slot)if(free(slot,1))return static_cast<unsigned char>(slot);
             for(uint32_t slot=2;slot<=launch.room.capacity;++slot)if(!(taken&(1u<<slot)))return static_cast<unsigned char>(slot);
             return 0;

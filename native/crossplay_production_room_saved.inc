@@ -3,6 +3,7 @@
     CrossplayResumeSource::Selected room_saved_source;
     CrossplayResumeTransfer::Checkpoint room_saved_checkpoint;
     std::string room_saved_token;
+    uint32_t room_saved_seats=0; // seats of people in the save the host selected (bit = slot), 0: none selected or unknown
     unsigned room_saved_requests=0;
     unsigned room_saved_ai_mask=0;
     CrossplaySavedAI::Rows room_saved_ai{};
@@ -20,6 +21,22 @@
 #include "crossplay_production_room_saved_ready.inc"
 #include "crossplay_production_room_saved_start.inc"
 
+    static uint32_t SavedHumanSeats(const CrossplaySavedPlayers::Snapshot& players,unsigned capacity){
+        uint32_t seats=0;
+        for(unsigned slot=1;slot<=capacity && slot<25;++slot){
+            const auto& row=players.rows[slot];
+            if(row.kind==1 && row.controller==3 && row.index==slot)seats|=1u<<slot;
+        }
+        return seats;
+    }
+    // The host selected a save for its room, before the lobby exists: guests take only the seats people had in it.
+    void SelectRoomSavedSeats(){
+        room_saved_seats=0;
+        std::wstring path;CrossplayResumeSource::Selected selected;
+        if(launch.IsRoom() && launch.host && CrossplaySelectedSavedSource::Path(launch.profile,resume_ui_token,path)
+            && CrossplayResumeSource::CaptureSelected(path,launch.channel.content,launch.room.map,selected) && selected.players_observed)
+            room_saved_seats=SavedHumanSeats(selected.players,CrossplaySessionConfig::Slots);
+    }
     bool CaptureRoomSavedSource(){
         room_saved_waiting_humans=false;
         if(!launch.host || resume_ui_token.empty())return false;
@@ -43,11 +60,7 @@
             || !room_saved_source.players_observed)return false;
         // The roster grows while the room is open (docs/OPEN-ROOMS-PLAN.md): the save is offered once every human
         // seat of the save is taken. Fewer humans wait for the next guest; a human on a seat the save has not fails.
-        unsigned saved_humans=0;
-        for(unsigned slot=1;slot<=room_local_routes.capacity && slot<25;++slot){
-            const auto& row=room_saved_source.players.rows[slot];
-            if(row.kind==1 && row.controller==3 && row.index==slot)saved_humans|=1u<<slot;
-        }
+        const uint32_t saved_humans=SavedHumanSeats(room_saved_source.players,room_local_routes.capacity);
         room_saved_waiting_humans=saved_humans!=RoomHumanSeats() && !(RoomHumanSeats()&~saved_humans);
         if(room_saved_waiting_humans)return false;
         if(!CrossplaySavedAI::FromArchive(room_saved_source.players,room_saved_ai_mask,room_saved_ai,RoomHumanSeats(),RoomSeats()))return false;

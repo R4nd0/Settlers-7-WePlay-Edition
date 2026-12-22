@@ -1583,3 +1583,18 @@ The host may give the free seats to computer players or close them. Its game rep
 open) through the map report (`weplay:places:<n>:<map>`, `LobbyHost.offer`); the list then shows the room as full and a
 join is refused before the guest's game takes the room. The list knows no lobby smaller than two seats: a host alone with
 computer players is listed as full with 1 of 2.
+
+## Loading a multiplayer save in an open room (2026-12-22)
+
+Read from the code before the first game run; three things stood in the way:
+
+- **No map yet.** Gold's LOAD GAME compared the save with the room's map, and an open room has none before the lobby
+  exists: every save was refused. Such a room now takes the map of the save.
+- **Seats.** Guests took seat 2, 3, ... in order. A save whose people sat on seats 1 and 3 failed the room. The adapter
+  reads the seats of people from the selected save (`room_saved_seats`) and gives guests only those; the lobby list counts
+  them as well (`room-saved-seats`).
+- **Hidden.** LOAD GAME was only on the session browser, one Back behind the map page a new lobby opens with. The map page
+  now has the button itself (`savedRoom` in `mixed_room_menu.lua`); it leads to the same list of saves.
+
+History passes the original 2 to `SessionCreate` here like every other open room. A guest lost while the save is being
+transferred still ends the room.

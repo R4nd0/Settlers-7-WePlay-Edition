@@ -33,10 +33,13 @@ local function openDialog()
     local width, height = G.system.getScreenSize()
     dialog.setPosition(width / 2, height / 2, G.UI.Anchor.Center, G.UI.Anchor.Center)
 end
+function Panel.weplayOpenSaved() openDialog() end
 local function loadSlot(slot)
     if not allowed() then return end
     local map = G.UI.WriteToConsole("weplay-crossplay-v1:room-map")
     local data = G.MapSetup.GetMapDataBySavegame(slot)
+    -- A room without a map yet (the host picks it, docs/OPEN-ROOMS-PLAN.md) takes the map of the save.
+    if map == "" and _G.type(data) == "table" then map = data.MapPath end
     if _G.type(map) ~= "string" or _G.type(data) ~= "table" or _G.type(data.MapPath) ~= "string"
         or data.MapPath:gsub("\\", "/"):lower() ~= map:gsub("\\", "/"):lower() then
         G.ui.messageBox("WePlay", "Dieser Spielstand gehört nicht zur Karte des Raums.")
