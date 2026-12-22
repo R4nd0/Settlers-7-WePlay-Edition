@@ -20,12 +20,12 @@ sys.path.insert(0,str(ROOT/'tools/installer'))
 import update_client as client
 
 
-@unittest.skipUnless(os.name=='nt','CNG signing/DPAPI and Windows update handoff')
 def other_signature(value):
     """Always a different one: a real signature starts with A itself for about one fixture key in fifty."""
     return ('B' if value[0]=='A' else 'A')+value[1:]
 
 
+@unittest.skipUnless(os.name=='nt','CNG signing/DPAPI and Windows update handoff')
 class UpdateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
