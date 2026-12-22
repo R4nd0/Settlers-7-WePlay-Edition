@@ -564,6 +564,27 @@ class EndToEndTests(Fixture):
         with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
             host.lock()
 
+    def test_seats_given_to_computer_players_make_the_lobby_full(self):
+        import crossplay_directory
+        roster = lobby.Roster(edition=2, name='Host', content=CONTENT, map_path='Maps\\Skirmish\\a', capacity=4, seats=4)
+        listing = crossplay_directory.LobbyListing('Round')
+        guest = {'t': 'hello', 'v': lobby.PROTOCOL, 'edition': 1, 'name': 'Guest', 'content': CONTENT.hex()}
+
+        def row():
+            listing.update(roster.public())
+            return tuple(listing.rows()[0][key] for key in ('state', 'players', 'capacity', 'free_slots'))
+        self.assertEqual(row(), ('open', 1, 4, 3))
+        for places, expected in ((2, ('open', 1, 2, 1)), (1, ('full', 1, 2, 0)), (0, ('full', 1, 2, 0))):
+            roster.places = places
+            self.assertEqual(row(), expected)
+        with self.assertRaisesRegex(lobby.LobbyError, 'crossplay_lobby_full'):
+            roster.join(None, dict(guest))
+        roster.places = 2
+        roster.join(None, dict(guest))
+        self.assertEqual(row(), ('full', 2, 2, 0))
+        roster.places = 4
+        self.assertEqual(row(), ('open', 2, 4, 2))
+
     def test_a_room_without_a_map_refuses_joins_until_the_host_reported_its_map(self):
         def local_services(resources, root, edition, name, launch, session):
             service = Mock()

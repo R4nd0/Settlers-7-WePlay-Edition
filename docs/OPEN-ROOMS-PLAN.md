@@ -1576,3 +1576,10 @@ a changed start position made the setup roots differ at START.
   synchronization instead of starting two different games.
 
 Tests: `native/crossplay_room_options_tests.cpp` (synthetic rows). The game run is still to come.
+
+## A lobby without a seat for people is listed as full (2026-12-22)
+
+The host may give the free seats to computer players or close them. Its game reports the seats left for people (taken or
+open) through the map report (`weplay:places:<n>:<map>`, `LobbyHost.offer`); the list then shows the room as full and a
+join is refused before the guest's game takes the room. The list knows no lobby smaller than two seats: a host alone with
+computer players is listed as full with 1 of 2.

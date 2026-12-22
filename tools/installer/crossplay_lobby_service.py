@@ -185,6 +185,11 @@ class LobbyService:
             self.listing.set_map(map_path)
         return result[0]
 
+    def offer(self, places):
+        """Host: the seats for people its game's lobby has now (LobbyHost.offer)."""
+        if self.host:
+            self._run(lambda: self.owner.offer(places))
+
     @property
     def listable(self):
         """Host: the lobby may be listed (a room without a map up front only after the host chose one)."""

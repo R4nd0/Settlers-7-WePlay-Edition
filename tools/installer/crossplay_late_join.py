@@ -30,7 +30,7 @@ from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
 from online_session import (BINDING, CANCELLING, CLOSING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING,
                             WAITING)
 # The request ids live with the session state: the directory bridge needs them without the lobby code behind this module.
-from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, MAP_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
+from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, MAP_ANNOUNCE, PLACES_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
@@ -474,6 +474,9 @@ class LateJoin:
                     return 'restart', None
                 if lock[0].startswith(MAP_ANNOUNCE):
                     return 'map', (lock[0][len(MAP_ANNOUNCE):], lock[1])
+                if lock[0].startswith(PLACES_ANNOUNCE):
+                    places = lock[0][len(PLACES_ANNOUNCE):].partition(':')[0]
+                    return ('places', int(places)) if places in ('0', '1', '2', '3', '4') else None
                 return 'lock', lock
         return None
 
@@ -488,7 +491,7 @@ class LateJoin:
         if self.joining:
             if self.bound:
                 # A live room acts on these itself; a create or join while it runs is consumed, the status answers.
-                if kind in ('restart', 'left', 'lock', 'map'):
+                if kind in ('restart', 'left', 'lock', 'map', 'places'):
                     self.events.put(event)
             elif kind == 'cancel' and not self.cancel.is_set():
                 # Read at once, also while the worker sits in a connection step; the step ends at its next check.
@@ -730,6 +733,8 @@ class LateJoin:
                         self.backend.emit('lobby_listed', players=event[1][1])
                 except LobbyError as error:
                     self._note(online_session.error_code(error))
+            if event and event[0] == 'places':
+                service.offer(event[1])
             if event and event[0] == 'lock':
                 try:
                     humans = service.lock(*event[1])

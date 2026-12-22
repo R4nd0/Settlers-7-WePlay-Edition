@@ -46,6 +46,9 @@ RESTART_LOCK = 'weplay:restart'
 # The host's game reports its map through the same file as soon as the host sits in its game lobby (before START):
 # the map path follows this prefix. Only then is a new lobby listed, so nobody joins a lobby without a map.
 MAP_ANNOUNCE = 'weplay:map:'
+# The same way, `weplay:places:<n>:<map>`: seats for people in the host's lobby now (taken or open). The host may fill the
+# others with computer players or close them, then the lobby is listed as full.
+PLACES_ANNOUNCE = 'weplay:places:'
 
 
 def create_index(game_id):

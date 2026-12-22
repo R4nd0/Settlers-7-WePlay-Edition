@@ -16,6 +16,8 @@ end
 local roomLocked, startPending, announced = false, false, false
 local closingSince
 local MAP_ANNOUNCE = "weplay:map:" -- online_session.MAP_ANNOUNCE
+local PLACES_ANNOUNCE = "weplay:places:" -- online_session.PLACES_ANNOUNCE
+local placesTold, placesAt, clickAgain
 local CLOSE_WAIT = 10000 -- the launcher closes the room within a moment; otherwise the room stays open and START works again
 local function closed(raw)
     local flags = raw and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")
@@ -67,6 +69,15 @@ local function report(raw, prefix)
     if _G.type(map) ~= "string" or #map < 1 or #map + #prefix > 255 or _G.type(players) ~= "number" or players < 2 or players > 4 then return false end
     local mapHex = (prefix .. map):gsub(".", function(c) return ("%02x"):format(c:byte()) end)
     return G.UI.WriteToConsole("weplay-crossplay-v1:room-lock:" .. nonce .. ":" .. players .. ":" .. mapHex) == "1"
+end
+-- Seats for people now (taken or open; a computer player or a closed seat is none): the lobby list shows a room without one as full.
+local function places()
+    local states, count = G.Network.Services.SessionConfig.PlayerSlotState, 0
+    for slot = 1, G.Network.GetNbPlayerSlots() do
+        local state = G.Network.GetPlayerSlotState(slot)
+        if state == states.Human or state == states.Open then count = count + 1 end
+    end
+    return count
 end
 local lateRoom = mode == "room-host" and G.UI.WriteToConsole("weplay-crossplay-v1:late-bound") == "1"
 local pendingClick
@@ -124,9 +135,13 @@ local function startClicked(callback, ...)
     elseif report(raw, "") then
         roomLocked, startPending = true, true
         closingSince = now()
-        pendingClick = {callback, {...}}
+        pendingClick, clickAgain = {callback, {...}}, nil
         note = en and "WePlay: closing the room ..." or "WePlay: Der Raum wird geschlossen ..."
+    elseif placesAt and now() - placesAt < 3000 and now() >= placesAt then
+        clickAgain = {callback, {...}} -- the launcher still reads the last report: the click counts a moment later
+        return
     else
+        clickAgain = nil
         note = en and "WePlay: the room cannot be closed. Leave the lobby and create a new one." or "WePlay: Der Raum kann nicht geschlossen werden. Lobby verlassen und neu erstellen."
     end
     noteUntil = not roomLocked and now() + 4000 or nil -- a refusal stays for a moment, the closed room for good
@@ -139,7 +154,15 @@ local function pumpRoom()
     if lastPump and time - lastPump < 500 and time >= lastPump then return end
     lastPump = time
     local raw = snapshot()
-    if not announced and not roomLocked then announced = report(raw, MAP_ANNOUNCE) end
+    if clickAgain and not roomLocked then
+        startClicked(clickAgain[1], _G.unpack(clickAgain[2]))
+        return
+    end
+    if not announced and not roomLocked then announced = report(raw, MAP_ANNOUNCE)
+    elseif announced and not roomLocked and places() ~= placesTold then
+        local count = places()
+        if report(raw, PLACES_ANNOUNCE .. count .. ":") then placesTold, placesAt = count, time end
+    end
     if roomLocked and not closingSince and not ended and opened(raw) then
         -- A guest left between START and the match: the room is open for everyone again, START starts anew.
         roomLocked, startPending, pendingClick, teamsRequested, startReady = false, false, nil, false, false
@@ -251,7 +274,8 @@ function Panel.create(...)
         "FIFO-Transport mit Einzelprioritaeten. Die Auswahl gilt fuer alle Spieler dieser Partie.")
     if lateRoom and G.Network.IsHost() then
         roomStatus = true
-        shown, lastPump, announced = nil, nil, false -- a repeated report is ignored by the launcher
+        shown, lastPump, announced, placesAt, clickAgain = nil, nil, false, nil, nil -- a repeated report is ignored by the launcher
+        placesTold = placesTold and -1 or G.Network.GetNbPlayerSlots() -- a new room starts with every seat for people
         pumpRoom()
     end
     if mixed then

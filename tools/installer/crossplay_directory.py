@@ -119,7 +119,7 @@ class LobbyListing:
         capacity = max(capacity, players)
         if roster['state'] != 'open':
             state, free = 'started', 0
-        elif players >= capacity:
+        elif players >= capacity or roster.get('full') is True:
             state, free = 'full', 0
         else:
             state, free = 'open', capacity - players

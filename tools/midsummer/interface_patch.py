@@ -23,7 +23,7 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            # ... with the room and NEO-Logistics status as lines in the lobby chat (lobby_ui.lua).
            'dea36810ecd1d1f58afdd13f614063bc690afb721f468d1712d427ffeca4f4d5',
            # ... with the LAN start that keeps the game's own multiplayer entry (session_list.lua).
-           'fac59a1ac412e3bee92ab89f91eada7e77ef7e787e9c5f0a7987f1c7e41f956f')
+           'b6d2ea4bbea84eee6cf22fb86d4ca80a91aef11dabffd20c658db026580c62ff')
 
 
 def camera_preferences(raw):

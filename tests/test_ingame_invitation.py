@@ -119,9 +119,9 @@ if command=="weplay-crossplay-v1:mode" then return "room-host" end
 if command=="weplay-crossplay-v1:late-bound" then return "1" end
 if command=="weplay-crossplay-v1:room-end" then return C.ended end
 if command=="weplay-directory-read-v1" then return "weplay-games-ui-v1|"..string.rep("b",32).."|7\\n#s|in_lobby|-|"..C.flags.."|0\\n"..C.members end
-C.sent[#C.sent+1]=command;return true end},
+if C.busy then return false end C.sent[#C.sent+1]=command;return true end},
 Game={GetRunTime=function()C.time=C.time+600;return C.time end},
-Network={GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,IsHost=function()return true end},
+Network={Services={SessionConfig={PlayerSlotState={Open=0,Closed=1,Human=2,CPU=3}}},GetPlayerSlotState=function(slot) return (C.seats or {})[slot] or 0 end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 3 end,IsHost=function()return true end},
 require=function()return {weplayNeoLogistics={networkState=function()return C.neo or "1" end}} end,
 ui={messageBox=function(title,text)C.messages=C.messages+1 end,enable=function(id,on)C.enabled=on end,isEnabled=function()return C.ready end},
 button={create=function(frame,position,text,class,callback)C.click=callback;return 1 end},
@@ -133,7 +133,7 @@ return C
 '''
 
     def history_host(self,neo=None):
-        lua=LuaRuntime(unpack_returned_tuples=True)
+        lua=self.lua=LuaRuntime(unpack_returned_tuples=True)
         context=lua.execute(self.HISTORY_HOST)
         context.neo=neo
         lua.execute((ROOT/'tools/neo-logistics/lobby_ui.lua').read_text(encoding='utf-8'),context.G,context.Panel,
@@ -171,6 +171,22 @@ return C
         self.assertEqual(lines.count('NEO-Logistics: AN'),1)  # every distinct status text is posted once, not every frame
         self.assertEqual(len(lines),len(set(lines)))
         self.assertFalse(context.text[3] if 3 in context.text else '')  # no separate status labels any more
+
+    def test_seats_taken_by_computer_players_are_reported_and_a_busy_launcher_does_not_eat_the_start(self):
+        context=self.history_host()
+        context.members='#m|'+'Host'.encode().hex()+','+'Gast'.encode().hex()+'\n'
+        for _ in range(3):context.Panel.update()
+        self.assertEqual(len(context.sent),1)  # every seat is for people: nothing to tell beyond the map
+        table=context.seats=self.lua.table(2,2,3)
+        for _ in range(3):context.Panel.update()
+        place=lambda n:'weplay-room-lock-v1:'+'b'*32+':3:'+('weplay:places:%d:'%n).encode().hex()+'Maps\\Skirmish\\a'.encode().hex()
+        self.assertEqual(list(context.sent.values())[1:],[place(2)])
+        table[3]=0;context.Panel.update()
+        self.assertEqual(list(context.sent.values())[2:],[place(3)])
+        context.busy=True;context.click()  # the launcher has not read that report yet
+        self.assertNotIn('kann nicht geschlossen',list(context.chat.values())[-1])
+        context.busy=False;context.Panel.update()
+        self.assertEqual(list(context.sent.values())[3:],['weplay-room-lock-v1:'+'b'*32+':3:'+'Maps\\Skirmish\\a'.encode().hex()])
 
     def test_the_neo_comparison_is_told_once_and_later_only_a_real_change(self):
         context=self.history_host('unavailable')

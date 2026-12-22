@@ -617,6 +617,7 @@ class Roster:
         # Open seats: the number of human seats is fixed up front, players take free seats as
         # they join and a leaving player does not move the others (docs/OPEN-ROOMS-PLAN.md).
         self.seats = seats
+        self.places = None  # seats for people in the host's game now (None: not reported, all of them)
         self.content, self.map_path, self.capacity = content, map_path, capacity
         self.members = {1: Member(1, edition, name)}
         self.state = 'open'  # open -> starting -> running | closed
@@ -633,7 +634,7 @@ class Roster:
         if message['content'] != self.content.hex():
             raise LobbyError('crossplay_content_changed')
         humans = self.seats or min(MAX_HUMANS, self.capacity)
-        if len(self.members) >= humans:
+        if len(self.members) >= (humans if self.places is None else min(humans, self.places)):
             raise LobbyError('crossplay_lobby_full')
         if any(m.name == message['name'] for m in self.members.values()):
             raise LobbyError('crossplay_lobby_name_taken')
@@ -661,7 +662,9 @@ class Roster:
                  'capacity': self.capacity, 'startable': startable(editions) and not self.seats,
                  'members': [m.public() for m in sorted(self.members.values(), key=lambda m: m.slot)]}
         if self.seats:
-            value['seats'] = self.seats
+            # Never fewer than two: the lobby list knows no smaller room, it is then listed as full.
+            value['seats'] = self.seats if self.places is None else max(2, len(self.members), min(self.seats, self.places))
+            value['full'] = len(self.members) >= (self.seats if self.places is None else min(self.seats, self.places))
         return value
 
     def freeze(self):
@@ -1029,7 +1032,7 @@ class LobbyHost:
             return None
         roster = self.roster.public()
         seats = roster.get('seats') or min(roster['capacity'], MAX_HUMANS)
-        if roster['state'] != 'open' or len(roster['members']) >= seats or not self.map_chosen:
+        if roster['state'] != 'open' or roster.get('full') or len(roster['members']) >= seats or not self.map_chosen:
             return None
         return self.invitation()
 
@@ -1178,6 +1181,15 @@ class LobbyHost:
         self.held_starts = {}
         self._broadcast()
         return True
+
+    def offer(self, places):
+        """The host gave seats to computer players or closed them (or opened them again): its game says how many are left
+        for people. The lobby is listed as full and refuses joins while none is free. Nobody loses a seat by this."""
+        if (not self.open_seats or self.room is None or self.roster.state != 'open' or type(places) is not int
+                or not 0 <= places <= MAX_HUMANS or places == self.roster.places):
+            return
+        self.roster.places = places
+        self._broadcast()
 
     def lock(self, map_path=None, players=None):
         """The host's START (docs/OPEN-ROOMS-PLAN.md, roster growth): no further guest joins.

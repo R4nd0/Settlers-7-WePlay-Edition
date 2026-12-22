@@ -492,6 +492,16 @@ class LateJoinTests(unittest.TestCase):
         self.assertIn(('lobby_listed', {'players': 3}), backend.events)
         self.assertEqual(backend.states()[-1], ('in_lobby', ''))
 
+    def test_the_seats_the_hosts_game_has_left_for_people_reach_the_room(self):
+        steps = Steps()
+        steps.service.offer = Mock()
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        until(lambda: self.bound(backend))
+        for value in ('2:Maps\\a', '9:Maps\\a', '0:Maps\\a'):  # the one in the middle is none
+            bridge.locks.append((late.PLACES_ANNOUNCE + value, 4))
+        until(lambda: steps.service.offer.call_count == 2)
+        self.assertEqual([call.args for call in steps.service.offer.call_args_list], [(2,), (0,)])
+
     def test_the_hosts_game_is_told_who_joined_its_lobby(self):
         steps = Steps()
         steps.service.roster = {'members': [{'slot': 1, 'name': 'Player'}, {'slot': 2, 'name': 'Guest'}]}
