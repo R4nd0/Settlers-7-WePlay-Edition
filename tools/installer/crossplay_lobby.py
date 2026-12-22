@@ -37,7 +37,8 @@ MAX_HUMANS = 4
 # Seats of a lobby opened from a running game: the offered maps are four-player maps. The player gives no count;
 # the host closes seats on the lobby screen of the game.
 ROOM_SEATS = MAX_HUMANS
-PROTOCOL = 1
+# 2: the host places the newcomers and offers free seats one change at a time (S7RSEAT, positions in its Hello).
+PROTOCOL = 2
 EDITIONS = (1, 2, 3)
 
 

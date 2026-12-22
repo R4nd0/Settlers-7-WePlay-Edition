@@ -103,7 +103,7 @@ class RosterTests(unittest.TestCase):
         return lobby.Roster(edition=edition, name='Host', content=CONTENT, map_path=r'Maps\Skirmish\m', capacity=capacity)
 
     def hello(self, edition, name, content=CONTENT):
-        return {'t': 'hello', 'v': 1, 'edition': edition, 'name': name, 'content': content.hex()}
+        return {'t': 'hello', 'v': lobby.PROTOCOL, 'edition': edition, 'name': name, 'content': content.hex()}
 
     def test_open_seats_are_taken_in_the_lowest_free_slot_and_leaving_keeps_the_others(self):
         roster = lobby.Roster(edition=2, name='Host', content=CONTENT, map_path=r'Maps\Skirmish\m', capacity=4, seats=3)
@@ -135,7 +135,7 @@ class RosterTests(unittest.TestCase):
         for message, code in ((self.hello(2, 'A', bytes(32)), 'crossplay_content_changed'),
                               (self.hello(4, 'A'), 'crossplay_lobby_invalid'),
                               (self.hello(2, 'H\u00e9'), 'crossplay_lobby_invalid'),
-                              (dict(self.hello(2, 'A'), v=2), 'crossplay_lobby_invalid'),
+                              (dict(self.hello(2, 'A'), v=1), 'crossplay_lobby_invalid'),
                               (self.hello(2, 'Host'), 'crossplay_lobby_name_taken')):
             with self.assertRaisesRegex(lobby.LobbyError, code):
                 roster.join(None, message)
