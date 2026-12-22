@@ -4,6 +4,9 @@
 // and size, and every address it uses is guarded by original bytes.
 //
 // It replaces only the game's PeekMessageW import slot (atomic pointer write).
+// Gold reads that slot once, on entering its frame loop: a bridge that arrives
+// in the menu was never called. There it replaces the pointer of the frame
+// clock instead, which the loop reads and calls once per frame.
 // A worker thread polls <case>/lua-bridge.private.request. When the original
 // main loop finds an empty message queue -- the point between two frames,
 // outside any Lua execution -- the main thread runs one pending chunk in the
@@ -26,6 +29,7 @@ struct Profile {
     uintptr_t peek_slot, peek_returns[2], application_global, local_state, reload_flag;
     uintptr_t load, reader, pcall, settop;
     Guard guards[10]; size_t guard_count;
+    uintptr_t clock_slot, clock_return;  // Gold: called instead of peek_slot
 };
 #define API_GUARDS(load, reader, pcall, settop) \
     {load,   {0x53,0x8b,0xdc,0x83,0xec,0x08,0x83,0xe4,0xf8,0x83,0xc4,0x04}, 12}, \
@@ -39,7 +43,7 @@ const Profile Profiles[] = {
       {0x4C74E3, {0xa1,0xa4,0x89,0x37,0x01,0x5d,0xc3}, 7},              // application getter
       {0xEC7571, {0xff,0x15,0x6c,0x15,0x05,0x01,0x85,0xc0}, 8},         // main-loop PeekMessageW
       {0x52CB0D, {0x8b,0xb7,0xb8,0x01,0x00,0x00}, 6},                    // LocalState read
-      {0x52CAF3, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7}}, 8},          // reload flag test
+      {0x52CAF3, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7}}, 8, 0, 0},          // reload flag test
     // Steam: sites located in the decoded image of an owned lab client (2026-12-01).
     {"history-steam", 0x5d305b24, 0x1106000, 0x104F5A4, {0xEC6C67, 0}, 0x1375A94, 0x1B8, 0x1C0,
      0x4714E0, 0x44B3D0, 0x446510, 0x44C580,
@@ -47,17 +51,17 @@ const Profile Profiles[] = {
       {0x4C7613, {0xa1,0x94,0x5a,0x37,0x01,0x5d,0xc3}, 7},
       {0xEC6C61, {0xff,0x15,0xa4,0xf5,0x04,0x01,0x85,0xc0}, 8},
       {0x52C06D, {0x8b,0xb7,0xb8,0x01,0x00,0x00}, 6},
-      {0x52C053, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7}}, 8},
-    // Gold loads PeekMessageW into EBX each frame and calls it at two sites.
+      {0x52C053, {0x80,0xbf,0xc0,0x01,0x00,0x00,0x00}, 7}}, 8, 0, 0},
+    // Gold loads PeekMessageW into EBX once (the loop jumps back to 0x40D403); 0x40D463 reads the clock each frame.
     {"gold", 0x4d8744d4, 0xdc4000, 0xEBF940, {0x40D412, 0x40D442}, 0x10F8310, 0x1BC, 0x1C4,
      0xBFB350, 0xBD3A50, 0xBCE030, 0xBD4F00,
      {API_GUARDS(0xBFB350, 0xBD3A50, 0xBCE030, 0xBD4F00),
       {0x40D3DC, {0x8b,0x3d,0x10,0x83,0x0f,0x01}, 6},                    // mov edi,[application]
       {0x40D3FD, {0x8b,0x1d,0x40,0xf9,0xeb,0x00}, 6},                    // mov ebx,[PeekMessageW]
-      {0x40D410, {0xff,0xd3,0x85,0xc0}, 4},
-      {0x40D440, {0xff,0xd3,0x85,0xc0}, 4},
+      {0x40D463, {0xff,0x15,0x54,0xbc,0x09,0x01,0x2b,0x44,0x24,0x20}, 10},  // call [clock]; sub eax,[esp+20]
+      {0x40D4D9, {0x0f,0x85,0x24,0xff,0xff,0xff}, 6},                    // jne 0x40D403
       {0x59704B, {0x8b,0xb7,0xbc,0x01,0x00,0x00}, 6},
-      {0x597031, {0x80,0xbf,0xc4,0x01,0x00,0x00,0x00}, 7}}, 10},
+      {0x597031, {0x80,0xbf,0xc4,0x01,0x00,0x00,0x00}, 7}}, 10, 0x109BC54, 0x40D469},
 };
 #undef API_GUARDS
 const Profile* profile = nullptr;
@@ -70,6 +74,8 @@ static_assert(sizeof(Config) == 532, "Fixed initializer ABI");
 using PeekMessageFn = BOOL (WINAPI*)(LPMSG, HWND, UINT, UINT, UINT);
 volatile LONG initialized = 0, stopping = 0;
 PeekMessageFn original_peek = nullptr;
+using ClockFn = unsigned __int64 (*)();  // no arguments, result in edx:eax
+ClockFn original_clock = nullptr;
 LuaBridge::Api api{};
 std::wstring directory;
 // All file I/O runs on the bridge's own worker thread. The main thread only
@@ -189,10 +195,25 @@ BOOL WINAPI HookPeekMessageW(LPMSG message, HWND window, UINT first, UINT last, 
     return got;
 }
 
+unsigned __int64 HookClock() {
+    const auto now = original_clock();
+    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) == profile->clock_return) Tick();
+    return now;
+}
+
+// The slot this edition's bridge takes, and its hook.
+uintptr_t Slot() { return profile->clock_slot ? profile->clock_slot : profile->peek_slot; }
+void* Hook() { return profile->clock_slot ? reinterpret_cast<void*>(&HookClock) : reinterpret_cast<void*>(&HookPeekMessageW); }
+bool Code(const void* address) {
+    MEMORY_BASIC_INFORMATION info{};
+    return address && VirtualQuery(address, &info, sizeof(info)) == sizeof(info) && info.State == MEM_COMMIT
+        && (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
 }  // namespace
 
 // Result codes: 1 installed; 2 repeated; 3 bad config; 4 image/guards differ;
-// 5 PeekMessageW slot already changed; 6 protection failure.
+// 5 slot already changed (PeekMessageW) or no function (clock); 6 protection failure.
 extern "C" __declspec(dllexport) DWORD __stdcall WePlayLuaBridgeInitialize(const Config* config) {
     if (InterlockedCompareExchange(&initialized, 1, 0) != 0) return 2;
     if (!config || config->size != sizeof(Config) || config->version != 1 || config->flags != 0
@@ -208,33 +229,35 @@ extern "C" __declspec(dllexport) DWORD __stdcall WePlayLuaBridgeInitialize(const
     if (!profile) return 4;
     for (size_t n = 0; n < profile->guard_count; ++n)
         if (memcmp(At<const void*>(profile->guards[n].va), profile->guards[n].bytes, profile->guards[n].length) != 0) return 4;
-    auto* slot = At<void**>(profile->peek_slot);
-    auto* real = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "PeekMessageW"));
-    if (!real || *slot != real) return 5;
+    auto* slot = At<void**>(Slot());
+    auto* real = profile->clock_slot ? *slot : reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "PeekMessageW"));
+    if (!real || *slot != real || !Code(real)) return 5;
     api = {At<LuaBridge::Load>(profile->load), At<LuaBridge::PCall>(profile->pcall), At<LuaBridge::SetTop>(profile->settop),
            At<void*>(profile->reader)};
-    original_peek = reinterpret_cast<PeekMessageFn>(real);
+    if (profile->clock_slot) original_clock = reinterpret_cast<ClockFn>(real);
+    else original_peek = reinterpret_cast<PeekMessageFn>(real);
     HANDLE worker = CreateThread(nullptr, 0, &Worker, nullptr, 0, nullptr);
     if (!worker) return 6;
     CloseHandle(worker);
     DWORD previous = 0, ignored = 0;
     if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &previous)) return 6;
-    InterlockedCompareExchangePointer(slot, reinterpret_cast<void*>(&HookPeekMessageW), real);
+    InterlockedCompareExchangePointer(slot, Hook(), real);
     VirtualProtect(slot, sizeof(void*), previous, &ignored);
-    return *slot == reinterpret_cast<void*>(&HookPeekMessageW) ? 1 : 6;
+    return *slot == Hook() ? 1 : 6;
 }
 
-// Restores the original import pointer. The DLL stays loaded: a main-loop
+// Restores the original pointer. The DLL stays loaded: a main-loop
 // call may still be returning through the hook.
 extern "C" __declspec(dllexport) DWORD __stdcall WePlayLuaBridgeShutdown(void*) {
     InterlockedExchange(&stopping, 1);
     if (!profile) return 6;
-    auto* slot = At<void**>(profile->peek_slot);
+    auto* slot = At<void**>(Slot());
+    void* original = profile->clock_slot ? reinterpret_cast<void*>(original_clock) : reinterpret_cast<void*>(original_peek);
     DWORD previous = 0, ignored = 0;
     if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &previous)) return 6;
-    InterlockedCompareExchangePointer(slot, reinterpret_cast<void*>(original_peek), reinterpret_cast<void*>(&HookPeekMessageW));
+    InterlockedCompareExchangePointer(slot, original, Hook());
     VirtualProtect(slot, sizeof(void*), previous, &ignored);
-    return *slot == reinterpret_cast<void*>(original_peek) ? 1 : 6;
+    return *slot == original ? 1 : 6;
 }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) { return TRUE; }
