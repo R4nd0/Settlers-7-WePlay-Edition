@@ -113,6 +113,10 @@ try{
     if($LASTEXITCODE){throw 'Production configuration receipt fixture did not compile'}
     & (Join-Path $out 'crossplay_configuration_receipt_tests.exe')
     if($LASTEXITCODE){throw 'Production configuration receipt fixture failed'}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'ui_rotation_engine_tests.cpp') /Fe:ui_rotation_engine_tests.exe /link bcrypt.lib /DYNAMICBASE /NXCOMPAT
+    if($LASTEXITCODE){throw 'Interface rotation engine fixture did not compile'}
+    & (Join-Path $out 'ui_rotation_engine_tests.exe')
+    if($LASTEXITCODE){throw 'Interface rotation engine fixture failed'}
     $uiSources=@('crossplay_production_ui_tests.cpp','crossplay_production_launch.cpp','crossplay_production_context.cpp') | ForEach-Object {Join-Path $PSScriptRoot $_}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_WINSOCK_DEPRECATED_NO_WARNINGS ('/I'+$PSScriptRoot) @uiSources @runtimeSources /Fe:crossplay_production_ui_tests.exe /link bcrypt.lib ws2_32.lib /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Production UI ABI fixture did not compile'}

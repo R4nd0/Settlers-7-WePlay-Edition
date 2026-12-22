@@ -12,6 +12,9 @@
 #include "gold_profile.h"
 #include "gold_graphics.h"
 #include "ai_catalog_unlock.h"
+#ifdef S7_PLATFORM_INDEPENDENT
+#include "ui_rotation_engine.h"
+#endif
 #ifdef S7_GOLD_BOT_LAB
 #include "gold_ai_extensions.h"
 #endif
@@ -667,6 +670,9 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     if(!independent_launch->mixed){GoldLateBindRegister();CrossplayProduction::directory_data_root=&GoldDirectoryRoot;}
 #endif
     if (!WePlayAICatalog::Install(1)) return 0;
+#ifdef S7_PLATFORM_INDEPENDENT
+    UiRotationEngine::Install();
+#endif
 #ifdef S7_GOLD_BOT_LAB
     // Lab-only native AI classes; a mismatch leaves the original factory untouched.
     trace(GoldAiExtensions::Install(image) ? 14 : 15);

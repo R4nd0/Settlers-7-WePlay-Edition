@@ -40,6 +40,9 @@
 #include "desync_diagnostics.h"
 #include "steam_history.h"
 #include "castle_profile.h"
+#ifdef S7_PLATFORM_INDEPENDENT
+#include "ui_rotation_engine.h"
+#endif
 #ifdef S7_CASTLE_WIRE_PROTOTYPE
 #include "castle_wire.h"
 #include <mutex>
@@ -1712,6 +1715,9 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
     if (!WePlayAICatalog::Install(steam_history ? 3u : 2u)) Stop(PatchFailure);
 #ifdef S7_PLATFORM_INDEPENDENT
     if (steam_history && !SteamLocalFacade::Install(image_base,bootstrap_thread.load())) Stop(PatchFailure);
+#endif
+#ifdef S7_PLATFORM_INDEPENDENT
+    ReportLocalStatus(UiRotationEngine::Install() ? "local-ui-rotation-centers" : "local-ui-rotation-centers-skipped");
 #endif
     if (lan_game) ReportLocalStatus("local-lan-developer-mode-disabled");
     if (!ApplyLocalCpuAffinity()) Stop(PatchFailure);
