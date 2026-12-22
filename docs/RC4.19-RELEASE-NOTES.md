@@ -45,7 +45,7 @@ Neue Stable-Version nach rc4.17. Der Schwerpunkt ist **WePlay Online**: Gold, Ub
 
 ## Geprüft und noch offen
 
-**Geprüft:** eine Partie zwischen zwei PCs, in der beide Spieler gebaut haben, ohne Desync. Dazu auf einem PC fünf Partien hintereinander ohne Neustart zwischen Ubisoft History und Steam History, auf vier Karten, mit und ohne Computergegner und mit beiden als Host, sowie Gold als Gast bei Ubisoft History.
+**Geprüft:** eine Partie zwischen zwei PCs, in der beide Spieler gebaut haben, ohne Desync. Dazu auf einem PC fünf Partien hintereinander ohne Neustart zwischen Ubisoft History und Steam History, auf vier Karten, mit und ohne Computergegner und mit beiden als Host, sowie Gold als Gast bei Ubisoft History. Für das LAN der Weg über **Im LAN spielen** bis in die Spielwelt, auf einem PC gegen den Computer.
 
 **Mit dieser Version noch nicht im Spiel geprüft:** Gold als Host, eine LAN-Partie zwischen zwei PCs, Lobbys mit drei oder mehr menschlichen Spielern und das Laden eines Mehrspieler-Spielstands in einer WePlay-Online-Lobby.
 
@@ -100,7 +100,7 @@ New Stable version after rc4.17. The focus is **WePlay Online**: Gold, Ubisoft H
 
 ### Checked and still open
 
-**Checked:** a match between two PCs in which both players built, without a desync. Also, on one PC, five matches in a row without a restart between Ubisoft History and Steam History, on four maps, with and without computer opponents and with each of them as host, and Gold as a guest of Ubisoft History.
+**Checked:** a match between two PCs in which both players built, without a desync. Also, on one PC, five matches in a row without a restart between Ubisoft History and Steam History, on four maps, with and without computer opponents and with each of them as host, and Gold as a guest of Ubisoft History. For LAN, the way from **Play on LAN** into the game world, on one PC against the computer.
 
 **Not checked in the game with this version yet:** Gold as host, a LAN match between two PCs, lobbies with three or more human players, and loading a multiplayer save in a WePlay Online lobby.
 
