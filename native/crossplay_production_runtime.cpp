@@ -248,7 +248,9 @@ struct Runtime {
                     uint32_t alias=0;
                     if(i+1!=room->local_slot && CrossplayNative::GoldRoutingAlias(room->members[i].in_local_namespace,alias)
                         && station==alias){
-                        *result=runtime->launch.room.map_slots[i];SetLastError(error);return true;
+                        const auto position=runtime->room_admission.MapSlot(static_cast<unsigned char>(i+1));
+                        if(!position)break;
+                        *result=position;SetLastError(error);return true;
                     }
                 }
             }

@@ -98,7 +98,7 @@ class AlteredRoomBroker(CrossplayRoomBroker):
         return bytes(body)
 
 def run_room(executable, editions, host_slot, mutation=None, *, admission=False, delay=False, stall_readback=False, bound=None,
-             grow=False, burst=False):
+             grow=False, burst=False, cpu_seat=0):
     launches=tuple(Launch(int(edition), secrets.token_bytes(32),
                           bytes([42+i])+bytes(15) if edition=='1' else bytes([42+i])*16,
                           bytes([0x51])*32)
@@ -115,6 +115,8 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
         environment['WEPLAY_CROSSPLAY_TEST_SESSION']=broker.session.hex()
         if bound:
             environment['WEPLAY_CROSSPLAY_TEST_BOUND']=str(bound)
+        if cpu_seat:
+            environment['WEPLAY_CROSSPLAY_TEST_CPU_SEAT']=str(cpu_seat)
         if burst:
             environment['WEPLAY_CROSSPLAY_TEST_GROW_BURST']='1'
         for slot,launch in enumerate(launches,1):
@@ -182,10 +184,12 @@ def main():
         run_room(args.room_admission.resolve(),'123',2,admission=True,stall_readback=True)
         growth=(('123',1),('312',2),('1123',1),('3321',3),('22',1),('31231',1))
         for editions,host in growth:
-            run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True)
+            for cpu_seat in (0,2,3):
+                run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,cpu_seat=cpu_seat)
         bursts=(('1231',1),('3122',2),('21313',1))
         for editions,host in bursts:
-            run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,burst=True)
+            for cpu_seat in (0,2,3):
+                run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,burst=True,cpu_seat=cpu_seat)
         print(f'PASS {len(cases)} delayed WPX2 admissions, the bounded native readback, {len(growth)} growing rooms '
               f'and {len(bursts)} rooms with simultaneous guests through modeled game callbacks.')
 

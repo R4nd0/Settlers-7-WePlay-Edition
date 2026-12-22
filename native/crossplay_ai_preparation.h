@@ -8,7 +8,8 @@ namespace CrossplayAIPreparation {
 inline constexpr unsigned char Magic[8]={'S','7','A','I','P','R','E',1};
 struct Value {uint32_t slot=0,profile=0,difficulty=0,peaceful=0;Crossplay::Digest catalog{};};
 inline bool Valid(const Value& v) {
- return v.slot>=3 && v.slot<=4 && v.profile>=1 && v.profile<=255 && v.difficulty<=2 && v.peaceful<=1
+// A room CPU can take any seat but the host's; the two-player records below also pin the slot to their revision.
+ return v.slot>=2 && v.slot<=4 && v.profile>=1 && v.profile<=255 && v.difficulty<=2 && v.peaceful<=1
   && std::any_of(v.catalog.begin(),v.catalog.end(),[](auto b){return b!=0;});
 }
 inline bool Frame(const Crossplay::Peer& peer,uint32_t revision,const Value& v,std::vector<unsigned char>& frame) {

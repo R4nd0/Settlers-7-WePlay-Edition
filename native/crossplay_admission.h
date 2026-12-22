@@ -2,6 +2,7 @@
 #include "crossplay_participant.h"
 #include "crossplay_group_roster.h"
 #include "crossplay_session_config.h"
+#include <functional>
 
 namespace CrossplayNative {
 enum class AdmissionState { New, AwaitingPeer, Applying, AwaitingCommit, RosterBound, Failed };
@@ -39,6 +40,13 @@ struct RoomRoute {
     Crossplay::Peer peer;
 };
 
+// The host's choice for one newcomer: a map position that is free in its original lobby now and not in `taken`
+// (1u<<position), or 0 while there is none.
+using RoomSeatChooser=std::function<unsigned char(uint32_t taken)>;
+// A lobby that already shows the room (its members were bound before) opens the position the host chose. True once the
+// position is open there; asked again until then.
+using RoomSeatPreparer=std::function<bool(unsigned char position,uint32_t host_connection)>;
+
 // Owns one group admission interval on the native game thread. The caller
 // starts an original local lobby with the agreed map before Begin. The host's
 // map determines which native slots the members may occupy.
@@ -50,9 +58,11 @@ public:
     RoomLobbyAdmission& operator=(const RoomLobbyAdmission&)=delete;
     bool Begin(Crossplay::Channel& channel,unsigned char local_transport_slot,
         const std::array<unsigned char,CrossplayGroupRoster::Members>& map_slots,
-        const void* own_castle,uint32_t extra);
+        const void* own_castle,uint32_t extra,RoomSeatChooser seats={},RoomSeatPreparer prepare={});
     bool Poll();
     bool Poll(uint64_t now);
+    // Map position the host gave this member, or 0 before the host's Hello.
+    unsigned char MapSlot(unsigned char source_slot) const;
     AdmissionState GetState() const;
     // A route is usable only in the original session whose full roster still
     // matches. A started session is verified separately from lobby phase.

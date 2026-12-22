@@ -111,6 +111,7 @@
             return true;
         }
         while(channel.ReceiveRoom(event)){
+            if(Magic(event.bytes,RoomReadyMagic) || Magic(event.bytes,CrossplayRoomTeams::Applied))continue;  // Sent before Start.
             if(!event.source_slot || event.source_slot>room.member_count
                 || (room_root_receipts&(1u<<(event.source_slot-1))) || !RoomRootSignal(RoomRootApplied,event.bytes))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
             room_root_receipts|=1u<<(event.source_slot-1);

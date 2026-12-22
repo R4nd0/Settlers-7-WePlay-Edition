@@ -2,6 +2,7 @@
 #include "crossplay_configuration_readiness.h"
 #include "crossplay_room_teams.h"
 #include "crossplay_room_ai.h"
+#include "crossplay_room_closed_seat.h"
 #include <cstdio>
 #include <cstdlib>
 namespace {
@@ -66,38 +67,55 @@ int main(){
         Check(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,routes,decoded));
         Check(CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,routes,decoded,1u<<4) && decoded==teams);
         const auto cpu_config=RoomWire(routes,1);
-        uint32_t ai_slot=0,ai_seats=0;
+        uint32_t ai_seats=0;
         Check(CrossplayRoomAI::Seats(cpu_config,routes,ai_seats) && ai_seats==(1u<<4));
         CrossplaySessionConfig::Layout layout;
         Check(CrossplaySessionConfig::InspectRoom(cpu_config,routes,layout));
         const auto seat=layout.slots_at+3*CrossplaySessionConfig::SlotBytes;
         auto open=cpu_config;
         open[seat]=0;open[seat+10]=1;CrossplayChat::Put(open.data()+seat+1,UINT32_MAX);
+        // The host's edits of a free seat. An open chooser (closed seat) or a private seat is no other roster for the
+        // guests, a CPU is; the humans, with their Ready, always stay those of the native lobby.
         auto choosing=cpu_config;choosing[seat+10]=2;
-        Check(CrossplayRoomAI::ChoosingSeat(open,choosing,routes));
-        Check(!CrossplayRoomAI::ChoosingSeat(open,open,routes));
-        Check(!CrossplayRoomAI::ChoosingSeat(open,cpu_config,routes));
-        Check(!CrossplayRoomAI::AddedSeat(open,choosing,routes,ai_slot));
-        auto other_edit=choosing;
-        other_edit[layout.slots_at+CrossplaySessionConfig::SlotBytes]=1;
-        Check(!CrossplayRoomAI::ChoosingSeat(open,other_edit,routes));
-        other_edit=choosing;other_edit[seat+5]=1;
-        Check(!CrossplayRoomAI::ChoosingSeat(open,other_edit,routes));
-        Check(CrossplayRoomAI::AddedSeat(open,cpu_config,routes,ai_slot) && ai_slot==4);
-        // rc4.16-dev.2: the host picked the CPU after both guests were Ready.
-        // Their Ready carries over unchanged; it may not change with the seat.
-        auto open_ready=open,cpu_ready=cpu_config;
+        auto private_open=open;private_open[seat+5]=1;
+        std::vector<unsigned char> offered,merged;
+        for(const auto& edit:{open,choosing,private_open})
+            Check(CrossplaySessionConfig::RoomOffered(edit,routes,true,offered) && offered==open);
+        Check(CrossplaySessionConfig::RoomOffered(cpu_config,routes,true,offered) && offered==cpu_config);
+        Check(CrossplaySessionConfig::RoomOffered(choosing,routes,false,offered) && offered==choosing);
+        auto private_closed=choosing;private_closed[seat+5]=1;
+        Check(CrossplaySessionConfig::RoomOffered(private_closed,routes,false,offered) && offered==choosing);
+        auto cpu_ready=cpu_config,open_ready=open;
         for(size_t guest=1;guest<=2;++guest){
             open_ready[layout.slots_at+guest*CrossplaySessionConfig::SlotBytes]=1;
             cpu_ready[layout.slots_at+guest*CrossplaySessionConfig::SlotBytes]=1;
         }
-        uint32_t late_slot=0;
-        Check(CrossplayRoomAI::AddedSeat(open_ready,cpu_ready,routes,late_slot) && late_slot==4);
-        Check(!CrossplayRoomAI::AddedSeat(open_ready,cpu_config,routes,late_slot) && !late_slot);
-        Check(!CrossplayRoomAI::AddedSeat(open,cpu_ready,routes,late_slot) && !late_slot);
-        Check(!CrossplayRoomAI::AddedSeat(cpu_ready,cpu_ready,routes,late_slot));
+        // While the first roster is on its way the host picks a CPU, removes one, or opens the chooser.
+        for(const auto& edit:{open,choosing,private_open,cpu_config})for(const auto& base:{open,cpu_config})
+            Check(CrossplaySessionConfig::RoomFreeSeatsFrom(edit,base,routes,merged) && merged==base);
+        Check(CrossplaySessionConfig::RoomFreeSeatsFrom(cpu_ready,open,routes,merged) && merged==open_ready && merged!=open);
+        auto other_map=open;other_map.pop_back();
+        Check(!CrossplaySessionConfig::RoomFreeSeatsFrom(open,other_map,routes,merged) && merged.empty());
         {
-            // Two humans: CPUs in seats 3 and 4, added one at a time.
+            CrossplayRoomClosedSeat::Values values{4,37,2,1,1},read;
+            std::vector<unsigned char> record;
+            Check(CrossplayRoomClosedSeat::Frame(values,config,record) && CrossplayRoomClosedSeat::Decode(record,config,4,read)
+                && read.profile==37 && read.home==2 && read.difficulty==1 && read.peaceful==1);
+            Check(!CrossplayRoomClosedSeat::Decode(record,config,3,read) && !read.slot);
+            auto foreign=config;foreign[0]^=1;
+            Check(!CrossplayRoomClosedSeat::Decode(record,foreign,4,read));
+            record.pop_back();
+            Check(!CrossplayRoomClosedSeat::Decode(record,config,4,read));
+            Check(!CrossplayRoomClosedSeat::Frame({},config,record));
+        }
+        {
+            // A CPU between two humans: seat 2, with the guest on seat 3.
+            auto gap=routes;gap.stations[1]=UINT32_MAX;
+            const auto roster=RoomWire(gap,1);
+            Check(CrossplayRoomAI::Seats(roster,gap,ai_seats) && ai_seats==((1u<<2)|(1u<<4)));
+        }
+        {
+            // Two humans: CPUs in seats 3 and 4.
             auto two_routes=routes;two_routes.stations[2]=UINT32_MAX;
             const auto both=RoomWire(two_routes,1);
             Check(CrossplayRoomAI::Seats(both,two_routes,ai_seats) && ai_seats==((1u<<3)|(1u<<4)));
@@ -110,11 +128,6 @@ int main(){
             auto none=only_fourth;
             none[fourth]=0;none[fourth+10]=1;CrossplayChat::Put(none.data()+fourth+1,UINT32_MAX);
             Check(CrossplayRoomAI::Seats(only_fourth,two_routes,ai_seats) && ai_seats==(1u<<4));
-            uint32_t added=0;
-            Check(CrossplayRoomAI::AddedSeat(none,only_fourth,two_routes,added) && added==4);
-            Check(CrossplayRoomAI::AddedSeat(only_fourth,both,two_routes,added) && added==3);
-            Check(!CrossplayRoomAI::AddedSeat(none,both,two_routes,added) && !added);
-            Check(!CrossplayRoomAI::AddedSeat(both,only_fourth,two_routes,added) && !added);
             teams={1,2,1,2};
             Check(CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,config,two_routes,teams,frame,(1u<<3)|(1u<<4)));
             Check(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Offer,frame,config,two_routes,decoded,1u<<4));
@@ -141,9 +154,9 @@ int main(){
         CrossplayRoomAI::Value selected{4,9,2,0,{}},native{};
         selected.catalog[0]=3;
         Check(CrossplayRoomAI::Frame(selected,config,frame));
-        Check(CrossplayRoomAI::Decode(frame,config,ai_slot,native) && CrossplayRoomAI::Same(native,selected));
+        Check(CrossplayRoomAI::Decode(frame,config,4,native) && CrossplayRoomAI::Same(native,selected));
         Check(!CrossplayRoomAI::Decode(frame,config,3,native));
-        Check(!CrossplayRoomAI::Decode(frame,other,ai_slot,native));
+        Check(!CrossplayRoomAI::Decode(frame,other,4,native));
     }
     Receipt initial;Check(initial.Observe(own,wire,0)==Observation::Invalid);
     for(unsigned flags=0;flags<4;++flags){

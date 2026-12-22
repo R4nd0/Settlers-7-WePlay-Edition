@@ -39,16 +39,34 @@ inline bool Preserved(const unsigned char* before,const unsigned char* after,siz
     return true;
 }
 
+// The original consumer's branch for subtype 54 (open). Its jump tables and the
+// closed branch are already pinned; the bytes here are equal in both History
+// editions except for the relative calls and the two import addresses.
+inline bool OpenBranch(Crossplay::Edition edition) {
+    const uintptr_t at=edition==Crossplay::Edition::UbisoftHistory?0x841201:edition==Crossplay::Edition::SteamHistory?0x840fd1:0;
+    if(!at)return edition==Crossplay::Edition::Gold;
+    constexpr size_t length=0xa3;
+    const auto* bytes=reinterpret_cast<const unsigned char*>(at);
+    if(!CrossplayNativeCodec::Detail::Readable(bytes,length))return false;
+    uint64_t hash=14695981039346656037ull;
+    for(size_t i=0;i<length;++i){
+        const bool relocated=(i>=3 && i<7) || (i>=0x11 && i<0x15) || (i>=0x9a && i<0x9e) || i>=0x9f;
+        hash=(hash^(relocated?0:bytes[i]))*1099511628211ull;
+    }
+    return hash==0x2baa7da123741eb7ull;
+}
+
 // History's configuration handler adopts the map but not the seat vector; the
-// original CChangePlayerSlotEvent (subtype 55) closes a seat, as the host's own
-// lobby does in a LAN game. Build it for any seat and hand it to the original
-// factory, reader and local-only queue; it must reserialize identically.
-inline bool DeliverSlotClosed(Crossplay::Edition edition,uint32_t host,uint32_t slot) {
+// original CChangePlayerSlotEvent opens (subtype 54) or closes (55) a seat, as
+// the host's own lobby does in a LAN game. Build it for any seat and hand it to
+// the original factory, reader and local-only queue; it must reserialize identically.
+inline bool DeliverSlot(Crossplay::Edition edition,uint32_t host,uint32_t slot,bool open) {
     using namespace CrossplayNativeCodec;
-    if(host==UINT32_MAX || !slot || slot>CrossplaySessionConfig::Slots || !CrossplayClosedSlot::Methods(edition))return false;
+    if(host==UINT32_MAX || !slot || slot>CrossplaySessionConfig::Slots || !CrossplayClosedSlot::Methods(edition)
+        || (open && !OpenBranch(edition)))return false;
     std::vector<unsigned char> wire(17);
     CrossplayChat::Put(wire.data(),CrossplayClosedSlot::Class);
-    CrossplayChat::Put(wire.data()+4,CrossplayClosedSlot::Type);
+    CrossplayChat::Put(wire.data()+4,open?7u|(54u<<16):CrossplayClosedSlot::Type);
     CrossplayChat::Put(wire.data()+8,host);
     wire[12]=1;
     CrossplayChat::Put(wire.data()+13,slot);
@@ -89,6 +107,79 @@ inline bool SetRootMapFlag(Crossplay::Edition edition,unsigned capacity,uint32_t
     if(!at || value>1)return false;
     if(CrossplayChat::Word(at)!=value)CrossplayChat::Put(at,value);
     return CrossplayChat::Word(at)==value && view.Stable();
+}
+
+// A seat that is open again must look like a fresh open seat (no slot, kind 1): the original claim for a joining human
+// and the CPU and closed identities all start from that row. Its other fields are written by whoever takes the seat.
+inline bool OpenRow(Crossplay::Edition edition,unsigned capacity,uint32_t slot) {
+    CrossplayAIPreparationSource::View view;
+    unsigned stage=0;
+    if(!slot || slot>capacity || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage)
+        || view.rows!=view.getrows)return false;
+    auto* row=view.rows+slot*view.row_size;
+    using CrossplayNative::HistoryRoleDetail::Writable;
+    if(!Writable(row+0x5c,4) || !Writable(row+0x64,4))return false;
+    const uint32_t current=CrossplayChat::Word(row+0x5c),kind=CrossplayChat::Word(row+0x64);
+    if(CrossplayChat::Word(row+0x60)!=1 || (current!=UINT32_MAX && current!=slot)
+        || (kind!=1 && kind!=2 && kind!=Neutral))return false;
+    // Gold may number a seat that was never used; History's claim wants no number.
+    if(kind==1 && (current==UINT32_MAX || edition==Crossplay::Edition::Gold))return view.Stable();
+    CrossplayChat::Put(row+0x5c,UINT32_MAX);
+    CrossplayChat::Put(row+0x64,1);
+    return view.Stable();
+}
+
+// The values a closed seat keeps from its earlier use on the host (a removed CPU leaves its profile and difficulty).
+// The setup root compares them, so every guest takes the host's.
+struct Values {uint32_t slot=0,profile=0,home=0,difficulty=0,peaceful=0;};
+constexpr unsigned char ValuesMagic[]={'S','7','R','S','E','A','T',1};
+constexpr size_t ValuesHeader=sizeof(ValuesMagic)+Crossplay::Digest{}.size();
+inline bool Valid(const Values& value) {
+    return value.slot && value.slot<=CrossplaySessionConfig::Slots && value.peaceful<=UINT8_MAX;
+}
+inline bool Frame(const Values& value,const Crossplay::Digest& config,std::vector<unsigned char>& frame) {
+    frame.clear();
+    if(!Valid(value))return false;
+    frame.assign(ValuesMagic,ValuesMagic+sizeof(ValuesMagic));
+    frame.insert(frame.end(),config.begin(),config.end());
+    frame.resize(ValuesHeader+20);
+    const uint32_t words[]={value.slot,value.profile,value.home,value.difficulty,value.peaceful};
+    for(size_t i=0;i<5;++i)CrossplayChat::Put(frame.data()+ValuesHeader+i*4,words[i]);
+    return true;
+}
+inline bool Decode(const std::vector<unsigned char>& frame,const Crossplay::Digest& config,uint32_t slot,Values& value) {
+    value={};
+    if(frame.size()!=ValuesHeader+20 || memcmp(frame.data(),ValuesMagic,sizeof(ValuesMagic))
+        || memcmp(frame.data()+sizeof(ValuesMagic),config.data(),config.size()))return false;
+    const auto word=[&](size_t i){return CrossplayChat::Word(frame.data()+ValuesHeader+i*4);};
+    const Values candidate{word(0),word(1),word(2),word(3),word(4)};
+    if(candidate.slot!=slot || !Valid(candidate))return false;
+    value=candidate;return true;
+}
+// Host: a closed seat's values, once its lobby has written the neutral identity.
+inline bool Read(Crossplay::Edition edition,unsigned capacity,uint32_t slot,Values& value) {
+    value={};
+    CrossplayAIPreparationSource::View view;
+    unsigned stage=0;
+    if(!slot || slot>capacity || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage)
+        || view.rows!=view.getrows)return false;
+    const auto* row=view.rows+slot*view.row_size;
+    if(!Applied(row,slot))return false;
+    value={slot,CrossplayChat::Word(row+0x18),CrossplayChat::Word(row+0x30),CrossplayChat::Word(row+0x6c),row[0x70]};
+    return Valid(value) && view.Stable();
+}
+// Guest: after Apply gave the seat its neutral identity.
+inline bool Write(Crossplay::Edition edition,unsigned capacity,const Values& value) {
+    CrossplayAIPreparationSource::View view;
+    unsigned stage=0;
+    if(!Valid(value) || value.slot>capacity || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage)
+        || view.rows!=view.getrows)return false;
+    auto* row=view.rows+value.slot*view.row_size;
+    using CrossplayNative::HistoryRoleDetail::Writable;
+    if(!Applied(row,value.slot) || !Writable(row+0x18,4) || !Writable(row+0x30,4) || !Writable(row+0x6c,5))return false;
+    CrossplayChat::Put(row+0x18,value.profile);CrossplayChat::Put(row+0x30,value.home);
+    CrossplayChat::Put(row+0x6c,value.difficulty);row[0x70]=static_cast<unsigned char>(value.peaceful);
+    return Applied(row,value.slot) && view.Stable();
 }
 
 // slot is the 1-based room seat. changed reports a native write.

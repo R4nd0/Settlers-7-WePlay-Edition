@@ -105,11 +105,11 @@ int main() {
             room.host_slot=host;
             RoomSlots slots{3,5,7};
             slots[host-1]=1;
-            Check(ValidRoomSlots(room,slots),"any transport member can host with reserved AI slots");
+            Check(ValidRoomSlots(3,room.host_slot,slots),"any transport member can host with reserved AI slots");
             auto bad=slots;bad[1]=bad[0];
-            Check(!ValidRoomSlots(room,bad),"duplicate map slot rejected");
+            Check(!ValidRoomSlots(3,room.host_slot,bad),"duplicate map slot rejected");
             bad=slots;bad[3]=2;
-            Check(!ValidRoomSlots(room,bad),"unused slot entry rejected");
+            Check(!ValidRoomSlots(3,room.host_slot,bad),"unused slot entry rejected");
             for(unsigned char self=1;self<=room.member_count;++self) {
                 std::array<uint32_t,CrossplayGroupRoster::Members> routes;
                 for(uint32_t local_cid:{1u,2u,9u,101u}) {
@@ -118,16 +118,22 @@ int main() {
                     if(self==1)Check(routes[1]==43 && routes[2]==44,"authenticated Gold alias respected");
                 }
                 Check(PlanRoomConnections(room,self,0,routes)==(self!=1),"History zero CID, Gold nonzero CID");
-                Crossplay::RoomEvent event{self,RoomHelloHeader(room,slots,self)};
+                Crossplay::RoomEvent event{self,RoomHelloHeader(room,3,slots,self)};
                 Hello offered=hello;offered.connection=7;
                 Check(AppendHello(event.bytes,offered),"reuse both native castle strings");
-                Check(ReadRoomHello(room,slots,event,offered),"read authenticated group member");
+                unsigned size=0;
+                RoomSlots positions;
+                Check(ReadRoomHello(room,event,size,positions,offered) && size==3
+                    && positions==(self==host?slots:RoomSlots{}),"read authenticated group member; only the host places");
                 auto changed=event;changed.source_slot=self%room.member_count+1;
-                Check(!ReadRoomHello(room,slots,changed,offered),"cannot attribute data to another transport slot");
-                auto displaced=slots;std::swap(displaced[0],displaced[1]);
-                Check(!ReadRoomHello(room,displaced,event,offered),"all peers must agree to the same map slots");
+                Check(!ReadRoomHello(room,changed,size,positions,offered),"cannot attribute data to another transport slot");
+                auto displaced=event;
+                displaced.bytes[RoomHelloSlots]=displaced.bytes[RoomHelloSlots+1]=2;
+                Check(!ReadRoomHello(room,displaced,size,positions,offered),"no position twice, none from a guest");
+                displaced=event;displaced.bytes[RoomHelloSlots+slots.size()]=4;
+                Check(!ReadRoomHello(room,displaced,size,positions,offered),"no roster larger than the room");
                 ++room.generation;
-                Check(!ReadRoomHello(room,slots,event,offered),"old room generation rejected");
+                Check(!ReadRoomHello(room,event,size,positions,offered),"old room generation rejected");
                 --room.generation;
             }
         }

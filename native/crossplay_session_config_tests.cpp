@@ -216,17 +216,14 @@ int main() {
                 && closed[at+5]==seats[at+5] && CrossplayChat::Word(closed.data()+at+6)==0,"open seat becomes a closed Ready seat");
         }
         Check(std::equal(seats.begin(),seats.begin()+room_layout.slots_at,closed.begin()),"map and header unchanged");
-        uint32_t pending=0,lowest=0;
-        for(uint32_t i=0;i<capacity && !lowest;++i)if(seats[room_layout.slots_at+i*SlotBytes+10]==1)lowest=i+1;
-        Check(RoomClosePending(seats,closed,room,pending) && pending==lowest,"guest closes the lowest open seat lowest");
-        Check(!RoomClosePending(closed,closed,room,pending) && !pending,"nothing pending once the rosters agree");
-        auto partial=seats;const auto first_at=room_layout.slots_at+(lowest-1)*SlotBytes;
-        std::copy(closed.begin()+first_at,closed.begin()+first_at+SlotBytes,partial.begin()+first_at);
-        uint32_t next_open=0;
-        for(uint32_t i=lowest;i<capacity && !next_open;++i)if(seats[room_layout.slots_at+i*SlotBytes+10]==1)next_open=i+1;
-        Check(RoomClosePending(partial,closed,room,pending)==(next_open!=0) && pending==next_open,"next open seat after a finished transition");
-        auto other=seats;other[room_layout.slots_at]^=1;
-        Check(!RoomClosePending(other,closed,room,pending),"any other difference is not a seat closure");
+        std::vector<unsigned char> offered;
+        Check(RoomOffered(closed,room,true,offered) && offered==seats && RoomOffered(closed,room,false,offered) && offered==closed,
+            "closed seats are open for the guests until Start");
+        Check(RoomFreeSeatsFrom(seats,closed,room,offered) && offered==closed && RoomFreeSeatsFrom(closed,seats,room,offered)
+            && offered==seats,"free seats of the other roster");
+        auto unready=closed;unready[room_layout.slots_at]=0;
+        auto expected=seats;expected[room_layout.slots_at]=0;
+        Check(RoomFreeSeatsFrom(unready,seats,room,offered) && offered==expected,"a human record is never replaced");
     }
     std::printf("PASS %u bounded session-config framing/namespace checks; no game code executed\n",checks);
 }

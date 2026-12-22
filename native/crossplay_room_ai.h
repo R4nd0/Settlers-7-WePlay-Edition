@@ -8,8 +8,8 @@ constexpr size_t Header=sizeof(Offer)+Crossplay::Digest{}.size();
 constexpr size_t Size=Header+16+Crossplay::Digest{}.size();
 using CrossplayAIPreparation::Value;
 
-// CPU seats of a room roster: one bit per seat, 1u<<slot. Humans hold the
-// first seats, so a four-seat room has CPUs only in seats 3 and 4.
+// CPU seats of a room roster: one bit per seat, 1u<<slot. The host keeps the
+// first seat; a CPU can sit in any other one, also between two humans.
 inline bool Seats(const std::vector<unsigned char>& config,const CrossplaySessionConfig::RoomConnections& routes,
                   uint32_t& seats) {
     seats=0;
@@ -17,49 +17,10 @@ inline bool Seats(const std::vector<unsigned char>& config,const CrossplaySessio
     if(!CrossplaySessionConfig::InspectRoom(config,routes,layout))return false;
     for(size_t i=0;i<routes.capacity;++i){
         if(routes.stations[i]!=UINT32_MAX || config[layout.slots_at+i*CrossplaySessionConfig::SlotBytes+10]!=4)continue;
-        if(i<2 || i>3)return false;
+        if(i<1 || i>3)return false;
         seats|=1u<<(i+1);
     }
     return true;
-}
-
-// One CPU added to the roster: every byte outside that seat unchanged.
-inline bool AddedSeat(const std::vector<unsigned char>& before,const std::vector<unsigned char>& after,
-                      const CrossplaySessionConfig::RoomConnections& routes,uint32_t& slot) {
-    slot=0;
-    uint32_t previous=0,current=0;
-    CrossplaySessionConfig::Layout old_layout,new_layout;
-    if(before.size()!=after.size() || !Seats(before,routes,previous) || !Seats(after,routes,current)
-        || (previous&~current) || !(current&~previous) || ((current&~previous)&((current&~previous)-1))
-        || !CrossplaySessionConfig::InspectRoom(before,routes,old_layout)
-        || !CrossplaySessionConfig::InspectRoom(after,routes,new_layout)
-        || old_layout.slots_at!=new_layout.slots_at)return false;
-    uint32_t added=0;
-    for(uint32_t seat=1;seat<=routes.capacity;++seat)if((current&~previous)==(1u<<seat))added=seat;
-    if(!added)return false;
-    const auto at=old_layout.slots_at+(added-1)*CrossplaySessionConfig::SlotBytes;
-    // Every byte outside the new CPU seat, including each human's Ready,
-    // must be unchanged. The host's original lobby still offers the CPU
-    // chooser after guests are Ready; their Ready carries over unchanged.
-    for(size_t i=0;i<before.size();++i)
-        if((i<at || i>=at+CrossplaySessionConfig::SlotBytes) && before[i]!=after[i])return false;
-    slot=added;return true;
-}
-
-inline bool ChoosingSeat(const std::vector<unsigned char>& before,const std::vector<unsigned char>& after,
-                         const CrossplaySessionConfig::RoomConnections& routes) {
-    using namespace CrossplaySessionConfig;
-    Layout old_layout,new_layout;
-    if(before.size()!=after.size() || !InspectRoom(before,routes,old_layout)
-        || !InspectRoom(after,routes,new_layout) || old_layout.slots_at!=new_layout.slots_at)return false;
-    for(size_t seat=2;seat<routes.capacity && seat<4;++seat){
-        if(routes.stations[seat]!=UINT32_MAX)continue;
-        const auto at=old_layout.slots_at+seat*SlotBytes;
-        if(before[at+10]!=1 || after[at+10]!=2 || before[at+5]!=after[at+5])continue;
-        return std::equal(before.begin(),before.begin()+at,after.begin())
-            && std::equal(before.begin()+at+SlotBytes,before.end(),after.begin()+at+SlotBytes);
-    }
-    return false;
 }
 
 inline bool Frame(const Value& value,const Crossplay::Digest& config,std::vector<unsigned char>& frame) {
@@ -90,7 +51,7 @@ inline bool Decode(const std::vector<unsigned char>& frame,const Crossplay::Dige
 
 inline bool ReadSelected(Crossplay::Edition edition,unsigned capacity,uint32_t slot,Value& value) {
     value={};
-    if(slot<3 || slot>4 || slot>capacity)return false;
+    if(slot<2 || slot>4 || slot>capacity)return false;
     CrossplayAIPreparationSource::View view;
     unsigned stage=0;
     if(!CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage) || view.getrows!=view.rows)return false;

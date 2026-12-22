@@ -168,23 +168,35 @@ inline bool RoomClosedSeats(const std::vector<unsigned char>& wire,const RoomCon
         if(room.stations[i]==UINT32_MAX && wire[layout.slots_at+i*SlotBytes+10]==2)seats|=1u<<(i+1);
     return true;
 }
-// The guest's roster still has open seats that the committed roster closed,
-// and nothing else differs. slot is the lowest such seat (1-based).
-inline bool RoomClosePending(const std::vector<unsigned char>& observed,const std::vector<unsigned char>& expected,
-        const RoomConnections& room,uint32_t& slot) {
-    slot=0;Layout layout,other;
-    if(!InspectRoom(observed,room,layout,true) || !InspectRoom(expected,room,other,true) || observed.size()!=expected.size()
+// The host may change a free seat (open, private, closed, CPU) at any time, as in a LAN lobby. Such an edit never
+// touches a human record, so it never invalidates a roster that is being committed: it is the next roster.
+// Humans of one roster with the free seats of another.
+inline bool RoomFreeSeatsFrom(const std::vector<unsigned char>& humans,const std::vector<unsigned char>& seats,
+        const RoomConnections& room,std::vector<unsigned char>& output) {
+    output.clear();Layout layout,other;
+    if(!InspectRoom(humans,room,layout,true) || !InspectRoom(seats,room,other,true) || humans.size()!=seats.size()
         || layout.slots_at!=other.slots_at)return false;
-    auto closed=observed;
+    auto result=humans;
+    for(size_t i=0;i<Slots;++i)if(room.stations[i]==UINT32_MAX)
+        std::copy_n(seats.begin()+layout.slots_at+i*SlotBytes,SlotBytes,result.begin()+layout.slots_at+i*SlotBytes);
+    output=std::move(result);return true;
+}
+// The roster the guests get. A private seat is the host's own setting. Before the original Start a closed seat is
+// either the seat whose CPU chooser is open or one the host closed; both stay free for the guests (open_closed).
+inline bool RoomOffered(const std::vector<unsigned char>& wire,const RoomConnections& room,bool open_closed,
+        std::vector<unsigned char>& output) {
+    output.clear();Layout layout;
+    if(!InspectRoom(wire,room,layout,true))return false;
+    auto result=wire;
     for(size_t i=0;i<room.capacity;++i){
         if(room.stations[i]!=UINT32_MAX)continue;
-        auto* seat=closed.data()+layout.slots_at+i*SlotBytes;
-        if(seat[10]!=1 || expected[layout.slots_at+i*SlotBytes+10]!=2)continue;
-        seat[0]=1;CrossplayChat::Put(seat+1,static_cast<uint32_t>(i+1));seat[10]=2;
-        if(!slot)slot=static_cast<uint32_t>(i+1);
+        auto* seat=result.data()+layout.slots_at+i*SlotBytes;
+        if(seat[10]!=1 && seat[10]!=2)continue;
+        seat[5]=0;
+        if(seat[10]==2 && open_closed){seat[0]=0;CrossplayChat::Put(seat+1,UINT32_MAX);seat[10]=1;}
     }
-    if(slot && closed==expected)return true;
-    slot=0;return false;
+    if(!InspectRoom(result,room,layout,true))return false;
+    output=std::move(result);return true;
 }
 inline bool ProjectRoom(const std::vector<unsigned char>& input,const RoomConnections& source,
         const RoomConnections& target,std::vector<unsigned char>& output,bool local_snapshot=false) {

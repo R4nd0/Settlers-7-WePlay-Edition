@@ -112,6 +112,36 @@ int Grow(std::array<Channel,RoomSnapshot::MaximumMembers>& channels,std::array<R
     const size_t first=std::max<size_t>(2,host);
     const auto deadline=GetTickCount64()+12000;
     std::array<bool,RoomSnapshot::MaximumMembers> begun{};
+    // A CPU sits on this position of the host's map (0: none): the newcomers are placed around it. The host's lobby has
+    // no open seat at first, and a guest that already shows the room needs a moment to open the position.
+    char cpu_text[4]{};
+    const unsigned cpu=GetEnvironmentVariableA("WEPLAY_CROSSPLAY_TEST_CPU_SEAT",cpu_text,sizeof(cpu_text))>0?cpu_text[0]-'0':0;
+    std::array<unsigned,RoomSnapshot::MaximumMembers> refused{};
+    std::array<std::array<unsigned,9>,RoomSnapshot::MaximumMembers> prepared{};
+    auto places=slots;
+    if(cpu){
+        unsigned char position=2;
+        for(size_t i=0;i<count;++i){
+            if(i+1==host)continue;
+            if(position==cpu)++position;
+            places[i]=position++;
+        }
+    }
+    const auto begin=[&](size_t i){
+        if(!cpu)return admissions[i].Begin(channels[i],static_cast<unsigned char>(i+1),slots,&castle,0);
+        return admissions[i].Begin(channels[i],static_cast<unsigned char>(i+1),slots,&castle,0,
+            [&,i](uint32_t taken)->unsigned char{
+                Check(i+1==host,"only the host places a newcomer");
+                if(refused[i]++%8<5)return 0;
+                for(unsigned char position=2;position<=8;++position)
+                    if(position!=cpu && !(taken&(1u<<position)))return position;
+                return 0;
+            },
+            [&,i](unsigned char position,uint32_t){
+                Check(i+1!=host && position>1 && position!=cpu && models[i].lobby.members.size()>1,"a bound guest opens the position");
+                return ++prepared[i][position]>3;
+            });
+    };
     // Burst: every late member joins at once, so rosters grow while the earlier admission is still running.
     char burst_text[4]{};
     const bool burst=GetEnvironmentVariableA("WEPLAY_CROSSPLAY_TEST_GROW_BURST",burst_text,sizeof(burst_text))>0;
@@ -130,7 +160,7 @@ int Grow(std::array<Channel,RoomSnapshot::MaximumMembers>& channels,std::array<R
                     Check(channels[i].Poll(),"room handshake");
                     const auto* room=channels[i].GetRoom();
                     if(!room)continue;
-                    Check(admissions[i].Begin(channels[i],static_cast<unsigned char>(i+1),slots,&castle,0),"begin in local lobby");
+                    Check(begin(i),"begin in local lobby");
                     begun[i]=true;
                 }
                 Check(admissions[i].Poll(),"admission poll while the roster grows");
@@ -146,10 +176,12 @@ int Grow(std::array<Channel,RoomSnapshot::MaximumMembers>& channels,std::array<R
             for(unsigned char j=1;j<=present;++j) {
                 RoomRoute route;
                 Check(admissions[i].Resolve(j,false,route),"route for every member of the grown roster");
-                Check(route.host==(j==host) && route.local==(j==i+1) && route.player_slot==slots[j-1],"roles and map slots after growth");
+                Check(route.host==(j==host) && route.local==(j==i+1) && route.player_slot==places[j-1]
+                    && admissions[i].MapSlot(j)==places[j-1],"roles and map slots after growth");
             }
             RoomRoute beyond;
-            Check(!admissions[i].Resolve(static_cast<unsigned char>(present+1),false,beyond),"no route beyond the roster");
+            Check(!admissions[i].Resolve(static_cast<unsigned char>(present+1),false,beyond)
+                && !admissions[i].MapSlot(static_cast<unsigned char>(present+1)),"no route beyond the roster");
         }
     }
     puts("PASS WPX2 room admission grows with every member through modeled game callbacks.");
