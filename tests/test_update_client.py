@@ -21,6 +21,11 @@ import update_client as client
 
 
 @unittest.skipUnless(os.name=='nt','CNG signing/DPAPI and Windows update handoff')
+def other_signature(value):
+    """Always a different one: a real signature starts with A itself for about one fixture key in fifty."""
+    return ('B' if value[0]=='A' else 'A')+value[1:]
+
+
 class UpdateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -79,7 +84,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_cng_signature_and_standard_library_verifier_agree(self):
         raw=self.signed();self.assertEqual(client.verify(raw),self.value())
-        envelope=json.loads(raw);envelope['signature']='A'+envelope['signature'][1:]
+        envelope=json.loads(raw);envelope['signature']=other_signature(envelope['signature'])
         with self.assertRaisesRegex(client.UpdateError,'signature'):client.verify(client.canonical(envelope))
 
     def test_maintainer_tool_signs_only_and_returns_reviewable_publish_arguments(self):
@@ -256,7 +261,7 @@ class UpdateTests(unittest.TestCase):
         (self.app/'desktop-release.json').write_bytes(client.canonical(installed))
         fetch=self.version_fetcher(envelopes);client.list_versions(self.app,fetch=fetch)
         path=self.app/'State/Updates/versions.json';cache=json.loads(path.read_bytes())
-        forged=json.loads(envelopes[0]);forged['signature']='A'+forged['signature'][1:]
+        forged=json.loads(envelopes[0]);forged['signature']=other_signature(forged['signature'])
         cache['envelopes'][1]=forged;path.write_bytes(client.canonical(cache))
         with self.assertRaisesRegex(client.UpdateError,'signature'):
             client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=2,selected=True)
