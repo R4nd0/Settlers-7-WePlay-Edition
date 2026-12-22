@@ -1607,3 +1607,37 @@ transferred still ends the room.
 - Failed: every room with a CPU on seat 2. `CrossplayAIProfile::Wire` still carried the limit of the two-player bridge
   (CPUs on seats 3 and 4 only), so each guest that joined such a lobby refused the host's seat and lost the room
   (`m1177`). The limit is now seat 2; the two-player records keep their own check. Not yet run in the game.
+
+## Lab run r3 (2026-12-22, real games, Ubisoft, Steam and Gold copies on one PC)
+
+How a desync is judged from here on: every game writes a replay (`settlers7_*.rpl`, gzip) with the checksum of every turn.
+The replays of all copies of a match are compared turn by turn. The line in the game log alone is not enough, because the
+log of a game process also keeps the lines of its earlier matches.
+
+- Matches between the Ubisoft and the Steam copy, with a CPU and commands of both players: every turn checksum equal.
+- **Half a lobby page.** The guest's lobby page was built while the room still wrote the seats; a seat without a portrait
+  stopped the page's Lua, and nothing drew it again. `mixed_lobby_page.lua` is now the outermost wrapper of the host and the
+  guest page of both editions: it tolerates the missing portrait and draws the page again whenever seats, colours, teams,
+  positions or CPUs differ from what was drawn last (looked at four times per second).
+- **Seat race.** The host changed a seat to a CPU in the same moment in which the room gave it to a joining player. The room
+  now keeps a seat for its player from the moment it is given away (`room-seat-edit`, `room-seat-taken`), and it does not
+  give away a seat the host's page changed less than 1.5 s ago.
+- **Gold ends on an empty session browser after a match** instead of in the main menu. In a WePlay Online start that page is
+  a dead end. The cause: a new menu opens the page used last (`Game.CacheValue`, `mainState.lua`). `mixed_main.lua` now
+  uses the page's own Back once, and only when its menu began with that page. (A first version called
+  `state.returnToMainMenu()`. That builds the menu again, which opens the same page again; run r4 showed it in the Ubisoft
+  and Steam copies too.)
+- **Desync between Gold and History after a storehouse order** (`GUI.SetStorehouseGoodOrder`). Exactly one turn checksum
+  differs, the one after the turn of the order; the game reports it a few turns later and ends the match. Solving the
+  difference of the two CRCs for its inputs leaves one: the number of registered logistics tasks. History has one task more
+  for that single turn. Gold and History matches without this order had equal checksums.
+
+## Lab runs r4 and r5 (2026-12-22, real games, Ubisoft and Steam copies on one PC)
+
+- Passed, turn checksums of both replays equal: a CPU added while a player joins; 24 random seat changes while a player
+  joins, with either copy as host; leave and join again; leaving after START and starting again. The games return to the
+  main menu after a match and open the next room.
+- **Open: half a guest page.** When a CPU already sits on seat 2 before the guest joins, the guest's page shows rows 1 and 2
+  only and no READY; the match cannot start. A CPU put on seat 2 after the guest joined works.
+- Not yet shown in the game: Gold as host, three players, loading a multiplayer save (faults of the lab script).
+  Loading a save is planned for the next Development build.

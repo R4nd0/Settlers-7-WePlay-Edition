@@ -39,10 +39,11 @@ SOURCE_STANDALONE_TOOLS = ('platform_standalone.py', 'isolated_process.py', 'sta
                            'network_elevation.py', 'network_peer_policy.py')
 ROOM_MENU_TOOLS = ('mixed_interface.py', 'mixed_main.lua', 'mixed_menu.lua', 'mixed_browser.lua',
                    'mixed_guest_browser.lua', 'mixed_guest_prepare.lua', 'mixed_guest_lobby.lua',
-                   'mixed_saved_start.lua', 'mixed_room_menu.lua', 'room_ai_guest.lua', 'mixed_lobby_choice.lua')
+                   'mixed_saved_start.lua', 'mixed_room_menu.lua', 'room_ai_guest.lua', 'mixed_lobby_choice.lua',
+                   'mixed_lobby_page.lua')
 GOLD_ROOM_MENU_TOOLS = (*ROOM_MENU_TOOLS, 'neo_lobby.lua', 'neo_runtime_interface.py')
 # Room menu tools a published base package may lack; the staged package must carry them.
-ROOM_MENU_TOOLS_ADDED_LATER = ('mixed_lobby_choice.lua',)
+ROOM_MENU_TOOLS_ADDED_LATER = ('mixed_lobby_choice.lua', 'mixed_lobby_page.lua')
 
 
 def inventory(root, folders):

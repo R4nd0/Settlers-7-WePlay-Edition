@@ -52,6 +52,13 @@ inline bool UiCommand(const std::string& command,std::string& output){
         if(command=="room-saved-state"){output=RoomSavedState();return true;}
         // The number of people in the save the host selected for its room, "" without one.
         if(command=="room-saved-seats"){output=RoomSavedSeats();return true;}
+        // room-seat-edit:<n>, room-seat-taken:<n>: "0" while the seat belongs to a player of the room.
+        for(const bool edit:{true,false}){
+            const std::string prefix=edit?"room-seat-edit:":"room-seat-taken:";
+            if(command.size()==prefix.size()+1 && !command.compare(0,prefix.size(),prefix)){
+                output=RoomSeatFree(static_cast<unsigned>(command.back()-'0'),edit)?"1":"0";return true;
+            }
+        }
         if(command!="phase" && command!="saved-start")return false;
     }
 #endif

@@ -28,6 +28,21 @@ if mode=="solo" then
  local nextPoll,bound,panelClosed,returned=0,false,false,false
  -- After a restart the panel opens by itself, but only once the original main menu is the current page.
  local function atMain() return State.currentPageModule==G.require("local.menu.panel.menu.sectionMenus.mainMenu") end
+ -- A new menu opens the page the player used last (Game.CacheValue, mainState.lua): after a room that is the session
+ -- browser. In a WePlay Online start it lists nothing, and Gold's has no way to WePlay Online (lab run r3,
+ -- docs/OPEN-ROOMS-PLAN.md). Only the page this menu began with counts: a player who opens the browser stays there.
+ -- The page's own Back, not state.returnToMainMenu(): that one builds the menu again, with the same last page.
+ local restored
+ local function leaveRestoredBrowser()
+  if restored==false or State.currentPageModule==nil then return end
+  local browser=G.require("local.menu.panel.menu.play.multiplayer.sessionList")
+  local choice=G.weplayLobbyChoice
+  if State.currentPageModule~=browser or not (choice and choice.onlineStart and choice.onlineStart()) then restored=false;return end
+  restored=true
+  if _G.type(browser.isCreated)=="function" and not browser.isCreated() then return end
+  restored=false
+  State.actionManager.createCallbacks(browser).toMainMenu()
+ end
  return {tick=function()
   local panel=G.weplayLobbyChoice
   if not bound and not G.Network.SessionIsInSession() then
@@ -36,7 +51,9 @@ if mode=="solo" then
     local now=G.Game.GetRunTime()
     if now<nextPoll then due=false else nextPoll=now+1000 end
    end
-   if due and G.UI.WriteToConsole("weplay-crossplay-v1:bind-room")=="1" then bound=true end
+   if due then
+    if G.UI.WriteToConsole("weplay-crossplay-v1:bind-room")=="1" then bound=true else leaveRestoredBrowser() end
+   end
   end
   if bound then
    -- The game took a room. The panel is closed first, while the menus it was drawn over still exist, and only

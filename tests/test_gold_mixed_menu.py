@@ -519,6 +519,43 @@ bound=true;session=true;clock=2000;tick(e,l);assert(queries==2 and returned==0)
 session=false;tick(e,l);assert(queries==3 and returned==1)
 ''')
 
+    def test_an_online_start_leaves_only_the_session_browser_its_menu_began_with(self):
+        for edition in ('gold','history'):
+            self.lua.globals().source=mixed_interface.main_fragment(edition)
+            self.lua.execute('''
+local main,browser={},{}
+local back,online,clock,created=0,true,0,false
+browser.isCreated=function()return created end
+local function menu(page)
+ local l={currentPageModule=page}
+ l.actionManager={createCallbacks=function(from)assert(from==browser)
+  return {toMainMenu=function()back=back+1;l.currentPageModule=main end}end}
+ return l
+end
+local e={UI={WriteToConsole=function(command)
+ if command=='weplay-crossplay-v1:mode' then return 'solo' end
+ if command=='weplay-crossplay-v1:bind-room' then return '0' end end},
+ require=function(name)return name:find('sessionList',1,true) and browser or main end,
+ Game={GetRunTime=function()clock=clock+1000;return clock end},
+ weplayLobbyChoice={tick=function()end,onlineStart=function()return online end},
+ state={returnToMainMenu=function()error('this would build the menu again, with the same page')end},
+ Network={IsLoggedIn=function()return true end,SessionIsInSession=function()return false end}}
+local tick=assert(loadstring('return function(e,l) '..source..' end'))()
+-- after a room: the restored browser, first still without its widgets
+local l=menu(browser)
+tick(e,l);assert(back==0)
+created=true;tick(e,l);assert(back==1 and l.currentPageModule==main)
+-- the player opens it: it stays
+l.currentPageModule=browser
+for _=1,5 do tick(e,l) end;assert(back==1)
+-- a menu that began elsewhere
+l=menu(main);tick(e,l);l.currentPageModule=browser
+for _=1,5 do tick(e,l) end;assert(back==1)
+-- a LAN start keeps its browser
+online=false;l=menu(browser)
+for _=1,5 do tick(e,l) end;assert(back==1)
+''')
+
     def test_composed_history_fragment_presents_only_applied_setup_after_boolean_success(self):
         self.lua.globals().source=mixed_interface.main_fragment('history')
         self.lua.execute('''

@@ -336,4 +336,4 @@ local function tick(atMain)
     show()
 end
 G.weplayLobbyChoice={open=open,tick=tick,close=close,available=plain,offered=offered,active=function() return frame~=nil end,
-    menuEntries=menuEntries,lanStart=function() return kind()=="lan" end}
+    menuEntries=menuEntries,lanStart=function() return kind()=="lan" end,onlineStart=function() return kind()=="online" end}

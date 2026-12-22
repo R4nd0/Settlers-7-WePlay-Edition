@@ -1048,6 +1048,14 @@ std::string RoomSavedSeats(){
 #endif
     return {};
 }
+// Host: may its lobby page change this seat? `edit`: it is about to.
+bool RoomSeatFree(unsigned slot,bool edit){
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+    if(current && current->Owned() && current->launch.IsRoom() && current->launch.host)return current->RoomSeatFree(slot,edit);
+#endif
+    (void)slot;(void)edit;
+    return true;
+}
 std::string RoomSavedState(){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
     const auto* room=current && current->Owned()?current->channel.GetRoom():nullptr;

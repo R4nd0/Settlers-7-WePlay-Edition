@@ -36,6 +36,10 @@
     unsigned room_seat_event=0;
     std::array<CrossplayRoomClosedSeat::Values,Crossplay::RoomSnapshot::MaximumMembers> room_seat_values{};
     ULONGLONG room_seat_opened=0,room_seat_wait=0;
+    // Host: when its lobby page last changed a seat. The change reaches the native lobby a moment later; until then the
+    // seat is not given to a player.
+    static constexpr ULONGLONG RoomSeatSettles=1500;
+    std::array<ULONGLONG,CrossplaySessionConfig::Slots> room_seat_edited{};
     // How long a member may take to answer. A player who loads or switches windows keeps the seat, as in a LAN lobby;
     // the broker notices a lost connection by itself.
     static constexpr ULONGLONG RoomPatience=30000;
@@ -440,6 +444,15 @@
         room_seat_changing=slot;room_seat_event=54;room_seat_opened=now;
         return CrossplayRoomClosedSeat::DeliverSlot(launch.channel.edition,host,slot,true);
     }
+    // A seat belongs to a player from the moment the host gives it away, as in a LAN lobby, also while the player does
+    // not show in it yet. The host's page may not put a CPU there or close it any more.
+    bool RoomSeatFree(unsigned slot,bool edit) {
+        if(!slot || slot>room_seat_edited.size())return true;
+        for(unsigned member=1;member<=Crossplay::RoomSnapshot::MaximumMembers;++member)
+            if(room_admission.MapSlot(static_cast<unsigned char>(member))==slot)return false;
+        if(edit)room_seat_edited[slot-1]=GetTickCount64();
+        return true;
+    }
     unsigned char ChooseRoomSeat(uint32_t taken) {
         std::array<unsigned,CrossplaySessionConfig::Slots> states{};
         std::array<bool,CrossplaySessionConfig::Slots> invited{};
@@ -458,17 +471,21 @@
             for(uint32_t slot=2;slot<=launch.room.capacity;++slot)if(!(taken&(1u<<slot)))return static_cast<unsigned char>(slot);
             return 0;
         }
+        const auto now=GetTickCount64();
+        if(!room_seat_wait)room_seat_wait=now;
+        bool settling=false;
         for(const bool private_seat:{false,true})
             for(uint32_t slot=2;slot<=launch.room.capacity;++slot)
                 if(free(slot,1) && invited[slot-1]==private_seat){
+                    if(room_seat_edited[slot-1] && now-room_seat_edited[slot-1]<RoomSeatSettles
+                        && now-room_seat_wait<RoomPatience){settling=true;continue;}
                     CrossplayRoomClosedSeat::OpenRow(launch.channel.edition,launch.room.capacity,slot);
                     room_seat_wait=0;
                     return static_cast<unsigned char>(slot);
                 }
+        if(settling)return 0;
         // No open seat is left, but the player was let in before the host took the last one: the last CPU makes room,
         // after a while also a closed seat (its chooser may still be open).
-        const auto now=GetTickCount64();
-        if(!room_seat_wait)room_seat_wait=now;
         for(const unsigned state:{4u,2u}){
             if(state==2 && now-room_seat_wait<RoomPatience)break;
             for(uint32_t slot=launch.room.capacity;slot>=2;--slot)

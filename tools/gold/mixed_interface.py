@@ -24,6 +24,7 @@ GAME='Script/local/menu/game.lua'
 CARD='Script/local/menu/panel/menu/playerCard.lua'
 MAIN_MENU='Script/local/menu/panel/menu/sectionMenus/mainMenu.lua'
 HOST_LOBBY='Script/local/menu/panel/menu/play/multiplayer/hostLobby.lua'
+JOIN_LOBBY='Script/local/menu/panel/menu/play/multiplayer/joinLobby.lua'
 HISTORY_CREATE=('local function C()e["Network"]["SetPresence"]("MPLobby")local e=l["sessionsFilterList"]["getSelectedItemData"]()'
                 'l["callbacks"]["toSessionCreation"]({["lanMode"]=e["lan"]})end')
 
@@ -190,6 +191,18 @@ def history_host_lobby(raw,decode):
                         'n["ui"]["hide"](e["inviteButtonOrnamentID"])')
 
 
+def lobby_pages(archive,changes,decode):
+    """The pages of the lobby keep up with an open room (mixed_lobby_page.lua); it is the outermost wrapper of each."""
+    for member,names in ((HOST_LOBBY,('n','d','e')),(JOIN_LOBBY,('l','c','o'))):
+        raw=changes.get(member,archive.read(member))
+        end='return '+names[1]+'\n'
+        if not decode(raw)[1].endswith(end):raise ValueError('Mixed UI lobby page mismatch')
+        source,body,offsets=decode(raw)
+        at=offsets[len(body)-len(end)]
+        changes[member]=(source[:at]+'\n;(function(...)\n'+fragment('mixed_lobby_page.lua')+
+            '\nend)('+names[0]+','+names[1]+',function() return '+names[2]+' end)\n'+source[at:]).encode('utf-8')
+
+
 def build(raw,edition,*,history_decoder=None):
     expected=(SOURCES['history'],HISTORY_MIDSUMMER) if edition=='history' else (SOURCES.get(edition),)
     if hashlib.sha256(raw).hexdigest() not in expected:
@@ -230,6 +243,7 @@ def build(raw,edition,*,history_decoder=None):
         if browser_body.count(HISTORY_CREATE)!=1:raise ValueError('Mixed UI anchor mismatch')
         changes[BROWSER]=insert(archive.read(BROWSER),decode,'return a\n',
             '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r,C)\n')
+    lobby_pages(archive,changes,decode)
     result=archive.replace(changes)
     verified=Archive(result)
     if archive.entries.keys()!=verified.entries.keys():raise ValueError('Mixed UI member set changed')
