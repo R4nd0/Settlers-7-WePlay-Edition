@@ -1641,3 +1641,12 @@ log of a game process also keeps the lines of its earlier matches.
   only and no READY; the match cannot start. A CPU put on seat 2 after the guest joined works.
 - Not yet shown in the game: Gold as host, three players, loading a multiplayer save (faults of the lab script).
   Loading a save is planned for the next Development build.
+
+## Lab runs r6 and r7 (2026-12-22, real games; r7 with the finished rc4.20-dev.1 package)
+
+- r7 passed: a CPU added while a player joins, both storms of random seat changes, leave and join again, leaving after
+  START. Every turn checksum of both replays equal.
+- r6: Ubisoft, Steam and Gold sat in one lobby with a CPU, and all three games showed the same colours, teams and
+  positions. **Open:** when the Steam guest left, the Gold guest lost the room too (`m1201`, `PumpRoomSeats`).
+- **Half a guest page, narrowed down in r7:** `updatePlayerSlots` stops in the row of the CPU on seat 2, right after its
+  portrait was set (portrait 23), and does not reach the guest's own row.

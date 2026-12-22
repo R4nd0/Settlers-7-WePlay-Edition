@@ -46,6 +46,6 @@ Checked in the game, on one PC between Ubisoft History and Steam History: a join
 
 **Everyone in a WePlay Online room needs rc4.20-dev.1.** You cannot join such rooms with rc4.19. Close Settlers 7 before updating.
 
-Bei Problemen hilft das Supportpaket aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package helps with troubleshooting.
+Bei Problemen hilft das Supportpaket (`S7-Supportpaket.zip` mit `S7-Diagnose.json`) aus dem Launcher bei der Fehlersuche. / If something goes wrong, the launcher's support package (`S7-Supportpaket.zip` with `S7-Diagnose.json`) helps with troubleshooting.
 
 [Launcher-Anleitung / Launcher guide](LAUNCHER-GUIDE.md)
