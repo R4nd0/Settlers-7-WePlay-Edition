@@ -9,7 +9,7 @@ Spiels ist jeweils nur der passende Mehrspieler-Eintrag aktiv.
 | --- | --- |
 | Allein spielen (Kampagne, KI, Kartograph) | **S7 starten**, im Spiel den Einzelspieler-Modus wählen. |
 | Mit Freunden online spielen | **S7 starten**, im Hauptmenü **WePlay Online** wählen und eine Lobby erstellen oder beitreten. Gold, Ubisoft History und Steam History spielen zusammen. Eine Internetverbindung ist nötig. |
-| Im selben Heimnetz ohne Internet spielen | Auf jedem PC **Im LAN spielen**, im Hauptmenü **Mehrspieler** wählen. Nur History Editions. [LAN-Anleitung](LAN-SPIELER.md) |
+| Im selben Heimnetz ohne Internet spielen | Auf jedem PC **Im LAN spielen**, im Hauptmenü **Mehrspieler** wählen. Alle brauchen dieselbe History Edition. [LAN-Anleitung](LAN-SPIELER.md) |
 
 Alle Mitspieler brauchen dieselbe WePlay-Version und ihre eigene unterstützte
 S7-Installation. Den Spielernamen änderst du auf der Startseite (nur History;

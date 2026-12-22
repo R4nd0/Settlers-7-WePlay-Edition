@@ -265,7 +265,7 @@
   "phase_lan_ready": "LAN verbunden. Das Spiel wird gestartet…",
   "firewall_remove_failed": "Windows konnte die privaten LAN-Freigaben dieser Installation nicht entfernen. Bestätige den zugehörigen Windows-Dialog und versuche es erneut. Die Spieldateien bleiben erhalten.",
   "lan_unreachable": "Eine LAN-Gruppe wurde gefunden, ist aber nicht erreichbar. Prüfe den privaten LAN-Zugriff auf ihrem PC.",
-  "lan_version": "Deine LAN-Gruppe verwendet einen anderen Spiel- oder Patchstand. Installiert auf allen PCs denselben WePlay-RC.",
+  "lan_version": "Deine LAN-Gruppe verwendet einen anderen Spiel- oder Patchstand. Alle PCs brauchen dieselbe Edition (Ubisoft oder Steam) und dieselbe WePlay-Version.",
   "lan_multiple": "Mehrere aktive LAN-Gruppen gefunden. Beendet diese Partien, bevor ihr eine gemeinsame Gruppe startet.",
   "lan_full": "Die LAN-Gruppe ist voll. Versuche es erneut, wenn jemand sie verlassen hat.",
   "lan_changing": "Die LAN-Gruppe ändert sich gerade. Warte kurz und starte erneut.",

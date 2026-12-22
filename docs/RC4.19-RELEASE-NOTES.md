@@ -18,7 +18,7 @@ Neue Stable-Version nach rc4.17. Der Schwerpunkt ist **WePlay Online**: Gold, Ub
 
 ## LAN
 
-- **Im LAN spielen** wie in rc4.17: Alle PCs im selben Heimnetz starten mit diesem Knopf und finden sich im Spiel unter **Mehrspieler**. Eine Internetverbindung ist nicht nötig, Ubisoft History und Steam History spielen zusammen.
+- **Im LAN spielen** wie in rc4.17: Alle PCs im selben Heimnetz starten mit diesem Knopf und finden sich im Spiel unter **Mehrspieler**. Eine Internetverbindung ist nicht nötig. Alle brauchen dieselbe History Edition: Ubisoft mit Ubisoft, Steam mit Steam. Verschiedene Editionen spielen über WePlay Online zusammen.
 - **WePlay Online und LAN stören sich nicht mehr.** Mehrere PCs im selben Netz können unabhängig voneinander WePlay Online spielen.
 
 ## Launcher
@@ -73,7 +73,7 @@ New Stable version after rc4.17. The focus is **WePlay Online**: Gold, Ubisoft H
 
 ### LAN
 
-- **Play on LAN** as in rc4.17: every PC on the same home network starts with this button and finds the others in the game under **Multiplayer**. No Internet connection is needed; Ubisoft History and Steam History play together.
+- **Play on LAN** as in rc4.17: every PC on the same home network starts with this button and finds the others in the game under **Multiplayer**. No Internet connection is needed. Everyone needs the same History Edition: Ubisoft with Ubisoft, Steam with Steam. Different editions play together through WePlay Online.
 - **WePlay Online and LAN no longer get in each other's way.** Several PCs on one network can play WePlay Online independently.
 
 ### Launcher

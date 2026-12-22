@@ -2,9 +2,9 @@
 
 [English](LAN-PLAYERS.md) · [Launcher-Anleitung](LAUNCHER-GUIDE.md)
 
-Für Partien im eigenen Heimnetz, ohne Internet und ohne IP-Eingabe. Das geht mit
-den History Editions von Ubisoft und Steam. Gold spielt mit anderen über
-**WePlay Online**.
+Für Partien im eigenen Heimnetz, ohne Internet und ohne IP-Eingabe. Alle
+brauchen dieselbe History Edition: Ubisoft spielt mit Ubisoft, Steam mit Steam.
+Verschiedene Editionen und Gold spielen über **WePlay Online** zusammen.
 
 ## So geht es
 
@@ -30,7 +30,8 @@ bis alle fertig sind. Das kann ein anderer PC sein als der Gastgeber der Partie.
 - **Mitspieler fehlen:** Haben alle **Im LAN spielen** benutzt, nicht **S7
   starten**? Sind alle im selben Heimnetz? Sonst unter **Einstellungen →
   Netzwerk** auf jedem PC **Privaten LAN-Zugriff erlauben**.
-- **Andere Version:** Auf allen PCs dieselbe WePlay-Version installieren und die
+- **Andere Version:** Haben alle dieselbe Edition (Ubisoft oder Steam)? Auf allen
+  PCs dieselbe WePlay-Version installieren und die
   Spielkopie über **Aktualisieren / reparieren** erneuern.
 - **Mehrere LAN-Gruppen gefunden:** Alle Spiele beenden, etwa eine Minute warten
   und einen PC zuerst starten.

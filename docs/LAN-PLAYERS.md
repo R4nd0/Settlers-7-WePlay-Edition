@@ -3,8 +3,8 @@
 [Deutsch](LAN-SPIELER.md) · [Launcher guide (German)](LAUNCHER-GUIDE.md)
 
 For matches on your own home network, without the Internet and without typing IP
-addresses. This works with the History Editions from Ubisoft and Steam. Gold plays
-with others through **WePlay Online**.
+addresses. Everyone needs the same History Edition: Ubisoft plays with Ubisoft, Steam
+with Steam. Different editions and Gold play together through **WePlay Online**.
 
 ## How to play
 
@@ -29,7 +29,7 @@ It can be a different PC from the one hosting the match.
 - **Players are missing:** did everyone use **Play on LAN**, not **Start S7**? Are
   all PCs on the same home network? Otherwise use **Allow private LAN access** under
   **Settings → Network** on every PC.
-- **Different version:** install the same WePlay version on every PC and renew the
+- **Different version:** does everyone have the same edition (Ubisoft or Steam)? Install the same WePlay version on every PC and renew the
   game copy with **Update / repair**.
 - **Several LAN groups found:** close all games, wait about a minute and start one
   PC first.
