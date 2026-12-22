@@ -17,6 +17,11 @@ inline bool Root(unsigned n){if(!root)root=n;return false;}
 // digits and hyphens only, under 96 characters: the support package keeps exactly such lines (desktop_backend).
 // Marked lines of the two files that run after START: room_root.inc and room_world.inc (line plus this base).
 constexpr unsigned RootFile=2000,WorldFile=4000;
+// The first refused check of a guest's seat ready change (crossplay_ready_state_codec.h and the preparation rows in
+// crossplay_history_preparation.h), marked as ReadyFile plus this code: it used to end the room without any mark.
+constexpr unsigned ReadyFile=6000;
+inline unsigned ready=0;
+inline bool Ready(unsigned n){if(!ready)ready=n;return false;}
 enum Flags : unsigned {Offer=1,ConsumerSeen=2,ReceiptSent=4,ConfigurationComplete=8,CacheCaptured=16,Primed=32,Host=64};
 inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsigned receipts,unsigned long long age_ms){
     const unsigned age=age_ms/100>9999?9999u:static_cast<unsigned>(age_ms/100);

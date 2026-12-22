@@ -1,4 +1,5 @@
 #pragma once
+#include "crossplay_diag.h"
 #include "crossplay_ready_state.h"
 #include "crossplay_ready_codec.h"
 #include "crossplay_history_preparation.h"
@@ -118,30 +119,32 @@ inline bool RoomReadyRow(Crossplay::Edition edition,const CrossplayNative::Parti
         const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& ids,
         unsigned char slot,CrossplayNative::LobbySnapshot& lobby,CrossplayNative::Participant& target,unsigned char*& row) {
     row=nullptr;
-    if(!Methods(edition) || !slot || slot>ids.capacity || slot>CrossplaySessionConfig::Slots
-        || ids.stations[slot-1]==UINT32_MAX)return false;
+    if(!Methods(edition))return CrossplayDiag::Ready(1);
+    if(!slot || slot>ids.capacity || slot>CrossplaySessionConfig::Slots
+        || ids.stations[slot-1]==UINT32_MAX)return CrossplayDiag::Ready(2);
     CrossplayNative::HistoryPreparationDetail::Layout pin{};
     CrossplaySessionConfig::RoomConnections current;
     uint32_t row_base=0;
     if(!CrossplayNative::HistoryPreparationDetail::LayoutFor(edition,pin)
-        || !admission.CaptureConfigurationRoutes(ids.capacity,current) || current.host!=ids.host || current.stations!=ids.stations
-        || !binding.CaptureLobby(lobby)
-        || !CrossplayNative::HistoryPreparationDetail::MatchGuestRows(pin,lobby,ids.capacity,
+        || !admission.CaptureConfigurationRoutes(ids.capacity,current))return CrossplayDiag::Ready(3);
+    if(current.host!=ids.host || current.stations!=ids.stations)return CrossplayDiag::Ready(4);
+    if(!binding.CaptureLobby(lobby))return CrossplayDiag::Ready(5);
+    if(!CrossplayNative::HistoryPreparationDetail::MatchGuestRows(pin,lobby,ids.capacity,
             [](uint32_t at,void* out,size_t size){
                 const auto* value=reinterpret_cast<const void*>(at);if(!Detail::Readable(value,size))return false;
                 memcpy(out,value,size);return true;
-            },row_base,slot))return false;
+            },row_base,slot))return CrossplayDiag::Ready(6);
     // CaptureLobby pins the actual session phase. History adjusts +0x28
     // separately in its native timing logic, so it cannot gate lobby Ready.
     for(const auto& member:lobby.members) {
         const auto& player=member.player;
         if(player.connection==ids.stations[slot-1] && player.slot==slot) {
             row=reinterpret_cast<unsigned char*>(row_base+slot*0x5a8u);
-            if(!WritableReadyRow(row))return false;
+            if(!WritableReadyRow(row))return CrossplayDiag::Ready(7);
             target=player;return true;
         }
     }
-    return false;
+    return CrossplayDiag::Ready(8);
 }
 inline bool ClaimRoomReadyRow(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
         const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& ids,
@@ -169,10 +172,10 @@ inline bool ClaimRoomReadyRow(Crossplay::Edition edition,const CrossplayNative::
         && Capture(pin,after,verified,ids.capacity) && Same(before,verified);
 }
 }
-inline bool ApplyHistoryRoomReady(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
+inline bool ApplyHistoryRoomReadyStep(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
         const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& ids,
         unsigned char slot,unsigned char ready,PendingHistoryRoomReady& pending) {
-    if(pending.session || ready>1)return false;
+    if(pending.session || ready>1)return CrossplayDiag::Ready(9);
     CrossplayNative::LobbySnapshot lobby,current;
     CrossplayNative::Participant target,verified;
     unsigned char* row=nullptr;
@@ -180,18 +183,30 @@ inline bool ApplyHistoryRoomReady(Crossplay::Edition edition,const CrossplayNati
     CrossplayCastleSetup::Value design;
     uint32_t extra=0;
     CrossplayNative::ParticipantEvent event;
-    if(!event.Bind(edition))return false;
+    if(!event.Bind(edition))return CrossplayDiag::Ready(10);
     if(ReadyStateDetail::RoomReadyRow(edition,binding,admission,ids,slot,lobby,target,row)) {
-        if(!binding.CaptureCastleSetup(row+0x55c,design))return false;
+        if(!binding.CaptureCastleSetup(row+0x55c,design))return CrossplayDiag::Ready(11);
         extra=CrossplayChat::Word(row+0x30);
-    } else if(!ReadyStateDetail::ClaimRoomReadyRow(edition,binding,admission,ids,slot,design,extra)
-        || !ReadyStateDetail::RoomReadyRow(edition,binding,admission,ids,slot,lobby,target,row))return false;
-    if(!event.ConstructConfirmedSetup(target,design,extra,ready!=0)
-        || !ReadyStateDetail::RoomReadyRow(edition,binding,admission,ids,slot,current,verified,current_row)
-        || current.instance!=lobby.instance || current_row!=row || !event.EnqueueLocal())return false;
+    } else {
+        // An open seat has no matching row yet: only a refused claim keeps the code of the first look.
+        if(!ReadyStateDetail::ClaimRoomReadyRow(edition,binding,admission,ids,slot,design,extra))return CrossplayDiag::Ready(12);
+        CrossplayDiag::ready=0;
+        if(!ReadyStateDetail::RoomReadyRow(edition,binding,admission,ids,slot,lobby,target,row))return CrossplayDiag::Ready(13);
+    }
+    if(!event.ConstructConfirmedSetup(target,design,extra,ready!=0))return CrossplayDiag::Ready(14);
+    if(!ReadyStateDetail::RoomReadyRow(edition,binding,admission,ids,slot,current,verified,current_row)
+        || current.instance!=lobby.instance || current_row!=row)return CrossplayDiag::Ready(15);
+    if(!event.EnqueueLocal())return CrossplayDiag::Ready(16);
     ReadyStateDetail::SetReady(edition,row,ready);
     pending={lobby.instance,reinterpret_cast<uintptr_t>(row),slot,ready};
     return true;
+}
+inline bool ApplyHistoryRoomReady(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
+        const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& ids,
+        unsigned char slot,unsigned char ready,PendingHistoryRoomReady& pending) {
+    CrossplayDiag::ready=0;
+    return ApplyHistoryRoomReadyStep(edition,binding,admission,ids,slot,ready,pending)
+        || CrossplayDiag::Mark(CrossplayDiag::ReadyFile+CrossplayDiag::ready);
 }
 inline ReadyObservation ObserveHistoryRoomReady(Crossplay::Edition edition,const CrossplayNative::ParticipantEvent& binding,
         const CrossplayNative::RoomLobbyAdmission& admission,const CrossplaySessionConfig::RoomConnections& ids,
