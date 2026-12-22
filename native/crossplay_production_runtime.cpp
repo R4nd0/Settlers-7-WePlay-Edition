@@ -21,6 +21,7 @@
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
 #include "crossplay_room_configuration_frame.h"
 #include "crossplay_room_teams.h"
+#include "crossplay_room_options.h"
 #include "crossplay_room_ai.h"
 #include "crossplay_room_closed_seat.h"
 #include "crossplay_room_root_flag.h"

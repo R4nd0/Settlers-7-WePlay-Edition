@@ -91,7 +91,7 @@
     bool ReceiveRoomFrame(Crossplay::RoomEvent& event) {
         const auto* room=channel.GetRoom();
         while(channel.ReceiveRoom(event)){
-            if(room_admission.Expelled(event.source_slot))continue;
+            if(room_admission.Expelled(event.source_slot) || TakeRoomOptions(event))continue;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
             if(room && room->serial && !launch.host && event.source_slot!=room->host_slot
                 && CrossplayWorldEvents::Identify(event.bytes)==CrossplayWorldEvents::Kind::Unknown)continue;
@@ -102,6 +102,8 @@
         }
         return false;
     }
+
+#include "crossplay_production_room_options.inc"
 
     bool ValidateRoomSnapshot(const std::vector<unsigned char>& wire) {
         CrossplaySessionConfig::Layout layout;
@@ -787,6 +789,7 @@
     void RoomOutgoing(void* manager,const void* event,uint32_t mode,uint32_t target) {
         using namespace CrossplayNativeCodec;
         const auto edition=launch.channel.edition;
+        if(Owned() && WishRoomOption(event,mode))return;
         if(!Owned() || launch.host || (mode!=2 && (mode!=1 || target!=room_ready_host)) || !Detail::Readable(event,4)
             || *static_cast<const uintptr_t*>(event)!=ReadyDetail::Pin(edition).event_vt || WishRoomReady()
             || !room_primed || phase!=Phase::RosterBound || !RoomReadyChangeOpen())return;
@@ -1300,6 +1303,7 @@
         room_ready_started=0;
         // The host's lobby script asks for the teams only once.
         ResetRoomTeams();room_teams_reopened=launch.host;
+        ResetRoomOptions();
         room_ai_context={};
         // The host reads its CPU seats again with the new offer; a guest adopts them again from it.
         room_ai_seats=room_ai_applied=0;room_ai={};
@@ -1347,7 +1351,7 @@
         // The host waits until a guest it gave up is out of the roster.
         for(unsigned char slot=1;launch.host && slot<=snapshot->member_count;++slot)
             if(snapshot->Has(slot) && room_admission.Expelled(slot))return true;
-        if(!PumpRoomReadyWish(*snapshot))return false;
+        if(!PumpRoomOptions(*snapshot) || !PumpRoomReadyWish(*snapshot))return false;
         if(room_configuration_complete)return PumpRoomReady(*snapshot);
         return PumpRoomConfiguration(*snapshot);
     }

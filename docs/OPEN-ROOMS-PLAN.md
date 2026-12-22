@@ -1556,3 +1556,23 @@ still to come.
 
 Tests: `tests/crossplay_room_broker_tests.py`, `tests/crossplay_channel_tests.py --room-admission` (`run_churn`: random
 joins, leaves, stalls, noise, repairs and removals; after each pause every game must hold the same roster).
+
+## Colour, team and start position in the open lobby (2026-12-22)
+
+Until now a room carried only the seats and, once everybody was Ready, the teams. A colour never reached the others, and
+a changed start position made the setup roots differ at START.
+
+- The host's native lobby is the truth, as in a LAN game. `PumpRoomOptions` sends colour, team and position of all seats
+  whenever one of them changed (`crossplay_room_options.h`), before the team exchange or the setup root that follow.
+- A guest writes colours and positions into its preparation rows (the original setters do nothing else; same offsets in
+  all three editions), delivers teams as the original event (it also updates the alliances) and one colour event, which
+  makes the original lobby page draw every seat again.
+- A guest's own choice is caught on its way to the original transport and sent to the host as a wish. The host applies
+  it for that guest's seat only: colour and team through the original event (a taken colour is refused there), a position
+  as the original swap. A wish survives a new synchronization; after 3 s without effect the page shows the host's value.
+- Rogue input: only the last wish of a guest counts, one every 150 ms; colours are checked against the game's palette,
+  teams and positions against the map. A malformed wish costs the guest its seat, not the room.
+- After START the committed lobby plays; the setup root is compared again at the commit, so a late change restarts the
+  synchronization instead of starting two different games.
+
+Tests: `native/crossplay_room_options_tests.cpp` (synthetic rows). The game run is still to come.

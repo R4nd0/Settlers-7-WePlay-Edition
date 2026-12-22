@@ -16,6 +16,10 @@ try{
  if($LASTEXITCODE){throw 'Group roster fixture did not compile'}
  & ./crossplay-group-roster.exe
  if($LASTEXITCODE){throw 'Group roster fixture failed'}
+ & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 (Join-Path $PSScriptRoot 'crossplay_room_options_tests.cpp') /Fe:crossplay_room_options_tests.exe /link /DYNAMICBASE /NXCOMPAT
+ if($LASTEXITCODE){throw 'Room option fixture did not compile'}
+ & ./crossplay_room_options_tests.exe
+ if($LASTEXITCODE){throw 'Room option fixture failed'}
  & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX (Join-Path $PSScriptRoot 'crossplay_channel.cpp') (Join-Path $PSScriptRoot 'crossplay_channel_tests.cpp') /Fe:crossplay_channel_tests.exe /link ws2_32.lib bcrypt.lib /DYNAMICBASE /NXCOMPAT
  if($LASTEXITCODE){throw 'Crossplay channel fixture did not compile'}
  & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX (Join-Path $PSScriptRoot 'crossplay_admission_tests.cpp') (Join-Path $PSScriptRoot 'crossplay_participant.cpp') (Join-Path $PSScriptRoot 'crossplay_channel.cpp') /Fe:crossplay_admission_tests.exe /link ws2_32.lib bcrypt.lib /DYNAMICBASE /NXCOMPAT
