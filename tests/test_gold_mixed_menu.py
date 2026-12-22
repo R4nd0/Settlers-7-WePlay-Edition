@@ -551,9 +551,12 @@ for _=1,5 do tick(e,l) end;assert(back==1)
 -- a menu that began elsewhere
 l=menu(main);tick(e,l);l.currentPageModule=browser
 for _=1,5 do tick(e,l) end;assert(back==1)
+-- a room that failed: its lobby is still there for a moment, then the browser comes
+l=menu({});tick(e,l);tick(e,l);assert(back==1)
+l.currentPageModule=browser;tick(e,l);assert(back==2 and l.currentPageModule==main)
 -- a LAN start keeps its browser
 online=false;l=menu(browser)
-for _=1,5 do tick(e,l) end;assert(back==1)
+for _=1,5 do tick(e,l) end;assert(back==2)
 ''')
 
     def test_composed_history_fragment_presents_only_applied_setup_after_boolean_success(self):

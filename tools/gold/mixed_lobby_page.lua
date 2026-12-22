@@ -44,6 +44,22 @@ if not G.Network.weplaySeats then
     local portrait=G.iconFactory.getPlayerPortraitIcon
     G.iconFactory.getPlayerPortraitIcon=function(index,key) return portrait(index or 1,key) end
 end
+-- The original only moves within the texture an image already has and stops when it is another one. The WePlay computer
+-- players bring their own portrait texture; such a seat drawn while the page was being built left the page half built.
+if not G.image.weplayTextures then
+    G.image.weplayTextures=true
+    local map=G.image.setMappingTexture
+    G.image.setMappingTexture=function(id,texture)
+        if not texture then return end -- no value yet: the picture stays until it is there
+        local widget=G.ui.widgetList[id]
+        if widget and widget.texture~=texture.name then
+            G.image.setTexture(id,texture)
+            widget.texture=texture.name
+            return
+        end
+        return map(id,texture)
+    end
+end
 function Panel.updatePlayerSlots(...)
     drawn=nil -- stays so when the original stops half way: the next look draws the rows again
     local now=room() and picture() or nil

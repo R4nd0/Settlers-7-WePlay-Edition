@@ -37,7 +37,12 @@ if mode=="solo" then
   if restored==false or State.currentPageModule==nil then return end
   local browser=G.require("local.menu.panel.menu.play.multiplayer.sessionList")
   local choice=G.weplayLobbyChoice
-  if State.currentPageModule~=browser or not (choice and choice.onlineStart and choice.onlineStart()) then restored=false;return end
+  if not (choice and choice.onlineStart and choice.onlineStart()) then restored=false;return end
+  if State.currentPageModule~=browser then
+   -- Not the browser yet: a room that just ended still shows its lobby. From the main menu on it is the player's way.
+   if atMain() then restored=false end
+   return
+  end
   restored=true
   if _G.type(browser.isCreated)=="function" and not browser.isCreated() then return end
   restored=false

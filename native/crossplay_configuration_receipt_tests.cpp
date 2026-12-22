@@ -108,6 +108,27 @@ int main(){
             Check(!CrossplayRoomClosedSeat::Decode(record,config,4,read));
             Check(!CrossplayRoomClosedSeat::Frame({},config,record));
         }
+        for(const auto edition:{Crossplay::Edition::Gold,Crossplay::Edition::UbisoftHistory}){
+            // The row of a player who left, of a removed CPU and of a player who is just coming in.
+            using namespace CrossplayRoomClosedSeat;
+            std::array<unsigned char,0x80> row{};
+            const auto set=[&](uint32_t slot,uint32_t state,uint32_t kind){
+                CrossplayChat::Put(row.data(),77);CrossplayChat::Put(row.data()+0x18,12);row[0x71]=1;
+                CrossplayChat::Put(row.data()+0x5c,slot);CrossplayChat::Put(row.data()+0x60,state);CrossplayChat::Put(row.data()+0x64,kind);
+            };
+            set(2,3,1);
+            Check(Inspect(edition,row.data(),2,false)==Row::Busy && Inspect(edition,row.data(),3,true)==Row::Busy);
+            Check(Inspect(edition,row.data(),2,true)==Row::Release);
+            Free(edition,row.data(),Row::Release);
+            Check(Inspect(edition,row.data(),2,false)==Row::Open && CrossplayChat::Word(row.data()+0x5c)==UINT32_MAX
+                && CrossplayChat::Word(row.data()+0x18)==77 && row[0x71]==(edition==Crossplay::Edition::Gold?1:0));
+            set(2,2,1);
+            Check(Inspect(edition,row.data(),2,true)==Row::Busy);
+            set(2,1,2);
+            Check(Inspect(edition,row.data(),2,false)==Row::Edit);
+            Free(edition,row.data(),Row::Edit);
+            Check(Inspect(edition,row.data(),2,false)==Row::Open && CrossplayChat::Word(row.data()+0x18)==12);
+        }
         {
             // A CPU between two humans: seat 2, with the guest on seat 3.
             auto gap=routes;gap.stations[1]=UINT32_MAX;

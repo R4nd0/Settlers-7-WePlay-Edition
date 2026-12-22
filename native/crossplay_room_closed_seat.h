@@ -111,21 +111,38 @@ inline bool SetRootMapFlag(Crossplay::Edition edition,unsigned capacity,uint32_t
 
 // A seat that is open again must look like a fresh open seat (no slot, kind 1): the original claim for a joining human
 // and the CPU and closed identities all start from that row. Its other fields are written by whoever takes the seat.
-inline bool OpenRow(Crossplay::Edition edition,unsigned capacity,uint32_t slot) {
+// A player who left still holds the row until the original "removed" event has run; release does what that event does
+// with it (Gold 0x9dff50, History 0x586a50), for a seat the native lobby shows open and nobody in the room has.
+enum class Row {Open,Edit,Release,Busy};
+inline Row Inspect(Crossplay::Edition edition,const unsigned char* row,uint32_t slot,bool release) {
+    const uint32_t current=CrossplayChat::Word(row+0x5c),state=CrossplayChat::Word(row+0x60),kind=CrossplayChat::Word(row+0x64);
+    if(state==3 && kind==1 && current==slot)return release?Row::Release:Row::Busy;
+    if(state!=1 || (current!=UINT32_MAX && current!=slot) || (kind!=1 && kind!=2 && kind!=Neutral))return Row::Busy;
+    // Gold may number a seat that was never used; History's claim wants no number.
+    return kind==1 && (current==UINT32_MAX || edition==Crossplay::Edition::Gold)?Row::Open:Row::Edit;
+}
+inline void Free(Crossplay::Edition edition,unsigned char* row,Row found) {
+    if(found!=Row::Edit && found!=Row::Release)return;
+    if(found==Row::Release){
+        CrossplayChat::Put(row+0x18,CrossplayChat::Word(row));
+        CrossplayChat::Put(row+0x60,1);
+        if(edition!=Crossplay::Edition::Gold)row[0x71]=0;
+    }
+    CrossplayChat::Put(row+0x5c,UINT32_MAX);
+    CrossplayChat::Put(row+0x64,1);
+}
+// False while the row cannot be opened yet: the original also keeps a change in a second buffer for a moment.
+inline bool OpenRow(Crossplay::Edition edition,unsigned capacity,uint32_t slot,bool release=false) {
     CrossplayAIPreparationSource::View view;
     unsigned stage=0;
     if(!slot || slot>capacity || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage)
         || view.rows!=view.getrows)return false;
     auto* row=view.rows+slot*view.row_size;
     using CrossplayNative::HistoryRoleDetail::Writable;
-    if(!Writable(row+0x5c,4) || !Writable(row+0x64,4))return false;
-    const uint32_t current=CrossplayChat::Word(row+0x5c),kind=CrossplayChat::Word(row+0x64);
-    if(CrossplayChat::Word(row+0x60)!=1 || (current!=UINT32_MAX && current!=slot)
-        || (kind!=1 && kind!=2 && kind!=Neutral))return false;
-    // Gold may number a seat that was never used; History's claim wants no number.
-    if(kind==1 && (current==UINT32_MAX || edition==Crossplay::Edition::Gold))return view.Stable();
-    CrossplayChat::Put(row+0x5c,UINT32_MAX);
-    CrossplayChat::Put(row+0x64,1);
+    if(!Writable(row,view.row_size))return false;
+    const auto found=Inspect(edition,row,slot,release);
+    if(found==Row::Busy)return false;
+    Free(edition,row,found);
     return view.Stable();
 }
 

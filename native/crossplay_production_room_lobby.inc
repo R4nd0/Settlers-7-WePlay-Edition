@@ -32,7 +32,8 @@
     bool room_teams_reopened=false;
     // Guest: the seats whose record (CPU choice or closed-seat values) follows the received offer, the closed seats'
     // values, and the seat and original event (54 open, 55 closed, 57 CPU) that is on its way to the native lobby.
-    uint32_t room_seat_records=0,room_seat_changing=0;
+    uint32_t room_seat_records=0,room_seat_changing=0,room_row_waiting=0;
+    ULONGLONG room_row_since=0;
     unsigned room_seat_event=0;
     std::array<CrossplayRoomClosedSeat::Values,Crossplay::RoomSnapshot::MaximumMembers> room_seat_values{};
     ULONGLONG room_seat_opened=0,room_seat_wait=0;
@@ -358,6 +359,16 @@
             nullptr,launch.channel.edition==Crossplay::Edition::Gold);
     }
 
+    // Guest: true once the seat's preparation row is free. The player who had it may just have left: the original clears
+    // the row a moment after its lobby does. When it does not, this client does the same after a second.
+    bool FreeRoomRow(uint32_t slot) {
+        const auto now=GetTickCount64();
+        if(room_row_waiting!=slot){room_row_waiting=slot;room_row_since=now;}
+        if(!CrossplayRoomClosedSeat::OpenRow(launch.channel.edition,room_local_routes.capacity,slot,now-room_row_since>=1000))return false;
+        room_row_waiting=0;
+        return true;
+    }
+
     // Guest: bring every free seat to the offered roster through the original seat events, one seat at a time. pending
     // until the native lobby shows all of them; a human seat is not touched.
     bool PumpRoomSeats(const Crossplay::RoomSnapshot& room,const std::vector<unsigned char>& observed,bool& pending) {
@@ -390,7 +401,8 @@
                     continue;
                 }
                 if(!moving || room_seat_event!=57){
-                    if(!CrossplayRoomClosedSeat::OpenRow(edition,capacity,slot) || !DeliverRoomAI(choice))return CrossplayDiag::Mark(__LINE__);
+                    if(!FreeRoomRow(slot))return CrossplayDiag::Wait(__LINE__);
+                    if(!DeliverRoomAI(choice))return CrossplayDiag::Mark(__LINE__);
                     room_seat_changing=slot;room_seat_event=57;
                     return true;
                 }
@@ -415,7 +427,7 @@
             }
             if(moving)room_seat_changing=0;
             // A removed CPU or closed seat leaves its identity; ApplyRoomClosedSeats gives a closed seat its own.
-            if(!CrossplayRoomClosedSeat::OpenRow(edition,capacity,slot))return CrossplayDiag::Mark(__LINE__);
+            if(!FreeRoomRow(slot))return CrossplayDiag::Wait(__LINE__);
         }
         pending=false;
         return true;
@@ -1198,7 +1210,7 @@
         }
         {
             bool pending=false;
-            if(!PumpRoomSeats(room,readback,pending))return CrossplayDiag::Mark(__LINE__);
+            if(!PumpRoomSeats(room,readback,pending))return false; // it marked the line
             if(pending)return CrossplayDiag::Wait(__LINE__);
         }
         if(!RoomAIMatches(readback))return CrossplayDiag::Mark(__LINE__);
@@ -1332,6 +1344,7 @@
         // The host reads its CPU seats again with the new offer; a guest adopts them again from it.
         room_ai_seats=room_ai_applied=0;room_ai={};
         room_seat_records=0;room_seat_changing=0;room_seat_event=0;room_seat_values={};room_seat_opened=room_seat_wait=0;
+        room_row_waiting=0;
         CrossplayDiag::Mark(__LINE__);
         return true;
     }

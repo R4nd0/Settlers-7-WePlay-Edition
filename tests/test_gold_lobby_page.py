@@ -19,7 +19,9 @@ local G={UI={WriteToConsole=function(command)
   C.asked[#C.asked+1]=name
   return C.taken[tonumber(name:match("%d$"))] and "0" or "1" end},
  Game={GetRunTime=function() C.clock=C.clock+300;return C.clock end},
- ui={hide=function() C.hidden=C.hidden+1 end},
+ ui={hide=function() C.hidden=C.hidden+1 end,widgetList={[7]={texture="heads"}}},
+ image={setMappingTexture=function(id,t) assert(t.name==C.G.ui.widgetList[id].texture);C.shown="part "..t.name..t.u end,
+  setTexture=function(id,t) C.shown="file "..t.name..t.u end},
  iconFactory={getPlayerPortraitIcon=function(index) assert(index) return "icon"..index end},
  Network={SessionIsInSession=function() return C.session end,IsHost=function() return C.host end,GetNbPlayerSlots=function() return 4 end,
   GetLocalPlayerSlot=function() return C.me end,GetPlayerSlotState=function(s) return C.seats[s][1] end,
@@ -65,6 +67,12 @@ class LobbyPageTests(unittest.TestCase):
         self.c.broken=None
         self.c.Panel.update()
         self.assertEqual(self.c.drawn[4],':4:icon1')
+
+    def test_a_portrait_from_its_own_texture_does_not_stop_the_page(self):
+        show=self.lua.eval('function(name,u) C.G.image.setMappingTexture(7,name and {name=name,u=u}) return C.shown end')
+        self.assertEqual([show('heads',1),show('marry',2),show('marry',3),show('heads',4)],
+            ['part heads1','file marry2','part marry3','file heads4'])
+        self.assertEqual(show(None,None),'file heads4')  # a value that is not there yet
 
     def test_only_a_room_looks_and_not_while_the_page_is_built(self):
         self.c.mode='solo'
