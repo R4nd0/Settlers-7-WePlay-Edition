@@ -52,7 +52,7 @@
         const CrossplayNeoSelection::Value next{room_lobby_neo_choice.revision+1,neo_choice,
             launch.channel.content,room_lobby_neo_context};
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.local_slot)continue;
+            if(!room.Has(slot) || slot==room.local_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<unsigned char> frame;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
@@ -209,7 +209,7 @@
         }
         if(launch.host){
             for(unsigned char slot=1;slot<=room.member_count;++slot){
-                if(slot==room.local_slot)continue;
+                if(!room.Has(slot) || slot==room.local_slot)continue;
                 CrossplayNative::RoomRoute remote;
                 if(!room_admission.Resolve(slot,false,remote) || remote.local || !OfferRoomNeo(slot,remote,neo_choice))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             }
@@ -256,8 +256,8 @@
         if(!room_start_started && !PrepareRoomWorld(room,now))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(now-room_start_started>CrossplayFreshStart::Lifetime)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         Crossplay::RoomEvent event;
-        while(channel.ReceiveRoom(event)){
-            if(!event.source_slot || event.source_slot>room.member_count || event.source_slot==room.local_slot)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+        while(ReceiveRoomFrame(event)){
+            if(!room.Has(event.source_slot) || event.source_slot==room.local_slot)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
             auto& barrier=room_start_barriers[event.source_slot-1];
             if(CrossplayWorldEvents::Identify(event.bytes)!=CrossplayWorldEvents::Kind::Unknown){
                 if((launch.host && !barrier.CanBufferWorldEvents(now)) || !room_world_events.PushRoom(event))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
@@ -288,7 +288,7 @@
         if(!launch.host)return true;
         bool agreed=true,guest_queued=true;
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.local_slot)continue;
+            if(!room.Has(slot) || slot==room.local_slot)continue;
             const auto state=room_start_barriers[slot-1].GetPhase();
             agreed=agreed && state==StartPhase::Agreed;
             guest_queued=guest_queued && state==StartPhase::HostAttempt;
@@ -297,8 +297,12 @@
         std::vector<unsigned char> actual;
         if(!CaptureCurrentRoomRoot(actual) || actual!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         if(guest_queued && !QueueRoomWorld(room_held_start,neo_choice))return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
+        // From here on nobody can leave without ending the match. A guest that is just leaving has a new roster on its
+        // way to everybody, ahead of these frames: they are dropped then, and so is this START.
+        if(agreed && room.serial && !channel.ControlRoom(Crossplay::RoomControl::Started))
+            return CrossplayDiag::Mark(CrossplayDiag::WorldFile+__LINE__);
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.local_slot)continue;
+            if(!room.Has(slot) || slot==room.local_slot)continue;
             auto& barrier=room_start_barriers[slot-1];
             std::vector<unsigned char> frame;
             if(guest_queued){
@@ -335,7 +339,7 @@
             else return;
         }
         for(unsigned char slot=1;slot<=room->member_count;++slot){
-            if(slot==room->local_slot)continue;
+            if(!room->Has(slot) || slot==room->local_slot)continue;
             CrossplayNative::RoomRoute remote;
             if(!room_admission.Resolve(slot,true,remote) || remote.local){Fail();return;}
             if(mode==1 && target!=remote.receiver_cid)continue;

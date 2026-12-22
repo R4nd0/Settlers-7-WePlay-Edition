@@ -80,7 +80,7 @@
         if(!CrossplayConfigurationNative::SnapshotRoom(launch.channel.edition,original,room_admission,
             room_local_routes,room_configuration_interval,captured,room_saved_token))return false;
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.local_slot)continue;
+            if(!room.Has(slot) || slot==room.local_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<unsigned char> payload,frame;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
@@ -177,7 +177,7 @@
                 room_saved_requests|=bit;RoomSavedProgress();
             }
         }
-        const unsigned all=(1u<<room.member_count)-1;
+        const unsigned all=room.Mask();
         if(room_saved_requests==all && (!SendRoomSavedNeo(room) || !SendRoomSavedFile(room)))return false;
         if(room_saved_resident==(all&~(1u<<(room.local_slot-1))) && !PumpRoomSavedReadyHost(room))return false;
         if(room_saved_ready_applied==all)return PumpRoomSavedStart(room);

@@ -190,6 +190,11 @@ class LobbyService:
         """Host: the lobby may be listed (a room without a map up front only after the host chose one)."""
         return getattr(self.owner, 'map_chosen', True) is True
 
+    @property
+    def takes_players(self):
+        """Host: the room is open (not closed by START, or open again because a guest left before the match)."""
+        return self.host and getattr(getattr(self.owner, 'roster', None), 'state', None) == 'open'
+
     def finished(self):
         """The local game ended: drop the room, keep the waiting room."""
         def end():

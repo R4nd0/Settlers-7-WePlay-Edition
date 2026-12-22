@@ -131,7 +131,7 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
                 while child.poll() is None and time.monotonic()<deadline:
                     broker.pump(.01)
                     # Roster growth: the broker sends a roster per new member by itself; START ends the growth.
-                    if bound and not grow and not broker.locked and broker.listed==len(editions):
+                    if bound and not grow and not broker.locked and len(broker.members)==broker.listed==len(editions):
                         if broker.lock()!=len(editions):
                             raise RuntimeError('Room close was refused')
                 if child.poll() is None:
@@ -150,6 +150,37 @@ def run_room(executable, editions, host_slot, mutation=None, *, admission=False,
                 if child.poll() is None:
                     child.terminate()
                     child.wait(timeout=3)
+
+def run_churn(executable, editions, host_slot, seed, fixed=False):
+    """Guests come, go, stall and talk nonsense at random; the room of the host lives on (native Churn)."""
+    launches=tuple(Launch(int(edition),secrets.token_bytes(32),
+                          bytes([42+i])+bytes(15) if edition=='1' else bytes([42+i])*16,
+                          bytes([0x51])*32) for i,edition in enumerate(editions))
+    broker=OpenRoomBroker(seats=len(editions),host_slot=host_slot,content=launches[0].content,generation=7)
+    broker.REPAIRS=10**6  # a minute here is an hour of the test's clock
+    with broker:
+        environment=os.environ.copy()
+        environment['WEPLAY_CROSSPLAY_TEST_SESSION']=broker.session.hex()
+        environment['WEPLAY_CROSSPLAY_TEST_SEED']=str(seed)+('f' if fixed else '')
+        for slot,launch in enumerate(launches,1):
+            broker.assign(slot,launch)
+            environment[f'WEPLAY_CROSSPLAY_ROOM_KEY_{slot}']=launch.key.hex()
+            environment[f'WEPLAY_CROSSPLAY_ROOM_EXE_{slot}']=PINS[launch.edition].hex()
+        with subprocess.Popen([str(executable),str(broker.port),editions,str(host_slot),'room-churn'],
+                              env=environment,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as child:
+            deadline=time.monotonic()+40
+            while child.poll() is None and time.monotonic()<deadline:
+                broker.pump(.002)
+                broker.take_removed()
+                # The player that comes back is a new launch of the seat.
+                for slot in () if broker.retired else broker.free_seats():
+                    broker.assign(slot,launches[slot-1])
+            if child.poll() is None:
+                child.kill()
+            out,errors=child.communicate(timeout=3)
+            if child.returncode:
+                raise RuntimeError(f'Open room {editions} host {host_slot} seed {seed}: '+errors.decode('utf-8',errors='replace'))
+            return out.decode('utf-8',errors='replace').strip()
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -190,6 +221,11 @@ def main():
         for editions,host in bursts:
             for cpu_seat in (0,2,3):
                 run_room(args.room_admission.resolve(),editions,host,admission=True,bound=len(editions),grow=True,burst=True,cpu_seat=cpu_seat)
+        from concurrent.futures import ThreadPoolExecutor
+        rooms=(('123',1),('3212',1),('22331',2),('321',3),('12321231',1),('23',1))
+        with ThreadPoolExecutor(3) as pool:
+            for line in pool.map(lambda case:run_churn(args.room_admission.resolve(),*case[1],case[0],case[0]%2==0),enumerate(rooms*2)):
+                print(line)
         print(f'PASS {len(cases)} delayed WPX2 admissions, the bounded native readback, {len(growth)} growing rooms '
               f'and {len(bursts)} rooms with simultaneous guests through modeled game callbacks.')
 

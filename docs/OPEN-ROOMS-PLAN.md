@@ -1533,3 +1533,26 @@ Not run: **O4** (Steam host, Ubisoft seat, Gold guest) and any Gold guest: the G
 - Reason: `F` in the original `hostLobby.lua` calls `SetTeamID` for every seat it closes, with a team no player uses. In a LAN game that event reaches the guests. The room's team exchange carried only humans and CPUs.
 - This also explains 2026-12-14/15: the list `18 16 15 03 04` is the ally list of player 2, not a different writer. The writers agree; the state differed.
 - Now the team exchange after the closure also carries the closed seats (`closed_seats` in `crossplay_room_teams.h`), applied with the original team event. The detour for Gold hosts (send the root from before the closure, close the guest's seats afterwards) is gone: every guest closes its seats, takes the teams and the map flag, and then compares the host's live root.
+
+## A room that survives its guests (2026-12-22)
+
+Before the match, only the host ends an open room. What the synthetic tests cover is listed at the end; the game run is
+still to come.
+
+- **Roster with a number and empty seats.** The broker sends a new roster for every change (joined, left, removed, asked
+  to start again). Byte 3 of the roster is its serial (1..255, 0 for a closed room). A seat without a member is an entry
+  without an edition; the entries never get fewer, a member that stays keeps its entry and its connection number.
+- **Every roster starts the synchronization again.** A member says Hello for the roster's serial. Frames a member sent
+  before that Hello belong to the roster before and are dropped, so joins, leaves and offers may cross on the way.
+- **Who left** is taken out of the native lobby with the original "removed" event; the original frees the seat and the
+  preparation row itself (`ReleaseSlot`). The host opens the seat should it still look taken.
+- **A guest that breaks the protocol or does not answer** is removed by the host (`RoomControl::Remove`). A member that
+  lost the thread asks for a new roster (`Repair`), at most three times a minute; a guest that never gets through leaves.
+  Controls name the roster they were sent for, the broker ignores late ones.
+- **START.** Until the host's game enters the world (`Started`), a lost guest gives up the held START: the seats it
+  closed open again, the room is listed again, START works again. A START at the wrong moment is dropped, not fatal.
+- **Ready** pressed between two rosters is kept and sent once the lobby is synchronized.
+- After `Started`, and once a saved game is being transferred, a lost guest still ends the room.
+
+Tests: `tests/crossplay_room_broker_tests.py`, `tests/crossplay_channel_tests.py --room-admission` (`run_churn`: random
+joins, leaves, stalls, noise, repairs and removals; after each pause every game must hold the same roster).

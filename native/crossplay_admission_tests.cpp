@@ -105,11 +105,11 @@ int main() {
             room.host_slot=host;
             RoomSlots slots{3,5,7};
             slots[host-1]=1;
-            Check(ValidRoomSlots(3,room.host_slot,slots),"any transport member can host with reserved AI slots");
+            Check(ValidRoomSlots(room,slots),"any transport member can host with reserved AI slots");
             auto bad=slots;bad[1]=bad[0];
-            Check(!ValidRoomSlots(3,room.host_slot,bad),"duplicate map slot rejected");
+            Check(!ValidRoomSlots(room,bad),"duplicate map slot rejected");
             bad=slots;bad[3]=2;
-            Check(!ValidRoomSlots(3,room.host_slot,bad),"unused slot entry rejected");
+            Check(!ValidRoomSlots(room,bad),"unused slot entry rejected");
             for(unsigned char self=1;self<=room.member_count;++self) {
                 std::array<uint32_t,CrossplayGroupRoster::Members> routes;
                 for(uint32_t local_cid:{1u,2u,9u,101u}) {
@@ -118,22 +118,23 @@ int main() {
                     if(self==1)Check(routes[1]==43 && routes[2]==44,"authenticated Gold alias respected");
                 }
                 Check(PlanRoomConnections(room,self,0,routes)==(self!=1),"History zero CID, Gold nonzero CID");
-                Crossplay::RoomEvent event{self,RoomHelloHeader(room,3,slots,self)};
+                Crossplay::RoomEvent event{self,RoomHelloHeader(room,slots,self)};
                 Hello offered=hello;offered.connection=7;
                 Check(AppendHello(event.bytes,offered),"reuse both native castle strings");
-                unsigned size=0;
                 RoomSlots positions;
-                Check(ReadRoomHello(room,event,size,positions,offered) && size==3
+                Check(ReadRoomHello(room,event,positions,offered)
                     && positions==(self==host?slots:RoomSlots{}),"read authenticated group member; only the host places");
                 auto changed=event;changed.source_slot=self%room.member_count+1;
-                Check(!ReadRoomHello(room,changed,size,positions,offered),"cannot attribute data to another transport slot");
+                Check(!ReadRoomHello(room,changed,positions,offered),"cannot attribute data to another transport slot");
                 auto displaced=event;
                 displaced.bytes[RoomHelloSlots]=displaced.bytes[RoomHelloSlots+1]=2;
-                Check(!ReadRoomHello(room,displaced,size,positions,offered),"no position twice, none from a guest");
-                displaced=event;displaced.bytes[RoomHelloSlots+slots.size()]=4;
-                Check(!ReadRoomHello(room,displaced,size,positions,offered),"no roster larger than the room");
+                Check(!ReadRoomHello(room,displaced,positions,offered),"no position twice, none from a guest");
+                displaced=event;displaced.bytes[RoomHelloCount]=4;
+                Check(!ReadRoomHello(room,displaced,positions,offered),"no roster larger than the room");
+                displaced=event;displaced.bytes[RoomHelloSerial]=1;
+                Check(!ReadRoomHello(room,displaced,positions,offered),"no Hello for another roster");
                 ++room.generation;
-                Check(!ReadRoomHello(room,event,size,positions,offered),"old room generation rejected");
+                Check(!ReadRoomHello(room,event,positions,offered),"old room generation rejected");
                 --room.generation;
             }
         }
@@ -146,13 +147,34 @@ int main() {
             {2,2,20,2,"Self",false,true},
             {1,3,30,1,"Peer",false,false},
         }};
+        Crossplay::RoomSnapshot three;
+        three.member_count=3;
+        for(unsigned i=0;i<3;++i)three.members[i].edition=Crossplay::Edition::SteamHistory;
         LobbySnapshot pending{123,2,false,{{players[1],2},{players[0],1}}};
-        Check(RoomReadbackPending(pending,players,3),"original added member can still be pending");
+        Check(RoomReadbackPending(pending,three,players),"original added member can still be pending");
         pending.members[1].player.connection=99;
-        Check(!RoomReadbackPending(pending,players,3),"foreign original route fails");
+        Check(!RoomReadbackPending(pending,three,players),"foreign original route fails");
         pending.members[1]={players[0],2};
         pending.members[1].player.name="Changed";
-        Check(!RoomReadbackPending(pending,players,3),"changed confirmed member fails");
+        Check(!RoomReadbackPending(pending,three,players),"changed confirmed member fails");
+        {
+            // The guest on seat 2 left: nobody else's place or route changes, and the seat itself has none.
+            Crossplay::RoomSnapshot left;
+            left.member_count=3;left.host_slot=1;
+            for(unsigned i:{0u,2u}){
+                left.members[i].edition=Crossplay::Edition::SteamHistory;
+                left.members[i].id.fill(static_cast<unsigned char>(i+1));
+            }
+            Check(left.Present()==2 && left.Mask()==5 && !left.Has(2) && !left.Has(4) && !left.Has(0),"members of a room with an empty seat");
+            Check(ValidRoomSlots(left,{1,0,2}) && !ValidRoomSlots(left,{1,2,3}) && !ValidRoomSlots(left,{1,0,0}),
+                "an empty seat has no map position, a member has one");
+            auto full=left;
+            full.members[1].edition=Crossplay::Edition::UbisoftHistory;full.members[1].id.fill(2);
+            std::array<uint32_t,CrossplayGroupRoster::Members> before,after;
+            Check(PlanRoomConnections(full,3,0,before) && PlanRoomConnections(left,3,0,after) && after[0]==before[0]
+                && after[2]==before[2] && after[1]==UINT32_MAX && before[1]!=UINT32_MAX,"the others keep their numbers");
+            Check(!PlanRoomConnections(left,2,0,after),"no routes for an empty seat");
+        }
         RoomLobbyAdmission group;
         RoomRoute route;
         Check(!group.Begin(channel,1,{},nullptr,0) && group.GetState()==AdmissionState::Failed,

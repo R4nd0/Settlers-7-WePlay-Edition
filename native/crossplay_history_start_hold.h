@@ -188,6 +188,12 @@ public:
         const auto& state=Current();
         return state.installed && !state.inside && state.owner==GetCurrentThreadId() && Jump(state.edition);
     }
+    // The held (or refused) START is dropped and the next one is captured again; nothing reaches the original sender.
+    static bool Rearm(){
+        auto& state=Current();
+        if(!Releasable() || !Methods(state.edition))return false;
+        state.attempted=state.captured=state.failed=false;state.failure=0;return true;
+    }
     static bool Release(){
         struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}} error;auto& state=Current();
         const auto site=Pin(state.edition).site;

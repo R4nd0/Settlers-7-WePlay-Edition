@@ -39,6 +39,69 @@
     // How long a member may take to answer. A player who loads or switches windows keeps the seat, as in a LAN lobby;
     // the broker notices a lost connection by itself.
     static constexpr ULONGLONG RoomPatience=30000;
+    // A START that is dropped again (a guest left meanwhile): the seats it closed are opened again.
+    uint32_t room_start_open_seats=0;
+    // Guest: Ready as the last committed roster shows it (-1: none yet), and the Ready the player asked for that no
+    // roster shows yet. It survives a restart of the synchronization and is sent again then.
+    int room_ready_shown=-1,room_ready_wish=-1;
+    uint32_t room_ready_host=UINT32_MAX;
+    bool room_ready_wish_sent=false;
+    // Set by a hook that found the lobby between two rosters; the next pump starts the synchronization again.
+    bool room_lost_step=false;
+
+    // Before the world begins, an open room answers a problem with a new synchronization and not with its end.
+    bool RoomRecoverable() const {
+        const auto* room=channel.GetRoom();
+        if(!launch.IsRoom() || !room || !room->serial || channel.GetState()!=Crossplay::State::Connected
+            || (phase!=Phase::RosterBound && phase!=Phase::Admitting))return false;
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+        return !room_world_arming && !room_world_queued && !room_world_running && !room_saved_started;
+#else
+        return true;
+#endif
+    }
+    void LoseRoomStep(unsigned line=__builtin_LINE()){
+        CrossplayDiag::Mark(line);
+        if(RoomRecoverable())room_lost_step=true;else Fail(line);
+    }
+    // The lobby step failed here. The admission counts these restarts: a game that never gets through leaves the room.
+    bool RecoverRoom() {
+        room_lost_step=false;
+        if(phase!=Phase::RosterBound || !RoomRecoverable() || !room_admission.Repair() || !ResetRoomForGrowth())return false;
+        phase=Phase::Admitting;
+        return true;
+    }
+    // Host: a guest broke the protocol. The room goes on without it.
+    bool BlameRoomGuest(unsigned char slot,unsigned line) {
+        CrossplayDiag::Mark(line);
+        return launch.host && RoomRecoverable() && room_admission.Blame(slot);
+    }
+    // Host: these guests did not answer in time.
+    bool BlameRoomMissing(unsigned received,unsigned line) {
+        const auto* room=channel.GetRoom();
+        const unsigned missing=room?room->Mask()&~received:0;
+        CrossplayDiag::Mark(line);
+        if(!missing)return false;
+        for(unsigned char slot=1;slot<=room->member_count;++slot)
+            if((missing&(1u<<(slot-1))) && !BlameRoomGuest(slot,line))return false;
+        return true;
+    }
+    // The next frame that counts: not from a guest that is already out, and a guest listens to the other guests only
+    // about the world.
+    bool ReceiveRoomFrame(Crossplay::RoomEvent& event) {
+        const auto* room=channel.GetRoom();
+        while(channel.ReceiveRoom(event)){
+            if(room_admission.Expelled(event.source_slot))continue;
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+            if(room && room->serial && !launch.host && event.source_slot!=room->host_slot
+                && CrossplayWorldEvents::Identify(event.bytes)==CrossplayWorldEvents::Kind::Unknown)continue;
+#else
+            if(room && room->serial && !launch.host && event.source_slot!=room->host_slot)continue;
+#endif
+            return true;
+        }
+        return false;
+    }
 
     bool ValidateRoomSnapshot(const std::vector<unsigned char>& wire) {
         CrossplaySessionConfig::Layout layout;
@@ -296,7 +359,7 @@
         for(uint32_t slot=1;slot<=room_local_routes.capacity;++slot){
             if(!(room_seat_records&(1u<<slot)))continue;
             Crossplay::RoomEvent event;
-            if(!channel.ReceiveRoom(event))return true;
+            if(!ReceiveRoomFrame(event))return true;
             if(!ReceiveRoomSeat(room,event,slot))return CrossplayDiag::Mark(__LINE__);
             room_seat_records&=~(1u<<slot);
         }
@@ -509,7 +572,8 @@
 #endif
 
     bool PumpRoomTeams(const Crossplay::RoomSnapshot& room) {
-        if(GetTickCount64()-room_team_started>RoomPatience)return CrossplayDiag::Mark(__LINE__);
+        if(GetTickCount64()-room_team_started>RoomPatience)
+            return room_team_phase==TeamPhase::AwaitingReceipts && BlameRoomMissing(room_team_receipts,__LINE__);
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(room_team_phase==TeamPhase::GoldConfirmingPlayers || room_team_phase==TeamPhase::GoldRestoringReady)
             return PumpGoldTeamReady();
@@ -519,16 +583,18 @@
         std::vector<unsigned char> frame;
         if(room_team_phase==TeamPhase::AwaitingReceipts) {
             bool changed=false;
-            while(channel.ReceiveRoom(event)){
-                if(!event.source_slot || event.source_slot>room.member_count)return CrossplayDiag::Mark(__LINE__);
+            while(ReceiveRoomFrame(event)){
                 if(Magic(event.bytes,RoomReadyMagic)){
                     // A guest took back its Ready while the teams were on their way. After Start it is too late.
                     if(!room_held_start.empty())continue;
-                    if(!QueueRoomReady(event))return CrossplayDiag::Mark(__LINE__);
-                    changed=true;
+                    if(QueueRoomReady(event))changed=true;
+                    else if(!BlameRoomGuest(event.source_slot,__LINE__))return false;
                     continue;
                 }
-                if(!Magic(event.bytes,CrossplayRoomTeams::Applied))return CrossplayDiag::Mark(__LINE__);
+                if(!Magic(event.bytes,CrossplayRoomTeams::Applied)){
+                    if(!BlameRoomGuest(event.source_slot,__LINE__))return false;
+                    continue;
+                }
                 // A receipt for teams that were replaced before it arrived says nothing about these.
                 if(!CrossplayRoomTeams::Decode(CrossplayRoomTeams::Applied,event.bytes,room_team_config,room_local_routes,observed,room_ai_seats,RoomClosedSeats())
                     || observed!=room_teams)continue;
@@ -536,7 +602,7 @@
             }
             if(changed || RoomTeamsEdited()){ReopenRoomTeams();return true;}
             if(!RoomSetupConfigurationCurrent())return true;
-            if(room_team_receipts!=((1u<<room.member_count)-1))return true;
+            if(room_team_receipts!=room.Mask())return true;
             if(!ReadRoomTeams(observed) || observed!=room_teams
                 || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Committed,room_team_config,room_local_routes,room_teams,frame,room_ai_seats,RoomClosedSeats())
                 || !channel.BroadcastRoom(frame))return CrossplayDiag::Mark(__LINE__);
@@ -553,7 +619,7 @@
             room_team_phase=TeamPhase::AwaitingCommit;
             return true;
         }
-        if(!channel.ReceiveRoom(event))return true;
+        if(!ReceiveRoomFrame(event))return true;
         if(Magic(event.bytes,CrossplayRoomConfiguration::Offer)){
             ResetRoomTeams();
             return ReceiveRoomOffer(event,room);
@@ -567,7 +633,7 @@
     }
 
     bool ReadyRoomSupported(const Crossplay::RoomSnapshot& room) const {
-        if(!room.host_slot || room.host_slot>room.member_count)return CrossplayDiag::Mark(__LINE__);
+        if(!room.Has(room.host_slot))return CrossplayDiag::Mark(__LINE__);
         const auto edition=room.members[room.host_slot-1].edition;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(edition!=Crossplay::Edition::Gold)
@@ -576,7 +642,7 @@
         if(edition!=Crossplay::Edition::Gold)return CrossplayDiag::Mark(__LINE__);
 #endif
         for(unsigned i=0;i<room.member_count;++i)
-            if(i+1!=room.host_slot && room.members[i].edition==Crossplay::Edition::Gold)return CrossplayDiag::Mark(__LINE__);
+            if(room.Has(i+1) && i+1!=room.host_slot && room.members[i].edition==Crossplay::Edition::Gold)return CrossplayDiag::Mark(__LINE__);
         return true;
     }
 
@@ -671,7 +737,35 @@
         return room_team_phase==TeamPhase::Idle;
     }
 
+    // Guest: the player pressed Ready. True when the host cannot be told right now (the lobby is between two rosters,
+    // or the teams are on their way): PumpRoomReadyWish sends it as soon as it can.
+    bool WishRoomReady() {
+        if(launch.host || room_ready_shown<0 || !RoomRecoverable())return false;
+        room_ready_wish=(room_ready_wish<0?room_ready_shown:room_ready_wish)?0:1;
+        room_ready_wish_sent=phase==Phase::RosterBound && room_primed && RoomReadyChangeOpen()
+            && room_admission.GetState()==CrossplayNative::AdmissionState::RosterBound;
+        return !room_ready_wish_sent;
+    }
+    bool PumpRoomReadyWish(const Crossplay::RoomSnapshot& room) {
+        if(launch.host || room_ready_wish<0)return true;
+        if(room_ready_shown==room_ready_wish){room_ready_wish=-1;return true;}
+        if(room_ready_wish_sent || !room_primed || !room_configuration_complete || !RoomReadyChangeOpen())return true;
+        CrossplayNative::RoomRoute own,host;
+        std::vector<unsigned char> intent(CrossplayReady::WireSize),frame;
+        if(!room_admission.Resolve(room.local_slot,false,own) || !own.local || own.host
+            || !room_admission.Resolve(room.host_slot,false,host) || host.local || !host.host)return CrossplayDiag::Mark(__LINE__);
+        CrossplayChat::Put(intent.data(),CrossplayReady::Class);
+        CrossplayChat::Put(intent.data()+4,CrossplayReady::Type);
+        CrossplayChat::Put(intent.data()+8,own.receiver_cid);
+        intent[12]=1;
+        if(!CrossplayReady::Validate(intent,own.receiver_cid) || !CrossplayReady::Encode(host.peer,intent,own.receiver_cid,frame)
+            || !channel.SendRoom(frame,room.host_slot))return CrossplayDiag::Mark(__LINE__);
+        room_ready_wish_sent=true;
+        return true;
+    }
+
     bool HoldRoomGoldSdkReady(void* manager,const void* event){
+        if(Owned() && !launch.host && room_gold_sdk_ready_installed && WishRoomReady())return true;
         if(!Owned() || launch.host || phase!=Phase::RosterBound || !room_gold_sdk_ready_installed
             || !RoomReadyChangeOpen() || launch.channel.edition!=Crossplay::Edition::Gold)return CrossplayDiag::Mark(__LINE__);
         const auto* room=channel.GetRoom();
@@ -692,14 +786,15 @@
 
     void RoomOutgoing(void* manager,const void* event,uint32_t mode,uint32_t target) {
         using namespace CrossplayNativeCodec;
-        if(!Owned() || launch.host || !room_primed || phase!=Phase::RosterBound || !RoomReadyChangeOpen())return;
+        const auto edition=launch.channel.edition;
+        if(!Owned() || launch.host || (mode!=2 && (mode!=1 || target!=room_ready_host)) || !Detail::Readable(event,4)
+            || *static_cast<const uintptr_t*>(event)!=ReadyDetail::Pin(edition).event_vt || WishRoomReady()
+            || !room_primed || phase!=Phase::RosterBound || !RoomReadyChangeOpen())return;
         const auto* room=channel.GetRoom();
         if(!room || !ReadyRoomSupported(*room))return;
-        const auto edition=launch.channel.edition;
-        if(!Detail::Readable(event,4) || *static_cast<const uintptr_t*>(event)!=ReadyDetail::Pin(edition).event_vt)return;
         CrossplayNative::RoomRoute own,host;
         if(!room_admission.Resolve(room->local_slot,false,own) || !own.local || own.host
-            || !room_admission.Resolve(room->host_slot,false,host) || host.local || !host.host){Fail();return;}
+            || !room_admission.Resolve(room->host_slot,false,host) || host.local || !host.host){LoseRoomStep();return;}
         if(mode!=2 && (mode!=1 || target!=host.receiver_cid))return;
         uintptr_t send=0;
         std::vector<unsigned char> intent,frame;
@@ -707,7 +802,7 @@
             :ReadyDetail::EncodeIntent(edition,own.receiver_cid,event,intent);
         if(manager!=Detail::Transport(edition,send) || !captured
             || !CrossplayReady::Encode(host.peer,intent,own.receiver_cid,frame)
-            || !channel.SendRoom(frame,room->host_slot))Fail();
+            || !channel.SendRoom(frame,room->host_slot))LoseRoomStep();
     }
 
     bool QueueRoomReady(const Crossplay::RoomEvent& event) {
@@ -837,6 +932,11 @@
 #endif
         if(needs_root && !deferred && !CrossplaySetupRootCapture::CaptureRoom(launch.channel.edition,room_local_routes.capacity,
             [&]{return RoomTeamsConfirmed() && RoomAllHumansReadyObserved();},room_held_setup))return CrossplayDiag::Hold(6);
+        std::array<unsigned,CrossplaySessionConfig::Slots> states{};
+        std::array<bool,CrossplaySessionConfig::Slots> invited{};
+        room_start_open_seats=0;
+        if(ReadRoomSeatStates(states,invited))
+            for(uint32_t slot=1;slot<=room_local_routes.capacity;++slot)if(states[slot-1]==1)room_start_open_seats|=1u<<slot;
         room_held_start=std::move(wire);
         room_held_start_at=GetTickCount64();
         return true;
@@ -857,11 +957,13 @@
                 if(room_held_start.empty()){
                     Crossplay::RoomEvent event;
                     bool changed=false;
-                    while(channel.ReceiveRoom(event)){
+                    while(ReceiveRoomFrame(event)){
                         if(Magic(event.bytes,CrossplayRoomTeams::Applied))continue;
-                        if(!Magic(event.bytes,RoomReadyMagic) || !room_primed || !ReadyRoomSupported(room))return CrossplayDiag::Mark(__LINE__);
+                        if(!Magic(event.bytes,RoomReadyMagic) || !room_primed || !ReadyRoomSupported(room) || !QueueRoomReady(event)){
+                            if(!BlameRoomGuest(event.source_slot,__LINE__))return false;
+                            continue;
+                        }
                         if(!changed){ReopenRoomTeams();changed=true;}
-                        if(!QueueRoomReady(event))return CrossplayDiag::Mark(__LINE__);
                     }
                     if(changed)return true;
                     if(RoomTeamsEdited()){ReopenRoomTeams();return true;}
@@ -873,7 +975,7 @@
                 // Before the host's Start, a committed roster can be reopened
                 // by a new configuration offer or new teams.
                 Crossplay::RoomEvent event;
-                if(!channel.ReceiveRoom(event))return true;
+                if(!ReceiveRoomFrame(event))return true;
                 if(Magic(event.bytes,CrossplayRoomTeams::Offer))return ReceiveRoomTeams(event,room);
                 if(!Magic(event.bytes,CrossplayRoomConfiguration::Offer))return ReceiveRoomRoot(room,event);
                 ResetRoomTeams();
@@ -919,7 +1021,7 @@
                 if(!OutgoingObserver::Install(launch.channel.edition,owner,&CaptureOutgoing))return CrossplayDiag::Mark(__LINE__);
                 outgoing_installed=true;
             }
-            if(!channel.ReceiveRoom(event))return true;
+            if(!ReceiveRoomFrame(event))return true;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
             if(Magic(event.bytes,CrossplayNeoSelection::Magic))return ReceiveRoomLobbyNeo(room,event);
 #endif
@@ -937,8 +1039,9 @@
             if(!installed)return CrossplayDiag::Mark(__LINE__);
             start_hold_installed=true;
         }
-        while(channel.ReceiveRoom(event))
-            if(!Magic(event.bytes,CrossplayRoomTeams::Applied) && !QueueRoomReady(event))return CrossplayDiag::Mark(__LINE__);
+        while(ReceiveRoomFrame(event))
+            if(!Magic(event.bytes,CrossplayRoomTeams::Applied) && !QueueRoomReady(event)
+                && !BlameRoomGuest(event.source_slot,__LINE__))return false;
         if(room_ready_after.empty()) {
             if(!room_held_start.empty() || room_ready_requests.empty())return true;
             if(!BeginRoomReady(room_ready_requests.front()))return CrossplayDiag::Mark(__LINE__);
@@ -962,12 +1065,12 @@
     void RoomConfigurationConsumed(void* cache,const unsigned char* event) {
         using namespace CrossplayNativeCodec;
         if(launch.host || phase!=Phase::RosterBound || room_expected_guest.empty())return;
-        if(reinterpret_cast<uintptr_t>(cache)!=room_configuration_interval.cache){Fail();return;}
+        if(reinterpret_cast<uintptr_t>(cache)!=room_configuration_interval.cache){LoseRoomStep();return;}
         const auto p=SessionConfigDetail::Pin(launch.channel.edition);
         std::vector<unsigned char> wire,canonical;
         if(!SessionConfigDetail::RoomSource(p,event,room_local_routes) || !Detail::Encode(p,event,wire)
             || !CrossplaySessionConfig::ProjectRoom(wire,room_local_routes,room_local_routes,canonical,true)) {
-            Fail();
+            LoseRoomStep();
             return;
         }
         if(canonical==room_expected_guest)room_consumer_seen=true;
@@ -983,7 +1086,8 @@
 #endif
         // A guest without an offer waits for the host like any lobby (a saved room is offered once every human
         // seat of its save is taken); each offer starts the deadline again.
-        if(!saved && (launch.host || !room_offer.empty()) && now-room_configuration_started>RoomPatience)return CrossplayDiag::Mark(__LINE__);
+        if(!saved && (launch.host || !room_offer.empty()) && now-room_configuration_started>RoomPatience)
+            return launch.host && !room_offer.empty() && BlameRoomMissing(room_receipts,__LINE__);
         if(!room_configuration_interval.cache) {
             const auto cache=CrossplayConfigurationNative::Cache(launch.channel.edition);
             if(!cache){CrossplayDiag::Wait(__LINE__);return now-room_configuration_started<=10000;}
@@ -996,6 +1100,7 @@
         std::vector<unsigned char> readback;
         if(launch.host) {
             if(room_offer.empty()) {
+                if(!OpenVacatedSeats())return CrossplayDiag::Mark(__LINE__);
                 if(!ReadRoomSnapshot(readback))return true;
                 std::vector<unsigned char> roster;
                 RoomAIChoices choices;
@@ -1008,19 +1113,23 @@
                 return !ReadRoomAIChoices(cpu,choices) || OfferRoomRoster(room,roster,choices);
             }
             Crossplay::RoomEvent event;
-            while(channel.ReceiveRoom(event)) {
+            while(ReceiveRoomFrame(event)) {
                 constexpr unsigned char ready_magic[]={'S','7','R','E','A','D','Y',1};
                 if(event.bytes.size()>=sizeof(ready_magic) && !memcmp(event.bytes.data(),ready_magic,sizeof(ready_magic))) {
-                    if(!room_primed || !ReadyRoomSupported(room) || !QueueRoomReady(event))return CrossplayDiag::Mark(__LINE__);
+                    if((!room_primed || !ReadyRoomSupported(room) || !QueueRoomReady(event))
+                        && !BlameRoomGuest(event.source_slot,__LINE__))return false;
                     continue;
                 }
                 if(Magic(event.bytes,CrossplayRoomTeams::Applied))continue;  // Teams given up for this offer.
-                if(!event.source_slot || event.source_slot>room.member_count || event.source_slot==room.host_slot
+                if(!room.Has(event.source_slot) || event.source_slot==room.host_slot
                     || (room_receipts&(1u<<(event.source_slot-1)))
-                    || !CrossplayRoomConfiguration::MatchesReceipt(room_offer,event.bytes))return CrossplayDiag::Mark(__LINE__);
+                    || !CrossplayRoomConfiguration::MatchesReceipt(room_offer,event.bytes)){
+                    if(!BlameRoomGuest(event.source_slot,__LINE__))return false;
+                    continue;
+                }
                 room_receipts|=1u<<(event.source_slot-1);
             }
-            if(room_receipts!=(1u<<room.member_count)-1)return true;
+            if(room_receipts!=room.Mask())return true;
             // Commit what every guest applied. A free seat the host changed meanwhile is offered next (OfferRoomSeats).
             std::vector<unsigned char> offered,verified,commit;
             if(!RoomOfferedRoster(offered))return CrossplayDiag::Mark(__LINE__);
@@ -1033,7 +1142,7 @@
         }
         if(room_offer.empty()) {
             Crossplay::RoomEvent event;
-            if(!channel.ReceiveRoom(event))return CrossplayDiag::Wait(__LINE__);
+            if(!ReceiveRoomFrame(event))return CrossplayDiag::Wait(__LINE__);
 #ifdef S7_CROSSPLAY_ROOM_WORLD
             if(Magic(event.bytes,RoomSavedOffer))return ReceiveRoomSavedConfiguration(event);
 #endif
@@ -1041,10 +1150,15 @@
         }
         if(room_guest_receipt_sent){
             Crossplay::RoomEvent event;
-            if(!channel.ReceiveRoom(event))return CrossplayDiag::Wait(__LINE__);
+            if(!ReceiveRoomFrame(event))return CrossplayDiag::Wait(__LINE__);
             if(event.source_slot!=room.host_slot || !CrossplayRoomConfiguration::MatchesCommit(room_offer,event.bytes)
                 || !ReadRoomSnapshot(readback) || readback!=room_expected_guest)return CrossplayDiag::Mark(__LINE__);
             if(!RoomAIMatches(readback))return CrossplayDiag::Mark(__LINE__);
+            CrossplaySessionConfig::Layout layout;
+            const auto own=room_admission.MapSlot(room.local_slot);
+            if(!own || !CrossplaySessionConfig::InspectRoom(readback,room_local_routes,layout))return CrossplayDiag::Mark(__LINE__);
+            room_ready_host=room_local_routes.host;
+            room_ready_shown=readback[layout.slots_at+(own-1)*CrossplaySessionConfig::SlotBytes];
             room_configuration_complete=room_primed=true;
             return true;
         }
@@ -1112,7 +1226,7 @@
         }
         const auto* room=channel.GetRoom();
         if(!room || !capacity || room->member_count>capacity)return CrossplayDiag::Mark(__LINE__);
-        for(unsigned i=0;i<room->member_count;++i)if(launch.room.map_slots[i]>capacity)return CrossplayDiag::Mark(__LINE__);
+        for(unsigned i=0;i<room->member_count;++i)if(room->Has(i+1) && launch.room.map_slots[i]>capacity)return CrossplayDiag::Mark(__LINE__);
         // The host bound all seats it offered; the roster grows into them while the room is open
         // (docs/OPEN-ROOMS-PLAN.md), so the positions beyond the present members stay, unless the chosen map has
         // no such position: a guest for such a seat ends the admission instead of taking a position twice.
@@ -1124,20 +1238,56 @@
         return true;
     }
 
-    // Roster growth (docs/OPEN-ROOMS-PLAN.md): a guest joined the open room. The admission binds it into the native
-    // lobby; the room configuration, Ready, teams and the NEO choice then start again for the grown roster, as after
-    // the first roster. Ready flags and CPU seats stay in the native lobby and travel in the new offer. A held START,
-    // a setup root or a world in progress cannot grow: the host's START closes the room before it is held.
+    // The parts of a START belong to one attempt and cannot be reused or assigned: the next attempt gets new ones.
+    template<class T> static void Renew(T& value) {
+        value.~T();
+        new(&value) T();
+    }
+
+    // Host: a seat a guest left is open for the next one. The original frees it with the leave event; should it still
+    // look taken, open it the way the host's own lobby does.
+    bool OpenVacatedSeats() {
+        std::array<unsigned,CrossplaySessionConfig::Slots> states{};
+        std::array<bool,CrossplaySessionConfig::Slots> invited{};
+        if(!ReadRoomSeatStates(states,invited))return true;
+        for(uint32_t slot=1;slot<=room_local_routes.capacity;++slot)
+            if(room_local_routes.stations[slot-1]==UINT32_MAX && (states[slot-1]==3 || states[slot-1]==5))
+                return OpenRoomSeat(slot,room_local_routes.host);
+        return true;
+    }
+
+    // The host's START is not going to happen with this roster: back to the open lobby. The seats it closed open again.
+    bool DropRoomStart() {
+        if(room_held_start.empty())return true;
+        room_held_start.clear();room_held_setup.clear();
+        for(uint32_t slot=1;slot<=room_local_routes.capacity;++slot)
+            if((room_start_open_seats&(1u<<slot)) && !CrossplayRoomClosedSeat::DeliverSlot(launch.channel.edition,
+                room_local_routes.host,slot,true))return CrossplayDiag::Mark(__LINE__);
+        room_start_open_seats=0;
+        return RearmStartHold();
+    }
+
+    // A changed roster (docs/OPEN-ROOMS-PLAN.md): a guest joined or left the open room, or somebody asked to start
+    // again. The admission brings the native lobby to the new roster; the room configuration, Ready, teams and the NEO
+    // choice then start again, as after the first roster. Ready flags and CPU seats stay in the native lobby and travel
+    // in the new offer. A held START and a setup root are given up; a world that began cannot change any more.
     bool ResetRoomForGrowth() {
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         // A saved room is offered only once every human seat of the save is taken (CaptureRoomSavedSource), so it
-        // grows until then like any room.
-        if(room_world_arming || room_world_queued || room_saved_started || room_root_phase!=RoomRootPhase::Idle)
-            return CrossplayDiag::Mark(__LINE__);
+        // changes until then like any room.
+        if(room_world_arming || room_world_queued || room_saved_started)return CrossplayDiag::Mark(__LINE__);
+        room_root_phase=RoomRootPhase::Idle;Renew(room_root_receiver);room_root_digest={};
+        room_root_receipts=0;room_root_started=0;room_history_save_roster=false;
+        for(auto& barrier:room_start_barriers)Renew(barrier);
+        for(auto& agreement:room_neo_agreements)Renew(agreement);
+        Renew(room_world_events);
+        room_start_started=0;room_neo_selected=room_neo_offer_received=false;
         room_saved_selection_wait=0;room_saved_waiting_humans=false;
         room_lobby_neo_context_bound=false;room_lobby_neo_context={};room_lobby_neo_choice={};
 #endif
-        if(!room_held_start.empty() || !room_held_setup.empty())return CrossplayDiag::Mark(__LINE__);
+        if(!DropRoomStart())return CrossplayDiag::Mark(__LINE__);
+        room_held_setup.clear();
+        room_ready_wish_sent=false;
         room_configuration_interval={};room_local_routes={};
         room_offer.clear();room_expected_guest.clear();room_receipts=0;
         room_ready_projection={};
@@ -1148,7 +1298,8 @@
         room_changed_ready_slot=0;
         room_ready_requests.clear();room_ready_before.clear();room_ready_after.clear();
         room_ready_started=0;
-        ResetRoomTeams();room_teams_reopened=false;
+        // The host's lobby script asks for the teams only once.
+        ResetRoomTeams();room_teams_reopened=launch.host;
         room_ai_context={};
         // The host reads its CPU seats again with the new offer; a guest adopts them again from it.
         room_ai_seats=room_ai_applied=0;room_ai={};
@@ -1175,7 +1326,7 @@
         }
         if(!room_admission.Poll())return CrossplayDiag::Mark(__LINE__);
         if(room_admission.GetState()!=CrossplayNative::AdmissionState::RosterBound){
-            // The admission left RosterBound only for a grown roster.
+            // The admission leaves RosterBound only for another roster.
             if(phase==Phase::RosterBound){
                 if(!ResetRoomForGrowth())return false;
                 phase=Phase::Admitting;
@@ -1192,6 +1343,11 @@
             if(!CrossplayNative::ProjectHistoryRoomGuestHost(original,room_admission,snapshot->local_slot,snapshot->host_slot))return CrossplayDiag::Mark(__LINE__);
             backend_projected=true;
         }
+        if(room_lost_step)return false;
+        // The host waits until a guest it gave up is out of the roster.
+        for(unsigned char slot=1;launch.host && slot<=snapshot->member_count;++slot)
+            if(snapshot->Has(slot) && room_admission.Expelled(slot))return true;
+        if(!PumpRoomReadyWish(*snapshot))return false;
         if(room_configuration_complete)return PumpRoomReady(*snapshot);
         return PumpRoomConfiguration(*snapshot);
     }

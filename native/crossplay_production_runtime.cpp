@@ -246,7 +246,7 @@ struct Runtime {
             if(room && runtime->original.CaptureLobby(lobby) && lobby.instance==runtime->session){
                 for(unsigned i=0;i<room->member_count;++i){
                     uint32_t alias=0;
-                    if(i+1!=room->local_slot && CrossplayNative::GoldRoutingAlias(room->members[i].in_local_namespace,alias)
+                    if(room->Has(i+1) && i+1!=room->local_slot && CrossplayNative::GoldRoutingAlias(room->members[i].in_local_namespace,alias)
                         && station==alias){
                         const auto position=runtime->room_admission.MapSlot(static_cast<unsigned char>(i+1));
                         if(!position)break;
@@ -613,13 +613,14 @@ struct Runtime {
         }
         if(!channel.Poll() || (outgoing_installed && OutgoingObserver::failed)
             || (gold_local_installed && CrossplayNativeObserver::GoldLocalObserver::Current().failed)
-             || (start_hold_installed && StartHoldFailed())){Fail();return;}
+             || (start_hold_installed && StartHoldFailed() && !RearmStartHold())){Fail();return;}
         // Closing before the local lobby exists can leave a peer's offer
         // buffered. There is no admission consumer yet to finish draining it.
         if(phase==Phase::Connecting && channel.GetState()==Crossplay::State::Draining){Fail();return;}
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
         if(launch.IsRoom()){
-            if((room_gold_sdk_ready_installed && CrossplayNativeReady::GoldSdkReadyHold::Current().failed) || !PumpRoomLobby())Fail();
+            if((room_gold_sdk_ready_installed && CrossplayNativeReady::GoldSdkReadyHold::Current().failed)
+                || (!PumpRoomLobby() && !RecoverRoom()))Fail();
             return;
         }
 #endif
@@ -706,6 +707,18 @@ struct Runtime {
             return CrossplayNativeStart::HistoryStartHold::Current().failed;
 #endif
         return CrossplayNativeStart::GoldStartHold::Current().failed;
+    }
+    // An open room survives a START that came at the wrong moment (a guest just joined or left): it is dropped, the
+    // lobby stays and the host presses START again.
+    bool RearmStartHold(){
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+        if(RoomRecoverable()){
+            room_held_start.clear();
+            return launch.channel.edition==Crossplay::Edition::Gold?CrossplayNativeStart::GoldStartHold::Rearm()
+                :CrossplayNativeStart::HistoryStartHold::Rearm();
+        }
+#endif
+        return false;
     }
     bool ReleaseStartHold(){
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
@@ -969,7 +982,7 @@ std::string RoomWorldState(){
     if(room && current->phase==Phase::RosterBound && current->room_world_queued){
         if(!current->RoomStarted())return "queued";
         for(unsigned char slot=1;slot<=room->member_count;++slot)
-            if(slot!=room->local_slot && !current->room_world_events.Received(CrossplayWorldEvents::Kind::Turn,slot))return "started";
+            if(room->Has(slot) && slot!=room->local_slot && !current->room_world_events.Received(CrossplayWorldEvents::Kind::Turn,slot))return "started";
         return "turn-events";
     }
 #endif
@@ -1031,7 +1044,7 @@ std::string RoomSavedState(){
         if(!current->room_saved_started)
             return current->launch.host && current->room_saved_selection_wait?"selection-available":"waiting";
         if(current->launch.host){
-            const unsigned all=(1u<<room->member_count)-1;
+            const unsigned all=room->Mask();
             if(current->room_saved_ready_applied==all)return "ready-verified";
             if(current->room_saved_resident==(all&~(1u<<(room->local_slot-1))))return "streams-verified";
             return current->room_saved_requests==all?"requests-verified":"offered";

@@ -83,15 +83,18 @@ struct Channel::Impl {
     bool AcceptRoom(const unsigned char* body,size_t length) {
         // A room bound for room_count seats may be locked by its broker with fewer members
         // (docs/OPEN-ROOMS-PLAN.md, room lock): the roster lists the held seats 1..count.
-        // Roster growth (docs/OPEN-ROOMS-PLAN.md): a connected room may receive a larger roster until the host
-        // starts; every member it already listed stays byte-identical, so routes and projections never change.
+        // An open room (serial != 0) sends a new roster for every change until the world starts: a member joined,
+        // left or was replaced on its seat, or somebody asked to synchronize again. The entries never get fewer, a
+        // seat without a member is empty, and a member that stays is byte-identical, so its route never changes.
         if(length<RoomHeader)return false;
         const size_t count=body[0];
-        const bool growth=state==State::Connected;
-        if(count<2 || count>room_bound || (growth && count<=room.member_count) || length!=RoomHeader+count*RoomMemberBytes
+        const bool changed=state==State::Connected;
+        const auto serial=body[3];
+        if(count<2 || count>room_bound || length!=RoomHeader+count*RoomMemberBytes
+            || (changed && (!serial || serial==room.serial || count<room.member_count))
             || room_host>count || config.slot>count
             || body[1]!=room_host || body[2]!=config.slot
-            || body[3] || Get(body+4,4)!=room_generation
+            || Get(body+4,4)!=room_generation
             || memcmp(body+8,config.content.data(),config.content.size()))return false;
 
         RoomSnapshot candidate{room_host,static_cast<unsigned char>(count),config.slot,room_generation,config.session,config.content,{}};
@@ -102,6 +105,10 @@ struct Channel::Impl {
             const auto slot=i+1;
             const auto expected_slot=slot==room_host?1u:next_guest_slot++;
             if(item[1]!=slot || item[2]!=expected_slot || item[3])return false;
+            if(!item[0]) {
+                if(!serial || slot==room_host || slot==config.slot || Nonzero(item+4,RoomMemberBytes-4))return false;
+                continue;
+            }
             member.edition=static_cast<Edition>(item[0]);
             member.logical_slot=item[2];
             memcpy(member.id.data(),item+4,16);
@@ -120,10 +127,11 @@ struct Channel::Impl {
                 && member.in_local_namespace!=member.native_identity)return false;
             for(size_t j=0;j<i;++j) {
                 const auto& other=candidate.members[j];
+                if(other.edition==Edition{})continue;
                 if(member.id==other.id || member.native_identity==other.native_identity
                     || member.in_local_namespace==other.in_local_namespace)return false;
             }
-            if(growth && i<room.member_count) {
+            if(changed && i<room.member_count && (member.id==room.members[i].id || slot==room_host || slot==config.slot)) {
                 const auto& known=room.members[i];
                 if(member.edition!=known.edition || member.logical_slot!=known.logical_slot || member.id!=known.id
                     || member.native_identity!=known.native_identity
@@ -132,10 +140,13 @@ struct Channel::Impl {
         }
         for(size_t i=0;i<count;++i)
             for(size_t j=0;j<count;++j)
-                if(candidate.members[i].id==candidate.members[j].native_identity)return false;
+                if(candidate.members[i].edition!=Edition{} && candidate.members[i].id==candidate.members[j].native_identity)return false;
         candidate.rosters=++room_rosters;
+        candidate.serial=serial;
         room=candidate;
         room_count=static_cast<unsigned char>(count);
+        // Everything received before belongs to the earlier roster: the members start again with this one.
+        incoming.clear();incoming_bytes=0;
         return true;
     }
     bool Accept() {
@@ -163,7 +174,7 @@ struct Channel::Impl {
             } else if(kind==Event) {
                 const auto source=p[32];
                 const bool valid_source=IsRoom()
-                    ?source>=1 && source<=room_count && source!=config.slot
+                    ?room.Has(source) && source!=config.slot
                     :source==3-config.slot;
                 if((state!=State::Connected && state!=State::Draining) || !valid_source || !length
                     || incoming.size()>=4096 || incoming_bytes+length>Channel::MaximumBuffered)return false;
@@ -315,8 +326,12 @@ bool Channel::Send(const std::vector<unsigned char>& bytes) {
 }
 bool Channel::SendRoom(const std::vector<unsigned char>& bytes,unsigned char target) {
     if(!impl->Owned() || !impl->IsRoom())return false;
-    if(target<1 || target>impl->room_count || target==impl->config.slot)return false;
+    if(!impl->room.Has(target) || target==impl->config.slot)return false;
     return SendTo(bytes,target);
+}
+bool Channel::ControlRoom(RoomControl control,unsigned char value) {
+    return impl->Owned() && impl->IsRoom() && impl->state==State::Connected && impl->room.serial
+        && impl->Queue(static_cast<unsigned short>(control),{value,impl->room.serial},0);
 }
 bool Channel::BroadcastRoom(const std::vector<unsigned char>& bytes) {
     return impl->Owned() && impl->IsRoom() && SendTo(bytes,0);

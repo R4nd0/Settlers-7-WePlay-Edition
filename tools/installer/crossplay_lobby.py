@@ -953,6 +953,7 @@ class LobbyHost:
         self.gateway = LobbyGateway(overlay, control_token=self.control_token, invite=self._invite)
         self.unidentified, self.events = [], []
         self.room = None
+        self.launches = {}  # open seats: the launch each guest's seat was given with
         self.closed = False
         self.open_binding = None
         self.deferred = False
@@ -1002,6 +1003,7 @@ class LobbyHost:
         broker = self.room.broker
         launch = Launch(member.edition, secret(), native_identity(member.edition), self.content)
         broker.assign(member.slot, launch)
+        self.launches[member.slot] = launch
         seat = secret()
         self.gateway.route(member.slot, seat, broker.port)
         member.state = 'starting'
@@ -1042,7 +1044,7 @@ class LobbyHost:
         if self.closed:
             return []
         self.gateway.pump()
-        changed = False
+        changed = self._room_losses()
         for sock, peer in self.gateway.take_controls():
             self.unidentified.append((Channel(sock, peer), time.monotonic() + 15))
         keep = []
@@ -1053,14 +1055,15 @@ class LobbyHost:
                     if not self.map_chosen:
                         # Not listed yet (the host has not chosen its map): an old directory row or LAN answer.
                         raise LobbyError('crossplay_lobby_full')
+                    if self.open_seats:
+                        self._replace(channel, messages[0])
                     member = self.roster.join(channel, messages[0])
                     if self.open_seats:
                         try:
                             self._seat(member)
                         except (LobbyError, ValueError, OSError):
-                            self.roster.leave(member.slot)
                             self.room.broker.free(member.slot)
-                            self.gateway.release_route(member.slot)
+                            self._forget(member.slot)
                             raise LobbyError('crossplay_lobby_invalid')
                     changed = True
                 except LobbyError as error:
@@ -1085,11 +1088,14 @@ class LobbyHost:
                     self.events.append({'t': kind, 'slot': member.slot, 'name': member.name,
                                         'code': message.get('code') if kind == 'failed' else None})
             if member.channel.closed:
+                # After the host's START the seat is only freed while no game entered the world yet.
+                if self.open_seats and self.room is not None:
+                    if self.room.broker.free(member.slot) or self.roster.state == 'open':
+                        self._forget(member.slot)
+                        changed = True
+                        continue
                 if self.roster.state == 'open':
                     self.roster.leave(member.slot)
-                    if self.open_seats and self.room is not None:
-                        self.room.broker.free(member.slot)
-                        self.gateway.release_route(member.slot)
                     changed = True
                 elif member.state in ('starting', 'launched'):
                     member.state = 'failed'
@@ -1099,6 +1105,46 @@ class LobbyHost:
             self._broadcast()
         events, self.events = self.events, []
         return events
+
+    def _room_losses(self):
+        """Open seats: the guests the room itself lost (their game left, the host removed them, they broke the
+        protocol). The room goes on; a room the host's START had closed is open again when that happens."""
+        if not self.open_seats or self.room is None:
+            return False
+        removed, reopened = self.room.broker.take_removed()
+        changed = False
+        for slot, reason, launch in removed:
+            member = self.roster.members.get(slot)
+            if member is None or member.channel is None or launch is None or self.launches.get(slot) is not launch:
+                continue  # the seat is somebody else's by now
+            if reason != 'left' and not member.channel.closed:
+                member.channel.send({'t': 'kicked'})
+                member.channel.flush(1)
+            member.channel.close()
+            self._forget(slot)
+            self.events.append({'t': 'failed', 'slot': slot, 'name': member.name, 'code': 'crossplay_member_left'})
+            changed = True
+        if reopened and self.roster.state == 'running':
+            self.roster.state = 'open'
+            self.roster.seats = self.room.broker.bound
+            changed = True
+        return changed
+
+    def _replace(self, channel, message):
+        """The same player from the same computer again (its launcher or game ended without a goodbye): the new
+        connection takes the place of the old one instead of a "name taken" until the old one times out."""
+        for slot, member in tuple(self.roster.members.items()):
+            if (member.channel is not None and member.name == message.get('name') and self.roster.state == 'open'
+                    and member.channel.peer == channel.peer):
+                member.channel.close()
+                self.room.broker.free(slot)
+                self._forget(slot)
+
+    def _forget(self, slot):
+        self.roster.members.pop(slot, None)
+        self.launches.pop(slot, None)
+        self.held_starts.pop(slot, None)
+        self.gateway.release_route(slot)
 
     @property
     def map_chosen(self):
@@ -1147,12 +1193,11 @@ class LobbyHost:
             raise LobbyError('crossplay_lobby_lock_refused')
         for slot in sorted(self.roster.members):
             member = self.roster.members[slot]
-            if slot > count and member.channel is not None:
+            if slot not in self.room.broker.members and member.channel is not None:
                 member.channel.send({'t': 'refused', 'code': 'crossplay_lobby_full'})
                 member.channel.flush(1)
                 member.channel.close()
-                self.roster.leave(slot)
-                self.gateway.release_route(slot)
+                self._forget(slot)
         self.held_starts = {}
         self.roster.seats = count
         self.roster.state = 'running'

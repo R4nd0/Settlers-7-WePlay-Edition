@@ -61,6 +61,12 @@ public:
         const void* own_castle,uint32_t extra,RoomSeatChooser seats={},RoomSeatPreparer prepare={});
     bool Poll();
     bool Poll(uint64_t now);
+    // An open room goes on without a member that breaks the protocol or does not answer: the host removes it, a guest
+    // stops listening to it (Expelled) and asks everybody to start again when it is the host (Repair). Both return
+    // false once the room is given up.
+    bool Blame(unsigned char source_slot);
+    bool Repair();
+    bool Expelled(unsigned char source_slot) const;
     // Map position the host gave this member, or 0 before the host's Hello.
     unsigned char MapSlot(unsigned char source_slot) const;
     AdmissionState GetState() const;

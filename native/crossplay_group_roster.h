@@ -58,13 +58,14 @@ inline bool Decode(const std::vector<unsigned char>& bytes,Value& output){
 }
 inline bool MatchesRoom(const Value& expected,const Crossplay::RoomSnapshot& room){
     if(!Valid(expected) || expected.room!=room.session || expected.generation!=room.generation
-        || expected.content!=room.content || expected.members.size()!=room.member_count
-        || !room.host_slot || room.host_slot>room.member_count
+        || expected.content!=room.content || expected.members.size()!=room.Present()
+        || !room.Has(room.host_slot)
         || expected.members.front().peer!=room.members[room.host_slot-1].id)return false;
     for(const auto& member:expected.members){
         unsigned matches=0;
         for(size_t i=0;i<room.member_count;++i){
             const auto& authenticated=room.members[i];
+            if(!room.Has(static_cast<unsigned>(i+1)))continue;
             if(member.peer==authenticated.id && member.edition==authenticated.edition)++matches;
         }
         if(matches!=1)return false;

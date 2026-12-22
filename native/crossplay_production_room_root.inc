@@ -29,7 +29,7 @@
         if(room_held_setup.empty() || !CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         if(!CrossplaySetupSignatureNative::Hash(current_root,room_root_digest))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.host_slot)continue;
+            if(!room.Has(slot) || slot==room.host_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<std::vector<unsigned char>> frames;
             if(!room_admission.Resolve(slot,false,guest) || guest.local || guest.host
@@ -99,10 +99,11 @@
             return SendRoomRoot(room);
         }
         if(room_root_phase!=RoomRootPhase::Idle
-            && GetTickCount64()-room_root_started>CrossplaySetupCheckpoint::Lifetime)return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+            && GetTickCount64()-room_root_started>CrossplaySetupCheckpoint::Lifetime)
+            return room_root_phase==RoomRootPhase::AwaitingReceipts && BlameRoomMissing(room_root_receipts,CrossplayDiag::RootFile+__LINE__);
         Crossplay::RoomEvent event;
         if(!launch.host){
-            if(!channel.ReceiveRoom(event))return true;
+            if(!ReceiveRoomFrame(event))return true;
             if(room_root_phase!=RoomRootPhase::AwaitingCommit)return ReceiveRoomRoot(room,event);
             std::vector<unsigned char> current_root;
             if(event.source_slot!=room.host_slot || !RoomRootSignal(RoomRootCommitted,event.bytes)
@@ -110,13 +111,16 @@
             room_root_phase=RoomRootPhase::Confirmed;
             return true;
         }
-        while(channel.ReceiveRoom(event)){
+        while(ReceiveRoomFrame(event)){
             if(Magic(event.bytes,RoomReadyMagic) || Magic(event.bytes,CrossplayRoomTeams::Applied))continue;  // Sent before Start.
-            if(!event.source_slot || event.source_slot>room.member_count
-                || (room_root_receipts&(1u<<(event.source_slot-1))) || !RoomRootSignal(RoomRootApplied,event.bytes))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);
+            if(!room.Has(event.source_slot)
+                || (room_root_receipts&(1u<<(event.source_slot-1))) || !RoomRootSignal(RoomRootApplied,event.bytes)){
+                if(!BlameRoomGuest(event.source_slot,CrossplayDiag::RootFile+__LINE__))return false;
+                continue;
+            }
             room_root_receipts|=1u<<(event.source_slot-1);
         }
-        if(room_root_receipts!=((1u<<room.member_count)-1))return true;
+        if(room_root_receipts!=room.Mask())return true;
         std::vector<unsigned char> current_root;
         if(!CaptureCurrentRoomRoot(current_root) || current_root!=room_held_setup
             || !channel.BroadcastRoom(RoomRootSignal(RoomRootCommitted)))return CrossplayDiag::Mark(CrossplayDiag::RootFile+__LINE__);

@@ -159,6 +159,16 @@ return C
         c.flags = 'ec'
         c.Panel.update()
         self.assertEqual((c.started, c.messages, len(c.sent)), (1, 0, 2))
+        # A guest leaves before the match: the launcher reports the room open again, START closes it anew.
+        c.flags = 'e'
+        for _ in range(3):
+            c.Panel.update()
+        self.assertIn('WePlay: a player left before the match began. The room is open again.', list(c.chat.values()))
+        c.click()
+        self.assertEqual((c.started, len(c.sent)), (1, 3))
+        c.flags = 'ec'
+        c.Panel.update()
+        self.assertEqual((c.started, c.messages), (2, 0))
 
 
 class MixedNeoLobbyTests(NeoLobbyTests):

@@ -40,6 +40,10 @@ function Panel.update()
     -- Do not cancel work belonging to a newly created replacement page.
     if getState() ~= State then return end
     if not ownsLobby(State) then stopResume(State); return end
+    -- A START that was given up again (a guest left before the match): the next one remembers its own roster.
+    if mixedRoomHost and roomRosterRemembered and console("weplay-crossplay-v1:room-start-capture") == "armed" then
+        roomRosterRemembered, roomTeamsRequested, roomStartReady = false, false, false
+    end
     if mixedRoomHost and not roomRosterRemembered and not pending and not resumeRecord then
         if not roomTeamsRequested and console("weplay-crossplay-v1:room-all-ready") == "1" then
             roomTeamsRequested = console("weplay-crossplay-v1:room-sync-teams") == "1"

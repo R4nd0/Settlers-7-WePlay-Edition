@@ -25,7 +25,7 @@ C.Panel={isCreated=function() return C.created end,
         C.refreshes=C.refreshes+1;C.State.allHumansAreReady=C.ready end}
 C.G={Game={GetRunTime=function() return C.now end},
     require=function() return {weplayMPResume={ready=function() return C.roster end,
-        rememberRoomLobby=function() return false end}} end,
+        rememberRoomLobby=function() if C.remember then return C.remember() end;return false end}} end,
     ui={enable=function(button,enabled) assert(button==C.State.startButton);C.enabled=enabled end},
     Network={SessionIsInSession=function() return C.session end,IsHost=function() return C.host end,
         GetLocalPlayerSlot=function() return C.slot end},MapSetup={IsValid=function() return C.map end}}
@@ -69,6 +69,18 @@ class HostLobbyTests(unittest.TestCase):
         self.panel.update()
         self.panel.update()
         self.assertTrue(self.c.enabled)
+
+    def test_a_start_that_was_given_up_remembers_the_next_roster(self):
+        self.use_room()
+        self.lua.execute('local C=...;C.remember=function() C.remembered=(C.remembered or 0)+1;return true end', self.c)
+        self.panel.update()
+        self.panel.update()
+        self.assertEqual(self.c.remembered, 1)
+        self.c.commands['room-start-capture'] = 'armed'
+        self.panel.update()
+        self.c.commands['room-start-capture'] = 'captured'
+        self.panel.update()
+        self.assertEqual(self.c.remembered, 2)
 
     def test_saved_room_waits_for_native_file_selection_and_guests(self):
         self.use_room()

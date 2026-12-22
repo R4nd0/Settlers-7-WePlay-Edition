@@ -96,11 +96,11 @@
             room_saved_ready_requests.pop_front();room_saved_ready_pending_at=GetTickCount64();
             return true;
         }
-        if(room_saved_ready_requested!=(((1u<<room.member_count)-1)&~(1u<<(room.local_slot-1))))return true;
+        if(room_saved_ready_requested!=(room.Mask()&~(1u<<(room.local_slot-1))))return true;
         for(unsigned i=0;i<room_local_routes.capacity;++i)
             if(room_local_routes.stations[i]!=UINT32_MAX && !actual[layout.slots_at+i*CrossplaySessionConfig::SlotBytes])return false;
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.local_slot)continue;
+            if(!room.Has(slot) || slot==room.local_slot)continue;
             CrossplayNative::RoomRoute guest;
             std::vector<unsigned char> frame;
             if(!RoomSavedRoute(room,slot,guest) || !CrossplaySavedReady::EncodeRoomReady(guest.peer,room_saved_checkpoint,

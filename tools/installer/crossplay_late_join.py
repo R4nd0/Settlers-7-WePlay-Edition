@@ -710,7 +710,7 @@ class LateJoin:
     def _room(self, steps, service, runtime, binding):
         """The live room. It ends when the game left it (the left request, or its room channel stayed away), the
         lobby service ended, the room pump stopped, a restart was asked for, or the game exited."""
-        lost = None
+        lost, locked = None, False
         while self._alive() and service.failure is None and getattr(runtime, 'closed', False) is not True:
             try:
                 event = self.events.get_nowait()
@@ -734,6 +734,7 @@ class LateJoin:
                 try:
                     humans = service.lock(*event[1])
                     self._closed(True)
+                    locked = True
                     self.backend.emit('room_locked', humans=humans)
                 except LobbyError as error:
                     self._note(online_session.error_code(error))
@@ -742,6 +743,11 @@ class LateJoin:
                 roster = getattr(service, 'roster', None)
                 members = [m.get('name') for m in roster.get('members', ())] if isinstance(roster, dict) else []
                 self._members(members)
+                if locked and getattr(service, 'takes_players', False) is True:
+                    # A guest left between START and the match: the room takes players again.
+                    locked = False
+                    self._closed(False)
+                    steps.log('room_reopened')
             watch = getattr(self, 'watch', None)
             if watch is not None:
                 try:

@@ -4,8 +4,10 @@ from pathlib import Path
 import secrets
 import socket
 import sys
+import threading
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools/installer'))
 from crossplay_broker import CrossplayBroker, HEADER, Launch, MAX_PAYLOAD, PINS
@@ -153,19 +155,21 @@ class RoomBrokerTests(unittest.TestCase):
         first = self.client(1);first.sendall(self.frame(1))
         self.pump(lambda: len(self.broker.members) == 2)
         self.assertEqual(self.broker.free_seats(), [2])
-        # A seat holder that leaves before the roster frees its seat; the room lives on.
+        # The host and one guest are a room; the empty seat between them is an entry without an edition.
+        for slot, sock in ((1, first), (3, host)):
+            header, body = self.receive(sock, slot)[0]
+            self.assertEqual((header[2], body[:4], body[40+52:40+104]), (2, bytes((3, 3, slot, 1)), bytes((0, 2, 3, 0))+bytes(48)))
         self.broker.assign(2, self.launches[1])
         second = self.client(2);second.sendall(self.frame(2))
-        self.pump(lambda: len(self.broker.members) == 3 or self.broker.roster_sent)
-        self.assertTrue(self.broker.roster_sent)
+        self.pump(lambda: len(self.broker.members) == 3)
         for slot, sock in ((1, first), (2, second), (3, host)):
-            header, body = self.receive(sock, slot)[0]
-            self.assertEqual((header[2], body[:3]), (2, bytes((3, 3, slot))))
+            header, body = self.receive(sock, slot)[-1]
+            self.assertEqual((header[2], body[:4]), (2, bytes((3, 3, slot, 2))))
             self.assertEqual(len(body), 196)
-        # No seat can be assigned or freed once the roster went out.
+        # A held seat is not given twice, and the host's is never freed.
         with self.assertRaises(ValueError):
             self.broker.assign(1, self.launches[0])
-        self.assertFalse(self.broker.free(2))
+        self.assertFalse(self.broker.free(3))
 
     def test_the_roster_grows_with_each_guest_until_the_hosts_start(self):
         self.broker.close()
@@ -198,7 +202,7 @@ class RoomBrokerTests(unittest.TestCase):
             self.assertEqual((header[2], body[:3]), (2, bytes((3, 1, slot))))
             self.assertEqual(len(body), 40+3*52)
             if slot in first:
-                self.assertEqual(body[8:40+2*52], first[slot][8:])
+                self.assertEqual((body[3], body[8:40+2*52]), (2, first[slot][8:]))
         self.assertEqual(self.broker.lock(), 3)
         self.assertIsNone(self.broker.lock())  # one shot
         with self.assertRaises(ValueError):
@@ -240,28 +244,164 @@ class RoomBrokerTests(unittest.TestCase):
         self.pump(lambda: self.broker.rejections == 1)
         self.assertNotIn(2, self.broker.members)
 
-    def test_a_hole_holds_the_roster_and_the_start_gives_up_seats_outside_it(self):
+    def open_room(self, slots=(1, 2, 3)):
+        """An open room with these seats taken and everything received so far."""
         self.broker.close()
         self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
-        self.broker.assign(1, self.launches[0]);self.broker.assign(3, self.launches[2])
+        socks = {}
+        for slot in slots:
+            self.broker.assign(slot, self.launches[slot-1])
+            socks[slot] = self.client(slot);socks[slot].sendall(self.frame(slot))
+            self.pump(lambda: slot in self.broker.members)
+        self.rosters(socks)
+        return socks
+
+    def rosters(self, socks):
+        """The newest roster every remaining member received: (serial, slots with a player)."""
+        result = {}
+        for _ in range(20):
+            self.broker.pump(.001)
+        for slot, sock in socks.items():
+            data = bytearray()
+            while True:
+                try:
+                    part = sock.recv(65536)
+                except BlockingIOError:
+                    self.broker.pump(.001)
+                    if not any(member.output for member in self.broker.members.values()):
+                        break
+                    continue
+                self.assertTrue(part, 'member '+str(slot)+' lost its connection')
+                data += part
+            found = []
+            while data:
+                header = HEADER.unpack_from(data);size = HEADER.size+header[-1]+32
+                if header[2] == 2:
+                    found.append(bytes(data[HEADER.size:size-32]))
+                del data[:size]
+            if found:
+                body = found[-1]
+                result[slot] = (body[3], tuple(i+1 for i in range(body[0]) if body[40+52*i]))
+        return result
+
+    def test_a_seat_that_is_not_connected_yet_holds_nobody_up_and_the_start_gives_it_up(self):
+        self.broker.close()
+        self.broker = OpenRoomBroker(seats=3, host_slot=1, content=self.launches[0].content, generation=7)
+        for slot in (1, 2, 3):
+            self.broker.assign(slot, self.launches[slot-1])
         host = self.client(1);host.sendall(self.frame(1))
-        third = self.client(3);third.sendall(self.frame(3))
+        third = self.client(3);third.sendall(self.frame(3))  # the later player is faster
         self.pump(lambda: len(self.broker.members) == 2)
-        self.assertFalse(self.broker.roster_sent)  # seats 1 and 3: a hole at 2
-        self.assertIsNone(self.broker.lock())
-        self.assertTrue(self.broker.free(3))
-        self.broker.assign(2, self.launches[1])
-        second = self.client(2);second.sendall(self.frame(2))
-        self.pump(lambda: self.broker.roster_sent)
-        for slot, sock in ((1, host), (2, second)):
-            header, body = self.receive(sock, slot)[0]
-            self.assertEqual((header[2], body[:3]), (2, bytes((2, 1, slot))))
-        # A seat taken but not connected yet is given up by the host's START.
-        self.broker.assign(3, self.launches[2])
+        self.assertEqual(self.rosters({1: host, 3: third}), {1: (1, (1, 3)), 3: (1, (1, 3))})
         self.assertEqual(self.broker.lock(), 2)
-        self.assertEqual((self.broker.locked, self.broker.free_seats()), (True, [3]))
+        self.assertEqual((self.broker.locked, self.broker.free_seats()), (True, [2]))
+        self.rejected(self.client(2), self.frame(2))
         with self.assertRaises(ValueError):
-            self.broker.assign(3, self.launches[2])
+            self.broker.assign(2, self.launches[1])
+
+    def test_a_guest_that_leaves_frees_its_seat_for_somebody_else_and_the_room_stays(self):
+        socks = self.open_room()
+        before = self.broker.identities[1]
+        socks.pop(2).close()
+        self.pump(lambda: 2 not in self.broker.members)
+        self.assertEqual(self.rosters(socks), {1: (3, (1, 3)), 3: (3, (1, 3))})
+        self.assertEqual((self.broker.take_removed(), self.broker.retired), (([(2, 'left', self.launches[1])], False), False))
+        # Members that stay go on: a frame to the player that left goes nowhere, one to the others arrives.
+        socks[1].sendall(self.frame(1, 3, 2, b'to-nobody', 2)+self.frame(1, 3, 3, b'to-everybody'))
+        self.pump(lambda: self.broker.relayed == 1)
+        self.assertEqual(self.receive(socks[3], 3)[0][1], b'to-everybody')
+        # Another player takes the seat with an identity of its own.
+        self.launches = (self.launches[0], Launch(3, secrets.token_bytes(32), bytes((78,))*16, self.launches[0].content), self.launches[2])
+        self.broker.assign(2, self.launches[1])
+        socks[2] = self.client(2);socks[2].sendall(self.frame(2))
+        self.pump(lambda: 2 in self.broker.members)
+        self.assertNotEqual(self.broker.identities[1], before)
+        self.assertEqual(self.rosters(socks), {slot: (4, (1, 2, 3)) for slot in (1, 2, 3)})
+        # Both guests leave at once: the host's room is still there, and still open.
+        for slot in (2, 3):
+            socks.pop(slot).close()
+        self.pump(lambda: len(self.broker.members) == 1)
+        self.assertEqual(self.rosters(socks)[1][1], (1,))
+        self.assertEqual((self.broker.retired, self.broker.free_seats(), self.broker.lock()), (False, [2, 3], None))
+        socks[1].close()
+        self.pump(lambda: self.broker.retired)
+
+    def test_a_guest_that_breaks_the_protocol_or_stalls_only_loses_its_own_seat(self):
+        for wrong in (self.frame(2, 3, 2, b'x', 2), self.frame(2, 3, 9, b'x'), self.frame(2, 4, 2, bytes((3, 2))),
+                      self.frame(2, 6, 2, bytes((1, 2))), self.frame(2, 5, 2, b'\1'), self.frame(2, 7, 2, b'x'), self.frame(2, 3, 2, b'x', magic=b'WPX1'),
+                      bytes(200)):
+            socks = self.open_room()
+            socks.pop(2).sendall(wrong)
+            self.pump(lambda: 2 not in self.broker.members)
+            self.assertEqual(self.rosters(socks), {1: (3, (1, 3)), 3: (3, (1, 3))})
+            self.assertEqual(self.broker.take_removed(), ([(2, 'refused', self.launches[1])], False))
+            self.assertFalse(self.broker.retired)
+        # A guest that takes no data any more: the sender goes on.
+        socks = self.open_room()
+        with patch('crossplay_room_broker.MAX_BUFFERED', 300000):
+            self.broker.members[2].output.extend(bytes(299990))
+            socks[1].sendall(self.frame(1, 3, 2, b'event'))
+            self.pump(lambda: 2 not in self.broker.members)
+        self.assertEqual((sorted(self.broker.members), self.broker.retired), ([1, 3], False))
+
+    def test_the_host_removes_a_guest_and_a_member_can_ask_everybody_to_start_again(self):
+        socks = self.open_room()
+        socks[1].sendall(self.frame(1, 4, 2, bytes((3, 2))))
+        self.pump(lambda: 3 not in self.broker.members)
+        socks.pop(3)
+        self.assertEqual(self.rosters(socks), {1: (3, (1, 2)), 2: (3, (1, 2))})
+        self.assertEqual(self.broker.take_removed(), ([(3, 'kicked', self.launches[2])], False))
+        socks[1].sendall(self.frame(1, 4, 3, bytes((2, 2))))  # sent for the roster before: nothing happens
+        for sequence in range(2, 2+OpenRoomBroker.REPAIRS):
+            socks[2].sendall(self.frame(2, 5, sequence, bytes((1, 1+sequence))))
+        self.pump(lambda: self.broker.serial == 3+OpenRoomBroker.REPAIRS)
+        self.assertEqual(self.rosters(socks), {1: (9, (1, 2)), 2: (9, (1, 2))})
+        # The one that never stops asking is the problem.
+        socks.pop(2).sendall(self.frame(2, 5, 2+OpenRoomBroker.REPAIRS, bytes((1, 3+OpenRoomBroker.REPAIRS))))
+        self.pump(lambda: 2 not in self.broker.members)
+        self.assertEqual((self.rosters(socks)[1][1], self.broker.retired), ((1,), False))
+
+    def test_a_guest_lost_between_start_and_world_reopens_the_room_and_later_ends_it(self):
+        socks = self.open_room()
+        self.assertEqual(self.broker.lock(), 3)
+        socks.pop(3).close()
+        self.pump(lambda: 3 not in self.broker.members)
+        self.assertEqual(self.broker.take_removed(), ([(3, 'left', self.launches[2])], True))
+        self.assertEqual((self.broker.locked, self.rosters(socks)[1][1]), (False, (1, 2)))
+        self.assertEqual(self.broker.lock(), 2)
+        socks[1].sendall(self.frame(1, 6, 2, bytes((1, self.broker.serial-1))))  # a START for the roster before
+        socks[1].sendall(self.frame(1, 6, 3, bytes((1, self.broker.serial))))
+        self.pump(lambda: self.broker.started)
+        self.assertFalse(self.broker.free(2))
+        socks[2].sendall(self.frame(2, 5, 2, bytes((1, self.broker.serial))))  # asked before it knew: ignored
+        socks.pop(2).close()
+        self.pump(lambda: self.broker.retired)
+
+    def test_seats_change_on_the_lobby_thread_while_the_session_thread_pumps(self):
+        self.open_room((1, 2))
+        stop, errors = threading.Event(), []
+        def pump():
+            try:
+                while not stop.is_set():
+                    self.broker.pump(0)
+            except Exception as error:
+                errors.append(error)
+        worker = threading.Thread(target=pump);worker.start()
+        for number in range(60):
+            launch = Launch(3, secrets.token_bytes(32), (1000+number).to_bytes(16, 'little'), self.launches[0].content)
+            self.launches = (*self.launches[:2], launch)
+            self.broker.assign(3, launch)
+            sock = self.client(3);sock.sendall(self.frame(3))
+            if number % 3:
+                deadline = time.monotonic()+5
+                while 3 not in self.broker.members and time.monotonic() < deadline:
+                    time.sleep(.001)
+            if number % 2:
+                sock.close()
+            self.broker.free(3)
+            self.broker.take_removed()
+        stop.set();worker.join()
+        self.assertEqual((errors, self.broker.retired, sorted(self.broker.members)), ([], False, [1, 2]))
 
     def test_open_room_frees_a_seat_before_the_roster_and_rejects_bad_assignments(self):
         self.broker.close()

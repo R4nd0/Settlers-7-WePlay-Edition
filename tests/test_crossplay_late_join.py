@@ -518,6 +518,23 @@ class LateJoinTests(unittest.TestCase):
         game.ended = True
         until(lambda: closed[-1] is False)
 
+    def test_a_guest_lost_after_start_opens_the_room_for_the_hosts_game_again(self):
+        steps = Steps()
+        steps.service.lock = Mock(return_value=2)
+        steps.service.roster = {'members': []}
+        steps.service.takes_players = False
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        closed = []
+        bridge.set_closed = closed.append
+        until(lambda: self.bound(backend))
+        for closings in (1, 2):
+            steps.service.takes_players = False
+            bridge.locks.append(('Maps\\Skirmish\\x', 2))
+            until(lambda: closed.count(True) == closings)
+            steps.service.takes_players = True
+            until(lambda: closed == [True, False]*closings)
+        game.ended = True
+
     def test_a_refused_lock_goes_to_the_history_and_the_room_stays_open(self):
         steps = Steps()
         steps.service.lock = Mock(side_effect=LobbyError('crossplay_lobby_lock_refused'))

@@ -19,7 +19,7 @@
     bool RoomSavedRoute(const Crossplay::RoomSnapshot& room,unsigned char slot,CrossplayNative::RoomRoute& route) const{
         CrossplayNative::LobbySnapshot live;
         return Owned() && phase==Phase::RosterBound && room_saved_started && !room_world_queued
-            && slot && slot<=room.member_count && slot!=room.local_slot
+            && room.Has(slot) && slot!=room.local_slot
             && original.CaptureLobby(live) && live.instance==session && live.host==launch.host
             && room_admission.Resolve(slot,false,route) && !route.local && route.host!=launch.host;
     }
@@ -108,7 +108,7 @@
         if(!room_saved_send){
             for(unsigned char slot=1;slot<=room.member_count;++slot){
                 const unsigned bit=1u<<(slot-1);
-                if(slot!=room.local_slot && (room_saved_requests&bit) && !(room_saved_sent&bit))
+                if(room.Has(slot) && slot!=room.local_slot && (room_saved_requests&bit) && !(room_saved_sent&bit))
                     return StartRoomSavedFile(room,slot);
             }
             return true;
@@ -154,7 +154,7 @@
         if(channel.HasPendingWrites())return true;
         const auto& serialized=room_saved_source.serialized;
         for(unsigned char slot=1;slot<=room.member_count;++slot){
-            if(slot==room.local_slot)continue;
+            if(!room.Has(slot) || slot==room.local_slot)continue;
             auto& offset=room_saved_neo_offsets[slot-1];
             auto& sequence=room_saved_neo_sequences[slot-1];
             if(offset==serialized.size())continue;

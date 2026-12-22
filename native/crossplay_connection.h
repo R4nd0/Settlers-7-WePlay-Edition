@@ -37,6 +37,7 @@ inline bool PlanRoomConnections(const Crossplay::RoomSnapshot& room,unsigned cha
         || local_slot>room.member_count || local_cid==UINT32_MAX)return false;
     const auto edition=room.members[local_slot-1].edition;
     const bool gold=edition==Crossplay::Edition::Gold;
+    if(!room.Has(local_slot))return false;
     if(!gold && edition!=Crossplay::Edition::SteamHistory && edition!=Crossplay::Edition::UbisoftHistory)return false;
     if(gold && !local_cid)return false;
     auto planned=result;
@@ -44,14 +45,18 @@ inline bool PlanRoomConnections(const Crossplay::RoomSnapshot& room,unsigned cha
     uint32_t next=0;
     for(size_t i=0;i<room.member_count;++i) {
         if(i+1==local_slot)continue;
+        // A seat without a member keeps its History number for the next one, so nobody else's changes.
+        const bool present=room.Has(static_cast<unsigned>(i+1));
         if(gold) {
+            if(!present)continue;
             uint32_t alias=0;
             if(!GoldRoutingAlias(room.members[i].in_local_namespace,alias)
                 || std::find(planned.begin(),planned.end(),alias)!=planned.end())return false;
             planned[i]=alias;
         } else {
             if(next==local_cid)++next;
-            planned[i]=next++;
+            if(present)planned[i]=next;
+            ++next;
         }
     }
     result=planned;

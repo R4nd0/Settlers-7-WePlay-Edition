@@ -16,7 +16,7 @@
             || !CrossplayResumeTransfer::Valid(room_saved_checkpoint))return false;
         if(!launch.host)return room_saved_ready_acked && resume_stream_observed && resume_neo_admitted;
         std::vector<unsigned char> actual;
-        return room_saved_ready_applied==((1u<<room.member_count)-1) && ReadRoomSavedHostReady(actual);
+        return room_saved_ready_applied==room.Mask() && ReadRoomSavedHostReady(actual);
     }
 
     bool RoomSavedStreamCurrent(){
@@ -61,7 +61,7 @@
         if(!RoomSavedStartReady(*room)){
             // The original History sender can run while the room is still
             // collecting the guest receipts for the last native Ready.
-            const unsigned guests=((1u<<room->member_count)-1)&~(1u<<(room->local_slot-1));
+            const unsigned guests=room->Mask()&~(1u<<(room->local_slot-1));
             std::vector<unsigned char> actual;
             if(launch.channel.edition==Crossplay::Edition::Gold || !room_saved_started || room_world_queued
                 || !NeoModules() || !CrossplayResumeTransfer::Valid(room_saved_checkpoint)
@@ -83,17 +83,18 @@
             if(!RoomSavedStartReady(room))
                 return GetTickCount64()-room_saved_start_held_at<=CrossplayFreshStart::Lifetime;
             for(unsigned char slot=1;slot<=room.member_count;++slot){
-                if(slot==room.local_slot)continue;
+                if(!room.Has(slot) || slot==room.local_slot)continue;
                 CrossplayNative::RoomRoute guest;
                 std::vector<unsigned char> frame;
                 if(!RoomSavedRoute(room,slot,guest) || !CrossplayResumeStart::Encode(guest.peer,room_saved_checkpoint,
                     room_local_routes.host,room_saved_token,room_held_start,frame) || !channel.SendRoom(frame,slot))return false;
             }
+            if(room.serial && !channel.ControlRoom(Crossplay::RoomControl::Started))return false;
             room_saved_start_receipts=1u<<(room.local_slot-1);
             room_saved_start_at=GetTickCount64();
         }
         if(GetTickCount64()-room_saved_start_at>CrossplayFreshStart::Lifetime)return false;
-        if(room_saved_start_receipts!=((1u<<room.member_count)-1))return true;
+        if(room_saved_start_receipts!=room.Mask())return true;
         return PrepareRoomSavedWorld(room) && QueueRoomWorld(room_held_start,room_saved_checkpoint.enabled);
     }
 
@@ -109,7 +110,7 @@
     }
 
     bool BufferSavedWorldEvent(const Crossplay::RoomSnapshot& room,const Crossplay::RoomEvent& event){
-        if(!event.source_slot || event.source_slot>room.member_count || event.source_slot==room.local_slot)return false;
+        if(!room.Has(event.source_slot) || event.source_slot==room.local_slot)return false;
         const bool pending=launch.host?room_saved_start_at && GetTickCount64()-room_saved_start_at<=CrossplayFreshStart::Lifetime
             :room_saved_ready_acked;
         return pending && room_world_events.PushRoom(event);

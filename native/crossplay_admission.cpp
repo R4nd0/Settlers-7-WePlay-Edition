@@ -220,14 +220,15 @@ bool LobbyAdmission::CapturePeerSetup(Participant& peer,CrossplayCastleSetup::Va
 
 namespace {
 using RoomSlots=std::array<unsigned char,CrossplayGroupRoster::Members>;
-constexpr unsigned char RoomHelloMagic[8]={'S','7','G','J','O','I','N',1};
+constexpr unsigned char RoomHelloMagic[8]={'S','7','G','J','O','I','N',2};
 constexpr unsigned char RoomAppliedMagic[8]={'S','7','G','B','O','U','N',1};
 
-bool ValidRoomSlots(unsigned members,unsigned char host_slot,const RoomSlots& slots) {
-    if(members<2 || members>slots.size() || !host_slot || host_slot>members)return false;
+// The map positions of the members: every member has its own, a seat without a member none.
+bool ValidRoomSlots(const Crossplay::RoomSnapshot& room,const RoomSlots& slots) {
+    if(room.member_count<2 || room.member_count>slots.size() || !room.Has(room.host_slot))return false;
     unsigned occupied=0;
     for(size_t i=0;i<slots.size();++i) {
-        if(i>=members) {
+        if(!room.Has(static_cast<unsigned>(i+1))) {
             if(slots[i])return false;
             continue;
         }
@@ -236,11 +237,16 @@ bool ValidRoomSlots(unsigned members,unsigned char host_slot,const RoomSlots& sl
     }
     return true;
 }
+RoomSlots MemberSlots(const Crossplay::RoomSnapshot& room,const RoomSlots& bound) {
+    RoomSlots result{};
+    for(size_t i=0;i<result.size();++i)if(room.Has(static_cast<unsigned>(i+1)))result[i]=bound[i];
+    return result;
+}
 
 // The map positions are the host's decision: only its Hello carries them (every other Hello leaves the field empty).
-// The byte after them names the roster size the Hello was sent for.
-std::vector<unsigned char> RoomHelloHeader(const Crossplay::RoomSnapshot& room,unsigned count,
-    const RoomSlots& slots,unsigned char source_slot) {
+// The bytes after them name the roster the Hello was sent for: its size and its number.
+constexpr size_t RoomHelloSlots=44,RoomHelloCount=RoomHelloSlots+CrossplayGroupRoster::Members,RoomHelloSerial=RoomHelloCount+1;
+std::vector<unsigned char> RoomHelloHeader(const Crossplay::RoomSnapshot& room,const RoomSlots& slots,unsigned char source_slot) {
     std::vector<unsigned char> frame(RoomHelloMagic,RoomHelloMagic+8);
     Word(frame,room.generation);
     frame.insert(frame.end(),room.session.begin(),room.session.end());
@@ -248,23 +254,19 @@ std::vector<unsigned char> RoomHelloHeader(const Crossplay::RoomSnapshot& room,u
     frame.insert(frame.end(),sender.begin(),sender.end());
     const bool host=source_slot==room.host_slot;
     for(const auto slot:slots)frame.push_back(host?slot:0);
-    frame.push_back(static_cast<unsigned char>(count));
+    frame.push_back(room.member_count);
+    frame.push_back(room.serial);
     frame.resize(FrameHeader);
     return frame;
 }
 
-constexpr size_t RoomHelloSlots=44;
-bool ReadRoomHello(const Crossplay::RoomSnapshot& room,const Crossplay::RoomEvent& event,
-    unsigned& count,RoomSlots& slots,Hello& hello) {
-    hello={};slots={};count=0;
-    if(!event.source_slot || event.source_slot>room.member_count
-        || event.bytes.size()<FrameHeader || event.bytes.size()>MaximumFrame)return false;
+bool ReadRoomHello(const Crossplay::RoomSnapshot& room,const Crossplay::RoomEvent& event,RoomSlots& slots,Hello& hello) {
+    hello={};slots={};
+    if(!room.Has(event.source_slot) || event.bytes.size()<FrameHeader || event.bytes.size()>MaximumFrame)return false;
     std::copy_n(event.bytes.begin()+RoomHelloSlots,slots.size(),slots.begin());
-    count=event.bytes[RoomHelloSlots+slots.size()];
-    if(count<2 || count<event.source_slot || count>room.member_count)return false;
-    const auto header=RoomHelloHeader(room,count,slots,event.source_slot);
+    const auto header=RoomHelloHeader(room,slots,event.source_slot);
     return std::equal(header.begin(),header.end(),event.bytes.begin())
-        && (event.source_slot!=room.host_slot || ValidRoomSlots(count,room.host_slot,slots))
+        && (event.source_slot!=room.host_slot || ValidRoomSlots(room,slots))
         && ReadHello(event.bytes,room.members[event.source_slot-1].edition,hello);
 }
 
@@ -278,15 +280,14 @@ bool Digest(const std::vector<unsigned char>& bytes,Crossplay::Digest& output) {
     return okay;
 }
 
-bool RoomReadbackPending(const LobbySnapshot& snapshot,
-    const std::array<Participant,CrossplayGroupRoster::Members>& players,size_t count) {
-    if(snapshot.members.size()>count)return false;
+bool RoomReadbackPending(const LobbySnapshot& snapshot,const Crossplay::RoomSnapshot& room,
+    const std::array<Participant,CrossplayGroupRoster::Members>& players) {
+    if(snapshot.members.size()>room.Present())return false;
     for(const auto& observed:snapshot.members) {
-        const auto end=players.begin()+count;
-        const auto assigned=std::find_if(players.begin(),end,[&](const auto& player) {
-            return player.connection==observed.player.connection;
-        });
-        if(assigned==end || (observed.status!=1 && observed.status!=2))return false;
+        const Participant* assigned=nullptr;
+        for(size_t i=0;i<players.size();++i)
+            if(room.Has(static_cast<unsigned>(i+1)) && players[i].connection==observed.player.connection)assigned=&players[i];
+        if(!assigned || (observed.status!=1 && observed.status!=2))return false;
         if(observed.status==2 && !observed.player.local && !SameMember(observed.player,*assigned))return false;
     }
     return true;
@@ -294,12 +295,18 @@ bool RoomReadbackPending(const LobbySnapshot& snapshot,
 }
 
 struct RoomLobbyAdmission::Impl {
+    // How long the open room waits for a member before it goes on without it, and for its own native lobby.
+    static constexpr ULONGLONG HelloPatience=90000,ReceiptPatience=60000,NativePatience=120000,RosterPatience=30000;
+    // Restarts this member may ask for within a minute; the broker counts too.
+    static constexpr unsigned Repairs=3;
+    enum class Frame {Taken,Stale,Bad};
     DWORD owner=GetCurrentThreadId();
     Crossplay::Channel* channel=nullptr;
     Crossplay::RoomSnapshot room{};
     ParticipantEvent native;
     AdmissionState state=AdmissionState::New;
-    ULONGLONG started=0;
+    // `started`: the native lobby works on this roster since; `since`: the roster is known since.
+    ULONGLONG started=0,since=0;
     uintptr_t instance=0;
     unsigned char local=0;
     RoomSlots slots{};
@@ -310,24 +317,25 @@ struct RoomLobbyAdmission::Impl {
     std::array<CrossplayGroupRoster::Binding,CrossplayGroupRoster::Members> bindings{};
     CrossplayGroupRoster::Value roster;
     std::vector<unsigned char> receipt;
-    unsigned offered=0,applied=0;
-    // Roster growth (docs/OPEN-ROOMS-PLAN.md): the map positions for every seat the room may grow to; `slots` holds
-    // the prefix for the current members. While a grown roster is admitted (`growing`), `fresh` marks the members
-    // whose Hello for it arrived: anything a member sent before that belongs to the earlier roster and is dropped.
+    // Members as 1u<<(slot-1). `offered`: its Hello for this roster is here, anything it sent before that belongs to
+    // an earlier roster and is dropped. `applied`: its receipt is here. `placed`: it has a map position (`slots`).
+    // `resident`: the native lobby has it as `players` says. `expelled`: it broke the protocol, nothing it says counts.
+    unsigned offered=0,applied=0,placed=0,resident=0,expelled=0;
+    // The map positions of every seat the room may grow to; an open room's host chooses a free one (seats).
     RoomSlots bound_slots{};
-    // The host places a newcomer on a position that is free in its own lobby at that moment (seats). `placed` is the
-    // roster size `slots` is valid for: a guest waits for the host's Hello of the current roster.
     RoomSeatChooser seats;
     RoomSeatPreparer prepare;
-    unsigned bound=0;  // Members applied to the native lobby.
-    unsigned placed=0;
-    bool growing=false;
-    unsigned fresh=0;
-    unsigned grown=0;
-    bool admitted=false;  // Apply queued native members once: the lobby is no longer the bare own host lobby.
+    bool admitted=false;  // The lobby is no longer the bare own host lobby.
+    bool hello_sent=false;  // Host: its Hello for this roster is out.
+    bool repairing=false;  // Asked for a new roster: nothing of the present one counts any more.
+    // Connections whose original "added" or "removed" event is on its way and not visible in the lobby yet.
+    std::vector<uint32_t> arriving,leaving;
+    unsigned culprit=0;  // Prepare failed because of what this member says.
+    std::vector<ULONGLONG> repairs;
 
     bool Owned() const {return owner==GetCurrentThreadId();}
-    unsigned AllMembers() const {return (1u<<room.member_count)-1;}
+    unsigned AllMembers() const {return room.Mask();}
+    static unsigned Bit(unsigned slot) {return 1u<<(slot-1);}
     bool Same(const Crossplay::RoomSnapshot& current) const {
         return current.session==room.session && current.generation==room.generation && current.host_slot==room.host_slot
             && current.local_slot==room.local_slot;
@@ -337,18 +345,12 @@ struct RoomLobbyAdmission::Impl {
         const auto* current=channel->GetRoom();
         return current && Same(*current) && current->rosters==room.rosters && current->member_count==room.member_count;
     }
-    // A larger roster of the same room is waiting in the channel.
-    bool GrowthPending() const {
+    // Another roster of the same room is waiting in the channel.
+    bool ChangePending() const {
         if(!channel || channel->GetState()!=Crossplay::State::Connected)return false;
         const auto* current=channel->GetRoom();
-        return current && Same(*current) && current->rosters>room.rosters && current->member_count>room.member_count;
+        return current && Same(*current) && current->rosters>room.rosters && current->member_count>=room.member_count;
     }
-    static RoomSlots Prefix(const RoomSlots& bound,unsigned count) {
-        RoomSlots result{};
-        for(size_t i=0;i<count && i<result.size();++i)result[i]=bound[i];
-        return result;
-    }
-    bool Grow();
     bool Fail() {
         state=AdmissionState::Failed;
         if(channel)channel->Close();
@@ -359,76 +361,165 @@ struct RoomLobbyAdmission::Impl {
             && CrossplayGroupRoster::MatchesNative(roster,room.members[local-1].id,bindings,snapshot);
     }
     bool IsHost() const {return local==room.host_slot;}
+    void Forget();
+    bool Restart(ULONGLONG now);
+    bool Repair(ULONGLONG now);
+    bool Blame(unsigned slot,ULONGLONG now);
     bool SendHello();
     bool PlaceMembers();
+    void Watch(const LobbySnapshot& snapshot);
+    bool Settle(const LobbySnapshot& snapshot,bool& settled);
     bool Prepare();
     bool Apply();
-    bool Record(const Crossplay::RoomEvent& event);
+    Frame Record(const Crossplay::RoomEvent& event);
 };
 
 bool RoomLobbyAdmission::Impl::SendHello() {
-    auto frame=RoomHelloHeader(room,room.member_count,slots,local);
+    auto frame=RoomHelloHeader(room,slots,local);
     return AppendHello(frame,offers[local-1]) && channel->BroadcastRoom(frame);
+}
+
+// Nothing a member sent for the roster so far counts any more.
+void RoomLobbyAdmission::Impl::Forget() {
+    applied=0;receipt.clear();
+    for(auto& value:receipts)value.clear();
+    for(size_t i=0;i<offers.size();++i)if(i+1!=local)offers[i]={};
+    offered=Bit(local);
+    started=0;hello_sent=false;
+    state=AdmissionState::AwaitingPeer;
+}
+
+// A new roster: admit it from the start, in whatever state the earlier one was. Every member restarts the same way
+// and says Hello for it, so no one waits for a frame of the earlier roster. Who is still here keeps its map position
+// and its place in the native lobby; the others are removed from it (Settle).
+bool RoomLobbyAdmission::Impl::Restart(ULONGLONG now) {
+    const auto* current=channel->GetRoom();
+    if(!current || current->members[local-1].id!=room.members[local-1].id)return false;
+    for(unsigned slot=1;slot<=current->MaximumMembers;++slot) {
+        if(room.Has(slot) && current->Has(slot) && current->members[slot-1].id==room.members[slot-1].id)continue;
+        resident&=~Bit(slot);placed&=~Bit(slot);slots[slot-1]=0;
+    }
+    room=*current;
+    expelled=0;repairing=false;since=now;
+    Forget();
+    // The host answers with its Hello once it knows every member and has placed it.
+    return IsHost() || SendHello();
+}
+
+// This member lost the thread. In an open room everybody starts again with a new roster.
+bool RoomLobbyAdmission::Impl::Repair(ULONGLONG now) {
+    repairs.erase(std::remove_if(repairs.begin(),repairs.end(),[now](ULONGLONG at){return now-at>=60000;}),repairs.end());
+    if(repairs.size()>=Repairs || !channel->ControlRoom(Crossplay::RoomControl::Repair))return Fail();
+    repairs.push_back(now);
+    Forget();
+    repairing=true;since=now;
+    return true;
+}
+
+// This member broke the protocol or does not answer. The host removes it from the room; a guest only stops listening
+// to it, unless it is the host.
+bool RoomLobbyAdmission::Impl::Blame(unsigned slot,ULONGLONG now) {
+    if(!room.serial || !room.Has(slot) || slot==local)return Fail();
+    if(expelled&Bit(slot))return true;
+    if(!IsHost() && slot==room.host_slot)return Repair(now);
+    expelled|=Bit(slot);
+    return !IsHost() || channel->ControlRoom(Crossplay::RoomControl::Remove,static_cast<unsigned char>(slot)) || Fail();
 }
 
 // Host: give every member without a position one, then tell all members. False while no position is free.
 bool RoomLobbyAdmission::Impl::PlaceMembers() {
-    if(placed==room.member_count)return true;
+    if(placed==AllMembers())return true;
     auto next=slots;
     uint32_t taken=0;
-    for(size_t i=0;i<placed;++i)taken|=1u<<next[i];
-    for(size_t i=placed;i<room.member_count;++i)if(!seats || i+1==room.host_slot){
+    const auto waits=[&](size_t i){return room.Has(static_cast<unsigned>(i+1)) && !(placed&(1u<<i));};
+    for(size_t i=0;i<next.size();++i)if(placed&(1u<<i))taken|=1u<<next[i];
+    for(size_t i=0;i<next.size();++i)if(waits(i) && (!seats || i+1==room.host_slot)) {
+        if(!bound_slots[i] || (taken&(1u<<bound_slots[i])))return false;
         next[i]=bound_slots[i];taken|=1u<<next[i];
     }
-    for(size_t i=placed;i<room.member_count;++i){
-        if(!seats || i+1==room.host_slot)continue;
+    for(size_t i=0;i<next.size();++i) {
+        if(!waits(i) || !seats || i+1==room.host_slot)continue;
         const auto position=seats(taken);
         if(!position || position>next.size() || (taken&(1u<<position)))return false;
         next[i]=position;taken|=1u<<position;
     }
-    slots=next;placed=room.member_count;
+    slots=next;placed=AllMembers();
     return true;
+}
+
+// Bring the native lobby back to the members that stay: whoever else is in it leaves through the original "removed"
+// event, one at a time as the original does it. settled once only they are left and none is on its way.
+bool RoomLobbyAdmission::Impl::Settle(const LobbySnapshot& snapshot,bool& settled) {
+    Watch(snapshot);
+    settled=arriving.empty();
+    unsigned seen=Bit(local);
+    for(const auto& member:snapshot.members) {
+        if(member.player.local)continue;
+        if(member.status!=1 && member.status!=2) {settled=false;continue;}
+        bool stays=false;
+        for(size_t i=0;i<players.size();++i)
+            if((resident&(1u<<i)) && players[i].connection==member.player.connection){stays=true;seen|=1u<<i;}
+        if(stays) {settled=settled && member.status==2;continue;}
+        settled=false;
+        if(std::find(leaving.begin(),leaving.end(),member.player.connection)!=leaving.end())continue;
+        if(!native.Construct(Change::Removed,member.player) || !native.EnqueueLocal() || !native.Reset())return false;
+        leaving.push_back(member.player.connection);
+    }
+    if(settled)resident&=seen;
+    return true;
+}
+void RoomLobbyAdmission::Impl::Watch(const LobbySnapshot& snapshot) {
+    const auto here=[&](uint32_t connection,bool confirmed){
+        return std::any_of(snapshot.members.begin(),snapshot.members.end(),[&](const auto& member){
+            return member.player.connection==connection && (!confirmed || member.status==2);});
+    };
+    arriving.erase(std::remove_if(arriving.begin(),arriving.end(),[&](uint32_t c){return here(c,true);}),arriving.end());
+    leaving.erase(std::remove_if(leaving.begin(),leaving.end(),[&](uint32_t c){return !here(c,false);}),leaving.end());
 }
 
 bool RoomLobbyAdmission::Impl::Prepare() {
     std::array<uint32_t,CrossplayGroupRoster::Members> cids;
     if(!PlanRoomConnections(room,local,own.connection,cids))return false;
     roster={room.session,room.generation,room.content,{}};
+    bindings={};culprit=0;
     std::vector<unsigned char> transcript;
     for(size_t i=0;i<room.member_count;++i) {
+        if(!room.Has(static_cast<unsigned>(i+1)))continue;
         const auto& source=offers[i];
         const bool is_local=i+1==local;
         const bool host=i+1==room.host_slot;
-        auto& player=players[i];
-        player={cids[i],slots[i],source.principal,is_local?own.station:cids[i],source.name,host,is_local};
-        for(size_t j=0;j<i;++j)if(!DistinctPlayers(player,players[j]))return false;
+        const Participant player{cids[i],slots[i],source.principal,is_local?own.station:cids[i],source.name,host,is_local};
+        if((resident&(1u<<i)) && !is_local && !SameMember(player,players[i]))return false;
+        players[i]=player;
+        for(size_t j=0;j<i;++j)
+            if(room.Has(static_cast<unsigned>(j+1)) && !DistinctPlayers(player,players[j])){
+                culprit=static_cast<unsigned>((host?j:i)+1);
+                return false;
+            }
         Crossplay::Digest castle_hash{};
         std::vector<unsigned char> castle;
         if(!CrossplayCastleSetup::Encode({source.castle,source.castle_type},castle) || !Digest(castle,castle_hash))return false;
         roster.members.push_back({room.members[i].id,room.members[i].edition,player.slot,source.name,castle_hash});
-        auto hello=RoomHelloHeader(room,room.member_count,slots,static_cast<unsigned char>(i+1));
+        auto hello=RoomHelloHeader(room,slots,static_cast<unsigned char>(i+1));
         if(!AppendHello(hello,source))return false;
         Word(transcript,static_cast<uint32_t>(hello.size()));
         transcript.insert(transcript.end(),hello.begin(),hello.end());
     }
-    std::swap(roster.members[0],roster.members[room.host_slot-1]);
-    std::sort(roster.members.begin()+1,roster.members.end(),[](const auto& a,const auto& b){return a.slot<b.slot;});
+    std::sort(roster.members.begin(),roster.members.end(),[&](const auto& a,const auto& b){
+        const auto& host=room.members[room.host_slot-1].id;
+        return (a.peer==host)!=(b.peer==host)?a.peer==host:a.slot<b.slot;
+    });
     if(!CrossplayGroupRoster::MatchesRoom(roster,room))return false;
-    for(size_t i=0;i<roster.members.size();++i) {
-        const auto slot=roster.members[i].slot;
-        const auto player=std::find_if(players.begin(),players.begin()+room.member_count,
-            [slot](const auto& candidate){return candidate.slot==slot;});
-        if(player==players.begin()+room.member_count)return false;
-        bindings[i]={roster.members[i].peer,player->connection,player->principal,player->station};
-    }
+    for(size_t i=0;i<roster.members.size();++i)
+        for(size_t member=0;member<room.member_count;++member)
+            if(room.Has(static_cast<unsigned>(member+1)) && players[member].slot==roster.members[i].slot)
+                bindings[i]={roster.members[i].peer,players[member].connection,players[member].principal,players[member].station};
     std::vector<unsigned char> encoded;
     Crossplay::Digest digest{};
     if(!CrossplayGroupRoster::Encode(roster,encoded) || !Digest(transcript,digest))return false;
     receipt.assign(RoomAppliedMagic,RoomAppliedMagic+8);
     receipt.insert(receipt.end(),digest.begin(),digest.end());
     receipt.insert(receipt.end(),encoded.begin(),encoded.end());
-    for(size_t i=0;i<room.member_count;++i)
-        if(!receipts[i].empty() && receipts[i]!=receipt)return false;
     return true;
 }
 
@@ -444,102 +535,65 @@ bool RoomLobbyAdmission::Impl::Apply() {
         return native.ConstructConfirmedSetup(players[i],{source.castle,source.castle_type},source.extra)
             && native.EnqueueLocal() && native.Reset();
     };
-    // A grown roster: members admitted for an earlier roster are already in this lobby (confirmed, same connection
-    // and seat); only the missing ones are added. Poll waits until no member is pending in the native lobby.
+    // Members admitted for an earlier roster are already in this lobby (confirmed, same connection and seat); only the
+    // missing ones are added. Poll waits until no member is pending or leaving in the native lobby.
     unsigned present=0;
-    if(!admitted) {
-        if(current.members.size()!=1 || current.members[0].status!=2 || !SameMember(current.members[0].player,own))return false;
-        if(!SameMember(players[local-1],own) && !confirm(local-1))return false;
-        present=1u<<(local-1);
-    } else {
-        bool own_seen=false,own_confirmed=false;
-        for(const auto& observed:current.members) {
-            if(observed.status!=2)return false;
-            if(observed.player.local) {
-                own_confirmed=SameMember(observed.player,players[local-1]);
-                if(own_seen || (!own_confirmed && !SameMember(observed.player,own)))return false;
-                own_seen=true;
-                continue;
-            }
-            const auto end=players.begin()+room.member_count;
-            const auto match=std::find_if(players.begin(),end,[&](const auto& player){return SameMember(observed.player,player);});
-            if(match==end)return false;
-            present|=1u<<static_cast<unsigned>(match-players.begin());
+    bool own_seen=false,own_confirmed=false;
+    if(!admitted && current.members.size()!=1)return false;
+    for(const auto& observed:current.members) {
+        if(observed.status!=2)return false;
+        if(observed.player.local) {
+            own_confirmed=SameMember(observed.player,players[local-1]);
+            if(own_seen || (!own_confirmed && !SameMember(observed.player,own)))return false;
+            own_seen=true;
+            continue;
         }
-        if(!own_seen || (!own_confirmed && !confirm(local-1)))return false;
-        present|=1u<<(local-1);
+        size_t match=players.size();
+        for(size_t i=0;i<players.size();++i)
+            if((resident&(1u<<i)) && SameMember(observed.player,players[i]))match=i;
+        if(match==players.size())return false;
+        present|=1u<<match;
     }
-    for(size_t i=0;i<room.member_count;++i) {
-        const auto& player=players[i];
-        if(player.local || (present&(1u<<i)))continue;
-        if(!native.Construct(Change::Added,player) || !native.EnqueueLocal() || !native.Reset() || !confirm(i))return false;
-    }
-    admitted=true;bound=room.member_count;
+    if(!own_seen || present!=(resident&~Bit(local)) || (!own_confirmed && !confirm(local-1)))return false;
+    present|=Bit(local);
+    // From here on the lobby holds the whole roster, also when a native call below fails: Settle takes it from there.
+    admitted=true;resident=AllMembers();
     state=AdmissionState::Applying;
+    for(size_t i=0;i<room.member_count;++i) {
+        if(!room.Has(static_cast<unsigned>(i+1)) || (present&(1u<<i)))continue;
+        arriving.push_back(players[i].connection);
+        if(!native.Construct(Change::Added,players[i]) || !native.EnqueueLocal() || !native.Reset() || !confirm(i))return false;
+    }
     return true;
 }
 
-bool RoomLobbyAdmission::Impl::Grow() {
-    // Admit the grown roster from the start, in whatever state the earlier one was: the own Hello again (the
-    // newcomers missed the first one), the earlier receipts are void, the members already offered keep their offers.
-    // Every member restarts the same way, so no one waits for a receipt of the earlier roster.
-    const auto* current=channel->GetRoom();
-    if(!current || !ValidRoomSlots(current->member_count,current->host_slot,Prefix(bound_slots,current->member_count)))return false;
-    const unsigned before=room.member_count;
-    room=*current;
-    offered&=(1u<<before)-1;applied=0;receipt.clear();
-    for(auto& value:receipts)value.clear();
-    for(size_t i=before;i<offers.size();++i)offers[i]={};
-    growing=true;
-    fresh=1u<<(local-1);
-    started=0;
-    ++grown;
-    // The host answers with its Hello once it knows every newcomer and has placed it.
-    if(!IsHost() && !SendHello())return false;
-    state=AdmissionState::AwaitingPeer;
-    return true;
-}
-
-bool RoomLobbyAdmission::Impl::Record(const Crossplay::RoomEvent& event) {
-    if(!event.source_slot || event.source_slot>room.member_count || event.source_slot==local
-        || event.bytes.size()<8)return false;
+RoomLobbyAdmission::Impl::Frame RoomLobbyAdmission::Impl::Record(const Crossplay::RoomEvent& event) {
+    if(!room.Has(event.source_slot) || event.source_slot==local || event.bytes.size()<8)return Frame::Bad;
     const size_t i=event.source_slot-1;
     const auto bit=1u<<i;
-    // Growing: a member's frames before its Hello for the grown roster belong to the earlier one.
-    const bool stale=growing && !(fresh&bit);
-    if(!memcmp(event.bytes.data(),RoomAppliedMagic,8)) {
-        if(stale)return true;
-        if(!(offered&bit) || (applied&bit) || event.bytes.size()>40+CrossplayGroupRoster::Maximum
-            || (!receipt.empty() && receipt!=event.bytes))return false;
-        receipts[i]=event.bytes;
-        applied|=bit;
-        return true;
-    }
     if(!memcmp(event.bytes.data(),RoomHelloMagic,8)) {
-        // The header names the roster size it was sent for: the current one, or an earlier one when the member sent
-        // it before it saw a growth (two guests can join within one tick).
-        unsigned count=0;
+        if(event.bytes.size()<FrameHeader)return Frame::Bad;
+        // Sent for another roster: this member's Hello for the present one follows.
+        if(event.bytes[RoomHelloSerial]!=room.serial)return Frame::Stale;
         RoomSlots positions;
         Hello hello;
-        if(!ReadRoomHello(room,event,count,positions,hello))return false;
-        if(offered&bit) {
-            // The same member again: same player, same castle.
-            std::vector<unsigned char> known,again;
-            if(!AppendHello(known,offers[i]) || !AppendHello(again,hello) || known!=again)return false;
-        } else {
-            offers[i]=std::move(hello);
-            offered|=bit;
-        }
-        if(event.source_slot==room.host_slot && count>placed) {
+        if(!ReadRoomHello(room,event,positions,hello) || (offered&bit))return Frame::Bad;
+        if(event.source_slot==room.host_slot) {
             // Members keep the position they were given.
-            for(size_t member=0;member<placed;++member)if(positions[member]!=slots[member])return false;
-            slots=positions;placed=count;
+            for(size_t member=0;member<slots.size();++member)
+                if((placed&(1u<<member)) && positions[member]!=slots[member])return Frame::Bad;
+            slots=positions;placed=AllMembers();
         }
-        if(count==room.member_count)fresh|=bit;
-        return true;
+        offers[i]=std::move(hello);
+        offered|=bit;
+        return Frame::Taken;
     }
-    // Lobby frames of the earlier roster are void (the lobby starts again); anything else is an error.
-    return stale;
+    if(!(offered&bit))return Frame::Stale;
+    if(memcmp(event.bytes.data(),RoomAppliedMagic,8) || (applied&bit)
+        || event.bytes.size()>40+CrossplayGroupRoster::Maximum || (!receipt.empty() && receipt!=event.bytes))return Frame::Bad;
+    receipts[i]=event.bytes;
+    applied|=bit;
+    return Frame::Taken;
 }
 
 RoomLobbyAdmission::RoomLobbyAdmission():impl(new Impl) {}
@@ -550,9 +604,9 @@ bool RoomLobbyAdmission::Begin(Crossplay::Channel& channel,unsigned char local,
     auto& s=*impl;
     if(!s.Owned() || s.state!=AdmissionState::New)return false;
     const auto* room=channel.GetRoom();
-    // `slots` are the map positions of every seat the room may grow to; the members take the prefix.
-    if(!room || channel.GetState()!=Crossplay::State::Connected
-        || !ValidRoomSlots(room->member_count,room->host_slot,Impl::Prefix(slots,room->member_count)) || !local || local!=room->local_slot)return s.Fail();
+    // `slots` are the map positions of every seat the room may grow to; the members take theirs.
+    if(!room || channel.GetState()!=Crossplay::State::Connected || !local || local!=room->local_slot
+        || !ValidRoomSlots(*room,MemberSlots(*room,slots)))return s.Fail();
     s.channel=&channel;
     s.room=*room;
     s.bound_slots=slots;
@@ -568,7 +622,7 @@ bool RoomLobbyAdmission::Begin(Crossplay::Channel& channel,unsigned char local,
     s.instance=lobby.instance;
     s.offers[local-1]={s.own.connection,extra,s.own.principal,s.own.name,std::move(setup.design),std::move(setup.serialized_type)};
     if(!s.IsHost() && !s.SendHello())return s.Fail();
-    s.offered=1u<<(local-1);
+    s.offered=Impl::Bit(local);
     s.state=AdmissionState::AwaitingPeer;
     return true;
 }
@@ -581,51 +635,92 @@ bool RoomLobbyAdmission::Poll(uint64_t now) {
     auto& s=*impl;
     if(!s.Owned() || s.state==AdmissionState::New || s.state==AdmissionState::Failed)return false;
     if(!s.channel->Poll())return s.Fail();
-    // A larger roster of the same room (a guest joined the open room): admit it from the start.
-    if(!s.Connected() && (!s.GrowthPending() || !s.Grow()))return s.Fail();
+    if(!s.since)s.since=now;
+    // Another roster of the same room (somebody joined, left, or asked to start again).
+    if(!s.Connected() && (!s.ChangePending() || !s.Restart(now)))return s.Fail();
     LobbySnapshot snapshot;
     if(!s.native.CaptureLobby(snapshot) || snapshot.instance!=s.instance)return s.Fail();
-    if(s.state==AdmissionState::RosterBound)return s.Matches(snapshot) || s.Fail();
-    if(s.state!=AdmissionState::AwaitingPeer && now-s.started>120000)return s.Fail();
+    s.Watch(snapshot);
+    if(s.repairing)return now-s.since<=s.RosterPatience || s.Fail();
+    if(s.state==AdmissionState::RosterBound)return s.Matches(snapshot) || s.Repair(now);
+    if(s.state!=AdmissionState::AwaitingPeer) {
+        if(now-s.started>s.NativePatience)return s.Repair(now);
+        // The host lets a guest go that never confirms the roster.
+        if(s.room.serial && s.IsHost() && s.state==AdmissionState::AwaitingCommit && now-s.started>s.ReceiptPatience) {
+            for(unsigned slot=1;slot<=s.room.member_count;++slot)
+                if(s.room.Has(slot) && !(s.applied&s.Bit(slot)) && !s.Blame(slot,now))return false;
+        }
+    }
     if(s.state==AdmissionState::Applying) {
-        if(!RoomReadbackPending(snapshot,s.players,s.room.member_count))return s.Fail();
+        if(!RoomReadbackPending(snapshot,s.room,s.players))return s.Repair(now);
         if(s.Matches(snapshot)) {
             if(!s.channel->BroadcastRoom(s.receipt))return s.Fail();
-            s.applied|=1u<<(s.local-1);
+            s.applied|=s.Bit(s.local);
             s.state=AdmissionState::AwaitingCommit;
         }
-    } else if(s.state==AdmissionState::AwaitingCommit && !s.Matches(snapshot))return s.Fail();
+    } else if(s.state==AdmissionState::AwaitingCommit && !s.Matches(snapshot))return s.Repair(now);
     Crossplay::RoomEvent event;
-    for(unsigned i=0;i<16 && s.state!=AdmissionState::RosterBound;++i) {
+    for(unsigned i=0;i<64 && s.state!=AdmissionState::RosterBound;++i) {
         if(s.state==AdmissionState::AwaitingCommit && s.applied==s.AllMembers()) {
             s.state=AdmissionState::RosterBound;
             break;
         }
         if(!s.channel->ReceiveRoom(event))break;
-        if(!s.Record(event))return s.Fail();
+        if(s.repairing || (event.source_slot && event.source_slot<=s.room.MaximumMembers && (s.expelled&s.Bit(event.source_slot))))continue;
+        if(s.Record(event)==Impl::Frame::Bad && !s.Blame(event.source_slot,now))return false;
     }
-    if(s.state==AdmissionState::AwaitingPeer && s.offered==s.AllMembers()) {
-        // A grown roster is applied once the members queued for an earlier one are settled in the native lobby.
-        if(s.admitted && std::any_of(snapshot.members.begin(),snapshot.members.end(),
-            [](const auto& member){return member.status!=2;})) {
-            if(!s.started)s.started=now;
-            if(now-s.started>120000)return s.Fail();
-            return true;
-        }
-        // A guest can create its local lobby while the host still chooses a
-        // map or save. Start the readback deadline when everyone has offered.
-        if(s.IsHost() && s.placed!=s.room.member_count) {
-            if(!s.PlaceMembers())return true;  // No free position yet: the host's lobby makes one.
-            if(!s.SendHello())return s.Fail();
-        }
-        if(s.placed!=s.room.member_count)return true;
-        if(!s.IsHost() && s.admitted && s.prepare)
-            for(unsigned i=s.bound;i<s.room.member_count;++i)
-                if(!s.prepare(s.slots[i],s.players[s.room.host_slot-1].connection))return true;
-        s.started=now;
-        if(!s.Prepare() || !s.Apply())return s.Fail();
+    if(s.state!=AdmissionState::AwaitingPeer || s.repairing)return true;
+    // Whoever left goes at once, also while the others still say Hello.
+    bool settled=false;
+    if(!s.Settle(snapshot,settled))return s.Repair(now);
+    if(!settled) {
+        if(!s.started)s.started=now;
+        return now-s.started<=s.NativePatience || s.Repair(now);
     }
+    if(s.offered!=s.AllMembers()) {
+        s.started=0;
+        // A guest can create its local lobby while the host still chooses a map or save; only the open room, which can
+        // go on without it, gives up on a guest that says nothing.
+        if(s.room.serial && s.IsHost() && now-s.since>s.HelloPatience)
+            for(unsigned slot=1;slot<=s.room.member_count;++slot)
+                if(s.room.Has(slot) && !(s.offered&s.Bit(slot)) && !s.Blame(slot,now))return false;
+        return true;
+    }
+    // Everybody left: the host waits for the next guest in its own lobby.
+    if(s.room.Present()<2)return true;
+    if(s.IsHost() && s.expelled)return true;  // The roster without it is on its way.
+    if(s.IsHost() && s.placed!=s.AllMembers()) {
+        if(!s.PlaceMembers())return true;  // No free position yet: the host's lobby makes one.
+        if(!s.SendHello())return s.Fail();
+        s.hello_sent=true;
+    } else if(s.IsHost() && !s.hello_sent) {
+        if(!s.SendHello())return s.Fail();
+        s.hello_sent=true;
+    }
+    if(!s.IsHost() && s.admitted && s.prepare)
+        for(unsigned slot=1;slot<=s.room.member_count;++slot)
+            if(s.room.Has(slot) && !(s.resident&s.Bit(slot)) && slot!=s.local
+                && !s.prepare(s.slots[slot-1],s.players[s.room.host_slot-1].connection))return true;
+    s.started=now;
+    // A member whose receipt does not say the same as ours is the one that is wrong.
+    if(!s.Prepare())return s.culprit && s.room.serial?s.Blame(s.culprit,now):s.Repair(now);
+    if(!s.Apply())return s.Repair(now);
+    for(unsigned slot=1;slot<=s.room.member_count;++slot)
+        if((s.applied&s.Bit(slot)) && s.receipts[slot-1]!=s.receipt && !s.Blame(slot,now))return false;
     return true;
+}
+
+bool RoomLobbyAdmission::Blame(unsigned char source_slot) {
+    auto& s=*impl;
+    return s.Owned() && s.state!=AdmissionState::New && s.state!=AdmissionState::Failed && s.Blame(source_slot,GetTickCount64());
+}
+bool RoomLobbyAdmission::Repair() {
+    auto& s=*impl;
+    return s.Owned() && s.state!=AdmissionState::New && s.state!=AdmissionState::Failed && s.Repair(GetTickCount64());
+}
+bool RoomLobbyAdmission::Expelled(unsigned char source_slot) const {
+    const auto& s=*impl;
+    return s.Owned() && source_slot && source_slot<=s.room.MaximumMembers && (s.expelled&s.Bit(source_slot));
 }
 
 AdmissionState RoomLobbyAdmission::GetState() const {return impl->Owned()?impl->state:AdmissionState::Failed;}
@@ -634,7 +729,7 @@ bool RoomLobbyAdmission::Resolve(unsigned char source_slot,bool started,RoomRout
     route={};
     const auto& s=*impl;
     if(!s.Owned() || s.state!=AdmissionState::RosterBound || !s.Connected()
-        || !source_slot || source_slot>s.room.member_count)return false;
+        || !s.room.Has(source_slot))return false;
     LobbySnapshot snapshot;
     if(!(started?s.native.CaptureStartedSession(snapshot):s.native.CaptureLobby(snapshot))
         || !s.Matches(snapshot))return false;
@@ -649,7 +744,7 @@ bool RoomLobbyAdmission::Resolve(unsigned char source_slot,bool started,RoomRout
 
 unsigned char RoomLobbyAdmission::MapSlot(unsigned char source_slot) const {
     const auto& s=*impl;
-    return s.Owned() && s.channel && source_slot && source_slot<=s.placed?s.slots[source_slot-1]:0;
+    return s.Owned() && s.channel && s.room.Has(source_slot) && (s.placed&s.Bit(source_slot))?s.slots[source_slot-1]:0;
 }
 
 bool RoomLobbyAdmission::CaptureConfigurationRoutes(unsigned char capacity,CrossplaySessionConfig::RoomConnections& routes) const {
@@ -662,7 +757,7 @@ bool RoomLobbyAdmission::CaptureConfigurationRoutes(unsigned char capacity,Cross
     candidate.capacity=capacity;
     candidate.host=s.players[s.room.host_slot-1].connection;
     for(size_t i=0;i<s.room.member_count;++i)
-        candidate.stations[s.players[i].slot-1]=s.players[i].connection;
+        if(s.room.Has(static_cast<unsigned>(i+1)))candidate.stations[s.players[i].slot-1]=s.players[i].connection;
     if(!CrossplaySessionConfig::ValidRoomConnections(candidate))return false;
     routes=candidate;
     return true;
@@ -673,7 +768,7 @@ bool RoomLobbyAdmission::CaptureMemberSetup(uint32_t map_slot,Participant& playe
     const auto& s=*impl;
     if(!s.Owned() || s.state!=AdmissionState::RosterBound)return false;
     for(size_t i=0;i<s.room.member_count;++i) {
-        if(s.players[i].slot!=map_slot)continue;
+        if(!s.room.Has(static_cast<unsigned>(i+1)) || s.players[i].slot!=map_slot)continue;
         RoomRoute route;
         if(!Resolve(static_cast<unsigned char>(i+1),false,route) || route.player_slot!=map_slot)return false;
         const auto& offer=s.offers[i];

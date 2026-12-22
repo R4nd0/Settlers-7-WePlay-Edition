@@ -38,6 +38,7 @@ struct RoomMember {
     unsigned char logical_slot = 0;
     Id id{}, native_identity{}, in_local_namespace{};
 };
+// A seat nobody holds is an entry without an edition: a guest left the open room (docs/OPEN-ROOMS-PLAN.md).
 struct RoomSnapshot {
     unsigned char host_slot = 0, member_count = 0, local_slot = 0;
     uint32_t generation = 0;
@@ -46,9 +47,28 @@ struct RoomSnapshot {
     // The first member_count entries are indexed by transport slot minus one.
     static constexpr size_t MaximumMembers = 8;
     std::array<RoomMember,MaximumMembers> members{};
-    // Counts the accepted rosters: a larger value with the same session is a grown roster (more members).
+    // Counts the accepted rosters: a larger value with the same session is a changed roster.
     uint32_t rosters = 0;
+    // The open room's number of this roster, the same for every member. 0: a closed room, its one roster is final.
+    unsigned char serial = 0;
+    bool Has(unsigned slot) const {
+        return slot && slot<=member_count && slot<=MaximumMembers && members[slot-1].edition!=Edition{};
+    }
+    // The members as 1u<<(slot-1), and how many they are.
+    unsigned Mask() const {
+        unsigned mask=0;
+        for(unsigned slot=1;slot<=MaximumMembers;++slot)if(Has(slot))mask|=1u<<(slot-1);
+        return mask;
+    }
+    unsigned Present() const {
+        unsigned count=0;
+        for(unsigned slot=1;slot<=MaximumMembers;++slot)count+=Has(slot)?1u:0u;
+        return count;
+    }
 };
+// What a game may tell the open room's broker. Remove (host): this guest is out. Repair: everybody synchronizes the
+// lobby from the start again (the broker answers with a new roster). Started (host): the world begins.
+enum class RoomControl : unsigned char { Remove=4, Repair=5, Started=6 };
 struct RoomEvent {
     unsigned char source_slot = 0;
     std::vector<unsigned char> bytes;
@@ -72,6 +92,8 @@ public:
     bool SendRoom(const std::vector<unsigned char>& bytes, unsigned char target_slot);
     bool BroadcastRoom(const std::vector<unsigned char>& bytes);
     bool ReceiveRoom(RoomEvent& event);
+    // False in a closed room. The broker ignores it when another roster is already on its way.
+    bool ControlRoom(RoomControl control, unsigned char value = 1);
     bool HasPendingWrites() const;
     void Close();
     State GetState() const;

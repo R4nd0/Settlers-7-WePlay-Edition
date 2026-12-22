@@ -16,6 +16,9 @@ local function closed(raw)
     local flags=raw and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")
     return flags~=nil and flags:find("c",1,true)~=nil
 end
+local function opened(raw) -- the launcher says so: a missing snapshot is no answer
+    return raw~=nil and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")~=nil and not closed(raw)
+end
 local function snapshot()
     local raw=G.UI.WriteToConsole("weplay-directory-read-v1")
     return _G.type(raw)=="string" and #raw<=32768 and raw or nil
@@ -151,6 +154,12 @@ local function pumpRoom()
     lastPump=time
     local raw=snapshot()
     if not announced and not roomLocked then announced=report(raw,MAP_ANNOUNCE) end
+    if roomLocked and not closingSince and not ended and opened(raw) then
+        -- A guest left between START and the match: the room is open for everyone again, START starts anew.
+        roomLocked,startPending,pendingClick=false,false,nil
+        note=english(raw) and "WePlay: a player left before the match began. The room is open again." or "WePlay: Ein Mitspieler ist vor dem Spielstart gegangen. Der Raum ist wieder offen."
+        noteUntil=time+6000
+    end
     if noteUntil and time>=noteUntil then note,noteUntil=nil,nil end
     showRoom(raw)
 end

@@ -101,6 +101,11 @@ public:
         const auto* code=reinterpret_cast<const unsigned char*>(at);int32_t relative=0;memcpy(&relative,code+1,4);
         return code[0]==0xe9 && code[5]==0x90 && at+5+relative==reinterpret_cast<uintptr_t>(&GoldStartBridge);
     }
+    // The held (or refused) START is dropped and the next one is captured again; nothing reaches the original sender.
+    static bool Rearm(){
+        if(!Releasable())return false;
+        auto& s=Current();s.attempted=s.captured=s.failed=false;return true;
+    }
     static bool Release(){
         const DWORD incoming=GetLastError();auto& s=Current();constexpr uintptr_t at=0xa35f64;
         if(!Releasable())return false;
