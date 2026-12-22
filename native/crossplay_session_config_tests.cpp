@@ -221,6 +221,10 @@ int main() {
             "closed seats are open for the guests until Start");
         Check(RoomFreeSeatsFrom(seats,closed,room,offered) && offered==closed && RoomFreeSeatsFrom(closed,seats,room,offered)
             && offered==seats,"free seats of the other roster");
+        // The room lobby writes the result over its input.
+        auto same=closed;
+        Check(RoomFreeSeatsFrom(seats,same,room,same) && same==closed && RoomFreeSeatsFrom(same,seats,room,same) && same==seats
+            && RoomStartClosed(same,room,same) && same==closed && RoomOffered(same,room,true,same) && same==seats,"output over an input");
         auto unready=closed;unready[room_layout.slots_at]=0;
         auto expected=seats;expected[room_layout.slots_at]=0;
         Check(RoomFreeSeatsFrom(unready,seats,room,offered) && offered==expected,"a human record is never replaced");

@@ -119,6 +119,20 @@ class BridgeTests(unittest.TestCase):
             def fail():raise OSError()
             self.assertEqual(bridge.Bridge(root,'unused',{CONTENT},lan_rows=fail).lan(),[])
 
+    def test_a_lan_lobby_stays_joinable_while_its_host_announces_it(self):
+        old=row(id='c'*32,expires_at=int(bridge.time.time())+1);now=[dict(old,expires_at=old['expires_at']+60)]
+        with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
+            root=Path(folder);(root/'LocalData').mkdir()
+            instance=bridge.Bridge(root,'unused',{CONTENT},lan_rows=lambda:now)
+            instance.write([bridge.with_kind(old,'lan')])
+            with patch.object(bridge.time,'time',return_value=old['expires_at']+5):
+                self.assertTrue(instance.joinable('c'*32))   # the snapshot's row ran out, the host still announces it
+                self.assertFalse(instance.joinable('e'*32))
+                now[0]=dict(now[0],state='full',free_slots=0,players=now[0]['capacity'])
+                self.assertFalse(instance.joinable('c'*32))
+                now.clear()
+                self.assertFalse(instance.joinable('c'*32))  # no announcement any more
+
     def test_only_current_run_displayed_open_game_can_request_switch(self):
         base=Path(os.environ.get('S7_TEST_TEMP_ROOT',ROOT/'work/test-temp'));base.mkdir(exist_ok=True,parents=True)
         for token,state in [('current','open'),('wrong','open'),('current','started')]:

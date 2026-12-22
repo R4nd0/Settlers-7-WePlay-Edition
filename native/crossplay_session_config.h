@@ -146,8 +146,8 @@ inline bool InspectRoom(const std::vector<unsigned char>& wire,const RoomConnect
 // Human, CPU, closed and out-of-capacity records keep their bytes.
 inline bool RoomStartClosed(const std::vector<unsigned char>& wire,const RoomConnections& room,
         std::vector<unsigned char>& output) {
-    output.clear();Layout layout;
-    if(!InspectRoom(wire,room,layout,true))return false;
+    Layout layout;
+    if(!InspectRoom(wire,room,layout,true)){output.clear();return false;}
     auto result=wire;
     bool closed=false;
     for(size_t i=0;i<room.capacity;++i){
@@ -157,7 +157,7 @@ inline bool RoomStartClosed(const std::vector<unsigned char>& wire,const RoomCon
         seat[0]=1;CrossplayChat::Put(seat+1,static_cast<uint32_t>(i+1));seat[10]=2;
         closed=true;
     }
-    if(!closed || !InspectRoom(result,room,layout,true))return false;
+    if(!closed || !InspectRoom(result,room,layout,true)){output.clear();return false;}
     output=std::move(result);return true;
 }
 // Closed seats of a roster, one bit per seat: 1u<<slot (slots start at 1).
@@ -173,9 +173,10 @@ inline bool RoomClosedSeats(const std::vector<unsigned char>& wire,const RoomCon
 // Humans of one roster with the free seats of another.
 inline bool RoomFreeSeatsFrom(const std::vector<unsigned char>& humans,const std::vector<unsigned char>& seats,
         const RoomConnections& room,std::vector<unsigned char>& output) {
-    output.clear();Layout layout,other;
+    // `output` may be one of the inputs: it is written last.
+    Layout layout,other;
     if(!InspectRoom(humans,room,layout,true) || !InspectRoom(seats,room,other,true) || humans.size()!=seats.size()
-        || layout.slots_at!=other.slots_at)return false;
+        || layout.slots_at!=other.slots_at){output.clear();return false;}
     auto result=humans;
     for(size_t i=0;i<Slots;++i)if(room.stations[i]==UINT32_MAX)
         std::copy_n(seats.begin()+layout.slots_at+i*SlotBytes,SlotBytes,result.begin()+layout.slots_at+i*SlotBytes);
@@ -185,8 +186,8 @@ inline bool RoomFreeSeatsFrom(const std::vector<unsigned char>& humans,const std
 // either the seat whose CPU chooser is open or one the host closed; both stay free for the guests (open_closed).
 inline bool RoomOffered(const std::vector<unsigned char>& wire,const RoomConnections& room,bool open_closed,
         std::vector<unsigned char>& output) {
-    output.clear();Layout layout;
-    if(!InspectRoom(wire,room,layout,true))return false;
+    Layout layout;
+    if(!InspectRoom(wire,room,layout,true)){output.clear();return false;}
     auto result=wire;
     for(size_t i=0;i<room.capacity;++i){
         if(room.stations[i]!=UINT32_MAX)continue;
@@ -195,7 +196,7 @@ inline bool RoomOffered(const std::vector<unsigned char>& wire,const RoomConnect
         seat[5]=0;
         if(seat[10]==2 && open_closed){seat[0]=0;CrossplayChat::Put(seat+1,UINT32_MAX);seat[10]=1;}
     }
-    if(!InspectRoom(result,room,layout,true))return false;
+    if(!InspectRoom(result,room,layout,true)){output.clear();return false;}
     output=std::move(result);return true;
 }
 inline bool ProjectRoom(const std::vector<unsigned char>& input,const RoomConnections& source,

@@ -25,6 +25,9 @@ REQUEST_TEXT=re.compile(rb'([0-9a-f]{32}):([0-9a-f]{32})')
 AUTO_OPEN_SECONDS=90
 # A lobby whose host did not answer a join is listed as not joinable for this long.
 BLOCK_SECONDS=60
+# The public list, and the look at the announced LAN lobbies in between.
+REFRESH_SECONDS=10
+LAN_SECONDS=2
 RESERVED=frozenset((CREATE_ID,RESTART_ID,CANCEL_ID,LEFT_ID))
 
 
@@ -176,9 +179,25 @@ class Bridge:
                     rows = []
                     try:self.write([])
                     except (OSError,ValueError):pass
-                self.stop.wait(10)
+                self.rest()
         self.thread=threading.Thread(target=refresh,name='WePlay-global-games',daemon=True);self.thread.start()
         return self
+
+    def rest(self):
+        """Until the next public list. LAN lobbies are announced every few seconds and live for ten: a new, changed
+        or closed one shows at the next look."""
+        if self.lan_rows is None:
+            self.stop.wait(REFRESH_SECONDS)
+            return
+        plain=lambda rows:[{key:item for key,item in row.items() if key!='expires_at'} for row in rows]
+        for _ in range(REFRESH_SECONDS//LAN_SECONDS):
+            self.stop.wait(LAN_SECONDS)
+            if self.stop.is_set():return
+            found=self.lan()
+            with self.lock:
+                if plain(found)==plain(row for row in self.rows if row.get('kind')=='lan'):continue
+                try:self.write([row for row in self.rows if row.get('kind')!='lan']+found)
+                except (OSError,ValueError):pass  # the regular refresh writes it a moment later
 
     def lan(self):
         """Unexpired LAN lobbies announced on this network (empty without a LAN source or on error)."""
@@ -232,8 +251,16 @@ class Bridge:
             self.rewrite()
 
     def joinable(self,identifier):
-        """A lobby the current snapshot shows as open (the player can only have picked one of those)."""
-        with self.lock:return self.join_expiry.get(identifier,0)>time.time()
+        """A lobby the current snapshot shows as open (the player can only have picked one of those).
+
+        A LAN row lives ten seconds from its last announcement, about as long as the snapshot: what counts is the
+        host's latest announcement, not the one the snapshot was written from (two of three second joins of lab run
+        race-r1 failed with "this lobby is gone" while the host kept announcing it)."""
+        with self.lock:
+            if self.join_expiry.get(identifier,0)>time.time():return True
+            if self.kinds.get(identifier)!='lan' or identifier in self.blocked:return False
+        return any(row['id']==identifier and row['state']=='open' and row['free_slots']>0
+                   and row['content_id'] in self.allowed for row in self.lan())
 
     def kind_of(self,identifier):
         with self.lock:return self.kinds.get(identifier,'public')
