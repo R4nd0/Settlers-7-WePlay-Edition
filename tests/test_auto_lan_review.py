@@ -226,7 +226,7 @@ class JobReviewTests(unittest.TestCase):
                 f'sys.path.insert(0,{str(ROOT / "tools/installer")!r}); '
                 'from lan_child_job import ServiceJob; j=ServiceJob(); '
                 'p=j.start([sys.executable,"-c","import time; time.sleep(60)"]); '
-                f'Path({str(ready)!r}).write_text(str(p.pid)); time.sleep(60)')
+                f't=Path({str(ready) + ".tmp"!r}); t.write_text(str(p.pid)); t.replace({str(ready)!r}); time.sleep(60)')
             hub = subprocess.Popen([sys.executable, '-c', script], creationflags=subprocess.CREATE_NO_WINDOW)
             api = ctypes.WinDLL('kernel32', use_last_error=True)
             api.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
