@@ -209,7 +209,7 @@ internal sealed partial class MainForm : Form
     private string? lastUpdateFailure;
     private readonly Label updateLastOutcome=new() { AutoSize=true,MaximumSize=new Size(880,0),ForeColor=Color.Firebrick,Visible=false };
     private readonly Label updateNotice=new() { AutoSize=true,MaximumSize=new Size(880,0) };
-    private readonly Label homeUpdateNotice=new() { AutoSize=true,MaximumSize=new Size(880,0) };
+    private readonly Label homeUpdateNotice=new() { AutoSize=true,MaximumSize=new Size(600,0) };
     private readonly TextBox updateNotes=new() { Multiline=true,ReadOnly=true,Dock=DockStyle.Top,Height=150,ScrollBars=ScrollBars.Vertical };
     private Button updateCheck=null!,updateInstall=null!,homeUpdateInstall=null!;
     private readonly ComboBox updateChannelChoice=Combo();
@@ -235,7 +235,7 @@ internal sealed partial class MainForm : Form
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Padding = new Point(16,8) };
     private readonly ComboBox language = Combo();
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Label releaseVersion = new() { AutoSize = true, Margin = new Padding(10,12,18,0), ForeColor = Color.DimGray, Text = Program.ReleaseVersion };
+    private readonly Label releaseVersion = new() { AutoSize = true, Margin = new Padding(10,0,18,0), Anchor = AnchorStyles.None, ForeColor = Color.DimGray, Text = Program.ReleaseVersion };
     private readonly ProgressBar progress = new() { Dock = DockStyle.Top, Height = 6, Visible = false };
     private readonly ComboBox source = Combo();
     private readonly TextBox destination = new() { ReadOnly = true, Dock = DockStyle.Fill };
@@ -246,8 +246,8 @@ internal sealed partial class MainForm : Form
     private string? setupErrorCode;
     private readonly Button installButton, cancelButton;
     private readonly CheckBox setupNetwork = new() { AutoSize = true, MaximumSize = new Size(820,0), Checked = true };
-    private readonly Label homeTitle = new() { AutoSize = true, Font = new Font("Segoe UI",22,FontStyle.Bold) };
-    private readonly Label homeInfo = new() { AutoSize = true, MaximumSize = new Size(850,0) };
+    private readonly Label homeTitle = new() { AutoSize = true, Margin = new Padding(0,0,0,4), Font = new Font("Segoe UI",22,FontStyle.Bold) };
+    private readonly Label homeInfo = new() { AutoSize = true, Margin = Padding.Empty, MaximumSize = new Size(850,0) };
     private readonly TextBox player = new() { Dock = DockStyle.Fill, MaxLength = 24 };
     private const int DefaultLanDiscoveryPort=9112;
     private readonly NumericUpDown lanDiscoveryPort = new() {Minimum=1024,Maximum=65535,Value=DefaultLanDiscoveryPort,Width=110};
@@ -330,18 +330,19 @@ internal sealed partial class MainForm : Form
     {
         testing = test; forceSetup = initialSetup;
         Text = Lang.T("app"); Font = new Font("Segoe UI",10); BackColor = Color.White;
-        ClientSize = new Size(1020,1040); MinimumSize = new Size(880,620); StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(1020,800); MinimumSize = new Size(880,620); StartPosition = FormStartPosition.CenterScreen;
         using(var iconStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("WePlay.Icon.ico"))
             if(iconStream!=null)Icon=new Icon(iconStream);
         var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 94, Padding = new Padding(22,10,22,8), ColumnCount = 4, RowCount = 2 };headerBar=header;
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,150));
-        var title = new PictureBox { SizeMode=PictureBoxSizeMode.Zoom, Dock=DockStyle.Left, Width=360, Height=54,
+        var title = new PictureBox { SizeMode=PictureBoxSizeMode.Zoom, Dock=DockStyle.Left, Width=162, Height=54,
             AccessibleName=Lang.T("app"), Margin=Padding.Empty };
         using(var logoStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("WePlay.Logo.png"))
             if(logoStream!=null)title.Image=new Bitmap(logoStream);
         header.Controls.Add(title,0,0);
         header.Controls.Add(releaseVersion,2,0);
         language.Items.AddRange([new Item("de","Deutsch"),new Item("en","English")]); language.SelectedIndex = Lang.Current == "de" ? 0 : 1;
+        language.Dock=DockStyle.None;language.Anchor=AnchorStyles.Left|AnchorStyles.Right;
         header.Controls.Add(language,3,0);
         var motto=new Label { AutoSize=true,ForeColor=Color.DimGray,Font=new Font("Segoe UI",9),Margin=new Padding(0,6,0,0) };
         Bind(motto,"motto");header.Controls.Add(motto,0,1);header.SetColumnSpan(motto,4);
@@ -461,7 +462,7 @@ internal sealed partial class MainForm : Form
         accessibleFields[outer]=key;outer.AccessibleName=Lang.T(key);
         outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); outer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var label = Label(key); outer.Controls.Add(label,0,0); outer.SetColumnSpan(label,2);
-        value.Margin = new Padding(0,0,10,0); outer.Controls.Add(value,0,1);
+        value.Margin = new Padding(0,0,10,3); outer.Controls.Add(value,0,1);
         if (extra != null) outer.Controls.Add(extra,1,1);
         return outer;
     }
@@ -501,9 +502,9 @@ internal sealed partial class MainForm : Form
     private static Panel ScrollPanel(TabPage page){var scroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true };page.Controls.Add(scroll);return scroll;}
     private static Label Heading(Label label){label.Font=new Font(label.Font.FontFamily,12,FontStyle.Bold);return label;}
     private static Label Title(Label label){label.Font=new Font(label.Font.FontFamily,20,FontStyle.Bold);return label;}
-    private readonly Label homeGraphics=new() { AutoSize=true,MaximumSize=new Size(850,0),Margin=new Padding(0,10,12,6) };
+    private readonly Label homeGraphics=new() { AutoSize=true,MaximumSize=new Size(600,0) };
     private TableLayoutPanel headerBar=null!;
-    private Button startButton=null!,startCancel=null!;
+    private Button startButton=null!,lanStartButton=null!,startCancel=null!;
     private FlowLayoutPanel startActionBar=null!;
     private Control playerField=null!;
     private readonly List<Control> lanOnly=[];
@@ -525,23 +526,38 @@ internal sealed partial class MainForm : Form
         Add(home,homeTitle);Add(home,homeInfo);Add(home,maintenanceNotice);
         maintenanceNotice.LinkClicked+=(_,_)=>{tabs.SelectedTab=helpPage;maintenanceCleanup.Focus();helpPage.Controls.OfType<Panel>().FirstOrDefault()?.ScrollControlIntoView(maintenanceCleanup);};
         playerField=Field("player",player);Add(home,playerField);
-        // The one and only start: Single player, LAN and WePlay Online are chosen inside the game.
-        startButton=Button("playButton",Play,true);
+        player.Dock=DockStyle.None;player.Anchor=AnchorStyles.Left;player.Width=320;
+        // Two starts: S7 (single player and WePlay Online) and, for History, the classic LAN game. Each start
+        // enables only its own multiplayer entry in the game's main menu (mixed_lobby_choice.lua, menuEntries).
+        startButton=Button("playButton",()=>Play(),true);
+        lanStartButton=Button("lanPlayButton",()=>Play(sharedLan:true));lanOnly.Add(lanStartButton);
+        lanStartButton.ForeColor=lanStartButton.FlatAppearance.BorderColor=Color.FromArgb(30,91,164);
         startCancel=Button("internetLeave",()=>{if(internetOperation&&!gameRunning)RequestCancellation();return Task.CompletedTask;},exclusive:false);
         startCancel.Visible=false;
         // The start button lives in the header so it is reachable from every tab.
-        startActionBar=Buttons(startButton,startCancel);startActionBar.Dock=DockStyle.None;startActionBar.Anchor=AnchorStyles.Right;startActionBar.Margin=new Padding(0,0,12,0);
+        startActionBar=Buttons(startButton,lanStartButton,startCancel);startActionBar.WrapContents=false;startActionBar.Dock=DockStyle.None;startActionBar.Anchor=AnchorStyles.Right;startActionBar.Margin=new Padding(0,0,12,0);
         headerBar.Controls.Add(startActionBar,1,0);startActionBar.Visible=tabs.Visible;tabs.VisibleChanged+=(_,_)=>startActionBar.Visible=tabs.Visible;
-        var gamesTitle=Heading(Label("startGamesTitle"));Add(home,gamesTitle);
-        Add(home,Label("startGamesInfo"));
+        Add(home,ActionRow(Heading(Label("startGamesTitle")),directoryRefresh));
+        directoryNotice.ForeColor=Color.DimGray;directoryGames.Margin=Padding.Empty;directoryNotice.Margin=new Padding(0,6,0,14);
         Add(home,directoryGames);Add(home,directoryNotice);
-        Add(home,Buttons(directoryRefresh));
-        var graphicsRow=new FlowLayoutPanel { AutoSize=true,Dock=DockStyle.Top,WrapContents=true };
         openGraphics=Button("startGraphicsChange",()=>{ShowSettings(graphicsPage);return Task.CompletedTask;},exclusive:false);
-        graphicsRow.Controls.Add(homeGraphics);graphicsRow.Controls.Add(openGraphics);Add(home,graphicsRow);
-        Add(home,homeUpdateNotice);
+        Add(home,ActionRow(homeGraphics,openGraphics));
         homeUpdateInstall=Button("updateInstall",InstallUpdate,true);
-        Add(home,Buttons(homeUpdateInstall,Button("updateDetails",()=>{ShowSettings(updatesPage);return Task.CompletedTask;},exclusive:false)));
+        Add(home,ActionRow(homeUpdateNotice,homeUpdateInstall,Button("updateDetails",()=>{ShowSettings(updatesPage);return Task.CompletedTask;},exclusive:false)));
+    }
+
+    /// <summary>One line: what it is about on the left, its buttons at the right edge.</summary>
+    private static TableLayoutPanel ActionRow(Control text,params Button[] buttons)
+    {
+        var row=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1+buttons.Length,RowCount=1,Margin=new Padding(0,2,0,2) };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        text.Anchor=AnchorStyles.Left;text.Margin=new Padding(0,6,12,6);row.Controls.Add(text,0,0);
+        for(int i=0;i<buttons.Length;i++)
+        {
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            buttons[i].Anchor=AnchorStyles.Right;buttons[i].Margin=new Padding(i==0?0:10,4,0,4);row.Controls.Add(buttons[i],i+1,0);
+        }
+        return row;
     }
 
     private void SelectPage(TabPage page){if(settingsTabs.TabPages.Contains(page))ShowSettings(page);else tabs.SelectedTab=page;}
@@ -806,8 +822,8 @@ internal sealed partial class MainForm : Form
     private void ApplyEditionCapabilities()
     {
         if(startButton==null)return;
-        // One start for every edition. History takes the player name (LAN and WePlay Online are chosen in
-        // the game); Gold starts without a name until its in-game lobby is available.
+        // History takes the player name and has the LAN start; Gold starts without a name until its in-game
+        // lobby is available, and has no LAN game.
         bool lan=!singlePlayerOnly;
         playerField.Visible=lan;
         foreach(var control in lanOnly)control.Visible=lan&&(control!=networkAdvancedBody||networkAdvanced.Checked);
@@ -1236,22 +1252,25 @@ internal sealed partial class MainForm : Form
         lanDiscoveryPort.Value=savedLanDiscoveryPort;
         status.Text=Lang.T("lanPortSaved");
     }
-    private async Task Play()
+    private async Task Play(bool sharedLan=false)
     {
-        // The only start. History goes through the LAN start (player name, in-game lobby list and late join);
+        // History starts with a player name, in-game lobby list and late join ("lan-play") or, with the LAN button,
+        // for the game's own LAN page with the coordinator all PCs of the network share ("lan-shared-play").
         // Gold has no name until its in-game lobby exists.
         bool lan=!singlePlayerOnly;
+        if(sharedLan&&!lan)return;
         string? name=lan?ValidName(player.Text):null;
         if(!await ResolveGraphicsDraft())return;
         // The Internet permission for WePlay Online is asked here, once, before S7 starts; never while the game runs.
-        SaveLobbyTitle();AskInternetConsentBeforeStart();
+        // A LAN start uses no Internet and does not ask.
+        if(!sharedLan){SaveLobbyTitle();AskInternetConsentBeforeStart();}
         for(int starts=0;;starts++)
         {
             JsonElement result;
             if(lan)
             {
                 if(lanDiscoveryPort.Value!=savedLanDiscoveryPort)await SaveLanDiscoveryPort((int)lanDiscoveryPort.Value);
-                result=await RunUiBackend("lan-play",new {player_name=name});
+                result=await RunUiBackend(sharedLan?"lan-shared-play":"lan-play",new {player_name=name});
             }
             else result=await RunUiBackend("play",new {});
             QueueDirectorySwitch(result);
@@ -1518,10 +1537,11 @@ internal sealed partial class MainForm : Form
                     throw new Exception("The launcher must have exactly the tabs Start, Settings and Help");
                 if(!form.settingsTabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage}))
                     throw new Exception("Settings must hold the sections Graphics, Network, Updates and Community");
-                var startKeys=Descendants(form).OfType<Button>().Where(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton" or "lanStart" or "openLan"
+                var startKeys=Descendants(form).OfType<Button>().Where(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton" or "lanPlayButton" or "lanStart" or "openLan"
                     or "directoryHost" or "directoryJoin" or "lobbyStart" or "lobbyCreate" or "lobbyJoin").Select(button=>form.labels[button]).ToArray();
-                if(!startKeys.SequenceEqual(new[]{"playButton"})||!form.startButton.Visible||form.startButton.Parent!=form.startActionBar)
-                    throw new Exception("There must be exactly one start button: "+string.Join(",",startKeys));
+                if(!startKeys.SequenceEqual(new[]{"playButton","lanPlayButton"})||!form.startButton.Visible||!form.lanStartButton.Visible
+                    ||form.startButton.Parent!=form.startActionBar||form.lanStartButton.Parent!=form.startActionBar)
+                    throw new Exception("There must be exactly the start button and the LAN start: "+string.Join(",",startKeys));
                 if(form.homePage.Controls.OfType<Panel>().Single(panel=>panel.AutoScroll).Controls.Cast<Control>().SelectMany(Descendants).OfType<Button>()
                     .Any(button=>form.labels.TryGetValue(button,out var key)&&key is "directoryJoin"))
                     throw new Exception("The open-games list must not offer joining");
@@ -1668,7 +1688,7 @@ internal sealed partial class MainForm : Form
                 form.tabs.SelectedTab=form.homePage;Application.DoEvents();form.UpdateDirectoryControls();
                 if(form.directoryGames.Items.Count!=1||!form.directoryRefresh.Enabled)throw new Exception("The open-games list did not show a compatible game");
                 Capture("start-with-games");
-                form.SetBusy(true);if(form.startButton.Enabled||form.directoryRefresh.Enabled)throw new Exception("Start enabled during another operation");form.SetBusy(false);
+                form.SetBusy(true);if(form.startButton.Enabled||form.lanStartButton.Enabled||form.directoryRefresh.Enabled)throw new Exception("Start enabled during another operation");form.SetBusy(false);
                 foreach(string row in new[]{"""{"compatible":false,"state":"open","free_slots":3}""","""{"compatible":true,"state":"full","free_slots":0}""","""{"compatible":true,"state":"started","free_slots":0}"""})
                 {using var unavailable=JsonDocument.Parse(row);if(DirectoryJoinable(unavailable.RootElement))throw new Exception("Unavailable directory game enabled");}
                 using(var switched=JsonDocument.Parse("""{"kind":"directory_switch","game_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"""))form.Receive(switched.RootElement);
@@ -1696,7 +1716,7 @@ internal sealed partial class MainForm : Form
                 foreach(var page in new[]{form.homePage,form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage})
                 {
                     form.SelectPage(page);Capture("minimum-"+Array.IndexOf(new[]{form.homePage,form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage},page));form.AssertPrimaryActionVisible(page);
-                    if(page==form.homePage&&!form.startButton.Visible)throw new Exception("The one start button is not visible at the minimum window size");
+                    if(page==form.homePage&&!(form.startButton.Visible&&form.lanStartButton.Visible))throw new Exception("A start button is not visible at the minimum window size");
                 }
                 form.Size=normalSize;form.automaticMenuHeight=true;
                 var discordButtons = Descendants(form).OfType<ButtonBase>().Where(button => ReferenceEquals(button.Image, form.discordSymbol))

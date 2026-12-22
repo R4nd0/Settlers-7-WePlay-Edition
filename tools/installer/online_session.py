@@ -18,9 +18,12 @@ IN_LOBBY, RESTARTING, FAILED = 'in_lobby', 'restarting', 'failed'
 # Two short states between others: the player's Cancel was read and the step in progress is ending; a room that
 # ended is being closed (lobby service, overlay). A panel that does not know them shows its neutral busy line.
 CANCELLING, CLOSING = 'cancelling', 'closing'
+# The game was started with the launcher's LAN button: WePlay Online is off for this start and the game's own
+# Multiplayer (LAN) page is on. In every other start it is the other way round (mixed_lobby_choice.lua).
+LAN_START = 'lan_start'
 # When a room ends the state returns to idle: the launcher answers the next request like the first. Whether the
 # game process can take another room (unbind-room) or needs the restart is known to the game's panel, not here.
-STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED, CANCELLING, CLOSING)
+STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED, CANCELLING, CLOSING, LAN_START)
 # An attempt is in progress: a further click is answered by the status line, not by a second attempt.
 BUSY = frozenset((CONSENT, VERIFYING, CONNECTING, WAITING, BINDING))
 

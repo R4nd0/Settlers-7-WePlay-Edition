@@ -1112,6 +1112,46 @@ state.mode="room-guest";snap("#s|idle|-|ea|0")
 for i=1,5 do state.clock=state.clock+1000;c.tick(function()return true end) end
 assert(state.frames==0 and state.reads==0)''')
 
+    MENU='''
+hints={};calls=0
+local states={}
+G.fancyDialog={[1]={buttons={Multiplayer={id=11},["WePlay Online"]={id=12}}},mouseInCB=1,
+ setButtonState=function(dialog,name,on) assert(dialog==1);calls=calls+1;states[name]=on end}
+G.ui.callback={mouseIn=function(id,_,_,text) hints[id]=text end}
+function entries(c,online) state.clock=state.clock+1000;c.menuEntries(online);return states.Multiplayer,states["WePlay Online"] end
+'''
+    def test_each_launcher_start_offers_only_its_own_multiplayer_entry(self):
+        self.lua.execute(self.MENU+'''local c=load_panel()
+-- Nothing from the launcher yet: neither entry is taken away.
+state.raw=nil;local lan,online=entries(c,true);assert(lan and online and not next(hints) and not c.lanStart())
+-- The normal start: WePlay Online on, the LAN page off, with the reason as its hint.
+snap("#s|idle|-|e|0");lan,online=entries(c,true);assert(not lan and online)
+assert(hints[11]:find("Play on LAN",1,true) and not hints[12])
+-- It stays that way while a lobby is being joined and when the snapshot is briefly missing.
+snap("#s|connecting|-|e|1");lan,online=entries(c,true);assert(not lan and online)
+state.raw=nil;lan,online=entries(c,true);assert(not lan and online)''')
+        self.setUp()
+        self.lua.execute(self.MENU+'''local c=load_panel()
+snap("#s|lan_start|-|d|0","");local lan,online=entries(c,true);assert(lan and not online and c.lanStart())
+assert(hints[12]:find("S7 starten",1,true) and not hints[11])
+-- The original's own condition still counts: not logged in, no LAN page.
+lan,online=entries(c,false);assert(not lan and not online)
+-- Opened anyway, the panel says why nothing works here and asks for nothing.
+c.open();assert(state.status:find("LAN",1,true) and state.on["Lobby erstellen"]==false,state.status)
+state.buttons["Lobby erstellen"]();assert(#state.joined==0)''')
+
+    def test_the_menu_refresh_reads_the_launcher_state_once_per_second(self):
+        self.lua.execute(self.MENU+'''local c=load_panel()
+for i=1,100 do state.clock=state.clock+20;c.menuEntries(true) end
+assert(state.reads<=3,state.reads)''')
+
+    def test_the_history_menu_asks_the_panel_at_the_original_place(self):
+        raw=b'x()'+mixed_interface.HISTORY_ENTRY_STATE.encode()+b'y()'
+        plain=lambda data:(data.decode(),data.decode(),list(range(len(data)+1)))
+        changed=mixed_interface.history_start_kind(raw,plain).decode()
+        self.assertEqual(changed,'x()if e["weplayLobbyChoice"] then e["weplayLobbyChoice"]["menuEntries"](l)else '
+                         +mixed_interface.HISTORY_ENTRY_STATE+'end\ny()')
+
     def test_main_menu_entry_stays_for_plain_and_late_bound_games(self):
         source=Path(mixed_interface.__file__).read_text(encoding='utf-8')
         gold_play_button=('e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",')

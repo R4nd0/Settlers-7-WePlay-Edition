@@ -4,7 +4,7 @@ Neue Stable-Version nach rc4.17. Der Schwerpunkt ist **WePlay Online**: Gold, Ub
 
 **Vor dem Update lesen**
 
-- **Mehrspieler zwischen PCs läuft jetzt über WePlay Online und braucht eine Internetverbindung**, auch im selben Heimnetz. Partien über das LAN-Menü des Spiels sind auf anderen PCs nicht mehr zu sehen. Wer ohne Internet im LAN spielt, bleibt vorerst bei [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17).
+- **Es gibt zwei Startknöpfe.** **S7 starten** ist für Einzelspieler und WePlay Online. **Im LAN spielen** ist für Partien im eigenen Heimnetz ohne Internet (nur History Editions). Im Hauptmenü ist jeweils nur der passende Mehrspieler-Eintrag aktiv.
 - **Private Internetspiele mit Einladung gibt es nicht mehr.** Internetpartien stehen in der öffentlichen Lobby-Liste. Dort ist auch der Spielername des Hosts zu sehen, solange du im Launcher keinen eigenen Lobby-Titel einträgst.
 - **Alle Mitspieler brauchen rc4.19.** Jede Spielkopie muss einmal über **Aktualisieren / reparieren** erneuert werden. Spielstände und Einstellungen bleiben erhalten.
 
@@ -16,9 +16,14 @@ Neue Stable-Version nach rc4.17. Der Schwerpunkt ist **WePlay Online**: Gold, Ub
 - **Beitreten bis zum Start.** Gäste sitzen sofort in der Lobby des Hosts und können nachkommen, bis er START drückt.
 - **Klare Rückmeldungen.** Eine Statuszeile zeigt, was gerade passiert oder warum etwas nicht geklappt hat.
 
+## LAN
+
+- **Im LAN spielen** wie in rc4.17: Alle PCs im selben Heimnetz starten mit diesem Knopf und finden sich im Spiel unter **Mehrspieler**. Eine Internetverbindung ist nicht nötig, Ubisoft History und Steam History spielen zusammen.
+- **WePlay Online und LAN stören sich nicht mehr.** Mehrere PCs im selben Netz können unabhängig voneinander WePlay Online spielen.
+
 ## Launcher
 
-- **Drei Reiter, ein Startknopf.** Start, Einstellungen und Hilfe. Einzelspieler und Mehrspieler wählst du nach **S7 starten** im Spiel.
+- **Aufgeräumte Oberfläche.** Drei Reiter: Start, Einstellungen und Hilfe. Die Startknöpfe sind von überall erreichbar.
 - **Windows fragt nur noch einmal, beim Start des Launchers.** Danach laufen Netzwerkregeln und Spielstart ohne weitere Abfrage. Launcher und Spiel laufen dafür mit Administratorrechten.
 - **Schnellerer Spielstart.** Der Launcher prüft nur noch Dateien, die sich seit der letzten vollständigen Prüfung geändert haben.
 - **Start auch bei wenig freiem Arbeitsspeicher.** Der Launcher verweigert den Start nur noch, wenn Windows insgesamt fast keinen Speicher mehr frei hat.
@@ -33,7 +38,7 @@ Neue Stable-Version nach rc4.17. Der Schwerpunkt ist **WePlay Online**: Gold, Ub
 ## Behoben
 
 - In gemischten Partien liefen die Welten auseinander (Desync), sobald ein Spieler baute.
-- Gemischte Räume mit einem freien Platz brachen beim Start ab.
+- WePlay-Online-Räume brachen nach START ab, wenn Plätze frei waren. Betroffen waren vor allem Karten mit festen Teams wie Twin Peaks.
 - Die NEO-Logistik ging in gemischten Räumen verloren.
 - Der Start scheiterte auf manchen Windows-Installationen mit `network_isolation_unavailable`.
 - Für Spielordner in OneDrive und anderen Cloud-Ordnern gibt es jetzt eine klare Meldung.
@@ -54,7 +59,7 @@ New Stable version after rc4.17. The focus is **WePlay Online**: Gold, Ubisoft H
 
 **Read this before updating**
 
-- **Multiplayer between PCs now runs through WePlay Online and needs an Internet connection**, also inside one home network. Matches created in the game's LAN menu are no longer visible on other PCs. If you play on a LAN without Internet, stay on [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) for now.
+- **There are two start buttons.** **Start S7** is for single player and WePlay Online. **Play on LAN** is for matches on your own home network without Internet (History Editions only). The main menu enables only the matching multiplayer entry.
 - **Private Internet matches with an invitation are gone.** Internet matches appear in the public lobby list. It also shows the host's player name unless you enter your own lobby title in the launcher.
 - **Every player needs rc4.19.** Each game copy has to be renewed once with **Update / repair**. Saves and settings are kept.
 
@@ -66,9 +71,14 @@ New Stable version after rc4.17. The focus is **WePlay Online**: Gold, Ubisoft H
 - **Join until the start.** Guests sit in the host's lobby at once and can follow until the host presses START.
 - **Clear feedback.** A status line says what is happening or why something did not work.
 
+### LAN
+
+- **Play on LAN** as in rc4.17: every PC on the same home network starts with this button and finds the others in the game under **Multiplayer**. No Internet connection is needed; Ubisoft History and Steam History play together.
+- **WePlay Online and LAN no longer get in each other's way.** Several PCs on one network can play WePlay Online independently.
+
 ### Launcher
 
-- **Three tabs, one start button.** Start, Settings and Help. You choose single player or multiplayer inside the game after **Start S7**.
+- **Tidier interface.** Three tabs: Start, Settings and Help. The start buttons are within reach from everywhere.
 - **Windows asks only once, when the launcher starts.** Network rules and the game start need no further prompt. The launcher and the game run with administrator rights for this.
 - **Faster game start.** The launcher only checks files that changed since the last full check.
 - **Starts with little free memory too.** The launcher refuses the start only when Windows has almost no memory left overall.
@@ -83,7 +93,7 @@ New Stable version after rc4.17. The focus is **WePlay Online**: Gold, Ubisoft H
 ### Fixed
 
 - In mixed matches the worlds drifted apart (desync) as soon as a player built something.
-- Mixed rooms with a free seat dropped at the start.
+- WePlay Online rooms dropped after START when seats were free, mostly on maps with fixed teams such as Twin Peaks.
 - NEO logistics got lost in mixed rooms.
 - The start failed with `network_isolation_unavailable` on some Windows installations.
 - Game folders in OneDrive and other cloud folders now get a clear message.

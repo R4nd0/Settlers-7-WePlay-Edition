@@ -18,7 +18,7 @@ internal sealed partial class MainForm
         {
             internetOperation=publicRoomOperation=true;internetStage="ready";gameRunning=false;
             testCancellation=()=>cancels++;SetBusy(true);
-            if(!startCancel.Enabled||startButton.Enabled)throw new Exception("A silent join must offer cancel and block a second start");
+            if(!startCancel.Enabled||startButton.Enabled||lanStartButton.Enabled)throw new Exception("A silent join must offer cancel and block a second start");
             startCancel.PerformClick();Application.DoEvents();
             if(cancels!=1||!cancelRequested||startCancel.Enabled)throw new Exception("Actual cancel click did not cancel the active operation once");
             startCancel.PerformClick();if(cancels!=1)throw new Exception("Cancel repeats cancellation");

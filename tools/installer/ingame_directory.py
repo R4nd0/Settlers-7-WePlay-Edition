@@ -72,7 +72,7 @@ def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=()):
 
 
 class Bridge:
-    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None,status=False,language='',auto_open=False):
+    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None,status=False,language='',auto_open=False,state='idle'):
         self.data=compatibility.plain(Path(root)/'LocalData');self.url=url;self.allowed=set(allowed)
         self.transport=transport;self.nonce=secrets.token_hex(16);self.sequence=0;self.join_expiry={}
         self.stop=threading.Event();self.thread=None;self.pending=None
@@ -80,7 +80,7 @@ class Bridge:
         # One writer at a time: the refresh thread and the session's status changes share the file.
         self.lock=threading.RLock();self.rows=[]
         # Only a game copy of this launcher package gets the status line (an older panel rejects unknown lines).
-        self.status_lines=bool(status);self.state=('idle','')
+        self.status_lines=bool(status);self.state=(state,'')
         self.language=language if language in ('d','e') else ''
         self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
         self.blocked={};self.malformed_since=None;self.taken=0

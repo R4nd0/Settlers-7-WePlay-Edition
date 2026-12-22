@@ -14,7 +14,7 @@ internal sealed partial class MainForm
         gold["internet_available"]=false;gold["directory_available"]=true;gold["public_directory_available"]=true;gold["directory_connected"]=true;
         using(var value=JsonDocument.Parse(gold.ToJsonString()))LoadSnapshot(value.RootElement,acceptGraphics:true);
         SetBusy(false);ShowMain();tabs.SelectedTab=homePage;Application.DoEvents();
-        if(tabs.TabPages.Count!=3||!startButton.Visible||!directoryGames.Visible||directoryRefresh==null)
+        if(tabs.TabPages.Count!=3||!startButton.Visible||lanStartButton.Visible||!directoryGames.Visible||directoryRefresh==null)
             throw new Exception("Gold must show the start button and the open-games list");
         CaptureMixed("gold-mixed-main");
 
@@ -22,8 +22,8 @@ internal sealed partial class MainForm
         guest["directory_available"]=true;guest["public_directory_available"]=true;guest["directory_connected"]=true;
         using(var value=JsonDocument.Parse(guest.ToJsonString()))LoadSnapshot(value.RootElement,acceptGraphics:true);
         SetBusy(false);ShowMain();tabs.SelectedTab=homePage;Application.DoEvents();
-        if(tabs.TabPages.Count!=3||!playerField.Visible||!startButton.Enabled)
-            throw new Exception("History must offer the name field and one start button");
+        if(tabs.TabPages.Count!=3||!playerField.Visible||!startButton.Enabled||!lanStartButton.Visible||!lanStartButton.Enabled)
+            throw new Exception("History must offer the name field, the start button and the LAN start");
         // The list shows every game but offers no way to join; a game from an older release shows as another version.
         using(var rows=JsonDocument.Parse("""
             {"connected":true,"games":[

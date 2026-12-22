@@ -41,7 +41,7 @@ internal sealed partial class MainForm
     }
     private TableLayoutPanel GraphicsSection(TableLayoutPanel parent,string title)
     {
-        var group=new GroupBox {AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(8,16,8,6),Margin=new Padding(0,4,0,10)};
+        var group=new GroupBox {AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(8,4,8,6),Margin=new Padding(0,4,0,10)};
         Bind(group,title);Add(parent,group);return Stack(group);
     }
     private TableLayoutPanel GraphicsDetails(TableLayoutPanel parent,string title,out CheckBox disclosure)

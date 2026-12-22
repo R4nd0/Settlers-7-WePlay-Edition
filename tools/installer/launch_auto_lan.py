@@ -15,7 +15,7 @@ import launch_local
 import launch_lan
 from lan_control import Membership, request
 from lan_discovery import LanDiscovery
-from lan_hub import LanHubError, status_counts
+from lan_hub import PRIVATE_NAME, SHARED_NAME, LanHubError, status_counts
 from lan_interfaces import enumerate_interfaces
 from lobby_directory import DISCOVERY_PORT, GAME_SERVICE_PORT
 import lan_autoconnect
@@ -63,7 +63,21 @@ def stop_idle_hub(process, interface, expected):
         pass  # An unconfirmed room keeps its normal idle lease.
 
 
-def start_hub(root, interface, expected, name, directory, *, cancel_check=None, discovery_port=DISCOVERY_PORT):
+def wait_private_hub(directory, interfaces, *, cancel_check=None, progress=None, limit=75,
+                     clock=time.monotonic, sleep=time.sleep):
+    """A LAN start needs the shared coordinator. One this PC still runs for a normal S7 start is never used for it:
+    it ends with its game, after a crash within its idle grace."""
+    own = {interface.address for interface in interfaces}
+    deadline = clock() + limit
+    while any(room.endpoint.host in own and room.name == PRIVATE_NAME for room in directory.scan(timeout=.4)):
+        if clock() >= deadline:
+            raise LanHubError('lan_discovery_port_busy')
+        lan_autoconnect.checkpoint(cancel_check, progress)
+        sleep(1)
+
+
+def start_hub(root, interface, expected, name, directory, *, cancel_check=None, discovery_port=DISCOVERY_PORT,
+              private=False):
     room_id = uuid.uuid4().hex
     log_path = root / 'LocalData' / ('lobby-hub-' + room_id + '.txt')
     # The coordinator belongs to all admitted peers. WSL tears down the
@@ -71,11 +85,12 @@ def start_hub(root, interface, expected, name, directory, *, cancel_check=None, 
     # independent. Its own lease/grace timer still closes the native service.
     lifetime = dict(start_new_session=True, stdin=subprocess.DEVNULL) if sys.platform == 'linux' else {}
     port_option = ['--discovery-port', str(discovery_port)] if discovery_port != DISCOVERY_PORT else []
+    private_option = ['--private'] if private else []
     with log_path.open('xb') as log:
         process = subprocess.Popen([host_runtime.python_command(root), '-B',
             str(root / 'Launcher/lan_hub.py'), '--bundle', str(root),
             '--address', interface.address, '--prefix', str(interface.prefix_length),
-            '--name', name, '--content-id', expected, '--room-id', room_id, *port_option],
+            '--name', name, '--content-id', expected, '--room-id', room_id, *port_option, *private_option],
             stdout=log, stderr=log, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), **lifetime)
     try:
         deadline = time.monotonic() + 30
@@ -130,6 +145,9 @@ def run(args, *, picker=None, network=None):
         choice = picker(root, directory, interfaces, expected) if picker is not None else None
         if picker is not None and choice is None:
             return 0
+        private = choice is not None and choice.get('private') is True
+        if choice is None and network is None:
+            wait_private_hub(directory, interfaces, cancel_check=cancel, progress=progress)
         name = (choice['display_name'] if choice is not None else
                 player_settings.player_name(getattr(args, 'player_name', None) or player_settings.load(root)))
         renderer=getattr(args,'renderer',None)
@@ -147,8 +165,8 @@ def run(args, *, picker=None, network=None):
         player_settings.save(root, name)
 
         def start_owned(target):
-            hub = start_hub(root, target, expected, 'WePlay LAN', directory,
-                            cancel_check=cancel, discovery_port=discovery_port)
+            hub = start_hub(root, target, expected, PRIVATE_NAME if private else SHARED_NAME, directory,
+                            cancel_check=cancel, discovery_port=discovery_port, **({'private': True} if private else {}))
             abort_host.callback(stop_idle_hub, hub, target, expected)
             return hub
 
@@ -233,7 +251,8 @@ def run(args, *, picker=None, network=None):
                 during_game=getattr(args, 'during_game', None))
             if code:
                 print('Das Spiel wurde mit einem Fehler beendet.', flush=True)
-            else:
+            elif not private:
+                # Other players may still use the shared coordinator; a private one ends with this game.
                 abort_host.pop_all()
         except BaseException as primary:
             try:

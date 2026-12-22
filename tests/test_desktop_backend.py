@@ -757,7 +757,7 @@ class DesktopTests(unittest.TestCase):
         with patch.object(self.desktop,'align_lan') as align,patch.object(backend.launch_auto_lan,'run',return_value=0) as run,\
                 patch.object(content,'verify') as verify:
             self.assertEqual(self.desktop.play({'player_name':'Tester'}),{'exit_code':0})
-            align.assert_called_once_with({'player_name':'Tester'},discovery_port=9112);verify.assert_not_called()
+            align.assert_called_once_with({'player_name':'Tester'},discovery_port=9112,shared=False);verify.assert_not_called()
             args=run.call_args.args[0]
             self.assertEqual(args.player_name,'Tester');self.assertTrue(args.saved_graphics)
             self.assertTrue(callable(args.progress));self.assertTrue(callable(args.cancel_check))
@@ -765,9 +765,30 @@ class DesktopTests(unittest.TestCase):
             # The start always serves its game from this PC's own coordinator, with the requested name.
             picker=run.call_args.kwargs['picker']
             self.assertEqual(picker(None,None,[object(),object()],'e'*64),
-                             {'action':'create','network':0,'display_name':'Tester'})
+                             {'action':'create','network':0,'display_name':'Tester','private':True})
 
-    def test_the_lan_start_never_joins_another_pcs_coordinator(self):
+    def test_the_lan_button_shares_one_coordinator_and_switches_weplay_online_off(self):
+        self.prepare()
+        with patch.object(self.desktop,'align_lan') as align,patch.object(backend.launch_auto_lan,'run',return_value=0) as run:
+            request={'format':backend.REQUEST,'action':'lan-shared-play','data':{'player_name':'Tester'}}
+            self.assertEqual(backend.dispatch(self.desktop,request),{'exit_code':0})
+        align.assert_called_once_with({'player_name':'Tester'},discovery_port=9112,shared=True)
+        self.assertIsNone(run.call_args.kwargs['picker'])
+        for bad in (dict(request=None),dict(request={'player_name':'Tester'},internet={})):
+            with self.assertRaisesRegex(ValueError,'request_invalid'):self.desktop.play(shared_lan=True,**bad)
+        with patch.object(self.desktop,'is_gold',return_value=True),self.assertRaisesRegex(ValueError,'gold_single_player_only'):
+            self.desktop.play({'player_name':'Tester'},shared_lan=True)
+
+    def test_the_bridge_of_a_lan_start_tells_the_menus_so_and_never_opens_the_panel(self):
+        import ingame_directory,online_session
+        self.prepare()
+        with patch.object(ingame_directory,'Bridge') as made,patch.object(online_session,'take_restart',return_value=True):
+            self.desktop.online_bridge(Path('root'),None,set(),lan_start=True)
+            self.assertEqual((made.call_args.kwargs['state'],made.call_args.kwargs['auto_open']),('lan_start',False))
+            self.desktop.online_bridge(Path('root'),None,set())
+            self.assertEqual((made.call_args.kwargs['state'],made.call_args.kwargs['auto_open']),('idle',True))
+
+    def test_the_normal_start_never_joins_another_pcs_coordinator(self):
         # rc4.18-dev.15: a second WePlay PC in the same network served the host's native sessions; when its
         # service failed, the host's game crashed creating its session. launch_auto_lan with the picker starts
         # (or reuses) only this PC's own coordinator and never runs the LAN election.
@@ -777,20 +798,31 @@ class DesktopTests(unittest.TestCase):
         with patch.object(lan_autoconnect,'connect',side_effect=AssertionError('election')) as connect:
             choice=picker(Path('root'),None,[own],'e'*64)
         connect.assert_not_called()
-        self.assertEqual(choice,{'action':'create','network':0,'display_name':'Tester'})
+        self.assertEqual(choice,{'action':'create','network':0,'display_name':'Tester','private':True})
         with self.assertRaises(ValueError):backend.own_lan_hub('')
 
     def test_lan_admission_keeps_local_policy_and_rejects_different_gameplay(self):
         import lan_autoconnect
         self.prepare();root=self.desktop.game();other='d'*64
-        with patch.object(backend,'enumerate_interfaces',return_value=[]),patch.object(backend,'LanDiscovery'),\
-                patch.object(self.desktop,'alternatives',return_value={'native':other}),\
-                patch.object(lan_autoconnect,'discover_preferred',return_value=SimpleNamespace(content_id=other,
-                    endpoint=SimpleNamespace(host='192.168.1.30'))) as discover:
-            # Another PC's coordinator, of whatever version, no longer blocks this start ...
-            self.desktop.align_lan({'player_name':'Tester'})
-            self.assertNotIn('acceptable_content_ids',discover.call_args.kwargs)
+        own=SimpleNamespace(address='192.168.1.20')
+        foreign=[SimpleNamespace(content_id=other,endpoint=SimpleNamespace(host='192.168.1.'+last)) for last in ('30','31')]
+        with patch.object(backend,'enumerate_interfaces',return_value=[own]),patch.object(backend,'LanDiscovery') as lan,\
+                patch.object(self.desktop,'alternatives',return_value={'native':other}):
+            # Other PCs' coordinators, of whatever version and however many, do not block this start: the search
+            # used to end with lan_multiple or lan_version here.
+            lan.return_value.list_rooms.return_value=foreign
+            with patch.object(lan_autoconnect,'inspect',side_effect=AssertionError('asked another PC')):
+                self.desktop.align_lan({'player_name':'Tester'})
             self.assertEqual(self.desktop.renderer.call_args.args[1],'dxvk')
+        # The LAN start does look at them: a group with another version refuses it.
+        with patch.object(backend,'enumerate_interfaces',return_value=[own]),patch.object(backend,'LanDiscovery') as lan,\
+                patch.object(backend.launch_auto_lan,'wait_private_hub') as wait,\
+                patch.object(self.desktop,'alternatives',return_value={'native':other}),\
+                patch.object(lan_autoconnect,'discover_preferred',return_value=foreign[0]) as discover:
+            with self.assertRaisesRegex(ValueError,'version_mismatch'):
+                self.desktop.align_lan({'player_name':'Tester'},shared=True)
+            self.assertIs(discover.call_args.args[0],lan.return_value);wait.assert_called_once()
+            self.assertNotIn('acceptable_content_ids',discover.call_args.kwargs)
         # ... but this PC's own coordinator left from an earlier start must match the copy.
         with patch.object(backend,'enumerate_interfaces',return_value=[SimpleNamespace(address='192.168.1.20')]),\
                 patch.object(backend,'LanDiscovery'),patch.object(self.desktop,'alternatives',return_value={'native':other}),\

@@ -207,10 +207,13 @@ class LanBeacon:
     MAX_REPLIES_PER_SECOND = 32
     _reply_window = None
     _reply_count = 0
+    _private = False
 
     def __init__(self, room, *, port=DISCOVERY_PORT, clock=time.monotonic, socket_factory=socket.socket,
-                 route_socket=select_outgoing_interface):
+                 route_socket=select_outgoing_interface, private=False):
         port = validate_discovery_port(port)
+        # A private coordinator serves this PC's own game only: other PCs get no answer.
+        self._private = private is True
         self.room, self.clock = room, clock
         self.stop_event = threading.Event()
         self.rates = OrderedDict()
@@ -231,6 +234,8 @@ class LanBeacon:
 
     def _answer(self, data, source):
         if len(data) > MAX_DATAGRAM or not self.room.local_interface.contains(source[0]):
+            return None
+        if self._private and source[0] != self.room.local_interface.address:
             return None
         now = self.clock()
         previous = self.rates.get(source[0], -100)

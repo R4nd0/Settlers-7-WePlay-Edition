@@ -138,6 +138,7 @@ class AutomaticLauncherTests(unittest.TestCase):
         membership = Mock()
         directory = Mock()
         directory.list_rooms.return_value = []
+        directory.scan.return_value = []
         runtime = self.root / 'LocalData/s7-local-runtime.ini'
         room = LobbyRoom('c' * 32, 'WePlay LAN', 'a' * 64,
                          LobbyEndpoint('lan-direct', self.interface.address), self.interface)
@@ -273,6 +274,47 @@ class AutomaticLauncherTests(unittest.TestCase):
         self.assertEqual(membership.call_args.args[1:3], ('192.168.1.10', '192.168.1.10'))
         self.assertEqual(remote.call_args.args, ('192.168.1.10', '192.168.1.10'))
         self.assertEqual(configure.call_args.kwargs['address'], '192.168.1.10')
+
+    def test_a_private_coordinator_is_marked_and_ends_with_its_game(self):
+        directory = Mock()
+        directory.list_rooms.return_value = []
+        for private in (True, False):
+            choice = dict(action='create', network=0, display_name='Anna', **({'private': True} if private else {}))
+            with patch.object(launcher.launch_local, 'choose_graphics_environment', return_value={}), \
+                    patch.object(launcher, 'start_hub') as hub, patch.object(launcher, 'stop_idle_hub') as stop, \
+                    patch.object(launcher, 'Membership') as membership, \
+                    patch.object(launcher.launch_lan, 'remote_configuration', return_value={'content_id': 'a' * 64}), \
+                    patch.object(launcher.launch_local, 'write_configuration', return_value=None), \
+                    patch.object(launcher.launch_local, 'spawn_game'), \
+                    patch.object(launcher.launch_local, 'wait_for_graphics_game', return_value=0):
+                stop.side_effect = lambda *_: membership.return_value.close.assert_called_once()
+                self.assertEqual(launcher.run(self.args, picker=lambda *_: choice,
+                                              network=lambda: ([self.interface], directory)), 0)
+            self.assertEqual(hub.call_args.args[3], 'WePlay S7' if private else 'WePlay LAN')
+            self.assertEqual(hub.call_args.kwargs.get('private', False), private)
+            self.assertEqual(stop.called, private)
+
+    def test_a_lan_start_waits_for_this_pcs_private_coordinator_to_end(self):
+        def found(name, host):
+            return LobbyRoom('f' * 32, name, 'a' * 64, LobbyEndpoint('lan-direct', host), self.interface)
+        mine, other = found('WePlay S7', '192.168.1.10'), found('WePlay LAN', '192.168.1.30')
+        clock = [0.0]
+        def sleep(seconds): clock[0] += seconds
+        directory = Mock(scan=Mock(side_effect=[[mine, other], [mine], [other]]))
+        launcher.wait_private_hub(directory, [self.interface], clock=lambda: clock[0], sleep=sleep)
+        self.assertEqual((directory.scan.call_count, clock[0]), (3, 2))
+        directory = Mock(scan=Mock(return_value=[mine]))
+        with self.assertRaisesRegex(LanHubError, 'lan_discovery_port_busy'):
+            launcher.wait_private_hub(directory, [self.interface], clock=lambda: clock[0], sleep=sleep)
+
+    def test_a_private_beacon_answers_only_its_own_pc(self):
+        import lan_discovery
+        room = LobbyRoom('f' * 32, 'WePlay S7', 'a' * 64, LobbyEndpoint('lan-direct', '192.168.1.10'), self.interface)
+        for private in (True, False):
+            beacon = lan_discovery.LanBeacon(room, socket_factory=Mock(return_value=Mock()), route_socket=Mock(), private=private)
+            query = lan_discovery.query_message('b' * 32)
+            self.assertIsNotNone(beacon._answer(query, ('192.168.1.10', 5)))
+            self.assertEqual(beacon._answer(query, ('192.168.1.30', 5)) is None, private)
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows child exit codes preserve Winsock diagnostics')
     def test_hub_start_preserves_winsock_code_from_child_exit(self):

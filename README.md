@@ -33,8 +33,8 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 ## Play
 
 - **Solo** for the campaign and skirmishes.
-- **WePlay Online** connects Gold, Ubisoft History and Steam History in one public lobby list, in any mix. Create a lobby or join one inside the game under **WePlay Online**; no restart is needed. It needs an Internet connection, also between PCs in one home network. Every player needs the same WePlay version.
-- **LAN without Internet:** since rc4.19 matches from the game's LAN menu are not visible on other PCs. [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) still supports them.
+- **WePlay Online** connects Gold, Ubisoft History and Steam History in one public lobby list, in any mix. Create a lobby or join one inside the game under **WePlay Online**; no restart is needed. It needs an Internet connection. Every player needs the same WePlay version.
+- **Play on LAN** needs no Internet: every PC on the same home network starts with this launcher button and finds the others in the game under **Multiplayer**. For the History Editions from Ubisoft and Steam. [LAN guide](docs/LAN-PLAYERS.md)
 - **WePlay AIs**: five new computer opponents (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in all three editions, in single player and multiplayer.
 - **Graphics** through DXVK 3.1.1 by default, with optional ReShade effects and model detail distances up to `+400%`. Under **Graphics → Graphics pipeline**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or native Windows D3D9 without Vulkan.
 - **On12 (experimental)** runs the game through Direct3D 12 with AMD FidelityFX Super Resolution 4 and optional frame generation (**Off / On / Auto**). It needs windowed mode with a fixed size; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
@@ -60,7 +60,7 @@ Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB S
 
 Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) stehen in allen drei Editionen im Einzel- und Mehrspieler zur Verfügung.
 
-**WePlay Online** verbindet Gold, Ubisoft History und Steam History in einer öffentlichen Lobby-Liste, in jeder Mischung. Du erstellst eine Lobby oder trittst bei, direkt im Spiel unter **WePlay Online** und ohne Neustart. Das braucht eine Internetverbindung, auch zwischen PCs im selben Heimnetz. Alle Spieler brauchen dieselbe WePlay-Version. **LAN ohne Internet:** Seit rc4.19 sind Partien aus dem LAN-Menü des Spiels auf anderen PCs nicht zu sehen. [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) unterstützt sie noch.
+**WePlay Online** verbindet Gold, Ubisoft History und Steam History in einer öffentlichen Lobby-Liste, in jeder Mischung. Du erstellst eine Lobby oder trittst bei, direkt im Spiel unter **WePlay Online** und ohne Neustart. Das braucht eine Internetverbindung. **Im LAN spielen** geht ohne Internet: Alle PCs im selben Heimnetz starten mit diesem Launcher-Knopf und finden sich im Spiel unter **Mehrspieler** (History Editions von Ubisoft und Steam, [LAN-Anleitung](docs/LAN-SPIELER.md)). Alle Spieler brauchen dieselbe WePlay-Version.
 
 Nach einem Launcher-Fehler, Absturz oder Desync speicherst du unter **Hilfe** oder direkt in der **Einrichtung** mit **Supportpaket speichern** die Datei `S7-Supportpaket.zip` für den Support. Sie enthält den Diagnosebericht `S7-Diagnose.json` und die Spiel-Logs, Absturzberichte, Replays und den Desync-Spielstand der letzten 7 Tage. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
 

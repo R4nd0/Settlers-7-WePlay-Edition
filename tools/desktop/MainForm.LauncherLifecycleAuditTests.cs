@@ -115,6 +115,23 @@ internal sealed partial class MainForm
                 throw new Exception("The restart request did not start the game again exactly once: "+string.Join(",",actions));
         });
 
+        Check("the-lan-button-starts-the-shared-lan-game-without-an-internet-question",form=>{
+            form.singlePlayerOnly=false;form.crossplayAvailable=true;form.player.Text="Tester";
+            var actions=new List<string>();int asked=0;
+            form.testInternetConsent=_=>{asked++;return true;};
+            form.testUiBackend=(action,data)=>{
+                actions.Add(action);
+                if(action!="lan-shared-play")return Task.FromException<JsonElement>(new BackendError("fixture_end",""));
+                if(JsonSerializer.SerializeToElement(data).GetProperty("player_name").GetString()!="Tester")throw new Exception("The LAN start lost the player name.");
+                return Task.FromResult(JsonSerializer.SerializeToElement(new {exit_code=0}));
+            };
+            try{AwaitUi(form.Play(sharedLan:true));}
+            catch(BackendError error)when(error.Code=="fixture_end"){}
+            finally{form.testUiBackend=null;}
+            if(asked!=0||!actions.SequenceEqual(new[]{"lan-shared-play","snapshot"}))
+                throw new Exception("The LAN button did not start the shared LAN game: "+asked+" "+string.Join(",",actions));
+        });
+
         Check("stale-directory-switch-progress-does-not-replace-the-game-state",form=>{
             form.Receive(JsonSerializer.SerializeToElement(new {kind="game_started"}));
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId}));

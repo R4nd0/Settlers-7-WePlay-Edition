@@ -19,8 +19,8 @@ internal sealed partial class MainForm
         tabs.SelectedTab=homePage;Application.DoEvents();
         if(renderer.Items.Count!=4||RendererMode!="dxvk")throw new Exception("Gold renderer options are unavailable");
         if(graphicsMaximum.Visible||maximumFx.Visible)throw new Exception("Gold exposes unqualified Maximum combination");
-        if(!startButton.Visible||!startButton.Enabled||startButton.Text!=Lang.T("playButton"))
-            throw new Exception("Gold must expose its one start button");
+        if(!startButton.Visible||!startButton.Enabled||startButton.Text!=Lang.T("playButton")||lanStartButton.Visible)
+            throw new Exception("Gold must expose its one start button and no LAN start");
         using(var image=new Bitmap(Width,Height))
         {DrawToBitmap(image,new Rectangle(0,0,Width,Height));image.Save(Path.Combine(folder,language+"-gold-main.png"));}
         gold["maximum_fx_supported"]=true;gold["midsummer_tone_supported"]=true;gold["visual_detail_supported"]=true;
@@ -37,7 +37,7 @@ internal sealed partial class MainForm
         ApplyLanguage();
         if(renderer.Items.Count!=4||RendererMode!="dxvk")throw new Exception("Language refresh altered the Gold renderers");
         LoadSnapshot(history,acceptGraphics:true);SetBusy(false);tabs.SelectedTab=homePage;Application.DoEvents();
-        if(tabs.TabPages.Count!=3||!playerField.Visible||!startButton.Visible||!openGraphics.Visible)
+        if(tabs.TabPages.Count!=3||!playerField.Visible||!startButton.Visible||!lanStartButton.Visible||!openGraphics.Visible)
             throw new Exception("History start page did not recover after Gold snapshot");
         ShowSettings(networkPage);Application.DoEvents();
         if(!networkAdvanced.Visible)throw new Exception("History network settings did not recover after Gold snapshot");

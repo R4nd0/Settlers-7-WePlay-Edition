@@ -118,7 +118,10 @@ def gold_lobby_choice(raw):
 
 
 def history_lobby_choice(raw,decode):
-    """History: the Multiplayer button (native LAN browser) shares its Play-dialog row with a one-click WePlay Online button."""
+    """History: the Multiplayer button (native LAN browser) shares its Play-dialog row with a one-click WePlay Online button.
+
+    Only one of the two is enabled: the launcher starts S7 for WePlay Online or for LAN (menuEntries in
+    mixed_lobby_choice.lua). The original already greys Multiplayer out in setOnlineStatus; the choice is made there."""
     raw=insert(raw,decode,'e["superMenu"]={["frame"]=nil,',
         '\n;(function(...)\n'+fragment('mixed_lobby_choice.lua')+'\nend)(e)\n')
     # Same row, half width each: Multiplayer (LAN, native browser) and WePlay Online (public lobbies).
@@ -131,6 +134,14 @@ def history_lobby_choice(raw,decode):
         'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25+l,300+o,l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
         '"Join a WePlay crossplay lobby or open one with this running game.")end\n',after=True)
+
+
+HISTORY_ENTRY_STATE='e["fancyDialog"]["setButtonState"](1,"Multiplayer",l)'
+
+
+def history_start_kind(raw,decode):
+    return replace_once(raw,decode,HISTORY_ENTRY_STATE,
+        'if e["weplayLobbyChoice"] then e["weplayLobbyChoice"]["menuEntries"](l)else '+HISTORY_ENTRY_STATE+'end\n')
 
 
 def replace_once(raw,decode,before,after):
@@ -208,7 +219,7 @@ def build(raw,edition,*,history_decoder=None):
         changes[HUD]=gold_lobby_choice(archive.read(HUD))
         changes[GAME]=wait_for_room_world(changes[GAME],decode)
     else:
-        changes[HUD]=history_lobby_choice(archive.read(HUD),decode)
+        changes[HUD]=history_start_kind(history_lobby_choice(archive.read(HUD),decode),decode)
         changes[GAME]=wait_for_room_world(archive.read(GAME),decode)
         changes[CARD]=history_card(archive.read(CARD),decode)
         changes[MAIN_MENU]=history_main_menu(archive.read(MAIN_MENU),decode)

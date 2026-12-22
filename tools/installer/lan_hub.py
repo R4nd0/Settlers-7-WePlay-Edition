@@ -26,6 +26,10 @@ STARTUP_FAILURES = {
     24: 'lan_coordinator_stopped',
 }
 BEACON_RETRY_SECONDS = 3
+# Two kinds of coordinator. The LAN start's is found by every PC in the network. The normal S7 start (WePlay Online)
+# needs one for its own game only; it answers nobody else, so no LAN start in the network ever joins it.
+SHARED_NAME = 'WePlay LAN'
+PRIVATE_NAME = 'WePlay S7'
 BEACON_BIND_FAILURES = ('lan_discovery_port_busy', 'lan_discovery_socket_failed')
 
 
@@ -49,11 +53,11 @@ class LanHubError(RuntimeError):
         return cls(code, winsock_code=(winsock_code or None) if code in BEACON_BIND_FAILURES else None)
 
 
-def reserve_beacon(room, *, port=DISCOVERY_PORT, clock=time.monotonic, sleep=time.sleep):
+def reserve_beacon(room, *, port=DISCOVERY_PORT, clock=time.monotonic, sleep=time.sleep, private=False):
     deadline = clock() + BEACON_RETRY_SECONDS
     while True:
         try:
-            return LanBeacon(room, port=port)
+            return LanBeacon(room, port=port, **({'private': True} if private else {}))
         except BeaconBindError as error:
             number = error.errno
             winsock_code = number if type(number) is int and 0 < number <= 0xffff else None
@@ -105,7 +109,7 @@ class HubLifetime:
         return now - self.started < self.maximum and now - self.idle_since < self.grace
 
 
-def serve(root, interface, name, expected, room_id, *, discovery_port=DISCOVERY_PORT):
+def serve(root, interface, name, expected, room_id, *, discovery_port=DISCOVERY_PORT, private=False):
     root = compatibility.plain(root)
     verify_service(root, expected)
     room = LobbyRoom(room_id, public_name(name), content_id(expected),
@@ -116,7 +120,7 @@ def serve(root, interface, name, expected, room_id, *, discovery_port=DISCOVERY_
     try:
         # This socket serializes local coordinators on the same discovery port.
         # Keep it reserved until the service has released its other ports.
-        beacon = reserve_beacon(room, port=discovery_port)
+        beacon = reserve_beacon(room, port=discovery_port, private=private)
         job = ServiceJob()
         with (data / (run_id + '-lan-server.jsonl')).open('xb') as output, \
                 (data / (run_id + '-lan-errors.txt')).open('xb') as error:
@@ -180,10 +184,11 @@ def main():
     parser.add_argument('--content-id', required=True)
     parser.add_argument('--room-id', required=True)
     parser.add_argument('--discovery-port', type=int, default=DISCOVERY_PORT)
+    parser.add_argument('--private', action='store_true', help='Answer this PC only (the normal S7 start).')
     args = parser.parse_args()
     try:
         serve(Path(args.bundle), LanInterface(args.address, args.prefix), args.name, args.content_id,
-              args.room_id, discovery_port=args.discovery_port)
+              args.room_id, discovery_port=args.discovery_port, private=args.private)
         return 0
     except LanHubError as error:
         print(error.code, flush=True)

@@ -412,6 +412,14 @@ class Console(io.TextIOBase):
     def flush(self):pass
 
 
+class OwnCoordinators:
+    """LAN discovery limited to this PC's own coordinators: what other PCs run cannot stop a normal S7 start."""
+    def __init__(self,directory,interfaces):
+        self.directory=directory;self.own={interface.address for interface in interfaces}
+    def list_rooms(self,*,timeout=1):
+        return [room for room in self.directory.list_rooms(timeout=timeout) if room.endpoint.host in self.own]
+
+
 def own_lan_hub(name):
     """launch_auto_lan picker: the S7 start's local session service is this PC's own coordinator, never another PC's.
 
@@ -420,11 +428,12 @@ def own_lan_hub(name):
     created its native session there, and when that service failed the game crashed in its own session-create code
     (rc4.18-dev.15, 2026-12-20). WePlay lobbies, LAN and Public, have their own services and need no shared one.
     enumerate_interfaces() already refused a PC without a private LAN; the first interface is the one the automatic
-    start tried first.
+    start tried first. The coordinator is private: it answers this PC only, so a LAN start elsewhere never joins it.
+    The LAN start (`lan-shared-play`) passes no picker and shares one coordinator with the other PCs.
     """
     name=player_settings.player_name(name)
     def pick(root,directory,interfaces,expected):
-        return {'action':'create','network':0,'display_name':name}
+        return {'action':'create','network':0,'display_name':name,'private':True}
     return pick
 
 
@@ -1505,7 +1514,7 @@ class Desktop:
         if not isinstance(request,dict) or set(request)!={'player_name'}:raise ValueError('request_invalid')
         player_settings.player_name(request['player_name'])
 
-    def align_lan(self,request,*,discovery_port=None):
+    def align_lan(self,request,*,discovery_port=None,shared=False):
         self.validate_lan(request)
         from lan_autoconnect import discover_preferred
         self.progress('lan_search')
@@ -1514,12 +1523,14 @@ class Desktop:
         # DXVK is required on this PC; discovery cannot select another pipeline.
         self.renderer(root,'dxvk')
         current=self.network_id(root)
-        # Only this PC's own coordinator can serve its game (own_lan_hub): another PC's coordinator, of whatever
-        # version, no longer blocks or changes this start.
-        room=discover_preferred(directory,current,
+        # A normal start is served by this PC's own coordinator (own_lan_hub): other PCs' coordinators, of whatever
+        # version or number, do not block or change it. The LAN start joins the group in the network.
+        if shared:
+            launch_auto_lan.wait_private_hub(directory,interfaces,progress=self.progress,
+                cancel_check=lambda:self.progress('lan_search'))
+        room=discover_preferred(directory if shared else OwnCoordinators(directory,interfaces),current,
             progress=self.progress,cancel_check=lambda:self.progress('lan_search'))
-        own={interface.address for interface in interfaces}
-        if room is not None and room.endpoint.host in own and current!=room.content_id:raise ValueError('version_mismatch')
+        if room is not None and current!=room.content_id:raise ValueError('version_mismatch')
 
     def connect_discord(self,data):
         if not self.package_manifest().get('discord_directory',False):raise ValueError('discord_unavailable')
@@ -1974,14 +1985,15 @@ class Desktop:
         try:return self.installed()['package_id']==self.package_id()
         except (OSError,ValueError,TypeError,KeyError):return False
 
-    def online_bridge(self,root,url,allowed,lan_rows=None):
+    def online_bridge(self,root,url,allowed,lan_rows=None,*,lan_start=False):
         """The directory bridge of a running game: lobby list, session status line and the game's requests."""
         import online_session
         from ingame_directory import Bridge
         return Bridge(root,url,allowed,lan_rows=lan_rows,status=self.panel_status(),
             language=online_session.language(self.state),
             # After the player asked for a restart in the game the panel opens by itself on the main menu.
-            auto_open=online_session.take_restart(self.state)).start()
+            auto_open=online_session.take_restart(self.state) and not lan_start,
+            state=online_session.LAN_START if lan_start else online_session.IDLE).start()
 
     @staticmethod
     def play_result(code,late):
@@ -2033,9 +2045,13 @@ class Desktop:
             return None
 
     @verified_operation
-    def play(self,request=None,*,internet=None,invitation_ready=None):
+    def play(self,request=None,*,internet=None,invitation_ready=None,shared_lan=False):
+        """shared_lan: the launcher's LAN start (History): the game's own Multiplayer page with the coordinator all
+        PCs of the network share, without Internet and without WePlay Online."""
         if request is not None:self.validate_lan(request)
+        if shared_lan and (request is None or internet is not None):raise ValueError('request_invalid')
         root=self.game()
+        if shared_lan and self.is_gold():raise ValueError('gold_single_player_only')
         # A room handoff left by an earlier game (its lobby attempt failed, or the launcher ended first) must not
         # reach this start: the plain game would take the dead room at its main menu and stop with a message.
         import crossplay_session
@@ -2044,9 +2060,10 @@ class Desktop:
         self.ensure_network(root)
         with self.graphics_startup(root) as startup:
             if self.is_gold():return self.play_gold(request,internet=internet,startup=startup)
-            return self.play_history(root,request,internet=internet,invitation_ready=invitation_ready,startup=startup)
+            return self.play_history(root,request,internet=internet,invitation_ready=invitation_ready,startup=startup,
+                                     shared_lan=shared_lan)
 
-    def play_history(self,root,request,*,internet,invitation_ready,startup):
+    def play_history(self,root,request,*,internet,invitation_ready,startup,shared_lan=False):
         directory_bridge=[None];lan_listener=[None]
         invitation_bridge=[None];late_join=[None]
         self.progress('verify')
@@ -2090,18 +2107,19 @@ class Desktop:
                 from game_directory import configured
                 try:
                     if lobby_catalog is False:raise ValueError('catalog_unavailable')
-                    url=configured(self.state)
+                    # A LAN start lists nothing; its bridge only tells the menus which start this is.
+                    url=None if shared_lan else configured(self.state)
                     # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
                     catalog=lobby_catalog
                     allowed={catalog} if catalog else set()
                     # WePlay Online is always public: no LAN rows in the in-game list.
-                    if url or lan_listener[0] is not None:
+                    if url or shared_lan or lan_listener[0] is not None:
                         directory_bridge[0]=self.online_bridge(root,url,allowed,
-                            lan_listener[0].rows if lan_listener[0] is not None else None)
+                            lan_listener[0].rows if lan_listener[0] is not None else None,lan_start=shared_lan)
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self
             if (directory_bridge[0] is not None and request is not None and internet is None
-                    and manifest.get('crossplay_mixed',False) is True
+                    and not shared_lan and manifest.get('crossplay_mixed',False) is True
                     and __import__('platform_standalone').late_bind_capable(root)):
                 # A plain History game joins a lobby chosen in the in-game list without a restart.
                 from crossplay_late_join import LateJoin
@@ -2132,7 +2150,7 @@ class Desktop:
         if request is None or internet is not None:mode=self.renderer(root,'dxvk')
         else:
             discovery_port=self.lan_discovery_port()
-            self.align_lan(request,discovery_port=discovery_port);mode=choice._renderer(root,{})[0]
+            self.align_lan(request,discovery_port=discovery_port,shared=shared_lan);mode=choice._renderer(root,{})[0]
         renderer=self.launch_renderer()
         with graphics.session_lock(root):
             preferred=choice._load_choice(root)
@@ -2182,7 +2200,7 @@ class Desktop:
             code=launch_auto_lan.run(SimpleNamespace(bundle=root,check_only=False,saved_graphics=True,renderer=renderer,
                 player_name=request['player_name'],discovery_port=discovery_port,progress=self.progress,
                 cancel_check=lambda:self.progress('lan_search'),before_game=before,game_monitor=monitor,
-                game_startup=startup.observe),picker=own_lan_hub(request['player_name']))
+                game_startup=startup.observe),picker=None if shared_lan else own_lan_hub(request['player_name']))
         self.emit('game_finished',exit_code=code)
         self.operation_state('cancellable')
         if code:raise RuntimeError('game_failed')
@@ -2565,8 +2583,8 @@ def _dispatch(desktop,request):
         if action=='play' and not data:return desktop.play()
         if action=='lan-list' and not data:return desktop.lan_list()
         if action=='lan-port':return desktop.save_lan_discovery_port(data)
-        if action=='lan-play':
-            try:result=desktop.play(data)
+        if action in ('lan-play','lan-shared-play'):
+            try:result=desktop.play(data,shared_lan=True) if action=='lan-shared-play' else desktop.play(data)
             except (OSError,ValueError,RuntimeError,http.client.HTTPException,subprocess.TimeoutExpired) as error:
                 desktop.remember_lan_start(error_code(error))
                 raise

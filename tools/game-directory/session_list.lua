@@ -129,7 +129,10 @@ function Panel.create(callbacks)
     create(callbacks)
     local width,height=G.system.getScreenSize()
     local supported=bridge("weplay-directory-read-v1")
-    if supported~=nil then
+    -- A LAN start has no WePlay Online (tools/gold/mixed_lobby_choice.lua, lanStart).
+    local panel=G.weplayLobbyChoice
+    local lan=_G.type(panel)=="table" and _G.type(panel.lanStart)=="function" and panel.lanStart()
+    if supported~=nil and not lan then
         local button=G.button.create(State.browserFrame,{x=335,y=height-230},{Strings.title,true},G.button.class.optionsButton,open,nil,G.UI.Anchor.Top,G.UI.Anchor.Left)
         G.ui.setSize(button,230,45)
     end

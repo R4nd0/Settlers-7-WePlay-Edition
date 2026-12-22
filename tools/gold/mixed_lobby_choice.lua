@@ -27,6 +27,8 @@ e={title="WePlay Online",join="Join",create="Create lobby",cancel="Cancel",back=
  roomAlive="This game is connected to a lobby; it opens in a moment. Restart only if nothing happens.",
  restart="Restart game",s_cancelling="Cancelling ...",s_closing="The room is being closed ...",
  s_restarting="The game restarts for a new lobby ...",
+ s_lan_start="This game was started for LAN. For WePlay Online quit it and press Start S7 in the launcher.",
+ onlineStart="Only with the launcher's button Play on LAN. This start is for WePlay Online.",
  restartManual="For another lobby quit the game and start it again with the launcher.",
  r_consent_missing="The Internet connection is not allowed yet. Quit the game, allow it in the launcher (Settings, Network) and start again.",
  r_name_invalid="The player name has special characters. Quit the game and change the name in the launcher.",
@@ -51,6 +53,8 @@ d={title="WePlay Online",join="Beitreten",create="Lobby erstellen",cancel="Abbre
  roomAlive="Dieses Spiel ist mit einer Lobby verbunden; sie öffnet sich gleich. Neu starten nur, wenn nichts passiert.",
  restart="Spiel neu starten",s_cancelling="Wird abgebrochen ...",s_closing="Der Raum wird geschlossen ...",
  s_restarting="Das Spiel startet für eine neue Lobby neu ...",
+ s_lan_start="Dieses Spiel wurde für LAN gestartet. Für WePlay Online beenden und im Launcher S7 starten wählen.",
+ onlineStart="Nur mit dem Launcher-Knopf Im LAN spielen. Dieser Start ist für WePlay Online.",
  restartManual="Für eine weitere Lobby das Spiel beenden und über den Launcher neu starten.",
  r_consent_missing="Die Internetverbindung ist noch nicht erlaubt. Spiel beenden, im Launcher erlauben (Einstellungen, Netzwerk) und neu starten.",
  r_name_invalid="Der Spielername enthält Sonderzeichen. Spiel beenden und den Namen im Launcher ändern.",
@@ -256,6 +260,37 @@ local function open()
     G.ui.setSize(backButton,170,45)
     fill();lastRead=now();show()
 end
+-- The launcher starts S7 either for WePlay Online or for LAN (its state lan_start). The main menu offers only the
+-- entry of that start; the other one stays visible, is greyed out and says why. Without a snapshot (the launcher is
+-- not there, or it has not written one yet) neither is taken away.
+local startKind,kindRead
+local hinted={}
+local function kind()
+    local time=now()
+    if not frame and (not kindRead or time-kindRead>=1000) then
+        kindRead=time
+        if read() then startKind=launcher.state=="lan_start" and "lan" or "online" end
+    end
+    return startKind
+end
+local function entry(name,on,reason)
+    local dialog=G.fancyDialog
+    local owner=dialog and dialog[1]
+    local button=owner and owner.buttons and owner.buttons[name]
+    if not button then return end
+    dialog.setButtonState(1,name,on)
+    -- The original hint of a disabled entry ("not available offline") would be wrong here.
+    if reason and hinted[button.id]~=reason then
+        hinted[button.id]=reason
+        G.ui.callback.mouseIn(button.id,dialog.mouseInCB,1,text(reason))
+    elseif not reason then hinted[button.id]=nil end
+end
+-- Called by the main menu whenever it refreshes its entries (hud.lua, setOnlineStatus).
+local function menuEntries(online)
+    local start=kind()
+    entry("Multiplayer",online and start~="online",online and start=="online" and "onlineStart" or nil)
+    entry("WePlay Online",start~="lan",start=="lan" and "s_lan_start" or nil)
+end
 -- After a restart the launcher asks the panel to open by itself (flag a), once, on the main menu of a plain game.
 local function autoOpen(atMain)
     if autoDone then return end
@@ -300,4 +335,5 @@ local function tick(atMain)
     end
     show()
 end
-G.weplayLobbyChoice={open=open,tick=tick,close=close,available=plain,offered=offered,active=function() return frame~=nil end}
+G.weplayLobbyChoice={open=open,tick=tick,close=close,available=plain,offered=offered,active=function() return frame~=nil end,
+    menuEntries=menuEntries,lanStart=function() return kind()=="lan" end}

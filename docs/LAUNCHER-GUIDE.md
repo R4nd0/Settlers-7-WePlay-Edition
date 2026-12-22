@@ -1,14 +1,15 @@
 # WePlay: So startest du
 
-Der Starter hat drei Reiter: **Start**, **Einstellungen** und **Hilfe**. Es gibt
-genau einen Startknopf, **S7 starten**. Einzelspieler oder WePlay Online
-wählst du danach im Spiel.
+Der Starter hat drei Reiter: **Start**, **Einstellungen** und **Hilfe**. Oben stehen
+die Startknöpfe: **S7 starten** für Einzelspieler und WePlay Online, **Im LAN
+spielen** für Partien im eigenen Heimnetz (nur History Editions). Im Hauptmenü des
+Spiels ist jeweils nur der passende Mehrspieler-Eintrag aktiv.
 
 | Du möchtest … | Was du tust |
 | --- | --- |
 | Allein spielen (Kampagne, KI, Kartograph) | **S7 starten**, im Spiel den Einzelspieler-Modus wählen. |
-| Mit Freunden spielen, im selben Heimnetz oder an anderen Orten | **S7 starten**, im Hauptmenü **WePlay Online** wählen und eine Lobby erstellen oder beitreten. Gold, Ubisoft History und Steam History spielen zusammen. Eine Internetverbindung ist nötig. |
-| Im LAN ohne Internet spielen | Das geht seit rc4.19 nicht mehr zwischen mehreren PCs. [rc4.17](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.17) unterstützt es noch. |
+| Mit Freunden online spielen | **S7 starten**, im Hauptmenü **WePlay Online** wählen und eine Lobby erstellen oder beitreten. Gold, Ubisoft History und Steam History spielen zusammen. Eine Internetverbindung ist nötig. |
+| Im selben Heimnetz ohne Internet spielen | Auf jedem PC **Im LAN spielen**, im Hauptmenü **Mehrspieler** wählen. Nur History Editions. [LAN-Anleitung](LAN-SPIELER.md) |
 
 Alle Mitspieler brauchen dieselbe WePlay-Version und ihre eigene unterstützte
 S7-Installation. Den Spielernamen änderst du auf der Startseite (nur History;
@@ -16,7 +17,7 @@ Gold nimmt den Namen aus dem Spielprofil).
 
 ## Die Startseite
 
-- **Spielername** und **S7 starten**.
+- **Spielername**.
 - **Offene Spiele**: eine reine Anzeige der Spieleliste. Beitreten kannst du nur
   im Spiel.
 - Eine **Grafikzeile** mit **Ändern** (führt zu Einstellungen → Grafik).

@@ -30,6 +30,7 @@ internal sealed partial class MainForm
     {
         accessibleFields[directoryGames]="startGamesTitle";
         directoryGames.Columns.Add("",300);directoryGames.Columns.Add("",140);directoryGames.Columns.Add("",100);directoryGames.Columns.Add("",120);directoryGames.Columns.Add("",150);
+        directoryGames.ClientSizeChanged+=(_,_)=>FitDirectoryColumns();
         directoryRefresh=Button("directoryRefresh",()=>RefreshDirectoryCore(false),exclusive:false);
         async Task RefreshVisible()
         {
@@ -40,6 +41,15 @@ internal sealed partial class MainForm
         tabs.SelectedIndexChanged+=async(_,_)=>await RefreshVisible();
         Shown+=(_,_)=>{if(!testing)directoryTimer.Start();};
         FormClosed+=(_,_)=>{directoryGeneration++;backgroundLifetime.Cancel();directoryTimer.Dispose();};
+    }
+
+    /// <summary>The game's title takes the width the other columns leave.</summary>
+    private void FitDirectoryColumns()
+    {
+        if(directoryGames.Columns.Count<5)return;
+        int rest=directoryGames.Columns.Cast<ColumnHeader>().Skip(1).Sum(column=>column.Width);
+        int width=Math.Max(200,directoryGames.ClientSize.Width-rest-2);
+        if(directoryGames.Columns[0].Width!=width)directoryGames.Columns[0].Width=width;
     }
 
     private JsonElement? SelectedDirectoryGame()=>directoryGames.SelectedIndices.Count==1
@@ -86,10 +96,10 @@ internal sealed partial class MainForm
         for(int i=0;i<headings.Length;i++)directoryGames.Columns[i].Text=Lang.T(headings[i]);
         directoryNotice.Text=Lang.T(!directoryAvailable?"directoryUnavailableInfo":directoryRefreshing?"directoryRefreshing":directoryLoadFailed?"directoryStale":
             !directoryConnected?"directoryNotConnected":directoryRows.Count==0?"directoryEmpty":"directoryListInfo");
-        // The list is a display only; the one start button lives on the Start page.
+        // The list is a display only; the start buttons live in the header.
         if(startButton!=null)
         {
-            startButton.Enabled=!busy;
+            startButton.Enabled=lanStartButton.Enabled=!busy;
             bool active=internetOperation;
             startCancel.Visible=active;startCancel.Enabled=active&&!gameRunning&&!cancelRequested;
             startCancel.Text=Lang.T(internetStage=="connecting"?"internetCancel":"internetLeave");
@@ -111,7 +121,7 @@ internal sealed partial class MainForm
             if(row.GetProperty("id").GetString()==select)item.Selected=true;
         }
         // The "kind" column (LAN / public) appears as soon as the lobby backend delivers it.
-        directoryGames.Columns[4].Width=rows.Any(row=>DirectoryKind(row)!=null)?150:0;
+        directoryGames.Columns[4].Width=rows.Any(row=>DirectoryKind(row)!=null)?150:0;FitDirectoryColumns();
         directoryGames.BeginUpdate();
         try
         {

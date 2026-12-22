@@ -512,6 +512,11 @@ return C
         self.context.G.weplayLobbyChoice=panel(False)
         self.start()
         self.assertEqual(self.context.opened,0);self.assertIn('Beitreten / Join',self.context.buttons)
+    def test_a_lan_start_has_no_weplay_online_button_on_the_lan_page(self):
+        self.context.G.weplayLobbyChoice=self.lua.eval('{lanStart=function()return true end}')
+        self.context.raw=bridge.snapshot('c'*32,1,[],set(),status=('lan_start','','d',0)).decode('ascii')
+        self.context.Panel.create(None)
+        self.assertNotIn('WePlay Online',self.context.buttons)
     def test_a_late_bound_adapter_offers_a_new_lobby_and_asks_the_launcher_for_it(self):
         self.context.late='0'
         self.start()

@@ -85,10 +85,13 @@ internal sealed partial class MainForm
     {
         if(page==homePage)
         {
-            // The one start button lives in the header: it must be visible and fully inside it, never behind a scroll.
-            if(!startButton.Visible)throw new Exception("Primary action hidden on "+page.Text);
-            Rectangle headerBounds=headerBar.RectangleToClient(startButton.RectangleToScreen(startButton.ClientRectangle));
-            if(!headerBar.ClientRectangle.Contains(headerBounds))throw new Exception("Primary action does not fit the header on "+page.Text);
+            // The start buttons live in the header: they must be visible and fully inside it, never behind a scroll.
+            foreach(var button in singlePlayerOnly?new[]{startButton}:new[]{startButton,lanStartButton})
+            {
+                if(!button.Visible)throw new Exception("Primary action hidden on "+page.Text);
+                Rectangle headerBounds=headerBar.RectangleToClient(button.RectangleToScreen(button.ClientRectangle));
+                if(!headerBar.ClientRectangle.Contains(headerBounds))throw new Exception("Primary action does not fit the header on "+page.Text);
+            }
             return;
         }
         Control[] actions=page==graphicsPage?[graphicsSave]:[];
