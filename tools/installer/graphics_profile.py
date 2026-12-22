@@ -7,16 +7,19 @@ The first installation requires absent d3d9.dll/dxvk.conf; only our recorded
 profile is idempotent. Local manifests are integrity records, not signatures.
 """
 import argparse
+from contextlib import contextmanager
 import copy
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import struct
 import sys
 import tempfile
 import unicodedata
+import uuid
 
 sys.path[:0] = [str(Path(__file__).resolve().parent),
                 str(Path(__file__).resolve().parent.parent / 'lan')]
@@ -276,6 +279,21 @@ def _recover(root, folder, versions, active):
     return active
 
 
+@contextmanager
+def _scratch(parent):
+    """A scratch folder whose contents may be published: it inherits the parent's access rights.
+
+    tempfile's folders are private (mode 0700). Made by the launcher, which runs as administrator, they admit only
+    administrators, and Windows keeps those rights on every file moved out of them. Setup runs without them.
+    """
+    folder = _plain(parent / ('graphics-prepare-' + uuid.uuid4().hex))
+    folder.mkdir()
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder)
+
+
 def _prepare(root, source):
     expected = content.verify(root)
     _bundle(root, expected)
@@ -290,9 +308,9 @@ def _prepare(root, source):
     _expected(before)
     folder = _plain(root / STATE)
     # Publish a complete backup directory with one rename; an interruption
-    # during preparation leaves only a harmless private LocalData scratch dir.
-    with tempfile.TemporaryDirectory(prefix='graphics-prepare-', dir=root / 'LocalData') as temporary:
-        staging = _plain(Path(temporary) / 'profile')
+    # during preparation leaves only a harmless LocalData scratch dir.
+    with _scratch(root / 'LocalData') as temporary:
+        staging = _plain(temporary / 'profile')
         staging.mkdir()
         for name, value in {'bundle.before.json': bundle, 'compatibility.before.json': before,
                             'd3d9.payload': dll, 'status.json': encoded({'active': False}),

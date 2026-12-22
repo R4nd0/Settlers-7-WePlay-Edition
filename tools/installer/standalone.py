@@ -373,7 +373,7 @@ EMPTY_SHA256=hashlib.sha256(b'').hexdigest()
 GAME_ROOTS=('Base','Server','Launcher')
 
 
-def listed_copy_matches(backend,game):
+def listed_copy_matches(backend,game,recorded=None):
     """Compare the game copy with its recorded file list without reading ~7 GB.
 
     Owner decision 2026-12-07: re-hashing the whole copy before every launcher
@@ -381,8 +381,12 @@ def listed_copy_matches(backend,game):
     play path still verifies every byte before each start; here we only refuse
     missing, extra, linked, ambiguous or emptied files.
     """
-    expected=backend.content.load(game/'compatibility.json')['files']
     roots=getattr(backend.content,'ROOTS',GAME_ROOTS)
+    if recorded is None:expected=backend.content.load(game/'compatibility.json')['files']
+    else:
+        # Same files and digests, plus the launcher's own metadata and runtime.
+        top={name.lower() for name in roots}
+        expected={name:digest for name,digest in recorded.items() if name.split('/')[0] in top}
     game=Path(os.path.abspath(game))
     seen=set()
     for directory in roots:
@@ -405,11 +409,29 @@ def listed_copy_matches(backend,game):
     return seen==set(expected)
 
 
+def launcher_file_list(backend,desktop,game):
+    """The launcher's list of this copy, for a compatibility.json only administrators may read.
+
+    Launchers up to rc4.18-dev.24 run as administrator and left that file with administrators-only rights
+    (graphics_profile._scratch), while Setup runs without them.
+    """
+    value=desktop.read(game/'desktop-files.json')
+    files=value.get('files') if isinstance(value,dict) else None
+    if (not isinstance(files,dict) or value.get('format')!=backend.FORMAT or value.get('owner')!=desktop.owner
+            or not all(isinstance(name,str) and isinstance(digest,str) and re.fullmatch('[0-9a-f]{64}',digest)
+                       for name,digest in files.items())):
+        raise ValueError('Die Dateiliste des Launchers fehlt oder passt nicht zur Spielkopie.')
+    return files
+
+
 def check_game_preflight(backend,desktop):
     desktop.package_id(full=True)
     game=desktop.game()
     try:
-        if not listed_copy_matches(backend,game):
+        try:matches=listed_copy_matches(backend,game)
+        except PermissionError:
+            matches=listed_copy_matches(backend,game,launcher_file_list(backend,desktop,game))
+        if not matches:
             raise ValueError('Die Dateiliste der Spielkopie weicht ab.')
     except (OSError,ValueError):
         if not hasattr(backend,'install'):

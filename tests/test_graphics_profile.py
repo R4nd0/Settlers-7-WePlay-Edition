@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,6 +64,19 @@ class GraphicsProfileTests(unittest.TestCase):
 
     def install(self):
         return graphics.install(self.root, self.source)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows access rights')
+    def test_published_files_inherit_the_copys_rights(self):
+        # The launcher prepares as administrator; Setup later reads the same files without those rights.
+        users = '*S-1-5-32-545'
+        subprocess.run(['icacls', str(self.root), '/grant', users + ':(OI)(CI)R'], check=True, capture_output=True)
+        self.install()
+        for name in (graphics.COMPAT, graphics.DLL, graphics.CONF, graphics.STATE, graphics.STATE + '/state.json'):
+            path = self.root / name
+            with self.subTest(name=name):
+                found = subprocess.run(['icacls', str(path), '/findsid', users], check=True, capture_output=True).stdout
+                self.assertIn(path.name.encode(), found)
+        self.assertEqual([p.name for p in (self.root / 'LocalData').glob('graphics-prepare-*')], [])
 
     def assert_original(self):
         self.assertEqual(self.snapshot(), self.before)
