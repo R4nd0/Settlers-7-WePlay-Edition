@@ -57,11 +57,11 @@ try{
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_WINSOCK_DEPRECATED_NO_WARNINGS /DS7_CROSSPLAY_ROOM_LOBBY /DS7_CROSSPLAY_ROOM_WORLD /DS7_LATE_UNBIND_TESTING /DS7_CROSSPLAY_LOGISTICS_TESTING /DS7_PRODUCTION_OBSERVER_TESTING ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_late_unbind_tests.cpp') (Join-Path $PSScriptRoot 'crossplay_production_launch.cpp') (Join-Path $PSScriptRoot 'crossplay_production_context.cpp') @runtimeSources /Fe:crossplay_late_unbind_tests.exe /link bcrypt.lib ws2_32.lib /BASE:0x30000000 /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Late room unbinding fixture did not compile'}
     # Windows places heaps and stacks at random low addresses; a new process gets a new layout (exit code 77 = occupied).
-    for($attempt=0;$attempt -lt 40;++$attempt){
+    for($attempt=0;$attempt -lt 200;++$attempt){
         & (Join-Path $out 'crossplay_late_unbind_tests.exe')
         if($LASTEXITCODE -ne 77){break}
     }
-    if($LASTEXITCODE -eq 77){throw 'Late room unbinding fixture could not model its addresses in 40 processes'}
+    if($LASTEXITCODE -eq 77){throw 'Late room unbinding fixture could not model its addresses in 200 processes'}
     if($LASTEXITCODE){throw 'Late room unbinding fixture failed'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_gold_resume_postload_tests.cpp') /Fe:crossplay_gold_resume_postload_tests.exe /link /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Gold saved request policy/ABI fixture did not compile'}
@@ -93,11 +93,11 @@ try{
         if($LASTEXITCODE){throw "Gold bridge fixture did not compile: $fixture"}
         # Windows places heaps and stacks at random low addresses; a new process gets a new layout (exit code 77 =
         # modeled address occupied). An ABI fixture that did not run proves nothing, so it is started again.
-        for($attempt=0;$attempt -lt 40;++$attempt){
+        for($attempt=0;$attempt -lt 200;++$attempt){
             & (Join-Path $out ($fixture+'_runtime_tests.exe'))
             if($LASTEXITCODE -ne 77){break}
         }
-        if($LASTEXITCODE -eq 77){throw "Gold bridge fixture could not model its addresses in 40 processes: $fixture"}
+        if($LASTEXITCODE -eq 77){throw "Gold bridge fixture could not model its addresses in 200 processes: $fixture"}
         if($LASTEXITCODE){throw "Gold bridge fixture failed: $fixture"}
         & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- ('/I'+$PSScriptRoot) $source ('/Fe:'+ $fixture+'_guard_tests.exe') /link /BASE:0x24000000 /FIXED /DYNAMICBASE:NO /NXCOMPAT
         if($LASTEXITCODE){throw "Gold bridge emulator guard fixture did not compile: $fixture"}

@@ -25,21 +25,21 @@ try{
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_CRT_SECURE_NO_WARNINGS ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_logistics_release_tests.cpp') /Fe:crossplay_logistics_release_tests.exe /link /BASE:0x30000000 /DYNAMICBASE /NXCOMPAT
     if($LASTEXITCODE){throw 'Shared logistics release fixture did not compile'}
     # Windows places heaps and stacks at random low addresses; a new process gets a new layout (exit code 77 = occupied).
-    for($attempt=0;$attempt -lt 40;++$attempt){
+    for($attempt=0;$attempt -lt 200;++$attempt){
         & (Join-Path $out 'crossplay_logistics_release_tests.exe')
         if($LASTEXITCODE -ne 77){break}
     }
-    if($LASTEXITCODE -eq 77){throw 'Shared logistics release fixture could not model its addresses in 40 processes'}
+    if($LASTEXITCODE -eq 77){throw 'Shared logistics release fixture could not model its addresses in 200 processes'}
     if($LASTEXITCODE){throw 'Shared logistics release fixture failed'}
     # Room hooks against the fingerprints of original code: the real tables of all three editions (which fingerprint
     # covers which hook site, install and release order), then the Gold saved-game hooks released in that order.
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /Oy- /D_CRT_SECURE_NO_WARNINGS /D_WINSOCK_DEPRECATED_NO_WARNINGS ('/I'+$PSScriptRoot) (Join-Path $PSScriptRoot 'crossplay_room_hook_tests.cpp') /Fe:crossplay_room_hook_tests.exe /link /BASE:0x30000000 /DYNAMICBASE /NXCOMPAT ws2_32.lib bcrypt.lib
     if($LASTEXITCODE){throw 'Room hook fixture did not compile'}
-    for($attempt=0;$attempt -lt 40;++$attempt){
+    for($attempt=0;$attempt -lt 200;++$attempt){
         & (Join-Path $out 'crossplay_room_hook_tests.exe')
         if($LASTEXITCODE -ne 77){break}
     }
-    if($LASTEXITCODE -eq 77){throw 'Room hook fixture could not model its addresses in 40 processes'}
+    if($LASTEXITCODE -eq 77){throw 'Room hook fixture could not model its addresses in 200 processes'}
     if($LASTEXITCODE){throw 'Room hook fixture failed'}
     # This fixed high-base image is for offline guard emulation only.
     # Never execute it natively at the absolute original-game addresses.

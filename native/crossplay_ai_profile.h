@@ -40,7 +40,8 @@ inline bool Wire(const std::vector<unsigned char>& wire,uint32_t host,Value& out
         || CrossplayChat::Word(wire.data()+4)!=Type || CrossplayChat::Word(wire.data()+8)!=host
         || wire[12]!=1)return false;
     const Value value{CrossplayChat::Word(wire.data()+13),CrossplayChat::Word(wire.data()+17)};
-    if(value.slot<3 || value.slot>4 || !value.profile || value.profile>0x7fffffffu)return false;
+    // A room CPU can take any seat but the host's; the two-player records below also pin the slot to their revision.
+    if(value.slot<2 || value.slot>4 || !value.profile || value.profile>0x7fffffffu)return false;
     output=value;return true;
 }
 inline bool Frame(const Crossplay::Peer& peer,uint32_t revision,const std::vector<unsigned char>& wire,

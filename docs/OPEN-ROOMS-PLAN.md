@@ -1598,3 +1598,12 @@ Read from the code before the first game run; three things stood in the way:
 
 History passes the original 2 to `SessionCreate` here like every other open room. A guest lost while the save is being
 transferred still ends the room.
+
+## Lab run r2 (2026-12-22, real games, Ubisoft and Steam copies on one PC)
+
+- Passed: colour, team and position changes by host and guest (0.3 to 0.6 s to the other screen, a taken colour is
+  refused, 25 s of random changes), the same with the Steam copy as host while a guest joins, and the original fault: a CPU
+  added while a player joins, followed by a match with commands of both players and no desync.
+- Failed: every room with a CPU on seat 2. `CrossplayAIProfile::Wire` still carried the limit of the two-player bridge
+  (CPUs on seats 3 and 4 only), so each guest that joined such a lobby refused the host's seat and lost the room
+  (`m1177`). The limit is now seat 2; the two-player records keep their own check. Not yet run in the game.
