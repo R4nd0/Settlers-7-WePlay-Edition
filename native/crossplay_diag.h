@@ -37,6 +37,22 @@ inline bool RosterLine(char* out,size_t size,const RosterRow& row){
         row.seat>99?99u:row.seat,row.connection,row.station,row.local,row.host);
     return written>0 && static_cast<size_t>(written)<size && written<96;
 }
+// Host: which check keeps the team exchange before START from beginning (lab run 10: a Gold host with two guests and one
+// CPU waited for ever without any reason). Codes: 1 phase, 2 someone not Ready, 3 native lobby is not the offered roster,
+// 4 offer hash, 5 routes, 6 lobby, 7 preparation rows, 8 a person's row, 9 seats, 10 a CPU's row, 11 a closed seat's row,
+// 12 team of an occupied seat, 13 changed while reading. slot to same: the row of codes 8, 10 and 11. line: the last
+// marked line, for code 3 the refused CPU check (0: the seats differ).
+struct TeamState {unsigned code=0,slot=0,controller=0,kind=0,team=0,same=0,line=0;};
+inline TeamState teams{};
+inline bool Teams(unsigned code,unsigned slot=0,unsigned controller=0,unsigned kind=0,unsigned team=0,unsigned same=0){
+    teams={code,slot,controller,kind,team,same,last};return false;
+}
+inline bool TeamsLine(char* out,size_t size){
+    const auto two=[](unsigned n){return n>99?99u:n;};
+    const int written=std::snprintf(out,size,"crossplay-teams-refused-k%u-s%u-c%u-i%u-t%u-e%u-m%u",two(teams.code),two(teams.slot),
+        two(teams.controller),two(teams.kind),two(teams.team),two(teams.same),teams.line>9999?9999u:teams.line);
+    return written>0 && static_cast<size_t>(written)<size && written<96;
+}
 enum Flags : unsigned {Offer=1,ConsumerSeen=2,ReceiptSent=4,ConfigurationComplete=8,CacheCaptured=16,Primed=32,Host=64};
 inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsigned receipts,unsigned long long age_ms){
     const unsigned age=age_ms/100>9999?9999u:static_cast<unsigned>(age_ms/100);

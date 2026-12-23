@@ -990,7 +990,7 @@ bool RoomSynchronizeTeams(){
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
     if(!RoomConfigurationApplied())return false;
     const auto* room=current->channel.GetRoom();
-    return room && current->ReadyRoomSupported(*room) && current->BeginRoomTeams(*room);
+    return room && current->ReadyRoomSupported(*room) && current->StartRoomTeams(*room);
 #else
     return false;
 #endif

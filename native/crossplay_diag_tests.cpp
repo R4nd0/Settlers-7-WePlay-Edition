@@ -99,5 +99,13 @@ int main(){
     CrossplayDiag::roster_count=24;
     if(!CrossplayDiag::RosterLine(line,sizeof(line),{23,6,4294967295u,4294967295u,4294967295u,1,1})
         || std::string(line)!="crossplay-roster-n24-i23-u6-s99-cffffffff-tffffffff-l1-h1" || !Kept(line))return 28;
+    // Why the team exchange does not begin: always a refusal, and the longest values still fit the filter.
+    CrossplayDiag::last=178;
+    if(CrossplayDiag::Teams(8,3,3,1,2,0) || !CrossplayDiag::TeamsLine(line,sizeof(line))
+        || std::string(line)!="crossplay-teams-refused-k8-s3-c3-i1-t2-e0-m178" || !Kept(line))return 34;
+    CrossplayDiag::last=4294967295u;
+    if(CrossplayDiag::Teams(4294967295u,4294967295u,4294967295u,4294967295u,4294967295u,4294967295u)
+        || !CrossplayDiag::TeamsLine(line,sizeof(line))
+        || std::string(line)!="crossplay-teams-refused-k99-s99-c99-i99-t99-e99-m9999" || !Kept(line))return 35;
     return 0;
 }

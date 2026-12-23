@@ -30,6 +30,8 @@
     std::array<CrossplayRoomAI::Value,Crossplay::RoomSnapshot::MaximumMembers> room_ai{};
     CrossplayAIProfile::ContextSnapshot room_ai_context{};
     bool room_teams_reopened=false;
+    ULONGLONG room_teams_refused_at=0;
+    bool room_teams_refusal_reported=false;
     // Guest: the seats whose record (CPU choice or closed-seat values) follows the received offer, the closed seats'
     // values, and the seat and original event (54 open, 55 closed, 57 CPU) that is on its way to the native lobby.
     uint32_t room_seat_records=0,room_seat_changing=0,room_row_waiting=0;
@@ -544,16 +546,33 @@
     }
 
     bool BeginRoomTeams(const Crossplay::RoomSnapshot& room) {
-        if(!launch.host || room_team_phase!=TeamPhase::Idle || !RoomAllHumansReadyObserved()
-            || !RoomSetupConfigurationCurrent())return CrossplayDiag::Mark(__LINE__);
+        CrossplayDiag::teams={};
+        if(!launch.host || room_team_phase!=TeamPhase::Idle)return CrossplayDiag::Mark(__LINE__) || CrossplayDiag::Teams(1);
+        if(!RoomAllHumansReadyObserved())return CrossplayDiag::Mark(__LINE__) || CrossplayDiag::Teams(2);
+        CrossplayDiag::last=0;
+        if(!RoomSetupConfigurationCurrent())return CrossplayDiag::Teams(3);
         std::vector<unsigned char> frame;
-        if(!CrossplaySetupSignatureNative::Hash(room_offer,room_team_config) || !ReadRoomTeams(room_teams)
+        if(!CrossplaySetupSignatureNative::Hash(room_offer,room_team_config))return CrossplayDiag::Mark(__LINE__) || CrossplayDiag::Teams(4);
+        if(!ReadRoomTeams(room_teams)
             || !CrossplayRoomTeams::Frame(CrossplayRoomTeams::Offer,room_team_config,room_local_routes,room_teams,frame,room_ai_seats,RoomClosedSeats()))return CrossplayDiag::Mark(__LINE__);
         if(!channel.BroadcastRoom(frame)){Fail();return CrossplayDiag::Mark(__LINE__);}
         room_team_receipts=1u<<(room.local_slot-1);
         room_team_started=GetTickCount64();
         room_team_phase=TeamPhase::AwaitingReceipts;
         return true;
+    }
+
+    // Everyone is Ready, but the exchange does not begin: the reason goes into the support package once.
+    bool StartRoomTeams(const Crossplay::RoomSnapshot& room) {
+        if(BeginRoomTeams(room)){room_teams_refused_at=0;return true;}
+        if(CrossplayDiag::teams.code<=2){room_teams_refused_at=0;return false;}
+        const auto now=GetTickCount64();
+        if(!room_teams_refused_at)room_teams_refused_at=now;
+        char text[96]{};
+        if(!room_teams_refusal_reported && now-room_teams_refused_at>5000 && CrossplayDiag::TeamsLine(text,sizeof(text))){
+            room_teams_refusal_reported=true;ReportFailureLine(text);
+        }
+        return false;
     }
 
     bool DeliverRoomTeams() {
@@ -1046,7 +1065,7 @@
 #ifdef S7_CROSSPLAY_ROOM_WORLD
             // Same checks as the lobby's own request: every human Ready and
             // the native roster equal to the committed configuration.
-            if(room_teams_reopened && BeginRoomTeams(room))room_teams_reopened=false;
+            if(room_teams_reopened && StartRoomTeams(room))room_teams_reopened=false;
 #endif
         }
         Crossplay::RoomEvent event;

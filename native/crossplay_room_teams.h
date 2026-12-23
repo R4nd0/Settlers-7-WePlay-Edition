@@ -2,6 +2,7 @@
 #include "crossplay_ai_preparation_source.h"
 #include "crossplay_room_gold_preparation.h"
 #include "crossplay_player_option_codec.h"
+#include "crossplay_diag.h"
 
 namespace CrossplayRoomTeams {
 using Teams=std::array<unsigned char,CrossplaySessionConfig::Slots>;
@@ -60,37 +61,41 @@ inline bool Capture(Crossplay::Edition edition,const CrossplayNative::Participan
     CrossplayNative::LobbySnapshot lobby;
     CrossplayAIPreparationSource::View view;
     unsigned stage=0;
+    using CrossplayDiag::Teams;
     if(!session || !admission.CaptureConfigurationRoutes(routes.capacity,actual)
-        || actual.host!=routes.host || actual.stations!=routes.stations
-        || !binding.CaptureLobby(lobby) || lobby.instance!=session
-        || !CrossplayAIPreparationSource::CaptureView(edition,routes.capacity,view,stage)
-        || view.getrows!=view.rows)return false;
-    Teams observed{};
+        || actual.host!=routes.host || actual.stations!=routes.stations)return Teams(5);
+    if(!binding.CaptureLobby(lobby) || lobby.instance!=session)return Teams(6);
+    if(!CrossplayAIPreparationSource::CaptureView(edition,routes.capacity,view,stage)
+        || view.getrows!=view.rows)return Teams(7,stage);
+    CrossplayRoomTeams::Teams observed{};
     for(const auto& member:lobby.members){
         const auto& player=member.player;
-        if(!player.slot || player.slot>routes.capacity || routes.stations[player.slot-1]!=player.connection)return false;
+        if(!player.slot || player.slot>routes.capacity || routes.stations[player.slot-1]!=player.connection)return Teams(8,player.slot);
         const auto row=CrossplayAIPreparationSource::ReadRow(view,player.slot,true);
         if(row.slot!=player.slot || row.controller!=3 || row.kind!=1
-            || row.profile!=(player.principal?player.principal:player.slot) || row.team>routes.capacity)return false;
+            || row.profile!=(player.principal?player.principal:player.slot) || row.team>routes.capacity)
+            return Teams(8,player.slot,row.controller,row.kind,row.team,row.profile==(player.principal?player.principal:player.slot));
         observed[player.slot-1]=static_cast<unsigned char>(row.team);
     }
-    if(!ValidAISeats(routes,ai_seats))return false;
+    if(!ValidAISeats(routes,ai_seats))return Teams(9);
     for(uint32_t ai_slot=1;ai_slot<=routes.capacity;++ai_slot){
         if(!(ai_seats&(1u<<ai_slot)))continue;
         const auto cpu=CrossplayAIPreparationSource::ReadRow(view,ai_slot,true);
-        if(cpu.slot!=ai_slot || cpu.controller!=1 || cpu.kind!=2 || cpu.team>routes.capacity)return false;
+        if(cpu.slot!=ai_slot || cpu.controller!=1 || cpu.kind!=2 || cpu.team>routes.capacity)
+            return Teams(10,ai_slot,cpu.controller,cpu.kind,cpu.team);
         observed[ai_slot-1]=static_cast<unsigned char>(cpu.team);
     }
-    if(!ValidAISeats(routes,closed_seats))return false;
+    if(!ValidAISeats(routes,closed_seats))return Teams(9);
     for(uint32_t slot=1;slot<=routes.capacity;++slot){
         if(!(closed_seats&(1u<<slot)))continue;
         const auto seat=CrossplayAIPreparationSource::ReadRow(view,slot,true);
-        if(seat.slot!=slot || seat.controller!=1 || seat.kind!=4 || seat.team>routes.capacity)return false;
+        if(seat.slot!=slot || seat.controller!=1 || seat.kind!=4 || seat.team>routes.capacity)
+            return Teams(11,slot,seat.controller,seat.kind,seat.team);
         observed[slot-1]=static_cast<unsigned char>(seat.team);
     }
-    if(!Valid(routes,observed,ai_seats,closed_seats) || !view.Stable()
-        || !admission.CaptureConfigurationRoutes(routes.capacity,actual)
-        || actual.host!=routes.host || actual.stations!=routes.stations)return false;
+    if(!Valid(routes,observed,ai_seats,closed_seats))return Teams(12);
+    if(!view.Stable() || !admission.CaptureConfigurationRoutes(routes.capacity,actual)
+        || actual.host!=routes.host || actual.stations!=routes.stations)return Teams(13);
     teams=observed;
     return true;
 }
