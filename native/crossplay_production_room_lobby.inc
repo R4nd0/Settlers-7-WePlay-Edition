@@ -479,15 +479,17 @@
         if(edit)room_seat_edited[slot-1]=GetTickCount64();
         return true;
     }
-    unsigned char ChooseRoomSeat(uint32_t taken) {
+    unsigned char ChooseRoomSeat(uint32_t taken,const std::string& name) {
         std::array<unsigned,CrossplaySessionConfig::Slots> states{};
         std::array<bool,CrossplaySessionConfig::Slots> invited{};
         if(!ReadRoomSeatStates(states,invited))return 0;
         const auto free=[&](uint32_t slot,unsigned state){return !(taken&(1u<<slot)) && states[slot-1]==state;};
-        // A saved game brings its own seats: players take the ones people had in it, in order.
+        // A saved game brings its own seats: everybody gets the one it had, by name; somebody else the first free one.
         if(!resume_ui_token.empty()){
 #ifdef S7_CROSSPLAY_ROOM_WORLD
             if(room_saved_seats){
+                for(uint32_t slot=2;slot<=launch.room.capacity;++slot)
+                    if((room_saved_seats&(1u<<slot)) && !(taken&(1u<<slot)) && room_saved_players.rows[slot].name==name)return static_cast<unsigned char>(slot);
                 for(uint32_t slot=2;slot<=launch.room.capacity;++slot)
                     if((room_saved_seats&(1u<<slot)) && !(taken&(1u<<slot)))return static_cast<unsigned char>(slot);
                 return 0;
@@ -1437,7 +1439,7 @@
             const auto* event=static_cast<const unsigned char*>(original.Get());
             if(!event || !InstallGoldSlot()
                 || !room_admission.Begin(channel,snapshot->local_slot,launch.room.map_slots,event+0x44,extra,
-                    [this](uint32_t taken){return ChooseRoomSeat(taken);},
+                    [this](uint32_t taken,const std::string& name){return ChooseRoomSeat(taken,name);},
                     [this](unsigned char slot,uint32_t host){return PrepareRoomSeat(slot,host);}))return CrossplayDiag::Mark(__LINE__);
             if(!original.Reset())return CrossplayDiag::Mark(__LINE__);
             phase=Phase::Admitting;

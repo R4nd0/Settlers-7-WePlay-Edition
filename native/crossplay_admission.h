@@ -41,8 +41,8 @@ struct RoomRoute {
 };
 
 // The host's choice for one newcomer: a map position that is free in its original lobby now and not in `taken`
-// (1u<<position), or 0 while there is none.
-using RoomSeatChooser=std::function<unsigned char(uint32_t taken)>;
+// (1u<<position), or 0 while there is none. `name`: the player's name, for the seat it had in a loaded save.
+using RoomSeatChooser=std::function<unsigned char(uint32_t taken,const std::string& name)>;
 // A lobby that already shows the room (its members were bound before) opens the position the host chose. True once the
 // position is open there; asked again until then.
 using RoomSeatPreparer=std::function<bool(unsigned char position,uint32_t host_connection)>;

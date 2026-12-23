@@ -439,7 +439,7 @@ bool RoomLobbyAdmission::Impl::PlaceMembers() {
     }
     for(size_t i=0;i<next.size();++i) {
         if(!waits(i) || !seats || i+1==room.host_slot)continue;
-        const auto position=seats(taken);
+        const auto position=seats(taken,offers[i].name);
         if(!position || position>next.size() || (taken&(1u<<position)))return false;
         next[i]=position;taken|=1u<<position;
     }

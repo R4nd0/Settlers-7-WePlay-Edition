@@ -41,6 +41,7 @@ G={UI={Anchor={Top=1,Left=1},WriteToConsole=function(command)
    return ({selection=C.neo,selectable=C.selectable,capabilities=C.capabilities})[neo] end
   local name=command:match("^weplay%-crossplay%-v1:(.*)$")
   if name=="mode" then return C.mode elseif name=="late-bound" then return C.late elseif name=="room-end" then return C.ended end
+  if name=="room-saved-state" then return C.savedState or "waiting" end
   if name=="room-saved-seats" then return C.savedSeats or "" elseif name=="room-saved-roster" then return C.roster or "" end
   if name=="directory-read" then return not C.history and snapshot() end
   if command=="weplay-directory-read-v1" then return C.history and snapshot() end
@@ -105,16 +106,29 @@ class RoomLobbyPageTests(unittest.TestCase):
 assert(#C.locks==1 and C.locks[1]=="weplay:map:"..MAP)
 step(2);assert(last()=="WePlay: In der Liste. Warte auf Mitspieler.",last())
 C.click();assert(#C.locks==1 and C.started==0 and last()=="WePlay: Noch ist niemand beigetreten.")
-join(2,"Gast",false);step(10)
+join(2,"Gast",false);local seat=C.seats[2];C.seats[2]={0,""};step(10) -- accepted, not in its seat yet
+assert(last()=="WePlay: Beigetreten Host, Gast (2/4). Die Lobby öffnet sich gerade beim neuen Mitspieler.",last())
+C.seats[2]=seat;step(10)
 assert(last()=="WePlay: Beigetreten Host, Gast (2/4). Noch nicht bereit: Gast. START schließt den Raum und wartet dann.",last())
 C.seats[2][3]=true;step(3)
 assert(last()=="WePlay: Beigetreten Host, Gast (2/4). Alle sind bereit, START startet das Spiel.",last())
 C.click();assert(#C.locks==2 and C.locks[2]==MAP and C.started==0 and last()=="WePlay: Der Raum wird geschlossen ...")
-C.click();step(3);assert(C.started==0 and #C.locks==2) -- ready, but the launcher has not closed the room yet
+C.click();step(3);assert(C.started==0 and #C.locks==2,C.started.." "..table.concat(C.locks,";")) -- ready, but the launcher has not closed the room yet
 C.flags="dpc";step(3);assert(C.started==1,C.started)
 step(5);assert(C.started==1 and C.boxes==0 and #C.locks==2)
 -- The match did not begin: the room is closed, START is the original's again.
 C.click();assert(C.started==2)''')
+
+    def test_the_lobby_of_a_save_tells_the_state_of_the_save_and_not_of_the_seats(self):
+        self.both('''C.roster="1:H:1:486f7374|2:H:1:47617374|3:H:2:457661|4:N:0:";C.savedSeats="3";load();step(2)
+C.members={"Host","Gast"};step(10)
+assert(last()=="WePlay: Beigetreten Host, Gast (2/4). Es fehlen noch Mitspieler aus dem Spielstand.",last())
+C.members={"Host","Gast","Eva"};C.savedState="offered";step(4)
+assert(last()=="WePlay: Beigetreten Host, Gast, Eva (3/4). Der Spielstand wird übertragen.",last())
+C.savedState="streams-verified";step(4)
+assert(last()=="WePlay: Beigetreten Host, Gast, Eva (3/4). Der Spielstand ist bei allen, es sind noch nicht alle bereit.",last())
+C.savedState="ready-verified";step(4)
+assert(last()=="WePlay: Beigetreten Host, Gast, Eva (3/4). Alle sind bereit, START startet das Spiel.",last())''')
 
     def test_a_closed_room_names_who_is_missing_and_can_be_opened_again(self):
         self.both('''load();join(3,"Eva",false);step(4);C.click();C.flags="dpc";step(3)

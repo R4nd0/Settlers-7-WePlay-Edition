@@ -136,8 +136,8 @@ int Grow(std::array<Channel,RoomSnapshot::MaximumMembers>& channels,std::array<R
     const auto begin=[&](size_t i){
         if(!cpu)return admissions[i].Begin(channels[i],static_cast<unsigned char>(i+1),slots,&castle,0);
         return admissions[i].Begin(channels[i],static_cast<unsigned char>(i+1),slots,&castle,0,
-            [&,i](uint32_t taken)->unsigned char{
-                Check(i+1==host,"only the host places a newcomer");
+            [&,i](uint32_t taken,const std::string& name)->unsigned char{
+                Check(i+1==host,"only the host places a newcomer");Check(!name.empty(),"the host knows who the seat is for");
                 if(refused[i]++%8<5)return 0;
                 for(unsigned char position=2;position<=8;++position)
                     if(position!=cpu && !(taken&(1u<<position)))return position;
@@ -242,8 +242,8 @@ int Churn(const std::array<RoomConfig,RoomSnapshot::MaximumMembers>& configs,con
             bool alive=client.channel->Poll();
             if(alive && !client.begun && client.channel->GetRoom()) {
                 next_binding=i;
-                const RoomSeatChooser chooser=fixed_places?RoomSeatChooser{}:[&](uint32_t taken)->unsigned char{
-                    if(!roll(3))return 0;
+                const RoomSeatChooser chooser=fixed_places?RoomSeatChooser{}:[&](uint32_t taken,const std::string& name)->unsigned char{
+                    if(!roll(3) || name.empty())return 0;
                     for(unsigned char position=2;position<=8;++position)if(!(taken&(1u<<position)))return position;
                     return 0;
                 };

@@ -23,6 +23,7 @@ local function free(slot,name)
     if _G.type(slot)~="number" or not G.Network.IsHost() or not room() then return true end
     return query(name..":".._G.string.format("%d",slot))~="0"
 end
+local snapshot,joined
 local function picture()
     local N,values=G.Network,{}
     for slot=1,N.GetNbPlayerSlots() do
@@ -34,7 +35,9 @@ local function picture()
         end
     end
     values[#values+1]=_G.tostring(N.GetLocalPlayerSlot())
-    values[#values+1]=_G.tostring(query("room-saved-roster"))
+    local roster=query("room-saved-roster")
+    values[#values+1]=_G.tostring(roster)
+    if _G.type(roster)=="string" and roster~="" then values[#values+1]=_G.table.concat(joined(snapshot()),",") end
     return _G.table.concat(values,"|")
 end
 if not G.Network.weplaySeats then
@@ -77,6 +80,23 @@ local function saved()
     end
     return seats
 end
+function snapshot()
+    local raw=query("directory-read")
+    -- History's own directory bridge answers on its original console command.
+    if _G.type(raw)~="string" then raw=G.UI.WriteToConsole("weplay-directory-read-v1") end
+    return _G.type(raw)=="string" and #raw<=32768 and raw or nil
+end
+function joined(raw)
+    local line=raw and raw:match("\n#m|([0-9a-f,]*)\n")
+    local names={}
+    for value in (line or ""):gmatch("[0-9a-f]+") do
+        if #value%2==0 and #names<4 then
+            local name=value:gsub("..",function(pair) return _G.string.char(_G.tonumber(pair,16)) end)
+            names[#names+1]=(name:gsub("[{}]",""))
+        end
+    end
+    return names
+end
 local function show(id,value) if id then G.ui.show(id,value) end end
 local function list(control) if control then G.ui.show(control.getMainFrame(),false) end end
 local function write(slot,label,font,text)
@@ -92,6 +112,8 @@ local function savedRows(State)
     if not seats then return end
     local N=G.Network
     local states=N.Services.SessionConfig.PlayerSlotState
+    local present={}
+    for _,name in _G.ipairs(joined(snapshot())) do present[name]=true end
     for number,slot in _G.ipairs(State.slots) do
         local seat=seats[number]
         if seat and slot.nameLabelID then
@@ -102,7 +124,8 @@ local function savedRows(State)
                 local label,kind
                 if seat.kind=="H" then
                     label=seat.name~="" and seat.name or text("Spieler","Player")
-                    kind=text("Platz aus dem Spielstand, wartet auf einen Spieler","Seat from the save, waiting for a player")
+                    kind=present[label] and text("Spieler aus dem Spielstand, beigetreten","Player from the save, joined")
+                        or text("Platz aus dem Spielstand, wartet auf einen Spieler","Seat from the save, waiting for a player")
                 elseif seat.kind=="C" then
                     label=seat.name~="" and seat.name or "Computer"
                     kind=text("Computerspieler aus dem Spielstand","Computer player from the save")
@@ -169,26 +192,9 @@ local sent,neoTold,ended,lastEnd,reopenShown={}
 local group,item,syncing,defaultAsked
 local function now() return G.Game.GetRunTime() end
 local function past(since,wait) local time=now();return time-since>=wait or time<since end
-local function snapshot()
-    local raw=query("directory-read")
-    -- History's own directory bridge answers on its original console command.
-    if _G.type(raw)~="string" then raw=G.UI.WriteToConsole("weplay-directory-read-v1") end
-    return _G.type(raw)=="string" and #raw<=32768 and raw or nil
-end
 local function flag(raw,letter) -- nil: the launcher says nothing (no snapshot is no answer)
     local flags=raw and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|")
     if flags then return flags:find(letter,1,true)~=nil end
-end
-local function joined(raw)
-    local line=raw and raw:match("\n#m|([0-9a-f,]*)\n")
-    local names={}
-    for value in (line or ""):gmatch("[0-9a-f]+") do
-        if #value%2==0 and #names<4 then
-            local name=value:gsub("..",function(pair) return _G.string.char(_G.tonumber(pair,16)) end)
-            names[#names+1]=(name:gsub("[{}]",""))
-        end
-    end
-    return names
 end
 -- The one request file for the launcher: the host's map as the lock itself, or with a prefix in front as a report.
 local function send(raw,prefix)
@@ -231,6 +237,15 @@ end
 local function title(State,line)
     if State.titleLabelID and State.weplayTitle~=line then State.weplayTitle=line;G.label.setContent(State.titleLabelID,{line,true}) end
 end
+-- The lobby of a save: the original shows a guest's seat and Ready only at START, the room knows both. nil: no save here.
+local function savedLine(names)
+    if not saved() then return end
+    local state,seats=query("room-saved-state"),_G.tonumber(query("room-saved-seats") or nil)
+    if seats and #names<seats then return text(". Es fehlen noch Mitspieler aus dem Spielstand.",". Players of the save are still missing."),false end
+    if state=="ready-verified" then return text(". Alle sind bereit, START startet das Spiel.",". Everyone is ready, START starts the game."),true end
+    if state=="streams-verified" then return text(". Der Spielstand ist bei allen, es sind noch nicht alle bereit.",". Everyone has the save, not everyone is ready yet."),false end
+    return text(". Der Spielstand wird übertragen.",". The save is being sent."),false
+end
 local function status(raw)
     local names=joined(raw)
     if #names<2 then
@@ -241,13 +256,19 @@ local function status(raw)
         if announced and flag(raw,"p") then return text("WePlay: In der Liste. Warte auf Mitspieler.","WePlay: listed. Waiting for players to join.") end
         return text("WePlay: Die Lobby wird in die Liste gestellt ...","WePlay: the lobby is being listed ...")
     end
-    local missing=seats()
+    local missing,_,open,people=seats()
     local line=text("WePlay: Beigetreten ","WePlay: joined ").._G.table.concat(names,", ").." ("..#names.."/"..G.Network.GetNbPlayerSlots()..")"
+    local savedState=savedLine(names)
+    if savedState then return line..savedState end
+    -- The launcher names a player as soon as it is accepted, a moment before it has its seat here.
+    if people-open<#names then return line..text(". Die Lobby öffnet sich gerade beim neuen Mitspieler.",". The lobby is opening for the new player.") end
     if #missing==0 then return line..text(". Alle sind bereit, START startet das Spiel.",". Everyone is ready, START starts the game.") end
     return line..text(". Noch nicht bereit: ",". Not ready yet: ").._G.table.concat(missing,", ")
         ..text(". START schließt den Raum und wartet dann.",". START closes the room and then waits.")
 end
-local function waitingLine()
+local function waitingLine(raw)
+    local state,ready=savedLine(joined(raw))
+    if state and not ready then return text("WePlay: Raum geschlossen","WePlay: room closed")..state end
     local missing=seats()
     if #missing==0 then return text("WePlay: Raum geschlossen. Das Spiel startet gleich.","WePlay: room closed. The game starts in a moment.") end
     return text("WePlay: Raum geschlossen. Das Spiel startet, sobald alle bereit sind. Es fehlt noch: ",
@@ -259,7 +280,7 @@ local function showRoom(raw,line)
     if not line then
         if note then line=note
         else
-            line=pending and not closingSince and waitingLine() or status(raw)
+            line=pending and not closingSince and waitingLine(raw) or status(raw)
             if line~=candidate then candidate=line;return end
         end
     end
