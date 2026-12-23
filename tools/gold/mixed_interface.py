@@ -21,6 +21,7 @@ BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
 HUD='Script/local/menu/panel/hud.lua'
 GAME='Script/local/menu/game.lua'
+BOOT='Script/local/tools/boot.lua'
 CARD='Script/local/menu/panel/menu/playerCard.lua'
 MAIN_MENU='Script/local/menu/panel/menu/sectionMenus/mainMenu.lua'
 HOST_LOBBY='Script/local/menu/panel/menu/play/multiplayer/hostLobby.lua'
@@ -61,6 +62,17 @@ if weplayWaiting and e.Game.InMapMode() then weplayWaiting=false weplayCreateWor
 end,nil)
 end
 end,''')
+
+
+# Every start and every return to the menu clears what the last one cached for the script restart. The original
+# removes the names of the entries (saveGameSlot), but they are cached under other keys (boot_saveGameSlot), so
+# nothing was ever cleared: the first new multiplayer match after a loaded one was started as a saved game again,
+# without a save, and stayed on the loading screen for every player (lab run 9, 2026-12-23).
+BOOT_CLEAR='for t,l in _G["pairs"](i["boot"])do\ne["Game"]["RemoveCachedValue"](t)end\n'
+
+
+def clear_last_start(raw,decode):
+    return replace_once(raw,decode,BOOT_CLEAR,BOOT_CLEAR.replace('(t)','(l)'))
 
 
 def main_fragment(edition):
@@ -243,6 +255,7 @@ def build(raw,edition,*,history_decoder=None):
         if browser_body.count(HISTORY_CREATE)!=1:raise ValueError('Mixed UI anchor mismatch')
         changes[BROWSER]=insert(archive.read(BROWSER),decode,'return a\n',
             '\n;(function(...)\n'+fragment('mixed_guest_browser.lua')+'\nend)(e,a,l,r,C)\n')
+    changes[BOOT]=clear_last_start(archive.read(BOOT),decode)
     lobby_pages(archive,changes,decode)
     result=archive.replace(changes)
     verified=Archive(result)

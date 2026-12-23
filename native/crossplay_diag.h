@@ -27,6 +27,16 @@ inline bool Ready(unsigned n){if(!ready)ready=n;return false;}
 constexpr unsigned CaptureFile=8000;
 inline unsigned session=0;
 inline bool Session(unsigned n){session=n;return false;}
+// Two lobby rows with the same connection or seat (Session 9, lab run 9: Gold in every room after a match). Kept are
+// the row numbers and the local values of both rows; no names and no account numbers.
+struct RosterRow {unsigned index=0,status=0,seat=0,connection=0,station=0,local=0,host=0;};
+inline RosterRow roster_first{},roster_second{};
+inline unsigned roster_count=0;
+inline bool RosterLine(char* out,size_t size,const RosterRow& row){
+    const int written=std::snprintf(out,size,"crossplay-roster-n%u-i%u-u%u-s%u-c%x-t%x-l%u-h%u",roster_count,row.index,row.status,
+        row.seat>99?99u:row.seat,row.connection,row.station,row.local,row.host);
+    return written>0 && static_cast<size_t>(written)<size && written<96;
+}
 enum Flags : unsigned {Offer=1,ConsumerSeen=2,ReceiptSent=4,ConfigurationComplete=8,CacheCaptured=16,Primed=32,Host=64};
 inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsigned receipts,unsigned long long age_ms){
     const unsigned age=age_ms/100>9999?9999u:static_cast<unsigned>(age_ms/100);

@@ -660,6 +660,29 @@ s=run(2,true);assert(s.starts==1 and s.sets==1 and s.update=="game.update")
 for _,mode in ipairs({1,3})do s=run(mode,false);assert(s.starts==0 and s.sets==0)end
 ''')
 
+    def test_a_new_match_after_a_loaded_one_does_not_keep_the_old_save_slot(self):
+        # Lab run 9: the original clears the cached start by the entry names, not by the keys it cached them under.
+        original=('local i,l={["boot"]={["mode"]="boot_mode",["saveGameSlot"]="boot_saveGameSlot"}},...\n'
+                  'local function d()'+mixed_interface.BOOT_CLEAR+'end\n'
+                  'return function(t)d()e["Game"]["CacheValue"](i["boot"]["mode"],"5")'
+                  'if t then e["Game"]["CacheValue"](i["boot"]["saveGameSlot"],t)end end')
+        plain=lambda raw:(raw.decode('utf-8'),raw.decode('utf-8'),list(range(len(raw)+1)))
+        patched=mixed_interface.clear_last_start(original.encode(),plain).decode()
+        if LuaRuntime is None:self.skipTest('Lua 5.1 test runtime is required')
+        lua=LuaRuntime(unpack_returned_tuples=True)
+        lua.globals().original=original;lua.globals().patched=patched
+        lua.execute('''
+local function run(source)
+ local cache={}
+ local e={Game={CacheValue=function(k,v)cache[k]=v end,RemoveCachedValue=function(k)cache[k]=nil end}}
+ local f=assert(loadstring(source));setfenv(f,{e=e,_G={pairs=pairs}});local start=f()
+ start(1000);assert(cache.boot_saveGameSlot==1000 and cache.boot_mode=="5")
+ start(nil);assert(cache.boot_mode=="5");return cache.boot_saveGameSlot
+end
+assert(run(original)==1000,"the fixture shows the original fault")
+assert(run(patched)==nil)
+''')
+
     def test_builder_rejects_unknown_edition_and_unpinned_archive(self):
         for edition in ('gold','history','steam','unknown',None):
             with self.assertRaises(ValueError):mixed_interface.build(b'not a game archive',edition)

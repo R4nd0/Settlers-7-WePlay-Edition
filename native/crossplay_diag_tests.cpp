@@ -92,5 +92,12 @@ int main(){
     if(Replaced(menu3d,0x5106638,843,true,301) || !Replaced(menu3d,0x5106638,301,true,301))return 25;
     if(!RefusedLine(line,sizeof(line),false,false,2,4294967295u,simple)
         || std::string(line)!="crossplay-world-refused-f0-b0-r2-t9999999-m1-g0" || !Kept(line))return 26;
+    // Two lobby rows on one seat: numbers only, and the longest values still fit the support package filter.
+    CrossplayDiag::roster_count=2;CrossplayDiag::roster_second={1,2,1,0x400001,0x1f,1,1};
+    if(!CrossplayDiag::RosterLine(line,sizeof(line),CrossplayDiag::roster_second)
+        || std::string(line)!="crossplay-roster-n2-i1-u2-s1-c400001-t1f-l1-h1" || !Kept(line))return 27;
+    CrossplayDiag::roster_count=24;
+    if(!CrossplayDiag::RosterLine(line,sizeof(line),{23,6,4294967295u,4294967295u,4294967295u,1,1})
+        || std::string(line)!="crossplay-roster-n24-i23-u6-s99-cffffffff-tffffffff-l1-h1" || !Kept(line))return 28;
     return 0;
 }

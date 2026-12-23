@@ -236,7 +236,15 @@ bool SnapshotSession(const Profile& profile,LobbySnapshot& result,SessionPhase p
         if(!Eligible(data->status==1?Change::Added:data->status==2?Change::Confirmed:Change::Leaving,member,profile))
             return CrossplayDiag::Session(!member.station?12:!member.connection?13:member.slot==UINT32_MAX?14:8);
         for(const auto& prior:snapshot.members)
-            if(prior.player.connection==member.connection || (member.slot!=UINT32_MAX && prior.player.slot==member.slot)) return CrossplayDiag::Session(9);
+            if(prior.player.connection==member.connection || (member.slot!=UINT32_MAX && prior.player.slot==member.slot)) {
+                const auto& kept=prior.player;
+                CrossplayDiag::roster_count=count;
+                CrossplayDiag::roster_first={static_cast<unsigned>(&prior-snapshot.members.data()),prior.status,kept.slot,
+                    kept.connection,kept.station,kept.local?1u:0u,kept.host?1u:0u};
+                CrossplayDiag::roster_second={i,data->status,member.slot,member.connection,member.station,
+                    member.local?1u:0u,member.host?1u:0u};
+                return CrossplayDiag::Session(9);
+            }
         if(member.local) {
             if(member.host!=snapshot.host || data->status!=2) return CrossplayDiag::Session(10);
             ++local_count;
