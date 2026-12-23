@@ -1740,7 +1740,9 @@ Observed in the game, adapters from 865d74d (History a836f9eb, Gold 84d75303), c
   rows before the new room starts. Two identical builds each (History 75ff35bf, Gold 227b1c46), all native tests
   passed. **Not yet run in the game.**
 - **Failed: Gold host with two guests and one CPU.** All three lobbies agreed and both guests were ready, but the world did
-  not begin within 150 s after START; no room error was written. **Cause not known.** Whether it needs Gold as host is
+  not begin within 150 s after START; no room error was written. The room closed as it should, but the host never began
+  the team exchange that comes before START (no packet after the click). **Which check refuses is not known**; the
+  adapter now names it as `crossplay-teams-refused-…` (66cdade, codes in `crossplay_diag.h`). Whether it needs Gold as host is
   open too: the same case with the Ubisoft host did not run. A complete match of three people in WePlay Online has never
   been seen in the lab.
 - **Failed: the Ubisoft game crashed while leaving a match** (access violation, Settlers7R+8b92c2), about one second
@@ -1752,6 +1754,7 @@ Observed in the game, adapters from 865d74d (History a836f9eb, Gold 84d75303), c
   ended guest. After the crash the launcher did not start the Ubisoft copy while the Steam copy was running, so the run
   was stopped. The correction of the loading screen fault of run 9 is therefore still unchecked in the game.
 
-Next: lab run 11 with the adapters from f3f5c11. It repeats everything above that failed or did not run, prints the
+Next: lab run 11 with the adapters from 66cdade (History 0477dd28, Gold 11f25c0e, two identical builds each, all native
+tests passed), installed in the three lab copies, not yet started. It repeats everything above that failed or did not run, prints the
 room's START conditions when a world does not begin, and leaves six matches with different gaps between the players
 (`leave-together`) to provoke the crash.
