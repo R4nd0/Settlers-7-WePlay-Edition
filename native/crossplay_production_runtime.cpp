@@ -939,7 +939,9 @@ std::string RoomEndNotice(){
     return current && current->Owned() && current->phase==Phase::Failed ? current->end_notice : "";
 }
 void PumpRuntime(){ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
-    if(current)try{current->Pump();}catch(...){current->Fail();}
+    // Answers leave within the same pass: a guest that queued the start of a saved world loads it in the game's next
+    // frame, and the host waited in vain for an answer that was still in the buffer (lab run 13).
+    if(current)try{current->Pump();current->channel.Flush();}catch(...){current->Fail();}
 }
 bool CloseRuntime(){
     ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;

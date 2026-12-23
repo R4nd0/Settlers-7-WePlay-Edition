@@ -122,9 +122,11 @@ int RunRoom(uint16_t port,const char* editions,unsigned char host,bool reject,bo
             if(received[i]!=((1u<<count)-1-(1u<<i)))all_received=false;
         }
         if(all_received) {
-            Check(clients[0]->SendRoom({99},static_cast<unsigned char>(count)));
+            Check(clients[0]->SendRoom({99},static_cast<unsigned char>(count)) && clients[0]->HasPendingWrites());
+            // The sender does not poll again: its message is already on the way.
+            clients[0]->Flush();Check(!clients[0]->HasPendingWrites());
             while(GetTickCount64()<deadline) {
-                for(size_t i=0;i<count;++i) {
+                for(size_t i=1;i<count;++i) {
                     Check(clients[i]->Poll());RoomEvent event;
                     if(clients[i]->ReceiveRoom(event)) {
                         Check(i==count-1 && event.source_slot==1 && event.bytes==std::vector<unsigned char>{99});

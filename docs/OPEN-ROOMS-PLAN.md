@@ -1820,5 +1820,38 @@ in the game**:
 
 Open: when a START is given up, the players see no message, and START has to be pressed again.
 
-Next: lab run 13. It repeats the save cases, the Gold guest's choices and the ended guest, and reads the new lines and the
-transfer time.
+## Lab run 13 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the games, with the adapters built from 047349b:
+
+| Case | Result |
+| --- | --- |
+| Gold rooms without a match, Gold host's choices | pass |
+| Gold guest's choices | failed in the lab script only: it wanted to press READY for a guest that was Ready already |
+| Gold host with one guest, again, with two guests | pass |
+| Save loaded, Ubisoft host (guest in seat 3) | the save arrived, the host gave the room up 10 s after START |
+| Save loaded, Steam host (guest in seat 2) | the save arrived for the first time, START was refused by a message box |
+| Save loaded, Gold host with one guest and with two guests | pass, played on past the saved turn |
+| A guest's game ended by force, then START | pass (failed in run 12): the seat's leftover name no longer blocks the room |
+
+All 13 compared replays agree on every turn; the replays of the two failed loads do not exist. The Steam host's guest
+answered during the whole transfer, so re-arming the timer helped. The transfer is not faster: about 85 to 95 s for the
+two History hosts.
+
+Two causes, both fixed after the run, neither seen in a game yet:
+
+- **The answer to START stayed in the guest's buffer.** The guest queued the start of the saved world and its receipt in
+  one pass; the channel writes at the beginning of the next pass, and by then the game was loading. The host waits 10 s
+  for the receipt. `Channel::Flush` now writes at the end of each pass. This was a race before, too; the timer change
+  made the guest lose it.
+- **START was refused with SAME TEAM** (the picture shows a message box over the lobby, not its text; the History guests
+  of the Gold host show the map's own teams for their seats, 2 and 2 instead of 3 and 4). The lobby of a loaded save has
+  the map's teams, and on Twin Peaks seats 1 and 2 share one. In a room, the host's lobby no longer applies this check
+  to a loaded save: the match takes its teams from the save. This moves the History menu pins; the catalog digest of the
+  next release changes and needs the owner's approval.
+
+Open: History players see the map's teams, not the saved ones, in the lobby of a loaded save (display only as far as
+seen). When a START is given up, the players see no message, and START has to be pressed again.
+
+Next: lab run 14 with both fixes: the two History save cases and the Gold guest's choices. The lab now records the teams
+at START and the text on the screen when a world does not come.

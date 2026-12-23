@@ -203,6 +203,16 @@ struct Channel::Impl {
         peer=candidate;
         return true;
     }
+    bool Write() {
+        for(unsigned int n=0;n<32 && output_at<output.size();++n) {
+            const size_t length=std::min<size_t>(16384,output.size()-output_at);
+            const int written=send(socket,reinterpret_cast<const char*>(output.data()+output_at),static_cast<int>(length),0);
+            if(written==SOCKET_ERROR){if(WSAGetLastError()==WSAEWOULDBLOCK)break;return false;}
+            if(written<=0)return false;output_at+=static_cast<size_t>(written);
+        }
+        if(output_at==output.size()){output.clear();output_at=0;}
+        return true;
+    }
     bool Poll(long connect_wait_us=0) {
         if(!Owned() || state==State::New || state==State::Closed)return false;
         if(state==State::Draining) {
@@ -234,13 +244,7 @@ struct Channel::Impl {
             if(!Queue(Hello,hello,0))return false;
             state=State::Authenticating;
         }
-        for(unsigned int n=0;n<32 && output_at<output.size();++n) {
-            const size_t length=std::min<size_t>(16384,output.size()-output_at);
-            const int written=send(socket,reinterpret_cast<const char*>(output.data()+output_at),static_cast<int>(length),0);
-            if(written==SOCKET_ERROR){if(WSAGetLastError()==WSAEWOULDBLOCK)break;return false;}
-            if(written<=0)return false;output_at+=static_cast<size_t>(written);
-        }
-        if(output_at==output.size()){output.clear();output_at=0;}
+        if(!Write())return false;
         std::array<unsigned char,16384> buffer{};
         for(unsigned int n=0;n<32;++n) {
             const int length=recv(socket,reinterpret_cast<char*>(buffer.data()),static_cast<int>(buffer.size()),0);
@@ -350,6 +354,7 @@ bool Channel::ReceiveRoom(RoomEvent& event) {
 }
 bool Channel::HasPendingWrites()const{return impl->Owned() && impl->state==State::Connected
     && impl->output_at<impl->output.size();}
+void Channel::Flush(){if(HasPendingWrites())impl->Write();}  // a broken connection is found by the next Poll
 void Channel::Close(){if(impl->Owned())impl->Close();}
 State Channel::GetState()const{return impl->Owned()?impl->state:State::Closed;}
 const Peer* Channel::GetPeer()const{return impl->Owned() && !impl->IsRoom()

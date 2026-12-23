@@ -95,6 +95,8 @@ public:
     // False in a closed room. The broker ignores it when another roster is already on its way.
     bool ControlRoom(RoomControl control, unsigned char value = 1);
     bool HasPendingWrites() const;
+    // Writes what is queued now instead of with the next Poll. The game may be busy for many seconds before that.
+    void Flush();
     void Close();
     State GetState() const;
     // Owner-thread view, valid only until the next Poll/Close. Copy bindings

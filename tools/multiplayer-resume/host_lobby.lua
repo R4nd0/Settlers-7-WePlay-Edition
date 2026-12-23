@@ -25,7 +25,10 @@ function Panel.updatePlayerSlots(...)
     -- configuration event may outlive the lobby that originally requested it.
     local state = getState()
     if not ownsLobby(state) then stopResume(state); return end
-    return originalSlots(...)
+    originalSlots(...)
+    -- The lobby of a loaded save shows the map's own teams; the match takes the teams from the save. START must not
+    -- be refused with SAME TEAM because two seats share a team on the map (lab run 13, Twin Peaks, seats 1 and 2).
+    if mixedRoomHost and resumeRecord and getState() == state then state.weHaveDifferentTeamsInHost = true end
 end
 function Panel.weplayPrepareResume(callback, record)
     _G.assert(not pending)

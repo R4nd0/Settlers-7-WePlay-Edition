@@ -82,6 +82,16 @@ class HostLobbyTests(unittest.TestCase):
         self.panel.update()
         self.assertEqual(self.c.remembered, 2)
 
+    def test_a_loaded_save_starts_with_the_teams_of_the_save(self):
+        self.use_room()
+        same = 'local C=...;C.State.weHaveDifferentTeamsInHost=false'
+        self.lua.execute(same, self.c)
+        self.panel.updatePlayerSlots()
+        self.assertFalse(self.c.State.weHaveDifferentTeamsInHost)  # a new match keeps the game's own check
+        self.panel.weplayPrepareResume(self.callback, self.record)
+        self.panel.updatePlayerSlots()
+        self.assertTrue(self.c.State.weHaveDifferentTeamsInHost)
+
     def test_saved_room_waits_for_native_file_selection_and_guests(self):
         self.use_room()
         callback = self.lua.eval('function(C) return function() C.applied=true; return true end end')(self.c)
