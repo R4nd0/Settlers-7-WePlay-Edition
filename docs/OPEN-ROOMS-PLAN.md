@@ -1680,3 +1680,25 @@ log of a game process also keeps the lines of its earlier matches.
 - It is the same kind of gap as the transport searches in `GOLD-LOCAL-SIMULATION.md`. History's handler calls two more
   functions of the game logic (`0x799f50`, `0x79a160`). As far as read, they only collect values for messages.
 - All Gold players of a room need the same build. A Gold copy without this change still leaves the task out.
+
+## Earlier desync sources, checked against the open rooms (2026-12-23, code reading)
+
+The git history was searched for every earlier desync fix (`RC4-DESYNC-COVERAGE.md`, `3204b18`, `7304b35`, `ca422ce`,
+`e6be812`, `897124e`), first of all the animals: Gold computed the time per waypoint (turn 510) and the path points
+(turn 2792) with other rounding than History, so an animal changed its animation in another turn and drew another
+random number.
+
+- All six Gold corrections (animal time, animal path points, movement, building, resource, workshop angles) are
+  installed for an open room too: `PrepareRoomWorld` for a new match, `PrepareRoomSavedWorld` for a loaded one.
+- The animal and movement corrections work only while `NeoWorldReady()` is true (also with NEO switched off). In a
+  room that needs the clock of the new match: at once with the simple menu, on its first turn with the 3D menu, on the
+  stored turn for a save.
+- The lab matches of an open room lasted about 580 turns. The second animal desync came at turn 2792, so they could not
+  show it. Lab run 9 gets a match of at least 3200 turns on Monhaim Valley (`animals`) and reads how often each
+  correction was used.
+
+The storehouse order was a gap of another kind: Gold left work to its old controller. That kind was searched completely
+in the turn handler (Gold `0x442b30`, History `0x558d50`). The interface from the game logic to the handler has the same
+32 entries in both programs. Of the messages Gold still writes, three have no counterpart in History: `0x35` (the storehouse
+order, now created locally), `0x34` (one number from a counter) and `0x1d` (an old copy-protection packet). The last two
+carry no game state. In History's handler the delivery task is the only object of the game logic that is created.
