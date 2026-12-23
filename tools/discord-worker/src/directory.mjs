@@ -30,7 +30,8 @@ export async function directoryGames(env,now,validateGames){
     WHERE h.expires_at>? AND r.expires_at>? AND r.closed=0 ORDER BY h.owner LIMIT 16`).bind(now,now).all();
   const rows=[];
   for(const host of result.results){
-    for(const game of validateGames(JSON.parse(host.payload))){
+    let reported;try{reported=validateGames(JSON.parse(host.payload));}catch{continue;} // one stored report never hides the others
+    for(const game of reported){
       const id=(await sha(host.owner+":"+host.run_id+":"+game.id)).slice(0,32);
       rows.push({...game,id,network_revision:host.network_revision,content_id:host.content_id,
         version:releaseLabel(host.version)??host.version,expires_at:Math.min(host.expires_at,host.report_expires_at,now+HOST_TTL),

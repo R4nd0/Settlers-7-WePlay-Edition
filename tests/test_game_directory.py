@@ -59,6 +59,11 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(paths,['/v1/directory/lobbies','/v1/directory/games'])
         def down(url,path,*args,**kwargs):raise directory.DirectoryError('directory_unavailable')
         with self.assertRaisesRegex(directory.DirectoryError,'^directory_unavailable$'):directory.listing(ORIGIN,transport=down)
+        # Anyone can list a lobby: an unusable row (half a surrogate pair cannot be written anywhere) hides only itself.
+        for title in ('A\ud800B','A\u2028B','A\ue000B'):
+            fake=row(id='f'*32,title=title,version='rc4.17')
+            partly=Mock(return_value=dict(format='weplay-games-directory-v2',games=[fake,row(version='rc4.17')]))
+            self.assertEqual([item['id'] for item in directory.listing(ORIGIN,transport=partly)],[row()['id']])
         mixed=Mock(return_value=dict(format='weplay-games-directory-v1',games=[row()]))
         with self.assertRaises(directory.DirectoryError):directory.listing(ORIGIN,transport=mixed)
         for bad in ('2.0.0-rc4.17-dev','rc4.17-beta.1','4.17.0','rc4.17 ','2.0.0-2.0.0-rc4.17'):

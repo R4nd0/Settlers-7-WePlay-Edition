@@ -32,6 +32,11 @@ def check_connection(url,key,connection_factory=HTTPS_CONNECTION):
     finally:connection.close()
 
 
+def printable_title(title):
+    # Control and format characters, halves of a surrogate pair (not encodable), private characters, line separators.
+    return not any(unicodedata.category(c) in ('Cc','Cf','Cs','Co','Zl','Zp') for c in title)
+
+
 def native_games(value,expected):
     if (not isinstance(value,dict) or set(value)!={'format','content_id','games'} or
             value['format']!='s7-lobby-games-v1' or value['content_id']!=expected or
@@ -42,7 +47,7 @@ def native_games(value,expected):
         if (not isinstance(game,dict) or set(game)!={'id','title','state','players','capacity','free_slots'} or
                 not isinstance(game['id'],str) or not re.fullmatch('[0-9a-f]{8}',game['id']) or game['id']=='00000000' or
                 game['id'] in seen or not isinstance(game['title'],str) or not 1<=len(game['title'])<=48 or
-                game['title']!=game['title'].strip() or any(unicodedata.category(c) in ('Cc','Cf') for c in game['title']) or
+                game['title']!=game['title'].strip() or not printable_title(game['title']) or
                 any(x in game['title'].lower() for x in ('@','://','weplay1.','discord.gg')) or
                 any(type(game[k]) is not int for k in ('players','capacity','free_slots')) or
                 not 1<=game['players']<=game['capacity']<=4 or not 0<=game['free_slots']<=game['capacity']-game['players'] or

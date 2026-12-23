@@ -94,6 +94,8 @@ test("Native game projection rejects private fields, malformed IDs and unsafe ti
                        {title:"@everyone"},{title:"weplay1.private"},{title:"https://bad.invalid"},{state:"started",free_slots:1}])
     assert.throws(()=>games([game(change)]));
   assert.throws(()=>games([game(),game()]));
+  for(const title of ["A\ud800B","A\u2028B","A\u2029B","A\ue000B"])assert.throws(()=>games([game({title})]));
+  assert.equal(games([game({title:"Spiel \u{1F3F0}"})]).length,1);
 });
 
 test("Authenticated lifecycle rejects stale updates and never resurrects a closed run",async t=>{

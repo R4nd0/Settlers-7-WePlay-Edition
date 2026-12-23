@@ -169,9 +169,14 @@ def listing(url,*,transport=request):
         value,expected=transport(url,'/v1/directory/games'),'weplay-games-directory-v1'
     if not isinstance(value,dict) or set(value)!={'format','games'} or value['format']!=expected or not isinstance(value['games'],list) or len(value['games'])>128:
         raise DirectoryError('directory_invalid')
-    rows=[validate_game(row) for row in value['games']]
-    if len({row['id'] for row in rows})!=len(rows):raise DirectoryError('directory_invalid')
-    return rows
+    # Anyone may list a lobby: a row this launcher cannot use is left out, the others stay.
+    rows={}
+    for item in value['games']:
+        try:row=validate_game(item)
+        except ValueError:continue
+        if row['id'] in rows:raise DirectoryError('directory_invalid')
+        rows[row['id']]=row
+    return list(rows.values())
 
 
 def game_is_open(row, *, clock=time.time):

@@ -86,6 +86,8 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn(b'os.execute',raw);self.assertNotIn(b'weplay1.',raw)
         self.assertIn(b'|o|1|4|',raw);self.assertTrue(raw.rstrip(b'\n').endswith(b'|p'))
         self.assertIn(b'|i|1|4|',bridge.snapshot('c'*32,2,[row()],set()))
+        good,fake=row(title='Good'),row(id='f'*32,title='A\ud800B')
+        self.assertEqual(bridge.snapshot('c'*32,3,[fake,good],{CONTENT}),bridge.snapshot('c'*32,3,[good],{CONTENT}))
         self.assertLessEqual(len(bridge.snapshot('c'*32,2,[row(title='x'*48)]*128,{CONTENT})),32768)
 
     def test_lan_rows_join_the_one_list_with_their_kind_even_without_internet(self):

@@ -64,7 +64,8 @@ def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=()):
     if status is not None:value+=status_line(*status)+members_line(members)
     for row in rows:
         kind=row.get('kind','public')
-        row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
+        try:row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
+        except ValueError:continue  # one bad row never empties the list
         state='i' if row['content_id'] not in allowed else {'open':'o','full':'f','started':'s'}[row['state']]
         # Listed, but its host did not answer a join a moment ago: not joinable now (an older panel knows no `n`).
         if state=='o' and row['id'] in blocked:state='n' if status is not None else 's'
@@ -209,7 +210,7 @@ class Bridge:
         for row in found[:32]:
             try:
                 row=game_directory.validate_game({key:item for key,item in row.items() if key!='kind'})
-            except game_directory.DirectoryError:continue
+            except ValueError:continue
             if row['expires_at']>now:result.append(with_kind(row,'lan'))
         return result
 

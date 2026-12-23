@@ -59,7 +59,7 @@ export function games(value) {
     if (!exact(game,["id","title","state","players","capacity","free_slots"]) ||
         typeof game.id!=="string" || !/^[0-9a-f]{8}$/.test(game.id) || game.id==="00000000" || seen.has(game.id) ||
         typeof game.title!=="string" || game.title.length<1 || game.title.length>48 || game.title!==game.title.trim() ||
-        /[\p{Cc}\p{Cf}]/u.test(game.title) || /@|:\/\/|weplay1\.|discord\.gg/i.test(game.title) ||
+        /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/u.test(game.title) || /@|:\/\/|weplay1\.|discord\.gg/i.test(game.title) ||
         ![game.players,game.capacity,game.free_slots].every(Number.isInteger) ||
         game.capacity<1 || game.capacity>4 || game.players<1 || game.players>game.capacity ||
         game.free_slots<0 || game.free_slots>game.capacity-game.players ||
@@ -95,7 +95,7 @@ async function connect(interaction,env,now) {
 export async function board(env,now) {
   const result=await env.DB.prepare(`SELECT payload FROM weplay_reports WHERE closed=0 AND expires_at>?
     AND NOT EXISTS(SELECT 1 FROM weplay_public_publishers a WHERE a.owner=weplay_reports.owner) ORDER BY owner LIMIT 16`).bind(now).all();
-  const rows=[];for(const row of result.results){rows.push(...games(JSON.parse(row.payload)));}
+  const rows=[];for(const row of result.results){try{rows.push(...games(JSON.parse(row.payload)));}catch{/* one stored report never hides the others */}}
   const rank={open:0,full:1,started:2};rows.sort((a,b)=>rank[a.state]-rank[b.state] || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const counts={open:0,full:0,started:0};for(const row of rows)counts[row.state]++;
   const names={open:"Offen",full:"Voll",started:"Gestartet / lädt"};

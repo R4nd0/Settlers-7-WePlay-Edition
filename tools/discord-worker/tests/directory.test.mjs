@@ -152,3 +152,13 @@ test("Minute maintenance removes expired encrypted requests, hosts and keyed sou
   await expireDirectory(f.env,NOW+121);
   assert.equal(f.env.DB.db.prepare('SELECT COUNT(*) n FROM weplay_join_rates').get().n,0);
 });
+test("One stored report the filter refuses today never hides the other lobbies",async t=>{
+  const f=await setup(t),other="e".repeat(64);
+  const columns=f.env.DB.db.prepare("SELECT * FROM weplay_reports WHERE owner=?").get(owner);
+  const hosts=f.env.DB.db.prepare("SELECT * FROM weplay_directory_hosts WHERE owner=?").get(owner);
+  const copy=(table,row)=>f.env.DB.db.prepare(`INSERT OR REPLACE INTO ${table}(${Object.keys(row).join(",")}) VALUES(${Object.keys(row).map(()=>"?").join(",")})`).run(...Object.values(row));
+  copy("weplay_publishers",{...f.env.DB.db.prepare("SELECT * FROM weplay_publishers WHERE owner=?").get(owner),owner:other,token_hash:"f".repeat(64)});
+  copy("weplay_reports",{...columns,owner:other,payload:JSON.stringify([game({title:"A\ud800B"})])});
+  copy("weplay_directory_hosts",{...hosts,owner:other});
+  assert.equal((await f.list()).games.length,1);
+});
