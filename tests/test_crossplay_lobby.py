@@ -241,7 +241,7 @@ class PeerIsolationTests(unittest.TestCase):
         owner.roster = lobby.Roster(edition=1, name='Host', content=CONTENT, map_path=lobby.ROOM_MAPS[0], seats=3)
         owner.gateway = types.SimpleNamespace(pump=lambda: None, take_controls=lambda: [], release_route=lambda slot: None)
         owner.unidentified, owner.events, owner.room, owner.launches, owner.held_starts = [], [], None, {}, {}
-        owner.closed, owner.open_seats, owner.deferred, owner.chosen = False, False, False, None
+        owner.closed, owner.open_seats, owner.deferred, owner.chosen, owner.removed = False, False, False, None, []
         return owner
 
     def channels(self):
@@ -290,7 +290,68 @@ class PeerIsolationTests(unittest.TestCase):
             self.assertEqual(lobby.member_code(value), 'crossplay_launch_failed')
 
 
+    def test_a_second_player_with_the_default_name_gets_a_number(self):
+        roster = lobby.Roster(edition=1, name='LocalPlayer', content=CONTENT, map_path=lobby.ROOM_MAPS[0], seats=4)
+        with self.assertRaisesRegex(lobby.LobbyError, 'crossplay_lobby_name_taken'):
+            roster.join(None, self.hello(name='LocalPlayer'))  # an older launcher plays under the name it sent
+        members = [roster.join(None, self.hello(name='LocalPlayer', renames=True)) for _ in range(2)]
+        self.assertEqual([m.name for m in members], ['LocalPlayer 2', 'LocalPlayer 3'])
+        self.assertEqual({m.asked for m in members}, {'LocalPlayer'})
+        self.assertEqual(lobby.numbered_name('A' * 24, {'A' * 24}), 'A' * 22 + ' 2')
+
+    def test_the_guest_takes_only_well_formed_rosters_and_known_refusals(self):
+        host, client = self.channels()
+        guest = object.__new__(lobby.LobbyGuest)
+        guest.channel, guest.closed, guest.roster = client, False, None
+        good = dict(self.host().roster.public(), you=2)
+        odd = {'edition': float('nan')}, {'capacity': float('nan')}, {'members': []}, {'members': 5}, {'map': None}, \
+            {'state': 'x'}, {'members': [dict(slot=1, edition=1, name=['x'])]}
+        for change in odd:
+            host.send(dict(good, **change))
+        host.send(dict(good, later='field', members=[dict(good['members'][0], later=float('nan'))]))
+        host.send({'t': 'abort', 'code': float('nan')})
+        host.send({'t': 'refused', 'code': 'crossplay_lobby_full'})
+        host.send({'t': 'refused', 'code': 'some text'})
+        host.pump()
+        events = []
+        until(lambda: len(events) >= 5, lambda: events.extend(guest.pump()))
+        # Only the edition of the roster itself is no field of it; everything unknown is left out.
+        self.assertEqual(events, [good, good, {'t': 'abort', 'code': 'crossplay_launch_failed'},
+                                  {'t': 'refused', 'code': 'crossplay_lobby_full'},
+                                  {'t': 'refused', 'code': 'crossplay_lobby_refused'}])
+
+    def test_a_removed_player_does_not_come_back_at_once(self):
+        owner = self.host()
+        first, _ = self.channels()
+        owner.roster.join(first, self.hello())
+        owner.kick(2)
+        owner.pump()
+        for peer, name, refused in ((GUEST, 'Other', True), ('127.0.0.8', 'Guest', True), ('127.0.0.8', 'Other', False)):
+            channel = types.SimpleNamespace(peer=peer)
+            self.assertIs(owner._was_removed(channel, self.hello(name=name)), refused)
+        with patch.object(lobby.time, 'monotonic', return_value=time.monotonic() + lobby.KICK_SECONDS + 1):
+            self.assertFalse(owner._was_removed(types.SimpleNamespace(peer=GUEST), self.hello()))
+
+
 class GatewayTests(Fixture):
+    def test_idle_connections_of_one_peer_leave_room_for_the_others(self):
+        host = overlay(True)
+        host.peers['127.0.0.8'] = 'p2p'
+        control = bytes(range(1, 33))
+        gateway = lobby.LobbyGateway(host, control_token=control)
+        self.addCleanup(gateway.close)
+        for _ in range(lobby.MAX_PENDING):
+            idle = socket.create_connection(('127.0.0.1', self.port), timeout=2, source_address=(GUEST, 0))
+            self.addCleanup(idle.close)
+            gateway.pump()
+        until(lambda: len(gateway.pending) == lobby.PEER_PENDING, gateway.pump)
+        other = socket.create_connection(('127.0.0.1', self.port), timeout=2, source_address=('127.0.0.8', 0))
+        self.addCleanup(other.close)
+        other.sendall(lobby.preface(lobby.CONTROL, 0, control))
+        controls = until(gateway.take_controls, gateway.pump)
+        self.assertEqual(controls[0][1], '127.0.0.8')
+        controls[0][0].close()
+
     def test_control_and_seat_streams_share_one_port(self):
         host = overlay(True)
         control = bytes(range(1, 33))
@@ -565,8 +626,15 @@ class EndToEndTests(Fixture):
         self.assertEqual(host.roster.state, 'open')
         self.assertEqual(host.lock(), 2)
         self.assertEqual((host.roster.seats, host.roster.state), (2, 'running'))
-        with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
-            host.lock()
+        self.assertEqual(host.lock(), 2)  # asked again (its first answer was late): the same answer
+        # The host takes its START back: the seats are free again, and the next START closes the room once more.
+        self.assertTrue(host.unlock())
+        self.assertEqual((host.roster.seats, host.roster.state), (4, 'open'))
+        self.assertFalse(host.unlock())
+        self.assertEqual(host.lock(), 2)
+        # Once the host's game entered the world there is no way back.
+        host.room.broker.started = True
+        self.assertFalse(host.unlock())
 
     def test_a_room_without_a_map_starts_its_guests_at_once_with_the_hosts_map(self):
         def local_services(resources, root, edition, name, launch, session):
@@ -617,8 +685,7 @@ class EndToEndTests(Fixture):
         until(lambda: host.room.broker.roster_sent, host_pump)
         self.assertEqual(host.lock(), 2)
         self.assertEqual((host.roster.seats, host.roster.state, host.roster.map_path), (2, 'running', r'Maps\Skirmish\s00_m04_Amber_Coast'))
-        with self.assertRaisesRegex(lobby.LobbyError, 'invalid'):
-            host.lock()
+        self.assertEqual(host.lock(), 2)  # asked again (its first answer was late): the same answer
 
     def test_seats_given_to_computer_players_make_the_lobby_full(self):
         import crossplay_directory

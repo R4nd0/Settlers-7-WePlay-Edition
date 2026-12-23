@@ -3,7 +3,7 @@ namespace S7Desktop;
 internal sealed partial class MainForm
 {
     private bool updateCheckIncomplete;
-    private CheckBox graphicsQualityDetails=null!,graphicsEffectDetails=null!;
+    private ExpandLink graphicsQualityDetails=null!,graphicsEffectDetails=null!;
     private int maintenanceCount;
     private readonly LinkLabel maintenanceNotice=new() {AutoSize=true,MaximumSize=new Size(840,0),Visible=false,Margin=new Padding(0,2,0,4)};
     private Button maintenanceCleanup=null!;
@@ -18,8 +18,8 @@ internal sealed partial class MainForm
     private void UpdateGraphicsPresets()
     {
         if(graphicsRecommended==null)return;
-        graphicsRecommended.Enabled=!busy;
-        graphicsMaximum.Enabled=!busy&&MaximumGraphicsAvailable;
+        graphicsRecommended.Enabled=Editable;
+        graphicsMaximum.Enabled=Editable&&MaximumGraphicsAvailable;
         graphicsMaximum.Visible=MaximumGraphicsAvailable;
         graphicsPresetNotice.Visible=RendererMode=="dxvk"&&(graphicsProbeFailure!=null||!midsummerToneAvailable);
         graphicsPresetNotice.Text=Lang.T(graphicsProbeFailure switch {
@@ -41,28 +41,28 @@ internal sealed partial class MainForm
     }
     private TableLayoutPanel GraphicsSection(TableLayoutPanel parent,string title)
     {
-        var group=new GroupBox {AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(8,4,8,6),Margin=new Padding(0,4,0,10)};
+        var group=Quiet(new GroupBox {AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(8,4,8,6),Margin=new Padding(0,4,0,10)});
         Bind(group,title);Add(parent,group);return Stack(group);
     }
-    private TableLayoutPanel GraphicsDetails(TableLayoutPanel parent,string title,out CheckBox disclosure)
+    private TableLayoutPanel GraphicsDetails(TableLayoutPanel parent,string title,out ExpandLink disclosure)
     {
-        disclosure=new CheckBox {AutoSize=true,Margin=new Padding(0,6,0,6)};Bind(disclosure,title);Add(parent,disclosure);
-        var body=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false};
+        disclosure=new ExpandLink {Margin=new Padding(0,6,0,6)};Bind(disclosure,title);Add(parent,disclosure);
+        var body=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false});
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));Add(parent,body);
         var toggle=disclosure;toggle.CheckedChanged+=(_,_)=>{body.Visible=toggle.Checked;FitMenuHeight();};
         return body;
     }
     private void BuildGraphicsPage()
     {
-        var scroll=new Panel {Dock=DockStyle.Fill,AutoScroll=true};graphicsPage.Controls.Add(scroll);var root=Stack(scroll);
+        var scroll=Quiet(new Panel {Dock=DockStyle.Fill,AutoScroll=true});graphicsPage.Controls.Add(scroll);var root=Stack(scroll);
         root.Padding=new Padding(14,6,14,2);
         var display=GraphicsSection(root,"graphicsDisplayGroup");
-        Add(display,Field("activeRenderer",renderer));
+        Add(display,Field("activeRenderer",renderer));Add(display,Label("rendererAdvice"));
         BuildOn12Fields(display);
         graphicsGpuField=Field("gpu",gpu);Add(display,graphicsGpuField);
         renderer.SelectedIndexChanged+=(_,_)=>{if(!loading)DisplayEnabled();};
         Bind(keepDisplay,"keepDisplay");Add(display,keepDisplay);
-        var outputs=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2};
+        var outputs=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2});
         outputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));outputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         outputs.Controls.Add(Field("display",monitor),0,0);outputs.Controls.Add(Field("window",window),1,0);
         outputs.Controls.Add(Field("resolution",resolution),0,1);Add(display,outputs);
@@ -71,22 +71,22 @@ internal sealed partial class MainForm
         Add(displayInfo,Label("rendererInfo"));Add(displayInfo,Label("graphicsModeInfo"));Add(displayInfo,Label("borderlessInfo"));
 
         var quality=GraphicsSection(root,"graphicsQualityGroup");
-        graphicsRecommended=Button("qualityRecommended",()=>{ApplyRecommendedGraphics();return Task.CompletedTask;});
-        graphicsMaximum=Button("qualityMaximum",()=>{ApplyMaximumGraphics();return Task.CompletedTask;});
-        Add(quality,Buttons(Button("qualityClear",()=>{ApplyQualityPreset(false);return Task.CompletedTask;}),
-            Button("qualityDetail",()=>{ApplyQualityPreset(true);return Task.CompletedTask;}),
+        graphicsRecommended=Button("qualityRecommended",()=>{ApplyRecommendedGraphics();return Task.CompletedTask;},exclusive:false);
+        graphicsMaximum=Button("qualityMaximum",()=>{ApplyMaximumGraphics();return Task.CompletedTask;},exclusive:false);
+        Add(quality,Buttons(Button("qualityClear",()=>{ApplyQualityPreset(false);return Task.CompletedTask;},exclusive:false),
+            Button("qualityDetail",()=>{ApplyQualityPreset(true);return Task.CompletedTask;},exclusive:false),
             graphicsRecommended,graphicsMaximum));
         Add(quality,graphicsPresetNotice);
         Add(quality,Label("qualityRecommendedInfo"));
         Add(quality,Field("antialiasingMode",antialiasing));
         var custom=GraphicsDetails(quality,"graphicsCustomQuality",out graphicsQualityDetails);
         Add(custom,Label("qualityPresetInfo"));
-        var grid=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2};
+        var grid=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2});
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         string[] levels=["ShaderQuality","TextureQuality","ObjectQuality","DistanceCulling","ShadowQuality","WaterQuality","ClutterQuality"];
         for(int i=0;i<levels.Length;i++){var combo=Combo();qualities[levels[i]]=combo;grid.Controls.Add(Field(levels[i],combo),i%2,i/2);}
         Add(custom,grid);
-        var effectsRow=new FlowLayoutPanel {AutoSize=true,Dock=DockStyle.Top,WrapContents=true};
+        var effectsRow=Quiet(new FlowLayoutPanel {AutoSize=true,Dock=DockStyle.Top,WrapContents=true});
         foreach(string key in new[]{"Shadows","SSAO","DepthOfField","SunShafts","Parallax"})
         {var box=new CheckBox {AutoSize=true,Margin=new Padding(0,8,18,8)};Bind(box,key);effects[key]=box;effectsRow.Controls.Add(box);}
         Add(custom,effectsRow);
@@ -94,6 +94,7 @@ internal sealed partial class MainForm
         BuildNativeGraphics(root);
         var extras=GraphicsSection(root,"graphicsEffectsGroup");
         var advanced=GraphicsDetails(extras,"graphicsShowEffects",out graphicsEffectDetails);
+        ScrollInsteadOfChange(detailLevel);
         detailLevelField=Field("extendedDetail",detailLevel);Add(advanced,detailLevelField);
         detailLevelValue=new Label {AutoSize=true,Margin=new Padding(0,0,0,6)};Add(advanced,detailLevelValue);
         Bind(linkShadowRange,"linkShadowRange");Add(advanced,linkShadowRange);
@@ -110,9 +111,9 @@ internal sealed partial class MainForm
             additionalGraphics.Add(item.Item1,description);Add(advanced,description);
         }
         Bind(simple,"simple");Add(advanced,simple);
-        var footer=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Bottom,ColumnCount=1,Padding=new Padding(14,2,14,2)};
+        var footer=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Bottom,ColumnCount=1,Padding=new Padding(14,2,14,2)});
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        graphicsDiscard=Button("graphicsDiscard",()=>{DiscardGraphicsDraft();return Task.CompletedTask;});
+        graphicsDiscard=Button("graphicsDiscard",()=>{DiscardGraphicsDraft();return Task.CompletedTask;},exclusive:false);
         graphicsSave=Button("save",SaveGraphics,true);
         graphicsRestore=Button("graphicsUseSafe",RestoreGraphics);
         Add(footer,graphicsDraftNotice);Add(footer,Buttons(graphicsSave,graphicsDiscard,graphicsRestore));

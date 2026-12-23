@@ -106,17 +106,14 @@ internal sealed partial class MainForm
     }
     private static void TestPrimaryActionScaling(JsonElement fixture,string folder,string locale)
     {
-        // Deterministic 125/150% geometry and text scaling. This supplements the
+        // The scaling of the program itself, as Windows would ask for it at 125/150/200%. This supplements the
         // current monitor render; it does not claim a physical multi-monitor test.
-        foreach(float scale in new[]{1.25f,1.5f})
+        foreach(float scale in new[]{1.25f,1.5f,2f})
         {
+            testScale=scale;
             using var form=new MainForm(test:true) {StartPosition=FormStartPosition.Manual,Location=new Point(-30000,-30000),ShowInTaskbar=false};
-            var fonts=Descendants(form).Prepend(form).Select(control=>(Control:control,Font:control.Font)).ToArray();
-            form.Scale(new SizeF(scale,scale));
-            var ownedFonts=new List<Font>();
             try
             {
-                foreach(var item in fonts){var font=new Font(item.Font.FontFamily,item.Font.Size*scale,item.Font.Style);ownedFonts.Add(font);item.Control.Font=font;}
                 form.LoadSnapshot(fixture,acceptGraphics:true);form.ShowMain();form.automaticMenuHeight=false;
                 form.Size=form.MinimumSize;form.Show();Application.DoEvents();
                 foreach(var page in new[]{form.homePage,form.graphicsPage})
@@ -143,7 +140,7 @@ internal sealed partial class MainForm
                 form.recoveryVisible=false;form.settingsRecovery.Visible=false;form.ShowMain();
                 form.DiscardGraphicsDraft();form.Close();
             }
-            finally{foreach(var font in ownedFonts)font.Dispose();}
+            finally{testScale=1f;}
         }
     }
 }

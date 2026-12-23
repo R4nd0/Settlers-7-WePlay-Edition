@@ -26,9 +26,10 @@ internal sealed partial class MainForm
     {
         var button = Button(key, () =>
         {
-            Community.OpenDiscord();
+            try { Community.OpenDiscord(); }
+            catch (BackendError error) { status.Text = Lang.T(error.Code); }
             return Task.CompletedTask;
-        });
+        }, exclusive: false);
         button.Image = discordSymbol;
         button.TextImageRelation = TextImageRelation.ImageBeforeText;
         return button;

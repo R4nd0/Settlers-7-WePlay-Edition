@@ -335,6 +335,12 @@ def compile_setup(app,output,compiler):
     if (not isinstance(release,dict) or release.get('format')!='s7-desktop-release-v1'
             or release.get('package_id')!=content.fingerprint(package['files'])):
         raise ValueError('Stage metadata package identity does not match the verified payload')
+    missing=build_package.missing_modules(app/'Package')
+    if missing:raise ValueError('The package lacks modules its tools import: '+json.dumps(missing))
+    script=(REPO/'tools/desktop/Setup.iss').read_text(encoding='utf-8-sig')
+    shown=re.search(r'^#define WePlayDisplayVersion "([^"]+)"',script,re.MULTILINE)
+    if shown is None or release.get('version')!=shown[1]:
+        raise ValueError('Setup.iss and the stage name different versions')
     output.mkdir(parents=True,exist_ok=True)
     # A successful compiler exit is insufficient when an older Setup.exe is
     # already present. Require a new artifact from this separate invocation.
@@ -348,6 +354,9 @@ def compile_setup(app,output,compiler):
         sha256=content.digest(setup);size=setup.stat().st_size
         proof={'format':'weplay-main-package-release-v1','platform_isolation':release_policy.CONTRACT,
                'setup_sha256':sha256,'setup_bytes':size,'source_commit':release['source_commit'],
+               # What the installed launcher will call itself. Signing compares this with the manifest.
+               'version':release['version'],'update_sequence':release['update_sequence'],
+               'update_channel':release['update_channel'],
                'package_id':release['package_id'],'source_tree_dirty':release['source_tree_dirty'],
                'crossplay_mixed':package.get('crossplay_mixed',False)}
         (candidate/'Setup.release.json').write_text(json.dumps(proof,indent=2)+'\n',encoding='utf-8')

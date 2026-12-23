@@ -16,8 +16,34 @@ COMMAND = re.compile(r'start|kick:[2-8]')
 TERMINAL = ('kicked', 'closed', 'refused', 'lost')
 
 
+# How often the launcher's commands (a file) are looked for; the loop itself runs far more often for the game traffic.
+COMMAND_SECONDS = .05
+
+
+class Call:
+    """One call for the service thread. A caller that gave up before it began takes it back: a call reported as
+    failed never runs later."""
+    def __init__(self, run):
+        self.run, self.done = run, threading.Event()
+        self.lock, self.state = threading.Lock(), 'waiting'
+
+    def begin(self):
+        with self.lock:
+            if self.state != 'waiting':
+                return False
+            self.state = 'running'
+            return True
+
+    def give_up(self):
+        with self.lock:
+            if self.state != 'waiting':
+                return False
+            self.state = 'given up'
+            return True
+
+
 class LobbyService:
-    def __init__(self, owner, *, host, emit, commands=None, listing=None, interval=.05, clock=time.monotonic,
+    def __init__(self, owner, *, host, emit, commands=None, listing=None, interval=.003, clock=time.monotonic,
                  start_failures=False):
         self.owner, self.host, self.emit = owner, host, emit
         # In-game join: a start this seat could not prepare ends next_start with its reason. The launcher-driven
@@ -25,6 +51,7 @@ class LobbyService:
         self.start_failures = start_failures is True
         self.commands, self.listing = commands, listing
         self.interval, self.clock = interval, clock
+        self.asked = clock() - COMMAND_SECONDS
         self.starts = queue.Queue()
         self.calls = queue.Queue()
         self.stop = threading.Event()
@@ -47,7 +74,11 @@ class LobbyService:
                 self._roster(event)
             else:
                 self.emit({k: event.get(k) for k in ('t', 'slot', 'name', 'code')})
-        command = self.commands() if self.commands else None
+        now = self.clock()
+        if self.commands is None or now - self.asked < COMMAND_SECONDS:
+            return
+        self.asked = now
+        command = self.commands()
         if command is None or not COMMAND.fullmatch(command):
             return
         if command == 'start':
@@ -89,7 +120,9 @@ class LobbyService:
                 self.emit({'t': 'abort', 'code': event.get('code')})
             elif kind in TERMINAL:
                 self.emit({'t': kind, 'code': event.get('code')})
-                raise LobbyError('crossplay_lobby_' + kind)
+                # Why the host refused (full, name taken, other files) decides what the player reads.
+                code = event.get('code') if kind == 'refused' else None
+                raise LobbyError(code or 'crossplay_lobby_' + kind)
 
     def _loop(self):
         try:
@@ -98,15 +131,18 @@ class LobbyService:
             while not self.stop.is_set():
                 while True:
                     try:
-                        call, done = self.calls.get_nowait()
+                        call = self.calls.get_nowait()
                     except queue.Empty:
                         break
-                    try:
-                        call()
-                    finally:
-                        done.set()
+                    if call.begin():
+                        try:
+                            call.run()
+                        finally:
+                            call.done.set()
                 (self._host_step if self.host else self._guest_step)()
-                self.stop.wait(self.interval)
+                # This thread also carries the guests' game traffic: every round it waits is delay in the match. (time.sleep
+                # is exact; Event.wait would round it up to Windows' 15.6 ms clock.)
+                time.sleep(self.interval)
         except BaseException as error:
             self.failure = error
             self.starts.put(None)
@@ -123,12 +159,15 @@ class LobbyService:
     # Request thread -------------------------------------------------------------
     def _run(self, call, seconds=15):
         """Run `call` on the service thread (the only thread that touches the owner)."""
-        done = threading.Event()
-        self.calls.put((call, done))
+        call = Call(call)
+        self.calls.put(call)
         deadline = self.clock() + seconds
-        while not done.wait(.05):
-            if self.failure is not None or self.clock() >= deadline:
+        while not call.done.wait(.05):
+            if self.failure is not None:
                 raise LobbyError('crossplay_lobby_failed')
+            # A call that already runs is waited for: its result is the truth (a room it closes stays closed).
+            if self.clock() >= deadline and (call.give_up() or self.clock() >= deadline + 60):
+                raise LobbyError('crossplay_lobby_busy')
 
     def next_start(self, check):
         """Block until a room starts. `check` raises to leave (launcher cancel)."""
@@ -189,6 +228,18 @@ class LobbyService:
         """Host: the seats for people its game's lobby has now (LobbyHost.offer)."""
         if self.host:
             self._run(lambda: self.owner.offer(places))
+
+    def unlock(self):
+        """Host: open the room again after START closed it, before the match began (LobbyHost.unlock)."""
+        result = []
+        if self.host:
+            self._run(lambda: result.append(self.owner.unlock()))
+        return bool(result and result[0])
+
+    def describe(self, marks, computers):
+        """Host: a loaded save, NEO-Logistics and computer players, for the lobby list."""
+        if self.listing is not None:
+            self.listing.describe(marks, computers)
 
     @property
     def listable(self):

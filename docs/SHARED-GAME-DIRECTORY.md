@@ -58,7 +58,7 @@ An independent public host obtains a short-lived hosting grant. Its random secre
 stays in launcher memory; the service stores only its digest and a derived owner.
 It cannot access Discord publication routes. Grants expire after five minutes
 without renewal, registration is limited to six new grants per source per minute,
-and at most 64 such grants and 16 active reports are retained initially. Closed
+and at most 64 such grants (six per source) and 64 active reports are retained. Closed
 reports and expiring host leases continue to withdraw listings. The optional
 Discord publisher credential remains in Windows Credential
 Manager. Transient private keys and decrypted invitations travel through private
@@ -66,7 +66,7 @@ inherited stdin/stdout pipes, not command arguments or diagnostic output. The
 server stores only an encrypted room envelope; the native game never receives
 that secret through the public-data UI bridge.
 
-Host leases last 35 seconds and refresh approximately every 10 seconds; guest
+Host leases last 35 seconds and refresh every 2.5 to 10 seconds (often while the lobby is new); guest
 requests expire after 45 seconds. Reservations are bounded by native free slots,
 64 active requests globally and 12 creations per source per minute. These are
 temporary broker reservations, not native seat acknowledgements. Rate limiting

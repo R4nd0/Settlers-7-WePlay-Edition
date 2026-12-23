@@ -487,7 +487,11 @@ def _launch(executable, dll, expected, profile, environment, arguments,*,on_init
         return owned
     except BaseException:
         if owned:
-            owned.terminate(); owned.wait(timeout=10)
+            # Our own handle from CreateProcessW, so this is our child whatever failed before, also when the
+            # ownership check was what failed: it is still suspended and would stay as an invisible process.
+            if owned.poll() is None:
+                k.TerminateProcess(child.process, 0xe0537021)
+            owned.wait(timeout=10)
         else:
             for handle in (child.thread, child.process, job, *locks):
                 if handle: k.CloseHandle(handle)

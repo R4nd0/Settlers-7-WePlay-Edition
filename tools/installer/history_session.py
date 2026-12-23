@@ -64,6 +64,10 @@ class HistorySessionService:
                     raise ValueError('crossplay_configuration_invalid')
                 self.previous_times=(info.st_atime_ns,info.st_mtime_ns)
             token=uuid.uuid4().hex
+            try:
+                from lan_hub import keep_newest
+                keep_newest(data,'-server.jsonl','-errors.txt',prefix='mixed-history-')
+            except ImportError:pass
             self.log=content.plain(data/('mixed-history-'+token+'-server.jsonl'))
             self.output=self.log.open('xb')
             self.errors=content.plain(data/('mixed-history-'+token+'-errors.txt')).open('xb')

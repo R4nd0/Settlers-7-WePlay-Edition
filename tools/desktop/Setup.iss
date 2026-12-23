@@ -47,6 +47,7 @@ CloseApplications=no
 RestartApplications=no
 UninstallDisplayIcon={app}\S7Launcher.exe
 SetupLogging=yes
+CreateUninstallRegKey=RegistersInWindows
 SetupIconFile=..\..\assets\branding\weplay.ico
 
 [Languages]
@@ -60,15 +61,20 @@ Source: "{#Stage}\Package\Tools\installer\standalone.py"; DestName: "WePlay-Stan
 ; PrepareToInstall extracts and verifies this same entry before any installed
 ; file is written. Normal copying retains Inno rollback/uninstall registration.
 Source: "{#Stage}\Package\*"; DestDir: "{app}\Package"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "Package\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "Package\*,\desktop-release.json"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\Package\Tools\installer\standalone.py"; DestDir: "{code:StandaloneRoot}"; DestName: "standalone.py"; Check: IsPortableTarget; Flags: ignoreversion
+; Last of all: this file is the installed version. After an interrupted Setup the
+; launcher must still offer the update instead of calling itself up to date.
+Source: "{#Stage}\desktop-release.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Run]
 Filename: "{app}\S7Launcher.exe"; Parameters: "--setup"; Flags: nowait skipifsilent runasoriginaluser
 
 [CustomMessages]
 english.UninstallBusy=The managed game files could not be removed safely. Close the game and launcher, then try again. Saved games have been kept.
-german.UninstallBusy=Die verwalteten Spieldateien konnten nicht sicher entfernt werden. Beende Spiel und Starter und versuche es erneut. Spielstände bleiben erhalten.
+german.UninstallBusy=Die verwalteten Spieldateien konnten nicht sicher entfernt werden. Beende Spiel und Launcher und versuche es erneut. Spielstände bleiben erhalten.
+english.SetupFacts=The launcher opens afterwards, and Windows asks for administrator rights. The launcher then creates its own game copy, which needs about 7 GB of free space. Your original game is not changed.
+german.SetupFacts=Danach öffnet sich der Launcher, und Windows fragt nach Administratorrechten. Der Launcher legt dann eine eigene Spielkopie an; dafür sind etwa 7 GB freier Speicherplatz nötig. Dein Originalspiel wird nicht verändert.
 english.PortableBrowse=Select existing standalone copy...
 german.PortableBrowse=Vorhandene Standalone-Kopie auswählen...
 english.PortableHint=To update a portable copy, choose its outer folder (with standalone.json) or its App folder. The existing game and saves are retained; no original installation is needed.
@@ -110,12 +116,21 @@ begin
   ShowUpdateFileProgress(CurProgress, MaxProgress);
 end;
 
-function InitializeUninstall(): Boolean;
-var ResultCode: Integer;
+{ Only now has the player confirmed. The launcher removes the game copy in its
+  own window and says where the saves are. If that fails, Abort keeps the program
+  files and the entry in Windows, so the uninstall can be started again. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var ResultCode, Show: Integer; Parameters: String;
 begin
-  Result := Exec(ExpandConstant('{app}\S7Launcher.exe'), '--uninstall --quiet',
-                 ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Result := Result and (ResultCode = 0);
-  if not Result then
+  if CurUninstallStep <> usUninstall then exit;
+  Parameters := '--uninstall'; Show := SW_SHOWNORMAL;
+  if UninstallSilent then begin Parameters := '--uninstall --quiet'; Show := SW_HIDE; end;
+  if not Exec(ExpandConstant('{app}\S7Launcher.exe'), Parameters,
+      ExpandConstant('{app}'), Show, ewWaitUntilTerminated, ResultCode) then ResultCode := -1;
+  if ResultCode = 0 then exit;
+  Log('Game copy not removed: ' + IntToStr(ResultCode));
+  { Code 2: the launcher's window has already said why. }
+  if UninstallSilent or (ResultCode <> 2) then
     SuppressibleMsgBox(CustomMessage('UninstallBusy'), mbError, MB_OK, IDOK);
+  Abort;
 end;

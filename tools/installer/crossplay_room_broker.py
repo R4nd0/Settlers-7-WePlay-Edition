@@ -259,6 +259,15 @@ class OpenRoomBroker(CrossplayRoomBroker):
             raise ValueError('Invalid room seat count')
         self.bound = self.count = seats
 
+    @_owned
+    def unlock(self):
+        """The host opens the room again after its START closed it; False once its game entered the world."""
+        if self.retired or self.started or not self.locked:
+            return False
+        self.locked = False
+        self._grow()
+        return True
+
     def free_seats(self):
         return [slot for slot, launch in enumerate(self.launches[:self.bound], 1) if launch is None]
 

@@ -4,6 +4,7 @@ local G, Panel, getState = ...
 local Resume = G.require("local.tools.settings").weplayMPResume
 local console = G.UI and G.UI.WriteToConsole
 local mixedRoomHost = _G.type(console) == "function" and console("weplay-crossplay-v1:mode") == "room-host"
+local function box(german, english) G.ui.messageBox("WePlay", G.require("local.tools.settings").weplayNeoLogistics.text(german, english)) end
 local dialog
 local originalCreate, originalUpdate, originalDestroy = Panel.create, Panel.update, Panel.destroy
 local function closeDialog()
@@ -19,7 +20,8 @@ function Panel.weplayOpenSaved() openDialog() end -- the map page of a WePlay On
 local function loadSlot(slot)
     local record = Resume.lookup(slot)
     if not record then
-        G.ui.messageBox("WePlay", "Für diesen Spielstand fehlt eine geprüfte Mehrspieler-Belegung.")
+        box("Für diesen Spielstand ist nicht gespeichert, wer ihn gespielt hat. Er lässt sich nicht im Mehrspieler laden.",
+            "This save does not record who played it. It cannot be loaded in multiplayer.")
         return
     end
     local template = record.template ~= "" and record.template or nil
@@ -29,7 +31,8 @@ local function loadSlot(slot)
             if name == template then found = true; break end
         end
         if not found then
-            G.ui.messageBox("WePlay", "Die Karten-Vorlage dieses Spielstands fehlt. Bitte die ursprüngliche Vorlage wiederherstellen.")
+            box("Die Kartenvorlage dieses Spielstands fehlt. Lege die ursprüngliche Vorlage wieder an.",
+                "The map template of this save is missing. Restore the original template.")
             return
         end
     end
@@ -45,7 +48,7 @@ local function loadSlot(slot)
     local State = getState()
     local filter = State.sessionsFilterList.getSelectedItemData()
     if not G.Network.SessionCreate(record.map, false, not mixedRoomHost and filter.lan, mixedRoomHost and 2 or humans, true, true, record.template, record.coop == 1) then
-        G.ui.messageBox("WePlay", "Die Lobby konnte nicht erstellt werden.")
+        box("Die Lobby konnte nicht erstellt werden.", "The lobby could not be created.")
         return
     end
     -- Match the original session-creation page: advertise the actual saved
@@ -55,7 +58,7 @@ local function loadSlot(slot)
         local loaded = G.Network.ChangeSavegame(savePath)
         if not loaded or loaded == "" or (not mixedRoomHost and not Resume.applyRoster(record)) then
             G.Network.SessionLeave()
-            G.ui.messageBox("WePlay", "Der Mehrspieler-Spielstand konnte nicht wiederhergestellt werden.")
+            box("Der Mehrspieler-Spielstand konnte nicht geladen werden.", "The multiplayer save could not be loaded.")
             return false
         end
         return true

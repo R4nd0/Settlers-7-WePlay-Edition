@@ -34,6 +34,9 @@ internal static partial class Tests
             using(var stop=new CancellationTokenSource())await Scenario(root,"hang","directory-list","cancelled",stop);
             await Scenario(root,"oversize","directory-list","backend_protocol_invalid",null);
             await Scenario(root,"malformed","directory-list","backend_protocol_invalid",null);
+            await Scenario(root,"bad-events","lan-play",null,null);
+            await Scenario(root,"bad-result","directory-list","backend_protocol_invalid",null);
+            Check(BackendTiming.For("diagnostics").Idle>TimeSpan.FromSeconds(60),"diagnostics outlast their own Windows probes");
             await Scenario(root,"cooperative","install",null,null);
             await Scenario(root,"critical","install",null,null);
             await Scenario(root,"critical-read","directory-list",null,null);
@@ -81,11 +84,13 @@ internal static partial class Tests
         var start=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardInputEncoding=new UTF8Encoding(false)};
         if(Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet",StringComparison.OrdinalIgnoreCase))start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
         foreach(string arg in new[]{"--child",mode,folder,id})start.ArgumentList.Add(arg);
-        int warnings=0;
+        int warnings=0,events=0;
         // The cancellation case is triggered by fixture readiness, never by
         // time elapsed while the runtime is still starting.
         var timing=cancellation==null?FaultTiming:FaultTiming with{Idle=TimeSpan.FromSeconds(30)};
-        Task<JsonElement> run=Backend.RunProcess(start,folder,id,action,new{},e=>{if(e.GetProperty("kind").GetString()=="warning")warnings++;},true,cancellation?.Token??default,timing);
+        Task<JsonElement> run=Backend.RunProcess(start,folder,id,action,new{},e=>{
+            if(e.GetProperty("kind").GetString()=="warning")warnings++;
+            if(e.GetProperty("kind").GetString()=="lobby"){_=e.GetProperty("players").GetInt32();events++;}},true,cancellation?.Token??default,timing);
         if(cancellation!=null) {
             var waiting=Stopwatch.StartNew();
             while(!File.Exists(Path.Combine(folder,"ready"))&&!run.IsCompleted&&waiting.Elapsed<TimeSpan.FromSeconds(20))await Task.Delay(50);
@@ -101,6 +106,12 @@ internal static partial class Tests
         Check(!alive,mode+" child exited");
         if(error!=null)Check(run.IsCompleted,mode+" bounded recovery");
         if(mode.StartsWith("critical")||mode is "mutating" or "failed-cancel")Check(warnings==1,mode+" warns once");
+        if(mode=="bad-events") {
+            Check(events==2,"events after an unusable line still arrive");
+            Check(!File.Exists(Path.Combine(folder,"was-cancelled")),"an unusable line does not cancel the request");
+            string history=File.ReadAllText(Path.Combine(folder,"State","launcher-history.json"));
+            Check(history.Contains("backend_protocol_invalid"),"an unusable line is logged");
+        }
         if(mode.StartsWith("live"))Check(warnings==0,"live game has no false idle warning");
         if(mode.StartsWith("critical")||mode.StartsWith("live")||mode=="mutating")Check(File.Exists(Path.Combine(folder,"completed")),mode+" never force killed");
         if(mode=="descendant") {
@@ -199,7 +210,18 @@ internal static partial class Tests
         if(mode=="duplicate-result"){Result();Result();return 0;}
         if(mode=="null-result"){Console.WriteLine("""{"kind":"result","data":null}""");return 0;}
         if(mode=="oversize"){Console.Write(new string('x',200000));Console.Out.Flush();}
-        if(mode=="malformed"){Console.WriteLine("{broken");Console.Out.Flush();}
+        if(mode=="malformed"){for(int i=0;i<=Backend.MaximumSkippedLines;i++)Console.WriteLine("{broken");Console.Out.Flush();}
+        if(mode=="bad-result"){Console.WriteLine("""{"kind":"result","data":{"ok":NaN}}""");return 0;}
+        if(mode=="bad-events") {
+            Console.WriteLine("""{"kind":"lobby","players":1}""");
+            foreach(string line in new[]{"""{"kind":"lobby","players":NaN}""","""{"kind":"lobby","players":"2"}""","""{"kind":"lobby","players":1.5}""",
+                """{"kind":"lobby"}""","""{"kind":7}""","""{"text":"no kind"}""","[1]","{broken","",
+                """{"kind":"operation_state","phase":"unknown"}""","""{"kind":"progress"}"""})Console.WriteLine(line);
+            Console.WriteLine("""{"kind":"lobby","players":2}""");Console.Out.Flush();
+            await Task.Delay(300);
+            if(File.Exists(Path.Combine(root,"State","cancel-"+id)))File.WriteAllText(Path.Combine(root,"was-cancelled"),"");
+            Result();return 0;
+        }
         if(mode=="descendant") {
             var sentinel=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true};
             if(Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet",StringComparison.OrdinalIgnoreCase))sentinel.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);

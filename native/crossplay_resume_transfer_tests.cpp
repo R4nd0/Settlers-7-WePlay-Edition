@@ -50,6 +50,16 @@ int main(){
     auto changed=make(17);CrossplayChat::Put(changed.data()+21,0x76543210);REQUIRE(R::Encode(a,checkpoint,2,42,changed,frame,17));REQUIRE(!checksum.Accept(b,42,81,frame,decoded));
     R::Receiver offset;REQUIRE(offset.Bind(checkpoint));REQUIRE(R::Encode(a,checkpoint,1,42,make(17),frame,42));REQUIRE(!offset.Accept(b,42,81,frame,decoded));
     REQUIRE(!R::Encode(a,checkpoint,1,42,make(17),frame,checkpoint.bytes-16));
+    // Eight 1 KiB pieces are one packet of 8 KiB; what does not belong together stays apart.
+    auto merged=make(1024),piece=make(1024);
+    for(unsigned i=1;i<8;++i){piece[R::NativeHeader]=static_cast<unsigned char>(i);REQUIRE(R::Append(merged,piece,42,checkpoint.bytes));}
+    REQUIRE(R::Inspect(merged,42,checkpoint.bytes) && merged.size()==R::NativeHeader+8192);
+    for(unsigned i=1;i<8;++i)REQUIRE(merged[R::NativeHeader+i*1024]==i && merged[R::NativeHeader+i*1024+1]==piece[R::NativeHeader+1]);
+    const auto full=merged;REQUIRE(!R::Append(merged,make(1),42,checkpoint.bytes) && merged==full);
+    auto small=make(17);const auto kept=small;
+    REQUIRE(!R::Append(small,make(0),42,checkpoint.bytes) && !R::Append(small,changed,42,checkpoint.bytes) && !R::Append(small,make(17),43,checkpoint.bytes));
+    auto other=make(17);CrossplayChat::Put(other.data()+17,checkpoint.bytes-1);REQUIRE(!R::Append(small,other,42,checkpoint.bytes) && small==kept);
+    auto empty=make(0);REQUIRE(!R::Append(empty,make(17),42,checkpoint.bytes) && empty==make(0));
     printf("PASS %u resume-file checks: checkpoint/peer/order/explicit frame offset binding, native CID projection only, original checksum/payload preserved; synthetic transport only.\n",checks);
     return 0;
 }

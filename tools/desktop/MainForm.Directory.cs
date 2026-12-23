@@ -5,7 +5,8 @@ namespace S7Desktop;
 internal sealed partial class MainForm
 {
     private bool directoryAvailable,directoryConnected,publicHostingAvailable,directoryLoadFailed;
-    private readonly System.Windows.Forms.Timer directoryTimer=new() {Interval=15000};
+    private readonly System.Windows.Forms.Timer directoryTimer=new() {Interval=60000};
+    private const int DirectoryFreshMs=15000;
     private readonly Label directoryNotice=new() { AutoSize=true,MaximumSize=new Size(850,0) };
     private readonly ListView directoryGames=new() { Dock=DockStyle.Top,Height=200,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false };
     private Button directoryRefresh=null!,directoryConnect=null!;
@@ -19,7 +20,6 @@ internal sealed partial class MainForm
     private void InvalidateDirectoryRefresh()
     {
         directoryGeneration++;
-        if(directoryRows.Count>0)directoryLoadFailed=true;
         var obsolete=directoryRequest;
         directoryRequest=null;directoryRefreshing=false;
         obsolete?.Cancel();
@@ -29,26 +29,48 @@ internal sealed partial class MainForm
     private void BuildDirectoryList()
     {
         accessibleFields[directoryGames]="startGamesTitle";
-        directoryGames.Columns.Add("",300);directoryGames.Columns.Add("",140);directoryGames.Columns.Add("",100);directoryGames.Columns.Add("",120);directoryGames.Columns.Add("",150);
-        directoryGames.ClientSizeChanged+=(_,_)=>FitDirectoryColumns();
-        directoryRefresh=Button("directoryRefresh",()=>RefreshDirectoryCore(false),exclusive:false);
-        async Task RefreshVisible()
+        for(int i=0;i<5;i++)directoryGames.Columns.Add("");
+        directoryGames.ClientSizeChanged+=(_,_)=>
         {
-            if((testing&&testDirectoryFetch==null)||busy||!Visible||WindowState==FormWindowState.Minimized||tabs.SelectedTab!=homePage||!directoryAvailable)return;
-            await RefreshDirectoryCore(true);
-        }
+            FitDirectoryColumns();if(!directoryGames.IsHandleCreated)return;
+            // Windows decides on the horizontal scroll bar before the columns got narrower; only a new width removes it.
+            directoryGames.BeginInvoke(()=>{var title=directoryGames.Columns[0];int width=title.Width;title.Width=width-1;title.Width=width;});
+        };
+        directoryRefresh=Button("directoryRefresh",()=>RefreshDirectoryCore(false),exclusive:false);
         directoryTimer.Tick+=async(_,_)=>await RefreshVisible();
-        tabs.SelectedIndexChanged+=async(_,_)=>await RefreshVisible();
+        tabs.SelectedIndexChanged+=(_,_)=>RefreshStaleDirectory();
+        // Every question starts a process and counts against the service's daily quota: only while somebody looks.
+        Activated+=(_,_)=>{windowActive=true;RefreshStaleDirectory();};Deactivate+=(_,_)=>windowActive=false;
         Shown+=(_,_)=>{if(!testing)directoryTimer.Start();};
         FormClosed+=(_,_)=>{directoryGeneration++;backgroundLifetime.Cancel();directoryTimer.Dispose();};
     }
 
-    /// <summary>The game's title takes the width the other columns leave.</summary>
+    private async Task RefreshVisible()
+    {
+        if((testing&&testDirectoryFetch==null)||busy||!windowActive||!Visible||WindowState==FormWindowState.Minimized||tabs.SelectedTab!=homePage||!directoryAvailable)return;
+        await RefreshDirectoryCore(true);
+    }
+    private bool windowActive;
+    private long directoryAnswered=-1;
+    /// <summary>The page is looked at again. A list from a moment ago is no reason to ask the server again.</summary>
+    private async void RefreshStaleDirectory()
+    {
+        if(directoryAnswered<0||Environment.TickCount64-directoryAnswered>=DirectoryFreshMs)await RefreshVisible();
+    }
+
+    /// <summary>Every column is as wide as its longest text in this language and at this text size; the title takes the rest.</summary>
     private void FitDirectoryColumns()
     {
         if(directoryGames.Columns.Count<5)return;
+        int Needed(int column,params string[] texts)=>texts.Append(directoryGames.Columns[column].Text)
+            .Concat(directoryGames.Items.Cast<ListViewItem>().Select(item=>item.SubItems[column].Text))
+            .Max(text=>TextRenderer.MeasureText(text,directoryGames.Font).Width)+Px(14);
+        int[] widths=[0,Needed(1,Lang.T("directoryIncompatible")),Needed(2),Needed(3),
+            // The "kind" column (LAN / public) appears as soon as the lobby backend delivers it.
+            directoryRows.Any(row=>DirectoryKind(row)!=null)?Needed(4):0];
+        for(int i=1;i<5;i++)if(directoryGames.Columns[i].Width!=widths[i])directoryGames.Columns[i].Width=widths[i];
         int rest=directoryGames.Columns.Cast<ColumnHeader>().Skip(1).Sum(column=>column.Width);
-        int width=Math.Max(200,directoryGames.ClientSize.Width-rest-2);
+        int width=Math.Max(Px(160),directoryGames.ClientSize.Width-rest-2);
         if(directoryGames.Columns[0].Width!=width)directoryGames.Columns[0].Width=width;
     }
 
@@ -94,7 +116,8 @@ internal sealed partial class MainForm
         player.Enabled=!busy;
         string[] headings=["directoryGame","directoryState","directoryPlayers","directoryVersion","directoryKind"];
         for(int i=0;i<headings.Length;i++)directoryGames.Columns[i].Text=Lang.T(headings[i]);
-        directoryNotice.Text=Lang.T(!directoryAvailable?"directoryUnavailableInfo":directoryRefreshing?"directoryRefreshing":directoryLoadFailed?"directoryStale":
+        directoryNotice.Text=Lang.T(!directoryAvailable?"directoryUnavailableInfo":directoryRefreshing?"directoryRefreshing":
+            busy?gameRunning?"directoryPausedGame":"directoryPaused":directoryLoadFailed?directoryRows.Count>0?"directoryStale":"directoryOffline":
             !directoryConnected?"directoryNotConnected":directoryRows.Count==0?"directoryEmpty":"directoryListInfo");
         // The list is a display only; the start buttons live in the header.
         if(startButton!=null)
@@ -120,8 +143,6 @@ internal sealed partial class MainForm
             items.Add(item);
             if(row.GetProperty("id").GetString()==select)item.Selected=true;
         }
-        // The "kind" column (LAN / public) appears as soon as the lobby backend delivers it.
-        directoryGames.Columns[4].Width=rows.Any(row=>DirectoryKind(row)!=null)?150:0;FitDirectoryColumns();
         directoryGames.BeginUpdate();
         try
         {
@@ -129,10 +150,10 @@ internal sealed partial class MainForm
             directoryGames.Items.Clear();directoryGames.Items.AddRange(items.ToArray());
             int topIndex=rows.FindIndex(row=>row.GetProperty("id").GetString()==top);
             if(topIndex>=0)directoryGames.TopItem=directoryGames.Items[topIndex];
-            directoryLoadFailed=false;
+            directoryLoadFailed=false;directoryAnswered=Environment.TickCount64;
         }
         finally{directoryGames.EndUpdate();}
-        UpdateDirectoryControls();
+        UpdateDirectoryControls();FitDirectoryColumns();
     }
 
     private Task RefreshDirectory()=>RefreshDirectoryCore(false);
@@ -153,7 +174,7 @@ internal sealed partial class MainForm
         catch(Exception error)
         {
             if(!CanApplyDirectoryRefresh(generation))return;
-            directoryLoadFailed=true;
+            directoryLoadFailed=true;directoryAnswered=Environment.TickCount64;
             if(!automatic)ShowError(error);
         }
         finally
@@ -164,15 +185,19 @@ internal sealed partial class MainForm
     }
     private bool CanApplyDirectoryRefresh(long generation)=>!IsDisposed&&!Disposing&&!busy&&!backgroundLifetime.IsCancellationRequested&&generation==directoryGeneration;
 
+    private static (Form Dialog,TextBox Code) BuildDirectoryCode()
+    {
+        var (dialog,content,buttons)=NewDialog(Lang.T("directoryConnect"));
+        var code=new TextBox {MaxLength=2048,UseSystemPasswordChar=true,AccessibleName=Lang.T("directoryCode"),Anchor=AnchorStyles.Left|AnchorStyles.Right};
+        content.Controls.Add(DialogText(Lang.T("directoryConnectInfo")));content.Controls.Add(code);
+        var accept=DialogButton(Lang.T("directoryConnect"),DialogResult.OK);var cancel=DialogButton(Lang.T("cancel"),DialogResult.Cancel);
+        buttons.Controls.AddRange([accept,cancel]);dialog.AcceptButton=accept;dialog.CancelButton=cancel;
+        FinishDialog(dialog,content,buttons);
+        return (dialog,code);
+    }
     private async Task ConnectDirectory()
     {
-        using var dialog=new Form {Text=Lang.T("directoryConnect"),ClientSize=new Size(650,260),StartPosition=FormStartPosition.CenterParent,
-            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
-        var explanation=new Label {Text=Lang.T("directoryConnectInfo"),Left=18,Top=18,Width=610,Height=112};
-        var code=new TextBox {Left=18,Top=142,Width=610,MaxLength=2048,UseSystemPasswordChar=true,AccessibleName=Lang.T("directoryCode")};
-        var accept=new Button {Text=Lang.T("directoryConnect"),Left=410,Top=196,Width=220,Height=38,DialogResult=DialogResult.OK};
-        var cancel=new Button {Text=Lang.T("cancel"),Left=250,Top=196,Width=150,Height=38,DialogResult=DialogResult.Cancel};
-        dialog.Controls.AddRange([explanation,code,accept,cancel]);dialog.AcceptButton=accept;dialog.CancelButton=cancel;
+        var (dialog,code)=BuildDirectoryCode();using var closing=dialog;
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         string secret=code.Text;code.Clear();using var channel=new InternetChannel();Task pump=channel.Run(secret,_=>{});secret="";
         JsonElement result;

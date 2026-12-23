@@ -21,6 +21,7 @@ end
 
 if not G.UI or _G.type(G.UI.WriteToConsole) ~= "function"
     or G.UI.WriteToConsole("weplay-crossplay-v1:mode") ~= "room-host" then return end
+local function box(german, english) G.ui.messageBox("WePlay", G.require("local.tools.settings").weplayNeoLogistics.text(german, english)) end
 local dialog
 local originalCreate, originalUpdate, originalDestroy = Panel.create, Panel.update, Panel.destroy
 local function closeDialog()
@@ -42,18 +43,18 @@ local function loadSlot(slot)
     if map == "" and _G.type(data) == "table" then map = data.MapPath end
     if _G.type(map) ~= "string" or _G.type(data) ~= "table" or _G.type(data.MapPath) ~= "string"
         or data.MapPath:gsub("\\", "/"):lower() ~= map:gsub("\\", "/"):lower() then
-        G.ui.messageBox("WePlay", "Dieser Spielstand gehört nicht zur Karte des Raums.")
+        box("Dieser Spielstand gehört zu einer anderen Karte als der Raum.", "This save belongs to another map than the room.")
         return
     end
     local neo = G.require("local.tools.settings").weplayNeoLogistics
     if not neo.selectSaved(slot) then
-        G.ui.messageBox("WePlay", "Dieser Spielstand konnte für den Raum nicht geprüft werden.")
+        box("Dieser Spielstand lässt sich im Raum nicht verwenden.", "This save cannot be used in the room.")
         return
     end
     local source = G.Game.GetSaveGameFileName(slot)
     G.map.loadSetupMapConfig(map, nil)
     if not G.MapSetup.IsValid() or not G.Network.SessionCreate(map, false, 2, false, false, nil, false) then
-        G.ui.messageBox("WePlay", "Die Lobby konnte nicht erstellt werden.")
+        box("Die Lobby konnte nicht erstellt werden.", "The lobby could not be created.")
         return
     end
     G.MapSetup.SetCoopMode(0)

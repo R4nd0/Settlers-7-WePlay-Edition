@@ -213,7 +213,12 @@ def configuration(room, address, instance_id, device_name, *, crossplay=False):
     return '\n'.join(lines) + '\n' + room_acl(room, address,crossplay=crossplay)
 
 
-def peer_snapshot(raw, room, device_name):
+def peer_snapshot(raw, room, device_name, *, joined=False):
+    """(own address, {peer address: 'p2p'|'relay'}) of a verified own row.
+
+    Every member writes its own row, so a row this room cannot use (another subnet or netmask, an address already
+    listed) is left out: one member never ends the room for the others. Only while this computer is still joining
+    is its own address in another row an error, because then it can take another one."""
     if not isinstance(raw, bytes) or len(raw) > 131072:
         raise InternetError('internet_status_invalid')
     try:
@@ -230,20 +235,22 @@ def peer_snapshot(raw, room, device_name):
             raise ValueError()
         peers = {}
         for row in rows:
-            if not isinstance(row, dict):
-                raise ValueError()
-            if row is own[0] or not row.get('ipv4'):
+            if not isinstance(row, dict) or row is own[0] or not row.get('ipv4'):
                 continue  # Shared bootstrap nodes have no virtual game address.
             address = row['ipv4']
-            private_address(address)
-            if ipaddress.IPv4Address(address) not in room.network:
-                raise ValueError()
-            if address == local or address in peers:
-                raise InternetError('internet_address_conflict')
+            if address == local:
+                if not joined:
+                    raise InternetError('internet_address_conflict')
+                continue
+            try:
+                private_address(address)
+                usable = ipaddress.IPv4Address(address) in room.network and address not in peers
+            except (ValueError, TypeError):
+                continue
             cost = row.get('cost')
-            if (row.get('cidr') != address + '/24' or not isinstance(cost, str) or
+            if (not usable or row.get('cidr') != address + '/24' or not isinstance(cost, str) or
                     not (cost == 'p2p' or re.fullmatch(r'relay\((?:[2-9]|[1-9][0-9])\)', cost))):
-                raise ValueError()
+                continue
             peers[address] = 'p2p' if cost == 'p2p' else 'relay'
         return local, peers
     except InternetError:
@@ -306,6 +313,7 @@ class EasyTier:
         self.job = self.child = self.private = self.runtime = None
         self.adapter_pending = False
         self.bootstrap_verified = False
+        self.joined = False
         self.portal = None
 
     def checkpoint(self, phase='internet_connect'):
@@ -331,7 +339,7 @@ class EasyTier:
                 self.address = available[secrets.randbelow(len(available))]
 
     def _start_once(self):
-        self.bootstrap_verified = False
+        self.bootstrap_verified = self.joined = False
         self.checkpoint()
         self.runtime = verify_runtime(self.root)
         import ctypes
@@ -390,7 +398,7 @@ class EasyTier:
         child = self.child
         if not self.alive():
             raise InternetError('internet_disconnected')
-        address, peers = peer_snapshot(self.query('peer'), self.room, self.device_name)
+        address, peers = peer_snapshot(self.query('peer'), self.room, self.device_name, joined=self.joined)
         if address != self.address:
             raise InternetError('internet_address_conflict')
         if self.room.mode == 'direct' and any(cost != 'p2p' for cost in peers.values()):
@@ -415,6 +423,7 @@ class EasyTier:
                     break
                 if self.host or self.room.coordinator in peers:
                     self.checkpoint('internet_connected')
+                    self.joined = True
                     return interface
             except (InternetError, OSError, subprocess.TimeoutExpired) as error:
                 if isinstance(error, InternetError) and error.code in (

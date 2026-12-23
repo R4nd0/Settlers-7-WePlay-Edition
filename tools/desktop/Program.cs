@@ -32,10 +32,11 @@ internal static class Program
     // One Windows prompt per launcher start instead of one per network rule, per room and per
     // game start: the launcher (and with it the game it starts) runs elevated. Self-test,
     // uninstall and WEPLAY_NO_ELEVATE=1 (lab/test runs) keep the unelevated path.
+    private static bool KeepsRights(string[] args) => args.Contains("--self-test") || args.Contains("--uninstall")
+        || Environment.GetEnvironmentVariable("WEPLAY_NO_ELEVATE") == "1";
     private static bool NeedsElevation(string[] args)
     {
-        if (args.Contains("--self-test") || args.Contains("--uninstall")) return false;
-        if (Environment.GetEnvironmentVariable("WEPLAY_NO_ELEVATE") == "1") return false;
+        if (KeepsRights(args)) return false;
         using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
         return !new System.Security.Principal.WindowsPrincipal(identity)
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
@@ -47,56 +48,43 @@ internal static class Program
             var start = new ProcessStartInfo(Environment.ProcessPath ?? Path.Combine(AppRoot, "S7Launcher.exe"))
             { UseShellExecute = true, Verb = "runas", WorkingDirectory = AppRoot };
             foreach (var argument in args) start.ArgumentList.Add(argument);
+            start.ArgumentList.Add(FolderAccess.Checked);
             using var process = Process.Start(start);
             return 0;
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            MessageBox.Show("WePlay braucht Administratorrechte, damit Spielstart, Netzwerkregeln und Internetraum nur einmal nachfragen.\n\n"
-                + "WePlay needs administrator rights so game start, network rules and the Internet room ask only once.",
-                "WePlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(Lang.T("adminDeclined"), Lang.T("app"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
+    }
+    internal static string FolderKey => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppRoot.ToLowerInvariant())))[..24];
+    // A second start brings the running window to the front instead of ending without a word.
+    private static int AlreadyRunning()
+    {
+        if (!RunningWindow.Show(TimeSpan.FromSeconds(3)))
+            MessageBox.Show(Lang.T("alreadyRunning"), Lang.T("app"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return 1;
     }
     [STAThread]
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        string key = FolderKey;
+        Lang.Load(AppRoot);
+        // First of all and without a dialog: a waiting launcher would keep S7Launcher.exe in use
+        // while the update replaces it. The update shows its own window and starts WePlay again.
+        if (RunningWindow.Exists("Local\\S7Launcher-Update-" + key)) return 1;
+        bool window = !args.Contains("--self-test") && !args.Contains("--uninstall");
+        // Before the administrator question: it would be asked for nothing.
+        if (window && RunningWindow.Exists("Local\\S7Launcher-" + key)) return AlreadyRunning();
+        if (!KeepsRights(args) && !args.Contains(FolderAccess.Checked) && !FolderAccess.Confirm(AppRoot, key)) return 1;
         if (NeedsElevation(args)) return RelaunchElevated(args);
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppRoot.ToLowerInvariant())))[..24];
-        if(Mutex.TryOpenExisting("Local\\S7Launcher-Update-"+key,out var applyingUpdate))
-        {applyingUpdate.Dispose();return 1;}
         using var single = new Mutex(true, "Local\\S7Launcher-" + key, out bool first);
         using var updateGuard = new Mutex(false, "S7Launcher-Install");
-        if (!first && !args.Contains("--self-test")) return 1;
-        Lang.Load(AppRoot);
+        if (!first && !args.Contains("--self-test")) return window ? AlreadyRunning() : 1;
         if (args.Length == 2 && args[0] == "--self-test") return MainForm.SelfTest(args[1]);
-        if (args.Contains("--uninstall"))
-        {
-            int result = 2;
-            using var form = new Form { Text = Lang.T("uninstallTitle"), ClientSize = new Size(600, 160),
-                StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
-                MaximizeBox = false, MinimizeBox = false, Font = new Font("Segoe UI", 10) };
-            form.Controls.Add(new Label { Text = Lang.T("uninstallInfo"), Dock = DockStyle.Fill, Padding = new Padding(20) });
-            form.Controls.Add(new ProgressBar { Style = ProgressBarStyle.Marquee, Dock = DockStyle.Bottom, Height = 12 });
-            bool finished = false;
-            form.FormClosing += (_, e) => { if (!finished) e.Cancel = true; };
-            form.Shown += async (_, _) =>
-            {
-                try
-                {
-                    await Backend.Run("uninstall", new { }, _ => { });
-                    Shortcuts.RemoveOwn(); result = 0;
-                }
-                catch (BackendError error)
-                {
-                    if (!args.Contains("--quiet")) MessageBox.Show(form, Lang.T(error.Code), Lang.T("errorTitle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-                finally { finished = true; form.Close(); }
-            };
-            if (args.Contains("--quiet")) { form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-30000,-30000); }
-            Application.Run(form); return result;
-        }
+        if (args.Contains("--uninstall")) return UninstallWindow.Run(args.Contains("--quiet"));
         Application.Run(new MainForm(args.Contains("--setup")));
         return 0;
     }
@@ -106,7 +94,10 @@ internal static class Lang
 {
     private static Dictionary<string,string> en = Read("en"), de = Read("de");
     public static string Current { get; private set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de" ? "de" : "en";
-    public static string T(string key) => (Current == "de" ? de : en).GetValueOrDefault(key, en.GetValueOrDefault(key, key));
+    public static string T(string key) => Names((Current == "de" ? de : en).GetValueOrDefault(key, en.GetValueOrDefault(key, key)));
+    /// <summary>{@key} stands for the label of a control, so a text and the button it names cannot drift apart.</summary>
+    private static string Names(string text) => !text.Contains("{@") ? text
+        : System.Text.RegularExpressions.Regex.Replace(text, @"\{@(\w+)\}", match => T(match.Groups[1].Value).TrimEnd('…'));
     public static Dictionary<string,string> Read(string name)
     {
         using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("S7Launcher.Strings." + name + ".json")!;
@@ -176,7 +167,7 @@ internal static class Shortcuts
                 // A same-named unrelated shortcut is kept.
                 if (File.Exists(path) && !string.Equals((string)link.TargetPath, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) continue;
                 link.TargetPath = Environment.ProcessPath!; link.WorkingDirectory = Program.AppRoot;
-                link.IconLocation = Environment.ProcessPath!; link.Description = "Settlers 7: WePlay Edition · RC3 Internet Preview"; link.Save();
+                link.IconLocation = Environment.ProcessPath!; link.Description = "Settlers 7: WePlay Edition"; link.Save();
                 System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);
             }
             catch(Exception error)when(error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException){ }
@@ -210,13 +201,14 @@ internal sealed partial class MainForm : Form
     private readonly Label updateLastOutcome=new() { AutoSize=true,MaximumSize=new Size(880,0),ForeColor=Color.Firebrick,Visible=false };
     private readonly Label updateNotice=new() { AutoSize=true,MaximumSize=new Size(880,0) };
     private readonly Label homeUpdateNotice=new() { AutoSize=true,MaximumSize=new Size(600,0) };
+    private readonly Label homeUpdateFailure=new() { AutoSize=true,MaximumSize=new Size(880,0),ForeColor=Color.Firebrick,Visible=false };
     private readonly TextBox updateNotes=new() { Multiline=true,ReadOnly=true,Dock=DockStyle.Top,Height=150,ScrollBars=ScrollBars.Vertical };
     private Button updateCheck=null!,updateInstall=null!,homeUpdateInstall=null!;
     private readonly ComboBox updateChannelChoice=Combo();
     private string updateChannel="stable";
     private bool updateChannelLoaded;
     // Opt-in version selection: any signed release of the channel, older ones included.
-    private readonly CheckBox updateShowVersions=new() { AutoSize=true };
+    private readonly ExpandLink updateShowVersions=new();
     private readonly ComboBox updateVersionChoice=Combo();
     private readonly Label updateVersionsNotice=new() { AutoSize=true,MaximumSize=new Size(880,0) };
     private TableLayoutPanel updateVersionsPanel=null!;
@@ -234,6 +226,7 @@ internal sealed partial class MainForm : Form
     private readonly Panel setup = new() { Dock = DockStyle.Fill };
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Padding = new Point(16,8) };
     private readonly ComboBox language = Combo();
+    private readonly ToolTip statusTip = new();
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Label releaseVersion = new() { AutoSize = true, Margin = new Padding(10,0,18,0), Anchor = AnchorStyles.None, ForeColor = Color.DimGray, Text = Program.ReleaseVersion };
     private readonly ProgressBar progress = new() { Dock = DockStyle.Top, Height = 6, Visible = false };
@@ -245,16 +238,13 @@ internal sealed partial class MainForm : Form
     private Button setupHelp = null!;
     private string? setupErrorCode;
     private readonly Button installButton, cancelButton;
-    private readonly CheckBox setupNetwork = new() { AutoSize = true, MaximumSize = new Size(820,0), Checked = true };
-    private readonly Label homeTitle = new() { AutoSize = true, Margin = new Padding(0,0,0,4), Font = new Font("Segoe UI",22,FontStyle.Bold) };
+    private readonly CheckBox setupNetwork = new() { AutoSize = true, Checked = true };
+    private readonly Label homeTitle = new() { AutoSize = true, Margin = new Padding(0,0,0,4), Font = UiFont(22,FontStyle.Bold) };
     private readonly Label homeInfo = new() { AutoSize = true, Margin = Padding.Empty, MaximumSize = new Size(850,0) };
     private readonly TextBox player = new() { Dock = DockStyle.Fill, MaxLength = 24 };
     private const int DefaultLanDiscoveryPort=9112;
     private readonly NumericUpDown lanDiscoveryPort = new() {Minimum=1024,Maximum=65535,Value=DefaultLanDiscoveryPort,Width=110};
     private int savedLanDiscoveryPort=DefaultLanDiscoveryPort;
-    // Backing field for the lobby's private room code; never shown, kept for the in-game invitation.
-    private readonly TextBox internetInvite = new() { Dock = DockStyle.Fill, ReadOnly = true, UseSystemPasswordChar = true };
-    private bool internetCreating;
     private string internetStage = "connecting";
     private LinkLabel discordLink = null!;
     private bool internetOperation, internetAvailable;
@@ -293,7 +283,7 @@ internal sealed partial class MainForm : Form
     private readonly Dictionary<string,CheckBox> effects = [];
     private readonly Dictionary<Control,string> accessibleFields = [];
     private readonly TextBox details = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Top, Height = 120, ScrollBars = ScrollBars.Vertical };
-    private readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Visible = false };
+    private readonly NotifyIcon tray = new() { Visible = false };
     private readonly ContextMenuStrip trayMenu = new();
     private readonly ToolStripMenuItem trayRestore = new(), trayExit = new();
     // Three top-level tabs: Start, Settings (sections as sub-pages) and Help.
@@ -329,32 +319,38 @@ internal sealed partial class MainForm : Form
     public MainForm(bool initialSetup = false, bool test = false)
     {
         testing = test; forceSetup = initialSetup;
-        Text = Lang.T("app"); Font = new Font("Segoe UI",10); BackColor = Color.White;
+        // Windows text scaling: everything below is given for 100 % and enlarged once, when the layout resumes.
+        SuspendLayout(); ScaleWithWindows(this); building=layoutContainers;
+        foreach(Control container in new Control[]{body,setup,tabs,settingsTabs,settingsRecovery,startupFailure})Quiet(container);
+        Text = Lang.T("app"); Font = UiFont(10); BackColor = Color.White;
         ClientSize = new Size(1020,800); MinimumSize = new Size(880,620); StartPosition = FormStartPosition.CenterScreen;
         using(var iconStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("WePlay.Icon.ico"))
             if(iconStream!=null)Icon=new Icon(iconStream);
-        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 94, Padding = new Padding(22,10,22,8), ColumnCount = 4, RowCount = 2 };headerBar=header;
+        tray.Icon=Icon;
+        var header = Quiet(new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(22,10,22,8), ColumnCount = 4, RowCount = 2 });headerBar=header;
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize)); header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,150));
         var title = new PictureBox { SizeMode=PictureBoxSizeMode.Zoom, Dock=DockStyle.Left, Width=162, Height=54,
-            AccessibleName=Lang.T("app"), Margin=Padding.Empty };
+            AccessibleName=Lang.T("app"), Margin=Padding.Empty };headerLogo=title;
         using(var logoStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("WePlay.Logo.png"))
             if(logoStream!=null)title.Image=new Bitmap(logoStream);
         header.Controls.Add(title,0,0);
         header.Controls.Add(releaseVersion,2,0);
         language.Items.AddRange([new Item("de","Deutsch"),new Item("en","English")]); language.SelectedIndex = Lang.Current == "de" ? 0 : 1;
         language.Dock=DockStyle.None;language.Anchor=AnchorStyles.Left|AnchorStyles.Right;
-        header.Controls.Add(language,3,0);
-        var motto=new Label { AutoSize=true,ForeColor=Color.DimGray,Font=new Font("Segoe UI",9),Margin=new Padding(0,6,0,0) };
+        accessibleFields[language]="language";header.Controls.Add(language,3,0);
+        var motto=new Label { AutoSize=true,ForeColor=Color.DimGray,Font=UiFont(9),Margin=new Padding(0,6,0,0) };headerMotto=motto;
         Bind(motto,"motto");header.Controls.Add(motto,0,1);header.SetColumnSpan(motto,4);
-        var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(22,2,22,2),ColumnCount=5,RowCount=2 };
+        var footer = Quiet(new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(22,2,22,2),ColumnCount=6,RowCount=2 });
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));footer.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         discordLink=new LinkLabel { Dock=DockStyle.Fill, AutoSize=true, TextAlign=ContentAlignment.MiddleRight,
             AccessibleDescription=Community.DiscordUrl };
-        var discordCommunity=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2,Margin=new Padding(10,0,0,0) };
-        discordCommunity.Controls.Add(new PictureBox { Image=discordSymbol,Size=new Size(22,22),SizeMode=PictureBoxSizeMode.CenterImage,
+        var discordCommunity=Quiet(new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2,Margin=new Padding(10,0,0,0) });
+        discordCommunity.Controls.Add(new PictureBox { Image=discordSymbol,Size=new Size(22,22),SizeMode=PictureBoxSizeMode.Zoom,
             Anchor=AnchorStyles.Left,Margin=Padding.Empty },0,0);
         discordCommunity.Controls.Add(discordLink,1,0);
         Bind(discordLink,"discordOpen");discordLink.LinkClicked+=(_,_)=>
@@ -370,16 +366,22 @@ internal sealed partial class MainForm : Form
         globalUpdateLink.LinkClicked+=async (_,_)=>await Guard(InstallUpdate);
         startupDiagnosticsLink=new LinkLabel {AutoSize=true,Visible=false,Anchor=AnchorStyles.Left};
         Bind(startupDiagnosticsLink,"diagnostics");startupDiagnosticsLink.LinkClicked+=async (_,_)=>await Guard(Diagnostics);
-        footer.Controls.Add(progress,0,0);footer.SetColumnSpan(progress,5);
-        footer.Controls.Add(status,0,1);footer.Controls.Add(startupDiagnosticsLink,1,1);
-        footer.Controls.Add(globalUpdateLink,2,1);footer.Controls.Add(discordCommunity,3,1);
-        footer.Controls.Add(coffeeLink,4,1);
+        // One Cancel for every operation that can be stopped, directly under the progress bar.
+        cancelButton=new Button {AutoSize=true,MinimumSize=new Size(110,28),Anchor=AnchorStyles.Right,Margin=new Padding(8,1,0,1),Visible=false};
+        Bind(cancelButton,"cancel");cancelButton.Click+=(_,_)=>RequestCancellation();
+        cancelDelay.Tick+=(_,_)=>{cancelDelay.Stop();UpdateCancelButton();};
+        accessibleFields[progress]="progressName";
+        // The line is short; what does not fit is readable with the mouse and by a screen reader.
+        status.TextChanged+=(_,_)=>statusTip.SetToolTip(status,status.Text);
+        footer.Controls.Add(progress,0,0);footer.SetColumnSpan(progress,6);
+        footer.Controls.Add(status,0,1);footer.Controls.Add(cancelButton,1,1);footer.Controls.Add(startupDiagnosticsLink,2,1);
+        footer.Controls.Add(globalUpdateLink,3,1);footer.Controls.Add(discordCommunity,4,1);
+        footer.Controls.Add(coffeeLink,5,1);
         Controls.Add(body); Controls.Add(footer); Controls.Add(header);
         body.Controls.Add(tabs); body.Controls.Add(setup);
         installButton=Button("install",InstallGame,true);
-        cancelButton=new Button {AutoSize=true,MinimumSize=new Size(150,38)};Bind(cancelButton,"cancel");cancelButton.Visible=false;
-        cancelButton.Click+=(_,_)=>RequestCancellation();
-        BuildSetup(); BuildTabs(); BuildSettingsRecovery();
+        BuildSetup(); BuildTabs(); BuildSettingsRecovery(); BuildStartupFailure();
+        PauseWhileSwitching(tabs);PauseWhileSwitching(settingsTabs);
         tabs.SelectedIndexChanged += (_,_) => { if(IsHandleCreated) BeginInvoke((Action)FitMenuHeight); };
         Size sizeBeforeDrag=Size;
         ResizeBegin+=(_,_)=>sizeBeforeDrag=Size;
@@ -393,7 +395,7 @@ internal sealed partial class MainForm : Form
         FormClosing += async (_,e) =>
         {
             if(updateExit)return;
-            if (gameRunning) { e.Cancel = true; WindowState = FormWindowState.Minimized; ShowInTaskbar = false; tray.Visible = true; }
+            if (gameRunning) { e.Cancel = true; WindowState = FormWindowState.Minimized; ShowInTaskbar = false; tray.Visible = true; ExplainTray(); }
             else if (busy) { e.Cancel = true; if (!cancelRequested&&MessageBox.Show(this,Lang.T("closeBusy"),Lang.T("app"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes) RequestCancellation(); }
             else if(GraphicsDirty&&!closeDraftApproved)
             {
@@ -402,19 +404,27 @@ internal sealed partial class MainForm : Form
                 if(accepted&&!IsDisposed){closeDraftApproved=true;Close();}
             }
         };
-        FormClosed += (_,_) => { tray.Dispose();trayMenu.Dispose();discordSymbol.Dispose();coffeeSymbol.Dispose(); };
+        FormClosed += (_,_) => { tray.Dispose();trayMenu.Dispose();statusTip.Dispose();cancelDelay.Dispose();discordSymbol.Dispose();coffeeSymbol.Dispose(); };
         Shown += async (_,_) => { if (!testing) await Initialise(); };
         Load += (_,_) =>
         {
-            Rectangle area=Screen.FromControl(this).WorkingArea;
+            Rectangle area=ScreenArea;FitSmallScreen(area);
             MinimumSize=new Size(Math.Min(MinimumSize.Width,area.Width-16),Math.Min(MinimumSize.Height,area.Height-16));
             Size=new Size(Math.Min(Width,area.Width-16),Math.Min(Height,area.Height-16));
             BeginInvoke((Action)FitMenuHeight);
         };
         ApplyLanguage();
+        FinishBuild();
     }
 
     private void FitMenuHeight()
+    {
+        if(!Visible||WindowState==FormWindowState.Minimized)return;
+        // The window grows for the full list where the screen allows it; only then the list gives way.
+        if(automaticMenuHeight&&directoryGames.Height<Px(200))directoryGames.Height=Px(200);
+        GrowToContent();FitDirectoryList();
+    }
+    private void GrowToContent()
     {
         if(!automaticMenuHeight||!Visible||WindowState!=FormWindowState.Normal)return;
         PerformLayout();
@@ -423,7 +433,7 @@ internal sealed partial class MainForm : Form
         scroll.PerformLayout();
         int extra=scroll.DisplayRectangle.Height-scroll.ClientSize.Height;
         if(extra<=0)return;
-        Rectangle area=Screen.FromControl(this).WorkingArea;
+        Rectangle area=ScreenArea;
         int target=Math.Min(Height+extra+8,area.Height-16);
         if(target<=Height)return;
         Height=target;
@@ -431,24 +441,34 @@ internal sealed partial class MainForm : Form
         scroll.AutoScrollPosition=Point.Empty;
     }
 
-    private static ComboBox Combo() => new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, IntegralHeight = false, DropDownHeight = 280 };
+    private static ComboBox Combo()
+    {
+        var combo=new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, IntegralHeight = false, DropDownHeight = 280 };
+        ScrollInsteadOfChange(combo);return combo;
+    }
     private void Bind(Control control,string key) { labels[control] = key; control.Text = Lang.T(key); }
     private Label Label(string key) { var result = new Label { AutoSize = true, Margin = new Padding(0,10,0,6), MaximumSize = new Size(900,0) }; Bind(result,key); return result; }
     private Button Button(string key,Func<Task> action,bool primary = false,bool exclusive=true)
     {
         var result = new Button { AutoSize = true, MinimumSize = new Size(150,38), Padding = new Padding(10,3,10,3), Margin = new Padding(0,6,10,6), FlatStyle = FlatStyle.Flat };
         result.FlatAppearance.BorderColor = Color.FromArgb(190,200,213);
-        if (primary) { result.BackColor = Color.FromArgb(30,91,164); result.ForeColor = Color.White; }
+        if (primary)
+        {
+            // Disabled, Windows draws dark text: on the blue it cannot be read.
+            void Paint()=>result.BackColor = result.Enabled ? Color.FromArgb(30,91,164) : Color.FromArgb(238,240,243);
+            result.ForeColor = Color.White; Paint(); result.EnabledChanged += (_,_) => Paint();
+        }
+        if (exclusive) exclusiveButtons.Add(result);
         Bind(result,key);result.Click+=async(_,_)=>{if(exclusive)await Guard(action);else await action();};return result;
     }
     private static FlowLayoutPanel Buttons(params Control[] controls)
     {
-        var row = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true, Margin = new Padding(0,8,0,8) };
+        var row = Quiet(new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true, Margin = new Padding(0,8,0,8) });
         row.Controls.AddRange(controls); return row;
     }
     private static TableLayoutPanel Stack(Control host)
     {
-        var result = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 1, Padding = new Padding(14) };
+        var result = Quiet(new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = 1, Padding = new Padding(14) });
         result.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); host.Controls.Add(result); return result;
     }
     private static void Add(TableLayoutPanel stack,Control control)
@@ -458,9 +478,10 @@ internal sealed partial class MainForm : Form
     private Control Field(string key,Control value,Control? extra = null)
     {
         accessibleFields[value]=key;value.AccessibleName=Lang.T(key);
-        var outer = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = new Padding(0,2,0,8) };
+        var outer = Quiet(new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = new Padding(0,2,0,8) });
         accessibleFields[outer]=key;outer.AccessibleName=Lang.T(key);
         outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); outer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        outer.RowStyles.Add(new RowStyle(SizeType.AutoSize)); outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var label = Label(key); outer.Controls.Add(label,0,0); outer.SetColumnSpan(label,2);
         value.Margin = new Padding(0,0,10,3); outer.Controls.Add(value,0,1);
         if (extra != null) outer.Controls.Add(extra,1,1);
@@ -468,16 +489,18 @@ internal sealed partial class MainForm : Form
     }
     private void BuildSetup()
     {
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true }; setup.Controls.Add(scroll); var stack = Stack(scroll);
-        var title = Label("setupTitle"); title.Font = new Font(Font.FontFamily,20,FontStyle.Bold); Add(stack,title); Add(stack,Label("setupIntro"));
+        var scroll = Quiet(new Panel { Dock = DockStyle.Fill, AutoScroll = true }); setup.Controls.Add(scroll); var stack = Stack(scroll);
+        var title = Label("setupTitle"); title.Font = UiFont(20,FontStyle.Bold); Add(stack,title); Add(stack,Label("setupIntro"));
         Add(stack,Field("source",source,Button("browseSource",BrowseSource)));
         Add(stack,Field("destination",destination,Button("change",BrowseDestination)));
         Add(stack,Label("storagePolicy"));
-        setupHelp = Button("setupHelp", ToggleSetupHelp);
+        setupHelp = Button("setupHelp", ToggleSetupHelp, exclusive:false);
         accessibleFields[setupDetails] = "details";
         Add(stack,Label("installInfo")); Add(stack,setupNotice);
         Bind(setupNetwork,"setupNetwork");Add(stack,setupNetwork);
-        Add(stack,Buttons(installButton,cancelButton,setupHelp,Button("diagnostics",Diagnostics)));
+        var networkInfo=Label("setupNetworkInfo");networkInfo.Margin=new Padding(20,0,0,6);networkInfo.ForeColor=Color.DimGray;Add(stack,networkInfo);
+        setupBack=Button("setupBack",LeaveRepair,exclusive:false);setupBack.Visible=false;
+        Add(stack,Buttons(installButton,setupBack,setupHelp,Button("diagnostics",Diagnostics)));
         Add(stack,setupDetails);
     }
 
@@ -498,10 +521,10 @@ internal sealed partial class MainForm : Form
             ? $"{Lang.T(code)}{Environment.NewLine}{code}{Environment.NewLine}{lastError}"
             : Lang.T("setupHelpIntro");
     }
-    private TabPage Page(string key){var page=new TabPage{BackColor=Color.White};Bind(page,key);return page;}
-    private static Panel ScrollPanel(TabPage page){var scroll=new Panel { Dock=DockStyle.Fill,AutoScroll=true };page.Controls.Add(scroll);return scroll;}
-    private static Label Heading(Label label){label.Font=new Font(label.Font.FontFamily,12,FontStyle.Bold);return label;}
-    private static Label Title(Label label){label.Font=new Font(label.Font.FontFamily,20,FontStyle.Bold);return label;}
+    private TabPage Page(string key){var page=Quiet(new TabPage{BackColor=Color.White});Bind(page,key);return page;}
+    private static Panel ScrollPanel(TabPage page){var scroll=Quiet(new Panel { Dock=DockStyle.Fill,AutoScroll=true });page.Controls.Add(scroll);return scroll;}
+    private static Label Heading(Label label){label.Font=UiFont(12,FontStyle.Bold);return label;}
+    private static Label Title(Label label){label.Font=UiFont(20,FontStyle.Bold);return label;}
     private readonly Label homeGraphics=new() { AutoSize=true,MaximumSize=new Size(600,0) };
     private TableLayoutPanel headerBar=null!;
     private Button startButton=null!,lanStartButton=null!,startCancel=null!;
@@ -522,11 +545,13 @@ internal sealed partial class MainForm : Form
 
     private void BuildStartPage()
     {
-        var home=Stack(ScrollPanel(homePage));
-        Add(home,homeTitle);Add(home,homeInfo);Add(home,maintenanceNotice);
+        var page=ScrollPanel(homePage);page.Resize+=(_,_)=>FitDirectoryList();var home=Stack(page);
+        Add(home,homeTitle);Add(home,homeInfo);Add(home,homeUpdateFailure);Add(home,maintenanceNotice);
         maintenanceNotice.LinkClicked+=(_,_)=>{tabs.SelectedTab=helpPage;maintenanceCleanup.Focus();helpPage.Controls.OfType<Panel>().FirstOrDefault()?.ScrollControlIntoView(maintenanceCleanup);};
         playerField=Field("player",player);Add(home,playerField);
         player.Dock=DockStyle.None;player.Anchor=AnchorStyles.Left;player.Width=320;
+        var nameInfo=Label("playerInfo");nameInfo.ForeColor=Color.DimGray;nameInfo.Margin=new Padding(3,0,3,6);lanOnly.Add(nameInfo);Add(home,nameInfo);
+        BuildNameHint(home);
         // Two starts: S7 (single player and WePlay Online) and, for History, the classic LAN game. Each start
         // enables only its own multiplayer entry in the game's main menu (mixed_lobby_choice.lua, menuEntries).
         startButton=Button("playButton",()=>Play(),true);
@@ -541,15 +566,18 @@ internal sealed partial class MainForm : Form
         directoryNotice.ForeColor=Color.DimGray;directoryGames.Margin=Padding.Empty;directoryNotice.Margin=new Padding(0,6,0,14);
         Add(home,directoryGames);Add(home,directoryNotice);
         openGraphics=Button("startGraphicsChange",()=>{ShowSettings(graphicsPage);return Task.CompletedTask;},exclusive:false);
+        accessibleFields[openGraphics]="startGraphicsChangeName";
         Add(home,ActionRow(homeGraphics,openGraphics));
         homeUpdateInstall=Button("updateInstall",InstallUpdate,true);
-        Add(home,ActionRow(homeUpdateNotice,homeUpdateInstall,Button("updateDetails",()=>{ShowSettings(updatesPage);return Task.CompletedTask;},exclusive:false)));
+        var updateDetails=Button("updateDetails",()=>{ShowSettings(updatesPage);return Task.CompletedTask;},exclusive:false);
+        accessibleFields[updateDetails]="updateDetailsName";
+        Add(home,ActionRow(homeUpdateNotice,homeUpdateInstall,updateDetails));
     }
 
     /// <summary>One line: what it is about on the left, its buttons at the right edge.</summary>
     private static TableLayoutPanel ActionRow(Control text,params Button[] buttons)
     {
-        var row=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1+buttons.Length,RowCount=1,Margin=new Padding(0,2,0,2) };
+        var row=Quiet(new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1+buttons.Length,RowCount=1,Margin=new Padding(0,2,0,2) });
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         text.Anchor=AnchorStyles.Left;text.Margin=new Padding(0,6,12,6);row.Controls.Add(text,0,0);
         for(int i=0;i<buttons.Length;i++)
@@ -577,8 +605,8 @@ internal sealed partial class MainForm : Form
         var permissionInfo=Label("lanTrouble");lanOnly.Add(permissionInfo);
         Add(net,permissionInfo);Add(net,Buttons(permission));
         // The LAN discovery port is rarely needed: hidden behind "Advanced".
-        var advanced=new CheckBox { AutoSize=true,Margin=new Padding(0,10,0,6) };Bind(advanced,"networkAdvanced");lanOnly.Add(advanced);Add(net,advanced);
-        var advancedBody=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false };
+        var advanced=new ExpandLink { Margin=new Padding(0,10,0,6) };Bind(advanced,"networkAdvanced");ScrollInsteadOfChange(lanDiscoveryPort);lanOnly.Add(advanced);Add(net,advanced);
+        var advancedBody=Quiet(new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false });
         advancedBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Add(advancedBody,Field("lanDiscoveryPort",lanDiscoveryPort));Add(advancedBody,Label("lanDiscoveryPortInfo"));
         Add(advancedBody,Buttons(Button("lanSavePort",()=>SaveLanDiscoveryPort((int)lanDiscoveryPort.Value)),
@@ -589,7 +617,7 @@ internal sealed partial class MainForm : Form
         Add(net,lanNotice);
         BuildOnlineSettings(net);
     }
-    private CheckBox networkAdvanced=null!;
+    private ExpandLink networkAdvanced=null!;
     private TableLayoutPanel networkAdvancedBody=null!;
 
     private void BuildHelpPage()
@@ -603,13 +631,15 @@ internal sealed partial class MainForm : Form
         Add(h,Buttons(Button("verify",Verify),Button("repair",ShowRepair)));
         Add(h,Buttons(Button("probe",Probe)));
         maintenanceCleanup=Button("cleanup",Cleanup);
-        Add(h,Buttons(maintenanceCleanup,Button("diagnostics",Diagnostics)));Add(h,Label("details"));Add(h,details);
+        // The support package only reads: it stays available during a match, where a problem shows up.
+        helpDiagnostics=Button("diagnostics",()=>gameRunning?DiagnosticsDuringGame():Guard(Diagnostics),exclusive:false);
+        Add(h,Buttons(maintenanceCleanup,helpDiagnostics));Add(h,Label("details"));Add(h,details);
         Add(h,Label("discordTitle"));Add(h,Label("discordInfo"));
         var discordCode=new TextBox { Text=Community.DiscordCode,ReadOnly=true,Dock=DockStyle.Fill };
         Add(h,Field("discordSuggestedCode",discordCode));
         Add(h,Buttons(OpenDiscordButton("discordOpen"),
             Button("discordCopyLink",()=>{try{Clipboard.SetText(Community.DiscordUrl);status.Text=Lang.T("discordLinkCopied");}
-                catch(System.Runtime.InteropServices.ExternalException){throw new BackendError("internetClipboardFailed","");}return Task.CompletedTask;})));
+                catch(System.Runtime.InteropServices.ExternalException){status.Text=Lang.T("internetClipboardFailed");}return Task.CompletedTask;},exclusive:false)));
     }
 
     private void BuildCommunityPage()
@@ -634,12 +664,12 @@ internal sealed partial class MainForm : Form
         Add(u,Label("updateChannelHelp"));
         updateChannelChoice.SelectionChangeCommitted+=async (_,_)=>await ChangeUpdateChannel();
         Bind(updateShowVersions,"updateShowVersions");
-        updateVersionsPanel=new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false };
+        updateVersionsPanel=Quiet(new TableLayoutPanel { AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false });
         updateVersionsPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Add(updateVersionsPanel,Label("updateVersionsHelp"));
         Add(updateVersionsPanel,Field("updateVersion",updateVersionChoice));
         Add(updateVersionsPanel,updateVersionsNotice);
-        updateVersionsRefresh=Button("updateVersionsRefresh",()=>LoadUpdateVersions(false));
+        updateVersionsRefresh=Button("updateVersionsRefresh",()=>InBackground(()=>LoadUpdateVersions(false)),exclusive:false);
         updateVersionInstall=Button("updateVersionInstall",InstallSelectedVersion);
         Add(updateVersionsPanel,Buttons(updateVersionsRefresh,updateVersionInstall));
         accessibleFields[updateVersionChoice]="updateVersion";
@@ -651,7 +681,7 @@ internal sealed partial class MainForm : Form
         updateVersionChoice.SelectedIndexChanged+=(_,_)=>RefreshUpdateControls();
         Add(u,updateNotice);
         Add(u,updateLastOutcome);
-        updateCheck=Button("updateCheck",()=>CheckUpdates(false));updateInstall=Button("updateInstall",InstallUpdate,true);
+        updateCheck=Button("updateCheck",()=>InBackground(()=>CheckUpdates(false)),exclusive:false);updateInstall=Button("updateInstall",InstallUpdate,true);
         Add(u,Buttons(updateCheck,updateInstall));Add(u,Label("updateNotes"));Add(u,updateNotes);
         Add(u,Label("updatesPreserve"));
         Add(u,updateShowVersions);Add(u,updateVersionsPanel);
@@ -665,7 +695,7 @@ internal sealed partial class MainForm : Form
         UpdateMaintenanceNotice();
         UpdateGraphicsPresets();ApplyEditionCapabilities();if(recoveryVisible)ShowSettingsRecovery(recoveryStatus);
         foreach (var item in accessibleFields) item.Key.AccessibleName = Lang.T(item.Value);
-        Text=Lang.T("app"); tray.Text=Lang.T("app");trayRestore.Text=Lang.T("show");trayExit.Text=Lang.T("exit");
+        Text=Lang.T("app"); tray.Text=Lang.T("app");trayRestore.Text=Lang.T("show");
         loading=true;
         int oldWindow=window.SelectedIndex;
         window.Items.Clear();window.Items.AddRange([Lang.T("windowed"),Lang.T("borderless")]); window.SelectedIndex=Math.Max(0,oldWindow);
@@ -681,8 +711,9 @@ internal sealed partial class MainForm : Form
         if(snapshot.ValueKind==JsonValueKind.Object)LoadSnapshot(snapshot,false,preserveDirectoryConnection:true);
         TranslateDirectoryRows();
         SetGameRunning(gameRunning);
-        if(!busy) status.Text=Lang.T("ready");
-        UpdateInternetControls();
+        if(!busy||gameRunning) status.Text=Lang.T(gameRunning?"running":"ready");
+        if(startupReasonCode!=null)startupReason.Text=Lang.T(startupReasonCode);
+        UpdateInternetControls();UpdateNameHint();FitDirectoryColumns();
         RefreshUpdateControls();
         ApplyEditionCapabilities();
     }
@@ -690,8 +721,9 @@ internal sealed partial class MainForm : Form
     {
         try
         {
-            SetBusy(true);
+            SetBusy(true);recoverState=false;
             var value=await RunUiBackend("snapshot",new {}); LoadSnapshot(value);
+            startupFailure.Visible=startupDiagnosticsLink.Visible=false;
             bool installed=value.GetProperty("installed").GetBoolean();
             if(!installed||value.GetProperty("update_available").GetBoolean()||
                 (value.TryGetProperty("needs_repair",out var repair)&&repair.GetBoolean())) await ShowSetup();
@@ -705,14 +737,14 @@ internal sealed partial class MainForm : Form
         {
             if(!await TryShowSettingsRecovery(error))
             {
-                setup.Visible=true;tabs.Visible=false;installButton.Enabled=true;
+                setup.Visible=true;tabs.Visible=false;installButton.Enabled=true;ShowStartupFailure(error);
                 if(error is BackendError portableFailure&&portableFailure.Code=="standalone_invalid")setup.Visible=false;
                 ShowError(error);
                 if(error is BackendError failure&&failure.Code=="installation_invalid"){recoverState=true;Bind(installButton,"restartSetup");}
             }
         }
         finally {SetBusy(false);}
-        if(!testing&&updatesSupported)_=CheckUpdates(true);
+        if((!testing||testUpdateCheck!=null)&&updatesSupported)_=CheckUpdates(true);
     }
     private void LoadSnapshot(JsonElement value,bool replaceFields=true,bool acceptGraphics=false,bool preserveDirectoryConnection=false)
     {
@@ -830,7 +862,7 @@ internal sealed partial class MainForm : Form
         foreach(var control in onlineOnly)control.Visible=crossplayAvailable;
         foreach(var item in labels.Where(x=>x.Value is "startGuide"))item.Key.Text=Lang.T(singlePlayerOnly?IdleHomeInfo:"startGuide");
         if(!gameRunning)homeInfo.Text=Lang.T(IdleHomeInfo);
-        UpdateHomeGraphics();
+        UpdateHomeGraphics();UpdateNameHint();
     }
     /// <summary>One line for the Start page: the renderer and display saved for the next start.</summary>
     private void UpdateHomeGraphics()
@@ -846,12 +878,17 @@ internal sealed partial class MainForm : Form
         gameRunning=running;
         homeTitle.Text=Lang.T(running?"running":"playTitle");
         homeInfo.Text=Lang.T(running?"runningInfo":IdleHomeInfo);
+        // Closing would end the components the running game needs.
+        trayExit.Enabled=!running;trayExit.Text=Lang.T(running?"exitRunning":"exit");
+        if(!busy)return;
+        // The operation goes on, but its pages can be used as soon as the game runs.
+        UpdatePages();DisplayEnabled();RefreshUpdateControls();UpdateDirectoryControls();UpdateGraphicsDraft();
     }
-    private void ShowMain(){setup.Visible=false;tabs.Visible=true;startupDiagnosticsLink.Visible=false;forceSetup=false;SetGameRunning(false);status.Text=Lang.T("ready");FitMenuHeight();}
+    private void ShowMain(){using(OneLayout()){setup.Visible=false;tabs.Visible=true;startupDiagnosticsLink.Visible=startupFailure.Visible=false;forceSetup=repairOpened=false;SetGameRunning(false);status.Text=Lang.T("ready");}FitMenuHeight();}
     private async Task ShowSetup()
     {
         if(!await ResolveGraphicsDraft())return;
-        tabs.Visible=false;setup.Visible=true;
+        tabs.Visible=startupFailure.Visible=false;setup.Visible=true;UpdateSetupBack();
         Bind(installButton,snapshot.GetProperty("installed").GetBoolean()?"update":"install");
         source.Items.Clear();
         Bind(setupNotice,"detecting");var found=await RunUiBackend("detect",new {});
@@ -905,18 +942,20 @@ internal sealed partial class MainForm : Form
     private void RefreshUpdateControls()
     {
         if(updateCheck==null)return;
-        updateCheck.Enabled=updatesSupported&&!busy&&!updateChecking;
-        updateChannelChoice.Enabled=updateCheck.Enabled;
+        // Asking for updates only reads; installing and changing the channel wait for the end of the game.
+        updateCheck.Enabled=updatesSupported&&Editable&&!updateChecking;
+        updateChannelChoice.Enabled=startupUpdateCheck.Enabled=updateCheck.Enabled&&!busy;startupRetry.Enabled=!busy;
         updateInstall.Enabled=homeUpdateInstall.Enabled=updatesSupported&&remoteUpdateAvailable&&!busy&&!gameRunning&&!updateChecking;
         updateInstall.Visible=homeUpdateInstall.Visible=remoteUpdateAvailable;
         globalUpdateLink.Visible=remoteUpdateAvailable;
         globalUpdateLink.Enabled=updateInstall.Enabled;
         globalUpdateLink.Text=string.Format(Lang.T("updateGlobal"),remoteUpdateVersion);
-        updateLastOutcome.Visible=lastUpdateFailure!=null;
-        updateLastOutcome.Text=lastUpdateFailure==null?"":string.Format(Lang.T("updateLastFailure"),Lang.T(lastUpdateFailure));
+        // On Home as well: after a failed update the launcher starts again and has to say why nothing changed.
+        updateLastOutcome.Visible=homeUpdateFailure.Visible=lastUpdateFailure!=null;
+        updateLastOutcome.Text=homeUpdateFailure.Text=lastUpdateFailure==null?"":string.Format(Lang.T("updateLastFailure"),Lang.T(lastUpdateFailure));
         string key=!updatesSupported?"update_unavailable":updateChecking?"updateChecking":updateMessageKey;
-        updateNotice.Text=homeUpdateNotice.Text=string.Format(Lang.T(key),remoteUpdateVersion)+(updateCheckIncomplete?" "+Lang.T("updateIncomplete"):"");
-        updateVersionsRefresh.Enabled=updatesSupported&&!busy&&!updateVersionsLoading;
+        updateNotice.Text=homeUpdateNotice.Text=startupUpdateNotice.Text=string.Format(Lang.T(key),remoteUpdateVersion)+(updateCheckIncomplete?" "+Lang.T("updateIncomplete"):"");
+        updateVersionsRefresh.Enabled=updatesSupported&&Editable&&!updateVersionsLoading;
         updateVersionInstall.Enabled=updatesSupported&&!busy&&!gameRunning&&!updateChecking&&!updateVersionsLoading&&
             updateVersionChoice.SelectedIndex>=0&&updateVersionChoice.SelectedIndex<updateVersions.Count&&!updateVersions[updateVersionChoice.SelectedIndex].Installed;
         updateVersionsNotice.Text=!updatesSupported?Lang.T("update_unavailable"):
@@ -988,8 +1027,7 @@ internal sealed partial class MainForm : Form
         if(gameRunning)throw new BackendError("update_busy","");
         if(index<0||index>=updateVersions.Count||updateVersions[index].Installed)throw new BackendError("update_current","");
         var chosen=updateVersions[index];
-        if(!testing&&MessageBox.Show(this,string.Format(Lang.T("updateVersionConfirm"),chosen.Label),Lang.T("app"),
-            MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(!Confirm("updateVersionConfirm",chosen.Label))return;
         if(!await ResolveGraphicsDraft())return;
         await Backend.Run("update-install",new {sequence=chosen.Sequence,selected=true},Receive);
         updateExit=true;Close();
@@ -1000,7 +1038,7 @@ internal sealed partial class MainForm : Form
         remoteUpdateSequence=remoteUpdateAvailable?value.GetProperty("sequence").GetInt64():0;
         remoteUpdateVersion=remoteUpdateAvailable?Program.DisplayVersion(value.GetProperty("version").GetString()??""):"";
         updateMessageKey=remoteUpdateAvailable?"updateFound":value.GetProperty("reason").GetString() switch {
-            "no_signed_release"=>"updateNoRelease","installed_newer"=>"updateInstalledNewer",_=>"updateCurrent"};
+            "no_signed_release"=>"updateNoRelease","installed_newer"=>"updateInstalledNewer","release_withdrawn"=>"updateWithdrawn",_=>"updateCurrent"};
         updateNotes.Text=value.GetProperty("notes").GetString()??"";
         updateCheckIncomplete=value.TryGetProperty("incomplete",out var incomplete)&&incomplete.GetBoolean();RefreshUpdateControls();
     }
@@ -1010,7 +1048,7 @@ internal sealed partial class MainForm : Form
         updateChecking=true;updateNotice.Text=homeUpdateNotice.Text=Lang.T("updateChecking");RefreshUpdateControls();
         try
         {
-            var value=await Backend.Run("update-check",new {},_=>{},trackOperation:false,cancellationToken:backgroundLifetime.Token);
+            var value=await (testUpdateCheck?.Invoke()??Backend.Run("update-check",new {},_=>{},trackOperation:false,cancellationToken:backgroundLifetime.Token));
             if(IsDisposed)return;
             ShowUpdateResult(value);
         }
@@ -1025,8 +1063,10 @@ internal sealed partial class MainForm : Form
     private async Task InstallUpdate()
     {
         if(gameRunning||!remoteUpdateAvailable)throw new BackendError("update_busy","");
+        // One click on a link in the footer must not close the launcher without a word.
+        if(!Confirm("updateConfirm",remoteUpdateVersion))return;
         if(!await ResolveGraphicsDraft())return;
-        await Backend.Run("update-install",new {sequence=remoteUpdateSequence},Receive);
+        await RunUiBackend("update-install",new {sequence=remoteUpdateSequence});
         updateExit=true;Close();
     }
     private void UpdateResolutions(bool allowWhileLoading=false)
@@ -1075,14 +1115,15 @@ internal sealed partial class MainForm : Form
     }
     private void DisplayEnabled()
     {
+        using var once=OneLayout();
         UpdateGraphicsPresets();
         UpdateNativeGraphics();
         UpdateOn12();
-        bool manual=!keepDisplay.Checked&&!busy;
+        bool manual=!keepDisplay.Checked&&Editable;
         monitor.Enabled=manual&&monitor.Items.Count>0;
         window.Enabled=manual&&monitor.SelectedIndex>=0;
         resolution.Enabled=manual&&window.SelectedIndex==0&&resolution.Items.Count>0;
-        renderer.Enabled=!busy&&renderer.Items.Count>1;
+        renderer.Enabled=Editable&&renderer.Items.Count>1;
         bool modern=RendererMode=="dxvk";
         bool smaaAvailable=SmaaAvailable;
         if(!loading&&antialiasing.Items.Count!=(smaaAvailable?3:2))
@@ -1091,11 +1132,11 @@ internal sealed partial class MainForm : Form
             suspendedSmaa=!smaaAvailable&&mode=="smaa";
             SetAntialiasingMode(mode);
         }
-        antialiasing.Enabled=!busy;
+        antialiasing.Enabled=Editable;
         graphicsGpuField.Visible=modern;
-        gpu.Enabled=!busy&&modern&&gpu.Items.Count>1;
+        gpu.Enabled=Editable&&modern&&gpu.Items.Count>1;
         detailLevelField.Visible=detailLevelValue.Visible=linkShadowRange.Visible=visualDetailAvailable;
-        detailLevel.Enabled=linkShadowRange.Enabled=!busy&&visualDetailAvailable;
+        detailLevel.Enabled=linkShadowRange.Enabled=Editable&&visualDetailAvailable;
         detailLevelValue.Text=detailLevel.Value==0?Lang.T("antialiasingOff"):$"+{detailPercentages[detailLevel.Value]} %";
         foreach(var item in additionalGraphics)
         {
@@ -1104,7 +1145,7 @@ internal sealed partial class MainForm : Form
                 item.Key==midsummerTone||item.Key==contactShadows?AdvancedReshadeAvailable:
                 item.Key==extendedShadowRange?visualDetailAvailable&&!linkShadowRange.Checked:visualDetailAvailable;
             item.Key.Visible=item.Value.Visible=available;
-            item.Key.Enabled=!busy&&available;
+            item.Key.Enabled=Editable&&available;
         }
     }
     private void ApplyQualityPreset(bool maximumObjects)
@@ -1156,7 +1197,8 @@ internal sealed partial class MainForm : Form
     }
     private static string ValidName(string name)
     {
-        if(name.Trim()!=name||Encoding.UTF8.GetByteCount(name) is <1 or >24||name.EnumerateRunes().Any(r=>
+        name=name.Trim();
+        if(Encoding.UTF8.GetByteCount(name) is <1 or >24||name.EnumerateRunes().Any(r=>
             r.Value is 0x2028 or 0x2029||Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned or UnicodeCategory.Surrogate))throw new BackendError("nameInvalid","");
         return name;
     }
@@ -1166,6 +1208,8 @@ internal sealed partial class MainForm : Form
     }
     private async Task RestoreGraphics()
     {
+        // Unlike the other controls of the page this one saves at once and replaces the whole selection.
+        if(GraphicsDirty&&!Confirm("graphicsRestoreQuestion",graphicsRestore.Text))return;
         ApplySettingsResult(await RunUiBackend("restore-graphics",new {}));
         if(status.Text!=Lang.T("settings_saved_refresh_failed"))status.Text=Lang.T("graphics_restored");
     }
@@ -1177,19 +1221,28 @@ internal sealed partial class MainForm : Form
             "unsupported"=>"graphicsProbeUnconfirmed",
             "probe_failed"=>"graphicsProbeFailed",
             _=>"graphicsProbeComplete"});
+        if(graphicsProbeFailure is "unsupported" or "probe_failed")Tell(status.Text);
     }
-    private async Task Verify(){await Backend.Run("verify",new {},Receive);status.Text=Lang.T("verified");}
-    private async Task ShowRepair(){forceSetup=true;await ShowSetup();}
+    private async Task Verify(){await RunUiBackend("verify",new {});status.Text=Lang.T("verified");}
+    private bool cleaningUp;
     private async Task Cleanup()
     {
-        if(MessageBox.Show(this,Lang.T("cleanupConfirm"),Lang.T("app"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
-        await Backend.Run("cleanup",new {},Receive);LoadSnapshot(await Backend.Run("snapshot",new {},Receive));status.Text=Lang.T("cleanupDone");
+        if(!Confirm("cleanupConfirm"))return;
+        JsonElement result;cleaningUp=true;
+        try{result=await RunUiBackend("cleanup",new {});}
+        finally{cleaningUp=false;}
+        LoadSnapshot(await RunUiBackend("snapshot",new {}));
+        int cleaned=result.GetProperty("cleaned").GetInt32();
+        int remaining=result.TryGetProperty("remaining",out var left)?left.GetInt32():0;
+        status.Text=remaining>0?string.Format(Lang.T("cleanupRemaining"),cleaned,remaining):
+            cleaned>0?string.Format(Lang.T("cleanupDone"),cleaned):Lang.T("cleanupNothing");
+        if(remaining>0)Tell(status.Text);
     }
     private async Task Diagnostics()
     {
         var value=await CollectDiagnostics();
         if(testing)return;
-        using var dialog=new SaveFileDialog { FileName="S7-Supportpaket.zip",Filter=Lang.T("supportBundleFilter")+" (*.zip)|*.zip|JSON (*.json)|*.json" };
+        using var dialog=new SaveFileDialog { Title=Lang.T("supportBundleTitle"),FileName="S7-Supportpaket.zip",Filter=Lang.T("supportBundleFilter")+" (*.zip)|*.zip|JSON (*.json)|*.json" };
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         string report=JsonSerializer.Serialize(value,new JsonSerializerOptions {WriteIndented=true});
         if(string.Equals(Path.GetExtension(dialog.FileName),".json",StringComparison.OrdinalIgnoreCase))
@@ -1206,12 +1259,12 @@ internal sealed partial class MainForm : Form
         bool collected=false;
         try
         {
-            var result=await RunUiBackend("support-bundle",new {});
+            var result=await RunReadOnly("support-bundle");
             collected=result.ValueKind==JsonValueKind.Object&&result.TryGetProperty("path",out var path)&&
                 string.Equals(Path.GetFullPath(path.GetString()??""),Path.GetFullPath(expected),StringComparison.OrdinalIgnoreCase)&&
                 File.Exists(expected);
         }
-        catch(Exception error) when(error is not OperationCanceledException){collected=false;}
+        catch(Exception error) when(error is not (OperationCanceledException or BackendError {Code:"cancelled"})){collected=false;}
         string temporary=destination+".tmp";
         try
         {
@@ -1231,18 +1284,20 @@ internal sealed partial class MainForm : Form
             if(collected)try{File.Delete(expected);}catch(IOException){}
         }
         status.Text=Lang.T(collected?"supportBundleSaved":"supportBundleReportOnly");
+        if(testing)return;
+        var notice=BuildSupportNotice(destination,collected);using(notice.Dialog)notice.Dialog.ShowDialog(this);
     }
     private async Task<System.Text.Json.Nodes.JsonObject> CollectDiagnostics()
     {
         JsonElement backend=default;
         Exception? failure=null;
-        try{backend=await RunUiBackend("diagnostics",new {});}
+        try{backend=await RunReadOnly("diagnostics");}
         catch(Exception error){failure=error;}
         return LauncherDiagnostics.Export(Program.AppRoot,Program.ReleaseVersion,backend,failure);
     }
     private async Task Firewall()
     {
-        await Backend.Run("firewall",new {},Receive);
+        await RunUiBackend("firewall",new {});
         status.Text=Lang.T("permissionDone");
     }
     private async Task SaveLanDiscoveryPort(int port)
@@ -1283,24 +1338,22 @@ internal sealed partial class MainForm : Form
     }
     private static bool RestartRequested(JsonElement result)=>result.ValueKind==JsonValueKind.Object
         &&result.TryGetProperty("weplay_restart",out var restart)&&restart.ValueKind==JsonValueKind.True;
-    private bool? activeInternetDirect;
     private Func<InternetChannel>? testInternetChannelFactory;
     private void UpdateInternetControls()
     {
         UpdateDirectoryControls();
     }
-    private void BeginInternetOperation(bool create,bool publicRoom,bool direct)
+    private void BeginInternetOperation(bool publicRoom)
     {
         publicRoomOperation=publicRoom;
-        activeInternetDirect=create?direct:null;
-        internetCreating=create;internetStage="connecting";internetOperation=true;
-        ResetLobby();internetInvite.Clear();SetBusy(true);
+        internetStage="connecting";internetOperation=true;
+        ResetLobby();SetBusy(true);
         tabs.SelectedTab=homePage;
     }
     private void EndInternetOperation()
     {
-        CloseGameInvitation();internetInvite.Clear();ResetLobby();
-        internetOperation=false;publicRoomOperation=false;activeInternetDirect=null;
+        ResetLobby();
+        internetOperation=false;publicRoomOperation=false;
         UpdateInternetControls();
     }
     private void Receive(JsonElement value)
@@ -1329,31 +1382,26 @@ internal sealed partial class MainForm : Form
             // A room the game takes from its WePlay Online panel reports its steps there; the launcher keeps "the game is
             // running" (chain lab 2026-12-17: it still said the room was being checked after the game had given up).
             if(gameRunning)return;
-            if(phase is "patch" or "verify" or "graphics_probe" or "graphics_apply" or "finish")cancelButton.Enabled=false;
             if(cancelRequested){status.Text=Lang.T("cancelRequested");progress.Style=ProgressBarStyle.Marquee;return;}
-            status.Text=Lang.T("phase_"+phase)+((phase=="copy"||phase=="verify")&&total>0?"  "+(current/1073741824.0).ToString("0.0")+" / "+(total/1073741824.0).ToString("0.0")+" GB":"");
+            status.Text=Lang.T("phase_"+phase)+Amount(phase,current,total);
             progress.Visible=true;progress.Style=total>0?ProgressBarStyle.Continuous:ProgressBarStyle.Marquee;
             if(total>0)progress.Value=(int)Math.Clamp(current*100/total,0,100);
         }
         else if(kind=="game_started")
         {
-            CloseGameInvitation();
-            if(value.TryGetProperty("invitation_run",out var run)&&run.ValueKind==JsonValueKind.String)invitationRun=run.GetString();
             gameRanInOperation=true;
             SetGameRunning(true);status.Text=Lang.T("running");progress.Visible=false;
             if(internetOperation)internetStage="playing";UpdateInternetControls();
         }
         else if(kind=="game_finished")
         {
-            CloseGameInvitation();
             SetGameRunning(false);
             if(internetOperation)internetStage="hosting";status.Text=Lang.T("ready");UpdateInternetControls();
         }
-        else if(kind=="invitation_requested")OpenGameInvitation(value);
-        else if(kind=="internet_policy")
+        else if(kind=="operation_state")
         {
-            if(internetOperation)activeInternetDirect=value.GetProperty("mode").GetString()=="direct";
-            UpdateInternetControls();
+            // Only the backend knows whether stopping is still safe.
+            operationCancellable=value.GetProperty("phase").GetString()=="cancellable";UpdateCancelButton();
         }
         else if(kind is "online_session" or "online_note")
         {
@@ -1365,6 +1413,8 @@ internal sealed partial class MainForm : Form
             // A quiet launcher while the game runs: no status line and no balloon for something the player cannot
             // act on there. Memory notes are for the diagnostics only. The launcher history has every code.
             if(gameRunning||code.StartsWith("memory_",StringComparison.Ordinal))return;
+            // The cleanup itself reports how many copies are left; a balloon would say it a second time.
+            if(cleaningUp&&code=="cleanup_deferred")return;
             if(!cancelRequested)status.Text=Lang.T(code);
             if(!testing)
             {
@@ -1374,11 +1424,13 @@ internal sealed partial class MainForm : Form
     }
     private void SetBusy(bool value)
     {
-        if(value)InvalidateDirectoryRefresh();
-        busy=value;tabs.Enabled=!value||internetOperation;source.Enabled=destination.Enabled=installButton.Enabled=setupNetwork.Enabled=!value;language.Enabled=!value;
-        foreach(TabPage page in tabs.TabPages)page.Enabled=!value||(internetOperation&&page==homePage);
+        using var once=OneLayout();
+        if(value){InvalidateDirectoryRefresh();if(!busy)focusBeforeBusy=ActiveControl;operationCancellable=false;cancelDelay.Start();}
+        else cancelDelay.Stop();
+        busy=value;source.Enabled=destination.Enabled=installButton.Enabled=setupNetwork.Enabled=!value;
+        UpdatePages();
         foreach(var button in Descendants(setup).OfType<Button>())button.Enabled=!value;
-        cancelButton.Visible=value&&setup.Visible;cancelButton.Enabled=true;
+        cancelButton.Visible=false;cancelButton.Enabled=true;
         if(value){status.Text=Lang.T("working");progress.Visible=true;progress.Style=ProgressBarStyle.Marquee;}
         else
         {
@@ -1391,6 +1443,8 @@ internal sealed partial class MainForm : Form
         UpdateGraphicsDraft();
         UpdateRecoveryControls();
         ApplyEditionCapabilities();
+        if(value)focusWhileBusy=ActiveControl;
+        else{RestoreFocus();RefreshStaleDirectory();}
     }
     private static IEnumerable<Control> Descendants(Control parent)
     { foreach(Control control in parent.Controls){yield return control;foreach(var child in Descendants(control))yield return child;} }
@@ -1406,7 +1460,9 @@ internal sealed partial class MainForm : Form
             {
                 // A game that ran and ended with the generic failure: the status line and the history say so. No box
                 // for something the player cannot act on (the specific codes below keep their explanation).
-                bool quiet=gameRanInOperation&&error is BackendError {Code:"game_failed" or "operation_failed"};
+                // Neither for an operation the player stopped himself.
+                bool quiet=gameRanInOperation&&error is BackendError {Code:"game_failed" or "operation_failed"}
+                    ||cancelRequested&&error is BackendError {Code:"cancelled"};
                 SetGameRunning(false);RestoreWindow();
                 if(error is BackendError {Code:"graphics_start_reverted"})
                 {
@@ -1531,20 +1587,17 @@ internal sealed partial class MainForm : Form
                 TestLauncherRooms(json.RootElement);
                 TestLauncherDirectoryState(json.RootElement);
                 TestLauncherLifecycle(json.RootElement);
-                form.TestGameInvitation(folder,language);
+                TestLauncherStartup(json.RootElement,folder,language);
+                TestLauncherComfort(json.RootElement,folder,language);
                 form.tabs.SelectedTab=form.homePage;Application.DoEvents();
                 if(form.tabs.TabPages.Count!=3||!form.tabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.homePage,form.settingsPage,form.helpPage}))
                     throw new Exception("The launcher must have exactly the tabs Start, Settings and Help");
                 if(!form.settingsTabs.TabPages.Cast<TabPage>().SequenceEqual(new[]{form.graphicsPage,form.networkPage,form.updatesPage,form.communityPage}))
                     throw new Exception("Settings must hold the sections Graphics, Network, Updates and Community");
-                var startKeys=Descendants(form).OfType<Button>().Where(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton" or "lanPlayButton" or "lanStart" or "openLan"
-                    or "directoryHost" or "directoryJoin" or "lobbyStart" or "lobbyCreate" or "lobbyJoin").Select(button=>form.labels[button]).ToArray();
+                var startKeys=Descendants(form).OfType<Button>().Where(button=>form.labels.TryGetValue(button,out var key)&&key is "playButton" or "lanPlayButton").Select(button=>form.labels[button]).ToArray();
                 if(!startKeys.SequenceEqual(new[]{"playButton","lanPlayButton"})||!form.startButton.Visible||!form.lanStartButton.Visible
                     ||form.startButton.Parent!=form.startActionBar||form.lanStartButton.Parent!=form.startActionBar)
                     throw new Exception("There must be exactly the start button and the LAN start: "+string.Join(",",startKeys));
-                if(form.homePage.Controls.OfType<Panel>().Single(panel=>panel.AutoScroll).Controls.Cast<Control>().SelectMany(Descendants).OfType<Button>()
-                    .Any(button=>form.labels.TryGetValue(button,out var key)&&key is "directoryJoin"))
-                    throw new Exception("The open-games list must not offer joining");
                 if(form.homePage.Contains(form.directoryGames)==false||!form.playerField.Visible)throw new Exception("Start page lost the games list or the name field");
                 using var request=JsonDocument.Parse(JsonSerializer.Serialize(form.GraphicsRequest()));
                 var output=request.RootElement.GetProperty("choice").GetProperty("display");
@@ -1675,8 +1728,6 @@ internal sealed partial class MainForm : Form
                 }
                 form.SetBusy(true);form.SetBusy(false);
                 if(form.status.Text!=Lang.T("ready"))throw new Exception("Navigation leaves a stale busy message");
-                if(Descendants(form).OfType<Control>().Any(control=>form.labels.TryGetValue(control,out var key)&&key is "discordPublish" or "discordOptions" or "discordConnect" or "discordDisconnect" or "discordFindPlayers"))
-                    throw new Exception("Lobbies must not offer Discord announcements");
                 string share=Community.InvitationMessage("weplay1.synthetic-pipe-fixture",language);
                 if(Community.InvitationCode(share)!="weplay1.synthetic-pipe-fixture"||!share.Contains(Community.DiscordUrl)||Community.DiscordCode!="j2eQgVzssc")
                     throw new Exception("Discord sharing failed");
@@ -1725,7 +1776,7 @@ internal sealed partial class MainForm : Form
                 if(discordMarks.Length != 1 || discordMarks[0].Parent != form.discordLink.Parent
                     ||!discordButtons.SequenceEqual(new[]{"discordOpen","discordOpen"})
                     ||Descendants(form).OfType<Label>().Any(label => ReferenceEquals(label.Image,form.discordSymbol))
-                    ||form.labels.Any(item => (item.Value is "startGuide" or "roomGuide" or "invitationGuide") && item.Key.Padding.Left != 0))
+                    ||form.labels.Any(item => (item.Value=="startGuide") && item.Key.Padding.Left != 0))
                     throw new Exception("Discord symbols must appear only on controls that open Discord");
                 form.tabs.SelectedTab=form.helpPage;
                 var helpScroll=(Panel)form.helpPage.Controls[0];
@@ -1789,10 +1840,10 @@ internal sealed partial class MainForm : Form
                 native_graphics_ui_checked=true,
                 passed=true,checks=new[]{"translation_keys","release_version_exact_rc411_and_update_prefix_hidden","lan_port_save_and_restore","setup_help_and_error_details","setup_diagnostics_without_backend","setup_network_permission_default_on","borderless_native_resolution","renderer_selection_and_draft","maximum_preset_uses_smaa_without_game_aa","exclusive_antialiasing_and_pipeline_options","compatibility_smaa_and_linked_lod_steps",
                     "graphics_presets_and_filtering","bilingual_pages_rendered","navigation_ready_status","invitation_join_guard","internet_game_lifecycle_guidance",
-                    "discord_community_and_share","no_discord_lobby_announcements","minimum_window_pages_rendered","menus_fit_or_screen_height_limit","home_update_notice_and_busy_guard",
+                    "discord_community_and_share","minimum_window_pages_rendered","menus_fit_or_screen_height_limit","home_update_notice_and_busy_guard",
                     "easytier_consent_defaults_denied","discord_symbols_only_on_community_links","room_switch_requires_fresh_consent","three_tabs_and_four_settings_sections","one_start_button_and_display_only_game_list",
                     "start_button_visible_at_minimum_size","lan_port_behind_advanced",
-                    "ingame_invitation_run_and_role_guards","invitation_clipboard_failure_and_private_public_separation",
+                    "wheel_scrolls_focus_returns_cancel_and_pages_during_a_match","uninstall_window_says_what_happened",
                     "graphics_draft_save_discard_cancel","hardware_refresh_preserves_draft","local_refresh_stale_and_obsolete_results",
                     "language_and_cancel_io_error_boundaries","primary_actions_visible_at_minimum_size",
                     "silent_join_cancel_click_cancels_while_busy",

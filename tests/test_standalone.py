@@ -1,6 +1,7 @@
 """Relocation, corruption and ownership boundaries using invented game files."""
 import json
 import io
+import os
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
@@ -198,6 +199,22 @@ class StandaloneTests(unittest.TestCase):
             else:(self.game/'Base/unexpected.dat').unlink();path.write_bytes(b'')
             with patch.object(sys,'argv',args),redirect_stdout(io.StringIO()):
                 self.assertEqual(standalone.main(),2,name)
+
+    def test_setup_preflight_passes_when_only_administrators_can_read_the_launchers_records(self):
+        # Setup runs without administrator rights; files written by the elevated launcher can be closed to it.
+        standalone.bind(self.root)
+        args=['standalone.py','--root',str(self.root),'--check-only']
+        closed=self.game/'compatibility.json';state=(self.app/'State/installation.json').read_bytes()
+        real_open=Path.open;real_os_open=os.open;denied=[]
+        def check(path):
+            if Path(str(path).removeprefix('\\\\?\\'))==closed:denied.append(path);raise PermissionError(13,'Access is denied',str(path))
+        def path_open(path,*arguments,**options):check(path);return real_open(path,*arguments,**options)
+        def os_open(path,*arguments,**options):check(path);return real_os_open(path,*arguments,**options)
+        report=io.StringIO()
+        with patch.object(sys,'argv',args),redirect_stdout(report),patch.object(Path,'open',path_open),patch.object(os,'open',os_open):
+            self.assertEqual(standalone.main(),0,report.getvalue())
+        self.assertTrue(denied,'the fixture must hit the real read')
+        self.assertEqual((self.app/'State/installation.json').read_bytes(),state)
 
     def test_installer_preflight_then_package_update_repairs_without_original_and_keeps_saves(self):
         self.assertFalse((self.app/'State/installation.json').exists())

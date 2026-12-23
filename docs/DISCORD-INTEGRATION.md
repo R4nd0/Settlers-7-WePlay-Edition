@@ -46,7 +46,7 @@ purposes; see the [launcher flows](LAUNCHER-LOBBY-FLOWS.md).
    if you want this additional listing. Linking leaves it off initially. Private
    games are omitted in all cases.
 4. The launcher reports changes while the game is open, sends a heartbeat every
-   minute and withdraws its report on normal closure. Missing reports expire
+   80 seconds and withdraws its report on normal closure. Missing reports expire
    after three minutes; the minute Cron removes them from the displayed board.
    Discord errors/rate limits can delay the visible refresh further.
 

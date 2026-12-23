@@ -125,9 +125,10 @@ for _,gold in ipairs({true,false}) do
  local require=G.require
  rawset(G,"require",function(name) if name:find("sessionCreation") then return creation end return require(name) end)
  rawset(G,"desktop",{frame=1});rawset(G,"defaultPriorities",{confirmDialog=100});G.UI.Anchor={}
- rawset(G,"frame",{create=function() frames=frames+1;return 9 end,destroy=function(id) assert(id==9);frames=frames-1 end})
+ rawset(G,"frame",{create=function(_,_,x) assert(x==1565,"inside the centred page");frames=frames+1;return 9 end,destroy=function(id) assert(id==9);frames=frames-1 end})
  rawset(G,"button",{class={},create=function(_,_,text,_,callback) assert(text=="LOAD GAME");click=callback;return 3 end})
  rawset(G,"ui",{setSize=function() end})
+ rawset(G,"system",{getScreenSize=function() return 3200,1200 end})
  browser.weplayCanOpenMixedCreation=function() return true end
  browser.weplayOpenMixedCreation=function() opened=opened+1;State.currentPageModule=creation;return true end
  browser.weplayOpenSaved=function() saves=saves+1 end

@@ -10,6 +10,7 @@ var
   PortableNotice: TNewStaticText;
   PortableBrowseButton: TNewButton;
   PreparedPortable: String;
+  PreparingBar: TNewProgressBar;
 
 function PortableApp(const Folder: String): String;
 var Candidate: String;
@@ -70,7 +71,7 @@ var App: String;
 begin
   App := PortableApp(WizardForm.DirEdit.Text);
   if App = '' then
-    PortableNotice.Caption := CustomMessage('PortableHint')
+    PortableNotice.Caption := CustomMessage('SetupFacts')
   else
     PortableNotice.Caption := CustomMessage('PortableFound') + #13#10 + App;
 end;
@@ -89,23 +90,41 @@ begin
   end;
 end;
 
+{ Unpacking takes minutes on a slow drive; the page must not look frozen. }
+procedure ShowPreparing(const Text: String);
+begin
+  ShowUpdateStatus(Text);
+  if WizardSilent then exit;
+  WizardForm.PreparingLabel.Caption := Text;
+  WizardForm.PreparingLabel.Visible := True;
+  if PreparingBar = nil then begin
+    PreparingBar := TNewProgressBar.Create(WizardForm);
+    PreparingBar.Parent := WizardForm.PreparingPage;
+    PreparingBar.SetBounds(WizardForm.PreparingLabel.Left,
+      WizardForm.PreparingLabel.Top + ScaleY(60), WizardForm.PreparingLabel.Width, ScaleY(18));
+  end;
+  PreparingBar.Style := npbstMarquee;
+  PreparingBar.Visible := True;
+  WizardForm.Refresh;
+end;
+
 procedure InitializeWizard;
 var App: String;
 begin
+  PortableNotice := TNewStaticText.Create(WizardForm);
+  PortableNotice.Parent := WizardForm.SelectDirPage;
+  PortableNotice.SetBounds(WizardForm.DirEdit.Left,
+    WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(14),
+    WizardForm.SelectDirPage.ClientWidth - WizardForm.DirEdit.Left, ScaleY(64));
+  PortableNotice.AutoSize := False;
+  PortableNotice.WordWrap := True;
+  { Few players have a portable copy: a small button below what everybody reads. }
   PortableBrowseButton := TNewButton.Create(WizardForm);
   PortableBrowseButton.Parent := WizardForm.SelectDirPage;
   PortableBrowseButton.SetBounds(WizardForm.DirEdit.Left,
-    WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(14),
-    WizardForm.DirEdit.Width + WizardForm.DirBrowseButton.Width + ScaleX(8), ScaleY(28));
+    PortableNotice.Top + PortableNotice.Height + ScaleY(6), ScaleX(260), WizardForm.DirBrowseButton.Height);
   PortableBrowseButton.Caption := CustomMessage('PortableBrowse');
   PortableBrowseButton.OnClick := @BrowsePortable;
-  PortableNotice := TNewStaticText.Create(WizardForm);
-  PortableNotice.Parent := WizardForm.SelectDirPage;
-  PortableNotice.SetBounds(PortableBrowseButton.Left,
-    PortableBrowseButton.Top + PortableBrowseButton.Height + ScaleY(10),
-    PortableBrowseButton.Width, ScaleY(80));
-  PortableNotice.AutoSize := False;
-  PortableNotice.WordWrap := True;
   { A signed updater's explicit /DIR always wins over discovery. }
   if not ExplicitDirectory then begin
     App := DiscoverPortable;
@@ -129,7 +148,34 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ Windows keeps one entry per user for WePlay. A portable copy must not take it
+  away from a normal installation; it keeps the entry only if it already has it. }
+function RegistersInWindows: Boolean;
+var Registered: String;
+begin
+  Result := PortableApp(WizardDirValue) = '';
+  if not Result and RegQueryStringValue(HKCU,
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B66B3FA3-165A-4B0E-ACAA-771C64367317}_is1',
+      'Inno Setup: App Path', Registered) then
+    Result := CompareText(RemoveBackslashUnlessRoot(Registered),
+      RemoveBackslashUnlessRoot(WizardDirValue)) = 0;
+end;
+
+{ Uninstalling a portable copy removes the game copy and the package but leaves
+  standalone.json, which names a copy that no longer exists. The record of the
+  retained saves proves that uninstall; an incomplete export has none. }
+function ReleaseUninstalledPortable(App: String): Boolean;
+var Descriptor: String;
+begin
+  Descriptor := AddBackslash(ExtractFileDir(App)) + 'standalone.json';
+  Result := (not DirExists(AddBackslash(App) + 'Package')) and
+    (not FileExists(AddBackslash(App) + 'State\installation.json')) and
+    FileExists(AddBackslash(App) + 'State\retained-profile.json') and
+    PlainPackagePath(Descriptor) and
+    RenameFile(Descriptor, Descriptor + '.uninstalled-' + GetDateTimeString('yyyymmddhhnnss', #0, #0));
+end;
+
+function PrepareFiles: String;
 var App, Root, Python, Helper: String;
     ResultCode, I: Integer;
     Output: TExecOutput;
@@ -142,9 +188,11 @@ begin
   if not RecoverPackageUpgrade(WizardDirValue) then begin
     Result := CustomMessage('PackageFailed'); exit;
   end;
+  if App <> '' then
+    if ReleaseUninstalledPortable(App) then App := '';
   if App = '' then begin
     if not PreparePackageUpgrade(WizardDirValue) then Result := CustomMessage('PackageFailed');
-    ShowUpdateStatus(CustomMessage('UpdateStatusPackage'));
+    ShowPreparing(CustomMessage('UpdateStatusPackage'));
     if Result = '' then
       try
         if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
@@ -153,7 +201,7 @@ begin
   end;
   if App = PreparedPortable then begin
     if not PreparePackageUpgrade(WizardDirValue) then Result := CustomMessage('PackageFailed');
-    ShowUpdateStatus(CustomMessage('UpdateStatusPackage'));
+    ShowPreparing(CustomMessage('UpdateStatusPackage'));
     if Result = '' then
       try
         if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
@@ -166,7 +214,7 @@ begin
     Result := CustomMessage('PortableFailed');
     exit;
   end;
-  WizardForm.PreparingLabel.Caption := CustomMessage('PortableChecking');
+  ShowPreparing(CustomMessage('PortableChecking'));
   ShowUpdateStatus(CustomMessage('UpdateStatusCopy'));
   ExtractTemporaryFile('WePlay-Standalone-Preflight.py');
   Helper := ExpandConstant('{tmp}\WePlay-Standalone-Preflight.py');
@@ -189,11 +237,17 @@ begin
   end;
   if (Result = '') and not PreparePackageUpgrade(WizardDirValue) then
     Result := CustomMessage('PackageFailed');
-  if Result = '' then ShowUpdateStatus(CustomMessage('UpdateStatusPackage'));
+  if Result = '' then ShowPreparing(CustomMessage('UpdateStatusPackage'));
   if Result = '' then
     try
       if not ExtractVerifiedPackage then Result := CustomMessage('PackageFailed');
     except Result := CustomMessage('PackageFailed'); end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := PrepareFiles;
+  if PreparingBar <> nil then PreparingBar.Visible := False;
 end;
 
 function IsPortableTarget: Boolean;

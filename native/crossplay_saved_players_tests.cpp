@@ -17,7 +17,7 @@ Fixture Saved(){
  Fixture f;auto& b=f.bytes;Tag(b,"bin1");for(auto n:{1u,0u,8u,1u,0xe85752e9u})Number(b,n);Begin(b,25);
  for(unsigned i=0;i<25;++i){
   f.rows[i]=b.size();Number(b,8);Number(b,0);Number(b,i==3?29:i==4?24:i);
-  String(b,"");b.push_back(3);b.insert(b.end(),{'R','e','d'});b.push_back(0);
+  String(b,i==1?"Jo\xc3\xa4":i==3?"Marie":"");b.push_back(3);b.insert(b.end(),{'R','e','d'});b.push_back(0);
   for(unsigned j=0;j<7;++j)Number(b,0);
   b.push_back(i>=1 && i<=4?1:0);b.push_back(i>=1 && i<=4?static_cast<unsigned char>(i):255);
   Number(b,i>=1 && i<=4?i:UINT32_MAX);Number(b,0);Pair(b);Empty(b);Pair(b);Number(b,0);Pair(b);Number(b,0);Number(b,0);
@@ -25,7 +25,7 @@ Fixture Saved(){
   Empty(b);b.insert(b.end(),768,0);Empty(b);Empty(b);for(unsigned j=0;j<6;++j)Number(b,0);
   b.push_back(0);b.push_back(0);Empty(b);b.push_back(0);
   f.allies[i]=b.size();Begin(b,i>=21?26:0);if(i>=21)for(unsigned j=0;j<26;++j)b.push_back(static_cast<unsigned char>(j%25));End(b);
-  b.push_back(0);Number(b,0);Number(b,1);String(b,"");String(b,"");Empty(b);Empty(b);Empty(b);
+  b.push_back(i==1 || i==3?1:i==2?2:0);Number(b,0);Number(b,1);String(b,"");String(b,"");Empty(b);Empty(b);Empty(b);
   f.difficulties[i]=b.size();Number(b,i==3?0:i==4?2:1);f.peaceful[i]=b.size();b.push_back(i==4?1:0);
  }
  End(b);return f;
@@ -37,6 +37,9 @@ int main(){
  Check(CrossplaySavedPlayers::Read(f.bytes,result));Check(result.bytes==f.bytes.size());
  Check(result.rows[3].profile==29 && result.rows[3].kind==2 && result.rows[3].controller==1 && result.rows[3].difficulty==0);
  Check(result.rows[4].profile==24 && result.rows[4].index==4 && result.rows[4].difficulty==2 && result.rows[4].peaceful==1);
+ Check(CrossplaySavedPlayers::Roster(result,4)=="1:H:1:4a6fc3a4|2:H:2:|3:C:1:4d61726965|4:C:0:");
+ Check(CrossplaySavedPlayers::Roster(result,5)=="1:H:1:4a6fc3a4|2:H:2:|3:C:1:4d61726965|4:C:0:|5:N:0:");
+ Check(CrossplaySavedPlayers::Roster(result,9).empty() && CrossplaySavedPlayers::Roster({},4).empty());
  for(unsigned i=21;i<25;++i)Check(result.rows[i].kind==8 && !result.rows[i].controller && result.rows[i].index==UINT32_MAX);
  for(size_t n=0;n<f.bytes.size();++n){Bytes cut(f.bytes.begin(),f.bytes.begin()+n);Check(!CrossplaySavedPlayers::Read(cut,result) && !result.bytes);}
  for(size_t at:{size_t(0),size_t(4),size_t(12),size_t(24),size_t(28),size_t(32),f.rows[3],f.allies[21]}){

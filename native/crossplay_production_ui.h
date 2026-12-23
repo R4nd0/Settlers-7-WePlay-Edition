@@ -55,6 +55,11 @@ inline bool UiCommand(const std::string& command,std::string& output){
         if(command=="room-saved-state"){output=RoomSavedState();return true;}
         // The number of people in the save the host selected for its room, "" without one.
         if(command=="room-saved-seats"){output=RoomSavedSeats();return true;}
+        // The seats of the save this room plays (CrossplaySavedPlayers::Roster), the percent of it the guests have
+        // ("" while nothing is being transferred), and what the page tells its player ("" or "<number>:<reason>").
+        if(command=="room-saved-roster"){output=RoomSavedRoster();return true;}
+        if(command=="room-saved-progress"){output=RoomSavedProgressText();return true;}
+        if(command=="room-notice"){output=RoomNoticeText();return true;}
         // room-seat-edit:<n>, room-seat-taken:<n>: "0" while the seat belongs to a player of the room.
         for(const bool edit:{true,false}){
             const std::string prefix=edit?"room-seat-edit:":"room-seat-taken:";

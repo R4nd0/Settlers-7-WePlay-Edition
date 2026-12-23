@@ -95,12 +95,18 @@ class GoldLobbyStartTests(unittest.TestCase):
         cleanup.close()
         bridge.close.assert_called_once()
 
-    def test_package_without_directory_or_url_leaves_a_plain_game(self):
-        for manifest, url in (({}, 'https://x.invalid'), ({'game_directory': True}, None)):
-            _, _, _, bridge_class, _, late_class, result = start(manifest, url=url)
-            self.assertIsNone(result)
-            bridge_class.assert_not_called()
-            late_class.assert_not_called()
+    def test_package_without_directory_leaves_a_plain_game(self):
+        _, _, _, bridge_class, _, late_class, result = start({}, url='https://x.invalid')
+        self.assertIsNone(result)
+        bridge_class.assert_not_called()
+        late_class.assert_not_called()
+
+    def test_without_the_directory_address_the_panel_says_so(self):
+        _, cleanup, bridge, bridge_class, _, _, result = start({'game_directory': True}, url=None)
+        self.assertIs(result, bridge)
+        self.assertEqual({key: bridge_class.call_args.kwargs[key] for key in ('state', 'reason')},
+                         {'state': 'failed', 'reason': 'directory_down'})
+        cleanup.close()
 
     def test_unreadable_player_settings_never_leave_a_list_without_a_request_reader(self):
         # Dev.13 started the list first; a ValueError from the player settings then left it running without

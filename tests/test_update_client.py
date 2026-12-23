@@ -48,6 +48,8 @@ class UpdateTests(unittest.TestCase):
         (self.app/'Instances').mkdir();(self.app/'Instances/keep.s7local').write_bytes(b'opaque save fixture')
         self.setup=b'MZ invented setup fixture - must never be executed'
         self.patch=patch.object(client,'public_key',return_value=self.pin);self.patch.start();self.addCleanup(self.patch.stop)
+        # A WePlay window open on the test PC is not part of the fixture.
+        self.others=patch.object(client,'running_processes',return_value=[]).start();self.addCleanup(patch.stopall)
 
     def value(self,sequence=2):
         return {'format':'weplay-update-v1','repository':client.REPOSITORY,'channel':'preview','sequence':sequence,
@@ -93,10 +95,17 @@ class UpdateTests(unittest.TestCase):
         setup=self.root/'Setup.exe';setup.write_bytes(self.setup);output=self.root/'weplay-update.json'
         import release_policy
         with self.assertRaisesRegex(ValueError,'matching build receipt'):
-            module.build(setup,output,version=self.value()['version'],sequence=2,tag=self.value()['tag'],key_path=self.private)
+            module.build(setup,output,version='2.0.0-'+self.value()['tag'],sequence=2,tag=self.value()['tag'],key_path=self.private)
         setup.with_suffix('.release.json').write_text(json.dumps({'format':'weplay-main-package-release-v1',
-            'platform_isolation':release_policy.CONTRACT,'setup_sha256':hashlib.sha256(self.setup).hexdigest(),'setup_bytes':len(self.setup)}))
-        result=module.build(setup,output,version=self.value()['version'],sequence=2,tag=self.value()['tag'],notes='Fixture notes',key_path=self.private)
+            'platform_isolation':release_policy.CONTRACT,'setup_sha256':hashlib.sha256(self.setup).hexdigest(),'setup_bytes':len(self.setup),
+            'version':self.value()['tag'],'update_sequence':2,'update_channel':'preview'}))
+        # The installed launcher reports what is in the receipt; other numbers would be offered again and again.
+        for changed in (dict(sequence=3),dict(tag='weplay-test-3'),dict(channel='stable'),dict(version='2.0.0-rc9.9')):
+            target=output if changed.get('channel')!='stable' else self.root/client.STABLE_MANIFEST
+            with self.subTest(changed=changed),self.assertRaises(ValueError):
+                module.build(setup,target,**{**dict(version='2.0.0-'+self.value()['tag'],sequence=2,tag=self.value()['tag'],key_path=self.private),**changed})
+            self.assertFalse(target.exists())
+        result=module.build(setup,output,version='2.0.0-'+self.value()['tag'],sequence=2,tag=self.value()['tag'],notes='Fixture notes',key_path=self.private)
         self.assertEqual(client.verify(output.read_bytes())['setup']['sha256'],hashlib.sha256(self.setup).hexdigest())
         legacy=client.verify(output.read_bytes())
         isolated=client.verify(Path(result['isolated_manifest']).read_bytes())
@@ -207,8 +216,78 @@ class UpdateTests(unittest.TestCase):
     def test_replay_cannot_lower_highest_seen_sequence_or_replace_cached_offer(self):
         newest=self.signed(self.value(3));client.check(self.app,fetch=self.fetcher(newest))
         before=(self.app/'State/Updates/verified-envelope.json').read_bytes()
-        with self.assertRaisesRegex(client.UpdateError,'downgrade'):client.check(self.app,fetch=self.fetcher(self.signed(self.value(2))))
+        result=client.check(self.app,fetch=self.fetcher(self.signed(self.value(2))))
+        self.assertEqual((result['available'],result['reason']),(False,'release_withdrawn'))
         self.assertEqual((self.app/'State/Updates/verified-envelope.json').read_bytes(),before)
+        self.assertEqual(client.highwater(client.paths(self.app)[1])['sequence'],3)
+        # Other contents under a known number stay an error.
+        with self.assertRaisesRegex(client.UpdateError,'downgrade'):
+            client.check(self.app,fetch=self.fetcher(self.signed({**self.value(3),'notes':'Changed later.'})))
+
+    def test_withdrawn_newest_release_is_no_error_for_the_installed_one(self):
+        client.check(self.app,fetch=self.fetcher(self.signed(self.value(3))))
+        (self.app/'desktop-release.json').write_bytes(client.canonical({**client.current(self.app),'update_sequence':2}))
+        self.assertEqual(client.check(self.app,fetch=self.fetcher(self.signed(self.value(2))))['reason'],'current')
+        (self.app/'desktop-release.json').write_bytes(client.canonical({**client.current(self.app),'update_sequence':3}))
+        self.assertEqual(client.check(self.app,fetch=self.fetcher(self.signed(self.value(2))))['reason'],'installed_newer')
+
+    def test_reading_the_version_list_does_not_break_the_offer_already_shown(self):
+        shown=self.signed(self.value(2));newer=self.signed(self.value(3))
+        client.check(self.app,fetch=self.fetcher(shown))
+        fetch=self.version_fetcher([shown,newer]);client.list_versions(self.app,fetch=fetch)
+        # The button still names 2: it is outdated, not a downgrade attack.
+        with self.assertRaisesRegex(client.UpdateError,'update_changed'):
+            client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,expected_sequence=2)
+        self.assertEqual(client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=self.processes,
+                                        expected_sequence=3)['sequence'],3)
+
+    def test_damaged_highwater_file_is_rebuilt_from_signed_releases(self):
+        client.check(self.app,fetch=self.fetcher(self.signed(self.value(3))))
+        updates=client.paths(self.app)[1];path=updates/'highest.json';good=path.read_bytes()
+        for damage in (b'',b'\0'*64,b'{"sequence":'):
+            path.write_bytes(damage)
+            self.assertEqual(client.highwater(updates)['sequence'],3)
+            self.assertEqual(path.read_bytes(),good)
+        path.write_bytes(b'')
+        self.assertFalse(client.check(self.app,fetch=self.fetcher(self.signed(self.value(2))))['available'])
+        # An envelope without a valid signature raises nothing.
+        path.write_bytes(b'');envelope=json.loads((updates/'verified-envelope.json').read_bytes())
+        envelope['signature']=other_signature(envelope['signature'])
+        (updates/'verified-envelope.json').write_bytes(client.canonical(envelope))
+        self.assertEqual(client.highwater(updates),{'sequence':0,'payload_sha256':None})
+        with patch.object(client,'read_bounded',side_effect=PermissionError()),self.assertRaises(PermissionError):
+            path.write_bytes(good);client.highwater(updates)
+
+    def test_other_launcher_or_leftover_game_is_reported_before_the_download(self):
+        envelope=self.signed();client.check(self.app,fetch=self.fetcher(envelope))
+        copy=self.root/'copy';(copy/'Server').mkdir(parents=True);(copy/'Server/S7Patcher.dll').write_bytes(b'')
+        def reader(pid):
+            return {'path':str(copy/'Runtime/dotnet/dotnet.exe')} if pid==9 else self.processes(pid)
+        fetch=Mock(side_effect=AssertionError('no download'))
+        for rows,code in (([(7,'s7launcher.exe',True)],'update_other_launcher'),([(8,'settlers7r.exe',True)],'update_game_running'),
+                          ([(9,'dotnet.exe',True)],'update_game_running')):
+            self.others.return_value=rows
+            with self.subTest(rows=rows),self.assertRaisesRegex(client.UpdateError,code):
+                client.prepare(self.app,os.getppid(),111,fetch=fetch,process_reader=reader)
+        fetch.assert_not_called()
+        # This launcher itself, another user's launcher and foreign .NET programs are fine.
+        self.others.return_value=[(os.getppid(),'s7launcher.exe',True),(7,'s7launcher.exe',False),(10,'dotnet.exe',True)]
+        client.ensure_alone(os.getppid(),process_reader=lambda pid:{'path':'C:/Program Files/dotnet/dotnet.exe'})
+        # Opened during the download: seen again before the launcher closes.
+        self.others.return_value=[];job=Path(self.prepare(envelope)['job'])
+        self.others.return_value=[(7,'s7launcher.exe',True)]
+        with patch.object(client.subprocess,'Popen') as start,self.assertRaisesRegex(client.UpdateError,'update_other_launcher'):
+            client.start_handoff(self.app,job)
+        start.assert_not_called()
+
+    def test_release_without_on12_is_refused_while_on12_is_selected(self):
+        (self.app/'State/installation.json').write_bytes(client.canonical({'renderer_policy':'on12'}))
+        with self.assertRaisesRegex(client.UpdateError,'update_graphics_unsupported'):client.check_selected_graphics(self.app,48)
+        client.check_selected_graphics(self.app,49)
+        with self.assertRaisesRegex(client.UpdateError,'update_graphics_unsupported'):
+            client.prepare(self.app,os.getppid(),111,process_reader=self.processes,expected_sequence=2,selected=True)
+        (self.app/'State/installation.json').write_bytes(client.canonical({'renderer_policy':'dxvk'}))
+        client.check_selected_graphics(self.app,48)
 
     def version_fetcher(self,envelopes):
         values={client.verify(raw)['tag']:raw for raw in envelopes}
@@ -380,6 +459,79 @@ class UpdateTests(unittest.TestCase):
             for child in children:
                 if child.poll() is None:child.terminate();child.wait(timeout=5)
                 if child.stdin:child.stdin.close()
+
+
+class RunningProcessTests(unittest.TestCase):
+    @unittest.skipUnless(os.name=='nt','Windows process list')
+    def test_real_list_contains_this_process_in_its_own_session(self):
+        self.assertIn((os.getpid(),True),[(pid,own) for pid,_,own in client.running_processes()])
+
+
+class ResumeTests(unittest.TestCase):
+    DATA=bytes(range(256))*40
+
+    def setUp(self):
+        temporary=tempfile.TemporaryDirectory(prefix='resume-',dir=ROOT/'work');self.addCleanup(temporary.cleanup)
+        self.target=Path(temporary.name)/'Setup.exe';self.requests=[];self.blocks=[];self.now=0
+
+    def pause(self,seconds):self.now+=seconds
+
+    def run_transfer(self,answers,**options):
+        answers=list(answers)
+        def connection(*_args,**_options):
+            status,headers,parts=answers.pop(0);parts=list(parts)
+            def read1(size):
+                if not parts:return b''
+                part=parts.pop(0)
+                if isinstance(part,Exception):raise part
+                if len(part)>size:parts.insert(0,part[size:]);part=part[:size]
+                return part
+            response=Mock(status=status,read1=read1);response.getheader.side_effect=lambda name,default=None:headers.get(name,default)
+            result=Mock();result.getresponse.return_value=response
+            result.request.side_effect=lambda method,path,headers:self.requests.append(headers.get('Range'))
+            return result
+        return client.transfer('https://github.com/'+client.REPOSITORY+'/releases/download/test/Setup.exe',len(self.DATA),
+            destination=self.target,expected_size=len(self.DATA),connection_factory=connection,clock=lambda:self.now,pause=self.pause,
+            before_write=lambda offset,digest,block:self.blocks.append((offset,digest,block)),**options)
+
+    def rest(self,start,**changes):
+        size=len(self.DATA)
+        return (206,{'Content-Length':str(size-start),'Content-Range':f'bytes {start}-{size-1}/{size}',**changes},[self.DATA[start:]])
+
+    def test_broken_connection_continues_where_it_stopped(self):
+        progress=Mock()
+        received,digest=self.run_transfer([(200,{'Content-Length':str(len(self.DATA))},[self.DATA[:1000],ConnectionResetError()]),
+            (206,self.rest(1000)[1],[self.DATA[1000:5000]]),(503,{},[]),self.rest(5000)],progress=progress)
+        self.assertEqual((received,digest),(len(self.DATA),hashlib.sha256(self.DATA).hexdigest()))
+        self.assertEqual(self.target.read_bytes(),self.DATA)
+        self.assertEqual(self.requests,[None,'bytes=1000-','bytes=5000-','bytes=5000-'])
+        self.assertEqual(b''.join(block for *_,block in self.blocks),self.DATA)
+        self.assertEqual(progress.call_args.args,('update_download',len(self.DATA),len(self.DATA)))
+
+    def test_answer_that_is_not_exactly_the_rest_is_refused(self):
+        start=(200,{},[self.DATA[:1000],ConnectionResetError()]);size=len(self.DATA)
+        for answer in ((200,{},[self.DATA]),self.rest(1000,**{'Content-Range':f'bytes 999-{size-1}/{size}'}),
+                       self.rest(1000,**{'Content-Range':f'bytes 1000-{size-1}/{size+1}'}),self.rest(1000,**{'Content-Length':'5'}),(404,{},[])):
+            self.target.unlink(missing_ok=True)
+            with self.subTest(answer=answer[:2]),self.assertRaisesRegex(client.UpdateError,'update_download_failed'):
+                self.run_transfer([start,answer])
+
+    def test_giving_up_and_cancelling_and_disk_errors(self):
+        dead=(200,{},[self.DATA[:1000],ConnectionResetError()]);nothing=(206,self.rest(1000)[1],[ConnectionResetError()])
+        with self.assertRaisesRegex(client.UpdateError,'update_download_failed'):self.run_transfer([dead]+[nothing]*20)
+        self.assertEqual(len(self.requests),2+client.MAX_STALLED_RECONNECTS)
+        self.target.unlink();self.requests.clear()
+        # Nothing received yet: report at once as before.
+        with self.assertRaisesRegex(client.UpdateError,'update_download_failed'):self.run_transfer([(200,{},[ConnectionResetError()])]+[dead])
+        self.assertEqual(self.requests,[None])
+        self.target.unlink(missing_ok=True);self.requests.clear();stop=[]
+        with self.assertRaisesRegex(client.UpdateError,'cancelled'):
+            self.run_transfer([dead,self.rest(1000)],cancelled=lambda:bool(stop),progress=lambda *_:stop.append(1) if self.requests else None)
+        self.assertEqual(self.requests,[None])
+        self.target.unlink(missing_ok=True);self.requests.clear()
+        with patch.object(client.os,'fsync',side_effect=OSError(28,'full')),self.assertRaisesRegex(client.UpdateError,'update_disk_full'):
+            self.run_transfer([(200,{},[self.DATA]),self.rest(1000)])
+        self.assertEqual(self.requests,[None])
 
 
 class TransferTests(unittest.TestCase):

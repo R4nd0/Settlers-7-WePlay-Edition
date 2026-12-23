@@ -12,24 +12,36 @@ except ImportError:
 # Seats: {state, name, profile}. The original stops at a CPU without a portrait number and never looks again.
 FIXTURE='''
 C={mode="room-guest",host=false,me=3,taken={},asked={},set={},profiles={},clock=0,drawn={},draws=0,session=true,hidden=0,
+ shows={},labels={},chat={},
  seats={{"H","Host",1},{"C","Queen Marry X"},{"H","Guest",2},{"o",""}}}
-local G={UI={WriteToConsole=function(command)
+local G={require=function() return {weplayNeoLogistics={networkState=function() return '0' end,text=function(d,e) return C.english and e or d end}} end,
+ UI={WriteToConsole=function(command)
   local name=command:match("^weplay%-crossplay%-v1:(.*)$")
+  if command:find('^weplay%-crossplay%-neo%-v1:') or command=="weplay-directory-read-v1" then return nil end
   if name=="mode" then return C.mode end
+  if name=="room-saved-roster" then return C.roster or "" end
+  if name=="room-saved-progress" then return C.percent or "" end
+  if name=="room-notice" then return C.notice or "" end
+  if name=="directory-read" or name=="late-bound" or name=="room-end" then return nil end
   C.asked[#C.asked+1]=name
   return C.taken[tonumber(name:match("%d$"))] and "0" or "1" end},
  Game={GetRunTime=function() C.clock=C.clock+300;return C.clock end},
- ui={hide=function() C.hidden=C.hidden+1 end,widgetList={[7]={texture="heads"}}},
+ ui={hide=function() C.hidden=C.hidden+1 end,show=function(id,v) C.shows[id]=v end,widgetList={[7]={texture="heads"}}},
  image={setMappingTexture=function(id,t) assert(t.name==C.G.ui.widgetList[id].texture);C.shown="part "..t.name..t.u end,
   setTexture=function(id,t) C.shown="file "..t.name..t.u end},
  iconFactory={getPlayerPortraitIcon=function(index) assert(index) return "icon"..index end},
- Network={SessionIsInSession=function() return C.session end,IsHost=function() return C.host end,GetNbPlayerSlots=function() return 4 end,
+ font={default="big",buttonSmall="small",small="small"},
+ label={setContent=function(id,t) C.labels[id]=t[1] end,create=function(f,p,t) C.made=(C.made or 0)+1;return "progress" end},
+ misc={shortenTranslatedText=function(font,t) return t end},
+ player={getPlayerNameForNetworkSlot=function(s) return {C.seats[s][2]} end},
+ Network={Services={SessionConfig={PlayerSlotState={Human="H",CPU="C",Open="o",Closed="x"}}},SessionIsInSession=function() return C.session end,IsHost=function() return C.host end,GetNbPlayerSlots=function() return 4 end,
   GetLocalPlayerSlot=function() return C.me end,GetPlayerSlotState=function(s) return C.seats[s][1] end,
   GetPlayerNameForNetworkSlot=function(s) return C.seats[s][2] end,GetPlayerPortraitID=function(s) return C.seats[s][3] end,
   GetPlayerColor=function(s) return s+1 end,GetTeamID=function(s) return C.seats[s][4] or s end,GetStartPosition=function(s) return s end,
   GetPlayerSlotReadyState=function() return false end,
   SetPlayerSlotState=function(s,v) C.set[#C.set+1]=s..v end,SetAIPlayerProfileID=function(s,v) C.profiles[#C.profiles+1]=s..":"..v end}}
 C.G=G
+G.UI.Anchor={Top=1,Left=1}
 C.State={frame=1,slots={{},{},{},{}}}
 C.Panel={update=function() end,updatePlayerSlots=function()
  C.draws=C.draws+1
@@ -59,6 +71,58 @@ class LobbyPageTests(unittest.TestCase):
         draws=self.c.draws
         for _ in range(5):self.c.Panel.update()
         self.assertEqual(self.c.draws,draws)  # nothing changed, nothing drawn
+
+    def saved_page(self,**values):
+        self.lua.execute('''
+        for s=1,4 do
+         local slot={nameLabelSize=100}
+         for _,n in ipairs({"nameLabelID","relationLabelID","teamImageID","teamBracketImageID","startPositionImageID","colorImageID","readyImageID","playerPortraitID"}) do
+          slot[n]=n..s;C.G.ui.widgetList[slot[n]]={texture="gui_icons_02"} end
+         slot.teamListID={getMainFrame=function() return "teamList"..s end}
+         slot.slotDestinationButtonID={"open"..s,"friends"..s,"computer"..s}
+         C.State.slots[s]=slot
+        end
+        C.G.image.setMappingTexture=function(id,t) C.labels[id]=t.u/48+1 end
+        C.State.chatOutput={addChatMsg=function(t) C.chat[#C.chat+1]=t end}
+        C.seats={{"H","Host",1},{"o",""},{"o",""},{"x",""}}''')
+        self.c.roster='1:H:1:486f7374|2:C:2:4d61726965|3:H:3:4a6f7b7d|4:N:2:'
+        for name,value in values.items():setattr(self.c,name,value)
+        self.c.Panel.updatePlayerSlots()
+
+    def test_the_lobby_of_a_save_shows_the_seats_and_teams_of_the_save(self):
+        self.saved_page(mode='room-host',host=True,me=1)
+        labels,shows=self.c.labels,self.c.shows
+        self.assertIsNone(labels['nameLabelID1'])  # the host is there: the original's own row
+        self.assertEqual((labels['nameLabelID2'],labels['relationLabelID2']),('Marie','Computerspieler aus dem Spielstand'))
+        self.assertEqual((labels['nameLabelID3'],labels['relationLabelID3']),('Jo','Platz aus dem Spielstand, wartet auf einen Spieler'))
+        self.assertEqual((labels['nameLabelID4'],labels['relationLabelID4']),('Leerer Platz','Im Spielstand nicht besetzt'))
+        self.assertEqual([labels['teamImageID%d'%s] for s in (1,2,3)],[1,2,3])
+        self.assertEqual([shows['teamImageID%d'%s] for s in (1,2,3,4)],[True,True,True,False])
+        self.assertEqual([shows[n] for n in ('teamList1','computer3','open3','startPositionImageID1')],[False]*4)
+
+    def test_a_player_who_takes_the_seat_of_the_save_replaces_its_line(self):
+        self.saved_page(mode='room-host',host=True,me=1)
+        self.lua.execute('C.labels={} C.seats[3]={"H","Guest",2}')
+        self.c.Panel.update()
+        self.assertIsNone(self.c.labels['nameLabelID3']);self.assertEqual(self.c.labels['teamImageID3'],3)
+
+    def test_a_guest_in_its_own_lobby_sees_the_progress_but_no_seats(self):
+        self.saved_page(me=1,percent='0')
+        self.assertIsNone(self.c.labels['nameLabelID2'])
+        self.c.Panel.update();self.assertEqual(self.c.labels.progress,'Spielstand wird übertragen: 0 %')
+        self.c.percent='57';self.c.english=True
+        self.c.Panel.update();self.assertEqual(self.c.labels.progress,'Transferring the saved game: 57 %')
+        self.c.percent=''
+        self.c.Panel.update();self.assertEqual((self.c.labels.progress,self.c.made),('',1))
+
+    def test_a_start_that_did_not_begin_is_told_once(self):
+        self.saved_page(roster='',notice='1:left')
+        for _ in range(3):self.c.Panel.update()
+        lines=lambda:[line for line in self.c.chat.values() if line.startswith('WePlay: ')]
+        self.assertEqual(lines(),['WePlay: Ein Mitspieler ist vor dem Spielstart gegangen.'])
+        self.c.notice='2:again';self.c.Panel.update()
+        self.c.notice='3:unknown';self.c.Panel.update()
+        self.assertEqual(len(lines()),2);self.assertIn('neu abgeglichen',lines()[1])
 
     def test_a_page_that_stopped_half_way_is_drawn_again(self):
         self.c.broken=3

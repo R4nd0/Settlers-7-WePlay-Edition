@@ -12,7 +12,7 @@ import time
 
 import compatibility
 import game_directory
-from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, RESTART_ID, RESTART_LOCK, create_index
+from online_session import CANCEL_ID, CREATE_ID, IN_LOBBY, LEFT_ID, LOOK_ID, RESTART_ID, RESTART_LOCK, create_index
 
 SNAPSHOT='global-games-v1.txt'
 REQUEST='global-join-v1.txt'
@@ -27,8 +27,13 @@ AUTO_OPEN_SECONDS=90
 BLOCK_SECONDS=60
 # The public list, and the look at the announced LAN lobbies in between.
 REFRESH_SECONDS=10
+# While this game sits in a room nobody can pick another lobby: the public list is asked for this rarely.
+ROOM_REFRESH_SECONDS=120
+# Nobody looks at the list (no word from the panel for LOOK_SECONDS; it repeats itself every 45 s): this rarely.
+IDLE_REFRESH_SECONDS=60
+LOOK_SECONDS=60
 LAN_SECONDS=2
-RESERVED=frozenset((CREATE_ID,RESTART_ID,CANCEL_ID,LEFT_ID))
+RESERVED=frozenset((CREATE_ID,RESTART_ID,CANCEL_ID,LEFT_ID,LOOK_ID))
 
 
 KINDS={'public':'p','lan':'l'}
@@ -76,7 +81,7 @@ def snapshot(nonce,sequence,rows,allowed,*,status=None,blocked=(),members=()):
 
 
 class Bridge:
-    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None,status=False,language='',auto_open=False,state='idle'):
+    def __init__(self,root,url,allowed,*,transport=game_directory.request,lan_rows=None,status=False,language='',auto_open=False,state='idle',reason=''):
         self.data=compatibility.plain(Path(root)/'LocalData');self.url=url;self.allowed=set(allowed)
         self.transport=transport;self.nonce=secrets.token_hex(16);self.sequence=0;self.join_expiry={}
         self.stop=threading.Event();self.thread=None;self.pending=None
@@ -84,12 +89,26 @@ class Bridge:
         # One writer at a time: the refresh thread and the session's status changes share the file.
         self.lock=threading.RLock();self.rows=[]
         # Only a game copy of this launcher package gets the status line (an older panel rejects unknown lines).
-        self.status_lines=bool(status);self.state=(state,'')
+        self.status_lines=bool(status);self.state=(state,reason)
         self.language=language if language in ('d','e') else ''
         self.auto_open=time.monotonic()+AUTO_OPEN_SECONDS if auto_open else None
         self.blocked={};self.malformed_since=None;self.taken=0
         self.members=()
         self.closed=False
+        self.fetched=None
+        self.looked=None;self.wake=threading.Event()
+        # Flags of the status line: `l` the public list was not read yet, `x` it cannot be reached; for the host's own
+        # lobby `p` the list has it, `q` it could not be reported (the reports go on).
+        self.listing='l' if url is not None else ''
+        self.listed=''
+
+    def set_listed(self,listed):
+        """The hosted lobby in the public list: 'p' the directory confirmed it, 'q' reports fail, '' neither."""
+        if listed not in ('','p','q'):raise game_directory.DirectoryError('directory_invalid')
+        with self.lock:
+            if listed==self.listed:return
+            self.listed=listed
+            self.rewrite()
 
     def set_closed(self,closed):
         """The host's START closed its room (flag `c`): its game starts the match only after that, so no guest
@@ -110,7 +129,7 @@ class Bridge:
 
     def flags(self):
         if self.auto_open is not None and time.monotonic()>=self.auto_open:self.auto_open=None
-        return self.language+('a' if self.auto_open is not None else '')+('c' if self.closed else '')
+        return self.language+('a' if self.auto_open is not None else '')+('c' if self.closed else '')+self.listing+self.listed
 
     def write(self,rows):
         with self.lock:
@@ -144,6 +163,7 @@ class Bridge:
         status_line(state,reason)
         with self.lock:
             if (state,reason)==self.state:return
+            if self.state[0]==IN_LOBBY:self.fetched=None  # out of the room: a fresh list at the next look
             self.state=(state,reason)
             self.rewrite()
 
@@ -164,10 +184,13 @@ class Bridge:
         def refresh():
             rows = []
             while not self.stop.is_set():
-                if self.url is not None:
-                    try:rows=game_directory.listing(self.url,transport=self.transport)
-                    except (OSError, ValueError):pass
-                now = time.time()
+                if self.url is not None and self.due():
+                    self.fetched=time.monotonic()
+                    try:
+                        rows=game_directory.listing(self.url,transport=self.transport)
+                        self.listing=''
+                    except (OSError, ValueError):self.listing='x'
+                now = game_directory.server_time()
                 rows = [row for row in rows if row['expires_at'] > now]
                 if self.stop.is_set():break
                 try:self.write([with_kind(row,'public') for row in rows]+self.lan())
@@ -184,16 +207,34 @@ class Bridge:
         self.thread=threading.Thread(target=refresh,name='WePlay-global-games',daemon=True);self.thread.start()
         return self
 
+    def due(self):
+        with self.lock:
+            now=time.monotonic()
+            if self.fetched is None:return True
+            seen=self.looked is not None and now-self.looked<LOOK_SECONDS
+            pause=ROOM_REFRESH_SECONDS if self.state[0]==IN_LOBBY else 0 if seen else IDLE_REFRESH_SECONDS
+            return now-self.fetched>=pause
+
+    def look(self):
+        """The panel shows the list now: a list older than one refresh is asked for at once."""
+        with self.lock:
+            now=time.monotonic()
+            self.looked=now
+            if self.fetched is not None and now-self.fetched>=REFRESH_SECONDS:self.wake.set()
+
     def rest(self):
         """Until the next public list. LAN lobbies are announced every few seconds and live for ten: a new, changed
         or closed one shows at the next look."""
         if self.lan_rows is None:
-            self.stop.wait(REFRESH_SECONDS)
+            self.wake.wait(REFRESH_SECONDS);self.wake.clear()
             return
         plain=lambda rows:[{key:item for key,item in row.items() if key!='expires_at'} for row in rows]
         for _ in range(REFRESH_SECONDS//LAN_SECONDS):
-            self.stop.wait(LAN_SECONDS)
+            woken=self.wake.wait(LAN_SECONDS)
             if self.stop.is_set():return
+            if woken:
+                self.wake.clear()
+                return
             found=self.lan()
             with self.lock:
                 if plain(found)==plain(row for row in self.rows if row.get('kind')=='lan'):continue
@@ -241,8 +282,12 @@ class Bridge:
         try:request.unlink(missing_ok=True)
         except OSError:return None
         if not mine:return None
+        identifier=match.group(2).decode('ascii')
+        if identifier==LOOK_ID:
+            self.look()
+            return None
         self.received()
-        return match.group(2).decode('ascii')
+        return identifier
 
     def received(self):
         """A request of the game was taken: the panel sees the new count at once (its click arrived)."""
@@ -258,7 +303,9 @@ class Bridge:
         host's latest announcement, not the one the snapshot was written from (two of three second joins of lab run
         race-r1 failed with "this lobby is gone" while the host kept announcing it)."""
         with self.lock:
-            if self.join_expiry.get(identifier,0)>time.time():return True
+            # Public rows expire by the directory's clock, LAN rows by this PC's own.
+            now=time.time() if self.kinds.get(identifier)=='lan' else game_directory.server_time()
+            if self.join_expiry.get(identifier,0)>now:return True
             if self.kinds.get(identifier)!='lan' or identifier in self.blocked:return False
         return any(row['id']==identifier and row['state']=='open' and row['free_slots']>0
                    and row['content_id'] in self.allowed for row in self.lan())
@@ -270,7 +317,7 @@ class Bridge:
         """Take the player's chosen lobby from the game's request file (while it runs or after it ended)."""
         identifier=self.take_request(owner=owner)
         # An all-zero id asks for a new lobby of the running game (crossplay_late_join.CREATE_ID).
-        if identifier is not None and identifier not in (RESTART_ID,CANCEL_ID,LEFT_ID) and (
+        if identifier is not None and identifier not in (RESTART_ID,CANCEL_ID,LEFT_ID,LOOK_ID) and (
                 create_index(identifier) is not None or self.joinable(identifier)):
             self.pending=identifier
             self.pending_kind=self.kind_of(identifier)
@@ -297,7 +344,7 @@ class Bridge:
     def close(self):
         if self.stop.is_set():
             return
-        self.stop.set()
+        self.stop.set();self.wake.set()
         if self.thread:self.thread.join(timeout=7)
         try:
             # After the stop this bridge may have a successor: only a request with its own nonce is taken.

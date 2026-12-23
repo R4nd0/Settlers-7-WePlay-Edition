@@ -18,16 +18,19 @@ IN_LOBBY, RESTARTING, FAILED = 'in_lobby', 'restarting', 'failed'
 # Two short states between others: the player's Cancel was read and the step in progress is ending; a room that
 # ended is being closed (lobby service, overlay). A panel that does not know them shows its neutral busy line.
 CANCELLING, CLOSING = 'cancelling', 'closing'
+# The chosen lobby's host is asked for its invitation (up to 20 s); CONNECTING is the way to it afterwards.
+ASKING = 'asking'
 # The game was started with the launcher's LAN button: WePlay Online is off for this start and the game's own
 # Multiplayer (LAN) page is on. In every other start it is the other way round (mixed_lobby_choice.lua).
 LAN_START = 'lan_start'
 # When a room ends the state returns to idle: the launcher answers the next request like the first. Whether the
 # game process can take another room (unbind-room) or needs the restart is known to the game's panel, not here.
-STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED, CANCELLING, CLOSING, LAN_START)
+STATES = (IDLE, CONSENT, VERIFYING, CONNECTING, WAITING, BINDING, IN_LOBBY, RESTARTING, FAILED, CANCELLING, CLOSING, LAN_START, ASKING)
 # An attempt is in progress: a further click is answered by the status line, not by a second attempt.
-BUSY = frozenset((CONSENT, VERIFYING, CONNECTING, WAITING, BINDING))
+BUSY = frozenset((CONSENT, VERIFYING, ASKING, CONNECTING, WAITING, BINDING))
 
-REASONS = ('consent_missing', 'name_invalid', 'files_changed', 'directory_down', 'lobby_gone', 'lobby_full',
+REASONS = ('consent_missing', 'name_invalid', 'name_taken', 'files_changed', 'directory_down', 'directory_full',
+           'lobby_gone', 'lobby_full', 'started', 'no_answer', 'host_left', 'kicked', 'connection_lost',
            'overlay_failed', 'game_not_bound', 'restart_needed', 'internal')
 # Request ids of the game's request file (global-join-v1.txt). They are here, not in crossplay_late_join.py, because
 # the directory bridge of every launcher (ingame_directory.py, also in the Linux launcher folder) reads them, and
@@ -41,6 +44,8 @@ CREATE_ID = '0' * 32
 RESTART_ID = '0' * 31 + '1'
 CANCEL_ID = '0' * 31 + '2'
 LEFT_ID = '0' * 31 + '3'
+# The panel is open and somebody looks at the list: the launcher asks the public directory often (no click, no answer).
+LOOK_ID = '0' * 31 + '4'
 # The Gold host of a bound room asks for the restart through the room-lock file (ingame_directory.RESTART_LOCK).
 RESTART_LOCK = 'weplay:restart'
 # The host's game reports its map through the same file as soon as the host sits in its game lobby (before START):
@@ -49,6 +54,10 @@ MAP_ANNOUNCE = 'weplay:map:'
 # The same way, `weplay:places:<n>:<map>`: seats for people in the host's lobby now (taken or open). The host may fill the
 # others with computer players or close them, then the lobby is listed as full.
 PLACES_ANNOUNCE = 'weplay:places:'
+# `weplay:open:<map>`: START closed the room, but the host opens it again (somebody is not ready).
+OPEN_ANNOUNCE = 'weplay:open:'
+# `weplay:info:<s, n or neither>:<computer players>:<map>`: a loaded save, NEO-Logistics, for the lobby list.
+INFO_ANNOUNCE = 'weplay:info:'
 
 
 def create_index(game_id):
@@ -61,12 +70,16 @@ _REASON_OF = {
     'crossplay_content_changed': 'files_changed', 'crossplay_edition_mismatch': 'files_changed',
     'crossplay_unavailable': 'files_changed', 'crossplay_adapter_unavailable': 'files_changed',
     'crossplay_package_invalid': 'files_changed', 'version_mismatch': 'files_changed',
-    'directory_unavailable': 'directory_down', 'directory_not_connected': 'directory_down',
+    'directory_full': 'directory_full', 'directory_unavailable': 'directory_down', 'directory_not_connected': 'directory_down',
     'directory_invalid': 'directory_down', 'directory_join_failed': 'directory_down',
-    'directory_join_unavailable': 'lobby_gone', 'lobby_gone': 'lobby_gone', 'crossplay_lobby_gone': 'lobby_gone',
-    'crossplay_lobby_closed': 'lobby_gone', 'crossplay_lobby_lost': 'lobby_gone', 'crossplay_lobby_kicked': 'lobby_gone',
-    'crossplay_lobby_refused': 'lobby_gone', 'crossplay_lobby_started': 'lobby_gone', 'lan_lobby_unavailable': 'lobby_gone',
-    'crossplay_lobby_full': 'lobby_full',
+    'directory_join_unavailable': 'no_answer', 'lobby_gone': 'lobby_gone', 'crossplay_lobby_gone': 'lobby_gone',
+    'crossplay_lobby_closed': 'host_left', 'crossplay_lobby_lost': 'connection_lost', 'crossplay_lobby_kicked': 'kicked',
+    'crossplay_lobby_refused': 'lobby_gone', 'crossplay_lobby_started': 'started', 'lan_lobby_unavailable': 'lobby_gone',
+    'crossplay_lobby_full': 'lobby_full', 'crossplay_lobby_name_taken': 'name_taken',
+    # The lobby or its room could not be set up on one of the two sides: trying again is the answer.
+    'crossplay_lobby_busy': 'overlay_failed', 'crossplay_lobby_failed': 'overlay_failed', 'crossplay_lobby_abort': 'overlay_failed',
+    'crossplay_launch_failed': 'overlay_failed', 'crossplay_invitation_invalid': 'overlay_failed',
+    'crossplay_lan_not_reachable': 'overlay_failed',
     'game_not_bound': 'game_not_bound',
     # This game process cannot take another room (its Gold login service is gone): only a restart helps.
     'gold_restart_needed': 'restart_needed',
@@ -101,6 +114,12 @@ def reason_for(code):
     if code.startswith('internet_') or code.startswith('easytier_'):
         return 'overlay_failed'
     return 'internal'
+
+
+def end_reason(code):
+    """The reason for a room that ended by itself: the panel says why the player is back in the menu."""
+    reason = reason_for(code)
+    return reason if reason in ('host_left', 'kicked', 'connection_lost') else 'connection_lost'
 
 
 class Session:

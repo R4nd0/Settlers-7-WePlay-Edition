@@ -159,12 +159,48 @@ def firewall(root, key, interface=None, *, crossplay=False, prepare=False, liste
         raise InternetError('internet_firewall_failed')
 
 
-def verify_worker(root, *, package=None):
+FIREWALL_RECORD = 'easytier-firewall-'
+LEFTOVER_SECONDS = 3600
+
+
+def firewall_record(root, nonce):
+    """Written before the rules of a room are added and deleted after they were removed: names what to clean up."""
+    return compatibility.plain(Path(root) / 'LocalData' / (FIREWALL_RECORD + nonce))
+
+
+def remove_leftovers(root, *, now=None):
+    """What a room left whose worker ended without its cleanup (power loss, ended process): its firewall rules, and
+    its private folder with the room's secret. A folder in use is written every second; an hour of silence is an
+    ended room. Nothing here stops a new room."""
+    data = compatibility.plain(Path(root) / 'LocalData')
+    now = time.time() if now is None else now
+    try:
+        entries = sorted(data.iterdir())
+    except OSError:
+        return
+    for path in entries[:4096]:
+        try:
+            if now - path.lstat().st_mtime < LEFTOVER_SECONDS:
+                continue
+            path = compatibility.plain(path)
+            nonce = path.name[len(FIREWALL_RECORD):]
+            if path.name.startswith(FIREWALL_RECORD) and len(nonce) == 32 and not set(nonce) - set('0123456789abcdef'):
+                if path.is_file():
+                    firewall(root, nonce, crossplay=path.read_bytes() == b'crossplay')
+                    path.unlink()
+            elif path.name.startswith('easytier-') and path.is_dir():
+                shutil.rmtree(path)
+        except (OSError, ValueError):
+            continue
+
+
+def verify_worker(root, *, package=None, manifest=None):
     """Check every elevated import/interpreter against the shipped app package.
 
     The installed content manifest alone is insufficient for elevation because
     it could be changed together with a helper. No unverified installed script,
     DLL, embeddable-Python search file or bytecode cache enters the UAC worker.
+    manifest: the package's manifest when the caller has just checked the package against it.
     """
     import install
     if package is None:
@@ -173,7 +209,7 @@ def verify_worker(root, *, package=None):
         if module.parent != package / 'Tools/installer':
             raise InternetError('internet_runtime_invalid')
     package=compatibility.plain(package)
-    manifest = install.package_manifest(package)
+    if manifest is None: manifest = install.package_manifest(package)
     expected = {('launcher/'+target).lower():manifest['files'][('tools/'+original).lower()]
                 for original,target in install.launcher_sources(manifest)}
     expected['launcher/license.txt'] = manifest['files']['tools/license.txt']
@@ -194,9 +230,10 @@ def verify_worker(root, *, package=None):
 
 
 class ElevatedEasyTier:
-    def __init__(self, root, room, *, host, cancel_check=None, progress=None,crossplay=False):
+    def __init__(self, root, room, *, host, cancel_check=None, progress=None,crossplay=False,manifest=None):
         if type(crossplay) is not bool: raise InternetError('internet_runtime_invalid')
         self.root, self.room, self.host = Path(root), room, host
+        self.manifest = manifest
         self.crossplay = crossplay
         self.address = self.device_name = None
         self.cancel_check, self.progress = cancel_check, progress
@@ -210,7 +247,8 @@ class ElevatedEasyTier:
     def start(self):
         from easytier_runtime import verify_runtime
         verify_runtime(self.root)
-        verify_worker(self.root)
+        if self.manifest is None: verify_worker(self.root)
+        else: verify_worker(self.root, manifest=self.manifest)
         python = compatibility.plain(self.root / 'Runtime/python/python.exe')
         script = compatibility.plain(self.root / 'Launcher/easytier_elevation.py')
         if not python.is_file() or not script.is_file():
@@ -255,6 +293,12 @@ class ElevatedEasyTier:
 
     def alive(self):
         return self.handle is not None and winapi().WaitForSingleObject(self.handle, 0) == 0x102
+
+    def hurry(self):
+        """A peer is expected now (a guest connects): the worker looks often again for a while."""
+        try:
+            if self.private is not None: (self.private / 'look').touch()
+        except OSError: pass
 
     def snapshot(self, *, wait_for_initial_state=False):
         if self.private is None:
@@ -333,6 +377,7 @@ class ElevatedEasyTier:
 
 def open_overlay(*args, **kwargs):
     if sys.platform == 'linux':
+        kwargs.pop('manifest', None)
         from linux_elevation import ElevatedEasyTier as LinuxEasyTier
         return LinuxEasyTier(*args, **kwargs)
     if os.name != 'nt':
@@ -340,6 +385,28 @@ def open_overlay(*args, **kwargs):
     # Use the same scoped firewall and parent-lifetime worker even when the
     # invoking console is already elevated; runas adds no second UAC prompt then.
     return ElevatedEasyTier(*args, **kwargs)
+
+
+class Looks:
+    """When the worker asks EasyTier for its peers. Each look starts two programs, so it is every 0.5 s only while
+    players connect or leave and for FAST_SECONDS after, then every 3 s for the whole match."""
+    FAST, SLOW, FAST_SECONDS = .5, 3., 20.
+
+    def __init__(self, directory):
+        self.request = Path(directory) / 'look'
+        self.last = self.fast_until = self.peers = None
+
+    def due(self, now, peers):
+        asked = self.request.exists()
+        if asked:
+            try: self.request.unlink()
+            except OSError: pass
+        if asked or self.fast_until is None or peers != self.peers:
+            self.fast_until, self.peers = now + self.FAST_SECONDS, dict(peers)
+        if self.last is not None and now - self.last < (self.FAST if now < self.fast_until else self.SLOW):
+            return False
+        self.last = now
+        return True
 
 
 def worker(request):
@@ -388,6 +455,8 @@ def worker(request):
         overlay = EasyTier(root, parse(value['room']), **options)
         from windows_system import internet_firewall_level
         early = internet_firewall_level(root) >= 3
+        remove_leftovers(root)
+        firewall_record(root, nonce).write_bytes(b'crossplay' if crossplay else b'')
         # The rules of easytier-core stand before it starts. Windows asks about a program the moment it listens
         # without a rule for its path, and the core's path is new with every game copy (so after every update).
         if early:
@@ -403,8 +472,12 @@ def worker(request):
         request.unlink()  # The private core config is now the only copy on disk.
         deadline = time.monotonic() + 86400
         peers, verified_at = {}, time.monotonic()
+        looks = Looks(directory)
         while crossplay or time.monotonic() < deadline:
             cancel()
+            if not looks.due(time.monotonic(), peers):
+                time.sleep(.25)
+                continue
             try:
                 interface, peers = refresh_snapshot(overlay, cancel)
                 verified_at = time.monotonic()
@@ -416,7 +489,9 @@ def worker(request):
                 address=interface.address, device=interface.name, peers=peers)
             if crossplay: state['crossplay']=True
             write_state(directory,state)
-            time.sleep(.5)
+            try: os.utime(firewall_record(root, nonce))  # in use (remove_leftovers)
+            except OSError: pass
+            time.sleep(.25)
     except BaseException as error:
         code = getattr(error, 'code', 'internet_failed')
         write_state(directory, dict(format=FORMAT, nonce=nonce, phase='error', code=code))
@@ -427,6 +502,7 @@ def worker(request):
                 try:
                     if crossplay: firewall(root, nonce, crossplay=True)
                     else: firewall(root, nonce)
+                    firewall_record(root, nonce).unlink(missing_ok=True)
                 finally:
                     overlay.close()
         finally:

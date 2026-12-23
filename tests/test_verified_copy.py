@@ -108,6 +108,46 @@ class VerifiedCopyTests(unittest.TestCase):
         self.assertFalse(self.record.exists())
         self.assertFalse((self.root/'LocalData').exists())
 
+    def test_an_install_reads_each_new_file_once_and_a_changed_one_again(self):
+        read = []
+        real = verified_copy._full_digest
+        self.addCleanup(verified_copy._known.clear)
+        def digest(path):
+            read.append(Path(path).relative_to(self.root).as_posix())
+            return real(path)
+        files = ('Base/Bin/Settlers7R.exe', 'Base/BBA/map.bba', 'Server/server.ini', 'Launcher/start.py')
+        with patch.object(verified_copy, '_full_digest', side_effect=digest), verified_copy.installing():
+            for name in files:verified_copy.known_digest(self.root/name)
+            self.assertEqual(sorted(read), sorted(files))
+            self.assertEqual(self.hashed(), [])          # the final check of the new copy
+            self.assertTrue(self.record.is_file())       # and the first start's record is there already
+            (self.root/'Base/BBA/map.bba').write_bytes(b'damaged archive')
+            with self.assertRaises(compatibility.InventoryMismatch):self.hashed()
+        (self.root/'Base/BBA/map.bba').write_bytes(b'archive' * 5000)
+        self.assertEqual(len(self.hashed()), 4)          # outside an install nothing is taken from memory
+
+    def test_the_gold_installer_gets_its_own_digest_back(self):
+        import types
+        own = lambda path: 'own'
+        gold = types.SimpleNamespace(digest=own)
+        loader = lambda app, **options: types.SimpleNamespace(gold=gold)
+        support = types.SimpleNamespace(module=loader)
+        with verified_copy.installing(support):
+            support.module('app');support.module('app')
+            self.assertIs(gold.digest, verified_copy.known_digest)
+        self.assertIs(gold.digest, own);self.assertIs(support.module, loader)
+
+    def test_only_files_unchanged_since_the_last_check_are_proven_for_a_removal(self):
+        files = json.loads((self.root/'compatibility.json').read_text(encoding='utf-8'))['files']
+        self.assertEqual(verified_copy.proven(self.root, self.record, files), {})   # never checked
+        self.hashed()
+        self.assertEqual(verified_copy.proven(self.root, self.record, files), files)
+        (self.root/'Launcher/start.py').write_bytes(b'print(2)')                    # same size
+        os.utime(self.root/'Launcher/start.py', ns=(1, 1))
+        self.assertNotIn('launcher/start.py', verified_copy.proven(self.root, self.record, files))
+        self.assertEqual(verified_copy.proven(self.root, self.record, {**files, 'base/x': '0'*64}), {})
+        self.assertEqual(verified_copy.proven(self.root, self.record, None), {})
+
     def test_installed_hook_routes_compatibility_verify_and_keeps_its_result(self):
         original = compatibility.verify
         self.addCleanup(setattr, compatibility, 'verify', original)

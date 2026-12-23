@@ -28,10 +28,11 @@ class SetupArtifactTests(unittest.TestCase):
         for folder in ('Payload','Runtime','Tools/installer'):
             (self.app/'Package'/folder).mkdir(parents=True)
         self.tool=self.app/'Package/Tools/installer/portable_lock.py'
-        self.tool.write_bytes(b'previous fixture tool')
+        self.tool.write_bytes(b'# previous fixture tool\n')
         self.manifest={'format':'s7-patch-package-v1',
             'files':compatibility.inventory(self.app/'Package',('Payload','Runtime','Tools'))}
-        self.release={'format':'s7-desktop-release-v1','source_commit':'1'*40,'source_tree_dirty':False,
+        self.release={'format':'s7-desktop-release-v1','version':build.RELEASE_TAG,
+                      'update_sequence':build.UPDATE_SEQUENCE,'update_channel':build.UPDATE_CHANNEL,'source_commit':'1'*40,'source_tree_dirty':False,
                       'package_id':compatibility.fingerprint(self.manifest['files'])}
         # refresh_stage reads the package manifest file itself before it asks the installer for it.
         (self.app/'Package/package.json').write_text(json.dumps(self.manifest),encoding='utf-8')
@@ -74,6 +75,39 @@ class SetupArtifactTests(unittest.TestCase):
         self.assertEqual(proof['setup_sha256'],hashlib.sha256(data).hexdigest())
         self.assertEqual(proof['setup_bytes'],len(data))
         self.assertEqual(proof['package_id'],self.release['package_id'])
+        self.assertEqual({key:proof[key] for key in ('version','update_sequence','update_channel')},
+                         {key:self.release[key] for key in ('version','update_sequence','update_channel')})
+
+    def test_forgotten_module_or_other_version_never_reaches_the_compiler(self):
+        compiler=Mock(side_effect=self.compile_fixture)
+        self.tool.write_bytes(b'def later():\n    import crossplay_lan\n')
+        with patch.object(build.subprocess,'run',compiler),self.assertRaisesRegex(ValueError,'crossplay_lan'):
+            build.compile_setup(self.app,self.output,'fixture-iscc')
+        self.tool.write_bytes(b'import json\n')
+        self.metadata.write_text(json.dumps({**self.release,'version':'rc0.1'}),encoding='utf-8')
+        with patch.object(build.subprocess,'run',compiler),self.assertRaisesRegex(ValueError,'different versions'):
+            build.compile_setup(self.app,self.output,'fixture-iscc')
+        compiler.assert_not_called()
+
+    def test_tool_list_covers_every_import_of_the_shipped_tools(self):
+        package=self.root/'Listed'
+        for name in build.build_package.tool_names(internet=True,dxvk=True,desktop=True,game_directory=True,neo_logistics=True,
+                midsummer_profile=True,native_graphics=False,platform_runtime=True):
+            target=package/'Tools'/name;target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes((ROOT/'tools'/name).read_bytes())
+        missing=build.build_package.missing_modules(package)
+        # These two come with the Gold bundle.
+        self.assertEqual({name:files for name,files in missing.items() if name not in ('bootstrap','profile_interface')},{})
+
+    def test_installed_version_is_written_last(self):
+        script=(ROOT/'tools/desktop/Setup.iss').read_text(encoding='utf-8-sig')
+        entries=[line for line in script.split('[Files]')[1].split('[Run]')[0].splitlines() if line.startswith('Source:')]
+        self.assertIn('desktop-release.json"; DestDir: "{app}"',entries[-1])
+        self.assertIn(r'Excludes: "Package\*,\desktop-release.json"',next(line for line in entries if r'{#Stage}\*"' in line))
+        # The waiting administrator prompt would keep the EXE in use while Setup replaces it.
+        program=(ROOT/'tools/desktop/Program.cs').read_text(encoding='utf-8-sig').split('private static int Main(')[1]
+        self.assertLess(program.index('S7Launcher-Update-'),program.index('RelaunchElevated(args)'))
+        self.assertLess(program.index('S7Launcher-Update-'),program.index('FolderAccess.Confirm'))
 
     def test_stale_package_metadata_blocks_compiler_before_producing_setup(self):
         self.manifest['files']={'tools/installer/portable_lock.py':'0'*64}

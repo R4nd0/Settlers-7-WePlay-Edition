@@ -1,6 +1,7 @@
 -- Open the original browser and prepare the native local side of a room guest.
 -- Host choices, Ready, and Start stay in the original lobby controls.
 local G, State, mode, gold = ...
+local function box(german, english) G.ui.messageBox("WePlay", G.require("local.tools.settings").weplayNeoLogistics.text(german, english)) end
 local function query(name) return G.UI.WriteToConsole("weplay-crossplay-v1:" .. name) end
 local function page(name) return G.require("local.menu.panel.menu." .. name) end
 local main = page("sectionMenus.mainMenu")
@@ -48,7 +49,9 @@ local function savedRoom()
         and not G.Network.SessionIsInSession() and _G.type(browser.weplayOpenSaved) == "function"
         and current == page("play.multiplayer.sessionCreation")
     if onMapPage and not savedFrame then
-        savedFrame = G.frame.create("WePlay saved room", G.desktop.frame, 765, 930, 240, 45, G.defaultPriorities.confirmDialog - 10)
+        -- Beside OK of the page, which is a centred frame 1300 wide at every screen width.
+        local width = G.system.getScreenSize()
+        savedFrame = G.frame.create("WePlay saved room", G.desktop.frame, (width - 1300) / 2 + 615, 930, 240, 45, G.defaultPriorities.confirmDialog - 10)
         local button = G.button.create(savedFrame, {x=0, y=0}, "LOAD GAME", G.button.class.optionsButton, function()
             savedWanted = true
             callbacks().toSessionList()
@@ -93,7 +96,7 @@ local function step()
         G.map.loadSetupMapConfig(map, nil)
         local current = G.MapSetup.GetCurrentMapData()
         if not G.MapSetup.IsValid() or _G.type(current) ~= "table" or mapKey(current.FilePath) ~= mapKey(map) then
-            G.ui.messageBox("WePlay", "Die Karte dieses Raums konnte nicht geladen werden.")
+            box("Die Karte dieses Raums konnte nicht geladen werden.", "The map of this room could not be loaded.")
             return
         end
         local created
@@ -107,7 +110,7 @@ local function step()
             created = G.Network.SessionCreate(map, false, false, 2, false, false, nil, false)
         end
         if created ~= true then
-            G.ui.messageBox("WePlay", "Die Lobby dieses Raums konnte nicht erstellt werden.")
+            box("Die Lobby dieses Raums konnte nicht erstellt werden.", "The lobby of this room could not be created.")
             return
         end
         G.MapSetup.SetCoopMode(0)

@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 // Bounded metadata view of the original version-8 saved player prefix. This is
@@ -9,7 +10,8 @@
 // NoOverhead serializer. Never constructs objects or executes save-supplied Lua.
 // The caller separately binds the complete archive/file hash and native loader.
 namespace CrossplaySavedPlayers {
-struct Row {uint32_t profile=0,index=0,controller=0,kind=0,difficulty=0;unsigned peaceful=0;};
+// name and team are only shown (the lobby of a loaded save); nothing is decided by them.
+struct Row {uint32_t profile=0,index=0,controller=0,kind=0,difficulty=0;unsigned peaceful=0,team=0;std::string name;};
 struct Snapshot {std::array<Row,25> rows{};size_t bytes=0;uint32_t seed=0;};
 namespace Detail {
 constexpr size_t MaximumPrefix=1024*1024;
@@ -24,9 +26,10 @@ struct Reader {
     unsigned Byte(){const auto* p=Take(1);return p?*p:0;}
     unsigned Boolean(){const auto value=Byte();Check(value<=1);return value;}
     void Tag(const char* text){const auto* p=Take(4);Check(p && !memcmp(p,text,4));}
-    void String(){
+    std::string String(){
         Tag("Str_");const auto n=Number();Check(n<=65536);const auto* p=Take(n);
         if(p && n)Check(p[n-1]==0 && !memchr(p,0,n-1));
+        return okay && n?std::string(reinterpret_cast<const char*>(p),n-1):std::string();
     }
     void Symbol(){const auto n=Byte();Check(n!=0);const auto* p=Take(n);if(p)for(unsigned i=0;i<n;++i)Check(p[i]>=32 && p[i]<127);}
     void Node(){Check(Number()==1);}
@@ -38,7 +41,7 @@ struct Reader {
     uint32_t Scalars(unsigned width,uint32_t maximum=65536){const auto n=Collection(maximum);Take(size_t(n)*width);End();return n;}
     void Bits(size_t n){const auto* p=Take(n);if(p)for(size_t i=0;i<n;++i)Check(p[i]<=1);}
     Row Player(unsigned index){
-        Row row;Check(Number()==8);Take(4);row.profile=Number();String();Symbol();Boolean();
+        Row row;Check(Number()==8);Take(4);row.profile=Number();row.name=String();Symbol();Boolean();
         Take(7*4);Boolean();const auto slot=Byte();row.index=Number();
         Check((slot==index && row.index==index) || (slot==255 && row.index==UINT32_MAX));
         Take(4);PairNode();
@@ -47,7 +50,7 @@ struct Reader {
         Check(row.controller<=3 && row.kind<=8);Scalars(4);Bits(512);Bits(256);Scalars(4);Scalars(4);
         Take(6*4);Boolean();Boolean();
         const auto flags=Collection(25);for(uint32_t i=0;i<flags;++i)Boolean();End();Boolean();
-        const auto allies=Collection(4096);for(uint32_t i=0;i<allies;++i)Check(Byte()<25);End();Check(Byte()<25);Take(4);
+        const auto allies=Collection(4096);for(uint32_t i=0;i<allies;++i)Check(Byte()<25);End();row.team=Byte();Check(row.team<25);Take(4);
         Node();String();String();
         const auto parts=Collection(1024);for(uint32_t i=0;i<parts;++i)String();End();
         const auto parents=Scalars(4,1024),slots=Scalars(4,1024);Check(parts==parents && parts==slots);
@@ -63,5 +66,23 @@ inline bool Read(const std::vector<unsigned char>& input,Snapshot& output){
     const auto seed=r.Number();r.Check(r.Collection(25)==25);Snapshot result;result.seed=seed;
     for(unsigned i=0;i<25 && r.okay;++i)result.rows[i]=r.Player(i);
     r.End();if(!r.okay)return false;result.bytes=r.at;output=result;return true;
+}
+// The seats of the save for the lobby page: "<seat>:<H|C|N>:<team>:<name as hex>" for each seat, joined with '|'.
+// H: a person played it, C: a computer player, N: nobody.
+inline std::string Roster(const Snapshot& players,unsigned capacity){
+    std::string out;
+    if(!players.bytes || capacity>8)return out;
+    for(unsigned slot=1;slot<=capacity;++slot){
+        const auto& row=players.rows[slot];
+        const bool own=row.index==slot;
+        const char kind=own && row.kind==1 && row.controller==3?'H':own && row.kind==2 && row.controller==1?'C':'N';
+        if(slot>1)out+='|';
+        out+=std::to_string(slot)+':'+kind+':'+std::to_string(row.team<=8?row.team:0)+':';
+        if(kind!='N')for(size_t i=0;i<row.name.size() && i<64;++i){
+            const auto c=static_cast<unsigned char>(row.name[i]);
+            out+="0123456789abcdef"[c>>4];out+="0123456789abcdef"[c&15];
+        }
+    }
+    return out;
 }
 }

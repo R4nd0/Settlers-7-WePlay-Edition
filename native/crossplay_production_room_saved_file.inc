@@ -96,6 +96,11 @@
                 || offset>checkpoint.bytes || amount>checkpoint.bytes-offset
                 || frame_size>maximum-room_saved_file_buffered || !room_saved_file_digest.Add(wire,host))return false;
             room_saved_file_checksum=checksum;
+            if(room_saved_send->sent<room_saved_file_packets.size()
+                && CrossplayResumeTransfer::Append(room_saved_file_packets.back(),wire,host,checkpoint.bytes)){
+                room_saved_file_buffered+=amount;room_saved_file_ends.back()=offset+amount;
+                RoomSavedProgress();return true;
+            }
             room_saved_file_buffered+=frame_size;
             room_saved_file_ends.push_back(offset+amount);
             room_saved_file_packets.push_back(std::move(wire));
@@ -200,7 +205,7 @@
         if(!resume_receiver.Accept(host.peer,host.source_cid,host.receiver_cid,event.bytes,wire)
             || !resume_digest.Add(wire,host.receiver_cid)
             || !ResumeFileDetail::EnqueueBound(edition,host.receiver_cid,checkpoint.bytes,wire,owned))return false;
-        ++resume_received_blocks;RoomSavedProgress();
+        ++resume_received_blocks;RoomSavedProgress();ReadRoomSavedPlayers(wire);
         if(resume_received_blocks%8==0 || resume_digest.Verified())
             return CrossplayResumeCredit::Encode(host.peer,checkpoint,resume_received_blocks,resume_receiver.ReceivedBytes(),response)
                 && channel.SendRoom(response,room.host_slot);

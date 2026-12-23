@@ -1,13 +1,16 @@
 // Original WePlay implementation. Public discovery never carries an EasyTier secret.
 const encode=new TextEncoder();
 const MAX_REQUESTS=64,JOIN_TTL=45,HOST_TTL=35;
+// Hosts at the same time, and rows of one answer (launchers refuse a list of more than 128).
+export const MAX_ACTIVE=64;
+const MAX_ROWS=128;
 const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
 const sha=async text=>hex(await crypto.subtle.digest("SHA-256",encode.encode(text)));
 const isHex=(value,n)=>typeof value==="string"&&new RegExp(`^[0-9a-f]{${n}}$`).test(value);
 const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&
   Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const b64=(value,min,max)=>typeof value==="string"&&value.length>=min&&value.length<=max&&/^[A-Za-z0-9_-]+$/.test(value);
-export class DirectoryRefusal extends Error{constructor(status=400){super("directory_refused");this.status=status;}}
+export class DirectoryRefusal extends Error{constructor(status=400,code="request_refused"){super("directory_refused");this.status=status;this.code=code;}}
 const fail=status=>{throw new DirectoryRefusal(status);};
 const reply=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 
@@ -27,21 +30,23 @@ export async function directoryGames(env,now,validateGames){
     p.owner IS NOT NULL AS anonymous FROM weplay_directory_hosts h
     JOIN weplay_reports r ON r.owner=h.owner AND r.run_id=h.run_id
     LEFT JOIN weplay_public_publishers p ON p.owner=h.owner
-    WHERE h.expires_at>? AND r.expires_at>? AND r.closed=0 ORDER BY h.owner LIMIT 16`).bind(now,now).all();
+    WHERE h.expires_at>? AND r.expires_at>? AND r.closed=0 ORDER BY h.owner LIMIT ?`).bind(now,now,MAX_ACTIVE).all();
   const rows=[];
   for(const host of result.results){
     let reported;try{reported=validateGames(JSON.parse(host.payload));}catch{continue;} // one stored report never hides the others
-    for(const game of reported){
+    for(const [place,game] of reported.entries()){
       const id=(await sha(host.owner+":"+host.run_id+":"+game.id)).slice(0,32);
       rows.push({...game,id,network_revision:host.network_revision,content_id:host.content_id,
         version:releaseLabel(host.version)??host.version,expires_at:Math.min(host.expires_at,host.report_expires_at,now+HOST_TTL),
-        _host:host,_session:game.id});
+        _host:host,_session:game.id,_place:place});
     }
   }
+  // Every host's first game comes before any host's second one: nobody fills the list alone.
+  rows.sort((a,b)=>a._place-b._place);rows.splice(MAX_ROWS);
   rows.sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
   return rows;
 }
-export function publicGame(row){const { _host,_session,...value}=row;return value;}
+export function publicGame(row){const { _host,_session,_place,...value}=row;return value;}
 // Release labels are the exact tag (rc4.17, rc4.17-dev.2). Hosts up to rc4.17-dev.1
 // still send "2.0.0-<tag>". Readers up to rc4.17-dev.1 reject the whole listing
 // unless every row is exactly 2.0.0-rcX(.Y), so their endpoint keeps that form.
@@ -82,13 +87,23 @@ async function guest(env,request,id,now){
   if(row.expires_at<=now)fail(410);
   return row;
 }
-export async function directoryRate(env,request,now,scope="join",window=60,limit=12){
+// One household: an IPv4 address, or the /64 network of an IPv6 address (each PC there can pick any address in it).
+export function sourceNetwork(source){
+  if(!source.includes(":"))return source;
+  const [head,tail]=source.toLowerCase().split("::"),left=head?head.split(":"):[],right=tail?tail.split(":"):[];
+  const groups=tail===undefined?left:[...left,...Array(Math.max(0,8-left.length-right.length)).fill("0"),...right];
+  return groups.slice(0,4).map(group=>group.replace(/^0+(?=.)/,"")).join(":")+"::";
+}
+export async function sourceDigest(env,request,scope){
   // Only a short-lived keyed source bucket is retained, never the source address.
   const source=request.headers.get("CF-Connecting-IP")||"local";
   if(source.length>64||/[\s\x00-\x1f]/.test(source))fail(400);
   if(!/^[A-Za-z0-9_-]{43}$/.test(env.PUBLISHER_MASTER_KEY||""))fail(503);
   const key=await crypto.subtle.importKey("raw",encode.encode(env.PUBLISHER_MASTER_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const bucket=hex(await crypto.subtle.sign("HMAC",key,encode.encode(scope+":"+Math.floor(now/window)+":"+source)));
+  return hex(await crypto.subtle.sign("HMAC",key,encode.encode(scope+":"+sourceNetwork(source))));
+}
+export async function directoryRate(env,request,now,scope="join",window=60,limit=12){
+  const bucket=await sourceDigest(env,request,scope+":"+Math.floor(now/window));
   await env.DB.prepare("DELETE FROM weplay_join_rates WHERE expires_at<=?").bind(now).run();
   const value=await env.DB.prepare(`INSERT INTO weplay_join_rates VALUES(?,1,?)
     ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count`).bind(bucket,now+window*2).first();

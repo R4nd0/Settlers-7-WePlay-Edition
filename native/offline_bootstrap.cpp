@@ -1732,6 +1732,7 @@ bool InitializeOfflineBootstrap(const OfflineBootstrapConfig& config) {
 #endif
 #if defined(S7_PLATFORM_INDEPENDENT) && defined(S7_NEO_LOGISTICS) && defined(S7_CROSSPLAY_ROOM_LOBBY)
     if (neo_map_installed) {
+        resume_room_capture = CrossplayProduction::room_saved_capturing;
         CrossplayProduction::late_bind_release_lan = &ReleaseLanNeoPatches;
         CrossplayProduction::late_bind_restore_lan = &RestoreLanNeoPatches;
         CrossplayProduction::late_unbind_ready = &LanNeoRestoreReady;

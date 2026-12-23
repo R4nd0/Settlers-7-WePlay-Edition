@@ -35,7 +35,7 @@ internal sealed partial class MainForm
         gpu=(gpu.SelectedItem as Item)?.Key,
         keepDisplay=keepDisplay.Checked,monitor=keepDisplay.Checked?null:(monitor.SelectedItem as Item)?.Key,
         window=keepDisplay.Checked?-1:window.SelectedIndex,resolution=keepDisplay.Checked?null:(resolution.SelectedItem as Item)?.Key,
-        nativeGraphics=NativeGraphicsValues(),
+        nativeGraphics=NativeGraphicsValues(),on12=On12Values(),
         quality=qualities.ToDictionary(x=>x.Key,x=>x.Value.SelectedIndex),
         effects=effects.ToDictionary(x=>x.Key,x=>x.Value.Checked),
         flags=new[]{simple,anisotropicFiltering,linkShadowRange,detailedShadows,extendedShadowRange,
@@ -74,7 +74,7 @@ internal sealed partial class MainForm
         if(graphicsSave!=null)graphicsSave.Enabled=!busy&&displayIssue==null;
         graphicsDisplayUnavailable.Visible=displayIssue!=null;
         if(displayIssue!=null)graphicsDisplayUnavailable.Text=Lang.T(displayIssue);
-        if(graphicsDiscard!=null)graphicsDiscard.Enabled=dirty&&!busy;
+        if(graphicsDiscard!=null)graphicsDiscard.Enabled=dirty&&Editable;
         if(graphicsRestore!=null)
         {
             graphicsRestore.Text=Lang.T(graphicsBackup switch
@@ -88,7 +88,7 @@ internal sealed partial class MainForm
     }
     private void TrackGraphicsDraft()
     {
-        foreach(var combo in new[]{renderer,gpu,monitor,window,resolution}.Concat(qualities.Values))
+        foreach(var combo in new[]{renderer,gpu,monitor,window,resolution,on12FrameGeneration,on12Upscale}.Concat(qualities.Values))
             combo.SelectedIndexChanged+=(_,_)=>UpdateGraphicsDraft();
         antialiasing.SelectedIndexChanged+=(_,_)=>{
             if(!loading&&!changingAntialiasingChoices)suspendedSmaa=false;

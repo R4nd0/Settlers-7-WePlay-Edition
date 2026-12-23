@@ -23,6 +23,26 @@ local function bridge(command)
     end
     return G.UI.WriteToConsole("weplay-neo-v1:"..command)
 end
+-- The language of WePlay's own texts: that of the game, read from a word of its menus; where the game has neither German nor
+-- English, or no answer, the launcher's (flag d or e of its status line).
+function M.language(widget)
+    local desktop=_G.rawget(G,"desktop")
+    widget=widget or desktop and desktop.frame
+    if widget and _G.type(G.UI.GetTextFromLoca)=="function" then
+        local word=G.UI.GetTextFromLoca("Color",nil,widget)
+        if word=="Farbe" then return "d" elseif word=="Color" or word=="Colour" then return "e" end
+    end
+end
+function M.text(german,english)
+    local language=M.language()
+    if not language then
+        local raw=G.UI.WriteToConsole("weplay-crossplay-v1:directory-read")
+        if _G.type(raw)~="string" then raw=G.UI.WriteToConsole("weplay-directory-read-v1") end
+        local flags=_G.type(raw)=="string" and raw:match("\n#s|[^|\n]*|[^|\n]*|([a-z%-]*)|") or ""
+        language=flags:find("e",1,true) and "e" or "d"
+    end
+    return language=="e" and english or german
+end
 function M.available() return bridge("capabilities") == (mixed and "NEO-FIFO-INTENT-1" or "NEO1") end
 function M.networkState() return bridge("network-state") end
 function M.networkReady()
@@ -62,7 +82,8 @@ function M.select(value)
     return selected
 end
 local function failed()
-    G.ui.messageBox("NEO-Logistics", "Die Logistikeinstellung konnte nicht sicher uebernommen werden. Der Vorgang wurde abgebrochen.")
+    G.ui.messageBox("WePlay", M.text("Die Einstellung für NEO-Logistik konnte nicht übernommen werden. Der Vorgang wurde abgebrochen.",
+        "The NEO-Logistics setting could not be applied. The operation was cancelled."))
     return false
 end
 function M.acceptNetworkStart()

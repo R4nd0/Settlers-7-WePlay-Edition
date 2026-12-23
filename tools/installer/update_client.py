@@ -49,6 +49,10 @@ CHECK_BUDGET=120
 MAX_JOB_AGE=7*24*60*60
 MAX_CACHED_JOBS=2
 MAX_CACHED_BYTES=256*1024*1024
+# Reconnects in a row that brought no new byte before a started download is given up.
+MAX_STALLED_RECONNECTS=6
+# rc4.16-dev.5 is the first release that can read an installation set to On12.
+FIRST_ON12_SEQUENCE=49
 JOB_FILES={'Setup.exe','Setup.partial','WePlay.UpdateHelper.exe','update_handoff.ps1',
            'update-key.json','weplay-update.json','handoff.json','handoff-active.json'}
 KEY=Path(__file__).with_name('update-key.json')
@@ -61,6 +65,9 @@ RELEASE_LABEL=re.compile(r'rc[0-9]+(?:\.[0-9]+)?(?:-dev\.[0-9]+)?')
 
 class UpdateError(ValueError):
     def __init__(self,code):self.code=code;super().__init__(code)
+
+class Interrupted(Exception):
+    """The connection broke while a download was running; the bytes so far are good."""
 
 def unique(pairs):
     value={}
@@ -148,13 +155,88 @@ def allowed_url(url):
     return value
 
 def transfer(url,limit,*,destination=None,expected_size=None,progress=None,connection_factory=HTTPS_CONNECTION,
-             deadline=None,cancelled=None,clock=time.monotonic,before_write=None):
+             deadline=None,cancelled=None,clock=time.monotonic,before_write=None,pause=time.sleep):
     deadline=min(deadline if deadline is not None else float('inf'),clock()+(1800 if destination else 90))
     def checkpoint():
         if cancelled and cancelled():raise UpdateError('cancelled')
         remaining=deadline-clock()
         if remaining<=0:raise UpdateError('update_download_failed')
         return min(10,remaining)
+    # The caller compares size and SHA-256 of the whole file, so joining two answers is safe.
+    resumable=destination is not None and expected_size is not None
+    body=Body(destination,before_write,checkpoint);stalled=0
+    try:
+        while True:
+            before=body.received
+            try:return receive(url,limit,body,expected_size=expected_size,progress=progress,connection_factory=connection_factory,
+                               deadline=deadline,cancelled=cancelled,clock=clock,checkpoint=checkpoint)
+            except Interrupted:
+                if not resumable or not body.received:raise UpdateError('update_download_failed') from None
+                stalled=0 if body.received>before else stalled+1
+                if stalled>MAX_STALLED_RECONNECTS:raise UpdateError('update_download_failed') from None
+                # Keeps the launcher's idle watch quiet while the network is away.
+                if progress:progress('update_download',body.received,expected_size)
+                until=clock()+min(15,2**stalled)
+                while clock()<until:checkpoint();pause(.2)
+    finally:body.close()
+
+
+class Body:
+    """What one download has received so far, across reconnects."""
+    def __init__(self,destination,before_write,checkpoint):
+        self.destination=destination;self.before_write=before_write;self.checkpoint=checkpoint
+        self.output=None;self.chunks=[];self.received=0;self.hasher=hashlib.sha256()
+        self.pending=bytearray();self.written=0;self.written_hash=hashlib.sha256()
+
+    @contextmanager
+    def disk(self):
+        # A failed write is never a network problem: nothing may be written twice.
+        try:yield
+        except OSError as error:
+            self.checkpoint()
+            full=(getattr(error,'errno',None) in (errno.ENOSPC,getattr(errno,'EDQUOT',-1))
+                  or getattr(error,'winerror',None) in (39,112))
+            raise UpdateError('update_disk_full' if full else 'update_download_failed') from None
+
+    def open(self):
+        if self.destination and self.output is None:
+            with self.disk():self.output=compatibility.plain(self.destination).open('xb')
+
+    def flush_pending(self):
+        if not self.pending:return
+        block=bytes(self.pending)
+        # Persist write intent first. The last block may be only partly
+        # present after process loss; all earlier bytes are durable.
+        with self.disk():
+            self.before_write(self.written,self.written_hash.hexdigest(),block)
+            self.checkpoint();self.output.write(block);self.output.flush();os.fsync(self.output.fileno())
+        self.written_hash.update(block);self.written+=len(block);self.pending.clear()
+
+    def room(self,limit):
+        return min(65536,limit-self.received+1,DOWNLOAD_BLOCK-len(self.pending) if self.output and self.before_write else 65536)
+
+    def add(self,chunk):
+        self.received+=len(chunk);self.hasher.update(chunk)
+        if not self.output:self.chunks.append(chunk)
+        elif self.before_write:
+            self.pending.extend(chunk)
+            if len(self.pending)>=DOWNLOAD_BLOCK:self.flush_pending()
+        else:
+            with self.disk():self.output.write(chunk)
+
+    def finish(self):
+        if not self.output:return b''.join(self.chunks)
+        if self.before_write:self.flush_pending()
+        with self.disk():self.output.flush();os.fsync(self.output.fileno())
+        return self.received,self.hasher.hexdigest()
+
+    def close(self):
+        if self.output:self.output.close()
+
+
+def receive(url,limit,body,*,expected_size,progress,connection_factory,deadline,cancelled,clock,checkpoint):
+    """One request with its redirects; continues body where it stopped."""
+    start=body.received
     for redirect in range(6):
         target=allowed_url(url);connection=connection_factory(target.hostname,timeout=checkpoint())
         response=None
@@ -177,68 +259,48 @@ def transfer(url,limit,*,destination=None,expected_size=None,progress=None,conne
         transport_watchdog.start()
         try:
             connection.request('GET',(target.path or '/')+('?' +target.query if target.query else ''),headers={
-                'User-Agent':'Settlers7WePlay-Updater/1.0','Accept':'application/vnd.github+json' if target.hostname=='api.github.com' else 'application/octet-stream'})
+                'User-Agent':'Settlers7WePlay-Updater/1.0','Accept':'application/vnd.github+json' if target.hostname=='api.github.com' else 'application/octet-stream',
+                **({'Range':f'bytes={start}-'} if start else {})})
             if connection.sock:connection.sock.settimeout(checkpoint())
             response=connection.getresponse();checkpoint()
             if response.status in (301,302,303,307,308):
                 location=response.getheader('Location')
                 if not location or redirect==5:raise UpdateError('update_download_failed')
                 url=urljoin(url,location);allowed_url(url);continue
-            if response.status!=200:raise UpdateError('update_download_failed')
+            if start and response.status>=500:raise Interrupted()
+            # A continued download must be answered with exactly the missing rest.
+            if response.status!=(206 if start else 200) or (
+                    start and response.getheader('Content-Range')!=f'bytes {start}-{expected_size-1}/{expected_size}'):
+                raise UpdateError('update_download_failed')
             size=response.getheader('Content-Length')
             if size is not None:
                 if not re.fullmatch(r'[0-9]{1,12}',size):
                     raise UpdateError('update_download_failed')
-                size=int(size)
+                size=int(size)+start
                 if size>limit or (expected_size is not None and size!=expected_size):
                     raise UpdateError('update_download_failed')
-            chunks=[];received=0;hasher=hashlib.sha256()
-            output=compatibility.plain(destination).open('xb') if destination else None
-            pending=bytearray();written=0;written_hash=hashlib.sha256()
-            def flush_pending():
-                nonlocal written
-                if not pending:return
-                block=bytes(pending)
-                # Persist write intent first. The last block may be only partly
-                # present after process loss; all earlier bytes are durable.
-                before_write(written,written_hash.hexdigest(),block)
-                checkpoint();output.write(block);output.flush();os.fsync(output.fileno())
-                written_hash.update(block);written+=len(block);pending.clear()
-            try:
-                while True:
-                    timeout=checkpoint()
-                    # For Connection: close responses http.client detaches its
-                    # socket, but the response's buffered stream still owns it.
-                    transport=transport_socket()
-                    if transport:transport.settimeout(timeout)
-                    # read1 returns after one buffered/socket read; read(n) can
-                    # wait indefinitely for n bytes from a slow continuous peer.
-                    chunk=response.read1(min(65536,limit-received+1,DOWNLOAD_BLOCK-len(pending) if output and before_write else 65536));checkpoint()
-                    if not chunk:break
-                    received+=len(chunk)
-                    if received>limit:raise UpdateError('update_download_failed')
-                    hasher.update(chunk)
-                    if output:
-                        if before_write:
-                            pending.extend(chunk)
-                            if len(pending)>=DOWNLOAD_BLOCK:flush_pending()
-                        else:output.write(chunk)
-                    else:chunks.append(chunk)
-                    if progress:progress('update_download',received,expected_size or limit)
-                required=expected_size if expected_size is not None else size
-                if required is not None and received!=required:raise UpdateError('update_download_failed')
-                if output and before_write:flush_pending()
-                if output:output.flush();os.fsync(output.fileno())
-                return (received,hasher.hexdigest()) if output else b''.join(chunks)
-            finally:
-                if output:output.close()
-        except (OSError,http.client.HTTPException) as error:
+            body.open()
+            while True:
+                timeout=checkpoint()
+                # For Connection: close responses http.client detaches its
+                # socket, but the response's buffered stream still owns it.
+                transport=transport_socket()
+                if transport:transport.settimeout(timeout)
+                # read1 returns after one buffered/socket read; read(n) can
+                # wait indefinitely for n bytes from a slow continuous peer.
+                chunk=response.read1(body.room(limit));checkpoint()
+                if not chunk:break
+                if body.received+len(chunk)>limit:raise UpdateError('update_download_failed')
+                body.add(chunk)
+                if progress:progress('update_download',body.received,expected_size or limit)
+            required=expected_size if expected_size is not None else size
+            if required is not None and body.received<required:raise Interrupted()
+            if required is not None and body.received!=required:raise UpdateError('update_download_failed')
+            return body.finish()
+        except (OSError,http.client.HTTPException):
             if transport_cancelled.is_set():raise UpdateError('cancelled') from None
             checkpoint()
-            if destination and (getattr(error,'errno',None) in (errno.ENOSPC,getattr(errno,'EDQUOT',-1))
-                                or getattr(error,'winerror',None) in (39,112)):
-                raise UpdateError('update_disk_full') from None
-            raise UpdateError('update_download_failed') from None
+            raise Interrupted() from None
         finally:
             transport_done.set()
             # Join before rebinding connection/response for a redirect; an
@@ -296,10 +358,41 @@ def versions_file(channel):
 def highwater(updates,channel='preview'):
     path=compatibility.plain(updates/channel_files(channel)[0])
     if not path.exists():return {'sequence':0,'payload_sha256':None}
-    value=decode(read_bounded(path,4096),4096)
-    if (not isinstance(value,dict) or set(value)!={'sequence','payload_sha256'} or type(value['sequence']) is not int
-            or value['sequence']<1 or not isinstance(value['payload_sha256'],str) or not HEX.fullmatch(value['payload_sha256'])):raise UpdateError('update_invalid')
-    return value
+    try:
+        value=decode(read_bounded(path,4096),4096)
+        if (not isinstance(value,dict) or set(value)!={'sequence','payload_sha256'} or type(value['sequence']) is not int
+                or value['sequence']<1 or not isinstance(value['payload_sha256'],str) or not HEX.fullmatch(value['payload_sha256'])):raise UpdateError('update_invalid')
+        return value
+    except UpdateError:
+        # A power loss can leave the file empty; that must not end all updates. Whoever can damage the file
+        # can also delete it, so the signed releases still cached here are the strictest mark there is.
+        seen=cached_highwater(updates,channel)
+        if seen['sequence']:atomic(path,seen)
+        return seen
+
+def cached_highwater(updates,channel):
+    """The newest signed release among this channel's cached envelopes."""
+    found=[]
+    try:found.append(read_bounded(updates/channel_files(channel)[1]))
+    except (OSError,UpdateError):pass
+    try:
+        value=decode(read_bounded(updates/versions_file(channel),MAX_VERSIONS_FILE),MAX_VERSIONS_FILE)
+        if isinstance(value,dict) and isinstance(value.get('envelopes'),list):
+            found+=[canonical(envelope) for envelope in value['envelopes'][:MAX_LISTED_VERSIONS]]
+    except (OSError,UpdateError):pass
+    seen={'sequence':0,'payload_sha256':None}
+    for raw in found:
+        try:value=verify(raw)
+        except UpdateError:continue
+        if value['channel']==channel and value['sequence']>seen['sequence']:
+            seen={'sequence':value['sequence'],'payload_sha256':hashlib.sha256(canonical(value)).hexdigest()}
+    return seen
+
+def cache_envelope(updates,channel,envelope):
+    path=updates/channel_files(channel)[1]
+    try:cached=decode(read_bounded(path))
+    except (FileNotFoundError,UpdateError):cached=None
+    if cached!=envelope:atomic(path,envelope)
 
 @contextmanager
 def cache_lock(updates):
@@ -539,20 +632,23 @@ def check(app,progress=None,*,fetch=transfer,cancelled=None,budget_seconds=CHECK
         local=current(app);base['current_version']=local['version']
         if channel_selection(updates,local)!=channel:raise UpdateError('update_changed')
         if newest['sequence']>local['update_sequence']:preserve_isolation(app,newest)
-        highest_file,envelope_file=channel_files(channel)
+        highest_file=channel_files(channel)[0]
         seen=highwater(updates,channel);fingerprint=hashlib.sha256(canonical(newest)).hexdigest()
-        if newest['sequence']<seen['sequence'] or (newest['sequence']==seen['sequence'] and fingerprint!=seen['payload_sha256']):raise UpdateError('update_downgrade')
+        if newest['sequence']==seen['sequence'] and fingerprint!=seen['payload_sha256']:raise UpdateError('update_downgrade')
+        if newest['sequence']<seen['sequence']:
+            # Usually a withdrawn release. An older one is still never offered and the mark stays;
+            # but it is no error, and with an unreachable manifest nothing is known about the newest.
+            if transport_failures:raise UpdateError('update_download_failed')
+            reason=('installed_newer' if newest['sequence']<local['update_sequence'] else
+                    'current' if newest['sequence']==local['update_sequence'] else 'release_withdrawn')
+            return {**base,'reason':reason}
         if newest['sequence']!=seen['sequence']:
             atomic(updates/highest_file,{'sequence':newest['sequence'],'payload_sha256':fingerprint})
         if newest['sequence']<=local['update_sequence']:
             reason='installed_newer' if newest['sequence']<local['update_sequence'] else 'current'
             return {**base,'reason':reason,**({'incomplete':True} if transport_failures else {})}
         # Commit a signed envelope only after signature, scope and replay checks.
-        envelope_path=updates/envelope_file
-        envelope=decode(raw_newest)
-        try:cached=decode(read_bounded(envelope_path))
-        except (FileNotFoundError,UpdateError):cached=None
-        if cached!=envelope:atomic(envelope_path,envelope)
+        cache_envelope(updates,channel,decode(raw_newest))
     return {**base,'available':True,'version':newest['version'],'sequence':newest['sequence'],
             'release_url':'https://github.com/'+REPOSITORY+'/releases/tag/'+newest['tag'],'notes':newest['notes'],'reason':'available',
             **({'incomplete':True} if transport_failures else {})}
@@ -620,6 +716,9 @@ def list_versions(app,progress=None,*,fetch=transfer,cancelled=None,budget_secon
             if top==seen['sequence'] and fingerprint!=seen['payload_sha256']:raise UpdateError('update_invalid')
             if top>seen['sequence']:
                 atomic(updates/highest_file,{'sequence':top,'payload_sha256':fingerprint});seen={'sequence':top,'payload_sha256':fingerprint}
+            # The mark and the offer belong together: a mark above the cached offer
+            # made the update button that was already shown fail as a downgrade.
+            if top==seen['sequence']:cache_envelope(updates,channel,found[top][1])
         # Never list a sequence above the verified high-water mark.
         rows=[found[key] for key in sorted(found,reverse=True) if key<=seen['sequence']]
         atomic(updates/versions_file(channel),{'format':VERSIONS_FORMAT,'channel':channel,'envelopes':[row[1] for row in rows]})
@@ -662,6 +761,60 @@ def process_info(pid):
     finally:kernel.CloseHandle(handle)
 
 
+def running_processes():
+    """(pid, lower-case name, same Windows session) of every process; [] where that cannot be read."""
+    if os.name!='nt':return []
+    class Entry(ctypes.Structure):
+        _fields_=[('size',wintypes.DWORD),('usage',wintypes.DWORD),('pid',wintypes.DWORD),
+            ('heap',ctypes.c_size_t),('module',wintypes.DWORD),('threads',wintypes.DWORD),
+            ('parent',wintypes.DWORD),('priority',wintypes.LONG),('flags',wintypes.DWORD),
+            ('name',wintypes.WCHAR*260)]
+    kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD];kernel.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
+    for name in ('Process32FirstW','Process32NextW'):
+        getattr(kernel,name).argtypes=[wintypes.HANDLE,ctypes.POINTER(Entry)];getattr(kernel,name).restype=wintypes.BOOL
+    kernel.ProcessIdToSessionId.argtypes=[wintypes.DWORD,ctypes.POINTER(wintypes.DWORD)];kernel.ProcessIdToSessionId.restype=wintypes.BOOL
+    kernel.CloseHandle.argtypes=[wintypes.HANDLE];kernel.CloseHandle.restype=wintypes.BOOL
+    def session(pid):
+        value=wintypes.DWORD()
+        return value.value if kernel.ProcessIdToSessionId(pid,ctypes.byref(value)) else None
+    handle=kernel.CreateToolhelp32Snapshot(2,0)
+    if handle in (None,ctypes.c_void_p(-1).value):return []
+    try:
+        own=session(os.getpid());rows=[];entry=Entry();entry.size=ctypes.sizeof(entry)
+        present=kernel.Process32FirstW(handle,ctypes.byref(entry))
+        while present and len(rows)<32768:
+            rows.append((entry.pid,entry.name.casefold(),session(entry.pid)==own))
+            present=kernel.Process32NextW(handle,ctypes.byref(entry))
+        return rows
+    finally:kernel.CloseHandle(handle)
+
+
+def ensure_alone(launcher_pid,*,process_reader=process_info):
+    """Report what would make Setup give up while the launcher is still open to say so.
+
+    The update helper asks again after the launcher has closed. Its answer counts; this one is for the player.
+    """
+    for pid,name,same_session in running_processes():
+        # Setup asks for a mutex every launcher holds, whichever copy it belongs to. It exists once per session.
+        if name=='s7launcher.exe' and pid!=launcher_pid and same_session:raise UpdateError('update_other_launcher')
+        if name in ('settlers7r.exe','settlers7.exe','s7patcher.exe'):raise UpdateError('update_game_running')
+        if name=='dotnet.exe':
+            try:folder=Path(process_reader(pid)['path']).parent
+            except (OSError,ValueError):continue
+            # A game copy's own service, left over after the game: <copy>/Runtime/dotnet beside Server.
+            if (folder.name.casefold()=='dotnet' and folder.parent.name.casefold()=='runtime'
+                    and (folder.parent.parent/'Server/S7Patcher.dll').is_file()):raise UpdateError('update_game_running')
+
+
+def check_selected_graphics(app,sequence):
+    """Releases before On12 call an installation set to it damaged and cannot be taught otherwise."""
+    if sequence>=FIRST_ON12_SEQUENCE:return
+    try:value=decode(read_bounded(app/'State/installation.json',1024*1024),1024*1024)
+    except (OSError,ValueError):return
+    if isinstance(value,dict) and value.get('renderer_policy')=='on12':raise UpdateError('update_graphics_unsupported')
+
+
 def handoff_source(app):
     package=compatibility.plain(app/'Package/package.json')
     if package.is_file():
@@ -701,6 +854,8 @@ def prepare(app,parent_pid,parent_started_ticks,progress=None,*,expected_sequenc
     backend=process_reader(os.getpid())
     if backend['path'].casefold()!=str(app/'Package/Runtime/python/python.exe').casefold():raise UpdateError('update_parent_invalid')
     checkpoint()
+    ensure_alone(parent_pid,process_reader=process_reader)
+    if selected and type(expected_sequence) is int:check_selected_graphics(app,expected_sequence)
     reclaim_jobs(app)
     with cache_lock(updates):
         local=current(app);channel=channel_selection(updates,local)
@@ -788,6 +943,8 @@ def start_handoff(app,job):
     helper=handoff_source(app)
     if compatibility.digest(compatibility.plain(job/helper.name))!=compatibility.digest(helper):raise UpdateError('update_invalid')
     if compatibility.digest(compatibility.plain(job/'update-key.json'))!=compatibility.digest(compatibility.plain(Path(__file__).with_name('update-key.json'))):raise UpdateError('update_invalid')
+    # The download took minutes; ask once more before the launcher closes for good.
+    ensure_alone(os.getppid())
     # No browser URL or update-provided argument is executable input.
     command=([str(job/helper.name),'--job',str(job/'handoff.json')] if helper.suffix.lower()=='.exe' else
         [str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'),

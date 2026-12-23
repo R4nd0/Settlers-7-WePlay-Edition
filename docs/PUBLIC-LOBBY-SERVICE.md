@@ -29,7 +29,9 @@ from the Discord board and its join menu. A host explicitly choosing Discord use
 the existing paired reporting and encrypted-join path for that same public game.
 
 Registration is initially bounded to six new grants per source per minute and
-64 independent credentials. Reports retain the existing 16-active-host bound.
+64 independent credentials, six of them per source (an IPv4 address or an IPv6
+/64 network, kept as a keyed hash). At most 64 hosts report at the same time; a
+full list answers `directory_full`, and the launcher tells the host so.
 Credentials renew during hosting and expire after five minutes without renewal;
 minute maintenance removes them and their dependent metadata. Source rate buckets
 contain short-lived keyed hashes rather than raw addresses. These bounds limit

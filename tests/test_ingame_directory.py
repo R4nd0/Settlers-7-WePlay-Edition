@@ -27,7 +27,9 @@ class BridgeTests(unittest.TestCase):
         instance.stop.is_set.side_effect = lambda: current[0] >= len(times)
         def advance(_seconds):
             current[0] += 1
-        instance.stop.wait.side_effect = advance
+        instance.wake = Mock()
+        instance.wake.wait.side_effect = advance
+        instance.look()  # the panel is open: every round asks
         def thread(*, target, **_options):
             return Mock(start=Mock(side_effect=target))
         with patch.object(bridge.threading, 'Thread', side_effect=thread), \
@@ -59,6 +61,35 @@ class BridgeTests(unittest.TestCase):
             current = row(expires_at=1005)
             self.run_refresh(instance, [[current], OSError(), OSError()], [1000, 1001, 1010])
             self.assertEqual([call.args[0] for call in instance.write.call_args_list], [[], [bridge.with_kind(current,'public')], [bridge.with_kind(current,'public')], []])
+
+    def test_the_public_list_rests_while_the_game_sits_in_a_room(self):
+        with tempfile.TemporaryDirectory() as folder:
+            instance=bridge.Bridge(folder,'https://directory.example',{CONTENT})
+            self.assertTrue(instance.due())
+            instance.fetched=bridge.time.monotonic()
+            self.assertFalse(instance.due())  # nobody looks at the list: once a minute
+            with patch.object(bridge.time,'monotonic',return_value=instance.fetched+bridge.IDLE_REFRESH_SECONDS):
+                self.assertTrue(instance.due())
+            instance.look()
+            self.assertTrue(instance.due())  # the panel is open: every round asks
+            self.assertFalse(instance.wake.is_set())  # the list is new enough
+            instance.fetched-=bridge.REFRESH_SECONDS;instance.look()
+            self.assertTrue(instance.wake.is_set())
+            instance.set_status('in_lobby')
+            self.assertFalse(instance.due())
+            with patch.object(bridge.time,'monotonic',return_value=instance.fetched+bridge.ROOM_REFRESH_SECONDS):
+                self.assertTrue(instance.due())
+            instance.set_status('idle')
+            self.assertTrue(instance.due())
+
+    def test_a_look_request_is_no_click(self):
+        with tempfile.TemporaryDirectory() as folder:
+            instance=bridge.Bridge(folder,'https://directory.example',{CONTENT},status=True,auto_open=True)
+            data=Path(folder)/'LocalData';data.mkdir()
+            (data/bridge.REQUEST).write_text(instance.nonce+':'+bridge.LOOK_ID)
+            self.assertIsNone(instance.take_request())
+            self.assertFalse((data/bridge.REQUEST).exists())
+            self.assertEqual(instance.taken,0);self.assertIsNotNone(instance.auto_open);self.assertIsNotNone(instance.looked)
 
     def test_temporary_snapshot_write_error_does_not_end_live_refresh(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('S7_TEST_TEMP_ROOT')) as folder:
@@ -203,14 +234,14 @@ class StatusTests(unittest.TestCase):
     def test_the_status_line_follows_the_header_and_a_change_rewrites_the_snapshot_at_once(self):
         instance,data=self.make(status=True)
         instance.write([row()])
-        self.assertEqual(self.lines(data)[:2],[bridge.HEADER+instance.nonce+'|1','#s|idle|-|-|0'])
+        self.assertEqual(self.lines(data)[:2],[bridge.HEADER+instance.nonce+'|1','#s|idle|-|l|0'])
         self.assertTrue(self.lines(data)[2].startswith('b'*32+'|o|1|4|'))
         instance.set_status('connecting')
         # No waiting for the 10 s refresh: the file changed, with a new sequence and the same rows.
-        self.assertEqual(self.lines(data)[:2],[bridge.HEADER+instance.nonce+'|2','#s|connecting|-|-|0'])
+        self.assertEqual(self.lines(data)[:2],[bridge.HEADER+instance.nonce+'|2','#s|connecting|-|l|0'])
         self.assertEqual(len(self.lines(data)),3)
         instance.set_status('failed','lobby_gone')
-        self.assertEqual(self.lines(data)[1],'#s|failed|lobby_gone|-|0')
+        self.assertEqual(self.lines(data)[1],'#s|failed|lobby_gone|l|0')
         instance.set_status('failed','lobby_gone')
         self.assertTrue(self.lines(data)[0].endswith('|3'),'an unchanged status must not rewrite the file')
 
@@ -229,27 +260,41 @@ class StatusTests(unittest.TestCase):
     def test_flags_carry_the_launcher_language_and_the_open_request_after_a_restart(self):
         instance,data=self.make(status=True,language='d',auto_open=True)
         instance.write([])
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|da|0')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|dal|0')
         # The first request shows the player uses the panel: it does not open by itself again.
         (data/bridge.REQUEST).write_text(instance.nonce+':'+'0'*32)
         self.assertEqual(instance.take_request(),'0'*32)
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|d|1')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|dl|1')
         expiring,data=self.make(status=True,language='e',auto_open=True)
         expiring.auto_open=bridge.time.monotonic()-1
         expiring.write([])
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|e|0')
-        self.assertEqual(self.make(status=True,language='fr')[0].flags(),'')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|el|0')
+        self.assertEqual(self.make(status=True,language='fr')[0].flags(),'l')
 
     def test_the_hosts_closed_room_is_a_flag_its_start_waits_for(self):
         instance,data=self.make(status=True,language='d')
         instance.write([])
         instance.set_closed(True)
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|dc|0')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|dcl|0')
         sequence=self.lines(data)[0]
         instance.set_closed(True)
         self.assertEqual(self.lines(data)[0],sequence,'an unchanged flag must not rewrite the file')
         instance.set_closed(False)
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|d|0')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|dl|0')
+
+    def test_the_panel_can_tell_loading_offline_and_the_reported_lobby_apart(self):
+        instance,data=self.make(status=True)
+        instance.write([])
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|l|0')
+        instance.listing='x'
+        instance.set_listed('p')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|xp|0')
+        instance.listing=''
+        instance.set_listed('q')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|q|0')
+        instance.set_listed('')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|0')
+        with self.assertRaises(ValueError):instance.set_listed('z')
 
     def test_a_blocked_lobby_is_listed_as_not_joinable_and_cannot_be_requested(self):
         instance,data=self.make(status=True)
@@ -268,7 +313,7 @@ class StatusTests(unittest.TestCase):
         instance.write([row()])
         instance.set_members(['Host','Gäst'])
         lines=self.lines(data)
-        self.assertEqual(lines[1:3],['#s|idle|-|-|0','#m|'+'Host'.encode().hex()+','+'Gäst'.encode().hex()])
+        self.assertEqual(lines[1:3],['#s|idle|-|l|0','#m|'+'Host'.encode().hex()+','+'Gäst'.encode().hex()])
         self.assertTrue(lines[3].startswith('b'*32+'|o|1|4|'))
         sequence=lines[0]
         instance.set_members(['Host','Gäst'])
@@ -293,28 +338,28 @@ class StatusTests(unittest.TestCase):
         instance.write([])
         (data/bridge.REQUEST).write_text(instance.nonce+':'+'0'*32)
         instance.take_request()
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|1')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|l|1')
         # A request of another run is removed without counting.
         (data/bridge.REQUEST).write_text('d'*32+':'+'0'*32)
         instance.take_request()
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|1')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|l|1')
         # The Gold host's restart request through the lock file counts as well; a real lock does not.
         (data/bridge.LOCK_REQUEST).write_text(instance.nonce+':2:'+bridge.RESTART_LOCK.encode().hex())
         instance.take_lock()
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|2')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|l|2')
         mapname='Maps\\Skirmish\\x'
         (data/bridge.LOCK_REQUEST).write_text(instance.nonce+':3:'+mapname.encode().hex())
         self.assertEqual(instance.take_lock(),(mapname,3))
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|2')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|l|2')
 
     def test_a_status_change_survives_a_locked_snapshot_and_the_next_write_carries_it(self):
         instance,data=self.make(status=True)
         instance.write([])
         with patch.object(bridge.os,'replace',side_effect=PermissionError()):
             instance.set_status('verifying')
-        self.assertEqual(self.lines(data)[1],'#s|idle|-|-|0')
+        self.assertEqual(self.lines(data)[1],'#s|idle|-|l|0')
         instance.write([])
-        self.assertEqual(self.lines(data)[1],'#s|verifying|-|-|0')
+        self.assertEqual(self.lines(data)[1],'#s|verifying|-|l|0')
 
 
 class RequestTests(unittest.TestCase):

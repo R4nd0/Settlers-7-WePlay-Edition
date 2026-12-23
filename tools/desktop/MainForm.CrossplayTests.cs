@@ -44,7 +44,7 @@ internal sealed partial class MainForm
         CaptureMixed("history-mixed-directory");
 
         // Silent restart path: no page, no waiting room; a status line and a cancel button while it runs.
-        BeginInternetOperation(false,false,false);
+        BeginInternetOperation(publicRoom:false);
         using(var roster=JsonDocument.Parse("""{"kind":"lobby","t":"roster","state":"open","host_slot":1,"map":"Maps\\Skirmish\\s04_m06_Monhaim_Valley","capacity":4,"startable":false,"seats":3,"members":[{"slot":1,"edition":2,"name":"Host"}]}"""))
             Receive(roster.RootElement);
         Application.DoEvents();

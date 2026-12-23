@@ -69,6 +69,24 @@ class DirectoryTests(unittest.TestCase):
         for bad in ('2.0.0-rc4.17-dev','rc4.17-beta.1','4.17.0','rc4.17 ','2.0.0-2.0.0-rc4.17'):
             with self.subTest(version=bad),self.assertRaises(ValueError):directory.validate_game(row(version=bad))
 
+    def test_a_wrong_pc_clock_does_not_hide_open_games(self):
+        # The PC's clock runs ten minutes ahead of the directory.
+        import time
+        from email.utils import formatdate
+        server=time.time()-600
+        clock=directory.ServerClock()
+        self.assertAlmostEqual(clock(),time.time(),delta=1)
+        with patch.object(directory,'server_time',clock):
+            response=Mock(status=200,read=Mock(return_value=b'{}'),getheader=Mock(return_value=formatdate(server,usegmt=True)))
+            directory.request(ORIGIN,'/v1/directory/games',
+                              connection_factory=Mock(return_value=Mock(getresponse=Mock(return_value=response))))
+        self.assertAlmostEqual(clock(),server,delta=2)
+        open_row=row(expires_at=int(server)+30)
+        self.assertTrue(directory.game_is_open(open_row,clock=clock))
+        self.assertFalse(directory.game_is_open(open_row,clock=time.time))
+        for header in (None,'','never',5):clock.note(header)
+        self.assertAlmostEqual(clock(),server,delta=2)
+
     def test_transport_is_bounded_no_redirects_and_no_secrets_in_errors(self):
         connection=Mock();response=Mock(status=302,read=Mock(return_value=b'weplay1.private'));connection.getresponse.return_value=response
         with self.assertRaisesRegex(directory.DirectoryError,'^directory_unavailable$'):
@@ -368,6 +386,24 @@ class DirectoryTests(unittest.TestCase):
         now[0]=22;broker.poll([dict(native,state='started',free_slots=0)])
         self.assertIsNone(posted[-1]['envelope'])
         broker.poll([]);self.assertEqual(requests[-1],'DELETE');self.assertFalse(broker.pending)
+
+class HostLookTests(unittest.TestCase):
+    def test_a_guest_waits_least_right_after_the_lobby_opened_or_changed(self):
+        room=internet_room.Room('a'*32,'b'*64,'10.203.77.0/24');now=[1000];looks=[]
+        broker=directory.HostBroker(ORIGIN,'s'*43,'e'*32,room.token(),CONTENT,'2.0.0-rc3.12',clock=lambda:1000,monotonic=lambda:now[0],
+            transport=lambda url,path,method='GET',value=None,authorization=None:looks.append((now[0],method)) or {'ok':True,'requests':[]})
+        native={k:v for k,v in row().items() if k in ('title','state','players','capacity','free_slots')};native['id']='00000001'
+        def count(rows,seconds):
+            before=len(looks)
+            for _ in range(seconds*2):now[0]+=.5;broker.poll(rows)
+            return len(looks)-before
+        self.assertEqual(broker.interval(),10)                  # nothing is offered yet
+        broker.poll([native]);self.assertEqual(count([native],100),40)
+        now[0]+=300;broker.poll([native]);self.assertEqual(count([native],100),20)
+        now[0]+=1800;broker.poll([native]);self.assertEqual(count([native],100),10)
+        self.assertEqual(count([dict(native,players=2,free_slots=2)],100),40)      # somebody joined or left
+        self.assertLessEqual(count([dict(native,state='started',free_slots=0)],100),11)
+
 
 class BackendTests(unittest.TestCase):
     def setUp(self):

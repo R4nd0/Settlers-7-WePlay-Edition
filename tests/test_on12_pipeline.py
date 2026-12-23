@@ -215,6 +215,31 @@ class RendererTests(unittest.TestCase):
         self.assertFalse((self.root / on12.SESSION).exists())
         on12.recover_renderer(self.root, self.executable)  # no journal: nothing to do
 
+    def test_recovery_takes_the_dxvk_file_from_the_package_when_the_saved_one_is_damaged(self):
+        for damage in ('missing', 'changed'):
+            with self.subTest(damage=damage):
+                case = RendererTests()
+                case.setUp()
+                try:
+                    files, raw = case.fixture()
+                    package = case.root / 'package'
+                    (package / 'Payload/Graphics').mkdir(parents=True)
+                    on12.apply_renderer(case.root, case.executable, files)
+                    saved = case.root / on12.CACHE / 'dxvk-d3d9.dll'
+                    saved.unlink() if damage == 'missing' else saved.write_bytes(b'damaged')
+                    import graphics_profile
+                    from unittest.mock import patch
+                    with patch.object(graphics_profile, 'DXVK_SHA256', on12.DXVK_SHA256):
+                        (package / 'Payload/Graphics/d3d9.dll').write_bytes(b'also damaged')
+                        with self.assertRaisesRegex(ValueError, 'renderer_payload_invalid'):
+                            on12.recover_renderer(case.root, case.executable, package=package)
+                        (package / 'Payload/Graphics/d3d9.dll').write_bytes(raw['dxvk'])
+                        on12.recover_renderer(case.root, case.executable, package=package)
+                    self.assertEqual((case.bin / 'd3d9.dll').read_bytes(), raw['dxvk'])
+                    self.assertFalse((case.root / on12.JOURNAL).exists())
+                finally:
+                    case.doCleanups()
+
     def test_recovery_keeps_foreign_files(self):
         files, raw = self.fixture()
         on12.apply_renderer(self.root, self.executable, files)

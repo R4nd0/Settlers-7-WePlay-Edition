@@ -147,27 +147,30 @@ internal sealed partial class MainForm
     {
         var dialog=new Form {
             Text=Lang.T("internetConsentTitle"),StartPosition=FormStartPosition.CenterParent,
-            ClientSize=new Size(720,expanded?590:250),MinimumSize=new Size(620,250),MaximizeBox=false,MinimizeBox=false,
+            MaximizeBox=false,MinimizeBox=false,
             // Asked before the game starts or from Settings, never on top of a running game: an ordinary dialog.
             ShowInTaskbar=false
         };
+        dialog.SuspendLayout();ScaleWithWindows(dialog);dialog.Font=UiFont(9);
+        dialog.ClientSize=new Size(720,expanded?590:250);dialog.MinimumSize=new Size(620,250);
         var layout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(20)};
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var summary=new Label {AutoSize=true,MaximumSize=new Size(650,0),Text=Lang.T("internetConsentShort"),Margin=new Padding(0,0,0,10)};
-        var details=new LinkLabel {AutoSize=true,Text=Lang.T("internetConsentShowDetails"),AccessibleName=Lang.T("internetConsentShowDetails"),
+        var details=new LinkLabel {AutoSize=true,Text=Lang.T("internetConsentShowDetails"),AccessibleName=Lang.T("onlineConsentDetails"),
             Margin=new Padding(0,0,0,10),Visible=!expanded};
         var body=new Panel {Dock=DockStyle.Fill,AutoScroll=true,Visible=expanded};
         var explanation=new Label {AutoSize=true,Dock=DockStyle.Top,MaximumSize=new Size(650,0),
             Text=Lang.T(publicLobby?"internetConsentPublic":"internetConsentPrivate")+"\n\n"+Lang.T("internetConsentDetails")};
         body.Controls.Add(explanation);
-        details.LinkClicked+=(_,_)=>{body.Visible=true;details.Visible=false;dialog.ClientSize=new Size(dialog.ClientSize.Width,590);};
+        details.LinkClicked+=(_,_)=>{body.Visible=true;details.Visible=false;dialog.ClientSize=new Size(dialog.ClientSize.Width,Math.Min(Px(dialog,590),Screen.FromControl(dialog).WorkingArea.Height-Px(dialog,60)));};
         var connect=new Button {AutoSize=true,MinimumSize=new Size(220,40),Text=Lang.T("internetConsentAllow"),DialogResult=DialogResult.OK};
         var cancel=new Button {AutoSize=true,MinimumSize=new Size(130,40),Text=Lang.T("internetConsentNotNow"),DialogResult=DialogResult.Cancel};
         var buttons=new FlowLayoutPanel {AutoSize=true,Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
         buttons.Controls.Add(connect);buttons.Controls.Add(cancel);
         layout.Controls.Add(summary,0,0);layout.Controls.Add(details,0,1);layout.Controls.Add(body,0,2);layout.Controls.Add(buttons,0,3);
         dialog.Controls.Add(layout);dialog.CancelButton=cancel;dialog.AcceptButton=connect;
+        dialog.ResumeLayout(false);dialog.PerformLayout();
         dialog.Shown+=(_,_)=>cancel.Focus();
         return (dialog,details,body,connect);
     }

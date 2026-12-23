@@ -15,7 +15,7 @@ SOURCES={
  'history':'a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
 }
 # Archive after the Mittsommer step; changes whenever the in-game list script (session_list.lua) does.
-HISTORY_MIDSUMMER = '209b1cd768246a39b0738505380929f687a048482a87cd648804adb6ef9a407c'
+HISTORY_MIDSUMMER = 'c947a341ee465e692fde8e1ad5ef8f0759bf30915c76688998f1907f9d4cc7fb'
 MAIN='Script/local/menu/panel/menu/control/mainState.lua'
 BROWSER='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
 GAME_MENU='Script/local/menu/panel/gameMenu.lua'
@@ -127,7 +127,7 @@ def gold_lobby_choice(raw):
     return insert(raw,gold_decode,'e["fancyDialog"]["addRedButton"](1,100,350+o,l,"Load",',
         'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25,300+o,l+l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
-        '"Join a WePlay crossplay lobby or open one with this running game.")end\n')
+        'e["weplayLobbyChoice"]["entryHint"]())end\n')
 
 
 def history_lobby_choice(raw,decode):
@@ -146,7 +146,7 @@ def history_lobby_choice(raw,decode):
     return insert(raw,decode,'"Play against other Players. Create your own session or enter an already existing one.")',
         'if e["weplayLobbyChoice"] and e["weplayLobbyChoice"]["offered"]() then '
         'e["fancyDialog"]["addButton"](1,25+l,300+o,l,"WePlay Online",function()e["weplayLobbyChoice"]["open"]()end,'
-        '"Join a WePlay crossplay lobby or open one with this running game.")end\n',after=True)
+        'e["weplayLobbyChoice"]["entryHint"]())end\n',after=True)
 
 
 HISTORY_ENTRY_STATE='e["fancyDialog"]["setButtonState"](1,"Multiplayer",l)'

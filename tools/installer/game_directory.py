@@ -1,5 +1,6 @@
 """Public game metadata and private, host-mediated EasyTier join grants."""
 import base64
+from email.utils import parsedate_to_datetime
 import http.client
 import json
 from pathlib import Path
@@ -33,6 +34,33 @@ LEGACY_VERSION=re.compile(r'2\.0\.0-rc[0-9]+(?:\.[0-9]+)?')
 
 class DirectoryError(ValueError):
     def __init__(self,code):self.code=code;super().__init__(code)
+
+
+def directory_full(status,body):
+    """The service answered that every place for hosts is taken (an older service has no such answer)."""
+    try:return status==503 and len(body)<=4096 and json.loads(body)=={'error':'directory_full'}
+    except (ValueError,RecursionError):return False
+
+
+class ServerClock:
+    """The directory's time: its rows and tickets expire by it, and a PC clock may be wrong by minutes.
+
+    Every answer carries it (the Date header of the verified HTTPS connection); between answers the monotonic
+    clock counts on. Before the first answer it is the PC's own time."""
+    def __init__(self):self.seen=None
+
+    def note(self,header):
+        if not isinstance(header,str):return
+        try:stamp=parsedate_to_datetime(header).timestamp()
+        except (TypeError,ValueError,OverflowError,OSError):return
+        self.seen=(stamp+.5,time.monotonic())  # whole seconds, cut off
+
+    def __call__(self):
+        seen=self.seen
+        return time.time() if seen is None else seen[0]+time.monotonic()-seen[1]
+
+
+server_time=ServerClock()
 
 
 def record(raw):
@@ -128,7 +156,10 @@ def request(url,path,method='GET',value=None,authorization=None,*,connection_fac
         if expired.is_set() or time.monotonic() >= deadline:
             raise TimeoutError()
         if len(body)>131072:raise DirectoryError('directory_invalid')
+        header=getattr(response,'getheader',None)
+        if callable(header):server_time.note(header('Date'))
         if response.status!=200:
+            if directory_full(response.status,body):raise DirectoryError('directory_full')
             raise DirectoryError('directory_join_unavailable' if response.status in (404,409,410,429) else 'directory_unavailable')
         return record(body)
     except (OSError,http.client.HTTPException):raise DirectoryError('directory_unavailable') from None
@@ -179,7 +210,7 @@ def listing(url,*,transport=request):
     return list(rows.values())
 
 
-def game_is_open(row, *, clock=time.time):
+def game_is_open(row, *, clock=server_time):
     return row['state'] == 'open' and row['free_slots'] > 0 and row['expires_at'] > clock()
 
 
@@ -196,7 +227,7 @@ def validate_ticket(value,game_id,challenge,now):
 
 
 def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,root=None,
-         cancel=None,progress=None,clock=time.time,sleep=time.sleep,room_of=parse_room,grant_seconds=None):
+         cancel=None,progress=None,clock=server_time,sleep=time.sleep,room_of=parse_room,grant_seconds=None):
     # room_of reads the overlay room of the granted invitation: an internet
     # room token here, a crossplay lobby invitation in crossplay_directory.
     if not isinstance(game_id,str) or not HEX32.fullmatch(game_id):raise DirectoryError('directory_invalid')
@@ -278,18 +309,26 @@ def join(url,game_id,allowed,*,transport=request,crypto=join_crypto.operation,ro
 
 
 class HostBroker:
-    def __init__(self,url,key,run_id,invitation,expected,version,*,root=None,transport=request,crypto=join_crypto.operation,clock=time.time,monotonic=time.monotonic,room_of=parse_room):
+    # How often the host asks for guests who want in, by the time since the lobby opened or changed: a guest waits half
+    # of it. Every look is a request of the free quota all players share.
+    LOOKS=((300,2.5),(1800,5))
+    SLOWEST=10
+    def __init__(self,url,key,run_id,invitation,expected,version,*,root=None,transport=request,crypto=join_crypto.operation,clock=server_time,monotonic=time.monotonic,room_of=parse_room):
         self.url,self.key,self.run_id=url,key,run_id
         self.invitation,self.room=invitation,room_of(invitation)
         self.expected,self.version,self.root=expected,version,root
         self.transport,self.crypto,self.clock,self.monotonic=transport,crypto,clock,monotonic
         self.registered=False;self.last=-1000;self.pending={};self.stopped=False
+        self.seen=None;self.changed=monotonic()
 
     def poll(self,rows):
         if self.stopped:return
         if not rows:
             self.close();return
-        if self.registered and self.monotonic()-self.last<10:return
+        seen=[(row['id'],row['state'],row['free_slots']) for row in rows]
+        if seen!=self.seen:self.seen,self.changed=seen,self.monotonic()
+        # The timer of the caller is not exact: a look that is due within a moment is due.
+        if self.registered and self.monotonic()-self.last<self.interval()-.25:return
         response=self.transport(self.url,'/v1/directory/host','PUT',dict(format='weplay-directory-host-v1',run_id=self.run_id,
             room_id=self.room.room_id,content_id=self.expected,network_revision=NETWORK_REVISION,version=self.version),authorization='Bearer '+self.key)
         if not isinstance(response,dict) or set(response)!={'ok','requests'} or response['ok'] is not True or not isinstance(response['requests'],list) or len(response['requests'])>8:
@@ -327,6 +366,11 @@ class HostBroker:
                 if error.code != 'directory_join_unavailable':
                     raise
                 self.pending.pop(item['id'], None)
+
+    def interval(self):
+        if not self.seen or not any(state=='open' and free>0 for _,state,free in self.seen):return self.SLOWEST
+        age=self.monotonic()-self.changed
+        return next((every for limit,every in self.LOOKS if age<limit),self.SLOWEST)
 
     def close(self):
         self.pending.clear()

@@ -5,6 +5,8 @@
     CrossplayResumeTransfer::Checkpoint room_saved_checkpoint;
     std::string room_saved_token;
     uint32_t room_saved_seats=0; // seats of people in the save the host selected (bit = slot), 0: none selected or unknown
+    CrossplaySavedPlayers::Snapshot room_saved_players; // only for the lobby page
+    std::vector<unsigned char> room_saved_prefix;
     unsigned room_saved_requests=0;
     unsigned room_saved_ai_mask=0;
     CrossplaySavedAI::Rows room_saved_ai{};
@@ -32,11 +34,32 @@
     }
     // The host selected a save for its room, before the lobby exists: guests take only the seats people had in it.
     void SelectRoomSavedSeats(){
-        room_saved_seats=0;
+        room_saved_seats=0;room_saved_players={};
         std::wstring path;CrossplayResumeSource::Selected selected;
         if(launch.IsRoom() && launch.host && CrossplaySelectedSavedSource::Path(launch.profile,resume_ui_token,path)
-            && CrossplayResumeSource::CaptureSelected(path,launch.channel.content,launch.room.map,selected) && selected.players_observed)
+            && CrossplayResumeSource::CaptureSelected(path,launch.channel.content,launch.room.map,selected) && selected.players_observed){
             room_saved_seats=SavedHumanSeats(selected.players,CrossplaySessionConfig::Slots);
+            room_saved_players=selected.players;
+        }
+    }
+    // Guest: the players stand at the beginning of the file. The page names them while the rest is still on its way.
+    void ReadRoomSavedPlayers(const std::vector<unsigned char>& wire){
+        if(room_saved_players.bytes || room_saved_prefix.size()>256u*1024u)return;
+        room_saved_prefix.insert(room_saved_prefix.end(),wire.begin()+CrossplayResumeTransfer::NativeHeader,wire.end());
+        if(CrossplaySavedPlayers::Read(room_saved_prefix,room_saved_players))std::vector<unsigned char>().swap(room_saved_prefix);
+    }
+    // Percent of the save that is with the guests, -1 while nothing is being transferred.
+    int RoomSavedPercent(const Crossplay::RoomSnapshot& room) const {
+        if(!room_saved_started || !room_saved_checkpoint.bytes || room_world_queued)return -1;
+        const uint64_t total=room_saved_checkpoint.bytes;
+        if(!launch.host)return resume_stream_observed?-1:static_cast<int>(resume_receiver.ReceivedBytes()*uint64_t(100)/total);
+        const unsigned guests=room.Mask()&~(1u<<(room.local_slot-1));
+        if(!guests || room_saved_resident==guests)return -1;
+        uint64_t count=0,done=0;
+        for(unsigned bits=guests;bits;bits&=bits-1)++count;
+        for(unsigned bits=room_saved_sent&guests;bits;bits&=bits-1)done+=total;
+        if(room_saved_send && room_saved_send->credited<room_saved_file_ends.size())done+=room_saved_file_ends[room_saved_send->credited];
+        return static_cast<int>(done*100/(total*count));
     }
     bool CaptureRoomSavedSource(){
         room_saved_waiting_humans=false;

@@ -85,6 +85,17 @@ class StreamBridge:
             self.selector.unregister(end.sock)
             end.registered = False
 
+    def _write(self, end):
+        try:
+            written = end.sock.send(end.pending)
+        except BlockingIOError:
+            return
+        if written == 0:
+            self.close()
+            raise GatewayError('tunnel-stream-write-closed')
+        del end.pending[:written]
+        self.bytes_forwarded[self.ends.index(end)] += written
+
     def pump(self, timeout=0):
         if self.closed:
             return
@@ -102,17 +113,9 @@ class StreamBridge:
                             end.eof = True
                         elif data:
                             end.other.pending.extend(data)
+                            self._write(end.other)  # at once, not with the next round
                 if events & selectors.EVENT_WRITE and end.pending:
-                    try:
-                        written = end.sock.send(end.pending)
-                    except BlockingIOError:
-                        written = None
-                    if written == 0:
-                        self.close()
-                        raise GatewayError('tunnel-stream-write-closed')
-                    if written:
-                        del end.pending[:written]
-                        self.bytes_forwarded[self.ends.index(end)] += written
+                    self._write(end)
             for end in self.ends:
                 if end.other.eof and not end.pending and not end.write_closed:
                     end.sock.shutdown(socket.SHUT_WR)

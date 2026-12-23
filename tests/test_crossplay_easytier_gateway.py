@@ -115,7 +115,8 @@ class ForwardingTests(unittest.TestCase):
             maximum_pending=max(maximum_pending,max(len(end.pending) for end in self.pipe.ends))
             return len(received)==len(payload)
         self.until(transferred)
-        self.assertEqual(maximum_pending,1024);self.assertTrue(self.short_right.shortened)
+        # Full except for the one short write that follows every read at once.
+        self.assertGreaterEqual(maximum_pending,1024-64);self.assertTrue(self.short_right.shortened)
         self.assertEqual(bytes(received),payload)
 
     def test_zero_byte_successful_send_closes_without_an_unbounded_retry(self):

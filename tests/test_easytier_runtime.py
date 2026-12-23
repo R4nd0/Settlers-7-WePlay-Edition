@@ -316,17 +316,23 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(runtime.peer_snapshot(data, ROOM, 'WePlay-test'),
                              (ROOM.coordinator, {guest: 'relay'}))
 
-    def test_snapshot_rejects_wrong_instance_other_subnets_and_duplicate_addresses(self):
+    def test_snapshot_rejects_a_wrong_instance_and_the_own_address_only_while_joining(self):
         local = row('10.203.77.2', 'Local', 'WePlay-id')
-        for rows in ([], [local, local], [local, row('192.168.1.20')],
+        for rows in ([], [local, local],
                      [row('10.203.77.2', 'Local', 'SomeoneElse')],
-                     [local, dict(row(ROOM.coordinator), cidr='10.203.77.1/16')],
                      [local, row(ROOM.coordinator, 'Local')]):
             with self.assertRaises(InternetError): runtime.peer_snapshot(json.dumps(rows).encode(), ROOM, 'WePlay-id')
-        for rows in ([local, row(local['ipv4'])], [local, row(ROOM.coordinator), row(ROOM.coordinator)]):
-            with self.assertRaises(InternetError) as error:
-                runtime.peer_snapshot(json.dumps(rows).encode(), ROOM, 'WePlay-id')
-            self.assertEqual(error.exception.code, 'internet_address_conflict')
+        taken = json.dumps([local, row(ROOM.coordinator), row(local['ipv4'])]).encode()
+        with self.assertRaises(InternetError) as error:
+            runtime.peer_snapshot(taken, ROOM, 'WePlay-id')
+        self.assertEqual(error.exception.code, 'internet_address_conflict')
+        expected = local['ipv4'], {ROOM.coordinator: 'p2p'}
+        self.assertEqual(runtime.peer_snapshot(taken, ROOM, 'WePlay-id', joined=True), expected)
+        # What another member writes into its own row never ends the room for the others.
+        for foreign in (row('192.168.1.20'), dict(row('10.203.77.9'), cidr='10.203.77.9/16'), row(ROOM.coordinator),
+                        dict(row('10.203.77.9'), cost=7), dict(row('10.203.77.9'), ipv4=['x']), 'text'):
+            rows = json.dumps([local, row(ROOM.coordinator), foreign]).encode()
+            self.assertEqual(runtime.peer_snapshot(rows, ROOM, 'WePlay-id'), expected)
         with self.assertRaises(InternetError): runtime.peer_snapshot(b'x' * 131073, ROOM, 'WePlay-id')
 
     def test_runtime_integrity_includes_dlls_and_rejects_extra_packet_library(self):

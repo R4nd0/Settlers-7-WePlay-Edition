@@ -15,9 +15,9 @@ internal sealed partial class MainForm
 
     private void BuildOn12Fields(TableLayoutPanel parent)
     {
-        var options=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false};
+        var options=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=1,Visible=false});
         options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        var fields=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2};
+        var fields=Quiet(new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2});
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         fields.Controls.Add(Field("on12FrameGeneration",on12FrameGeneration),0,0);
         fields.Controls.Add(Field("on12Upscale",on12Upscale),1,0);
@@ -40,7 +40,10 @@ internal sealed partial class MainForm
 
     private void LoadOn12(JsonElement value,bool replaceFields)
     {
-        if(!replaceFields||!value.GetProperty("choice").TryGetProperty("on12",out var saved)||saved.ValueKind!=JsonValueKind.Object)return;
+        if(!replaceFields)return;
+        // Without a saved choice the backend uses these defaults; Discard must return to them too.
+        on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;
+        if(!value.GetProperty("choice").TryGetProperty("on12",out var saved)||saved.ValueKind!=JsonValueKind.Object)return;
         if(saved.TryGetProperty("frame_generation",out var mode)&&Array.IndexOf(On12FrameGenerationModes,mode.GetString()) is int fg and >=0)
             on12FrameGeneration.SelectedIndex=fg;
         if(saved.TryGetProperty("upscale",out var scale)&&Array.IndexOf(On12UpscaleModes,scale.GetString()) is int up and >=0)
@@ -55,7 +58,7 @@ internal sealed partial class MainForm
     {
         bool active=RendererMode=="on12";
         if(on12Options!=null)on12Options.Visible=active;
-        on12FrameGeneration.Enabled=on12Upscale.Enabled=active&&!busy;
+        on12FrameGeneration.Enabled=on12Upscale.Enabled=active&&Editable;
         // On12 needs an explicit output size for FSR; the backend refuses "keep display".
         if(active&&keepDisplay.Checked&&!loading)keepDisplay.Checked=false;
     }

@@ -140,11 +140,25 @@ def stage(package,expected,app,target):
             if path.is_file():paths[path.relative_to(package).as_posix().lower()]=path
     required=sum(paths[name].stat().st_size for name in names)+64*1024*1024
     if shutil.disk_usage(app).free<required:raise ValueError('Insufficient package staging space')
+    folders,files=[target],[]
     target.mkdir()
-    for name in names:
-        src=paths[name];dst=plain(target/src.relative_to(package));dst.parent.mkdir(parents=True,exist_ok=True)
-        with src.open('rb') as source,dst.open('xb') as output:shutil.copyfileobj(source,output,1024*1024)
-    verify(target,expected)
+    try:
+        for name in names:
+            src=paths[name];dst=plain(target/src.relative_to(package))
+            for folder in reversed([p for p in dst.parents if p.is_relative_to(target) and not p.exists()]):
+                folder.mkdir();folders.append(folder)
+            with src.open('rb') as source,dst.open('xb') as output:
+                files.append(dst);shutil.copyfileobj(source,output,1024*1024)
+        verify(target,expected)
+    except BaseException:
+        # Setup would keep the half-filled slot for good. Remove exactly what was created here.
+        for path in files:
+            try:plain(path).unlink()
+            except (OSError,ValueError):pass
+        for path in reversed(folders):
+            try:plain(path).rmdir()
+            except (OSError,ValueError):pass
+        raise
 
 
 def main():

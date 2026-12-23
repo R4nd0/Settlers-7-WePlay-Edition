@@ -13,6 +13,13 @@ internal static class Program
     private static int sequence;
     // An explicit choice from the launcher's signed version list (switch back).
     private static bool selectedRelease;
+#if HANDOFF_FIXTURE
+    private const string LauncherMutex="S7Launcher-Install-Fixture"; // Tests must not depend on a WePlay window on the same PC.
+#else
+    private const string LauncherMutex="S7Launcher-Install";
+#endif
+    // The installation as it was when launcher and backend had closed.
+    private static Dictionary<string,string>? before;
 
     private static int Main(string[] args)
     {
@@ -90,7 +97,8 @@ internal static class Program
                 writer.WriteString("version",version);writer.WriteNumber("sequence",sequence);
             },overwrite:false);
             if(!parent.WaitForExit(180000)||!backend.WaitForExit(180000))Fail("update_busy");
-            EnsureClosed();
+            before=Installation();
+            EnsureClosed();EnsureNoOtherLauncher();
             VerifyOffer(isolation,fingerprint,channel);
             Status("installing","");
             // Keep the verified file non-writable/non-replaceable through the final execution boundary.
@@ -111,6 +119,16 @@ internal static class Program
         {
             string code=Match(error.Message,"update_[a-z_]+")?error.Message:error.Message.StartsWith("helper_",StringComparison.Ordinal)?"update_invalid":"update_handoff_failed";
             if(!validate&&!installed&&statusAllowed&&app!=null&&updates!=null){try{Status("failed",code);}catch(Exception){}}
+            // The launcher closed for this update. Start it again to say why it failed, but only the
+            // unchanged old one: a half-replaced installation needs the Setup. The launcher shows the
+            // recorded reason and never installs by itself, so this cannot become a loop.
+            if(!installed&&before!=null&&Unchanged())
+            {
+                if(owned){mutex!.ReleaseMutex();owned=false;}
+                mutex?.Dispose();mutex=null;
+                try{using var old=Process.Start(new ProcessStartInfo(SafePaths.FileAt(app!,"S7Launcher.exe")){UseShellExecute=false,WorkingDirectory=app});}
+                catch(Exception){}
+            }
             if(validate)Console.WriteLine("FAIL: "+code);
             return 2;
         }
@@ -152,12 +170,66 @@ internal static class Program
         }
         else if(sequence<=installed||sequence!=seen||Text(highest.RootElement,"payload_sha256")!=fingerprint)Fail("update_downgrade");
     }
+    /// <summary>Every file outside the player's data: hash for the launcher itself, size and time for the rest.</summary>
+    private static Dictionary<string,string>? Installation()
+    {
+        try
+        {
+            var result=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            var all=new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=false,AttributesToSkip=FileAttributes.ReparsePoint};
+            foreach(var file in new DirectoryInfo(app!).EnumerateFiles())result.Add(file.Name,SafePaths.Hash(file.FullName));
+            foreach(var folder in new DirectoryInfo(app!).EnumerateDirectories())
+            {
+                // Left-over Setup folders are never loaded.
+                if(folder.Name.ToLowerInvariant() is "state" or "instances"||folder.Name.StartsWith(".weplay-package-",StringComparison.OrdinalIgnoreCase))continue;
+                foreach(var file in folder.EnumerateFiles("*",all))
+                    result.Add(Path.GetRelativePath(app!,file.FullName),file.Length+":"+file.LastWriteTimeUtc.Ticks);
+            }
+            return result;
+        }
+        catch(Exception error)when(error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException){return null;}
+    }
+    private static bool Unchanged()
+    {
+        try
+        {
+            var now=Installation();
+            if(now==null||now.Count!=before!.Count||now.Any(x=>!before.TryGetValue(x.Key,out var old)||old!=x.Value))return false;
+            string manifest=SafePaths.Plain(Path.Combine(app!,"Package/package.json"));
+            if(!File.Exists(manifest))return true;
+            using var package=Read(manifest,4*1024*1024);
+            if(!package.RootElement.TryGetProperty("files",out var files))return true;
+            return files.EnumerateObject().All(x=>SafePaths.Hash(SafePaths.FileAt(app!,"Package/"+x.Name))==x.Value.GetString());
+        }
+        catch(Exception){return false;}
+    }
+    private static void EnsureNoOtherLauncher()
+    {
+        // Setup gives up without a reason while this mutex exists. Every launcher holds it, whichever copy it belongs to.
+        for(int attempt=0;LauncherOpen();attempt++)
+        {
+            if(attempt==20)Fail("update_other_launcher");
+            Thread.Sleep(250);
+        }
+    }
+    private static bool LauncherOpen()
+    {
+        try{if(Mutex.TryOpenExisting(LauncherMutex,out var held)){held.Dispose();return true;}}
+        catch(UnauthorizedAccessException){return true;}
+        // A second start that still waits for the administrator question holds only the file.
+        bool open=false;
+        foreach(var process in Process.GetProcessesByName("S7Launcher"))
+            using(process)
+                try{open|=!process.HasExited&&Equal(process.MainModule?.FileName??"",Path.Combine(app!,"S7Launcher.exe"));}
+                catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+        return open;
+    }
     private static void EnsureClosed()
     {
         foreach(string name in new[]{"Settlers7R","Settlers7","S7Patcher"})
         {
             var rows=Process.GetProcessesByName(name);
-            try{if(rows.Length>0)Fail("update_busy");}finally{foreach(var row in rows)row.Dispose();}
+            try{if(rows.Length>0)Fail("update_game_running");}finally{foreach(var row in rows)row.Dispose();}
         }
         foreach(var process in Process.GetProcessesByName("dotnet"))
         {
@@ -170,7 +242,7 @@ internal static class Program
                     var directory=new DirectoryInfo(Path.GetDirectoryName(image)!);
                     // S7 owns a bundled host under <copy>/Runtime/dotnet, beside Server.
                     if(directory.Name.Equals("dotnet",StringComparison.OrdinalIgnoreCase)&&directory.Parent?.Name.Equals("Runtime",StringComparison.OrdinalIgnoreCase)==true&&
-                       File.Exists(Path.Combine(directory.Parent.Parent!.FullName,"Server/S7Patcher.dll")))Fail("update_busy");
+                       File.Exists(Path.Combine(directory.Parent.Parent!.FullName,"Server/S7Patcher.dll")))Fail("update_game_running");
                 }
                 catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){Fail("update_busy");}
             }

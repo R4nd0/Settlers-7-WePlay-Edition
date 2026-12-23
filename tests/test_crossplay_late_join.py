@@ -207,7 +207,9 @@ class LateJoinTests(unittest.TestCase):
                                 (ValueError('directory_unavailable'), 'directory_down'),
                                 (ValueError('internet_connect_timeout'), 'overlay_failed'),
                                 (ValueError('internet_elevation_cancelled'), 'overlay_failed'),
-                                (LobbyError('crossplay_lobby_closed'), 'lobby_gone')):
+                                (LobbyError('crossplay_lobby_closed'), 'host_left'),
+                                (LobbyError('crossplay_lobby_started'), 'started'),
+                                (LobbyError('crossplay_lobby_kicked'), 'kicked')):
             with self.subTest(reason=reason, code=str(failure)):
                 steps = Steps(failure=failure)
                 backend, game, bridge, join = self.run_join(steps, GAME_ID)
@@ -224,7 +226,7 @@ class LateJoinTests(unittest.TestCase):
     def test_a_host_that_does_not_answer_is_not_joinable_for_a_while(self):
         steps = Steps(failure=ValueError('directory_join_unavailable'))
         backend, game, bridge, join = self.run_join(steps, GAME_ID)
-        until(lambda: backend.states()[-1:] == [('failed', 'lobby_gone')])
+        until(lambda: backend.states()[-1:] == [('failed', 'no_answer')])
         # Blocked right after the failure is shown.
         until(lambda: bridge.blocked == [GAME_ID])
 
@@ -501,6 +503,11 @@ class LateJoinTests(unittest.TestCase):
             bridge.locks.append((late.PLACES_ANNOUNCE + value, 4))
         until(lambda: steps.service.offer.call_count == 2)
         self.assertEqual([call.args for call in steps.service.offer.call_args_list], [(2,), (0,)])
+        # A lobby service that is busy at this moment costs nobody the room.
+        steps.service.offer.side_effect = late.LobbyError('crossplay_lobby_busy')
+        bridge.locks.append((late.PLACES_ANNOUNCE + '1:Maps\\a', 4))
+        until(lambda: ('online_note', {'code': 'crossplay_lobby_busy'}) in backend.events)
+        self.assertEqual(backend.states()[-1], ('in_lobby', ''))
 
     def test_the_hosts_game_is_told_who_joined_its_lobby(self):
         steps = Steps()
@@ -558,6 +565,30 @@ class LateJoinTests(unittest.TestCase):
         self.assertNotIn('warning', [kind for kind, _ in backend.events])
         self.assertTrue(join.thread.is_alive())
         self.assertEqual(backend.states()[-1], ('in_lobby', ''))
+
+    def test_the_host_takes_its_start_back_and_tells_the_list_about_the_game(self):
+        steps = Steps()
+        closed, listed, info = [], [], []
+        steps.service.lock = lambda *args: 2
+        steps.service.unlock = Mock(return_value=True)
+        steps.service.describe = lambda *args: info.append(args)
+        backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
+        bridge.set_closed, bridge.set_listed = closed.append, listed.append
+        until(lambda: self.bound(backend))
+        steps.listed('p')
+        # Nothing to take back while the room is open.
+        bridge.locks.append((online_session.OPEN_ANNOUNCE + 'm', 2))
+        bridge.locks.append((online_session.INFO_ANNOUNCE + 'sn:1:m', 2))
+        until(lambda: info == [('sn', 1)])
+        steps.service.unlock.assert_not_called()
+        bridge.locks.append(('Maps\\Skirmish\\x', 2))
+        until(lambda: closed == [True])
+        bridge.locks.append((online_session.OPEN_ANNOUNCE + 'm', 2))
+        until(lambda: closed == [True, False])
+        steps.service.unlock.assert_called_once_with()
+        bridge.requests.append(late.LEFT_ID)
+        until(lambda: backend.states()[-1] == ('idle', ''))
+        self.assertEqual(listed, ['p', ''])
 
     def test_a_guest_never_reads_the_lock_file(self):
         steps = Steps()
@@ -649,7 +680,7 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(steps, GAME_ID)
         until(lambda: self.bound(backend))
         steps.service.failure = LobbyError('crossplay_lobby_closed')
-        until(lambda: backend.states()[-1] == ('idle', ''))
+        until(lambda: backend.states()[-1] == ('failed', 'host_left'))
         self.assertIn('closed', steps.opened)
         self.assertFalse(join.bound)
         self.assertEqual(self.restarts, [])
@@ -704,7 +735,7 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
         until(lambda: self.bound(backend))
         steps.confirmed = Mock(side_effect=KeyError('boom'))
-        until(lambda: backend.states()[-1] == ('idle', ''))
+        until(lambda: backend.states()[-1] == ('failed', 'connection_lost'))
         self.assertEqual(backend.details()[-1], 'late_join_KeyError')
         self.assertIn('closed', steps.opened)
         self.assertTrue(join.thread.is_alive())
@@ -723,7 +754,7 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(steps, GAME_ID)
         until(lambda: self.bound(backend))
         steps.service.failure = LobbyError('crossplay_lobby_closed')
-        until(lambda: backend.states()[-1] == ('idle', ''))
+        until(lambda: backend.states()[-1] == ('failed', 'host_left'))
         self.assertFalse(join.restart)
         bridge.requests.append(late.RESTART_ID)
         until(lambda: backend.states()[-1] == ('restarting', ''))
@@ -749,7 +780,7 @@ class LateJoinTests(unittest.TestCase):
         backend, game, bridge, join = self.run_join(steps, late.CREATE_ID)
         until(lambda: self.bound(backend))
         steps.service.failure = LobbyError('crossplay_lobby_closed')
-        until(lambda: backend.states()[-1] == ('idle', ''))
+        until(lambda: backend.states()[-1] == ('failed', 'host_left'))
         bridge.locks.append((late.RESTART_LOCK, 2))
         until(lambda: backend.states()[-1] == ('restarting', ''))
         self.assertEqual(self.restarts, [1])
@@ -758,17 +789,17 @@ class LateJoinTests(unittest.TestCase):
         backend2, game2, bridge2, join2 = self.run_join(steps2, late.CREATE_ID)
         until(lambda: self.bound(backend2))
         steps2.service.failure = LobbyError('crossplay_lobby_closed')
-        until(lambda: backend2.states()[-1] == ('idle', ''))
+        until(lambda: backend2.states()[-1] == ('failed', 'host_left'))
         bridge2.locks.append(('Maps\\Skirmish\\x', 2))
         until(lambda: not bridge2.locks)
-        self.assertEqual(backend2.states()[-1], ('idle', ''))
+        self.assertEqual(backend2.states()[-1], ('failed', 'host_left'))
 
     def test_a_game_that_does_not_exit_after_the_restart_answer_is_not_restarted_later(self):
         steps = Steps()
         backend, game, bridge, join = self.run_join(steps, GAME_ID)
         until(lambda: self.bound(backend))
         steps.service.failure = LobbyError('crossplay_lobby_closed')
-        until(lambda: backend.states()[-1] == ('idle', ''))
+        until(lambda: backend.states()[-1] == ('failed', 'host_left'))
         with unittest.mock.patch.object(late, 'RESTART_SECONDS', .2):
             bridge.requests.append(late.RESTART_ID)
             until(lambda: backend.states()[-2:] == [('restarting', ''), ('idle', '')])

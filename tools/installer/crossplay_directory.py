@@ -59,7 +59,13 @@ def map_title(map_path):
     return _listable(re.sub(r'^s\d+_m\d+_', '', name, flags=re.IGNORECASE).replace('_', ' '))
 
 
-def title_for(title, identifier='', *, host=None, map_path=None):
+def info_text(marks, computers):
+    """What the list says about a lobby beyond its title: ' (save, NEO, 2 AI)', or ''. The in-game list translates it."""
+    parts = ['save'] * ('s' in marks) + ['NEO'] * ('n' in marks) + ['%d AI' % computers] * (computers > 0)
+    return ' (' + ', '.join(parts) + ')' if parts else ''
+
+
+def title_for(title, identifier='', *, host=None, map_path=None, info=''):
     """The public title of a lobby: what the player typed for it, else its game id, host and map.
 
     Owner decision 2026-12-20 (supersedes the earlier rule without the player's name): a lobby without a typed
@@ -67,18 +73,19 @@ def title_for(title, identifier='', *, host=None, map_path=None):
     one host stay apart. Without host and map it stays "WePlay Lobby 4E4E". Directory titles follow native_games:
     1..48 printable, no contact markers; a long host name is shortened, the id and the map are kept.
     """
+    limit = TITLE_LIMIT - len(info)
     typed = title[:TITLE_LIMIT].strip() if isinstance(title, str) else ''
     if typed and _allowed(typed):
-        return typed
+        return typed[:limit].strip() + info
     tag = identifier[:4].upper()
     name, place = _listable(host), map_title(map_path)
     if not name and not place:
-        return (DEFAULT_TITLE + ' ' + tag).strip()
+        return (DEFAULT_TITLE + ' ' + tag).strip() + info
     fixed = TITLE_SEPARATOR.join(part for part in (tag, place) if part)
-    room = TITLE_LIMIT - len(fixed) - len(TITLE_SEPARATOR)
+    room = limit - len(fixed) - len(TITLE_SEPARATOR)
     name = name[:room].strip() if room > 0 else ''
     parts = [part for part in (tag, name, place) if part]
-    return TITLE_SEPARATOR.join(parts)[:TITLE_LIMIT].strip()
+    return TITLE_SEPARATOR.join(parts)[:limit].strip() + info
 
 
 def compatible(row, catalog_digest):
@@ -99,17 +106,33 @@ class LobbyListing:
         self.current = []
         # A lobby whose host game has not taken the room yet is not reported: only joinable lobbies are listed.
         self.published = bool(published)
+        self.map_path, self.info = map_path, ''
+        self.changed = lambda: None  # a listed row changed (LobbyReporter.nudge)
 
     def publish(self):
         with self.lock:
             self.published = True
+        self.changed()
+
+    def describe(self, marks, computers):
+        """A loaded save, NEO-Logistics and the number of computer players, as the host's game shows them."""
+        self.info = info_text(marks, computers)
+        self._retitle()
 
     def set_map(self, map_path):
         """The host chose its map in the game: the title names it from now on (a typed title stays as typed)."""
-        title = title_for(self.typed, self.id, host=self.host, map_path=map_path)
+        self.map_path = map_path
+        self._retitle()
+
+    def _retitle(self):
+        title = title_for(self.typed, self.id, host=self.host, map_path=self.map_path, info=self.info)
         with self.lock:
+            if title == self.title:
+                return
             self.title = title
             self.current = [dict(row, title=title) for row in self.current]
+        if self.published:
+            self.changed()
 
     def update(self, roster):
         """roster: Roster.public() of the host. A running room is listed as started."""
@@ -125,7 +148,10 @@ class LobbyListing:
             state, free = 'open', capacity - players
         with self.lock:
             row = dict(id=self.id, title=self.title, state=state, players=players, capacity=capacity, free_slots=free)
+            changed = self.published and self.current != [row]
             self.current = [row]
+        if changed:
+            self.changed()
 
     def rows(self):
         with self.lock:

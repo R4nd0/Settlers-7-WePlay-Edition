@@ -27,10 +27,10 @@ import collections
 
 import online_session
 from crossplay_lobby import HOST_CHOICE_MAP, LobbyError, MAX_HUMANS
-from online_session import (BINDING, CANCELLING, CLOSING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING,
+from online_session import (ASKING, BINDING, CANCELLING, CLOSING, CONNECTING, CONSENT, IDLE, IN_LOBBY, RESTARTING, VERIFYING,
                             WAITING)
 # The request ids live with the session state: the directory bridge needs them without the lobby code behind this module.
-from online_session import CANCEL_ID, CREATE_ID, LEFT_ID, MAP_ANNOUNCE, PLACES_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
+from online_session import CANCEL_ID, CREATE_ID, INFO_ANNOUNCE, LEFT_ID, MAP_ANNOUNCE, OPEN_ANNOUNCE, PLACES_ANNOUNCE, RESTART_ID, RESTART_LOCK, create_index  # noqa: F401
 
 # The game has this long to take the room after the handoff was written (its menu polls once per second).
 BIND_SECONDS = 45
@@ -424,6 +424,7 @@ class LateJoin:
         self.steps.report = self._step
         self.steps.check = self._check
         self.steps.log = self.log.write
+        self.steps.listed = self._listed
         self.stop = threading.Event()
         self.thread = None
         self.worker = None
@@ -521,6 +522,11 @@ class LateJoin:
                 if lock[0].startswith(PLACES_ANNOUNCE):
                     places = lock[0][len(PLACES_ANNOUNCE):].partition(':')[0]
                     return ('places', int(places)) if places in ('0', '1', '2', '3', '4') else None
+                if lock[0].startswith(OPEN_ANNOUNCE):
+                    return 'open', None
+                if lock[0].startswith(INFO_ANNOUNCE):
+                    info = re.fullmatch('(s?n?):([0-3])', ':'.join(lock[0][len(INFO_ANNOUNCE):].split(':')[:2]))
+                    return ('info', (info[1], int(info[2]))) if info else None
                 return 'lock', lock
         return None
 
@@ -535,7 +541,7 @@ class LateJoin:
         if self.joining:
             if self.bound:
                 # A live room acts on these itself; a create or join while it runs is consumed, the status answers.
-                if kind in ('restart', 'left', 'lock', 'map', 'places'):
+                if kind in ('restart', 'left', 'lock', 'map', 'places', 'open', 'info'):
                     self.events.put(event)
             elif kind == 'cancel' and not self.cancel.is_set():
                 # Read at once, also while the worker sits in a connection step; the step ends at its next check.
@@ -571,7 +577,8 @@ class LateJoin:
         """An attempt ended with a failure: the reason goes to the panel, the next click works."""
         if self.bound:
             # The room was live and ended with an error: it is freed like any ended room; the code goes to the history.
-            self._freed(online_session.error_code(error))
+            code = online_session.error_code(error)
+            self._freed(code, online_session.end_reason(code))
             return None
         return self.session.fail(error)
 
@@ -580,17 +587,21 @@ class LateJoin:
         self.backend.emit('online_note', code=code)
         self.log.write('note', code=code)
 
-    def _freed(self, detail=''):
+    def _freed(self, detail='', reason=''):
         """The room of this game is closed: the launcher is idle again and answers the next request like the first.
 
         Whether the game process can take another room is the game's side: after `unbind-room` it is a plain game
         and its panel asks for a lobby; a process that stays bound shows the restart offer and asks for the restart.
+        reason: the room ended without the player's doing; the panel says so, and the next click works all the same.
         """
         self.bound = self.hosting = False
         self._members([])
         self._closed(False)
+        self._listed('')
         if self.restart_asked:
             self._restart()
+        elif reason:
+            self.session.set(online_session.FAILED, reason, detail)
         else:
             self.session.set(IDLE, detail=detail)
 
@@ -600,6 +611,15 @@ class LateJoin:
         if callable(setter):
             try:
                 setter(closed)
+            except (OSError, ValueError):
+                pass
+
+    def _listed(self, listed):
+        """The host's lobby in the public list (ingame_directory.Bridge.set_listed); never fails the room."""
+        setter = getattr(self.bridge, 'set_listed', None)
+        if callable(setter):
+            try:
+                setter(listed)
             except (OSError, ValueError):
                 pass
 
@@ -639,9 +659,12 @@ class LateJoin:
                 raise ValueError('consent_missing')
             if not usable_name(self.name):
                 raise ValueError('name_invalid')
-            ended = self._join(game_id, kind, title)
+            ended, code = self._join(game_id, kind, title)
             # The room ended (the player left, the room connection closed, or a restart was asked for).
-            self._freed(ended or '')
+            # A closed channel of the own game is the player's leave whose request is still on its way, or a room end
+            # that game already explained: neither is a failure here.
+            own = ended != 'room_service_failed'
+            self._freed(ended, '' if own else online_session.end_reason(code or ended))
         except Cancelled:
             self.bound = self.hosting = False
             self.session.set(IDLE)
@@ -705,7 +728,7 @@ class LateJoin:
                     except Exception:
                         pass
             self.log.write('room_end', reason=ended[0], code=ended[1])
-            return ended[0]
+            return ended
         finally:
             if bound:
                 # Closing the room takes a moment (lobby service, overlay): the panel must not show a live room meanwhile.
@@ -778,7 +801,21 @@ class LateJoin:
                 except LobbyError as error:
                     self._note(online_session.error_code(error))
             if event and event[0] == 'places':
-                service.offer(event[1])
+                try:
+                    service.offer(event[1])
+                except LobbyError as error:  # the lobby list shows the old number of seats; the room goes on
+                    self._note(online_session.error_code(error))
+            if event and event[0] == 'info':
+                service.describe(*event[1])
+            if event and event[0] == 'open' and locked:
+                # The host does not want to wait for a player who is not ready.
+                try:
+                    if service.unlock():
+                        locked = False
+                        self._closed(False)
+                        steps.log('room_reopened')
+                except LobbyError as error:
+                    self._note(online_session.error_code(error))
             if event and event[0] == 'lock':
                 try:
                     humans = service.lock(*event[1])
@@ -825,6 +862,7 @@ class Steps:
         self.lan = lan  # crossplay_lan.Listener: the LAN rows of the shared lobby list
         self.report = lambda state: None  # the session state of the attempt (LateJoin sets it)
         self.log = lambda kind, **fields: None  # OnlineLog.write of the attempt (LateJoin sets it)
+        self.listed = lambda state: None  # the hosted lobby in the public list (LateJoin sets it)
         self.check = lambda: None  # raises when the player cancelled or the game ended (LateJoin sets it)
         self._gold = None
 
@@ -966,17 +1004,18 @@ class Steps:
         url = configured(backend.state)
         if url is None:
             raise ValueError('directory_not_connected')
-        self.report(CONNECTING)
+        self.report(ASKING)
         # The directory's own list is read first (a lobby that is gone fails here, before any connection), and the
         # host's grant is awaited for GRANT_SECONDS only.
         invitation = join_lobby(url, game_id, digest.hex(), root=backend.package, grant_seconds=GRANT_SECONDS,
                                 cancel=self.cancellable('directory_join'), progress=backend.progress)
+        self.report(CONNECTING)
         room, control, lobby_content = crossplay_lobby.parse_invitation(invitation)
         if lobby_content != digest:
             raise ValueError('crossplay_content_changed')
         from lan_interfaces import enumerate_interfaces
         check_overlap(room, enumerate_interfaces(allow_empty=True, include_all=True))
-        overlay = open_overlay(root, room, host=False, crossplay=True,
+        overlay = open_overlay(root, room, host=False, crossplay=True, manifest=manifest,
                                cancel_check=self.cancellable('internet_connect'), progress=backend.progress)
         resources.append(overlay.close)
         overlay.start()
@@ -1053,7 +1092,7 @@ class Steps:
         digest = catalog.verify(root, edition)
         self.report(CONNECTING)
         room = create(enumerate_interfaces(allow_empty=True, include_all=True), mode='assisted', direct_endpoint=None)
-        overlay = open_overlay(root, room, host=True, crossplay=True,
+        overlay = open_overlay(root, room, host=True, crossplay=True, manifest=manifest,
                                cancel_check=self.cancellable('internet_connect'), progress=backend.progress)
         resources.append(overlay.close)
         overlay.start()
@@ -1068,6 +1107,8 @@ class Steps:
                                  backend.read(backend.app / 'desktop-release.json', {}).get('version'),
                                  helper_root=backend.package,
                                  warn=self.note)
+        reporter.outcome = lambda ok, games: self.listed('q' if not ok else 'p' if games else '')
+        listing.changed = reporter.nudge
         reporter.poll()
         resources.append(reporter.close)
         reporter.start()

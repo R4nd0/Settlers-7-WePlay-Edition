@@ -16,7 +16,7 @@ Panel.create = function(...)
     create(...)
     if M.active() and Panel.isCreated() then
         G.label.create(Panel.frame, {x=60,y=28},
-            {"NEO-Logistics aktiv: Gruppenprioritaeten deaktiviert",true},
+            {M.text("NEO-Logistik ist an: Gruppenprioritäten haben keine Wirkung","NEO-Logistics is on: group priorities have no effect"),true},
             G.font.small, G.UI.Anchor.Top, G.UI.Anchor.Left, 1150)
     end
     apply()

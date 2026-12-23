@@ -14,6 +14,10 @@ constexpr bool ResumeCatchupEnabled = false;
 #endif
 ResumeTransferPacer resume_pacer(ResumeCatchupEnabled);
 bool resume_readiness_held = false;
+// A WePlay Online room captures these fragments for its own channel, which has its own window and buffers; nothing
+// goes to the original transport. Pacing them by menu frames made a 4 MB save take 90 s in a game in the background.
+bool (*resume_room_capture)() = nullptr;
+constexpr ULONGLONG ResumeRoomCaptureMs = 30;  // of one menu frame
 // A peer's Ready click cannot make an owned, still-queued world transferable.
 // Restrict the existing Lua readiness getter until the real sender drains;
 // never set the native ready bit, acknowledge data or alter a world checksum.
@@ -88,11 +92,14 @@ void DrainResumeFragmentsAt(ULONGLONG now) {
         resume_readiness_held = false;
         SetLastError(incoming); return;
     }
-    const unsigned int budget = resume_pacer.Take(now);
+    const bool room = resume_room_capture && resume_room_capture();
+    const unsigned int budget = room ? 65536u : resume_pacer.Take(now);
+    const ULONGLONG room_began = GetTickCount64();
     if (!budget) { SetLastError(incoming); return; }
     using Construct = void* (__thiscall*)(void*, uint32_t, uint32_t, const void*, uint32_t, uint32_t, uint32_t);
     using Destroy = void (__thiscall*)(void*);
     for (unsigned int count = 0; count < budget && !resume_fragments.empty(); ++count) {
+        if (room && GetTickCount64() - room_began >= ResumeRoomCaptureMs) break;
         const auto& fragment = resume_fragments.front();
         if (fragment.manager != manager) Stop(NativeGameObjectMismatch);
         alignas(4) unsigned char event[0x20]{};

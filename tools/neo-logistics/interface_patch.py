@@ -12,8 +12,8 @@ spec = importlib.util.spec_from_file_location('weplay_neo_decoder', HERE.parent 
 decoder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decoder)
 # Archive after the resume and game-directory steps; changes whenever tools/game-directory/session_list.lua does.
-SOURCE = '971c3065e2f80da1f4bcdf6f0404fab88bd185829b44d8a2cc08a84d249bab53'
-SOURCE_BASE='cde5e39268f4f4294a61f278e9c1f14819332ef996bcd3e1aa8eddaf7557ba22'
+SOURCE = '1fa0f86868b0b34b34e2025b98706e510dac2da6d5953f9439291e925203ea76'
+SOURCE_BASE='95b8d62428f82dc14bf764cd97be5df660f0828dea13454e585af270bf05cf89'
 
 def build(raw):
     if hashlib.sha256(raw).hexdigest() not in (SOURCE,SOURCE_BASE):
@@ -45,7 +45,7 @@ def build(raw):
     member='Script/local/menu/panel/menu/play/multiplayer/sessionList.lua'
     change(member,'    local savePath = G.Game.GetSaveGameFileName(slot)',
         '    if not G.require("local.tools.settings").weplayNeoLogistics.selectSaved(slot) then\n'
-        '        G.ui.messageBox("NEO-Logistics", "Die Logistikeinstellung des Spielstands konnte nicht uebernommen werden.");return\n'
+        '        G.ui.messageBox("WePlay", G.require("local.tools.settings").weplayNeoLogistics.text("Die Einstellung für NEO-Logistik aus dem Spielstand konnte nicht übernommen werden.","The NEO-Logistics setting of the saved game could not be applied."));return\n'
         '    end\n    local savePath = G.Game.GetSaveGameFileName(slot)')
     # This branch is reached only for the engine's real start event while a
     # lobby is active. It preserves native readiness/event delivery and locks

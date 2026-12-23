@@ -10,7 +10,7 @@ const hex=value=>Buffer.from(value).toString("hex");
 const game=(change={})=>({id:"00000001",title:"Community",state:"open",players:1,capacity:4,free_slots:3,...change});
 
 class D1 {
-  constructor(){this.db=new DatabaseSync(":memory:");for(const name of ["0001_directory.sql","0002_join_directory.sql","0003_public_hosts.sql"])
+  constructor(){this.db=new DatabaseSync(":memory:");for(const name of ["0001_directory.sql","0002_join_directory.sql","0003_public_hosts.sql","0004_public_source.sql"])
     this.db.exec(readFileSync(new URL("../migrations/"+name,import.meta.url),"utf8"));}
   prepare(sql){
     const db=this.db;
@@ -139,17 +139,19 @@ test("One publisher cannot close another owner's report",async t=>{
   assert.equal((await board(env,NOW)).fields.length,1);
 });
 
-test("The 16-active-publisher limit cannot be bypassed with an expired owner row",async t=>{
+test("The 64-active-publisher limit says so and cannot be bypassed with an expired owner row",async t=>{
   const {pair,report,env}=await setup(t);const {key}=await pair();
   const own=await env.DB.prepare("SELECT owner FROM weplay_publishers").first();
-  for(let i=0;i<16;i++){
+  for(let i=0;i<64;i++){
     await env.DB.prepare("INSERT INTO weplay_publishers VALUES(?,?,?,?)").bind("other"+i,"hash"+i,"0",NOW).run();
     await env.DB.prepare("INSERT INTO weplay_reports(owner,run_id,sequence,payload,expires_at,closed) VALUES(?,?,0,'[]',?,0)")
       .bind("other"+i,"b".repeat(32),NOW+180).run();
   }
   await env.DB.prepare("INSERT INTO weplay_reports(owner,run_id,sequence,payload,expires_at,closed) VALUES(?,?,0,'[]',?,0)")
     .bind(own.owner,"c".repeat(32),NOW-1).run();
-  assert.equal((await report(key,"POST")).status,409);
+  const full=await report(key,"POST");assert.equal(full.status,503);assert.equal((await full.json()).error,"directory_full");
+  await env.DB.prepare("DELETE FROM weplay_reports WHERE owner='other0'").run();
+  assert.equal((await report(key,"POST")).status,200);
 });
 
 function fakeDiscord(t,env,{wrongApp=false,wrongBot=false,wrongChannel=false,foreign=false,missing=false,rate=false,waitForChannel=null}={}){

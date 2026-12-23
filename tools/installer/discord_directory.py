@@ -61,6 +61,8 @@ def native_games(value,expected):
 class Reporter:
     report_path='/v1/report'
     warning_code='discord_publish_failed'
+    # An unchanged report is repeated this often; the directory drops one after 180 s, so one may get lost.
+    HEARTBEAT=80
 
     def credentials(self,state):return load(state)
 
@@ -75,6 +77,8 @@ class Reporter:
         self.run_id=uuid.uuid4().hex;self.sequence=0;self.registered=False
         self.stop=threading.Event();self.thread=None;self.active_connection=None
         self.last_payload=None;self.last_send=-1000.;self.last_warning=-1000.
+        # outcome(ok, listed games) after every look; nudge() makes the next look happen now.
+        self.outcome=None;self.woken=threading.Event()
         self.broker=None
         if room_invitation is not None:
             from game_directory import HostBroker
@@ -90,6 +94,8 @@ class Reporter:
                                headers={'Content-Type':'application/json','Authorization':'Bearer '+self.key})
             response=connection.getresponse();raw=response.read(4097)
             if response.status==409:self.registered=False
+            from game_directory import DirectoryError,directory_full
+            if directory_full(response.status,raw):raise DirectoryError('directory_full')
             if response.status!=200 or len(raw)>4096:
                 raise DiscordError(self.warning_code)
             acknowledgement=json.loads(raw)
@@ -108,24 +114,38 @@ class Reporter:
             self.registered = True
             self.last_payload = None  # The new registration is empty.
         payload=json.dumps(games,sort_keys=True,separators=(',',':'))
-        if payload!=self.last_payload or self.clock()-self.last_send>=60:
+        if payload!=self.last_payload or self.clock()-self.last_send>=self.HEARTBEAT:
             self.sequence+=1;self.send('PUT',games)
             self.last_payload,self.last_send=payload,self.clock()
         if self.broker:self.broker.poll(games)
 
+    def nudge(self):self.woken.set()
+
+    def tell(self,ok,games=()):
+        if self.outcome is None or self.stop.is_set():return
+        try:self.outcome(ok,games)
+        except Exception:pass  # what the game shows never ends the reports
+
     def start(self):
         def loop():
             while not self.stop.is_set():
-                try:self.poll()
-                except (OSError,ValueError,TimeoutError,http.client.HTTPException):
+                self.woken.clear()
+                try:
+                    self.poll()
+                    self.tell(True,json.loads(self.last_payload) if self.last_payload else ())
+                except (OSError,ValueError,TimeoutError,http.client.HTTPException) as error:
+                    self.tell(False)
                     if self.warn and self.clock()-self.last_warning>=60:
-                        self.last_warning=self.clock();self.warn(self.warning_code)
-                self.stop.wait(5)
+                        full=getattr(error,'code',None)=='directory_full'
+                        self.last_warning=self.clock();self.warn('directory_full' if full else self.warning_code)
+                # A change of the lobby goes out at once, but never more than one report a second.
+                pause=min(4,self.broker.interval()-1) if self.broker else 4
+                self.stop.wait(1);self.woken.wait(max(0,pause))
         self.thread=threading.Thread(target=loop,name='WePlay-public-status',daemon=True);self.thread.start()
         return self
 
     def close(self):
-        self.stop.set()
+        self.stop.set();self.woken.set()
         if self.broker:self.broker.stopped=True
         connection = self.active_connection
         if connection is not None:

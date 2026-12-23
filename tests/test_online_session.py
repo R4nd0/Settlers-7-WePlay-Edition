@@ -42,10 +42,13 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((state.state, seen), ('verifying', [('verifying', '', '')]))
 
     def test_a_failure_keeps_its_code_for_the_history_and_gives_the_panel_one_of_few_reasons(self):
-        cases = {'crossplay_lobby_full': 'lobby_full', 'crossplay_content_changed': 'files_changed',
+        cases = {'crossplay_lobby_name_taken': 'name_taken', 'directory_full': 'directory_full',
+                 'crossplay_lobby_full': 'lobby_full', 'crossplay_content_changed': 'files_changed',
                  'crossplay_catalog_unapproved': 'files_changed', 'version_mismatch': 'files_changed',
                  'directory_unavailable': 'directory_down', 'directory_not_connected': 'directory_down',
-                 'directory_join_unavailable': 'lobby_gone', 'crossplay_lobby_closed': 'lobby_gone',
+                 'directory_join_unavailable': 'no_answer', 'crossplay_lobby_closed': 'host_left',
+                 'crossplay_lobby_kicked': 'kicked', 'crossplay_lobby_lost': 'connection_lost', 'crossplay_lobby_started': 'started',
+                 'crossplay_lobby_refused': 'lobby_gone', 'crossplay_lobby_busy': 'overlay_failed',
                  'internet_connect_timeout': 'overlay_failed', 'internet_elevation_cancelled': 'overlay_failed',
                  'internet_network_overlap': 'overlay_failed', 'game_not_bound': 'game_not_bound',
                  'consent_missing': 'consent_missing', 'name_invalid': 'name_invalid',
@@ -55,7 +58,9 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(state.fail(ValueError(code)), code)
             self.assertEqual((state.state, state.reason, state.detail), ('failed', reason, code))
             self.assertIn(reason, session.REASONS)
-        self.assertLessEqual(len(session.REASONS), 10)
+        self.assertLessEqual(len(session.REASONS), 20)
+        self.assertEqual([session.end_reason(code) for code in ('crossplay_lobby_closed', 'crossplay_lobby_kicked', 'OSError')],
+                         ['host_left', 'kicked', 'connection_lost'])
 
     def test_the_two_short_states_are_states_but_not_an_attempt_in_progress_for_cancel(self):
         state = session.Session()

@@ -394,6 +394,22 @@ class ElevationTests(unittest.TestCase):
         self.assertEqual([state.get('peers') for state in states[:5]],[peers]*5)
         self.assertEqual({state['phase'] for state in states[:5]},{'ready'})
 
+    def test_what_an_ended_worker_left_is_removed_by_the_next_one(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            data=Path(folder)/'LocalData';data.mkdir()
+            old=[data/'easytier-uac-old',data/'easytier-old']
+            for path in old:path.mkdir();(path/'network.toml').write_text('secret')
+            record=elevation.firewall_record(folder,'b'*32);record.write_bytes(b'crossplay')
+            (data/'savegame.txt').write_text('keep')
+            for path in (*old,record,data/'savegame.txt'):os.utime(path,(1,1))
+            live=data/'easytier-uac-live';live.mkdir()
+            fresh=elevation.firewall_record(folder,'c'*32);fresh.write_bytes(b'')
+            with patch.object(elevation,'firewall') as firewall:elevation.remove_leftovers(folder)
+            firewall.assert_called_once()
+            self.assertEqual((firewall.call_args.args[1],firewall.call_args.kwargs),('b'*32,{'crossplay':True}))
+            self.assertEqual(sorted(p.name for p in data.iterdir()),sorted(p.name for p in (live,fresh,data/'savegame.txt')))
+
     def test_an_outage_that_stays_or_a_real_failure_still_ends_it(self):
         code,states=self.run_worker([{}]+[InternetError('internet_relay_unavailable') for _ in range(9)],step=10)
         self.assertEqual((code,states[-1]['code'],len(states)),(2,'internet_relay_unavailable',6))
@@ -568,6 +584,23 @@ class ElevationTests(unittest.TestCase):
                 (root/'Runtime/python/python314._pth').write_bytes(b'approved path')
                 (root/'Launcher/extra.pyc').write_bytes(b'untrusted bytecode')
                 with self.assertRaises(InternetError):elevation.verify_worker(root)
+
+
+
+class LookTests(unittest.TestCase):
+    def test_the_worker_looks_often_only_while_players_come_and_go(self):
+        with tempfile.TemporaryDirectory() as folder:
+            looks=elevation.Looks(folder)
+            def count(start,seconds,peers):return sum(looks.due(start+i*.25,peers) for i in range(int(seconds*4)))
+            self.assertEqual(count(0,20,{}),40)
+            self.assertLessEqual(count(20,30,{}),11)
+            self.assertEqual(count(50,20,{'10.0.0.2':'p2p'}),40)      # somebody came
+            self.assertLessEqual(count(70,30,{'10.0.0.2':'p2p'}),11)
+            overlay=object.__new__(elevation.ElevatedEasyTier);overlay.private=Path(folder)
+            overlay.hurry()                                          # a guest knocks: look now
+            self.assertTrue(looks.due(100,{'10.0.0.2':'p2p'}));self.assertFalse((Path(folder)/'look').exists())
+            self.assertEqual(count(100.25,10,{'10.0.0.2':'p2p'}),20)
+            overlay.private=None;overlay.hurry()
 
 
 if __name__ == '__main__': unittest.main()

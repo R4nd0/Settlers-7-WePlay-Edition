@@ -96,18 +96,36 @@ class ReporterTests(unittest.TestCase):
             self.reporter=directory.Reporter(ROOT/'work/fictional-state',self.interface,'10.203.77.1',CONTENT,
                 transport=self.transport,connection_factory=connection,clock=lambda:self.clock)
 
-    def test_poll_source_binding_changed_only_updates_and_sixty_second_heartbeat(self):
+    def test_poll_source_binding_changed_only_updates_and_the_heartbeat(self):
         self.reporter.poll();self.assertEqual([x[0][0] for x in self.sent],['POST','PUT'])
         self.transport.assert_called_with('10.203.77.1','10.203.77.2','games',expected=CONTENT,timeout=2)
         self.clock=5;self.reporter.poll();self.assertEqual(len(self.sent),2)
-        self.clock=61;self.reporter.poll();self.assertEqual(len(self.sent),3)
-        self.clock=66;self.row=dict(game(),state='started',free_slots=0);self.reporter.poll()
+        self.clock=61;self.reporter.poll();self.assertEqual(len(self.sent),2)
+        self.clock=81;self.reporter.poll();self.assertEqual(len(self.sent),3)
+        self.clock=86;self.row=dict(game(),state='started',free_slots=0);self.reporter.poll()
         self.assertEqual(len(self.sent),4)
         self.reporter.close();self.assertEqual(self.sent[-1][0][0],'DELETE')
         for args,kwargs in self.sent:
             self.assertEqual(args[1],'/v1/report')
             body=kwargs['body'].decode();self.assertNotIn(KEY,body);self.assertNotIn(self.interface.address,body)
             self.assertEqual(kwargs['headers']['Authorization'],'Bearer '+KEY)
+
+    def test_the_outcome_of_every_look_is_told_and_a_change_goes_out_at_once(self):
+        import time
+        told=[];self.reporter.outcome=lambda ok,games:told.append((ok,len(games)))
+        def until(condition):
+            deadline=time.monotonic()+4
+            while not condition():
+                self.assertLess(time.monotonic(),deadline);time.sleep(.01)
+        self.reporter.start();self.addCleanup(self.reporter.close)
+        until(lambda:told==[(True,1)])
+        self.row=dict(game(),state='started',free_slots=0);self.reporter.nudge()
+        until(lambda:len(told)==2)
+        self.assertEqual(json.loads(self.sent[-1][1]['body'])['games'][0]['state'],'started')
+        self.reporter.connection_factory=Mock(side_effect=OSError('offline'));self.row=game();self.reporter.nudge()
+        until(lambda:len(told)==3)
+        self.assertEqual(told[-1],(False,0))
+        self.reporter.connection_factory=self.connection
 
     def test_invalid_service_data_never_opens_remote_connection(self):
         self.row=dict(game(),network_secret='must not leave')

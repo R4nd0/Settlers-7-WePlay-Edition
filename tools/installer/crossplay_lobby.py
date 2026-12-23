@@ -31,6 +31,8 @@ MAGIC = b'WPL1'
 CONTROL, SEAT, INVITE = 1, 2, 3
 PREFACE = struct.Struct('!4sBBH32s')
 MAX_PENDING = 16
+PEER_PENDING = 4  # of them from one address: one peer never uses them all up
+KICK_SECONDS = 60  # a removed player is refused this long
 MAX_MESSAGE = 16 * 1024
 MAX_OUTPUT = 256 * 1024
 MAX_HUMANS = 4
@@ -219,7 +221,8 @@ class LobbyGateway:
                 sock, address = self.listener.accept()
             except BlockingIOError:
                 return
-            if not self._admissible(address[0]) or len(self.pending) >= MAX_PENDING:
+            if (not self._admissible(address[0]) or len(self.pending) >= MAX_PENDING
+                    or sum(item.peer == address[0] for item in self.pending) >= PEER_PENDING):
                 sock.close()
                 continue
             try:
@@ -230,6 +233,9 @@ class LobbyGateway:
                 sock.close()
                 continue
             self.pending.append(_Pending(sock, address[0], now + self.preface_seconds))
+            hurry = getattr(self.overlay, 'hurry', None)
+            if address[0] not in self.peers and callable(hurry):
+                hurry()  # a new guest: its tunnel must be listed before its connection is served
 
     def _settle(self, item):
         magic, kind, slot, reserved, token = PREFACE.unpack(bytes(item.buffer))
@@ -591,6 +597,48 @@ def valid_name(value):
     return isinstance(value, str) and NAME.fullmatch(value) is not None
 
 
+REFUSALS = frozenset(('crossplay_lobby_full', 'crossplay_lobby_started', 'crossplay_lobby_name_taken',
+                      'crossplay_lobby_kicked', 'crossplay_content_changed', 'crossplay_lobby_invalid'))
+
+
+def refusal_code(value):
+    """Why the host refused this player, if it is a reason this launcher knows."""
+    return value if isinstance(value, str) and value in REFUSALS else 'crossplay_lobby_refused'
+
+
+def numbered_name(name, taken, limit=24):
+    """'LocalPlayer' -> 'LocalPlayer 2' while the name is taken; at most as long as a player name may be."""
+    number = 2
+    result = name
+    while result in taken:
+        tail = ' %d' % number
+        result = name[:limit - len(tail)].rstrip() + tail
+        number += 1
+    return result
+
+
+def valid_roster(message):
+    """A roster as the host sends it: the launcher window and the lobby state get nothing else."""
+    def number(value, low, high):
+        return type(value) is int and low <= value <= high
+    try:
+        members = message['members']
+        return (message['state'] in ('open', 'starting', 'running', 'closed') and number(message['host_slot'], 1, 8)
+                and valid_map(message['map']) and number(message['capacity'], 2, 8)
+                and type(message['startable']) is bool and isinstance(members, list) and 1 <= len(members) <= 8
+                and all(isinstance(m, dict) and number(m['slot'], 1, 8)
+                        and type(m['edition']) is int and m['edition'] in EDITIONS and valid_name(m['name'])
+                        for m in members)
+                and ('seats' not in message or number(message['seats'], 1, 8))
+                and ('full' not in message or type(message['full']) is bool)
+                and ('you' not in message or number(message['you'], 1, 8)))
+    except (KeyError, TypeError):
+        return False
+
+
+ROSTER_FIELDS = ('t', 'state', 'host_slot', 'map', 'capacity', 'startable', 'members', 'seats', 'full', 'you')
+
+
 def member_code(value):
     """The failure code a guest reports, as the host shows and logs it (never free text)."""
     return value if isinstance(value, str) and re.fullmatch(r'[a-z0-9_]{1,64}', value) else 'crossplay_launch_failed'
@@ -609,6 +657,7 @@ def startable(editions):
 class Member:
     def __init__(self, slot, edition, name, channel=None):
         self.slot, self.edition, self.name, self.channel = slot, edition, name, channel
+        self.asked = name  # as its launcher sent it; `name` may carry a number (Roster.join)
         self.state = 'waiting'  # waiting -> starting -> launched | failed
 
     def public(self):
@@ -654,11 +703,17 @@ class Roster:
         humans = self.seats or min(MAX_HUMANS, self.capacity)
         if len(self.members) >= (humans if self.places is None else min(humans, self.places)):
             raise LobbyError('crossplay_lobby_full')
-        if any(m.name == message['name'] for m in self.members.values()):
-            raise LobbyError('crossplay_lobby_name_taken')
+        name, taken = message['name'], {m.name for m in self.members.values()}
+        if name in taken:
+            # Every launcher starts with the same default name. A launcher that takes its name from the start
+            # message gets a numbered one; an older one would still play under the taken name.
+            if message.get('renames') is not True:
+                raise LobbyError('crossplay_lobby_name_taken')
+            name = numbered_name(name, taken)
         slot = (min(s for s in range(2, humans + 1) if s not in self.members) if self.seats
                 else len(self.members) + 1)
-        member = Member(slot, message['edition'], message['name'], channel)
+        member = Member(slot, message['edition'], name, channel)
+        member.asked = message['name']
         self.members[slot] = member
         return member
 
@@ -710,7 +765,8 @@ def start_message(member, *, launch, session, generation, host_slot, map_path, m
     return {'t': 'start', 'v': PROTOCOL, 'slot': member.slot, 'edition': launch.edition,
             'session': session.hex(), 'key': launch.key.hex(), 'identity': launch.native_identity.hex(),
             'content': launch.content.hex(), 'generation': generation, 'host_slot': host_slot,
-            'map_path': map_path, 'map_slots': list(map_slots_), 'capacity': capacity, 'seat': seat.hex()}
+            'map_path': map_path, 'map_slots': list(map_slots_), 'capacity': capacity, 'seat': seat.hex(),
+            'name': member.name}
 
 
 def parse_start(message, *, edition, content):
@@ -735,7 +791,8 @@ def parse_start(message, *, edition, content):
                 or not valid_map(message['map_path'])):
             raise ValueError()
         values.update(slot=message['slot'], host_slot=message['host_slot'], generation=message['generation'],
-                      map_path=message['map_path'], map_slots=tuple(slots), capacity=message['capacity'])
+                      map_path=message['map_path'], map_slots=tuple(slots), capacity=message['capacity'],
+                      name=message['name'] if valid_name(message.get('name')) else None)  # an older host sends none
         return values
     except (KeyError, TypeError, ValueError):
         raise LobbyError('crossplay_lobby_invalid') from None
@@ -873,7 +930,7 @@ class GoldProcessService:
                         self.failures += 1
                         if self.failures >= self.FAILURES:
                             self.failed = True
-            self.stop.wait(self.interval)
+            time.sleep(self.interval)  # exact; Event.wait would round it up to 15.6 ms
 
     def _forget_room(self):
         """What one room left in the service: its session registrations and probe jobs. The login stays."""
@@ -975,6 +1032,7 @@ class LobbyHost:
         self.unidentified, self.events = [], []
         self.room = None
         self.launches = {}  # open seats: the launch each guest's seat was given with
+        self.removed = []  # (address, name, until): players the host removed
         self.closed = False
         self.open_binding = None
         self.deferred = False
@@ -1076,6 +1134,8 @@ class LobbyHost:
                     if not self.map_chosen:
                         # Not listed yet (the host has not chosen its map): an old directory row or LAN answer.
                         raise LobbyError('crossplay_lobby_full')
+                    if self._was_removed(channel, messages[0]):
+                        raise LobbyError('crossplay_lobby_kicked')
                     if self.open_seats:
                         self._replace(channel, messages[0])
                     member = self.roster.join(channel, messages[0])
@@ -1137,6 +1197,8 @@ class LobbyHost:
             member = self.roster.members.get(slot)
             if member is None or member.channel is None or launch is None or self.launches.get(slot) is not launch:
                 continue  # the seat is somebody else's by now
+            if reason == 'kicked':
+                self._remember_removed(member)
             if reason != 'left' and not member.channel.closed:
                 member.channel.tell({'t': 'kicked'}, flush=1)
             member.channel.close()
@@ -1153,11 +1215,23 @@ class LobbyHost:
         """The same player from the same computer again (its launcher or game ended without a goodbye): the new
         connection takes the place of the old one instead of a "name taken" until the old one times out."""
         for slot, member in tuple(self.roster.members.items()):
-            if (member.channel is not None and member.name == message.get('name') and self.roster.state == 'open'
+            if (member.channel is not None and member.asked == message.get('name') and self.roster.state == 'open'
                     and member.channel.peer == channel.peer):
                 member.channel.close()
                 self.room.broker.free(slot)
                 self._forget(slot)
+
+    def _remember_removed(self, member):
+        self.removed.append((member.channel.peer, member.asked, time.monotonic() + KICK_SECONDS))
+
+    def _was_removed(self, channel, message):
+        """A player the host removed does not come back at once: the same address, or the same name with a new
+        address (each Internet join takes a new one). The default name says nothing about who it is."""
+        from player_settings import DEFAULT_NAME
+        now = time.monotonic()
+        self.removed = [entry for entry in self.removed if entry[2] > now]
+        return any(peer == channel.peer or (name != DEFAULT_NAME and name == message.get('name'))
+                   for peer, name, _ in self.removed)
 
     def _forget(self, slot):
         self.roster.members.pop(slot, None)
@@ -1214,6 +1288,8 @@ class LobbyHost:
         the roster yet are given up, and their holders are told the lobby is full. The map arguments are accepted
         for older callers and ignored. Returns the number of humans; raises LobbyError before the first guest is in.
         """
+        if self.open_seats and self.room is not None and self.roster.state == 'running':
+            return self.roster.seats  # closed already (the answer to the first request was late)
         if not self.open_seats or self.room is None or self.roster.state != 'open':
             raise LobbyError('crossplay_lobby_invalid')
         count = self.room.broker.lock()
@@ -1231,10 +1307,21 @@ class LobbyHost:
         self._broadcast()
         return count
 
+    def unlock(self):
+        """The host takes its START back while the match has not begun (somebody is not ready): the room takes players
+        again. False when the match runs or the room was not closed."""
+        if not self.open_seats or self.room is None or self.roster.state != 'running' or not self.room.broker.unlock():
+            return False
+        self.roster.state = 'open'
+        self.roster.seats = self.room.broker.bound
+        self._broadcast()
+        return True
+
     def kick(self, slot):
         member = self.roster.members.get(slot)
         if member is None or member.channel is None or self.roster.state != 'open':
             raise LobbyError('crossplay_lobby_invalid')
+        self._remember_removed(member)
         member.channel.tell({'t': 'kicked'}, flush=1)
         member.channel.close()
 
@@ -1361,7 +1448,8 @@ class LobbyGuest:
         self.gold_service = gold_service  # GoldProcessService of a late-bound Gold game process
         self.content, self.overlay = own, overlay
         self.channel = connect_control(overlay, control_token)
-        self.channel.send({'t': 'hello', 'v': PROTOCOL, 'edition': edition, 'name': name, 'content': own.hex()})
+        self.channel.send({'t': 'hello', 'v': PROTOCOL, 'edition': edition, 'name': name, 'content': own.hex(),
+                           'renames': True})
         self.roster = None
         self.seat = None
         self.closed = False
@@ -1374,12 +1462,16 @@ class LobbyGuest:
         for message in self.channel.pump():
             kind = message.get('t')
             if kind == 'roster':
-                self.roster = message
-                events.append(message)
+                if valid_roster(message):
+                    self.roster = {key: message[key] for key in ROSTER_FIELDS if key in message}
+                    self.roster['members'] = [{key: m[key] for key in ('slot', 'edition', 'name')} for m in message['members']]
+                    events.append(dict(self.roster))
             elif kind == 'start':
                 events.append({'t': 'start', 'values': parse_start(message, edition=self.edition, content=self.content)})
-            elif kind in ('abort', 'kicked', 'closed', 'refused'):
-                events.append({'t': kind, 'code': message.get('code')})
+            elif kind == 'refused':
+                events.append({'t': kind, 'code': refusal_code(message.get('code'))})
+            elif kind in ('abort', 'kicked', 'closed'):
+                events.append({'t': kind, 'code': None if message.get('code') is None else member_code(message['code'])})
         if self.channel.closed and not any(e['t'] in ('kicked', 'closed', 'refused') for e in events):
             events.append({'t': 'lost'})
         return events
@@ -1395,15 +1487,16 @@ class LobbyGuest:
             raise LobbyError('crossplay_lobby_started')
         self.catalog.admitted_files(self.edition)
         platform_standalone.load(self.root)
+        name = values.get('name') or self.name  # the host numbers a name that is taken
         launch = Launch(self.edition, values['key'], values['identity'], values['content'])
         if not launch.valid():
             raise LobbyError('crossplay_lobby_invalid')
         with ExitStack() as resources:
             gateway = SeatGateway(self.overlay, slot=values['slot'], token=values['seat'])
             resources.callback(gateway.close)
-            service, ports = _local_services(resources, self.root, self.edition, self.name, launch, values['session'], **self._late())
+            service, ports = _local_services(resources, self.root, self.edition, name, launch, values['session'], **self._late())
             binding = RoomBinding(edition=self.edition, port=gateway.port, session=values['session'],
-                key=values['key'], identity=values['identity'], content=values['content'], name=self.name,
+                key=values['key'], identity=values['identity'], content=values['content'], name=name,
                 slot=values['slot'], host_slot=values['host_slot'], generation=values['generation'],
                 map_path=values['map_path'], map_slots=values['map_slots'], capacity=values['capacity'], **ports)
             runtime = SessionPump(gateway=gateway, services=(service,), game_limit=1).start()

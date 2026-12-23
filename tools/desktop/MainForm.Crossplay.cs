@@ -30,7 +30,7 @@ internal sealed partial class MainForm
         if(name.Any(c=>c<32||c>126))throw new BackendError("crossplay_name_invalid","");
         if(!ConfirmInternetConnection(publicLobby:true))return;
         using var channel=testing&&testInternetChannelFactory!=null?testInternetChannelFactory():new InternetChannel();
-        BeginInternetOperation(false,false,false);
+        BeginInternetOperation(publicRoom:false);
         Task privateTask=channel.Run(null,_=>{});
         try
         {
@@ -50,8 +50,6 @@ internal sealed partial class MainForm
     {
         lobbySummary="";lobbyStartable=false;lobbyState="";lobbyOpenSeats=false;
     }
-
-    private static string EditionName(int edition)=>Lang.T(edition switch {1=>"crossplayGold",2=>"crossplayUbisoft",_=>"crossplaySteam"});
 
     /// <summary>One status line for the lobby a restart-path join is waiting in.</summary>
     private void ShowLobbyRoster(JsonElement roster)

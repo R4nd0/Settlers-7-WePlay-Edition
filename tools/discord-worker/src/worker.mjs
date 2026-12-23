@@ -1,10 +1,9 @@
-import {directoryRequest,directoryGames,expireDirectory,DirectoryRefusal} from "./directory.mjs";
+import {directoryRequest,directoryGames,expireDirectory,DirectoryRefusal,MAX_ACTIVE} from "./directory.mjs";
 import {registerPublicPublisher,expirePublicPublishers,PUBLIC_TTL} from "./public-publisher.mjs";
 const encoder = new TextEncoder();
 const MARKER = "WePlay · Automatische Multiplayer-Übersicht";
 const TTL = 180;
 const MAX_PUBLISHERS = 256;
-const MAX_ACTIVE = 16;
 const json = (value, status = 200) => new Response(JSON.stringify(value), {status,
   headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2,"0")).join("");
@@ -14,7 +13,7 @@ const hash = async text => hex(await crypto.subtle.digest("SHA-256",encoder.enco
 const id = text => typeof text === "string" && /^[1-9][0-9]{16,19}$/.test(text) && BigInt(text) <= 18446744073709551615n;
 const exact = (value, keys) => value && typeof value === "object" && !Array.isArray(value) &&
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value,key));
-class Refusal extends Error { constructor(status=400){super("request_refused");this.status=status;} }
+class Refusal extends Error { constructor(status=400,code="request_refused"){super("request_refused");this.status=status;this.code=code;} }
 const parse = raw => {try{return JSON.parse(raw);}catch{throw new Refusal();}};
 
 export function origin(env) {
@@ -94,7 +93,7 @@ async function connect(interaction,env,now) {
 
 export async function board(env,now) {
   const result=await env.DB.prepare(`SELECT payload FROM weplay_reports WHERE closed=0 AND expires_at>?
-    AND NOT EXISTS(SELECT 1 FROM weplay_public_publishers a WHERE a.owner=weplay_reports.owner) ORDER BY owner LIMIT 16`).bind(now).all();
+    AND NOT EXISTS(SELECT 1 FROM weplay_public_publishers a WHERE a.owner=weplay_reports.owner) ORDER BY owner LIMIT ?`).bind(now,MAX_ACTIVE).all();
   const rows=[];for(const row of result.results){try{rows.push(...games(JSON.parse(row.payload)));}catch{/* one stored report never hides the others */}}
   const rank={open:0,full:1,started:2};rows.sort((a,b)=>rank[a.state]-rank[b.state] || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const counts={open:0,full:0,started:0};for(const row of rows)counts[row.state]++;
@@ -202,6 +201,12 @@ async function report(request,env,ctx,now,publicOnly=false) {
       .bind(value.sequence,now,identity.owner,value.run_id,value.sequence).run();
   } else throw new Refusal(405);
   const current=await env.DB.prepare("SELECT run_id,sequence,payload,closed,expires_at FROM weplay_reports WHERE owner=?").bind(identity.owner).first();
+  // A new run that found no place: every other reason for a refused registration has this owner's live row.
+  if(request.method==="POST"&&(!current||current.closed||current.expires_at<=now)){
+    const others=await env.DB.prepare("SELECT COUNT(*) AS n FROM weplay_reports WHERE closed=0 AND expires_at>? AND owner<>?")
+      .bind(now,identity.owner).first();
+    if(others.n>=MAX_ACTIVE)throw new Refusal(503,"directory_full");
+  }
   if(!current || current.run_id!==value.run_id ||
      (request.method==="PUT" && (current.sequence!==value.sequence || current.payload!==payload || current.closed || current.expires_at<=now)) ||
      (request.method==="POST" && (current.closed || current.expires_at<=now)) || (request.method==="DELETE" && !current.closed))throw new Refusal(409);
@@ -259,10 +264,11 @@ export default {
         components:[{type:1,components:[{type:2,style:1,label:"Launcher verbinden",custom_id:"weplay:connect"},
           {type:2,style:2,label:"Spieleverzeichnis verbinden",custom_id:"weplay:directory"}]}]}});
       throw new Refusal();
-    } catch(error){return json({error:"request_refused"},error instanceof Refusal||error instanceof DirectoryRefusal?error.status:503);}
+    } catch(error){const known=error instanceof Refusal||error instanceof DirectoryRefusal;return json({error:known?error.code:"request_refused"},known?error.status:503);}
   },
   async scheduled(controller,env,ctx){ctx.waitUntil((async()=>{
     const now=Math.floor(Date.now()/1000);
-    await expirePublicPublishers(env,now);await expireDirectory(env,now);await updateBoard(env,now,{verifyMessage:true});
+    await expirePublicPublishers(env,now);await expireDirectory(env,now);// Discord is asked every ten minutes whether the message is still there; a changed list goes out at once.
+    await updateBoard(env,now,{verifyMessage:Math.floor(now/60)%10===0});
   })());}
 };

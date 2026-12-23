@@ -20,9 +20,9 @@ internal sealed partial class MainForm
     private void BuildSettingsRecovery()
     {
         body.Controls.Add(settingsRecovery);
-        var scroll=new Panel {Dock=DockStyle.Fill,AutoScroll=true};settingsRecovery.Controls.Add(scroll);
+        var scroll=Quiet(new Panel {Dock=DockStyle.Fill,AutoScroll=true});settingsRecovery.Controls.Add(scroll);
         var stack=Stack(scroll);
-        var title=Label("settingsRecoveryTitle");title.Font=new Font(Font.FontFamily,20,FontStyle.Bold);Add(stack,title);
+        var title=Label("settingsRecoveryTitle");title.Font=UiFont(20,FontStyle.Bold);Add(stack,title);
         Add(stack,Label("settingsRecoveryInfo"));Add(stack,recoverySummary);
         recoveryRestore=Button("settingsRecoveryRestore",()=>ResolveSettingsRecovery("restore_previous"),true);
         recoveryDetach=Button("settingsRecoveryDetach",()=>ResolveSettingsRecovery("detach"));
@@ -41,7 +41,7 @@ internal sealed partial class MainForm
     }
     private void ShowSettingsRecovery(JsonElement value)
     {
-        recoveryStatus=value.Clone();recoveryVisible=true;settingsRecovery.Visible=true;settingsRecovery.BringToFront();setup.Visible=tabs.Visible=false;
+        recoveryStatus=value.Clone();recoveryVisible=true;settingsRecovery.Visible=true;settingsRecovery.BringToFront();setup.Visible=tabs.Visible=startupFailure.Visible=false;
         var conflicts=value.GetProperty("conflicts").EnumerateArray().Select(item=>Lang.T("settingsRecoveryField_"+item.GetString()));
         recoverySummary.Text=Lang.T(value.GetProperty("recoverable").GetBoolean()?"settingsRecoveryCanRestore":
             value.TryGetProperty("can_detach",out var detachable)&&detachable.GetBoolean()?"settingsRecoveryCannotRestore":"settingsRecoveryManual")+

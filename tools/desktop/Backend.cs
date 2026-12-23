@@ -12,7 +12,9 @@ internal sealed record BackendTiming(TimeSpan Idle,TimeSpan Grace,TimeSpan Poll)
 {
     internal static BackendTiming For(string action)=>new(action switch {
         "directory-list" or "lan-list" or "recovery-status"=>TimeSpan.FromSeconds(60),
-        "diagnostics"=>TimeSpan.FromSeconds(10),
+        // The report asks Windows about services, security products and isolation without
+        // an event in between; those probes alone may take 60 seconds on a slow PC.
+        "diagnostics"=>TimeSpan.FromSeconds(90),
         "update-check" or "update-versions"=>TimeSpan.FromMinutes(3),
         "detect" or "verify"=>TimeSpan.FromMinutes(10),
         _=>TimeSpan.FromMinutes(3)},TimeSpan.FromSeconds(5),TimeSpan.FromMilliseconds(100));
@@ -25,6 +27,8 @@ internal static class Backend
     // These are dispatched before installation recovery. Other actions can
     // recover/mutate and remain cooperative-only even before a state frame.
     private static readonly HashSet<string> ReadOnlyActions=["directory-list","update-check","update-versions","recovery-status","diagnostics"];
+    // Enough for a long session with a faulty peer, few enough to end a stream of rubbish.
+    internal const int MaximumSkippedLines=200;
     public static string? Operation {get{lock(operationsLock)return operation?.Id;}}
 
     public static Task<JsonElement> Run(string action,object data,Action<JsonElement> receive,bool trackOperation=true,CancellationToken cancellationToken=default)
@@ -77,22 +81,34 @@ internal static class Backend
             catch(OperationCanceledException) when(session.TerminalCode!=null){throw new BackendError(session.TerminalCode!,"");}
 
             async Task<JsonElement> Pump() {
-                BackendError? failure=null;JsonElement result=default;
+                BackendError? failure=null;JsonElement result=default;int skipped=0;
                 await process.StandardInput.WriteAsync(request);process.StandardInput.Close();
                 var lines=new BoundedLines(process.StandardOutput,131072);
                 try {
                     while(await lines.Read(readStop.Token) is string line) {
                         session.Touch();
-                        using var document=JsonDocument.Parse(line);var item=document.RootElement.Clone();
-                        string? kind=item.GetProperty("kind").GetString();session.Observe(item,kind);trace.Observe(item,kind);
-                        if(kind is "result" or "error") {
-                            if(failure!=null||result.ValueKind!=JsonValueKind.Undefined)throw new BackendError("backend_protocol_invalid","");
-                            if(kind=="result") {
-                                result=item.GetProperty("data").Clone();
-                                if(result.ValueKind!=JsonValueKind.Object)throw new BackendError("backend_protocol_invalid","");
-                            } else failure=new BackendError(item.GetProperty("code").GetString()!,item.GetProperty("detail").GetString()??"");
+                        JsonElement item;string? kind;
+                        try {
+                            using var document=JsonDocument.Parse(line);item=document.RootElement.Clone();
+                            kind=item.GetProperty("kind").GetString();
+                            if(kind is not ("result" or "error")) {
+                                session.Observe(item,kind);trace.Observe(item,kind);receive(item);
+                                continue;
+                            }
                         }
-                        else receive(item);
+                        catch(Exception error) when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or BackendError) {
+                            // A single unusable event, for example with a value another player sent,
+                            // must not cut a running game off from its launcher.
+                            trace.Warn("backend_protocol_invalid");
+                            if(++skipped>MaximumSkippedLines)throw new BackendError("backend_protocol_invalid","");
+                            continue;
+                        }
+                        trace.Observe(item,kind);
+                        if(failure!=null||result.ValueKind!=JsonValueKind.Undefined)throw new BackendError("backend_protocol_invalid","");
+                        if(kind=="result") {
+                            result=item.GetProperty("data").Clone();
+                            if(result.ValueKind!=JsonValueKind.Object)throw new BackendError("backend_protocol_invalid","");
+                        } else failure=new BackendError(item.GetProperty("code").GetString()!,item.GetProperty("detail").GetString()??"");
                     }
                 }
                 catch(Exception error) when(error is JsonException or KeyNotFoundException or InvalidOperationException or BackendError) {
@@ -105,7 +121,8 @@ internal static class Backend
                 await process.WaitForExitAsync(readStop.Token);string stderr=await errors;
                 if(failure!=null)throw failure;
                 trace.CurrentStage="process_exit";
-                if(process.ExitCode!=0||result.ValueKind==JsonValueKind.Undefined)throw new BackendError("operation_failed",stderr);
+                if(process.ExitCode!=0||result.ValueKind==JsonValueKind.Undefined)
+                    throw new BackendError(skipped>0?"backend_protocol_invalid":"operation_failed",stderr);
                 return result;
             }
 

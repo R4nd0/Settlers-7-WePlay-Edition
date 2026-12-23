@@ -32,6 +32,12 @@ def build(setup,output,*,version,sequence,tag,notes='',key_path=None,approved_ca
         raise ValueError('Stable signing requires a clean source commit.')
     mixed_release_gate.check(setup,proof,version=version,sequence=sequence,tag=tag,
                              approved_candidate7=approved_candidate7)
+    # A manifest number the installed launcher does not report would be offered again after every update.
+    # Candidate 7 is older than these receipt fields; the gate above accepts only its exact bytes.
+    if not approved_candidate7 and (proof.get('version')!=tag or version!='2.0.0-'+tag
+            or type(proof.get('update_sequence')) is not int or proof['update_sequence']!=sequence
+            or proof.get('update_channel')!=channel):
+        raise ValueError('Version, tag, sequence and channel must match the built Setup.')
     value={'format':'weplay-update-v1','repository':update_client.REPOSITORY,'channel':channel,'sequence':sequence,
            'version':version,'tag':tag,'notes':notes,'platform_isolation':release_policy.CONTRACT,'setup':{'name':'Setup.exe',
            'url':'https://github.com/'+update_client.REPOSITORY+'/releases/download/'+tag+'/Setup.exe',

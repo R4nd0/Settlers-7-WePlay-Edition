@@ -392,11 +392,12 @@ def apply_renderer(root, executable, files):
         raise
 
 
-def recover_renderer(root, executable, files=None):
+def recover_renderer(root, executable, files=None, package=None):
     """Undo an On12 start that did not finish its own cleanup (launcher crash).
 
     Every launch path calls this first; it only acts on an existing journal and
-    never while any game is running."""
+    never while any game is running. When the saved DXVK file is gone or damaged (antivirus, power loss), the same
+    file comes from the launcher package."""
     root, executable = plain(root), plain(executable)
     journal = root / JOURNAL
     if not journal.exists():
@@ -405,7 +406,11 @@ def recover_renderer(root, executable, files=None):
     graphics_profile.ensure_closed()
     bin_directory = executable.parent
     backup = root / CACHE / 'dxvk-d3d9.dll'
-    if not backup.is_file() or digest(backup) != DXVK_SHA256:
+    if backup.is_file() and digest(backup) == DXVK_SHA256:
+        original = backup.read_bytes()
+    elif package is not None:
+        original = graphics_profile._canonical_launch_payload(package)
+    else:
         raise ValueError('renderer_payload_invalid')
     allowed = {'d3d9.dll': {STUB_SHA256, DXVK_SHA256}, 'dxwrapper.dll': {WRAPPER_SHA256}, 'd3d9on12.dll': None,
                'dxwrapper.ini': {hashlib.sha256(dxwrapper_ini()).hexdigest()}}
@@ -417,7 +422,7 @@ def recover_renderer(root, executable, files=None):
             raise ValueError('renderer_payload_invalid')
     for name in ('dxwrapper.dll', 'd3d9on12.dll', 'dxwrapper.ini'):
         (bin_directory / name).unlink(missing_ok=True)
-    _atomic(bin_directory / 'd3d9.dll', backup.read_bytes())
+    _atomic(bin_directory / 'd3d9.dll', original)
     shutil.rmtree(root / SESSION, ignore_errors=True)
     journal.unlink()
 

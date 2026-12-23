@@ -298,12 +298,12 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.desktop.installed()['previous'],[gone,away])
         self.assertTrue(self.desktop.snapshot()['installed'])
         with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
-            self.desktop.clean_old()
+            self.assertEqual(self.desktop.clean_old(),{'cleaned':0,'remaining':1})
         self.assertEqual(self.desktop.installed()['previous'],[away])
         self.prepare()  # an update still works
         self.assertIn(away,self.desktop.installed()['previous'])
         with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
-            self.assertEqual(self.desktop.uninstall(),{'personal_data_kept':True})
+            self.assertTrue(self.desktop.uninstall()['personal_data_kept'])
 
     def test_a_folder_without_our_marker_is_never_cleaned(self):
         self.prepare();active=self.desktop.installed()
@@ -361,7 +361,7 @@ class DesktopTests(unittest.TestCase):
             previous=[{'container':str(old.parent),'instance':old.name}])
         self.desktop.write(self.desktop.state/'installation.json',value)
         with patch.object(self.desktop,'cleanup_instance') as cleanup:
-            self.assertEqual(self.desktop.clean_old(automatic=True),{'cleaned':0})
+            self.assertEqual(self.desktop.clean_old(automatic=True),{'cleaned':0,'remaining':1})
             cleanup.assert_not_called()
         self.assertEqual((nested/'Base/keep.bin').read_bytes(),b'active game fixture')
         self.assertEqual(self.desktop.installed()['previous'],value['previous'])
@@ -442,7 +442,17 @@ class DesktopTests(unittest.TestCase):
             self.desktop.install_game(self.fixture.source,self.fixture.root/'moved')
         new=self.desktop.game()
         with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
-            self.desktop.uninstall()
+            order=[];clean=self.desktop.cleanup_instance
+            def interrupted(container,name):
+                order.append(name)
+                if name==new.name and order.count(name)==1:raise ValueError('managed_copy_busy')
+                return clean(container,name)
+            with patch.object(self.desktop,'cleanup_instance',side_effect=interrupted):
+                with self.assertRaisesRegex(ValueError,'managed_copy_busy'):self.desktop.uninstall()
+                self.assertTrue((new/'Base/Bin/Settlers7R.exe').exists())  # the game in use goes last
+                result=self.desktop.uninstall()  # and an interrupted removal can be finished
+            self.assertEqual(order,[old.name,new.name,old.name,new.name])
+        self.assertEqual(result,{'personal_data_kept':True,'saves':str(new/'LocalData')})
         for root in (old,new):
             self.assertFalse((root/'Base/Bin/Settlers7R.exe').exists())
             self.assertEqual((root/'LocalData/saves/keep.txt').read_bytes(),b'personal')
@@ -900,6 +910,33 @@ class DesktopTests(unittest.TestCase):
             self.assertNotIn('.ps1',repr(child.call_args))
         self.assertEqual(helper.read_bytes(),b'unknown modification')
         self.assertFalse((root/'Base/Bin/Settlers7R.exe').exists())
+
+
+class UpdateReuseTests(unittest.TestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory();self.addCleanup(folder.cleanup);self.root=Path(folder.name)
+        self.desktop=object.__new__(backend.Desktop);self.desktop.state=self.root/'State'
+        self.place=Path(graphics.STATE)/'cache'
+
+    def test_built_shaders_move_to_the_next_copy_but_never_replace_or_stop_anything(self):
+        old,new=self.root/'old',self.root/'new'
+        self.desktop.is_gold=lambda root=None:False
+        self.desktop.transfer_shader_cache(old,new)             # no old profile: nothing happens
+        for root in (old,new):(root/self.place).mkdir(parents=True)
+        for name in ('a.dxvk.bin','a.dxvk.lut','notes.txt'):(old/self.place/name).write_bytes(name.encode())
+        with patch.object(shutil,'copy2',side_effect=[None,OSError('locked')]):
+            self.desktop.transfer_shader_cache(old,new)
+        self.assertEqual(list((new/self.place).iterdir()),[])   # never half a cache
+        self.desktop.transfer_shader_cache(old,new)
+        self.assertEqual(sorted(p.name for p in (new/self.place).iterdir()),['a.dxvk.bin','a.dxvk.lut'])
+        (old/self.place/'a.dxvk.bin').write_bytes(b'other');self.desktop.transfer_shader_cache(old,new)
+        self.assertEqual((new/self.place/'a.dxvk.bin').read_bytes(),b'a.dxvk.bin')
+
+    def test_an_old_copy_without_a_usable_list_or_record_proves_nothing(self):
+        root=self.root/'copy';root.mkdir()
+        self.assertEqual(self.desktop.proven_files(root),{})
+        (root/'gold-install.json').write_text('{}');self.assertEqual(self.desktop.proven_files(root),{})
+        (root/'gold-install.json').write_text('{"files":[]}');self.assertEqual(self.desktop.proven_files(root),{})
 
 
 class ProbeTests(unittest.TestCase):

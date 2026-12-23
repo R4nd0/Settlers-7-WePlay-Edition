@@ -123,6 +123,28 @@ end;
         self.assertEqual((app/'retained-count.fixture').read_text(),'1')
         self.assertEqual(existing.read_bytes(),b'previous payload')
 
+    def damaged(self, name, journal, folders):
+        app=self.root/name
+        for folder in folders:
+            (app/folder).mkdir(parents=True);(app/folder/'payload.fixture').write_text(folder,encoding='ascii')
+        (app/'State').mkdir(exist_ok=True)
+        (app/'State/package-upgrade.ini').write_bytes(journal)
+        self.assertEqual(self.run_fixture(app).returncode,0)
+        self.assertEqual((app/'Package/payload.fixture').read_bytes(),b'incoming payload')
+        self.assertFalse((app/'State/package-upgrade.ini').exists())
+        return {path.name:(path/'payload.fixture').read_text() for path in (app/'State/PackageBackups').glob('.weplay-package-*')
+                if (path/'payload.fixture').is_file()}
+
+    def test_damaged_journal_does_not_block_later_setups(self):
+        slot='.weplay-package-'+'d'*32
+        kept=self.damaged('damaged-empty',b'',['Package',slot])
+        self.assertEqual(kept[slot],slot);self.assertIn('Package',kept.values())
+        # Written before the format line: the state a power loss leaves most easily.
+        self.damaged('damaged-half',b'[Transaction]\r\nstage='+slot.encode()+b'\r\n',['Package'])
+        # Interrupted between the two renames: the old package is the only one there is.
+        kept=self.damaged('damaged-swap',b'\0'*64,[slot+'.previous',slot])
+        self.assertIn(slot+'.previous',kept.values())
+
 
 if __name__ == '__main__':
     unittest.main()

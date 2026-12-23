@@ -107,6 +107,25 @@ class ListingTests(unittest.TestCase):
         typed.set_map(r'Maps\Skirmish\s00_m03_Glacier_Vale')
         self.assertEqual(typed.title, 'Friday round')
 
+    def test_the_title_says_what_kind_of_game_it_is_within_its_limit(self):
+        listing = cd.LobbyListing(None, host='WePlay Test')
+        changes = []
+        listing.changed = lambda: changes.append(listing.title)
+        listing.update(roster(1))
+        listing.set_map(r'Maps\Skirmish\s00_m03_Glacier_Vale_and_a_very_long_name')
+        listing.describe('sn', 2)
+        self.assertTrue(listing.title.endswith(' (save, NEO, 2 AI)'))
+        self.assertLessEqual(len(listing.title), cd.TITLE_LIMIT)
+        self.assertEqual(listing.rows()[0]['title'], listing.title)
+        count = len(changes)
+        listing.describe('sn', 2)
+        self.assertEqual(len(changes), count, 'nothing changed, nothing is reported')
+        listing.describe('', 0)
+        self.assertNotIn('(', listing.title)
+        typed = cd.LobbyListing('x' * 48)
+        typed.describe('', 1)
+        self.assertEqual(typed.title, 'x' * 41 + ' (1 AI)')
+
     def test_a_lobby_is_reported_only_once_it_is_published(self):
         listing = cd.LobbyListing(published=False)
         listing.update(roster(1))
@@ -368,6 +387,48 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(owner.reports, [(True, None)])
         self.assertEqual(owner.ended, 1)
         self.assertEqual(events[-1]['t'], 'kicked')
+
+    def test_a_refusal_keeps_its_reason(self):
+        for code, shown in (('crossplay_lobby_full', 'lobby_full'), ('crossplay_lobby_name_taken', 'name_taken'),
+                            ('crossplay_content_changed', 'files_changed'), ('crossplay_lobby_refused', 'lobby_gone')):
+            import online_session
+            service = service_module.LobbyService(FakeGuest([[{'t': 'refused', 'code': code}]]), host=False,
+                                                  emit=lambda e: None, interval=.005).start()
+            try:
+                with self.assertRaisesRegex(lobby.LobbyError, '^' + code + '$') as error:
+                    service.next_start(lambda: None)
+            finally:
+                service.close()
+            self.assertEqual(online_session.reason_for(online_session.error_code(error.exception)), shown)
+
+    def test_a_call_reported_as_failed_never_runs_later_and_a_running_one_is_waited_for(self):
+        import threading
+        now = [0.0]
+        service = service_module.LobbyService(FakeHost(), host=True, emit=lambda e: None, interval=.005,
+                                              clock=lambda: now[0])
+        ran, entered, gate = [], threading.Event(), threading.Event()
+        timer = threading.Timer(.1, lambda: now.__setitem__(0, 16.0))
+        timer.start()
+        with self.assertRaisesRegex(lobby.LobbyError, 'crossplay_lobby_busy'):
+            service._run(lambda: ran.append('late'))
+        service.start()
+        try:
+            def slow():
+                entered.set()
+                gate.wait(5)
+                ran.append('slow')
+
+            def release():
+                entered.wait(5)
+                now[0] = 40.0  # past the 15 seconds, while the call runs
+                time.sleep(.15)
+                gate.set()
+            threading.Thread(target=release, daemon=True).start()
+            service._run(slow)
+            self.assertEqual(ran, ['slow'])
+        finally:
+            gate.set()
+            service.close()
 
     def test_leave_is_the_callers_cancel(self):
         owner = FakeGuest([])

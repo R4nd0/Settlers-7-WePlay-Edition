@@ -936,6 +936,13 @@ int main() {
         bootstrap_thread = GetCurrentThreadId(); CancelResumeFragments();
         check(resume_fragments.empty() && !resume_fragment_bytes && !resume_pacer.Armed()
             && resume_fragment_sends == 8 && GetLastError() == 4444);
+        // A WePlay Online room takes everything at once, without waiting for more menu frames.
+        resume_room_capture = [] { return true; };
+        for (unsigned int i = 0; i < 40; ++i) QueueResumeFragment(&manager, nullptr, event, 1, 1, 0, 123);
+        resume_pacer.Arm(1000); DrainResumeFragmentsAt(1000);
+        check(resume_fragments.empty() && !resume_fragment_bytes && resume_fragment_sends == 48 && resume_fragment_destroys == 48);
+        resume_room_capture = nullptr; CancelResumeFragments();
+        resume_fragment_sends = 8; resume_fragment_destroys = 8;
         if constexpr (ResumeCatchupEnabled) {
             // Slow owner ticks catch up at most four intervals, not the whole save.
             for (unsigned int i = 0; i < 40; ++i) QueueResumeFragment(&manager, nullptr, event, 1, 1, 0, 123);

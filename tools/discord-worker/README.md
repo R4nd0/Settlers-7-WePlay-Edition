@@ -2,7 +2,8 @@
 
 The shared game directory uses `0002_join_directory.sql` and
 `src/directory.mjs`. Independent public hosting adds `0003_public_hosts.sql` and
-`src/public-publisher.mjs`. Apply both migrations before deploying the entry point.
+`src/public-publisher.mjs`, and `0004_public_source.sql` the network of an independent
+host. Apply all migrations before deploying the entry point.
 See [protocol, client flow and test limits](../../docs/SHARED-GAME-DIRECTORY.md).
 The existing minute Cron also removes expired encrypted requests, host leases
 and temporary keyed rate buckets. No additional Discord scope or paid plan is
@@ -63,7 +64,7 @@ uploads. Never capture the secret value in a command argument or local file.
 2. Check the local configuration and run `wrangler deploy --dry-run --config
    <local-config>`; it must point only to the intended Worker/database.
 3. Run `wrangler d1 migrations apply weplay-directory --remote --config
-   <local-config>` to create the three new tables. No existing data is deleted.
+   <local-config>` to create the new tables and columns. No existing data is deleted.
 4. Deploy with `wrangler deploy --config <local-config>`. Before adding secrets
    the board cannot post and health returns 503.
 5. Privately set `PUBLISHER_MASTER_KEY` and `BOT_TOKEN` using `wrangler secret
@@ -97,11 +98,12 @@ Do not change bot scopes/intents or add Administrator permissions for hosting.
 Paired Discord publication uses one grant and one active run per account. A new signed pairing invalidates
 the previous grant and closes its report. Normal closure withdraws a run; stale
 updates cannot revive it. Reports expire after 180 seconds and Cron refreshes
-the board each minute. Up to 256 paired accounts and 16 concurrent publishers
+the board each minute. Up to 256 paired accounts and 64 concurrent publishers
 are allowed; each report has up to eight games, with 16 board fields displayed.
 Independent public hosting has separate five-minute grants, at most 64 retained
-credentials and six registrations per source per minute. It needs no Discord
-pairing and cannot access Discord publishing routes. The 16 active report limit
+credentials, six of them per source (an IPv4 address or an IPv6 /64 network), and
+six registrations per source per minute. A full list answers 503 `directory_full`. It needs no Discord
+pairing and cannot access Discord publishing routes. The 64 active report limit
 is shared. New launcher linking leaves the additional Discord publication checkbox
 off until the player explicitly enables it.
 These are intentional initial service bounds, not a gameplay limit.

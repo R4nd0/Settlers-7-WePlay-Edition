@@ -45,6 +45,11 @@ class Fixture {
                 try { using var p = Process.GetProcessById(record.RootElement.GetProperty(name).GetProperty("pid").GetInt32()); return !p.HasExited; }
                 catch(ArgumentException) { return false; }
             }
+            // Like a Setup that gives up before it writes anything into the installation.
+            if(File.Exists(Path.Combine(directory, "State/refuse-installer.fixture"))) {
+                File.WriteAllText(Path.Combine(directory, "State/setup.refused"), "refused");
+                return 1;
+            }
             File.WriteAllText(Path.Combine(directory, "setup.marker"), JsonSerializer.Serialize(new { parent_alive=Alive("parent"), backend_alive=Alive("backend"), arguments=args }));
             if(File.Exists(Path.Combine(directory,"no-launcher-after-install.fixture")))
                 File.Delete(Path.Combine(directory,"S7Launcher.exe"));
@@ -59,6 +64,9 @@ class Fixture {
 
 @unittest.skipUnless(os.name == 'nt' and SDK, 'opt-in local Windows .NET SDK handoff fixture')
 class WindowsHandoffTests(unittest.TestCase):
+    # The old script (RC3.4) leaves the launcher closed after a failure; the compiled helper starts it again.
+    STARTS_OLD_LAUNCHER = False
+
     @classmethod
     def setUpClass(cls):
         base = ROOT / 'work/test-temp'
@@ -348,7 +356,10 @@ class WindowsHandoffTests(unittest.TestCase):
         self.finished(helper, 2)
         self.assertEqual(self.status()['code'], 'update_hash_invalid')
         self.assertFalse((self.app / 'setup.marker').exists())
-        self.assertFalse((self.app / 'restarted.marker').exists())
+        if self.STARTS_OLD_LAUNCHER:
+            self.until(lambda: (self.app / 'restarted.marker').exists())
+        else:
+            self.assertFalse((self.app / 'restarted.marker').exists())
         self.preserved()
 
     def test_newer_cached_update_after_ready_blocks_stale_handoff(self):

@@ -112,103 +112,18 @@ return C
             self.assertLessEqual(self.c.position.x+self.c.optionWidth, width)
 
 
-@unittest.skipIf(LuaRuntime is None, 'Lua 5.1 runtime unavailable')
-class GoldRoomHostLobbyTests(unittest.TestCase):
-    """The Gold host of a room without a map: map report, joined players, one START (no message boxes)."""
-    def test_the_host_reports_its_map_shows_who_joined_and_one_start_closes_the_room(self):
-        lua = LuaRuntime()
-        c = lua.execute('''
-local C={sent={},started=0,time=0,members="",text={},chat={},messages=0,flags="e"}
-local O={groupType={checkBoxGroup=1},arrangeOrder={heightFirst=1},buttonPlacement={toLeft=1}}
-O.create=function()return {addItem=function()return 1 end,setSelectedItem=function()end,getWidget=function()return 17 end} end
-C.G={require=function()return O end,UI={Anchor={}},font={small=1},system={getScreenSize=function()return 1920,1080 end},
- Game={GetRunTime=function()C.time=C.time+600;return C.time end},
- Network={Services={SessionConfig={PlayerSlotState={Open=0,Closed=1,Human=2,CPU=3}}},GetPlayerSlotState=function(slot) return (C.seats or {})[slot] or 0 end,IsHost=function()return true end,GetMap=function()return "Maps\\\\Skirmish\\\\a" end,GetNbPlayerSlots=function()return 2 end},
- ui={enable=function()end,isEnabled=function(id)return id~=5 or C.ready end,messageBox=function()C.messages=C.messages+1 end},
- label={create=function()C.labels=(C.labels or 8)+1;return C.labels end,setContent=function(id,content)C.text[id]=content[1] end},
- button={create=function(frame,position,text,class,callback)C.click=callback;return 5 end}}
-C.G.UI.WriteToConsole=function(command)
- if command=="weplay-crossplay-v1:mode" then return "room-host" end
- if command=="weplay-crossplay-v1:late-bound" then return "1" end
- if command=="weplay-crossplay-v1:directory-read" then return "weplay-games-ui-v1|"..string.rep("c",32).."|3\\n#s|in_lobby|-|"..C.flags.."|0\\n"..C.members end
- if command:sub(1,30)=="weplay-crossplay-v1:room-lock:" then if C.busy then return "0" end C.sent[#C.sent+1]=command;return "1" end
- return false
-end
-C.Panel={create=function()C.G.button.create(nil,nil,"START",nil,function()C.started=C.started+1 end)end,update=function()end,destroy=function()end}
-C.State={frame=7,startButton=5,chatOutput={addChatMsg=function(text)C.chat[#C.chat+1]=text end}}
-return C
-''')
-        lua.execute(Path(__file__).with_name('neo_lobby.lua').read_text(encoding='utf-8'),
-                    c.G, c.Panel, lua.eval('function(c)return function()return c.State end end')(c), True)
-        c.Panel.create()
-        self.lua = lua
-        self.c = c
-        map_hex = 'Maps\\Skirmish\\a'.encode().hex()
-        self.assertEqual(list(c.sent.values()), ['weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + 'weplay:map:'.encode().hex() + map_hex])
-        self.assertEqual(list(c.chat.values())[-1], 'WePlay: listed. Waiting for players to join.')
-        c.click()
-        self.assertEqual((c.started, len(c.sent), list(c.chat.values())[-1]), (0, 1, 'WePlay: nobody has joined yet.'))
-        c.members = '#m|' + 'Host'.encode().hex() + ',' + 'Guest'.encode().hex() + '\n'
-        for _ in range(8):
-            c.Panel.update()
-        self.assertEqual(list(c.chat.values())[-1], 'WePlay: joined Host, Guest (2/2). START starts the game.')
-        c.click()
-        self.assertEqual(list(c.sent.values())[1], 'weplay-crossplay-v1:room-lock:' + 'c'*32 + ':2:' + map_hex)
-        self.assertEqual((c.started, list(c.chat.values())[-1]), (0, 'WePlay: closing the room ...'))
-        c.ready = True
-        c.Panel.update()
-        self.assertEqual(c.started, 0)  # not before the launcher reports the room closed (flag c)
-        c.flags = 'ec'
-        c.Panel.update()
-        self.assertEqual((c.started, c.messages, len(c.sent)), (1, 0, 2))
-        # A guest leaves before the match: the launcher reports the room open again, START closes it anew.
-        c.flags = 'e'
-        for _ in range(3):
-            c.Panel.update()
-        self.assertIn('WePlay: a player left before the match began. The room is open again.', list(c.chat.values()))
-        c.click()
-        self.assertEqual((c.started, len(c.sent)), (1, 3))
-        c.flags = 'ec'
-        c.Panel.update()
-        self.assertEqual((c.started, c.messages), (2, 0))
-
-    def test_seats_taken_by_computer_players_are_reported_and_a_busy_launcher_does_not_eat_the_start(self):
-        self.test_the_host_reports_its_map_shows_who_joined_and_one_start_closes_the_room()
-        lua, c = self.lua, self.c
-        c.Panel.destroy()
-        c.flags, c.started, c.sent = 'e', 0, lua.table()
-        lua.execute('local C=... C.G.Network.GetNbPlayerSlots=function() return 4 end C.seats={2,2,3,1}', c)
-        c.Panel.create()
-        for _ in range(3):
-            c.Panel.update()
-        places = 'weplay-crossplay-v1:room-lock:' + 'c'*32 + ':4:' + 'weplay:places:2:'.encode().hex()
-        self.assertEqual([line.startswith(places) for line in c.sent.values()][-1:], [True])
-        count = len(c.sent)
-        for _ in range(3):
-            c.Panel.update()
-        self.assertEqual(len(c.sent), count)  # told once
-        lua.execute('local C=... C.seats={2,2,0,1}', c)
-        c.Panel.update()
-        c.busy = True  # the launcher has not read that report yet
-        c.click()
-        self.assertNotIn('cannot be closed', list(c.chat.values())[-1])
-        c.busy = False
-        c.Panel.update()
-        self.assertEqual(list(c.sent.values())[-1], 'weplay-crossplay-v1:room-lock:' + 'c'*32 + ':4:' + 'Maps\\Skirmish\\a'.encode().hex())
-
-
 class MixedNeoLobbyTests(NeoLobbyTests):
     mixed = True
 
-    def test_room_host_uses_network_checkbox_without_explicit_flag(self):
-        self.c.roomMode = 'room-host'
-        panel = self.lua.eval('{create=function() end, update=function() end, destroy=function() end}')
-        self.lua.execute(Path(__file__).with_name('neo_lobby.lua').read_text(encoding='utf-8'),
-                         self.c.G, panel, self.lua.eval('function(c)return function()return c.State end end')(self.c))
-        panel.create()
-        self.assertTrue(panel.weplaySelectNEO(True))
-        self.assertTrue(self.c.selected)
-        self.assertEqual(self.c.commands[1], 'stage:1')
+    def test_a_room_leaves_its_choice_to_the_shared_lobby_page(self):
+        for mode in ('room-host', 'room-guest'):
+            self.c.roomMode, self.c.label = mode, None
+            panel = self.lua.eval('{create=function() end, update=function() end, destroy=function() end}')
+            self.lua.execute(Path(__file__).with_name('neo_lobby.lua').read_text(encoding='utf-8'),
+                             self.c.G, panel, self.lua.eval('function(c)return function()return c.State end end')(self.c))
+            panel.create()
+            self.assertIsNone(self.c.label)
+            self.assertFalse(panel.weplaySelectNEO(True))
 
     def test_only_selectable_native_host_initializes_default_once(self):
         self.c.Panel.destroy()

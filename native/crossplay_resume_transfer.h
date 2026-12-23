@@ -37,6 +37,16 @@ inline bool Inspect(const std::vector<unsigned char>& wire,uint32_t source,uint3
         && length<=MaximumFragmentBytes && length<=total && wire.size()==NativeHeader+length
         && CrossplayChat::Word(p+17)==total;
 }
+// History's sender cuts the file into 1 KiB pieces. Two consecutive pieces of the same file become one of up to 8 KiB,
+// the size Gold sends anyway. The empty end piece stays alone.
+inline bool Append(std::vector<unsigned char>& last,const std::vector<unsigned char>& next,uint32_t source,uint32_t total) {
+    if(!Inspect(last,source,total) || !Inspect(next,source,total) || memcmp(last.data()+17,next.data()+17,8))return false;
+    const auto have=CrossplayChat::Word(last.data()+13),more=CrossplayChat::Word(next.data()+13);
+    if(!have || !more || more>MaximumFragmentBytes-have || more>total-have)return false;
+    last.insert(last.end(),next.begin()+NativeHeader,next.end());
+    CrossplayChat::Put(last.data()+13,have+more);
+    return true;
+}
 inline void PutCheckpoint(unsigned char* p,const Checkpoint& value) {
     memcpy(p,value.content.data(),32);memcpy(p+32,value.setup.data(),32);
     memcpy(p+64,value.file.data(),32);memcpy(p+96,value.neo.data(),32);

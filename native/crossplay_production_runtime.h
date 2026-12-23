@@ -15,6 +15,8 @@ bool PrepareRuntime();
 bool LateBindRoom();
 inline bool (*late_bind_release_lan)()=nullptr;
 inline bool (*late_bind_restore_lan)()=nullptr;
+// RoomSavedCapturing, set by the runtime itself: null in the test programs that carry the bootstrap without it.
+inline bool (*room_saved_capturing)()=nullptr;
 // Gold only (no LAN NEO hooks there): its room patches and account login exist
 // only in a room launch, so a late bind installs them (after the handoff is
 // bound, before the runtime starts), removes them again if the runtime does not
@@ -59,7 +61,12 @@ bool RoomHistorySaveRoster(bool confirm,std::string& output);
 bool RoomGoldAIChoice(std::string& output);
 bool RoomAIConfigured();
 std::string RoomSavedState();
+// The host's original sender is handing the selected save to this room (offline_bootstrap: no pacing by menu frames).
+bool RoomSavedCapturing();
 std::string RoomSavedSeats();
+std::string RoomSavedRoster();
+std::string RoomSavedProgressText();
+std::string RoomNoticeText();
 bool RoomSeatFree(unsigned slot,bool edit);
 std::string RoomStartCaptureState();
 std::string BootstrapMap();

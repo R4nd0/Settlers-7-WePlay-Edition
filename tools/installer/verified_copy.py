@@ -1,9 +1,9 @@
 """Verify the game copy without re-reading files that did not change.
 
 Owner decision 2026-12-07: every game start re-hashed the whole ~6 GB copy,
-up to twice per start (about 3.5 minutes each on a hard disk). A full byte
-check still runs after every install, update or repair and on request
-("Spieldateien pruefen"). In between, a file whose size, modification time and
+up to twice per start (about 3.5 minutes each on a hard disk). An install,
+update or repair reads every byte of the new copy once, right after writing it
+(installing()), and a full byte check runs on request ("Spieldateien pruefen"). In between, a file whose size, modification time and
 file ID are unchanged since its last successful full check is trusted; every
 other file is hashed again. A file changed without touching those three
 values (disk bit rot, deliberate tampering) is found by the next full check.
@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import compatibility
@@ -56,6 +57,12 @@ def learn(path, item, sha):
         _known[_path_key(path)] = (list(item), sha)
 
 
+def _proven_now(path, item):
+    with _known_lock:
+        known = _known.get(_path_key(path))
+    return known[1] if known is not None and known[0] == item else None
+
+
 def known_digest(path):
     """compatibility.digest inside a crossplay catalog check: the proven hash of a file whose size, modification
     time and file ID are unchanged since this process checked it (owner decision 2026-12-20, the same trust as the
@@ -79,6 +86,59 @@ def known_digest(path):
 
 def _digest(path):
     return known_digest(path) if getattr(_trusting, 'depth', 0) else _full_digest(path)
+
+
+@contextmanager
+def installing(gold_support=None):
+    """One install or update: every byte that was written or copied is read once, not three to five times.
+
+    Preparing a copy hashed each file after copying it, again for the copy's inventory and again for the final check;
+    with a 6 GB game that was most of the time of an update. Inside this block a file this process has hashed already
+    is not read again while its size, modification time and file ID are the same. Gold's bundled installer has its own
+    digest; it is replaced for the block only."""
+    replaced = []
+    loader = getattr(gold_support, 'module', None)
+
+    def module(app, **options):
+        runtime = loader(app, **options)
+        gold = getattr(runtime, 'gold', None)
+        if gold is not None and getattr(gold, 'digest', None) not in (None, known_digest):
+            replaced.append((gold, gold.digest))
+            gold.digest = known_digest
+        return runtime
+
+    _trusting.depth = getattr(_trusting, 'depth', 0) + 1
+    if loader is not None:
+        gold_support.module = module
+    try:
+        yield
+    finally:
+        _trusting.depth -= 1
+        if loader is not None:
+            gold_support.module = loader
+        for gold, original in replaced:
+            gold.digest = original
+
+
+def proven(root, record, manifest):
+    """Names (lower case) -> sha256 of the files whose stamp is still the one of the copy's last successful check.
+
+    manifest: the copy's own file list, name -> sha256, as History's compatibility.json or Gold's gold-install.json
+    has it. For the removal of an old copy: every other file is read before it is deleted."""
+    try:
+        names = sorted(manifest)
+        gold = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode('utf-8')).hexdigest()
+        saved = recorded(Path(record), compatibility.fingerprint(manifest)) or recorded(Path(record), gold)
+    except (TypeError, ValueError, UnicodeError):
+        return {}
+    found = {}
+    for name in names:
+        try:
+            if name in saved and saved[name] == stamp(Path(root) / name):
+                found[name.lower()] = manifest[name]
+        except OSError:
+            pass
+    return found
 
 
 def register(root, record):
@@ -189,6 +249,8 @@ def verify(root, *, progress=None, full=False, record=None):
     for key, path in found:
         if key in wanted and saved.get(key) == before[key]:
             files[key] = wanted[key]
+        elif not full and getattr(_trusting, 'depth', 0) and _proven_now(path, before[key]):
+            files[key] = _proven_now(path, before[key])
         else:
             pending.append((key, path))
     total = sum(before[key][0] for key, _ in pending)
@@ -218,7 +280,7 @@ def verify(root, *, progress=None, full=False, record=None):
         for key, path in found:
             if key in wanted:
                 learn(path, before[key], wanted[key])
-        if record is not None and (pending or saved != before):
+        if record is not None and saved != before:
             remember(record, expected['content_id'], before)
     return expected
 

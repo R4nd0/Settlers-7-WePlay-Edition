@@ -1104,6 +1104,41 @@ std::string RoomSavedSeats(){
 #endif
     return {};
 }
+std::string RoomSavedRoster(){
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+    if(current && current->Owned() && current->launch.IsRoom()
+        && current->phase!=Phase::Failed && current->phase!=Phase::Closed)
+        return CrossplaySavedPlayers::Roster(current->room_saved_players,current->launch.room.capacity);
+#endif
+    return {};
+}
+std::string RoomSavedProgressText(){
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+    const auto* room=current && current->Owned() && current->launch.IsRoom() && current->phase==Phase::RosterBound
+        ?current->channel.GetRoom():nullptr;
+    const int percent=room?current->RoomSavedPercent(*room):-1;
+    if(percent>=0)return std::to_string(percent);
+#endif
+    return {};
+}
+bool RoomSavedCapturing(){
+#ifdef S7_CROSSPLAY_ROOM_WORLD
+    return current && current->Owned() && current->launch.IsRoom() && current->launch.host && current->phase==Phase::RosterBound
+        && current->room_saved_send && !current->room_saved_file_digest.Verified();
+#else
+    return false;
+#endif
+}
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+[[maybe_unused]] const bool room_saved_capturing_set=(room_saved_capturing=&RoomSavedCapturing,true);
+#endif
+std::string RoomNoticeText(){
+#ifdef S7_CROSSPLAY_ROOM_LOBBY
+    if(current && current->Owned() && current->launch.IsRoom() && current->room_notice_number)
+        return std::to_string(current->room_notice_number)+":"+current->room_notice;
+#endif
+    return {};
+}
 // Host: may its lobby page change this seat? `edit`: it is about to.
 bool RoomSeatFree(unsigned slot,bool edit){
 #ifdef S7_CROSSPLAY_ROOM_LOBBY

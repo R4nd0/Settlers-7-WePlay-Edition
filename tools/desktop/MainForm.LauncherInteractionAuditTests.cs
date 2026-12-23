@@ -89,7 +89,6 @@ internal sealed partial class MainForm
 
         Check("finished-public-guest-is-not-advertised-as-host",form=>{
             form.publicRoomOperation=form.internetOperation=form.gameRunning=true;
-            form.internetCreating=false;
             form.Receive(JsonSerializer.SerializeToElement(new {kind="game_finished"}));
             form.internetStage="hosting";form.UpdateDirectoryControls();
             if(form.status.Text!=Lang.T("internetGuestEnding"))

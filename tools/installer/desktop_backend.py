@@ -5,6 +5,7 @@ the existing installer, profile journal, launch locks and LAN checks do the work
 """
 import argparse
 from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout
+import errno
 from functools import wraps
 import hashlib
 import http.client
@@ -338,12 +339,17 @@ def _run_quiet(command,timeout):
                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 
 
+def system_tool(name):
+    """A Windows tool by its full path: the launcher runs as administrator and must not search the PATH for it."""
+    return str(Path(os.environ.get('SystemRoot') or r'C:\Windows')/'System32'/name)
+
+
 def security_products():
     """Antivirus and firewall products registered in Windows Security Center."""
     script=("$ErrorActionPreference='Stop';foreach($c in 'AntiVirusProduct','FirewallProduct'){"
             "Get-CimInstance -Namespace root/SecurityCenter2 -ClassName $c | ForEach-Object {"
             "$c+'|'+$_.displayName+'|'+$_.productState}}")
-    result=_run_quiet(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],20)
+    result=_run_quiet([system_tool('WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-NonInteractive','-Command',script],20)
     if result.returncode:return None
     products=[]
     for line in result.stdout.decode('utf-8','replace').splitlines()[:16]:
@@ -359,7 +365,7 @@ def security_products():
 
 def filter_service():
     """State of the Windows Base Filtering Engine that network isolation needs."""
-    result=_run_quiet(['sc.exe','query','BFE'],10)
+    result=_run_quiet([system_tool('sc.exe'),'query','BFE'],10)
     text=result.stdout.decode('latin-1','replace')
     for state in ('RUNNING','STOPPED','START_PENDING','STOP_PENDING','PAUSED'):
         if re.search(r':\s*\d+\s+'+state,text):return state.lower()
@@ -391,6 +397,31 @@ def isolation_check(root):
 
 
 class Cancelled(RuntimeError): pass
+
+
+# What DXVK keeps of the shaders it built. It names its version inside and rejects a file of another one.
+SHADER_CACHE=re.compile(r'.+(\.dxvk-cache|\.dxvk\.(bin|lut))',re.I)
+PROFILE_REPORTS=('.log','.dmp','.mdmp','.tmp')
+
+
+class ProfileFileError(ValueError):
+    """A save or setting that cannot be copied into the new game copy; the player reads which one."""
+    def __init__(self,name):
+        super().__init__(Path(name).as_posix())
+
+
+def disk_full(error):
+    """Whether this error, or one it came from, says that the drive is full."""
+    seen=set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error,OSError):
+            if error.errno==errno.ENOSPC or getattr(error,'winerror',None) in (39,112):return True
+            # shutil.copytree collects (source, target, text) of every file that failed.
+            rows=error.args[0] if isinstance(error,shutil.Error) and error.args and isinstance(error.args[0],list) else []
+            if any(re.search(r'\[(?:Errno 28|WinError (?:39|112))\]',str(row[-1])) for row in rows if row):return True
+        error=error.__cause__ or error.__context__
+    return False
 
 
 def verified_operation(method):
@@ -725,8 +756,15 @@ class Desktop:
         return value
 
     def displays(self):
-        try:return display.enumerate_displays()[:2]
-        except (OSError,ValueError,RuntimeError):return []
+        # Windows answers with an error for a moment while a monitor wakes up or changes its mode.
+        for attempt in range(3):
+            if attempt:time.sleep(.2)
+            try:found=display.enumerate_displays()[:2]
+            except (OSError,ValueError,RuntimeError):continue
+            self.displays_failed=False
+            return found
+        self.displays_failed=True
+        return []
 
     def supported_renderers(self):
         metadata=install.package_metadata(self.package)
@@ -876,7 +914,7 @@ class Desktop:
             import platform_standalone
             with graphics.session_lock(root):
                 _,executable,_=platform_standalone.load(root)
-                on12_pipeline.recover_renderer(root,executable)
+                on12_pipeline.recover_renderer(root,executable,package=self.package)
         if not graphics._plain(root/graphics.RENDERER_JOURNAL).exists():return
         import platform_standalone
         with graphics.session_lock(root):
@@ -902,6 +940,21 @@ class Desktop:
         port=validate_discovery_port(data['port'])
         self.write(self.state/'lan-discovery.json',{'port':port})
         return {'lan_discovery_port':port}
+
+    def update_failure_resolved(self,status):
+        """A Setup the player ran by hand after a failed update changes the version; the old failure is settled then."""
+        from update_client import current
+        try:sequence=current(self.app)['update_sequence']
+        except (OSError,ValueError):return False
+        if status.get('sequence')==sequence:return True
+        path=self.state/'update-failure-seen.json'
+        failure=hashlib.sha256(json.dumps(status,sort_keys=True).encode()).hexdigest()
+        try:seen=self.read(path,{},limit=1024)
+        except (OSError,ValueError):seen={}
+        if isinstance(seen,dict) and seen.get('failure')==failure:return seen.get('sequence')!=sequence
+        try:self.write(path,{'failure':failure,'sequence':sequence})
+        except (OSError,ValueError):pass
+        return False
 
     def snapshot(self,*,displays=None):
         value=self.installed()
@@ -937,7 +990,8 @@ class Desktop:
                 update_status=self.read(self.state/'Updates/status.json',{},limit=8192)
                 if isinstance(update_status,dict) and update_status.get('format')=='weplay-update-status-v1' and update_status.get('phase')=='failed':
                     code=update_status.get('code','')
-                    result['update_last_error']=code if isinstance(code,str) and re.fullmatch('update_[a-z_]{1,48}',code) else 'update_install_failed'
+                    if not self.update_failure_resolved(update_status):
+                        result['update_last_error']=code if isinstance(code,str) and re.fullmatch('update_[a-z_]{1,48}',code) else 'update_install_failed'
             except (OSError,ValueError,TypeError):result['update_last_error']='update_invalid'
         result['discord_available']=metadata.get('discord_directory',False) is True
         result['directory_available']=metadata.get('game_directory',False) is True
@@ -1044,8 +1098,8 @@ class Desktop:
                     if (preferred is None and (selected['display']['width'],selected['display']['height'])
                             ==(target['width'],target['height'])):
                         selected['display']['mode']='borderless'
-        elif selected.get('display') is not None:
-            selected['display']=None
+        elif selected.get('display') is not None and getattr(self,'displays_failed',False) is not True:
+            selected['display']=None  # no such monitor; after a failed query the saved choice stays
         if renderer=='native':
             selected['choice']=None
             for name in ('midsummer_tone','enhanced_aa','contact_shadows','maximum_fx'):
@@ -1144,12 +1198,17 @@ class Desktop:
         active=self.installed();pending=False
         for path in folder.glob('*.json'):
             if not HEX.fullmatch(path.stem):continue
-            value=self.read(path)
+            try:value=self.read(path)
+            except ValueError:value=None
             if (not isinstance(value,dict) or set(value)!={'format','owner','container','instance','allocated'}
                     or value['format']!='weplay-preparation-v1' or value['owner']!=self.owner
                     or value['instance']!=path.stem or type(value['allocated']) is not bool
                     or not isinstance(value['container'],str) or not Path(value['container']).is_absolute()):
-                raise ValueError('ownership_invalid')
+                # It names no folder this launcher may touch. Kept for a look, but it blocks no new installation.
+                retained=folder/'Retained';retained.mkdir(exist_ok=True)
+                os.replace(path,retained/(path.stem+'-unreadable.json'))
+                pending=True
+                continue
             root=graphics._plain(Path(value['container'])/value['instance'])
             if active and root==Path(active['container'])/active['current']:
                 path.unlink();continue
@@ -1177,7 +1236,7 @@ class Desktop:
             try:
                 self.cleanup_instance(value['container'],value['instance'])
             except ValueError as error:
-                if str(error) not in ('managed_copy_busy','firewall_remove_failed'):
+                if str(error) not in ('managed_copy_busy','firewall_remove_failed','ownership_invalid'):
                     raise
                 pending=True
                 continue
@@ -1207,6 +1266,7 @@ class Desktop:
                 except (OSError,ValueError):
                     self.emit('warning',code='preferences_reset');continue
                 shutil.copyfile(source,graphics._plain(data/name))
+        left_out=[]
         for folder in ('saves','ProfileRoot'):
             saves=graphics._plain(old/'LocalData'/folder)
             if not saves.is_dir():continue
@@ -1218,12 +1278,39 @@ class Desktop:
                 if target.exists():
                     if content.digest(source)!=content.digest(target):raise ValueError('profile_changed')
                     return str(target)
-                with source.open('rb') as incoming,target.open('xb') as outgoing:
-                    shutil.copyfileobj(incoming,outgoing,1024*1024)
-                shutil.copystat(source,target,follow_symlinks=False)
-                if content.digest(source)!=content.digest(target):raise ValueError('profile_changed')
+                try:
+                    with source.open('rb') as incoming,target.open('xb') as outgoing:
+                        shutil.copyfileobj(incoming,outgoing,1024*1024)
+                    shutil.copystat(source,target,follow_symlinks=False)
+                    same=content.digest(source)==content.digest(target)
+                except OSError as error:
+                    if disk_full(error):raise ValueError('disk_low') from error
+                    # Written by the game for a look at a problem, nothing it reads: no reason to stop the update.
+                    if source.suffix.lower() in PROFILE_REPORTS:
+                        target.unlink(missing_ok=True);left_out.append(source.name)
+                        return str(target)
+                    raise ProfileFileError(source.relative_to(old/'LocalData')) from error
+                if not same:raise ValueError('profile_changed')
                 return str(target)
             shutil.copytree(saves,data/folder,dirs_exist_ok=True,copy_function=copy_progress)
+        if left_out:self.emit('warning',code='reports_left_out')
+
+    def transfer_shader_cache(self,old,new):
+        """The shaders the graphics driver path has already built: without them the first minutes after every update
+        stutter. History's profile folder carries the renderer's version in its name. Never a reason to stop an update."""
+        try:
+            place=Path('LocalData') if self.is_gold(new) else Path(graphics.STATE)/'cache'
+            source=graphics._plain(old/place);target=graphics._plain(new/place)
+            if not source.is_dir() or not target.is_dir():return
+            files=[graphics._plain(path) for path in source.iterdir() if SHADER_CACHE.fullmatch(path.name) and path.is_file()]
+            if any((target/path.name).exists() for path in files):return
+            size=sum(path.stat().st_size for path in files)
+            if len(files)>16 or size>1024**3 or shutil.disk_usage(new).free<size+1024**3:return
+            try:
+                for path in files:shutil.copy2(path,target/path.name)
+            except OSError:
+                for path in files:(target/path.name).unlink(missing_ok=True)  # never half a cache
+        except (OSError,ValueError):pass
 
     @verified_operation
     def install_game(self,source,container=None,*,prepare_network=None):
@@ -1296,32 +1383,34 @@ class Desktop:
             self.write(root/'desktop-files.json',{'format':FORMAT,'owner':self.owner,'files':tracked})
         options={'managed':True} if repairable else {}
         try:
-            if gold:
-                gold_support.prepare(self.package,source,root,network_runtime=self.package_manifest().get('internet_easytier',False),
-                    managed=repairable,on_created=created,tracker=track,progress=self.progress)
-            else:
-                install.prepare(self.package,source,root,emit=lambda text:self.emit('log',text=text),progress=self.progress,
-                    publish_starters=False,additional_bytes=self.preference_bytes(old),on_created=created,tracker=track,**options)
-            if old:
-                self.transfer_preferences(old,root)
-                if self.is_gold(old)==gold:
-                    backup=desktop_settings.graphics_backup(self,old)
-                    if backup is not None:
-                        desktop_settings.remember_graphics(self,root,backup[1],confirmed=backup[0])
-            policy=previous['renderer_policy'] if previous else 'dxvk'
-            if policy not in self.supported_renderers():policy='dxvk'
-            probe=self.cached_graphics_probe()
-            mode=self.renderer(root,'dxvk')
-            with graphics.session_lock(root):
-                selected=self.default_choice(root,mode,probe,choice._load_choice(root) if old and self.is_gold(old)==gold else None)
-                if old is None and policy=='dxvk' and manifest.get('midsummer_profile',False):
-                    selected['enhanced_aa']=True
-                choice.save_choice(root,selected,renderer=policy)
-                self.write(root/quality.FILE,quality.without_game_aa(
-                    quality.load(root),policy=='dxvk' and selected.get('enhanced_aa',False)))
-            self.progress('verify')
-            verified=self.verify_instance(root)
-            self.record_ownership(root,verified)
+            with verified_copy.installing(gold_support if gold else None):
+                if gold:
+                    gold_support.prepare(self.package,source,root,network_runtime=self.package_manifest().get('internet_easytier',False),
+                        managed=repairable,on_created=created,tracker=track,progress=self.progress)
+                else:
+                    install.prepare(self.package,source,root,emit=lambda text:self.emit('log',text=text),progress=self.progress,
+                        publish_starters=False,additional_bytes=self.preference_bytes(old),on_created=created,tracker=track,**options)
+                if old:
+                    self.transfer_preferences(old,root)
+                    if self.is_gold(old)==gold:
+                        backup=desktop_settings.graphics_backup(self,old)
+                        if backup is not None:
+                            desktop_settings.remember_graphics(self,root,backup[1],confirmed=backup[0])
+                policy=previous['renderer_policy'] if previous else 'dxvk'
+                if policy not in self.supported_renderers():policy='dxvk'
+                probe=self.cached_graphics_probe()
+                mode=self.renderer(root,'dxvk')
+                if old and self.is_gold(old)==gold:self.transfer_shader_cache(old,root)
+                with graphics.session_lock(root):
+                    selected=self.default_choice(root,mode,probe,choice._load_choice(root) if old and self.is_gold(old)==gold else None)
+                    if old is None and policy=='dxvk' and manifest.get('midsummer_profile',False):
+                        selected['enhanced_aa']=True
+                    choice.save_choice(root,selected,renderer=policy)
+                    self.write(root/quality.FILE,quality.without_game_aa(
+                        quality.load(root),policy=='dxvk' and selected.get('enhanced_aa',False)))
+                self.progress('verify')
+                verified=self.verify_instance(root)
+                self.record_ownership(root,verified)
             record={'format':INSTALL_FORMAT,'source':'' if managed else str(source),'container':str(base),'current':instance,
                     'previous':([{'container':previous['container'],'instance':previous['current']},*previous['previous']] if previous else []),
                     'package_id':self.package_id(),'renderer_policy':policy}
@@ -1485,7 +1574,7 @@ class Desktop:
         except (ValueError,RuntimeError) as error:
             if ((startup.observed and not startup.ready and str(error)=='game_failed')
                     or isinstance(error,display.DisplayUnavailable)
-                    or str(error)=='renderer_unsupported'):
+                    or str(error) in ('renderer_unsupported','on12_start_failed')):
                 backup=desktop_settings.graphics_backup(self,root)
                 restored=False
                 try:
@@ -1690,13 +1779,16 @@ class Desktop:
         # Gold joins only crossplay lobbies; its own LAN games are not public.
         if gold and crossplay is None:raise ValueError('gold_single_player_only')
         if not install.package_metadata(self.package).get('game_directory',False):raise ValueError('directory_unavailable')
-        from game_directory import configured,listing
+        from game_directory import configured,listing,server_time
         url=configured(self.state)
         if url is None:return {'connected':False,'games':[]}
         # Internet play is the public crossplay lobby only (owner, 2026-12-08):
         # a listing from an older release (an edition-only game) is shown but never joinable.
         rows=listing(url)
+        # The window compares with this PC's clock, the rows expire by the directory's.
+        ahead=int(time.time()-server_time())
         for row in rows:
+            if 'expires_at' in row:row['expires_at']+=ahead
             row['crossplay']=crossplay is not None and row['content_id']==crossplay
             row['compatible']=row['crossplay']
         return {'connected':True,'games':rows}
@@ -2015,15 +2107,18 @@ class Desktop:
         try:return self.installed()['package_id']==self.package_id()
         except (OSError,ValueError,TypeError,KeyError):return False
 
-    def online_bridge(self,root,url,allowed,lan_rows=None,*,lan_start=False):
-        """The directory bridge of a running game: lobby list, session status line and the game's requests."""
+    def online_bridge(self,root,url,allowed,lan_rows=None,*,lan_start=False,problem=''):
+        """The directory bridge of a running game: lobby list, session status line and the game's requests.
+
+        problem: why there can be no list; the panel says that instead of \"the launcher is not running\"."""
         import online_session
         from ingame_directory import Bridge
         return Bridge(root,url,allowed,lan_rows=lan_rows,status=self.panel_status(),
             language=online_session.language(self.state),
             # After the player asked for a restart in the game the panel opens by itself on the main menu.
             auto_open=online_session.take_restart(self.state) and not lan_start,
-            state=online_session.LAN_START if lan_start else online_session.IDLE).start()
+            state=online_session.LAN_START if lan_start else online_session.FAILED if problem else online_session.IDLE,
+            reason='' if lan_start else problem).start()
 
     @staticmethod
     def play_result(code,late):
@@ -2049,7 +2144,7 @@ class Desktop:
             lan=None
             late_bind=manifest.get('crossplay_mixed',False) is True and platform_standalone.late_bind_capable(root)
             # WePlay Online is always public: the in-game list holds public lobbies only (LAN is the game's own LAN menu).
-            if not url and lan is None:return None
+            # Without the directory's address the panel still runs and says what is missing.
             if late_bind:
                 # Everything the request reader needs is prepared before the list is shown: a list without a
                 # reader takes clicks nobody answers.
@@ -2059,7 +2154,8 @@ class Desktop:
                 except (OSError,ValueError):
                     # Unreadable local player settings: the default name; the panel reports a name the lobby cannot carry.
                     name=player_settings.DEFAULT_NAME
-            bridge=self.online_bridge(root,url,{catalog} if catalog else set(),lan.rows if lan is not None else None)
+            bridge=self.online_bridge(root,url,{catalog} if catalog else set(),lan.rows if lan is not None else None,
+                problem='' if url and catalog else 'files_changed' if url else 'directory_down')
             cleanup.callback(bridge.close)
             if late_bind:
                 try:
@@ -2136,16 +2232,15 @@ class Desktop:
             if directory_wanted:
                 from game_directory import configured
                 try:
-                    if lobby_catalog is False:raise ValueError('catalog_unavailable')
                     # A LAN start lists nothing; its bridge only tells the menus which start this is.
                     url=None if shared_lan else configured(self.state)
                     # Internet play is the crossplay lobby only: edition-only games are listed but not joinable.
                     catalog=lobby_catalog
                     allowed={catalog} if catalog else set()
+                    problem='' if url and catalog else 'files_changed' if url else 'directory_down'
                     # WePlay Online is always public: no LAN rows in the in-game list.
-                    if url or shared_lan or lan_listener[0] is not None:
-                        directory_bridge[0]=self.online_bridge(root,url,allowed,
-                            lan_listener[0].rows if lan_listener[0] is not None else None,lan_start=shared_lan)
+                    directory_bridge[0]=self.online_bridge(root,url,allowed,
+                        lan_listener[0].rows if lan_listener[0] is not None else None,lan_start=shared_lan,problem=problem)
                 except (OSError,ValueError):self.emit('warning',code='directory_unavailable')
             desktop=self
             if (directory_bridge[0] is not None and request is not None and internet is None
@@ -2264,6 +2359,15 @@ class Desktop:
         self.remember_network_setup(True)
         return {'configured':True}
 
+    def proven_files(self,root):
+        """Files of this copy that are unchanged since its last check (size, time, file ID): not read again before
+        they are deleted. An unreadable list or record means that every file is read."""
+        try:
+            gold=root/'gold-install.json'
+            files=(self.read(gold) if gold.is_file() else content.load(root/'compatibility.json'))['files']
+            return verified_copy.proven(root,self.verify_record(root),files) if isinstance(files,dict) else {}
+        except (OSError,ValueError,KeyError,TypeError):return {}
+
     def cleanup_instance(self,container,name):
         root=self.instance(container,name)
         record=self.read(root/'desktop-files.json')
@@ -2280,12 +2384,17 @@ class Desktop:
                 raise ValueError('ownership_invalid')
             path=graphics._plain(root/relative)
             if not path.is_relative_to(root):raise ValueError('ownership_invalid')
-            if relative not in ('desktop-owner.json',):validated.append((path,digest))
+            if relative not in ('desktop-owner.json',):validated.append((path,digest,relative.lower()))
         # Runtime/hub processes may survive their owner's game intentionally.
         import windows_system
         try:paths=windows_system.process_paths()
         except (OSError,ValueError,subprocess.TimeoutExpired):raise ValueError('managed_copy_busy')
         if any(p and Path(p).is_relative_to(root) for p in paths):raise ValueError('managed_copy_busy')
+        # The Windows network filters name this copy's EXE; nothing else would ever remove them.
+        import platform_standalone
+        try:
+            if platform_standalone.enabled(root):platform_standalone.configure(root,'remove')
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):self.emit('warning',code='cleanup_deferred')
         marker=self.read(root/'LocalData/desktop-firewall.json')
         if marker is not None:
             if self.lan_rules_marker(root) is None:raise ValueError('ownership_invalid')
@@ -2295,10 +2404,11 @@ class Desktop:
             except (OSError,ValueError,subprocess.TimeoutExpired):raise ValueError('firewall_remove_failed')
         kept=0
         owned_folders=set()
-        for index,(path,digest) in enumerate(validated):
+        proven=self.proven_files(root)
+        for index,(path,digest,relative) in enumerate(validated):
             self.progress('cleanup',index,len(validated))
             if path.is_file():
-                if content.digest(path)==digest:path.unlink()
+                if proven.get(relative)==digest or content.digest(path)==digest:path.unlink()
                 else:kept+=1
             owned_folders.update(parent for parent in path.parents if parent!=root and parent.is_relative_to(root))
         # Prune only directories covered by the owned inventory. Empty
@@ -2346,17 +2456,23 @@ class Desktop:
                     raise
         value['previous']=pending;self.write(self.state/'installation.json',value)
         if pending:self.emit('warning',code='cleanup_deferred')
-        return {'cleaned':count}
+        return {'cleaned':count,**({'remaining':len(pending)} if pending else {})}
 
     def uninstall(self):
         graphics.ensure_closed();value=self.installed()
         if value:
-            references=[{'container':value['container'],'instance':value['current']},
-                        *(item for item in value['previous'] if self.old_copy(item)=='present')]
+            # The current copy goes last: if an older one is still in use, the game keeps working.
+            references=[*(item for item in value['previous'] if self.old_copy(item)=='present'),
+                        {'container':value['container'],'instance':value['current']}]
             for reference in references:self.cleanup_instance(reference['container'],reference['instance'])
             self.write(self.state/'retained-profile.json',{'container':value['container'],'instance':value['current']})
             graphics._plain(self.state/'installation.json').unlink()
-        return {'personal_data_kept':True}
+        result={'personal_data_kept':True}
+        kept=self.read(self.state/'retained-profile.json')
+        if isinstance(kept,dict) and isinstance(kept.get('container'),str) and isinstance(kept.get('instance'),str):
+            saves=Path(kept['container'])/kept['instance']/'LocalData'
+            if saves.is_dir():result['saves']=str(saves)
+        return result
 
     def diagnostics(self):
         collection={}
@@ -2546,6 +2662,17 @@ def dispatch(desktop,request):
         finally:desktop.operation_state('idle')
 
 
+def recover_or_continue(desktop):
+    """Undo what an interrupted game start left. False: it stays, and only a repair helps."""
+    try:
+        desktop.recover_launch_renderer()
+        return True
+    except (OSError,ValueError,RuntimeError,KeyError) as error:
+        if error_code(error) in ('game_running','operation_busy'):raise
+        desktop.emit('warning',code='renderer_recovery_failed')
+        return False
+
+
 def _dispatch(desktop,request):
     if not isinstance(request,dict) or set(request)!={'format','action','data'} or request['format']!=REQUEST:
         raise ValueError('request_invalid')
@@ -2559,6 +2686,18 @@ def _dispatch(desktop,request):
     if action=='directory-list' and not data:return desktop.directory_list()
     if action=='recovery-resolve':
         with desktop.lock():return desktop.resolve_recovery(data)
+    if action=='update-install':
+        # A faulty release must stay replaceable even when its own recovery fails: what an interrupted operation left is
+        # put in order if that works, and otherwise stays in place for the new version.
+        with desktop.lock():
+            for name,recover in (('installation-transaction.json',desktop.recover_publication),
+                                 (desktop_settings.NAME,desktop.recover_settings)):
+                if (desktop.state/desktop_settings.DETACH).exists() or not (desktop.state/name).exists():continue
+                try:recover()
+                except (OSError,ValueError,RuntimeError,KeyError) as error:
+                    if error_code(error) in ('game_running','operation_busy'):raise
+            recover_or_continue(desktop)
+            return desktop.install_update(data)
     if (desktop.state/desktop_settings.DETACH).exists():raise ValueError('preferences_invalid')
     if (desktop.state/'installation-transaction.json').exists():
         desktop.operation_state('critical')
@@ -2580,13 +2719,16 @@ def _dispatch(desktop,request):
             except (OSError,ValueError,RuntimeError) as error:
                 raise ValueError('standalone_invalid') from error
         previous=desktop.installed()
+        recovered=True
         if previous and any((desktop.game()/name).exists() for name in (graphics.RENDERER_JOURNAL,'LocalData/on12-renderer.json')):
-            with desktop.lock():desktop.recover_launch_renderer()
-        return desktop.snapshot()
+            with desktop.lock():recovered=recover_or_continue(desktop)
+        result=desktop.snapshot()
+        if not recovered:result['needs_repair']=True
+        return result
     if action=='detect' and not data:
         desktop.progress('source')
         previous=desktop.installed()
-        supported=install.package_manifest(desktop.package).get('steam_history',False)
+        package=desktop.package_manifest();supported=package.get('steam_history',False)
         sources=[]
         if previous:
             try:
@@ -2599,10 +2741,12 @@ def _dispatch(desktop,request):
         if sources:return {'sources':sources}
         locations=([Path(previous['source'])] if previous and previous['source'] else [])+game_detection.candidates()
         return {'sources':sources+game_detection.detect(locations,steam_supported=supported,
-            gold_package=desktop.package if desktop.package_manifest().get('gold_standalone',False) else None)}
+            gold_package=desktop.package if package.get('gold_standalone',False) else None)}
     with desktop.lock():
-        desktop.recover_launch_renderer()
-        if action=='update-install':return desktop.install_update(data)
+        # What replaces or removes this game copy must work on a copy that cannot be put in order any more.
+        if action in ('install','repair','uninstall','reset-installation','cleanup','cleanup-automatic',
+                      'diagnostics','migrate-record'):recover_or_continue(desktop)
+        else:desktop.recover_launch_renderer()
         if action=='firewall' and not data:return desktop.configure_firewall()
         if action in ('install','repair') and set(data)<= {'source','container','prepare_network'}:
             previous=desktop.installed()
@@ -2663,7 +2807,10 @@ def error_code(error):
                                     'source_gold_adapter_unavailable','network_isolation_cloud_path',
                                     'network_isolation_unavailable'):
         return error.code
-    text=str(error)
+    if isinstance(error,ProfileFileError):return 'profile_file_unreadable'
+    if disk_full(error):return 'disk_low'
+    # The text of a Windows error names a file, and a folder called "LAN" says nothing about the reason.
+    text=(error.strerror or '') if isinstance(error,OSError) and error.errno is not None else str(error)
     known={'request_invalid','not_installed','installation_invalid','package_invalid','operation_busy','cleanup_required',
         'renderer_unsupported','renderer_payload_invalid','destination_invalid','destination_too_long','preferences_invalid','recovery_changed','quality_invalid','quality_ini_invalid','standalone_invalid',
         'reshade_download_timeout','reshade_download_failed','reshade_download_invalid','reshade_preparation_changed',
@@ -2677,6 +2824,10 @@ def error_code(error):
                 'crossplay_invitation_invalid','crossplay_content_changed','crossplay_service_failed'}
     known.update(('discord_unavailable','discord_not_connected','update_unavailable','update_parent_invalid','permissionFailed'))
     known.update(('directory_unavailable','directory_not_connected','directory_invalid','directory_join_failed','directory_join_unavailable','directory_code_invalid'))
+    known.update(('disk_low','on12_start_failed','on12_display_required','on12_high_quality_required','directory_full',
+        'crossplay_start_failed','crossplay_launch_failed',
+        *('crossplay_lobby_'+name for name in ('failed','busy','kicked','closed','refused','lost','invalid','full','started',
+                                              'editions','name_taken'))))
     known.update(('native_graphics_invalid','native_graphics_unavailable','native_graphics_renderer_required',
         'native_graphics_effect_conflict','native_graphics_high_quality_required','native_graphics_payload_invalid',
         'native_graphics_payload_changed','native_graphics_display_required','native_graphics_resolution_invalid',
@@ -2738,8 +2889,14 @@ def main():
     args=parser.parse_args()
     output=sys.stdout;lock=threading.Lock()
     def emit(kind,**fields):
+        # Strict JSON: the window stops reading its backend at a line it cannot parse. Values from other players are
+        # checked where they arrive; an event that still cannot be written is dropped, a result is an error.
+        try:line=json.dumps({'kind':kind,**fields},ensure_ascii=True,allow_nan=False)
+        except (TypeError,ValueError,RecursionError):
+            if kind=='result':raise ValueError('internal_error') from None
+            line=json.dumps({'kind':'online_note','code':'event_invalid'})
         with lock:
-            output.write(json.dumps({'kind':kind,**fields},ensure_ascii=True)+'\n');output.flush()
+            output.write(line+'\n');output.flush()
     desktop=None;request=None
     try:
         app=graphics._plain(args.app)

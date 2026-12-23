@@ -70,6 +70,10 @@ class UpdateResilienceTests(unittest.TestCase):
             if url==client.RELEASES:return self.listing(self.value['tag'],'older-release')
             if self.value['tag'] in url:return self.raw
             raise client.UpdateError('update_download_failed')
+        # The newest release may be the unreachable one: neither an offer nor "up to date".
+        with self.assertRaisesRegex(client.UpdateError,'download_failed'):client.check(self.app,fetch=fetch)
+        self.assertEqual(client.highwater(self.updates)['sequence'],24)
+        client.atomic(self.updates/'highest.json',dict(sequence=self.value['sequence'],payload_sha256='a'*64))
         with self.assertRaisesRegex(client.UpdateError,'downgrade'):client.check(self.app,fetch=fetch)
         (self.updates/'highest.json').unlink()
         modified=dict(self.value,tag='other-signed-tag',notes='different signed contents')

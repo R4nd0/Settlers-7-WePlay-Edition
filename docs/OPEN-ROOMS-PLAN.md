@@ -1875,3 +1875,41 @@ tested with Gold as host. No real Internet connection was involved.
 
 Open: the save takes about 80 to 95 s to reach the guest with a History host; the lobby of a loaded save shows the map's
 teams and the saved seats as open; the players see no message when a START is given up.
+
+### After run 14: the three open points (not seen in a game yet)
+
+- **Transfer:** the save no longer waits for the host's menu frames, see
+  [MULTIPLAYER-RESUME-TRANSFER.md](MULTIPLAYER-RESUME-TRANSFER.md), "WePlay Online rooms". Both sides show the percent
+  that has arrived (`room-saved-progress`).
+- **The lobby of a loaded save** shows the seats of the save (`room-saved-roster`, from the original's player rows: name,
+  person/computer/nobody, team). A seat nobody has taken yet names the person who played it. Teams, start positions and
+  seats cannot be chosen there. The host knows the rows from the file it selected, a guest from the first part of the
+  transferred file. They are for display only: nothing is decided by them. The colours of the taken seats are still the
+  lobby's own; whether the save always keeps them is not checked.
+- **A START that is given up** is told to every player in the lobby chat (`room-notice`): somebody left, or the settings
+  did not match and are compared again. The host also learns it when everybody is Ready and the settings do not match for
+  five seconds.
+
+## Speed of WePlay Online and of an update (2026-12-23, covered by tests, not seen in a game yet)
+
+A performance review measured the launcher side. What changed:
+
+- **Delay in the match:** every relay step waited with `Event.wait`, which Windows rounds up to its 15.6 ms clock, and
+  the lobby service waited 50 ms. The waits are now an exact 3 ms and received data is passed on in the same step.
+- **Joining:** the host asks the directory for waiting guests every 2.5 s in the first five minutes after the lobby
+  opened or changed, every 5 s up to 30 minutes, then every 10 s. The package is checked once per attempt, not twice.
+  While an attempt runs the game looks for its room four times per second.
+- **Requests to the directory:** an unchanged lobby is reported every 80 s (it expires after 180 s). The game asks for
+  the list every 10 s only while the WePlay Online panel is open, otherwise once a minute. The panel says so with the
+  reserved request id `...4`, which is no click and does not count as one. The worker checks the Discord message every
+  ten minutes.
+- **During a match:** the elevated network worker asks EasyTier for its peers every 3 s, and every 0.5 s only while
+  players come or go. Of the old session logs only the newest five are kept.
+- **Install and update:** every byte of the new copy is read once after it was written, not three to five times
+  (`verified_copy.installing`). An old copy is removed without reading files whose size, time and file ID are those of
+  its last successful check; every other file is read first. The shaders the renderer has built move to the new copy.
+
+Not done: the LAN coordinator still logs one line per second for its own status question (about 100 bytes; a change
+means a new server program in every copy), and the package ships no compiled Python files (0.1 s per action), because
+the elevated worker refuses every compiled file on
+purpose. The launcher still waits one second before it counts a room as bound; the player does not wait for that.

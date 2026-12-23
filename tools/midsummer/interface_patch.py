@@ -25,7 +25,7 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            # ... with the LAN start that keeps the game's own multiplayer entry (session_list.lua).
            '657a8338675c1d252080774390bbd534469fce200fef97ee808a531beeb0c28b',
            # ... with the rotation centres beyond 3276 pixels, the open room's options and its saves.
-           '86be8daa855bd92156345761bafbad6f25280d3fb66254a243ff4fc28647974c')
+           'fae0edba11f3c761ea92aae7f54e5c3ca36bbe31a3043970f70df7cf0d46028a')
 
 
 def camera_preferences(raw):

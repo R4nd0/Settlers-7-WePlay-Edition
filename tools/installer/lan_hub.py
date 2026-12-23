@@ -109,6 +109,15 @@ class HubLifetime:
         return now - self.started < self.maximum and now - self.idle_since < self.grace
 
 
+def keep_newest(data, *endings, prefix='', count=5):
+    """Only the newest logs of earlier sessions stay; one that is in use or cannot be removed is left alone."""
+    for ending in endings:
+        try:
+            files = sorted(Path(data).glob(prefix + '*' + ending), key=lambda path: path.stat().st_mtime, reverse=True)
+            for path in files[count:]: path.unlink()
+        except OSError: pass
+
+
 def serve(root, interface, name, expected, room_id, *, discovery_port=DISCOVERY_PORT, private=False):
     root = compatibility.plain(root)
     verify_service(root, expected)
@@ -122,6 +131,7 @@ def serve(root, interface, name, expected, room_id, *, discovery_port=DISCOVERY_
         # Keep it reserved until the service has released its other ports.
         beacon = reserve_beacon(room, port=discovery_port, private=private)
         job = ServiceJob()
+        keep_newest(data, '-lan-server.jsonl', '-lan-errors.txt')
         with (data / (run_id + '-lan-server.jsonl')).open('xb') as output, \
                 (data / (run_id + '-lan-errors.txt')).open('xb') as error:
             service = job.start([*host_runtime.server_command(root),

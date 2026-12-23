@@ -84,6 +84,43 @@ begin
   end;
 end;
 
+function PackageSlotOf(Name: String): String;
+begin
+  Result := Name;
+  if CompareText(Copy(Name, 49, 9), '.previous') = 0 then Result := Copy(Name, 1, 48);
+end;
+
+{ A power loss can leave a journal that says nothing usable. The folders still
+  do: "<slot>.previous" is a replaced Package, "<slot>" one never published.
+  Nothing is deleted here, and an existing Package is never touched. }
+function RecoverWithoutJournal(App: String): Boolean;
+var Found: TFindRec; Slots: TArrayOfString; I, N, Previous: Integer; Last, Current: String;
+begin
+  Result := False;
+  N := 0; Previous := 0; Last := '';
+  Current := AddBackslash(App) + 'Package';
+  if not PlainPackagePath(Current) then exit;
+  if FindFirst(AddBackslash(App) + '.weplay-package-*', Found) then
+    try
+      repeat
+        if ((Found.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and ValidPackageSlot(PackageSlotOf(Found.Name)) and
+            ((Length(Found.Name) = 48) or (Length(Found.Name) = 57)) then begin
+          SetArrayLength(Slots, N + 1);
+          Slots[N] := AddBackslash(App) + Found.Name; N := N + 1;
+          if Length(Found.Name) = 57 then begin Previous := Previous + 1; Last := AddBackslash(App) + Found.Name; end;
+        end;
+      until not FindNext(Found);
+    finally FindClose(Found); end;
+  if not DirExists(Current) and (Previous = 1) then begin
+    if not PlainPackagePath(Last) or not RenameFile(Last, Current) then exit;
+  end;
+  for I := 0 to N - 1 do
+    if DirExists(Slots[I]) then
+      if not PreservePackageSlot(App, Slots[I]) then exit;
+  Log('Damaged package journal replaced by the folders found.');
+  Result := DeleteFile(PackageJournal(App));
+end;
+
 function RecoverPackageUpgrade(App: String): Boolean;
 var Journal, Name, Stage, Backup, Current, Phase: String;
 begin
@@ -93,7 +130,7 @@ begin
   if not FileExists(Journal) then begin Result := True; exit; end;
   Name := GetIniString('Transaction', 'stage', '', Journal);
   if (GetIniString('Transaction', 'format', '', Journal) <> 'weplay-package-swap-v1') or
-      not ValidPackageSlot(Name) then exit;
+      not ValidPackageSlot(Name) then begin Result := RecoverWithoutJournal(App); exit; end;
   Stage := AddBackslash(App) + Name;
   Backup := Stage + '.previous';
   Current := AddBackslash(App) + 'Package';
@@ -158,6 +195,21 @@ begin
   PackageVerifierReady := Result;
 end;
 
+{ Also what earlier failed runs left: each slot can hold a whole package. }
+procedure QueueAllPackageBackups(App: String);
+var Found: TFindRec; Folder: String;
+begin
+  Folder := AddBackslash(App) + 'State\PackageBackups';
+  if not PlainPackagePath(Folder) then exit;
+  if FindFirst(AddBackslash(Folder) + '.weplay-package-*', Found) then
+    try
+      repeat
+        if ((Found.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and ValidPackageSlot(PackageSlotOf(Found.Name)) then
+          QueueRetainedPackage(AddBackslash(Folder) + Found.Name);
+      until not FindNext(Found);
+    finally FindClose(Found); end;
+end;
+
 procedure RetirePreservedPackages;
 var Python, Helper, App: String; I, Code: Integer;
 begin
@@ -213,6 +265,7 @@ begin
   end;
   if not DeleteFile(PackageJournal(App)) then
     Log('Verified package published; committed journal retained.');
+  QueueAllPackageBackups(App);
   RetirePreservedPackages;
 end;
 

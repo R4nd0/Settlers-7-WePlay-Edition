@@ -4,6 +4,7 @@ Requires a tested adapter/service, a local .NET 10 runtime and the pinned offici
 CPython embeddable ZIP. All runtime licenses are included. No downloads here.
 """
 import argparse
+import ast
 import json
 from pathlib import Path
 import shutil
@@ -20,13 +21,13 @@ from install import DIRECTORY_ADAPTER_SHA256,adapter_fingerprint,NEO_LOGISTICS_T
 PYTHON_SHA256 = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
 ADAPTER_SHA256 = '28a4d90a97e816b02f7f4d6fbba074fb1c5a6564bf2402712e400e7fb60acfef'
 SERVICE_SHA256 = '9b25774bb6174ec73e1efb11a0d1e393b1735aa111a1aa22f01c4d1a26e53460'
-ARCHIVE_SHA256 = 'cde5e39268f4f4294a61f278e9c1f14819332ef996bcd3e1aa8eddaf7557ba22'
+ARCHIVE_SHA256 = '95b8d62428f82dc14bf764cd97be5df660f0828dea13454e585af270bf05cf89'
 DIRECTORY_ARCHIVE_SHA256 = '6985b22acde5c799b5f27b3956df091883758b0c9e17bcecd4f62eded110cec2'
 NEO_ARCHIVE_SHA256='32ab1b8354db37a1c7accb87ef9eebc67511aea676b6c32f60512b95f39ad8ac'
 NEO_DIRECTORY_ARCHIVE_SHA256='99b16d98e7502ccb5bef583678fcab8fbf7fbdde794818e2b3243115718890fe'
 MIDSUMMER_DIRECTORY_ARCHIVE_SHA256='666b8f163b813c15ed1af1cb83f47e9457822533297114e31185416125db0ae9'
 MIXED_DIRECTORY_ARCHIVE_SHA256='a8f9126758937fd732bd676a4c5814ce7f5fb97c6850f7a47c6e8c2d856e912e'
-MIXED_MIDSUMMER_ARCHIVE_SHA256='14d9e552886bcf9365aa117bc627bdd31a595c80dfd3258eae01ce367b2e55c8'
+MIXED_MIDSUMMER_ARCHIVE_SHA256='4cfa29486d7349673dff5b835815387c486baf6dfb07f06db97f621a9b8feaeb'
 
 ASYNC_DISTRIBUTIONS = {
     'async': ('dxvk-async-1.10.3', 'b99a7bac95eec6cffa68128c0f493cd6020c385ecbea2aeed6259f76e9917002',
@@ -70,6 +71,90 @@ def check_output_location(repo, output, inputs):
         raise ValueError('Output must stay outside source folders')
     if any(output.is_relative_to(p) or p.is_relative_to(output) for p in inputs):
         raise ValueError('Output overlaps package inputs')
+
+
+def tool_names(*, internet, dxvk, desktop, game_directory, neo_logistics, midsummer_profile, native_graphics, platform_runtime):
+    """Every source below tools/ that a package with these features ships."""
+    names = ['installer/install.py', 'installer/start.py', 'installer/launch_lan.py', 'installer/compatibility.py',
+             'offline-ui/launch_local.py', 'offline-ui/patch-spec.json', 'lan/bba.py', 'lan/prepare.py',
+             'installer/update_join_menu.py', 'offline-ui/join-menu-update.json']
+    names += ['installer/graphics_profile.py', 'installer/graphics_choice.py', 'installer/native_graphics_settings.py',
+              'installer/native_graphics_runtime.py', 'installer/native_graphics_loader.py', 'installer/gold_graphics.py',
+              'installer/on12_pipeline.py',
+              'installer/Choose-Graphics.ps1']
+    names += [original for original, _ in DISPLAY_TOOLS]
+    names += [original for original, _ in LAN_LOBBY_TOOLS]
+    names += ['installer/lan_public_game.py','offline-ui/lan-public-creation.json']
+    names += list(ACHIEVEMENT_PACKAGE_TOOLS)
+    names += list(CARTOGRAPHER_PACKAGE_TOOLS)
+    names += list(MULTIPLAYER_RESUME_TOOLS)
+    if neo_logistics:names+=list(NEO_LOGISTICS_TOOLS)
+    if midsummer_profile:names+=list(MIDSUMMER_PACKAGE_TOOLS)
+    if internet:
+        names += [original for original,_ in INTERNET_TOOLS]
+    if dxvk:
+        names += ['installer/graphics_distribution.py']
+    if desktop:
+        names += list(DESKTOP_PACKAGE_TOOLS)+[original for original,_ in DESKTOP_TOOLS]
+        # Backend-only: listing it in install.py would change the game copy's identity.
+        names += ['installer/verified_copy.py']
+        # Backend-only as well: the public crossplay lobby (waiting room, seat gateways).
+        names += ['installer/crossplay_lobby.py','installer/crossplay_lobby_service.py','installer/crossplay_directory.py',
+                  'installer/crossplay_late_join.py','installer/crossplay_lan.py','installer/online_session.py']
+        names += list(STANDALONE_PACKAGE_TOOLS)
+        names += list(UPDATE_PACKAGE_TOOLS)
+        if internet:names += list(DISCORD_PACKAGE_TOOLS)
+        if game_directory:names += list(DIRECTORY_PACKAGE_TOOLS)+list(PUBLIC_DIRECTORY_PACKAGE_TOOLS)
+    names += [original for original,_ in WINDOWS_API_TOOLS]
+    names += ['installer/portable_lock.py', 'installer/host_runtime.py']
+    if native_graphics:
+        from install import NATIVE_MATERIAL_MODULES
+        names += ['material_shaders/'+name for name in NATIVE_MATERIAL_MODULES]
+    if platform_runtime:
+        import platform_standalone
+        names += [original for original,_ in platform_standalone.tool_sources()]
+    # Windows PowerShell is not used by the package any more.
+    return [name for name in names if not name.endswith('.ps1')]
+
+
+# Only the Linux package has these; the Windows code imports them behind a platform check.
+LINUX_MODULES = ('canonical_deflate', 'linux_elevation', 'linux_runtime')
+
+
+def missing_modules(package):
+    """{module: importing files} for project modules that shipped tools import but the package lacks.
+
+    A forgotten file only shows on the player's PC, as an ImportError in the function that needs it.
+    """
+    package = Path(package)
+    if not (package / 'Tools').is_dir():
+        raise ValueError('Not a package')
+    sources = Path(__file__).resolve().parents[1]
+    project = {path.parent.name if path.name == '__init__.py' else path.stem for path in sources.rglob('*.py')}
+    project |= {'material_shaders'}
+    project -= set(sys.stdlib_module_names)
+    present, imported = set(), {}
+    for root in (package / 'Tools', package / 'Payload/Gold'):
+        for path in root.rglob('*'):
+            present.add(path.name if path.is_dir() else path.stem)
+            if path.suffix != '.py' or not path.is_file():
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8-sig'))):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and not node.level:
+                    names = [node.module]
+                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == '__import__'
+                        and node.args and isinstance(node.args[0], ast.Constant)):
+                    names = [str(node.args[0].value)]
+                for name in names:
+                    imported.setdefault(name.split('.')[0], set()).add(path.relative_to(package).as_posix())
+    allowed = set(LINUX_MODULES)
+    if not (package / 'Tools/native_graphics').is_dir():
+        allowed.add('material_shaders')
+    return {name: sorted(files) for name, files in sorted(imported.items())
+            if name in project and name not in present and name not in allowed}
 
 
 def build(adapter, service, dotnet, python_zip, output, *, dxvk_dll=None, dxvk_license=None, graphics_probe=None, memory_scanner=None, easytier_runtime=None,windows_helpers=None,game_directory=False,neo_logistics=False,midsummer_profile=False,atmosphere_addon=None,quiet_reshade=None,platform_runtime=None,native_graphics=None,on12_payload=None):
@@ -202,40 +287,10 @@ def build(adapter, service, dotnet, python_zip, output, *, dxvk_dll=None, dxvk_l
         shutil.copyfile(dxvk_dll, profile / 'd3d9.dll')
         shutil.copyfile(dxvk_license, profile / 'LICENSE')
         if graphics_probe is not None:shutil.copyfile(graphics_probe,profile/'S7GraphicsProbe.exe')
-    names = ['installer/install.py', 'installer/start.py', 'installer/launch_lan.py', 'installer/compatibility.py',
-             'offline-ui/launch_local.py', 'offline-ui/patch-spec.json', 'lan/bba.py', 'lan/prepare.py',
-             'installer/update_join_menu.py', 'offline-ui/join-menu-update.json']
-    names += ['installer/graphics_profile.py', 'installer/graphics_choice.py', 'installer/native_graphics_settings.py',
-              'installer/native_graphics_runtime.py', 'installer/native_graphics_loader.py', 'installer/gold_graphics.py',
-              'installer/on12_pipeline.py',
-              'installer/Choose-Graphics.ps1']
-    names += [original for original, _ in DISPLAY_TOOLS]
-    names += [original for original, _ in LAN_LOBBY_TOOLS]
-    names += ['installer/lan_public_game.py','offline-ui/lan-public-creation.json']
-    names += list(ACHIEVEMENT_PACKAGE_TOOLS)
-    names += list(CARTOGRAPHER_PACKAGE_TOOLS)
-    names += list(MULTIPLAYER_RESUME_TOOLS)
-    if neo_logistics:names+=list(NEO_LOGISTICS_TOOLS)
-    if midsummer_profile:names+=list(MIDSUMMER_PACKAGE_TOOLS)
-    if easytier_runtime is not None:
-        names += [original for original,_ in INTERNET_TOOLS]
-    if dxvk_dll is not None:
-        names += ['installer/graphics_distribution.py']
-    if graphics_probe is not None:
-        names += list(DESKTOP_PACKAGE_TOOLS)+[original for original,_ in DESKTOP_TOOLS]
-        # Backend-only: listing it in install.py would change the game copy's identity.
-        names += ['installer/verified_copy.py']
-        # Backend-only as well: the public crossplay lobby (waiting room, seat gateways).
-        names += ['installer/crossplay_lobby.py','installer/crossplay_lobby_service.py','installer/crossplay_directory.py']
-        names += list(STANDALONE_PACKAGE_TOOLS)
-        names += list(UPDATE_PACKAGE_TOOLS)
-        if easytier_runtime is not None:names += list(DISCORD_PACKAGE_TOOLS)
-        if game_directory:names += list(DIRECTORY_PACKAGE_TOOLS)+list(PUBLIC_DIRECTORY_PACKAGE_TOOLS)
-    names += [original for original,_ in WINDOWS_API_TOOLS]
-    names += ['installer/portable_lock.py', 'installer/host_runtime.py']
+    names = tool_names(internet=easytier_runtime is not None, dxvk=dxvk_dll is not None, desktop=graphics_probe is not None,
+                       game_directory=game_directory, neo_logistics=neo_logistics, midsummer_profile=midsummer_profile,
+                       native_graphics=native_graphics is not None, platform_runtime=platform_runtime is not None)
     if native_graphics is not None:
-        from install import NATIVE_MATERIAL_MODULES
-        names += ['material_shaders/'+name for name in NATIVE_MATERIAL_MODULES]
         native_target=output/'Tools/native_graphics';native_target.mkdir(parents=True)
         for name in ('WePlayNativeGraphics.dll','native-graphics.json'):
             shutil.copyfile(native_graphics/name,native_target/name)
@@ -245,8 +300,6 @@ def build(adapter, service, dotnet, python_zip, output, *, dxvk_dll=None, dxvk_l
         for name in on12_files['_pins']:
             (target/name).parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(on12_files[name],target/name)
         shutil.copyfile(on12_payload/on12_pipeline.MANIFEST,target/on12_pipeline.MANIFEST)
-    if platform_runtime is not None:names += [original for original,_ in platform_standalone.tool_sources()]
-    names = [name for name in names if not name.endswith('.ps1')]
     for name in names:
         target = output / 'Tools' / name; target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / 'tools' / name, target)

@@ -54,7 +54,8 @@ if mode=="solo" then
    local due=true
    if G.Game and _G.type(G.Game.GetRunTime)=="function" then
     local now=G.Game.GetRunTime()
-    if now<nextPoll then due=false else nextPoll=now+1000 end
+    local soon=panel and panel.expecting and panel.expecting()
+    if now<nextPoll and not (soon and now>=nextPoll-750) then due=false else nextPoll=now+1000 end
    end
    if due then
     if G.UI.WriteToConsole("weplay-crossplay-v1:bind-room")=="1" then bound=true else leaveRestoredBrowser() end

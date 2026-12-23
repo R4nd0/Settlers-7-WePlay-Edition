@@ -63,6 +63,20 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(ValueError):check.stage(self.f.package,self.expected,app,target)
         self.assertFalse(target.exists())
 
+    def test_failed_staging_leaves_no_half_filled_slot(self):
+        app=self.f.root/'App';app.mkdir();target=app/('.weplay-package-'+'d'*32)
+        copy=check.shutil.copyfileobj;done=[]
+        def fail(source,output,size):
+            copy(source,output,size);done.append(1)
+            if len(done)==3:raise OSError(28,'No space left on device')
+        with patch.object(check.shutil,'copyfileobj',fail),self.assertRaises(OSError):
+            check.stage(self.f.package,self.expected,app,target)
+        self.assertEqual(list(app.iterdir()),[])
+        # A slot that was there before is not ours.
+        target.mkdir();(target/'keep').write_bytes(b'keep')
+        with self.assertRaises(OSError):check.stage(self.f.package,self.expected,app,target)
+        self.assertEqual((target/'keep').read_bytes(),b'keep')
+
     def test_staging_accepts_relative_package_and_manifest_paths(self):
         app=self.f.root/'App';app.mkdir()
         target=app/('.weplay-package-'+'c'*32)

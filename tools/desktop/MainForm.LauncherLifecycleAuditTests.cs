@@ -23,7 +23,6 @@ internal sealed partial class MainForm
             catch(Exception error){failures.Add(name+" — "+error.Message);}
             finally
             {
-                form.CloseGameInvitation();
                 form.gameRunning=false;form.busy=false;form.savedGraphicsDraft=null;form.Close();
             }
         }
@@ -48,7 +47,7 @@ internal sealed partial class MainForm
             // own status line. Neither its events nor an older backend's late request open or change anything here.
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=gameId,late=true}));
             form.Receive(JsonSerializer.SerializeToElement(new {kind="directory_switch",game_id=new string('0',32),late=true,create=true}));
-            foreach(var state in new[]{"consent","verifying","connecting","failed","in_lobby","idle","restarting"})
+            foreach(var state in new[]{"consent","verifying","asking","connecting","failed","in_lobby","idle","restarting"})
                 form.Receive(JsonSerializer.SerializeToElement(new {kind="online_session",state,reason=state=="failed"?"overlay_failed":"",detail=""}));
             foreach(var phase in new[]{"internet_connect","internet_connected","lan_search","lan_connect"})
                 form.Receive(JsonSerializer.SerializeToElement(new {kind="progress",phase,current=0L,total=0L}));
@@ -150,16 +149,6 @@ internal sealed partial class MainForm
             if(form.startCancel.Visible)throw new Exception("Cancel stayed visible after the join ended.");
         });
 
-        Check("incomplete-invitation-notification-cannot-interrupt-an-active-game",form=>{
-            form.gameRunning=form.internetOperation=form.internetCreating=true;
-            form.invitationRun=gameId;
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="invitation_requested",run=gameId}));
-            form.publicRoomOperation=true;
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="invitation_requested",run=gameId,mode="public"}));
-            if(form.invitationDialog!=null||!form.gameRunning)
-                throw new Exception("An incomplete local invitation notification changed the running game.");
-        });
-
         Check("invalid-next-game-id-is-never-queued",form=>{
             form.QueueDirectorySwitch(JsonSerializer.SerializeToElement(new {directory_game_id="missing"}));
             if(form.pendingDirectoryGame!=null)
@@ -167,17 +156,6 @@ internal sealed partial class MainForm
             form.QueueDirectorySwitch(JsonSerializer.SerializeToElement(new {directory_game_id=gameId}));
             if(form.pendingDirectoryGame!=gameId)
                 throw new Exception("A valid next-game selection was dropped.");
-        });
-
-        Check("escape-dismisses-the-modeless-game-invitation",form=>{
-            form.gameRunning=form.internetOperation=form.internetCreating=true;
-            form.invitationRun=gameId;form.internetInvite.Text="weplay1.synthetic";
-            form.Receive(JsonSerializer.SerializeToElement(new {kind="invitation_requested",run=gameId,mode="private"}));
-            var dialog=form.invitationDialog??throw new Exception("Invitation fixture did not open.");
-            typeof(Form).GetMethod("ProcessDialogKey",BindingFlags.Instance|BindingFlags.NonPublic)!
-                .Invoke(dialog,[Keys.Escape]);
-            if(form.invitationDialog!=null)
-                throw new Exception("Escape did not dismiss the in-game invitation.");
         });
 
         Check("warning-does-not-hide-a-pending-cancellation",form=>{

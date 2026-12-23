@@ -373,7 +373,7 @@ G={UI={Anchor={},WriteToConsole=function(command)if command=='weplay-crossplay-v
 G.require=function(name)
  if name:find('loadSaveDialogFactory')then return{createLoadMultiplayerGameDialog=function()return{setPosition=function()end,destroy=function()end,fetchActions=function()return action or{}end}end}end
  if name:find('loadSaveListDialog')then return{actionTypes={confirm=1,cancel=2}}end
- if name:find('settings')then return{weplayNeoLogistics={selectSaved=function()return true end}}end
+ if name:find('settings')then return{weplayNeoLogistics={text=function(d)return d end,selectSaved=function()return true end}}end
  return{weplayPrepareSavedRoom=function(value)prepared=value;return true end}
 end
 local lobbies=0
@@ -852,10 +852,10 @@ class LobbyChoiceTests(unittest.TestCase):
         self.lua.globals().source=mixed_interface.fragment('mixed_lobby_choice.lua')
         self.lua.execute('''
 nonce=("a"):rep(32);lobby=("b"):rep(32)
-CREATE=("0"):rep(32);RESTART=("0"):rep(31).."1";CANCEL=("0"):rep(31).."2"
+CREATE=("0"):rep(32);RESTART=("0"):rep(31).."1";CANCEL=("0"):rep(31).."2";LOOK=("0"):rep(31).."4"
 function hx(t)return (t:gsub(".",function(ch)return ("%02x"):format(ch:byte())end)) end
 state={mode="solo",late="0",clock=0,session=false,joined={},raw=nil,boxes=0,confirms=0,buttons={},items={},selected=nil,
- frames=0,status=nil,on={},reads=0,exits=0,accept=true,history=false,historyJoined={},locks={},lockAccept=false,serial=0}
+ frames=0,status=nil,on={},reads=0,exits=0,looks=0,accept=true,history=false,historyJoined={},locks={},lockAccept=false,serial=0}
 -- snapshot of the launcher: status line (or none for an older launcher) and rows
 function snap(status,rows)
  state.serial=state.serial+1
@@ -863,8 +863,8 @@ function snap(status,rows)
 end
 snap("#s|idle|-|e|0")
 local list={removeAll=function()state.items={};state.selected=nil end,addItem=function(row)state.items[#state.items+1]=row end,
- getSelectedItemData=function()return state.items[state.selected] end,setSelectedIndex=function(i)state.selected=i+1 end}
-G={UI={WriteToConsole=function(command)
+ getSelectedItemData=function()return state.items[state.selected] end,setSelectedIndex=function(i)state.selected=i end}
+G={GUI={EventType={OnActionConfirm="confirm",OnActionCancel="cancel"}},UI={WriteToConsole=function(command)
   if command=="weplay-crossplay-v1:mode" then return state.mode end
   if command=="weplay-crossplay-v1:late-bound" then return state.late end
   if command=="weplay-crossplay-v1:directory-read" then
@@ -876,10 +876,12 @@ G={UI={WriteToConsole=function(command)
   local token,id=command:match("^weplay%-crossplay%-v1:directory%-join:([0-9a-f]+):([0-9a-f]+)$")
   if token then
    if state.history or not state.accept then return "0" end
+   if id==LOOK then state.looks=state.looks+1;return "1" end
    state.joined[#state.joined+1]={token,id};return "1" end
   token,id=command:match("^weplay%-directory%-join%-v1:([0-9a-f]+):([0-9a-f]+)$")
   if token then
    if not state.history or not state.accept then return false end
+   if id==LOOK then state.looks=state.looks+1;return true end
    state.historyJoined[#state.historyJoined+1]={token,id};return true end
   local lock=command:match("^weplay%-crossplay%-v1:room%-lock:(.+)$")
   if lock then if not state.lockAccept then return "0" end;state.locks[#state.locks+1]=lock;return "1" end
@@ -897,11 +899,34 @@ G={UI={WriteToConsole=function(command)
   local english=text[1]:match(" / (.+)$") or text[1]
   state.buttons[text[1]]=callback;state.buttons[english]=callback;return {name=english} end},
  require=function(name)
-  if name=="local.ui.listControl" then return {listControl={create=function()return list end,templates={genericListWithBackground=1},itemTemplates={singleTextItemTemplate=1}}} end
+  if name=="local.ui.listControl" then return {listControl={create=function(_,_,_,_,_,_,callback)state.pick=callback;return list end,templates={genericListWithBackground=1},itemTemplates={singleTextItemTemplate=1}}} end
+  if name=="local.tools.settings" then return {weplayNeoLogistics={language=function() return state.game end}} end
+  if name=="local.ui.formManager" then return {priorities={confirmDialog=100},create=function(_,keys) state.keys=keys;state.forms=(state.forms or 0)+1;return {destroy=function() state.forms=state.forms-1;state.keys=nil end} end} end
   state.confirms=state.confirms+1
   return {types={confirmYesNo=1},create=function()state.confirms=state.confirms+1;return {destroy=function()end} end} end}
 function load_panel() assert(loadstring(source))(G);return G.weplayLobbyChoice end
 function advance(c,ms) state.clock=state.clock+ms;c.tick() end
+''')
+
+    def test_the_panel_says_when_a_room_may_come_any_moment(self):
+        self.lua.execute('''local c=load_panel()
+snap("#s|binding|-|e|1");assert(not c.expecting())
+c.open();c.tick();assert(c.expecting())
+snap("#s|idle|-|e|1");advance(c,1000);assert(not c.expecting())
+''')
+
+    def test_the_open_panel_keeps_the_list_fresh_and_never_costs_a_click(self):
+        self.lua.execute('''local c=load_panel()
+advance(c,1000);assert(state.looks==0)       -- closed: nobody looks at the list
+c.open();c.tick();assert(state.looks==1)
+advance(c,44000);snap("#s|idle|-|e|0");advance(c,900);assert(state.looks==1)
+snap("#s|idle|-|e|0");advance(c,1100);assert(state.looks==2)
+-- One request file: a click while the launcher has not taken the look yet waits for it.
+state.accept=false;state.selected=1;state.buttons["Join"]()
+assert(#state.joined==0 and state.status~="The request was not accepted. Try again in a moment.")
+advance(c,250);assert(#state.joined==0)
+state.accept=true;advance(c,250);assert(#state.joined==1 and state.joined[1][2]==lobby)
+advance(c,250);assert(#state.joined==1)      -- sent once
 ''')
 
     def test_join_is_two_clicks_without_any_box_and_the_status_line_follows_the_launcher(self):
@@ -917,9 +942,10 @@ c.tick();assert(state.status=="Asking the launcher ...",state.status)
 assert(state.on["Join"]==false and state.on["Create lobby"]==false and state.on["Cancel"]==true)
 state.buttons["Join"]();state.buttons["Create lobby"]();assert(#state.joined==1)
 snap("#s|verifying|-|e|1");advance(c,250);assert(state.status=="Checking the game files ...",state.status)
-snap("#s|connecting|-|e|1");advance(c,250);assert(state.status=="Connecting ...",state.status)
+snap("#s|connecting|-|e|1");advance(c,250);assert(state.status=="Looking for a direct connection ...",state.status)
+snap("#s|asking|-|e|1");advance(c,250);assert(state.status=="Asking the host ...",state.status)
 assert(state.on["Join"]==false and state.on["Create lobby"]==false)
-snap("#s|waiting|-|e|1");advance(c,250);assert(state.status=="Joined. Waiting until the host starts the room.")
+snap("#s|waiting|-|e|1");advance(c,250);assert(state.status=="Joined. The lobby is being prepared ...")
 snap("#s|binding|-|e|1");advance(c,250);assert(state.status=="Room ready. Opening the lobby ...")
 -- The game took the room: its mode changes and the panel is done.
 state.mode="room-guest";c.tick();assert(state.frames==0)
@@ -936,11 +962,13 @@ local reasons={consent_missing="The Internet connection is not allowed yet. Quit
  name_invalid="The player name has special characters. Quit the game and change the name in the launcher.",
  files_changed="The game files do not match this WePlay version. Repair the game in the launcher.",
  directory_down="The game list is not reachable. Check the Internet connection and try again.",
- lobby_gone="This lobby is no longer available.",lobby_full="This lobby is full.",
+ lobby_gone="This lobby is no longer available. Pick another game.",started="This match has already started. Pick another game.",
+ no_answer="The host does not answer. Try again in a minute or pick another game.",host_left="The host closed the lobby.",
+ kicked="The host removed you from the lobby.",connection_lost="The connection to the lobby was lost. Join again.",lobby_full="This lobby is full.",
  overlay_failed="The connection could not be established. Try again.",
  game_not_bound="The game did not take the room. Try again.",
- internal="That did not work. Try again; the launcher's diagnostics have the details.",
- something_later="That did not work. Try again; the launcher's diagnostics have the details."}
+ internal="That did not work. Try again. If it happens again, save a support package in the launcher (Help).",
+ something_later="That did not work. Try again. If it happens again, save a support package in the launcher (Help)."}
 local count=0
 for reason,shown in pairs(reasons) do
  state.joined={};state.buttons["Create lobby"]();assert(#state.joined==1,reason)
@@ -957,18 +985,18 @@ assert(state.boxes==0 and state.frames==1)''')
     def test_a_retry_that_fails_with_the_same_reason_is_still_seen_as_answered(self):
         self.lua.execute('''local c=load_panel();c.open()
 state.buttons["Create lobby"]();snap("#s|failed|lobby_gone|e|1");advance(c,250);advance(c,600)
-assert(state.status=="This lobby is no longer available." and state.on["Create lobby"]==true)
+assert(state.status=="This lobby is no longer available. Pick another game." and state.on["Create lobby"]==true)
 state.buttons["Create lobby"]();c.tick();assert(state.status=="Asking the launcher ...")
 -- The launcher took the click and failed again within one poll: the same state, a new count.
 snap("#s|failed|lobby_gone|e|2");advance(c,250);assert(state.status=="Asking the launcher ...")
-advance(c,600);assert(state.status=="This lobby is no longer available." and state.on["Create lobby"]==true,state.status)''')
+advance(c,600);assert(state.status=="This lobby is no longer available. Pick another game." and state.on["Create lobby"]==true,state.status)''')
 
     def test_there_is_no_fixed_timer_while_the_launcher_reports_progress(self):
         self.lua.execute('''local c=load_panel();c.open();state.selected=1;state.buttons["Join"]()
 snap("#s|waiting|-|e|1");advance(c,250)
 -- The host takes five minutes to choose a map: the panel keeps saying what it waits for.
 for i=1,300 do snap("#s|waiting|-|e|1");advance(c,1000) end
-assert(state.status=="Joined. Waiting until the host starts the room.",state.status)
+assert(state.status:find("^Joined. The lobby is being prepared ... %d+ s$"),state.status)
 assert(state.boxes==0 and state.frames==1 and state.on["Cancel"]==true and state.on["Join"]==false)''')
 
     def test_the_panel_says_what_is_actually_wrong_instead_of_one_catch_all(self):
@@ -1011,6 +1039,54 @@ state.buttons["Zurück"]();assert(state.frames==0)''')
 snap(nil);c.open()  -- an older launcher writes no status line: short lines in both languages
 assert(state.buttons["Beitreten / Join"] and state.buttons["Lobby erstellen / Create lobby"],"bilingual buttons")
 assert(state.items[1].text=="[Öffentlich]   / [Public]   Host   1/2   Offen / Open" or state.items[1].text:find("Offen / Open"),state.items[1].text)''')
+
+    def test_the_language_of_the_game_wins_over_the_launchers(self):
+        self.lua.execute('''local c=load_panel();state.game="d";c.open()
+assert(state.status=="Partie wählen und Beitreten drücken, oder eine Lobby erstellen.",state.status)
+assert(c.entryHint():find("Über das Internet",1,true))''')
+
+    def test_an_empty_list_says_whether_it_is_loading_or_unreachable(self):
+        self.lua.execute('''local c=load_panel();snap("#s|idle|-|el|0","");c.open()
+assert(state.status=="Loading the game list ...",state.status)
+snap("#s|idle|-|ex|0","");advance(c,1000);assert(state.status=="The game list is not reachable. It is tried again.",state.status)
+snap("#s|idle|-|e|0","");advance(c,1000);assert(state.status=="No open games. Create a lobby and friends can join.",state.status)''')
+
+    def test_the_selected_row_says_why_it_cannot_be_joined_and_stays_selected(self):
+        self.lua.execute('''local c=load_panel()
+local function rows(extra) return ("c"):rep(32).."|i|1|2|"..hx("A").."|p\\n"..("d"):rep(32).."|f|2|2|"..hx("B").."|p\\n"..("e"):rep(32).."|s|1|2|"..hx(extra or "C").."|p\\n" end
+snap("#s|idle|-|e|0",rows());c.open()
+for index,part in ipairs({"Different WePlay version","This game is full","already started"}) do
+ state.selected=index;c.tick();assert(state.status:find(part,1,true),state.status);assert(state.on["Join"]==false)
+end
+state.selected=2;snap("#s|idle|-|e|0",rows("Changed"));advance(c,1000);assert(state.selected==2,"the same game stays selected")''')
+
+    def test_a_double_click_and_the_keys_work_like_the_games_own_lists(self):
+        self.lua.execute('''local c=load_panel();c.open();state.selected=1
+local row=state.items[1]
+state.pick(1,row,nil,1,2);state.pick(1,row,nil,1,2);assert(#state.joined==0,"arrow keys only select")
+state.pick(1,row,nil,-1,1);state.clock=state.clock+900;state.pick(1,row,nil,1,1);assert(#state.joined==0,"two single clicks")
+state.clock=state.clock+200;state.pick(1,row,nil,1,1);assert(#state.joined==1 and state.joined[1][2]==lobby)
+state.buttons["Back"]();assert(state.forms==0)
+c.open();state.selected=1;state.keys.confirm.func();assert(#state.joined==3 or #state.joined==2)
+state.keys.cancel.func();assert(state.frames==0 and state.forms==0)''')
+
+    def test_a_long_step_counts_the_seconds(self):
+        self.lua.execute('''local c=load_panel();c.open();state.selected=1;state.buttons["Join"]()
+snap("#s|asking|-|e|1");advance(c,250);assert(state.status=="Asking the host ...",state.status)
+for i=1,12 do snap("#s|asking|-|e|1");advance(c,1000) end
+assert(state.status=="Asking the host ... 12 s",state.status)
+snap("#s|connecting|-|e|1");advance(c,250);assert(state.status=="Looking for a direct connection ...",state.status)''')
+
+    def test_the_title_uses_the_games_own_map_name_and_says_what_kind_of_game_it_is(self):
+        self.lua.execute('''local c=load_panel();state.game="d"
+G.UI.GetTextFromLoca=function(name) return ({["Twin Peaks"]="Zwillingsgipfel"})[name] or name end
+G.MapSetup={GetSkirmishMaps=function() return {"Maps\\\\Skirmish\\\\s01_m02_Twin_Peaks"} end,GetMapDataByFilename=function() state.maps=(state.maps or 0)+1;return {Name="Twin Peaks"} end}
+local function shown(title) snap("#s|idle|-|e|0",lobby.."|o|1|2|"..hx(title).."|p\\n");advance(c,1000);return state.items[1].text end
+snap("#s|idle|-|e|0");c.open()
+assert(shown("4E4E - Host - Twin Peaks (save, NEO, 2 AI)"):find("4E4E - Host - Zwillingsgipfel (Spielstand, NEO, 2 KI)",1,true),state.items[1].text)
+assert(shown("4E4E - Host - Unknown"):find("4E4E - Host - Unknown",1,true))
+assert(shown("My round (friends)"):find("My round (friends)",1,true),"a typed title stays")
+assert(shown("4E4E - Host - Twin Peaks"):find("Zwillingsgipfel",1,true) and state.maps==1)''')
 
     def test_unknown_marked_lines_are_skipped_and_a_lobby_that_cannot_be_joined_now_is_not_open(self):
         self.lua.execute('''local c=load_panel()
@@ -1081,7 +1157,7 @@ assert(c.available() and c.offered())
 c.open();assert(state.frames==1 and #state.items==1 and state.on["Create lobby"]==true)
 -- A second lobby in the same game process: Create goes out like the first time, no restart is asked for.
 state.buttons["Create lobby"]();assert(#state.joined==1 and state.joined[1][2]==CREATE)
-snap("#s|connecting|-|e|3");advance(c,250);assert(state.status=="Connecting ...")
+snap("#s|connecting|-|e|3");advance(c,250);assert(state.status=="Looking for a direct connection ...")
 assert(state.exits==0 and #state.historyJoined==0 and #state.locks==0)''')
 
     def test_opening_the_panel_in_a_bound_game_never_restarts_it_only_its_restart_button_does(self):
@@ -1119,7 +1195,7 @@ assert(#state.historyJoined==0 and state.on["Restart game"]==true)
 -- The launcher could not remember the restart (its answer is a failure): the reason is shown, the button works again.
 state.buttons["Restart game"]();assert(#state.historyJoined==1)
 snap("#s|failed|internal|e|5");advance(c,250);advance(c,700)
-assert(state.status=="That did not work. Try again; the launcher's diagnostics have the details.",state.status)
+assert(state.status=="That did not work. Try again. If it happens again, save a support package in the launcher (Help).",state.status)
 assert(state.on["Restart game"]==true and state.exits==0)
 -- The launcher agreed, the game did not exit (the launcher gives up after its time): no stale flag keeps a
 -- later restart from working. Dev.13 never reset it.

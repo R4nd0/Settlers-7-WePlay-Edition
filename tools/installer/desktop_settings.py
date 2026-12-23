@@ -37,7 +37,7 @@ def graphics_backup(desktop,root):
             return None
         settings=value['settings']
         if (not isinstance(settings,dict) or set(settings)!={'renderer_policy','choice','quality'}
-                or settings['renderer_policy'] not in graphics.RENDERERS):
+                or settings['renderer_policy'] not in (*graphics.RENDERERS,'on12')):
             return None
         return value['confirmed'],dict(renderer_policy=settings['renderer_policy'],
             choice=choice.validate_choice(settings['choice']),quality=quality.validate(settings['quality']))

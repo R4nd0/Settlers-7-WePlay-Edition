@@ -52,6 +52,11 @@
     static constexpr ULONGLONG RoomPatience=30000;
     // A START that is dropped again (a guest left meanwhile): the seats it closed are opened again.
     uint32_t room_start_open_seats=0;
+    // What the lobby page tells its player ("<number>:<reason>", a new number is a new message): "left" and "again" for
+    // a START that was given up because somebody left or because the settings had to be compared once more, "settings"
+    // when everybody is Ready and the settings still do not match.
+    unsigned room_notice_number=0;const char* room_notice="";
+    void RoomNotice(const char* reason){++room_notice_number;room_notice=reason;}
     // Guest: Ready as the last committed roster shows it (-1: none yet), and the Ready the player asked for that no
     // roster shows yet. It survives a restart of the synchronization and is sent again then.
     int room_ready_shown=-1,room_ready_wish=-1;
@@ -583,7 +588,7 @@
         if(!room_teams_refused_at)room_teams_refused_at=now;
         char text[96]{};
         if(!room_teams_refusal_reported && now-room_teams_refused_at>5000 && CrossplayDiag::TeamsLine(text,sizeof(text))){
-            room_teams_refusal_reported=true;ReportFailureLine(text);
+            room_teams_refusal_reported=true;ReportFailureLine(text);RoomNotice("settings");
         }
         return false;
     }
@@ -1381,6 +1386,12 @@
         // A saved room is offered only once every human seat of the save is taken (CaptureRoomSavedSource), so it
         // changes until then like any room.
         if(room_world_arming || room_world_queued || room_saved_started)return CrossplayDiag::Mark(__LINE__);
+        if(launch.host?!room_held_start.empty():room_root_phase!=RoomRootPhase::Idle){
+            const auto* now=channel.GetRoom();
+            unsigned before=0;
+            for(const auto station:room_local_routes.stations)before+=station!=UINT32_MAX?1u:0u;
+            RoomNotice(now && now->Present()<before?"left":"again");
+        }
         room_root_phase=RoomRootPhase::Idle;Renew(room_root_receiver);room_root_digest={};
         room_root_receipts=0;room_root_started=0;room_history_save_roster=false;
         for(auto& barrier:room_start_barriers)Renew(barrier);

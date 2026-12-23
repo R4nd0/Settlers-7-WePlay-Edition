@@ -93,3 +93,18 @@ same loop also occurred in an older run before the pacing candidate existed;
 repeat world starts with both pacing policies progressed. See the separate
 [terrain-search correction and verification](MULTIPLAYER-RESUME-TERRAIN.md).
 No desync-free, Steam live-game or two-PC claim follows from the timing comparison.
+
+## WePlay Online rooms
+
+A room of WePlay Online does not send the save through the original transport. The room captures each fragment for its
+own channel, which has its own window (256 packets that were not acknowledged) and buffers. The pacing above protected
+nothing there, but still limited the capture to eight fragments of 1 KiB for each menu frame of the host. That is why a
+guest waited about 80 to 95 s with a Ubisoft or Steam host (lab run 14).
+
+- While the room captures a save, `DrainResumeFragments` takes everything that is queued, at most 30 ms of a frame
+  (`resume_room_capture`, `RoomSavedCapturing`). LAN games keep the existing pacing.
+- Consecutive pieces of 1 KiB become one packet of up to 8 KiB, the size Gold uses anyway
+  (`CrossplayResumeTransfer::Append`).
+
+Checked with native tests (whole queue in one call, merged and refused pieces). The new duration has not been measured in
+a game yet.

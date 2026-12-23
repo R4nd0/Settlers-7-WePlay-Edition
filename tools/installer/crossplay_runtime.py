@@ -1,5 +1,9 @@
 """Pump owned mixed-session services until explicit close or owned game exit."""
 import threading
+import time
+
+# The pause between two rounds; it is delay in the match for every stream these services carry.
+PUMP_SECONDS = .003
 
 
 class SessionPump:
@@ -64,7 +68,8 @@ class SessionPump:
                         if not self.stop.is_set() and (not games or any(game.poll() is None for game in games)):
                             self.failed = True
                         break
-                self.stop.wait(.005)
+                # Not stop.wait: Windows rounds an Event.wait up to its 15.6 ms clock, time.sleep is exact.
+                time.sleep(PUMP_SECONDS)
         except Exception:
             # Never log exception payloads or terminate a healthy game to hide
             # service failure. Closing the authenticated channel lets its native

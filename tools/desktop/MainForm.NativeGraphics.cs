@@ -97,8 +97,8 @@ internal sealed partial class MainForm
     {
         if(nativeGraphicsGroup==null)return;
         nativeGraphicsGroup.Visible=nativeGraphicsFeatures.Count>0||NativeGraphicsActive;
-        nativeRenderScale.Enabled=!busy&&(nativeGraphicsFeatures.Contains("supersampling")||NativeRenderPercent!=100);
-        foreach(var item in NativeFlags)item.Box.Enabled=!busy&&(nativeGraphicsFeatures.Contains(item.Feature)||item.Box.Checked);
+        nativeRenderScale.Enabled=Editable&&(nativeGraphicsFeatures.Contains("supersampling")||NativeRenderPercent!=100);
+        foreach(var item in NativeFlags)item.Box.Enabled=Editable&&(nativeGraphicsFeatures.Contains(item.Feature)||item.Box.Checked);
         string? issue=NativeGraphicsIssue;
         nativeResolutionInfo.Text=issue!=null?Lang.T(issue):Lang.T("nativeGraphicsInfo");
         if(issue==null&&NativeGraphicsActive&&!keepDisplay.Checked&&resolution.SelectedItem is Item selected)

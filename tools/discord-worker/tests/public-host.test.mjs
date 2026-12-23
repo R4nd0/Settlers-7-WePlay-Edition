@@ -4,13 +4,13 @@ import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import worker,{board} from "../src/worker.mjs";
 import {expirePublicPublishers} from "../src/public-publisher.mjs";
-import {expireDirectory} from "../src/directory.mjs";
+import {expireDirectory,sourceNetwork} from "../src/directory.mjs";
 
 const ORIGIN="https://weplay-multiplayer.testing.workers.dev",NOW=1793780000;
 const token=n=>Buffer.alloc(32,n).toString("base64url");
 class D1 {
   constructor(){this.db=new DatabaseSync(":memory:");this.db.exec("PRAGMA foreign_keys=ON");
-    for(const name of ["0001_directory.sql","0002_join_directory.sql","0003_public_hosts.sql"])
+    for(const name of ["0001_directory.sql","0002_join_directory.sql","0003_public_hosts.sql","0004_public_source.sql"])
       this.db.exec(readFileSync(new URL("../migrations/"+name,import.meta.url),"utf8"));}
   prepare(sql){const db=this.db;const wrap=args=>({bind:(...values)=>wrap(values),
     first:async()=>db.prepare(sql).get(...args)||null,all:async()=>({results:db.prepare(sql).all(...args)}),
@@ -28,7 +28,7 @@ function setup(t){
       ...(value?{body:JSON.stringify(value)}:{})}),env,{waitUntil:p=>pending.push(p)});
     await Promise.all(pending);return response;
   }
-  const register=key=>api("/v1/directory/register","POST",{format:"weplay-public-host-v1",token:key});
+  const register=(key,source)=>api("/v1/directory/register","POST",{format:"weplay-public-host-v1",token:key},undefined,source);
   const report=(key,method,sequence,games=[],run="a".repeat(32))=>api("/v1/directory/report",method,{format:"weplay-game-report-v1",run_id:run,sequence,games},key);
   const host=(key,run="a".repeat(32),version="2.0.0-rc3.13")=>api("/v1/directory/host","PUT",{format:"weplay-directory-host-v1",run_id:run,
     room_id:"d".repeat(32),content_id:"b".repeat(64),network_revision:7,version},key);
@@ -91,6 +91,36 @@ test("Registration is idempotent, source-limited, secret-free in storage and str
   assert.ok(!stored.includes(key));assert.ok(!stored.includes("192.0.2.10"));
   for(const bad of [{format:"weplay-public-host-v1",token:true},{format:"weplay-public-host-v1",token:key,discord:true},{token:key}])
     assert.equal((await f.api("/v1/directory/register","POST",bad)).status,400);
+});
+
+test("One source holds a few places only, and a full list says so",async t=>{
+  const f=setup(t);
+  // Over several minutes, so that only the number of grants counts, not the registrations per minute.
+  for(let i=1;i<=6;i++){f.setTime(NOW+i*30);assert.equal((await f.register(token(i),"2001:db8:1:2::"+i)).status,200);}
+  f.setTime(NOW+240);assert.equal((await f.register(token(7),"2001:DB8:1:2:ffff::7")).status,429,"the same IPv6 network");
+  assert.equal((await f.register(token(3),"2001:db8:1:2::3")).status,200,"an own grant is renewed");
+  assert.equal((await f.register(token(8),"2001:db8:1:3::7")).status,200,"another household");
+  assert.equal(sourceNetwork("192.0.2.1"),"192.0.2.1");assert.equal(sourceNetwork("::1"),"0:0:0:0::");
+  assert.equal(sourceNetwork("2001:0db8:0:1:2:3:4:5"),sourceNetwork("2001:db8:0:1::9"));
+  for(let i=0;i<57;i++){
+    f.env.DB.db.prepare("INSERT INTO weplay_publishers VALUES(?,?,'public',?)").run("o"+i,"h"+i,NOW);
+    f.env.DB.db.prepare("INSERT INTO weplay_public_publishers(owner,expires_at,source) VALUES(?,?,?)").run("o"+i,NOW+999,"s"+i);
+  }
+  const full=await f.register(token(9),"192.0.2.77");
+  assert.equal(full.status,503);assert.equal((await full.json()).error,"directory_full");
+});
+
+test("The list stays within what launchers accept and shows every host's first game",async t=>{
+  const f=setup(t),games=n=>Array.from({length:n},(_,i)=>({...f.game,id:(i+1).toString(16).padStart(8,"0"),title:"Game "+i}));
+  for(let i=0;i<40;i++){
+    const owner="o"+String(i).padStart(2,"0"),run="a".repeat(32);
+    f.env.DB.db.prepare("INSERT INTO weplay_publishers VALUES(?,?,'public',?)").run(owner,"h"+i,NOW);
+    f.env.DB.db.prepare("INSERT INTO weplay_reports VALUES(?,?,1,?,?,0)").run(owner,run,JSON.stringify(games(i===39?1:8)),NOW+99);
+    f.env.DB.db.prepare("INSERT INTO weplay_directory_hosts VALUES(?,?,?,?,7,'rc4.20',?)").run(owner,run,"d".repeat(32),(i===39?"c":"b").repeat(64),NOW+30);
+  }
+  const rows=(await (await f.api("/v1/directory/lobbies")).json()).games;
+  assert.equal(rows.length,128);assert.equal(rows.filter(row=>row.content_id==="c".repeat(64)).length,1);
+  assert.ok(rows.every(row=>!Object.hasOwn(row,"_place")));
 });
 
 test("Public hosting grants expire, refresh with possession, and clean up without deleting paired Discord owners",async t=>{

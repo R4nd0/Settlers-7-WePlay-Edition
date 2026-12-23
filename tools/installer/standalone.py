@@ -125,7 +125,7 @@ def recover_renderer_overlay(backend, desktop, game, package_id):
     graphics._plain(journal_path).unlink()
 
 
-def bind(root):
+def bind(root, check_only=False):
     """Adopt only the one bundled instance; never follow an old absolute path."""
     backend = modules(root / 'App')
     root = backend.graphics._plain(root)
@@ -179,6 +179,12 @@ def bind(root):
                     if hasattr(desktop,'recover_launch_renderer'):desktop.recover_launch_renderer(game)
                     try:
                         backend.choice._renderer(game, {})
+                    except PermissionError:
+                        # Setup runs without administrator rights; the launcher that wrote this file had them.
+                        # An unreadable file is no damage: the copy is bound already, so leave it as it is.
+                        if check_only and not (game / 'standalone-renderer-recovery.json').exists():
+                            return desktop
+                        repair_overlay = True
                     except (OSError, ValueError):
                         repair_overlay = True
                     else:
@@ -471,7 +477,7 @@ def main():
             if (root / 'EXPORT-INCOMPLETE.txt').exists():
                 raise ValueError('Standalone-Export ist nicht abgeschlossen.')
             print('Pruefe Standalone-Verwaltung ...', flush=True)
-            desktop = bind(root)
+            desktop = bind(root, args.check_only)
             if args.check_only:
                 check_game_preflight(modules(desktop.app),desktop)
             else:
