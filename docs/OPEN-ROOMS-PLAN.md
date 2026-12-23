@@ -1855,3 +1855,23 @@ seen). When a START is given up, the players see no message, and START has to be
 
 Next: lab run 14 with both fixes: the two History save cases and the Gold guest's choices. The lab now records the teams
 at START and the text on the screen when a world does not come.
+
+## Lab run 14 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the games, with the adapters and menus built from baa2824:
+
+| Case | Result |
+| --- | --- |
+| Save loaded, Ubisoft host (guest in seat 3) | pass: world 26 s after START, played from turn 384 to 781 |
+| Save loaded, Steam host (guest in seat 2, on the host's team in the lobby) | pass: world 26 s after START, played from turn 398 to 793 |
+| Gold guest changes team, colour and start position, then READY and START | pass |
+
+All 5 compared replays agree on every turn, and no game crashed. Both fixes of run 13 are confirmed in a game: START of
+a loaded save works with either History edition as host, also when the map puts host and guest on one team. With run 13,
+loading a save has now passed with each of the three editions as host.
+
+Limits: one PC over loopback, one guest per History host, one map (Twin Peaks). Three players with a save were only
+tested with Gold as host. No real Internet connection was involved.
+
+Open: the save takes about 80 to 95 s to reach the guest with a History host; the lobby of a loaded save shows the map's
+teams and the saved seats as open; the players see no message when a START is given up.
