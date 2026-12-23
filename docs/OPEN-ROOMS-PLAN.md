@@ -1702,3 +1702,26 @@ in the turn handler (Gold `0x442b30`, History `0x558d50`). The interface from th
 32 entries in both programs. Of the messages Gold still writes, three have no counterpart in History: `0x35` (the storehouse
 order, now created locally), `0x34` (one number from a counter) and `0x1d` (an old copy-protection packet). The last two
 carry no game state. In History's handler the delivery task is the only object of the game logic that is created.
+
+## Lab run 9 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the game, adapters History f3052554, Gold 6e93ceaf, menus of 56ee7af:
+
+- **Passed: a long match with Gold as guest** (Ubisoft host, one CPU, Monhaim Valley): 3349 turns, every turn checksum
+  equal, past both old animal desyncs (turns 510 and 2792). Six storehouse orders from both sides at turns 3205 to 3323,
+  no desync: the storehouse fix (d385da5) works in the game.
+- **Passed: save and load with Ubisoft as host, Steam as guest**: 468 turns, saved at 405, loaded in a new room, 195 more
+  turns, all checksums equal. Sending the save took 62 s.
+- **Failed: a new match after a loaded one, in the same processes.** Both games stayed on the loading screen, neither
+  loaded the map. Cause (menu script of both editions, an original fault): `boot.lua` clears the cached start before every
+  start, but by the names of the entries (`saveGameSlot`), while they are cached under other keys (`boot_saveGameSlot`).
+  The save slot of the loaded match stayed, and the new match was started as a saved game without a save. The menu now
+  removes the cached keys (`clear_last_start` in `tools/gold/mixed_interface.py`). It concerns LAN matches as well.
+  Tested with the Lua runtime, not yet run in the game.
+- **Failed: every room of the Gold copy after its first match**, as host and as guest (`l232-m8009`): the lobby of the new
+  room has two rows with the same seat or connection. Which rows they are is not known; the adapter now writes both as
+  `crossplay-roster-…` lines. All Gold host cases and the three player case of this run failed for this reason, so Gold as
+  host and three players are **still unchecked**.
+- The failure of `killed-guest` was a fault of the lab driver (it counted the last line of the room before).
+- The lab compared only the first 600 turns of a replay up to this run: a replay is a chain of parts of 600 turns. The
+  numbers above come from the full comparison. The matches of earlier runs were shorter than 600 turns.
