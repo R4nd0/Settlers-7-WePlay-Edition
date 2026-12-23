@@ -1663,6 +1663,20 @@ log of a game process also keeps the lines of its earlier matches.
   now empties that name first (`ForgetSave`), as host and as guest. Not yet run in the game.
 - **Open:** a Gold process that has already played a match ends its next room at once (`l230`), as host and as guest. The
   reason was not named in r8; the adapter now writes it as `m8000` plus a code (`crossplay_diag.h`).
-- **Open:** Gold and History differ for one turn after a storehouse order (r8: turn 580). History keeps the short request,
-  whose good lies in its own storehouse, until the next turn. The order loops, limits, start values and the creation of the
-  request are the same in both programs.
+- **Cause found, fixed in code, not yet run in the game:** Gold and History differ for one turn after a storehouse order
+  (r8: turn 580). See the next section.
+
+## Storehouse order between Gold and History (2026-12-23, code reading of both programs)
+
+- The order (`CSetStorehouseGoodOrderEvent`) is handled the same way in both programs (History `0x7bbe00`, Gold `0x8c5120`):
+  the storehouse goes on the player's list for that good, and the pair (storehouse, good) goes into a buffer of the message
+  handler (History `0x55cd60`, Gold `0x446a90`).
+- After the logic turn, the message handler empties that buffer. **History creates the `CRequestTask` itself**
+  (`0x559dab` calls `0x77fe90`, kind 5). **Gold only writes message `0x35`** (`0x4438ab` calls `0x592ab0`) for its old
+  controller, which no longer exists. So Gold never had that task until its own storage step (every ten turns) asked for it.
+  This is the one additional History task that the replay checksums showed.
+- Gold now creates the task at that call, with the native creation (`0x908490`) and the arguments of Gold's own storage step
+  (`LocalStorehouseRequest` in `native/gold_startup.cpp`). The checksums are not touched.
+- It is the same kind of gap as the transport searches in `GOLD-LOCAL-SIMULATION.md`. History's handler calls two more
+  functions of the game logic (`0x799f50`, `0x79a160`). As far as read, they only collect values for messages.
+- All Gold players of a room need the same build. A Gold copy without this change still leaves the task out.

@@ -417,6 +417,50 @@ __declspec(naked) void LocalTaskBridge() {
         ret
     }
 }
+// A storehouse order also asks for one delivery at once. History's message
+// handler creates that CRequestTask itself, right after the logic turn. Gold
+// only wrote message 0x35 for its old controller, so the task never existed
+// here and the turn checksums of a mixed match differed. Replace that write by
+// the same native creation, with the arguments Gold's own storage step uses.
+// The handler still walks and empties its list as before.
+using NativeRequestCreate = void* (__thiscall*)(void*, unsigned int, unsigned int, unsigned int,
+    const unsigned int*, unsigned int);
+NativeRequestCreate local_request_create = nullptr;
+__declspec(noinline) void __stdcall LocalStorehouseRequest(void* node, uintptr_t caller) {
+    if (caller != image + 0x438b0 || local_step_active.load() != 1) Stop();
+    const auto entry = reinterpret_cast<uintptr_t>(node);
+    if (!ValidRange(node, 0x18) || *reinterpret_cast<unsigned char*>(entry + 0x15)) Stop();
+    const unsigned int storehouse = *reinterpret_cast<unsigned int*>(entry + 0xc);
+    const unsigned int good = *reinterpret_cast<unsigned char*>(entry + 0x10);
+    const uintptr_t logic = *reinterpret_cast<uintptr_t*>(image + 0xcf8354);
+    if (!ValidRange(reinterpret_cast<void*>(logic), 0x1c4)) Stop();
+    const uintptr_t logistics = *reinterpret_cast<uintptr_t*>(logic + 0x14c);
+    const uintptr_t entities = *reinterpret_cast<uintptr_t*>(logic + 0x3c);
+    if (!ValidRange(reinterpret_cast<void*>(logistics), 8)
+        || !ValidRange(reinterpret_cast<void*>(entities), 0x2c)) Stop();
+    // The storehouse can be gone by the end of the turn that ordered it.
+    const uintptr_t first = *reinterpret_cast<uintptr_t*>(entities + 0x24);
+    const uintptr_t last = *reinterpret_cast<uintptr_t*>(entities + 0x28);
+    const uintptr_t slot = first + (storehouse & 0xffff) * 8;
+    if (last < first || slot >= last) return;
+    if (!ValidRange(reinterpret_cast<void*>(slot), 8)) Stop();
+    if (*reinterpret_cast<unsigned int*>(slot) != storehouse || !*reinterpret_cast<uintptr_t*>(slot + 4)) return;
+    void* const tasks = *reinterpret_cast<void**>(logistics + 4);
+    if (!ValidRange(tasks, 0x1658, true)) Stop();
+    const unsigned int target[] = {14, storehouse};
+    local_request_create(tasks, 0, storehouse, good, target, 5);
+}
+__declspec(naked) void LocalStorehouseBridge() {
+    __asm {
+        push dword ptr [esp]
+        push edi
+        call LocalStorehouseRequest
+        mov al, 1
+        ret
+    }
+}
+bool Add(std::vector<Patch>& patches, uintptr_t rva, std::initializer_list<unsigned char> before,
+    const void* replacement);
 bool LocalSimulationPatches(std::vector<Patch>& patches) {
     // Guard each independently mapped native search entry as well as the
     // caller. A correct disk hash alone cannot detect another in-memory hook.
@@ -445,6 +489,19 @@ bool LocalSimulationPatches(std::vector<Patch>& patches) {
     const uint32_t return_offset = 0x54969a - 0x549449;
     memcpy(task_after + 6, &return_offset, 4);
     if (!AddBytes(patches, 0x54943f, task_before, task_after, sizeof(task_before))) return false;
+    // lea esi,[edi+10h] ... push esi / push eax, then the cdecl message write.
+    const unsigned char request_site[] = {0x8d,0x77,0x10,0x8b,0x4b,0x10,0x8d,0x44,0x24,0x18,0x56,0x50};
+    const unsigned char request_check[] = {0x83,0xc4,0x08,0x84,0xc0};
+    const unsigned char create_entry[] = {0x55,0x8b,0xec,0x6a,0xff,0x68};
+    const unsigned char create_frame[] = {0x50,0x83,0xec,0x20,0x53,0x56,0x57};
+    const unsigned char create_return[] = {0xc2,0x14,0x00};
+    if (memcmp(reinterpret_cast<void*>(image + 0x4389f), request_site, sizeof(request_site))
+        || memcmp(reinterpret_cast<void*>(image + 0x438b0), request_check, sizeof(request_check))
+        || memcmp(reinterpret_cast<void*>(image + 0x508490), create_entry, sizeof(create_entry))
+        || memcmp(reinterpret_cast<void*>(image + 0x5084a0), create_frame, sizeof(create_frame))
+        || memcmp(reinterpret_cast<void*>(image + 0x508770), create_return, sizeof(create_return))) return false;
+    if (!Add(patches, 0x438ab, {0xe8,0x00,0xf2,0x14,0x00}, LocalStorehouseBridge)) return false;
+    local_request_create = reinterpret_cast<NativeRequestCreate>(image + 0x508490);
     local_choice_transport = reinterpret_cast<NativeTaskChoice>(image + 0x548a50);
     local_choice_alternative = reinterpret_cast<NativeTaskChoice>(image + 0x548d60);
     local_choice_fallback = reinterpret_cast<NativeTaskChoice>(image + 0x548250);

@@ -382,6 +382,73 @@ void TaskSetup() {
     local_choice_existing=FixtureExisting;local_choice_transport=FixtureTransport;
     local_choice_alternative=FixtureAlternative;local_choice_fallback=FixtureFallback;
 }
+std::array<unsigned int,0x1c4/4> request_logic{};
+std::array<unsigned int,2> request_logistics{};
+std::array<unsigned int,0x2c/4> request_entities{};
+std::array<unsigned int,6> request_slots{};
+std::array<unsigned int,0x1658/4> request_tasks{};
+std::array<unsigned int,6> request_node{};
+unsigned int request_calls=0;bool request_exact=false;
+void* __fastcall FixtureRequestCreate(void* tasks,void*,unsigned int parent,unsigned int storehouse,
+    unsigned int good,const unsigned int* target,unsigned int kind) {
+    ++request_calls;
+    request_exact=tasks==request_tasks.data() && !parent && storehouse==0x70002 && good==0x1d
+        && target[0]==14 && target[1]==0x70002 && kind==5;
+    return tasks;
+}
+void RequestSetup() {
+    const auto at=[](const auto& value) { return static_cast<unsigned int>(reinterpret_cast<uintptr_t>(value.data())); };
+    request_slots={0x10000,1,0x20001,1,0x70002,1};
+    request_entities[0x24/4]=at(request_slots);request_entities[0x28/4]=at(request_slots)+sizeof(request_slots);
+    request_logistics[1]=at(request_tasks);
+    request_logic[0x3c/4]=at(request_entities);request_logic[0x14c/4]=at(request_logistics);
+    *reinterpret_cast<unsigned int*>(image+0xcf8354)=at(request_logic);
+    // left, parent, right, storehouse, good in the low byte, color and nil byte
+    request_node={0,0,0,0x70002,0xaabbcc1d,0x0001};
+    local_request_create=reinterpret_cast<NativeRequestCreate>(FixtureRequestCreate);
+    local_step_active.store(1);request_calls=0;request_exact=false;
+}
+#pragma optimize("", off)
+bool LocalStorehouseAbi() {
+    RequestSetup();auto* at=reinterpret_cast<unsigned char*>(image+0x438ab);at[0]=0xe8;
+    const uint32_t relative=static_cast<uint32_t>(reinterpret_cast<uintptr_t>(LocalStorehouseBridge)-reinterpret_cast<uintptr_t>(at)-5);
+    memcpy(at+1,&relative,4);
+    const unsigned char tail[]={0x83,0xc4,0x08,0xc3};memcpy(at+5,tail,sizeof(tail));
+    // 0 present, 1 removed slot, 2 id reused by a newer entity, 3 id past the table
+    for (unsigned int mode=0;mode<4;++mode) {
+        RequestSetup();
+        if (mode==1) request_slots[5]=0;
+        if (mode==2) request_slots[4]=0x80002;
+        if (mode==3) request_node[3]=0x70003;
+        auto* node=request_node.data();
+        DWORD before=0,after=0,observed_bx=0,observed_si=0,observed_di=0,result=0;
+        __asm {
+            mov before, esp
+            mov ebx, 0x12345678
+            mov esi, 0x34567890
+            mov edi, node
+            lea eax, after_request
+            push eax
+            push 0x11111111
+            push 0x22222222
+            xor eax, eax
+            jmp at
+        after_request:
+            movzx eax, al
+            mov result, eax
+            mov after, esp
+            mov observed_bx, ebx
+            mov observed_si, esi
+            mov observed_di, edi
+        }
+        const bool kept=before==after && observed_bx==0x12345678 && observed_si==0x34567890
+            && observed_di==reinterpret_cast<DWORD>(node) && result==1 && local_step_active.load()==1;
+        local_step_active.store(0);
+        if (!kept || request_calls!=(mode ? 0u : 1u) || request_exact!=(mode==0)) return false;
+    }
+    return true;
+}
+#pragma optimize("", on)
 #pragma optimize("", off)
 bool LocalTaskAbi() {
     TaskSetup();auto* at=reinterpret_cast<unsigned char*>(image+0x54943f);
@@ -426,7 +493,7 @@ bool LocalSimulationAbi() {
         fixture_result=value;
         if (!LocalReadyAbi() || !LocalAdvanceAbi()) return false;
     }
-    return LocalTaskAbi();
+    return LocalTaskAbi() && LocalStorehouseAbi();
 }
 bool LocalPatchGuards() {
     *reinterpret_cast<uintptr_t*>(image+0xb247dc)=image+0x1470;
@@ -441,9 +508,17 @@ bool LocalPatchGuards() {
     memcpy(reinterpret_cast<void*>(image+0x548d60),search,sizeof(search));
     memcpy(reinterpret_cast<void*>(image+0x548250),fallback,sizeof(fallback));
     memcpy(reinterpret_cast<void*>(image+0x54943f),caller,sizeof(caller));
+    const unsigned char request[]={0x8d,0x77,0x10,0x8b,0x4b,0x10,0x8d,0x44,0x24,0x18,0x56,0x50,
+        0xe8,0x00,0xf2,0x14,0x00,0x83,0xc4,0x08,0x84,0xc0};
+    const unsigned char create[]={0x55,0x8b,0xec,0x6a,0xff,0x68,0,0,0,0,0x64,0xa1,0,0,0,0,0x50,0x83,0xec,0x20,0x53,0x56,0x57};
+    const unsigned char create_return[]={0xc2,0x14,0x00};
+    memcpy(reinterpret_cast<void*>(image+0x4389f),request,sizeof(request));
+    memcpy(reinterpret_cast<void*>(image+0x508490),create,sizeof(create));
+    memcpy(reinterpret_cast<void*>(image+0x508770),create_return,sizeof(create_return));
     std::vector<Patch> valid;
-    if (!LocalSimulationPatches(valid) || valid.size()!=2) return false;
-    for (uintptr_t rva : {0xb247dcu,0xb28b78u,0xb28b7cu,0x548940u,0x548a50u,0x548d60u,0x548250u,0x54943fu,0x54944cu}) {
+    if (!LocalSimulationPatches(valid) || valid.size()!=3) return false;
+    for (uintptr_t rva : {0xb247dcu,0xb28b78u,0xb28b7cu,0x548940u,0x548a50u,0x548d60u,0x548250u,0x54943fu,0x54944cu,
+        0x4389fu,0x438abu,0x438acu,0x438b0u,0x508490u,0x5084a0u,0x508770u}) {
         auto* byte=reinterpret_cast<unsigned char*>(image+rva);*byte^=1;
         std::vector<Patch> rejected;const bool accepted=LocalSimulationPatches(rejected);*byte^=1;
         if (accepted) return false;
@@ -451,6 +526,7 @@ bool LocalPatchGuards() {
     for (auto& patch:valid) if (!Write(patch,true)) return false;
     for (auto& patch:valid) if (!Write(patch,false)) return false;
     return !memcmp(reinterpret_cast<void*>(image+0x54943f),caller,sizeof(caller))
+        && !memcmp(reinterpret_cast<void*>(image+0x4389f),request,sizeof(request))
         && *reinterpret_cast<uintptr_t*>(image+0xb247dc)==image+0x1470;
 }
 bool PlayingRowsViews(){
@@ -545,6 +621,14 @@ int main(int argc,char** argv) {
         }
 #ifdef S7_GOLD_LOCAL_SIMULATION
         if (mode>=6) {
+            if (mode>=24 && mode<=28) {
+                RequestSetup();
+                if (mode==25) local_step_active.store(0);
+                if (mode==26) request_node[5]|=0x100;
+                if (mode==27) request_logistics[1]=0;
+                LocalStorehouseRequest(mode==28 ? nullptr : request_node.data(),image+(mode==24 ? 0x438b1 : 0x438b0));
+                return 3;
+            }
             LocalSetup();TaskSetup();std::array<unsigned int,11> output{};
             if (mode==22) { LocalReadyAbi(true);return 3; }
             if (mode==7) local_task[0]++;
@@ -597,9 +681,10 @@ int main(int argc,char** argv) {
     std::puts("Gold cloud-save ABI and six unavailable-context guards passed.");
 #ifdef S7_GOLD_LOCAL_SIMULATION
     for (unsigned int mode=6;mode<13;++mode) if (!RejectedChild(mode)) return 40+static_cast<int>(mode);
+    for (unsigned int mode=24;mode<=28;++mode) if (!RejectedChild(mode)) return 90+static_cast<int>(mode);
 #endif
 #ifdef S7_GOLD_LOCAL_SIMULATION
-    std::puts("Gold startup/local logistics ABI, profile/renderer and transaction guards, fourteen fail-closed contexts passed.");
+    std::puts("Gold startup/local logistics ABI, profile/renderer and transaction guards, nineteen fail-closed contexts passed.");
 #else
     std::puts("Gold startup ABI, profile/mutex isolation, renderer file guards, transaction guards and six fail-closed contexts passed.");
 #endif
