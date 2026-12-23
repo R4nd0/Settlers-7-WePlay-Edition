@@ -27,6 +27,8 @@ struct GoldSdkReadyHold {
     static uintptr_t Site(unsigned i){return i?0xaa8272:0xaa8198;}
     // Each range holds one of the two sites; Methods() takes the fingerprint over a copy with the site restored.
     static constexpr CrossplayGuardRegions::Region GuardRegions[2]={{0xaa80e0,217,0xb9dfcbbef57cccaeull},{0xaa81c0,211,0xe67ce863f3c39eaeull}};
+    static constexpr uintptr_t ClearContinuation=0xaa8277;
+    static bool Click(bool room,uintptr_t continuation){return !room || continuation!=ClearContinuation;}
     static uintptr_t Entry(unsigned i){return reinterpret_cast<uintptr_t>(i?&GoldSdkReadyClear:&GoldSdkReadyToggle);}
     static bool Jump(unsigned i){
         const auto at=Site(i);if(!CrossplayNativeCodec::Detail::Readable(reinterpret_cast<void*>(at),5))return false;
@@ -96,6 +98,9 @@ struct GoldSdkReadyHold {
         if(mode!=2 || a || b || c){Reject(4);return;}
         if(continuation!=0xaa819d && continuation!=0xaa8277){Reject(5);return;}
         if(!Methods()){Reject(6);return;}
+        // Only a click counts in a room. The original also clears its private bit by itself, when this player's own
+        // colour, team or position event arrives (0xa536d0): taken for a click, that made an idle guest Ready (lab run 11).
+        if(!Click(state.room!=nullptr,continuation))return;
         // While the room admits a guest who joined the open room, the roster has no routes: drop this click (the
         // original's private bit is discarded anyway; the player clicks Ready again once the lobby shows the guest).
         if(state.room && state.room->GetState()!=CrossplayNative::AdmissionState::RosterBound

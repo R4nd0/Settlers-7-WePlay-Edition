@@ -31,6 +31,10 @@
     CrossplayAIProfile::ContextSnapshot room_ai_context{};
     bool room_teams_reopened=false;
     ULONGLONG room_teams_refused_at=0;
+    // Gold host: its own Ready went away and is on its way back (RestoreRoomHostReady).
+    ULONGLONG room_host_ready_since=0,room_host_ready_sent=0;
+    bool room_host_ready_reported=false;
+    static constexpr ULONGLONG RoomHostReadyWait=5000,RoomHostReadyRetry=500;
     bool room_teams_refusal_reported=false;
     // Guest: the seats whose record (CPU choice or closed-seat values) follows the received offer, the closed seats'
     // values, and the seat and original event (54 open, 55 closed, 57 CPU) that is on its way to the native lobby.
@@ -548,7 +552,13 @@
     bool BeginRoomTeams(const Crossplay::RoomSnapshot& room) {
         CrossplayDiag::teams={};
         if(!launch.host || room_team_phase!=TeamPhase::Idle)return CrossplayDiag::Mark(__LINE__) || CrossplayDiag::Teams(1);
-        if(!RoomAllHumansReadyObserved())return CrossplayDiag::Mark(__LINE__) || CrossplayDiag::Teams(2);
+        if(!RoomAllHumansReadyObserved()){
+            // A guest can still press READY. The host cannot: name its seat (RestoreRoomHostReady gave up).
+            std::vector<unsigned char> observed;
+            unsigned host_slot=0;
+            if(ReadRoomSnapshot(observed))CrossplaySessionConfig::RoomHostUnready(observed,room_local_routes,host_slot);
+            return CrossplayDiag::Mark(__LINE__) || CrossplayDiag::Teams(2,host_slot);
+        }
         CrossplayDiag::last=0;
         if(!RoomSetupConfigurationCurrent())return CrossplayDiag::Teams(3);
         std::vector<unsigned char> frame;
@@ -565,7 +575,7 @@
     // Everyone is Ready, but the exchange does not begin: the reason goes into the support package once.
     bool StartRoomTeams(const Crossplay::RoomSnapshot& room) {
         if(BeginRoomTeams(room)){room_teams_refused_at=0;return true;}
-        if(CrossplayDiag::teams.code<=2){room_teams_refused_at=0;return false;}
+        if(CrossplayDiag::teams.code<=2 && !CrossplayDiag::teams.slot){room_teams_refused_at=0;return false;}
         const auto now=GetTickCount64();
         if(!room_teams_refused_at)room_teams_refused_at=now;
         char text[96]{};
@@ -1000,6 +1010,31 @@
         return true;
     }
 
+    // The host has no READY button: the original host lobby always counts it as ready. Gold still clears the host's own
+    // Ready whenever a colour, team or position event of another player arrives (0xa536d0, 0xaa81c0). That Ready is part
+    // of the committed roster, so START would wait for it forever (lab run 11). Give it back with the original event,
+    // before the roster is read again. True while it is on its way.
+    bool RestoreRoomHostReady() {
+        if(!launch.host || launch.channel.edition!=Crossplay::Edition::Gold || !room_held_start.empty()
+            || (room_team_phase!=TeamPhase::Idle && room_team_phase!=TeamPhase::Confirmed))return false;
+        std::vector<unsigned char> wire;
+        unsigned slot=0;
+        if(!ReadRoomSnapshot(wire) || !CrossplaySessionConfig::RoomHostUnready(wire,room_local_routes,slot)){
+            room_host_ready_since=room_host_ready_sent=0;return false;
+        }
+        const auto now=GetTickCount64();
+        if(!room_host_ready_since)room_host_ready_since=now;
+        // Never hold the room for it: after this the roster goes on as it is and the checks name the reason.
+        if(now-room_host_ready_since>RoomHostReadyWait){CrossplayDiag::Mark(__LINE__);return false;}
+        const auto* original_session=reinterpret_cast<const unsigned char*>(session);
+        if(!CrossplayNativeCodec::Detail::Readable(original_session,0x34) || CrossplayChat::Word(original_session+0x30)!=2
+            || (room_host_ready_sent && now-room_host_ready_sent<RoomHostReadyRetry))return true;
+        room_host_ready_sent=now;
+        if(!EnqueueRoomGoldReadyState(room_local_routes.host,static_cast<unsigned char>(slot),1))CrossplayDiag::Mark(__LINE__);
+        else if(!room_host_ready_reported){room_host_ready_reported=true;ReportFailureLine("crossplay-host-ready-restored");}
+        return true;
+    }
+
 #include "crossplay_production_room_root.inc"
 #ifdef S7_CROSSPLAY_ROOM_WORLD
 #include "crossplay_production_room_world.inc"
@@ -1007,6 +1042,7 @@
 #endif
 
     bool PumpRoomReady(const Crossplay::RoomSnapshot& room) {
+        if(RestoreRoomHostReady())return true;
 #ifdef S7_CROSSPLAY_ROOM_WORLD
         if(room_team_phase==TeamPhase::Confirmed && room_root_phase==RoomRootPhase::Idle){
             if(launch.host){
@@ -1164,6 +1200,7 @@
 #endif
         std::vector<unsigned char> readback;
         if(launch.host) {
+            if(RestoreRoomHostReady())return true;
             if(room_offer.empty()) {
                 if(!OpenVacatedSeats())return CrossplayDiag::Mark(__LINE__);
                 if(!ReadRoomSnapshot(readback))return true;

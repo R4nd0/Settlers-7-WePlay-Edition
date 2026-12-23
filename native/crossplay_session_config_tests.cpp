@@ -228,6 +228,15 @@ int main() {
         auto unready=closed;unready[room_layout.slots_at]=0;
         auto expected=seats;expected[room_layout.slots_at]=0;
         Check(RoomFreeSeatsFrom(unready,seats,room,offered) && offered==expected,"a human record is never replaced");
+        for(size_t i=0;i<room.capacity;++i){
+            if(room.stations[i]==UINT32_MAX)continue;
+            auto all=closed;unsigned slot=9;
+            for(size_t j=0;j<room.capacity;++j)if(room.stations[j]!=UINT32_MAX)all[room_layout.slots_at+j*SlotBytes]=1;
+            Check(!RoomHostUnready(all,room,slot) && !slot,"everyone ready");
+            all[room_layout.slots_at+i*SlotBytes]=0;
+            const bool host=room.stations[i]==room.host;
+            Check(RoomHostUnready(all,room,slot)==host && slot==(host?i+1:0),"only the host's own seat counts");
+        }
     }
     std::printf("PASS %u bounded session-config framing/namespace checks; no game code executed\n",checks);
 }

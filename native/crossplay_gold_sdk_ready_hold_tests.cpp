@@ -125,6 +125,8 @@ int main(){
     unsigned char notification[0x18]{};
     CrossplayChat::Put(notification,0xf562a8);CrossplayChat::Put(notification+4,CrossplayReady::Type);
     CrossplayChat::Put(notification+8,22);notification[12]=1;CrossplayChat::Put(notification+0x10,1);
+    Check(GoldSdkReadyHold::Click(true,0xaa819d) && !GoldSdkReadyHold::Click(true,0xaa8277));
+    Check(GoldSdkReadyHold::Click(false,0xaa819d) && GoldSdkReadyHold::Click(false,0xaa8277));
     for(uintptr_t continuation:{0xaa819du,0xaa8277u}){
         for(unsigned bit=0;bit<=2;++bit){
             notification[0x14]=static_cast<unsigned char>(bit);

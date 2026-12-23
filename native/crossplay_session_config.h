@@ -182,6 +182,16 @@ inline bool RoomFreeSeatsFrom(const std::vector<unsigned char>& humans,const std
         std::copy_n(seats.begin()+layout.slots_at+i*SlotBytes,SlotBytes,result.begin()+layout.slots_at+i*SlotBytes);
     output=std::move(result);return true;
 }
+// The host's own seat (slots start at 1) when it is not Ready in this roster.
+inline bool RoomHostUnready(const std::vector<unsigned char>& wire,const RoomConnections& room,unsigned& slot) {
+    slot=0;Layout layout;
+    if(!InspectRoom(wire,room,layout,true))return false;
+    for(size_t i=0;i<room.capacity;++i)
+        if(room.stations[i]!=UINT32_MAX && room.stations[i]==room.host && !wire[layout.slots_at+i*SlotBytes]){
+            slot=static_cast<unsigned>(i+1);return true;
+        }
+    return false;
+}
 // The roster the guests get. A private seat is the host's own setting. Before the original Start a closed seat is
 // either the seat whose CPU chooser is open or one the host closed; both stay free for the guests (open_closed).
 inline bool RoomOffered(const std::vector<unsigned char>& wire,const RoomConnections& room,bool open_closed,
