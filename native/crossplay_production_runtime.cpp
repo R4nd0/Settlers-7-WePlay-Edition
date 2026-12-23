@@ -81,6 +81,12 @@ bool NeoWorldReady();
 bool WorldMathReady();
 void CALLBACK Tick(HWND,UINT,UINT_PTR,DWORD);
 struct ErrorScope {DWORD value=GetLastError();~ErrorScope(){SetLastError(value);}};
+constexpr UINT TickEvery=20;
+unsigned long long TickClock(){  // milliseconds
+    LARGE_INTEGER now{},rate{};
+    return QueryPerformanceCounter(&now) && QueryPerformanceFrequency(&rate) && rate.QuadPart?
+        static_cast<unsigned long long>(now.QuadPart/(rate.QuadPart/1000)):0;
+}
 // The first failure of a launch goes into the copy's LocalData/native-status.txt, which the support package carries
 // (room drops in the field, 2026-12-21: the failing line was only readable through the lab's room-diag command).
 // Only the shipped adapters write: History's Base/Bin/uplay_r1_loader.dll and Gold's Launcher/weplay_gold_startup.dll.
@@ -212,6 +218,8 @@ struct Runtime {
         char text[128]{};
         if(CrossplayDiag::FailureLine(text,sizeof(text),static_cast<unsigned>(phase),flags,receipts,age))ReportFailureLine(text);
         if(!launch.host && CrossplayDiag::WaitLine(text,sizeof(text)))ReportFailureLine(text);
+        if(CrossplayDiag::ticks.slow && CrossplayDiag::TickLine(text,sizeof(text)))ReportFailureLine(text);
+        CrossplayDiag::ticks={};
     }
     bool Owned()const{return owner==GetCurrentThreadId() && CurrentLaunch() && CurrentLaunch()->mixed;}
 #include "crossplay_production_start_setup.inc"
@@ -816,7 +824,19 @@ bool WorldMathReady(){
             :current->setup_roots_verified[0] && current->setup_roots_verified[1])
         && current->channel.GetState()==Crossplay::State::Connected;
 }
-void CALLBACK Tick(HWND,UINT,UINT_PTR id,DWORD){if(current && current->timer==id)PumpRuntime();}
+void CALLBACK Tick(HWND,UINT,UINT_PTR id,DWORD){
+    if(!current || current->timer!=id)return;
+    const auto began=TickClock();
+    PumpRuntime();
+    const bool slow=CrossplayDiag::Ticked(TickClock()-began);
+    // The game draws a frame only when no message waits, and an elapsed timer always is one: after a long tick count the
+    // 20 ms anew, so that the game gets its turn. The same id replaces the timer; if that fails, the old one goes on.
+    if(slow && current && current->timer==id){
+        ErrorScope error;
+        const auto next=SetTimer(nullptr,id,TickEvery,&Tick);
+        if(next)current->timer=next;
+    }
+}
 }
 bool PrepareRuntime(){
     ErrorScope error;CrossplayNativeCodec::LoadProgressDetail::FpScope fp;
@@ -844,7 +864,7 @@ bool PrepareRuntime(){
         }
         next->configuration_observer_installed=true;
     }
-    next->timer=SetTimer(nullptr,0,20,&Tick);
+    next->timer=SetTimer(nullptr,0,TickEvery,&Tick);
     if(!next->timer){
         if(next->configuration_observer_installed)ConfigurationObserver::Release();
         SessionObserver::Release();return false;

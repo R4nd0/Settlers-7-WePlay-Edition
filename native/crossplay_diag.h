@@ -53,6 +53,27 @@ inline bool TeamsLine(char* out,size_t size){
         two(teams.controller),two(teams.kind),two(teams.team),two(teams.same),teams.line>9999?9999u:teams.line);
     return written>0 && static_cast<size_t>(written)<size && written<96;
 }
+// How long the adapter's 20 ms timer took. The game draws only when no message waits, so a tick of 20 ms or more used to
+// stop its picture completely (lab run 12): the longest tick and how many were longer than SlowTick milliseconds.
+constexpr unsigned SlowTick=10;
+struct TickState {unsigned longest=0,slow=0;};
+inline TickState ticks{};
+inline bool Ticked(unsigned long long ms){
+    const unsigned time=ms>99999?99999u:static_cast<unsigned>(ms);
+    if(time>ticks.longest)ticks.longest=time;
+    if(time<SlowTick)return false;
+    if(ticks.slow<99999)++ticks.slow;
+    return true;
+}
+inline bool TickLine(char* out,size_t size){
+    const int written=std::snprintf(out,size,"crossplay-tick-max%u-slow%u",ticks.longest,ticks.slow);
+    return written>0 && static_cast<size_t>(written)<size && written<96;
+}
+// The lobby of an open room began again without ending: the marked line, and whether the host's START was lost with it.
+inline bool RestartLine(char* out,size_t size,bool start_lost){
+    const int written=std::snprintf(out,size,"crossplay-room-restarted-m%u-s%u",last>9999?9999u:last,start_lost?1u:0u);
+    return written>0 && static_cast<size_t>(written)<size && written<96;
+}
 enum Flags : unsigned {Offer=1,ConsumerSeen=2,ReceiptSent=4,ConfigurationComplete=8,CacheCaptured=16,Primed=32,Host=64};
 inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsigned receipts,unsigned long long age_ms){
     const unsigned age=age_ms/100>9999?9999u:static_cast<unsigned>(age_ms/100);

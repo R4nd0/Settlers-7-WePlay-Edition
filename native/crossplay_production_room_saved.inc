@@ -1,5 +1,6 @@
     inline static constexpr unsigned char RoomSavedOffer[]={'S','7','R','S','A','V',0,1};
     static constexpr unsigned RoomSavedFrameBudget=64;
+    static constexpr unsigned long long RoomSavedTimeBudget=8;  // milliseconds of one 20 ms tick; the rest waits in the channel
     CrossplayResumeSource::Selected room_saved_source;
     CrossplayResumeTransfer::Checkpoint room_saved_checkpoint;
     std::string room_saved_token;
@@ -144,8 +145,10 @@
             return SendRoomSavedConfiguration(room);
         }
         Crossplay::RoomEvent event;
+        const auto began=TickClock();
+        const auto time=[&]{return TickClock()-began<RoomSavedTimeBudget;};
         if(!launch.host){
-            for(unsigned budget=0;budget<RoomSavedFrameBudget && channel.ReceiveRoom(event);++budget){
+            for(unsigned budget=0;budget<RoomSavedFrameBudget && time() && channel.ReceiveRoom(event);++budget){
                 if(CrossplayWorldEvents::Identify(event.bytes)!=CrossplayWorldEvents::Kind::Unknown){
                     if(!BufferSavedWorldEvent(room,event))return false;
                 }else if(Magic(event.bytes,CrossplayResumeStart::Magic)){
@@ -159,7 +162,7 @@
                 // Before the first file frame the host's deadline applies.
                 && (room_saved_ready_acked || resume_stream_observed || !resume_info_enqueued || RoomSavedProgressCurrent());
         }
-        for(unsigned budget=0;budget<RoomSavedFrameBudget && channel.ReceiveRoom(event);++budget){
+        for(unsigned budget=0;budget<RoomSavedFrameBudget && time() && channel.ReceiveRoom(event);++budget){
             CrossplayNative::RoomRoute guest;
             std::vector<unsigned char> wire;
             if(!RoomSavedRoute(room,event.source_slot,guest))return false;

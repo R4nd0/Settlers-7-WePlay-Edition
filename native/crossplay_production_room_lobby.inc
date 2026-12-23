@@ -78,7 +78,10 @@
     // The lobby step failed here. The admission counts these restarts: a game that never gets through leaves the room.
     bool RecoverRoom() {
         room_lost_step=false;
+        char text[96]{};
+        const bool named=CrossplayDiag::RestartLine(text,sizeof(text),!room_held_start.empty());
         if(phase!=Phase::RosterBound || !RoomRecoverable() || !room_admission.Repair() || !ResetRoomForGrowth())return false;
+        if(named)ReportFailureLine(text);
         phase=Phase::Admitting;
         return true;
     }

@@ -173,18 +173,6 @@ inline bool Decode(const std::vector<unsigned char>& frame,const Crossplay::Dige
     if(candidate.slot!=slot || !Valid(candidate))return false;
     value=candidate;return true;
 }
-// Host: a closed seat's values, once its lobby has written the neutral identity.
-inline bool Read(Crossplay::Edition edition,unsigned capacity,uint32_t slot,Values& value) {
-    value={};
-    CrossplayAIPreparationSource::View view;
-    unsigned stage=0;
-    if(!slot || slot>capacity || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage)
-        || view.rows!=view.getrows)return false;
-    const auto* row=view.rows+slot*view.row_size;
-    if(!Applied(row,slot))return false;
-    value={slot,CrossplayChat::Word(row+0x18),CrossplayChat::Word(row+0x30),CrossplayChat::Word(row+0x6c),row[0x70]};
-    return Valid(value) && view.Stable();
-}
 // Guest: after Apply gave the seat its neutral identity.
 inline bool Write(Crossplay::Edition edition,unsigned capacity,const Values& value) {
     CrossplayAIPreparationSource::View view;
@@ -242,5 +230,27 @@ inline bool Apply(Crossplay::Edition edition,unsigned capacity,uint32_t slot,boo
     CrossplayAIPreparationSource::View after;
     return Applied(row,slot) && Preserved(before.data(),view.rows,bytes,at)
         && CrossplayAIPreparationSource::CaptureView(edition,capacity,after,stage) && after.rows==view.rows && after.Stable();
+}
+
+// The original close (History 0xed8d5f) writes the slot number and kind 4 but not the name, and the seat of a player who
+// left keeps that player's name (0x586a50 does not touch it). Such a seat is closed and only lacks the empty name.
+inline bool Named(const unsigned char* row,uint32_t slot) {
+    return CrossplayChat::Word(row+0x5c)==slot && CrossplayChat::Word(row+0x60)==1
+        && CrossplayChat::Word(row+0x64)==Neutral && reinterpret_cast<const Text*>(row+0x1c)->length!=0;
+}
+// Host: a closed seat's values, once its lobby has written the neutral identity. A name left by an earlier player is
+// removed first: the guests apply the empty one, and START waited for it until it was given up (lab run 12).
+inline bool Read(Crossplay::Edition edition,unsigned capacity,uint32_t slot,Values& value) {
+    value={};
+    CrossplayAIPreparationSource::View view;
+    unsigned stage=0;
+    if(!slot || slot>capacity || !CrossplayAIPreparationSource::CaptureView(edition,capacity,view,stage)
+        || view.rows!=view.getrows)return false;
+    const auto* row=view.rows+slot*view.row_size;
+    bool changed=false;
+    if(Named(row,slot) && !Apply(edition,capacity,slot,changed))return false;
+    if(!Applied(row,slot))return false;
+    value={slot,CrossplayChat::Word(row+0x18),CrossplayChat::Word(row+0x30),CrossplayChat::Word(row+0x6c),row[0x70]};
+    return Valid(value) && view.Stable();
 }
 }

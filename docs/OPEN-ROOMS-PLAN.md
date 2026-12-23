@@ -1781,12 +1781,44 @@ checksums. No game crashed.
   game.**
 - **Failed: loading a save with Ubisoft and with Steam as host.** Match and save were fine; after the guest joined the room of
   the save, the games did not answer the lab for more than 60 s. A foreign video render used the processor completely
-  from 12:12 on, and the transfer code has not changed since run 9, where the Ubisoft case passed. So the load is the
-  likely cause, but that is **not proven**. The later Gold save case passed, partly after the render had ended.
+  from 12:12 on, and the transfer code has not changed since run 9, where the Ubisoft case passed. So the load looked
+  like the cause; lab run 12 failed the same way on a quiet PC, see there. The later Gold save case passed, partly after the render had ended.
 - `save-gold-host` failed through the lab driver (it pressed LOAD GAME twice). `three-ubisoft-host` ended before START because
   the Gold guest did not answer the lab; the reason is not known.
 - **The crash while leaving did not come back** in six matches with gaps from 0.3 to 1.6 s, both orders. The lab reported them
   as FAIL because it counted the normal line of a room end. The crash of run 10 stays unexplained and is not fixed.
 
-Next: lab run 12 with the adapters from 2daba4d. It checks the host's and the guest's Ready after every single option, and
-repeats the three player cases, the History save cases and the ended guest. It notes the processor load per case.
+## Lab run 12 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the game, adapters from 2daba4d, no other heavy program running. All 16 replay comparisons: 0 different turn
+checksums. No game crashed.
+
+- **Passed: the host's Ready** (`gold-host-choices`). The host's own choices never clear it, a guest's team change does, and it
+  comes back at once. `gold-host-three` and, for the first time, `three-ubisoft-host` passed as well.
+- **Passed: loading a save** with Ubisoft as host (transfer 63 s), with Gold as host, and with Gold as host and two guests.
+- `gold-guest-choices` failed through a comparison in the lab script. The Gold guest was correctly not Ready after its team
+  change. The script is corrected, the case is not repeated yet.
+- **Failed: loading a save with Steam as host.** The Ubisoft guest did not answer the lab from about 2 s after it joined the room
+  of the save until the host left, then at once. The PC was quiet, so the processor load named under lab run 11 is not
+  the explanation. Probable cause, from the code and a small reproduction, **not proven in the game**: the game empties its
+  whole message queue before it draws. The adapter works in a 20 ms timer; when one pass takes longer, the next timer
+  message is already waiting and the game draws no picture. The memory check in `Readable()` is expensive for large
+  regions (measured 25 to 600 microseconds) and runs very often for each packet.
+- **Failed: START after a player's game was ended** (`killed-guest`). The seat was free after 6 s and everybody was
+  Ready, but START led nowhere. Cause, from the program code: the original leaves the name of a player who left in the
+  seat's row (History `0x586a50`), and closing the seat for START does not clear it either (`0xed8d5f`). The adapter waited
+  for an empty name, gave up after 30 s and began the lobby again without a word; the 30 s gap is in the room log. This
+  concerns every room in which a seat that somebody left is still empty at START.
+
+Changed after the run, two identical builds each (History ad07a1fa, Gold ab94001f), all native tests passed, **not yet run
+in the game**:
+
+- The host removes a leftover name from a seat that is closed.
+- `Readable()` asks the page table first (`K32QueryWorkingSetEx`, about 1 microsecond) and falls back to the old check.
+- After a pass of 10 ms or more the timer starts anew, so that the game can draw; receiving a save is limited to 8 ms per pass.
+- New lines in `native-status.txt`: `crossplay-tick-max<ms>-slow<count>` and `crossplay-room-restarted-m<line>-s<START lost>`.
+
+Open: when a START is given up, the players see no message, and START has to be pressed again.
+
+Next: lab run 13. It repeats the save cases, the Gold guest's choices and the ended guest, and reads the new lines and the
+transfer time.

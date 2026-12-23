@@ -200,6 +200,22 @@ int main() {
     Check(!WritableReadyRow(nullptr) && !WritableReadyRow(reinterpret_cast<unsigned char*>(UINTPTR_MAX-1)),"Ready row null and wrap rejected");
     Check(VirtualProtect(pages+4096,4096,PAGE_NOACCESS,&previous)!=FALSE,"owned guard-page protection");
     Check(Readable(pages,4096) && !Readable(pages+4094,4) && !Readable(pages+4096,1),"unreadable native spans excluded");
+    using CrossplayPages::Present;
+    Check(Present(pages,4096) && !Present(pages+4094,4) && !Present(pages+4096,1),"page check excludes unreadable spans");
+    Check(!Present(nullptr,1) && !Present(pages,0) && !Present(reinterpret_cast<void*>(UINTPTR_MAX-1),4),"page check range exclusions");
+    {
+        auto* fresh=static_cast<unsigned char*>(VirtualAlloc(nullptr,20*4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));DWORD was=0;
+        Check(fresh && !Present(fresh,1) && Readable(fresh,1),"a page never touched is left to VirtualQuery");
+        if(fresh){
+            memset(fresh,1,20*4096);SetLastError(1234);
+            Check(Present(fresh,16*4096) && GetLastError()==1234,"sixteen pages, last error kept");
+            Check(!Present(fresh+1,16*4096) && Readable(fresh+1,16*4096),"longer spans are left to VirtualQuery");
+            Check(VirtualProtect(fresh,4096,PAGE_READWRITE|PAGE_GUARD,&was) && !Present(fresh,1) && !Readable(fresh,1),"a guard page stays unreadable");
+            Check(VirtualProtect(fresh,4096,PAGE_EXECUTE,&was) && !Readable(fresh,1),"an execute-only page stays unreadable");
+            VirtualFree(fresh,0,MEM_RELEASE);
+        }
+        Check(!Present(fresh,1) && !Readable(fresh,1),"released memory is unreadable");
+    }
     using CrossplayNative::HistoryRoleDetail::Writable;
     Check(Writable(pages,4) && !Writable(pages+4096,4),"role setter requires writable owned memory");
     Check(VirtualProtect(pages,4096,PAGE_READONLY,&previous)!=FALSE,"owned read-only page protection");

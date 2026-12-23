@@ -46,6 +46,13 @@ int main(){
     const std::vector<unsigned char> longer{1,2,3,4,5,6};
     CrossplayDiag::Difference(longer,offer,0);
     if(CrossplayDiag::wait.offset!=6 || CrossplayDiag::wait.count!=0)return 10;
+    // The timer line, and which ticks are slow.
+    if(CrossplayDiag::Ticked(3) || !CrossplayDiag::Ticked(10) || !CrossplayDiag::Ticked(212) || CrossplayDiag::Ticked(9))return 17;
+    if(!CrossplayDiag::TickLine(line,sizeof(line)) || std::string(line)!="crossplay-tick-max212-slow2" || !Kept(line))return 18;
+    CrossplayDiag::Ticked(~0ull);CrossplayDiag::ticks.slow=99999;CrossplayDiag::Ticked(10);
+    if(!CrossplayDiag::TickLine(line,sizeof(line)) || std::string(line)!="crossplay-tick-max99999-slow99999" || !Kept(line))return 19;
+    CrossplayDiag::last=317;
+    if(!CrossplayDiag::RestartLine(line,sizeof(line),true) || std::string(line)!="crossplay-room-restarted-m317-s1" || !Kept(line))return 40;
     CrossplayDiag::wait={99999,99999,9999,255,255,99999,99999,99999,999};
     if(!CrossplayDiag::WaitLine(line,sizeof(line)) || !Kept(line))return 11;
     // A guest whose setup root differs from the host's names the first differing byte of the first chunk.

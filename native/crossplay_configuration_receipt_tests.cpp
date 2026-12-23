@@ -116,6 +116,17 @@ int main(){
                 CrossplayChat::Put(row.data(),77);CrossplayChat::Put(row.data()+0x18,12);row[0x71]=1;
                 CrossplayChat::Put(row.data()+0x5c,slot);CrossplayChat::Put(row.data()+0x60,state);CrossplayChat::Put(row.data()+0x64,kind);
             };
+            {
+                // A closed seat that still carries the name of the player who left (lab run 12: START was given up).
+                std::array<char,9> old{'L','a','b','G','u','e','s','t',0};
+                CrossplayRoomClosedSeat::Text name{old.data(),16,8,0};
+                set(2,1,Neutral);std::memcpy(row.data()+0x1c,&name,sizeof(name));
+                Check(Named(row.data(),2) && !Applied(row.data(),2) && !Named(row.data(),3));
+                set(2,3,Neutral);Check(!Named(row.data(),2));
+                set(2,1,1);Check(!Named(row.data(),2));
+                name={};std::memcpy(row.data()+0x1c,&name,sizeof(name));
+                set(2,1,Neutral);Check(!Named(row.data(),2) && Applied(row.data(),2));
+            }
             set(2,3,1);
             Check(Inspect(edition,row.data(),2,false)==Row::Busy && Inspect(edition,row.data(),3,true)==Row::Busy);
             Check(Inspect(edition,row.data(),2,true)==Row::Release);

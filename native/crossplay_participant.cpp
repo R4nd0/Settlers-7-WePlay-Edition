@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include "crossplay_diag.h"
+#include "crossplay_page_check.h"
 #include "crossplay_participant.h"
 
 #if !defined(_M_IX86)
@@ -52,6 +53,7 @@ constexpr Profile Profiles[] = {
 };
 
 bool Readable(const void* pointer,size_t size) {
+    if(CrossplayPages::Present(pointer,size))return true;
     uintptr_t at=reinterpret_cast<uintptr_t>(pointer);
     if (!at || !size || size>std::numeric_limits<uintptr_t>::max()-at) return false;
     const uintptr_t end=at+size;

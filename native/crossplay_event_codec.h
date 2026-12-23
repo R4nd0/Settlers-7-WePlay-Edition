@@ -1,6 +1,7 @@
 #pragma once
 #include "crossplay_participant.h"
 #include "crossplay_chat.h"
+#include "crossplay_page_check.h"
 #include <windows.h>
 #include <cstring>
 #if !defined(_M_IX86)
@@ -54,6 +55,7 @@ inline void* GoldRead(uintptr_t address,void* visitor,const char* name) {
     return result;
 }
 inline bool Readable(const void* p,size_t size) {
+    if(CrossplayPages::Present(p,size))return true;
     MEMORY_BASIC_INFORMATION m{};const uintptr_t a=reinterpret_cast<uintptr_t>(p);
     if(!p || !size || a+size<a || !VirtualQuery(p,&m,sizeof(m)) || m.State!=MEM_COMMIT
         || (m.Protect&(PAGE_GUARD|PAGE_NOACCESS)) || a+size>reinterpret_cast<uintptr_t>(m.BaseAddress)+m.RegionSize)return false;
