@@ -1726,7 +1726,32 @@ Observed in the game, adapters History f3052554, Gold 6e93ceaf, menus of 56ee7af
 - The lab compared only the first 600 turns of a replay up to this run: a replay is a chain of parts of 600 turns. The
   numbers above come from the full comparison. The matches of earlier runs were shorter than 600 turns.
 
-Next: lab run 10 with adapters from 865d74d (History a836f9eb, Gold 84d75303, two identical builds each; the native tests
-passed) and the corrected menus, installed in the three lab copies, not yet started. It repeats the failed cases, starts a
-new Gold process before each Gold case so that the known Gold fault does not hide the others, and opens two Gold rooms
-without a match in between to see whether the match or the room leaves the old row behind.
+Next: lab run 10, below.
+
+## Lab run 10 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the game, adapters from 865d74d (History a836f9eb, Gold 84d75303), corrected menus:
+
+- **Passed: Gold as host** (Ubisoft guest, one CPU): 941 turns, every turn checksum equal.
+- **Passed: two Gold rooms in one process without a match in between.** So the match, not the room, leaves the old row.
+- **Failed: a second Gold room after a match** (`l236-m8102`). Cause: Gold keeps one session object for the whole
+  process, and the other players of the finished match stay in its roster (an old guest on seat 2, or the old host on
+  seat 1, which is the `m8009` of run 9). Fixed in f3f5c11: the adapter sends the game's own "removed" event for these
+  rows before the new room starts. Two identical builds each (History 75ff35bf, Gold 227b1c46), all native tests
+  passed. **Not yet run in the game.**
+- **Failed: Gold host with two guests and one CPU.** All three lobbies agreed and both guests were ready, but the world did
+  not begin within 150 s after START; no room error was written. **Cause not known.** Whether it needs Gold as host is
+  open too: the same case with the Ubisoft host did not run. A complete match of three people in WePlay Online has never
+  been seen in the lab.
+- **Failed: the Ubisoft game crashed while leaving a match** (access violation, Settlers7R+8b92c2), about one second
+  after its guest had left. The match and the save before it were fine (0 different checksums). The dump shows the game's
+  own leave function (`0xed68f0`): it runs the network until the disconnect is done and then removes the session
+  (`0xed4200`, `0xca01f0`), whose memory was already in use by something else. Who released it is **not known**. First
+  crash at this place on this PC; the same case passed in run 9.
+- **Not run:** loading a save with Ubisoft or Steam as host, both Gold save cases, three players with Ubisoft as host, the
+  ended guest. After the crash the launcher did not start the Ubisoft copy while the Steam copy was running, so the run
+  was stopped. The correction of the loading screen fault of run 9 is therefore still unchecked in the game.
+
+Next: lab run 11 with the adapters from f3f5c11. It repeats everything above that failed or did not run, prints the
+room's START conditions when a world does not begin, and leaves six matches with different gaps between the players
+(`leave-together`) to provoke the crash.
