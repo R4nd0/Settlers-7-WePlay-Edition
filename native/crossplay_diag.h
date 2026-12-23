@@ -22,6 +22,11 @@ constexpr unsigned RootFile=2000,WorldFile=4000;
 constexpr unsigned ReadyFile=6000;
 inline unsigned ready=0;
 inline bool Ready(unsigned n){if(!ready)ready=n;return false;}
+// The refused check of the last session or castle read (crossplay_participant.cpp, 0 = it was read), and the base under
+// which the first lobby read of a room reports it: Gold ended every room after its first match there without a reason.
+constexpr unsigned CaptureFile=8000;
+inline unsigned session=0;
+inline bool Session(unsigned n){session=n;return false;}
 enum Flags : unsigned {Offer=1,ConsumerSeen=2,ReceiptSent=4,ConfigurationComplete=8,CacheCaptured=16,Primed=32,Host=64};
 inline bool FailureLine(char* out,size_t size,unsigned phase,unsigned flags,unsigned receipts,unsigned long long age_ms){
     const unsigned age=age_ms/100>9999?9999u:static_cast<unsigned>(age_ms/100);

@@ -224,11 +224,12 @@ struct Runtime {
         if(!Owned() || lobby_captured || phase==Phase::Closed || phase==Phase::Failed)return;
         CrossplayNative::LobbySnapshot lobby;CrossplayCastleSetup::Value castle;
         const bool gold=launch.channel.edition==Crossplay::Edition::Gold;
-        if(!native_bound || !original.CaptureLobby(lobby)
-            || lobby.instance!=reinterpret_cast<uintptr_t>(source) || lobby.members.size()!=1 || !lobby.host || lobby.local_slot!=1
-            || lobby.members[0].status!=2 || !lobby.members[0].player.local || !original.CaptureCastleSetup(event+0x44,castle)){
-            Fail();return;
-        }
+        CrossplayDiag::session=99;
+        const unsigned refused=!native_bound?90u:!original.CaptureLobby(lobby)?CrossplayDiag::session
+            :lobby.instance!=reinterpret_cast<uintptr_t>(source)?91u:lobby.members.size()!=1?100u+static_cast<unsigned>(lobby.members.size())
+            :!lobby.host?92u:lobby.local_slot!=1?200u+lobby.local_slot:lobby.members[0].status!=2?93u:!lobby.members[0].player.local?94u
+            :!original.CaptureCastleSetup(event+0x44,castle)?CrossplayDiag::session:0u;
+        if(refused){CrossplayDiag::Mark(CrossplayDiag::CaptureFile+refused);Fail();return;}
         session=lobby.instance;extra=*reinterpret_cast<const uint32_t*>(event+(gold?0x94:0x8c));
         if(!original.ConstructConfirmedSetup(lobby.members[0].player,castle,extra) || !RoundTrip(launch.channel.edition,event)){
             Fail();return;

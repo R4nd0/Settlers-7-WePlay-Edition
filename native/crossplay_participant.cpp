@@ -5,6 +5,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include "crossplay_diag.h"
 #include "crossplay_participant.h"
 
 #if !defined(_M_IX86)
@@ -206,42 +207,44 @@ void* CurrentTransport(const Profile& profile) {
 enum class SessionPhase : uint32_t {Lobby=1,Started=2};
 bool SnapshotSession(const Profile& profile,LobbySnapshot& result,SessionPhase phase) {
     result={};
-    if(!CurrentTransport(profile)) return false;
+    if(!CurrentTransport(profile)) return CrossplayDiag::Session(1);
     const auto* main=*reinterpret_cast<const unsigned char* const*>(profile.main_pointer);
-    if(!Readable(main,0x18)) return false;
+    if(!Readable(main,0x18)) return CrossplayDiag::Session(2);
     const auto* session=*reinterpret_cast<const unsigned char* const*>(main+0x14);
     if(!Readable(session,profile.roster_offset+8)
         || *reinterpret_cast<const uint32_t*>(session)!=profile.session_vtable
-        || *reinterpret_cast<const uint32_t*>(session+0x10)!=static_cast<uint32_t>(phase) || session[0x14]>1) return false;
+        || *reinterpret_cast<const uint32_t*>(session+0x10)!=static_cast<uint32_t>(phase) || session[0x14]>1)
+        return CrossplayDiag::Session(Readable(session,0x18) && *reinterpret_cast<const uint32_t*>(session)==profile.session_vtable?20+(session[0x10]&7u):3);
     LobbySnapshot snapshot; snapshot.instance=reinterpret_cast<uintptr_t>(session);
     snapshot.local_slot=*reinterpret_cast<const uint32_t*>(session+0xc);snapshot.host=session[0x14]!=0;
-    if(snapshot.local_slot<1 || snapshot.local_slot>24) return false;
+    if(snapshot.local_slot<1 || snapshot.local_slot>24) return CrossplayDiag::Session(4);
     const auto* head=*reinterpret_cast<const unsigned char* const*>(session+profile.roster_offset);
     const auto count=*reinterpret_cast<const uint32_t*>(session+profile.roster_offset+4);
-    if(!count || count>24 || !Readable(head,8)) return false;
+    if(!count || count>24 || !Readable(head,8)) return CrossplayDiag::Session(5);
     const auto* node=*reinterpret_cast<const unsigned char* const*>(head);
     const auto* previous=head;uint32_t local_count=0;
     for(uint32_t i=0;i<count;++i) {
         if(node==head || !Readable(node,8+sizeof(PlayerData))
-            || *reinterpret_cast<const unsigned char* const*>(node+4)!=previous) return false;
+            || *reinterpret_cast<const unsigned char* const*>(node+4)!=previous) return CrossplayDiag::Session(6);
         const auto* data=reinterpret_cast<const PlayerData*>(node+8);
         if(data->status<1 || data->status>6 || data->host>1 || data->name.length>64
             || (data->name.length && (data->name.capacity<=data->name.length
-                || !Readable(data->name.data,data->name.length+1) || data->name.data[data->name.length]))) return false;
+                || !Readable(data->name.data,data->name.length+1) || data->name.data[data->name.length]))) return CrossplayDiag::Session(7);
         Participant member{data->connection,data->slot,data->principal,data->station,
             data->name.length?std::string(data->name.data,data->name.length):std::string(),
             data->host!=0,data->slot==snapshot.local_slot};
-        if(!Eligible(data->status==1?Change::Added:data->status==2?Change::Confirmed:Change::Leaving,member,profile)) return false;
+        if(!Eligible(data->status==1?Change::Added:data->status==2?Change::Confirmed:Change::Leaving,member,profile))
+            return CrossplayDiag::Session(!member.station?12:!member.connection?13:member.slot==UINT32_MAX?14:8);
         for(const auto& prior:snapshot.members)
-            if(prior.player.connection==member.connection || (member.slot!=UINT32_MAX && prior.player.slot==member.slot)) return false;
+            if(prior.player.connection==member.connection || (member.slot!=UINT32_MAX && prior.player.slot==member.slot)) return CrossplayDiag::Session(9);
         if(member.local) {
-            if(member.host!=snapshot.host || data->status!=2) return false;
+            if(member.host!=snapshot.host || data->status!=2) return CrossplayDiag::Session(10);
             ++local_count;
         }
         snapshot.members.push_back({std::move(member),data->status});previous=node;
         node=*reinterpret_cast<const unsigned char* const*>(node);
     }
-    if(node!=head || *reinterpret_cast<const unsigned char* const*>(head+4)!=previous || local_count!=1) return false;
+    if(node!=head || *reinterpret_cast<const unsigned char* const*>(head+4)!=previous || local_count!=1) return CrossplayDiag::Session(11);
     result=std::move(snapshot);return true;
 }
 bool SnapshotLobby(const Profile& profile,LobbySnapshot& result) {
@@ -290,30 +293,30 @@ bool VectorCount(const CastleVector& vector,size_t stride,size_t& result) {
 }
 bool SnapshotCastle(const Profile& profile,const void* source,castle_wire::Design& result) {
     result={};
-    if(!Readable(source,profile.castle_size)) return false;
+    if(!Readable(source,profile.castle_size)) return CrossplayDiag::Session(31);
     NativeString type{};CastleVector parts{},parents{},slots{};
     if(profile.edition==Crossplay::Edition::Gold) {
         const auto& value=*static_cast<const GoldCastle*>(source);
         type=value.type;parts=value.parts.value;parents=value.parents.value;slots=value.slots.value;
     } else {
         const auto& value=*static_cast<const HistoryCastle*>(source);
-        if(value.vtable!=profile.castle_vtable) return false;
+        if(value.vtable!=profile.castle_vtable) return CrossplayDiag::Session(32);
         type=value.type;parts=value.parts;parents=value.parents;slots=value.slots;
     }
     castle_wire::Design design;
     // Original default castles use a null CString, capacity zero and length zero.
-    if(type.length ? !CastleText(type,design.type) : type.data && (!Readable(type.data,1) || *type.data)) return false;
+    if(type.length ? !CastleText(type,design.type) : type.data && (!Readable(type.data,1) || *type.data)) return CrossplayDiag::Session(33);
     size_t count=0,parent_count=0,slot_count=0;
     if(!VectorCount(parts,16,count) || !VectorCount(parents,4,parent_count)
-        || !VectorCount(slots,4,slot_count) || count!=parent_count || count!=slot_count) return false;
+        || !VectorCount(slots,4,slot_count) || count!=parent_count || count!=slot_count) return CrossplayDiag::Session(34);
     for(size_t i=0;i<count;++i) {
         castle_wire::Part part;
-        if(!CastleText(static_cast<const NativeString*>(parts.begin)[i],part.asset)) return false;
+        if(!CastleText(static_cast<const NativeString*>(parts.begin)[i],part.asset)) return CrossplayDiag::Session(35);
         part.parent=static_cast<const uint32_t*>(parents.begin)[i];part.slot=static_cast<const uint32_t*>(slots.begin)[i];
         design.parts.push_back(std::move(part));
     }
     std::vector<unsigned char> encoded;
-    if(!castle_wire::Encode(design,encoded)) return false;
+    if(!castle_wire::Encode(design,encoded)) return CrossplayDiag::Session(36);
     result=std::move(design);return true;
 }
 bool SnapshotCastleSetup(const Profile& profile,const void* source,CrossplayCastleSetup::Value& result) {
@@ -321,13 +324,13 @@ bool SnapshotCastleSetup(const Profile& profile,const void* source,CrossplayCast
     if(!SnapshotCastle(profile,source,value.design))return false;
     const NativeString text=profile.edition==Crossplay::Edition::Gold
         ?static_cast<const GoldCastle*>(source)->name:static_cast<const HistoryCastle*>(source)->name;
-    if(text.length>CrossplayCastleSetup::MaximumType || (text.length && text.capacity<=text.length))return false;
-    if(!text.data){if(text.length || text.capacity)return false;}
+    if(text.length>CrossplayCastleSetup::MaximumType || (text.length && text.capacity<=text.length))return CrossplayDiag::Session(52);
+    if(!text.data){if(text.length || text.capacity)return CrossplayDiag::Session(53);}
     else {
-        if(!Readable(text.data,text.length+1) || text.data[text.length])return false;
+        if(!Readable(text.data,text.length+1) || text.data[text.length])return CrossplayDiag::Session(54);
         value.serialized_type.assign(text.data,text.length);
     }
-    if(!CrossplayCastleSetup::Type(value.serialized_type))return false;
+    if(!CrossplayCastleSetup::Type(value.serialized_type))return CrossplayDiag::Session(55);
     result=std::move(value);return true;
 }
 }
