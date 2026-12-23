@@ -1754,7 +1754,39 @@ Observed in the game, adapters from 865d74d (History a836f9eb, Gold 84d75303), c
   ended guest. After the crash the launcher did not start the Ubisoft copy while the Steam copy was running, so the run
   was stopped. The correction of the loading screen fault of run 9 is therefore still unchecked in the game.
 
-Next: lab run 11 with the adapters from 66cdade (History 0477dd28, Gold 11f25c0e, two identical builds each, all native
-tests passed), installed in the three lab copies, not yet started. It repeats everything above that failed or did not run, prints the
-room's START conditions when a world does not begin, and leaves six matches with different gaps between the players
-(`leave-together`) to provoke the crash.
+Next: lab run 11, below.
+
+## Lab run 11 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the game, adapters from 66cdade (History 0477dd28, Gold 11f25c0e). All 15 replay comparisons: 0 different turn
+checksums. No game crashed.
+
+- **Passed: a second Gold room after a match** (fix f3f5c11). `crossplay-roster-stale-n1` shows that the old row was
+  removed; the match before it had 729 equal turns.
+- **Passed: Gold as host**, again, and two Gold rooms without a match in between.
+- **Passed: Gold host with a Ubisoft and a Steam guest and one CPU**, with the whole way: match, save, new room, the save
+  loaded, played on (turn 245 saved, 499 reached). First complete match of three people and first loaded save with Gold
+  as host in the lab. The new room after a loaded match also confirms the loading screen correction of run 9 for this
+  way; the same case with a History host is still unchecked.
+- **Failed: the same three players after they had changed colours, teams and positions** (`gold-host-three`, code k2: someone
+  is not Ready). Every light was green, because the guests always draw the host green, but the host's own Ready was
+  missing. Cause, from the Gold program (`0xa536d0`, `0xaa81c0`): Gold clears the host's Ready whenever a colour, team
+  or position event of **another** player arrives, and the host has no READY button. START then waited for ever.
+- **Failed: a Gold guest was Ready without a click** (`killed-guest`; the room itself survived the ended guest, its seat was
+  free after 1 s and took a CPU). Same place in Gold: a guest's Ready is cleared when its **own** option event arrives,
+  and the adapter took that notification for a click. That it was this notification in the run is concluded from the
+  code; it was not logged.
+- Both are changed in 2daba4d: the host's Ready is restored with the original event, and in a room only the toggle counts as
+  a click. Two identical builds each (History d618e6f0, Gold c172f9fc), all native tests passed. **Not yet run in the
+  game.**
+- **Failed: loading a save with Ubisoft and with Steam as host.** Match and save were fine; after the guest joined the room of
+  the save, the games did not answer the lab for more than 60 s. A foreign video render used the processor completely
+  from 12:12 on, and the transfer code has not changed since run 9, where the Ubisoft case passed. So the load is the
+  likely cause, but that is **not proven**. The later Gold save case passed, partly after the render had ended.
+- `save-gold-host` failed through the lab driver (it pressed LOAD GAME twice). `three-ubisoft-host` ended before START because
+  the Gold guest did not answer the lab; the reason is not known.
+- **The crash while leaving did not come back** in six matches with gaps from 0.3 to 1.6 s, both orders. The lab reported them
+  as FAIL because it counted the normal line of a room end. The crash of run 10 stays unexplained and is not fixed.
+
+Next: lab run 12 with the adapters from 2daba4d. It checks the host's and the guest's Ready after every single option, and
+repeats the three player cases, the History save cases and the ended guest. It notes the processor load per case.
