@@ -1890,7 +1890,7 @@ teams and the saved seats as open; the players see no message when a START is gi
   did not match and are compared again. The host also learns it when everybody is Ready and the settings do not match for
   five seconds.
 
-## Speed of WePlay Online and of an update (2026-12-23, covered by tests, not seen in a game yet)
+## Speed of WePlay Online and of an update (2026-12-23, played in lab run 15)
 
 A performance review measured the launcher side. What changed:
 
@@ -1913,3 +1913,24 @@ Not done: the LAN coordinator still logs one line per second for its own status 
 means a new server program in every copy), and the package ships no compiled Python files (0.1 s per action), because
 the elevated worker refuses every compiled file on
 purpose. The launcher still waits one second before it counts a room as bound; the player does not wait for that.
+
+## Lab run 15 (2026-12-23, one PC, three copies: Ubisoft, Steam, Gold)
+
+First run with the fixes of the launcher, UX and performance reviews. 22 of 23 cases passed; all 28 comparisons of the
+replays are equal turn for turn. Seen: the new panel, lobby page and status lines in both editions (German and English).
+
+- **A save reaches every guest at once:** the slowest took one second in the lobby (80 to 95 s before). Ubisoft, Steam
+  and Gold as host, Gold also with three players.
+- **The lobby of a save** shows the teams, the computer player and the free seat of the save on every page.
+- **The leave crash of run 10** did not come back in six leaves (gaps of 0.3 to 1.6 s). Its cause is still not known.
+- **leave-after-start** failed in the lab, not in the game: START now begins the match in less than 1.5 s, so the guest
+  that was to leave the lobby was already loading. The picture shows the running match. The lab leaves earlier now.
+- The long loads (up to 114 s) came from other programs on the PC: less than 2 GB of memory was free at the start.
+
+Two defects of the lobby were found and fixed (built and covered by tests, not seen in a game yet):
+
+- The host read "everyone is ready" while a new guest had not taken its seat: the launcher names a player a moment
+  before the lobby shows it. In the lobby of a save the seats are taken only at START, so the page now tells the state of
+  the room there: players missing, save on its way, not everyone ready, everyone ready.
+- **Guests of a save got its seats in the order they joined.** With three players two of them could have swapped their
+  kingdoms. The host now gives everybody the seat with its name; a player with another name gets the first free one.

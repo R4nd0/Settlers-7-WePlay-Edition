@@ -104,7 +104,7 @@ personal identity. The existing Worker/D1 and Free plan are reused. The new
 `public_game_directory` package capability includes the independent public host
 module; previous package manifests remain valid without that new capability.
 
-Apply `0002_join_directory.sql` and `0003_public_hosts.sql` before deploying the
+Apply `0002_join_directory.sql`, `0003_public_hosts.sql` and `0004_public_source.sql` before deploying the
 new Worker. Existing report
 and publisher routes remain compatible with old clients. The new routes are:
 
@@ -118,7 +118,8 @@ and publisher routes remain compatible with old clients. The new routes are:
 | `POST /v1/directory/join` | Public, compatible bounded guest request |
 | `GET/DELETE /v1/directory/join/<id>` | Request-specific private token; delivery/consume |
 
-All three migrations and the regular production Worker are deployed to the
+All four migrations (`0004_public_source.sql` since 2026-12-24, Worker version `d08f9930`; the version before it was
+`f05b481a`) and the regular production Worker are deployed to the
 existing service at its neutral community address. Hosting requires an owning
 credential; anonymous registration never authorizes Discord posts. The existing
 minute Cron also removes expired independent host credentials. See
