@@ -1725,3 +1725,8 @@ Observed in the game, adapters History f3052554, Gold 6e93ceaf, menus of 56ee7af
 - The failure of `killed-guest` was a fault of the lab driver (it counted the last line of the room before).
 - The lab compared only the first 600 turns of a replay up to this run: a replay is a chain of parts of 600 turns. The
   numbers above come from the full comparison. The matches of earlier runs were shorter than 600 turns.
+
+Next: lab run 10 with adapters from 865d74d (History a836f9eb, Gold 84d75303, two identical builds each; the native tests
+passed) and the corrected menus, installed in the three lab copies, not yet started. It repeats the failed cases, starts a
+new Gold process before each Gold case so that the known Gold fault does not hide the others, and opens two Gold rooms
+without a match in between to see whether the match or the room leaves the old row behind.
