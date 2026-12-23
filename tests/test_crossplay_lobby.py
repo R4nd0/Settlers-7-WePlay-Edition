@@ -234,6 +234,62 @@ class ChannelTests(unittest.TestCase):
             left.send({'t': 'x', 'data': 'y' * lobby.MAX_MESSAGE})
 
 
+class PeerIsolationTests(unittest.TestCase):
+    """One peer that leaves, or never reads, costs only its own connection: the host's room goes on."""
+    def host(self):
+        owner = object.__new__(lobby.LobbyHost)
+        owner.roster = lobby.Roster(edition=1, name='Host', content=CONTENT, map_path=lobby.ROOM_MAPS[0], seats=3)
+        owner.gateway = types.SimpleNamespace(pump=lambda: None, take_controls=lambda: [], release_route=lambda slot: None)
+        owner.unidentified, owner.events, owner.room, owner.launches, owner.held_starts = [], [], None, {}, {}
+        owner.closed, owner.open_seats, owner.deferred, owner.chosen = False, False, False, None
+        return owner
+
+    def channels(self):
+        left, right = socket.socketpair()
+        result = lobby.Channel(left, GUEST), lobby.Channel(right, HOST)
+        for channel in result:
+            self.addCleanup(channel.close)
+        return result
+
+    def hello(self, **change):
+        return {'t': 'hello', 'v': lobby.PROTOCOL, 'edition': 2, 'name': 'Guest', 'content': CONTENT.hex(), **change}
+
+    def test_a_guest_that_says_hello_and_closes_leaves_the_room_running(self):
+        for change in ({}, {'content': 'f' * 64}, {'name': 'Host'}):
+            with self.subTest(change=change):
+                owner = self.host()
+                server, client = self.channels()
+                client.send(self.hello(**change))
+                client.pump()
+                client.close()
+                owner.unidentified.append((server, time.monotonic() + 15))
+                until(lambda: not owner.unidentified, owner.pump)
+                self.assertEqual((list(owner.roster.members), owner.roster.state), ([1], 'open'))
+                self.assertTrue(server.closed)
+
+    def test_a_member_that_never_reads_loses_only_its_own_seat(self):
+        owner = self.host()
+        stuck, _ = self.channels()
+        reader, client = self.channels()
+        owner.roster.join(stuck, self.hello(name='Stuck'))
+        owner.roster.join(reader, self.hello(name='Reader'))
+        stuck.output += b'x' * lobby.MAX_OUTPUT
+        owner._broadcast()
+        self.assertTrue(stuck.closed)
+        self.assertFalse(reader.closed)
+        owner.pump()
+        self.assertEqual([m.name for m in owner.roster.members.values()], ['Host', 'Reader'])
+
+    def test_a_deeply_nested_message_and_a_free_text_code_do_no_harm(self):
+        server, client = self.channels()
+        raw = b'[' * lobby.MAX_MESSAGE
+        client.sock.sendall(len(raw).to_bytes(4, 'big') + raw)
+        until(lambda: server.closed, server.pump)
+        self.assertEqual(lobby.member_code('crossplay_content_changed'), 'crossplay_content_changed')
+        for value in (None, 7, ['x'], 'free text', 'x' * 65):
+            self.assertEqual(lobby.member_code(value), 'crossplay_launch_failed')
+
+
 class GatewayTests(Fixture):
     def test_control_and_seat_streams_share_one_port(self):
         host = overlay(True)

@@ -115,6 +115,22 @@ def elevate(python, script, request):
     return info.hProcess
 
 
+# A lobby outlives a short outage: while EasyTier itself runs, the last verified state is published this long after a
+# check that failed only because the relay was reconnecting or this PC was busy.
+STATE_GRACE = 45.0
+PASSING = ('internet_relay_unavailable', 'internet_status_invalid', 'internet_adapter_invalid')
+
+
+def passing(error):
+    """A failed check that says nothing final about the tunnel."""
+    return isinstance(error, (OSError, subprocess.TimeoutExpired)) or getattr(error, 'code', None) in PASSING
+
+
+class StateDelayed(InternetError):
+    """The elevated worker is alive but its state file is old or locked (a slow PC)."""
+    delayed = True
+
+
 def write_state(directory, value):
     temporary = compatibility.plain(directory / 'state.new')
     with temporary.open('w', encoding='utf-8') as stream:
@@ -253,7 +269,7 @@ class ElevatedEasyTier:
                     break
                 except PermissionError:
                     if time.monotonic() >= deadline:
-                        raise InternetError('internet_status_invalid') from None
+                        raise StateDelayed('internet_status_invalid') from None
                     time.sleep(.02)
             if len(raw) > 16384:
                 raise ValueError()
@@ -264,7 +280,7 @@ class ElevatedEasyTier:
             if type(written) is not int or written < 0:
                 raise ValueError()
             if not 0 <= time.monotonic_ns() - written <= 10_000_000_000:
-                raise InternetError('internet_disconnected')
+                raise StateDelayed('internet_disconnected')
             if value.get('phase') == 'error':
                 code = value.get('code')
                 if not isinstance(code, str) or not code.startswith('internet_') or len(code) > 64:
@@ -386,9 +402,16 @@ def worker(request):
         else: firewall(root, nonce, interface)
         request.unlink()  # The private core config is now the only copy on disk.
         deadline = time.monotonic() + 86400
+        peers, verified_at = {}, time.monotonic()
         while crossplay or time.monotonic() < deadline:
             cancel()
-            interface, peers = refresh_snapshot(overlay, cancel)
+            try:
+                interface, peers = refresh_snapshot(overlay, cancel)
+                verified_at = time.monotonic()
+            except (InternetError, OSError, subprocess.TimeoutExpired) as error:
+                if (not crossplay or not passing(error) or overlay.alive() is not True
+                        or time.monotonic() - verified_at >= STATE_GRACE):
+                    raise
             state=dict(format=FORMAT, nonce=nonce, phase='ready',
                 address=interface.address, device=interface.name, peers=peers)
             if crossplay: state['crossplay']=True

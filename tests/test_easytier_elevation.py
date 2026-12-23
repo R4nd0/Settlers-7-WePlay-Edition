@@ -355,6 +355,53 @@ class ElevationTests(unittest.TestCase):
         request.write_text(json.dumps(value))
         return root,private,image,request
 
+    def run_worker(self,answers,*,step=1,alive=True):
+        """A crossplay host worker whose checks answer in turn; returns its exit code and the states it published."""
+        import compatibility,crossplay_session
+        with tempfile.TemporaryDirectory() as folder:
+            root,private,image,request=self.worker_fixture(folder,crossplay=True)
+            executable=root/'game.exe';executable.write_bytes(b'fixture executable')
+            adapter=root/'adapter.dll';profile={'files':{'adapter.dll':'approved adapter'}}
+            api=Mock();api.WaitForSingleObject.return_value=0x102
+            interface=LanInterface(ROOM.coordinator,24,'WePlay-12345678')
+            overlay=Mock();overlay.start.return_value=interface;overlay.alive.return_value=alive
+            now=[1000.0];queue=list(answers);states=[]
+            def snapshot():
+                answer=queue.pop(0)
+                if isinstance(answer,BaseException):raise answer
+                return interface,answer
+            overlay.snapshot.side_effect=snapshot
+            def sleep(_seconds):
+                now[0]+=step
+                if not queue:(private/'stop').touch()
+            clock=Mock(wraps=elevation.time);clock.monotonic=lambda:now[0];clock.sleep=sleep
+            with patch.object(elevation,'__file__',str(root/'Launcher/easytier_elevation.py')), \
+                    patch.object(elevation,'parent_process',return_value=(api,1,456,image)), \
+                    patch('easytier_runtime.EasyTier',return_value=overlay), \
+                    patch('platform_standalone.load',return_value=(profile,executable,adapter)), \
+                    patch.dict(crossplay_session.EXECUTABLE_EDITIONS,{compatibility.digest(executable):1}), \
+                    patch.dict(crossplay_session.ADAPTER_PINS,{1:('approved adapter',)}), \
+                    patch.object(elevation,'time',clock),patch.object(elevation,'firewall'), \
+                    patch.object(elevation,'write_state',side_effect=lambda _folder,state:states.append(state)):
+                return elevation.worker(request),states
+
+    def test_a_reconnecting_relay_or_a_slow_pc_does_not_end_the_lobby(self):
+        relay=lambda:InternetError('internet_relay_unavailable')
+        slow=lambda:subprocess.TimeoutExpired('helper',15)
+        peers={'10.203.77.2':'relay'}
+        code,states=self.run_worker([peers,relay(),relay(),slow(),slow(),peers],step=10)
+        self.assertEqual(code,0)
+        self.assertEqual([state.get('peers') for state in states[:5]],[peers]*5)
+        self.assertEqual({state['phase'] for state in states[:5]},{'ready'})
+
+    def test_an_outage_that_stays_or_a_real_failure_still_ends_it(self):
+        code,states=self.run_worker([{}]+[InternetError('internet_relay_unavailable') for _ in range(9)],step=10)
+        self.assertEqual((code,states[-1]['code'],len(states)),(2,'internet_relay_unavailable',6))
+        code,states=self.run_worker([{},InternetError('internet_address_conflict')])
+        self.assertEqual((code,states[-1]['code']),(2,'internet_address_conflict'))
+        code,states=self.run_worker([{},InternetError('internet_relay_unavailable')],alive=False)
+        self.assertEqual((code,states[-1]['code']),(2,'internet_relay_unavailable'))
+
     def test_the_core_rules_stand_before_easytier_core_starts(self):
         # Windows asked about easytier-core at every "Create lobby" after an update: the core listened first and
         # its rules came afterwards (lab run of rc4.18-dev.13, a "Windows Security" window five seconds into connecting).

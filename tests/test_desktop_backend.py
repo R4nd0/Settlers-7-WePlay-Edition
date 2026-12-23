@@ -290,6 +290,38 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(self.desktop.clean_old(),{'cleaned':1})
         self.assertEqual(self.desktop.installed()['previous'],[])
 
+    def test_a_deleted_or_unplugged_old_copy_leaves_the_current_one_usable(self):
+        self.prepare();active=self.desktop.installed()
+        gone={'container':active['container'],'instance':'a'*32}
+        away={'container':r'\\weplay-test.invalid\share\games','instance':'b'*32}
+        self.desktop.write(self.desktop.state/'installation.json',{**active,'previous':[gone,away]})
+        self.assertEqual(self.desktop.installed()['previous'],[gone,away])
+        self.assertTrue(self.desktop.snapshot()['installed'])
+        with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
+            self.desktop.clean_old()
+        self.assertEqual(self.desktop.installed()['previous'],[away])
+        self.prepare()  # an update still works
+        self.assertIn(away,self.desktop.installed()['previous'])
+        with patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'[]')):
+            self.assertEqual(self.desktop.uninstall(),{'personal_data_kept':True})
+
+    def test_a_folder_without_our_marker_is_never_cleaned(self):
+        self.prepare();active=self.desktop.installed()
+        foreign=Path(active['container'])/('c'*32);foreign.mkdir();(foreign/'mine.txt').write_bytes(b'foreign')
+        reference={'container':active['container'],'instance':foreign.name}
+        self.desktop.write(self.desktop.state/'installation.json',{**active,'previous':[reference]})
+        self.desktop.clean_old(automatic=True)
+        self.assertEqual((foreign/'mine.txt').read_bytes(),b'foreign')
+        self.assertEqual(self.desktop.installed()['previous'],[reference])
+
+    def test_setup_after_a_reset_brings_the_saves_back_and_later_not_older_ones(self):
+        self.prepare();old=self.desktop.game();(old/'LocalData/saves').mkdir(parents=True,exist_ok=True)
+        (old/'LocalData/saves/keep.txt').write_bytes(b'personal')
+        self.assertFalse(self.desktop.reset_installation()['installed'])
+        self.prepare()
+        self.assertEqual((self.desktop.game()/'LocalData/saves/keep.txt').read_bytes(),b'personal')
+        self.assertFalse((self.desktop.state/'retained-profile.json').exists())
+
     def test_failed_publication_never_removes_previous_game(self):
         self.prepare();old=self.desktop.game();before=(self.desktop.state/'installation.json').read_bytes()
         write=self.desktop.write

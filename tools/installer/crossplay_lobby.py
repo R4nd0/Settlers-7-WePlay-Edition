@@ -476,9 +476,22 @@ class Channel:
                 raise OSError('control-silent')
             if now - self.spoke >= self.PING_SECONDS and not self.output:
                 self.send({'t': 'ping'})
-        except (OSError, ValueError, UnicodeError):
+        except (OSError, ValueError, UnicodeError, RecursionError):
             self.close()
         return messages
+
+    def tell(self, message, flush=0):
+        """Host: send to one peer without ever failing for the others.
+
+        A peer that is gone, or that stopped reading until its output is full, loses only its own connection."""
+        try:
+            self.send(message)
+        except LobbyError:
+            self.close()
+            return False
+        if flush:
+            self.flush(flush)
+        return not self.closed
 
     def flush(self, seconds=2):
         deadline = time.monotonic() + seconds
@@ -576,6 +589,11 @@ def map_seats(map_path):
 
 def valid_name(value):
     return isinstance(value, str) and NAME.fullmatch(value) is not None
+
+
+def member_code(value):
+    """The failure code a guest reports, as the host shows and logs it (never free text)."""
+    return value if isinstance(value, str) and re.fullmatch(r'[a-z0-9_]{1,64}', value) else 'crossplay_launch_failed'
 
 
 def valid_map(value):
@@ -1041,7 +1059,7 @@ class LobbyHost:
         self.events.append(dict(roster, t='roster'))
         for member in self.roster.members.values():
             if member.channel is not None and not member.channel.closed:
-                member.channel.send(dict(roster, you=member.slot))
+                member.channel.tell(dict(roster, you=member.slot))
 
     def pump(self):
         if self.closed:
@@ -1053,7 +1071,7 @@ class LobbyHost:
         keep = []
         for channel, deadline in self.unidentified:
             messages = channel.pump()
-            if messages:
+            if messages and not channel.closed:  # a peer that said hello and left at once takes no seat
                 try:
                     if not self.map_chosen:
                         # Not listed yet (the host has not chosen its map): an old directory row or LAN answer.
@@ -1070,8 +1088,7 @@ class LobbyHost:
                             raise LobbyError('crossplay_lobby_invalid')
                     changed = True
                 except LobbyError as error:
-                    channel.send({'t': 'refused', 'code': str(error)})
-                    channel.flush(1)
+                    channel.tell({'t': 'refused', 'code': str(error)}, flush=1)
                     channel.close()
                 continue
             if channel.closed or time.monotonic() >= deadline:
@@ -1089,7 +1106,7 @@ class LobbyHost:
                 elif kind in ('launched', 'failed') and member.state == 'starting':
                     member.state = 'launched' if kind == 'launched' else 'failed'
                     self.events.append({'t': kind, 'slot': member.slot, 'name': member.name,
-                                        'code': message.get('code') if kind == 'failed' else None})
+                                        'code': member_code(message.get('code')) if kind == 'failed' else None})
             if member.channel.closed:
                 # After the host's START the seat is only freed while no game entered the world yet.
                 if self.open_seats and self.room is not None:
@@ -1121,8 +1138,7 @@ class LobbyHost:
             if member is None or member.channel is None or launch is None or self.launches.get(slot) is not launch:
                 continue  # the seat is somebody else's by now
             if reason != 'left' and not member.channel.closed:
-                member.channel.send({'t': 'kicked'})
-                member.channel.flush(1)
+                member.channel.tell({'t': 'kicked'}, flush=1)
             member.channel.close()
             self._forget(slot)
             self.events.append({'t': 'failed', 'slot': slot, 'name': member.name, 'code': 'crossplay_member_left'})
@@ -1175,7 +1191,7 @@ class LobbyHost:
         self.map_slots, self.map_capacity = map_slots(1, seats), players
         for slot, (launch, seat) in sorted(self.held_starts.items()):
             member = self.roster.members[slot]
-            member.channel.send(start_message(member, launch=launch, session=self.session,
+            member.channel.tell(start_message(member, launch=launch, session=self.session,
                 generation=broker.generation, host_slot=1, map_path=map_path,
                 map_slots_=self.map_slots, capacity=players, seat=seat))
         self.held_starts = {}
@@ -1206,8 +1222,7 @@ class LobbyHost:
         for slot in sorted(self.roster.members):
             member = self.roster.members[slot]
             if slot not in self.room.broker.members and member.channel is not None:
-                member.channel.send({'t': 'refused', 'code': 'crossplay_lobby_full'})
-                member.channel.flush(1)
+                member.channel.tell({'t': 'refused', 'code': 'crossplay_lobby_full'}, flush=1)
                 member.channel.close()
                 self._forget(slot)
         self.held_starts = {}
@@ -1220,8 +1235,7 @@ class LobbyHost:
         member = self.roster.members.get(slot)
         if member is None or member.channel is None or self.roster.state != 'open':
             raise LobbyError('crossplay_lobby_invalid')
-        member.channel.send({'t': 'kicked'})
-        member.channel.flush(1)
+        member.channel.tell({'t': 'kicked'}, flush=1)
         member.channel.close()
 
     def start(self):

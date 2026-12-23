@@ -207,6 +207,7 @@ def bind(root):
                         or not re.fullmatch('[0-9a-f]{32}',item['instance']) or item['instance'] in seen):
                     raise ValueError('Standalone-Verlauf verweist auf einen externen oder ungueltigen Ordner.')
                 seen.add(item['instance']);prior=backend.graphics._plain(game.parent/item['instance'])
+                if not prior.exists():continue  # deleted by hand; the moved copy itself is checked below
                 previous.append((prior,relocated_ownership(backend,desktop,prior,old_owner)))
         package_id = desktop.package_id(full=True)
         if package_id != value['package_id']:

@@ -533,14 +533,40 @@ class Desktop:
                 if not declared.exists():container=str(self.app/'Instances')
                 item={'container':container,'instance':item}
             if not isinstance(item,dict) or set(item)!={'container','instance'}:raise ValueError('installation_invalid')
-            root=self.instance(item['container'],item['instance'])
-            if root.name in seen:raise ValueError('installation_invalid')
-            seen.add(item['instance']);references.append({'container':str(root.parent),'instance':root.name})
+            if (not isinstance(item['instance'],str) or not HEX.fullmatch(item['instance']) or item['instance'] in seen
+                    or not isinstance(item['container'],str) or not Path(item['container']).is_absolute()):
+                raise ValueError('installation_invalid')
+            seen.add(item['instance'])
+            try:root=self.instance(item['container'],item['instance'])
+            except (OSError,ValueError):
+                if value['format']==FORMAT:raise ValueError('installation_invalid') from None
+                # An old copy that was deleted, or whose drive is not connected, says nothing about the current one.
+                # It is never touched without its owner marker (cleanup_instance reads it again).
+                references.append(dict(item));continue
+            references.append({'container':str(root.parent),'instance':root.name})
         policy=value['renderer_policy']
         if policy=='auto' or (policy!='dxvk' and policy not in self.supported_renderers()):
             policy='dxvk'
         value={**value,'format':INSTALL_FORMAT,'previous':references,'renderer_policy':policy}
         return value
+
+    @staticmethod
+    def old_copy(reference):
+        """Where an older copy is: 'present', 'gone' (deleted) or 'away' (its drive or share is not connected)."""
+        root=Path(reference['container'])/reference['instance']
+        try:
+            if os.path.lexists(root):return 'present'
+            return 'gone' if Path(root.anchor).is_dir() else 'away'
+        except OSError:return 'away'
+
+    def retain_profile(self,raw):
+        """The next setup takes saves and settings from the copy this record names (as after an uninstall)."""
+        try:value=graphics._json(raw)
+        except (OSError,ValueError):return
+        if not isinstance(value,dict):return
+        container,name=value.get('container'),value.get('current')
+        if isinstance(container,str) and Path(container).is_absolute() and isinstance(name,str) and HEX.fullmatch(name):
+            self.write(self.state/'retained-profile.json',{'container':container,'instance':name})
 
     def instance(self,container,name):
         if not isinstance(container,(str,Path)) or not container or not Path(container).is_absolute():raise ValueError('installation_invalid')
@@ -1232,7 +1258,7 @@ class Desktop:
             references=[{'container':previous['container'],'instance':previous['current']},*previous['previous']]
             # Selecting our existing copy means keep its storage location,
             # rather than nesting another full copy inside the old instance.
-            owned=[self.instance(item['container'],item['instance']) for item in references]
+            owned=[Path(item['container'])/item['instance'] for item in references]
             if base in owned:base=base.parent
             if any(base.is_relative_to(path) for path in owned):raise ValueError('destination_invalid')
         if base==source or base.is_relative_to(source) or (source.is_relative_to(base) and not managed):
@@ -1306,6 +1332,10 @@ class Desktop:
             try:self.cleanup_preparations()
             except (OSError,ValueError,subprocess.TimeoutExpired):self.emit('warning',code='cleanup_deferred')
             raise
+        if old is not None:
+            # Its saves are in the new copy now; a later setup must not bring this older state back.
+            try:graphics._plain(self.state/'retained-profile.json').unlink(missing_ok=True)
+            except OSError:self.emit('warning',code='cleanup_deferred')
         try:pending.unlink()
         except OSError:self.emit('warning',code='cleanup_deferred')
         network_failures=[]
@@ -2300,6 +2330,10 @@ class Desktop:
         count=0;pending=[]
         active=self.instance(value['container'],value['current'])
         for index,reference in enumerate(value['previous']):
+            place=self.old_copy(reference)
+            if place!='present':
+                if place=='away':pending.append(reference)
+                continue
             try:
                 root=self.instance(reference['container'],reference['instance'])
                 if active.is_relative_to(root):raise ValueError('ownership_invalid')
@@ -2317,7 +2351,8 @@ class Desktop:
     def uninstall(self):
         graphics.ensure_closed();value=self.installed()
         if value:
-            references=[{'container':value['container'],'instance':value['current']},*value['previous']]
+            references=[{'container':value['container'],'instance':value['current']},
+                        *(item for item in value['previous'] if self.old_copy(item)=='present')]
             for reference in references:self.cleanup_instance(reference['container'],reference['instance'])
             self.write(self.state/'retained-profile.json',{'container':value['container'],'instance':value['current']})
             graphics._plain(self.state/'installation.json').unlink()
@@ -2475,6 +2510,7 @@ class Desktop:
             backup=graphics._plain(self.state/('installation-recovery-'+uuid.uuid4().hex+'.json'))
             graphics.atomic_write(backup,before,self.state)
             if graphics._read(path,4*1024*1024)!=before:raise ValueError('operation_busy')
+            self.retain_profile(before)
             path.unlink()
         return self.snapshot()
 

@@ -308,6 +308,8 @@ def _detach(desktop,inputs,token,root):
             expected=decode(saved['inputs'][key],48*1024*1024);path=graphics._plain(path)
             actual=graphics._read(path,LIMIT if key=='journal' else 4*1024*1024) if path.exists() else None
             if actual is not None and actual!=expected:raise ValueError('recovery_changed')
+        installation=decode(saved['inputs']['installation'],48*1024*1024)
+        if installation is not None:desktop.retain_profile(installation)
         for key,path in targets.items():
             if graphics._read(marker_path,4*1024*1024)!=marker_raw:raise ValueError('recovery_changed')
             path=graphics._plain(path)

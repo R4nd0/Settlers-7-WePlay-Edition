@@ -182,6 +182,11 @@ class DiskWarmer:
 # verified state this long while the overlay itself stays alive.
 SNAPSHOT_SECONDS = 2.0
 SNAPSHOT_GRACE = 45.0
+# A peer missing from the list this long is gone; a shorter gap (its relay reconnecting) keeps its connections, which
+# survive it as TCP streams. The lobby's own silence limit (30 s) still ends a guest that never comes back.
+PEER_GRACE = 20.0
+# A new check may hold the thread that relays the guests' traffic only this long; a slower one ends in the background.
+CHECK_WAIT = 0.25
 
 
 class SteadyOverlay:
@@ -192,16 +197,43 @@ class SteadyOverlay:
     one call ran past its limit and the TimeoutExpired ended the room, leaving every player on the loading screen
     (rc4.18-dev.18 field test, 2026-12-20). Here a verified snapshot is reused for SNAPSHOT_SECONDS, and a check that
     only failed because the helper was slow (TimeoutExpired, OSError) keeps the last verified one for SNAPSHOT_GRACE.
-    Every real change still counts at once: the overlay's own process must be alive on each read, and a snapshot that
-    answers with another adapter, address or an error state from the elevated worker is raised as before.
+    The same holds for a worker whose state file is late (error.delayed), and a slow check runs on in its own thread
+    instead of stopping the guests' traffic. Every real change still counts as soon as a check reports it: the
+    overlay's own process must be alive on each read, and a snapshot that answers with another adapter, address or an
+    error state from the elevated worker is raised as before.
     """
     def __init__(self, overlay, *, clock=time.monotonic, seconds=SNAPSHOT_SECONDS, grace=SNAPSHOT_GRACE):
         self._overlay, self._clock, self._seconds, self._grace = overlay, clock, seconds, grace
         self._last = None
         self._at = None
+        self._seen = {}  # peer -> (route, when it was last listed)
+        self._check = None  # the running or finished check: {'thread', 'started', 'value' or 'error'}
 
     def __getattr__(self, name):
         return getattr(self._overlay, name)
+
+    def _begin(self, now, args, kwargs):
+        check = {'started': now}
+
+        def run():
+            try:
+                check['value'] = self._overlay.snapshot(*args, **kwargs)
+            except BaseException as error:  # raised again on the reading thread
+                check['error'] = error
+        check['thread'] = threading.Thread(target=run, name='WePlay-overlay-check', daemon=True)
+        self._check = check
+        check['thread'].start()
+        check['thread'].join(CHECK_WAIT)
+
+    def _keep_peers(self, value, now):
+        """The verified state plus the peers that are missing only since a moment ago."""
+        interface, peers = value
+        if not isinstance(peers, dict):
+            return value
+        self._seen.update({peer: (route, now) for peer, route in peers.items()})
+        self._seen = {peer: seen for peer, seen in self._seen.items() if now - seen[1] < PEER_GRACE}
+        missing = {peer: route for peer, (route, _) in self._seen.items() if peer not in peers}
+        return (interface, {**peers, **missing}) if missing else value
 
     def snapshot(self, *args, **kwargs):
         if self._overlay.alive() is not True:
@@ -210,14 +242,26 @@ class SteadyOverlay:
         now = self._clock()
         if self._last is not None and now - self._at < self._seconds:
             return self._last
-        try:
-            value = self._overlay.snapshot(*args, **kwargs)
-        except (subprocess.TimeoutExpired, OSError):
-            if self._last is None or now - self._at >= self._grace:
-                raise
-            return self._last
-        self._last, self._at = value, now
-        return value
+        if self._last is None:
+            value, started = self._overlay.snapshot(*args, **kwargs), now
+        else:
+            if self._check is None:
+                self._begin(now, args, kwargs)
+            check = self._check
+            if check['thread'].is_alive():
+                if now - self._at >= self._grace:
+                    raise subprocess.TimeoutExpired('overlay check', self._grace)
+                return self._last
+            self._check, started = None, check['started']
+            if 'error' in check:
+                error = check['error']
+                if (not (isinstance(error, (subprocess.TimeoutExpired, OSError)) or getattr(error, 'delayed', False) is True)
+                        or now - self._at >= self._grace):
+                    raise error
+                return self._last
+            value = check['value']
+        self._last, self._at = self._keep_peers(value, started), started
+        return self._last
 
 
 def usable_name(name):

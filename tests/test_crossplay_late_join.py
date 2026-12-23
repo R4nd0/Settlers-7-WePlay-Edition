@@ -978,6 +978,44 @@ class SteadyOverlayTests(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             steady.snapshot()
 
+    def test_a_late_state_file_counts_as_slow_but_a_reported_error_does_not(self):
+        from easytier_elevation import StateDelayed
+        from internet_room import InternetError
+        inner, steady, now = self.make()
+        verified = steady.snapshot()
+        now[0] += 10
+        inner.answers.append(StateDelayed('internet_disconnected'))
+        self.assertIs(steady.snapshot(), verified)
+        now[0] += 10
+        inner.answers.append(InternetError('internet_disconnected'))
+        with self.assertRaises(InternetError):
+            steady.snapshot()
+
+    def test_a_peer_missing_for_a_moment_keeps_its_connection_and_a_lost_one_goes(self):
+        inner, steady, now = self.make()
+        steady.snapshot()
+        for seconds, expected in ((3, {'10.144.3.2': 'relay'}), (10, {'10.144.3.2': 'relay'}), (10, {})):
+            now[0] += seconds
+            inner.answers.append(('eth', {}))
+            self.assertEqual(steady.snapshot(), ('eth', expected))
+
+    def test_a_hanging_check_does_not_stop_the_thread_that_relays_the_guests(self):
+        import threading
+        import time
+        inner, steady, now = self.make()
+        verified = steady.snapshot()
+        go = threading.Event()
+        self.addCleanup(go.set)
+        inner.snapshot = lambda: (go.wait(10), ('eth', {'10.144.3.3': 'p2p'}))[1]
+        now[0] += 3
+        begun = time.monotonic()
+        for _ in range(20):
+            self.assertIs(steady.snapshot(), verified)
+        self.assertLess(time.monotonic() - begun, 2)
+        go.set()
+        steady._check['thread'].join(5)
+        self.assertIn('10.144.3.3', steady.snapshot()[1])
+
     def test_without_a_verified_state_a_dead_overlay_or_a_real_error_is_raised_at_once(self):
         import subprocess
         inner, steady, now = self.make()
