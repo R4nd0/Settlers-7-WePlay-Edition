@@ -205,7 +205,7 @@ void* CurrentTransport(const Profile& profile) {
     return transport;
 }
 enum class SessionPhase : uint32_t {Lobby=1,Started=2};
-bool SnapshotSession(const Profile& profile,LobbySnapshot& result,SessionPhase phase) {
+bool SnapshotSession(const Profile& profile,LobbySnapshot& result,SessionPhase phase,uint32_t own=0,std::vector<Participant>* stale=nullptr) {
     result={};
     if(!CurrentTransport(profile)) return CrossplayDiag::Session(1);
     const auto* main=*reinterpret_cast<const unsigned char* const*>(profile.main_pointer);
@@ -233,6 +233,13 @@ bool SnapshotSession(const Profile& profile,LobbySnapshot& result,SessionPhase p
         Participant member{data->connection,data->slot,data->principal,data->station,
             data->name.length?std::string(data->name.data,data->name.length):std::string(),
             data->host!=0,data->slot==snapshot.local_slot};
+        if(stale && member.connection!=own) {
+            member.local=false;member.slot=ParticipantEvent::StaleSeat;
+            if(!Eligible(Change::Removed,member,profile)) return CrossplayDiag::Session(15);
+            stale->push_back(std::move(member));previous=node;
+            node=*reinterpret_cast<const unsigned char* const*>(node);
+            continue;
+        }
         if(!Eligible(data->status==1?Change::Added:data->status==2?Change::Confirmed:Change::Leaving,member,profile))
             return CrossplayDiag::Session(!member.station?12:!member.connection?13:member.slot==UINT32_MAX?14:8);
         for(const auto& prior:snapshot.members)
@@ -456,6 +463,13 @@ bool ParticipantEvent::CaptureLobby(LobbySnapshot& result) const {
     result={};
     return impl->owner==GetCurrentThreadId() && impl->profile && Methods(*impl->profile)
         && SnapshotLobby(*impl->profile,result);
+}
+bool ParticipantEvent::CaptureOwnLobby(uint32_t own_connection,LobbySnapshot& result,std::vector<Participant>& stale) const {
+    result={};stale.clear();
+    const bool taken=impl->owner==GetCurrentThreadId() && impl->profile && Methods(*impl->profile)
+        && SnapshotSession(*impl->profile,result,SessionPhase::Lobby,own_connection,&stale);
+    if(!taken)stale.clear();
+    return taken;
 }
 bool ParticipantEvent::CaptureStartedSession(LobbySnapshot& result) const {
     result={};

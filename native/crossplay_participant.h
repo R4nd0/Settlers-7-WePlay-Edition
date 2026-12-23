@@ -51,6 +51,11 @@ public:
     // Snapshot the current native lobby on its owner thread. Backend handles
     // and process-local string pointers are never exported in the roster.
     bool CaptureLobby(LobbySnapshot& result) const;
+    // Gold keeps one session object, and so its rows, for the whole process: the remote players of a finished match are
+    // still in the next room's lobby. The view without every row but own_connection's, and those rows as events that
+    // remove them: on StaleSeat, because the original clears the seat an event names, which may be our own by now.
+    static constexpr uint32_t StaleSeat=24;
+    bool CaptureOwnLobby(uint32_t own_connection, LobbySnapshot& result, std::vector<Participant>& stale) const;
     // Separate read-only view of native session phase 2, observed after the
     // original start handler. This does not prove world loading or turn sync.
     // The phase-1 lobby guard remains unchanged.

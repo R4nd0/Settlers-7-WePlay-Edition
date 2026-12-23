@@ -171,7 +171,23 @@ void TransportGuards(const Profile& original) {
     auto* data=reinterpret_cast<PlayerData*>(node+2);
     data->name.capacity=9;Check(!SnapshotLobby(profile,snapshot),"invalid native name extent excluded");data->name.capacity=10;
     data->status=1;Check(!SnapshotLobby(profile,snapshot),"unconfirmed local participant excluded");data->status=2;
-    session[5]=0;Check(!SnapshotLobby(profile,snapshot),"host ownership disagreement excluded");
+    session[5]=0;Check(!SnapshotLobby(profile,snapshot),"host ownership disagreement excluded");session[5]=1;
+    // Lab run 10: Gold's rows of the last match. As host its old guest sits on seat 2, as guest its old host on seat 1.
+    uint32_t old[15]{};
+    for(uint32_t seat=1;seat<=2;++seat) {
+        PlayerData left{2,0x400001,0,seat,{name,10,9,0},0,static_cast<unsigned char>(seat==1),0,0,0,0x400001,0,0};
+        memcpy(old+2,&left,sizeof(left));
+        head[0]=address(old);old[0]=address(node);old[1]=address(head);node[0]=address(head);node[1]=address(old);head[1]=address(node);
+        session[list+1]=2;
+        std::vector<Participant> stale;
+        Check(SnapshotLobby(profile,snapshot)==(seat==2),"an old host on this player's seat is no lobby");
+        Check(SnapshotSession(profile,snapshot,SessionPhase::Lobby,connection,&stale) && snapshot.members.size()==1
+            && snapshot.members[0].player.connection==connection && snapshot.members[0].player.local,"this player's own row alone");
+        Check(stale.size()==1 && stale[0].connection==0x400001 && stale[0].slot==ParticipantEvent::StaleSeat && !stale[0].local
+            && Eligible(Change::Removed,stale[0],profile),"the old row is named for removal, never on this player's seat");
+        stale.clear();
+        Check(!SnapshotSession(profile,snapshot,SessionPhase::Lobby,0x500001,&stale),"a lobby without this player's row excluded");
+    }
 }
 void CastleGuards(const Profile& profile) {
     castle_wire::Design design{"woodland",{{"Keep",UINT32_MAX,0},{"Tower",0,3},{"Gate",0,4}}};

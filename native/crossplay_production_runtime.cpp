@@ -136,6 +136,8 @@ struct Runtime {
     CrossplayNative::LobbyAdmission admission;
     CrossplayNative::HistoryGuestClaim guest_claim;
     CrossplayNative::Participant captured_player;
+    std::vector<CrossplayNative::Participant> stale_members; // Gold: rows of an earlier match, removed before this room starts
+    ULONGLONG stale_since=0;
     CrossplayCastleSetup::Value captured_castle;
     uintptr_t session=0,gate=0;
     uint32_t extra=0;
@@ -221,11 +223,13 @@ struct Runtime {
 #include "crossplay_production_room_lobby.inc"
 #endif
     void Capture(void* source,const unsigned char* event){
-        if(!Owned() || lobby_captured || phase==Phase::Closed || phase==Phase::Failed)return;
+        if(!Owned() || lobby_captured || !stale_members.empty() || phase==Phase::Closed || phase==Phase::Failed)return;
         CrossplayNative::LobbySnapshot lobby;CrossplayCastleSetup::Value castle;
         const bool gold=launch.channel.edition==Crossplay::Edition::Gold;
         CrossplayDiag::session=99;
-        const unsigned refused=!native_bound?90u:!original.CaptureLobby(lobby)?CrossplayDiag::session
+        std::vector<CrossplayNative::Participant> stale;
+        const unsigned refused=!native_bound?90u
+            :!(gold?original.CaptureOwnLobby(*reinterpret_cast<const uint32_t*>(event+0x14),lobby,stale):original.CaptureLobby(lobby))?CrossplayDiag::session
             :lobby.instance!=reinterpret_cast<uintptr_t>(source)?91u:lobby.members.size()!=1?100u+static_cast<unsigned>(lobby.members.size())
             :!lobby.host?92u:lobby.local_slot!=1?200u+lobby.local_slot:lobby.members[0].status!=2?93u:!lobby.members[0].player.local?94u
             :!original.CaptureCastleSetup(event+0x44,castle)?CrossplayDiag::session:0u;
@@ -239,7 +243,30 @@ struct Runtime {
         if(!original.ConstructConfirmedSetup(lobby.members[0].player,castle,extra) || !RoundTrip(launch.channel.edition,event)){
             Fail();return;
         }
-        captured_player=lobby.members[0].player;captured_castle=std::move(castle);lobby_captured=true;
+        captured_player=lobby.members[0].player;captured_castle=std::move(castle);
+        stale_members=std::move(stale);lobby_captured=stale_members.empty();
+    }
+    // The rows of an earlier match leave through the original "removed" event, outside the dispatcher's callback. The
+    // room goes on once the lobby holds this player alone.
+    bool PumpStaleMembers(){
+        if(stale_members.empty())return true;
+        if(!stale_since){
+            stale_since=GetTickCount64();
+            CrossplayNative::ParticipantEvent removed;
+            if(!removed.Bind(launch.channel.edition))return CrossplayDiag::Mark(CrossplayDiag::CaptureFile+95);
+            for(const auto& member:stale_members)
+                if(!removed.Construct(CrossplayNative::Change::Removed,member) || !removed.EnqueueLocal() || !removed.Reset())
+                    return CrossplayDiag::Mark(CrossplayDiag::CaptureFile+96);
+            char text[64]{};
+            if(std::snprintf(text,sizeof(text),"crossplay-roster-stale-n%u",static_cast<unsigned>(stale_members.size()))>0)ReportFailureLine(text);
+            return true;
+        }
+        CrossplayNative::LobbySnapshot lobby;
+        if(original.CaptureLobby(lobby) && lobby.instance==session && lobby.host && lobby.local_slot==1 && lobby.members.size()==1
+            && lobby.members[0].player.local && lobby.members[0].player.connection==captured_player.connection){
+            stale_members.clear();lobby_captured=true;return true;
+        }
+        return GetTickCount64()-stale_since<10000 || CrossplayDiag::Mark(CrossplayDiag::CaptureFile+97);
     }
     static bool __fastcall GoldSlot(void* self,void*,uint32_t station,uint32_t* result){
         const DWORD error=GetLastError();auto* runtime=current;
@@ -624,6 +651,7 @@ struct Runtime {
         // Closing before the local lobby exists can leave a peer's offer
         // buffered. There is no admission consumer yet to finish draining it.
         if(phase==Phase::Connecting && channel.GetState()==Crossplay::State::Draining){Fail();return;}
+        if(!PumpStaleMembers()){Fail();return;}
 #ifdef S7_CROSSPLAY_ROOM_LOBBY
         if(launch.IsRoom()){
             if((room_gold_sdk_ready_installed && CrossplayNativeReady::GoldSdkReadyHold::Current().failed)
