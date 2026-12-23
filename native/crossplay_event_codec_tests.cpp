@@ -172,6 +172,14 @@ void ConfigSourcePolicy(Crossplay::Edition edition) {
     native_map.length=sizeof(map)-1;native_map.capacity=1;memcpy(object+0x10,&native_map,16);Check(!source(),"short native string capacity rejected");
     native_map.capacity=sizeof(map);memcpy(object+0x10,&native_map,16);
     save=native_map;memcpy(object+0x20,&save,16);Check(!source(),"resume save path cannot use fresh config route");
+    using CrossplayNativeCodec::SessionConfigDetail::ForgetSave;
+    char old_save[]="Savegames/MPSave";
+    save={old_save,sizeof(old_save),sizeof(old_save)-1,7};memcpy(object+0x20,&save,16);
+    Check(!source() && ForgetSave(object+0x20) && source(),"save of an earlier match forgotten for a fresh room");
+    memcpy(&save,object+0x20,16);
+    Check(save.data==old_save && save.capacity==sizeof(old_save) && !save.length && !save.extra && !old_save[0],"save storage stays with the game");
+    Check(ForgetSave(object+0x20) && source(),"no save left to forget");
+    save.length=4;save.capacity=2;memcpy(object+0x20,&save,16);Check(!ForgetSave(object+0x20) && !ForgetSave(nullptr),"unreadable save text left alone");
     save={};memcpy(object+0x20,&save,16);Check(source(),"source fixture restored without game calls");
 }
 }

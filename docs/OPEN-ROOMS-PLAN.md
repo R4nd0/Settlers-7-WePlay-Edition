@@ -1650,3 +1650,19 @@ log of a game process also keeps the lines of its earlier matches.
   positions. **Open:** when the Steam guest left, the Gold guest lost the room too (`m1201`, `PumpRoomSeats`).
 - **Half a guest page, narrowed down in r7:** `updatePlayerSlots` stops in the row of the CPU on seat 2, right after its
   portrait was set (portrait 23), and does not reach the guest's own row.
+
+## Lab run r8 (2026-12-23, real games, Ubisoft, Steam and Gold copies on one PC, private adapters)
+
+- Passed: a CPU on seat 2 before the guest joins, followed by a match (383 turns, every turn checksum equal).
+- Passed: **a multiplayer save in WePlay Online**, Ubisoft as host, Steam as guest, one CPU. Saved at turn 385, both left,
+  a new lobby with LOAD GAME, the guest got the file (3.8 MB, 70 to 95 s) and both played on to turn 771. The turn checksums
+  before and after the load were equal.
+- Failed: the next lobby of the Steam copy, which had been the guest of that save. The guest never saw the host's CPU, and
+  the room offered nothing for 90 s. Code reading: the game's map choice (History `0x8423b0`) writes the map only and keeps
+  the name of the last loaded save in the configuration cache, so the room read its fresh lobby as a saved one. A fresh room
+  now empties that name first (`ForgetSave`), as host and as guest. Not yet run in the game.
+- **Open:** a Gold process that has already played a match ends its next room at once (`l230`), as host and as guest. The
+  reason was not named in r8; the adapter now writes it as `m8000` plus a code (`crossplay_diag.h`).
+- **Open:** Gold and History differ for one turn after a storehouse order (r8: turn 580). History keeps the short request,
+  whose good lies in its own storehouse, until the next turn. The order loops, limits, start values and the creation of the
+  request are the same in both programs.

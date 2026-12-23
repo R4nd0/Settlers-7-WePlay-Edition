@@ -1131,6 +1131,13 @@
             const auto cache=CrossplayConfigurationNative::Cache(launch.channel.edition);
             if(!cache){CrossplayDiag::Wait(__LINE__);return now-room_configuration_started<=10000;}
             if(!room_admission.CaptureConfigurationRoutes(launch.room.capacity,room_local_routes))return CrossplayDiag::Mark(__LINE__);
+            // A save played earlier in this process is not part of a fresh room. A host with a chosen save keeps it; a
+            // guest gets the name again with the saved offer.
+            if(!saved){
+                CrossplayAIProfile::CacheLock lock(launch.channel.edition,cache);
+                if(!lock.acquired){CrossplayDiag::Wait(__LINE__);return true;}
+                if(!CrossplayNativeCodec::SessionConfigDetail::ForgetSave(cache+0x34))return CrossplayDiag::Mark(__LINE__);
+            }
             room_configuration_interval={owner,session,reinterpret_cast<uintptr_t>(cache)};
         }
 #ifdef S7_CROSSPLAY_ROOM_WORLD

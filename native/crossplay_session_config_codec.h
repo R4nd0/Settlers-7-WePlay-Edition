@@ -57,6 +57,19 @@ inline bool NativeString(const unsigned char* object,std::string& result) {
     for(uint32_t i=0;i<s.length;++i)if(static_cast<unsigned char>(s.data[i])<32 || static_cast<unsigned char>(s.data[i])>126)return false;
     result.assign(s.data,s.length);return true;
 }
+// The game's map choice (History 0x8423b0) keeps the name of the last loaded save in its cache, for a host and for a
+// guest that received one. A fresh room would then be read as a saved one and never offered. Empty the name the way
+// the original string assignment does for no text: the storage stays the game's own.
+inline bool ForgetSave(unsigned char* save_field){
+    struct String {char* data;uint32_t capacity,length,extra;};
+    if(!Detail::Readable(save_field,sizeof(String)))return false;
+    std::string save;
+    if(!NativeString(save_field,save))return false;
+    if(save.empty())return true;
+    auto& text=*reinterpret_cast<String*>(save_field);
+    text.data[0]=0;text.length=0;text.extra=0;
+    return true;
+}
 template<class SlotCheck>
 inline bool FieldsChecked(const Detail::Profile& p,const unsigned char* map_field,const unsigned char* save_field,
                           const unsigned char* container,SlotCheck check,const std::string& save_token={}) {
