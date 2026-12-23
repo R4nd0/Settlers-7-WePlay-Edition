@@ -34,8 +34,9 @@ int main() {
         Crossplay::Digest before{},after{};Fixture empty(gold);
         Require(empty.Capture(before) && CrossplaySetupCheckpoint::Nonzero(before),"valid owned position headers");
         Require(empty.Capture(after) && before==after,"stable position fingerprint");
-        empty.rows[gold?0x9078:0x8db8]=3;after=before;
-        Require(!empty.Capture(after) && !CrossplaySetupCheckpoint::Nonzero(after),"wrong Monhaim slot bound clears output");
+        for(const int seats:{2,3}){empty.rows[gold?0x9078:0x8db8]=static_cast<unsigned char>(seats);Require(empty.Capture(after),"maps with two or three seats");}
+        empty.rows[gold?0x9078:0x8db8]=5;after=before;
+        Require(!empty.Capture(after) && !CrossplaySetupCheckpoint::Nonzero(after),"seat bound outside 2 to 4 clears output");
         Fixture lists(gold);lists.Add(0,1);auto* node=lists.Add(0,2);lists.Add(1,3);lists.Add(1,24);
         Require(lists.Capture(before),"active and inactive lists include highest row");
         node[8]=4;Require(lists.Capture(after) && after!=before,"pointed position value mutation retained");
