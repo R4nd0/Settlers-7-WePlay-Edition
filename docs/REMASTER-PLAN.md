@@ -191,6 +191,15 @@ once per wave, from one prepared comparison.
   must not add load there.
 - Open first: the reactive mask marks 45-61 % of some views as particles.
 
+### Known since the bench (2026-12-24)
+- `tools/remaster/bench.py` compares A and B in one start: 106 s lease, 112 s in
+  total for three scenes (docs/REMASTER-BENCH.md). Every gate uses it.
+- Product fault in the scene target table (`on12_scene_targets.cpp`): after
+  several worlds in one session the host reports 406 / E_OUTOFMEMORY and the old
+  loading picture stays. Subproject F3.
+- A still On12 picture depends on the frozen jitter phase: settle it first
+  (`Session.settle()`), or identical runs differ in up to 26 % of the pixels.
+
 ### Known since the asset inventory (2026-12-24)
 [REMASTER-ASSETS.md](REMASTER-ASSETS.md):
 - **T shrinks to S.** 100 larger master textures lie unused in the player's own
