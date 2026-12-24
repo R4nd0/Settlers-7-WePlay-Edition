@@ -316,6 +316,12 @@ pictures have been reviewed. Then follows the package for a development build.
 | R1 | relief for rock, walls, roads and roofs; feasibility of real tessellation | `tools/remaster/materials.py`, `native/remaster_material.*` |
 | G1 | grass, reeds, flowers and bushes; sway only with motion vectors | `tools/remaster/foliage.py`, `native/remaster_foliage.*` |
 | O1 | ocean, waterfalls, rapids, shorelines | `tools/remaster/water.py`, `native/remaster_water.*` |
+| N1 | people, soldiers, animals, carts, ships | new `tools/remaster/units.py`, `native/remaster_units.*`, `native/on12_spatial_hook_units.h` |
+| K1 | coverage map of everything visible, ranked list of the next parts | `docs/REMASTER-COVERAGE.md` |
+
+**Goal of completeness (owner, 2026-12-24):** the remaster is comprehensive and complete.
+It is finished when every visible class in `REMASTER-COVERAGE.md` is remastered or is
+left original for a stated reason. The next waves follow the ranked list there.
 
 ## 9. Wave 1 briefs
 
