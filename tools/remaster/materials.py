@@ -24,9 +24,10 @@ SOURCE = ROOT / 'native/remaster_material.hlsl'
 MAGIC = b'S7MATRL1'
 HEADER, PAIR, PROGRAM = struct.Struct('<8s4I32s'), struct.Struct('<32s32s2I'), struct.Struct('<2I32s')
 FLAVORS = dict(ATI='ATI', NV='NVIDIA', ATIx='ATIx')
-ROCK, STONE = 1, 2  # switch groups
+ROCK, STONE, GROUND = 1, 2, 4  # switch groups
 
 UV = 'RemasterRockUV(i.m_TexCoord0.xy * {}, i.m_Tangent.xyz, i.m_Binormal.xyz);'
+LAYER = 'RemasterGround(i.m_TexCoord0.zw, i.m_TexCoord1.zw, i.m_TexCoord1.xy);'
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
 # library: {original program: (input structure, group, preparation)}. Rock textures repeat about
 # every 44 m, mountains every 89 m; sediment passes world position / 5000, one unit is a centimetre.
@@ -34,6 +35,8 @@ PROGRAMS = {
     'Cliff': {**{f'PSRock{n}Main': (f'PSRock{n}In', ROCK, UV.format('9')) for n in range(3)},
               **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, WORLD.format('50')) for n in range(4)}},
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
+    'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, LAYER) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
+    'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
     'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, '') for n in (
         'DiffuseNormalStandard', 'DiffuseNormalAlphaStandard', 'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
@@ -78,17 +81,17 @@ def flatten(name, read, seen=()):
     return re.sub(r'(?m)^[ \t]*#include[ \t]+"([\w.]+)"[^\n]*', lambda m: flatten(m[1], read, (*seen, name)), read(name))
 
 
-def compose(text, define, own, programs, stone):
+def compose(text, define, own, programs, part):
     """Player's helpers, own functions, player's programs, own entries."""
     first = re.search(r'(?m)^struct\s', text)
     if not first:
         raise ValueError('Shader source has another shape.')
     entries = ''.join(f'\nfloat4 Remaster_{name}({kind} i) : COLOR\n{{\n    {prepare}\n    return {name}(i);\n}}\n' for name, (kind, _, prepare) in programs.items())
-    return (f'#define {define}\n#define HIGH\n' + ('#define REMASTER_STONE\n' if stone else '') + text[:first.start()] + '\n' + own + '\n' + text[first.start():] + entries)
+    return (f'#define {define}\n#define HIGH\n' + (f'#define REMASTER_{part}\n' if part else '') + text[:first.start()] + '\n' + own + '\n' + text[first.start():] + entries)
 
 
 def inspect(listing):
-    """Registers a program declares or uses: a replacement may add only s12 and c216, c217."""
+    """Registers a program declares or uses: a replacement may add only s12 to s14 and c216 to c220."""
     body = '\n'.join(line for line in listing.splitlines() if not line.strip().startswith('//'))
     if 'ps_3_0' not in body:
         raise ValueError('Not a ps_3_0 program.')
@@ -99,7 +102,7 @@ def inspect(listing):
 
 def pack(pairs, programs):
     """pairs: {(vs, ps): (program index, group)}; programs: [bytes]."""
-    if not pairs or any(not 0 <= index < len(programs) or group not in (ROCK, STONE) for index, group in pairs.values()):
+    if not pairs or any(not 0 <= index < len(programs) or group not in (ROCK, STONE, GROUND) for index, group in pairs.values()):
         raise ValueError('Invalid material table.')
     body = b''.join(PAIR.pack(*key, *pairs[key]) for key in sorted(pairs))
     at, table = 0, b''
@@ -137,7 +140,7 @@ def build(archive, own=None, samples=None):
         for vendor, define in FLAVORS.items():
             for library, wanted in PROGRAMS.items():
                 family = scene.Family(source.archive, f'Graphics/Shaders/{library}_{vendor}_High.ShaderLib', source.read)
-                text, made = compose(flatten(library + '.inc', read), define, own, wanted, library == 'Entity'), {}
+                text, made = compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, '')), {}
                 for record in family.records:
                     body = family.body(record)[2].decode('latin1')
                     name = re.search(r'ps_function\s*=\s*"(\w+)"', body)
@@ -147,7 +150,7 @@ def build(archive, own=None, samples=None):
                     if name not in made:
                         code = assets.executable(compiler(text, 'Remaster_' + name))
                         old, new = inspect(compiler.listing(original)), inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= {*old['samplers'], 12} or not set(new['constants']) <= {*old['constants'], 216, 217}
+                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 221)}
                                 or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 216):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:
@@ -232,10 +235,88 @@ def rock(size=1024, seed=7):
     return np.clip(np.rint((image + .5) * 255), 0, 255).astype(np.uint8)
 
 
-def chain(image):
-    """All mip levels, box filter, bytes in D3DFMT_A8R8G8B8 order."""
+def grass(size=1024, seed=11, strokes=24000):
+    """Own texture, 8 m repeat: painted tufts, dark at the root and light at the tip."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    lean, patch = noise(size, 5, seed + 1), noise(size, 9, seed + 2)
+    tone, height = np.full((size, size), -.9, np.float32), np.zeros((size, size), np.float32)
+    at = rng.random((strokes, 2)) * size
+    for (x, y), a, b, c, d in zip(at, rng.normal(size=strokes), rng.random(strokes), rng.normal(size=strokes), rng.random(strokes)):
+        iy, ix = int(y), int(x)
+        angle, length, width = 2.6 * lean[iy, ix] + a * .55 - 1.5, 20 + 34 * b, 3 + 4 * d
+        cx, cy, half = np.cos(angle), np.sin(angle), int(length + 4)
+        gx, gy = np.arange(ix - half, ix + half + 1), np.arange(iy - half, iy + half + 1)
+        px, py = gx[None, :] - x, gy[:, None] - y
+        s, w = (px * cx + py * cy) / length, np.abs(px * cy - py * cx)
+        inside = (s > 0) & (s < 1) & (w < width * (1 - s * .75))
+        rows, cols = np.nonzero(inside)
+        v = s[rows, cols]
+        rows, cols = gy[rows] % size, gx[cols] % size
+        level = v * (.75 + .25 * b) + .35 * patch[iy, ix]
+        over = level > height[rows, cols] - .25
+        rows, cols, v, level = rows[over], cols[over], v[over], level[over]
+        tone[rows, cols], height[rows, cols] = -.5 + .95 * v + .45 * c + .8 * patch[iy, ix], level
+    return relief(height, tone + .7 * noise(size, 4, seed + 3), .5, 2)
+
+
+def soil(size=1024, seed=23, stones=2600):
+    """Own texture, 8 m repeat: clods, trodden hollows and scattered small stones."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    clod, gap = facets(size, 22, seed)
+    lumps = sum(noise(size, c, seed + 40 + n) * a for n, (c, a) in enumerate(((5, .9), (11, .9), (23, .55), (47, .3), (95, .16), (190, .08))))
+    height = lumps * .55 + (clod * .3 + np.clip(gap / .2, 0, 1) ** .5 * .35) * np.clip(.5 + 1.6 * noise(size, 6, seed + 9), 0, 1)
+    tone = lumps * .8 + clod * .25 - .35 * (1 - np.clip(gap / .15, 0, 1)) * np.clip(.5 + 1.6 * noise(size, 6, seed + 9), 0, 1)
+    where = noise(size, 7, seed + 5)
+    for x, y, a, b, c, d in zip(*(rng.random((2, stones)) * size), rng.random(stones), rng.random(stones), rng.random(stones), rng.normal(size=stones)):
+        if where[int(y), int(x)] < -.15 + .5 * d:
+            continue
+        r, half = 2.5 + 9 * a ** 3, 14
+        gx, gy = np.arange(int(x) - half, int(x) + half + 1), np.arange(int(y) - half, int(y) + half + 1)
+        px, py, t = gx[None, :] - x, gy[:, None] - y, b * 3.14
+        q = ((px * np.cos(t) + py * np.sin(t)) / r) ** 2 + ((py * np.cos(t) - px * np.sin(t)) / (r * (.6 + .4 * c))) ** 2
+        rows, cols = np.nonzero(q < 1)
+        dome = np.sqrt(1 - q[rows, cols])
+        rows, cols = gy[rows] % size, gx[cols] % size
+        height[rows, cols] += dome * r * .07
+        tone[rows, cols] = .55 + .4 * d + .5 * dome
+    return relief(height, tone, .5, 2)
+
+
+def textures():
+    """Name, picture and mip contrast of every own texture."""
+    return ('rock', rock(), 0), ('grass', grass(), .4), ('soil', soil(), .4)
+
+
+def relief(height, tone, contrast, blur):
+    """Height and tone to the bytes of a detail texture: slope x, slope y, tone, height; every mean .5."""
+    import numpy as np
+    for axis in (0, 1) * blur:
+        height = (np.roll(height, 1, axis) + 2 * height + np.roll(height, -1, axis)) / 4
+    dx, dy = ((np.roll(height, -1, a) - np.roll(height, 1, a)) for a in (1, 0))
+    slope = np.tanh(np.stack([-dx, dy], -1) * .4 / np.sqrt((dx ** 2 + dy ** 2).mean()))
+    unit = lambda v: (v - v.mean()) / v.std()
+    image = np.stack([slope[..., 0] / 2, slope[..., 1] / 2, np.tanh(unit(tone) * contrast) * .45, np.tanh(unit(height) * .55) * .45], -1)
+    image -= image.mean((0, 1))
+    return np.clip(np.rint((image + .5) * 255), 0, 255).astype(np.uint8)
+
+
+def chain(image, keep=0):
+    """All mip levels, box filter, bytes in D3DFMT_A8R8G8B8 order. keep: share of the contrast
+    lost by averaging that the next smaller levels get back, so that detail stays visible at the
+    normal playing distance; from 32 texels down the levels fade to flat."""
     import numpy as np
     level, out = image.astype(np.float32), []
+    if keep:
+        first = level.std((0, 1))
+        while True:
+            side = level.shape[0]
+            gain = np.clip((first / np.maximum(level.std((0, 1)), 1e-3)) ** keep, 1, 3) * min(1, side / 64)
+            out.append(np.clip(np.rint((127.5 + (level - 127.5) * gain)[..., [2, 1, 0, 3]]), 0, 255).astype(np.uint8).tobytes())
+            if side == 1:
+                return b''.join(out)
+            level = level.reshape(side // 2, 2, side // 2, 2, 4).mean((1, 3))
     while True:
         out.append(np.clip(np.rint(level[..., [2, 1, 0, 3]]), 0, 255).astype(np.uint8).tobytes())
         if level.shape[0] == 1:
@@ -262,12 +343,12 @@ def main(argv=None):
         print(json.dumps(report, indent=1))
     else:
         from PIL import Image
-        image = rock()
         args.output.mkdir(parents=True)
-        (args.output / 'rock.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', image.shape[0], 11) + chain(image))
-        for n, name in enumerate(('slope-x', 'slope-y', 'albedo', 'sky')):
-            Image.fromarray(image[..., n]).save(args.output / f'{name}.png')
-        print(image.mean((0, 1)).round(1), image.std((0, 1)).round(1))
+        for kind, image, keep in textures():
+            (args.output / f'{kind}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', image.shape[0], 11) + chain(image, keep))
+            for n, name in enumerate(('slope-x', 'slope-y', 'tone', 'last')):
+                Image.fromarray(image[..., n]).save(args.output / f'{kind}-{name}.png')
+            print(kind, image.mean((0, 1)).round(1), image.std((0, 1)).round(1))
     return 0
 
 
