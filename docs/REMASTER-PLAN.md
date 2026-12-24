@@ -235,7 +235,7 @@ Rules for this wave, besides sections 5 and 6:
 - Not yet shown for the whole remaster: two clients with equal checksums, long
   sessions, other GPUs. One run each at the end of the wave.
 
-### Wave 3 result (2026-12-24, before owner acceptance)
+### Wave 3 result (2026-12-24, look accepted by the owner)
 Hook split, terrain, water, light and shadow are merged. Measured on one PC
 (RX 9070 XT), 1080p window, 60 fps cap, frame generation off, undisturbed runs.
 
@@ -281,7 +281,7 @@ tessellation). The two-client match of wave 3 is prepared and postponed.
   list entry each, merged by the orchestrator.
 - P (switch in the launcher, presets, package) follows once this wave is accepted.
 
-### Wave 4 result (2026-12-24, before owner acceptance)
+### Wave 4 result (2026-12-24, look accepted by the owner)
 Merged at f8be6d2, all switches off for players. Observed in the game on an RX 9070 XT,
 1920x1080, FSR Quality, 60 fps cap, frame generation off, same host, effects off -> on:
 
@@ -300,10 +300,29 @@ Merged at f8be6d2, all switches off for players. Observed in the game on an RX 9
   cap of 45, game memory 1560-1661 MiB. All 6111 turn checksums equal those of a run with
   every effect off.
 - FSR 3.1 and 2.3 with every effect: no standing grid in town, forest and units.
-- **Missed target:** process CPU rises by .4 to 1.7 ms, the budget is 1 ms. Each value lies
-  within the bench noise, the sign is the same in all four scenes.
+- Game thread (C1, d310cb6), effects off -> on: 0.00 to +.76 ms with a still camera, no
+  difference with a moving one; budget 1 ms. All threads together: about +1.1 to +1.3 ms.
+- In the launcher (P2): Remaster Off / Subtle / Full, off by default. Medium lighting is
+  covered, Low shows the original (Q1).
 - Open: two clients, the D3D12 debug layer, NVIDIA, Intel and older AMD cards, Medium and
   Low shader quality, trade board at 32:9, units inside fog.
+
+### Wave 5 (2026-12-24)
+The accepted look is the reference. Each part has its own switch and stays off until its
+pictures have been reviewed. Then follows the package for a development build.
+
+| ID | Work | Owns |
+|---|---|---|
+| R1 | relief for rock, walls, roads and roofs; feasibility of real tessellation | `tools/remaster/materials.py`, `native/remaster_material.*` |
+| G1 | grass, reeds, flowers and bushes; sway only with motion vectors | `tools/remaster/foliage.py`, `native/remaster_foliage.*` |
+| O1 | ocean, waterfalls, rapids, shorelines | `tools/remaster/water.py`, `native/remaster_water.*` |
+| N1 | people, soldiers, animals, carts, ships | new `tools/remaster/units.py`, `native/remaster_units.*`, `native/on12_spatial_hook_units.h` |
+| E1 | sky and clouds, fire, smoke, dust, snow and light effects | new `tools/remaster/effects.py`, `native/remaster_effects.*`, `native/on12_spatial_hook_effects.h` |
+| K1 | coverage map of everything visible, ranked list of the next parts | `docs/REMASTER-COVERAGE.md` |
+
+**Goal of completeness (owner, 2026-12-24):** the remaster is comprehensive and complete.
+It is finished when every visible class in `REMASTER-COVERAGE.md` is remastered or is
+left original for a stated reason. The next waves follow the ranked list there.
 
 ## 9. Wave 1 briefs
 
