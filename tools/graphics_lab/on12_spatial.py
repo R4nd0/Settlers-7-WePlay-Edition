@@ -38,6 +38,7 @@ SOURCES += ('remaster_fx.h',)
 SOURCES += ('remaster_material.h', 'remaster_water.h', 'remaster_ui.h', 'remaster_foliage.h')
 SOURCES += ('remaster_roads.h',)
 SOURCES += ('remaster_farground.h', 'remaster_slots.h')
+SOURCES += ('remaster_units.h',)
 SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)

@@ -35,6 +35,7 @@ $names+=@('on12_reactive_sources.h')
 $names+=@('on12_sun_mask_pass.h','on12_scene_light.h','on12_scene_light_fixture.cpp','on12_frame_generation_camera.h','remaster_frame_contract.h','on12_remaster_passes.h','on12_rest_hold.h','on12_rest_hold.cpp','on12_rest_hold.hlsl','on12_rest_hold_fixture.cpp','remaster_material.h','remaster_water.h','remaster_ui.h','remaster_foliage.h','remaster_roads.h')
 $names+=@('remaster_farground.h','remaster_slots.h')
 $names+='remaster_fx.h'
+$names+='remaster_units.h'
 $temporalSources=@('on12_temporal_camera.cpp','on12_temporal_camera_pass.cpp','on12_temporal_pass.cpp','on12_temporal_graph.cpp','on12_temporal_pipeline.cpp')
 $temporalSources+='on12_motion_binding.cpp'
 $temporalSources+=@('on12_reconstruction_session.cpp','on12_reconstruction_resolve.cpp','on12_rest_hold.cpp')
