@@ -45,14 +45,13 @@ using Microsoft::WRL::ComPtr;
 #include "on12_spatial_hook_host.h"
 #include "on12_spatial_hook_scene.h"
 #include "on12_spatial_hook_presentation.h"
-#include "on12_spatial_hook_materials.h"
 #include "on12_spatial_hook_temporal.h"
 #include "on12_spatial_hook_reconstruction.h"
-#include "on12_spatial_hook_remaster.h"
 #include "on12_spatial_hook_motion.h"
 #include "on12_spatial_hook_reactive.h"
 #include "on12_spatial_hook_capture.h"
 #include "on12_spatial_hook_frame.h"
+#include "on12_spatial_hook_features.h"
 #include "on12_spatial_hook_device.h"
 #include "on12_spatial_hook_report.h"
 #include "on12_spatial_hook_lifecycle.h"
@@ -129,9 +128,10 @@ extern "C" HRESULT On12SpatialFixtureAttach(IDirect3DDevice9* device) {
 }
 extern "C" bool On12SpatialFixtureClose() {
     Guard guard; const UINT64 expected_presents=scene_mode?4u:1u,expected_resets=scene_mode?4u:1u,expected_applied=scene_mode?3u:1u;
+    const UINT64 expected_errors=scene_mode?1u:0u; // The scene test provokes one refused Reset; HookReset counts it.
     if(scene_mode)std::fprintf(stderr,"scene close: presents=%llu original=%llu output=%llu resets=%llu failure=%lu errors=%llu applied=%llu ui_calls=%llu upscaled=%llu ui_width=%u scene_hr=%08lx\n",
         presents,original_calls,output_calls,resets,failure,errors,Stats().applied,ui_draw_calls,scene?scene->Stats().upscaled:0,scene?scene->Stats().ui_width:0,scene?scene->Stats().failure:E_FAIL);
-    if (!context || presents != expected_presents || original_calls + output_calls != expected_presents || resets != expected_resets || failure || errors || Stats().applied != expected_applied
+    if (!context || presents != expected_presents || original_calls + output_calls != expected_presents || resets != expected_resets || failure || errors != expected_errors || Stats().applied != expected_applied
         || (output_width&&!scene_mode && (output_calls != 1 || !output_validated))
         || (scene_mode&&(!scene||scene->Stats().upscaled!=3||scene->Stats().ui_width!=32||ui_draw_calls!=3))) return false;
     if (!Stop()) return false;

@@ -8,9 +8,9 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     RenderCall render_call; bool use_output = false;
     if (!internal && d == admitted && GetCurrentThreadId() == owner) {
         {
-            Guard guard; Scope scope; ++presents;if(material_active)materials.Frame();
+            Guard guard; Scope scope; ++presents;Features::Rebind();
             try {
-    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();RestHoldCommand();MaterialCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();RemasterCommand();RemasterPasses();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();RestHoldCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();Features::Command();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(SUCCEEDED(last_result))CaptureHudless();if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
@@ -87,7 +87,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
     if (!internal && d == admitted) {
         Guard guard; Scope scope;
         if (GetCurrentThreadId() != owner) return D3DERR_INVALIDCALL;
-        if(material_opened&&context)materials.Release(context->NativeDevice());
+        if(context)Features::Release(context->NativeDevice());
         reconstruction_device_ready=false;
         // The worker presentation is rebound with the new device generation.
         ReleasePresentation();
@@ -129,7 +129,7 @@ bool Stop() {
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
     automatic_continuous_desired=automatic_resume_pending=false;
-    material_active=false;if(material_opened)materials.Release(context->NativeDevice());
+    Features::Stop(context->NativeDevice());
     automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr)){failure=509;Live();return false;}
     if(motion_pose)motion_pose->Stop();
     if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr)){failure=508;Live();return false;}}mailbox_remaining=0;

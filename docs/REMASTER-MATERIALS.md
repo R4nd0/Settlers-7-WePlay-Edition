@@ -137,7 +137,7 @@ draw is not measured.
 
 ## 5. Hook
 
-**Implemented** in `native/on12_spatial_hook_materials.h` (`MaterialDraw`, `MaterialCommand`): items 1
+**Implemented** in `native/on12_spatial_hook_materials.h` (`MaterialFeature`): items 1
 to 6. Switch: `on12-material.private.command`, four 32-bit values: 16, 1, sequence, groups
 (0 off, 1 cliffs and mountains, 2 buildings, 3 both). Live report: `material_*`.
 The host opens `on12-materials.private.bin` and `on12-material-rock.private.bin` at the

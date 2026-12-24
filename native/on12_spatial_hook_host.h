@@ -98,4 +98,12 @@ void Command() {
     if (!okay || value.size != sizeof(value) || value.version != 1 || !value.sequence || value.enabled > 1) { ++errors; return; }
     if (value.sequence > sequence) { sequence = value.sequence; settings.enabled = value.enabled; }
 }
+// Reads a switch file of one fixed packet that starts with its size, version 1
+// and a sequence. The caller checks its values and that the sequence is new.
+template<class Packet> bool ReadCommand(const wchar_t* name,Packet& command){
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\"+name).c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return false;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    return GetFileInformationByHandle(file.value,&info)&&!(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&GetFileSizeEx(file.value,&size)&&size.QuadPart==sizeof(command)
+        &&ReadFile(file.value,&command,sizeof(command),&read,nullptr)&&read==sizeof(command)&&command.size==sizeof(command)&&command.version==1;
+}
 }
