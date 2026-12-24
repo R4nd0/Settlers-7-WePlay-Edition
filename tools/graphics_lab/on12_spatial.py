@@ -34,7 +34,7 @@ SOURCES += ('on12_scene_capture.h',)
 SOURCES += ('on12_frame_pacing_policy.h', 'on12_frame_limiter.h', 'on12_frame_pacing_fixture.cpp', 'windows_system_file.h')
 SOURCES += ('on12_sun_mask_pass.h', 'on12_scene_light.h', 'on12_scene_light_fixture.cpp', 'on12_frame_generation_camera.h', 'remaster_frame_contract.h', 'on12_remaster_passes.h')
 SOURCES += ('on12_rest_hold.h', 'on12_rest_hold.cpp', 'on12_rest_hold.hlsl', 'on12_rest_hold_fixture.cpp')
-SOURCES += ('remaster_material.h', 'remaster_water.h')
+SOURCES += ('remaster_material.h', 'remaster_water.h', 'remaster_ui.h', 'remaster_foliage.h')
 SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)

@@ -3,7 +3,7 @@
 State 2026-12-24. "Observed" means seen in the running game (test copy, private
 lab host), "fixture" the stand-alone program on the product's D3D9On12 runtime,
 "inferred" neither. The hook can draw the materials (section 5); both groups are
-off by default and no installer builds `materials.bin` yet.
+off by default and the launcher builds `materials.bin` (docs/REMASTER-PACKAGE.md).
 
 ## 1. Verdict
 
@@ -141,8 +141,8 @@ draw is not measured.
 to 6. Switch: `on12-material.private.command`, four 32-bit values: 16, 1, sequence, groups
 (sum of 1 cliffs and mountains, 2 buildings, 4 ground; 0 off). Live report: `material_*`.
 The host opens `on12-materials.private.bin` and `on12-material-rock.private.bin` at the
-first switch-on; `on12_pipeline.prepare` copies them if `materials.bin` and
-`rock.bin` lie in `LocalData/On12`. Item 7 (masters) is still a proposal.
+first switch-on; `on12_pipeline.prepare` puts them there
+(docs/REMASTER-PACKAGE.md). Item 7 (masters) is still a proposal.
 
 | Item | Value |
 |---|---|
@@ -183,8 +183,7 @@ first switch-on; `on12_pipeline.prepare` copies them if `materials.bin` and
    Materials use sampler 12 only and masters the game's samplers only, so
    the two do not touch each other. Give each its own switch.
 
-Installation: build `materials.bin` where the motion data is built today, with the
-same generator Python. A failure there leaves the feature off.
+Installation: docs/REMASTER-PACKAGE.md.
 
 ## 6. For other subprojects
 
