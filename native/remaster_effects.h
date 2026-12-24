@@ -20,9 +20,9 @@ struct EffectSettings {
     // aerial_perspective: clear up to `start` times the viewing distance, then
     // 63 % haze after `reach`. Both grow with the zoom.
     float haze_strength=.35f,haze_start=1.8f,haze_reach_metres=1300,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.4f;
-    // valley_fog: radius of the surroundings, where fog starts below them, further
-    // depth to full fog, highest share of fog
-    float fog_strength=1,fog_radius_metres=75,fog_start_metres=.4f,fog_depth_metres=5,fog_limit=.27f;
+    // valley_fog: size of a cell of the remembered land, reach beside water, height
+    // above the water where it ends, highest share of fog
+    float fog_strength=1,fog_cell_metres=4,fog_reach_metres=22,fog_height_metres=5,fog_limit=.32f;
     // light_shafts
     float shaft_strength=.3f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
