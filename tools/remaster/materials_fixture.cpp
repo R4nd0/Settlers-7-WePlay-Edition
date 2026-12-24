@@ -5,6 +5,8 @@
 #include <fstream>
 #include "remaster_material.h"
 #include <d3d9on12.h>
+#include <dxgi1_6.h>
+#pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
 using namespace RemasterMaterial;
 
@@ -17,6 +19,17 @@ constexpr UINT W = 1707, H = 960;
 std::vector<char> File(const std::wstring& path) {
     std::ifstream in(path.c_str(), std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// The fast graphics card by its ids: "the first one" can be the graphics part of the processor.
+UINT Card(IDirect3D9* api) {
+    ComPtr<IDXGIFactory6> factory; ComPtr<IDXGIAdapter1> fast; DXGI_ADAPTER_DESC1 want{};
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || FAILED(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&fast))) || FAILED(fast->GetDesc1(&want))) return ~0u;
+    for (UINT n = 0; n < api->GetAdapterCount(); ++n) {
+        D3DADAPTER_IDENTIFIER9 id{};
+        if (SUCCEEDED(api->GetAdapterIdentifier(n, 0, &id)) && id.VendorId == want.VendorId && id.DeviceId == want.DeviceId) { std::printf("  graphics card: %s\n", id.Description); return n; }
+    }
+    return ~0u;
 }
 
 struct Pair { std::string name; unsigned group; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; };
@@ -39,7 +52,8 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster materials fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        if (!api || FAILED(api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        const UINT card = api ? Card(api.Get()) : ~0u;
+        if (card == ~0u || FAILED(api->CreateDevice(card, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         std::vector<float> points;
@@ -115,13 +129,13 @@ Difference Compare(const Picture& a, const Picture& b) {
 }
 double Light(DWORD p) { return .299 * (p >> 16 & 255) + .587 * (p >> 8 & 255) + .114 * (p & 255); }
 
-Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; for (float* v : {s.meadow, s.earth, s.ground}) for (int n = 0; n < 4; ++n) v[n] = 0; s.relief[3] = 0; s.groups = Rock | Stone | Ground | Relief; return s; }
+Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; for (float* v : {s.meadow, s.earth, s.ground}) for (int n = 0; n < 4; ++n) v[n] = 0; s.groups = Rock | Stone | Ground; return s; }
 Settings Full() { Settings s; s.groups = Rock | Stone | Ground; return s; }
 Settings Deep() { Settings s = Full(); s.groups |= Relief; return s; }
-Settings Cheap() { Settings s = Deep(); s.steps[0] = 6; s.steps[1] = 5; return s; }
+Settings Cheap() { Settings s = Deep(); s.groups |= Few; return s; }
 // The programs that know the direction of the view.
 bool HasRelief(const std::string& name) {
-    for (const char* known : {"PSRock0Main", "PSRock1Main", "PSSediment0Main", "PSSediment1Main", "PSRoofMain", "PSRoofAlphaMain", "PSFortificationMain", "PSBumpLayerMain", "PS_MainInner", "PS_MainOuter"}) if (name == known) return true;
+    for (const char* known : {"PSRock0Main", "PSRock1Main", "PSSediment0Main", "PSSediment1Main", "PSRoofMain", "PSRoofAlphaMain", "PSFortificationMain", "PSBumpLayerMain"}) if (name == known) return true;
     return name.rfind("PSDiffuseNormalSpecular", 0) == 0;
 }
 
@@ -131,7 +145,6 @@ int RunCheck(Stage& g, const std::wstring& folder) {
     if (!Check(zero.Open(table, rock, Zero(), grass, soil) && full.Open(table, rock, Full(), grass, soil), "material files opened")) return 1;
     Picture a, b, c;
     for (const Pair& p : g.pairs) {
-        full.Set(p.group == Relief ? Deep() : Full());  // roads change only with relief
         g.Render(p, nullptr, a, 120); const bool x = g.Render(p, &zero, b, 120), y = g.Render(p, &full, c, 120);
         const Difference none = Compare(a, b), all = Compare(a, c);
         double mean = 0; for (DWORD v : a) mean += Light(v); mean /= a.size();
@@ -142,10 +155,10 @@ int RunCheck(Stage& g, const std::wstring& folder) {
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
         if (failures) break;
     }
-    { const Pair& road = *std::find_if(g.pairs.begin(), g.pairs.end(), [](const Pair& p) { return p.group == Relief; }); full.Set(Full()); Check(!g.Render(road, &full, b, 120), "without relief: road original"); }
     for (const Pair& p : g.pairs) {
         // 25 m across: near enough for the relief of buildings.
         Settings none = Deep(); none.relief[3] = 0;
+        full.Set(Cheap()); g.Render(p, &full, b, 25); full.Set(Deep()); g.Render(p, &full, c, 25); if (HasRelief(p.name)) Check(Compare(b, c).most > 0, "fewer samples give another picture");
         full.Set(Full()); g.Render(p, &full, a, 25); full.Set(none); g.Render(p, &full, b, 25); full.Set(Deep()); g.Render(p, &full, c, 25);
         const Difference off = Compare(a, b), on = Compare(a, c);
         double before = 0, after = 0; for (DWORD v : a) before += Light(v); for (DWORD v : c) after += Light(v);

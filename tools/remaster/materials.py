@@ -24,7 +24,7 @@ SOURCE = ROOT / 'native/remaster_material.hlsl'
 MAGIC = b'S7MATRL1'
 HEADER, PAIR, PROGRAM = struct.Struct('<8s4I32s'), struct.Struct('<32s32s2I'), struct.Struct('<2I32s')
 FLAVORS = dict(ATI='ATI', NV='NVIDIA', ATIx='ATIx')
-ROCK, STONE, GROUND, DEEP = 1, 2, 4, 8  # switch groups; DEEP: replaced for its relief only
+ROCK, STONE, GROUND = 1, 2, 4  # switch groups
 
 # The relief moves every texture coordinate that lies on the surface, never the ones on the screen or the shadow map.
 RELIEF = ('[branch] if (g_RemasterRelief.w > 0) {{ RemasterFrame f = RemasterStart(i.m_Normal.xyz, i.m_View.xyz, g_PSSunDirection.xyz, i.{coord}.xy, g_RemasterRelief.{range}, g_RemasterSteps.{gain}, {reach}); '
@@ -60,7 +60,6 @@ PROGRAMS = {
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
     'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
-    'Decal': {f'PS_Main{n}': ('m_FogValues', DEEP, f'RemasterRoad(g_{n}DiffuseMap, i.m_TexCoord0, i.m_ScreenProjectionCoord.z, tex2D(g_{n}MaskMap, i.m_TexCoord1.xy).r);') for n in ('Inner', 'Outer')},
     'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, ON_CUT if 'Alpha' in n else ON_STONE) for n in (
         'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
@@ -127,7 +126,7 @@ def inspect(listing):
 
 def pack(pairs, programs):
     """pairs: {(vs, ps): (program index, group)}; programs: [bytes]."""
-    if not pairs or any(not 0 <= index < len(programs) or group not in (ROCK, STONE, GROUND, DEEP) for index, group in pairs.values()):
+    if not pairs or any(not 0 <= index < len(programs) or group not in (ROCK, STONE, GROUND) for index, group in pairs.values()):
         raise ValueError('Invalid material table.')
     body = b''.join(PAIR.pack(*key, *pairs[key]) for key in sorted(pairs))
     at, table = 0, b''
@@ -165,7 +164,7 @@ def build(archive, own=None, samples=None):
         for vendor, define in FLAVORS.items():
             for library, wanted in PROGRAMS.items():
                 family = scene.Family(source.archive, f'Graphics/Shaders/{library}_{vendor}_High.ShaderLib', source.read)
-                text = compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT', Decal='ROAD').get(library, ''))
+                text = compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, ''))
                 for record in family.records:
                     body = family.body(record)[2].decode('latin1')
                     name = re.search(r'ps_function\s*=\s*"(\w+)"', body)

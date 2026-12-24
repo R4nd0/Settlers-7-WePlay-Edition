@@ -292,7 +292,9 @@ The other maps, other GPUs, long sessions, the change of layers while zooming.
 
 Rock, walls, roofs, paving and earth get depth: parts nearer to the eye cover others, and
 they throw a small shadow away from the sun. It works only together with the bits 1, 2 and
-4 and is off unless asked for (`15` = everything).
+4 and is off unless asked for: `15` = everything, `31` = everything with fewer relief
+samples (bit 16), for the subtle look and weaker cards. Roads and yards have their own part
+(REMASTER-ROADS.md).
 
 **How.** The game ships normal maps, which hold slopes, not heights. The height along a
 line is the sum of the slopes on it. For each pixel one line runs along the view and gives
@@ -320,7 +322,7 @@ sets two more constants (c221, c222).
 **Settings** (`Settings` in `native/remaster_material.h`): `relief` = height range in cm of
 rock, stone and ground, and the strength of the shadow; `steps` = samples along the view
 and toward the sun, slope gain of rock and stone. The loops read the step count from the
-constant: `{6, 5}` instead of `{16, 12}` is the cheap variant, with the same programs.
+constant: bit 16 sets 6 and 5 instead of 16 and 12, with the same programs.
 
 **Real tessellation.** D3D9 has no hull or domain stage, and D3D9On12 builds its pipelines
 from the D3D9 shaders. Real tessellation would need own D3D12 pipelines beside On12 for

@@ -31,7 +31,7 @@ constexpr DWORD DetailSampler = 12;  // rock, then grass and soil
 inline const void* shared_owner = nullptr;
 constexpr unsigned Textures = 3;
 constexpr UINT FirstConstant = 216;
-enum Group : std::uint32_t { Rock = 1, Stone = 2, Ground = 4, Relief = 8 };  // Relief: a part of the other three
+enum Group : std::uint32_t { Rock = 1, Stone = 2, Ground = 4, Relief = 8, Few = 16 };  // Relief: a part of the other three; Few: the same with fewer samples
 
 #pragma pack(push, 1)
 struct FileHeader { char magic[8]; std::uint32_t version, pairs, programs, bytes; Key body; };
@@ -77,9 +77,9 @@ struct Settings {
     float rock[4] = {1.1f, .25f, .8f, 1}, stone[4] = {.8f, 1, .5f, 2};
     // Slope, tone, height blend, colour border in metres; ground: gain of the game's detail, second size, soft, warm tips.
     float meadow[4] = {.5f, .32f, .6f, .3f}, earth[4] = {.55f, .28f, .6f, .3f}, ground[4] = {.8f, .7f, .15f, 0};
-    // Relief (needs the group bit Relief): height range in cm of rock, stone, ground; strength of its sun shadow.
+    // Relief (needs the switch bit Relief): height range in cm of rock, stone, ground; strength of its sun shadow.
     float relief[4] = {45, 16, 16, .9f};
-    float steps[4] = {16, 12, 1.8f, 5};  // samples along the view and toward the sun ({6, 5}: the cheap variant), slope gain of rock and stone
+    float steps[4] = {16, 12, 1.8f, 5};  // samples along the view and toward the sun (Few: 6 and 5), slope gain of rock and stone
     float mip_bias = 0;         // log2(render size / output size)
     float ground_bias = .4f;    // the same for grass and soil; with less they shimmer more than the ground of the game
     std::uint32_t groups = 0;   // off: no pair is ever replaced
@@ -134,7 +134,7 @@ class Materials {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            if (p.program >= h.programs || (p.group != Rock && p.group != Stone && p.group != Ground && p.group != Relief)) return false;
+            if (p.program >= h.programs || (p.group != Rock && p.group != Stone && p.group != Ground)) return false;
             table[{p.vertex, p.pixel}] = {p.program, p.group};
         }
         return true;
@@ -175,7 +175,7 @@ class Materials {
         }
         float values[7][4]{}; std::memcpy(values[0], settings.rock, 16); std::memcpy(values[1], settings.stone, 16);
         std::memcpy(values[2], settings.meadow, 16); std::memcpy(values[3], settings.earth, 16); std::memcpy(values[4], settings.ground, 16);
-        if (settings.groups & Relief) { std::memcpy(values[5], settings.relief, 16); std::memcpy(values[6], settings.steps, 16); }
+        if (settings.groups & Relief) { std::memcpy(values[5], settings.relief, 16); std::memcpy(values[6], settings.steps, 16); if (settings.groups & Few) { values[6][0] = 6; values[6][1] = 5; } }
         prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], 7));
         return prepared;
     }
