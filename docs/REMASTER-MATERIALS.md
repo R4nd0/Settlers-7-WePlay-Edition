@@ -288,6 +288,47 @@ Other landscapes (observed; seven places each, the last one almost without groun
 
 The other maps, other GPUs, long sessions, the change of layers while zooming.
 
+## Relief (bit 8 of the material switch)
+
+Rock, walls, roofs, paving and earth get depth: parts nearer to the eye cover others, and
+they throw a small shadow away from the sun. It works only together with the bits 1, 2 and
+4 and is off unless asked for (`15` = everything).
+
+**How.** The game ships normal maps, which hold slopes, not heights. The height along a
+line is the sum of the slopes on it. For each pixel one line runs along the view and gives
+the point really seen; a second one from there toward the sun gives the shadow. Heights
+count from their mean on the line, so a surface as a whole keeps its place. Lengths are
+world units: screen derivatives of the view vector turn them into texture steps, whatever
+way the texture lies on the model. Earth uses the height channel of our soil texture,
+paving the game's own normal map, which the game drops beyond 32 m and the relief keeps.
+
+**Limits built in.**
+- It fades out where a pixel is as large as the relief, and where a surface is seen from
+  its edge. From afar the picture is the one without relief.
+- A way in the texture has a longest length. Buildings share one texture and small stones
+  a small one; a longer way would show the neighbour's colours.
+- Cut-out textures (fences, holes in roofs) get the shadow only; their outline stays.
+- No relief without a view direction: the far cliff levels, mountains, models without a
+  highlight. Grass has none either.
+
+**Depth, motion, FSR.** The replaced programs write no depth and move no vertex. Depth and
+motion stay those of the surface, exactly as without relief. The shift inside the texture
+is therefore invisible to FSR and frame generation; it is bounded by the height range and
+changes slowly with the view. No draw, pass, texture or render state is added; the frame
+sets two more constants (c221, c222).
+
+**Settings** (`Settings` in `native/remaster_material.h`): `relief` = height range in cm of
+rock, stone and ground, and the strength of the shadow; `steps` = samples along the view
+and toward the sun, slope gain of rock and stone. The loops read the step count from the
+constant: `{6, 5}` instead of `{16, 12}` is the cheap variant, with the same programs.
+
+**Real tessellation.** D3D9 has no hull or domain stage, and D3D9On12 builds its pipelines
+from the D3D9 shaders. Real tessellation would need own D3D12 pipelines beside On12 for
+terrain and rock, with the game's vertex programs (instancing and height decoding included)
+rebuilt as domain shaders and neighbouring patches split alike. The shadow map, depth
+prepass, SSAO and motion passes would have to draw the same new geometry, or shadows and
+FSR would not fit it. That is feasible for terrain and rock, but a subproject of its own.
+
 ## Shader quality
 
 `python tools/remaster/quality.py --archive Gfx.bba materials.bin water.bin foliage.bin`

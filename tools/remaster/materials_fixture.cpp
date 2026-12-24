@@ -85,7 +85,7 @@ struct Stage {
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         // Real values of the ground: exponent, detail, displacement; light multipliers. Grass patches hold them one register lower.
         const float exponent[4] = {p.name == "PSLayerMain" ? 60.f : 30.f, .7f, .05f, .7f}, light[4] = {1.0447639f, 1, 1, 0};
-        if (p.group == Ground) { std::memcpy(c[33], p.name == "PSGrassMain" ? light : exponent, 16); std::memcpy(c[34], light, 16); c[34][3] = 1; }
+        if (p.group == Ground) { std::memcpy(c[33], p.name == "PSGrassMain" ? light : exponent, 16); std::memcpy(c[34], light, 16); c[34][3] = 1; if (p.name != "PSGrassMain") c[32][1] = 2; }  // c32.y: channel of the layer's opacity, 0 to 3
         d->SetPixelShaderConstantF(0, c[0], 120);
     }
     void Mesh() { d->DrawPrimitive(D3DPT_TRIANGLELIST, 0, triangles); }
@@ -117,6 +117,13 @@ double Light(DWORD p) { return .299 * (p >> 16 & 255) + .587 * (p >> 8 & 255) + 
 
 Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; for (float* v : {s.meadow, s.earth, s.ground}) for (int n = 0; n < 4; ++n) v[n] = 0; s.groups = Rock | Stone | Ground; return s; }
 Settings Full() { Settings s; s.groups = Rock | Stone | Ground; return s; }
+Settings Deep() { Settings s = Full(); s.groups |= Relief; return s; }
+Settings Cheap() { Settings s = Deep(); s.steps[0] = 6; s.steps[1] = 5; return s; }
+// The programs that know the direction of the view.
+bool HasRelief(const std::string& name) {
+    for (const char* known : {"PSRock0Main", "PSRock1Main", "PSSediment0Main", "PSSediment1Main", "PSRoofMain", "PSRoofAlphaMain", "PSFortificationMain", "PSBumpLayerMain"}) if (name == known) return true;
+    return name.rfind("PSDiffuseNormalSpecular", 0) == 0;
+}
 
 int RunCheck(Stage& g, const std::wstring& folder) {
     const std::wstring table = folder + L"\\materials.bin", rock = folder + L"\\rock.bin", grass = folder + L"\\grass.bin", soil = folder + L"\\soil.bin";
@@ -133,6 +140,18 @@ int RunCheck(Stage& g, const std::wstring& folder) {
         Check(all.mean > .05, "default strength changes the picture");
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
         if (failures) break;
+    }
+    for (const Pair& p : g.pairs) {
+        // 25 m across: near enough for the relief of buildings.
+        Settings none = Deep(); none.relief[3] = 0;
+        full.Set(Full()); g.Render(p, &full, a, 25); full.Set(none); g.Render(p, &full, b, 25); full.Set(Deep()); g.Render(p, &full, c, 25);
+        const Difference off = Compare(a, b), on = Compare(a, c);
+        double before = 0, after = 0; for (DWORD v : a) before += Light(v); for (DWORD v : c) after += Light(v);
+        std::printf("  relief %-37s strength 0: max %d; default: max %d, mean %.2f, light %.3f\n", p.name.c_str(), off.most, on.most, on.mean, after / before);
+        Check(off.most == 0, "relief of strength 0 changes nothing");
+        Check(HasRelief(p.name) ? on.mean > .2 : p.group == Ground || on.most == 0, "relief where the view is known, nothing elsewhere");
+        Check(after > before * .7 && after < before * 1.1, "relief keeps the brightness");
+        g.Render(p, &full, c, 6000); full.Set(Full()); g.Render(p, &full, a, 6000); Check(Compare(a, c).most == 0, "no relief from afar");
     }
     const Pair& first = g.pairs.front(); const Pair& last = *std::find_if(g.pairs.begin(), g.pairs.end(), [](const Pair& p) { return p.group == Stone; }); const Pair& ground = *std::find_if(g.pairs.begin(), g.pairs.end(), [](const Pair& p) { return p.group == Ground; });
     { Pair mixed = first; mixed.vertex = last.vertex; Check(!g.Render(mixed, &full, b, 120), "known pixel program with another vertex program: original"); }
@@ -164,10 +183,10 @@ int RunCheck(Stage& g, const std::wstring& folder) {
 // Subpixel shifts of the same view: content finer than a pixel shows as change per shift.
 // step = mean change between neighbouring quarter-pixel shifts; detail = contrast of neighbouring pixels.
 int RunShimmer(Stage& g, const std::wstring& folder) {
-    Materials m; Settings s = Full(); s.mip_bias = 0;
+    Materials m; Settings s = Deep(); s.mip_bias = 0;
     if (!m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", s)) return 1;
     std::printf("  metres across | tilt | program | original: step, detail, ratio | replacement: step, detail, ratio\n");
-    for (const char* name : {"PSRock2Main", "PSSediment2Main", "PSMountain0Main", "PSDiffuseNormalSpecularStandardMain"}) for (const float across : {40.f, 120.f, 400.f, 1200.f}) for (const float tilt : {0.f, .7f}) {
+    for (const char* name : {"PSRock0Main", "PSRoofMain", "PSRock2Main", "PSSediment2Main", "PSMountain0Main", "PSDiffuseNormalSpecularStandardMain"}) for (const float across : {20.f, 40.f, 120.f, 400.f, 1200.f}) for (const float tilt : {0.f, .7f}) {
         const Pair& p = *std::find_if(g.pairs.begin(), g.pairs.end(), [&](const Pair& x) { return x.name == name; });
         double row[2][2]{};
         for (int k = 0; k < 2; ++k) {
@@ -187,20 +206,20 @@ int RunShimmer(Stage& g, const std::wstring& folder) {
 int RunCost(Stage& g, const std::wstring& folder) {
     Materials m;
     if (!m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Full(), folder + L"\\grass.bin", folder + L"\\soil.bin")) return 1;
-    std::printf("  ms for one full %ux%u picture, median of 15 batches of 60\n", W, H);
-    for (const float across : {120.f}) for (const Pair& p : g.pairs) {
-        std::array<std::vector<double>, 2> times;
-        for (int n = 0; n < 32; ++n) {
-            const int k = n % 2;
+    std::printf("  ms for one full %ux%u picture, median of 15 batches of 60: original, replaced, cheap relief, full relief\n", W, H);
+    for (const float across : {25.f}) for (const Pair& p : g.pairs) {
+        std::array<std::vector<double>, 4> times;
+        for (int n = 0; n < 64; ++n) {
+            const int k = n % 4; m.Set(k == 3 ? Deep() : k == 2 ? Cheap() : Full());
             g.Bind(p, across); g.d->BeginScene(); g.Wait();
             const double t = Now();
             for (int i = 0; i < 60; ++i) { Draw draw(k ? &m : nullptr, g.d.Get(), p.vertex.Get(), p.pixel.Get()); g.Mesh(); }
             g.Wait();
-            if (n > 1) times[k].push_back((Now() - t) / 60);
+            if (n > 3) times[k].push_back((Now() - t) / 60);
             g.d->EndScene();
         }
         for (auto& t : times) std::sort(t.begin(), t.end());
-        std::printf("  %-44s %.3f -> %.3f (+%.3f)\n", p.name.c_str(), times[0][7], times[1][7], times[1][7] - times[0][7]);
+        std::printf("  %-44s %.3f %.3f %.3f %.3f\n", p.name.c_str(), times[0][7], times[1][7], times[2][7], times[3][7]);
     }
     // Processor time of the substitution itself.
     const Pair& p = g.pairs.front(); g.Bind(p, 120); const double t = Now();

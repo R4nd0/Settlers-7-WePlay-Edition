@@ -26,21 +26,45 @@ HEADER, PAIR, PROGRAM = struct.Struct('<8s4I32s'), struct.Struct('<32s32s2I'), s
 FLAVORS = dict(ATI='ATI', NV='NVIDIA', ATIx='ATIx')
 ROCK, STONE, GROUND = 1, 2, 4  # switch groups
 
+# The relief moves every texture coordinate that lies on the surface, never the ones on the screen or the shadow map.
+RELIEF = ('[branch] if (g_RemasterRelief.w > 0) {{ RemasterFrame f = RemasterStart(i.m_Normal.xyz, i.m_View.xyz, g_PSSunDirection.xyz, i.{coord}.xy, g_RemasterRelief.{range}, g_RemasterSteps.{gain}, {reach}); '
+          'float2 way = RemasterRelief(g_NormalMap, i.{coord}.xy, {own}, i.m_Tangent.xyz, i.m_Binormal.xyz, f, {moved}); {move} }}\n    ')
+def relief(range, coord, own, *moves):
+    # The derivatives of the coordinates are taken before the branch.
+    return ''.join(f'float4 dx{n} = float4(ddx({c}){fill}), dy{n} = float4(ddy({c}){fill}); ' for n, (c, fill) in enumerate(moves)) + RELIEF.format(
+        range=range, gain=dict(x='z', y='w')[range], reach=dict(x='.015', y='.011')[range], coord=coord, own=own, moved=(1 if range == 'x' else .6) if moves else 0, move=' '.join(f'{c} += (dx{n} * way.x + dy{n} * way.y).{dict([("", "xyzw"), (", 0", "xyz"), (", 0, 0", "xy")])[fill]};' for n, (c, fill) in enumerate(moves)))
+
+
+# Without a view direction there is no relief: the far levels of the cliffs, mountains, surfaces without a highlight.
+ON_ROCK = relief('x', 'm_TexCoord0', 9, ('i.m_TexCoord0', ''), ('i.m_TexCoord1', ', 0'))
+ON_ROCK_1 = relief('x', 'm_TexCoord0', 9, ('i.m_TexCoord0', ''))
+ON_SEDIMENT = relief('x', 'm_TexCoord0', 0, ('i.m_TexCoord0', ''), ('i.m_TexCoord1', ', 0'))
+# Buildings share one texture: a long way would show the neighbour's colours.
+ON_STONE = relief('y', 'm_TexCoord', 0, ('i.m_TexCoord', ', 0, 0'))
+ON_WALL = relief('y', 'm_TexCoord', 0, ('i.m_TexCoord', ', 0, 0'), ('i.m_TexCoord2.xy', ', 0, 0'))
+ON_CUT = relief('y', 'm_TexCoord', 0)  # cut-out textures: the shadow only, their outline stays
 UV = 'RemasterRockUV(i.m_TexCoord0.xy * {}, i.m_Tangent.xyz, i.m_Binormal.xyz);'
-LAYER = 'RemasterGround(i.m_TexCoord0.zw, i.m_TexCoord1.zw, i.m_TexCoord1.xy);'
+# Paving has a normal map, which the game drops beyond 32 m; it stays as far as the relief goes.
+# View and sun come in the frame of the ground.
+ON_PAVING = ('[branch] if (g_RemasterRelief.w > 0) { RemasterFrame f = RemasterStartGround(i.m_TSView.xyz, normalize(i.m_TSLight.xyz), i.m_TexCoord0.zw, g_RemasterRelief.z); '
+             'float2 dx = ddx(i.m_TexCoord0.zw), dy = ddy(i.m_TexCoord0.zw); [branch] if (GetAlpha(i.m_TexCoord1.xy) > .02f) { '
+             'float2 way = RemasterRelief(g_DetailNormalMap, i.m_TexCoord0.zw, 0, float3(1, 0, 0), float3(0, 1, 0), f, 1); i.m_TexCoord0.zw += dx * way.x + dy * way.y; '
+             'i.m_Weight.y = max(i.m_Weight.y, f.fade); } }\n    ')
+LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {});'
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
 # library: {original program: (input structure, group, preparation)}. Rock textures repeat about
 # every 44 m, mountains every 89 m; sediment passes world position / 5000, one unit is a centimetre.
 PROGRAMS = {
-    'Cliff': {**{f'PSRock{n}Main': (f'PSRock{n}In', ROCK, UV.format('9')) for n in range(3)},
-              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, WORLD.format('50')) for n in range(4)}},
+    'Cliff': {'PSRock0Main': ('PSRock0In', ROCK, ON_ROCK + UV.format('9')), 'PSRock1Main': ('PSRock1In', ROCK, ON_ROCK_1 + UV.format('9')), 'PSRock2Main': ('PSRock2In', ROCK, UV.format('9')),
+              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, (ON_SEDIMENT if n < 2 else '') + WORLD.format('50')) for n in range(4)}},
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
-    'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, LAYER) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
+    'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
-    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, '') for n in (
-        'DiffuseNormalStandard', 'DiffuseNormalAlphaStandard', 'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
+    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, ON_CUT if 'Alpha' in n else ON_STONE) for n in (
+        'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
-        'PSRoofMain': ('PSRoofIn', STONE, ''), 'PSRoofAlphaMain': ('PSRoofIn', STONE, ''), 'PSFortificationMain': ('PSFortificationIn', STONE, '')}}
+        **{f'PS{n}Main': ('PSStandardIn', STONE, '') for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},
+        'PSRoofMain': ('PSRoofIn', STONE, ON_STONE), 'PSRoofAlphaMain': ('PSRoofIn', STONE, ON_CUT), 'PSFortificationMain': ('PSFortificationIn', STONE, ON_WALL)}}
 
 
 class Compiler:
@@ -135,32 +159,33 @@ def build(archive, own=None, samples=None):
     source, compiler = assets_inventory.Source(archive), Compiler()
     read = lambda name: source.read('Graphics/Shaders/' + name).decode('latin1')
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()
-    pairs, programs, report = {}, [], {}
+    pairs, programs, report, made = {}, [], {}, {}  # made: the vendor variants share most originals
     try:
         for vendor, define in FLAVORS.items():
             for library, wanted in PROGRAMS.items():
                 family = scene.Family(source.archive, f'Graphics/Shaders/{library}_{vendor}_High.ShaderLib', source.read)
-                text, made = compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, '')), {}
+                text = compose(flatten(library + '.inc', read), define, own, wanted, dict(Entity='STONE', Terrain='GROUND', Clutter='TUFT').get(library, ''))
                 for record in family.records:
                     body = family.body(record)[2].decode('latin1')
                     name = re.search(r'ps_function\s*=\s*"(\w+)"', body)
                     if not name or name[1] not in wanted:
                         continue
                     name, original = name[1], family.pixel(record).code
-                    if name not in made:
+                    known_as = name, key(original)
+                    if known_as not in made:
                         code = assets.executable(compiler(text, 'Remaster_' + name))
                         old, new = inspect(compiler.listing(original)), inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 221)}
+                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 223)}
                                 or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 216):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:
                             programs.append(code)
-                        made[name] = programs.index(code)
+                        made[known_as] = programs.index(code)
                         report.setdefault(name, dict(instructions=[old['instructions'], new['instructions']], pairs=0))
                     vertex = sources.vertex(family, record)
-                    if not scene.compatible(vertex, original) or not scene.compatible(vertex, programs[made[name]]):
+                    if not scene.compatible(vertex, original) or not scene.compatible(vertex, programs[made[known_as]]):
                         raise ValueError('Shader pair does not fit.')
-                    entry = made[name], wanted[name][1]
+                    entry = made[known_as], wanted[name][1]
                     if samples is not None and name not in samples:
                         fields = re.search(r'struct\s+' + wanted[name][0] + r'\s*\{(.*?)\}', text, re.S)[1]
                         samples[name] = vertex, original, re.findall(r'(float\d?)\s+(\w+)\s*:\s*(\w+)', re.sub('//.*', '', fields)), wanted[name][1]
