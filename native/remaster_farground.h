@@ -1,0 +1,182 @@
+// Replacement programs of the far ground in the game process (docs/REMASTER-FARGROUND.md).
+//
+// farground.bin comes from tools/remaster/farground.py on the player's PC; it names the
+// original vertex/pixel pairs by SHA-256 as materials.bin does. Only an exact pair is
+// replaced, only for one draw. Every failure leaves the original program. All calls come from
+// the device's thread. Its sampler and constants belong to nobody else: no shared_owner.
+#pragma once
+#include "remaster_material.h"
+
+namespace RemasterFarGround {
+using RemasterMaterial::ComPtr;
+using RemasterMaterial::Key;
+constexpr DWORD LandSampler = 11;
+constexpr UINT FirstConstant = 196, Constants = 4;
+enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2 };  // Light: no hollows and ridges, a third fewer instructions
+
+struct Settings {
+    // Meaning: remaster_farground.hlsl.
+    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 2048}, edge[4] = {.45f, 1.7f, .6f, 0};
+    float mip_bias = 0;  // log2(render width / output width)
+    std::uint32_t level = Off;
+};
+struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; };
+
+// Holds Direct3D objects: Release() before the device ends, never destroyed while Windows unloads the DLL.
+class FarGround {
+    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel; std::uint32_t program = 0; bool known = false; };
+    struct Address { size_t operator()(const std::pair<void*, void*>& p) const noexcept { return std::hash<void*>()(p.first) * 31 ^ std::hash<void*>()(p.second); } };
+    std::map<std::pair<Key, Key>, std::uint32_t> table;
+    std::vector<std::vector<DWORD>> code;  // first half: full, second half: light
+    std::vector<ComPtr<IDirect3DPixelShader9>> made;
+    std::vector<bool> tried;
+    std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
+    std::vector<char> image;
+    ComPtr<IDirect3DTexture9> land;
+    ComPtr<IDirect3DPixelShader9> saved, current;  // of the last Begin
+    Settings settings;
+    bool prepared = false, broken = false;
+
+    bool Table(const std::vector<char>& raw) {
+        using namespace RemasterMaterial;
+        FileHeader h{};
+        if (raw.size() < sizeof h) return false;
+        std::memcpy(&h, raw.data(), sizeof h);
+        const char* body = raw.data() + sizeof h;
+        const size_t length = raw.size() - sizeof h, start = size_t(h.pairs) * sizeof(FilePair), data = start + size_t(h.programs) * sizeof(FileProgram);
+        Key hash{};
+        if (std::memcmp(h.magic, "S7MATRL1", 8) || h.version != 1 || !h.pairs || h.pairs > 64 || !h.programs || h.programs > 32 || h.programs % 2 || h.bytes != length || data > length
+            || !Hash(body, length, hash) || hash != h.body) return false;
+        for (std::uint32_t n = 0; n < h.programs; ++n) {
+            FileProgram p{}; std::memcpy(&p, body + start + n * sizeof p, sizeof p);
+            if (p.bytes < 8 || p.bytes % 4 || p.offset > length - data || p.bytes > length - data - p.offset || !Hash(body + data + p.offset, p.bytes, hash) || hash != p.hash) return false;
+            std::vector<DWORD> words(p.bytes / 4); std::memcpy(words.data(), body + data + p.offset, p.bytes);
+            if (words.front() != 0xffff0300 || words.back() != 0xffff) return false;
+            code.push_back(std::move(words));
+        }
+        for (std::uint32_t n = 0; n < h.pairs; ++n) {
+            FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
+            if (p.program >= h.programs / 2 || p.group != 1) return false;
+            table[{p.vertex, p.pixel}] = p.program;
+        }
+        return true;
+    }
+
+    static bool Load(const std::wstring& path, LONGLONG most, std::vector<char>& out) {
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        LARGE_INTEGER length{};
+        bool good = file != INVALID_HANDLE_VALUE && GetFileSizeEx(file, &length) && length.QuadPart > 0 && length.QuadPart <= most;
+        DWORD got = 0;
+        if (good) { out.resize(static_cast<size_t>(length.QuadPart)); good = ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &got, nullptr) && got == out.size(); }
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+        return good;
+    }
+    static bool Picture(const std::vector<char>& image) {
+        RemasterMaterial::TextureHeader h{};
+        if (image.size() <= sizeof h) return false;
+        std::memcpy(&h, image.data(), sizeof h);
+        size_t total = sizeof h;
+        for (std::uint32_t n = 0; n < h.levels && n < 13; ++n) total += size_t(h.size >> n) * (h.size >> n) * 4;
+        return !std::memcmp(h.magic, "S7ROCK01", 8) && h.size >= 64 && h.size <= 1024 && !(h.size & (h.size - 1)) && h.levels && h.levels < 13 && (h.size >> (h.levels - 1)) == 1 && total == image.size();
+    }
+
+    bool Texture(IDirect3DDevice9* device) {
+        if (land) return true;
+        RemasterMaterial::TextureHeader h{}; std::memcpy(&h, image.data(), sizeof h);
+        ComPtr<IDirect3DTexture9> texture;  // managed: survives Reset. 1.3 MiB once.
+        if (FAILED(device->CreateTexture(h.size, h.size, h.levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr))) return false;
+        const char* source = image.data() + sizeof h;
+        for (UINT n = 0; n < h.levels; ++n) {
+            const UINT side = h.size >> n;
+            D3DLOCKED_RECT rect{};
+            if (FAILED(texture->LockRect(n, &rect, nullptr, 0))) return false;
+            for (UINT y = 0; y < side; ++y, source += side * 4) std::memcpy(static_cast<char*>(rect.pBits) + size_t(y) * rect.Pitch, source, side * 4);
+            if (FAILED(texture->UnlockRect(n))) return false;
+        }
+        land = texture;
+        return true;
+    }
+    // Sampler and constants no program of the game uses; set once per frame.
+    bool Prepare(IDirect3DDevice9* device) {
+        if (prepared) return true;
+        if (!Texture(device)) return false;
+        DWORD bias; std::memcpy(&bias, &settings.mip_bias, 4);
+        const std::pair<D3DSAMPLERSTATETYPE, DWORD> states[]{{D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP}, {D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP}, {D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC}, {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR},
+            {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.level == Full ? 4u : 2u}, {D3DSAMP_MIPMAPLODBIAS, bias}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
+        for (const auto& s : states) if (FAILED(device->SetSamplerState(LandSampler, s.first, s.second))) return false;
+        float values[Constants][4]; std::memcpy(values[0], settings.form, 16); std::memcpy(values[1], settings.tone, 16); std::memcpy(values[2], settings.range, 16); std::memcpy(values[3], settings.edge, 16);
+        prepared = SUCCEEDED(device->SetTexture(LandSampler, land.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants));
+        return prepared;
+    }
+
+    Entry& Find(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
+        const auto address = std::make_pair(static_cast<void*>(vertex), static_cast<void*>(pixel));
+        const auto known = seen.find(address);
+        if (known != seen.end()) return known->second;
+        if (seen.size() >= 4096) seen.clear();
+        Entry entry; entry.vertex = vertex; entry.pixel = pixel;  // the references keep the addresses unique
+        Key v{}, p{};
+        const auto row = RemasterMaterial::Identity(vertex, v) && RemasterMaterial::Identity(pixel, p) ? table.find({v, p}) : table.end();
+        if (row == table.end()) ++counters.unknown;
+        else { entry.known = true; entry.program = row->second; ++counters.pairs; }
+        return seen.emplace(address, std::move(entry)).first->second;
+    }
+    IDirect3DPixelShader9* Program(IDirect3DDevice9* device, std::uint32_t n) {
+        if (settings.level == Light) n += static_cast<std::uint32_t>(code.size() / 2);
+        if (!tried[n]) { tried[n] = true; if (SUCCEEDED(device->CreatePixelShader(code[n].data(), &made[n]))) ++counters.programs; else ++counters.failed; }
+        return made[n].Get();
+    }
+
+public:
+    Counters counters;
+
+    bool Open(const std::wstring& programs, const std::wstring& picture, const Settings& wanted) {
+        Close();
+        std::vector<char> raw;
+        if (!Load(programs, 1 << 20, raw) || !Table(raw) || !Load(picture, 8 << 20, image) || !Picture(image)) { Close(); return false; }
+        made.resize(code.size()); tried.assign(code.size(), false);
+        Set(wanted);
+        return true;
+    }
+    bool Ready() const { return !table.empty() && !broken; }
+    void Set(const Settings& wanted) { settings = wanted; Frame(); }
+    // Each Present, and after a state block or Reset changed the device behind us.
+    void Frame() { prepared = false; saved.Reset(); current.Reset(); }
+
+    // A pair seen before that is no far ground. Integer work only: needs no saved floating-point state.
+    bool Foreign(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) const noexcept {
+        const auto known = seen.find({vertex, pixel});
+        return known != seen.end() && !known->second.known;
+    }
+    // vertex, pixel: the game's shaders. device: the one that really draws; its bound program may be another object.
+    bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
+        if (settings.level == Off || !Ready() || !vertex || !pixel) return false;
+        const Entry& entry = Find(vertex, pixel);
+        current.Reset(); saved.Reset();
+        if (!entry.known) return false;
+        const ComPtr<IDirect3DPixelShader9> replacement = Program(device, entry.program);
+        if (!replacement || !Prepare(device) || FAILED(device->GetPixelShader(&saved)) || !saved) return false;
+        current = replacement;
+        return Again(device);
+    }
+    // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or
+    // Release: the same replacement without a new look. Hundreds of ground tiles follow each other like this.
+    bool Again(IDirect3DDevice9* device) {
+        if (!current || !saved || !prepared || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
+        ++counters.draws;
+        return true;
+    }
+    void End(IDirect3DDevice9* device) {
+        if (FAILED(device->SetPixelShader(saved.Get()))) broken = true;  // never replace again
+    }
+
+    // Before the device goes away. The bound texture is taken back first.
+    void Release(IDirect3DDevice9* device) {
+        if (device && land) device->SetTexture(LandSampler, nullptr);
+        land.Reset(); Frame(); seen.clear();
+        for (auto& shader : made) shader.Reset();
+        tried.assign(code.size(), false);
+    }
+    void Close(IDirect3DDevice9* device = nullptr) { Release(device); table.clear(); code.clear(); made.clear(); tried.clear(); image.clear(); broken = false; }
+};
+}

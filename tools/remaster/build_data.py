@@ -58,6 +58,8 @@ PARTS = {
     'materials.bin': Part('on12-materials.private.bin', programs('materials'), ('native/remaster_material.hlsl',)),
     'water.bin': Part('on12-water-programs.private.bin', programs('water'), ('tools/remaster/water.py', 'native/remaster_water.hlsl')),
     'foliage.bin': Part('on12-foliage-programs.private.bin', programs('foliage'), ('tools/remaster/foliage.py', 'native/remaster_foliage.hlsl')),
+    'farground.bin': Part('on12-farground-programs.private.bin', programs('farground'), ('tools/remaster/farground.py', 'native/remaster_farground.hlsl')),
+    'farground-land.bin': Part('on12-farground-land.private.bin', lambda: __import__('farground').texture(), own=True),
     'rock.bin': Part('on12-material-rock.private.bin', lambda: ground()['rock'], own=True),
     'grass.bin': Part('on12-material-grass.private.bin', lambda: ground()['grass'], own=True),
     'soil.bin': Part('on12-material-soil.private.bin', lambda: ground()['soil'], own=True),
