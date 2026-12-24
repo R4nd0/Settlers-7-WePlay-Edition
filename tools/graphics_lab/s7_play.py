@@ -55,7 +55,9 @@ def command(case, name, sequence_key, value, sequence=None):
         if sequence_key not in state:
             raise ValueError(f'Host without {name} support.')
         sequence = state[sequence_key] + 1
-    publish(case, name, struct.pack('<4I', 16, 1, sequence, value))
+    # The remaster passes also take a debug view and a reserved value, both 0 here.
+    publish(case, name, struct.pack('<6I', 24, 1, sequence, value, 0, 0) if name.startswith('on12-remaster.')
+            else struct.pack('<4I', 16, 1, sequence, value))
     return sequence
 
 
