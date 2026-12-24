@@ -43,7 +43,7 @@ struct WaterFeature:On12Graphics::HookFeature {
         Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
     private:
         void Begin(IDirect3DDevice9* d)noexcept{
-            if(!SceneGeometryDraw(d))return;
+            if(ForeignTarget()||!SceneGeometryDraw(d))return;
             try{Guard guard;Scope scope;Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!SceneColourDraw(d,vs,ps))return;
                 replaced=water.Begin(context->NativeDevice(),vs.Get(),ps.Get());
             }catch(...){water_active=false;}

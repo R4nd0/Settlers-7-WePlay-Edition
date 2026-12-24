@@ -33,8 +33,8 @@ private:
         // First what costs least: most draws of a frame belong to programs no group replaces.
         const bool same=draw_cache_enabled&&material_generation==shader_generation;
         if(same&&material_choice==MaterialChoice::Original)return;
-        if(!same&&draw_cache_enabled&&draw_state.shader_generation==shader_generation&&materials.Unchanged(draw_state.vs,draw_state.ps))return;
-        if(!SceneGeometryDraw(d))return;
+        if(!same&&draw_cache_enabled&&draw_state.shader_generation==shader_generation&&materials.Unchanged(draw_state.vs,draw_state.ps)){material_generation=shader_generation;material_choice=MaterialChoice::Original;return;}
+        if(ForeignTarget()||!SceneGeometryDraw(d))return;
         try{Guard guard;Scope scope;Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!SceneColourDraw(d,vs,ps))return;
             if(same&&material_choice==MaterialChoice::Replaced)replaced=materials.Again(context->NativeDevice());
             if(!replaced)replaced=materials.Begin(context->NativeDevice(),vs.Get(),ps.Get());
