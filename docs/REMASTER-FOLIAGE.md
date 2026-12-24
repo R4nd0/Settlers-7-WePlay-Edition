@@ -74,6 +74,7 @@ original; none was seen drawing a plant.
 - **Variation:** brightness and hue differ a little per plant, not at the root. Corn has
   soft patches of a few metres and single stalks instead.
 - **Edge:** the outermost points of a blade take half the colour of the ground.
+  Bright petals and ears are as thin as an edge everywhere, so they keep their own.
 
 **Limits.** Real soft edges are not possible: the depth pass has decided the silhouette,
 and what lies behind was never drawn. The wind is the game's; it moves these plants
@@ -131,3 +132,23 @@ change was measured on Blazing Heat; the other programs did not change.
 Medium shares its programs with High; Low stays original (REMASTER-MATERIALS.md, "Shader
 quality"). Not covered or not proven: a moving picture of one
 tree during its changeover, a highlighted tree, wind at simulation speed, other GPUs.
+
+## 7. Measured, plants (2026-12-24, one short run, 1920x1080 native)
+
+Observed in the game, value 2 against value 1 (trees only), three blocks each:
+
+| | town | near |
+|---|---|---|
+| GPU, game process | 1.92 against 1.93 ms | 1.88 against 1.86 ms |
+| Game thread | -0.14 (spread 0.17) | +0.02 (spread 0.14) ms |
+
+So the cost is below the noise; 1440p was not measured. The fixture gives 0.013 to
+0.024 ms for one plant program over a full picture of 1707x960; patches overlap. At rest
+no pixel of a meadow changes by more than 8 of 255 between frames, on or off. With the
+game running and wind, single points of the grass now stand out as they move: 0.15 % of
+the points change by more than 8 per frame against 0.06 %, points that go back and forth
+0.006 % against 0.002 %. Seen on Forest Realm (autumn) and Glacier Vale (green), with and
+without the ground materials.
+
+Not proven: corn while it grows or is cut, winter and desert maps, other GPUs, turn
+checksums with value 2 (nothing is read back into the game).

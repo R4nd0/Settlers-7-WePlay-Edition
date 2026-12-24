@@ -191,20 +191,22 @@ float3 PlantShade(float3 lit, float3 albedo, float alpha, float density, float3 
 {
     float tip = 1 - p.root;
     float3 c = lit;
+    // Petals and ears are bright and as thin as an edge: they keep their colour, or flowers would vanish.
+    float own = 1 - smoothstep(.32f, .6f, max(albedo.r, max(albedo.g, albedo.b)));
     // Tufts differ a little; their roots do not, they have to meet the same ground.
     float light = 1 + (p.seed.x - .5f) * .28f, hue = (p.seed.y - .5f) * .22f;
     c *= lerp(1, light * float3(1 + hue, 1 + .15f * hue, 1 - hue), g_PlantLook.z * tip);
     // Little light reaches the foot and the dense middle of a tuft; the tips stand free.
-    c *= 1 - g_PlantLook.y * (.26f * p.root + .36f * tip * (density - .45f) * saturate(1.3f - p.height / 90));
+    c *= 1 - g_PlantLook.y * (.26f * p.root + .36f * tip * (density - .45f) * (.4f + .6f * own) * saturate(1.3f - p.height / 90));
     // The foot takes the colour of the ground.
-    c = lerp(c, ground * (1 - .18f * g_PlantLook.y), known * g_PlantLook.y * .7f * p.root);
+    c = lerp(c, ground * (1 - .18f * g_PlantLook.y), known * g_PlantLook.y * .7f * p.root * own);
     // Sun through the blades, in their own colour, strongest at thin tips and against the sun.
     float thin = lerp(1, .25f, density) * saturate(.15f + p.height / 55);
     // Less where the picture is bright already: ripe corn would only turn white.
     c += FoliageThrough(albedo) * sun * (g_PlantLook.x * thin * (.12f + .78f * p.toward)) * saturate(1.15f - c);
     // Outermost points of the cut-out: half plant, half what lies behind.
     float edge = 1 - smoothstep(.12f, .55f, alpha);
-    c = lerp(c, ground, known * g_PlantLook.w * .6f * edge);
+    c = lerp(c, ground, known * g_PlantLook.w * .6f * edge * own);
     return saturate(c);
 }
 
@@ -299,8 +301,7 @@ float4 FoliagePlantField(PSFieldIn i) : COLOR
     float3 albedo = lerp(tex2D(g_BaseMap, uv).rgb, tex2D(g_GrainGreenMap, uv).rgb, i.m_Progress.y);
     float shadow = GetShadowFactor(i.m_ShadowCoord, g_ShadowMap).x;
     float density = g_PlantEye.w > 0 ? PlantDensity(g_BaseMap, 1024, uv) : .55f;
-    // Ears are as thin as an edge all over: less of it, or the field turns green.
-    c.rgb = PlantShade(c.rgb, albedo, lerp(c.a, 1, .6f), density, PlantGroundLit(p.origin, GetSSAO(i.m_ScreenCoord).x, shadow), g_PlantMap.w, g_PlantLight.rgb * shadow, p);
+    c.rgb = PlantShade(c.rgb, albedo, c.a, density, PlantGroundLit(p.origin, GetSSAO(i.m_ScreenCoord).x, shadow), g_PlantMap.w, g_PlantLight.rgb * shadow, p);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = p.height / 150;
     if (g_FoliageLab.x == 2) c.rgb = float3(1, 1, 0);

@@ -86,9 +86,12 @@ struct Stage {
         }
         float c[81][4]{};
         for (auto& r : c) for (float& v : r) v = .5f;
-        const float set[][5] = {{6, 1, .95f, .85f, 1}, {80, .7f, .3f, 0, 0}};
+        const float set[][5] = {{6, 1, .95f, .85f, 1}, {39, -1000, 0, 0, 0}, {80, .7f, .3f, 0, 0}};  // 39: corn clips below it
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         d->SetPixelShaderConstantF(0, c[0], 81);
+        // Camera, sun and size of the map: the plants' class reads them where the game's vertex programs have them.
+        const float eye[] = {0, 0, 5000, 1}, sun[] = {.6f, .5f, .62f, 0, 1, .95f, .85f, 1}, map[] = {1 / 200000.f, 1 / 200000.f, .001f, 0};
+        d->SetVertexShaderConstantF(16, eye, 1); d->SetVertexShaderConstantF(20, sun, 2); d->SetVertexShaderConstantF(73, map, 1);
     }
     void Plane() { const float v[] = {-1, -1, 1, -1, -1, 1, 1, 1}; d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, 8); }
     bool Render(const Pair& p, Foliage* m, Picture& out) {
@@ -124,6 +127,7 @@ int Run(Stage& g, const std::wstring& folder) {
     for (const Pair& p : g.pairs) {
         std::printf("  %s\n", p.name.c_str());
         g.Render(p, nullptr, a); const bool first = g.Render(p, &f, b), second = g.Render(p, &f, c);
+        std::printf("  drawn %.0f %%, replaced %d %d, colour differs by at most %d of 255\n", 100. * std::count_if(a.begin(), a.end(), [](DWORD v) { return v != 0xff8a6a4a; }) / a.size(), first, second, Difference(a, b)[0]);
         Check(first && second && Difference(a, b)[0] > 8, "replaced, another picture"); Check(b == c, "same input, same picture");
         Check(Difference(a, b)[1] == 0, "alpha untouched");
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); ComPtr<IDirect3DVertexShader9> stage; g.d->GetVertexShader(&stage); Check(bound == p.pixel && stage == p.own, "original programs bound again");
