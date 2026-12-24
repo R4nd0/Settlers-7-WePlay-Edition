@@ -58,6 +58,12 @@ Counters: `machine_checked`, `machine_moving`, `machine_ticks`. A bone set sent 
 parts counts as "not a machine", so a mistake falls back to today's behaviour. The first
 frame of a movement has no previous pose and uses camera motion.
 
+**Ten minutes in the game** (all materials, water and passes of wave 3, frame generation
+on, mode 6615, camera moving between five views): no host, material, water or mask failure,
+one frame generation reset, at switching on, and no frame without generation. 44.7 real
+frames per second at a cap of 45. Memory of the game 1566 to 1663 MiB. All 6057 turn
+checksums equal two earlier runs without the switch, and 630 of them a run without any effect.
+
 ## 3. Smoke, dust and mist: nothing to soften
 
 The plan expected hard edges in ground and houses. The game does not have them: all
@@ -90,6 +96,7 @@ the 38 masks recorded with it holds a filled rectangle.
 
 ## 4. Not proven
 
+- The leaf shading of V1 was not part of the ten minutes.
 - Dust of a building site and of battles did not occur in the two saves.
 - Other machines than the windmill were counted, not looked at.
 - Players' eyes: all judgements come from captures of one map at 1080p.
