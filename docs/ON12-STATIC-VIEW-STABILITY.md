@@ -92,6 +92,24 @@ its own fade. When the camera moves the pass does not run. Switch for tests:
 `on12-rest-hold.private.command` (size 16, version 1, sequence, 0 or 1); live
 report: `rest_hold_enabled`, `rest_held_frames`.
 
+**Restart at a switch.** The hold only sees changes of the game's own picture. Remaster
+passes switched at rest change the upscaler's output alone: pixels that changed by 32 of
+255 or more restarted at once, all others kept a slowly fading old mean (up to 240
+frames). In a soft sky that drew hard-edged patches along the contour of 32 (change just
+outside 1 to 3, inside 23 to 36 of 255). `Session::ControlPasses` therefore restarts the
+hold when passes, view or look change. Hard steps per 10,000 sky pixels in the game, view
+toward the sun (one start each; the clouds move, so "off" is no fixed value):
+
+| Picture | before | now |
+|---|---:|---:|
+| off | 119 | 2 to 18 |
+| default | 311 | 7 (1 s after the switch), 8 (4 s) |
+| strong | 323 | 10 (.5 s), 15 (2 s) |
+| game running, passes on, hold on / off | - | 40 to 49 / 34 |
+
+In the running game the slowly moving clouds left no patches (contrast raised six times,
+judged by eye).
+
 **Measured** (game, save 69 paused, 1920x1080, one run each, same jitter phase):
 share of pixels that alternate by 3 grey levels within 3 s.
 

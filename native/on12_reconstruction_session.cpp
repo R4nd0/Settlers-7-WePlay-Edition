@@ -181,14 +181,14 @@ HRESULT Session::StopPresent(){
     W::Status status;const auto hr=Read(s.input.value,s.worker.value,PresentWire::PresentStopped,s.config.nonce,status);if(FAILED(hr))return WorkerExited()?S_OK:s.Fail(hr);return S_OK;
 }
 PassState Session::Passes()const{return impl_?impl_->remaster:PassState{};}
-HRESULT Session::ControlPasses(std::uint32_t enabled,std::uint32_t view){
+HRESULT Session::ControlPasses(std::uint32_t enabled,std::uint32_t view,std::uint32_t look){
     if(!Ready())return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
-    X::ControlPacket p;X::StampPacket(p,X::PassControl,s.config.nonce);p.sequence=s.control+1;p.enabled=enabled;p.view=view;
+    X::ControlPacket p;X::StampPacket(p,X::PassControl,s.config.nonce);p.sequence=s.control+1;p.enabled=enabled;p.view=view;p.look=look;
     if(!X::Valid(p,s.config.nonce,s.control,s.agreed.passes))return E_INVALIDARG;s.control=p.sequence;
     if(!Write(s.output.value,p))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));X::ReportPacket r;const auto hr=Read(s.input.value,s.worker.value,X::PassReport,s.config.nonce,r);
     // A pass that failed is reported, not fatal: the frame then stays unchanged.
     if(hr!=S_OK&&hr!=E_FAIL)return s.Fail(hr);if(!X::Valid(r,s.config.nonce)||r.sequence!=p.sequence)return s.Fail(E_UNEXPECTED);
-    auto& o=s.remaster;o.enabled=enabled;o.view=view;o.ran=r.ran;o.count=r.count;o.result=static_cast<HRESULT>(r.result);o.milliseconds=r.milliseconds;++o.reports;return S_OK;
+    auto& o=s.remaster;if(o.enabled!=enabled||o.view!=view||o.look!=look)s.hold.Invalidate();o.enabled=enabled;o.view=view;o.look=look;o.ran=r.ran;o.count=r.count;o.result=static_cast<HRESULT>(r.result);o.milliseconds=r.milliseconds;++o.reports;return S_OK;
 }
 bool Session::WorkerExited()const{return impl_&&impl_->worker.value&&WaitForSingleObject(impl_->worker.value,0)==WAIT_OBJECT_0;}
 HRESULT Session::Shutdown(){if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;

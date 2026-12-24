@@ -152,7 +152,7 @@ HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,
 }
 HRESULT FrameContext::PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb){ControlState control;return ReconstructionReady()?impl_->reconstruction->PrepareRestHold(vs,vb,ps,pb):E_UNEXPECTED;}
 void FrameContext::SetRestHold(bool enabled){if(impl_->reconstruction)impl_->reconstruction->SetRestHold(enabled);}
-HRESULT FrameContext::ControlPasses(std::uint32_t enabled,std::uint32_t view){ControlState control;return ReconstructionReady()?impl_->reconstruction->ControlPasses(enabled,view):E_UNEXPECTED;}
+HRESULT FrameContext::ControlPasses(std::uint32_t enabled,std::uint32_t view,std::uint32_t look){ControlState control;return ReconstructionReady()?impl_->reconstruction->ControlPasses(enabled,view,look):E_UNEXPECTED;}
 Reconstruction::PassState FrameContext::Passes()const{return impl_->reconstruction?impl_->reconstruction->Passes():Reconstruction::PassState{};}
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
 HRESULT FrameContext::InitializeFramePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::uint32_t queue,std::array<char,64>* provider){

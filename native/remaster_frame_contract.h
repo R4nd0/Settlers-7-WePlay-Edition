@@ -12,7 +12,7 @@
 
 namespace On12Graphics::Remaster::Wire {
 using Header=Reconstruction::Wire::Header;using Type=Reconstruction::Wire::Type;using Nonce=Reconstruction::Wire::Nonce;
-constexpr std::uint32_t Version=1,HeaderVersion=2,MaxPasses=24,MaxCascades=4;
+constexpr std::uint32_t Version=2,HeaderVersion=2,MaxPasses=24,MaxCascades=4;
 // Types 1..12 are in use; 13..31 stay free for the presentation protocol.
 inline constexpr Type Extend=static_cast<Type>(32),Extended=static_cast<Type>(33),Extras=static_cast<Type>(34),PassControl=static_cast<Type>(35),PassReport=static_cast<Type>(36);
 // Optional shared textures, all at render size, producer-owned, same ready/done
@@ -43,10 +43,11 @@ struct ExtrasPacket {
     std::array<std::array<float,16>,MaxCascades> cascade{};             // world -> shadow texture
     double clock_seconds=0;                       // animation time, not simulation state
 };
-struct ControlPacket {Header header;std::uint64_t sequence=0;std::uint32_t enabled=0,view=0;};       // bit = pass index in graph order
+inline constexpr std::uint32_t Looks=3;
+struct ControlPacket {Header header;std::uint64_t sequence=0;std::uint32_t enabled=0,view=0,look=0,reserved=0;}; // bit = pass index in graph order; look 0 default, 1 subtle, 2 strong
 struct ReportPacket {Header header;std::uint64_t sequence=0;std::int32_t result=0;std::uint32_t ran=0,count=0,reserved=0;std::array<float,MaxPasses> milliseconds{};};
 #pragma pack(pop)
-static_assert(sizeof(ExtendPacket)==96&&sizeof(ExtendedPacket)==64&&sizeof(ControlPacket)==56&&sizeof(ReportPacket)==160,"Remaster wire ABI");
+static_assert(sizeof(ExtendPacket)==96&&sizeof(ExtendedPacket)==64&&sizeof(ControlPacket)==64&&sizeof(ReportPacket)==160,"Remaster wire ABI");
 static_assert(sizeof(ExtrasPacket)==608&&offsetof(ExtrasPacket,sun_direction)==72&&offsetof(ExtrasPacket,previous_camera)==280&&offsetof(ExtrasPacket,clock_seconds)==600,"Remaster frame extras ABI");
 
 template<class T> inline void StampPacket(T& p,Type type,const Nonce& nonce){p.header.size=sizeof(T);p.header.version=HeaderVersion;p.header.type=type;p.header.nonce=nonce;}
@@ -74,7 +75,7 @@ inline bool Valid(const ExtrasPacket& p,const ExtendedPacket& agreed,const Nonce
     return !(p.fields&HasClock)||(std::isfinite(p.clock_seconds)&&p.clock_seconds>=0);
 }
 inline bool Valid(const ControlPacket& p,const Nonce& nonce,std::uint64_t previous,std::uint32_t passes)noexcept {
-    return Reconstruction::WorkerWire::Valid(p.header,PassControl,sizeof(p),nonce)&&p.sequence>previous&&passes<=MaxPasses&&!(p.enabled>>passes)&&p.view<=3;
+    return Reconstruction::WorkerWire::Valid(p.header,PassControl,sizeof(p),nonce)&&p.sequence>previous&&passes<=MaxPasses&&!(p.enabled>>passes)&&p.view<=3&&p.look<Looks&&!p.reserved;
 }
 inline bool Valid(const ReportPacket& p,const Nonce& nonce)noexcept {
     if(!Reconstruction::WorkerWire::Valid(p.header,PassReport,sizeof(p),nonce)||p.reserved||p.count>MaxPasses||p.ran>>p.count)return false;
