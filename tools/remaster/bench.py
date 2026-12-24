@@ -47,7 +47,7 @@ OTHER_CORES, OTHER_GPU = 2.0, 0.3  # above this share of other programs a timing
 NOISE = json.loads((HERE / 'bench_noise.json').read_text(encoding='utf-8'))
 # Values the launcher ships; a side that does not name a switch of the other side gets these.
 SHIPPED = {'on12-reactive-grade.private.command': 0x80000000 | 64 | 128 << 8, 'on12-camera-motion.private.command': 2519,
-           'on12-static-blend.private.command': 1, 'on12-remaster.private.command': 0, 'on12-material.private.command': 0, 'on12-water.private.command': 0, 'on12-foliage.private.command': 0, 'on12-ui.private.command': 0,
+           'on12-static-blend.private.command': 1, 'on12-remaster.private.command': 0, 'on12-material.private.command': 0, 'on12-water.private.command': 0, 'on12-foliage.private.command': 0, 'on12-roads.private.command': 0, 'on12-ui.private.command': 0,
            'on12-cloth.private.command': 0,
            'on12-rest-hold.private.command': 1}
 
