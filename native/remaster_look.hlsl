@@ -13,6 +13,12 @@ cbuffer PassConstants:register(b1){
 Texture2D<float4> t0:register(t0);Texture2D<float4> t1:register(t1);Texture2D<float4> t2:register(t2);Texture2D<float4> t3:register(t3);
 RWTexture2D<float4> u0:register(u0);RWTexture2D<float> f0:register(u0);
 static const float3 Luminance=float3(.2126,.7152,.0722);
+// Added light on a dark surface. Added in linear light it would push all dark tones
+// to one grey, because the display curve is steep there. The brightening is taken
+// at no less than a dark grey instead and added to the display colour, so the
+// steps between dark tones stay. Bright tones get the plain linear result.
+float3 Floor(float3 light){return sqrt(light*light+.05*.05);}
+float3 Lift(float3 display,float3 from,float3 to){return display+ToDisplay(to)-ToDisplay(from);}
 uint2 SizeOf(Texture2D<float4> t){uint2 s;t.GetDimensions(s.x,s.y);return s;}
 
 // ---- bounce light, half resolution ----
@@ -72,6 +78,7 @@ float Glow(float3 ray){float c=saturate(dot(normalize(ray),g_sun.xyz)*.5+.5);c*=
 [numthreads(8,8,1)] void Aerial(uint3 id:SV_DispatchThreadID){
     float4 colour=t1[id.xy];float d=t0[id.xy].x;float3 ray=WorldRay(id.xy);
     float share=Sky(d)?0:Haze(d,ray)*g_haze.w;  // the game's sky is already hazy at the horizon
+    [branch]if(share<=0&&g_view!=4){u0[id.xy]=colour;return;}
     float3 light=ToLinear(colour.rgb),air=ToLinear(g_haze.rgb),warm=g_sun.w>0?g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01):1;
     // The map's fog colour, half way to a neutral of the same brightness: the pure
     // colour pulls warm meadows and forests to blue grey.
@@ -80,7 +87,7 @@ float Glow(float3 ray){float c=saturate(dot(normalize(ray),g_sun.xyz)*.5+.5);c*=
     share*=lerp(.45,1,smoothstep(0,.3,dot(light,Luminance)));
     air=lerp(air,air*warm*1.05,Glow(ray)*g_shaft.z);
     if(g_view==4){u0[id.xy]=float4(share.xxx,colour.a);return;}
-    u0[id.xy]=float4(ToDisplay(lerp(light,air,share)),colour.a);
+    float3 low=Floor(light);u0[id.xy]=float4(Lift(colour.rgb,low,lerp(low,air,share)),colour.a);
 }
 // Light shafts: haze lit by the sun, blurred along the projected sun direction.
 // The direction needs no sun position on screen, so it stays continuous when
@@ -101,10 +108,14 @@ float4 Along(uint2 p,float scale){
 // t0 distance, t1 shafts, t2 colour -> u0
 [numthreads(8,8,1)] void Shafts(uint3 id:SV_DispatchThreadID){
     float4 colour=t2[id.xy];float3 ray=WorldRay(id.xy);float d=t0[id.xy].x;
-    float beam=t1.SampleLevel(g_linear,(id.xy+.5)*g_size.zw,0).x*Glow(ray)*g_shaft.x*(Sky(d)?.35:1);
+    // The sky is lit already: the more, the less is added. Surfaces get more with
+    // the distance, as there is more lit air in front of them.
+    float reach=Sky(d)?.35*(1-smoothstep(.45,.8,dot(colour.rgb,Luminance))):lerp(.25,.8,1-exp(-d/(g_shaft.w*2)));
+    float beam=t1.SampleLevel(g_linear,(id.xy+.5)*g_size.zw,0).x*Glow(ray)*g_shaft.x*reach;
     if(g_view==5){u0[id.xy]=float4(beam.xxx,colour.a);return;}
-    float3 light=ToLinear(colour.rgb),sun=g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01);
-    u0[id.xy]=float4(ToDisplay(light+(1-saturate(light))*sun*beam*.35),colour.a);
+    [branch]if(beam<=0){u0[id.xy]=colour;return;}  // the normal view, sun behind the camera
+    float3 low=Floor(ToLinear(colour.rgb)),sun=g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01);
+    u0[id.xy]=float4(Lift(colour.rgb,low,low+(1-saturate(low))*sun*beam*.35),colour.a);
 }
 
 // ---- finish ----
@@ -141,30 +152,37 @@ void Base(int2 p,int spread){
 // t0 colour, t1 bloom, t2 base tone, t3 tone -> u0
 [numthreads(8,8,1)] void Finish(uint3 id:SV_DispatchThreadID){
     float2 uv=(id.xy+.5)*g_size.zw;float4 source=t0[id.xy];float3 c=saturate(source.rgb);
+    const float tone=t2.SampleLevel(g_linear,uv,0).x,base=saturate(exp2(tone)-.04);  // brightness of the surroundings
     if(g_use_contrast){
         // Structure of several pixels only: raising single-pixel detail would also
         // raise the flicker of leaves and grass (measured).
-        float detail=t3.SampleLevel(g_linear,uv,0).x-t2.SampleLevel(g_linear,uv,0).x;
+        float detail=t3.SampleLevel(g_linear,uv,0).x-tone;
         // Large steps are silhouettes: leave them alone, otherwise they get halos.
         float gain=g_finish.z*detail/(1+detail*detail*1.5);
         c*=exp2(gain*(gain>0?1-smoothstep(.55,1,dot(c,Luminance)):smoothstep(.03,.3,dot(c,Luminance))));
     }
-    if(g_use_bloom){float3 b=t1.SampleLevel(g_linear,uv,0).rgb*g_finish.x,l=ToLinear(c);c=ToDisplay(l+b*(1-saturate(l)));}
+    if(g_use_bloom){
+        // No glow on what is bright over a large area, read from the smooth base: a
+        // bright sky keeps its clouds, and the limit itself draws no edge.
+        float3 b=t1.SampleLevel(g_linear,uv,0).rgb*g_finish.x*(1-smoothstep(.55,.85,base)),low=Floor(ToLinear(c));c=Lift(c,low,low+b*(1-saturate(low)));
+    }
     if(g_use_grade){
         c=saturate(c);
         // The curve is read at the smooth brightness of the surroundings: as a curve
         // per pixel it would raise single-pixel contrast, and with it the flicker.
-        float y=saturate(exp2(t2.SampleLevel(g_linear,uv,0).x)-.04);
+        float y=base;
         // Contrast around the brightness of sunlit meadows, which therefore stay as
         // painted. Below, half as much and none near black: shaded walls keep detail.
         const float Pivot=.42;float up=1-(1-Pivot)*pow(saturate((1-y)/(1-Pivot)),1+g_grade.x),down=Pivot*pow(max(y,1e-4)/Pivot,1+g_grade.x*.5);
-        float wanted=y>Pivot?up:lerp(y,down,smoothstep(.05,.25,y));c=saturate(c*(wanted/max(y,1e-4)));
+        // Large bright areas (sky, sunlit snow) are full already: more would only clip.
+        float room=1-smoothstep(.65,.9,y);
+        float wanted=y>Pivot?lerp(y,up,room):lerp(y,down,smoothstep(.05,.25,y));c=saturate(c*(wanted/max(y,1e-4)));
         float top=max(c.r,max(c.g,c.b)),low=min(c.r,min(c.g,c.b)),chroma=top>0?(top-low)/top:0;
-        c=lerp(dot(c,Luminance).xxx,c,1+g_grade.y*(1-chroma));
+        c=lerp(dot(c,Luminance).xxx,c,1+g_grade.y*(1-chroma)*room);
         // Warm light, cool shade on stone, plaster and snow only: on saturated grass
         // the same tint turns green into olive. Brightness stays.
         float3 tint=lerp(float3(.93,.99,1.10),float3(1.03,1.0,.95),smoothstep(.1,.7,wanted));tint/=dot(tint,Luminance);
-        c*=lerp(1,tint,g_grade.z*saturate(1-chroma*1.6));
+        c*=lerp(1,tint,g_grade.z*saturate(1-chroma*1.6)*room);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source
     u0[id.xy]=float4(saturate(c+noise),source.a);

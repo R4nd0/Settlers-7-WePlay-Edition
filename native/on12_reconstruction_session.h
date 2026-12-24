@@ -26,7 +26,7 @@ struct SessionFrame {std::array<float,16> camera{};float depth_scale=0,jitter_x=
     const SceneLight* light=nullptr;};  // this frame's light constants; sent ahead of the frame when it carries fields
 // Remaster passes in the worker: last answer to a PassControl packet. The GPU
 // times are averages since the answer before (order: Remaster::TimerNames).
-struct PassState {std::uint32_t enabled=0,view=0,ran=0,count=0;HRESULT result=S_FALSE;std::uint64_t reports=0;std::array<float,Remaster::Wire::MaxPasses> milliseconds{};};
+struct PassState {std::uint32_t enabled=0,view=0,look=0,ran=0,count=0;HRESULT result=S_FALSE;std::uint64_t reports=0;std::array<float,Remaster::Wire::MaxPasses> milliseconds{};};
 struct SessionStats {std::uint64_t submitted=0,applied=0,failed=0,lit=0,rest_held=0;std::uint32_t light_fields=0;  // frames sent with light constants, fields the worker agreed to
     HRESULT result=S_FALSE;std::array<char,64> provider{};};
 // One owner thread. The parent duplicates private pipe endpoints into this
@@ -63,8 +63,9 @@ public:
     HRESULT StopPresent();
     bool WorkerExited()const;
     // Switches the worker's remaster passes (bits: Remaster::SwitchNames) and
-    // reads their report. One pipe round trip; the caller decides how often.
-    HRESULT ControlPasses(std::uint32_t enabled,std::uint32_t view);PassState Passes()const;
+    // reads their report. Look: 0 default, 1 subtle, 2 strong. A change restarts the
+    // rest hold, which only sees changes of the game's own picture. One pipe round trip; the caller decides how often.
+    HRESULT ControlPasses(std::uint32_t enabled,std::uint32_t view,std::uint32_t look);PassState Passes()const;
     // Rest hold (on12_rest_hold.h): runs in Compose while the projection jitter
     // repeats, which the caller does exactly while the camera stands still.
     HRESULT PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb);void SetRestHold(bool enabled);

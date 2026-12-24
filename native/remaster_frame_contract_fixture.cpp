@@ -17,7 +17,7 @@ int main(){
     const auto control=[](const ControlPacket& p){return Valid(p,nonce,3,4);};const auto report=[](const ReportPacket& p){return Valid(p,nonce);};
     Reject<ExtendPacket>(Offer(),[](auto& p){p.header.nonce[0]=9;},"foreign session",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.header.version=1;},"old header",offer);
-    Reject<ExtendPacket>(Offer(),[](auto& p){p.version=2;},"unknown extension version",offer);
+    Reject<ExtendPacket>(Offer(),[](auto& p){p.version=Version+1;},"newer extension version",offer);Reject<ExtendPacket>(Offer(),[](auto& p){p.version=Version-1;},"older extension version",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.roles|=1u<<RoleCount;},"unknown role",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.fields|=64;},"unknown field",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.resources[PreGradeColor]=0x48;},"handle without role",offer);
@@ -40,6 +40,7 @@ int main(){
     {auto p=Frame();p.fields=0;p.roles=0;p.cascades=0;p.sun_direction={};Check(extras(p),"a frame may carry nothing");}
     ControlPacket c;StampPacket(c,PassControl,nonce);c.sequence=4;c.enabled=5;
     Reject<ControlPacket>(c,[](auto& p){p.sequence=3;},"stale control",control);Reject<ControlPacket>(c,[](auto& p){p.enabled=16;},"unknown pass",control);
+    c.look=2;Reject<ControlPacket>(c,[](auto& p){p.look=3;},"unknown look",control);Reject<ControlPacket>(c,[](auto& p){p.reserved=1;},"control reserved",control);c.look=0;
     ReportPacket r;StampPacket(r,PassReport,nonce);r.count=4;r.ran=5;
     Reject<ReportPacket>(r,[](auto& p){p.ran=16;},"unknown pass ran",report);Reject<ReportPacket>(r,[=](auto& p){p.milliseconds[0]=nan;},"NaN timing",report);
     // The running protocol is untouched and rejects the new packets.

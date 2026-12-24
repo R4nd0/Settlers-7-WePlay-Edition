@@ -88,7 +88,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     graph.Enable("ambient_occlusion",false);graph.Enable("contact_shadow",true);settings.view=2;image=Render(device,gpu,graph,f);
     const double shadowed=row(1760),lit=row(1000);Need(shadowed<.45&&lit>.99,"contact shadow in front of the wall");
     {auto night=f;night.sun.valid=false;ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),night,&out),"no sun");Need(out==f.inputs[0]&&graph.Ran().empty(),"contact shadow without a sun");gpu.Execute();gpu.Drain();}
-    graph.EnableAll(true);{auto blind=f;blind.camera={};ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),blind,&out),"no camera");Need(graph.Ran()==std::vector<std::string>({"bloom","tone","local_contrast","grading","finish","test_history","test_invert"}),"camera passes without a camera");gpu.Execute();gpu.Drain();}
+    graph.EnableAll(true);{auto blind=f;blind.camera={};ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),blind,&out),"no camera");Need(graph.Ran()==std::vector<std::string>({"tone","bloom","local_contrast","grading","finish","test_history","test_invert"}),"camera passes without a camera");gpu.Execute();gpu.Drain();}
     // Air: nothing near, more with distance, no change of the sky; shafts end behind the camera.
     graph.EnableAll(false);graph.Enable("aerial_perspective",true);settings.view=4;settings.haze_start=.3f;image=Render(device,gpu,graph,f);
     const double haze_near=row(500),haze_far=row(1700),haze_sky=Channel(image,f,middle,1,0);Need(haze_near<haze_far&&haze_far>.001&&haze_far<.2&&haze_sky==0,"haze by distance");

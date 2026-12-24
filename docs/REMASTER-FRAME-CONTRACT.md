@@ -188,7 +188,7 @@ meaning; packet types 32–36 are new, 13–31 stay free for presentation.
 | `Extend` 32 | 96 | host → worker | offered textures (handles) and fields, after `Bound` |
 | `Extended` 33 | 64 | worker → host | accepted subset; may only be smaller |
 | `Extras` 34 | 608 | host → worker | light, ambient, fog, previous camera, before its `Frame` |
-| `PassControl` 35 | 56 | host → worker | bit per pass, diagnostic view |
+| `PassControl` 35 | 64 | host → worker | bit per pass, diagnostic view, look (0 default, 1 subtle, 2 strong) |
 | `PassReport` 36 | 160 | worker → host | passes that ran, GPU ms each |
 
 Rules: every frame states which fields it carries; a missing packet or bit turns
@@ -196,9 +196,9 @@ off the dependent passes for that frame only. `Extras` must carry the sequence
 and epoch of the next `Frame`. New textures share the existing ready and done
 fences. An old worker ends the session on an unknown type, so only a host built
 with the same worker may send `Extend`. A new field raises
-`Remaster::Wire::Version`.
+`Remaster::Wire::Version` (2 since the look was added).
 
-The fixture passes 55 checks each as x86 and x64: equal sizes and offsets, and
+The fixture passes 61 checks each as x86 and x64: equal sizes and offsets, and
 rejection of foreign sessions, wrong frames, non-finite values, aliased handles
 and widened answers.
 
@@ -230,8 +230,8 @@ the upscaler.
 | `shade` | helper | one composite for the three above | - |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .6, reach 1300 m (.4, 1500 / .75, 950) |
 | `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .6 (.3 / 1) |
-| `bloom` | switch | five levels, only above .55 | .35 (.18 / .6) |
 | `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
+| `bloom` | switch | five levels, only above .55, none on large bright areas | .35 (.18 / .6) |
 | `local_contrast` | switch | structure of several pixels, less in the darks | .35 (.18 / .55) |
 | `grading` | switch | contrast, vibrance, warm light and cool shade | .18, .12, .5 (.08, .06, .25 / .32, .16, .6) |
 | `finish` | helper | one composite for the last three, dither | 1/255 |
@@ -259,6 +259,12 @@ change between frames.
   so it does not raise pixel noise. It turns around display brightness .42, about a sunlit meadow, and tints
   only weakly saturated surfaces (stone, plaster, snow). The first version darkened
   all terrain and turned green into olive.
+- **Dark surfaces under added light** (haze, shafts, bloom): the brightening is taken at
+  no less than linear .05 and added to the display colour. Added in linear light it
+  pushed all dark tones to one grey, because the display curve is steep there.
+- **Bright sky**: bloom, contrast, vibrance and tint fade out where the *smooth base*
+  is bright (bloom .55 to .85, grading .65 to .9), so clouds keep their steps and the
+  limit draws no edge. Shafts add nothing to sky above .8.
 - **Shafts** are exactly zero in the normal game view, because the sun stands
   behind the camera (forward x sun about -.79). They fade in continuously from the
   projected sun direction, also when the sun is off-screen.
@@ -278,10 +284,10 @@ before the graph frees its textures. The other order loses the device. Textures
 and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
-  passes (0 off, 255 all, bits in the order of `AddEffects`), view (0 to 3), 0.
-- Live report: `remaster_*` and `remaster_ms` with one time per pass. A new pass
+  passes (0 off, 255 all, bits in the order of `AddEffects`), view (0 to 3), look
+  (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
+- Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
-- The look is `Preset(Look::Default)`; there is no switch for the others yet.
 
 **Measured in the game** (*observed*, RX 9070 XT, save 69, paused, one start each):
 
@@ -307,24 +313,25 @@ pwsh native/remaster_build.ps1 -OutputDirectory work/<fresh>          # -SkipGpu
 python native/remaster_replay.py replay --build work/<build> --case <capture> --sequence N --frame N --output work/<fresh> --sun X Y Z   # images; --configs looks|all
 python native/remaster_flicker.py --build work/<build> --case <capture> --output work/<fresh> --sun X Y Z --bursts N N N   # --still: view at rest
 python native/remaster_tone.py --build work/<build> --case <capture> --output work/<fresh> --sun X Y Z --frames N:N   # exit 1 = terrain changed
+python native/remaster_sky.py --build work/<build> --case <capture> --output work/<fresh> --sun X Y Z --frames N:N    # exit 1 = sky or dark mountains lost
 python tools/remaster/lease.py run --holder <id> -- python native/remaster_replay.py time ... --size 1707 960
 ```
 
-**Results** (*fixture*, RX 9070 XT, 2026-12-24). GPU time median / p95 in ms, 600
-frames each, default look, a recorded real frame resampled to the size, no game
+**Results** (*fixture*, RX 9070 XT, 2026-12-24). GPU time median in ms, 600
+frames each, mean of two runs, default look, a recorded real frame resampled to the size, no game
 running. A single pass includes the helpers it needs, so rows do not add up:
 
 | Passes on (town view) | 1707x960 (Quality for 1440p) |
 |---|---:|
-| ambient occlusion | 0.281 / 0.286 |
-| contact shadow | 0.233 / 0.235 |
-| bounce light | 0.233 / 0.236 |
-| aerial perspective | 0.052 / 0.053 |
-| light shafts | 0.062 / 0.063 |
-| bloom | 0.058 / 0.063 |
-| local contrast | 0.041 / 0.041 |
-| grading | 0.043 / 0.043 |
-| **all** | **0.571 / 0.579** |
+| ambient occlusion | 0.282 |
+| contact shadow | 0.232 |
+| bounce light | 0.233 |
+| aerial perspective | 0.053 |
+| light shafts | 0.063 |
+| bloom (now with `tone`) | 0.070 |
+| local contrast | 0.040 |
+| grading | 0.043 |
+| **all** | **0.574** (the version before, in turn with it: 0.571) |
 | texture memory | 65 MB |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
@@ -337,13 +344,13 @@ limits: see its header). Default look against off, in CIELAB; limits: lightness
 
 | View | first version: lightness, hue, specks | now |
 |---|---|---|
-| town | -3.4, -1.4, 36 % | -0.1, -0.9, 0.7 % |
-| water | -2.8, -1.3, 33 % | +0.2, -0.9, 0.9 % |
-| near zoom | -1.9, -0.8, 27 % | +0.2, -1.0, 1.5 % |
-| toward the sun | -2.7, -2.1, 32 % | +0.5, -1.5, 0.6 % |
+| town | -3.4, -1.4, 36 % | -0.0, -0.9, 0.7 % |
+| water | -2.8, -1.3, 33 % | +0.3, -0.9, 0.9 % |
+| near zoom | -1.9, -0.8, 27 % | -0.0, -0.6, 1.7 % |
+| toward the sun | -2.7, -2.1, 32 % | +0.2, -0.9, 0.9 % |
 | away from the sun | -1.7, -1.7, 24 % | +0.9, -0.9, 0.8 % |
 | castle (5 blocks) | not measured | +0.1, -0.9, 1.1 % |
-| autumn (5 blocks) | not measured | +0.3, -0.7, 0.5 % |
+| autumn (5 blocks) | not measured | +0.3, -0.6, 0.5 % |
 | rocks (5 blocks) | not measured | +0.3, -0.7, 2.1 % |
 
 A view counts from 5 blocks on. The other five recorded views hold fewer (ridge, fall,
@@ -352,11 +359,26 @@ height rule of the clearance, with 8.0 % and 5.4 % specks: occlusion alone cause
 tufted grass, almost all in one block. Five blocks are 0.6 % of the picture, so these three rows
 say little about the whole view.
 
+**Sky and dark mountains** (`native/remaster_sky.py`; measures and limits: see its header).
+Default look on recorded frames, limits: new edges .02 %, cloud structure .85, clipped +1
+point, dark structure .6:
+
+| View | version | new edges | cloud structure kept | more clipped sky | dark structure kept |
+|---|---|---:|---:|---:|---:|
+| toward the sun | before | 0 % | .96 | +10.2 points | .58 |
+| | now | 0 % | 1.07 | -0.2 points | .80 |
+| away from the sun | before | 0 % | 1.10 | +0.4 points | .72 |
+| | now | 0 % | 1.02 | 0 | .88 |
+
+Strong, toward the sun: clipped from +25.3 to -0.2 points, dark structure from .51 to .75.
+The hard-edged patches once seen in the game's sky are absent in both versions here: no pass
+draws them. The rest hold did, see `ON12-STATIC-VIEW-STABILITY.md`.
+
 **Flicker** (`native/remaster_flicker.py`, recorded frames, hardware adapter):
 
 | View | off | all on | Largest single pass |
 |---|---:|---:|---|
-| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **5.69 %** (first version 6.00 %) | local contrast 6.41 % |
+| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **5.92 %** (first version 6.00 %) | local contrast 6.41 % |
 | rest as the product does it, jitter held | 0 % | 0.002 % | contact shadow 0.001 % |
 | moving, town: change per frame in grey levels | 3.30 | adds 1.67 | ambient occlusion 0.85 |
 | moving, water | 4.07 | adds 1.52 | local contrast 0.75 |
@@ -374,12 +396,12 @@ the same recorded sequence:
 | before | 7.12 % | 6.88 % | 6.74 % |
 | local contrast without its full-size share | 6.62 % | 6.41 % | 6.74 % |
 | grading curve read at the smooth base | 5.68 % | 6.41 % | 5.85 % |
-| height rule in the occlusion (final) | 5.69 % | 6.41 % | 5.85 % |
+| height rule in the occlusion | 5.69 % | 6.41 % | 5.85 % |
+| less added light on dark tones and sky (now) | 5.92 % | 6.41 % | 5.85 % |
 
 Local contrast alone still lies above "off"; haze, bloom and grading make up for it, so
 switching those off brings flicker back. At rest the product holds the jitter. In motion they add change, and whether that is
-visible after FSR is **unproven**: the measure only stands in for FSR, and no pass
-has run in the game. The world was paused, so walking units are untested.
+visible after FSR is **unproven**: the measure only stands in for FSR. The world was paused, so walking units are untested.
 
 **Still wrong in the pictures**
 
@@ -390,7 +412,7 @@ has run in the game. The world was paused, so walking units are untested.
   pixels; masts and fences are partly taken for foliage.
 - Water is found by its colour. Pale, brown or shaded water keeps some occlusion
   from the bed, and blue objects lose theirs.
-- The largest mountain toward the sun is still a flat grey in its shaded part.
+- The largest mountain toward the sun is readable again, but still pale in "strong".
 - Shafts are a soft glow rather than beams, and absent in the normal view.
 - Bounce light is hardly noticeable on its own.
 

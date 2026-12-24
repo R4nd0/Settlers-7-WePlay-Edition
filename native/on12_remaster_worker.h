@@ -18,7 +18,7 @@ public:
             if(SUCCEEDED(result_))for(const auto* name:SwitchNames)if(!graph->Enable(name,false))result_=E_UNEXPECTED;
             if(SUCCEEDED(result_)){graph->Profile(queue_);graph_=std::move(graph);}
         }
-        enabled_=graph_?p.enabled:0;settings_.view=p.view;
+        enabled_=graph_?p.enabled:0;settings_=Preset(p.look==1?Look::Subtle:p.look==2?Look::Strong:Look::Default);settings_.view=p.view;
         if(graph_)for(std::uint32_t n=0;n<Switches;++n)graph_->Enable(SwitchNames[n],((enabled_>>n)&1)!=0);
         if(!enabled_)Clear();
     }
