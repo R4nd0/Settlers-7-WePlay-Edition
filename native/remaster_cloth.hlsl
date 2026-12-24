@@ -126,7 +126,7 @@ float3 ClothWeave(float2 uv)
     return 0;
 #else
     float2 p = uv * g_ClothCloth.w, size = fwidth(p);
-    float fade = saturate(1.4f - 2.8f * max(size.x, size.y));
+    float fade = saturate(1.25f - 3.2f * max(size.x, size.y));
     float2 s = sin(p * 6.2832f), t = cos(p * 6.2832f);
     float over = s.x * s.y;
     return float3(t.x * s.y, s.x * t.y, over + .3f * (t.x * t.x + t.y * t.y - 1)) * (fade * g_ClothCloth.z);
@@ -190,7 +190,11 @@ float4 ClothFlag(PSFabricFlagIn i) : COLOR
     float3 albedo = ApplyPlayerColor(base.rgb, i.m_PlayerColor, mask);
     n *= dot(n, view) < 0 ? -1 : 1;
     float3 now = ClothLit(albedo, i.m_ColorMark.rgb, g_PSSkyColor.rgb * GetSSAO(i.m_ScreenCoord), n, view, 1, weave, 0);
-    c.rgb = lerp(c.rgb, ApplySimpleFog(i.m_FogValues, now), saturate(dot(g_ClothCloth.xyz, 100)));
+    // The player's colour is information: light and folds change how bright it is, never its hue.
+    now = ApplySimpleFog(i.m_FogValues, now);
+    float bright = clamp((dot(now, s_ClothWeights) + .01f) / (dot(c.rgb, s_ClothWeights) + .01f), .6f, 1.4f);
+    float near = (ApplySimpleFog(i.m_FogValues, 1) - ApplySimpleFog(i.m_FogValues, 0)).g;
+    c.rgb *= lerp(1, bright, saturate(near) * saturate(dot(g_ClothCloth.xyz, 100)));
     return c;
 }
 
