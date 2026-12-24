@@ -75,6 +75,7 @@ water animation with a moving camera.
 
 Open: a dust cloud at a construction site still writes exactly 1 in a
 rectangular area with grading on; its writer is not yet identified.
+Explained and gone since the difference mask: see REMASTER-PARTICLES.md, section 3.
 
 ## Measurement: what TAA costs
 

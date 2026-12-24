@@ -233,6 +233,12 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
     // correction LUT. Do not guess an additional sRGB transfer function.
     input.quality.color_srgb=0;return true;
 }
+// Remembers the pose for the next frame; true if the previous frame drew the same one.
+bool PoseRepeated(std::uint64_t hash){
+    if(skinned_pose_frame!=presents+1){if(skinned_pose_frame+1==presents+1)skinned_previous.swap(skinned_current);else skinned_previous.clear();skinned_current.clear();skinned_pose_frame=presents+1;}
+    if(skinned_current.size()<65536)skinned_current.insert(hash);
+    return skinned_previous.count(hash)!=0;
+}
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!AutomaticActive()||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
     std::optional<Guard> guard;if(!draw_guarded)guard.emplace();Scope scope;
@@ -248,7 +254,12 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
             if(kind&1){++automatic_skinned_draws;skinned=true;}else if((kind&2)&&(camera_motion_mode&512)&&(!(camera_motion_mode&1024)||(kind&4))){++automatic_wind_draws;wind=true;}}
         // Static draws in camera-motion mode need only the camera (c12-c15) and
         // depth scale (c17); skip copying the full constant pose for them.
-        const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||wind||camera_motion_opened_frame!=presents+1;
+        bool machine=false;
+        if(skinned&&(camera_motion_mode&4100)==4100&&draw_vertices>=machine_vertices){const UINT bones=motion_pose->BoneConstants();
+            if(bones&&bones<=machine_bone_constants){On12Graphics::On12Ticks timer(machine_ticks);++machine_checked;
+                if(FAILED(projection_jitter->GetConstants(68,pose.floats.data()+68*4,12+bones))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
+                machine=!PoseRepeated(PoseHash(pose.floats.data(),shader.Get(),bones));if(machine)++machine_moving;}}
+        const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||machine||wind||camera_motion_opened_frame!=presents+1;
         if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
             :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
@@ -257,9 +268,7 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(automatic_continuous&&automatic_depth&&automatic_depth.Get()!=target.Get()&&temporal_camera_frame==0){++automatic_epoch;temporal_previous_frame=0;}
         bool per_draw=full_pose;
         if(per_draw&&skinned&&(camera_motion_mode&32)&&(camera_motion_mode&1)&&camera_motion_opened_frame==presents+1){
-            if(skinned_pose_frame!=presents+1){if(skinned_pose_frame+1==presents+1)skinned_previous.swap(skinned_current);else skinned_previous.clear();skinned_current.clear();skinned_pose_frame=presents+1;}
-            const auto hash=PoseHash(pose.floats.data(),shader.Get());if(skinned_current.size()<65536)skinned_current.insert(hash);
-            if(skinned_previous.count(hash)){per_draw=false;++skinned_static_skipped;}}
+            if(PoseRepeated(PoseHash(pose.floats.data(),shader.Get()))){per_draw=false;++skinned_static_skipped;}}
         if(per_draw){automatic_hr=automatic_motion->Current(presents+1,automatic_epoch,object,pose,boundary->ProjectionRegister(),jitter[0],jitter[1],1,(camera_motion_mode&1)!=0);
             if(SUCCEEDED(automatic_hr))camera_motion_opened_frame=presents+1;}
         else{++camera_motion_skipped;automatic_hr=S_OK;}

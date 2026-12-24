@@ -87,7 +87,7 @@ are not measured, only their arithmetic is tested.
 | Trembling while scrolling | camera time step may not match display time (animation error); slow pans under 1 px/frame hold the jitter | suspected |
 | Flicker with FG | FG is off for a frame, or resets, whenever one reconstruction frame is missing or rejected | code; none counted in 16 short captures |
 | Flicker at screen edges / behind objects | known interpolation limits, FidelityFX issues [213](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/213), [190](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/190), [197](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/197) | suspected here |
-| Flicker around dust clouds | dust writes a full rectangle with reactive = 1 | documented |
+| Flicker around dust clouds | ground patches wrote a full rectangle with reactive = 1 | gone with the difference mask, see REMASTER-PARTICLES.md |
 | Shimmering without FG | wobbling tree shadows; units get no new samples while the jitter is held | documented / code |
 | About 100 unreconstructed frames after a world opens | projection check (reject reason 256) not yet valid | void, seen before the world opened |
 | FG switches off after maximizing | window binding | documented |
