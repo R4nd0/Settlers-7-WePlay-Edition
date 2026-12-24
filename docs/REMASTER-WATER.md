@@ -88,7 +88,7 @@ same start, so each look has its own off value.
 | Bridge (save 68), flickering / 1 Hz | 11.0 -> 10.3 / 9.1 -> 6.2 % | 11.4 -> 10.9 / 9.7 -> 5.1 % | game |
 | Far zoom, flickering / 1 Hz | not repeated | 0.33 -> 0.31 / 0.19 -> 0.10 % | game |
 | River with ground materials (group 7) | | 17.0 -> 14.8 %, 1 Hz 13.9 -> 7.7 % | game |
-| GPU per frame while moving | -0.06 to +0.19 ms | +0.03 to +0.19 ms | game, inside the bench noise |
+| GPU per frame while moving | -0.08 to +0.19 ms | +0.03 to +0.19 ms | game, inside the bench noise |
 | Full picture of water, 1707x960 | 0.06 -> 0.23 ms | not measured apart | fixture |
 | Sandbar colour, red : green : blue | 1.26 : 1 : 0.75 (replay) | 1.14 : 1 : 0.84; original 1.17 : 1 : 0.85 | game |
 
