@@ -1,0 +1,65 @@
+"""python tools/remaster/test_materials.py (no game data needed)"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import materials
+
+# Own stand-in with the shape of the game's source: helpers first, then structures and programs.
+SOURCE = '''
+sampler2D g_NormalMap : register(s1);
+float3 g_PSSunDirection : register(c5); float3 g_PSSunDiffuseColor : register(c6); float3 g_PSSunSpecularColor : register(c7); float3 g_PSSkyColor : register(c8);
+float3 GetAmbientLight() { return g_PSSkyColor; }
+float3 GetAmbientLight(float3 n) { return g_PSSkyColor * (n.z * .5f + .5f); }
+float3 GetDiffuseLight(float3 n) { return g_PSSunDiffuseColor * saturate(dot(g_PSSunDirection, n)); }
+float3 GetDiffuseLight(float3 l, float3 n) { return g_PSSunDiffuseColor * saturate(dot(l, n)); }
+struct Wall { float4 m_Position : POSITION; float3 m_Tangent : TEXCOORD0; float3 m_Binormal : TEXCOORD1; float3 m_Normal : TEXCOORD2; float2 m_TexCoord0 : TEXCOORD3; };
+float4 PSWall(Wall i) : COLOR { return float4(GetAmbientLight(i.m_Normal) + GetDiffuseLight(i.m_Normal), 1); }
+'''
+
+
+class MaterialTests(unittest.TestCase):
+    def test_table_round_trip_and_damage(self):
+        pairs, codes = {(b'a' * 32, b'b' * 32): (1, materials.ROCK), (b'c' * 32, b'b' * 32): (0, materials.STONE)}, [b'1234' * 4, b'5678' * 3]
+        raw = materials.pack(pairs, codes)
+        self.assertEqual(materials.unpack(raw), (pairs, codes))
+        for damaged in (raw[:-1], raw[:-1] + b'x', b'x' + raw[1:], raw[:70] + b'x' + raw[71:]):
+            with self.assertRaises(ValueError):
+                materials.unpack(damaged)
+        with self.assertRaises(ValueError):
+            materials.pack({(b'a' * 32, b'b' * 32): (2, materials.ROCK)}, codes)
+
+    def test_replacement_adds_only_its_own_registers(self):
+        compiler, own = materials.Compiler(), materials.SOURCE.read_text('ascii')
+        text = materials.compose(SOURCE, 'ATI', own, {'PSWall': ('Wall', materials.ROCK, materials.UV.format('9'))}, False)
+        before, after = (materials.inspect(compiler.listing(compiler(text, name))) for name in ('PSWall', 'Remaster_PSWall'))
+        self.assertEqual(set(after['samplers']) - set(before['samplers']), {12})
+        self.assertEqual(set(after['constants']) - set(before['constants']), {216})
+
+    def test_other_source_shape_is_refused(self):
+        with self.assertRaises(ValueError):
+            materials.compose('float4 x;', 'ATI', '', {}, False)
+
+    def test_texture_is_flat_from_afar_and_repeats(self):
+        import numpy as np
+        image = materials.rock(256)
+        self.assertLess(np.abs(image.reshape(-1, 4).mean(0) - 127.5).max(), 1.5)
+        values = image.astype(int)
+        inside, seam = np.abs(np.diff(values, axis=1)).mean((0, 1)), np.abs(values[:, 0] - values[:, -1]).mean(0)
+        self.assertTrue((seam < inside * 2 + 2).all())
+        chain = materials.chain(image)
+        self.assertEqual(len(chain), sum((256 >> n) ** 2 * 4 for n in range(9)))
+        self.assertTrue(all(abs(v - 127.5) <= 2 for v in chain[-4:]))
+        self.assertTrue((image == materials.rock(256)).all())
+
+    def test_slope_directions_match_the_games_normal_maps(self):
+        """First channel -dh/du, second +dh/dv: then d(first)/dv and d(second)/du run against each other."""
+        import numpy as np
+        image = materials.rock(256).astype(float)
+        a, b = np.roll(image[..., 0], -1, 0) - np.roll(image[..., 0], 1, 0), np.roll(image[..., 1], -1, 1) - np.roll(image[..., 1], 1, 1)
+        self.assertLess(np.corrcoef(a.ravel(), b.ravel())[0, 1], -.5)
+
+
+if __name__ == '__main__':
+    unittest.main()
