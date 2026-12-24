@@ -53,6 +53,28 @@ sandbar keeps its own warm colour.
   followed the fine ones, and the river flickered more than the original (19.7 against
   16.7 %).
 
+### The additions: ocean, falling water, shores, basins, lava
+
+Switched apart (values 5 and 6 of the switch), so the water of levels 1 and 2 stays as it was.
+
+| Part | Programs of the game | What is new |
+|---|---|---|
+| Ocean | `OceanWater`, high quality | The river program with the ocean's own level, colour and moving grid. Three swell sizes in turned directions; the smaller ones give way with distance, so no tiles show from afar |
+| Shores | river, border, ocean | Lines of foam that run up the beach and thin out, a wet edge that runs softly into the dry ground |
+| Rapids | river, where the surface falls or runs fast | Strands torn by the current, dark water between them |
+| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | Strands that sway and tear, light from the map's sun and sky, a soft end at rock and water |
+| Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples |
+| Lava | `Lava` | Glowing cracks in a dark crust, slow flow without a jump, a rough rim that thins out into scorched ground |
+
+- **No seam:** a river near the level of the ocean takes the ocean's waves, colour and clock. The host reads
+  them from the game's constants when the ocean is drawn, which is the first water of the frame.
+- `native/remaster_water_scene.hlsl` (falling water, basins, lava) is compiled behind the shader source of the
+  player's archive, as the materials are. `water.bin` therefore holds programs of the game: never commit or ship it.
+- One program serves all vendors and both qualities, except the ocean: at medium quality it has another
+  interface without scene depth and stays original.
+- The ocean is on 19 maps (byte 16 of `TerrainData.bin.gz`), for instance Amber Coast, which also has falls.
+  Fiery Chasm has lava and a fountain.
+
 ## 3. Host
 
 `native/remaster_water.h` (class, tested without the host) and
@@ -60,10 +82,11 @@ sandbar keeps its own warm colour.
 
 | Item | Value |
 |---|---|
-| Switch | `on12-water.private.command`: 16, 1, sequence, 0 off, 1 calm, 2 strong. Live report: `water_*` |
+| Switch | `on12-water.private.command`: 16, 1, sequence, 0 off, 1 calm, 2 strong, 5 calm and 6 strong with the additions; 3, 4 and more are refused. Live report: `water_*`, `water_more` |
 | Files | `water.bin` made on the PC, `water-detail.bin` own data (docs/REMASTER-PACKAGE.md), copied by `on12_pipeline.prepare` |
 | Samplers | s13 own texture, s14 scene copy (s12 belongs to the materials) |
-| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode |
+| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c212 (seconds, ocean seen), c213 and c214 (colour and level of the ocean) |
+| Table | a pair has one row per group: 1 as before, 2 additions calm, 3 additions strong; flag 16 marks the ocean. At most 128 rows and 32 programs |
 | Scene copy | once per Present, before the first replaced draw. `Rebind` also runs for state blocks: it must not take a second copy, which would hold water already |
 | Reset | the copy lies in the default pool; `Release` gives it back |
 | Failure | original program: damaged file, unknown pair, creation error, switch off |
@@ -109,11 +132,8 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
-- **Ocean** stays original: no save with it was found, so nothing could be checked.
-  Two more maps were recorded on 2026-12-24 (start view, water quality medium): Tower
-  Island (`s05_m02`) draws only the river program, Sandbeken (`s00_m15`) river and map
-  border. None of the original ocean programs was among the draws. The map files name no
-  ocean; other views and maps were not looked at.
+- **Ocean at medium quality** stays original. Its mirror map and foam map of the game are not used.
+- `LavaGlow`, the game's bloom of the lava, stays original; its shape follows the old picture.
 - **Low** shader quality stays original: it has no scene depth. Medium was looked at in
   the game on one save (REMASTER-MATERIALS.md, "Shader quality").
 - No view with boats or swans. Falls keep the game's own spray over the new white water.

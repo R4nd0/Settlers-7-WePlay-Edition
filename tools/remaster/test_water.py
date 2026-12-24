@@ -10,11 +10,14 @@ import water
 class WaterTests(unittest.TestCase):
     def test_programs_stay_inside_their_registers(self):
         made = water.programs()  # raises for a sampler or constant the host does not offer
-        self.assertEqual(set(made), {'River', 'Border'})
+        self.assertEqual(set(made), {'River', 'Border', *(f'{entry}-{level}' for entry in ('River', 'Border', 'Ocean') for level in (water.CALM, water.STRONG))})
         for code, used in made.values():
             self.assertLessEqual(set(used['samplers']), water.SAMPLERS)
             self.assertNotIn(12, used['samplers'])  # the materials' own
             self.assertFalse({216, 217} & set(used['constants']))
+        for entry in ('River', 'Border'):  # the water without the additions knows nothing of them
+            self.assertFalse({212, 213, 214} & set(made[entry][1]['constants']))
+        self.assertEqual(len({code for code, _ in made.values()}), len(made))
 
     def test_a_foreign_register_is_refused(self):
         text = water.SOURCE.read_text('ascii')
@@ -22,6 +25,15 @@ class WaterTests(unittest.TestCase):
             self.assertEqual(text.count(old), 1)
             with self.assertRaises(ValueError):
                 water.programs(text.replace(old, new))
+
+    def test_table_keeps_one_row_per_pair_and_group(self):
+        a, b, code = b'a' * 32, b'b' * 32, b'\0\3\xff\xff' + b'\xff\xff\0\0'
+        raw = water.pack([(a, b, 1, 0), (a, b, water.CALM, 1), (a, b, water.STRONG | water.SEA, 1)], [code, code + code])
+        self.assertEqual(water.materials.unpack(raw)[1], [code, code + code])
+        self.assertEqual(water.materials.HEADER.unpack_from(raw)[2], 3)
+        for rows in ([], [(a, b, 1, 2)], [(a, b, 4, 0)], [(a, b, 1, 0), (a, b, 1, 1)], [(bytes([n]) * 32, b, 1, 0) for n in range(water.LIMITS[0] + 1)]):
+            with self.assertRaises(ValueError):
+                water.pack(rows, [code, code])
 
     def test_texture_repeats_and_is_reproducible(self):
         import numpy as np

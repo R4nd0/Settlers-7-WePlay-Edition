@@ -13,17 +13,22 @@ using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
 constexpr DWORD DetailSampler = 13, SceneSampler = 14;
 constexpr UINT FirstConstant = 218, Constants = 6, ViewProjection = 12;
+// Only while the additions are on: seconds, the ocean's colour and level (of the game's own constants).
+constexpr UINT FirstMore = 212, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64;
+// Rows of the file: the water as it was, the additions calm, the additions strong.
+constexpr std::uint32_t GroupBase = 1, GroupCalm = 2, GroupStrong = 3, OceanRow = 16;  // the last a flag
 
 // Clearness, foam, reflection, waves.
-struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; float strong = 0; };
+struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; float strong = 0; bool more = false; };
 struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0; };
 
 // Holds Direct3D objects, one of them in the default pool: Lost() before each Reset,
 // Release() before the device ends, never destroyed while Windows unloads the DLL.
 class Water {
-    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; };
+    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; bool sea = false; };
     struct Address { size_t operator()(const std::pair<void*, void*>& p) const noexcept { return std::hash<void*>()(p.first) * 31 ^ std::hash<void*>()(p.second); } };
-    std::map<std::pair<Key, Key>, std::uint32_t> table;
+    struct Row { std::uint32_t program[3] = {~0u, ~0u, ~0u}; bool sea = false; };
+    std::map<std::pair<Key, Key>, Row> table;
     std::vector<std::vector<DWORD>> code;
     std::vector<ComPtr<IDirect3DPixelShader9>> made;
     std::vector<bool> tried;
@@ -33,6 +38,7 @@ class Water {
     ComPtr<IDirect3DPixelShader9> saved;
     D3DSURFACE_DESC size{};
     std::array<float, Constants * 4> sent{};
+    std::array<float, MoreConstants * 4> more{};
     Settings settings;
     bool prepared = false, taken = false, copied = false, broken = false;
 
@@ -54,7 +60,7 @@ class Water {
         const char* body = raw.data() + sizeof h;
         const size_t length = raw.size() - sizeof h, start = size_t(h.pairs) * sizeof(FilePair), data = start + size_t(h.programs) * sizeof(FileProgram);
         Key hash{};
-        if (std::memcmp(h.magic, "S7MATRL1", 8) || h.version != 1 || !h.pairs || h.pairs > 64 || !h.programs || h.programs > 16 || h.bytes != length || data > length
+        if (std::memcmp(h.magic, "S7MATRL1", 8) || h.version != 1 || !h.pairs || h.pairs > 128 || !h.programs || h.programs > 32 || h.bytes != length || data > length
             || !Hash(body, length, hash) || hash != h.body) return false;
         for (std::uint32_t n = 0; n < h.programs; ++n) {
             FileProgram p{}; std::memcpy(&p, body + start + n * sizeof p, sizeof p);
@@ -65,8 +71,12 @@ class Water {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            if (p.program >= h.programs || p.group != 1) return false;
-            table[{p.vertex, p.pixel}] = p.program;
+            const std::uint32_t group = p.group & ~OceanRow;
+            if (p.program >= h.programs || group < GroupBase || group > GroupStrong) return false;
+            Row& row = table[{p.vertex, p.pixel}];
+            if (row.program[group - 1] != ~0u) return false;
+            row.program[group - 1] = p.program;
+            row.sea = (p.group & OceanRow) != 0;
         }
         return true;
     }
@@ -106,7 +116,7 @@ class Water {
     }
 
     // Samplers and constants no program of the game uses. Once per frame, the matrix as the game changes it.
-    bool Prepare(IDirect3DDevice9* device) {
+    bool Prepare(IDirect3DDevice9* device, bool sea) {
         std::array<float, Constants * 4> values{};
         if (FAILED(device->GetVertexShaderConstantF(ViewProjection, values.data(), 4))) return false;
         std::memcpy(&values[16], settings.look, 16);
@@ -127,6 +137,16 @@ class Water {
             if (FAILED(device->SetPixelShaderConstantF(FirstConstant, values.data(), Constants))) return false;
             sent = values;
         }
+        if (settings.more && (!prepared || sea && more[1] == 0)) {
+            float clock[4]{};
+            if (FAILED(device->GetVertexShaderConstantF(GameSeconds, clock, 1))) return false;
+            more[0] = clock[0];
+            if (sea && more[1] == 0) {
+                if (FAILED(device->GetPixelShaderConstantF(GameSeaFog, &more[4], 1)) || FAILED(device->GetPixelShaderConstantF(GameSeaLevel, &more[8], 1))) return false;
+                more[1] = 1;
+            }
+            if (FAILED(device->SetPixelShaderConstantF(FirstMore, more.data(), MoreConstants))) return false;
+        }
         return prepared = true;
     }
 
@@ -138,11 +158,12 @@ class Water {
         Entry entry; entry.vertex = vertex; entry.pixel = pixel;  // the references keep the addresses unique
         Key v{}, p{};
         const auto row = RemasterMaterial::Identity(vertex, v) && RemasterMaterial::Identity(pixel, p) ? table.find({v, p}) : table.end();
-        if (row == table.end()) ++counters.unknown;
+        const std::uint32_t n = row == table.end() ? ~0u : row->second.program[!settings.more ? 0 : settings.strong > 0 ? 2 : 1];
+        if (n == ~0u) ++counters.unknown;
         else {
-            const std::uint32_t n = row->second;
             if (!tried[n]) { tried[n] = true; if (SUCCEEDED(device->CreatePixelShader(code[n].data(), &made[n]))) ++counters.programs; else ++counters.failed; }
             entry.replacement = made[n];
+            entry.sea = row->second.sea;
             ++counters.pairs;
         }
         return seen.emplace(address, std::move(entry)).first->second;
@@ -168,9 +189,12 @@ public:
         return true;
     }
     bool Ready() const { return !table.empty() && !broken; }
-    void Set(const Settings& wanted) { settings = wanted; prepared = false; }
+    void Set(const Settings& wanted) {
+        if (wanted.more != settings.more || wanted.strong != settings.strong) seen.clear();  // other rows of the table
+        settings = wanted; prepared = false;
+    }
     // Each Present: the next water draw takes a new copy of the scene.
-    void Frame() { prepared = taken = false; ++counters.frames; }
+    void Frame() { prepared = taken = false; more[1] = 0; ++counters.frames; }
     // After a state block changed the device behind us. The copy of this frame stays: water may be drawn already.
     void Rebind() { prepared = false; }
 
@@ -186,7 +210,7 @@ public:
         const Entry& entry = Find(device, vertex, pixel);
         if (!entry.replacement) return false;
         if (RemasterMaterial::shared_owner != this) { prepared = false; RemasterMaterial::shared_owner = this; }
-        if (!Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
+        if (!Prepare(device, entry.sea) || FAILED(device->GetPixelShader(&saved))) return false;
         if (FAILED(device->SetPixelShader(entry.replacement.Get()))) { saved.Reset(); return false; }
         ++counters.draws;
         return true;

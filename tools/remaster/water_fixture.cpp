@@ -20,7 +20,7 @@ std::vector<char> File(const std::wstring& path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-struct Pair { std::string name; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; };
+struct Pair { std::string name; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; DWORD depth = 4; bool more = false; };  // depth: sampler of the scene distance; more: an addition
 
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise, depth; ComPtr<IDirect3DVertexDeclaration9> layout;
@@ -67,6 +67,8 @@ struct Stage {
             const auto vs = part(L".vs"), ps = part(L".ps"), own = part(L".own");
             if (vs.empty() || ps.empty() || own.empty() || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), p.vertex.ReleaseAndGetAddressOf())) || FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), p.pixel.ReleaseAndGetAddressOf()))
                 || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(own.data()), p.own.ReleaseAndGetAddressOf()))) return false;
+            p.more = p.name[0] == 'O' || p.name[0] == 'W' || p.name[0] == 'L';
+            p.depth = p.name[0] == 'O' ? 0u : p.name[0] == 'W' ? 2u : p.name[0] == 'L' ? 16u : 4u;
             pairs.push_back(p);
         }
         return !pairs.empty();
@@ -79,15 +81,16 @@ struct Stage {
         d->SetRenderTarget(0, target.Get()); d->SetRenderState(D3DRS_ZENABLE, FALSE); d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
         d->SetVertexDeclaration(layout.Get()); d->SetVertexShader(p.own.Get()); d->SetPixelShader(p.pixel.Get());
         d->SetVertexShaderConstantF(12, matrix, 4); d->SetVertexShaderConstantF(16, eye, 1);
+        const float seconds[4] = {10.826f, 0, 0, 0}; d->SetVertexShaderConstantF(63, seconds, 1);
         for (DWORD s = 0; s < 12; ++s) {
-            d->SetTexture(s, s == 4 ? depth.Get() : s == 5 ? nullptr : noise.Get());
-            const DWORD wrap = s == 4 || s == 1 ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP, filter = s == 4 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
-            for (const auto& v : {std::pair{D3DSAMP_ADDRESSU, wrap}, {D3DSAMP_ADDRESSV, wrap}, {D3DSAMP_MINFILTER, filter}, {D3DSAMP_MAGFILTER, filter}, {D3DSAMP_MIPFILTER, s == 4 ? DWORD(D3DTEXF_NONE) : filter}}) d->SetSamplerState(s, v.first, v.second);
+            d->SetTexture(s, s == p.depth ? depth.Get() : s == (p.more ? 7u : 5u) ? nullptr : noise.Get());
+            const DWORD wrap = s == p.depth || s == 1 && !p.more ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP, filter = s == p.depth ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+            for (const auto& v : {std::pair{D3DSAMP_ADDRESSU, wrap}, {D3DSAMP_ADDRESSV, wrap}, {D3DSAMP_MINFILTER, filter}, {D3DSAMP_MAGFILTER, filter}, {D3DSAMP_MIPFILTER, s == p.depth ? DWORD(D3DTEXF_NONE) : filter}}) d->SetSamplerState(s, v.first, v.second);
         }
         float c[108][4]{};
         for (auto& r : c) for (float& v : r) v = .5f;
         const float set[][5] = {{0, 1, 1, 10, 1e6f}, {1, float(W), float(H), 1.f / W, 1.f / H}, {3, eye[0], eye[1], eye[2], 1}, {5, -.542f, -.542f, .643f, 0}, {7, 1, .95f, .85f, 1}, {16, .5f, .55f, .65f, 1}, {22, .6f, .7f, .8f, 1},
-            {32, 0, .64f, .83f, 0}, {33, .42f, .55f, .67f, 1}, {34, 1, 1, 0, 0}, {75, 100000, 100000, 1, 1}, {80, 10826, 10826, 10826, 10826}};
+            {32, 0, .64f, .83f, 0}, {33, .42f, .55f, .67f, 1}, {34, 1, 1, 0, 0}, {38, 10.826f, 0, 0, 0}, {46, .009f, .026f, .02f, .0933f}, {47, 0, 0, 1, 0}, {51, 0, 0, 0, 1}, {64, 0, 0, 0, 0}, {75, 100000, 100000, 1, 1}, {80, 10826, 10826, 10826, 10826}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         d->SetPixelShaderConstantF(0, c[0], 108);
     }
@@ -115,8 +118,17 @@ int Run(Stage& g, const std::wstring& folder) {
     Water w;
     if (!Check(w.Open(table, texture, on), "water files opened")) return 1;
     Picture a, b, c;
+    Settings more = on; more.more = true;
     for (const Pair& p : g.pairs) {
         std::printf("  %s\n", p.name.c_str());
+        // The additions: calm and strong are two pictures, repeatable, and leave nothing behind.
+        g.Render(p, nullptr, a); w.Set(more); const bool taken = g.Render(p, &w, b) && g.Render(p, &w, c);
+        size_t black = 0; for (const DWORD v : b) black += (v & 0xffffff) == 0;
+        Check(taken && b == c && a != b && !black, "additions: replaced, repeatable, no black point");
+        Settings loud = more; loud.strong = 1; w.Set(loud); Check(g.Render(p, &w, c) && c != b, "additions, strong look: another picture");
+        w.Set(on);
+        if (p.more) { Check(!g.Render(p, &w, c) && a == c && !w.counters.failed, "additions off: byte-identical to the original"); continue; }
+        Check(g.Render(p, &w, c) && c != b, "additions off: the water as it was");
         g.Render(p, nullptr, a); const bool first = g.Render(p, &w, b), second = g.Render(p, &w, c);
         size_t water = 0, lit = 0; for (size_t n = 0; n < a.size(); ++n) { water += (b[n] & 0xffffff) != 0x8a6a4a; lit += (b[n] & 0xffffff) != 0; }
         Check(first && second && a != b, "replaced, another picture"); Check(b == c, "same input, same picture");
@@ -145,7 +157,9 @@ int Run(Stage& g, const std::wstring& folder) {
     { ComPtr<IDirect3DSurface9> back; g.d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back); g.d->SetRenderTarget(0, back.Get()); }
     Check(SUCCEEDED(g.d->Reset(&g.pp)) && g.Targets(), "device reset succeeds with the scene copy given back");
     Check(g.Render(p, &w, b) && a == b, "same picture after the reset");
-    for (const Pair& q : g.pairs) {
+    w.Set(more); g.Render(p, &w, a); w.Lost(g.d.Get()); Check(g.Render(p, &w, b) && a == b, "additions: same picture after a lost scene copy");
+    for (const float strength : {0.f, 1.f}) for (const Pair& q : g.pairs) {
+        Settings timed = more; timed.strong = strength; w.Set(timed);
         std::array<std::vector<double>, 2> times;
         for (int n = 0; n < 32; ++n) {
             g.Bind(q); g.d->BeginScene(); g.Wait(); const double t = Now();
@@ -153,7 +167,7 @@ int Run(Stage& g, const std::wstring& folder) {
             g.Wait(); if (n > 1) times[n % 2].push_back((Now() - t) / 40); g.d->EndScene();
         }
         for (auto& t : times) std::sort(t.begin(), t.end());
-        std::printf("  %-28s full picture of water %.3f -> %.3f ms (with one scene copy each)\n", q.name.c_str(), times[0][7], times[1][7]);
+        std::printf("  %-28s %s additions, full picture of water %.3f -> %.3f ms (with one scene copy each)\n", q.name.c_str(), strength > 0 ? "strong" : "calm", times[0][7], times[1][7]);
     }
     { g.Bind(p); const double t = Now(); for (int n = 0; n < 20000; ++n) Draw draw(&w, g.d.Get(), p.vertex.Get(), p.pixel.Get()); std::printf("  processor: %.2f us per replaced draw\n", (Now() - t) / 20); }
     w.Release(g.d.Get());
