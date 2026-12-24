@@ -109,6 +109,23 @@ start code; gets the diff and the gate, not the author's conclusion.
 6. **Owner questions** are bundled per wave. Agents continue with the defaults
    in section 7.
 
+### Test time budget (owner, 2026-12-24: 25 % of the former time)
+| Test | Before | Budget |
+|---|---|---|
+| A/B in the game | 3 starts, ~435 s | **110 s**: one start, switch at run time, stored noise figure instead of a repeat |
+| Pacing | 4 x 10 s, repeated | one start, 4 x 4 s, no repeat |
+| Latency | 40 jumps, 2 sets | 10 jumps, only if limiter or queue changed |
+| Lease per hold | several minutes | **120 s** |
+
+- Work in this order: recorded frames, fixture, then one game run. No game run
+  for anything a recorded frame can answer.
+- Test only what the change can affect. Rebuild only changed targets.
+- Repeat only if a result lies within twice the stored noise of its limit.
+- Full test, all scenes and repeats: once per wave, before the owner sees it.
+- Not shortened: guards, saves and renderer restoration, one look at the image.
+- Price: short runs can miss rare stutter and crashes. Those are looked for in
+  the one long run before a release, not in every step.
+
 ### Brief
 Goal and visible effect · files owned · inputs and contract version · what was
 tried before (links) · limits · gate · test copy · default for open questions.
