@@ -39,3 +39,12 @@ less filtering), sequence key `roads_sequence`. Files: `on12-roads-programs.priv
     python tools/remaster/roads_fixture.py --archive <Gfx.bba> --runtime <On12 folder> --output work/roads/fixture-01
 
 `roads.bin` and the fixture folder contain programs of the game: private, never committed.
+
+## Measured on 2026-12-24
+
+One game start (History Edition test copy, one autumn map, 1920x1080, native, ground and tree
+parts on): graphics card 1.93 ms a frame without, 2.20 ms with the full level in the town view
+(means of 4 short turns each at 60 fps). By pixel count that is about 0.5 ms at 1440p, not
+measured there. The processor figure scattered more than the difference; the fixture has
+0.27 to 0.35 us per replaced draw. Not checked in the game: other maps, a road being planned,
+upgraded earth roads, the moving camera.
