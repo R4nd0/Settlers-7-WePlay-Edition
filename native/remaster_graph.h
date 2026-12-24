@@ -40,7 +40,6 @@ struct Frame {
     bool sun_mask=false;                      // alpha of Color is the game's shadow result, 1 = sunlit
     float jitter_x=0,jitter_y=0,raster_origin=0,units_to_meters=.01f;
     std::uint64_t sequence=0;bool reset=false;Sun sun;
-    double air_seconds=0;                     // drift of the clouds; stands still while the picture rests
     std::array<float,3> haze{.714f,.820f,.914f};  // the game's fog colour (c22), display encoded; observed value until Extras delivers it
     // Ambient cube +x -x +y -y +z -z as the game's shaders use it (c12..c17); observed values until Extras delivers it.
     std::array<std::array<float,3>,6> ambient{{{.490f,.499f,.703f},{.528f,.435f,.491f},{.599f,.490f,.489f},{.302f,.290f,.424f},{.602f,.675f,.857f},{.330f,.371f,.523f}}};

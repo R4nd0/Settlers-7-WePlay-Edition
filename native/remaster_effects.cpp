@@ -10,7 +10,7 @@ EffectSettings Preset(Look look){
     s.haze_strength=strong?.55f:.22f;s.haze_reach_metres=strong?950.f:1500.f;s.shaft_strength=strong?.6f:.15f;s.bloom_strength=strong?.5f:.14f;
     s.local_contrast=strong?.24f:.05f;s.grade_contrast=strong?.18f:.04f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;
     s.shade_strength=strong?1.5f:.5f;s.relief=strong?.22f:.06f;s.relief_crowns=strong?.35f:.1f;s.relief_lit=strong?1.9f:.6f;s.key_warmth=strong?1.5f:.5f;s.crown_light=strong?.45f:.14f;
-    s.fog_limit=strong?.36f:.15f;s.cloud_strength=strong?.42f:.2f;return s;
+    s.fog_limit=strong?.36f:.15f;return s;
 }
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
@@ -67,16 +67,9 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         {STAGE(Form),{form_b,form_b,form_b,form_b,normal,form},{form_raw},4},{STAGE(FormSmooth),{form_b,form_b,form_b,form_b,form_raw},{form},4},
         {STAGE(Relight),{distance,form_b,distance,Reactive,normal,Color,form,half,crowns},{ColorOut}}};add(p);
     p={};p.name="aerial_perspective";p.needs={"surface"};p.constants=look;p.stages={{STAGE(Aerial),{distance,Color},{ColorOut}}};add(p);
-    // Both follow the light of the map: colour and direction come with the frame.
     const auto air=[settings](const Frame& f,void* data,size_t){
-        struct {float values[16];std::uint32_t mask,view,unused[2];} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
-        // The wind blows along the shade, so a cloud moves the way its shadow points. The
-        // pattern repeats after 4096 clouds, far outside any map.
-        const float drift=static_cast<float>(std::fmod(f.air_seconds*s.cloud_wind,s.cloud_metres*4096.))*unit;
-        const float values[]{f.haze[0],f.haze[1],f.haze[2],s.fog_strength,s.fog_radius_metres*unit,s.fog_start_metres*unit,s.fog_depth_metres*unit,s.fog_limit,
-            s.cloud_strength,s.cloud_metres*unit,drift*.8f,drift*.6f,s.cloud_cover,s.cloud_strength*.25f,6*unit,s.cloud_fade_metres*unit};
-        std::memcpy(c.values,values,sizeof(values));c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
-    p={};p.name="cloud_shadows";p.inputs=NeedSun;p.needs={"surface"};p.constants=air;p.stages={{STAGE(CloudShadows),{distance,Color},{ColorOut}}};add(p);
+        const float unit=1/f.units_to_meters;const auto& s=*settings;struct {float values[9];std::uint32_t view,unused[2];} c{{f.haze[0],f.haze[1],f.haze[2],s.fog_strength,
+            s.fog_radius_metres*unit,s.fog_start_metres*unit,s.fog_depth_metres*unit,s.fog_limit,6*unit},s.view,{}};std::memcpy(data,&c,sizeof(c));};
     constexpr UINT Grid=512;const auto grid=[&](const wchar_t* name,DXGI_FORMAT format,bool history){return graph.Texture({name,format,1,history,Grid});};
     const Id land=texture(L"remaster land",Distance,8),marks=grid(L"remaster land marks",DXGI_FORMAT_R32_UINT,false),kept=grid(L"remaster land kept",DXGI_FORMAT_R32G32_FLOAT,true),hollow_a=grid(L"remaster hollow",DXGI_FORMAT_R32G32_FLOAT,false),hollow_b=grid(L"remaster hollow 2",DXGI_FORMAT_R32G32_FLOAT,false);
     p={};p.name="valley_fog";p.needs={"surface"};p.constants=air;

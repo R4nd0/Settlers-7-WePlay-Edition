@@ -118,13 +118,11 @@ float4 Along(uint2 p,float scale){
     u0[id.xy]=float4(Lift(colour.rgb,low,low+(1-saturate(low))*sun*beam*.35),colour.a);
 }
 
-// ---- valley fog and cloud shadows ----
+// ---- valley fog ----
 cbuffer AirConstants:register(b1){
     float4 g_fog;             // display encoded colour, strength
     float4 g_low;             // radius of the surroundings, depth where fog starts, further depth to full fog, highest share
-    float4 g_cloud;           // strength, size of a cloud, drift x, drift y (game units)
-    float4 g_cloud2;          // share of the ground in shade, lift of the open rest, height of the tree cut, far fade
-    uint g_air_mask,g_air_view,g_air_unused0,g_air_unused1;
+    float g_tree;uint g_air_view;uint2 g_air_unused;  // more than this above its lowest neighbour is no land
 };
 Texture2D<float> h0:register(t0);Texture2D<float> h1:register(t1);Texture2D<float> h2:register(t2);
 int2 SizeH(Texture2D<float> t){uint2 s;t.GetDimensions(s.x,s.y);return int2(s);}
@@ -136,7 +134,7 @@ float WorldHeight(float2 pixel,float d){return g_eye.z+(WorldRay(pixel).z)*d;}
     float low=WorldHeight(p*8+4,d);const float centre=low;
     [unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x)if(x||y){int2 q=clamp(p+int2(x,y),0,limit);float z=h0[q];
         if(!Sky(z)&&abs(z-d)<d*.12)low=min(low,WorldHeight(q*8+4,z));}
-    f0[p]=max(low,centre-g_cloud2.z);
+    f0[p]=max(low,centre-g_tree);
 }
 // The land seen so far, on a square grid of the world that wraps around: height and
 // how sure it is. A valley is a property of the place then: it does not matter which
@@ -195,23 +193,6 @@ float2 LandAt(float2 cell){
     air=lerp(air,dot(air,Luminance)*float3(1.04,1,.93),.5);air=lerp(air,air*warm,.35);
     float3 low=Floor(light);u0[id.xy]=float4(Lift(colour.rgb,low,lerp(low,air,share)),colour.a);
 }
-float Lattice(int2 p){uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u;n=(n^(n>>15))*2246822519u;return float((n^(n>>13))&65535u)/65535.;}
-float Value(float2 p){int2 i=int2(floor(p));float2 f=p-i;f=f*f*f*(f*(f*6-15)+10);return lerp(lerp(Lattice(i),Lattice(i+int2(1,0)),f.x),lerp(Lattice(i+int2(0,1)),Lattice(i+int2(1,1)),f.x),f.y);}
-// Shadows of clouds: a soft pattern fixed to the land along the direction of the
-// sun. Only direct light changes, so what is in shade already stays as it is.
-// t0 distance, t1 colour -> u0
-[numthreads(8,8,1)] void CloudShadows(uint3 id:SV_DispatchThreadID){
-    float4 colour=t1[id.xy];float d=h0[id.xy];u0[id.xy]=colour;if(Sky(d)||g_sun.z<.12)return;
-    float3 at=g_eye.xyz+WorldRay(id.xy)*d;float2 q=(at.xy-g_sun.xy/g_sun.z*at.z-g_cloud.zw)/g_cloud.y;
-    float n=Value(q)*.58+Value(q*2.03+17.3)*.28+Value(q*4.1-5.1)*.14;
-    // The sum of the three has mean .5 and a spread of about .15.
-    float cloud=smoothstep(-.07,.07,n-(.5+(.5-g_cloud2.x)*.42)),fade=1-smoothstep(g_cloud2.w*.5,g_cloud2.w,d);
-    if(g_air_view==11){u0[id.xy]=float4(cloud.xxx,colour.a);return;}
-    float direct=(g_air_mask?saturate(colour.a):1)*fade*smoothstep(.12,.3,g_sun.z);
-    float3 k=lerp(1,lerp((1+g_cloud2.y).xxx,1-g_cloud.x*float3(1.12,1.0,.72),cloud),direct),c=colour.rgb;
-    c=lerp(c*k,c*k/(1+c*(k-1)),step(1,k));u0[id.xy]=float4(c,colour.a);
-}
-
 // ---- finish ----
 // t0 colour -> u0 light above the threshold at half size (13 taps, weighted against single bright pixels)
 float3 Bright(float2 uv){float3 c=ToLinear(t0.SampleLevel(g_linear,uv,0).rgb);float top=max(c.r,max(c.g,c.b)),over=saturate((top-g_finish.y)/(1-g_finish.y));return c*over*over;}

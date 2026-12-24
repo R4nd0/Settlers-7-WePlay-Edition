@@ -202,7 +202,7 @@ off the dependent passes for that frame only. `Extras` must carry the sequence
 and epoch of the next `Frame`. New textures share the existing ready and done
 fences. An old worker ends the session on an unknown type, so only a host built
 with the same worker may send `Extend`. A new field raises
-`Remaster::Wire::Version` (3 since the sun mask field).
+`Remaster::Wire::Version` (3 since the sun mask field, 4 since the valley fog switch).
 
 The fixture passes 61 checks each as x86 and x64: equal sizes and offsets, and
 rejection of foreign sessions, wrong frames, non-finite values, aliased handles
@@ -234,14 +234,15 @@ the upscaler.
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
-| `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.5 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .42 (.2 / .6) |
+| `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
+| `valley_fog` | switch | fog in river beds and hollows, thinner with height; from the land seen so far, 512 x 512 cells of 4.2 m | at most .27 of the light, full 5.4 m below the banks (.15 / .36) |
 | `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .3 (.15 / .6) |
 | `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
-| `bloom` | switch | five levels, only above .55, none on large bright areas | .35 (.18 / .6) |
-| `local_contrast` | switch | structure of several pixels, less in the darks | .15 (.07 / .3) |
-| `grading` | switch | contrast, vibrance, warm light and cool shade | .12, .12, .5 (.06, .06, .25 / .24, .16, .6) |
-| `finish` | helper | one composite for the last three, dither | 1/255 |
+| `bloom` | switch | five levels, only above .55, none on large bright areas | .25 (.14 / .5) |
+| `local_contrast` | switch | structure of several pixels, less in the darks | .1 (.05 / .24) |
+| `grading` | switch | contrast, vibrance, warm light and cool shade | .08, .12, .5 (.04, .06, .25 / .18, .16, .6) |
+| `finish` | helper | one composite for the last three; dither possible | dither 0 |
 
 `Preset(Look::Subtle | Default | Strong)` sets these values; `EffectSettings` may
 change between frames.
@@ -267,6 +268,19 @@ change between frames.
   pixel constant c22 and differs per map: (.714, .820, .914) on save 68,
   (.669, .785, .872) on save 69. It must come from `Extras`; without it the first
   value is used.
+- **Valley fog** asks how deep a place lies between higher ground within 75 m: eight ways,
+  each paired with the opposite one, and only the lower of the two rises counts. A plain
+  below a cliff is therefore no valley. Absolute height would not do, build levels differ by map
+  (4000 to 8800 units). Depth is measured per pixel, so rocks, bridges and roofs rise out of the fog.
+  The heights are kept on a grid of the world, not of the picture. The first version looked at
+  the picture only: the same ground had fog in one view and none in another. The grid is cleared by
+  a reset or a gap in the frames; newly seen land fades in over 20 frames. It covers
+  2.1 km and wraps around. The colour is the map's own fog colour, a third tinted by its sun.
+  Water pixels carry the depth of their bed, so fog over water is measured from there.
+- **Cloud shadows: tried and taken out** (commit 6e21fc8 has them). Weak (.18) they look like uneven
+  brightness; at .32 the terrain guard fails in every view (lightness -2.4 to -15, limit 1), because a cloud
+  covers most of a normal view. At rest they have to stand still: the rest hold averages
+  up to 240 frames and a slow change would smear.
 - **Clearance**: grass cards are mostly 30-70 cm high, some about 1 m (measured in
   recorded depth). Occluders below .6 m above the receiving surface shade nothing, full effect
   from 1.5 m; a contact shadow needs an object that goes on .84 m upwards at the
@@ -291,9 +305,16 @@ change between frames.
 - **Crowns** is a stand-in for the material class (4.2): depth jumps at most
   pixels, or a strong blue for water. Occlusion and contact shadow are off there,
   received and cast.
-- **Dither** works before the upscaler, which averages it. The last rounding to 8
-  bit happens after it, in the host; a dither against banding belongs there.
-- 8 bit in, 8 bit range out. This is no HDR.
+- **Dither** is off. Banding was looked for in the smooth part of the sky toward the sun: the game
+  uses 74 of 76 levels there, all passes without dither 70 of 71, and jumps of two levels stay rare
+  (.21 to .28 % of the pixels). With dither they are 3.4 %, and motion change rises from 2.948 to 2.994. A dither
+  after the upscaler (`ComposePS`) is not needed at these strengths.
+- 8 bit in, 8 bit range out. This is no HDR. **HDR display output: no-go** for now. Sun, snow and fire
+  arrive clipped at display white, the pass chain cannot know how bright they were, and the
+  composed picture returns through an 8-bit game target. An HDR screen would show the same picture with
+  a guessed expansion: brighter highlights, more visible steps, colours the original never had. It becomes worth a
+  look only with a scene copy in float before the game's own tone curve, a float path to the presentation and
+  an interface composed separately.
 
 ### Insertion in the worker
 
@@ -304,7 +325,8 @@ before the graph frees its textures. The other order loses the device. Textures
 and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
-  passes (0 off, 255 all, bits in the order of `AddEffects`), view (0 to 3), look
+  passes (0 off, 1023 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
+  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.

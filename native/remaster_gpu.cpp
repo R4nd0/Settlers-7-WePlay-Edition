@@ -106,17 +106,12 @@ void Check(ID3D12Device* device,const std::string& adapter){
     graph.EnableAll(false);graph.Enable("valley_fog",true);settings.view=10;settings.fog_radius_metres=9;settings.fog_start_metres=.5f;settings.fog_depth_metres=3;image=Render(device,gpu,graph,f);double fog_plain=0;for(UINT y=4;y<scene.height;++y)for(UINT x=0;x<scene.width;++x)fog_plain=(std::max)(fog_plain,static_cast<double>(Channel(image,f,x,y,0)));
     double fog_valley=0,fog_bank=0,fog_cliff=0;for(const bool both:{true,false}){const Scene v=Valley(480,270,both);Inputs r(device,gpu,v);r.frame.reset=true;image=Render(device,gpu,graph,r.frame);const UINT y=RowOf(v,1700);if(both){fog_valley=Channel(image,r.frame,240,y,0);
         for(UINT x=0;x<480;++x)if(v.distance[static_cast<size_t>(y)*480+x]<900)fog_bank=(std::max)(fog_bank,static_cast<double>(Channel(image,r.frame,x,y,0)));}else fog_cliff=Channel(image,r.frame,240,y,0);}
-    std::fprintf(stderr,"fog plain %.4f valley %.4f bank %.4f cliff %.4f\n",fog_plain,fog_valley,fog_bank,fog_cliff);
     // What was seen once stays: turned away from one bank, the valley keeps its fog.
     double fog_kept=0;{const Scene v=Valley(480,270,true);Inputs r(device,gpu,v);r.frame.reset=true;Render(device,gpu,graph,r.frame);r.frame.reset=false;Scene half=v;for(UINT y=0;y<270;++y)for(UINT x=300;x<480;++x)half.distance[static_cast<size_t>(y)*480+x]=1e6f;
         Inputs h(device,gpu,half);h.frame.sequence=r.frame.sequence;image=Render(device,gpu,graph,h.frame);fog_kept=Channel(image,h.frame,240,RowOf(v,1700),0);}
     Need(std::fabs(fog_kept-fog_valley)<.02,"fog depends on the picture");
     Need(fog_plain<.01&&fog_valley>.05&&fog_valley<=settings.fog_limit*1.25+.001&&fog_bank<.01&&fog_cliff<.01,"fog in valleys only");
     settings=R::EffectSettings{};{settings.fog_strength=0;Need(Render(device,gpu,graph,f)==in.colour,"fog without strength");settings.fog_strength=1;}
-    // Clouds take direct light only: with the game's shadow mask, shade stays as it is; a low sun has none.
-    graph.EnableAll(false);graph.Enable("cloud_shadows",true);settings.cloud_metres=6;{Scene lit_scene=scene;for(size_t i=0;i<lit_scene.colour.size();i+=4)lit_scene.colour[i+3]=(i/4)%scene.width<scene.width/2?0.f:1.f;lit_scene.sun_mask=true;Inputs r(device,gpu,lit_scene);image=Render(device,gpu,graph,r.frame);
-        unsigned dark=0,shade=0;for(size_t i=0;i<image.size();i+=8){const bool open_side=(i/8)%scene.width>=scene.width/2,differs=std::memcmp(&image[i],&r.colour[i],8)!=0;(open_side?dark:shade)+=differs;}Need(dark>1000&&!shade,"cloud shadows in lit places only");
-        r.frame.sun.direction={.99f,0,.1f};Need(Render(device,gpu,graph,r.frame)==r.colour,"cloud shadows of a low sun");}
     // Finishing keeps grey levels ordered and finite, black black and white white.
     settings=R::Preset(R::Look::Strong);graph.EnableAll(false);graph.Enable("grading",true);settings.dither=0;{Scene ramp=scene;for(size_t i=0;i<ramp.colour.size();++i)ramp.colour[i]=i%4==3?1:static_cast<float>((i/4)%ramp.width)/(ramp.width-1);
         Inputs r(device,gpu,ramp);image=Render(device,gpu,graph,r.frame);float last=-1;for(UINT x=0;x<ramp.width;++x){const float v=Channel(image,r.frame,x,9,1);Need(std::isfinite(v)&&v>=last-.001f,"grading order");last=v;}Need(Channel(image,r.frame,0,9,1)<.005f&&last>.97f,"grading ends");}
@@ -134,7 +129,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     // Two lists in flight share nothing.
     {Queue second(device);R::Graph two;DrainGuard keep{second},first{gpu};HR(two.Initialize(device,2),"two slots");HR(R::AddEffects(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
         for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
-        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==17&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
+        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==16&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
     const unsigned errors=Errors();
     std::printf("{\"format\":\"s7-remaster-gpu-check-v1\",\"adapter\":\"%s\",\"debug_layer\":%s,\"checks\":%u,\"debug_messages\":%u,\"open_floor\":%.4f,\"corner\":%.4f,\"corner_80cm\":%.4f,\"contact_wall\":%.4f,\"contact_open\":%.4f,\"fog_plain\":%.4f,\"fog_valley\":%.4f,\"fog_bank\":%.4f,\"fog_cliff\":%.4f,\"normal_error\":%.4f,\"texture_bytes_480x270\":%llu}\n",
         adapter.c_str(),Layer(),checks,errors,open,near_wall,mid,shadowed,lit,fog_plain,fog_valley,fog_bank,fog_cliff,normal_error,static_cast<unsigned long long>(bytes));
@@ -166,7 +161,7 @@ void Batch(ID3D12Device* device,char** a,bool keep){
         for(size_t n=1;n<looks.size();++n){auto& s=configs.back().settings;const auto one=split(looks[n],'=');Need(one.size()==2,"setting");
             const std::pair<const char*,float*> known[]{{"haze_strength",&s.haze_strength},{"haze_reach_metres",&s.haze_reach_metres},{"shaft_strength",&s.shaft_strength},{"local_contrast",&s.local_contrast},
                 {"grade_contrast",&s.grade_contrast},{"occlusion_strength",&s.occlusion_strength},{"shade_strength",&s.shade_strength},{"relief_lit",&s.relief_lit},{"crown_light",&s.crown_light},{"fog_strength",&s.fog_strength},{"fog_limit",&s.fog_limit},{"fog_radius_metres",&s.fog_radius_metres},{"fog_start_metres",&s.fog_start_metres},{"fog_depth_metres",&s.fog_depth_metres},
-                {"cloud_strength",&s.cloud_strength},{"cloud_metres",&s.cloud_metres},{"cloud_cover",&s.cloud_cover},{"bloom_strength",&s.bloom_strength},{"bloom_threshold",&s.bloom_threshold},{"dither",&s.dither}};
+                {"bloom_strength",&s.bloom_strength},{"bloom_threshold",&s.bloom_threshold},{"dither",&s.dither}};
             const auto it=std::find_if(std::begin(known),std::end(known),[&](const auto& k){return one[0]==k.first;});Need(it!=std::end(known),"setting name");*it->second=std::stof(one[1]);}}
     Queue gpu(device);R::EffectSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddEffects(graph,&settings),"effects");
     std::vector<std::unique_ptr<R::Graph>> own;if(keep)for(auto& c:configs){own.push_back(std::make_unique<R::Graph>());HR(own.back()->Initialize(device),"graph");HR(R::AddEffects(*own.back(),&c.settings),"effects");}

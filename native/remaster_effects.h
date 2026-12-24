@@ -23,20 +23,18 @@ struct EffectSettings {
     // valley_fog: radius of the surroundings, where fog starts below them, further
     // depth to full fog, highest share of fog
     float fog_strength=1,fog_radius_metres=75,fog_start_metres=.4f,fog_depth_metres=5,fog_limit=.27f;
-    // cloud_shadows: shade on sunlit ground, size, share of the ground, wind
-    float cloud_strength=.32f,cloud_metres=80,cloud_cover=.4f,cloud_wind=2.5f,cloud_fade_metres=900;
     // light_shafts
     float shaft_strength=.3f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
     float bloom_strength=.25f,bloom_threshold=.55f,local_contrast=.1f;
     float grade_contrast=.08f,grade_vibrance=.12f,grade_split=.5f,dither=0;
-    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog, 11 clouds
+    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog
 };
 enum class Look {Subtle,Default,Strong};
 EffectSettings Preset(Look look);
 // Adds the switches "ambient_occlusion", "contact_shadow", "bounce_light",
 // "aerial_perspective", "light_shafts", "bloom", "local_contrast", "grading"
-// "sun_and_shade", "valley_fog", "cloud_shadows" and their helpers. `settings` must outlive the graph and may change between frames.
+// "sun_and_shade", "valley_fog" and their helpers. `settings` must outlive the graph and may change between frames.
 struct SurfaceResources {Id distance=0,normal=0;};  // for later passes that need "surface"
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* surface=nullptr);
 }
