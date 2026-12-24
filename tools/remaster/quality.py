@@ -10,6 +10,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import foliage
 import materials
 import roads
+import units
 import water
 
 QUALITIES = 'High', 'Medium', 'Low'
@@ -30,6 +31,7 @@ def survey(archive, files):
     wanted = {**{name: set(functions) for name, functions in materials.PROGRAMS.items()}, 'SpeedTree': set(foliage.PROGRAMS), 'Water': None}
     for library, functions in roads.PROGRAMS.items():
         wanted[library] = wanted.get(library, set()) | set(functions)
+    wanted['Entity'] |= {pixel for _, pixel in units.PROGRAMS}
     key, source, result = lambda code: hashlib.sha256(assets.executable(code)).digest(), assets_inventory.Source(archive), {}
     try:
         for quality in QUALITIES:
@@ -50,7 +52,7 @@ def survey(archive, files):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path, required=True)
-    parser.add_argument('files', type=Path, nargs='+', help='materials.bin, water.bin, foliage.bin and roads.bin')
+    parser.add_argument('files', type=Path, nargs='+', help='materials.bin, water.bin, foliage.bin, roads.bin and units.bin')
     args = parser.parse_args(argv)
     found = survey(args.archive, [path.read_bytes() for path in args.files])
     total = {quality: state(*map(sum, zip(*parts.values()))) for quality, parts in found.items()}
