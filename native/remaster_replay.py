@@ -107,15 +107,17 @@ def with_mask(source, mask, target):
     return target
 
 
-def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False):
-    """frames: (case folder, capture sequence, frame number, image prefix). Writes PNGs, or raw RGB8 with keep_raw."""
+def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False, light=None):
+    """frames: (case folder, capture sequence, frame number, image prefix). Writes PNGs, or raw RGB8 with keep_raw.
+    light: the host's live report at the captured frames (sun_diffuse, fog_colour, fog, ambient_0 to 5), one for all."""
     output.mkdir(parents=True, exist_ok=True)
     lines = []
     for case, sequence, frame, prefix in frames:
         name = lambda kind, end='bin': case / f'on12-{kind}-{sequence}-{frame}.private.{end}'
         meta, text = json.loads(name('scene-frame', 'json').read_text()), output / f'{prefix}.txt'
         text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0')
-                        + (' 1' if name('sun-mask').exists() else ''))
+                        + ((' 1' if name('sun-mask').exists() else ' 0') + ' ' + ' '.join(map(repr, [*light['sun_diffuse'][:3], *light['fog_colour'][:3], *light['fog'],
+                           *(v for n in range(6) for v in light[f'ambient_{n}'][:3])])) if light else ' 1' if name('sun-mask').exists() else ''))
         reactive = name('reactive-mask')
         lines.append('\t'.join(map(str, (text, with_mask(name('scene-current-source'), name('sun-mask'), output / f'{prefix}-colour.bin'), name('scene-depth'), reactive if reactive.exists() else '-', output / prefix, frame))))
     (output / 'list.txt').write_text('\n'.join(lines) + '\n')

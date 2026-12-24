@@ -28,6 +28,7 @@ bool BuildFrameConstants(const Frame& f,FrameConstants& r)noexcept {
     r.size[0]=static_cast<float>(f.width);r.size[1]=static_cast<float>(f.height);r.size[2]=1/r.size[0];r.size[3]=1/r.size[1];
     if(!Reconstruction::ValidDepth(f.depth)||!std::isfinite(f.jitter_x)||!std::isfinite(f.jitter_y)||!(f.units_to_meters>0))return false;
     r.depth[0]=f.depth.a;r.depth[1]=f.depth.b;r.depth[2]=f.depth.scale;r.depth[3]=f.depth.clear;r.depth_flags=f.depth.flags;
+    for(unsigned n=0;n<4;++n)r.air[n]=std::isfinite(f.air[n])?f.air[n]:0;
     r.index=static_cast<std::uint32_t>(f.sequence);r.flags=f.reset?1u:0u;
     Reconstruction::CameraBasis basis;if(!Reconstruction::DeriveCameraBasis(f.camera,basis))return false;
     double slope[2]{},offset[2]{};

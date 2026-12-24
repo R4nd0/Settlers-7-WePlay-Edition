@@ -15,7 +15,7 @@ int main(){
     for(unsigned n=0;n<SceneLight::Registers;++n)block[n]={n+.1f,n+.2f,n+.3f,n+.4f};
     block[3]={eye[0]+.3f,eye[1]-.3f,eye[2],1};block[5]={-.5417f,-.5417f,.6428f,0};
     SceneLight light;Check(SceneLight::Read(block,camera,light)==SceneLight::Accepted,"main view");
-    Check(light.fields==(X::HasSun|X::HasAmbient|X::HasFog),"fields");Check(light.shadow_factor==block[2]&&light.sun_diffuse==block[6]&&light.sun_specular==block[7]&&light.sky==block[8]&&light.fog==block[11]&&light.fog_colour==block[22],"registers");
+    Check(light.fields==(X::HasSun|X::HasAmbient|X::HasFog),"fields");Check(light.shadow_factor==block[2]&&light.sun_diffuse==block[6]&&light.sun_specular==block[7]&&light.sky==block[8]&&light.fog==std::array<float,4>{}&&light.fog_colour==block[22],"registers");
     for(unsigned n=0;n<6;++n)Check(light.ambient[n]==block[12+n],"ambient cube");
     const auto expect=[&](SceneLight::Result wanted,auto change,const char* what){auto b=block;auto c=camera;change(b,c);SceneLight l;Check(SceneLight::Read(b,c,l)==wanted&&!l.fields,what);};
     expect(SceneLight::OtherView,[](auto& b,auto&){b[3][0]+=2;},"camera two units away");

@@ -152,7 +152,8 @@ float3 Incoming(uint2 p,float d){
     // Water, particles and other blended pixels do not own the depth below them.
     // Only nearly full coverage counts: today's mask is .5 on many solid surfaces
     // (docs/REMASTER-FRAME-CONTRACT.md, "The reactive mask").
-    float solid=1-smoothstep(.55,1,t3[p]);
+    // Nor does the haze of the map: it hides the surface and its shade alike.
+    float solid=(1-smoothstep(.55,1,t3[p]))*SeenShare(p,d);
     float3 light=ToLinear(colour.rgb);
     // Multiple bounces keep bright surfaces lighter (polynomial fit of the paper).
     float3 albedo=saturate(light*1.5),a=2.0404*albedo-.3324,b=-4.7951*albedo+.6417,c=2.7552*albedo+.6903;
@@ -257,14 +258,16 @@ float Sunlit(int2 p,float d){
     // Open ground is in shade only where the game says so, not on every slope.
     float lit=lerp(1,smoothstep(-.05,.2,facing),stands)*mask;
     float3 key=lerp(1,lerp(float3(1.01,.996,.972),float3(1.15,1.055,.89),saturate((relief-1)*3)*stands),lit*r_relief.z);
+    // Only a warm sun warms: the moon and a covered sky keep the colour the map gives them.
+    key=lerp(dot(key,Grey),key,saturate((g_sun_colour.r/max(g_sun_colour.b,.01)-1)*5));
     // Crowns are the largest dark area of many maps: their sunward side carries the difference.
     // A curve instead of a factor: leaves and gaps rise alike, so the leaf edges flicker no more than before.
-    float tree=r_far.w*crown*stands*mask*smoothstep(.1,.75,facing),lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
+    float tree=r_far.w*crown*stands*mask*smoothstep(.1,.75,facing)*saturate(dot(g_sun_colour.rgb,Grey)),lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
     key*=1+(lift-1)*float3(1.05,1,.8);
     // What is dark already lies in the game's own shade and gets no second one.
     float room=smoothstep(.06,.24,dot(colour.rgb,Grey));if(relief<1)relief=lerp(1,relief,room);
     float3 shade=lerp(1,r_shade.rgb,(1-lit)*(1-.8*crown)*r_shade.w*room);
-    float solid=1-smoothstep(.55,1,t3[p]),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
+    float solid=(1-smoothstep(.55,1,t3[p]))*SeenShare(p,d),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
     float3 k=lerp(1,relief*key*shade,solid*near),c=colour.rgb;
     if(r_view==8){c0[p]=float4(k*.5,colour.a);return;}if(r_view==9){c0[p]=float4(n*.5+.5,colour.a);return;}
     // The sun warms and lifts what it reaches, shade turns cool: the mean of a picture stays.
