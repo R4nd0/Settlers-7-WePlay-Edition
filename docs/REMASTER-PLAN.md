@@ -317,6 +317,7 @@ pictures have been reviewed. Then follows the package for a development build.
 | G1 | grass, reeds, flowers and bushes; sway only with motion vectors | `tools/remaster/foliage.py`, `native/remaster_foliage.*` |
 | O1 | ocean, waterfalls, rapids, shorelines | `tools/remaster/water.py`, `native/remaster_water.*` |
 | N1 | people, soldiers, animals, carts, ships | new `tools/remaster/units.py`, `native/remaster_units.*`, `native/on12_spatial_hook_units.h` |
+| E1 | sky and clouds, fire, smoke, dust, snow and light effects | new `tools/remaster/effects.py`, `native/remaster_effects.*`, `native/on12_spatial_hook_effects.h` |
 | K1 | coverage map of everything visible, ranked list of the next parts | `docs/REMASTER-COVERAGE.md` |
 
 **Goal of completeness (owner, 2026-12-24):** the remaster is comprehensive and complete.
