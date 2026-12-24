@@ -1,5 +1,6 @@
 // The cloth class on a given D3D9On12 runtime, over an own plane and own textures (docs/REMASTER-CLOTH.md).
 //   cloth_fixture.exe <runtime folder or -> <prepared folder>
+#include <dxgi1_2.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include <string>
 #include "remaster_cloth.h"
 #include <d3d9on12.h>
+#pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
 using namespace RemasterCloth;
 
@@ -35,6 +37,20 @@ struct Stage {
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
 
+    // The graphics card with the most own memory: a second adapter in the processor must not be measured by chance.
+    bool Adapter(UINT& number) {
+        ComPtr<IDXGIFactory1> factory; ComPtr<IDXGIAdapter1> one; DXGI_ADAPTER_DESC1 best{}, desc{};
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return false;
+        for (UINT n = 0; factory->EnumAdapters1(n, one.ReleaseAndGetAddressOf()) == S_OK; ++n)
+            if (SUCCEEDED(one->GetDesc1(&desc)) && desc.DedicatedVideoMemory > best.DedicatedVideoMemory) best = desc;
+        for (UINT n = 0; n < api->GetAdapterCount(); ++n) {
+            D3DADAPTER_IDENTIFIER9 id{};
+            if (FAILED(api->GetAdapterIdentifier(n, 0, &id)) || id.VendorId != best.VendorId || id.DeviceId != best.DeviceId) continue;
+            std::printf("graphics card: %s\n", id.Description); number = n; return true;
+        }
+        return false;
+    }
+
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
         if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -47,7 +63,8 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster cloth fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        if (!api || FAILED(api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        UINT adapter = 0;
+        if (!api || !Adapter(adapter) || FAILED(api->CreateDevice(adapter, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         const auto image = File(folder + L"\\noise.bin");

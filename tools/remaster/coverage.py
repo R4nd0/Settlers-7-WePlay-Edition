@@ -106,6 +106,10 @@ def records(source):
         for name in family.records:
             pixel = family.pixel(name).code
             yield f'{library}.{name}', (key(sources.vertex(family, name)), key(pixel)), pixel
+    # The game draws the rivers with the medium program at high quality, too.
+    river = scene.Family(source.archive, f'Graphics/Shaders/Water_{FLAVOR.replace("High", "Medium")}.ShaderLib', source.read)
+    pixel = river.pixel('RiverColor').code
+    yield 'Water.RiverColorMedium', (key(sources.vertex(river, 'RiverColor')), key(pixel)), pixel
     if skipped != ['GUI']:
         raise ValueError(f'Unexpected shader libraries: {skipped}')
 

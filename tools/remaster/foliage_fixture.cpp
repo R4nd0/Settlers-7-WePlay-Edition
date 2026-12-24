@@ -26,7 +26,14 @@ struct Pair { std::string name; ComPtr<IDirect3DVertexShader9> vertex, own; ComP
 
 struct Draw {
     Foliage* foliage = nullptr; IDirect3DDevice9* device;
-    Draw(Foliage* f, IDirect3DDevice9* d, IDirect3DVertexShader9* v, IDirect3DPixelShader9* p) : device(d) { if (f && f->Begin(d, v, p)) foliage = f; }
+    Draw(Foliage* f, IDirect3DDevice9* d, IDirect3DVertexShader9* v, IDirect3DPixelShader9* p, IDirect3DVertexShader9* own = nullptr) : device(d) {
+        if (!f || !f->Begin(d, v, p)) return;
+        foliage = f;
+        // A plant's program wants the game's instances; the plane has none. The class puts back what was bound before Begin.
+        ComPtr<IDirect3DVertexShader9> now; if (own) d->GetVertexShader(&now);
+        if (own && now.Get() != own) { patched = true; d->SetVertexShader(own); }
+    }
+    bool patched = false;
     ~Draw() { if (foliage) foliage->End(device); }
 };
 
@@ -34,6 +41,7 @@ struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
+    bool patched = false;
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
         if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
@@ -72,15 +80,18 @@ struct Stage {
     void Bind(const Pair& p) {
         d->SetRenderTarget(0, target.Get()); d->SetRenderState(D3DRS_ZENABLE, FALSE); d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
         d->SetVertexDeclaration(layout.Get()); d->SetVertexShader(p.own.Get()); d->SetPixelShader(p.pixel.Get());
-        for (DWORD s = 0; s < 6; ++s) {
+        for (DWORD s = 0; s < 12; ++s) {
             d->SetTexture(s, noise.Get());
             for (const auto& v : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MIPFILTER, DWORD(D3DTEXF_LINEAR)}}) d->SetSamplerState(s, v.first, v.second);
         }
         float c[81][4]{};
         for (auto& r : c) for (float& v : r) v = .5f;
-        const float set[][5] = {{6, 1, .95f, .85f, 1}, {80, .7f, .3f, 0, 0}};
+        const float set[][5] = {{6, 1, .95f, .85f, 1}, {39, -1000, 0, 0, 0}, {80, .7f, .3f, 0, 0}};  // 39: corn clips below it
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         d->SetPixelShaderConstantF(0, c[0], 81);
+        // Camera, sun and size of the map: the plants' class reads them where the game's vertex programs have them.
+        const float eye[] = {0, 0, 5000, 1}, sun[] = {.6f, .5f, .62f, 0, 1, .95f, .85f, 1}, map[] = {1 / 200000.f, 1 / 200000.f, .001f, 0};
+        d->SetVertexShaderConstantF(16, eye, 1); d->SetVertexShaderConstantF(20, sun, 2); d->SetVertexShaderConstantF(73, map, 1);
     }
     void Plane() { const float v[] = {-1, -1, 1, -1, -1, 1, 1, 1}; d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, 8); }
     bool Render(const Pair& p, Foliage* m, Picture& out) {
@@ -88,7 +99,7 @@ struct Stage {
         if (m) m->Frame();
         Bind(p);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff8a6a4a, 1, 0);
-        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = draw.foliage != nullptr; Plane(); }
+        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get(), p.own.Get()); replaced = draw.foliage != nullptr; patched = draw.patched; Plane(); }
         d->EndScene();
         D3DLOCKED_RECT r{};
         if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
@@ -109,17 +120,21 @@ std::array<int, 2> Difference(const Picture& a, const Picture& b) {
 
 int Run(Stage& g, const std::wstring& folder) {
     const std::wstring table = folder + L"\\foliage.bin";
-    Settings on; on.enabled = true;
+    Settings on; on.enabled = on.plants = true;
     Foliage f;
     if (!Check(f.Open(table, on), "foliage file opened")) return 1;
     Picture a, b, c;
     for (const Pair& p : g.pairs) {
         std::printf("  %s\n", p.name.c_str());
         g.Render(p, nullptr, a); const bool first = g.Render(p, &f, b), second = g.Render(p, &f, c);
+        std::printf("  drawn %.0f %%, replaced %d %d, colour differs by at most %d of 255\n", 100. * std::count_if(a.begin(), a.end(), [](DWORD v) { return v != 0xff8a6a4a; }) / a.size(), first, second, Difference(a, b)[0]);
         Check(first && second && Difference(a, b)[0] > 8, "replaced, another picture"); Check(b == c, "same input, same picture");
         Check(Difference(a, b)[1] == 0, "alpha untouched");
-        ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
-        Settings none{{0, 0, 0, 0}, {0, 0, 0, 0}, true}; f.Set(none); const bool drawn = g.Render(p, &f, c); const auto rest = Difference(a, c);
+        ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); ComPtr<IDirect3DVertexShader9> stage; g.d->GetVertexShader(&stage); Check(bound == p.pixel && stage == p.own, "original programs bound again");
+        const bool low = !p.name.compare(0, 7, "PSGrass") || !p.name.compare(0, 14, "PSDiffuseGrass") || !p.name.compare(0, 12, "PSVegetation"), plant = low || p.name == "PSFieldMain";
+        Check(g.patched == low, low ? "vertex program with the place of the plant" : "no other vertex program");
+        if (plant) { Settings trees = on; trees.plants = false; f.Set(trees); Check(!g.Render(p, &f, c) && c == a, "trees only: plant byte-identical"); f.Set(on); }
+        Settings none{{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, true, true}; f.Set(none); const bool drawn = g.Render(p, &f, c); const auto rest = Difference(a, c);
         std::printf("  strength 0: colour differs by at most %d of 255\n", rest[0]); Check(drawn && rest[0] <= 1 && !rest[1], "strength 0: the original picture");
         Settings off; f.Set(off); Check(!g.Render(p, &f, c) && c == a, "off: byte-identical to the original"); f.Set(on);
     }
@@ -136,7 +151,7 @@ int Run(Stage& g, const std::wstring& folder) {
     };
     damaged(60, raw.size(), "damaged table refused"); damaged(raw.size() - 9, raw.size(), "damaged program refused"); damaged(raw.size(), raw.size() / 2, "short file refused");
     { Foliage none; Check(!none.Open(folder + L"\\missing", on) && !g.Render(p, &none, b), "missing file: original"); }
-    g.Render(p, &f, a); f.Release();
+    g.Render(p, &f, a); f.Release(g.d.Get());
     g.target.Reset(); g.copy.Reset(); g.done.Reset();
     { ComPtr<IDirect3DSurface9> back; g.d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back); g.d->SetRenderTarget(0, back.Get()); }
     Check(SUCCEEDED(g.d->Reset(&g.pp)) && g.Targets(), "device reset succeeds");
@@ -145,7 +160,7 @@ int Run(Stage& g, const std::wstring& folder) {
         std::array<std::vector<double>, 2> times;
         for (int n = 0; n < 32; ++n) {
             g.Bind(q); g.d->BeginScene(); g.Wait(); const double t = Now();
-            for (int i = 0; i < 40; ++i) { Draw draw(n % 2 ? &f : nullptr, g.d.Get(), q.vertex.Get(), q.pixel.Get()); g.Plane(); }
+            for (int i = 0; i < 40; ++i) { Draw draw(n % 2 ? &f : nullptr, g.d.Get(), q.vertex.Get(), q.pixel.Get(), q.own.Get()); g.Plane(); }
             g.Wait(); if (n > 1) times[n % 2].push_back((Now() - t) / 40); g.d->EndScene();
         }
         for (auto& t : times) std::sort(t.begin(), t.end());

@@ -12,7 +12,7 @@
 namespace RemasterCloth {
 using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
-constexpr UINT FirstConstant = 211, Constants = 4;
+constexpr UINT FirstConstant = 188, Constants = 4;
 enum Group : std::uint32_t { Glass = 1, Sheet = 2, Site = 4, All = 7, Simple = 8 };  // Simple: the cheaper programs of the groups named
 
 struct Settings {

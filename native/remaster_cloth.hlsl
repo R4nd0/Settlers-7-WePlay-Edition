@@ -4,10 +4,10 @@
 // source. Every program first runs the program of the game and mixes its own result into it.
 // All strengths 0: the picture of the original program. Alpha and clipping stay the game's.
 // CLOTH_SIMPLE: the cheaper level, fewer texture reads.
-float4 g_ClothGlass : register(c211);  // whole effect, sky and sun in the glass, light from inside, soft light on the frame
-float4 g_ClothCloth : register(c212);  // light through cloth, folds, weave, repeats of the weave per texture
-float4 g_ClothSite  : register(c213);  // relief, crisp surface, embers, charcoal
-float4 g_ClothGlow  : register(c214);  // glowing parts, their soft light
+float4 g_ClothGlass : register(c188);  // whole effect, sky and sun in the glass, light from inside, soft light on the frame
+float4 g_ClothCloth : register(c189);  // light through cloth, folds, weave, repeats of the weave per texture
+float4 g_ClothSite  : register(c190);  // relief, crisp surface, embers, charcoal
+float4 g_ClothGlow  : register(c191);  // glowing parts, their soft light
 
 static const float3 s_ClothWeights = float3(.299f, .587f, .114f);
 

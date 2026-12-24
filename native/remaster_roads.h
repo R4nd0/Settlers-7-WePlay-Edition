@@ -5,6 +5,7 @@
 // replaced, only for one draw. Every failure leaves the original program. All calls
 // come from the device's thread. Constants and sampler belong to nobody else: no shared_owner.
 #pragma once
+#include "remaster_slots.h"
 #include "remaster_material.h"
 
 namespace RemasterRoads {
@@ -100,6 +101,7 @@ class Roads {
 
     // Sampler and constants no program of the game uses; set once per frame.
     bool Prepare(IDirect3DDevice9* device) {
+        if (RemasterSlots::sampler11 != this) { prepared = false; RemasterSlots::sampler11 = this; }
         if (prepared) return true;
         if (!Detail(device)) return false;
         DWORD bias; std::memcpy(&bias, &settings.mip_bias, 4);
@@ -163,7 +165,7 @@ public:
     }
     // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or Release.
     bool Again(IDirect3DDevice9* device) {
-        if (!current || !saved || !prepared || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
+        if (!current || !saved || !prepared || RemasterSlots::sampler11 != this || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
         ++counters.draws;
         return true;
     }
