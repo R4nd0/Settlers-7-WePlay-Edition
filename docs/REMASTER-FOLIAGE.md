@@ -2,8 +2,8 @@
 
 Trees get light through their leaves, a readable crown and trunks that no longer
 drown in shade. Replacement pixel programs, built on the player's PC and guarded like
-the materials. Off by default. Alpha, silhouette, wind and LOD stay the game's: no
-vertex program is replaced, and each replacement returns the alpha of the original.
+the materials. Off by default. Alpha, silhouette, wind and LOD stay the game's: each
+replacement returns the alpha of the original. Grass, small plants and corn: section 3.
 
 ## 1. What the game does
 
@@ -42,23 +42,62 @@ Constants c208 and c209, used by no program of the game nor of the remaster. No 
 sampler, no `shared_owner`. With all strengths at 0 the picture is the original's
 (fixture: at most 1 of 255, from half precision).
 
-Grass and small plants are not covered. Their programs get finished light per vertex,
-with its own light from behind, and have neither a normal map nor a direction to the
-sun; the method has nothing to work with. The visible grass belongs to the ground group
-of the materials.
+## 3. Grass, small plants and corn
 
-## 3. Host
+Switch values 2 and 3. Original programs, all in one atlas except corn:
+
+| Program | Plants | What it lacked |
+|---|---|---|
+| `PSGrassMain` | patches of grass, low bushes, ferns | lit like the flat ground, in its colour: a meadow looks like felt |
+| `PSDiffuseGrassMain` | bushes, reeds, tendrils, ferns, flower patches | light finished per vertex |
+| `PSVegetationMain` | cattails, dune grass, box trees, thorn bushes | the same, and no shadow |
+| `PSFieldMain` | corn fields | the same |
+
+**What the pixel has to know.** None of them tells the pixel how high it is above the
+root or which plant it belongs to, and the atlas does not either. So `with_place` in
+`foliage.py` appends words to the game's compiled vertex program: one output, `TEXCOORD7`,
+with the place of the instance and height times scale. Nothing before it changes, so
+position and depth stay the same bits. This matters: the colour pass draws with the depth
+test EQUAL against the depth pass, which keeps the game's program. Corn needs no change,
+its picture has the roots at the lower edge of each row. Programs without instancing stay
+original; none was seen drawing a plant.
+
+**What is added** after the game's own program:
+
+- **Foot:** darker towards the root and blended into the lit colour of the ground there.
+  The ground colour is the game's map of the landscape, taken from the first grass draw of
+  a frame and bound to a sampler of our own.
+- **Depth inside a tuft:** the mip chain of the atlas' alpha tells how much is covered
+  around a point. The dense middle gets less light, single tips more.
+- **Light through the blades** in their own colour, strongest at thin tips and against the
+  sun, within the sun's shadow. It fades where the picture is bright already.
+- **Variation:** brightness and hue differ a little per plant, not at the root. Corn has
+  soft patches of a few metres and single stalks instead.
+- **Edge:** the outermost points of a blade take half the colour of the ground.
+
+**Limits.** Real soft edges are not possible: the depth pass has decided the silhouette,
+and what lies behind was never drawn. The wind is the game's; it moves these plants
+already, in both passes, so no sway and no motion vectors were added. The grass keeps the
+detail of the ground materials: with them on, one program holds both (the pair with `ff`
+in place of the vertex program). `PSVegetationMain` never reads the shadow map, so its light
+through the blades is reduced everywhere instead. Water lilies, clover, moss, ivy and
+single flowers use standard programs of the game and stay original.
+
+## 4. Host
 
 `native/remaster_foliage.h` (class, tested without the host) and
 `native/on12_spatial_hook_foliage.h` (feature). Switch: `on12-foliage.private.command`,
-0 off, 1 on, sequence key `foliage_sequence`. Programs:
-`on12-foliage-programs.private.bin`, the format of the materials.
+0 off, 1 trees, 2 trees and small plants, 3 the same without the depth inside a tuft (one
+texture read less, for weaker cards), sequence key `foliage_sequence`. Programs:
+`on12-foliage-programs.private.bin`, the format of the materials; group 1 trees, 2 plants, 4 vertex programs.
+Constants c208 to c214, sampler s15. The class puts both programs of the game back after
+each draw. `foliage_plant_draws` counts plants.
 
 The colour motion of blended billboards names the original program to the native layer.
 The shipped camera motion mode skips it (bit 7). If someone switches it on, all foliage
 stays original (`foliage_blocked`), near trees too, so no tree changes on its way.
 
-## 4. Build and test
+## 5. Build and test
 
     python tools/remaster/foliage.py build --archive <Gfx.bba> --output work/foliage/build-01
     python tools/remaster/test_foliage.py
@@ -67,7 +106,7 @@ stays original (`foliage_blocked`), near trees too, so no tree changes on its wa
 `foliage.bin` and the fixture folder contain programs of the game: private, never
 commit or ship them. `--lab` adds diagnostic views and needs a lab host.
 
-## 5. Measured (2026-12-24, 1920x1080, upscaling quality)
+## 6. Measured, trees (2026-12-24, 1920x1080, upscaling quality)
 
 Observed in the game, one still view each unless noted:
 

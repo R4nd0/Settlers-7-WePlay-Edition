@@ -9,7 +9,7 @@ the launcher setting (section 7) is off by default.
 |---|---|---|---|
 | `materials.bin` | first On12 start | 44 KB | changed programs of the player's own archive |
 | `water.bin` | first On12 start | 26 KB | own programs, SHA-256 of the game's pairs |
-| `foliage.bin` | first On12 start | 11 KB | changed programs of the player's own archive |
+| `foliage.bin` | first On12 start | 32 KB | changed programs of the player's own archive |
 | `rock.bin`, `grass.bin`, `soil.bin` | when the payload is assembled | 5.3 MB each | own pictures, no game data |
 | `water-detail.bin` | when the payload is assembled | 1.3 MB | own picture, no game data |
 
