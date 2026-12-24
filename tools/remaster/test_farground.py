@@ -1,0 +1,70 @@
+"""python tools/remaster/test_farground.py (no game data needed)"""
+import re
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_data
+import farground
+import materials
+
+ROOT = farground.ROOT
+OWN = farground.SOURCE.read_text('ascii')
+CLASS = (ROOT / 'native/remaster_farground.h').read_text('ascii')
+FEATURE = (ROOT / 'native/on12_spatial_hook_farground.h').read_text('ascii')
+
+
+class FarGroundTests(unittest.TestCase):
+    def test_registers_match_the_class_and_stay_free_of_other_owners(self):
+        used = sorted(int(n) for n in re.findall(r'register\(c(\d+)\)', OWN))
+        first, count = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstConstant', 'Constants'))
+        self.assertEqual(used, list(range(first, first + count)))
+        self.assertEqual(used, list(farground.CONSTANTS))
+        self.assertEqual(re.findall(r'register\(s(\d+)\)', OWN), [str(farground.SAMPLER)])
+        self.assertIn(f'LandSampler = {farground.SAMPLER};', CLASS)
+        for name in ('material', 'water', 'foliage'):
+            other = (ROOT / f'native/remaster_{name}.hlsl').read_text('ascii')
+            taken = set(re.findall(r'register\((\w+)\)', other))
+            self.assertFalse(({f'c{n}' for n in used} | {f's{farground.SAMPLER}'}) & taken)
+
+    def test_the_replacement_never_writes_alpha_or_discards(self):
+        self.assertNotRegex(OWN, r'\b(clip|discard)\b')
+        self.assertIn('return float4(FarColour(c.rgb), c.a);', OWN)
+
+    def test_the_host_reads_the_main_pass_before_any_replacement(self):
+        """The base ground anchors the main colour pass and the sun: DrawHooks must see the game's own pair."""
+        from tools.graphics_lab import on12_reactive_sources as sources
+        self.assertEqual(sources.ANCHOR, 2)
+        device = (ROOT / 'native/on12_spatial_hook_device.h').read_text('ascii')
+        for name in ('SceneDraw', 'SceneDrawIndexed'):
+            body = re.search(rf'HRESULT STDMETHODCALLTYPE {name}\(.*?(?=\nHRESULT STDMETHODCALLTYPE)', device, re.S)[0]
+            self.assertLess(body.index('DrawHooks(d);'), body.index('const Features::Draw features(d);'))
+            self.assertRegex(body, r'\{const Features::Draw features\(d\);hr=SceneOriginal')  # put back at the end of this block
+        self.assertIn('farground.End(context->NativeDevice())', FEATURE)
+        self.assertNotRegex(FEATURE, r'\bd->Set')               # never through the hooked device: its caches would change
+
+    def test_the_picture_repeats_and_keeps_the_mean(self):
+        import numpy as np
+        raw = farground.texture()
+        magic, size, levels = struct.unpack_from('<8s2I', raw)
+        self.assertEqual((magic, size, 1 << (levels - 1)), (b'S7ROCK01', farground.SIZE, farground.SIZE))
+        self.assertEqual(len(raw), 16 + sum((size >> n) ** 2 * 4 for n in range(levels)))
+        image = np.frombuffer(raw, np.uint8, size * size * 4, 16).reshape(size, size, 4).astype(float)
+        self.assertLess(abs(image.mean((0, 1)) - 127.5).max(), 2)
+        for axis in (0, 1):
+            inside = np.abs(np.diff(image, axis=axis)).mean()
+            self.assertLess(np.abs(np.take(image, 0, axis) - np.take(image, -1, axis)).mean(), inside * 1.4)
+        self.assertEqual(set(raw[-4:]) - {127, 128}, set())     # the last level is neutral: no tint far away
+
+    def test_both_forms_are_built_and_the_parts_are_listed(self):
+        one = materials.pack({(b'v' * 32, b'p' * 32): (0, farground.GROUP)}, [b'full', b'lite'])
+        self.assertEqual(materials.unpack(one)[1], [b'full', b'lite'])
+        self.assertIn('p.program >= h.programs / 2 || p.group != %d' % farground.GROUP, CLASS)
+        for name in ('farground.bin', 'farground-land.bin'):
+            self.assertIn('L"\\\\' + build_data.PARTS[name].target + '"', FEATURE)
+
+
+if __name__ == '__main__':
+    unittest.main()

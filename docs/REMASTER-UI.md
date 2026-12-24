@@ -1,10 +1,10 @@
 # Remaster interface: filled sides on ultrawide screens
 
-Subproject U1, wave 4. Off by default. Two full-screen pictures of the game have
-a fixed width and leave the sides of an ultrawide screen open: the tech board
-shows the bright world there, the loading map black bars. The feature continues
-the board's wall with its own mirrored, darkening edge, and puts a blurred, dark
-copy of the loading map behind it. At 16:9 and narrower it does nothing.
+Subproject U1, waves 4 and 5. Off by default. The game's full-screen pictures have a
+fixed width and leave the sides of an ultrawide screen open: the boards show the bright
+world there, the loading pictures black bars. The feature continues the tech board's wall
+with its own mirrored, darkening edge, and lays every map and painting on a blurred, dark
+copy of itself. Nothing is stretched. At 16:9 and narrower it does nothing.
 
 ## How the game draws its interface (measured 2026-12-24)
 
@@ -25,13 +25,25 @@ Recorded draws at 1920x1080, 2560x1440 and 2560x1080; 4K only by replaying them.
 no-go by the project's visibility rule. It would also need protection against
 neighbours in the shared textures. Sharper fonts and new HUD places are not needed.
 
-| Picture | Width by height | Open at 2560x1080 |
-| --- | --- | --- |
-| Tech board (`gui_techboard`) | 2.000 | 200 px each side |
-| Loading map (`gui_trade_map_large`) | 1.644 | 392 px each side |
+The places come from the game's interface scripts, in units of the screen's height:
 
-The loading map leaves 72 px on each side at 1920x1080 too. That is the
-original look and stays.
+| Picture | Texture | Width x height | Open sides |
+| --- | --- | --- | --- |
+| Tech board | `gui_techboard` | 2.000 x 1 | wider than 2:1 |
+| Credits | `gui_techboard` | 2.100 x 1.05 | wider than 2.1:1 |
+| Loading a map or a save | `gui_trade_map_large` | 1.645 x 1 | always; filled when wider than 16:9 |
+| Trade board | `gui_trade_map_large` | 2.500 x 1.52, dragged up and down | wider than 2.5:1, so 32:9 but not 21:9 |
+| Trade board, small template | `gui_trade_map` | 1.707 x 1 | always; filled when wider than 16:9 |
+| Loading a campaign map | `Campaign01/map01` to `map12` | 2.000 x 1 | wider than 2:1 |
+| Loading without a map's name | `ui2` | 2.000 x 1 | wider than 2:1 |
+| Loading the main menu | `splash` | 2.000 x 1, centre at 56.2 % of the width | wider than 1.78:1 |
+
+The loading map leaves 72 px on each side at 1920x1080 too. That is the original look and
+stays. Menu pages are panels over the 3D scene or cover the whole width: nothing to fill.
+
+**Sharper full-screen pictures: not built.** At 1440p they are enlarged 1.4 times (trade board
+1.8), at 4K 2.1 and 2.6 times. A cubic filter with sharpening, compared at 4K size on the two
+boards, gives slightly harder lines and shows the compression blocks as well.
 
 ## How it works
 
@@ -41,20 +53,20 @@ A picture counts only if all of this fits; otherwise the frame stays the game's 
 1. the game's interface vertex program, original or with the shipped rotation
    correction, by SHA-256;
 2. the texture: 2048x1024 DXT1 and the content of its whole first level (64-bit
-   value). The answer is kept on the texture object, so a reused address is no risk;
+   value), one of the 17 above. The answer is kept on the texture object, so a reused address is no risk;
 3. the quad in the game's vertex buffer: this texture's slot, the whole texture,
    plain image program, not rotated;
-4. its place: full height, centred, the picture's own shape, both sides open. The
-   trade board uses the loading map's texture and fails here, as intended;
+4. its place: size, middle and height of a row above, and a side that is open. A board
+   without open sides, as the trade board at 21:9, stays the game's own;
 5. a screen wider than 16:9 by more than 2 % (1366x768 is a 16:9 screen).
 
 The game's draw is never changed. The fill is one additional draw before it with
 the program the game has bound; texture, sampler, scissor test and vertex buffer
 are bound again afterwards. No shader, no file and no derived picture is shipped;
-the 128x64 copy of the loading map is computed in memory when it is first seen.
+the 128x64 copy is computed in memory when a picture is first seen; only the last one is kept.
 
-The wall lies under the whole interface, because the game draws the minimap before
-the board. It is therefore drawn at the first interface draw of a frame when the
+The sides of the boards and the credits lie under the whole interface, because the game draws
+the minimap before the board. They are therefore drawn at the first interface draw of a frame when the
 last frame had the board: it appears one frame after the board and goes one
 frame after it.
 
@@ -73,10 +85,18 @@ game thread for each frame) and `ui_worst_us`. To go back: value 0, or leave the
 
 The fixture draws on the product's D3D9On12: sides covered and the picture
 unchanged at 2560x1080, 3440x1440 and 3840x1080; state restored; one changed byte
-in the texture, a closed board and the trade board's place leave the game's picture;
+in the texture, a closed board and a trade board without open sides leave the game's picture;
 byte-identical at 1920x1080, 2560x1440, 1920x1200 and 1280x1024.
 
-**In the game** (test copy, save 69, one start for each size, 2026-12-24).
+**In the game, wave 5** (test copy, save 69, one start for each size, 2026-12-24).
+- 32:9 (2560x720): loading map, trade board (also dragged), tech board and the main menu's
+  painting filled; switched off and on in the same start; HUD, minimap, candles and lamp stay on top.
+  254 board and 634 loading frames filled, none failed or declined.
+- 21:9 (2560x1080): the same, but the trade board covers the screen and is declined, as intended.
+- Game thread: about 20 microseconds a frame with a board open. The first time a painting is seen
+  costs 1.1 to 2.1 ms once.
+
+**In the game, wave 4** (the same copy and save, one start for each size).
 - 2560x1080: loading map and tech board filled, switched off and on again in the
   same start; minimap, candles, player list and HUD stay on top. 335 loading and
   355 board frames filled, none failed; the trade board was declined, as intended.
@@ -100,10 +120,10 @@ parts get a wrong centre with the original program, none with the correction of
 
 ## Open
 
-- 3440x1440, 32:9 and 4K were drawn in the fixture and in the replay, not in a game run.
-- The other loading pictures (return to the main menu, campaign, own pictures of
-  maps), menu sub-pages and cutscenes were not looked at on ultrawide.
-- At 32:9 the trade board can leave open sides as well (calculated from its layout of
-  3000 units); it is not filled.
+- 3440x1440, 3840x1080 and 4K were drawn in the fixture, not in a game run.
+- Not seen in the game: credits, campaign loading pictures, `ui2` and the small trade board. Their
+  places come from the scripts; the credits were drawn in the fixture. If a place is wrong,
+  the picture stays the game's own.
+- Cutscenes and videos were not looked at on ultrawide.
 - Only the German archive of the test copy was checked. Another picture content in
   another edition would leave the original.
