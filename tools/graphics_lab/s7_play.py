@@ -73,7 +73,7 @@ def main():
     p.add_argument('--upscale', choices=('native', 'quality', 'performance'), default='native',
                    help='FSR render scale: quality renders at 1280x720 for 1080p output')
     p.add_argument('--frame-generation', nargs='?', const='on', default='off', choices=('off', 'on', 'auto'),
-                   help='AMD FSR frame generation presented by the SDK worker: on (2x), auto (2x only on displays of at least 100 Hz)')
+                   help='AMD FSR frame generation presented by the SDK worker: on (2x), auto (2x only if the refresh rate is a whole multiple of twice the game rate)')
     p.add_argument('--no-fg-hudless', action='store_true', help='do not pass the HUD-less frame to frame generation')
     p.add_argument('--fg-pacing', choices=('sdk', 'sleep'), default='sleep', help='frame pacing of the FFX swap chain: hybrid sleep (default) or the SDK spin')
     p.add_argument('--fg-generated-only', action='store_true', help='diagnostics: present only generated frames')

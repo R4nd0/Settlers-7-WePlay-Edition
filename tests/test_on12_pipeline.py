@@ -52,6 +52,8 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(on12.value_command(1, on12.GRADED | 64 | (128 << 8)), struct.pack('<4I', 16, 1, 1, 0x80008040))
         # s7_play frame_generation(): <9I 36,4,sequence,mode,hudless,pacing,debug,queue,swap_latency
         self.assertEqual(on12.frame_generation_command(1, 'auto'), struct.pack('<9I', 36, 4, 1, 2, 1, 1, 0, 2, 1))
+        self.assertEqual(on12.frame_generation_command(1, 'auto', True),
+                         struct.pack('<12I', 48, 5, 1, 2, 1, 1, 0, 2, 1, 1, on12.LIMITER_FPS, on12.LIMITER_PHASE))
         motion, roles = 'aa' * 32, 'bb' * 32
         self.assertEqual(on12.scene_command(1, motion, roles),
                          struct.pack('<4I32s32s2I', 88, 5, 1, 0, bytes.fromhex(motion), bytes.fromhex(roles), 7, 0))
@@ -75,6 +77,9 @@ class PacketTests(unittest.TestCase):
         self.assertIn(b'maxFrameRate = 60', __import__('graphics_profile').CONFIG)
         self.assertIn('ForceVsyncMode=2', ini)
         self.assertNotIn('S7_LAB', ini)
+        # With the host's own limiter dxwrapper keeps a higher safety cap.
+        limited = on12.dxwrapper_ini(True).decode('ascii')
+        self.assertEqual(limited, ini.replace('LimitPerFrameFPS=60', 'LimitPerFrameFPS=120'))
 
     def test_settings(self):
         self.assertEqual(on12.validate_settings(None), on12.SETTINGS)
@@ -205,7 +210,7 @@ class RendererTests(unittest.TestCase):
         self.assertEqual((self.bin / 'd3d9.dll').read_bytes(), raw[on12.STUB])
         for name in ('dxwrapper.dll', 'd3d9on12.dll', 'dxwrapper.ini'):
             self.assertTrue((self.bin / name).is_file())
-        self.assertIn(b'DisableLogging=1', (self.bin / 'dxwrapper.ini').read_bytes())
+        self.assertEqual((self.bin / 'dxwrapper.ini').read_bytes(), on12.dxwrapper_ini())
         (self.root / on12.SESSION).mkdir(parents=True)
         # The launcher crashed: a later start of any kind recovers without the payload.
         on12.recover_renderer(self.root, self.executable)
@@ -214,6 +219,15 @@ class RendererTests(unittest.TestCase):
         self.assertFalse((self.root / on12.JOURNAL).exists())
         self.assertFalse((self.root / on12.SESSION).exists())
         on12.recover_renderer(self.root, self.executable)  # no journal: nothing to do
+
+    def test_own_limiter_configuration_is_staged_and_recovered(self):
+        files, raw = self.fixture()
+        files['_limiter'] = True
+        on12.apply_renderer(self.root, self.executable, files)
+        self.assertEqual((self.bin / 'dxwrapper.ini').read_bytes(), on12.dxwrapper_ini(True))
+        on12.recover_renderer(self.root, self.executable)
+        self.assertEqual((self.bin / 'd3d9.dll').read_bytes(), raw['dxvk'])
+        self.assertFalse((self.bin / 'dxwrapper.ini').exists())
 
     def test_recovery_takes_the_dxvk_file_from_the_package_when_the_saved_one_is_damaged(self):
         for damage in ('missing', 'changed'):

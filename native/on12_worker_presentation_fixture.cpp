@@ -7,12 +7,12 @@ using On12Graphics::WorkerPresentation;using State=WorkerPresentation::State;
 namespace {
 struct Target final:On12Graphics::WorkerPresentationTarget {
     bool ready=true,bound=false,exited=false,runtime=true,marked=false,runtime_releases_on_present=true;std::uint32_t releases=0;
-    HRESULT bind=S_OK,control=S_OK,present=S_OK,stop=S_OK;unsigned binds=0,controls=0,presents=0,hudless=0,stops=0;
+    HRESULT bind=S_OK,control=S_OK,present=S_OK,stop=S_OK;unsigned binds=0,controls=0;std::uint32_t generation=9;unsigned presents=0,hudless=0,stops=0;
     bool SessionReady()override{return ready;}bool Bound()override{return bound;}
     bool MarkExternal(HWND,bool external)override{if(!runtime)return false;marked=external;return true;}
     std::uint32_t RuntimeReleases()override{return releases;}
-    std::uint32_t flags=0;HRESULT Bind(HWND,std::uint32_t,std::uint32_t f,std::array<char,64>*)override{++binds;flags=f;if(SUCCEEDED(bind))bound=true;return bind;}
-    HRESULT Control(std::uint32_t)override{++controls;return control;}
+    std::uint32_t flags=0;HRESULT Bind(HWND,std::uint32_t g,std::uint32_t f,std::array<char,64>*)override{++binds;flags=f;generation=g;if(SUCCEEDED(bind))bound=true;return bind;}
+    HRESULT Control(std::uint32_t g)override{++controls;generation=g;return control;}
     HRESULT Present(float,bool h)override{++presents;if(h)++hudless;return present;}
     HRESULT Stop()override{++stops;if(SUCCEEDED(stop)||exited)bound=false;return stop;}
     bool WorkerExited()override{return exited;}
@@ -63,6 +63,10 @@ int main(){
     {WorkerPresentation p;Target t;p.Configure(1,true,2);Frame(p,t);Frame(p,t);Check(t.flags==3&&p.Current()==State::Worker,"pacing choice and HUD-less slots reach the binding");}
     {WorkerPresentation p;Target t;p.Configure(1,false,2|1);Frame(p,t);Frame(p,t);Check(t.flags==2,"HUD-less slots follow the HUD-less setting only");}
     {WorkerPresentation p;Target t;p.Configure(1,true);Frame(p,t);p.Release(t);Check(p.Current()==State::Native&&!t.marked&&t.stops==0,"release while arming only clears the mark");}
+    {WorkerPresentation p;Target t;p.Configure(2,true);p.Resolve(true,false);Frame(p,t);Frame(p,t);Check(t.generation==0&&p.Current()==State::Worker&&p.Generation()==2,"automatic on an unsuitable display: worker presents without generation");
+        p.Resolve(true,true);Frame(p,t);Check(t.controls==1&&t.generation==1&&t.stops==0,"another display switches generation without rebinding");
+        p.Resolve(false,false);Frame(p,t);Check(t.controls==2&&t.generation==2,"without a limiter the worker decides");
+        p.Resolve(true,true);p.Configure(0,true);Frame(p,t);Check(p.Current()==State::Native&&!t.marked,"off stays off");}
     {WorkerPresentation p;Target t;p.Configure(1,true);p.Frame(t,nullptr,WorkerPresentation::Fullscreen,false,16.f,true);
         Check(p.Current()==State::Native&&!t.marked&&p.Report().reason==WorkerPresentation::Fullscreen,"unsuitable window stays native");}
     std::printf("{\"passed\":%s,\"checks\":%d,\"failed\":%d}\n",failures?"false":"true",checks,failures);return failures?1:0;

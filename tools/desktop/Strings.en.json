@@ -78,7 +78,7 @@
   "rendererGplAsync": "For older graphics drivers · DXVK-GPLAsync 2.6.2-1 (Vulkan 1.3)",
   "rendererNative": "Without Vulkan · Direct3D 9 from Windows",
   "rendererOn12": "Experimental · On12: D3D12, FSR, frame generation",
-  "rendererOn12Info": "On12 translates the game to D3D12 with a WePlay build of Microsoft's D3D9On12 and uses AMD FSR. Frame generation doubles the frame rate only on displays with at least twice the refresh rate; Auto decides by itself. Before every start, WePlay checks compatibility with your Windows and otherwise starts with the standard graphics mode. When you save, WePlay sets “{@ShaderQuality}” to “{@high}” and replaces the game's anti-aliasing with FSR. Experimental: so far tested on one AMD graphics card only.",
+  "rendererOn12Info": "On12 translates the game to D3D12 with a WePlay build of Microsoft's D3D9On12 and uses AMD FSR. Auto uses frame generation only if the doubled frame rate fits evenly into the refresh rate of your display, for example at 120, 144 or 240 Hz. Before every start, WePlay checks compatibility with your Windows and otherwise starts with the standard graphics mode. When you save, WePlay sets “{@ShaderQuality}” to “{@high}” and replaces the game's anti-aliasing with FSR. Experimental: so far tested on one AMD graphics card only.",
   "on12FrameGeneration": "Frame generation",
   "on12FgOff": "Off",
   "on12FgOn": "On",

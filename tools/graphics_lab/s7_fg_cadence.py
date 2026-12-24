@@ -19,6 +19,7 @@ import hashlib
 import json
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import threading
@@ -29,13 +30,13 @@ from pathlib import Path
 from . import on12_background_pacing, pacing
 from .s7_lua_bridge import Bridge
 from .s7_measure import ROOT, live, wait_until, warm
-from .s7_play import frame_generation
+from .s7_play import frame_generation, publish
 
 SOURCE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(SOURCE / 'tools/installer'), str(SOURCE / 'tools/offline-ui')]
 
 COUNTERS = ('presents', 'fg_presents', 'fg_hudless_presents', 'fg_timeouts', 'fg_failures', 'reconstruction_applied', 'reconstruction_fallbacks',
-            'temporal_skipped', 'jitter_held_frames', 'pacing_camera_changes')
+            'fg_off_frames', 'fg_resets', 'limiter_frames', 'limiter_late', 'taa_skipped_frames', 'jitter_held_frames', 'pacing_camera_changes')
 PRESENTMON = 'perf-tools-20261126/PresentMon-2.6.0-x64.exe'
 # name: generation, pacing (0 SDK spin, 1 hybrid sleep), swap latency, camera moves
 VARIANTS = {'fg-shipped-pan': (1, 1, 1, True), 'fg-shipped-still': (1, 1, 1, False), 'fg-spin-pan': (1, 0, 1, True),
@@ -80,6 +81,13 @@ def summarize(path, refresh_hz):
     return result
 
 
+def limited(host, generation, pacing, latency, fps, phase, queue=2):
+    """v5 command: frame generation plus the host's own frame limiter."""
+    sequence = live(host)['fg_sequence'] + 1
+    publish(host, 'on12-frame-generation.private.command',
+            struct.pack('<12I', 48, 5, sequence, generation, 1, pacing, 0, queue, latency, 1, fps, phase))
+
+
 def world_open(bridge):
     """A save really runs: play camera exists and no message box is on screen.
 
@@ -97,11 +105,16 @@ def world_open(bridge):
 
 
 def answer(bridge, code):
+    lost = False
     for _ in range(20):
         try:
             return bridge.query(code)
         except PermissionError:  # the bridge can still hold its answer file open for a moment
             time.sleep(.05)
+        except TimeoutError:  # one request was lost right after a sweep; a dead game fails again
+            if lost:
+                raise
+            lost = True
     raise TimeoutError('No readable bridge answer.')
 
 
@@ -135,7 +148,7 @@ class Pan(threading.Thread):
 def record(presentmon, directory, name, seconds):
     output = directory / f'{name}.csv'
     session = 'S7Cadence-' + uuid.uuid4().hex
-    line = [str(pacing.telemetry.validate_presentmon(presentmon)), '--process_name', 'Settlers7R.exe', '--process_name', 'on12_reconstruction_worker.exe',
+    line = [str(presentmon), '--process_name', 'Settlers7R.exe', '--process_name', 'on12_reconstruction_worker.exe',
             '--timed', str(seconds), '--terminate_after_timed', '--no_console_stats', '--no_track_input', '--track_frame_type',
             '--session_name', session, '--output_file', str(output), '--v2_metrics']
     with (directory / f'{name}.log').open('wb') as log:
@@ -151,14 +164,16 @@ def profile_state(root):
 
 class Game(threading.Thread):
     """One regular launcher start of the copy with the On12 renderer."""
-    def __init__(self, root, payload, case, size, upscale, frame_limit):
+    def __init__(self, root, payload, case, size, upscale, frame_limit, pin=None):
         super().__init__(daemon=True)
         import display_settings
         import on12_pipeline
         self.case, self.code, self.error, self.pid = case, None, None, None
-        ini = on12_pipeline.dxwrapper_ini().replace(b'LimitPerFrameFPS=60', b'LimitPerFrameFPS=%d' % frame_limit)
-        on12_pipeline.dxwrapper_ini = lambda: ini
-        files = on12_pipeline.payload(None, directory=payload)
+        files = on12_pipeline.payload(None, directory=payload, qualified={pin} if pin else None)
+        self.limiter = files['_limiter']
+        if not self.limiter:  # payload with dxwrapper's fixed cap
+            ini = on12_pipeline.dxwrapper_ini().replace(b'LimitPerFrameFPS=60', b'LimitPerFrameFPS=%d' % frame_limit)
+            on12_pipeline.dxwrapper_ini = lambda limiter=False: ini
         probe = on12_pipeline.compatibility(files)
         if not probe['ok']:
             raise ValueError('on12_incompatible_' + probe['stage'])
@@ -197,6 +212,7 @@ def main():
     p.add_argument('--output', type=Path, required=True, help='fresh case directory below work/')
     p.add_argument('--bundle', type=Path, required=True, help='separate test copy with its network filter installed')
     p.add_argument('--payload', type=Path, required=True)
+    p.add_argument('--payload-pin', help='manifest SHA-256 of an own test payload that is not qualified for release')
     p.add_argument('--bridge-build', type=Path, help='default: <work>/lua-bridge-build-20261201-claude-05')
     p.add_argument('--work', type=Path, default=ROOT / 'work', help='private work folder (of the main checkout)')
     p.add_argument('--save', default='68')
@@ -204,7 +220,11 @@ def main():
     p.add_argument('--view', type=float, nargs=2, help='map point to look at (default: the view of the save)')
     p.add_argument('--seconds', type=int, default=10)
     p.add_argument('--refresh', type=float, required=True, help='refresh rate of the display the window is on')
-    p.add_argument('--frame-limit', type=int, default=60)
+    p.add_argument('--frame-limit', type=int, default=60, help='dxwrapper cap; only for payloads without their own limiter')
+    p.add_argument('--fps', type=int, action='append', help='frame rates the limiter should aim at (own limiter, default 60)')
+    p.add_argument('--phase', type=int, action='append', help='release points in thousandths of a refresh (own limiter, default 100)')
+    p.add_argument('--queue', type=int, choices=(1, 2), default=2, help='frames in flight to the worker')
+    p.add_argument('--repeat', type=int, default=1)
     p.add_argument('--upscale', choices=('native', 'quality', 'performance'), default='quality')
     p.add_argument('--size', type=int, nargs=2, default=(1280, 720))
     args = p.parse_args()
@@ -220,10 +240,11 @@ def main():
         p.error('The copy has no network filter; this tool never asks for elevation.')
     case.mkdir()
     shutil.copytree(root / 'LocalData/ProfileRoot', case / 'profile-backup')
+    presentmon = pacing.telemetry.validate_presentmon(work / PRESENTMON)  # signature check, slow: once per run
     before_profile = profile_state(root)
     report = dict(format='s7-fg-cadence-v2', refresh_hz=args.refresh, frame_limit=args.frame_limit, upscale=args.upscale,
                   size=list(args.size), captures={})
-    game = Game(root, args.payload.resolve(), case, tuple(args.size), args.upscale, args.frame_limit)
+    game = Game(root, args.payload.resolve(), case, tuple(args.size), args.upscale, args.frame_limit, args.payload_pin)
     host = game.session.directory  # the host's live report and command files
     started = time.monotonic()
     game.start()
@@ -246,26 +267,32 @@ def main():
                               'jitter_suspended_frames', 'automatic_skinned_draws', 'fg_presents')}), flush=True)
             time.sleep(4)
         wait_until(lambda: warm(host), 110, 'warm scene', abort=ended)
-        for name in args.variant or VARIANTS:
+        plan = [(name, fps, phase, turn) for turn in range(args.repeat) for name in args.variant or VARIANTS
+                for fps in (args.fps or [60] if game.limiter else [None]) for phase in (args.phase or [100] if game.limiter else [None])]
+        for variant, fps, phase, turn in plan:
+            name = variant + (f'-{fps}-p{phase}' if game.limiter else '') + (f'-{turn + 1}' if args.repeat > 1 else '')
+            command = ((lambda mode, spin, latency: limited(host, mode, spin, latency, fps, phase, args.queue)) if game.limiter else
+                       (lambda mode, spin, latency: frame_generation(host, mode, True, spin, 0, args.queue, latency)))
             # Every variant starts from the same view.
             answer(bridge, f'focalizer.setLookAt({centre[0]:.0f}, {centre[1]:.0f}) focalizer.alpha=0.8 return true')
             time.sleep(2)
             if not world_open(bridge):
                 raise RuntimeError('The world is not open; no capture.')
-            generation, spin_or_sleep, latency, moving = VARIANTS[name]
+            generation, spin_or_sleep, latency, moving = VARIANTS[variant]
             # Pacing and latency apply from a new binding: unbind first.
             if live(host).get('fg_ready'):
-                frame_generation(host, 0, True, spin_or_sleep, 0, 2, latency)
+                command(0, spin_or_sleep, latency)
                 wait_until(lambda: live(host).get('fg_ready') is False, 30, 'worker released the window', abort=ended)
+            if generation or game.limiter:
+                command(generation, spin_or_sleep, latency)
             if generation:
-                frame_generation(host, generation, True, spin_or_sleep, 0, 2, latency)
                 wait_until(lambda: live(host).get('fg_ready') is True, 30, name, abort=ended)
             pan = Pan(bridge, centre) if moving else None
             if pan:
                 pan.start()
             time.sleep(3)
             before, before_time = live(host), time.monotonic()
-            output = record(work / PRESENTMON, case, name, args.seconds)
+            output = record(presentmon, case, name, args.seconds)
             after, after_time = live(host), time.monotonic()
             if pan:
                 pan.ended.set()
@@ -276,6 +303,7 @@ def main():
             report['captures'][name] = dict(camera_moving=moving, game_fps=round(frames / (after_time - before_time), 1),
                                             chains=summarize(output, args.refresh), pan_error=pan.error if pan else None, pan_last=pan.last if pan else None,
                                             camera_moved=after['pacing_camera_changes'] - before['pacing_camera_changes'] >= .9 * frames,
+                                            limiter={k: v for k, v in after.items() if k.startswith('limiter_')}, rejects=after.get('temporal_rejects'),
                                             counters={k: after[k] - before[k] for k in COUNTERS if isinstance(after.get(k), int) and isinstance(before.get(k), int)})
             (case / f'{name}.live.json').write_text(json.dumps(after))
             print(json.dumps({name: report['captures'][name]}), flush=True)
