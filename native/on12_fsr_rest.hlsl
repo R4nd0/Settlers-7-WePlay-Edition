@@ -4,7 +4,13 @@
 // frame. This pass keeps, per pixel, the difference between the upscaler's fine
 // picture and the game's picture from the moment of rest and adds it to the
 // current picture. Pixels that change, move or are marked as particles show the
-// upscaler's output unchanged. FSR 4 does not lose its detail and needs none of it.
+// upscaler's output unchanged.
+// A pixel that changed after the stop has no fine picture: by the time it is calm
+// again the upscaler draws the raster of the scaling into it (the game darkens a
+// whole building that way when its highlight ends). Such a picture is held only
+// for a while and then fades to the game's own, interpolated: as coarse, but free
+// of the raster. The wait keeps content that is never calm for long, like water,
+// from swinging between the two. FSR 4 does not lose its detail and needs none of it.
 Texture2D<float4> Fresh:register(t0);       // output size, this frame's FSR picture
 Texture2D<float4> Game:register(t1);        // render size, the upscaler's colour input
 Texture2D<float2> Motion:register(t2);      // render size, pixels
@@ -15,8 +21,8 @@ RWTexture2D<float4> Output:register(u0);    // written only, no typed load
 RWTexture2D<float4> Offset:register(u1);
 RWTexture2D<float4> Reference:register(u2);
 SamplerState LinearClamp:register(s0);
-cbuffer Parameters:register(b0){float2 SourceInverse;float2 SourcePerOutput;float2 OutputSize;float2 Jitter;uint First;}
-static const float Changed=6.0/255,Settle=24;
+cbuffer Parameters:register(b0){float2 SourceInverse;float2 SourcePerOutput;float2 OutputSize;float2 Jitter;uint First;uint CameraMoves;}
+static const float Changed=6.0/255,Settle=24,Wait=48,Fade=24,Fine=200;  // Fine: stored at the stop, stays
 float3 At(float2 pixel){return Game.SampleLevel(LinearClamp,((pixel+.5)*SourcePerOutput+Jitter)*SourceInverse,0).rgb;}
 [numthreads(8,8,1)]
 void Rest(uint3 id:SV_DispatchThreadID){
@@ -33,8 +39,9 @@ void Rest(uint3 id:SV_DispatchThreadID){
     // follow it and take its picture as soon as the pixel stands.
     const bool moving=dot(motion,motion)>=.0004,marked=Reactive.Load(int3(source,0))>=.9||!all(isfinite(fresh));
     const bool still=!First&&!moving&&!marked&&change<Changed;
-    const float age=marked?0:First||moving?Settle:still?min(offset.a+1,Settle+1):1;
-    const bool keep=still&&offset.a>=Settle;
-    Offset[pixel]=float4(keep?offset.rgb:fresh-game,age);Reference[pixel]=float4(keep?reference:game,1);
-    Output[pixel]=float4(keep?max(game+offset.rgb,0):fresh,1);
+    const bool scaled=any(SourcePerOutput<1),keep=still&&offset.a>=Settle;
+    const float age=marked?0:First||(moving&&CameraMoves)?Fine:moving?Settle:!still?1:offset.a>=Fine?Fine:min(offset.a+1,Settle+Wait+Fade);
+    const float3 held=offset.rgb*(scaled&&keep&&age>Settle+Wait&&age<Fine?.8:1);
+    Offset[pixel]=float4(keep?held:fresh-game,age);Reference[pixel]=float4(keep?reference:game,1);
+    Output[pixel]=float4(keep?max(game+held,0):fresh,1);
 }

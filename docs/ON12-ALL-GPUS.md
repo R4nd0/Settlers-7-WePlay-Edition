@@ -65,8 +65,8 @@ three rounds, median in ms) and pixels that alternate by 3 grey levels:
 | 4.1.2 | .47 to .54 | .53 to .54 | 1.1 % / 1.4 % |
 | 3.1.6 | .26 to .27 | .35 to .38 | .005 % / .003 % |
 | 2.3.4 | .23 | .28 to .29 | .0003 % / 0 |
-| 3.1.6 with the rest pass | .45 | .58 to .61 | 0 / 0 |
-| 2.3.4 with the rest pass | .37 to .40 | .49 to .54 | 0 / 0 |
+| 3.1.6 with the rest pass | .42 to .65 | .62 to .65 | 0 / 0 |
+| 2.3.4 with the rest pass | .37 to .40 | .51 to .53 | 0 / 0 |
 
 The rest pass runs only while the camera stands. In the game the host's own hold already
 calms FSR 4.1 (next table).
@@ -91,9 +91,9 @@ move was not measured).
 camera stands (`ON12-STATIC-VIEW-STABILITY.md`). FSR 4 keeps its smooth edges then;
 3.1 and 2.3 lose the collected sub-pixel detail within a second and end at the coarse
 single frame. Letting the jitter run instead is no way out: in the paused town 2.7 %
-(3.1) and 12.8 % (2.3) of the pixels flicker. `native/on12_fsr_rest.hlsl` therefore keeps,
-per pixel, the difference between the fine picture and the game's picture from the
-moment of rest. Changed, moving or particle pixels show the upscaler's output. Mean
+(3.1) and 12.8 % (2.3) of the pixels flicker. `native/on12_fsr_rest.hlsl` therefore stores,
+per pixel, the difference between the fine picture and the game's picture at the
+moment of rest, until the camera moves again (next section). Mean
 step between neighbouring pixels (grey levels, 720p recording) while the camera stands:
 
 | Frames after the stop | 0 | 8 | 24 | 48 | 99 |
@@ -103,8 +103,64 @@ step between neighbouring pixels (grey levels, 720p recording) while the camera 
 | 2.3 without the pass | 17.3 | 18.0 | 19.4 | 20.7 | 21.8 |
 | 2.3 with it | 17.3 | 17.5 | 17.8 | 18.0 | 18.0 |
 
-A higher number here is coarser edges, not more detail. Limit: where something walked
-through a resting view the pixels behind it stay coarse until the camera moves again.
+A higher number here is coarser edges, not more detail.
+
+### Changes in a resting view
+
+The first version of the pass drew a dot grid on one house of the town scene (up to 8 grey
+levels with 2.3, 5 with 3.1, repeating every 3 pixels). Cause, found with diagnostic workers:
+
+1. Six frames after the camera stops the game darkens that whole house by about 50 of 255
+   levels and leaves it so. This fits its highlight for the building under the mouse
+   pointer; the game code behind it was not traced.
+2. The pass took this for new content, dropped the stored picture, waited 24 frames and
+   stored the upscaler's picture of that moment.
+3. By then the upscaler had only samples of the one repeated jitter phase. It draws them
+   as the raster of the 2:3 scaling, and the pass froze that picture.
+
+Running the jitter longer after a stop would not cure it: a building can be highlighted at
+any time in a resting view. The upscaler loses the detail in the very frame of the change, so
+storing its picture sooner does not help either.
+
+**Fix:** a picture stored after a change is held for 48 frames as before and then fades over
+24 frames to the game's own picture, interpolated. That is as coarse as one frame, but free of
+the raster and closer to the reference (mean error 6.1 grey levels; the upscaler's decayed
+picture has 7.3 with 3.1, 8.5 with 2.3). So for about 1.5 s after a change the raster can
+still be seen, and a building that changed stays a little softer until the camera moves.
+The picture stored at the stop stays as long as the pixel does not change (`BackendFrame::camera_moves` tells a camera move
+from a moving object).
+
+Fixture (720p recording, 162 frames after the stop; error against a reference with
+running jitter in grey levels / tiles with a grid):
+
+| Event | 3.1 before | 3.1 now | 2.3 before | 2.3 now |
+|---|---:|---:|---:|---:|
+| brightness x 0.75 | 8.75 / 2 | 5.04 / 0 | 7.24 / 51 | 5.37 / 0 |
+| covered for 20 frames, then free | 7.40 / 0 | 6.71 / 0 | 9.44 / 20 | 7.17 / 0 |
+
+**Tried and withdrawn:** keeping the stored detail through a change, to scale it to a new
+brightness or to show it again once a unit has passed. In the fixture both were nearly
+perfect (error .3 to .7). In the game all five variants raised flicker: live settlers 15.6 % to
+21 to 26 % of the pixels, water 14.2 % to 15.6 to 18.6 %. The cause was not found. On the
+house itself only 28 % of the pixels could be scaled, because the highlight clips the colours.
+So the pixels behind a unit that crossed a resting view stay coarse until the camera moves.
+
+**Check:** `python tools/remaster/rest_grid.py <bench folder>` compares the still images of a
+bench run with FSR 4.1 as A. Per tile of 48x48 pixels it takes the amplitude at the period of
+the scaling above its neighbour frequencies, across and down, and fails above 2 grey levels more than A.
+A flicker figure cannot see this fault, because the pattern stands still.
+
+Failing tiles of 880, and the largest excess over 4.1 in grey levels:
+
+| Scene | 3.1 before | 3.1 now | 2.3 before | 2.3 now |
+|---|---:|---:|---:|---:|
+| town | 8 (4.4) | 0 (.9) | 12 (6.4) | 0 (1.0) |
+| forest | - | 0 (.8) | - | 0 (.9) |
+| settlers | - | 0 (.5) | - | 0 (.4) |
+
+Old and new pass with 3.1 on moving content (`--full`, old measured twice), flicker in % of
+pixels: water 14.15 / 14.17 to 14.30, live settlers 15.66 / 15.61 to 15.79, far zoom .47 / .48
+to .60. The far zoom is above the bench's limit; not explained.
 
 The SDK's own tuning values (reactivity, shading change, accumulation, sharpening) stay
 at their defaults for all versions; the comparison gave no reason to change them.
@@ -140,7 +196,7 @@ there the creation of the shaders would fail and the next version is tried.
 
 Tools: `native/on12_fsr_replay_gpu.cpp` (built like the other fixtures) with
 `tools/graphics_lab/on12_fsr_replay.py`: `--hide`, `--refuse` (bit n = version n),
-`--without` (feature mask), `--software`, `--loop`, `--hold`, `--no-rest`. The product
+`--without` (feature mask), `--software`, `--loop`, `--hold`, `--no-rest`, `--light`, `--cover`. The product
 worker has no such switch; a test build sets `WEPLAY_FSR_FIXTURE=hide,refuse`.
 
 ## DLSS and XeSS

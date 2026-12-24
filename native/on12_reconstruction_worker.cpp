@@ -176,7 +176,7 @@ int Run(const W::Nonce& nonce){
     On12Graphics::Remaster::WorkerPasses passes;passes.Initialize(device.Get(),queue.queue.Get());std::array<float,3> haze{};bool haze_known=false;std::uint64_t control=0,remastered=0;
     Provider backend;const auto created=backend.Initialize(device.Get(),runtime,cache,config,static_cast<ProviderChoice>(bind.backend),Fixture);
     Tell(L"worker-backend.private.json",BackendReport(device.Get(),bind,backend.Info(),created));L::HR(created,"SDK backend initialization");Guard guard{queue,backend};
-    W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().description);
+    W::Timeline timeline;std::array<float,16> last_camera{};unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().description);
     // Frame contract: the host offers right after Bound. No frame is accepted
     // without it, so an older host cannot be paired with this worker unnoticed.
     X::ExtendedPacket agreed;bool extended=false;X::ExtrasPacket extras,none;std::uint64_t lit=0;
@@ -209,6 +209,7 @@ int Run(const W::Nonce& nonce){
         BackendFrame frame;frame.color=shared.textures[W::Color].Get();frame.depth=shared.textures[W::Depth].Get();frame.motion=shared.textures[W::Motion].Get();frame.reactive=shared.textures[W::Reactive].Get();frame.output=shared.textures[W::Output].Get();
         L::Need(BuildDepth(packet.camera,packet.depth_scale,bind.width,bind.height,frame.projection)&&ProjectionFovY(packet.camera,frame.fov_y),"SDK frame camera");
         frame.sequence=packet.sequence;frame.epoch=packet.epoch;frame.reset=packet.flags!=0;frame.jitter_x=packet.jitter_x;frame.jitter_y=packet.jitter_y;frame.frame_ms=packet.frame_ms;frame.pre_exposure=packet.pre_exposure;frame.view_units_to_meters=packet.units_to_meters;
+        frame.camera_moves=packet.camera!=last_camera;last_camera=packet.camera;
         queue.Begin();L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         if(light&&(extras.fields&X::HasFog)){haze={extras.fog_colour[0],extras.fog_colour[1],extras.fog_colour[2]};haze_known=true;}

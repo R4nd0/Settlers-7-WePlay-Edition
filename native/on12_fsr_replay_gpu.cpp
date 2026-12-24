@@ -13,9 +13,15 @@ struct Head {std::uint32_t magic=0,width=0,height=0,frames=0;};
 struct Meta {std::array<float,16> camera{};float depth_scale=0,jitter_x=0,jitter_y=0,frame_ms=0;};
 // repeat: how often the first frame is shown, as a still view with a held jitter
 // phase; with --loop the whole set runs that often, a still view whose jitter runs,
-// and --hold frames of the last phase follow, as after a camera stop.
-struct Options {bool loop=false;FsrSelection selection=FsrSelection::Automatic;unsigned repeat=1,capture=4,hold=0;UINT width=0,height=0;bool software=false;unsigned features=0;FsrFixture fixture;FsrTuning tuning;bool tuned=false;};
+// and --hold frames of the last phase follow, as after a camera stop. In the
+// middle of the picture --light F N changes the brightness by the factor F over
+// N frames from the sixth held frame on (the game's highlight of a building does
+// that), --cover N shows foreign content for N frames, as a passing unit does.
+// --lit gives the reference: the new brightness from the first frame on.
+struct Options {float light=1;unsigned fade=1,cover=0;bool lit=false;bool loop=false;FsrSelection selection=FsrSelection::Automatic;unsigned repeat=1,capture=4,hold=0;UINT width=0,height=0;bool software=false;unsigned features=0;FsrFixture fixture;FsrTuning tuning;bool tuned=false;};
 std::string Quote(const std::string& text){std::string out="\"";for(char c:text){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
+constexpr unsigned EventFrame=6;
+unsigned short ToHalf(float v){if(!(v>0))return 0;int e=0;const float m=std::frexp(v,&e);if(e<-13)return static_cast<unsigned short>(std::lround(std::ldexp(v,24)));return static_cast<unsigned short>(((e+14)<<10)+std::lround((m*2-1)*1024));}
 float Half(unsigned short value){const unsigned e=(value>>10)&31,m=value&1023;const float result=e==0?std::ldexp(static_cast<float>(m),-24):e==31?(m?NAN:INFINITY):std::ldexp(1.f+static_cast<float>(m)/1024,static_cast<int>(e)-15);return value&0x8000?-result:result;}
 // Feature masks: 1 no wave operations, 2 no 16-bit types, 4 no typed UAV loads,
 // 8 shader model 6.2 at most, 16 shader model 6.0, 32 shader model 5.1. The
@@ -32,6 +38,8 @@ HRESULT STDMETHODCALLTYPE Masked(ID3D12Device* device,D3D12_FEATURE feature,void
 void Mask(ID3D12Device* device,unsigned bits){if(!bits)return;masked=bits;void** table=*reinterpret_cast<void***>(device);constexpr unsigned Slot=13;  // ID3D12Device::CheckFeatureSupport
     DWORD old=0;Need(!!VirtualProtect(table+Slot,sizeof(void*),PAGE_READWRITE,&old),"device table");original=reinterpret_cast<Check>(table[Slot]);table[Slot]=reinterpret_cast<void*>(&Masked);VirtualProtect(table+Slot,sizeof(void*),old,&old);}
 std::uint64_t Software(){ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"factory");ComPtr<IDXGIAdapter1> adapter;HR(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)),"software adapter");DXGI_ADAPTER_DESC1 d{};HR(adapter->GetDesc1(&d),"software adapter");return Luid(d.AdapterLuid);}
+void Event(std::vector<unsigned char>& color,UINT w,UINT h,float light,bool cover){auto* v=reinterpret_cast<unsigned short*>(color.data());const auto source=color;const auto* old=reinterpret_cast<const unsigned short*>(source.data());
+    for(UINT y=h/4;y<h*3/4;++y)for(UINT x=w/4;x<w*3/4;++x)for(UINT c=0;c<3;++c){auto& t=v[(static_cast<size_t>(y)*w+x)*4+c];t=cover?old[(static_cast<size_t>(h-1-y)*w+x)*4+2-c]:ToHalf(Half(t)*light);}}
 struct BackendGuard {Queue& gpu;FsrBackend& backend;~BackendGuard(){try{gpu.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
 const char* stage="start";
 LONG WINAPI Crash(EXCEPTION_POINTERS* e){HMODULE module=nullptr;wchar_t name[MAX_PATH]{};const auto at=e->ExceptionRecord->ExceptionAddress;GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCWSTR>(at),&module);GetModuleFileNameW(module,name,MAX_PATH);const auto* tail=wcsrchr(name,L'\\');
@@ -65,7 +73,8 @@ int Run(const wchar_t* path,const Options& o){
     for(unsigned sequence=1;sequence<=total;++sequence){const unsigned f=o.loop?((std::min)(sequence,running)-1)%head.frames:sequence<=o.repeat?0:sequence-o.repeat;const auto& meta=metas[f];
         BackendFrame frame;frame.color=resources[0].Get();frame.depth=resources[1].Get();frame.motion=resources[2].Get();frame.reactive=resources[3].Get();frame.output=resources[4].Get();
         Need(BuildDepth(meta.camera,meta.depth_scale,w,h,frame.projection)&&ProjectionFovY(meta.camera,frame.fov_y),"recorded camera");frame.sequence=sequence;frame.epoch=1;frame.reset=sequence==1;frame.jitter_x=meta.jitter_x;frame.jitter_y=meta.jitter_y;frame.frame_ms=meta.frame_ms;frame.view_units_to_meters=.01f;
-        gpu.Begin();if(sequence==1||f||o.loop)for(unsigned n=0;n<4;++n){uploads[n].Upload(inputs[f][n]);Barrier(gpu.list.Get(),resources[n].Get(),sequence==1?D3D12_RESOURCE_STATE_COMMON:readable,D3D12_RESOURCE_STATE_COPY_DEST);uploads[n].Copy(gpu.list.Get(),resources[n].Get(),true);Barrier(gpu.list.Get(),resources[n].Get(),D3D12_RESOURCE_STATE_COPY_DEST,readable);}
+        gpu.Begin();if(sequence==1||f||o.loop)for(unsigned n=0;n<4;++n){const unsigned held=sequence>running?sequence-running:0;const bool covered=!n&&o.cover&&held>=EventFrame&&held<EventFrame+o.cover,lit=!n&&o.light!=1&&(o.lit||held>=EventFrame);
+            if(covered||lit){auto changed=inputs[f][n];Event(changed,w,h,o.lit?o.light:1+(o.light-1)*(std::min)(1.f,static_cast<float>(held-EventFrame+1)/o.fade),covered);uploads[n].Upload(changed);}else uploads[n].Upload(inputs[f][n]);Barrier(gpu.list.Get(),resources[n].Get(),sequence==1?D3D12_RESOURCE_STATE_COMMON:readable,D3D12_RESOURCE_STATE_COPY_DEST);uploads[n].Copy(gpu.list.Get(),resources[n].Get(),true);Barrier(gpu.list.Get(),resources[n].Get(),D3D12_RESOURCE_STATE_COPY_DEST,readable);}
         stage="dispatch";gpu.list->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);const auto recorded=backend.Record(gpu.list.Get(),frame);if(FAILED(recorded))std::fprintf(stderr,"frame %u hr=%08lx sdk=%u\n",sequence,recorded,info.sdk_result);HR(recorded,"replay dispatch");gpu.list->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);gpu.list->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
         const bool watch=watched&&sequence<=still&&sequence>still-watched,keep=(f&&!o.loop)||(sequence<=still&&sequence+o.capture>still);
         if(watch||keep){Barrier(gpu.list.Get(),resources[4].Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);readback.Copy(gpu.list.Get(),resources[4].Get(),false);Barrier(gpu.list.Get(),resources[4].Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);}
@@ -89,8 +98,8 @@ int Run(const wchar_t* path,const Options& o){
 int wmain(int argc,wchar_t** argv){SetUnhandledExceptionFilter(&Crash);try{
     if(argc<4)return 2;Options o;const std::wstring s=argv[2];o.selection=s==L"fsr41"?FsrSelection::MachineLearning41:s==L"fsr31"?FsrSelection::Analytic31:s==L"fsr23"?FsrSelection::Fsr23:FsrSelection::Automatic;Need(s==L"auto"||o.selection!=FsrSelection::Automatic,"version");
     o.repeat=static_cast<unsigned>(Number(argv[3]));Need(o.repeat<=600,"repeat");
-    for(int n=4;n<argc;++n){const std::wstring a=argv[n];if(a==L"--software"){o.software=true;continue;}if(a==L"--loop"){o.loop=true;continue;}if(a==L"--no-rest"){o.fixture.no_rest=true;continue;}Need(n+1<argc,"option value");const auto number=[&]{return static_cast<unsigned>(_wtoi(argv[++n]));};const auto real=[&]{o.tuned=true;return static_cast<float>(_wtof(argv[++n]));};
-        if(a==L"--hold")o.hold=number();else if(a==L"--hide")o.fixture.hide=number();else if(a==L"--refuse")o.fixture.refuse=number();else if(a==L"--without")o.features=number();else if(a==L"--capture")o.capture=number();else if(a==L"--size"){o.width=number();Need(n+1<argc,"size");o.height=number();}
+    for(int n=4;n<argc;++n){const std::wstring a=argv[n];if(a==L"--software"){o.software=true;continue;}if(a==L"--loop"){o.loop=true;continue;}if(a==L"--lit"){o.lit=true;continue;}if(a==L"--no-rest"){o.fixture.no_rest=true;continue;}Need(n+1<argc,"option value");const auto number=[&]{return static_cast<unsigned>(_wtoi(argv[++n]));};const auto real=[&]{o.tuned=true;return static_cast<float>(_wtof(argv[++n]));};
+        if(a==L"--hold")o.hold=number();else if(a==L"--cover")o.cover=number();else if(a==L"--light"){o.light=static_cast<float>(_wtof(argv[++n]));Need(n+1<argc,"light");o.fade=(std::max)(1u,number());}else if(a==L"--hide")o.fixture.hide=number();else if(a==L"--refuse")o.fixture.refuse=number();else if(a==L"--without")o.features=number();else if(a==L"--capture")o.capture=number();else if(a==L"--size"){o.width=number();Need(n+1<argc,"size");o.height=number();}
         else if(a==L"--velocity")o.tuning.velocity=real();else if(a==L"--reactiveness")o.tuning.reactiveness=real();else if(a==L"--shading")o.tuning.shading=real();else if(a==L"--accumulation")o.tuning.accumulation=real();else if(a==L"--disocclusion")o.tuning.disocclusion=real();else if(a==L"--sharpness")o.tuning.sharpness=real();else return 2;}
     return Run(argv[1],o);
 }catch(const std::exception& error){std::fprintf(stderr,"FSR replay: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}

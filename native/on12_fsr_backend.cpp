@@ -127,7 +127,7 @@ HRESULT FsrBackend::Record(ID3D12GraphicsCommandList* list,const BackendFrame& f
     info_.sdk_result=s.dispatch(&s.context,&d.header);
     if(info_.sdk_result!=FFX_API_RETURN_OK){info_.retire_required=true;return E_FAIL;}
     const bool rest=s.rest.Ready()&&!f.reset&&s.last_sequence&&f.jitter_x==s.pending.jitter_x&&f.jitter_y==s.pending.jitter_y;
-    if(rest){s.rest.Record(list,f.color,f.motion,f.reactive,f.output,f.jitter_x,f.jitter_y,!s.resting);++info_.rested;}s.resting=rest;s.pending=f;s.pending_valid=true;++info_.recorded;return S_OK;
+    if(rest){s.rest.Record(list,f.color,f.motion,f.reactive,f.output,f.jitter_x,f.jitter_y,!s.resting,f.camera_moves);++info_.rested;}s.resting=rest;s.pending=f;s.pending_valid=true;++info_.recorded;return S_OK;
 }
 HRESULT FsrBackend::Commit(ID3D12Fence* fence,std::uint64_t value){
     if(!impl_||!fence||!value||!impl_->pending_valid||info_.retire_required)return E_INVALIDARG;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;

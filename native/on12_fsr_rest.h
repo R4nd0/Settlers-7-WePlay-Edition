@@ -14,7 +14,7 @@ public:
         device_=device;size_[0]=width;size_[1]=height;size_[2]=output_width;size_[3]=output_height;
         D3D12_DESCRIPTOR_RANGE ranges[]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,6,0,0,0},{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,3,0,0,6}};
         D3D12_ROOT_PARAMETER parameters[2]{};parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;parameters[0].DescriptorTable={2,ranges};
-        parameters[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[1].Constants={0,0,9};
+        parameters[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[1].Constants={0,0,10};
         D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_NEVER;
         D3D12_ROOT_SIGNATURE_DESC root{2,parameters,1,&sampler,D3D12_ROOT_SIGNATURE_FLAG_NONE};Ptr<ID3DBlob> blob,error;
         auto hr=D3D12SerializeRootSignature(&root,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error);if(FAILED(hr))return hr;
@@ -26,7 +26,7 @@ public:
     }
     bool Ready()const{return ready_;}
     // Inputs are compute shader resources; output is a UAV holding FSR's picture.
-    void Record(ID3D12GraphicsCommandList* list,ID3D12Resource* color,ID3D12Resource* motion,ID3D12Resource* reactive,ID3D12Resource* output,float jitter_x,float jitter_y,bool first){
+    void Record(ID3D12GraphicsCommandList* list,ID3D12Resource* color,ID3D12Resource* motion,ID3D12Resource* reactive,ID3D12Resource* output,float jitter_x,float jitter_y,bool first,bool camera_moves){
         const unsigned before=next_,now=1-next_;next_=now;ID3D12Resource *fresh=own_[0].Get(),*old_offset=own_[1+before].Get(),*old_reference=own_[3+before].Get(),*offset=own_[1+now].Get(),*reference=own_[3+now].Get();
         Move(list,output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);Move(list,fresh,Read,D3D12_RESOURCE_STATE_COPY_DEST);list->CopyResource(fresh,output);
         Move(list,fresh,D3D12_RESOURCE_STATE_COPY_DEST,Read);Move(list,output,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -36,7 +36,7 @@ public:
         for(auto* r:{output,offset,reference}){device_->CreateUnorderedAccessView(r,nullptr,nullptr,cpu);cpu.ptr+=step;}
         ID3D12DescriptorHeap* heaps[]{views_.Get()};list->SetDescriptorHeaps(1,heaps);list->SetComputeRootSignature(root_.Get());list->SetPipelineState(pipeline_.Get());list->SetComputeRootDescriptorTable(0,table);
         const float values[]{1.f/size_[0],1.f/size_[1],static_cast<float>(size_[0])/size_[2],static_cast<float>(size_[1])/size_[3],static_cast<float>(size_[2]),static_cast<float>(size_[3]),jitter_x,jitter_y};
-        list->SetComputeRoot32BitConstants(1,8,values,0);list->SetComputeRoot32BitConstant(1,first?1u:0u,8);list->Dispatch((size_[2]+7)/8,(size_[3]+7)/8,1);
+        list->SetComputeRoot32BitConstants(1,8,values,0);list->SetComputeRoot32BitConstant(1,first?1u:0u,8);list->SetComputeRoot32BitConstant(1,camera_moves?1u:0u,9);list->Dispatch((size_[2]+7)/8,(size_[3]+7)/8,1);
         D3D12_RESOURCE_BARRIER written{};written.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;written.UAV.pResource=output;list->ResourceBarrier(1,&written);
         Move(list,old_offset,Read,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);Move(list,old_reference,Read,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     }
