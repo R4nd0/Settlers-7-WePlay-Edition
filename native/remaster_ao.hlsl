@@ -40,13 +40,17 @@ float3 Side(int2 p,float centre,int2 step,int2 limit,out float error){
     c0[p]=float4(ToWorld(normal)*.5+.5,1);
 }
 
-// Tree crowns, hedges and grass: depth jumps at almost every pixel. There is no
-// material class yet, so the density of such jumps stands in for it.
-// t0 distance -> u0 share of broken pixels in a 12x12 area, quarter size
+// Where depth based shading would be wrong: tree crowns, hedges and grass
+// (depth jumps at almost every pixel) and water (the depth is that of the bed).
+// There is no material class yet, so jumps and a strong blue stand in for it.
+// t0 distance, t5 scene colour -> u0 share of such pixels around, quarter size
 [numthreads(8,8,1)] void Broken(uint3 id:SV_DispatchThreadID){
-    int2 limit=int2(g_size.xy)-3,c=int2(id.xy)*4+2;float count=0;
-    [loop]for(int y=-2;y<2;++y)[loop]for(int x=-2;x<2;++x){int2 q=clamp(c+int2(x,y)*3+1,2,limit);float d=t0[q];if(Sky(d))continue;
-        float across=abs(d/t0[q-int2(2,0)]+d/t0[q+int2(2,0)]-2),down=abs(d/t0[q-int2(0,2)]+d/t0[q+int2(0,2)]-2);count+=min(across,down)>.0025;}
+    int2 c=int2(id.xy)*4+2,size=int2(g_size.xy);float near=t0[min(c,size-1)];
+    // Near the camera a leaf covers many pixels: compare at 15 cm there.
+    int reach=clamp(int(.15/g_forward.w*g_right.w/near),2,9);int2 limit=size-1-reach;float count=0;
+    [loop]for(int y=-2;y<2;++y)[loop]for(int x=-2;x<2;++x){int2 q=clamp(c+((int2(x,y)*3*reach)>>1)+1,reach,limit);float d=t0[q];if(Sky(d))continue;
+        float across=abs(d/t0[q-int2(reach,0)]+d/t0[q+int2(reach,0)]-2),down=abs(d/t0[q-int2(0,reach)]+d/t0[q+int2(0,reach)]-2);
+        float3 colour=t5[q].rgb;bool water=colour.b>colour.r*1.35&&colour.b>colour.g*1.03;count+=water||min(across,down)>.0025;}
     u0[id.xy]=count/16;
 }
 // t0 -> u0, 5x5 tent
@@ -87,7 +91,8 @@ float Horizon(float cosine,float start,float3 centre,float3 view,float2 pixel,fl
     visible=saturate(visible/Slices);u0[p]=lerp(visible,1,smoothstep(g_fade_start,g_fade_end,d));
 }
 
-// t0 distance, t4 normals -> u0 light visibility along the sun direction
+// t0 distance, t4 normals, t5 crowns -> u0 light visibility along the sun
+// direction. What grass and crowns would cast is reduced like what they receive.
 [numthreads(8,8,1)] void Contact(uint3 id:SV_DispatchThreadID){
     const uint Steps=12;uint2 p=id.xy;float d=t0[p];u0[p]=1;if(Sky(d)||d>=g_fade_end)return;
     float3 normal=ToView(t4[p].xyz*2-1),sun=ToView(g_sun.xyz);float facing=dot(normal,sun);if(facing<=0)return; // already unlit in the game
@@ -99,7 +104,7 @@ float Horizon(float cosine,float start,float3 centre,float3 view,float2 pixel,fl
         float t=(k+noise+.2)/Steps;float3 ray=start+sun*reach*t;float2 q=round(PixelOf(ray));
         if(any(q<0)||any(q>=g_size.xy))break;if(all(q==float2(p)))continue;
         float behind=ray.z-t0[uint2(q)];
-        if(behind>d*.0004&&behind<g_contact_thickness){hit=1-t*t;break;}
+        if(behind>d*.0004&&behind<g_contact_thickness){hit=(1-t*t)*(1-g_foliage*t5.SampleLevel(g_linear,(q+.5)*g_size.zw,0).r);break;}
     }
     u0[p]=1-hit*saturate(facing*8)*(1-smoothstep(g_fade_start,g_fade_end,d));
 }
@@ -136,8 +141,9 @@ float3 Incoming(uint2 p,float d){
     if(g_view&&g_view!=4&&g_view!=5){c0[p]=float4(g_view==1?occlusion.xxx:g_view==2?contact.xxx:g_view==3?t4[p].xyz:g_view==6?ToDisplay(incoming*g_bounce_strength):crown.xxx,colour.a);return;}
     if(sky){c0[p]=colour;return;}
     // Water, particles and other blended pixels do not own the depth below them.
-    // The product mask holds .25 for water, which already means "not this surface".
-    float solid=1-saturate(t3[p]*4);
+    // Only nearly full coverage counts: today's mask is .5 on many solid surfaces
+    // (docs/REMASTER-FRAME-CONTRACT.md, "The reactive mask").
+    float solid=1-smoothstep(.55,1,t3[p]);
     float3 light=ToLinear(colour.rgb);
     // Multiple bounces keep bright surfaces lighter (polynomial fit of the paper).
     float3 albedo=saturate(light*1.5),a=2.0404*albedo-.3324,b=-4.7951*albedo+.6417,c=2.7552*albedo+.6903;

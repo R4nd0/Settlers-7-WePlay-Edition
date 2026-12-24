@@ -9,13 +9,13 @@ struct EffectSettings {
     float occlusion_metres=3.2f,occlusion_pixels=110,occlusion_strength=1,occlusion_power=1.7f;
     // contact_shadow
     float contact_metres=2.4f,contact_thickness_metres=.9f,contact_strength=.7f;
-    // Share of both that is taken back in tree crowns; and where they fade.
-    float foliage=.75f,fade_start_metres=400,fade_end_metres=900;
+    // Share of both that is taken back in tree crowns, grass and water; and where they fade.
+    float foliage=.85f,fade_start_metres=400,fade_end_metres=900;
     // bounce_light
     float bounce_metres=9,bounce_strength=3;
     // aerial_perspective: clear up to `start` times the viewing distance, then
     // 63 % haze after `reach`. Both grow with the zoom.
-    float haze_strength=.75f,haze_start=.9f,haze_reach_metres=950,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.6f;
+    float haze_strength=.7f,haze_start=.9f,haze_reach_metres=1100,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.6f;
     // light_shafts
     float shaft_strength=.6f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)

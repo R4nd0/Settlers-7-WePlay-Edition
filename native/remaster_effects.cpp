@@ -7,8 +7,8 @@ namespace On12Graphics::Remaster {
 EffectSettings Preset(Look look){
     EffectSettings s;if(look==Look::Default)return s;const bool strong=look==Look::Strong;
     s.occlusion_strength=strong?1.2f:.7f;s.occlusion_power=strong?2.2f:1.3f;s.contact_strength=strong?.85f:.45f;s.bounce_strength=strong?5.f:1.6f;
-    s.haze_strength=strong?.9f:.45f;s.haze_reach_metres=strong?700.f:1200.f;s.shaft_strength=strong?1.f:.3f;s.bloom_strength=strong?.6f:.18f;
-    s.local_contrast=strong?.55f:.18f;s.grade_contrast=strong?.32f:.08f;s.grade_vibrance=strong?.2f:.06f;s.grade_split=strong?.8f:.25f;return s;
+    s.haze_strength=strong?.9f:.45f;s.haze_reach_metres=strong?800.f:1300.f;s.shaft_strength=strong?1.f:.3f;s.bloom_strength=strong?.6f:.18f;
+    s.local_contrast=strong?.55f:.18f;s.grade_contrast=strong?.32f:.08f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;return s;
 }
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
@@ -41,11 +41,11 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
 #define STAGE(entry) #entry,g_##entry,sizeof(g_##entry)
     PassDesc p;p.name="surface";p.helper=true;p.inputs=Need(Depth)|NeedCamera;p.constants=ambient;
     p.stages={{STAGE(Linearize),{Depth},{distance}},{STAGE(Halve),{distance},{half},2},{STAGE(Halve),{half},{quarter},4},{STAGE(Halve),{quarter},{eighth},8},{STAGE(Normals),{distance},{normal}}};add(p);
-    p={};p.name="crowns";p.helper=true;p.needs={"surface"};p.constants=ambient;p.stages={{STAGE(Broken),{distance},{broken},4},{STAGE(Crowns),{broken},{crowns},4}};add(p);
+    p={};p.name="crowns";p.helper=true;p.needs={"surface"};p.constants=ambient;p.stages={{STAGE(Broken),{distance,distance,distance,distance,distance,Color},{broken},4},{STAGE(Crowns),{broken},{crowns},4}};add(p);
     p={};p.name="ambient_occlusion";p.needs={"surface"};p.constants=ambient;
     p.stages={{STAGE(Occlusion),{distance,half,quarter,eighth,normal},{raw}},{STAGE(DenoiseNear),{distance,raw},{occlusion}},{STAGE(DenoiseFar),{distance,occlusion},{raw}}};add(p);
-    p={};p.name="contact_shadow";p.inputs=NeedSun;p.needs={"surface"};p.constants=ambient;
-    p.stages={{STAGE(Contact),{distance,half,quarter,eighth,normal},{contact_raw}},{STAGE(DenoiseNear),{distance,contact_raw},{contact}}};add(p);
+    p={};p.name="contact_shadow";p.inputs=NeedSun;p.needs={"surface","crowns"};p.constants=ambient;
+    p.stages={{STAGE(Contact),{distance,half,quarter,eighth,normal,crowns},{contact_raw}},{STAGE(DenoiseNear),{distance,contact_raw},{contact}}};add(p);
     const Id light2=texture(L"remaster light 1/2",Light,2),light4=texture(L"remaster light 1/4",Light,4),light8=texture(L"remaster light 1/8",Light,8),bounce=texture(L"remaster bounce",Light,2),bounce2=texture(L"remaster bounce smooth",Light,2);
     p={};p.name="bounce_light";p.needs={"surface"};p.constants=look;
     p.stages={{STAGE(Light),{Color},{light2},2},{STAGE(Shrink),{light2},{light4},4},{STAGE(Shrink),{light4},{light8},8},{STAGE(Bounce),{half,light8,normal,quarter},{bounce},2},
