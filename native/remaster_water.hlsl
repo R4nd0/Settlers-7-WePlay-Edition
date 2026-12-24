@@ -112,7 +112,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float range = length(view);
     float3 v = view / range;
 #if MORE
-    float time = g_More.x;                // one clock for all water: no seam between river and ocean
+    float time = g_More.x * .55f;         // one slow clock for all water: no seam between river and ocean, calm at rest
 #else
     float time = g_Timer.x * .001f;
 #endif
@@ -120,6 +120,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
 
     // Waves: two calm sizes everywhere, a finer one that follows the current.
     float rush = saturate(flow.z * 2);
+    float alive = smoothstep(.03f, .14f, flow.z);  // the map gives lakes, ponds and swamps no current: no foam there
     float phase = frac(time / 3 + tex2D(g_Detail, at / 9000).z), back = phase - 1;
     float2 push = flow.xy * 420;
     float4 a = tex2D(g_Detail, at / 1900 + frac(time * float2(.011f, .017f)));
@@ -129,22 +130,30 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
 #if MORE
     // Swell and ripples in turned directions and sizes that share no period: no pattern from afar.
     float near_ = saturate(1.6f - range / 16000);
-    float4 s1 = tex2D(g_Detail, float2(dot(at, float2(.83f, .56f)), dot(at, float2(-.56f, .83f))) / 7300 + time * float2(.0042f, .0061f));
+    float close_ = saturate(1.5f - range / 30000);   // small swell gives way to the long one with distance
+    float blur = 2.2f * (1 - close_);               // and loses its grain: no glimmer from afar
+    float4 s1 = tex2Dbias(g_Detail, float4(float2(dot(at, float2(.83f, .56f)), dot(at, float2(-.56f, .83f))) / 7300 + time * float2(.0042f, .0061f), 0, blur));
     float4 s2 = tex2D(g_Detail, float2(dot(at, float2(.39f, -.92f)), dot(at, float2(.92f, .39f))) / 3170 + time * float2(-.0083f, .0067f));
     float gust = tex2D(g_Detail, at / 41000 + time * .0007f).z * .6f + tex2D(g_Detail, at.yx / 23700 - time * .0009f).z * .4f;
     // A river ends in the ocean: near its level the river takes the ocean's waves and colour.
     float sea = OCEAN ? 1 : g_More.y * saturate(1.6f - abs(world.z - g_SeaLevel.x) / 110);
-    float4 s3 = tex2D(g_Detail, float2(dot(at, float2(.98f, -.21f)), dot(at, float2(.21f, .98f))) / 19700 + time * float2(-.0016f, .0023f));
-    float close_ = saturate(1.5f - range / 30000);   // small swell gives way to the long one with distance
+    float4 s3 = tex2Dbias(g_Detail, float4(float2(dot(at, float2(.98f, -.21f)), dot(at, float2(.21f, .98f))) / 19700 + time * float2(-.0016f, .0023f), 0, blur));
     float2 swell = (float2(dot(s1.xy - .5f, float2(.83f, -.56f)), dot(s1.xy - .5f, float2(.56f, .83f))) * (.45f + .65f * close_)
                   + float2(dot(s2.xy - .5f, float2(.39f, .92f)), dot(s2.xy - .5f, float2(-.92f, .39f))) * .9f * close_
                   + float2(dot(s3.xy - .5f, float2(.98f, .21f)), dot(s3.xy - .5f, float2(-.21f, .98f))) * .8f) * (.3f + gust * 1.3f);
-    float2 ripple = (tex2D(g_Detail, at / 263 + slope * .04f + time * float2(.071f, -.052f)).xy - .5f) * near_ * (.5f + gust * .7f);
-    slope = lerp(slope, swell * 1.05f + slope * (.35f + .5f * near_) * (.6f + gust * .6f), sea) + ripple * (STRONG ? .55f : .3f) + crest.xy * .8f * near_;
+    float2 ripple = (tex2D(g_Detail, at / 263 + slope * .04f + time * float2(.071f, -.052f)).xy - .5f) * near_ * (.5f + gust * .7f) * lerp(1, .6f, sea);
+    slope = lerp(slope, swell * 1.05f + slope * (.12f + .4f * near_) * (.6f + gust * .6f), sea) + ripple * (STRONG ? .55f : .3f) + crest.xy * .8f * near_;
     deep = lerp(deep, g_SeaFog.rgb / max(g_SeaFog.w, .01f) * float3(.70f, .66f, .92f), sea);
     density = lerp(density, .15f, sea);
+    alive = max(alive, sea);
+    float2 large = lerp(slope, swell * 1.05f + crest.xy * .5f * near_, .7f * sea);  // what the sky share follows
 #endif
-    slope *= g_Look.w;
+    // Water that the map paints dark, as in swamps, stays dark and quiet: no turquoise lift, less sky.
+    float light = dot(deep, float3(.3f, .59f, .11f)), lift = smoothstep(.13f, .2f, light);
+#if MORE
+    lift = max(lift, sea);
+#endif
+    slope *= g_Look.w * lerp(.6f, 1, lift);
     float3 normal = normalize(float3(-slope * .5f, 1));
 
     // Bed below: exact point of the ray, and the one the bent ray meets.
@@ -164,15 +173,15 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     // Colour of the water body: red goes first, the game's own colour remains.
     // The first half metre stays clear, so banks and sandbars keep their own warm colour.
 #if MORE
-    const float strong = STRONG;
+    float strong = STRONG;
 #else
     float strong = g_Mode.y;
 #endif
+    strong *= lift;
     float clear_ = saturate(below / 230);
     clear_ *= lerp(1, saturate(below / 150), strong);
     float reach = (1000 - density * 990) * 1.5f * g_Look.x;
     float3 through = exp(-(path * .6f + below * .6f) * clear_ / reach * lerp(float3(1.6f, 1.02f, .86f), float3(2.1f, .95f, .85f), strong));
-    float light = dot(deep, float3(.3f, .59f, .11f));
     float3 shallow = lerp(deep, light * float3(.74f, 1.08f, 1.14f), .3f) * 1.15f;
     float3 body = lerp(shallow, deep * float3(.8f, .8f, .88f), saturate(below / (reach * 1.3f)));
     // Strong: the same hue, lifted to turquoise green where light still reaches the bed.
@@ -186,7 +195,12 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     // Mirror.
     float3 flat_ = normalize(float3(normal.xy * .2f, normal.z));
     float3 r = reflect(v, flat_); r.z = abs(r.z);
+#if MORE
+    // The share of the sky follows the large waves: with the fine ones it flickered more than the original.
+    float facing = saturate(-dot(v, normalize(float3(-large * g_Look.w * .5f, 1))));
+#else
     float facing = saturate(-dot(v, normal));
+#endif
     float mirror = saturate((.05f + .75f * pow(1 - facing, 4)) * reflectiveness * 1.5f * g_Look.z);
     // Strong: more sky at every angle, in broad slow patches as passing clouds give. Both follow
     // only the large waves: with the fine ones the sky share flickered more than the original.
@@ -198,7 +212,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float veil = tex2Dbias(g_Detail, float4(float2(dot(at, float2(.6f, .8f)), dot(at, float2(-.8f, .6f))) / 91000 + time * .0006f, 0, 2.5f)).z;
     broad = lerp(broad, min(mirror * 1.15f + .05f, .62f) * (.8f + .25f * smoothstep(.2f, .8f, veil) + .12f * smoothstep(.2f, .8f, cloud)), sea);
 #endif
-    mirror = lerp(mirror, broad, strong);
+    mirror = lerp(mirror, broad, strong) * lerp(.55f, 1, lift);
     color = lerp(color, Reflection(world, r, 0), saturate(mirror) * saturate(depth / 12));
 
     // Sun glitter: broad sheen and small sparks, both only where the sun mirrors.
@@ -207,7 +221,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float3 fine = normalize(float3(normal.xy * 2.2f, normal.z));
     float spark = pow(saturate(dot(fine, h)), 350) * 1.1f;
 #if MORE
-    spark *= lerp(1, .32f, sea);
+    spark *= lerp(1, .22f * saturate(1.6f - range / 9000), sea);
 #endif
     color += (sheen * (1 + strong * .8f) + spark * saturate(1.5f - range / 14000)) * g_SunSpecular.rgb * g_Look.z * saturate(depth / 20);
 
@@ -241,7 +255,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     white = lerp(white, torn * .95f, fall) + torn * saturate(rush * 1.4f - .7f) * .45f;
 #endif
 #endif
-    float foam = saturate(rim * .6f * (1 - fall) + white) * g_Look.y;
+    float foam = saturate(rim * .6f * (1 - fall) * alive + white) * g_Look.y;
     float3 lit = saturate(g_Sky[4].rgb * .75f + g_SunSpecular.rgb * .45f);
     lit = lerp(dot(lit, float3(.3f, .59f, .11f)) * float3(.97f, 1, 1.01f), lit, .25f);
 #if MORE
@@ -251,7 +265,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float saw = frac(beat), line_ = smoothstep(.45f, .93f, saw) * (1 - smoothstep(.93f, 1, saw));
     float reach_ = saturate(1.25f - depth / (165 * size)) * saturate(depth / (9 * size)) * saturate(1.4f - wide * 1.5f);
     float lace = smoothstep(.95f, 1.45f, lather + line_ * .62f + b.z * .25f);
-    foam = saturate(foam * lerp(1, .8f, sea) + (lace * .8f + line_ * lather * .3f) * reach_ * (STRONG ? 1 : .55f) * g_Look.y * lerp(.55f, 1, sea));
+    foam = saturate(foam * lerp(1, .8f, sea) + (lace * .8f + line_ * lather * .3f) * reach_ * (STRONG ? 1 : .55f) * g_Look.y * lerp(.55f, 1, sea) * alive);
 #if STRONG
     // White caps on the open sea: few, small, in the gusts.
     float cap = smoothstep(1.02f, 1.3f, a.z * .55f + c.z * .4f + s2.z * .35f) * smoothstep(.5f, .75f, gust) * near_ * sea * saturate(depth / 250 - .4f);
@@ -264,6 +278,8 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     color = lerp(color, lerp(ground, ground * float3(.74f, .72f, .71f) + Sky(r.z) * mirror * .25f, damp), wet * saturate(1.5f - wide * .6f));
 #else
     color = lerp(color, lit, foam * .85f);
+    // Still water ends in a soft wet edge.
+    color *= 1 - .22f * (1 - alive) * smoothstep(0, 4, depth) * (1 - smoothstep(4, 13, depth));
 #endif
     return float4(color, 1);
 }

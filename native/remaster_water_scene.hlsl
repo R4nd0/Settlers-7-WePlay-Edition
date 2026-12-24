@@ -82,14 +82,14 @@ float4 Basin(PSWaterIn i) : COLOR
     float stay = exp(-path / 95);
     float3 ambient = GetAmbientLight(float3(0, 0, 1));
     float3 light = ambient + g_PSSunSpecularColor.rgb * saturate(g_PSSunDirection.z) * .35f;
-    float3 body = lerp(float3(.16f, .34f, .36f), float3(.07f, .20f, .25f), saturate(below / 110)) * light * 1.15f;
+    float3 body = lerp(float3(.13f, .43f, .50f), float3(.05f, .26f, .37f), saturate(below / 110)) * light * 1.2f;
     float net = tex2D(g_RemasterDetail, at / 240 + slope * .05f).w * tex2D(g_RemasterDetail, at.yx / 330 - frac(time * .017f)).w;
     body += net * light * .35f * saturate(below / 25) * stay;
 
     float facing = saturate(dot(v, n));
     float mirror = (.05f + .7f * pow(1 - facing, 4)) * (STRONG ? 1.35f : 1);
     float3 r = reflect(-v, normalize(float3(n.xy * .35f, n.z)));
-    float3 above = lerp(texCUBE(g_CubeMap, r).rgb, GetAmbientLight(r), .5f);
+    float3 above = lerp(texCUBE(g_CubeMap, r).rgb, GetAmbientLight(r), .5f) * float3(.78f, .98f, 1.12f);
     float3 h = normalize(g_PSSunDirection.xyz + v);
     float spark = pow(saturate(dot(normalize(float3(n.xy * 1.8f, n.z)), h)), 260);
 
@@ -129,23 +129,29 @@ float4 Lava(PSLavaIn i) : COLOR
 
     // Slow flow in two phases, no jump where one ends: a full cycle takes 24 s.
     float2 push = i.m_FlowDirection.xy * 260 + float2(14, 9);
-    float phase = frac(time / 24 + tex2D(g_RemasterDetail, at / 6100).z), back = frac(phase + .5f), mix_ = abs(phase * 2 - 1);
+    float phase = frac(time / 24), back = frac(phase + .5f), mix_ = smoothstep(.25f, .75f, abs(phase * 2 - 1));
     float2 a = at - push * (phase - .5f), b = at - push * (back - .5f) + 137;
     float4 plate = lerp(tex2D(g_RemasterDetail, a / 1130), tex2D(g_RemasterDetail, b / 1130), mix_);
     float4 small = lerp(tex2D(g_RemasterDetail, a / 370 + .3f), tex2D(g_RemasterDetail, b / 370 + .3f), mix_);
     float3 rock = lerp(tex2D(g_LavaColor2Map, a / 2048).rgb, tex2D(g_LavaColor2Map, b / 2048).rgb, mix_);
     float4 game = lerp(tex2D(g_LavaColor1Map, a / 2048), tex2D(g_LavaColor1Map, b / 2048), mix_);
 
-    // Glowing cracks: a thin white-yellow core, orange around, deep red as far as the heat reaches.
-    float breath = .8f + .2f * sin(time * .55f + plate.z * 9 + small.z * 3);
-    float heat = saturate(plate.z * .62f + small.z * .3f + game.a * .4f - .28f) * breath;
-    float glow = smoothstep(.30f, .74f, heat), core = smoothstep(.62f, .95f, heat);
-    float3 fire = float3(.55f, .045f, .008f) * glow + float3(1.05f, .34f, .035f) * glow * glow + float3(.7f, .62f, .26f) * core;
+    // Cracks: plates of about three metres, finer ones inside where it is hot, and the game's own veins.
+    // Bent a little, so that no straight edge shows. The heat around a crack is the same net from a
+    // coarser mip. From afar the net is finer than a pixel: there its mean glow takes over.
+    float4 wander = tex2Dbias(g_RemasterDetail, float4(at / 2600, 0, 2));
+    float2 bend = (wander.xy - .5f) * 70, pa = (a + bend) / 2700, pb = (b + bend) / 2700;
+    float big = lerp(tex2D(g_RemasterDetail, pa).w, tex2D(g_RemasterDetail, pb).w, mix_);
+    float halo = lerp(tex2Dbias(g_RemasterDetail, float4(pa, 0, 3)).w, tex2Dbias(g_RemasterDetail, float4(pb, 0, 3)).w, mix_);
+    float breath = .85f + .15f * sin(time * .55f + wander.z * 7), away = saturate(length(fwidth(at)) / 60 - .3f);
+    float crack = saturate(big * big * 1.5f + plate.w * plate.w * .5f * small.z * (.3f + halo * 1.4f) + game.a * game.a * .35f + away * (halo * .9f + .12f)) * breath;
+    float heat = saturate(halo * 1.35f + crack * .3f - .16f + away * .2f) * breath;
+    float3 fire = float3(.58f, .050f, .007f) * heat + float3(1.0f, .31f, .030f) * smoothstep(.18f, .85f, crack) + float3(.40f, .42f, .18f) * smoothstep(.7f, 1, crack);
 
     // Dark crust with light from above on its folds.
     float relief = saturate(.62f + (plate.x - .5f) * 1.3f + (small.y - .5f) * (STRONG ? 1.1f : .7f));
-    float3 crust = rock * lerp(.34f, .2f, plate.w) * (.45f + relief) + float3(.012f, .010f, .010f);
-    float3 color = crust * (1 - glow * .8f) + fire * (STRONG ? 1.1f : .9f);
+    float3 crust = rock * .42f * (.45f + relief) + float3(.012f, .010f, .010f);
+    float3 color = crust * (1 - saturate(crack) * .8f) + fire * (STRONG ? 1.1f : .95f);
     color = lerp(i.m_Scattering + color * i.m_Extinction.xyz, color, i.m_Extinction.w);
     color = ApplyPSSimpleFog(float4(i.m_WSPosition, 1), color);
 

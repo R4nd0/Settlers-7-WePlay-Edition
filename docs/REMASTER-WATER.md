@@ -53,9 +53,18 @@ sandbar keeps its own warm colour.
   followed the fine ones, and the river flickered more than the original (19.7 against
   16.7 %).
 
+### Still and dark water (all levels)
+
+- **No current, no foam.** The map stores a current for every metre of water (`TerrainData.bin.gz`, two bytes per
+  cell, 127/128 = none). Foam at objects and banks and the shore lines are scaled by it, so lakes, ponds and swamps
+  only get a soft wet edge. Water near the level of an ocean keeps its surf. Rapids and falls are not affected.
+- **Dark water stays dark.** Where the map paints the water dark (colour 1 of the light settings in haze or rain,
+  as in the swamp of campaign map 8), the strong level drops its turquoise lift, has 45 % less mirror and calmer waves.
+- The water at the map border has no current in the game's data and therefore no foam either.
+
 ### The additions: ocean, falling water, shores, basins, lava
 
-Switched apart (values 5 and 6 of the switch), so the water of levels 1 and 2 stays as it was.
+Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without them.
 
 | Part | Programs of the game | What is new |
 |---|---|---|
@@ -99,7 +108,30 @@ FSR: water writes no reactive mask, as before.
     python tools/remaster/test_water.py
     python tools/remaster/lease.py run --holder W1 -- python tools/remaster/water_fixture.py --archive <Gfx.bba> --runtime <payload> --output work/water/fixture-01
 
-Results of 2026-12-24, RX 9070 XT, host of this branch. "Game" is observed in the game at
+Additions, 2026-12-24, RX 9070 XT. Pictures and figures at 1920x1080 output, render size 1280x720:
+
+| Check | Level 2 | Level 6 | Source |
+|---|---|---|---|
+| GPU per frame, coast of Amber Coast | 2.23 / 2.15 ms | 2.50 / 2.40 ms | game, before the last shader changes |
+| Processor, all threads, same view | 23.2 / 20.3 ms | 23.2 / 21.9 ms | game, inside the noise; no proof for the game thread alone |
+| Coast at rest, flickering / 1 Hz | 18.1 / 6.8 % | 16.1 / 6.8 % | game |
+| Far zoom at rest, flickering / 1 Hz | 1.15 / 0.32 % | 1.27 / 0.20 % | game |
+| Waterfall at rest, flickering / 1 Hz | 24.6 / 18.6 % | 25.3 / 20.0 % | game |
+
+Between starts the coast figure moves by some points (level 6: 16.1 and 19.8 %; the original once 19.9 %).
+
+Full picture of one water at 1707x960 (render size of 1440p Quality), fixture, each with one scene copy:
+
+| Program | Original | Level 5 | Level 6 |
+|---|---|---|---|
+| River | 0.06 ms | 0.30 | 0.33 |
+| Map border | 0.04 | 0.29 | 0.30 |
+| Ocean | 0.06 | 0.24 | 0.25 |
+| Falling water | 0.02 | 0.11 | 0.13 |
+| Basins | 0.03 | 0.09 | 0.10 |
+| Lava | 0.02 | 0.17 | 0.17 |
+
+Results of 2026-12-24 for levels 1 and 2 before the rule for still water, RX 9070 XT, host of this branch. "Game" is observed in the game at
 1920x1080 output (render size 1280x720), "fixture" is synthetic. Off and on come from the
 same start, so each look has its own off value.
 
@@ -134,6 +166,8 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 - **Ocean at medium quality** stays original. Its mirror map and foam map of the game are not used.
 - `LavaGlow`, the game's bloom of the lava, stays original; its shape follows the old picture.
+- The additions at 2560x1440 in the game: the picture tool cannot capture a framed window of the size of the desktop.
+- Units, moving ships, borders and fishing grounds over the additions: the pictures show moored ships only.
 - **Low** shader quality stays original: it has no scene depth. Medium was looked at in
   the game on one save (REMASTER-MATERIALS.md, "Shader quality").
 - No view with boats or swans. Falls keep the game's own spray over the new white water.
