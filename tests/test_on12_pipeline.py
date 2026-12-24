@@ -228,9 +228,9 @@ class RemasterTests(unittest.TestCase):
         self.assertEqual(self.start(off, remaster_data=True)[1], self.today(remaster=True))
 
     def test_levels(self):
-        rest = {'material': (16, 1, 1, 7), 'foliage': (16, 1, 1, 1), 'ui': (16, 1, 1, 1)}
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'remaster': (24, 1, 1, 511, 0, 0)})
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 1), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'remaster': (24, 1, 1, 511, 0, 1)})
+        rest = {'material': (16, 1, 1, 7), 'ui': (16, 1, 1, 1)}
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 2), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'remaster': (24, 1, 1, 511, 0, 0)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 1), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'remaster': (24, 1, 1, 511, 0, 1)})
         self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
         self.assertEqual(self.notes, [])
 
