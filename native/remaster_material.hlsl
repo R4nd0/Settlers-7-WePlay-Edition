@@ -129,6 +129,18 @@ void RemasterApply(float4 d, float4 k, float warm)
     s_Tint = 1 + float3(.6f, .25f, -1) * (d.z * g_RemasterGround.w * warm);
     s_Height = d.w * k.z;
 }
+// A colour times 1.2 is lighter and also more colourful, and the light spots of lit soil looked
+// orange. The tone moves the lightness; the colourfulness follows it only in part.
+#ifndef REMASTER_CALM
+#define REMASTER_CALM .6f
+#endif
+float3 RemasterTone(float3 c)
+{
+    // The same step is far more visible on bright sand and snow than on grass.
+    float tone = lerp(s_Albedo, 1, .6f * smoothstep(.3f, .65f, dot(c, float3(.299f, .587f, .114f))));
+    c *= s_Tint * tone;
+    return max(0, lerp(dot(c, float3(.299f, .587f, .114f)), c, pow(tone, -REMASTER_CALM)));
+}
 float3 RemasterTerrainDiffuse(float3 l, float3 n, float m) { return GetDiffuseLight(l, RemasterBump(n)) * m; }
 #endif
 
@@ -139,7 +151,7 @@ void RemasterTuft(float2 tile)
 {
     RemasterApply(RemasterLayer(g_RemasterGrass, tile, ddx(tile), ddy(tile)), g_RemasterMeadow, 1);
 }
-float3 RemasterFog(float4 fog, float3 colour) { return ApplySimpleFog(fog, colour * s_Tint * s_Albedo); }
+float3 RemasterFog(float4 fog, float3 colour) { return ApplySimpleFog(fog, RemasterTone(colour)); }
 #define ApplySimpleFog RemasterFog
 #define GetTerrainDiffuseLight RemasterTerrainDiffuse
 #endif
@@ -154,7 +166,7 @@ void RemasterGround(float2 detail, float2 colour, float2 place)
     // The exponent of the highlight names the material: 60 grass and forest, 7 snow, 100 paving, 20 sand and leaves.
     float e = g_SpecularExponent;
     float grass = e > 50 && e < 70, paved = e > 90, soft = e > 6 && e < 8;
-    s_Gain = 1 + g_RemasterGround.x * saturate((level - .5f) / 2.5f);
+    s_Gain = 1 + g_RemasterGround.x * saturate((level - .5f) / 2.5f) * (soft ? g_RemasterGround.z : 1);
     [branch] if (GetAlpha(place) > .004f)
     {
         float4 d, k;
@@ -168,7 +180,7 @@ void RemasterGround(float2 detail, float2 colour, float2 place)
 float4 RemasterBase(float2 uv, float3 modifier)
 {
     float4 c = GetBaseColor(uv + s_Shift, modifier);
-    return float4(c.rgb * s_Tint * s_Albedo, c.a);
+    return float4(RemasterTone(c.rgb), c.a);
 }
 // Between two materials the higher parts win; 0 and 1 stay. High parts gain more than low
 // parts lose: thinner layers everywhere would uncover the bare colour map below.
