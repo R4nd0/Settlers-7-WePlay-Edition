@@ -122,6 +122,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-foliage` | - | 3 (cheaper plants) | 2 (trees, plants, corn) |
 | `on12-roads` | - | 2 (light) | 1 (full) |
 | `on12-farground` | - | 1 (light) | 2 (full) |
+| `on12-effects` | - | 1 (light) | 2 (full) |
 | `on12-ui` | - | 1 | 1 |
 | `on12-remaster`: passes | - | 511 | 511 |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
