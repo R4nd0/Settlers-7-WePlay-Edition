@@ -245,14 +245,23 @@ class Bridge:
         os.replace(temporary, request)
         response = self.case / f'lua-bridge-{sequence}.private.response'
         deadline = time.monotonic() + timeout
-        while not response.exists():
+        while True:
+            # The game may still be writing: the file is locked or short for a moment.
+            try:
+                blob = response.read_bytes()
+                if len(blob) >= RESPONSE.size and len(blob) >= RESPONSE.size + RESPONSE.unpack_from(blob)[5]:
+                    break
+            except (FileNotFoundError, PermissionError):
+                pass
             if time.monotonic() > deadline:
                 raise TimeoutError(f'No bridge answer for request {sequence} (game busy, loading or bridge not installed).')
             if (self.case / 'result.private.json').exists():
                 raise RuntimeError('The game case ended.')
             time.sleep(0.02)
-        blob = response.read_bytes()
-        response.unlink()
+        try:
+            response.unlink()
+        except PermissionError:
+            pass  # its number is never used again
         request.unlink(missing_ok=True)  # the bridge stops polling an answered request
         magic, version, answered, status, kind, length = RESPONSE.unpack_from(blob)
         if magic != b'S7LR' or version != 1 or answered != sequence or len(blob) != RESPONSE.size + length:
