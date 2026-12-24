@@ -149,6 +149,22 @@ once per wave, from one prepared comparison.
   FG off first, then on.
 - **Many small effects, no visible leap.** Hence the wave 2 slice with a real stop.
 
+### Known since the frame contract (2026-12-24)
+[REMASTER-FRAME-CONTRACT.md](REMASTER-FRAME-CONTRACT.md) answers the open inputs:
+- Colour before grading and bloom can be tapped, but it is 8-bit and each
+  material is already clipped. **No real HDR scene exists**; H becomes grading,
+  bloom and an optional expansion, not true HDR.
+- Normals are rebuilt from depth (geometry only); detail normals need shader
+  replacement, so M stays in the game process.
+- Sun, ambient, shadow mask and a material class per pixel can be sent by the
+  host after hook changes (sections 4.1, 4.2 and 4.4 there), once F1 has
+  released the hook.
+- Ambient occlusion plus contact shadow: 0.23 ms at 1707x960 in the fixture. On
+  recorded frames the gain is visible but modest; the wave 2 slice needs more
+  than these two.
+- Open: no run with the D3D12 debug layer yet; required before the graph enters
+  the worker.
+
 ## 9. Wave 1 briefs
 
 **F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,
