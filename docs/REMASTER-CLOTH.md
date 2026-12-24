@@ -1,0 +1,72 @@
+# Remaster windows, cloth, building sites and ruins
+
+One feature with three switch bits. Replacement pixel programs, built on the player's PC and
+guarded like the materials. Off by default. Alpha, clipping, movement and fog stay the
+game's: no vertex program is replaced, no draw or pass is added.
+
+## 1. What the game does
+
+All programs are in `Entity_{ATI,ATIx,NV}_High.ShaderLib`; the three vendors share the
+same words. Medium uses the High programs, Low stays original.
+
+- **Windows** (`PSWindowMain`): a small picture of a room behind the glass, moved a little
+  with the view, a fixed grey reflection and a flat yellow for the light from inside.
+  The angle to the sky or the sun does not matter: its Fresnel term is always 1.15.
+- **Glowing parts** (`PSGlowMain`): an ordinary lit surface. The glow is a second picture that
+  is blurred and added.
+- **Cloth** (`PSFabric*Main`): lit like stone; the lower side of an awning is dark.
+  Flags have no shadow and no normal map, and the wind moves them without changing their normals,
+  so waves cannot be seen by their light.
+- **Building sites** (`PSConstructionSiteMain`): plain light, the relief weaker than on remastered houses.
+- **Ruins** (`PSRubble*Main`): where a part still burns, the surface turns black
+  with pure red cracks.
+
+## 2. What the replacement does
+
+`native/remaster_cloth.hlsl`, own code. Each program runs the game's own first and mixes its
+result in.
+
+- **Glass** mirrors the sky from the light cube of the map, stronger at a flat angle, with the clouds of
+  the window mask, and the sun as a soft and a sharp highlight. The camera looks
+  down, so a true mirror would show only the street: the sky is folded up from there.
+- **Light from inside** has a lamp in the depth of the room, orange at the edge and pale in the
+  middle. Coloured church panes tint it. The frame around a lit pane gets a soft light
+  from the smaller levels of the mask.
+- **Glowing parts** shine in their own colour, with a soft edge from the smaller mask levels.
+- **Cloth** lets light through when the sun is behind it, in its own colour. Folds: the
+  shipped normal map, for flags also the painted folds and the real shape of the
+  moved surface. A weave appears at near zoom and fades before it could shimmer.
+- **Sites and ruins** get the relief of the remastered houses and a crisper surface. Burning parts keep
+  their form as charcoal; the cracks go from dark red over orange to yellow.
+- Bright colours bend towards white late and keep their hue (`ClothSoft`), so player colours do
+  not shift.
+
+Left original on purpose: the transparent building while placing (`PSGhostMain`),
+work yard slots and placement colours (information), the glow pictures (`PS*PostMain`, another
+target). `PSGlowAlphaMain` has the same words as a building material and is replaced there.
+
+## 3. Host
+
+`native/remaster_cloth.h` (class, tested without the host) and
+`native/on12_spatial_hook_cloth.h` (feature). Switch: `on12-cloth.private.command`, sequence key
+`cloth_sequence`: 1 windows and glowing parts, 2 cloth, 4 sites and ruins, plus 8 for the cheaper
+programs; 0 off, 7 everything. Programs: `on12-cloth-programs.private.bin`, the format of the
+materials; its second half holds the cheaper programs.
+
+Constants c200 to c203, used by no program of the game nor of the remaster. No own sampler.
+
+| Constant | x | y | z | w | Default |
+|---|---|---|---|---|---|
+| c200 glass | whole effect | sky and sun | light from inside | light on the frame | 1, 1, 1, 1 |
+| c201 cloth | light through | folds | weave | repeats of the weave | 1, 1, 1, 260 |
+| c202 sites | relief | crisp surface | embers | charcoal | 0.8, 0.35, 1, 1 |
+| c203 glow | glowing parts | their soft light | - | - | 1, 1 |
+
+## 4. Build and test
+
+    python tools/remaster/cloth.py build --archive <Gfx.bba> --output work/cloth/build-01
+    python tools/remaster/test_cloth.py
+    python tools/remaster/lease.py run --holder C2 -- python tools/remaster/cloth_fixture.py \
+        --archive <Gfx.bba> --runtime <On12 folder> --output work/cloth/fixture-01
+
+`cloth.bin` and the fixture folder contain programs of the game: private, never commit or ship them.
