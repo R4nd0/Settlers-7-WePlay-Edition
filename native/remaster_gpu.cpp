@@ -88,7 +88,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     graph.Enable("ambient_occlusion",false);graph.Enable("contact_shadow",true);settings.view=2;image=Render(device,gpu,graph,f);
     const double shadowed=row(1760),lit=row(1000);Need(shadowed<.45&&lit>.99,"contact shadow in front of the wall");
     {auto night=f;night.sun.valid=false;ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),night,&out),"no sun");Need(out==f.inputs[0]&&graph.Ran().empty(),"contact shadow without a sun");gpu.Execute();gpu.Drain();}
-    graph.EnableAll(true);{auto blind=f;blind.camera={};ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),blind,&out),"no camera");Need(graph.Ran()==std::vector<std::string>({"bloom","local_contrast","grading","finish","test_history","test_invert"}),"camera passes without a camera");gpu.Execute();gpu.Drain();}
+    graph.EnableAll(true);{auto blind=f;blind.camera={};ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),blind,&out),"no camera");Need(graph.Ran()==std::vector<std::string>({"bloom","tone","local_contrast","grading","finish","test_history","test_invert"}),"camera passes without a camera");gpu.Execute();gpu.Drain();}
     // Air: nothing near, more with distance, no change of the sky; shafts end behind the camera.
     graph.EnableAll(false);graph.Enable("aerial_perspective",true);settings.view=4;settings.haze_start=.3f;image=Render(device,gpu,graph,f);
     const double haze_near=row(500),haze_far=row(1700),haze_sky=Channel(image,f,middle,1,0);Need(haze_near<haze_far&&haze_far>.001&&haze_far<.2&&haze_sky==0,"haze by distance");
@@ -111,7 +111,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     // Two lists in flight share nothing.
     {Queue second(device);R::Graph two;DrainGuard keep{second},first{gpu};HR(two.Initialize(device,2),"two slots");HR(R::AddEffects(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
         for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
-        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==13&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
+        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==14&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
     const unsigned errors=Errors();
     std::printf("{\"format\":\"s7-remaster-gpu-check-v1\",\"adapter\":\"%s\",\"debug_layer\":%s,\"checks\":%u,\"debug_messages\":%u,\"open_floor\":%.4f,\"corner\":%.4f,\"corner_80cm\":%.4f,\"contact_wall\":%.4f,\"contact_open\":%.4f,\"normal_error\":%.4f,\"texture_bytes_480x270\":%llu}\n",
         adapter.c_str(),Layer(),checks,errors,open,near_wall,mid,shadowed,lit,normal_error,static_cast<unsigned long long>(bytes));

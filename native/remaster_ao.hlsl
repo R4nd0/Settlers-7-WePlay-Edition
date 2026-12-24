@@ -67,15 +67,16 @@ float DistanceAt(float2 pixel,float reach){
     else [branch]if(reach<48)d=t2.SampleLevel(g_point,uv,0);else d=t3.SampleLevel(g_point,uv,0);
     return d;
 }
-float Horizon(float cosine,float start,float3 centre,float3 view,float3 normal,float2 pixel,float reach){
+float Horizon(float cosine,float start,float3 centre,float3 view,float3 normal,float3 upward,float2 pixel,float reach){
     float3 delta=ViewPosition(pixel,DistanceAt(pixel,reach))-centre;float length2=dot(delta,delta),inverse=rsqrt(max(length2,1e-6));
     // Grass cards and terrain ripples stay below the clearance and occlude nothing.
-    float rise=smoothstep(g_clearance,g_clearance*2.5,dot(delta,normal));
+    // Normals inside grass point anywhere, so the height has to differ as well.
+    float rise=smoothstep(g_clearance,g_clearance*2.5,dot(delta,normal))*smoothstep(g_clearance*.1,g_clearance*.35,abs(dot(delta,upward)));
     return max(cosine,lerp(start,dot(delta,view)*inverse,rise*saturate(2-2*length2*inverse/g_radius)));
 }
 [numthreads(8,8,1)] void Occlusion(uint3 id:SV_DispatchThreadID){
     const uint Slices=2,Steps=4;uint2 p=id.xy;float d=t0[p];if(Sky(d)||d>=g_fade_end){u0[p]=1;return;}
-    float3 centre=ViewPosition(p,d*.9995),view=-normalize(centre),normal=ToView(t4[p].xyz*2-1);
+    float3 centre=ViewPosition(p,d*.9995),view=-normalize(centre),normal=ToView(t4[p].xyz*2-1),upward=ToView(float3(0,0,1));
     float reach=min(g_radius*g_right.w/d,g_max_pixels);if(reach<1.5){u0[p]=1;return;}
     float turn=Noise(p,0),along=Noise(p,47.13),visible=0;
     [loop]for(uint s=0;s<Slices;++s){
@@ -85,7 +86,7 @@ float Horizon(float cosine,float start,float3 centre,float3 view,float3 normal,f
         float start0=cos(n+Pi/2),start1=cos(n-Pi/2),h0=start0,h1=start1;
         [loop]for(uint k=0;k<Steps;++k){
             float t=(k+along)/Steps;t=t*t*reach+1.3;float2 offset=round(float2(axis2.x,-axis2.y)*t);
-            h0=Horizon(h0,start0,centre,view,normal,float2(p)+offset,t);h1=Horizon(h1,start1,centre,view,normal,float2(p)-offset,t);
+            h0=Horizon(h0,start0,centre,view,normal,upward,float2(p)+offset,t);h1=Horizon(h1,start1,centre,view,normal,upward,float2(p)-offset,t);
         }
         float a0=-acos(clamp(h1,-1,1)),a1=acos(clamp(h0,-1,1));
         visible+=size*(cosn*2+2*(a0+a1)*sin(n)-cos(2*a0-n)-cos(2*a1-n))*.25;

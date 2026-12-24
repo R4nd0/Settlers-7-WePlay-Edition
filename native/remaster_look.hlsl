@@ -142,22 +142,25 @@ void Base(int2 p,int spread){
 [numthreads(8,8,1)] void Finish(uint3 id:SV_DispatchThreadID){
     float2 uv=(id.xy+.5)*g_size.zw;float4 source=t0[id.xy];float3 c=saturate(source.rgb);
     if(g_use_contrast){
-        // Mostly structure of several pixels: raising single-pixel detail would also
+        // Structure of several pixels only: raising single-pixel detail would also
         // raise the flicker of leaves and grass (measured).
-        float detail=lerp(t3.SampleLevel(g_linear,uv,0).x,Tone(c),.25)-t2.SampleLevel(g_linear,uv,0).x;
+        float detail=t3.SampleLevel(g_linear,uv,0).x-t2.SampleLevel(g_linear,uv,0).x;
         // Large steps are silhouettes: leave them alone, otherwise they get halos.
         float gain=g_finish.z*detail/(1+detail*detail*1.5);
         c*=exp2(gain*(gain>0?1-smoothstep(.55,1,dot(c,Luminance)):smoothstep(.03,.3,dot(c,Luminance))));
     }
     if(g_use_bloom){float3 b=t1.SampleLevel(g_linear,uv,0).rgb*g_finish.x,l=ToLinear(c);c=ToDisplay(l+b*(1-saturate(l)));}
     if(g_use_grade){
-        c=saturate(c);float y=dot(c,Luminance);
+        c=saturate(c);
+        // The curve is read at the smooth brightness of the surroundings: as a curve
+        // per pixel it would raise single-pixel contrast, and with it the flicker.
+        float y=saturate(exp2(t2.SampleLevel(g_linear,uv,0).x)-.04);
         // Contrast around the brightness of sunlit meadows, which therefore stay as
         // painted. Below, half as much and none near black: shaded walls keep detail.
         const float Pivot=.42;float up=1-(1-Pivot)*pow(saturate((1-y)/(1-Pivot)),1+g_grade.x),down=Pivot*pow(max(y,1e-4)/Pivot,1+g_grade.x*.5);
-        float wanted=y>Pivot?up:lerp(y,down,smoothstep(.05,.25,y));c*=wanted/max(y,1e-4);
+        float wanted=y>Pivot?up:lerp(y,down,smoothstep(.05,.25,y));c=saturate(c*(wanted/max(y,1e-4)));
         float top=max(c.r,max(c.g,c.b)),low=min(c.r,min(c.g,c.b)),chroma=top>0?(top-low)/top:0;
-        c=lerp(wanted.xxx,c,1+g_grade.y*(1-chroma));
+        c=lerp(dot(c,Luminance).xxx,c,1+g_grade.y*(1-chroma));
         // Warm light, cool shade on stone, plaster and snow only: on saturated grass
         // the same tint turns green into olive. Brightness stays.
         float3 tint=lerp(float3(.93,.99,1.10),float3(1.03,1.0,.95),smoothstep(.1,.7,wanted));tint/=dot(tint,Luminance);

@@ -217,7 +217,8 @@ the upscaler.
 | `aerial_perspective` | switch | distance and height haze, sun tint | .6, reach 1300 m (.4, 1500 / .75, 950) |
 | `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .6 (.3 / 1) |
 | `bloom` | switch | five levels, only above .55 | .35 (.18 / .6) |
-| `local_contrast` | switch | mid-scale tone, less in the darks | .35 (.18 / .55) |
+| `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
+| `local_contrast` | switch | structure of several pixels, less in the darks | .35 (.18 / .55) |
 | `grading` | switch | contrast, vibrance, warm light and cool shade | .18, .12, .5 (.08, .06, .25 / .32, .16, .6) |
 | `finish` | helper | one composite for the last three, dither | 1/255 |
 
@@ -235,10 +236,13 @@ change between frames.
 - **Clearance**: grass cards are mostly 30-70 cm high, some about 1 m (measured in
   recorded depth). Occluders below .6 m above the receiving surface shade nothing, full effect
   from 1.5 m; a contact shadow needs an object that goes on .84 m upwards at the
-  hit. Low props such as barrels lose their small shadow with it.
+  hit. Low props such as barrels lose their small shadow with it. The clearance is
+  measured along the normal, and normals inside grass point anywhere; an occluder must
+  therefore also lie 6-21 cm higher or lower than the receiver.
 - **Dark pixels** lie in the game's own shadow already: no contact shadow there and
   only 40 % of the occlusion, so shaded walls and crowns keep detail.
-- **Grading** turns around display brightness .42, about a sunlit meadow, and tints
+- **Grading** reads its contrast curve at the smooth base brightness, not per pixel,
+  so it does not raise pixel noise. It turns around display brightness .42, about a sunlit meadow, and tints
   only weakly saturated surfaces (stone, plaster, snow). The first version darkened
   all terrain and turned green into olive.
 - **Shafts** are exactly zero in the normal game view, because the sun stands
@@ -295,15 +299,15 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 
 | Passes on (town view) | 1707x960 (Quality for 1440p) |
 |---|---:|
-| ambient occlusion | 0.274 / 0.279 |
-| contact shadow | 0.233 / 0.236 |
-| bounce light | 0.233 / 0.235 |
-| aerial perspective | 0.052 / 0.056 |
-| light shafts | 0.064 / 0.086 |
-| bloom | 0.055 / 0.074 |
-| local contrast | 0.039 / 0.040 |
-| grading | 0.022 / 0.022 |
-| **all** | **0.560 / 0.569** |
+| ambient occlusion | 0.281 / 0.286 |
+| contact shadow | 0.233 / 0.235 |
+| bounce light | 0.233 / 0.236 |
+| aerial perspective | 0.052 / 0.053 |
+| light shafts | 0.062 / 0.063 |
+| bloom | 0.058 / 0.063 |
+| local contrast | 0.041 / 0.041 |
+| grading | 0.043 / 0.043 |
+| **all** | **0.571 / 0.579** |
 | texture memory | 65 MB |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
@@ -316,21 +320,26 @@ limits: see its header). Default look against off, in CIELAB; limits: lightness
 
 | View | first version: lightness, hue, specks | now |
 |---|---|---|
-| town | -3.4, -1.4, 36 % | -0.2, -1.0, 3.6 % |
-| water | -2.8, -1.3, 33 % | +0.2, -1.0, 2.9 % |
-| near zoom | -1.9, -0.8, 27 % | +0.3, -1.0, 2.4 % |
-| toward the sun | -2.7, -2.1, 32 % | +0.5, -1.6, 2.7 % |
-| away from the sun | -1.7, -1.7, 24 % | +0.9, -1.0, 3.0 % |
+| town | -3.4, -1.4, 36 % | -0.1, -0.9, 0.7 % |
+| water | -2.8, -1.3, 33 % | +0.2, -0.9, 0.9 % |
+| near zoom | -1.9, -0.8, 27 % | +0.2, -1.0, 1.5 % |
+| toward the sun | -2.7, -2.1, 32 % | +0.5, -1.5, 0.6 % |
+| away from the sun | -1.7, -1.7, 24 % | +0.9, -0.9, 0.8 % |
+| castle (5 blocks) | not measured | +0.1, -0.9, 1.1 % |
+| autumn (5 blocks) | not measured | +0.3, -0.7, 0.5 % |
+| rocks (5 blocks) | not measured | +0.3, -0.7, 2.1 % |
 
-The other eight recorded views hold fewer than 10 blocks of open terrain (forest,
-rocks, snow, far zoom) and are judged by eye only. In three of them, with 5 blocks each,
-the specks are 8.0 % (castle), 5.4 % (autumn) and 4.9 % (rocks).
+A view counts from 5 blocks on. The other five recorded views hold fewer (ridge, fall,
+forest, snow, far zoom) and are judged by eye only. Castle and autumn failed before the
+height rule of the clearance, with 8.0 % and 5.4 % specks: occlusion alone caused them, on
+tufted grass, almost all in one block. Five blocks are 0.6 % of the picture, so these three rows
+say little about the whole view.
 
 **Flicker** (`native/remaster_flicker.py`, recorded frames, hardware adapter):
 
 | View | off | all on | Largest single pass |
 |---|---:|---:|---|
-| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **7.12 %** (first version 6.00 %) | local contrast 6.88 %, grading 6.74 % |
+| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **5.69 %** (first version 6.00 %) | local contrast 6.41 % |
 | rest as the product does it, jitter held | 0 % | 0.002 % | contact shadow 0.001 % |
 | moving, town: change per frame in grey levels | 3.30 | adds 1.67 | ambient occlusion 0.85 |
 | moving, water | 4.07 | adds 1.52 | local contrast 0.75 |
@@ -340,18 +349,26 @@ the specks are 8.0 % (castle), 5.4 % (autumn) and 4.9 % (rocks).
 
 "adds" is the frame to frame change of the added layer alone, on matched
 surfaces; resampling fine detail is part of it, as in "off". Only the first row is
-of the current version, the others are of the first one. With running jitter the
-passes now add one point: the earlier, stronger haze had hidden what local contrast
-and grading amplify. At rest the product holds the jitter. In motion they add change, and whether that is
+of the current version, the others are of the first one. The first row step by step, on
+the same recorded sequence:
+
+| Step | all on | local contrast alone | grading alone |
+|---|---:|---:|---:|
+| before | 7.12 % | 6.88 % | 6.74 % |
+| local contrast without its full-size share | 6.62 % | 6.41 % | 6.74 % |
+| grading curve read at the smooth base | 5.68 % | 6.41 % | 5.85 % |
+| height rule in the occlusion (final) | 5.69 % | 6.41 % | 5.85 % |
+
+Local contrast alone still lies above "off"; haze, bloom and grading make up for it, so
+switching those off brings flicker back. At rest the product holds the jitter. In motion they add change, and whether that is
 visible after FSR is **unproven**: the measure only stands in for FSR, and no pass
 has run in the game. The world was paused, so walking units are untested.
 
 **Still wrong in the pictures**
 
-- Local contrast and grading amplify leaf flicker (above); first lever: local
-  contrast below .35 or without its full-size share.
+- Local contrast alone still amplifies leaf flicker a little (above); lever: below .35.
 - Low props lose their contact shadow together with the grass; occlusion on
-  buildings is a little weaker than in the first version.
+  buildings is weaker than in the first version, again a little by the height rule.
 - Tree crowns next to open ground change from shaded to unshaded within a few
   pixels; masts and fences are partly taken for foliage.
 - Water is found by its colour. Pale, brown or shaded water keeps some occlusion
@@ -362,7 +379,7 @@ has run in the game. The world was paused, so walking units are untested.
 
 - All off: same resource returned; output bit-identical on every recorded frame
   replayed.
-- Synthetic corner: open floor 0.995, corner 0.60, normal error 0.001; resize,
+- Synthetic corner: open floor 0.995, corner 0.64, normal error 0.001; resize,
   history, two lists in flight, missing sun or camera, timestamps. The hardware
   and the software adapter both pass.
 - Recorded frames: two older captures, the one of section 2 and the eight views of

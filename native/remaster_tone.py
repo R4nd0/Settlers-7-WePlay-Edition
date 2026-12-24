@@ -86,7 +86,7 @@ def main():
         meta = json.loads(name('scene-frame', 'json').read_text())
         before = lab(replay.plane(name('scene-current-source'))[..., 2::-1])
         blocks = open_terrain(meta, replay.plane(name('scene-depth'))[..., 0].astype(np.float64) * meta['depth_scale'], before)
-        if blocks.sum() < 10:
+        if blocks.sum() < 5:
             report[f'{s}-{n}'] = dict(blocks=int(blocks.sum()), result='too little open terrain')
             continue
         row = compare(before, lab(np.asarray(Image.open(args.output / f'{s}-{n}-{args.look}.png').convert('RGB'))), blocks)

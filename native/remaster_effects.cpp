@@ -62,8 +62,8 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     for(unsigned n=4;n--;)p.stages.push_back({STAGE(BloomUp),{n==3?down[4]:up[n+1],down[n]},{up[n]},2u<<n});
     add(p);
     const Id tone=texture(L"remaster tone",Scalar,4),base=texture(L"remaster base tone",Scalar,4),part=texture(L"remaster base part",Scalar,4);
-    p={};p.name="local_contrast";p.constants=look;p.stages={{STAGE(ToneMap),{Color},{tone},4},{STAGE(BaseA),{tone},{base},4},{STAGE(BaseB),{base},{part},4},{STAGE(BaseC),{part},{base},4}};add(p);
-    p={};p.name="grading";add(p);  // a branch of "finish"
+    p={};p.name="tone";p.helper=true;p.constants=look;p.stages={{STAGE(ToneMap),{Color},{tone},4},{STAGE(BaseA),{tone},{base},4},{STAGE(BaseB),{base},{part},4},{STAGE(BaseC),{part},{base},4}};add(p);
+    for(const char* name:{"local_contrast","grading"}){p={};p.name=name;p.needs={"tone"};add(p);}  // branches of "finish"
     p={};p.name="finish";p.helper=true;p.follows={"bloom","local_contrast","grading"};p.constants=look;p.stages={{STAGE(Finish),{Color,up[0],base,tone},{ColorOut}}};add(p);
 #undef STAGE
     return hr;
