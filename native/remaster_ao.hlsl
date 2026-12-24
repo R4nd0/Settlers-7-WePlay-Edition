@@ -234,6 +234,13 @@ cbuffer RelightConstants:register(b1){
 };
 float3 Ambient(float3 n){float3 s=n*n;return s.x*r_ambient[n.x>0?0:1].rgb+s.y*r_ambient[n.y>0?2:3].rgb+s.z*r_ambient[n.z>0?4:5].rgb;}
 static const float3 Grey=float3(.2126,.7152,.0722);
+// The game's shadow result is one hard sample per pixel. Its edge jumps when the camera
+// moves, so it is averaged over the neighbours at the same distance.
+float Sunlit(int2 p,float d){
+    int2 limit=int2(g_size.xy)-1;float sum=saturate(t5[p].a)*2,weight=2;const int2 Way[8]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1),int2(1,1),int2(-1,1),int2(1,-1),int2(-1,-1)};
+    [unroll]for(uint n=0;n<8;++n){int2 q=clamp(p+Way[n],0,limit);float w=(n<4?1:.6)*saturate(1-abs(t0[q]/d-1)*40);sum+=saturate(t5[q].a)*w;weight+=w;}
+    return sum/weight;
+}
 // t0 distance, t1 smooth distance (1/4), t3 reactive, t4 normals, t5 colour, t6 form (1/4), t8 crowns
 [numthreads(8,8,1)] void Relight(uint3 id:SV_DispatchThreadID){
     uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];if(Sky(d)){c0[p]=colour;return;}
@@ -244,7 +251,7 @@ static const float3 Grey=float3(.2126,.7152,.0722);
     float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);share*=(1-crown)*smoothstep(.95,.82,dot(soft,exact));
     float3 n=normalize(lerp(soft,exact,share)+1e-6),sun=g_sun.xyz,light;
     light=max(g_sun_colour.rgb,.05);
-    float facing=dot(n,sun),flat=sun.z,mask=r_mask?saturate(colour.a):1,direct=lerp(.35,1,mask);
+    float facing=dot(n,sun),flat=sun.z,mask=r_mask?Sunlit(p,d):1,direct=lerp(.35,1,mask);
     float full=dot(Ambient(float3(0,0,1))+light*flat*direct,Grey),got=dot(Ambient(n)+light*saturate(facing)*direct,Grey);
     float relief=pow(max(got/full,.01),(got>full?r_relief.w:lerp(r_relief.x,r_relief.y,crown))*lerp(.1,1,stands));
     // Open ground is in shade only where the game says so, not on every slope.

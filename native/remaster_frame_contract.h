@@ -12,7 +12,7 @@
 
 namespace On12Graphics::Remaster::Wire {
 using Header=Reconstruction::Wire::Header;using Type=Reconstruction::Wire::Type;using Nonce=Reconstruction::Wire::Nonce;
-constexpr std::uint32_t Version=3,HeaderVersion=2,MaxPasses=24,MaxCascades=4;
+constexpr std::uint32_t Version=4,HeaderVersion=2,MaxPasses=24,MaxCascades=4;
 // Types 1..12 are in use; 13..31 stay free for the presentation protocol.
 inline constexpr Type Extend=static_cast<Type>(32),Extended=static_cast<Type>(33),Extras=static_cast<Type>(34),PassControl=static_cast<Type>(35),PassReport=static_cast<Type>(36);
 // Optional shared textures, all at render size, producer-owned, same ready/done

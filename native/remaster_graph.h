@@ -40,6 +40,7 @@ struct Frame {
     bool sun_mask=false;                      // alpha of Color is the game's shadow result, 1 = sunlit
     float jitter_x=0,jitter_y=0,raster_origin=0,units_to_meters=.01f;
     std::uint64_t sequence=0;bool reset=false;Sun sun;
+    double air_seconds=0;                     // drift of the clouds; stands still while the picture rests
     std::array<float,3> haze{.714f,.820f,.914f};  // the game's fog colour (c22), display encoded; observed value until Extras delivers it
     // Ambient cube +x -x +y -y +z -z as the game's shaders use it (c12..c17); observed values until Extras delivers it.
     std::array<std::array<float,3>,6> ambient{{{.490f,.499f,.703f},{.528f,.435f,.491f},{.599f,.490f,.489f},{.302f,.290f,.424f},{.602f,.675f,.857f},{.330f,.371f,.523f}}};
@@ -57,7 +58,7 @@ static_assert(sizeof(FrameConstants)==160,"Remaster frame constants ABI");
 // False when the matrix is not the game's perspective form.
 bool BuildFrameConstants(const Frame& frame,FrameConstants& result)noexcept;
 
-struct Stage {const char* name="";const void* code=nullptr;std::size_t bytes=0;std::vector<Id> reads,writes;std::uint32_t divisor=1;};  // 8x8 groups over size/divisor
+struct Stage {const char* name="";const void* code=nullptr;std::size_t bytes=0;std::vector<Id> reads,writes;std::uint32_t divisor=1,fixed=0;};  // 8x8 groups over size/divisor, or over fixed x fixed
 // A pass without stages is a plain switch for a composite that `follows` it.
 struct PassDesc {
     std::string name;std::vector<Stage> stages;
@@ -67,7 +68,7 @@ struct PassDesc {
     bool helper=false;               // no switch of its own
     std::function<void(const Frame&,void* data,std::size_t capacity)> constants;  // register(b1)
 };
-struct TextureDesc {const wchar_t* name=L"";DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;std::uint32_t divisor=1;bool history=false;};
+struct TextureDesc {const wchar_t* name=L"";DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;std::uint32_t divisor=1;bool history=false;std::uint32_t fixed=0;};  // fixed: a square of this size, whatever the picture
 struct Timing {std::string name;double milliseconds=0;};
 
 // Owns every texture its passes use. Wait for the last recorded list before the
