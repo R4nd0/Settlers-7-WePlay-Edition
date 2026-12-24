@@ -210,11 +210,11 @@ the upscaler.
 | Pass | Kind | Content | Default (subtle / strong) |
 |---|---|---|---|
 | `surface`, `crowns` | helpers | distance 1/1-1/8, normals from depth; where grass, crowns and water are | - |
-| `ambient_occlusion` | switch | 2 directions, 2x4 samples, 3.2 m, two filters | strength 1, power 1.7 (.7, 1.3 / 1.2, 2.2) |
+| `ambient_occlusion` | switch | 2 directions, 2x4 samples, 3.2 m, two filters | strength 1, power 1.9 (.7, 1.4 / 1.2, 2.4) |
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
-| `aerial_perspective` | switch | distance and height haze, sun tint | .7, reach 1100 m (.45, 1300 / .9, 800) |
+| `aerial_perspective` | switch | distance and height haze, sun tint | .6, reach 1300 m (.4, 1500 / .75, 950) |
 | `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .6 (.3 / 1) |
 | `bloom` | switch | five levels, only above .55 | .35 (.18 / .6) |
 | `local_contrast` | switch | mid-scale tone, less in the darks | .35 (.18 / .55) |
@@ -224,17 +224,29 @@ the upscaler.
 `Preset(Look::Subtle | Default | Strong)` sets these values; `EffectSettings` may
 change between frames.
 
-- **Haze** starts at .9 times the viewing distance, taken from the camera alone:
-  the foreground stays clear at every zoom and nothing pumps. Its colour is
-  `Frame.haze`. The game's own fog colour is pixel constant c22 and differs per
-  map: (.714, .820, .914) on save 68, (.669, .785, .872) on save 69. It must
-  come from `Extras`; without it the first value is used.
+- **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
+  foreground and middle distance stay clear at every zoom and nothing pumps. Its
+  colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
+  pure fog colour turned forests and meadows blue grey. Dark pixels get less than
+  half of it, so mountains toward the sun keep their drawing. The game's own fog colour is
+  pixel constant c22 and differs per map: (.714, .820, .914) on save 68,
+  (.669, .785, .872) on save 69. It must come from `Extras`; without it the first
+  value is used.
+- **Clearance**: grass cards are mostly 30-70 cm high, some about 1 m (measured in
+  recorded depth). Occluders below .6 m above the receiving surface shade nothing, full effect
+  from 1.5 m; a contact shadow needs an object that goes on .84 m upwards at the
+  hit. Low props such as barrels lose their small shadow with it.
+- **Dark pixels** lie in the game's own shadow already: no contact shadow there and
+  only 40 % of the occlusion, so shaded walls and crowns keep detail.
+- **Grading** turns around display brightness .42, about a sunlit meadow, and tints
+  only weakly saturated surfaces (stone, plaster, snow). The first version darkened
+  all terrain and turned green into olive.
 - **Shafts** are exactly zero in the normal game view, because the sun stands
   behind the camera (forward x sun about -.79). They fade in continuously from the
   projected sun direction, also when the sun is off-screen.
 - **Crowns** is a stand-in for the material class (4.2): depth jumps at most
-  pixels, or a strong blue for water. It takes 85 % of occlusion and contact
-  shadow back there, received and cast.
+  pixels, or a strong blue for water. Occlusion and contact shadow are off there,
+  received and cast.
 - **Dither** works before the upscaler, which averages it. The last rounding to 8
   bit happens after it, in the host; a dither against banding belongs there.
 - 8 bit in, 8 bit range out. This is no HDR.
@@ -270,9 +282,10 @@ afterwards. The worker has one command list in flight, the graph's default.
 ## 7. Build and checks
 
 ```
-pwsh native/remaster_build.ps1 -OutputDirectory work/<fresh>          # -SkipGpu: software adapter only
+pwsh native/remaster_build.ps1 -OutputDirectory work/<fresh>          # -SkipGpu: software adapter only; -Quick: while tuning
 python native/remaster_replay.py replay --build work/<build> --case <capture> --sequence N --frame N --output work/<fresh> --sun X Y Z   # images; --configs looks|all
 python native/remaster_flicker.py --build work/<build> --case <capture> --output work/<fresh> --sun X Y Z --bursts N N N   # --still: view at rest
+python native/remaster_tone.py --build work/<build> --case <capture> --output work/<fresh> --sun X Y Z --frames N:N   # exit 1 = terrain changed
 python tools/remaster/lease.py run --holder <id> -- python native/remaster_replay.py time ... --size 1707 960
 ```
 
@@ -280,28 +293,44 @@ python tools/remaster/lease.py run --holder <id> -- python native/remaster_repla
 frames each, default look, a recorded real frame resampled to the size, no game
 running. A single pass includes the helpers it needs, so rows do not add up:
 
-| Passes on (town view) | 1707x960 (Quality for 1440p) | 2560x1440 |
-|---|---:|---:|
-| ambient occlusion | 0.265 / 0.270 | 0.594 / 0.602 |
-| contact shadow | 0.213 / 0.215 | 0.475 / 0.478 |
-| bounce light | 0.233 / 0.236 | 0.543 / 0.547 |
-| aerial perspective | 0.052 / 0.081 | 0.158 / 0.159 |
-| light shafts | 0.059 / 0.085 | 0.172 / 0.174 |
-| bloom | 0.057 / 0.070 | 0.088 / 0.088 |
-| local contrast | 0.039 / 0.043 | 0.063 / 0.080 |
-| grading | 0.020 / 0.021 | 0.035 / 0.038 |
-| **all** | **0.531 / 0.538** | **1.190 / 1.201** |
-| texture memory | 65 MB | 139 MB |
+| Passes on (town view) | 1707x960 (Quality for 1440p) |
+|---|---:|
+| ambient occlusion | 0.274 / 0.279 |
+| contact shadow | 0.233 / 0.236 |
+| bounce light | 0.233 / 0.235 |
+| aerial perspective | 0.052 / 0.056 |
+| light shafts | 0.064 / 0.086 |
+| bloom | 0.055 / 0.074 |
+| local contrast | 0.039 / 0.040 |
+| grading | 0.022 / 0.022 |
+| **all** | **0.560 / 0.569** |
+| texture memory | 65 MB |
 
-Water view: the same within 0.002 ms. View toward the sun: 0.399 and 0.908 ms.
-The limit was 2.0 ms at 1707x960. Cost inside the running worker, next to the game
-and frame generation, is not measured.
+The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
+at 2560x1440 (139 MB); the larger size was not measured again. Cost inside the
+running worker, next to the game and frame generation, is not measured.
+
+**Open terrain guard** (`native/remaster_tone.py`; how terrain is found and why these
+limits: see its header). Default look against off, in CIELAB; limits: lightness
+1.0, hue 2 degrees, 5 % dark specks:
+
+| View | first version: lightness, hue, specks | now |
+|---|---|---|
+| town | -3.4, -1.4, 36 % | -0.2, -1.0, 3.6 % |
+| water | -2.8, -1.3, 33 % | +0.2, -1.0, 2.9 % |
+| near zoom | -1.9, -0.8, 27 % | +0.3, -1.0, 2.4 % |
+| toward the sun | -2.7, -2.1, 32 % | +0.5, -1.6, 2.7 % |
+| away from the sun | -1.7, -1.7, 24 % | +0.9, -1.0, 3.0 % |
+
+The other eight recorded views hold fewer than 10 blocks of open terrain (forest,
+rocks, snow, far zoom) and are judged by eye only. In three of them, with 5 blocks each,
+the specks are 8.0 % (castle), 5.4 % (autumn) and 4.9 % (rocks).
 
 **Flicker** (`native/remaster_flicker.py`, recorded frames, hardware adapter):
 
 | View | off | all on | Largest single pass |
 |---|---:|---:|---|
-| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **6.00 %** | local contrast 6.88 %, grading 6.39 % |
+| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **7.12 %** (first version 6.00 %) | local contrast 6.88 %, grading 6.74 % |
 | rest as the product does it, jitter held | 0 % | 0.002 % | contact shadow 0.001 % |
 | moving, town: change per frame in grey levels | 3.30 | adds 1.67 | ambient occlusion 0.85 |
 | moving, water | 4.07 | adds 1.52 | local contrast 0.75 |
@@ -310,23 +339,26 @@ and frame generation, is not measured.
 | slow move, snow | 2.52 | adds 0.92 | local contrast 0.50 |
 
 "adds" is the frame to frame change of the added layer alone, on matched
-surfaces; resampling fine detail is part of it, as in "off". At rest the passes
-together do not add flicker. In motion they add change, and whether that is
+surfaces; resampling fine detail is part of it, as in "off". Only the first row is
+of the current version, the others are of the first one. With running jitter the
+passes now add one point: the earlier, stronger haze had hidden what local contrast
+and grading amplify. At rest the product holds the jitter. In motion they add change, and whether that is
 visible after FSR is **unproven**: the measure only stands in for FSR, and no pass
 has run in the game. The world was paused, so walking units are untested.
 
 **Still wrong in the pictures**
 
-- Near zoom: single grass cards still throw a hard triangular contact shadow.
+- Local contrast and grading amplify leaf flicker (above); first lever: local
+  contrast below .35 or without its full-size share.
+- Low props lose their contact shadow together with the grass; occlusion on
+  buildings is a little weaker than in the first version.
 - Tree crowns next to open ground change from shaded to unshaded within a few
   pixels; masts and fences are partly taken for foliage.
 - Water is found by its colour. Pale, brown or shaded water keeps some occlusion
   from the bed, and blue objects lose theirs.
-- Mountains toward the sun lose much of their dark contrast in the default look
-  and get pale in the strong one.
+- The largest mountain toward the sun is still a flat grey in its shaded part.
 - Shafts are a soft glow rather than beams, and absent in the normal view.
 - Bounce light is hardly noticeable on its own.
-- Strong deepens shaded walls and dark crowns close to black.
 
 - All off: same resource returned; output bit-identical on every recorded frame
   replayed.

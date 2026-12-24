@@ -6,8 +6,8 @@
 namespace On12Graphics::Remaster {
 EffectSettings Preset(Look look){
     EffectSettings s;if(look==Look::Default)return s;const bool strong=look==Look::Strong;
-    s.occlusion_strength=strong?1.2f:.7f;s.occlusion_power=strong?2.2f:1.3f;s.contact_strength=strong?.85f:.45f;s.bounce_strength=strong?5.f:1.6f;
-    s.haze_strength=strong?.9f:.45f;s.haze_reach_metres=strong?800.f:1300.f;s.shaft_strength=strong?1.f:.3f;s.bloom_strength=strong?.6f:.18f;
+    s.occlusion_strength=strong?1.2f:.7f;s.occlusion_power=strong?2.4f:1.4f;s.contact_strength=strong?.85f:.45f;s.bounce_strength=strong?5.f:1.6f;
+    s.haze_strength=strong?.75f:.4f;s.haze_reach_metres=strong?950.f:1500.f;s.shaft_strength=strong?1.f:.3f;s.bloom_strength=strong?.6f:.18f;
     s.local_contrast=strong?.55f:.18f;s.grade_contrast=strong?.32f:.08f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;return s;
 }
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
@@ -22,7 +22,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     // Composites follow what runs, which the graph only knows per frame.
     const auto ambient=[settings,ran](const Frame& f,void* data,size_t){
         struct {float values[12];std::uint32_t occlusion,contact,bounce,view;} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
-        const float values[]{s.occlusion_metres*unit,s.occlusion_pixels,s.occlusion_strength,s.fade_start_metres*unit,s.fade_end_metres*unit,s.contact_metres*unit,s.contact_thickness_metres*unit,s.contact_strength,s.occlusion_power,s.bounce_strength,s.foliage,0};
+        const float values[]{s.occlusion_metres*unit,s.occlusion_pixels,s.occlusion_strength,s.fade_start_metres*unit,s.fade_end_metres*unit,s.contact_metres*unit,s.contact_thickness_metres*unit,s.contact_strength,s.occlusion_power,s.bounce_strength,s.foliage,s.clearance_metres*unit};
         std::memcpy(c.values,values,sizeof(values));c.occlusion=ran("ambient_occlusion");c.contact=ran("contact_shadow");c.bounce=ran("bounce_light");c.view=s.view;std::memcpy(data,&c,sizeof(c));
     };
     const auto look=[settings,ran](const Frame& f,void* data,size_t){

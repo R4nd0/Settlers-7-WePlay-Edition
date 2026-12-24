@@ -1,6 +1,7 @@
 # Builds the remaster pass graph with its fixtures (x64) and the frame contract
 # fixture (x86 and x64) and runs the checks that need no recorded frame.
-param([Parameter(Mandatory=$true)][string]$OutputDirectory,[switch]$SkipGpu)
+# -Quick, while tuning: only the GPU fixture, checked on the graphics card.
+param([Parameter(Mandatory=$true)][string]$OutputDirectory,[switch]$SkipGpu,[switch]$Quick)
 $ErrorActionPreference='Stop'
 $repository=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'));$output=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$output.StartsWith((Join-Path $repository 'work')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $output)){throw 'Use a fresh remaster build below work/.'}
@@ -31,8 +32,9 @@ try{
             & fxc.exe /nologo /T cs_5_0 /O3 /WX /E $entry /Vn "g_$entry" /Fh "$entry.shader.h" $set[0] | Out-Null;if($LASTEXITCODE){throw "Shader $entry failed."}
             Get-Content -LiteralPath "$entry.shader.h" | Where-Object{$_ -notmatch '^\s*//'} | Add-Content -LiteralPath $set[1] -Encoding ascii}
     }
-    & cl.exe @flags remaster_frame_contract_fixture.cpp /Fe:remaster_frame_contract_fixture-x64.exe @link;if($LASTEXITCODE){throw 'Contract fixture x64 failed to compile.'}
     & cl.exe @flags remaster_graph.cpp remaster_effects.cpp remaster_gpu.cpp /Fe:remaster_gpu.exe @link d3d12.lib dxgi.lib;if($LASTEXITCODE){throw 'GPU fixture failed to compile.'}
+    if($Quick){.\remaster_gpu.exe check;if($LASTEXITCODE){throw 'GPU fixture failed (gpu).'};return}
+    & cl.exe @flags remaster_frame_contract_fixture.cpp /Fe:remaster_frame_contract_fixture-x64.exe @link;if($LASTEXITCODE){throw 'Contract fixture x64 failed to compile.'}
     Use-Compiler 'amd64_x86'
     & cl.exe @flags remaster_frame_contract_fixture.cpp /Fe:remaster_frame_contract_fixture-x86.exe @link;if($LASTEXITCODE){throw 'Contract fixture x86 failed to compile.'}
     $results=[ordered]@{}

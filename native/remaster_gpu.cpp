@@ -58,7 +58,7 @@ UINT RowOf(const Scene& s,double world_y){const auto& m=s.camera;const double y=
 
 // Everywhere: the DrainGuard comes after the graph, so the last list ends first.
 void Check(ID3D12Device* device,const std::string& adapter){
-    Queue gpu(device);R::EffectSettings settings;settings.occlusion_metres=2;settings.occlusion_power=1;settings.contact_metres=1.5f;settings.contact_thickness_metres=.6f;settings.foliage=0;
+    Queue gpu(device);R::EffectSettings settings;settings.occlusion_metres=2;settings.occlusion_power=1;settings.contact_metres=1.5f;settings.contact_thickness_metres=.6f;settings.foliage=0;settings.clearance_metres=.2f;
     R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");R::SurfaceResources surface;HR(R::AddEffects(graph,&settings,&surface),"effects");
     // A history pass and a chained colour pass, as later subprojects will add.
     const auto counter=graph.Texture({L"test history",DXGI_FORMAT_R32_FLOAT,1,true});
