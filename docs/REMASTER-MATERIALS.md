@@ -12,7 +12,7 @@ off by default and no installer builds `materials.bin` yet.
 | Cliffs, boulders | large gain: broken rock instead of a blurred surface | visible, moderate: relief and cracks, no more smooth areas | **Go** |
 | Mountains | same programs, not judged from near | small, mostly snow and shadow | Go with the cliffs |
 | Buildings | moderate: clearer tiles, joints and mouldings | hardly visible | Go as an option; not a reason for the slice |
-| Terrain | – | – | dropped from this wave |
+| Ground | large gain | clearly visible | see section 7 |
 
 Why cliffs looked soft: the game has a detail texture only in the nearest of its
 four cliff programs. In a normal view almost every cliff uses the others.
@@ -70,7 +70,7 @@ All 17 original programs of the table against their replacements at 1707x960, al
 - The game's textures, samplers, constants and bound program are untouched
   after a draw. Same picture after a device Reset.
 
-`test_materials.py` (5 tests, no game data) covers the table format, the registers
+`test_materials.py` (6 tests, no game data) covers the table format, the registers
 a replacement may use, the texture's repeat and its slope directions.
 
 ### Shimmer
@@ -139,7 +139,7 @@ draw is not measured.
 
 **Implemented** in `native/on12_spatial_hook_materials.h` (`MaterialFeature`): items 1
 to 6. Switch: `on12-material.private.command`, four 32-bit values: 16, 1, sequence, groups
-(0 off, 1 cliffs and mountains, 2 buildings, 3 both). Live report: `material_*`.
+(sum of 1 cliffs and mountains, 2 buildings, 4 ground; 0 off). Live report: `material_*`.
 The host opens `on12-materials.private.bin` and `on12-material-rock.private.bin` at the
 first switch-on; `on12_pipeline.prepare` copies them if `materials.bin` and
 `rock.bin` lie in `LocalData/On12`. Item 7 (masters) is still a proposal.
@@ -193,3 +193,82 @@ same generator Python. A failure there leaves the feature off.
 - **B**: `--b "command:..."` can switch the groups once the hook has a live counter.
 - **T**: judge buildings again together with the 100 masters; sharper textures
   probably show more than this material does (inferred).
+
+## 7. Ground (group 4)
+
+### How the game draws it (observed in recorded frames)
+
+- An opaque base pass shows only the colour map of the landscape, which is soft.
+- Up to a dozen layers per 32 m tile are blended over it, one draw per material.
+  All take their colour from the same soft map and add a small detail texture
+  (512 texels, 4 m repeat). At normal zoom that texture is read three mip levels
+  down, where its contrast is averaged away. Only layers within 32 m have
+  normals; grass and snow never do.
+- Most of a meadow is covered by flat grass patches of another program
+  (`PSGrassMain` in `Clutter.inc`), which take their colour from the same map.
+  With new terrain layers alone the meadow stays flat and the detail shows only in
+  the gaps between the patches. Both have to change together.
+
+### What group 4 does
+
+`RemasterGround` (three layer programs) and `RemasterTuft` (grass patches) use the
+same detail at the same world position, so patch and ground join.
+
+- Two own 1024 textures, drawn by code: `grass()` (tufts, dark root, light tip) and
+  `soil()` (clods, hollows, small stones): slope, tone, height. 8 m repeat, plus the
+  same turned to 14 m. All mappings repeat a whole number of times per tile: no seams.
+- The next smaller mip levels get part of the lost contrast back; from 64 texels
+  down they fade to flat. The mean of every level is .5: brightness stays.
+- The material is recognised by its highlight exponent: 60 grass and forest, 7 snow,
+  100 paving, the rest soil. Colour would fail: autumn grass is orange.
+- Sun light on the slope, tone on the colour, higher parts win at layer borders, the
+  soft border of the colour map is moved by up to 0.3 m, and the detail of the game gets
+  up to 1.8 times its contrast where mips have averaged it.
+
+| Constant | x | y | z | w | Default |
+|---|---|---|---|---|---|
+| c218 grass | slope | tone | height blend | colour border (m) | 0.5, 0.32, 0.6, 0.3 |
+| c219 soil | slope | tone | height blend | colour border (m) | 0.55, 0.28, 0.6, 0.3 |
+| c220 | gain of the game's detail | second size | share for snow | warm tips | 0.8, 0.7, 0.4, 0.1 |
+
+Samplers s13 (grass) and s14 (soil), mip bias +0.4. With the bias of the other
+materials (-0.58) the ground shimmered up to 29 % more than the original, relative to
+its contrast. Files: `on12-material-grass.private.bin`, `on12-material-soil.private.bin`
+(`materials.py texture`). If one is missing or wrong, the ground stays original.
+
+### Evidence
+
+Fixture (all checks passed): strength 0 equals the original within 1 of 255 levels for
+the three layer programs and the grass; missing or wrong textures leave the ground original.
+
+Game (observed; one save, paused, 1920x1080 with FSR Quality, switched in one start, six views):
+
+- Lightness +0.29 to +0.89, hue at most +0.38 degrees: inside the limits (1.0 and 2).
+- **The speck guard fails**: 12 to 22 % of the ground is darker than 90 % of the
+  original, limit 5 %. The guard was made for darkening effects; here lighter and darker
+  marks are the effect itself. The limit was not changed.
+- Fine detail of the ground: town 2.62 to 4.33, near 2.56 to 4.53, soil 3.41 to 4.32,
+  shore 2.62 to 3.39, snow view 3.10 to 5.28, units 2.47 to 4.44.
+- Camera move, temporal change divided by contrast: 4.17 without, 4.00 with it.
+- Off against the build without group 4, two starts, town: no measure differs.
+- Flicker at rest: same in town, units and far (far in the second of two runs; the first gave 0.08 to 0.14 at 1 Hz).
+- Normal and near zoom: visible at once. Far zoom: no gain, the layers fade out at 150 to 192 m.
+
+### Cost
+
+- GPU: fixture +0.001 ms (layers) and +0.015 ms (grass) per full 1707x960 picture;
+  game at most +0.21 ms.
+- **Game thread, processor cycles, on and off in turn: +0.33 to +0.45 ms in the town view, above
+  the limit of 0.3 ms.** The near view gave +0.58 ms before and 0.0 ms after the
+  decision for consecutive draws was kept; another thread still pays 0.6 ms there.
+- Cause: D3D9On12 pays for the first draw after every change of program
+  (replay of recorded frames: +0.46 ms when changed per draw, +0.04 ms when kept bound).
+- Keeping the replacement bound until the game changes programs measured +0.24 ms (town) and
+  +0.25 ms (near) in a lab build. **Not in this source**: it needs calls in
+  `on12_spatial_hook_device.h`, and whatever reads the bound pixel program after a draw
+  (`ObserveMotionPose`) would see the replacement. The owner of those modules has to decide.
+
+### Not proven
+
+Other maps and seasons, snow ground from near, other GPUs, medium and low shader quality, long
+sessions, the change of layers while zooming.
