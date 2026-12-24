@@ -127,8 +127,7 @@ draw is not measured.
 ## 4. Not proven
 
 - Buildings were only looked at in the town view.
-- Mountains from near, other maps and seasons, other GPUs, medium and low shader
-  quality (no pairs there: original).
+- Mountains from near, other maps and seasons, other GPUs. Shader qualities: section "Shader quality".
 - Several hours, map changes and device loss in the game. The fixture covers one Reset.
 - The compiler version of Windows may give other words on another PC. Inputs are
   therefore checked, not the output: allowed registers, inputs and shader model.
@@ -287,5 +286,44 @@ Other landscapes (observed; seven places each, the last one almost without groun
 
 ### Not proven
 
-The other maps, other GPUs, medium and low shader quality, long
-sessions, the change of layers while zooming.
+The other maps, other GPUs, long sessions, the change of layers while zooming.
+
+## Shader quality
+
+`python tools/remaster/quality.py --archive Gfx.bba materials.bin water.bin foliage.bin`
+counts, per quality, the draw programs the files replace, and fails if a quality is
+covered only in part. History and Gold give the same result (2026-12-24):
+
+| Shader quality | Rock, stone, ground, water, foliage | Why |
+|---|---|---|
+| High | covered, 168 of 168 records | |
+| Medium | covered, 168 of 168 records | Same programs as High; only the river has its own, and `water.py` builds it |
+| Low | original, 0 of 168 records | Another renderer, see below |
+
+Medium therefore adds no bytes and no build time.
+
+Low has no scene depth, no deferred shadow, and fog inside each program. The upscaler and
+the frame effects get no input there. A trial compile with `LOW` fits for rock, ground
+and grass (about 100 KB and 4.6 s with stone), but seven of the nine stone programs need a
+texture, constants or inputs that Low does not supply, and the water needs the depth. That
+would put new ground beside old buildings and water, so Low has no pairs.
+
+**What a player can reach.** The launcher saves and starts On12 only with lighting
+(`ShaderQuality`) High and the game's antialiasing off. Lighting alone selects the shader
+library, for the water too: with a water file that holds only the High programs every
+water draw is replaced at `WaterQuality` 0, 1 and 2.
+
+Game (observed 2026-12-24; save 69, paused, 1920x1080, one start per row, 4 or 5 views):
+
+| Lighting | Textures, objects, distance, shadows, water, clutter | Effects (shadows, SSAO, depth of field, sun shafts, parallax) | Result |
+|---|---|---|---|
+| High | all 0 | all off | all parts draw, none fails |
+| High | all 1 | all on | all parts draw, none fails |
+| High | all 2 | all on | all parts draw, none fails |
+| Medium (lab only) | all 1 | game default | all parts draw, none fails, FSR runs |
+| Low (lab only) | game default | game default | no draw replaced, no FSR, no frame effect |
+
+At Medium the river is still replaced with only its Medium program loaded, so the game does
+use that library. At Low the host tells it by `material_pairs`, `water_pairs` and
+`foliage_pairs` 0 and `temporal_reject_reason` not 0; the `*_active` fields stay 1.
+Mixed levels, a change of level in a running game and other maps were not tried.
