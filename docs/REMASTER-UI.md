@@ -85,10 +85,18 @@ game thread for each frame) and `ui_worst_us`. To go back: value 0, or leave the
 
 The fixture draws on the product's D3D9On12: sides covered and the picture
 unchanged at 2560x1080, 3440x1440 and 3840x1080; state restored; one changed byte
-in the texture, a closed board and the trade board's place leave the game's picture;
+in the texture, a closed board and a trade board without open sides leave the game's picture;
 byte-identical at 1920x1080, 2560x1440, 1920x1200 and 1280x1024.
 
-**In the game** (test copy, save 69, one start for each size, 2026-12-24).
+**In the game, wave 5** (test copy, save 69, one start for each size, 2026-12-24).
+- 32:9 (2560x720): loading map, trade board (also dragged), tech board and the main menu's
+  painting filled; switched off and on in the same start; HUD, minimap, candles and lamp stay on top.
+  254 board and 634 loading frames filled, none failed or declined.
+- 21:9 (2560x1080): the same, but the trade board covers the screen and is declined, as intended.
+- Game thread: about 20 microseconds a frame with a board open. The first time a painting is seen
+  costs 1.1 to 2.1 ms once.
+
+**In the game, wave 4** (the same copy and save, one start for each size).
 - 2560x1080: loading map and tech board filled, switched off and on again in the
   same start; minimap, candles, player list and HUD stay on top. 335 loading and
   355 board frames filled, none failed; the trade board was declined, as intended.
@@ -112,10 +120,10 @@ parts get a wrong centre with the original program, none with the correction of
 
 ## Open
 
-- 3440x1440, 32:9 and 4K were drawn in the fixture and in the replay, not in a game run.
-- The other loading pictures (return to the main menu, campaign, own pictures of
-  maps), menu sub-pages and cutscenes were not looked at on ultrawide.
-- At 32:9 the trade board can leave open sides as well (calculated from its layout of
-  3000 units); it is not filled.
+- 3440x1440, 3840x1080 and 4K were drawn in the fixture, not in a game run.
+- Not seen in the game: credits, campaign loading pictures, `ui2` and the small trade board. Their
+  places come from the scripts; the credits were drawn in the fixture. If a place is wrong,
+  the picture stays the game's own.
+- Cutscenes and videos were not looked at on ultrawide.
 - Only the German archive of the test copy was checked. Another picture content in
   another edition would leave the original.
