@@ -92,7 +92,10 @@ def world_open(bridge):
     """A save really runs: play camera exists and no message box is on screen.
 
     Game.InMapMode() is no such test: it is already true on the loading screen
-    and stays true when a message box has aborted the load."""
+    and stays true when a message box has aborted the load.
+    One load per start: after a third or fourth load in the same session this
+    was seen true while the loading screen was still up. Combine it with
+    world_drawn(), and load only once where a capture must be certain."""
     state = answer(bridge, """
         local box = false
         for id, w in pairs(ui.widgetList) do
@@ -102,6 +105,14 @@ def world_open(bridge):
         return {menu = state.currentMode ~= 2, created = focalizer.created == true, mode = focalizer.mode, box = box,
                 x = focalizer.lookAt.x, y = focalizer.lookAt.y}""")
     return state if playable(state) else None
+
+
+def world_drawn(host, seconds=2):
+    """The host keeps drawing skinned units and reconstructing frames."""
+    first = live(host)
+    time.sleep(seconds)
+    last = live(host)
+    return all(last[k] > first[k] for k in ('automatic_skinned_draws', 'reconstruction_applied'))
 
 
 def answer(bridge, code):
@@ -275,8 +286,7 @@ def main():
                        (lambda mode, spin, latency: frame_generation(host, mode, True, spin, 0, args.queue, latency)))
             # Every variant starts from the same view.
             answer(bridge, f'focalizer.setLookAt({centre[0]:.0f}, {centre[1]:.0f}) focalizer.alpha=0.8 return true')
-            time.sleep(2)
-            if not world_open(bridge):
+            if not (world_drawn(host) and world_open(bridge)):
                 raise RuntimeError('The world is not open; no capture.')
             generation, spin_or_sleep, latency, moving = VARIANTS[variant]
             # Pacing and latency apply from a new binding: unbind first.
@@ -297,7 +307,7 @@ def main():
             if pan:
                 pan.ended.set()
                 pan.join(20)
-            if not world_open(bridge):
+            if not (world_drawn(host) and world_open(bridge)):
                 raise RuntimeError('The world closed during the capture.')
             frames = after['presents'] - before['presents']
             report['captures'][name] = dict(camera_moving=moving, game_fps=round(frames / (after_time - before_time), 1),
@@ -313,11 +323,20 @@ def main():
         if host.exists():
             shutil.copytree(host, case / 'host-at-error')
     finally:
-        if game.is_alive() and game.pid:
+        for _ in range(6):  # a game that is still booting has no UI to quit yet
+            if not game.is_alive() or not game.pid:
+                break
             try:
                 bridge.quit()
+                game.join(30)
             except Exception as error:
                 report['quit_error'] = f'{type(error).__name__}: {error}'
+                game.join(10)
+        if game.is_alive() and game.pid:
+            # Our own test process, still held by the launcher thread: end it so
+            # that the launcher restores the copy instead of leaving it staged.
+            report['terminated'] = True
+            subprocess.run(['taskkill', '/PID', str(game.pid), '/F'], capture_output=True)
         game.join(60)
         report.update(exit_code=game.code, launch_error=game.error, still_running=game.is_alive(), on12_reason=game.session.reason)
         if not game.is_alive():

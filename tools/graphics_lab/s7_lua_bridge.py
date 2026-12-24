@@ -219,7 +219,13 @@ class Bridge:
     # -- requests -------------------------------------------------------
     def live(self):
         path = self.case / 'lua-bridge-live.private.json'
-        return json.loads(path.read_text()) if path.exists() else None
+        for attempt in range(20):
+            try:
+                return json.loads(path.read_text()) if path.exists() else None
+            except PermissionError:  # the bridge is replacing the file right now
+                if attempt == 19:
+                    raise
+                time.sleep(.05)
 
     def _next_sequence(self):
         live = self.live() or {}
