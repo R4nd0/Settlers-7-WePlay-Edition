@@ -1,0 +1,71 @@
+# Remaster: people, soldiers, animals, carts and ships
+
+New light for people and for what the game draws without a normal map. Off by default
+(`on12-units.private.command`: 0 off, 1 subtle, 2 full). Animation, geometry, silhouettes, alpha
+and game logic stay as they are.
+
+## Which programs draw what
+
+All of them come from `Entity.inc`. Measured in save 69 with class colours.
+
+| Programs of the game | Draws | Here |
+| --- | --- | --- |
+| `PSSkin*` (8), skinned and single | people, soldiers, clerics, traders, marauders, horses, pigs; nothing else was seen | `UnitsSkin*` |
+| `PSDiffuse*` without `Normal` (8), skinned, single, instanced | deer, sheep, boar, wolves, birds, goods, tools, the cannon; **also whole houses, walls and ruins from a distance** | `UnitsSurface*` |
+| `PSDiffuseNormal*` | carriages, merchant carts, ships, houses | `materials.py` (stone group), not taken here |
+| `PSGhostMain`, `PSConstructionSiteMain` | ghosts of dead soldiers, building sites | the game's |
+
+Cards near the camera with a normal map and far away without one change between the third and the
+second row. So the second row has to look like the third one, not like people.
+
+## People (`UnitsLight`)
+
+The program of the game runs first; its light is then shaped:
+
+- **Body**: a bright side toward the sun and a deep one, soft at the edge between them, reddish
+  inside skin. The warm and cool sides are those of the ground and the trees.
+- **Folds**: people have no normal maps. The painted folds of the colour map become relief, over
+  the step of one pixel, so nothing finer than a pixel can flicker.
+- **Material** by the game's mask and by colour: metal (mask) reflects sky and ground and has a
+  small highlight that widens where the surface bends within a pixel; dark brown is leather with
+  one dull light; the rest is cloth, whose fibres catch light where the eye grazes them.
+- **Edges**: a thin warm line where the sun stands behind the unit, a weaker one toward the sky.
+- **Contact**: surfaces that look down get less light, and that is warm.
+
+Kept: a player's colour gets no tint and no material of its own, only light and shade. A
+highlighted or selected unit (`m_ColorMark`) keeps exactly the picture of the game.
+
+Edges and fibres fade from 2.5 to 7 map units per pixel, so units at normal zoom stay calm.
+
+## Everything else (`UnitsSurface`)
+
+One neutral surface for walls, goods and animals: the highlight and the sky reflection are the
+formulas of `native/remaster_material.hlsl` with the same strengths, so a house does not change
+when the game switches to its version without a normal map. Relief from the colour map stands in
+for that normal map at half strength. No tint, no rim, no fibres.
+
+## Levels
+
+| | Subtle | Full |
+| --- | --- | --- |
+| body, contact, edges, fibres, warm and cool | about half | full |
+| relief, metal, leather (they read the colour map three times more) | off, skipped by a branch | on |
+| walls and goods: highlight and sky | as the houses | as the houses |
+
+Subtle is therefore also the version for weaker cards.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `native/remaster_units.hlsl` | own code, appended to the player's shader source |
+| `tools/remaster/units.py` | generator, `units.bin` (format of `materials.bin`); never commit or ship its output |
+| `native/remaster_units.h`, `native/on12_spatial_hook_units.h` | table and switch in the host |
+| `tools/remaster/test_units.py`, `units_fixture.*` | tests |
+
+Constants c204 to c207; no own sampler. The three vendor variants of the game are identical here:
+40 pairs, 16 programs. Medium shares the programs of High, Low stays original.
+
+The fixture draws every program with the replacement on the product's runtime: strength 0 equals the
+original within 1 of 255, a highlighted unit equals the original, alpha is untouched, damaged files
+are refused.

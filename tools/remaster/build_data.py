@@ -58,6 +58,7 @@ PARTS = {
     'materials.bin': Part('on12-materials.private.bin', programs('materials'), ('native/remaster_material.hlsl',)),
     'water.bin': Part('on12-water-programs.private.bin', programs('water'), ('tools/remaster/water.py', 'native/remaster_water.hlsl')),
     'foliage.bin': Part('on12-foliage-programs.private.bin', programs('foliage'), ('tools/remaster/foliage.py', 'native/remaster_foliage.hlsl')),
+    'units.bin': Part('on12-units-programs.private.bin', programs('units'), ('tools/remaster/units.py', 'native/remaster_units.hlsl')),
     'rock.bin': Part('on12-material-rock.private.bin', lambda: ground()['rock'], own=True),
     'grass.bin': Part('on12-material-grass.private.bin', lambda: ground()['grass'], own=True),
     'soil.bin': Part('on12-material-soil.private.bin', lambda: ground()['soil'], own=True),
