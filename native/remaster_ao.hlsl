@@ -207,7 +207,7 @@ float3 FormNormal(int2 p,float metres,int2 limit){
 [numthreads(8,8,1)] void Wide(uint3 id:SV_DispatchThreadID){
     int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);if(Sky(t0[p])){n0[p]=0;return;}n0[p]=float4(FormNormal(p,1.2,int2(size)-1),0);
 }
-// t0 smooth distance, t4 normals, t5 normal of the wide form -> n0 normal of the form, share of the exact normal
+// t0 smooth distance, t4 normals, t5 normal of the wide form -> n0 normal of the form; 0-.5 how much it stands up, .5-1 share of the exact normal
 [numthreads(8,8,1)] void Form(uint3 id:SV_DispatchThreadID){
     int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);int2 limit=int2(size)-1;float d=t0[p];if(Sky(d)){n0[p]=0;return;}
     float3 normal=FormNormal(p,.4,limit);
@@ -217,7 +217,7 @@ float3 FormNormal(int2 p,float metres,int2 limit){
     float tall=smoothstep(1.3,2.6,(here-low)*g_forward.w);
     normal=normalize(lerp(t5[p].xyz,normal,tall)+1e-6);
     float3 sum=0;[unroll]for(int y=-1;y<=2;++y)[unroll]for(int x=-1;x<=2;++x)sum+=t4[clamp(p*4+int2(x,y)*3,0,int2(g_size.xy)-1)].xyz*2-1;
-    n0[p]=float4(normal,smoothstep(.80,.96,length(sum)/16)*tall);
+    n0[p]=float4(normal,tall*(.5+.5*smoothstep(.80,.96,length(sum)/16)));
 }
 // t0 smooth distance, t4 form -> n0
 [numthreads(8,8,1)] void FormSmooth(uint3 id:SV_DispatchThreadID){
@@ -228,31 +228,33 @@ float3 FormNormal(int2 p,float metres,int2 limit){
 cbuffer RelightConstants:register(b1){
     float4 r_ambient[6];
     float4 r_shade;           // tint of shade, strength
-    float4 r_relief;          // exponent on surfaces, in crowns, warm key, unused
+    float4 r_relief;          // exponent on surfaces, in crowns, warm key, exponent of lit surfaces
     float4 r_far;             // fade start, end, rest at the end, unused
-    uint r_contact,r_mask,r_view,r_unused;
+    uint r_mask,r_view,r_unused0,r_unused1;
 };
 float3 Ambient(float3 n){float3 s=n*n;return s.x*r_ambient[n.x>0?0:1].rgb+s.y*r_ambient[n.y>0?2:3].rgb+s.z*r_ambient[n.z>0?4:5].rgb;}
 static const float3 Grey=float3(.2126,.7152,.0722);
-// t0 distance, t1 smooth distance (1/4), t2 contact, t3 reactive, t4 normals, t5 colour, t6 form (1/4), t8 crowns
+// t0 distance, t1 smooth distance (1/4), t3 reactive, t4 normals, t5 colour, t6 form (1/4), t8 crowns
 [numthreads(8,8,1)] void Relight(uint3 id:SV_DispatchThreadID){
     uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];if(Sky(d)){c0[p]=colour;return;}
     uint2 size;t1.GetDimensions(size.x,size.y);float2 at=(p-1.5)/4;int2 base=int2(floor(at));float2 f=at-base;float4 form=0;
     [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){int2 q=clamp(base+int2(x,y),0,int2(size)-1);
         form+=t6[q]*((x?f.x:1-f.x)*(y?f.y:1-f.y)*(.001+saturate(1-abs(t1[q]/d-1)*20)));}
-    float3 soft=normalize(form.xyz+1e-9),exact=t4[p].xyz*2-1;float share=saturate(form.w/max(length(form.xyz),1e-6));
+    float3 soft=normalize(form.xyz+1e-9),exact=t4[p].xyz*2-1;float part=2*saturate(form.w/max(length(form.xyz),1e-6)),stands=saturate(part),share=saturate(part-1);
     float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);share*=(1-crown)*smoothstep(.95,.82,dot(soft,exact));
     float3 n=normalize(lerp(soft,exact,share)+1e-6),sun=g_sun.xyz,light;
     light=max(g_sun_colour.rgb,.05);
-    float facing=dot(n,sun),flat=sun.z,mask=r_mask?saturate(colour.a):1;if(r_contact)mask=min(mask,t2[p]);
-    float full=dot(Ambient(float3(0,0,1))+light*flat,Grey),got=dot(Ambient(n)+light*saturate(facing),Grey);
-    float relief=pow(max(got/full,.01),got>full?r_relief.w:lerp(r_relief.x,r_relief.y,crown));
-    float lit=smoothstep(0,.35,facing)*mask;
-    float3 key=lerp(1,float3(1.03,1,.93),saturate((relief-1)*3)*r_relief.z);
-    float3 shade=lerp(1,r_shade.rgb,(1-lit)*r_shade.w);
+    float facing=dot(n,sun),flat=sun.z,mask=r_mask?saturate(colour.a):1,direct=lerp(.35,1,mask);
+    float full=dot(Ambient(float3(0,0,1))+light*flat*direct,Grey),got=dot(Ambient(n)+light*saturate(facing)*direct,Grey);
+    float relief=pow(max(got/full,.01),(got>full?r_relief.w:lerp(r_relief.x,r_relief.y,crown))*lerp(.1,1,stands));
+    // Open ground is in shade only where the game says so, not on every slope.
+    float lit=lerp(1,smoothstep(-.05,.2,facing),stands)*mask;
+    float3 key=lerp(1,lerp(float3(1.01,.996,.972),float3(1.15,1.055,.89),saturate((relief-1)*3)*stands),lit*r_relief.z);
+    float3 shade=lerp(1,r_shade.rgb,(1-lit)*(1-.6*crown)*r_shade.w);
     float solid=1-smoothstep(.55,1,t3[p]),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
     float3 k=lerp(1,relief*key*shade,solid*near),c=colour.rgb;
     if(r_view==8){c0[p]=float4(k*.5,colour.a);return;}if(r_view==9){c0[p]=float4(n*.5+.5,colour.a);return;}
+    // The sun warms and lifts what it reaches, shade turns cool: the mean of a picture stays.
     // Brighter without clipping, darker as a plain product.
     c=k>1?c*k/(1+c*(k-1)):c*k;c0[p]=float4(c,colour.a);
 }

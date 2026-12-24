@@ -5,7 +5,8 @@
 #include "on12_hook_feature.h"
 #include "on12_spatial_hook_materials.h"
 #include "on12_spatial_hook_remaster.h"
+#include "on12_spatial_hook_sun_mask.h"
 
 namespace {
-using Features=On12Graphics::HookFeatures<MaterialFeature,RemasterFeature>;
+using Features=On12Graphics::HookFeatures<MaterialFeature,RemasterFeature,SunMaskFeature>;
 }

@@ -70,7 +70,7 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
             reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);
             reconstructed.fallback_antialiasing=native_aa_last_frame==presents+1?0.f:quality.antialiasing;
             reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.sky_motion=(camera_motion_mode&2048)!=0;reconstructed.motion_camera=temporal.camera;
-            if(scene_light_frame==presents+1)reconstructed.light=&scene_light;}
+            if(scene_light_frame==presents+1)reconstructed.light=&scene_light;Features::Scene(reconstructed);}
         reconstruction_fallback_antialiasing=reconstructed.fallback_antialiasing;
         // Projection provenance is independent of motion/reactive eligibility.
         // A spatial fallback must remove the same shift even when those inputs

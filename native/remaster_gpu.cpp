@@ -150,8 +150,8 @@ void Time(ID3D12Device* device,char** a){
     const UINT width=static_cast<UINT>(std::atoi(a[4])),height=static_cast<UINT>(std::atoi(a[5])),frames=static_cast<UINT>(std::atoi(a[6]));Need(width&&height&&frames>=50&&frames<=20000,"timing arguments");
     const Scene scene=Load(a,width,height);Queue gpu(device);Inputs in(device,gpu,scene);R::EffectSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddEffects(graph,&settings),"effects");graph.Profile(gpu.queue.Get());
     std::printf("{\"format\":\"s7-remaster-time-v1\",\"width\":%u,\"height\":%u,\"frames\":%u,\"cases\":{",width,height,frames);
-    const char* names[]{"ambient_occlusion","contact_shadow","bounce_light","aerial_perspective","light_shafts","bloom","local_contrast","grading","all"};
-    for(int n=0;n<9;++n){graph.EnableAll(n==8);if(n<8)graph.Enable(names[n],true);std::vector<std::pair<std::string,std::vector<double>>> rows;
+    const char* names[]{"ambient_occlusion","contact_shadow","bounce_light","aerial_perspective","light_shafts","bloom","local_contrast","grading","sun_and_shade","all"};
+    for(int n=0;n<10;++n){graph.EnableAll(n==9);if(n<9)graph.Enable(names[n],true);std::vector<std::pair<std::string,std::vector<double>>> rows;
         for(UINT k=0;k<frames+31;++k){ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),in.frame,&out),"timed record");gpu.Execute();++in.frame.sequence;
             if(k>30)for(size_t t=0;t<graph.Timings().size();++t){if(rows.size()<=t)rows.push_back({graph.Timings()[t].name,{}});rows[t].second.push_back(graph.Timings()[t].milliseconds);}}
         std::printf("%s\"%s\":{",n?",":"",names[n]);for(size_t t=0;t<rows.size();++t){auto& v=rows[t].second;std::sort(v.begin(),v.end());std::printf("%s\"%s\":{\"median\":%.4f,\"p95\":%.4f}",t?",":"",rows[t].first.c_str(),v[v.size()/2],v[v.size()*95/100]);}std::printf("}");}

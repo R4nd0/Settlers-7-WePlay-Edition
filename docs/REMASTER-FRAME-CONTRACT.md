@@ -175,8 +175,14 @@ Not before M or L shows a need: section 6 names what geometric normals lack.
   and grading, and the host composite must be skipped.
 - Shadow mask: the A8R8G8B8 texture at the material shadow sampler of the
   terrain base draw (s2 observed); 0 is lit there, so invert.
-
-Each copy is about 0.03 ms at 1440p (inferred from size, not measured).
+  Built: `on12_spatial_hook_sun_mask.h` copies it (StretchRect, no device state)
+  while `sun_and_shade` is on, `HookFeature::Scene` hands it over, and
+  `on12_sun_mask_pass.h` writes 1 - mask into the alpha of the worker's own
+  colour texture (field `HasSunMask`). The alpha of the game's scene colour is
+  not used: the compose and spatial passes copy it to the back buffer.
+  Shadows end where the game's do; the far view has none.
+  Observed 2026-12-24 at 1080p: 1,680 frames, none rejected; main thread
+  0.0015 ms per copy.
 
 ## 5. Protocol extension
 
@@ -196,7 +202,7 @@ off the dependent passes for that frame only. `Extras` must carry the sequence
 and epoch of the next `Frame`. New textures share the existing ready and done
 fences. An old worker ends the session on an unknown type, so only a host built
 with the same worker may send `Extend`. A new field raises
-`Remaster::Wire::Version` (2 since the look was added).
+`Remaster::Wire::Version` (3 since the sun mask field).
 
 The fixture passes 61 checks each as x86 and x64: equal sizes and offsets, and
 rejection of foreign sessions, wrong frames, non-finite values, aliased handles
@@ -228,6 +234,7 @@ the upscaler.
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
+| `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.5 on lit faces, shade .82 .88 .99 (half / one and a half) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .6, reach 1300 m (.4, 1500 / .75, 950) |
 | `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .6 (.3 / 1) |
 | `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
@@ -239,6 +246,13 @@ the upscaler.
 `Preset(Look::Subtle | Default | Strong)` sets these values; `EffectSettings` may
 change between frames.
 
+- **Sun and shade**: the factor is the light a surface gets divided by the light
+  of flat sunlit ground, from the game's own sun colour and ambient cube, raised
+  to a small power. Flat open ground keeps its colour, so the colour guard holds.
+  Only what stands 1.3-2.6 m above its surroundings counts as form; grass and
+  gentle slopes do not. Shade is where the game's shadow mask says so, or a
+  standing surface faces away from the sun; crowns get 40 % of it. Without the
+  mask only the second rule works.
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the

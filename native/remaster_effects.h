@@ -16,7 +16,7 @@ struct EffectSettings {
     // bounce_light
     float bounce_metres=9,bounce_strength=3;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
-    float shade_tint[3]{.80f,.88f,1.f},shade_strength=1,relief=.25f,relief_crowns=.4f,relief_lit=1.5f,key_warmth=1;
+    float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.5f,key_warmth=1;
     // aerial_perspective: clear up to `start` times the viewing distance, then
     // 63 % haze after `reach`. Both grow with the zoom.
     float haze_strength=.6f,haze_start=1.8f,haze_reach_metres=1300,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.4f;
