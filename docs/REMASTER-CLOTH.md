@@ -71,3 +71,12 @@ Constants c188 to c191, used by no other part of the remaster; the pixel program
         --archive <Gfx.bba> --runtime <On12 folder> --output work/cloth/fixture-01
 
 `cloth.bin` and the fixture folder contain programs of the game: private, never commit or ship them.
+
+## 5. State and figures
+
+- Seen in the game (menu, Forest Realm save): windows, lamps, awnings, flags, building sites in their
+  first stage. Ruins and burning houses were proven in the fixture only, because no save shows them;
+  light from windows at dusk has not been seen in the game either.
+- Fixture, RX 9070 XT, 1707 x 960 (the 1440p quality level), the whole picture filled with one
+  material: at most 0.034 ms more. Processor: 0.21 microseconds per replaced draw, 10 to 60 such
+  draws per picture in the tested views.

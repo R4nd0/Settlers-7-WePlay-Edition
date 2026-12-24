@@ -1,6 +1,5 @@
 // The cloth class on a given D3D9On12 runtime, over an own plane and own textures (docs/REMASTER-CLOTH.md).
 //   cloth_fixture.exe <runtime folder or -> <prepared folder>
-#include <dxgi1_2.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -8,6 +7,7 @@
 #include <string>
 #include "remaster_cloth.h"
 #include <d3d9on12.h>
+#include <dxgi1_2.h>
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
 using namespace RemasterCloth;
