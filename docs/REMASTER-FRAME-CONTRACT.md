@@ -1,7 +1,7 @@
 # Remaster frame contract and pass graph
 
 What native D3D12 passes in the x64 worker can use per frame, where each value
-comes from, what it costs, and how passes are added. Contract version 1,
+comes from, what it costs, and how passes are added. Contract version 4,
 2026-12-24. Nothing here is switched on in the product.
 
 **How sure.** *Observed* = seen in the running game. *Source* = read in the
@@ -466,10 +466,7 @@ gives every configuration its own graph now, so what a pass remembers counts. Te
 - Fog takes up to a third of the contrast of what lies in it (share up to .34 at flat view angles).
 - Haze still reads an absolute ground height of 40 m and is therefore weaker or stronger on other maps.
 
-- Local contrast alone still amplifies leaf flicker a little (above); .15 since the new light, which
-  carries part of its contrast. In motion (frame to frame
-  change of the whole picture, off 2.819) all passes give 2.975, without local contrast 2.938,
-  sun and shade alone 2.957: the added change comes mostly from the new light, not from this pass.
+- Local contrast alone still amplifies leaf flicker a little; it is down to .1 for that reason.
 - Low props lose their contact shadow together with the grass; occlusion on
   buildings is weaker than in the first version, again a little by the height rule.
 - Tree crowns next to open ground change from shaded to unshaded within a few
