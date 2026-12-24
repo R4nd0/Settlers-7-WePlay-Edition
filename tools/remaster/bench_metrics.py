@@ -147,11 +147,9 @@ def host_figures(before, after):
 
 # ----------------------------------------------------------------- verdict ---
 # measure: (unit, floor, relative floor, direction). A difference counts only
-# above FACTOR x the two identical runs of this comparison and above the floor,
-# which covers the scatter seen over many identical runs (docs/REMASTER-BENCH.md).
+# above FACTOR x the largest spread of identical runs (bench_noise.json, and the
+# repeat of A with --full), above the floor and above the share of A.
 # direction: -1 lower is better, 0 neither, None image difference to A.
-# The floors of image differences are per scene ("floors" in bench_scenes.py),
-# because leaves, water and torches move on in a paused game.
 MEASURES = {
     'flicker_pct': ('% of pixels', 0.05, 0.1, -1),
     'flicker_1hz_pct': ('% of pixels', 0.05, 0.1, -1),
@@ -177,19 +175,21 @@ MEASURES = {
 FACTOR = 1.5
 
 
-def judge(name, a, repeat, b, floor=None):
-    """One measure: A, the identical repeat of A, and B. For image differences a is 0."""
-    unit, common, relative, direction = MEASURES[name]
-    noise = abs(repeat - a)
-    limit = max(FACTOR * noise, common if floor is None else floor, relative * abs(a))
-    delta = b - (a if direction is None else (a + repeat) / 2)
+def judge(name, a, b, stored=0.0, repeat=None):
+    """One measure of A and B against the stored noise. For image differences a is 0."""
+    unit, floor, relative, direction = MEASURES[name]
+    noise = max(stored, 0 if repeat is None else abs(repeat - a))
+    limit = max(FACTOR * noise, floor, relative * abs(a))
+    delta = b - (a if direction is None or repeat is None else (a + repeat) / 2)
     if direction is None:
         verdict = 'changed' if delta > limit else 'same'
     elif abs(delta) <= limit:
         verdict = 'same'
     else:
         verdict = 'changed' if direction == 0 else 'better' if delta * direction > 0 else 'worse'
-    return dict(unit=unit, a=a, repeat=repeat, b=b, noise=noise, limit=limit, delta=delta, verdict=verdict)
+    # A result this close to its limit deserves a repeat (REMASTER-PLAN.md, test time budget).
+    close = direction == -1 and abs(delta) > limit / 2 and abs(abs(delta) - limit) <= 2 * noise
+    return dict(unit=unit, a=a, repeat=repeat, b=b, noise=noise, limit=limit, delta=delta, verdict=verdict, close=close)
 
 
 def conclude(scenes, expect):
@@ -198,4 +198,5 @@ def conclude(scenes, expect):
     failed = [f'{scene}: {name} {verdict}' for scene, name, verdict in rows
               if verdict == 'worse' or (expect == 'same' and verdict != 'same')]
     detected = [f'{scene}: {name} {verdict}' for scene, name, verdict in rows if verdict != 'same']
-    return dict(expect=expect, passed=not failed, failed=failed, detected=detected)
+    close = [f'{scene}: {name}' for scene, table in scenes.items() for name, row in table.items() if row['close']]
+    return dict(expect=expect, passed=not failed, failed=failed, detected=detected, close=close)

@@ -25,7 +25,7 @@ for entry in (SOURCE, SOURCE / 'tools/installer', SOURCE / 'tools/offline-ui'):
 from tools.graphics_lab import on12_background_pacing, s7_fg_cadence as cadence  # noqa: E402
 from tools.graphics_lab.s7_lua_bridge import Bridge, LuaError  # noqa: E402
 from tools.graphics_lab.s7_measure import live, wait_until, warm  # noqa: E402
-from tools.graphics_lab.s7_play import command  # noqa: E402
+from tools.graphics_lab.s7_play import command, publish  # noqa: E402
 
 BRIDGE_BUILD = 'lua-bridge-build-20261201-claude-05'
 DXVK_SHA256 = '265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa'
@@ -75,18 +75,19 @@ def digest(path):
 class Start(cadence.Game):
     """The cadence tool's launcher start with bench settings, or the same start with DXVK."""
     def __init__(self, root, case, size, config):
-        for name, value in config.get('environment', {}).items():
-            os.environ[name] = str(value)
+        os.environ.update({name: str(value) for name, value in config.get('environment', {}).items()})
         if config['renderer'] == 'on12':
             import on12_pipeline
-            if config.get('manifest_sha256'):
-                # A named development payload; every file in it is still checked against that manifest.
-                on12_pipeline.QUALIFIED_PAYLOADS = on12_pipeline.QUALIFIED_PAYLOADS | {config['manifest_sha256']}
-            super().__init__(root, Path(config['payload']).resolve(), case, size, config['upscale'], config['frame_limit'])
+            original = on12_pipeline.dxwrapper_ini  # the cadence tool replaces it for another fixed cap
+            self.restore = lambda: setattr(on12_pipeline, 'dxwrapper_ini', original)
+            # manifest_sha256 names a development payload; every file is still checked against that manifest.
+            super().__init__(root, Path(config['payload']).resolve(), case, size, config['upscale'], config['frame_limit'],
+                             config.get('manifest_sha256'))
             self.session.settings['frame_generation'] = config['frame_generation']
         else:
             import display_settings
             threading.Thread.__init__(self, daemon=True)
+            self.limiter, self.restore = False, lambda: None
             self.case, self.root, self.code, self.error, self.pid, self.session = case, root, None, None, None, None
             displays = display_settings.enumerate_displays()
             device = next(d for d in displays if d['primary'])['device']
@@ -162,7 +163,7 @@ class Session:
     def __init__(self, root, work, case, config, size):
         self.root, self.work, self.case, self.config, self.size = root, work, case, config, tuple(size)
         self.report = dict(config=config['name'])
-        self.save = None
+        self.save, self.generation = None, (config['frame_generation'], 60)
 
     def __enter__(self):
         verify_copy(self.root)
@@ -198,6 +199,9 @@ class Session:
             except Exception as failure:
                 self.report['quit_error'] = f'{type(failure).__name__}: {failure}'
         self.start.join(60)
+        self.start.restore()
+        for name in self.config.get('environment', {}):
+            os.environ.pop(name, None)
         self.report.update(exit_code=self.start.code, launch_error=self.start.error, still_running=self.start.is_alive(),
                            on12_reason=self.start.session.reason if self.start.session else None,
                            dxvk_restored=digest(self.root / 'Base/Bin/d3d9.dll') == DXVK_SHA256)
@@ -260,14 +264,12 @@ class Session:
         self.call("for _, name in ipairs({'frame', 'overlayFrame', 'secondLayerFrame', 'cutsceneFrame', 'formHandlingFrame'}) do "
                   "ui.hide(desktop[name]) end if game.pause.frame then ui.hide(game.pause.frame) end return true")
 
-    def verify(self):
-        """Hard precondition of every capture: an open world that really reaches the screen."""
+    def verify(self, before=None):
+        """Hard precondition of every scene: an open world that really reaches the screen.
+        before: an earlier live report; turns and presents also go on when the host has failed."""
         if not cadence.world_open(self.bridge):
             raise RuntimeError('The world is not open; no capture.')
-        if self.host:
-            # Turns and presents go on when the scene host has failed and shows an old picture.
-            before = self.live()
-            wait_until(lambda: live(self.host)['presents'] > before['presents'], 10, 'live report', poll=0.05, abort=self.ended)
+        if self.host and before:
             after = self.live()
             if after['failure'] or after['reconstruction_applied'] <= before['reconstruction_applied']:
                 raise RuntimeError(f"FSR does not run (host failure {after['failure']}, reject reason {after['temporal_reject_reason']}); no capture.")
@@ -279,11 +281,29 @@ class Session:
         if self.host:
             wait_until(lambda: warm(self.host), 150, 'warm scene', abort=self.ended)
 
-    def apply_commands(self):
-        """Host switch files: value commands with their own sequence counters."""
-        for entry in self.config.get('commands', []):
-            sequence = command(self.host, entry['file'], entry['sequence_key'], entry['value'])
-            wait_until(lambda: live(self.host).get(entry['sequence_key']) == sequence, 20, entry['file'], poll=0.1, abort=self.ended)
+    def apply(self, config, switches):
+        """Switch to a configuration at run time and wait until the host reports it."""
+        if not self.host:
+            return
+        sequences = {}
+        for file, (key, value) in switches.items():
+            sequences[key] = command(self.host, file, key, value)
+        generation = config['frame_generation'], config['frame_limit'] if self.start.limiter else None
+        if generation != self.generation:
+            import on12_pipeline
+            sequences['fg_sequence'] = self.live()['fg_sequence'] + 1
+            raw = bytearray(on12_pipeline.frame_generation_command(sequences['fg_sequence'], generation[0], self.start.limiter))
+            if self.start.limiter:
+                raw[40:44] = config['frame_limit'].to_bytes(4, 'little')
+            publish(self.host, 'on12-frame-generation.private.command', bytes(raw))
+            self.generation = generation
+        before = self.live()
+        wait_until(lambda: self.confirmed(sequences, before), 20, 'switched configuration', poll=0.03, abort=self.ended)
+
+    def confirmed(self, sequences, before):
+        now = self.live()
+        return all(now.get(key) == value for key, value in sequences.items()) and (
+            'fg_sequence' not in sequences or self.generation[0] != 'on' or now['fg_presents'] > before['fg_presents'])
 
     def live(self):
         for _ in range(20):
@@ -298,36 +318,36 @@ class Session:
         self.call(f"camera.bench.mode = 'still' camera.bench.set({lua(pose)}) return true")
 
     def settle(self, pose):
-        """Stand still at pose, always with the same FSR jitter phase.
+        """Stand still at pose, always with the same FSR jitter phase, and let the image converge.
 
         The host freezes the jitter while the camera stands, so the still image depends on the
         phase at which it stopped: a shift of a few hundredths of a pixel over the whole image.
         Every camera step advances the phase by one; approach the pose with as many steps as needed."""
-        self.still(pose)
-        phases = self.live().get('projection_jitter_phases') if self.host else 0
-        if not phases:
-            return
-        for _ in range(3):
-            phase = self._held_phase(phases)
-            if phase == 0:
+        for _ in range(4):
+            state = self.after(lambda: self.still(pose))
+            phases = state.get('projection_jitter_phases')
+            if not phases:
+                time.sleep(1)
                 return
+            steps = phases - state['jitter_sequence'] % phases
+            if steps < 2:
+                steps += phases  # one step alone would not move
             shift = 0.5 * math.dist(pose[:3], pose[3:])  # below one pixel a step counts as standing still
             near = [value + (shift if n % 3 == 0 else 0) for n, value in enumerate(pose)]
-            steps = phases - phase
-            self.path(near, pose, steps if steps > 1 else steps + phases)  # one step alone would not move
+            state = self.after(lambda: self.path(near, pose, steps), steps + 60)
+            if state['jitter_sequence'] % phases == 0:
+                return
         raise RuntimeError('The jitter phase does not follow the camera steps.')
 
-    def _held_phase(self, phases):
-        """Phase once two later reports agree: the view stands and the report shows it."""
-        last = []
-
-        def held():
-            value = self.live()
-            if not last or value['presents'] != last[-1][0]:
-                last.append((value['presents'], value['jitter_sequence']))
-            return len(last) > 2 and last[-1][1] == last[-2][1]
-        wait_until(held, 15, 'standing view', poll=0.05, abort=self.ended)
-        return last[-1][1] % phases
+    def after(self, action, frames=4):
+        """Live report written at least this many frames after the action."""
+        action()
+        if not self.host:
+            return {}
+        # The report is up to one interval old: the present counter now is at most 20 ahead of it.
+        begun = self.live()['presents'] + 20
+        return wait_until(lambda: (lambda state: state if state['presents'] >= begun + frames else None)(self.live()),
+                          20, 'live report', poll=0.03, abort=self.ended)
 
     def path(self, start, end, frames, repeat=False):
         """Move linearly by one fixed step per game frame; repeat runs back and forth."""

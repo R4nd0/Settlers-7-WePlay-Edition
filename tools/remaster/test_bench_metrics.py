@@ -76,18 +76,18 @@ class Timing(unittest.TestCase):
 
 class Verdict(unittest.TestCase):
     def test_noise_and_floor(self):
-        self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.01, 5.1)['verdict'], 'same')    # below the 3 % floor
-        self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.4, 5.7)['verdict'], 'same')     # below twice the noise
-        self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.01, 6.0)['verdict'], 'worse')
-        self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.01, 4.0)['verdict'], 'better')
-        self.assertEqual(m.judge('still_diff_mean', 0, .3, .4)['verdict'], 'same')
-        self.assertEqual(m.judge('still_diff_mean', 0, .3, .9)['verdict'], 'changed')
+        self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.1, repeat=5.01)['verdict'], 'same')    # below the 3 % floor
+        self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.7, repeat=5.4)['verdict'], 'same')     # below twice the noise
+        self.assertEqual(m.judge('still_gpu_ms', 5.0, 6.0, repeat=5.01)['verdict'], 'worse')
+        self.assertEqual(m.judge('still_gpu_ms', 5.0, 4.0, repeat=5.01)['verdict'], 'better')
+        self.assertEqual(m.judge('still_diff_mean', 0, .4, repeat=.3)['verdict'], 'same')
+        self.assertEqual(m.judge('still_diff_mean', 0, .9, repeat=.3)['verdict'], 'changed')
 
     def test_gate(self):
-        table = dict(town=dict(sharpness=m.judge('sharpness', 5, 5, 6), still_gpu_ms=m.judge('still_gpu_ms', 5, 5, 5)))
+        table = dict(town=dict(sharpness=m.judge('sharpness', 5, 6, repeat=5), still_gpu_ms=m.judge('still_gpu_ms', 5, 5, repeat=5)))
         self.assertTrue(m.conclude(table, 'change')['passed'])
         self.assertFalse(m.conclude(table, 'same')['passed'])
-        table['town']['still_gpu_ms'] = m.judge('still_gpu_ms', 5, 5, 7)
+        table['town']['still_gpu_ms'] = m.judge('still_gpu_ms', 5, 7, repeat=5)
         self.assertEqual(m.conclude(table, 'change')['failed'], ['town: still_gpu_ms worse'])
 
 

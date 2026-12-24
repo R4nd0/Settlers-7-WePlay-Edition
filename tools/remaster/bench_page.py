@@ -43,10 +43,11 @@ th,td{padding:4px 12px;text-align:right;border-bottom:1px solid #2d3236}th:first
 <script>
 const data=@DATA@,labels=@LABELS@;
 const names=Object.keys(data.scenes),$=id=>document.getElementById(id);
+const again=data.scenes[names[0]].measures.sharpness.repeat!=null;
 const state={scene:names[0],view:'still',mode:'slider',full:false,cut:50};
 const views={still:'Still',path1:'Moving 1',path2:'Moving 2',flicker:'Flicker map'};
-const modes={slider:'Slider',pair:'Side by side',diff:'Difference A/B',noise:'Difference A/A'};
-const number=v=>v===undefined?'–':Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=1?v.toFixed(2):v.toFixed(3);
+const modes={slider:'Slider',pair:'Side by side',diff:'Difference A/B',...(data.scenes[names[0]].measures.sharpness.repeat==null?{}:{noise:'Difference A/A'})};
+const number=v=>v==null?'–':Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=1?v.toFixed(2):v.toFixed(3);
 function el(tag,text,name){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(name)e.className=name;return e}
 function buttons(id,entries,key){$(id).replaceChildren(...Object.entries(entries).map(([value,text])=>{const b=el('button',text);b.setAttribute('aria-pressed',state[key]===value);b.onclick=()=>{state[key]=value;draw()};return b}))}
 function image(path,alt){const e=new Image();e.src=path+'.png';e.alt=alt;return e}
@@ -63,14 +64,14 @@ function draw(){
   else if(state.mode==='pair')stage.replaceChildren(a,b);
   else stage.replaceChildren(image(base+'-'+state.mode,modes[state.mode]));
   $('caption').textContent=flicker?'Brighter = more brightness reversals of 3 grey levels or more in two seconds.':state.mode==='diff'?'Absolute difference of A and B, 8 times amplified.':state.mode==='noise'?'Absolute difference of the two identical A runs, 8 times amplified: what the bench cannot tell apart.':'Left: A. Right: B.';
-  $('figures').replaceChildren(row(['Measure','A','A again','B','B − A','Limit','Verdict'],'th'),...Object.entries(scene.measures).map(([key,m])=>row([labels[key]+' ('+m.unit+')',number(m.a),number(m.repeat),number(m.b),number(m.delta),number(m.limit),el('b',m.verdict,m.verdict)])));
+  $('figures').replaceChildren(row(['Measure','A',...again?['A again']:[],'B','B − A','Stored noise','Limit','Verdict'],'th'),...Object.entries(scene.measures).map(([key,m])=>row([labels[key]+' ('+m.unit+')',number(m.a),...again?[number(m.repeat)]:[],number(m.b),number(m.delta),number(m.noise),number(m.limit),el('b',m.verdict,m.verdict)])));
   const lines={};for(const [role,states] of Object.entries(scene.detail))for(const [s,d] of Object.entries(states)){const put=(k,v)=>((lines[s+': '+k]??={})[role]=v);for(const [u,m] of [['GPU',d.gpu_ms],['CPU',d.cpu_ms]])for(const [p,v] of Object.entries(m))put(u+' '+p+' ms',v);put('CPU cores busy with other programs',d.other_cpu);put('GPU busy with other programs',d.other_gpu);put('longest frame ms',d.longest_frame_ms??undefined);put('displayed fps',d.display_fps);put('display time scatter ms',d.display_sd_ms);for(const [k,v] of Object.entries(d.host.timers??{}))put(k,v)}
-  $('detail').replaceChildren(row(['Per game frame','A','A again','B'],'th'),...Object.entries(lines).map(([k,v])=>row([k,number(v.a),number(v.repeat),number(v.b)])));
+  $('detail').replaceChildren(row(['Per game frame','A',...again?['A again']:[],'B'],'th'),...Object.entries(lines).map(([k,v])=>row([k,number(v.a),...again?[number(v.repeat)]:[],number(v.b)])));
 }
 function cut(v){state.cut=Math.max(0,Math.min(100,v));$('range').value=state.cut;$('slide')?.style.setProperty('--cut',state.cut+'%')}
 $('range').oninput=e=>cut(+e.target.value);$('zoom').onclick=()=>{state.full=!state.full;draw()};
-$('gate').append(el('b',data.gate.passed?'Passed':'Not passed',data.gate.passed?'pass':'fail'),data.gate.failed.length?' – '+data.gate.failed.join('; '):' – no figure worse than the noise of two identical runs; judge the look on the images'+(data.gate.expect==='same'?', no image changed.':'.'));
-$('info').textContent=`A: ${data.a.name} | B: ${data.b.name} | ${data.gate.detected.length} differences above noise | ${data.size.join('×')} | ${data.seconds} s`+(data.disturbed.length?` | Timing disturbed by other programs: ${data.disturbed.join(', ')}`:'');
+$('gate').append(el('b',data.gate.passed?'Passed':'Not passed',data.gate.passed?'pass':'fail'),data.gate.failed.length?' – '+data.gate.failed.join('; '):' – no figure worse than the noise of identical runs; judge the look on the images'+(data.gate.expect==='same'?', no image changed.':'.'));
+$('info').textContent=`A: ${data.a.name} | B: ${data.b.name} | ${data.gate.detected.length} differences above noise | ${data.size.join('×')} | ${data.phases.total??''} s`+(data.gate.close.length?` | Close to the limit, repeat advised: ${data.gate.close.join(', ')}`:'')+(data.disturbed.length?` | Timing disturbed by other programs: ${data.disturbed.join(', ')}`:'');
 draw();
 </script></html>
 '''

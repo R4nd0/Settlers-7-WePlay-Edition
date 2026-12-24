@@ -58,50 +58,86 @@ class WorldImage(unittest.TestCase):
         self.assertEqual((span['first'], span['last'], len(frames)), (6, 45, 2))
 
 
+class Plan(unittest.TestCase):
+    def test_switches_get_the_shipped_value(self):
+        a, b = bench.configuration(''), bench.configuration('command:on12-static-blend.private.command:static_blend_sequence=0')
+        self.assertEqual(bench.switches(a, b), {'on12-static-blend.private.command': ('static_blend_sequence', 1)})
+        self.assertEqual(bench.switches(b, a), {'on12-static-blend.private.command': ('static_blend_sequence', 0)})
+        with self.assertRaises(ValueError):
+            bench.switches(a, bench.configuration('command:new-pass.txt:pass_sequence=1'))
+
+    def test_one_start(self):
+        a = bench.configuration('')
+        self.assertTrue(bench.one_start(a, bench.configuration('frame_generation=on')))
+        for text in ('upscale=native', 'renderer=dxvk', 'env:X=1'):
+            self.assertFalse(bench.one_start(a, bench.configuration(text)), text)
+
+    def test_frame_limit_needs_the_payload_limiter(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a, b = (bench.configuration(f'payload={folder},frame_limit={n}') for n in (60, 90))
+            self.assertFalse(bench.one_start(a, b))
+            (Path(folder) / 'on12-payload.json').write_text('{"frame_limiter": true}')
+            self.assertTrue(bench.one_start(a, b))
+
+    def runs(self, *arguments):
+        """Order of (start, scene, role) without a game."""
+        seen = []
+
+        def game_run(args, case, start, plan, phases):
+            seen.append([(name, role) for name, steps in plan for role, *_ in steps])
+            phases['wait'] = 0
+            return {}
+        report = dict(gate=dict(passed=True, failed=[], detected=[], close=[]), disturbed=[])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(bench, 'game_run', game_run), \
+                mock.patch.object(bench, 'report', return_value=report), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bench.main(['--holder', 'x', '--output', 'x', '--work', folder, *arguments]), 0)
+        return seen
+
+    def test_default_is_one_start_with_one_switch_per_scene(self):
+        self.assertEqual(self.runs('--b', 'frame_generation=on', '--scenes', 'far', 'town'), [[('town', 'a'), ('town', 'b'), ('far', 'b'), ('far', 'a')]])
+
+    def test_start_setting_and_full(self):
+        self.assertEqual(self.runs('--b', 'upscale=native', '--scenes', 'town'), [[('town', 'a')], [('town', 'b')]])
+        full = self.runs('--b', '', '--full')
+        self.assertEqual((len(full), len(full[0]), full[0][:3]), (1, 3 * len(SCENES), [('town', 'a'), ('town', 'b'), ('town', 'repeat')]))
+
+
 class Report(unittest.TestCase):
-    """Fixture runs through pairing, verdict, page and exit data; no game."""
-    def run_folder(self, root, role, name, offset, gpu):
-        folder = root / role / 'town'
-        folder.mkdir(parents=True)
+    """Fixture figures through pairing, verdict, page and exit data; no game."""
+    def result(self, offset, gpu):
         base = np.random.default_rng(1).integers(0, 200, (72, 128, 4), np.uint8)
         still = np.clip(base.astype(int) + offset, 0, 255).astype(np.uint8)
-        np.save(folder / 'still.npy', still)
-        np.save(folder / 'average.npy', metrics.luma(still).astype(np.float32))
-        for number in range(len(bench.CHECKPOINTS)):
-            np.save(folder / f'path-{number}.npy', np.stack([np.roll(still, shift, 1) for shift in range(-4, 5)]))
-        from PIL import Image
-        Image.fromarray(np.zeros((72, 128), np.uint8)).save(folder / 'flicker.png')
-        state = dict(gpu_ms=dict(game=gpu), cpu_ms=dict(game=5.0), host={}, display_fps=60.0, other_cpu=.5, other_gpu=0.0, disturbed=False, display_sd_ms=1.0,
-                     present_mean_ms=16.7, present_p95_ms=17.5)
-        run = dict(config=dict(name=name), seconds=1, worlds=[], scenes=dict(town=dict(
-            still=state, move=state, flicker=dict(flicker_pct=.1, flicker_1hz_pct=.05))))
-        (root / role / 'run.json').write_text(json.dumps(run))
-        return root / role
+        state = dict(gpu_ms=dict(game=gpu), cpu_ms=dict(game=5.0), host={}, display_fps=60.0, display_sd_ms=1.0, other_cpu=.5, other_gpu=0.0,
+                     disturbed=False, present_mean_ms=16.7, present_p95_ms=17.5, longest_frame_ms=20.0)
+        path = np.stack([np.roll(still, shift, 1) for shift in range(-4, 5)])
+        return dict(move=state), dict(still=still, path=[path] * len(bench.CHECKPOINTS),
+                                      flicker=(np.repeat(metrics.luma(still)[None], 5, 0), [n * 10 ** 6 for n in range(5)]))
 
-    def judged(self, offset, gpu, expect):
+    def judged(self, offset, gpu, expect, repeat=False):
+        results = {('a', 'town'): self.result(0, 2.0), ('b', 'town'): self.result(offset, gpu)}
+        if repeat:
+            results['repeat', 'town'] = self.result(0, 2.02)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            runs = {role: self.run_folder(root, role, name, *values) for role, name, values in
-                    (('a', '</script>', (0, 2.0)), ('repeat', '</script>', (0, 2.02)), ('b', 'b', (offset, gpu)))}
-            result = bench.report(root, runs, expect, 3)
-            page = (root / 'index.html').read_text(encoding='utf-8')
-            self.assertEqual(page.count('</script>'), 1)
+            result = bench.report(root, dict(name='</script>'), dict(name='b'), results, expect, {})
+            self.assertEqual((root / 'index.html').read_text(encoding='utf-8').count('</script>'), 1)
             for view in result['scenes']['town']['views'].values():
-                for kind in ('a', 'b', 'diff', 'noise'):
+                for kind in ('a', 'b', 'diff') + (('noise',) if repeat else ()):
                     self.assertTrue((root / f'{view}-{kind}.png').exists())
             return result['gate']
 
     def test_same(self):
-        gate = self.judged(0, 2.01, 'same')
-        self.assertTrue(gate['passed'])
-        self.assertEqual(gate['detected'], [])
+        for repeat in (False, True):
+            gate = self.judged(0, 2.01, 'same', repeat)
+            self.assertTrue(gate['passed'])
+            self.assertEqual(gate['detected'], [])
 
     def test_image_change(self):
-        self.assertTrue(self.judged(3, 2.0, 'change')['passed'])
-        self.assertFalse(self.judged(3, 2.0, 'same')['passed'])
+        self.assertTrue(self.judged(6, 2.0, 'change')['passed'])
+        self.assertFalse(self.judged(6, 2.0, 'same')['passed'])
 
     def test_cost(self):
-        self.assertEqual(self.judged(0, 3.0, 'change')['failed'], ['town: still_gpu_ms worse', 'town: move_gpu_ms worse'])
+        self.assertEqual(self.judged(0, 3.0, 'change')['failed'], ['town: move_gpu_ms worse'])
 
 
 class Interface(unittest.TestCase):
@@ -110,7 +146,7 @@ class Interface(unittest.TestCase):
 
     def test_unknown_scene(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            bench.main(['compare', '--holder', 'x', '--b', '', '--output', 'x', '--scenes', 'sea'])
+            bench.main(['--holder', 'x', '--b', '', '--output', 'x', '--scenes', 'sea'])
 
     def test_lost_request_is_sent_again(self):
         import bench_session
