@@ -5,7 +5,7 @@
 cbuffer PassConstants:register(b1){
     float g_radius,g_max_pixels,g_strength,g_fade_start; // units, pixels, 0..1, units
     float g_fade_end,g_contact_length,g_contact_thickness,g_contact_strength;
-    float g_power,g_bounce_strength,g_foliage,g_pad;       // exponent, 0..1, share removed in tree crowns
+    float g_power,g_bounce_strength,g_foliage,g_clearance; // exponent, 0..1, share removed in tree crowns, height that never shades
     uint g_use_occlusion,g_use_contact,g_use_bounce,g_view; // view: 0 image, 1 occlusion, 2 contact, 3 normals, 6 bounce, 7 crowns
 };
 Texture2D<float> t0:register(t0);Texture2D<float> t1:register(t1);Texture2D<float> t2:register(t2);Texture2D<float> t3:register(t3);
@@ -67,13 +67,16 @@ float DistanceAt(float2 pixel,float reach){
     else [branch]if(reach<48)d=t2.SampleLevel(g_point,uv,0);else d=t3.SampleLevel(g_point,uv,0);
     return d;
 }
-float Horizon(float cosine,float start,float3 centre,float3 view,float2 pixel,float reach){
+float Horizon(float cosine,float start,float3 centre,float3 view,float3 normal,float3 upward,float2 pixel,float reach){
     float3 delta=ViewPosition(pixel,DistanceAt(pixel,reach))-centre;float length2=dot(delta,delta),inverse=rsqrt(max(length2,1e-6));
-    return max(cosine,lerp(start,dot(delta,view)*inverse,saturate(2-2*length2*inverse/g_radius)));
+    // Grass cards and terrain ripples stay below the clearance and occlude nothing.
+    // Normals inside grass point anywhere, so the height has to differ as well.
+    float rise=smoothstep(g_clearance,g_clearance*2.5,dot(delta,normal))*smoothstep(g_clearance*.1,g_clearance*.35,abs(dot(delta,upward)));
+    return max(cosine,lerp(start,dot(delta,view)*inverse,rise*saturate(2-2*length2*inverse/g_radius)));
 }
 [numthreads(8,8,1)] void Occlusion(uint3 id:SV_DispatchThreadID){
     const uint Slices=2,Steps=4;uint2 p=id.xy;float d=t0[p];if(Sky(d)||d>=g_fade_end){u0[p]=1;return;}
-    float3 centre=ViewPosition(p,d*.9995),view=-normalize(centre),normal=ToView(t4[p].xyz*2-1);
+    float3 centre=ViewPosition(p,d*.9995),view=-normalize(centre),normal=ToView(t4[p].xyz*2-1),upward=ToView(float3(0,0,1));
     float reach=min(g_radius*g_right.w/d,g_max_pixels);if(reach<1.5){u0[p]=1;return;}
     float turn=Noise(p,0),along=Noise(p,47.13),visible=0;
     [loop]for(uint s=0;s<Slices;++s){
@@ -83,7 +86,7 @@ float Horizon(float cosine,float start,float3 centre,float3 view,float2 pixel,fl
         float start0=cos(n+Pi/2),start1=cos(n-Pi/2),h0=start0,h1=start1;
         [loop]for(uint k=0;k<Steps;++k){
             float t=(k+along)/Steps;t=t*t*reach+1.3;float2 offset=round(float2(axis2.x,-axis2.y)*t);
-            h0=Horizon(h0,start0,centre,view,float2(p)+offset,t);h1=Horizon(h1,start1,centre,view,float2(p)-offset,t);
+            h0=Horizon(h0,start0,centre,view,normal,upward,float2(p)+offset,t);h1=Horizon(h1,start1,centre,view,normal,upward,float2(p)-offset,t);
         }
         float a0=-acos(clamp(h1,-1,1)),a1=acos(clamp(h0,-1,1));
         visible+=size*(cosn*2+2*(a0+a1)*sin(n)-cos(2*a0-n)-cos(2*a1-n))*.25;
@@ -91,6 +94,12 @@ float Horizon(float cosine,float start,float3 centre,float3 view,float2 pixel,fl
     visible=saturate(visible/Slices);u0[p]=lerp(visible,1,smoothstep(g_fade_start,g_fade_end,d));
 }
 
+// Does the object at this pixel go on upwards by the clearance? Seen from above, a
+// grass card ends before that and the ground behind it lies clearly farther away.
+bool Tall(float2 pixel,float3 upward){
+    float3 top=ViewPosition(pixel,t0[uint2(pixel)])+upward*(g_clearance*1.4);float2 at=clamp(round(PixelOf(top)),0,g_size.xy-1);
+    return t0[uint2(at)]<top.z+g_clearance*.6;
+}
 // t0 distance, t4 normals, t5 crowns -> u0 light visibility along the sun
 // direction. What grass and crowns would cast is reduced like what they receive.
 [numthreads(8,8,1)] void Contact(uint3 id:SV_DispatchThreadID){
@@ -99,12 +108,12 @@ float Horizon(float cosine,float start,float3 centre,float3 view,float2 pixel,fl
     float reach=min(g_contact_length,g_max_pixels*2*d/g_right.w);
     float3 start=ViewPosition(p,d)+normal*d*(.0006+.0012*(1-facing)),end=start+sun*reach;
     if(end.z<d*.05)return;
-    float noise=Noise(p,17.7),hit=0;
+    float noise=Noise(p,17.7),hit=0;float3 upward=ToView(float3(0,0,1));
     [loop]for(uint k=0;k<Steps;++k){
         float t=(k+noise+.2)/Steps;float3 ray=start+sun*reach*t;float2 q=round(PixelOf(ray));
         if(any(q<0)||any(q>=g_size.xy))break;if(all(q==float2(p)))continue;
         float behind=ray.z-t0[uint2(q)];
-        if(behind>d*.0004&&behind<g_contact_thickness){hit=(1-t*t)*(1-g_foliage*t5.SampleLevel(g_linear,(q+.5)*g_size.zw,0).r);break;}
+        if(behind>d*.0004&&behind<g_contact_thickness&&Tall(q,upward)){hit=(1-t*t)*(1-g_foliage*t5.SampleLevel(g_linear,(q+.5)*g_size.zw,0).r);break;}
     }
     u0[p]=1-hit*saturate(facing*8)*(1-smoothstep(g_fade_start,g_fade_end,d));
 }
@@ -150,10 +159,13 @@ float3 Incoming(uint2 p,float d){
     float3 bounced=max(occlusion.xxx,((occlusion*a+b)*occlusion+c)*occlusion);
     // The composite already holds direct light: occlude bright (sunlit) pixels less.
     float bright=dot(light,float3(.2126,.7152,.0722)),ambient=1-.5*saturate(bright*2);
+    // What the game already drew dark lies in its shadow: no direct light left to
+    // take away, and more occlusion would only bury the painted detail.
+    float lit=smoothstep(.01,.10,bright);ambient*=lerp(.4,1,lit);
     // Surface colour guess: hue of the pixel at a middle brightness.
     float3 surface=min(light/(bright+.06)*.35,.8);
     light*=lerp(1,bounced,saturate(g_strength*ambient*solid));
-    light*=lerp(1,contact,g_contact_strength*solid);
+    light*=lerp(1,contact,g_contact_strength*solid*lit);
     light+=incoming*surface*(g_bounce_strength*solid);
     c0[p]=float4(ToDisplay(light),colour.a);
 }
