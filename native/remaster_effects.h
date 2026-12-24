@@ -16,22 +16,25 @@ struct EffectSettings {
     // bounce_light
     float bounce_metres=9,bounce_strength=3;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
-    float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.5f,key_warmth=1,crown_light=.42f;
+    float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.2f,key_warmth=1,crown_light=.28f;
     // aerial_perspective: clear up to `start` times the viewing distance, then
     // 63 % haze after `reach`. Both grow with the zoom.
     float haze_strength=.35f,haze_start=1.8f,haze_reach_metres=1300,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.4f;
+    // valley_fog: radius of the surroundings, where fog starts below them, further
+    // depth to full fog, highest share of fog
+    float fog_strength=1,fog_radius_metres=75,fog_start_metres=.4f,fog_depth_metres=5,fog_limit=.27f;
     // light_shafts
     float shaft_strength=.3f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
-    float bloom_strength=.35f,bloom_threshold=.55f,local_contrast=.15f;
-    float grade_contrast=.12f,grade_vibrance=.12f,grade_split=.5f,dither=1;
-    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns
+    float bloom_strength=.25f,bloom_threshold=.55f,local_contrast=.1f;
+    float grade_contrast=.08f,grade_vibrance=.12f,grade_split=.5f,dither=0;
+    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog
 };
 enum class Look {Subtle,Default,Strong};
 EffectSettings Preset(Look look);
 // Adds the switches "ambient_occlusion", "contact_shadow", "bounce_light",
 // "aerial_perspective", "light_shafts", "bloom", "local_contrast", "grading"
-// and their helpers. `settings` must outlive the graph and may change between frames.
+// "sun_and_shade", "valley_fog" and their helpers. `settings` must outlive the graph and may change between frames.
 struct SurfaceResources {Id distance=0,normal=0;};  // for later passes that need "surface"
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* surface=nullptr);
 }

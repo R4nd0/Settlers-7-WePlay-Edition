@@ -57,7 +57,7 @@ static_assert(sizeof(FrameConstants)==160,"Remaster frame constants ABI");
 // False when the matrix is not the game's perspective form.
 bool BuildFrameConstants(const Frame& frame,FrameConstants& result)noexcept;
 
-struct Stage {const char* name="";const void* code=nullptr;std::size_t bytes=0;std::vector<Id> reads,writes;std::uint32_t divisor=1;};  // 8x8 groups over size/divisor
+struct Stage {const char* name="";const void* code=nullptr;std::size_t bytes=0;std::vector<Id> reads,writes;std::uint32_t divisor=1,fixed=0;};  // 8x8 groups over size/divisor, or over fixed x fixed
 // A pass without stages is a plain switch for a composite that `follows` it.
 struct PassDesc {
     std::string name;std::vector<Stage> stages;
@@ -67,7 +67,7 @@ struct PassDesc {
     bool helper=false;               // no switch of its own
     std::function<void(const Frame&,void* data,std::size_t capacity)> constants;  // register(b1)
 };
-struct TextureDesc {const wchar_t* name=L"";DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;std::uint32_t divisor=1;bool history=false;};
+struct TextureDesc {const wchar_t* name=L"";DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;std::uint32_t divisor=1;bool history=false;std::uint32_t fixed=0;};  // fixed: a square of this size, whatever the picture
 struct Timing {std::string name;double milliseconds=0;};
 
 // Owns every texture its passes use. Wait for the last recorded list before the

@@ -118,6 +118,81 @@ float4 Along(uint2 p,float scale){
     u0[id.xy]=float4(Lift(colour.rgb,low,low+(1-saturate(low))*sun*beam*.35),colour.a);
 }
 
+// ---- valley fog ----
+cbuffer AirConstants:register(b1){
+    float4 g_fog;             // display encoded colour, strength
+    float4 g_low;             // radius of the surroundings, depth where fog starts, further depth to full fog, highest share
+    float g_tree;uint g_air_view;uint2 g_air_unused;  // more than this above its lowest neighbour is no land
+};
+Texture2D<float> h0:register(t0);Texture2D<float> h1:register(t1);Texture2D<float> h2:register(t2);
+int2 SizeH(Texture2D<float> t){uint2 s;t.GetDimensions(s.x,s.y);return int2(s);}
+float WorldHeight(float2 pixel,float d){return g_eye.z+(WorldRay(pixel).z)*d;}
+// t0 1/8 distance -> f0 height of the ground at 1/8 size: the lowest of the
+// neighbours, so trees, roofs and people do not count as land.
+[numthreads(8,8,1)] void Land(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy,limit=SizeH(h0)-1;float d=h0[p];if(Sky(d)){f0[p]=1e9;return;}
+    float low=WorldHeight(p*8+4,d);const float centre=low;
+    [unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x)if(x||y){int2 q=clamp(p+int2(x,y),0,limit);float z=h0[q];
+        if(!Sky(z)&&abs(z-d)<d*.12)low=min(low,WorldHeight(q*8+4,z));}
+    f0[p]=max(low,centre-g_tree);
+}
+// The land seen so far, on a square grid of the world that wraps around: height and
+// how sure it is. A valley is a property of the place then: it does not matter which
+// part of it is in the picture, and the fog does not change with the camera.
+static const int Grid=512;
+RWTexture2D<uint> m0:register(u0);RWTexture2D<float2> g0:register(u0);
+Texture2D<uint> marks:register(t0);Texture2D<float2> kept:register(t1);Texture2D<float2> land0:register(t0);
+int2 Wrap(int2 cell){return cell&(Grid-1);}
+float Cell(){return g_low.x/18;}
+[numthreads(8,8,1)] void ClearMarks(uint3 id:SV_DispatchThreadID){m0[id.xy]=0xffffffffu;}
+// t0 1/8 distance, t1 land -> m0 lowest height seen in every cell, in whole units
+[numthreads(8,8,1)] void MarkLand(uint3 id:SV_DispatchThreadID){
+    float d=h0[id.xy],z=h1[id.xy];if(Sky(d)||z>1e8)return;float2 way=WorldRay(id.xy*8+4).xy*d;
+    if(dot(way,way)>pow(Cell()*Grid*.45,2))return;uint unused;InterlockedMin(m0[Wrap(int2(floor((g_eye.xy+way)/Cell())))],uint(clamp(z+1e6,0,4e6)),unused);
+}
+// t0 marks, t1 land of the frame before -> g0. Lower ground is believed quickly and
+// higher slowly, so a passing cart or a new tree does not move the fog. New land fades
+// in, except when there is no memory at all; cell 0 tells that.
+[numthreads(8,8,1)] void KeepLand(uint3 id:SV_DispatchThreadID){
+    float2 old=kept[id.xy];uint mark=marks[id.xy];bool fresh=kept[uint2(0,0)].y<=0;
+    if(mark!=0xffffffffu){float z=float(mark)-1e6;bool other=old.y<=0||abs(z-old.x)>g_low.x*.5;old=other?float2(z,fresh?1:.05):float2(lerp(old.x,z,z<old.x?.3:.03),min(old.y+.05,1));}
+    if(all(id.xy==0))old.y=max(old.y,1e-4);g0[id.xy]=old;
+}
+float2 LandAt(float2 cell){
+    int2 i=int2(floor(cell));float2 f=cell-i;float sum=0,weight=0,sure=0;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){float2 v=land0[Wrap(i+int2(x,y))];float w=(x?f.x:1-f.x)*(y?f.y:1-f.y);sure+=w*v.y;w*=v.y>.01;sum+=v.x*w;weight+=w;}
+    return weight>0?float2(sum/weight,sure):0;
+}
+// t0 land -> g0 how deep the land lies between higher ground, height of the land.
+// Eight ways, each paired with the opposite one: only the lower of the two rises
+// counts, so a plain below a cliff is no valley. Unknown land counts as open.
+[numthreads(8,8,1)] void Hollow(uint3 id:SV_DispatchThreadID){
+    float2 at=land0[id.xy];if(at.y<=.01){g0[id.xy]=float2(0,1e9);return;}float rise[16];
+    [unroll]for(uint k=0;k<16;++k){rise[k]=0;float2 way;sincos(k*.39269908,way.y,way.x);
+        [unroll]for(uint r=0;r<3;++r){float2 z=LandAt(id.xy+way*18*(.35+r*.325));rise[k]=max(rise[k],clamp(z.x-at.x,0,g_low.z*2)*z.y);}}
+    float sum=0,most=0;[unroll]for(uint n=0;n<8;++n){float low=min(rise[n],rise[n+8]);sum+=low;most=max(most,low);}
+    g0[id.xy]=float2(lerp(sum/8,most,.5)*at.y,at.x);
+}
+// t0 hollow -> g0 smooth, with small holes closed
+[numthreads(8,8,1)] void SoftHollow(uint3 id:SV_DispatchThreadID){
+    float2 sum=0;float weight=0;[unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x){float2 v=land0[Wrap(int2(id.xy)+int2(x,y))];float w=(3-abs(x))*(3-abs(y))*(v.y<1e8);sum+=v*w;weight+=w;}
+    g0[id.xy]=weight>0?sum/weight:float2(0,1e9);
+}
+// t0 hollow and land, t1 distance, t2 colour -> u0
+[numthreads(8,8,1)] void ValleyFog(uint3 id:SV_DispatchThreadID){
+    float4 colour=t2[id.xy];float d=h1[id.xy];u0[id.xy]=g_air_view==10?float4(0,0,0,colour.a):colour;if(Sky(d))return;
+    float3 ray=WorldRay(id.xy),at=g_eye.xyz+ray*d;float2 cell=at.xy/Cell()-.5;int2 base=int2(floor(cell));float2 f=cell-base;f=f*f*(3-2*f);float2 sum=0;float weight=0;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){float2 v=land0[Wrap(base+int2(x,y))];float w=(x?f.x:1-f.x)*(y?f.y:1-f.y)*(v.y<1e8);sum+=v*w;weight+=w;}
+    if(weight<=.01)return;sum/=weight;float far_=Cell()*Grid*.45,fade=1-smoothstep(.8,1,length(ray.xy)*d/far_);
+    // Depth of this very point below the surroundings: what stands up rises out of the fog.
+    float below=sum.x-max(at.z-sum.y,0)-g_low.y;
+    // Seen from above there is less fog in front of the ground than along a valley.
+    float share=smoothstep(0,1,below/g_low.z)*g_low.w*g_fog.w*fade*clamp(.5/max(-normalize(ray).z,.1),.65,1.25);
+    if(g_air_view==10){u0[id.xy]=float4(share.xxx,colour.a);return;}if(share<=0)return;
+    float3 light=ToLinear(colour.rgb),air=ToLinear(g_fog.rgb),warm=g_sun.w>0?g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01):1;
+    air=lerp(air,dot(air,Luminance)*float3(1.04,1,.93),.5);air=lerp(air,air*warm,.35);
+    float3 low=Floor(light);u0[id.xy]=float4(Lift(colour.rgb,low,lerp(low,air,share)),colour.a);
+}
 // ---- finish ----
 // t0 colour -> u0 light above the threshold at half size (13 taps, weighted against single bright pixels)
 float3 Bright(float2 uv){float3 c=ToLinear(t0.SampleLevel(g_linear,uv,0).rgb);float top=max(c.r,max(c.g,c.b)),over=saturate((top-g_finish.y)/(1-g_finish.y));return c*over*over;}

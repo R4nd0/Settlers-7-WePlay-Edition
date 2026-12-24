@@ -82,7 +82,7 @@ def picture(path):
     return Image.fromarray(np.frombuffer(raw, np.uint8, offset=8).reshape(height, width, 3))
 
 
-PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading', 'sun_and_shade')
+PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading', 'sun_and_shade', 'valley_fog')
 VIEWS = dict(occlusion=('ambient_occlusion', 1), contact=('contact_shadow', 2), normals=('ambient_occlusion', 3), haze=('aerial_perspective', 4),
              shafts=('light_shafts', 5), bounce=('bounce_light', 6), crowns=('ambient_occlusion', 7))
 

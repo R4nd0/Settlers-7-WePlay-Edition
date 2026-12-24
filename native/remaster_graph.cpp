@@ -134,7 +134,7 @@ HRESULT Graph::Prepare(const Frame& frame,std::uint32_t active){
     for(size_t n=0;n<passes_.size();++n)if(active&(1u<<n))for(const auto& stage:passes_[n].desc.stages)for(Id id:stage.writes){
         if(id==ColorOut){colour[next]=true;next^=1;}else used[id-FirstTransient]=true;}
     for(unsigned n=0;n<2;++n)if(colour[n]){const HRESULT hr=Create(chain_[n],frame.width,frame.height);if(FAILED(hr))return hr;}
-    for(size_t n=0;n<textures_.size();++n)if(used[n]){auto& t=textures_[n];const HRESULT hr=Create(t,Divided(frame.width,t.desc.divisor),Divided(frame.height,t.desc.divisor));if(FAILED(hr))return hr;}
+    for(size_t n=0;n<textures_.size();++n)if(used[n]){auto& t=textures_[n];const HRESULT hr=Create(t,t.desc.fixed?t.desc.fixed:Divided(frame.width,t.desc.divisor),t.desc.fixed?t.desc.fixed:Divided(frame.height,t.desc.divisor));if(FAILED(hr))return hr;}
     for(size_t n=0;n<textures_.size();++n)if(used[n]&&textures_[n].desc.history)textures_[n].current^=1;
     return S_OK;
 }
@@ -184,7 +184,7 @@ HRESULT Graph::Record(ID3D12GraphicsCommandList* list,const Frame& frame,ID3D12R
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};uav.Format=format;uav.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;device_->CreateUnorderedAccessView(resource,nullptr,&uav,view);
             }
             barriers.Flush(list);list->SetPipelineState(pass.pipelines[s].Get());list->SetComputeRootDescriptorTable(2,gpu);
-            list->Dispatch(Divided(Divided(frame.width,stage.divisor),8),Divided(Divided(frame.height,stage.divisor),8),1);
+            if(stage.fixed)list->Dispatch(Divided(stage.fixed,8),Divided(stage.fixed,8),1);else list->Dispatch(Divided(Divided(frame.width,stage.divisor),8),Divided(Divided(frame.height,stage.divisor),8),1);
             cpu.ptr+=static_cast<SIZE_T>(TableSize)*step_;gpu.ptr+=static_cast<UINT64>(TableSize)*step_;
             if(writes_colour){current=static_cast<int>(next);next^=1;}
         }

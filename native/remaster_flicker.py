@@ -74,11 +74,15 @@ def main():
     p.add_argument('--bursts', type=int, nargs='+', required=True)
     p.add_argument('--still', action='store_true', help='all bursts show one unmoved view')
     p.add_argument('--look', default='default')
-    p.add_argument('--mode', default='batch', choices=('batch', 'batch-warp'))
+    p.add_argument('--configs', help='label:look:passes,... instead of every single pass')
+    p.add_argument('--mode', default='batch-keep', choices=('batch', 'batch-warp', 'batch-keep'))
     args = p.parse_args()
     numbers = [(s, sorted(int(f.name.split('-')[4].split('.')[0]) for f in args.case.glob(f'on12-scene-frame-{s}-*.private.json'))) for s in args.bursts]
     labels = [*replay.PASSES, 'all']
     configs = ','.join(f'{n}:{args.look}:{n}:0' for n in labels)
+    if args.configs:
+        labels = [c.split(':')[0] for c in args.configs.split(',')]
+        configs = ','.join(f'{c}:0' for c in args.configs.split(','))
     names = [(args.case, s, n, f'{s}-{n}') for s, frames in numbers for n in frames]
     replay.batch(args.build / 'remaster_gpu.exe', names, configs, args.output, args.sun, args.mode, keep_raw=True)
     load = lambda label, s, n: image(args.output / f'{s}-{n}-{label}.rgb8')
