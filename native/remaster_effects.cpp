@@ -69,12 +69,13 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     p={};p.name="aerial_perspective";p.needs={"surface"};p.constants=look;p.stages={{STAGE(Aerial),{distance,Color},{ColorOut}}};add(p);
     const auto air=[settings](const Frame& f,void* data,size_t){
         const float unit=1/f.units_to_meters;const auto& s=*settings;struct {float values[9];std::uint32_t view,unused[2];} c{{f.haze[0],f.haze[1],f.haze[2],s.fog_strength,
-            s.fog_radius_metres*unit,s.fog_start_metres*unit,s.fog_depth_metres*unit,s.fog_limit,6*unit},s.view,{}};std::memcpy(data,&c,sizeof(c));};
+            s.fog_cell_metres*unit,s.fog_reach_metres*unit,s.fog_height_metres*unit,s.fog_limit,6*unit},s.view,{}};std::memcpy(data,&c,sizeof(c));};
     constexpr UINT Grid=512;const auto grid=[&](const wchar_t* name,DXGI_FORMAT format,bool history){return graph.Texture({name,format,1,history,Grid});};
-    const Id land=texture(L"remaster land",Distance,8),marks=grid(L"remaster land marks",DXGI_FORMAT_R32_UINT,false),kept=grid(L"remaster land kept",DXGI_FORMAT_R32G32_FLOAT,true),hollow_a=grid(L"remaster hollow",DXGI_FORMAT_R32G32_FLOAT,false),hollow_b=grid(L"remaster hollow 2",DXGI_FORMAT_R32G32_FLOAT,false);
+    const Id land=texture(L"remaster land",Distance,8),marks=grid(L"remaster land marks",DXGI_FORMAT_R32_UINT,false),wet_marks=grid(L"remaster water marks",DXGI_FORMAT_R32_UINT,false),kept=grid(L"remaster land kept",DXGI_FORMAT_R32G32B32A32_FLOAT,true),
+        wet=grid(L"remaster wet land",Scalar,false),mist_a=grid(L"remaster mist",DXGI_FORMAT_R32G32_FLOAT,false),mist_b=grid(L"remaster mist 2",DXGI_FORMAT_R32G32_FLOAT,false);
     p={};p.name="valley_fog";p.needs={"surface"};p.constants=air;
-    p.stages={{STAGE(Land),{eighth},{land},8},{STAGE(ClearMarks),{},{marks},1,Grid},{STAGE(MarkLand),{eighth,land},{marks},8},{STAGE(KeepLand),{marks,kept|Previous},{kept},1,Grid},
-        {STAGE(Hollow),{kept},{hollow_a},1,Grid},{STAGE(SoftHollow),{hollow_a},{hollow_b},1,Grid},{STAGE(ValleyFog),{hollow_b,distance,Color},{ColorOut}}};add(p);
+    p.stages={{STAGE(Land),{eighth},{land},8},{STAGE(ClearMarks),{},{marks,wet_marks},1,Grid},{STAGE(MarkLand),{eighth,land,Color,normal},{marks,wet_marks},8},{STAGE(KeepLand),{marks,wet_marks,kept|Previous},{kept},1,Grid},
+        {STAGE(WetLand),{kept},{wet},1,Grid},{STAGE(Mist),{kept,wet},{mist_a},1,Grid},{STAGE(SoftMist),{mist_a},{mist_b},1,Grid},{STAGE(ValleyFog),{mist_b,distance,Color},{ColorOut}}};add(p);
     const Id open=texture(L"remaster open air",Share,4),beam=texture(L"remaster shafts",Share,4);
     p={};p.name="light_shafts";p.inputs=NeedSun;p.needs={"surface"};p.constants=look;
     p.stages={{STAGE(Open),{quarter},{open},4},{STAGE(ShaftNear),{open},{beam},4},{STAGE(ShaftFar),{beam},{open},4},{STAGE(Shafts),{distance,open,Color},{ColorOut}}};add(p);

@@ -236,7 +236,7 @@ the upscaler.
 | `shade` | helper | one composite for the three above | - |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
-| `valley_fog` | switch | fog in river beds and hollows, thinner with height; from the land seen so far, 512 x 512 cells of 4.2 m | at most .27 of the light, full 5.4 m below the banks (.15 / .36) |
+| `valley_fog` | switch, not in the default (511) | thin mist over water, soft up to 22 m beside it, gone 5 m above it; from the land seen so far, 512 x 512 cells of 4 m | at most .32 of the light (.15 / .36) |
 | `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .3 (.15 / .6) |
 | `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
 | `bloom` | switch | five levels, only above .55, none on large bright areas | .25 (.14 / .5) |
@@ -268,15 +268,18 @@ change between frames.
   pixel constant c22 and differs per map: (.714, .820, .914) on save 68,
   (.669, .785, .872) on save 69. It must come from `Extras`; without it the first
   value is used.
-- **Valley fog** asks how deep a place lies between higher ground within 75 m: eight ways,
-  each paired with the opposite one, and only the lower of the two rises counts. A plain
-  below a cliff is therefore no valley. Absolute height would not do, build levels differ by map
-  (4000 to 8800 units). Depth is measured per pixel, so rocks, bridges and roofs rise out of the fog.
-  The heights are kept on a grid of the world, not of the picture. The first version looked at
-  the picture only: the same ground had fog in one view and none in another. The grid is cleared by
-  a reset or a gap in the frames; newly seen land fades in over 20 frames. It covers
-  2.1 km and wraps around. The colour is the map's own fog colour, a third tinted by its sun.
-  Water pixels carry the depth of their bed, so fog over water is measured from there.
+- **Valley fog** lies over water only. The first version looked for hollows between higher ground within
+  75 m and put grey patches on sand, meadows and roads. Water is found by its colour (clearly less red
+  than blue, not as blue as shaded snow) on ground that lies flat; the reactive mask does not mark water. A cell
+  counts when most of its neighbourhood is wet. The mist is full there and ends softly 22 m beside it;
+  between close banks it reaches twice as far at half strength. Depth is measured per pixel, so
+  rocks, bridges and roofs rise out of it. Dry maps get none away from their rivers, without a list of maps.
+  Height and water are kept on a grid of the world, not of the picture, so the mist does not
+  depend on the view. The grid is cleared by a reset or a gap in the frames; new land fades in over
+  20 frames. It covers 2 km and wraps around. The colour is the map's own fog colour, a third
+  tinted by its sun.
+  **It stays off by default**: from the usual height it mostly reads as paler water and takes
+  depth from the water shading; only along quiet, flat stretches does it look like mist.
 - **Cloud shadows: tried and taken out** (commit 6e21fc8 has them). Weak (.18) they look like uneven
   brightness; at .32 the terrain guard fails in every view (lightness -2.4 to -15, limit 1), because a cloud
   covers most of a normal view. At rest they have to stand still: the rest hold averages
@@ -333,7 +336,7 @@ and pipelines are made at the first switch-on, which may cost one hitch.
 
 **Version 4 in the game** (*observed*, 2560x1440, FSR Quality, 1696x954 rendered, ground and water
 replacements on, save 69, paused): all passes 1.13 ms in the town, 0.86 at the river, 1.17 in the forest;
-valley fog .056, .046, .066 of it. At 1920x1080 Quality, camera moving, off against on: GPU 2.03 to 2.77 ms
+valley fog .056, .046, .066 of it in its first form; tied to water it takes .090 in the town and .121 at the river. At 1920x1080 Quality, camera moving, off against on: GPU 2.03 to 2.77 ms
 (town), 2.27 to 3.26 ms (water), frame time unchanged at the 60 fps limit; flicker at rest .006 to .004 %
 (town), 14.8 to 12.6 % (moving water).
 
@@ -381,8 +384,8 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 | grading | 0.043 |
 | sun and shade | 0.204 |
 | **all, with sun and shade** | **0.657** (0.574 without it, before) |
-| **all, with valley fog (.044 of it) and the values of section 6** | **0.707** (1.501 at 2560x1440) |
-| texture memory | 78 MB (156 MB at 2560x1440) |
+| **all, with valley fog (.068 of it) and the values of section 6** | **0.736** (1.573 at 2560x1440) |
+| texture memory | 84 MB (161 MB at 2560x1440) |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
 at 2560x1440 (139 MB); the larger size was not measured again. Inside the running
@@ -455,15 +458,18 @@ switching those off brings flicker back. At rest the product holds the jitter. I
 visible after FSR is **unproven**: the measure only stands in for FSR. The world was paused, so walking units are untested.
 
 **Version 4**, same recorded frames: at rest off 6.14, all **5.84** %; in motion off 2.819, all **2.871** (+1.8 %, before
-+5.5 %), sun and shade alone 2.892, valley fog alone 2.818. The gain comes from a shadow mask averaged over
++5.5 %), sun and shade alone 2.892, valley fog alone 2.817. The gain comes from a shadow mask averaged over
 its neighbours at the same distance, less light on crowns and faces, less local contrast and no dither. `remaster_flicker.py`
-gives every configuration its own graph now, so what a pass remembers counts. Terrain and sky guards pass in every view.
+gives every configuration its own graph now, so what a pass remembers counts. The sky guard passes in every view and the terrain guard in all
+but one: near zoom on settlers (frame 10:2141) has 8.8 % dark specks, limit 5 %, in this and all earlier versions with
+sun and shade; that pass alone gives 8.4 %, everything without it 1.0 %, the fog nothing. **Open.**
 
 **Still wrong in the pictures**
 
-- Valley fog appears when the banks of a valley come into the picture for the first time, over 20 frames.
-  A map change without a reset would keep old heights until they are seen again.
-- Fog takes up to a third of the contrast of what lies in it (share up to .34 at flat view angles).
+- Valley fog appears when water comes into the picture for the first time, over 20 frames.
+  A map change without a reset would keep old water until the place is seen again.
+- Rapids and waterfalls are white, not blue: they get no mist, so it can end in the middle of a river.
+- Fog takes up to a third of the contrast of what lies in it (share up to .40 at flat view angles).
 - Haze still reads an absolute ground height of 40 m and is therefore weaker or stronger on other maps.
 
 - Local contrast alone still amplifies leaf flicker a little; it is down to .1 for that reason.

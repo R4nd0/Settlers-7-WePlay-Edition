@@ -121,10 +121,10 @@ float4 Along(uint2 p,float scale){
 // ---- valley fog ----
 cbuffer AirConstants:register(b1){
     float4 g_fog;             // display encoded colour, strength
-    float4 g_low;             // radius of the surroundings, depth where fog starts, further depth to full fog, highest share
-    float g_tree;uint g_air_view;uint2 g_air_unused;  // more than this above its lowest neighbour is no land
+    float4 g_low;             // size of a grid cell, reach beside the water, height above the water where it ends, highest share
+    float g_tree;uint g_air_view;uint2 g_air_unused;  // more than g_tree above its lowest neighbour is no land
 };
-Texture2D<float> h0:register(t0);Texture2D<float> h1:register(t1);Texture2D<float> h2:register(t2);
+Texture2D<float> h0:register(t0);Texture2D<float> h1:register(t1);
 int2 SizeH(Texture2D<float> t){uint2 s;t.GetDimensions(s.x,s.y);return int2(s);}
 float WorldHeight(float2 pixel,float d){return g_eye.z+(WorldRay(pixel).z)*d;}
 // t0 1/8 distance -> f0 height of the ground at 1/8 size: the lowest of the
@@ -136,63 +136,86 @@ float WorldHeight(float2 pixel,float d){return g_eye.z+(WorldRay(pixel).z)*d;}
         if(!Sky(z)&&abs(z-d)<d*.12)low=min(low,WorldHeight(q*8+4,z));}
     f0[p]=max(low,centre-g_tree);
 }
-// The land seen so far, on a square grid of the world that wraps around: height and
-// how sure it is. A valley is a property of the place then: it does not matter which
-// part of it is in the picture, and the fog does not change with the camera.
+// The land seen so far, on a square grid of the world that wraps around: height, how
+// sure it is, and the share of water. Mist is a property of the place then: it does not
+// matter what is in the picture, and it does not change with the camera.
 static const int Grid=512;
-RWTexture2D<uint> m0:register(u0);RWTexture2D<float2> g0:register(u0);
-Texture2D<uint> marks:register(t0);Texture2D<float2> kept:register(t1);Texture2D<float2> land0:register(t0);
+RWTexture2D<uint> m0:register(u0);RWTexture2D<uint> m1:register(u1);RWTexture2D<float4> g0:register(u0);RWTexture2D<float2> n0:register(u0);
+Texture2D<uint> marks:register(t0);Texture2D<uint> wet:register(t1);Texture2D<float4> kept:register(t2);
+Texture2D<float4> land0:register(t0);Texture2D<float2> mist0:register(t0);
 int2 Wrap(int2 cell){return cell&(Grid-1);}
-float Cell(){return g_low.x/18;}
-[numthreads(8,8,1)] void ClearMarks(uint3 id:SV_DispatchThreadID){m0[id.xy]=0xffffffffu;}
-// t0 1/8 distance, t1 land -> m0 lowest height seen in every cell, in whole units
+// Water by its colour, 0..1: clearly less red than blue, blue not below green, and darker
+// and less blue than shaded snow (blue to green 1.4 there, 1.15 in the game's water). Foam and glare fall out; the cell and its neighbours decide, not the pixel.
+float Water(float3 c){
+    float most=max(c.b,1e-3);return smoothstep(.2,.36,(c.b-c.r)/most)*smoothstep(.84,.94,c.b/max(c.g,1e-3))*(1-smoothstep(1.32,1.44,c.b/max(c.g,1e-3)))*(1-smoothstep(.42,.6,dot(c,Luminance)))*smoothstep(.06,.12,c.b);
+}
+[numthreads(8,8,1)] void ClearMarks(uint3 id:SV_DispatchThreadID){m0[id.xy]=0xffffffffu;m1[id.xy]=0;}
+// t0 1/8 distance, t1 land, t2 colour, t3 normal -> m0 lowest height seen in every cell, m1 samples and their water
 [numthreads(8,8,1)] void MarkLand(uint3 id:SV_DispatchThreadID){
     float d=h0[id.xy],z=h1[id.xy];if(Sky(d)||z>1e8)return;float2 way=WorldRay(id.xy*8+4).xy*d;
-    if(dot(way,way)>pow(Cell()*Grid*.45,2))return;uint unused;InterlockedMin(m0[Wrap(int2(floor((g_eye.xy+way)/Cell())))],uint(clamp(z+1e6,0,4e6)),unused);
+    if(dot(way,way)>pow(g_low.x*Grid*.45,2))return;int2 cell=Wrap(int2(floor((g_eye.xy+way)/g_low.x)));uint unused;InterlockedMin(m0[cell],uint(clamp(z+1e6,0,4e6)),unused);
+    // What stands up (crowns, roofs, people) says nothing about the ground.
+    if(WorldHeight(id.xy*8+4,d)-z>g_tree*.4)return;
+    // The bed of water is flat; shaded rock has its colour but not its form.
+    float water=0;[unroll]for(uint n=0;n<4;++n){uint2 p=min(id.xy*8+uint2(n&1?6:2,n&2?6:2),uint2(g_size.xy)-1);water+=Water(t2[p].rgb)*smoothstep(.72,.88,t3[p].z);}
+    InterlockedAdd(m1[cell],(uint(water*4+.5)<<16)+1,unused);
 }
-// t0 marks, t1 land of the frame before -> g0. Lower ground is believed quickly and
-// higher slowly, so a passing cart or a new tree does not move the fog. New land fades
+// t0, t1 marks, t2 land of the frame before -> g0. Lower ground is believed quickly and
+// higher slowly, so a passing cart or a new tree does not move the mist. New land fades
 // in, except when there is no memory at all; cell 0 tells that.
 [numthreads(8,8,1)] void KeepLand(uint3 id:SV_DispatchThreadID){
-    float2 old=kept[id.xy];uint mark=marks[id.xy];bool fresh=kept[uint2(0,0)].y<=0;
-    if(mark!=0xffffffffu){float z=float(mark)-1e6;bool other=old.y<=0||abs(z-old.x)>g_low.x*.5;old=other?float2(z,fresh?1:.05):float2(lerp(old.x,z,z<old.x?.3:.03),min(old.y+.05,1));}
+    float4 old=kept[id.xy];uint mark=marks[id.xy],seen=wet[id.xy];bool fresh=kept[uint2(0,0)].y<=0;
+    if(mark!=0xffffffffu){float z=float(mark)-1e6;bool other=old.y<=0||abs(z-old.x)>g_low.x*9;
+        if(other)old=float4(z,fresh?1:.05,-1,0);else{old.x=lerp(old.x,z,z<old.x?.3:.03);old.y=min(old.y+.05,1);}
+        if(seen&0xffffu){float water=float(seen>>16)/(16*float(seen&0xffffu));old.z=old.z<0?water:lerp(old.z,water,water>old.z?.1:.02);}}
     if(all(id.xy==0))old.y=max(old.y,1e-4);g0[id.xy]=old;
 }
-float2 LandAt(float2 cell){
-    int2 i=int2(floor(cell));float2 f=cell-i;float sum=0,weight=0,sure=0;
-    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){float2 v=land0[Wrap(i+int2(x,y))];float w=(x?f.x:1-f.x)*(y?f.y:1-f.y);sure+=w*v.y;w*=v.y>.01;sum+=v.x*w;weight+=w;}
-    return weight>0?float2(sum/weight,sure):0;
+float4 CellAt(float2 cell){return land0[Wrap(int2(floor(cell+.5)))];}
+// Wet when most of the ground around is: single blue things and thin lines are not water.
+float Wet(float2 cell){
+    float sum=0,weight=0;[unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x){float4 v=CellAt(cell+float2(x,y));float w=(v.y>.01&&v.z>=0)*((x||y)?1:2);sum+=v.z*w;weight+=w;}
+    return weight>2.5?smoothstep(.2,.45,sum/weight):0;
 }
-// t0 land -> g0 how deep the land lies between higher ground, height of the land.
-// Eight ways, each paired with the opposite one: only the lower of the two rises
-// counts, so a plain below a cliff is no valley. Unknown land counts as open.
-[numthreads(8,8,1)] void Hollow(uint3 id:SV_DispatchThreadID){
-    float2 at=land0[id.xy];if(at.y<=.01){g0[id.xy]=float2(0,1e9);return;}float rise[16];
+// t0 land -> f0
+[numthreads(8,8,1)] void WetLand(uint3 id:SV_DispatchThreadID){f0[id.xy]=Wet(id.xy)*land0[id.xy].y;}
+// t0 land, t1 wet land -> n0 mist 0..1, height of the water it belongs to.
+// Full over water, ending softly at the reach beside it. Between close banks on both
+// sides it reaches twice as far, at half strength.
+[numthreads(8,8,1)] void Mist(uint3 id:SV_DispatchThreadID){
+    float4 at=land0[id.xy];if(at.y<=.01){n0[id.xy]=float2(0,1e9);return;}
+    float own=h1[id.xy],near_=own,wide=own,level=at.x*own*2,weight=own*2,reach=g_low.y/g_low.x,rise[16];
     [unroll]for(uint k=0;k<16;++k){rise[k]=0;float2 way;sincos(k*.39269908,way.y,way.x);
-        [unroll]for(uint r=0;r<3;++r){float2 z=LandAt(id.xy+way*18*(.35+r*.325));rise[k]=max(rise[k],clamp(z.x-at.x,0,g_low.z*2)*z.y);}}
-    float sum=0,most=0;[unroll]for(uint n=0;n<8;++n){float low=min(rise[n],rise[n+8]);sum+=low;most=max(most,low);}
-    g0[id.xy]=float2(lerp(sum/8,most,.5)*at.y,at.x);
+        [unroll]for(uint r=1;r<=8;++r){float part=r*.25;float2 cell=id.xy+way*reach*part;float4 v=CellAt(cell);if(v.y<=.01)continue;
+            float w=h1[Wrap(int2(floor(cell+.5)))];near_=max(near_,w*(1-smoothstep(0,1,part)));wide=max(wide,w*(1-smoothstep(.3,2,part)));
+            w*=exp(-part*part*2);level+=v.x*w;weight+=w;if(part>.3&&part<1.3)rise[k]=max(rise[k],(v.x-at.x)*v.y);}}
+    float close_=0;[unroll]for(uint n=0;n<8;++n)close_=max(close_,min(rise[n],rise[n+8]));
+    n0[id.xy]=float2(max(near_,wide*.5*smoothstep(.5,1.2,close_/g_low.z)),weight>1e-3?level/weight:at.x);
 }
-// t0 hollow -> g0 smooth, with small holes closed
-[numthreads(8,8,1)] void SoftHollow(uint3 id:SV_DispatchThreadID){
-    float2 sum=0;float weight=0;[unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x){float2 v=land0[Wrap(int2(id.xy)+int2(x,y))];float w=(3-abs(x))*(3-abs(y))*(v.y<1e8);sum+=v*w;weight+=w;}
-    g0[id.xy]=weight>0?sum/weight:float2(0,1e9);
+// t0 mist -> n0 smooth, with small holes closed
+[numthreads(8,8,1)] void SoftMist(uint3 id:SV_DispatchThreadID){
+    float2 sum=0;float weight=0;[unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x){float2 v=mist0[Wrap(int2(id.xy)+int2(x,y))];float w=(3-abs(x))*(3-abs(y))*(v.y<1e8);sum+=v*w;weight+=w;}
+    n0[id.xy]=weight>0?sum/weight:float2(0,1e9);
 }
-// t0 hollow and land, t1 distance, t2 colour -> u0
+float Lattice(int2 p){uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u;n=(n^(n>>15))*2246822519u;return float((n^(n>>13))&65535u)/65535.;}
+float Value(float2 p){int2 i=int2(floor(p));float2 f=p-i;f=f*f*(3-2*f);return lerp(lerp(Lattice(i),Lattice(i+int2(1,0)),f.x),lerp(Lattice(i+int2(0,1)),Lattice(i+int2(1,1)),f.x),f.y);}
+// t0 mist, t1 distance, t2 colour -> u0
 [numthreads(8,8,1)] void ValleyFog(uint3 id:SV_DispatchThreadID){
     float4 colour=t2[id.xy];float d=h1[id.xy];u0[id.xy]=g_air_view==10?float4(0,0,0,colour.a):colour;if(Sky(d))return;
-    float3 ray=WorldRay(id.xy),at=g_eye.xyz+ray*d;float2 cell=at.xy/Cell()-.5;int2 base=int2(floor(cell));float2 f=cell-base;f=f*f*(3-2*f);float2 sum=0;float weight=0;
-    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){float2 v=land0[Wrap(base+int2(x,y))];float w=(x?f.x:1-f.x)*(y?f.y:1-f.y)*(v.y<1e8);sum+=v*w;weight+=w;}
-    if(weight<=.01)return;sum/=weight;float far_=Cell()*Grid*.45,fade=1-smoothstep(.8,1,length(ray.xy)*d/far_);
-    // Depth of this very point below the surroundings: what stands up rises out of the fog.
-    float below=sum.x-max(at.z-sum.y,0)-g_low.y;
-    // Seen from above there is less fog in front of the ground than along a valley.
-    float share=smoothstep(0,1,below/g_low.z)*g_low.w*g_fog.w*fade*clamp(.5/max(-normalize(ray).z,.1),.65,1.25);
+    float3 ray=WorldRay(id.xy),at=g_eye.xyz+ray*d;float2 cell=at.xy/g_low.x-.5;int2 base=int2(floor(cell));float2 f=cell-base;f=f*f*(3-2*f);float2 sum=0;float weight=0;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){float2 v=mist0[Wrap(base+int2(x,y))];float w=(x?f.x:1-f.x)*(y?f.y:1-f.y)*(v.y<1e8);sum+=v*w;weight+=w;}
+    if(weight<=.01||sum.x<=0)return;sum/=weight;float fade=1-smoothstep(.8,1,length(ray.xy)*d/(g_low.x*Grid*.45));
+    // Thinner with the height of this very point over the water: what stands up rises out of it.
+    float height=1-smoothstep(.15,1,(at.z-sum.y)/g_low.z);
+    // Uneven, fixed to the place, so it reads as air and not as a flat veil.
+    float loose=lerp(.5,1,Value(at.xy/(g_low.x*7))*.65+Value(at.xy/(g_low.x*3)+7.3)*.35);
+    // Seen from above there is less of it in front of the ground than along the water.
+    float share=smoothstep(0,1,sum.x)*height*loose*g_low.w*g_fog.w*fade*clamp(.5/max(-normalize(ray).z,.1),.65,1.25);
     if(g_air_view==10){u0[id.xy]=float4(share.xxx,colour.a);return;}if(share<=0)return;
     float3 light=ToLinear(colour.rgb),air=ToLinear(g_fog.rgb),warm=g_sun.w>0?g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01):1;
     air=lerp(air,dot(air,Luminance)*float3(1.04,1,.93),.5);air=lerp(air,air*warm,.35);
     float3 low=Floor(light);u0[id.xy]=float4(Lift(colour.rgb,low,lerp(low,air,share)),colour.a);
 }
+
 // ---- finish ----
 // t0 colour -> u0 light above the threshold at half size (13 taps, weighted against single bright pixels)
 float3 Bright(float2 uv){float3 c=ToLinear(t0.SampleLevel(g_linear,uv,0).rgb);float top=max(c.r,max(c.g,c.b)),over=saturate((top-g_finish.y)/(1-g_finish.y));return c*over*over;}
