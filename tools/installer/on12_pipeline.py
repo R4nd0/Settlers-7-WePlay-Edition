@@ -109,6 +109,11 @@ SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
 CAMERA_MODE = 2519
 FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
+# Host frame limiter (native/on12_frame_limiter.h): the frame rate is the divisor of
+# the refresh rate nearest to LIMITER_FPS; a frame is released LIMITER_PHASE
+# thousandths into a refresh period.
+LIMITER_FPS, LIMITER_PHASE = 60, 100
+FIXED_CAP, SAFETY_CAP = 60, 120
 MODES = {'fsr41': 3}
 COMMAND = struct.Struct('<4I')
 CONNECTION = struct.Struct('<4I4Q4I8IfI')
@@ -139,7 +144,8 @@ def payload(root, *, qualified=None, directory=None):
     with manifest.open('rb') as stream:
         raw = stream.read(65537)
     value = json.loads(raw)
-    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) != {'format', 'files'}
+    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) - {'frame_limiter'} != {'format', 'files'}
+            or value.get('frame_limiter', True) is not True
             or value['format'] != FORMAT or not isinstance(value['files'], dict)
             or set(value['files']) - set(BINARIES) - set(LICENSES) - {n for n in value['files'] if n.startswith(GENERATOR + '/')}
             or not set(BINARIES) | set(LICENSES) <= set(value['files'])
@@ -152,6 +158,9 @@ def payload(root, *, qualified=None, directory=None):
             raise ValueError('on12_payload_changed')
         result[name] = path
     result['_pins'] = value['files']
+    # Older hosts have no frame limiter: they keep dxwrapper's fixed 60 fps cap
+    # and the v4 frame-generation command.
+    result['_limiter'] = 'frame_limiter' in value
     return result
 
 
@@ -199,18 +208,26 @@ def render_size(output, upscale):
     return sw, sh
 
 
-def dxwrapper_ini():
-    """Release configuration: D3D9On12 on, no log file, 60 game frames/s, no vsync emulation.
+def dxwrapper_ini(limiter=False):
+    """Release configuration: D3D9On12 on, no log file, a frame cap, no vsync emulation.
 
     dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
     halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md), so it stays off.
     The frame cap matches the DXVK pipeline (graphics_profile.CONFIG, 60): an
     uncapped client ran at 1000+ frames/s and, with several clients on one PC,
-    starved a background client so far that a saved-game transfer stalled."""
+    starved a background client so far that a saved-game transfer stalled.
+    With the host's own limiter only a higher safety cap remains, for the time
+    before the host runs."""
     return ('[General]\nRealDllPath=AUTO\nWrapperMode=d3d9\nIncludeProcess=Settlers7R.exe\nDisableLogging=1\n'
             '[Plugins]\nLoadPlugins=0\n'
             '[Compatibility]\nEnableD3d9Wrapper=1\nD3d9to9Ex=0\nD3d9on12=1\n'
-            '[d3d9]\nAnisotropicFiltering=0\nAntiAliasing=0\nLimitPerFrameFPS=60\nForceVsyncMode=2\n').encode('ascii')
+            '[d3d9]\nAnisotropicFiltering=0\nAntiAliasing=0\nLimitPerFrameFPS=%d\nForceVsyncMode=2\n'
+            % (SAFETY_CAP if limiter else FIXED_CAP)).encode('ascii')
+
+
+def dxwrapper_ini_pins():
+    """Hashes of every configuration this launcher may have written."""
+    return {hashlib.sha256(dxwrapper_ini(limiter)).hexdigest() for limiter in (False, True)}
 
 
 # ----------------------------------------------------------- compatibility ---
@@ -302,7 +319,10 @@ def value_command(sequence, value):
     return struct.pack('<4I', 16, 1, sequence, value)
 
 
-def frame_generation_command(sequence, mode):
+def frame_generation_command(sequence, mode, limiter=False):
+    if limiter:
+        return struct.pack('<12I', 48, 5, sequence, FG_MODES[mode], FG_HUDLESS, FG_PACING, 0, FG_QUEUE, FG_SWAP_LATENCY,
+                           1, LIMITER_FPS, LIMITER_PHASE)
     return struct.pack('<9I', 36, 4, sequence, FG_MODES[mode], FG_HUDLESS, FG_PACING, 0, FG_QUEUE, FG_SWAP_LATENCY)
 
 
@@ -383,7 +403,7 @@ def apply_renderer(root, executable, files):
     _atomic(journal, json.dumps({'renderer': 'on12'}).encode())
     try:
         for target, source in DEPLOYED.items():
-            raw = dxwrapper_ini() if source is None else files[source].read_bytes()
+            raw = dxwrapper_ini(files.get('_limiter', False)) if source is None else files[source].read_bytes()
             if source is not None and hashlib.sha256(raw).hexdigest() != files['_pins'][source]:
                 raise ValueError('on12_payload_changed')
             _atomic(bin_directory / target, raw)
@@ -413,7 +433,7 @@ def recover_renderer(root, executable, files=None, package=None):
     else:
         raise ValueError('renderer_payload_invalid')
     allowed = {'d3d9.dll': {STUB_SHA256, DXVK_SHA256}, 'dxwrapper.dll': {WRAPPER_SHA256}, 'd3d9on12.dll': None,
-               'dxwrapper.ini': {hashlib.sha256(dxwrapper_ini()).hexdigest()}}
+               'dxwrapper.ini': dxwrapper_ini_pins()}
     if files is not None:
         allowed['d3d9on12.dll'] = {files['_pins'][RUNTIME]}
     for name, pins in allowed.items():
@@ -483,9 +503,9 @@ class Session:
         _atomic(self.directory / 'on12-reactive-grade.private.command',
                 value_command(1, GRADED | WATER_REACTIVE | (PARTICLES << 8)))
         _atomic(self.directory / 'on12-camera-motion.private.command', value_command(1, CAMERA_MODE))
-        if self.settings['frame_generation'] != 'off':
+        if self.files.get('_limiter', False) or self.settings['frame_generation'] != 'off':
             _atomic(self.directory / 'on12-frame-generation.private.command',
-                    frame_generation_command(1, self.settings['frame_generation']))
+                    frame_generation_command(1, self.settings['frame_generation'], self.files.get('_limiter', False)))
         motion, reactive = self.scene
         shutil.copyfile(motion, self.directory / 'on12-motion-native-assets.private.bin')
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')

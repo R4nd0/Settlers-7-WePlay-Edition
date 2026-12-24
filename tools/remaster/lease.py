@@ -17,6 +17,8 @@ import sys
 import time
 from pathlib import Path
 
+BUDGET = 120  # seconds per hold
+
 
 def folder():
     common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=Path(__file__).parent,
@@ -68,7 +70,7 @@ def main(argv=None):
     args = parser.parse_args(argv[:argv.index('--')] if '--' in argv else argv)
     if args.action == 'run' and not (args.holder and command):
         parser.error('run needs --holder and a command after --')
-    directory = folder()
+    directory, asked = folder(), time.monotonic()
     note = directory / 'lease.json'
     with open(directory / 'lease.lock', 'a+b') as stream:
         if args.action == 'status':
@@ -84,7 +86,15 @@ def main(argv=None):
             if args.action == 'idle':
                 return 0
             note.write_text(json.dumps(dict(holder=args.holder, command=command[:6], since=time.strftime('%Y-%m-%d %H:%M:%S'))))
-            return subprocess.call(command)
+            begun = time.monotonic()
+            try:
+                return subprocess.call(command)
+            finally:
+                seconds = round(time.monotonic() - begun)
+                with open(directory / 'lease-log.jsonl', 'a', encoding='utf-8') as log:
+                    log.write(json.dumps(dict(holder=args.holder, seconds=seconds, waited=round(begun - asked), command=command[:4])) + '\n')
+                if seconds > BUDGET:
+                    print(f'Lease held {seconds} s, budget {BUDGET} s (REMASTER-PLAN.md).', file=sys.stderr)
         finally:
             release(stream)
 

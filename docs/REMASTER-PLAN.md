@@ -109,6 +109,23 @@ start code; gets the diff and the gate, not the author's conclusion.
 6. **Owner questions** are bundled per wave. Agents continue with the defaults
    in section 7.
 
+### Test time budget (owner, 2026-12-24: 25 % of the former time)
+| Test | Before | Budget |
+|---|---|---|
+| A/B in the game | 3 starts, ~435 s | **110 s**: one start, switch at run time, stored noise figure instead of a repeat |
+| Pacing | 4 x 10 s, repeated | one start, 4 x 4 s, no repeat |
+| Latency | 40 jumps, 2 sets | 10 jumps, only if limiter or queue changed |
+| Lease per hold | several minutes | **120 s** |
+
+- Work in this order: recorded frames, fixture, then one game run. No game run
+  for anything a recorded frame can answer.
+- Test only what the change can affect. Rebuild only changed targets.
+- Repeat only if a result lies within twice the stored noise of its limit.
+- Full test, all scenes and repeats: once per wave, before the owner sees it.
+- Not shortened: guards, saves and renderer restoration, one look at the image.
+- Price: short runs can miss rare stutter and crashes. Those are looked for in
+  the one long run before a release, not in every step.
+
 ### Brief
 Goal and visible effect · files owned · inputs and contract version · what was
 tried before (links) · limits · gate · test copy · default for open questions.
@@ -136,7 +153,7 @@ once per wave, from one prepared comparison.
 | Question | Default |
 |---|---|
 | Look | faithful to the original art, richer, not restyled |
-| HD textures | generated on the player's PC from the player's own files; own new assets may ship; no derived original textures in packages |
+| HD textures | the larger masters in the player's own files, no AI upscaling; own new assets may ship; no derived original textures in packages |
 | Hardware | recommended RX 7000/9000 or RTX 30 and newer class; older cards use DXVK |
 | New models, ray tracing | research only |
 
@@ -148,6 +165,43 @@ once per wave, from one prepared comparison.
 - **Frame generation hides or multiplies artefacts.** Judge every effect with
   FG off first, then on.
 - **Many small effects, no visible leap.** Hence the wave 2 slice with a real stop.
+
+### Known since the frame contract (2026-12-24)
+[REMASTER-FRAME-CONTRACT.md](REMASTER-FRAME-CONTRACT.md) answers the open inputs:
+- Colour before grading and bloom can be tapped, but it is 8-bit and each
+  material is already clipped. **No real HDR scene exists**; H becomes grading,
+  bloom and an optional expansion, not true HDR.
+- Normals are rebuilt from depth (geometry only); detail normals need shader
+  replacement, so M stays in the game process.
+- Sun, ambient, shadow mask and a material class per pixel can be sent by the
+  host after hook changes (sections 4.1, 4.2 and 4.4 there), once F1 has
+  released the hook.
+- Ambient occlusion plus contact shadow: 0.23 ms at 1707x960 in the fixture. On
+  recorded frames the gain is visible but modest; the wave 2 slice needs more
+  than these two.
+- Open: no run with the D3D12 debug layer yet; required before the graph enters
+  the worker.
+
+### Known since the pacing work (2026-12-24)
+- F-P1 is met at 180 Hz on the test PC in 15 of 16 captures: a limiter locked to
+  the refresh replaces the fixed 60 fps timer. `auto` now generates only where
+  the doubled rate fits (120, 144, 240 Hz, not 165 or 180). Not in a shipped
+  payload yet; other real refresh rates are untested.
+- The game's main thread is the limit in heavy views, not the GPU: remaster work
+  must not add load there.
+- Open first: the reactive mask marks 45-61 % of some views as particles.
+
+### Known since the asset inventory (2026-12-24)
+[REMASTER-ASSETS.md](REMASTER-ASSETS.md):
+- **T shrinks to S.** 100 larger master textures lie unused in the player's own
+  archive (224 MiB, no AI). AI upscaling of the whole set and guessed normal
+  maps are a no-go: scored against the artists' originals they add false detail.
+- Gain only at near zoom, mostly at 4K. Cliffs and mountains look soft first and
+  have no master: they need our own tiling detail textures in M.
+- Buildings and props already ship normal and mask maps, so M can start there.
+- Budget: 512 MiB video memory, nothing new below 600 MiB free address space.
+  A really large settlement has not been measured.
+- The override is proven in a fixture, not in the game.
 
 ## 9. Wave 1 briefs
 

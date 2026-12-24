@@ -5,59 +5,87 @@ of this document is met; DXVK stays the default. This plan orders the open On12
 work and is subproject F of the [remaster plan](REMASTER-PLAN.md). Results already documented are linked, not repeated.
 
 Labels: **measured** = seen in the real game, **code** = follows from source or
-vendor documentation, **suspected** = not shown yet. **void** = measured, but
-not in an open world; see section 1.
+vendor documentation, **suspected** = not shown yet.
 
-## 1. First measurement (void, being repeated in the world)
+## 1. Measurement in the open world (2026-12-24)
 
-> **Not valid for the world.** The save was never opened in these runs, so the
-> figures below were probably taken on the loading screen. The tool started the
-> copy without the local connection the launcher always uses
-> (`local_connect_probe`); the adapter then refused the NEO-Logistics state of
-> the save and a message box aborted the load, while `Game.InMapMode()` still
-> returned true. Players do not take that path: every product start sets it.
-> The tool now sets it and refuses to capture unless the play camera exists and
-> no message box is shown. Confirmed by screenshot on 2026-12-24.
+An earlier table (caps 60/45/90, "~62 fps limit") was **void** and is removed:
+the save had never opened. The tool had started the copy without the local
+connection the launcher always uses (`local_connect_probe`), so a message box
+aborted the load while `Game.InMapMode()` still returned true. Players do not
+take that path. The tool now needs the play camera, no message box and rising
+skinned draws before and after each capture, and loads one save per start.
 
-Ubisoft History test copy, launcher start path, payload `4d15986c…`, 1920x1080
-window on a 2560x1440 180 Hz display, RX 9070 XT, FSR Quality, FG 4.0.2 with the
-shipped settings, 10 s per capture (`tools/graphics_lab/s7_fg_cadence.py`,
-PresentMon 2.6). Share of displayed frames by duration in refresh periods:
+Ubisoft History test copy, launcher start path, save 68 at its own (castle) view,
+1920x1080 window on a 180 Hz display, RX 9070 XT, FSR Quality, FG 4.0.2, 10 s per
+capture (`tools/graphics_lab/s7_fg_cadence.py`, PresentMon 2.6). Figures are the
+share of displayed frames with the most frequent duration; the host's camera
+counter confirms the motion in every moving capture.
 
-| Game cap | FG | 1 | 2 | 3 | 4 | Reading |
-|---|---|---|---|---|---|---|
-| 60 (shipped) | on | 44 % | 56 % | <1 % | – | alternates 5.6 / 11.1 ms: **judder by design** |
-| 60 (shipped) | off | – | 4 % | 83 % | 13 % | mostly even, about one frame in six off |
-| 45 | on | 8 % | **84 %** | 8 % | – | even apart from input jitter |
-| 90 | on | 48 % | 52 % | – | – | game still delivers only ~62 fps |
-| 90 | off | – | 12 % | 78 % | 10 % | same, ~62 fps |
+**Before: payload `4d15986c…`, dxwrapper's timer.** Two starts per cap:
 
-- **Void, but follows from arithmetic:** 60 real frames become 120 displayed ones; 180 / 120 =
-  1.5 refreshes per frame, which a fixed refresh display can only show as 1-2-1-2.
-  A still view shows the same figures, so image content is not the cause.
-- **Void:** the game's own frame times scatter (p95 ~20 ms at a
-  16.7 ms target). That accounts for the unevenness left at 45 fps and without FG.
-- **Void:** with the cap at 90 the game stays near 62 fps with a
-  sharp lower edge of ~15.4 ms. This looks like a second limiter; where it sits
-  (engine timer, `-vSynch`, simulation) is unknown.
-- All captures are `Composed: Flip` without tearing: no VRR path in a window.
-- No FG timeouts, failures or FSR fallbacks occurred during the captures.
+| Cap | FG on, still | FG on, moving | FG off, still | FG off, moving |
+|---|---|---|---|---|
+| 60 (shipped) | 50 / 50 % | 50 / 50 % | 78 / 90 % | 80 / 79 % |
+| 45 | 90 / 86 % | 90 / 91 % | 77 / 75 % | 80 / 76 % |
+| 90 | 95 / 95 % (85 fps) | 79 / 74 % (69–73 fps) | 59 / 58 % | 66 / 63 % |
 
-Limits: one PC, one scene, one capture per row. The scripted camera sweep
-reported success, but the host counted every frame as a still view, so the
-captures **do not cover camera motion**. Borderless and VRR are not covered.
-Older notes calling the FG pacing good compared FG variants with each other, not
-with the refresh rate.
+**After: the host's own limiter**, release point 0.1 of a refresh. Two starts with
+two captures each, all of them listed:
+
+| Setting on 180 Hz | still | moving |
+|---|---|---|
+| FG on: 45 real → 90 shown | 100 / 100 / 99.9 / 99.8 % | 97.5 / 99.4 / 99.0 / 99.8 % |
+| FG off: 60 shown (also `auto`) | **80.4** / 97.3 / 98.1 / 98.3 % | 95.2 / 98.5 / 98.1 / 98.8 % |
+
+- **Measured:** 60 real frames doubled to 120 cannot be even on 180 Hz: 1 and 2
+  refreshes alternate, still or moving.
+- **Measured:** the rest was drift of dxwrapper's timer against the display. With
+  the limiter locked to the refresh, 15 of 16 captures meet the 95 % gate.
+- **Remaining cause:** the game missing its 16.7 ms. In the 80.4 % capture it
+  ran at 53.6 fps, with late frames spread over all ten seconds (109 of 546); why
+  it was slower then is unknown. A limiter cannot repair that.
+- The release point matters: 0.05–0.25 is even, 0.45 fell to 82 % (FG on), 0.65 to
+  87–91 % and 0.85 to 56–76 % (FG off). Measured at 180 Hz only.
+- **Measured, no general 62 fps limit:** without a cap the game ran at 84–92 fps in
+  the castle view and 124–132 fps in an open river view, same start, FG on or off;
+  removing `-vSynch` changed nothing (88 / 128 fps). The GPU was busy about 2 ms per
+  frame. The game's main thread is the limit: it ran 66–82 % of the time and mostly
+  waited inside the engine and D3D9 otherwise. 90 → 180 is therefore out of reach
+  in heavy views.
+- All captures are `Composed: Flip` without tearing. No FG timeout or failure, and
+  with the new counters no FG-off frame and no FG reset in any capture.
+- P1.6: no worker thread used more than 34 % of a core, so issue 206's full-core
+  spin does not occur with our settings.
+
+**Latency** (`s7_latency.py`, camera jump to first changed pixels, medians of 40
+trials, repeated; only runs without other load on the PC):
+
+| | first change | view settled |
+|---|---|---|
+| Timer, 60, FG off (6 sets) | 43.6–43.7 ms | 522–530 ms |
+| Timer, 60, FG on (6 sets) | 43.5–49.0 ms | 522–544 ms |
+| Limiter, 60, FG off | 43.6 / 43.6 ms | 539 / 544 ms |
+| Limiter, 45 → 90, FG on | 46.7 / 49.1 ms | 628 / 644 ms |
+| same, queue 1 | 46.5 / 43.8 ms | 622 / 614 ms |
+
+The limiter adds no delay to the first change without FG. At 45 real fps the
+camera needs about 100 ms longer to settle; the likely reason is that the game
+eases it per frame. Queue 1 shows no clear gain, so 2 stays. PresentMon's display
+latency agrees: 21.6 ms without FG before and after, 18.7 → 19.6 ms with FG.
+
+Limits: one PC, one display, one save; borderless, VRR and other refresh rates
+are not measured, only their arithmetic is tested.
 
 ## 2. Symptoms and causes
 
 | Symptom | Cause | Label |
 |---|---|---|
-| Uneven motion with FG | cap/refresh mismatch, section 1 | arithmetic; being repeated |
-| Remaining unevenness | scattered game frame times; the FFX pacer averages 10 frames and moves real frames too | void / code |
+| Uneven motion with FG | cap/refresh mismatch, section 1 | measured; fixed on this branch |
+| Remaining unevenness | limiter drift (fixed); game frames over budget | measured |
 | Trembling units, trees, water, smoke with FG | mode 2519 gives skinned units, wind leaves, blended billboards, water and particles camera motion only; FG has to guess their own motion | code / suspected |
 | Trembling while scrolling | camera time step may not match display time (animation error); slow pans under 1 px/frame hold the jitter | suspected |
-| Flicker with FG | FG is off for a frame, or resets, whenever one reconstruction frame is missing or rejected | code; rate not measured |
+| Flicker with FG | FG is off for a frame, or resets, whenever one reconstruction frame is missing or rejected | code; none counted in 16 short captures |
 | Flicker at screen edges / behind objects | known interpolation limits, FidelityFX issues [213](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/213), [190](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/190), [197](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/197) | suspected here |
 | Flicker around dust clouds | dust writes a full rectangle with reactive = 1 | documented |
 | Shimmering without FG | wobbling tree shadows; units get no new samples while the jitter is held | documented / code |
@@ -71,8 +99,9 @@ FG-specific and FSR-only faults are separated first: every visual check runs
 with FG off and on, on the same save and camera path.
 
 ### P0 – Make the faults measurable
-1. Fix the camera sweep in `s7_fg_cadence` (`camera_moved` must be true).
-2. Count per session: FG off frames, FG resets, rejected FSR frames by reason.
+1. **Done:** camera sweep in `s7_fg_cadence` (`camera_moved` is true).
+2. **Done:** `fg_off_frames`, `fg_resets` and `temporal_rejects` (by reason) in the
+   host's live report, plus `limiter_*`.
 3. Capture consecutive displayed frames including generated ones, and compare
    each generated frame with its real neighbours: units, trees, water, smoke,
    UI, screen edges. FG 4.0.2 has no debug view, so this needs our own capture.
@@ -81,21 +110,23 @@ with FG off and on, on the same save and camera path.
 *Exit:* every symptom in section 2 has a number or a capture, repeated twice.
 
 ### P1 – Even frame pacing (first, largest visible gain)
-1. **Immediate rule for `auto`:** generate only if the refresh rate is a whole
-   multiple of the doubled cap (120, 240 Hz at 60 fps). Otherwise FG off. Today
-   `auto` generates from 100 Hz, which is wrong for 144, 165 and 180 Hz.
-2. The ~62 fps limit is void (section 1): repeat in the world and find what
-   limits the game there. Without 72 or 90 fps, 144 and 180 Hz cannot be filled.
-3. Replace dxwrapper's fixed limiter with our own in the host: cap derived from
-   the display (45 or 90 at 180 Hz, 72 at 144 Hz), steady time base, pacing the
-   present instead of the frame start. Compare 45 → 90 with 60 without FG: AMD
-   names 30 fps as minimum input for FG 4.0.2, but latency gets worse.
+1. **Done:** `auto` generates only if the doubled frame rate divides the refresh
+   rate (2 % tolerance for 59.94/143.9/179.9): 120, 144, 240 Hz yes; 60, 165, 180 Hz
+   no. Rule in `native/on12_frame_pacing_policy.h`, used by host and worker.
+2. **Done:** no 62 fps limit in the world; heavy views are bound by the game's main
+   thread (section 1).
+3. **Done:** own limiter in the host (`native/on12_frame_limiter.h`). It derives the
+   rate from the display (nearest divisor to 60: 60 at 180, 72 at 144, 60 at 120/240,
+   55 at 165) and follows the refresh clock. FG `on` lowers the real rate where
+   needed (45 at 180, 41 at 165); below 40 real fps it does not generate. dxwrapper
+   keeps a 120 fps safety cap. Payloads without the limiter keep the old behaviour.
+   Recommendation: keep `auto` as default, so 60 even frames at 180 Hz.
 4. Reduce game frame time scatter; then tune FFX margin/variance again.
 5. VRR and borderless: test tearing/VRR and AMD's driver-assisted pacing
    (RX 9000, Adrenalin 26.10.1 or newer, borderless, VSync off).
-6. Check the waitable spin of
+6. **Done, not present:** waitable spin of
    [issue 206](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/206)
-   (one core at 100 %), because we use swap latency 1.
+   (one core at 100 %), checked because we use swap latency 1.
 
 *Exit:* at least 95 % of displayed frames share one duration at 60, 120, 144
 and 180 Hz, still and scrolling, FG on and off; no extra latency beyond the
@@ -177,5 +208,7 @@ python -B -m tools.graphics_lab.s7_fg_cadence --work <main checkout>/work --bund
 ```
 
 Only for separate test copies that already have their network filter. The tool
-backs up the copy's profile; in these runs saves and options were unchanged and
-DXVK was restored afterwards.
+backs up the copy's profile and compares it afterwards. An own test payload also
+needs `--payload-pin <manifest SHA-256>`; `--fps`, `--phase`, `--queue` and `--repeat`
+drive the limiter. A world left open for about ten minutes lets the game autosave
+over a slot of the copy (seen once, restored).

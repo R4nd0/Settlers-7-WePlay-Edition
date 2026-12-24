@@ -4,6 +4,7 @@
 #include "on12_reconstruction_provider.h"
 #include "on12_frame_generation.h"
 #include "on12_frame_generation_wire.h"
+#include "on12_frame_pacing_policy.h"
 #include <sstream>
 #include <limits>
 #include <thread>
@@ -19,10 +20,10 @@ namespace P=On12Graphics::Reconstruction::PresentWire;using Microsoft::WRL::ComP
 unsigned RefreshRate(HWND window){MONITORINFOEXW info{};info.cbSize=sizeof(info);const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
     if(!monitor||!GetMonitorInfoW(monitor,&info))return 0;DEVMODEW mode{};mode.dmSize=sizeof(mode);if(!EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode))return 0;
     return mode.dmDisplayFrequency>1?mode.dmDisplayFrequency:0;}
-// Automatic generation needs room for one generated frame per real frame at
-// typical game rates; below ~100 Hz the generated frames would replace real
-// ones (a 60 Hz display would halve the game rate to 30).
-constexpr unsigned AutomaticMinimumHz=100;
+// Automatic generation without a host limiter: the game runs at the fixed 60 fps
+// cap, and doubled frames are even only on whole multiples of 120 Hz. With the
+// limiter the host settles it and sends On or Off (on12_frame_pacing_policy.h).
+constexpr double FixedCap=On12Graphics::Pacing::PreferredFps;
 // Worker presentation: owns the FFX frame-generation swap chain on the game's
 // top-level window. Runs on its own thread so display pacing never blocks
 // reconstruction. Frame lifetime is described in on12_frame_generation_wire.h.
@@ -89,7 +90,7 @@ private:
     struct Input {ComPtr<ID3D12Resource> depth,motion;BackendFrame params,pending;std::array<float,16> camera{},pending_camera{};std::uint64_t frame=0,pending_sequence=0,last_read=0,copied=0;ID3D12Fence* completion=nullptr;};
     struct Allocator {ComPtr<ID3D12CommandAllocator> allocator;std::uint64_t last=0;};
     void Check(ID3D12Resource* r)const{const auto d=r->GetDesc();L::Need(d.Width==bind_.width&&d.Height==bind_.height&&d.Format==static_cast<DXGI_FORMAT>(bind_.format),"frame generation slot");}
-    void Decide(){const auto mode=mode_.load();generating_.store(mode==P::On||(mode==P::Automatic&&refresh_.load()>=AutomaticMinimumHz));}
+    void Decide(){const auto mode=mode_.load();generating_.store(mode==P::On||(mode==P::Automatic&&On12Graphics::Pacing::GenerationFits(refresh_.load(),FixedCap)));}
     void Match(ID3D12Resource* source,ComPtr<ID3D12Resource>& target){
         auto desc=source->GetDesc();desc.Flags&=~D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
         if(target){const auto t=target->GetDesc();if(t.Width==desc.Width&&t.Height==desc.Height&&t.Format==desc.Format)return;target.Reset();}

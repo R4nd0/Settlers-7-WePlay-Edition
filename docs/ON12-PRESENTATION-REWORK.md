@@ -289,8 +289,9 @@ timing ideas in the probe; P1 starts from `7848b90`.
     (`DeriveCameraBasis`, 19 fixture checks run in every worker build).
   - `frameTimeDelta` comes from the host's present interval.
   - `WAIT_FOR_PRESENTS` runs before shutdown.
-- **Generation modes:** off, on, and auto. Auto generates only on displays of
-  at least 100 Hz; below that the worker keeps presenting 1x.
+- **Generation modes:** off, on, and auto. Auto generates only if the doubled
+  frame rate divides the refresh rate (ON12-QUALITY-PLAN.md P1); otherwise the
+  worker keeps presenting 1x.
 
 ### First game results (slot 68, 60 Hz, FSR 4.1.2 Quality 1280x720 -> 1920x1080, fast pan + orbit)
 

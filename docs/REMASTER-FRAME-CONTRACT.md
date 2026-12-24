@@ -1,0 +1,364 @@
+# Remaster frame contract and pass graph
+
+What native D3D12 passes in the x64 worker can use per frame, where each value
+comes from, what it costs, and how passes are added. Contract version 1,
+2026-12-24. Nothing here is switched on in the product.
+
+**How sure.** *Observed* = seen in the running game. *Source* = read in the
+game's own shader programs (High profile). *Fixture* = our test programs.
+*Inferred* = conclusion, not yet seen. The observed frame is one run of a
+separate test copy on 2026-12-24: save 68, 1280x720, world open (checked
+in the captured image), shipped On12 host with its existing read-only probes.
+A second capture the same day adds save 69 at 1920x1080 with eight views
+(town, forest, water, far zoom, near zoom, toward the sun, away from it, snow).
+Other editions and quality levels were not observed.
+
+## 1. Verdicts
+
+| Input | Verdict | Format today | Cost to add |
+|---|---|---|---|
+| Depth | **available** | R32F device depth, shared | none |
+| Motion | **available** | RG16F render pixels, shared | none |
+| Camera, projection, jitter | **available** | `Frame.camera`, `jitter_x/y` | none |
+| Normals, geometric | **rebuildable** | from depth in the worker | in "surface", section 6 |
+| Normals, smooth or with normal map | **not available** today | – | extra target plus patched shaders, 4.3 |
+| Material class per pixel | **rebuildable** | – | extra target in the depth prepass, 4.2 |
+| Sun direction and colour | **available in the host** | pixel constants c5–c7 | one read per frame, 4.1 |
+| Sky colour, ambient | **available in the host** | c8, c12–c17 | same read |
+| Shadow result per pixel | **available in the host** | A8R8G8B8, render size | one copy per frame, 4.4 |
+| Shadow maps (cascades) | **not available** as a set | one G16R16F 1024 target, overwritten per cascade | copies and matrices, not recommended |
+| Scene before grading and bloom | **available in the host, 8 bit** | A8R8G8B8 | one copy per frame, 4.4 |
+| Scene in HDR | **not available** | – | change of the scene target and all material shaders |
+| Game's own ambient occlusion | **rebuildable**, only if that option is on | half size (source) | one copy |
+| Draw classes (world, sky, water, transparent, UI) | **available in the host** | shader hash pairs | none |
+
+## 2. Order of a frame (observed)
+
+Per frame about 2,619 prepass draws, 2,904 opaque and 923 blended colour draws.
+
+1. Tree billboard atlas (64 and 1024).
+2. **Depth prepass** into R32F at render size: terrain, water bed, half-size
+   copy, clutter, trees, entities, cliffs, mountains. 10 pixel and 26 vertex
+   programs, plus a clear pass.
+3. **Shadow**: G16R16F 1024 map, then its cull and mask pass into an A8R8G8B8
+   screen mask; the map is reused for the next part; terrain mask last, added.
+4. Sky at half size, clouds, and a 1/4 size world for water reflection.
+5. **Main colour** A8R8G8B8 at render size: sky, terrain, blended terrain
+   layers, decals, clutter, entities, mountains, cliffs, trees. The opaque
+   programs test depth for equality and do not write it (source).
+6. Scene copy at half size (R5G6B5), river and ocean, blended effects,
+   particles (additive and alpha).
+7. **Glow** objects into a separate A8R8G8B8 target (144 draws), then blur
+   chain 1/2, 1/4, 1/8.
+8. **Composite**: reads depth (s0), scene (s1), glow (s7–s9); writes A8R8G8B8.
+9. UI.
+
+Not seen in this frame, so *source* only: the game's ambient occlusion pass
+(option off in this copy), volumetric fog, depth of field, sun shafts and a
+bound colour table (the probe cannot describe volume textures).
+
+Consequences:
+
+- **There is no tone mapper and no exposure step for the scene.** Light is added
+  and clipped to 8 bit in each material shader (source; the target is observed).
+  Grading is a colour table added at the very end, after bloom (source).
+- **The game applies its ambient occlusion to ambient light only**, inside the
+  material shaders (source). A worker pass sees the finished sum and can only
+  estimate the ambient part. Both together darken twice: switch the game's own
+  option off when the remaster pass is on.
+- The shadow result multiplies diffuse light only (source); same limit.
+
+## 3. Conventions
+
+**Depth.** The game stores distance along the camera axis divided by the far
+distance (c17.w; observed 1,000,000 with near 100). The host sends
+`z = a + b/distance`; `a`, `b`, scale, clear value and direction are in
+`DepthParameters`. Distance back: `b/(z-a)`. The cleared value means sky or no
+data. One unit is treated as 1 cm; the game's own shaders divide by 100 to get
+metres (source). Water writes its bed, and blended draws write nothing: under
+them depth belongs to the surface behind.
+
+**Camera.** `camera[input*4+output]`, world to clip, row vectors, **without**
+jitter. World is z-up. `DeriveCameraBasis` gives position and axes.
+
+**Jitter** is the real shift of the image in render pixels, at most 0.5. The
+unshifted position of pixel `p` is `p - jitter`. Pixel centres follow D3D9:
+integer `p` lies at clip x `2p/width - 1` (`raster_origin` 0).
+
+**Motion** is previous minus current position, without jitter. Camera motion for
+static surfaces, per draw for skinned units. Not covered: particles, blended
+water, wind (off by default).
+
+**Colour** is the finished 8-bit composite before UI, stored in RGBA16F and
+display encoded. **Sun direction** (c5) points from the surface to the sun,
+world space, unit length. Observed (-0.542, -0.542, 0.643), that is 40 degrees
+high; sun colour (1.18, 1.06, 0.92). c10 is a second direction for sky effects
+at 21 degrees and must not be used for shadows.
+
+### The reactive mask
+**It limits every pass.** After the upscaler the host blends its own unprocessed
+scene back in by this mask (`lerp(reconstructed, current, mask)` in
+`on12_reconstruction_resolve.hlsl`). A pass is invisible where the mask is 1 and
+halved at .5. Observed in the product path: almost all 0 on save 68 and in the
+forest, water, far and snow views of save 69, but **.502 on 45-61 % of all pixels
+in the town, near, sunward and lee views**: buildings, trees, grass, mountains.
+
+Why (*inferred* from source and mask pictures): `ParticleDiff` marks what changed
+since the first unclassified blended draw of the frame. When that draw comes
+early, every opaque object drawn after it counts as a particle. The fix belongs
+in the hook: take the snapshot after the last opaque main colour draw, or mark
+only pixels whose change came from the blended draws themselves. The same pixels
+also lose half of their upscaler history today.
+
+Until then the passes of section 6 reach those surfaces at half strength, while
+the ground gets all of it. Worse, haze then separates objects from their ground.
+**Integration should wait for this fix**, or the final blend must take the worker's
+processed colour instead of the host's own scene. The passes themselves ignore
+mask values up to .55, so they need no change after the fix.
+
+## 4. Taps in the host (patch proposals for the owner of the hook)
+
+All are additions in `native/on12_spatial_hook.cpp`, read from the physical
+device inside `Guard`/`Scope`, disabled without the new command, and must leave
+every bound state as it was. None is implemented.
+
+### 4.1 Light constants
+In `ReactiveBeforeDraw`, where a draw is accepted as `MainColourAnchor`
+(terrain base), once per `presents+1`:
+`GetPixelShaderConstantF(0, block, 23)`. Take c2, c5–c8, c11, c12–c17, c22.
+Accept only if c3 equals the camera position derived from c12–c15 (tolerance 1
+unit) and |c5| is 1 within 1 %; otherwise leave the field bits off. That test is
+the proof that the block is the main view. The observed values were found that
+way, by a read-only scan of the test process for the camera position, not yet
+by a read at the draw.
+
+### 4.2 Material class
+372 shader pairs in 15 families of the High profile: **no pair belongs to two
+families** (computed from the archive). The class table is the existing
+`on12_reactive_sources.py` table with more roles. In the observed frame 3
+pairs with 322 draws per frame were unknown, namely programs our own host
+replaces (water, shadow mask): the table must also hold replacement hashes.
+
+Tap: the depth prepass (`AutomaticBeforeDraw`, R32F target). It has every
+opaque pixel exactly once and only 10 pixel programs. Bind a second target and
+replace these with versions that also write a class constant; set the constant
+only when the class changes. Cost estimate, not measured: under 0.1 ms GPU, some
+tens of constant changes. Check before use: D3D9On12 must accept R32F next to an
+8-bit target (`D3DPMISC_MRTINDEPENDENTBITDEPTHS`); otherwise use a second R32F.
+Terrain layers (grass, rock, path) share one class; they are blended later.
+
+### 4.3 Shaded normals
+Same tap, but the 26 prepass vertex programs do not output normals. Needs
+patched vertex and pixel programs and gives smooth vertex normals. Normal maps
+are only read in the main colour pass (40 opaque pixel programs, single output).
+Not before M or L shows a need: section 6 names what geometric normals lack.
+
+### 4.4 Early colour and shadow mask
+- Early colour: `SceneBeforeDraw`, branch `Role::Composite`, before the draw.
+  Copy the texture bound at s1 when it is A8R8G8B8 at render size. Contains
+  shadows, fog and particles; lacks glow, depth of field, shafts and grading.
+  Observed: format and size. If passes work on it, the worker must also do glow
+  and grading, and the host composite must be skipped.
+- Shadow mask: the A8R8G8B8 texture at the material shadow sampler of the
+  terrain base draw (s2 observed); 0 is lit there, so invert.
+
+Each copy is about 0.03 ms at 1440p (inferred from size, not measured).
+
+## 5. Protocol extension
+
+`native/remaster_frame_contract.h`. Existing packets keep size, version and
+meaning; packet types 32–36 are new, 13–31 stay free for presentation.
+
+| Packet | Bytes | Direction | Use |
+|---|---:|---|---|
+| `Extend` 32 | 96 | host → worker | offered textures (handles) and fields, after `Bound` |
+| `Extended` 33 | 64 | worker → host | accepted subset; may only be smaller |
+| `Extras` 34 | 608 | host → worker | light, ambient, fog, previous camera, before its `Frame` |
+| `PassControl` 35 | 56 | host → worker | bit per pass, diagnostic view |
+| `PassReport` 36 | 160 | worker → host | passes that ran, GPU ms each |
+
+Rules: every frame states which fields it carries; a missing packet or bit turns
+off the dependent passes for that frame only. `Extras` must carry the sequence
+and epoch of the next `Frame`. New textures share the existing ready and done
+fences. An old worker ends the session on an unknown type, so only a host built
+with the same worker may send `Extend`. A new field raises
+`Remaster::Wire::Version`.
+
+The fixture passes 55 checks each as x86 and x64: equal sizes and offsets, and
+rejection of foreign sessions, wrong frames, non-finite values, aliased handles
+and widened answers.
+
+## 6. Pass graph
+
+`native/remaster_graph.*`. A pass is data: compute stages with the textures they
+read and write, a constant block, required inputs, helper passes it needs and
+passes it follows. Example: `native/remaster_effects.cpp`. The graph provides
+
+- order, on/off by name, automatic skip when an input is missing;
+- transient textures, resize, one-frame history (cleared on reset or a gap);
+- states and barriers, descriptors, constants, GPU time per pass;
+- **all off: returns the input texture itself and records nothing.**
+
+An error before recording gives the unchanged input. HLSL starts with
+`remaster_common.hlsli` (distance, position, world and view space, noise).
+
+All passes are own code; ambient occlusion follows Jimenez et al., *Practical
+Realtime Strategies for Accurate Indirect Occlusion* (2016). No third-party
+source, no licence duty. Order as listed; all work on the input colour before
+the upscaler.
+
+| Pass | Kind | Content | Default (subtle / strong) |
+|---|---|---|---|
+| `surface`, `crowns` | helpers | distance 1/1-1/8, normals from depth; where grass, crowns and water are | - |
+| `ambient_occlusion` | switch | 2 directions, 2x4 samples, 3.2 m, two filters | strength 1, power 1.7 (.7, 1.3 / 1.2, 2.2) |
+| `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
+| `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
+| `shade` | helper | one composite for the three above | - |
+| `aerial_perspective` | switch | distance and height haze, sun tint | .7, reach 1100 m (.45, 1300 / .9, 800) |
+| `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .6 (.3 / 1) |
+| `bloom` | switch | five levels, only above .55 | .35 (.18 / .6) |
+| `local_contrast` | switch | mid-scale tone, less in the darks | .35 (.18 / .55) |
+| `grading` | switch | contrast, vibrance, warm light and cool shade | .18, .12, .5 (.08, .06, .25 / .32, .16, .6) |
+| `finish` | helper | one composite for the last three, dither | 1/255 |
+
+`Preset(Look::Subtle | Default | Strong)` sets these values; `EffectSettings` may
+change between frames.
+
+- **Haze** starts at .9 times the viewing distance, taken from the camera alone:
+  the foreground stays clear at every zoom and nothing pumps. Its colour is
+  `Frame.haze`. The game's own fog colour is pixel constant c22 and differs per
+  map: (.714, .820, .914) on save 68, (.669, .785, .872) on save 69. It must
+  come from `Extras`; without it the first value is used.
+- **Shafts** are exactly zero in the normal game view, because the sun stands
+  behind the camera (forward x sun about -.79). They fade in continuously from the
+  projected sun direction, also when the sun is off-screen.
+- **Crowns** is a stand-in for the material class (4.2): depth jumps at most
+  pixels, or a strong blue for water. It takes 85 % of occlusion and contact
+  shadow back there, received and cast.
+- **Dither** works before the upscaler, which averages it. The last rounding to 8
+  bit happens after it, in the host; a dither against banding belongs there.
+- 8 bit in, 8 bit range out. This is no HDR.
+
+### Insertion in the worker
+In `Run()` of `native/on12_reconstruction_worker.cpp`; a copy with exactly this
+change passes the compiler's syntax check at `/W4 /WX`, with the current worker
+and with the one of `claude/remaster-F-pacing`; it was not linked or run.
+**Declare before `Provider backend`**: `Guard` then drains the queue before the
+graph frees its textures. The other order loses the device (seen in our own
+timing fixture, section 7):
+
+```cpp
+Remaster::Graph remaster;Remaster::EffectSettings look=Remaster::Preset(Remaster::Look::Default);
+const bool remaster_ready=SUCCEEDED(remaster.Initialize(device.Get()))&&SUCCEEDED(Remaster::AddEffects(remaster,&look));
+if(remaster_ready)remaster.Profile(queue.queue.Get());
+```
+
+Then between the barrier loop and `backend.Record`:
+
+```cpp
+if(remaster_ready){Remaster::Frame scene;scene.inputs={frame.color,frame.depth,frame.motion,frame.reactive};scene.width=bind.width;scene.height=bind.height;
+    scene.depth=frame.projection.parameters;scene.camera=packet.camera;scene.jitter_x=frame.jitter_x;scene.jitter_y=frame.jitter_y;
+    scene.sequence=frame.sequence;scene.reset=frame.reset;  // scene.sun and scene.haze from the Extras packet
+    L::HR(remaster.Record(queue.list.Get(),scene,&frame.color),"remaster passes");}
+```
+
+plus `#include "remaster_effects.h"` and `namespace Remaster=On12Graphics::Remaster;`.
+Build with `remaster_graph.cpp`, `remaster_effects.cpp` and the generated
+`remaster_shaders.h`. The shared input stays in its state for the barriers
+afterwards. The worker has one command list in flight, the graph's default.
+
+## 7. Build and checks
+
+```
+pwsh native/remaster_build.ps1 -OutputDirectory work/<fresh>          # -SkipGpu: software adapter only
+python native/remaster_replay.py replay --build work/<build> --case <capture> --sequence N --frame N --output work/<fresh> --sun X Y Z   # images; --configs looks|all
+python native/remaster_flicker.py --build work/<build> --case <capture> --output work/<fresh> --sun X Y Z --bursts N N N   # --still: view at rest
+python tools/remaster/lease.py run --holder <id> -- python native/remaster_replay.py time ... --size 1707 960
+```
+
+**Results** (*fixture*, RX 9070 XT, 2026-12-24). GPU time median / p95 in ms, 600
+frames each, default look, a recorded real frame resampled to the size, no game
+running. A single pass includes the helpers it needs, so rows do not add up:
+
+| Passes on (town view) | 1707x960 (Quality for 1440p) | 2560x1440 |
+|---|---:|---:|
+| ambient occlusion | 0.265 / 0.270 | 0.594 / 0.602 |
+| contact shadow | 0.213 / 0.215 | 0.475 / 0.478 |
+| bounce light | 0.233 / 0.236 | 0.543 / 0.547 |
+| aerial perspective | 0.052 / 0.081 | 0.158 / 0.159 |
+| light shafts | 0.059 / 0.085 | 0.172 / 0.174 |
+| bloom | 0.057 / 0.070 | 0.088 / 0.088 |
+| local contrast | 0.039 / 0.043 | 0.063 / 0.080 |
+| grading | 0.020 / 0.021 | 0.035 / 0.038 |
+| **all** | **0.531 / 0.538** | **1.190 / 1.201** |
+| texture memory | 65 MB | 139 MB |
+
+Water view: the same within 0.002 ms. View toward the sun: 0.399 and 0.908 ms.
+The limit was 2.0 ms at 1707x960. Cost inside the running worker, next to the game
+and frame generation, is not measured.
+
+**Flicker** (`native/remaster_flicker.py`, recorded frames, hardware adapter):
+
+| View | off | all on | Largest single pass |
+|---|---:|---:|---|
+| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **6.00 %** | local contrast 6.88 %, grading 6.39 % |
+| rest as the product does it, jitter held | 0 % | 0.002 % | contact shadow 0.001 % |
+| moving, town: change per frame in grey levels | 3.30 | adds 1.67 | ambient occlusion 0.85 |
+| moving, water | 4.07 | adds 1.52 | local contrast 0.75 |
+| moving, far zoom | 6.14 | adds 1.72 | haze 1.09 |
+| moving, near zoom | 2.40 | adds 1.28 | ambient occlusion 0.64 |
+| slow move, snow | 2.52 | adds 0.92 | local contrast 0.50 |
+
+"adds" is the frame to frame change of the added layer alone, on matched
+surfaces; resampling fine detail is part of it, as in "off". At rest the passes
+together do not add flicker. In motion they add change, and whether that is
+visible after FSR is **unproven**: the measure only stands in for FSR, and no pass
+has run in the game. The world was paused, so walking units are untested.
+
+**Still wrong in the pictures**
+
+- Near zoom: single grass cards still throw a hard triangular contact shadow.
+- Tree crowns next to open ground change from shaded to unshaded within a few
+  pixels; masts and fences are partly taken for foliage.
+- Water is found by its colour. Pale, brown or shaded water keeps some occlusion
+  from the bed, and blue objects lose theirs.
+- Mountains toward the sun lose much of their dark contrast in the default look
+  and get pale in the strong one.
+- Shafts are a soft glow rather than beams, and absent in the normal view.
+- Bounce light is hardly noticeable on its own.
+- Strong deepens shaded walls and dark crowns close to black.
+
+- All off: same resource returned; output bit-identical on every recorded frame
+  replayed.
+- Synthetic corner: open floor 0.995, corner 0.60, normal error 0.001; resize,
+  history, two lists in flight, missing sun or camera, timestamps. The hardware
+  and the software adapter both pass.
+- Recorded frames: two older captures, the one of section 2 and the eight views of
+  save 69; the sun direction as read from the game.
+- **Not checked: D3D12 debug layer.** The Windows feature Graphics Tools is not
+  installed on the test PC. The program turns the layer on by itself where it
+  exists and then fails on any warning; until then a report says
+  `"debug_layer":false`. Run the build once on a PC that has it.
+- Found and fixed: the first timing runs lost the device at 2560x1440, every
+  time. The device's own crash record showed the output texture freed under the
+  last running list: the fixture destroyed the graph before waiting. After the
+  fix 10 of 10 runs passed. `check`, `replay` and `time-dred` now print that
+  record if a device is lost.
+
+## 8. What follows for other subprojects
+
+- **L**: ambient occlusion and contact shadows run in the worker once the light
+  constants are sent. Correct ambient-only occlusion would have to replace the
+  game's occlusion texture before the colour pass, in the game process. Cascades
+  stay in the game; use the mask, not the maps.
+- **M**: the worker has no albedo, gloss or normal maps. Material work belongs in
+  the guarded shader replacements (layer 1); the class target helps selection.
+- **W**: water pixels hold the depth of the bed and are blended back from the
+  host. Water shading stays layer 1; a worker reflection needs class, a water
+  surface depth and a change of the final blend.
+- **H**: the input is clipped 8 bit. Worker bloom and tone curve can start from
+  the early colour copy, but real highlight range is not there. HDR output from
+  it would be an expansion, not recovered light. The composed output also
+  returns through an 8-bit game target.
+- **S**: height fog and light shafts exist (section 6). Turn off the game's own fog where both would apply. Sky is the
+  cleared depth value.

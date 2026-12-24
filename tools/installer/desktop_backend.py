@@ -875,7 +875,7 @@ class Desktop:
                 'd3d9.dll':{on12_pipeline.STUB_SHA256,on12_pipeline.DXVK_SHA256},
                 'dxwrapper.dll':{on12_pipeline.WRAPPER_SHA256},
                 'd3d9on12.dll':{pins[on12_pipeline.RUNTIME]},
-                'dxwrapper.ini':{hashlib.sha256(on12_pipeline.dxwrapper_ini()).hexdigest()}})
+                'dxwrapper.ini':on12_pipeline.dxwrapper_ini_pins()})
         except (OSError,ValueError,KeyError):
             crossplay_content.allow_running_renderer(None)
 

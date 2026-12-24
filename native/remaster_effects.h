@@ -1,0 +1,33 @@
+#pragma once
+// The remaster passes shipped with the graph. Shader bytes come from the
+// generated remaster_shaders.h (native/remaster_build.ps1).
+#include "remaster_graph.h"
+namespace On12Graphics::Remaster {
+// Everything is in metres, pixels or shares. `strength` values may be 0..1.5.
+struct EffectSettings {
+    // ambient_occlusion
+    float occlusion_metres=3.2f,occlusion_pixels=110,occlusion_strength=1,occlusion_power=1.7f;
+    // contact_shadow
+    float contact_metres=2.4f,contact_thickness_metres=.9f,contact_strength=.7f;
+    // Share of both that is taken back in tree crowns, grass and water; and where they fade.
+    float foliage=.85f,fade_start_metres=400,fade_end_metres=900;
+    // bounce_light
+    float bounce_metres=9,bounce_strength=3;
+    // aerial_perspective: clear up to `start` times the viewing distance, then
+    // 63 % haze after `reach`. Both grow with the zoom.
+    float haze_strength=.7f,haze_start=.9f,haze_reach_metres=1100,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.6f;
+    // light_shafts
+    float shaft_strength=.6f,shaft_length=.45f;
+    // bloom, local_contrast, grading (one composite, with dither in 1/255)
+    float bloom_strength=.35f,bloom_threshold=.55f,local_contrast=.35f;
+    float grade_contrast=.18f,grade_vibrance=.12f,grade_split=.5f,dither=1;
+    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns
+};
+enum class Look {Subtle,Default,Strong};
+EffectSettings Preset(Look look);
+// Adds the switches "ambient_occlusion", "contact_shadow", "bounce_light",
+// "aerial_perspective", "light_shafts", "bloom", "local_contrast", "grading"
+// and their helpers. `settings` must outlive the graph and may change between frames.
+struct SurfaceResources {Id distance=0,normal=0;};  // for later passes that need "surface"
+HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* surface=nullptr);
+}
