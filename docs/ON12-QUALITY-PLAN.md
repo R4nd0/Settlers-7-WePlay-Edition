@@ -64,7 +64,7 @@ trials, repeated; only runs without other load on the PC):
 | | first change | view settled |
 |---|---|---|
 | Timer, 60, FG off (6 sets) | 43.6–43.7 ms | 522–530 ms |
-| Timer, 60, FG on (6 sets) | 43.5–49.0 ms | 522–539 ms |
+| Timer, 60, FG on (6 sets) | 43.5–49.0 ms | 522–544 ms |
 | Limiter, 60, FG off | 43.6 / 43.6 ms | 539 / 544 ms |
 | Limiter, 45 → 90, FG on | 46.7 / 49.1 ms | 628 / 644 ms |
 | same, queue 1 | 46.5 / 43.8 ms | 622 / 614 ms |
