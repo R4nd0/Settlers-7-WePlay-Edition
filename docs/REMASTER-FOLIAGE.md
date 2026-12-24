@@ -66,3 +66,28 @@ stays original (`foliage_blocked`), near trees too, so no tree changes on its wa
 
 `foliage.bin` and the fixture folder contain programs of the game: private, never
 commit or ship them. `--lab` adds diagnostic views and needs a lab host.
+
+## 5. Measured (2026-12-24, 1920x1080, upscaling quality)
+
+Observed in the game, one still view each unless noted:
+
+| | Result |
+|---|---|
+| Mean brightness of trees, on/off | leaf cards 1.13 to 1.22, own models 1.21 to 1.22, billboards 1.13 to 1.24 |
+| Same with all remaster effects | 1.10 to 1.34 against off; without foliage 0.93 to 1.17, so the two only multiply |
+| Points at full white | at most 1.5 % of the leaves (town, all effects) |
+| Changeover to billboards, 100 to 170 m | near and distant within 0.05 of each other, same shift of hue; own models 1.21 to 1.22 against 1.18 to 1.20 |
+| Maps | autumn (Forest Realm), green (Whitewater Falls), Glacier Vale, Blazing Heat: red/green and blue/green of the trees move by 0.06 at most |
+| Flicker at rest (town, forest, far) | unchanged, alone and with all effects |
+| GPU | no difference above the noise of the bench (0.1 to 0.17 ms) |
+| Game thread | town 0.0, forest -0.5 to -0.7 (another thread +0.8 to +1.0), far +0.28 +- 0.06 ms; all threads +0.1 to +0.4 ms |
+
+The far view is a little above the 0.2 ms planned for this part. There are about 170
+tree draws in a forest image. The likely reason is that D3D9On12 looks up its state
+again after each change of program; that was not measured separately.
+
+The changeover was measured before the last change to the curve of the own models. That
+change was measured on Blazing Heat; the other programs did not change.
+
+Not covered or not proven: the Medium and Low shader libraries, a moving picture of one
+tree during its changeover, a highlighted tree, wind at simulation speed, other GPUs.
