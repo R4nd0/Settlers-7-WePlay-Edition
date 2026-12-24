@@ -55,6 +55,8 @@ runs and is taken back after it, so the hooked device never reports another pair
   the count of mask draws was the same. `farground_failed` 0.
 - **Observed**, moving camera, one run with one pair per scene: graphics time 2.60 to 2.53 ms far and 2.74 to 2.62 ms town,
   no difference beyond noise (0.10 to 0.11 ms). Flicker far 0.302 to 0.303 %, town 0.005 to 0.004 %.
+- **Observed**, full level, still pictures on the skirmish maps Blazing Heat and Glacier Vale, near, mid and far: desert stays desert,
+  snow stays white, roads stay clear.
 
 ## Limits
 
