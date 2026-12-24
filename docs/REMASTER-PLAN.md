@@ -165,6 +165,15 @@ once per wave, from one prepared comparison.
 - Open: no run with the D3D12 debug layer yet; required before the graph enters
   the worker.
 
+### Known since the pacing work (2026-12-24)
+- F-P1 is met at 180 Hz on the test PC in 15 of 16 captures: a limiter locked to
+  the refresh replaces the fixed 60 fps timer. `auto` now generates only where
+  the doubled rate fits (120, 144, 240 Hz, not 165 or 180). Not in a shipped
+  payload yet; other real refresh rates are untested.
+- The game's main thread is the limit in heavy views, not the GPU: remaster work
+  must not add load there.
+- Open first: the reactive mask marks 45-61 % of some views as particles.
+
 ### Known since the asset inventory (2026-12-24)
 [REMASTER-ASSETS.md](REMASTER-ASSETS.md):
 - **T shrinks to S.** 100 larger master textures lie unused in the player's own
