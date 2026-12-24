@@ -62,9 +62,10 @@ GENERATOR = 'Generator'
 LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LICENSE.txt',
             'Licenses/DirectX-Headers-LICENSE.txt', 'Licenses/dxwrapper-License.txt',
             'Licenses/AMD-FidelityFX-LICENSE.txt')
-MATERIALS = {'materials.bin': 'on12-materials.private.bin', 'rock.bin': 'on12-material-rock.private.bin',
-             'grass.bin': 'on12-material-grass.private.bin', 'soil.bin': 'on12-material-soil.private.bin',
-             'water.bin': 'on12-water-programs.private.bin', 'water-detail.bin': 'on12-water-detail.private.bin'}
+# Optional remaster data (docs/REMASTER-PACKAGE.md): the payload's table of parts and its own pictures.
+REMASTER_TABLE, REMASTER_OWN = GENERATOR + '/remaster.json', GENERATOR + '/data/'
+REMASTER_STATE = 'remaster.json'  # in CACHE: what was built, how long it took, and why a part is missing
+REMASTER_TRIES = 3                # starts that retry a failure that may pass (no memory, file in use, time)
 BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
 DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
 
@@ -263,12 +264,19 @@ def _archive(root):
     raise ValueError('on12_game_data_missing')
 
 
-def scene_inputs(root, files, *, python=None, timeout=600):
+def scene_inputs(root, files, *, python=None, timeout=600, progress=None):
     """Return (motion, reactive) paths generated from this copy's own Gfx.bba.
 
     Cached per archive identity; a cached or new result must match the measured
     hashes, so a modified archive disables On12 instead of feeding the host
-    unknown shader pairs."""
+    unknown shader pairs. The optional remaster data is built on the way;
+    progress(names) is called before that takes a few seconds."""
+    result = _motion_inputs(root, files, python, timeout)
+    build_remaster(root, files, python=python, progress=progress)
+    return result
+
+
+def _motion_inputs(root, files, python, timeout):
     root = plain(root)
     archive = _archive(root)
     cache = root / CACHE
@@ -303,6 +311,97 @@ def scene_inputs(root, files, *, python=None, timeout=600):
         return motion, reactive
     finally:
         shutil.rmtree(temporary, ignore_errors=True)
+
+
+def _remaster(root, files):
+    """(archive, cache, table, keys, state) of the optional remaster data; an empty table for a payload without it."""
+    root = plain(root)
+    archive, cache = _archive(root), root / CACHE
+    table = json.loads(files[REMASTER_TABLE].read_bytes()) if REMASTER_TABLE in files else {}
+    stat, pins, keys = archive.stat(), files.get('_pins', {}), {}
+    for name, part in table.items():
+        if not part['own']:
+            # Every generator module plus the part's own files: an update that changes one of them builds again.
+            used = sorted({n for n in pins if n.startswith(GENERATOR + '/') and n.endswith('.py')} | {GENERATOR + '/' + n for n in part['sources']})
+            keys[name] = hashlib.sha256(json.dumps([str(archive), stat.st_size, stat.st_mtime_ns, [(n, pins[n]) for n in used]]).encode()).hexdigest()
+    try:
+        state = json.loads((cache / REMASTER_STATE).read_bytes())
+        state = {n: v for n, v in state.items() if v['key'] == keys.get(n)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        state = {}
+    return archive, cache, table, keys, state
+
+
+def _remaster_built(cache, state, name):
+    try:
+        return 'sha256' in state.get(name, {}) and digest(cache / name) == state[name]['sha256']
+    except OSError:
+        return False
+
+
+def build_remaster(root, files, *, python=None, timeout=120, progress=None):
+    """Build missing remaster parts from this copy's own archive (docs/REMASTER-PACKAGE.md).
+
+    Never raises: On12 starts without a part that cannot be built, and
+    LocalData/On12/remaster.json names the reason."""
+    temporary = None
+    try:
+        archive, cache, table, keys, state = _remaster(root, files)
+        wanted = [n for n in keys if not _remaster_built(cache, state, n)
+                  and not (state.get(n, {}).get('final') or state.get(n, {}).get('tries', 0) >= REMASTER_TRIES)]
+        if not wanted:
+            return
+        if progress is not None:
+            progress(wanted)
+        for old in cache.glob('remaster-*'):  # left by an interrupted build
+            shutil.rmtree(old, ignore_errors=True)
+        temporary = cache / ('remaster-' + secrets.token_hex(4))
+        temporary.mkdir(parents=True)
+        script = files[RUNTIME].parent / GENERATOR / 'tools/remaster/build_data.py'
+        command = [python or sys.executable, '-I', '-B', str(script), str(archive), str(temporary), *wanted]
+        try:
+            run = subprocess.run(command, capture_output=True, timeout=timeout, creationflags=0x08000000)
+            output, missing = run.stdout, f'generator ended with code {run.returncode & 0xffffffff}'
+        except subprocess.TimeoutExpired as error:
+            output, missing = error.stdout or b'', f'not ready after {timeout} s'
+        except OSError as error:
+            output, missing = b'', 'generator did not start: ' + type(error).__name__
+        results = {}
+        for line in output.splitlines():
+            try:
+                value = json.loads(line)
+                results[value.pop('part')] = value
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue  # a line cut off by the end of the generator
+        for name in wanted:
+            result = results.get(name, dict(failed=missing, final=False))
+            if 'sha256' in result:
+                try:
+                    if digest(temporary / name) != result['sha256']:
+                        raise ValueError
+                    os.replace(temporary / name, cache / name)
+                except (OSError, ValueError) as error:
+                    result = dict(failed='result not stored: ' + type(error).__name__, final=False)
+            if 'sha256' not in result:
+                result['tries'] = state.get(name, {}).get('tries', 0) + 1
+            state[name] = dict(key=keys[name], **result)
+        _atomic(cache / REMASTER_STATE, json.dumps(state, indent=1).encode('utf-8'))
+    except Exception:  # noqa: BLE001 - optional data never stops On12; remaster_files() admits checked files only
+        pass
+    finally:
+        if temporary is not None:
+            shutil.rmtree(temporary, ignore_errors=True)
+
+
+def remaster_files(root, files):
+    """{name beside the host: source} of the parts that are present and checked."""
+    try:
+        _, cache, table, _, state = _remaster(root, files)
+        found = {name: files.get(REMASTER_OWN + name) if part['own'] else cache / name if _remaster_built(cache, state, name) else None
+                 for name, part in table.items()}
+        return {table[name]['target']: path for name, path in found.items() if path is not None}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 # ------------------------------------------------------------- packets ---
@@ -512,11 +611,9 @@ class Session:
         motion, reactive = self.scene
         shutil.copyfile(motion, self.directory / 'on12-motion-native-assets.private.bin')
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
-        # Optional remaster materials and water (docs/REMASTER-MATERIALS.md, REMASTER-WATER.md), built from this copy's archive beside the
-        # motion data. Without them the host's material switch does nothing.
-        for name, target in MATERIALS.items():
-            if (motion.parent / name).is_file():
-                shutil.copyfile(motion.parent / name, self.directory / target)
+        # Optional remaster data (docs/REMASTER-PACKAGE.md). Without it the host's switches do nothing.
+        for target, source in remaster_files(self.root, self.files).items():
+            shutil.copyfile(source, self.directory / target)
 
     def _invoke(self, owned, name, config, export):
         import native_graphics_loader as loader
