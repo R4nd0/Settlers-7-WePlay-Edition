@@ -89,5 +89,6 @@ again after each change of program; that was not measured separately.
 The changeover was measured before the last change to the curve of the own models. That
 change was measured on Blazing Heat; the other programs did not change.
 
-Not covered or not proven: the Medium and Low shader libraries, a moving picture of one
+Medium shares its programs with High; Low stays original (REMASTER-MATERIALS.md, "Shader
+quality"). Not covered or not proven: a moving picture of one
 tree during its changeover, a highlighted tree, wind at simulation speed, other GPUs.
