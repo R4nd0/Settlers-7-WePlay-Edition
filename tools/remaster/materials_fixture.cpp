@@ -88,6 +88,7 @@ struct Stage {
     void Mesh() { d->DrawPrimitive(D3DPT_TRIANGLELIST, 0, triangles); }
     bool Render(const Pair& p, Materials* m, Picture& out, float across, float sx = 0, float sy = 0, float tilt = 0) {
         bool replaced = false;
+        if (m) m->Frame();  // several instances share the device here
         Bind(p, across, sx, sy, tilt);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
         { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = draw.materials != nullptr; Mesh(); }
@@ -123,7 +124,8 @@ int RunCheck(Stage& g, const std::wstring& folder) {
         g.Render(p, nullptr, a, 120); const bool x = g.Render(p, &zero, b, 120), y = g.Render(p, &full, c, 120);
         const Difference none = Compare(a, b), all = Compare(a, c);
         double mean = 0; for (DWORD v : a) mean += Light(v); mean /= a.size();
-        std::printf("  %-44s mean %.0f; strength 0: max %d, mean %.4f, over 1: %.5f%%; default: max %d, mean %.2f\n", p.name.c_str(), mean, none.most, none.mean, none.over * 100, all.most, all.mean);
+        double changed = 0; for (DWORD v : c) changed += Light(v); changed /= c.size();
+        std::printf("  %-44s mean %.0f; strength 0: max %d, mean %.4f, over 1: %.5f%%; default: max %d, mean %.2f, light %.0f\n", p.name.c_str(), mean, none.most, none.mean, none.over * 100, all.most, all.mean, changed);
         Check(x && y && none.most <= 2 && none.over < .0005, "strength 0 is the original within rounding");
         Check(all.mean > .05, "default strength changes the picture");
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");

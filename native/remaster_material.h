@@ -70,7 +70,7 @@ template<class Shader> bool Identity(Shader* shader, Key& out) {
 
 struct Settings {
     // Rock: slope, albedo, cavity, second scale. Stone: normal sharpening, highlight, sky reflection, highlight filter.
-    float rock[4] = {.75f, .22f, .5f, .7f}, stone[4] = {.35f, 1, .5f, 2};
+    float rock[4] = {1.1f, .25f, .8f, 1}, stone[4] = {.8f, 1, .5f, 2};
     float mip_bias = 0;         // log2(render size / output size)
     std::uint32_t groups = 0;   // off: no pair is ever replaced
     std::uint32_t anisotropy = 4;
@@ -78,6 +78,8 @@ struct Settings {
 
 struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0; };
 
+// Holds Direct3D objects: Release() before the device ends, and never destroy a static
+// instance while Windows unloads the DLL (keep it behind a pointer that is not deleted).
 class Materials {
     struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; std::uint32_t group = 0; };
     struct Address { size_t operator()(const std::pair<void*, void*>& p) const noexcept { return std::hash<void*>()(p.first) * 31 ^ std::hash<void*>()(p.second); } };

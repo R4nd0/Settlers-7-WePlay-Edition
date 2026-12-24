@@ -1,0 +1,173 @@
+# Remaster M1: materials for the wave 2 slice
+
+State 2026-12-24. "Observed" means seen in the running game (test copy, private
+lab host), "fixture" the stand-alone program on the product's D3D9On12 runtime,
+"inferred" neither. The shipped host is unchanged; nothing here is active yet.
+
+## 1. Verdict
+
+| Material | Near zoom | Default zoom | Recommendation |
+|---|---|---|---|
+| Cliffs, boulders | large gain: broken rock instead of a blurred surface | visible, moderate: relief and cracks, no more smooth areas | **Go** |
+| Mountains | same programs, not judged from near | small, mostly snow and shadow | Go with the cliffs |
+| Buildings | moderate: clearer tiles, joints and mouldings | hardly visible | Go as an option; not a reason for the slice |
+| Terrain | – | – | dropped from this wave |
+
+Why cliffs looked soft: the game has a detail texture only in the nearest of its
+four cliff programs. In a normal view almost every cliff uses the others.
+
+The sun highlight adds little to buildings. Their mask maps are nearly black
+(mean 0 to 0.13), so most of the gain is the
+stronger use of the shipped normals. More would need new mask maps.
+
+## 2. How it works
+
+`tools/remaster/materials.py build` runs on the player's PC:
+
+1. It reads the shader source in the player's own `Gfx.bba`.
+2. It puts `native/remaster_material.hlsl` (own code) between the helper
+   functions and the pixel programs of that source. From there on, the game's
+   programs call our light functions instead of the helpers of the same name.
+3. An own entry sets the detail for the pixel, then calls the original program.
+4. It compiles with the Windows compiler and writes `materials.bin`. The file
+   contains game programs: **never commit or ship it.**
+
+Result: 42 vertex/pixel pairs (ATI, ATIx and NV at high quality), 15 programs,
+about 30 KB. Vertex programs stay original, so the depth prepass still fits.
+
+- **Detail**: one own 1024 texture (`rock()`, procedural, 5.3 MiB with all
+  mips): slope in two channels, brightness and open sky in the others. Drawn at
+  two sizes to hide the repeat. Its small mips are flat, which is the fade
+  with distance.
+- **Mapping**: rock by its texture coordinates (about 5 m per repeat), sediment
+  from three sides in world space (6 m), mountains 6 m.
+- **Buildings**: normal slope increased; highlight width from the mask, narrower
+  where smooth, wider where normals change within a pixel; no highlight in
+  shadow (the original keeps a third there); weak sky reflection by the mask.
+
+| Constant | x | y | z | w | Default |
+|---|---|---|---|---|---|
+| c216 rock | slope | brightness | cavity | second size | 1.1, 0.25, 0.8, 1 |
+| c217 stone | normal | highlight (0 to 1) | sky reflection | highlight filter | 0.8, 1, 0.5, 2 |
+
+## 3. Evidence
+
+### Fixture
+
+```
+python tools/remaster/lease.py run --holder <agent> -- python tools/remaster/materials_fixture.py \
+    --archive <Gfx.bba> --runtime <product On12 folder> --output work/materials/<fresh>
+```
+
+All 17 original programs of the table against their replacements at 1707x960, all checks passed:
+
+- Strength 0: at most 1 of 255 levels difference (Sediment3: 2, mean 0.19).
+- Default strengths change the picture; rock gets 3 to 4 % darker on average.
+- Known pixel program with another vertex program, damaged table, damaged
+  program, short file, missing file, wrong texture, group off: original drawn.
+- The game's textures, samplers, constants and bound program are untouched
+  after a draw. Same picture after a device Reset.
+
+`test_materials.py` (5 tests, no game data) covers the table format, the registers
+a replacement may use, the texture's repeat and its slope directions.
+
+### Shimmer
+
+- Fixture, quarter-pixel shifts at four distances: the change per shift grows
+  with the detail, not faster. Ratio change to detail, original and
+  replacement: mountains 0.29–0.35 and 0.31–0.35, buildings 0.25–0.31 and
+  0.25–0.34. Rock at 0.26–0.30 and 0.29–0.31, sediment 0.25–0.30 and 0.31–0.32
+  from 120 m picture width. At 40 m (near zoom) both rise from 0.16–0.20 to
+  0.30–0.32: the original has no fine detail there. No value lies above those
+  the game's own textures already reach (0.35).
+- Game, one camera move of 0.2 m per frame: in the pixels the effect changes,
+  temporal change divided by detail is 2.14 without and 2.17 with it. Both
+  measurements used the first or second set of strengths, see limits.
+
+### Game (observed)
+
+Save 69, turn 56440, paused, 1920x1080 with FSR Quality (scene 1280x720), exact
+camera, switched at run time in one start. About 170 replaced draws per frame, no
+program failed, host failure 0. Fine detail in changed pixels rose from 9.4 to 11.7 and from
+6.2 to 7.5 in the two default views. Regular exit, DXVK restored, profile
+unchanged. Pictures stay private.
+
+One defect was found and solved: with replacements in use the first lab host
+ended the game with 0xC0000409 at exit. It kept Direct3D objects past the end of
+the device. With the release in step 5 below the exit is regular.
+
+### Cost
+
+RX 9070 XT, 1707x960, one full picture of the material, difference to the original:
+rock and mountains +0.02 ms, sediment +0.14 ms, buildings +0.01 ms. Rock and cliffs
+covered 20 to 37 % of the picture, so the GPU cost is **below 0.1 ms** (goal 0.5 ms;
+inferred from the fixture, not timed in the game). CPU: about 0.2 us per
+replaced draw in the fixture; the added work in the hook for every other
+draw is not measured.
+
+## 4. Not proven
+
+- The final cavity formula (mean 1, because the lab pictures were 5 % darker) and the
+  final sky reflection 0.5 together with normal 0.8 ran in the fixture only.
+- Mountains from near, other maps and seasons, other GPUs, medium and low shader
+  quality (no pairs there: original).
+- Several hours, map changes and device loss in the game. The fixture covers one Reset.
+- The compiler version of Windows may give other words on another PC. Inputs are
+  therefore checked, not the output: allowed registers, inputs and shader model.
+- Cliff programs of different distance use the same mapping, but the change
+  between them while zooming was not watched.
+
+## 5. Hook patch proposal (owner: F1)
+
+One change for materials and for the larger masters (REMASTER-ASSETS.md section 5).
+The material part is what ran in the lab host.
+
+| Item | Value |
+|---|---|
+| Files | `native/remaster_material.h`; `materials.bin` made on the PC, `rock.bin` own data |
+| Pair key | SHA-256 of vertex and of pixel words without comments, as in `on12_reactive_sources.py` |
+| Constants | pixel c216, c217 (highest in any game program: c111) |
+| Sampler and texture | s12 (highest in any game program: s10), wrap, anisotropic 4, mip bias log2(render/output) |
+| Failure | original program: file or table damaged, unknown pair, compile or creation error, wrong target, switch off. If the original cannot be bound back, nothing is replaced again |
+
+1. Global, on purpose never destroyed:
+   `RemasterMaterial::Materials& materials = *new RemasterMaterial::Materials;`
+   A static object would release Direct3D objects while Windows unloads the DLL.
+2. Around the original call in `SceneDraw` and `SceneDrawIndexed`, **after**
+   `DrawHooks` and `NativeMailboxBeforeDraw`, because those find their roles by
+   the original pixel program:
+
+   ```cpp
+   HRESULT hr; { const RemasterDraw remaster(d); hr = SceneOriginal<...>(82)(...); }
+   ```
+
+   `RemasterDraw` first checks, before any `Scope`: `materials.Ready()`, `SceneOwn(d)`,
+   `scene->Active()`, not `Suspended()`, not `Ui()`, `boundary->Geometry()`. Inside `Scope`
+   `SceneOwn` is false. Then: `CachedTarget` is A8R8G8B8 or X8R8G8B8 of the render size,
+   `CachedShaders` gives the pair, and `RemasterMaterial::Draw(&materials, context->NativeDevice(), vs, ps)`
+   replaces it. Its destructor binds the original again.
+   Cheaper: put the key check into the shared `Guard` of `DrawHooks`.
+3. `materials.Frame()` in `HookPresent` and at the start of `SceneApply`: sampler,
+   texture and constants are set again at the next replaced draw.
+4. `HookReset`, before the existing work: `materials.Release(context->NativeDevice())`.
+5. The host's stop path, directly before `ReleaseAutomatic()`: the same `Release`,
+   and no new replacement after it.
+6. Switch and strengths: `Settings.groups` (1 cliffs and mountains, 2 buildings,
+   0 off), polled like the other `.private.command` files. Counters go to the live report.
+7. **Masters** (not run in the game yet): in the `SetTexture` hook replace
+   the pointer by `Overrides::Replacement(original)`; `Pump` in `HookPresent`; the detour of
+   `VTextureObject::UploadDataMipmap` (`vBase90.dll` RVA `0x7e590`, first bytes `83 EC 10 55 8B E9`,
+   only with the known file hash) calls `Forget` and `Request`; `Lost` beside step 4 and 5.
+   Materials use sampler 12 only and masters the game's samplers only, so
+   the two do not touch each other. Give each its own switch.
+
+Installation: build `materials.bin` where the motion data is built today, with the
+same generator Python. A failure there leaves the feature off.
+
+## 6. For other subprojects
+
+- **L**: `RemasterAmbient` and `RemasterDiffuse` are one place where cliffs and buildings
+  get their light. Other light terms can be added there without new hook work.
+- **B**: `--b "command:..."` can switch the groups once the hook has a live counter.
+- **T**: judge buildings again together with the 100 masters; sharper textures
+  probably show more than this material does (inferred).

@@ -23,7 +23,7 @@ void RemasterSurface(float4 d, float3 bump)
 {
     s_Bump = bump * g_RemasterRock.x;
     s_Albedo = max(0, 1 + (d.z - .5f) * 2 * g_RemasterRock.y);
-    s_Cavity = lerp(1, saturate(d.w * 2), g_RemasterRock.z);
+    s_Cavity = max(0, 1 + (d.w - .5f) * 2 * g_RemasterRock.z);  // mean 1: no darker rock
 }
 
 // Two sizes of the same texture hide its repeat; the larger one is turned by swapping the axes.
