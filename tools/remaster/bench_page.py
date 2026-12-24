@@ -4,8 +4,8 @@ import json
 
 LABELS = {
     'flicker_pct': 'Flickering pixels, still view', 'flicker_1hz_pct': 'Flickering at least once a second',
-    'still_frame_ms': 'Frame time, still', 'still_gpu_ms': 'GPU time, still', 'move_frame_ms': 'Frame time, moving',
-    'move_frame_p95_ms': 'Frame time p95, moving', 'move_gpu_ms': 'GPU time, moving', 'still_fsr_rejected': 'Frames without FSR, still',
+    'live_flicker_pct': 'Brightness reversals, game running', 'still_frame_ms': 'Frame time, still', 'still_gpu_ms': 'GPU time, still', 'still_cpu_ms': 'CPU time, still', 'move_frame_ms': 'Frame time, moving',
+    'move_frame_p95_ms': 'Frame time p95, moving', 'move_gpu_ms': 'GPU time, moving', 'move_cpu_ms': 'CPU time, moving', 'still_fsr_rejected': 'Frames without FSR, still',
     'move_fsr_rejected': 'Frames without FSR, moving', 'sharpness': 'Fine detail (mean pixel step)',
     'still_diff_mean': 'Mean difference to A, still', 'still_diff_changed_pct': 'Changed pixels, still', 'still_dissimilarity': 'Structure change, still',
     'path_diff_mean': 'Mean difference to A, moving', 'path_diff_changed_pct': 'Changed pixels, moving', 'path_dissimilarity': 'Structure change, moving'}
@@ -64,7 +64,7 @@ function draw(){
   else stage.replaceChildren(image(base+'-'+state.mode,modes[state.mode]));
   $('caption').textContent=flicker?'Brighter = more brightness reversals of 3 grey levels or more in two seconds.':state.mode==='diff'?'Absolute difference of A and B, 8 times amplified.':state.mode==='noise'?'Absolute difference of the two identical A runs, 8 times amplified: what the bench cannot tell apart.':'Left: A. Right: B.';
   $('figures').replaceChildren(row(['Measure','A','A again','B','B − A','Limit','Verdict'],'th'),...Object.entries(scene.measures).map(([key,m])=>row([labels[key]+' ('+m.unit+')',number(m.a),number(m.repeat),number(m.b),number(m.delta),number(m.limit),el('b',m.verdict,m.verdict)])));
-  const lines={};for(const [role,states] of Object.entries(scene.detail))for(const [s,d] of Object.entries(states)){const put=(k,v)=>((lines[s+': '+k]??={})[role]=v);for(const [p,v] of Object.entries(d.gpu_ms))put('GPU '+p+' ms',v);put('displayed fps',d.display_fps);put('display time scatter ms',d.display_sd_ms);for(const [k,v] of Object.entries(d.host.timers??{}))put(k,v)}
+  const lines={};for(const [role,states] of Object.entries(scene.detail))for(const [s,d] of Object.entries(states)){const put=(k,v)=>((lines[s+': '+k]??={})[role]=v);for(const [u,m] of [['GPU',d.gpu_ms],['CPU',d.cpu_ms]])for(const [p,v] of Object.entries(m))put(u+' '+p+' ms',v);put('displayed fps',d.display_fps);put('display time scatter ms',d.display_sd_ms);for(const [k,v] of Object.entries(d.host.timers??{}))put(k,v)}
   $('detail').replaceChildren(row(['Per game frame','A','A again','B'],'th'),...Object.entries(lines).map(([k,v])=>row([k,number(v.a),number(v.repeat),number(v.b)])));
 }
 function cut(v){state.cut=Math.max(0,Math.min(100,v));$('range').value=state.cut;$('slide')?.style.setProperty('--cut',state.cut+'%')}

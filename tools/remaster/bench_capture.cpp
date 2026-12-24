@@ -4,8 +4,9 @@
 // timings taken in between are undisturbed.
 //
 //   bench_capture <hwnd>          commands on stdin, one JSON answer per line
-//   begin <frames> <bgra|luma> <file>   answers after the first frame arrived
-//   end <timeout ms>                    waits, writes raw frames, answers times
+//   begin <frames> <bgra|luma> <name>   answers after the first frame arrived
+//   end <timeout ms>                    waits, writes raw frames into the named
+//                                       shared memory of the caller, answers times
 #include <windows.h>
 #include <d3d11_4.h>
 #include <dwmapi.h>
@@ -17,9 +18,8 @@
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <chrono>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <condition_variable>
 #include <sstream>
@@ -36,7 +36,7 @@ struct Recorder {
     std::vector<com_ptr<ID3D11Texture2D>> images;UINT width=0,height=0;D3D11_BOX box{};
     std::mutex lock;std::condition_variable changed;std::vector<long long> times;size_t wanted=0;bool resized=false;
     wc::Direct3D11CaptureFramePool pool{nullptr};wc::GraphicsCaptureSession session{nullptr};
-    std::string file;bool luma=false;
+    std::string memory;bool luma=false;
 
     explicit Recorder(HWND target):window(target) {
         check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.put(),nullptr,context.put()));
@@ -61,7 +61,7 @@ struct Recorder {
             desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
             com_ptr<ID3D11Texture2D> texture;check_hresult(device->CreateTexture2D(&desc,nullptr,texture.put()));images.push_back(texture);
         }
-        times.clear();wanted=frames;resized=false;luma=gray;file=std::move(path);
+        times.clear();wanted=frames;resized=false;luma=gray;memory=std::move(path);
         wc::GraphicsCaptureItem item{nullptr};
         check_hresult(winrt::get_activation_factory<wc::GraphicsCaptureItem,IGraphicsCaptureItemInterop>()->CreateForWindow(window,winrt::guid_of<wc::GraphicsCaptureItem>(),winrt::put_abi(item)));
         const auto size=item.Size();
@@ -99,12 +99,17 @@ struct Recorder {
         std::vector<long long> stamps;
         {std::unique_lock guard(lock);changed.wait_for(guard,std::chrono::milliseconds(timeout),[&]{return times.size()>=wanted;});stamps=times;wanted=0;}
         Stop();
-        std::ofstream out(std::filesystem::path(reinterpret_cast<const char8_t*>(file.c_str())),std::ios::binary|std::ios::trunc);
+        const winrt::handle mapping{OpenFileMappingA(FILE_MAP_WRITE,FALSE,memory.c_str())};
+        if(!mapping)winrt::throw_last_error();
+        const std::unique_ptr<void,decltype(&UnmapViewOfFile)> view(MapViewOfFile(mapping.get(),FILE_MAP_WRITE,0,0,0),UnmapViewOfFile);
+        if(!view)winrt::throw_last_error();
+        MEMORY_BASIC_INFORMATION region{};
+        const auto frame_bytes=static_cast<size_t>(width)*height*(luma?1:4);
+        if(!VirtualQuery(view.get(),&region,sizeof(region))||region.RegionSize<frame_bytes*stamps.size())throw std::runtime_error("window larger than expected");
         std::vector<unsigned char> row(static_cast<size_t>(width)*4);
-        std::vector<unsigned char> whole(static_cast<size_t>(width)*height*(luma?1:4));
+        auto* target=static_cast<unsigned char*>(view.get());
         for(size_t n=0;n<stamps.size();++n) {
             D3D11_MAPPED_SUBRESOURCE map{};check_hresult(context->Map(images[n].get(),0,D3D11_MAP_READ,0,&map));
-            auto* target=whole.data();
             for(UINT y=0;y<height;++y) {
                 const auto* source=static_cast<const unsigned char*>(map.pData)+static_cast<size_t>(y)*map.RowPitch;
                 if(luma) {
@@ -113,9 +118,7 @@ struct Recorder {
                 } else {memcpy(target,source,row.size());target+=row.size();}
             }
             context->Unmap(images[n].get(),0);
-            out.write(reinterpret_cast<const char*>(whole.data()),whole.size());
         }
-        if(!out)throw std::runtime_error("write failed");
         std::ostringstream text;text<<"{\"ok\":true,\"width\":"<<width<<",\"height\":"<<height<<",\"channels\":"<<(luma?1:4)<<",\"resized\":"<<(resized?"true":"false")<<",\"times\":[";
         for(size_t n=0;n<stamps.size();++n)text<<(n?",":"")<<stamps[n];
         text<<"]}";return text.str();

@@ -1,6 +1,7 @@
-"""Python side of bench_capture.cpp: build it once, then record frame bursts."""
+"""Python side of bench_capture.cpp: build it once, then record frame bursts into memory."""
 import hashlib
 import json
+import mmap
 import os
 import subprocess
 from pathlib import Path
@@ -33,24 +34,13 @@ def build(folder):
     return target
 
 
-class Burst:
-    """Raw frames on disk, mapped read-only: images[n] is HxW (luma) or HxWx4 (BGRA)."""
-    def __init__(self, path, answer):
-        self.path, self.times = Path(path), answer['times']
-        shape = (len(self.times), answer['height'], answer['width']) + (() if answer['channels'] == 1 else (4,))
-        self.images = np.memmap(self.path, np.uint8, 'r', shape=shape)
-
-    def discard(self):
-        self.images._mmap.close()
-        del self.images
-        self.path.unlink()
-
-
 class Capture:
-    def __init__(self, program, window):
+    """Records bursts of one window whose client area is size (width, height)."""
+    def __init__(self, program, window, size):
+        self.size = size
         self.process = subprocess.Popen([str(program), str(int(window))], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW)
-        self.path = None
+        self.memory, self.bursts = None, 0
         self._answer()
 
     def _answer(self):
@@ -65,18 +55,25 @@ class Capture:
         self.process.stdin.flush()
         return self._answer()
 
-    def begin(self, path, frames, luma=False):
-        self.path = Path(path).resolve()
-        self._send(f'begin {frames} {"luma" if luma else "bgra"} {self.path}')
+    def begin(self, frames, luma=False):
+        """Returns after the first frame arrived; recording goes on in the background."""
+        self.bursts += 1
+        name = f's7-bench-{os.getpid()}-{self.bursts}'
+        self.memory = mmap.mmap(-1, frames * self.size[0] * self.size[1] * (1 if luma else 4), tagname=name)
+        self._send(f'begin {frames} {"luma" if luma else "bgra"} {name}')
 
     def end(self, timeout):
+        """(images, times): frames x height x width (luma) or x 4 (BGRA), times in 100 ns."""
         answer = self._send(f'end {int(timeout * 1000)}')
-        if answer['resized'] or not answer['times']:
-            raise RuntimeError('Capture: window changed or no frames.')
-        return Burst(self.path, answer)
+        if answer['resized'] or not answer['times'] or (answer['width'], answer['height']) != tuple(self.size):
+            raise RuntimeError('Capture: the window changed or gave no frames.')
+        shape = (len(answer['times']), self.size[1], self.size[0]) + (() if answer['channels'] == 1 else (4,))
+        images = np.frombuffer(self.memory, np.uint8, count=int(np.prod(shape))).reshape(shape)
+        self.memory = None  # the images keep the memory alive
+        return images, answer['times']
 
-    def record(self, path, frames, luma=False, timeout=15):
-        self.begin(path, frames, luma)
+    def record(self, frames, luma=False, timeout=15):
+        self.begin(frames, luma)
         return self.end(timeout)
 
     def close(self):

@@ -35,9 +35,9 @@ DXVK_SHA256 = '265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa'
 # "camera" and "focalizer" are ordinary Lua tables of the UI state and end
 # with it. Coordinates are map units, z is absolute.
 CAMERA = r'''
-if not weplayBench then
+if not camera.bench then
   local bench = {frame = 0, first = 0, count = 0, mode = 'still', original = camera.update}
-  weplayBench = bench
+  camera.bench = bench
   function bench.set(p) bench.pose = p; GUI.SetCamPos(p[1], p[2], p[3]); GUI.SetCamLookAt(p[4], p[5], p[6]) end
   function bench.at(t)
     local a, b, p = bench.from, bench.to, {}
@@ -62,12 +62,6 @@ if not weplayBench then
   end
 end
 '''
-
-# Game.InMapMode() and a warm host are already true behind a loading screen that
-# never closes. Only these show that the player's world really is open.
-WORLD_OPEN = ('Game.InMapMode() and game and game.started == true and camera and camera.isCreated() == true '
-              'and focalizer and focalizer.created == true and focalizer.mode ~= 0')
-
 
 def lua(pose):
     return '{' + ','.join(f'{float(value):.3f}' for value in pose) + '}'
@@ -100,19 +94,17 @@ class Start(cadence.Game):
                 dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
 
     def run(self):
-        """As the cadence tool, for both renderers. With the local login the copy opens saved
-        games like a player's start does; without it a message box stops them (see world_open)."""
+        if self.session:
+            return super().run()
         import launch_local
         spawn = launch_local.spawn_game
         launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, environment, **options)
         try:
             self.code = launch_local.run(argparse.Namespace(
                 bundle=str(self.root), dotnet=str(self.root / 'Runtime/dotnet/dotnet.exe'), server=str(self.root / 'Server/S7Patcher.dll'),
-                launch_game=True, local_connect_probe=True, choose_graphics=False, game_startup=self.started,
-                **(dict(renderer=('on12', self.session)) if self.session else {})))
+                launch_game=True, local_connect_probe=True, choose_graphics=False, game_startup=self.started))
         except Exception as error:
-            cause = error.__cause__
-            self.error = f'{type(error).__name__}: {error}' + (f' <- {type(cause).__name__}: {cause}' if cause else '')
+            self.error = f'{type(error).__name__}: {error}'
         finally:
             launch_local.spawn_game = spawn
 
@@ -172,6 +164,7 @@ class Session:
             wait_until(lambda: self.bridge.inject(self.work / BRIDGE_BUILD), 90, 'bridge injection', poll=1, abort=self.ended)
             wait_until(lambda: (self.bridge.live() or {}).get('state_present'), 90, 'UI Lua state', abort=self.ended)
             on12_background_pacing.set_background_pacing(self.case, True)
+            self._wait(lambda: self.call('return state.currentMode == 1 and focalizer.created == true'), 90, 'main menu')
             self.report['start_seconds'] = round(time.monotonic() - started, 1)
         except BaseException as error:
             self.__exit__(type(error), error, None)
@@ -198,50 +191,70 @@ class Session:
         (self.case / 'session.json').write_text(json.dumps(self.report, indent=2))
 
     # -- Lua -------------------------------------------------------------
-    def call(self, code):
-        """Bridge call; its answer file can be locked for a moment, which must not repeat the chunk."""
-        for attempt in range(3):
+    def call(self, code, tries=4):
+        """Run a chunk that may run twice: an answer file can be locked for a moment or a request
+        can get lost, and then the chunk is sent again."""
+        for left in range(tries, 0, -1):
             try:
-                return self.bridge.call(code)
-            except PermissionError:
-                if attempt == 2:
+                return self.bridge.call(code, 4)
+            except (PermissionError, TimeoutError):
+                if left == 1:
                     raise
-                time.sleep(0.05)
+                time.sleep(0.1)
 
     def query(self, code):
-        return self.bridge.query(code)
+        return cadence.answer(self.bridge, code)
 
     # -- world -----------------------------------------------------------
     def load(self, slot, stop_turn):
         """Load a save, take over the camera and pause at one fixed simulation turn."""
         if self.save == slot:
             return
-        self.bridge.call(f'state.restartWithSaveGame({int(slot)}) return true')
-        first = None
-        deadline = time.monotonic() + 180
-        while first is None:
-            if time.monotonic() > deadline or self.ended():
-                raise TimeoutError(f'Save {slot} did not open.')
-            try:
-                # The old state answers until the reload; a loaded world has a camera and a running turn.
-                first = self.bridge.call(f'''
-                    if not ({WORLD_OPEN}) then return nil end
-                    {CAMERA}
-                    weplayBench.stop = {int(stop_turn)}
-                    return Game.GetCurrentTurn()''')
-            except (TimeoutError, LuaError, OSError):
-                pass
-            time.sleep(0.1)
+        self.save = None
+        self.bridge.call(f'state.restartWithSaveGame({int(slot)}) return true', 30)
+
+        def opened():
+            # An answer can still come from the world before; only a new one has no bench table.
+            return self.call('return camera.bench == nil') and cadence.world_open(self.bridge)
+        self._wait(opened, 180, f'save {slot} open (no message box, play camera active)')
+        first = self.call(f'{CAMERA} camera.bench.stop = {int(stop_turn)} return Game.GetCurrentTurn()')
         self.save = slot
         self.report.setdefault('worlds', []).append(dict(slot=slot, first_turn=first, stop_turn=stop_turn))
 
+    def _wait(self, predicate, seconds, what):
+        """wait_until that also bears the bridge's silence while the UI state is replaced."""
+        def attempt():
+            try:
+                return predicate()
+            except (TimeoutError, LuaError):
+                return None
+        return wait_until(attempt, seconds, what, poll=0.1, abort=self.ended)
+
     def wait_paused(self):
-        turn = wait_until(lambda: self.bridge.eval('weplayBench.stopped'), 120, 'fixed turn', poll=0.2, abort=self.ended)
+        turn = wait_until(lambda: self.bridge.eval('camera.bench.stopped'), 120, 'fixed turn', poll=0.2, abort=self.ended)
         self.report['worlds'][-1]['paused_turn'] = turn
         return turn
 
-    def world_open(self):
-        return self.bridge.eval(WORLD_OPEN) is True
+    def hide_interface(self):
+        """Hide HUD, pause box and hover texts: they depend on where the user's mouse happens
+        to be. Not desktop.page: it holds the game view, and without it the host rejects every frame."""
+        self.call("for _, name in ipairs({'frame', 'overlayFrame', 'secondLayerFrame', 'cutsceneFrame', 'formHandlingFrame'}) do "
+                  "ui.hide(desktop[name]) end if game.pause.frame then ui.hide(game.pause.frame) end return true")
+
+    def verify(self):
+        """Hard precondition of every capture: an open world that really reaches the screen."""
+        if not cadence.world_open(self.bridge):
+            raise RuntimeError('The world is not open; no capture.')
+        if self.host:
+            # Turns and presents go on when the scene host has failed and shows an old picture.
+            before = self.live()
+            wait_until(lambda: live(self.host)['presents'] > before['presents'], 10, 'live report', poll=0.05, abort=self.ended)
+            after = self.live()
+            if after['failure'] or after['reconstruction_applied'] <= before['reconstruction_applied']:
+                raise RuntimeError(f"FSR does not run (host failure {after['failure']}, reject reason {after['temporal_reject_reason']}); no capture.")
+
+    def resume(self):
+        self.call('camera.bench.stop = nil Game.ResumeGame() return true')
 
     def wait_warm(self):
         if self.host:
@@ -263,11 +276,11 @@ class Session:
 
     # -- camera ----------------------------------------------------------
     def still(self, pose):
-        self.call(f"weplayBench.mode = 'still' weplayBench.set({lua(pose)}) return true")
+        self.call(f"camera.bench.mode = 'still' camera.bench.set({lua(pose)}) return true")
 
     def path(self, start, end, frames, repeat=False):
         """Move linearly by one fixed step per game frame; repeat runs back and forth."""
-        self.call(f"local b = weplayBench b.from, b.to, b.count = {lua(start)}, {lua(end)}, {int(frames)} "
+        self.call(f"local b = camera.bench b.from, b.to, b.count = {lua(start)}, {lua(end)}, {int(frames)} "
                   f"b.first = b.frame b.mode = '{'repeat' if repeat else 'once'}' return true")
 
     def position(self):

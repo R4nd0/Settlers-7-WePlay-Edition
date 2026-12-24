@@ -72,12 +72,14 @@ def difference_image(a, b, gain=8):
 
 def distance(a, b):
     """Fast distance of two luma images, for pairing frames of one camera path."""
-    return float(np.abs(a[::4, ::4].astype(np.int16) - b[::4, ::4]).mean())
+    return float(np.abs(a.astype(np.int16) - b).mean())
 
 
-def motion_span(frames, threshold=1.0):
-    """(first, last) index of the frames in which the camera moves."""
+def motion_span(frames, smallest=1.0):
+    """(first, last) index of the frames in which the camera moves. The reconstruction
+    settles for some frames after a move, so only steps like the typical one count."""
     steps = [distance(frames[n], frames[n - 1]) for n in range(1, len(frames))]
+    threshold = max(smallest, float(np.percentile(steps, 90)) / 4)
     moving = [n for n, step in enumerate(steps, 1) if step > threshold]
     if not moving:
         raise ValueError('The camera path shows no movement.')
@@ -147,11 +149,14 @@ def host_figures(before, after):
 MEASURES = {
     'flicker_pct': ('% of pixels', 0.05, 0.25, -1),
     'flicker_1hz_pct': ('% of pixels', 0.05, 0.25, -1),
+    'live_flicker_pct': ('% of pixels', 0.3, 0.25, -1),
     'still_frame_ms': ('ms', 0.3, 0.03, -1),
     'still_gpu_ms': ('ms per frame', 0.1, 0.03, -1),
+    'still_cpu_ms': ('ms per frame', 0.5, 0.03, -1),
     'move_frame_ms': ('ms', 0.3, 0.03, -1),
     'move_frame_p95_ms': ('ms', 1.0, 0.08, -1),
     'move_gpu_ms': ('ms per frame', 0.1, 0.03, -1),
+    'move_cpu_ms': ('ms per frame', 0.5, 0.03, -1),
     'still_fsr_rejected': ('frames', 0, 0, -1),
     'move_fsr_rejected': ('frames', 2, 0, -1),
     'sharpness': ('grey levels', 0.05, 0.01, 0),
