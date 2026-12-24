@@ -24,7 +24,7 @@ $flags=@('/nologo','/std:c++17','/EHsc','/MT','/W4','/WX','/O2','/fp:strict');$l
 Push-Location $output
 try{
     Use-Compiler 'amd64'
-    foreach($set in @(@('remaster_ao.hlsl','remaster_shaders.h',@('Linearize','Halve','Normals','Broken','Crowns','Occlusion','Contact','DenoiseNear','DenoiseFar','Apply')),
+    foreach($set in @(@('remaster_ao.hlsl','remaster_shaders.h',@('Linearize','Halve','Normals','Broken','Crowns','Occlusion','Contact','DenoiseNear','DenoiseFar','Apply','FormA','FormB','FormC','FormD','Wide','Form','FormSmooth','Relight')),
         @('remaster_look.hlsl','remaster_shaders.h',@('Light','Shrink','Bounce','SmoothA','SmoothB','SmoothC','Aerial','Open','ShaftNear','ShaftFar','Shafts','Highlights','BloomDown','BloomUp','ToneMap','BaseA','BaseB','BaseC','Finish')),@('remaster_test.hlsl','remaster_test_shaders.h',@('Accumulate','Show','Invert')))){
         # Windows headers must precede the BYTE arrays; every user includes d3d12.h first.
         if(!(Test-Path -LiteralPath $set[1])){Set-Content -LiteralPath $set[1] -Value '#pragma once' -Encoding ascii}

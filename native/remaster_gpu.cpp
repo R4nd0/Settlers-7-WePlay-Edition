@@ -17,7 +17,7 @@ using Bytes=std::vector<unsigned char>;
 std::uint16_t HalfOf(float v){std::uint32_t b;std::memcpy(&b,&v,4);const auto s=(b>>16)&0x8000;const int e=static_cast<int>((b>>23)&255)-112;if(e<=0){return static_cast<std::uint16_t>(s|static_cast<std::uint32_t>(std::lround(std::fabs(v)*16777216.f)));}
     return static_cast<std::uint16_t>(s|((e>=31?31:e)<<10)|(e>=31?0:(b>>13)&1023));}
 float FromHalf(std::uint16_t h){const int e=(h>>10)&31,m=h&1023;const float v=e?std::ldexp(1.f+m/1024.f,e-15):std::ldexp(static_cast<float>(m),-24);return h&0x8000?-v:v;}
-struct Scene {UINT width=0,height=0;std::array<float,16> camera{};float scale=1e6f,jitter[2]{};R::Sun sun;std::vector<float> distance,colour,reactive;};  // colour rgba 0..1
+struct Scene {UINT width=0,height=0;std::array<float,16> camera{};float scale=1e6f,jitter[2]{};R::Sun sun;bool sun_mask=false;std::vector<float> distance,colour,reactive;};  // colour rgba 0..1
 ComPtr<ID3D12InfoQueue> messages;const char* Layer(){return messages?"true":"false";}
 unsigned Errors(){if(!messages)return 0;unsigned count=0;for(UINT64 n=0;n<messages->GetNumStoredMessages();++n){SIZE_T size=0;messages->GetMessage(n,nullptr,&size);std::vector<char> data(size);auto* m=reinterpret_cast<D3D12_MESSAGE*>(data.data());messages->GetMessage(n,m,&size);
     if(m->Severity<=D3D12_MESSAGE_SEVERITY_WARNING){++count;std::fprintf(stderr,"D3D12: %s\n",m->pDescription);}}messages->ClearStoredMessages();return count;}
@@ -34,7 +34,7 @@ struct Inputs {
         for(unsigned n=0;n<4;++n){auto d=Texture(0,s.width,s.height);d.Format=formats[n];d.Flags=D3D12_RESOURCE_FLAG_NONE;const auto heap=Heap(D3D12_HEAP_TYPE_DEFAULT);
             HR(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&textures[n])),"scene texture");uploads[n].Create(device,d,true,bytes[n]);uploads[n].Upload(data[n]);
             uploads[n].Copy(gpu.list.Get(),textures[n].Get(),true);Barrier(gpu.list.Get(),textures[n].Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);frame.inputs[n]=textures[n].Get();}
-        gpu.Execute();gpu.Drain();frame.width=s.width;frame.height=s.height;frame.depth=projection.parameters;frame.camera=s.camera;frame.jitter_x=s.jitter[0];frame.jitter_y=s.jitter[1];frame.sun=s.sun;frame.sequence=1;}
+        gpu.Execute();gpu.Drain();frame.width=s.width;frame.height=s.height;frame.depth=projection.parameters;frame.camera=s.camera;frame.jitter_x=s.jitter[0];frame.jitter_y=s.jitter[1];frame.sun=s.sun;frame.sun_mask=s.sun_mask;frame.sequence=1;}
 };
 Bytes ReadBack(ID3D12Device* device,Queue& gpu,ID3D12Resource* texture){Transfer t;t.Create(device,texture->GetDesc(),false,8);
     Barrier(gpu.list.Get(),texture,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);t.Copy(gpu.list.Get(),texture,false);Barrier(gpu.list.Get(),texture,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -52,7 +52,7 @@ Scene Corner(UINT width,UINT height,float jx=0,float jy=0){
     for(UINT y=0;y<height;++y)for(UINT x=0;x<width;++x){const double a=(2*(x-static_cast<double>(jx))/width-1)/sx,b=(1-2*(y-static_cast<double>(jy))/height)/sy;double d[3];for(int c=0;c<3;++c)d[c]=f[c]+a*r[c]+b*u[c];
         double t=far_z;if(d[2]<0)t=-eye[2]/d[2];if(d[1]>0){const double w=(wall-eye[1])/d[1],z=eye[2]+w*d[2];if(w<t&&z<=top)t=w;}
         const size_t i=static_cast<size_t>(y)*width+x;s.distance[i]=static_cast<float>(t);for(unsigned c=0;c<4;++c)s.colour[i*4+c]=static_cast<float>((i*(37+c*14))&255)/255;}
-    s.sun.valid=true;s.sun.direction={0,.6f,.8f};s.sun.colour={1,1,1};return s;
+    s.sun.valid=true;s.sun.direction={0,.6f,.8f};s.sun.colour={1.168f,1.050f,.883f};return s;
 }
 UINT RowOf(const Scene& s,double world_y){const auto& m=s.camera;const double y=world_y*m[5]+m[13],w=world_y*m[7]+m[15];return static_cast<UINT>(std::lround((1-y/w)*s.height/2+s.jitter[1]));}
 
@@ -111,7 +111,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     // Two lists in flight share nothing.
     {Queue second(device);R::Graph two;DrainGuard keep{second},first{gpu};HR(two.Initialize(device,2),"two slots");HR(R::AddEffects(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
         for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
-        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==14&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
+        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==15&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
     const unsigned errors=Errors();
     std::printf("{\"format\":\"s7-remaster-gpu-check-v1\",\"adapter\":\"%s\",\"debug_layer\":%s,\"checks\":%u,\"debug_messages\":%u,\"open_floor\":%.4f,\"corner\":%.4f,\"corner_80cm\":%.4f,\"contact_wall\":%.4f,\"contact_open\":%.4f,\"normal_error\":%.4f,\"texture_bytes_480x270\":%llu}\n",
         adapter.c_str(),Layer(),checks,errors,open,near_wall,mid,shadowed,lit,normal_error,static_cast<unsigned long long>(bytes));
@@ -121,7 +121,7 @@ Bytes Capture(const char* path,UINT& w,UINT& h,DWORD& format){std::ifstream file
     Bytes data(static_cast<size_t>(w)*h*4);file.read(reinterpret_cast<char*>(data.data()),static_cast<std::streamsize>(data.size()));Need(!!file,"capture size");return data;}
 // Point-samples a recorded frame to another render size for timings only.
 Scene Load(char** a,UINT width,UINT height){
-    Scene s;std::ifstream text(a[0]);text>>s.scale>>s.jitter[0]>>s.jitter[1];for(float& v:s.camera)text>>v;int sun=0;text>>sun;s.sun.valid=sun!=0;if(sun)for(float& v:s.sun.direction)text>>v;Need(!!text,"frame description");s.sun.colour={1,1,1};
+    Scene s;std::ifstream text(a[0]);text>>s.scale>>s.jitter[0]>>s.jitter[1];for(float& v:s.camera)text>>v;int sun=0;text>>sun;s.sun.valid=sun!=0;if(sun)for(float& v:s.sun.direction)text>>v;Need(!!text,"frame description");int mask=0;if(text>>mask)s.sun_mask=mask!=0;s.sun.colour={1.168f,1.050f,.883f};
     UINT w,h,dw,dh,rw=0,rh=0;DWORD cf,df,rf;const auto colour=Capture(a[1],w,h,cf),depth=Capture(a[2],dw,dh,df);Bytes reactive;if(std::strcmp(a[3],"-"))reactive=Capture(a[3],rw,rh,rf);
     Need((cf==21||cf==22)&&df==114&&dw==w&&dh==h&&(reactive.empty()||(rw==w&&rh==h)),"capture planes");s.width=width?width:w;s.height=height?height:h;const size_t count=static_cast<size_t>(s.width)*s.height;s.distance.resize(count);s.colour.resize(count*4);s.reactive.resize(count);
     for(UINT y=0;y<s.height;++y)for(UINT x=0;x<s.width;++x){const size_t i=static_cast<size_t>(y)*s.width+x,j=static_cast<size_t>(y)*h/s.height*w+static_cast<size_t>(x)*w/s.width;
@@ -174,6 +174,10 @@ int main(int count,char** a){
     try{
         const std::string mode=count>1?a[1]:"";const bool timing=mode.rfind("time",0)==0,warp=mode=="batch-warp"||(mode=="check"&&count==3&&!std::strcmp(a[2],"warp"));Need((mode=="check"&&(count==2||warp))||(mode.rfind("batch",0)==0&&count==4)||(timing&&count==9),"arguments");
         ComPtr<ID3D12Debug> debug;if(!timing&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))){debug->EnableDebugLayer();ComPtr<ID3D12Debug1> deep;if(SUCCEEDED(debug.As(&deep)))deep->SetEnableGPUBasedValidation(TRUE);}
+        // A layer older than the Windows D3D12 makes every device creation fail. It is
+        // then switched off again; the result says "debug_layer":false and why.
+        if(debug){ComPtr<ID3D12Device> probe;const HRESULT usable=D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&probe));ComPtr<ID3D12Debug4> off;
+            if(FAILED(usable)&&SUCCEEDED(debug.As(&off))){std::fprintf(stderr,"debug layer unusable, device creation 0x%08lx: running without it\n",static_cast<unsigned long>(usable));off->DisableDebugLayer();debug.Reset();}}
         ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;if(mode!="time"&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))){dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);}
         ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"DXGI factory");
         if(warp){ComPtr<IDXGIAdapter> software;HR(factory->EnumWarpAdapter(IID_PPV_ARGS(&software)),"WARP adapter");HR(D3D12CreateDevice(software.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"WARP device");}else device=Device();

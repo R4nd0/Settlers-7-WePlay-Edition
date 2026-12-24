@@ -51,7 +51,7 @@ struct FrameContext::Impl {
         ComPtr<IDirect3DSurface9> source9, target9;
         ComPtr<ID3D12DescriptorHeap> srv, rtv, aa_srv, aa_rtv;
         UINT64 done = 0; bool source_out = false, target_out = false, submitted = false, signaled = false;
-        std::array<Extra,4> extra;
+        std::array<Extra,5> extra;
     };
     DWORD owner = 0; UINT next = 0; UINT64 serial = 0; bool poisoned = false;
     ComPtr<IDirect3DDevice9> original;
@@ -245,18 +245,18 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     if (!supported9(source_desc) || !supported9(target_desc) || !(target_desc.Usage & D3DUSAGE_RENDERTARGET)) {
         ++p.stats.unsupported; return DXGI_ERROR_UNSUPPORTED;
     }
-    std::array<IDirect3DSurface9*,4> extra{};
+    std::array<IDirect3DSurface9*,5> extra{};
     if(temporal||reconstruction){
         const auto& frame=temporal?temporal->frame:reconstruction->frame;if(frame.width!=source_desc.Width||frame.height!=source_desc.Height)return On12Invalid(0+__LINE__);
-        extra=temporal?std::array<IDirect3DSurface9*,4>{temporal->normalized_depth,temporal->static_confidence,temporal->reactive,temporal->geometry_motion}:
-            std::array<IDirect3DSurface9*,4>{reconstruction->normalized_depth,nullptr,reconstruction->reactive,reconstruction->geometry_motion};
-        for(UINT i=0;i<4;++i){auto* surface=extra[i];if(!surface&&((i==3&&temporal)||(i==1&&reconstruction)))continue;if(!surface||surface==source||surface==target||InterfaceModule(surface,3)!=p.native_module)return On12Invalid(0+__LINE__);
+        extra=temporal?std::array<IDirect3DSurface9*,5>{temporal->normalized_depth,temporal->static_confidence,temporal->reactive,temporal->geometry_motion,nullptr}:
+            std::array<IDirect3DSurface9*,5>{reconstruction->normalized_depth,nullptr,reconstruction->reactive,reconstruction->geometry_motion,reconstruction->sun_mask};
+        for(UINT i=0;i<5;++i){auto* surface=extra[i];if(!surface&&(i==4||(i==3&&temporal)||(i==1&&reconstruction)))continue;if(!surface||surface==source||surface==target||InterfaceModule(surface,3)!=p.native_module)return On12Invalid(0+__LINE__);
             for(UINT j=0;j<i;++j)if(surface==extra[j])return On12Invalid(0+__LINE__);
             D3DSURFACE_DESC d{};ComPtr<IDirect3DDevice9> owner;
             hr=surface->GetDevice(&owner);if(FAILED(hr))return hr;if(owner.Get()!=p.native.Get())return On12Invalid(0+__LINE__);
             hr=surface->GetDesc(&d);if(FAILED(hr))return hr;
             if(d.Pool!=D3DPOOL_DEFAULT||d.MultiSampleType!=D3DMULTISAMPLE_NONE||d.Width!=source_desc.Width||d.Height!=source_desc.Height
-                ||(i==3?d.Format!=D3DFMT_A32B32G32R32F:i==0?d.Format!=D3DFMT_R32F:d.Format!=D3DFMT_R32F&&d.Format!=D3DFMT_L8))return On12Invalid(0+__LINE__);
+                ||(i==3?d.Format!=D3DFMT_A32B32G32R32F:i==4?d.Format!=D3DFMT_A8R8G8B8:i==0?d.Format!=D3DFMT_R32F:d.Format!=D3DFMT_R32F&&d.Format!=D3DFMT_L8))return On12Invalid(0+__LINE__);
         }
     }
     ComPtr<IUnknown> si, ti; hr = source->QueryInterface(IID_PPV_ARGS(&si)); if (FAILED(hr)) return hr;
@@ -268,7 +268,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
     if (f.done > completed) { ++p.stats.busy; return S_FALSE; }
     f.source12.Reset(); f.target12.Reset(); f.source9 = source; f.target9 = target;
     f.source_out = f.target_out = f.submitted = f.signaled = false;
-    for(UINT i=0;i<4;++i){f.extra[i].resource.Reset();f.extra[i].surface=extra[i];f.extra[i].out=false;}
+    for(UINT i=0;i<5;++i){f.extra[i].resource.Reset();f.extra[i].surface=extra[i];f.extra[i].out=false;}
     hr = f.allocator->Reset(); if (FAILED(hr)) return hr;
     hr = f.list->Reset(f.allocator.Get(), nullptr); if (FAILED(hr)) return hr;
     {On12Ticks unwrap_timer(on12_unwrap_ticks);hr = p.bridge->UnwrapUnderlyingResource(source, p.queue.Get(), IID_PPV_ARGS(&f.source12));}
@@ -347,7 +347,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         Reconstruction::CameraMotionParameters camera_motion;
         if(reconstruction->camera_motion){const auto& c=reconstruction->motion_camera;camera_motion.previous_clip_from_xyw=c.previous_clip_from_xyw;
             camera_motion.jitter_x=c.jitter_x;camera_motion.jitter_y=c.jitter_y;camera_motion.raster_origin_x=c.raster_origin_x;camera_motion.raster_origin_y=c.raster_origin_y;camera_motion.enabled=reconstruction->sky_motion?3u:1u;}
-        hr=p.reconstruction->Prepare(f.list.Get(),p.next,f.input.Get(),f.extra[0].resource.Get(),f.extra[3].resource.Get(),f.extra[2].resource.Get(),reconstruction_depth.parameters,reconstruction->camera_motion?&camera_motion:nullptr);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
+        hr=p.reconstruction->Prepare(f.list.Get(),p.next,f.input.Get(),f.extra[0].resource.Get(),f.extra[3].resource.Get(),f.extra[2].resource.Get(),reconstruction_depth.parameters,reconstruction->camera_motion?&camera_motion:nullptr,f.extra[4].resource.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         for(auto& e:f.extra)if(e.resource)Transition(f.list.Get(),e.resource.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
         Transition(f.list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.list.Get(),f.source12.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
         hr=f.list->Close();if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));ID3D12CommandList* preparation[]{f.list.Get()};p.queue->ExecuteCommandLists(1,preparation);f.submitted=true;f.done=++p.serial;f.signaled=false;

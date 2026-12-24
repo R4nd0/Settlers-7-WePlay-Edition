@@ -2,6 +2,7 @@
 #include "on12_reconstruction_session.h"
 #include "on12_reconstruction_link.h"
 #include "on12_frame_generation_wire.h"
+#include "on12_sun_mask_pass.h"
 #include <thread>
 #include <mutex>
 
@@ -27,7 +28,7 @@ bool Shape(ID3D12Resource* r,UINT width,UINT height){if(!r)return false;const au
 struct Session::Impl {
     ComPtr<ID3D12Device> device;L::Handle worker,input,output;DWORD owner=0;Connection config;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
-    struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
+    struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;SunMaskPass sun_mask;bool masked=false;
     RestHold hold;bool hold_enabled=true;std::uint64_t held_frame=0;float held_jitter[2]{};SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
     // Worker presentation (see on12_frame_generation_wire.h). The objects stay
     // alive for the whole session; the watchdog may signal them at any time.
@@ -71,7 +72,7 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
         // Host and worker ship as one pair. A worker without the frame contract
         // ends at the unknown packet: report that as a version mismatch instead
         // of running on with a worker that would ignore the new inputs.
-        X::ExtendPacket offer;X::StampPacket(offer,X::Extend,c.nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog;
+        X::ExtendPacket offer;X::StampPacket(offer,X::Extend,c.nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog|X::HasSunMask;
         if(!X::Valid(offer,c.nonce))return On12Invalid(200000+__LINE__);if(!Write(p->output.value,offer))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         hr=Read(p->input.value,p->worker.value,X::Extended,c.nonce,p->agreed);if(FAILED(hr)||!X::Valid(p->agreed,offer,c.nonce))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         p->stats.light_fields=p->agreed.fields;p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
@@ -80,15 +81,18 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
 }
 HRESULT Session::PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb){if(!Ready())return E_UNEXPECTED;auto& s=*impl_;return s.hold.Initialize(s.device.Get(),s.config.width,s.config.height,s.config.output_width,s.config.output_height,vs,vb,ps,pb);}
 void Session::SetRestHold(bool enabled){if(impl_)impl_->hold_enabled=enabled;}
-HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p,const CameraMotionParameters* camera){
+HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p,const CameraMotionParameters* camera,ID3D12Resource* sun_mask){
     if(!Ready()||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     const auto& c=s.config;if(!ValidDepth(p)||p.flags!=c.depth_flags||p.width!=c.width||p.height!=c.height||!Shape(color,c.width,c.height)||!Shape(depth,c.width,c.height)||!Shape(motion,c.width,c.height)||!Shape(reactive,c.width,c.height))return On12Invalid(200000+__LINE__);
+    if(sun_mask&&(!Shape(sun_mask,c.width,c.height)||sun_mask->GetDesc().Format!=DXGI_FORMAT_B8G8R8A8_UNORM))return On12Invalid(200000+__LINE__);
     if(depth->GetDesc().Format!=DXGI_FORMAT_R32_FLOAT||motion->GetDesc().Format!=DXGI_FORMAT_R32G32B32A32_FLOAT||reactive->GetDesc().Format!=DXGI_FORMAT_R32_FLOAT)return On12Invalid(200000+__LINE__);
     auto& f=s.slots[slot];ID3D12Resource* inputs[]{depth,motion,reactive,color};auto h=f.prepare->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     for(auto* input:inputs){View(s.device.Get(),input,h);h.ptr+=step;}
     const std::array<ID3D12Resource*,5> targets{s.shared.textures[W::Depth].Get(),s.shared.textures[W::Motion].Get(),s.shared.textures[W::Reactive].Get(),s.mask.Get(),s.shared.textures[W::Color].Get()};
     std::array<D3D12_CPU_DESCRIPTOR_HANDLE,5> handles{};for(unsigned n=0;n<5;++n){handles[n]=f.rtv->GetCPUDescriptorHandleForHeapStart();handles[n].ptr+=static_cast<SIZE_T>(n)*s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);s.device->CreateRenderTargetView(targets[n],nullptr,handles[n]);L::Barrier(list,targets[n],D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);}
-    const auto hr=s.passes.Prepare(list,f.prepare.Get(),handles,p,camera);if(FAILED(hr))return hr;for(auto* target:targets)L::Barrier(list,target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);s.acknowledged=false;return S_OK;
+    const auto hr=s.passes.Prepare(list,f.prepare.Get(),handles,p,camera);if(FAILED(hr))return hr;
+    // A mask that cannot be drawn only takes the field off this frame.
+    s.masked=sun_mask&&SUCCEEDED(s.sun_mask.Record(s.device.Get(),list,slot,sun_mask,handles[4],c.width,c.height));for(auto* target:targets)L::Barrier(list,target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);s.acknowledged=false;return S_OK;
 }
 HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     if(!Ready()||!queue)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
@@ -101,7 +105,7 @@ HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     auto hr=queue->Signal(s.shared.ready.Get(),f.ready_value);if(FAILED(hr))return s.Fail(hr);++s.stats.submitted;
     // One write for both packets, so the light costs no extra call per frame.
     struct {X::ExtrasPacket extras;W::Frame frame;} lit;static_assert(sizeof(lit)==sizeof(X::ExtrasPacket)+sizeof(W::Frame),"Joined frame packets");
-    X::StampPacket(lit.extras,X::Extras,s.config.nonce);lit.extras.sequence=f.sequence;lit.extras.epoch=f.epoch;if(in.light)in.light->Fill(lit.extras,s.agreed.fields);
+    X::StampPacket(lit.extras,X::Extras,s.config.nonce);lit.extras.sequence=f.sequence;lit.extras.epoch=f.epoch;if(in.light){in.light->Fill(lit.extras,s.agreed.fields);if(s.masked&&lit.extras.fields)lit.extras.fields|=s.agreed.fields&X::HasSunMask;}
     const bool send_light=lit.extras.fields&&X::Valid(lit.extras,s.agreed,s.config.nonce,f.sequence,f.epoch);if(send_light){lit.frame=f;++s.stats.lit;}
     if(!(send_light?Write(s.output.value,lit):Write(s.output.value,f)))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
     if(status.sequence!=f.sequence||status.epoch!=f.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(f,s.config.nonce))return s.Fail(E_UNEXPECTED);
