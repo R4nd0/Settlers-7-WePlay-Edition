@@ -2,6 +2,7 @@
 #include "on12_scene_targets.h"
 #include "water_on12_identity.h"
 #include <wrl/client.h>
+#include <algorithm>
 #include <vector>
 #include <cstring>
 
@@ -27,6 +28,7 @@ bool Same(IUnknown* a,IUnknown* b) {
     if(a==b)return true;if(!a||!b)return false;
     ComPtr<IUnknown> x,y;return SUCCEEDED(a->QueryInterface(IID_PPV_ARGS(&x)))&&SUCCEEDED(b->QueryInterface(IID_PPV_ARGS(&y)))&&x.Get()==y.Get();
 }
+ULONG References(IUnknown* object){object->AddRef();return object->Release();}
 LONG Coordinate(LONG v,UINT numerator,UINT denominator) { return static_cast<LONG>(static_cast<LONGLONG>(v)*numerator/denominator); }
 }
 struct SceneTargets::Impl {
@@ -34,6 +36,19 @@ struct SceneTargets::Impl {
         ComPtr<IDirect3DSurface9> high,low,low_raw;
         ComPtr<IDirect3DTexture9> high_texture,low_texture;
         D3DSURFACE_DESC desc{}; UINT width=0,height=0; bool main=false,depth=false;
+        bool captured=false; // A state block may restore high_texture later.
+        // dxwrapper drops a wrapper object only when the release through it was
+        // the last one: raw reference first, then surfaces, then their texture.
+        ~Target(){low_raw.Reset();low.Reset();low_texture.Reset();high.Reset();high_texture.Reset();}
+        // Nobody but this entry holds the engine's surface/texture, nor the
+        // physical one (the host may still hold last frame's depth or colour).
+        // A texture and its only level share one count; anything else is kept.
+        bool Unreferenced()const{
+            const ULONG held=high_texture?2:1;
+            if(References(high.Get())!=held||(high_texture&&References(high_texture.Get())!=held))return false;
+            const ULONG physical=low_texture?3:2;
+            return !low||(References(low.Get())==physical&&(!low_texture||References(low_texture.Get())==physical));
+        }
     };
     struct Bindings {
         std::array<ComPtr<IDirect3DSurface9>,4> targets;
@@ -47,6 +62,8 @@ struct SceneTargets::Impl {
     std::array<void*,119> functions{};
     std::vector<std::unique_ptr<Target>> targets;
     std::vector<std::unique_ptr<Target>> retained_native;
+    static constexpr size_t Capacity=64;
+    static constexpr std::uint64_t SweepFrames=30;
     UINT sw=0,sh=0,nw=0,nh=0;DWORD thread=0;
     bool active=false,ui=false,physical_high=false,unsafe=false,suspended=false;
     SceneStats stats;
@@ -65,11 +82,43 @@ struct SceneTargets::Impl {
     Target* FindHigh(IDirect3DSurface9* s)const{for(const auto& t:targets)if(t->high.Get()==s)return t.get();return nullptr;}
     Target* FindLow(IDirect3DSurface9* s)const{for(const auto& t:targets)if(t->low.Get()==s)return t.get();return nullptr;}
     bool NativeExtent()const{return sw==nw&&sh==nh;}
+    // The engine drops all its world targets when it leaves a world, without a
+    // device reset. Entries only this table still refers to are released here.
+    // Bindings do not count as references, so bound entries wait for a later
+    // sweep; D3D9On12 defers the destruction until the GPU has finished.
+    // Callers on the stack hold counted references to every entry they use.
+    void ReleaseUnreferenced(){
+        std::array<ComPtr<IDirect3DSurface9>,5> surfaces;std::array<ComPtr<IDirect3DBaseTexture9>,16> textures;
+        bool read=false,known=true;
+        const auto bound=[&](const Target& t){
+            if(!read){read=true;
+                for(DWORD i=0;i<4;++i){const auto hr=GetRT(i,&surfaces[i]);known=known&&(SUCCEEDED(hr)||hr==D3DERR_NOTFOUND);}
+                const auto depth=GetDS(&surfaces[4]);known=known&&(SUCCEEDED(depth)||depth==D3DERR_NOTFOUND);
+                for(DWORD i=0;i<16;++i)known=known&&SUCCEEDED(GetTX(i,&textures[i]));}
+            if(!known)return true;
+            for(const auto& s:surfaces)if(s&&(s.Get()==t.high.Get()||s.Get()==t.low.Get()))return true;
+            for(const auto& x:textures)if(x&&(x.Get()==t.high_texture.Get()||x.Get()==t.low_texture.Get()))return true;
+            return false;};
+        const auto drop=[&](std::vector<std::unique_ptr<Target>>& list){
+            const auto end=std::remove_if(list.begin(),list.end(),[&](const std::unique_ptr<Target>& t){
+                if(t->main||!t->Unreferenced()||bound(*t))return false;
+                // A state block can still bring this texture back, unmapped from then on: hand its picture over.
+                if(t->captured&&t->low&&!t->depth)Copy(t->low.Get(),t->high.Get());
+                ++stats.released;return true;});
+            list.erase(end,list.end());};
+        drop(targets);drop(retained_native);
+        stats.resources=static_cast<UINT>(targets.size());stats.retained_native_resources=static_cast<UINT>(retained_native.size());
+    }
+    HRESULT Copy(IDirect3DSurface9* from,IDirect3DSurface9* to){return Fn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const RECT*,D3DTEXTUREFILTERTYPE)>(34)(wrapped.Get(),from,nullptr,to,nullptr,D3DTEXF_LINEAR);}
+    bool Full(){
+        if(targets.size()+retained_native.size()<Capacity)return false;
+        ReleaseUnreferenced();return targets.size()+retained_native.size()>=Capacity;
+    }
     HRESULT KeepNative(IDirect3DSurface9* surface){
         if(!surface)return S_OK;for(const auto& item:retained_native)if(item->high.Get()==surface)return S_OK;
         D3DSURFACE_DESC description{};UINT width=0,height=0;
         if(FAILED(surface->GetDesc(&description))||!Extent(description,width,height)||!(description.Usage&(D3DUSAGE_RENDERTARGET|D3DUSAGE_DEPTHSTENCIL)))return S_OK;
-        if(targets.size()+retained_native.size()>=64)return Fail(E_OUTOFMEMORY);
+        if(Full())return Fail(E_OUTOFMEMORY);
         auto item=std::make_unique<Target>();item->high=surface;item->desc=description;item->width=width;item->height=height;
         surface->GetContainer(IID_PPV_ARGS(&item->high_texture));
         if(item->high_texture){D3DSURFACE_DESC base{};
@@ -93,7 +142,7 @@ struct SceneTargets::Impl {
             if(!Same(s,main.Get())){KeepNative(s);return nullptr;}}
         D3DSURFACE_DESC d{};UINT w=0,h=0;
         if(FAILED(s->GetDesc(&d))||!Extent(d,w,h)||!(d.Usage&(D3DUSAGE_RENDERTARGET|D3DUSAGE_DEPTHSTENCIL)))return nullptr;
-        if(targets.size()+retained_native.size()>=64){Fail(E_OUTOFMEMORY);return nullptr;}
+        if(Full()){Fail(E_OUTOFMEMORY);return nullptr;}
         auto t=std::make_unique<Target>();t->high=s;t->desc=d;t->width=w;t->height=h;t->main=Same(s,main.Get());t->depth=(d.Usage&D3DUSAGE_DEPTHSTENCIL)!=0;
         HRESULT hr=s->GetContainer(IID_PPV_ARGS(&t->high_texture));
         if(SUCCEEDED(hr)&&t->high_texture){
@@ -144,6 +193,7 @@ struct SceneTargets::Impl {
         for(DWORD slot=0;slot<16;++slot){ComPtr<IDirect3DBaseTexture9> value;HRESULT hr=GetTX(slot,&value);if(FAILED(hr))return Fail(hr);
             for(const auto& t:targets){if(!t->high_texture)continue;
                 if((low&&value.Get()==t->high_texture.Get())||(!low&&value.Get()==t->low_texture.Get())){
+                    if(!low)t->captured=true;
                     hr=SetTX(slot,low?t->low_texture.Get():t->high_texture.Get());if(FAILED(hr))return Fail(hr);break;}}
         }return S_OK;
     }
@@ -153,7 +203,7 @@ SceneTargets::SceneTargets():impl_(new Impl){}
 SceneTargets::~SceneTargets(){if(impl_&&FAILED(Shutdown()))(void)impl_.release();}
 HRESULT SceneTargets::Initialize(IDirect3DDevice9* device,FrameContext* context,const std::array<void*,119>& functions,UINT sw,UINT sh,UINT nw,UINT nh){
     auto& p=*impl_;if(p.wrapped||!device||!context||!context->NativeDevice()||!sw||!sh||sw>nw||sh>nh||nw>4096||nh>4096||static_cast<UINT64>(sw)*nh!=static_cast<UINT64>(sh)*nw)return On12Invalid(100000+__LINE__);
-    p.wrapped=device;p.context=context;p.functions=functions;p.sw=sw;p.sh=sh;p.nw=nw;p.nh=nh;p.thread=GetCurrentThreadId();p.targets.reserve(64);p.retained_native.reserve(64);
+    p.wrapped=device;p.context=context;p.functions=functions;p.sw=sw;p.sh=sh;p.nw=nw;p.nh=nh;p.thread=GetCurrentThreadId();p.targets.reserve(Impl::Capacity);p.retained_native.reserve(Impl::Capacity);
     HRESULT hr=device->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&p.main);if(FAILED(hr))return hr;
     D3DSURFACE_DESC desc{};hr=p.main->GetDesc(&desc);if(FAILED(hr))return hr;
     return desc.Width==nw&&desc.Height==nh&&desc.MultiSampleType==D3DMULTISAMPLE_NONE?S_OK:E_INVALIDARG;
@@ -167,7 +217,7 @@ SceneStats SceneTargets::Stats()const{return impl_->stats;}
 D3DVIEWPORT9 SceneTargets::PhysicalViewport()const{return impl_->physical_viewport;}
 HRESULT SceneTargets::BeginFrame(){auto& p=*impl_;if(GetCurrentThreadId()!=p.thread)return RPC_E_WRONG_THREAD;if(p.unsafe)return p.stats.failure;
     if(!p.main){HRESULT hr=p.wrapped->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&p.main);if(FAILED(hr))return p.Fail(hr);}
-    Impl::Bindings b;HRESULT hr=p.Read(b);if(FAILED(hr))return p.Fail(hr);p.ui=false;p.active=true;hr=p.Bind(b,true);if(SUCCEEDED(hr))hr=p.Textures(true);if(SUCCEEDED(hr))++p.stats.frames;return hr;}
+    Impl::Bindings b;HRESULT hr=p.Read(b);if(FAILED(hr))return p.Fail(hr);p.ui=false;p.active=true;hr=p.Bind(b,true);if(SUCCEEDED(hr))hr=p.Textures(true);if(SUCCEEDED(hr)&&++p.stats.frames%Impl::SweepFrames==0)p.ReleaseUnreferenced();return hr;}
 HRESULT SceneTargets::BeginUi(const SpatialSettings& settings,const TemporalSceneSettings* temporal,const ReconstructionSceneSettings* reconstruction,float jitter_x,float jitter_y){auto& p=*impl_;if(GetCurrentThreadId()!=p.thread)return RPC_E_WRONG_THREAD;if(!p.active||p.ui)return S_FALSE;if(p.unsafe)return p.stats.failure;
     Impl::Bindings b;HRESULT hr=p.Read(b);if(FAILED(hr))return p.Fail(hr);auto* scene=p.FindHigh(p.main.Get());
     if(!Same(b.targets[0].Get(),p.main.Get()))return p.Fail(D3DERR_INVALIDCALL);
@@ -219,9 +269,11 @@ HRESULT SceneTargets::SetViewport(const D3DVIEWPORT9* v){auto& p=*impl_;if(!v||!
 HRESULT SceneTargets::GetViewport(D3DVIEWPORT9* v){auto& p=*impl_;if(!v||p.NativeExtent())return p.GetVP(v);Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))*v=b.viewport;return hr;}
 HRESULT SceneTargets::SetScissor(const RECT* r){auto& p=*impl_;if(!r||!p.active||p.ui||p.suspended||p.NativeExtent())return p.SetSC(r);ComPtr<IDirect3DSurface9> rt;HRESULT hr=p.GetRT(0,&rt);if(FAILED(hr))return hr;auto scaled=*r;if(auto* t=p.FindLow(rt.Get()))scaled=p.Rectangle(*r,*t);return p.SetSC(&scaled);}
 HRESULT SceneTargets::GetScissor(RECT* r){auto& p=*impl_;if(!r||p.NativeExtent())return p.GetSC(r);Impl::Bindings b;HRESULT hr=p.Read(b);if(SUCCEEDED(hr))*r=b.scissor;return hr;}
-HRESULT SceneTargets::SetTexture(DWORD i,IDirect3DBaseTexture9* t){auto& p=*impl_;if(p.active&&!p.suspended)for(const auto& row:p.targets)if(row->high_texture.Get()==t){++p.stats.mapped_textures;return p.SetTX(i,row->low_texture.Get());}return p.SetTX(i,t);}
+HRESULT SceneTargets::SetTexture(DWORD i,IDirect3DBaseTexture9* t){auto& p=*impl_;if(p.active&&!p.suspended)for(const auto& row:p.targets)if(row->high_texture.Get()==t){++p.stats.mapped_textures;return p.SetTX(i,row->low_texture.Get());}
+    if(p.active&&t)for(const auto& row:p.targets)if(row->high_texture.Get()==t)row->captured=true; // Recorded into a state block.
+    return p.SetTX(i,t);}
 HRESULT SceneTargets::GetTexture(DWORD i,IDirect3DBaseTexture9** t){auto& p=*impl_;HRESULT hr=p.GetTX(i,t);if(SUCCEEDED(hr)&&t&&*t)for(const auto& row:p.targets)if(row->low_texture.Get()==*t){(*t)->Release();*t=row->high_texture.Get();(*t)->AddRef();break;}return hr;}
-HRESULT SceneTargets::Stretch(IDirect3DSurface9* s,const RECT* sr,IDirect3DSurface9* d,const RECT* dr,D3DTEXTUREFILTERTYPE f){auto& p=*impl_;auto* a=p.active?p.FindHigh(s):nullptr;auto* b=p.active&&!p.ui?p.Map(d):nullptr;RECT x{},y{};
+HRESULT SceneTargets::Stretch(IDirect3DSurface9* s,const RECT* sr,IDirect3DSurface9* d,const RECT* dr,D3DTEXTUREFILTERTYPE f){auto& p=*impl_;const ComPtr<IDirect3DSurface9> source(s);auto* a=p.active?p.FindHigh(s):nullptr;auto* b=p.active&&!p.ui?p.Map(d):nullptr;RECT x{},y{};
     if(a&&sr)x=p.Rectangle(*sr,*a);if(b&&dr)y=p.Rectangle(*dr,*b);
     return p.Fn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const RECT*,D3DTEXTUREFILTERTYPE)>(34)(p.wrapped.Get(),a?a->low.Get():s,a&&sr?&x:sr,b?b->low.Get():d,b&&dr?&y:dr,f);}
 HRESULT SceneTargets::Fill(IDirect3DSurface9* s,const RECT* r,D3DCOLOR c){auto& p=*impl_;auto* t=p.active&&!p.ui?p.Map(s):nullptr;RECT x{};if(t&&r)x=p.Rectangle(*r,*t);
