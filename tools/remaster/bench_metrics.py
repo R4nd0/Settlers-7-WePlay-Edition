@@ -116,8 +116,12 @@ def frame_times(path, game='settlers7r.exe'):
     result = dict(display_sd_ms=float(np.std(values(shown, 'DisplayedTime') or [0])), display_fps=1000 / float(np.mean(values(shown, 'FrameTime'))))
     own = [chain for (name, _, _), chain in chains.items() if name == game]
     if own:
-        times = values(max(own, key=len), 'FrameTime')
-        result.update(present_mean_ms=float(np.mean(times)), present_p95_ms=float(np.percentile(times, 95)))
+        # Mean without the outer 2 % on each side: one long frame, which every start has now
+        # and then, would move the mean of 3 s by up to 0.8 ms. It is reported on its own.
+        times = np.sort(values(max(own, key=len), 'FrameTime'))
+        cut = len(times) // 50
+        result.update(present_mean_ms=float(times[cut:len(times) - cut].mean()), present_p95_ms=float(np.percentile(times, 95)),
+                      longest_frame_ms=float(times[-1]), present_fps=1000 / float(times.mean()))
     return result
 
 

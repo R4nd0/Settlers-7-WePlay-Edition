@@ -135,7 +135,7 @@ def timing_once(game, clock, record, name):
     thread.join()
     figures = metrics.frame_times(result['csv'])
     seconds = last[0] - first[0]
-    frames = 1000 / figures['present_mean_ms'] if 'present_mean_ms' in figures else figures['display_fps'] / 2  # FG doubles
+    frames = figures.pop('present_fps', figures['display_fps'] / 2)  # frame generation doubles the display rate
     for index, name in ((1, 'gpu_ms'), (2, 'cpu_ms')):
         busy = {role: (last[index][role] - first[index][role]) / 10_000 / seconds for role in first[index]}  # ms per second
         figures['other_' + name[:3]] = busy.pop('others') / 1000  # busy cores, busy engines
@@ -308,7 +308,8 @@ def report(output, runs, expect, seconds):
         for role in ('a', 'b'):
             shutil.copyfile(runs[role] / name / 'flicker.png', images / f'{name}-flicker-{role}.png')
         scenes[name] = dict(title=SCENES[name]['title'], measures=table, views=views, flicker=f'images/{name}-flicker',
-                            detail={role: {state: {key: data[role]['scenes'][name][state][key] for key in ('gpu_ms', 'cpu_ms', 'host', 'display_fps', 'display_sd_ms', 'other_cpu', 'other_gpu', 'disturbed')}
+                            detail={role: {state: {key: data[role]['scenes'][name][state].get(key) for key in ('gpu_ms', 'cpu_ms', 'host', 'display_fps', 'display_sd_ms', 'other_cpu', 'other_gpu', 'disturbed',
+                                                                                                           'longest_frame_ms')}
                                            for state in ('still', 'move')} for role in runs})
     busy = sum(value['seconds'] for value in data.values()) + time.monotonic() - begun
     result = dict(format='s7-remaster-bench-v1', a=data['a']['config'], b=data['b']['config'], size=list(SIZE),
