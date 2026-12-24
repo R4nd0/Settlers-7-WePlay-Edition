@@ -3,8 +3,8 @@
 //   remaster_gpu check [warp]
 // "debug_layer":false in the result means that the Windows feature Graphics
 // Tools is missing: then API misuse was NOT checked, only results.
-//   remaster_gpu replay <frame.txt> <colour> <depth> <reactive|-> <output prefix>
-//   remaster_gpu time <frame.txt> <colour> <depth> <reactive|-> <width> <height> <frames>
+//   remaster_gpu replay|replay-warp <frame.txt> <colour> <depth> <reactive|-> <output prefix>
+//   remaster_gpu time|time-dred <frame.txt> <colour> <depth> <reactive|-> <width> <height> <frames>
 #include "remaster_effects.h"
 #include "on12_reconstruction_transport_gpu.h"
 #include "remaster_test_shaders.h"
@@ -55,9 +55,10 @@ Scene Corner(UINT width,UINT height,float jx=0,float jy=0){
 }
 UINT RowOf(const Scene& s,double world_y){const auto& m=s.camera;const double y=world_y*m[5]+m[13],w=world_y*m[7]+m[15];return static_cast<UINT>(std::lround((1-y/w)*s.height/2+s.jitter[1]));}
 
+// Everywhere: the DrainGuard comes after the graph, so the last list ends first.
 void Check(ID3D12Device* device,const std::string& adapter){
-    Queue gpu(device);DrainGuard drain{gpu};R::AmbientSettings settings;settings.radius_metres=2;settings.contact_metres=1.5f;
-    R::Graph graph;HR(graph.Initialize(device),"graph");R::SurfaceResources surface;HR(R::AddAmbient(graph,&settings,&surface),"effects");
+    Queue gpu(device);R::AmbientSettings settings;settings.radius_metres=2;settings.contact_metres=1.5f;
+    R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");R::SurfaceResources surface;HR(R::AddAmbient(graph,&settings,&surface),"effects");
     // A history pass and a chained colour pass, as later subprojects will add.
     const auto counter=graph.Texture({L"test history",DXGI_FORMAT_R32_FLOAT,1,true});
     R::PassDesc accumulate;accumulate.name="test_history";accumulate.stages={{"Accumulate",g_Accumulate,sizeof(g_Accumulate),{counter|R::Previous},{counter}},{"Show",g_Show,sizeof(g_Show),{counter,R::Color},{R::ColorOut}}};HR(graph.Add(accumulate),"history pass");
@@ -96,7 +97,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     f.sequence=2;graph.Enable("test_history",false);const auto a=Render(device,gpu,graph,f);f.sequence=2;const auto b=Render(device,gpu,graph,f);Need(a==b&&before.size()==a.size(),"same frame, same image");
     graph.EnableAll(false);Need(Render(device,gpu,graph,f)==in.colour,"all-off after use is not bit-identical");
     // Two lists in flight share nothing.
-    {Queue second(device);DrainGuard keep{second};R::Graph two;HR(two.Initialize(device,2),"two slots");HR(R::AddAmbient(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
+    {Queue second(device);R::Graph two;DrainGuard keep{second},first{gpu};HR(two.Initialize(device,2),"two slots");HR(R::AddAmbient(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
         for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
         gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==5&&t[0].name=="total"&&t[0].milliseconds>0&&t[2].name=="ambient_occlusion"&&t[2].milliseconds<=t[0].milliseconds,"timestamps");}
     const unsigned errors=Errors();
@@ -117,7 +118,7 @@ Scene Load(char** a,UINT width,UINT height){
     return s;
 }
 void Replay(ID3D12Device* device,char** a){
-    const Scene scene=Load(a,0,0);Queue gpu(device);DrainGuard drain{gpu};Inputs in(device,gpu,scene);R::AmbientSettings settings;R::Graph graph;HR(graph.Initialize(device),"graph");HR(R::AddAmbient(graph,&settings),"effects");
+    const Scene scene=Load(a,0,0);Queue gpu(device);Inputs in(device,gpu,scene);R::AmbientSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddAmbient(graph,&settings),"effects");
     const auto save=[&](const char* name,const Bytes& image){std::ofstream out(std::string(a[4])+name+".rgba16f",std::ios::binary);const DWORD size[]{scene.width,scene.height};out.write(reinterpret_cast<const char*>(size),8);out.write(reinterpret_cast<const char*>(image.data()),static_cast<std::streamsize>(image.size()));Need(!!out,"image output");};
     const auto off=Render(device,gpu,graph,in.frame);Need(off==in.colour,"all-off real frame is not bit-identical");save("-off",off);
     graph.Enable("ambient_occlusion",true);save("-ao",Render(device,gpu,graph,in.frame));
@@ -127,7 +128,7 @@ void Replay(ID3D12Device* device,char** a){
 }
 void Time(ID3D12Device* device,char** a){
     const UINT width=static_cast<UINT>(std::atoi(a[4])),height=static_cast<UINT>(std::atoi(a[5])),frames=static_cast<UINT>(std::atoi(a[6]));Need(width&&height&&frames>=50&&frames<=20000,"timing arguments");
-    const Scene scene=Load(a,width,height);Queue gpu(device);DrainGuard drain{gpu};Inputs in(device,gpu,scene);R::AmbientSettings settings;R::Graph graph;HR(graph.Initialize(device),"graph");HR(R::AddAmbient(graph,&settings),"effects");graph.Profile(gpu.queue.Get());
+    const Scene scene=Load(a,width,height);Queue gpu(device);Inputs in(device,gpu,scene);R::AmbientSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddAmbient(graph,&settings),"effects");graph.Profile(gpu.queue.Get());
     std::printf("{\"format\":\"s7-remaster-time-v1\",\"width\":%u,\"height\":%u,\"frames\":%u,\"cases\":{",width,height,frames);
     const char* names[]{"ambient_occlusion","contact_shadow","all"};
     for(int n=0;n<3;++n){graph.EnableAll(n==2);if(n<2)graph.Enable(names[n],true);std::vector<std::pair<std::string,std::vector<double>>> rows;
@@ -136,16 +137,29 @@ void Time(ID3D12Device* device,char** a){
         std::printf("%s\"%s\":{",n?",":"",names[n]);for(size_t t=0;t<rows.size();++t){auto& v=rows[t].second;std::sort(v.begin(),v.end());std::printf("%s\"%s\":{\"median\":%.4f,\"p95\":%.4f}",t?",":"",rows[t].first.c_str(),v[v.size()/2],v[v.size()*95/100]);}std::printf("}");}
     std::printf("},\"texture_bytes\":%llu}\n",static_cast<unsigned long long>(graph.TextureBytes()));
 }
+// Reason and last GPU operations of a lost device; works without the debug layer.
+void Removed(ID3D12Device* device){
+    if(!device)return;const HRESULT reason=device->GetDeviceRemovedReason();if(SUCCEEDED(reason))return;
+    std::fprintf(stderr,"device removed reason 0x%08lx\n",static_cast<unsigned long>(reason));ComPtr<ID3D12DeviceRemovedExtendedData> data;if(FAILED(device->QueryInterface(IID_PPV_ARGS(&data))))return;
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT crumbs{};if(SUCCEEDED(data->GetAutoBreadcrumbsOutput(&crumbs)))for(auto* n=crumbs.pHeadAutoBreadcrumbNode;n;n=n->pNext){
+        const UINT done=n->pLastBreadcrumbValue?*n->pLastBreadcrumbValue:0;if(done==n->BreadcrumbCount)continue;std::fprintf(stderr,"list stopped after %u of %u:",done,n->BreadcrumbCount);
+        for(UINT k=0;k<n->BreadcrumbCount;++k)std::fprintf(stderr,"%s%d",k==done?" >":" ",static_cast<int>(n->pCommandHistory[k]));std::fprintf(stderr,"\n");}
+    D3D12_DRED_PAGE_FAULT_OUTPUT fault{};if(SUCCEEDED(data->GetPageFaultAllocationOutput(&fault))){std::fprintf(stderr,"page fault address 0x%llx\n",static_cast<unsigned long long>(fault.PageFaultVA));
+        for(auto* n=fault.pHeadExistingAllocationNode;n;n=n->pNext)std::fprintf(stderr,"existing %ls type %d\n",n->ObjectNameW?n->ObjectNameW:L"?",static_cast<int>(n->AllocationType));
+        for(auto* n=fault.pHeadRecentFreedAllocationNode;n;n=n->pNext)std::fprintf(stderr,"freed %ls type %d\n",n->ObjectNameW?n->ObjectNameW:L"?",static_cast<int>(n->AllocationType));}
+}
 }
 int main(int count,char** a){
+    ComPtr<ID3D12Device> device;
     try{
-        const std::string mode=count>1?a[1]:"";const bool timing=mode=="time",warp=mode=="check"&&count==3&&!std::strcmp(a[2],"warp");Need((mode=="check"&&(count==2||warp))||(mode=="replay"&&count==7)||(timing&&count==9),"arguments");
+        const std::string mode=count>1?a[1]:"";const bool timing=mode.rfind("time",0)==0,warp=mode=="replay-warp"||(mode=="check"&&count==3&&!std::strcmp(a[2],"warp"));Need((mode=="check"&&(count==2||warp))||(mode.rfind("replay",0)==0&&count==7)||(timing&&count==9),"arguments");
         ComPtr<ID3D12Debug> debug;if(!timing&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))){debug->EnableDebugLayer();ComPtr<ID3D12Debug1> deep;if(SUCCEEDED(debug.As(&deep)))deep->SetEnableGPUBasedValidation(TRUE);}
-        ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"DXGI factory");ComPtr<ID3D12Device> device;
+        ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;if(mode!="time"&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))){dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);}
+        ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"DXGI factory");
         if(warp){ComPtr<IDXGIAdapter> software;HR(factory->EnumWarpAdapter(IID_PPV_ARGS(&software)),"WARP adapter");HR(D3D12CreateDevice(software.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"WARP device");}else device=Device();
         ComPtr<IDXGIAdapter1> used;DXGI_ADAPTER_DESC1 desc{};HR(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&used)),"adapter");HR(used->GetDesc1(&desc),"adapter name");std::string adapter;for(const wchar_t* c=desc.Description;*c;++c)adapter+=static_cast<char>(*c<128?*c:'?');
         if(debug)HR(device.As(&messages),"info queue");
         if(mode=="check")Check(device.Get(),adapter);else if(timing)Time(device.Get(),a+2);else Replay(device.Get(),a+2);
         HR(device->GetDeviceRemovedReason(),"device removed");return 0;
-    }catch(const std::exception& e){Errors();std::fprintf(stderr,"remaster fixture: %s\n",e.what());return 1;}
+    }catch(const std::exception& e){Errors();std::fprintf(stderr,"remaster fixture: %s\n",e.what());Removed(device.Get());return 1;}
 }

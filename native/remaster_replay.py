@@ -85,7 +85,7 @@ def picture(path):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('mode', choices=('replay', 'time'))
+    p.add_argument('mode', choices=('replay', 'replay-warp', 'time'))
     p.add_argument('--build', type=Path, required=True)
     p.add_argument('--case', type=Path, required=True)
     p.add_argument('--sequence', type=int, required=True)
@@ -108,7 +108,7 @@ def main():
     text = args.output / 'frame.txt'
     text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0'))
     base = [str(args.build / 'remaster_gpu.exe'), args.mode, str(text), str(source), str(depth), str(reactive) if reactive.exists() else '-']
-    runs = [[str(args.output / 'image')]] if args.mode == 'replay' else [[str(w), str(h), str(args.frames)] for w, h in args.size or [(1707, 960)]]
+    runs = [[str(args.output / 'image')]] if args.mode != 'time' else [[str(w), str(h), str(args.frames)] for w, h in args.size or [(1707, 960)]]
     report['runs'] = []
     for run in runs:
         done = subprocess.run(base + run, capture_output=True, text=True, timeout=600)

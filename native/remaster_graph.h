@@ -65,6 +65,8 @@ struct PassDesc {
 struct TextureDesc {const wchar_t* name=L"";DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;std::uint32_t divisor=1;bool history=false;};
 struct Timing {std::string name;double milliseconds=0;};
 
+// Owns every texture its passes use. Wait for the last recorded list before the
+// graph is destroyed: freeing them under a running list removes the device.
 class Graph {
 public:
     static constexpr std::uint32_t MaxPasses=24,MaxStages=96,MaxReads=12,MaxWrites=6,MaxConstants=256;
