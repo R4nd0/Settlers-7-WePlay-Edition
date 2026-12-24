@@ -42,6 +42,10 @@ public:
     // other than HudlessSlots) apply from the next binding. A new setting also
     // retries after a failure.
     void Configure(std::uint32_t generation,bool hudless,std::uint32_t bind_flags=0){generation_=generation;hudless_=hudless;flags_=bind_flags&~1u;failed_=false;retries_=0;retry_wait_=0;}
+    // The host's frame limiter knows the frame rate, so it settles whether an
+    // automatic (or on) setting generates on this display; without it the
+    // worker decides automatic generation for the fixed 60 fps cap.
+    void Resolve(bool known,bool generate){resolved_=!known?-1:generate?1:0;}
     // Before D3D9 Present. window: the device's top-level window (null with the
     // reason when unsuitable); hudless_ready: this frame's HUD-less copy exists.
     void Frame(WorkerPresentationTarget&,HWND window,std::uint32_t window_reason,bool minimized,float frame_ms,bool hudless_ready);
@@ -50,9 +54,10 @@ public:
     State Current()const{return state_;}bool Active()const{return state_==State::Worker;}bool WantsHudless()const{return state_==State::Worker&&hudless_;}
     std::uint32_t Generation()const{return generation_;}const Stats& Report()const{return stats_;}const std::array<char,64>& Provider()const{return provider_;}
 private:
+    std::uint32_t Wire()const{return generation_&&resolved_>=0?static_cast<std::uint32_t>(resolved_):generation_;}
     void Clear(WorkerPresentationTarget&);
     void Fail(WorkerPresentationTarget& t,std::uint32_t reason,HRESULT hr){stats_.reason=reason;stats_.result=hr;++stats_.failures;failed_=true;Release(t);}
-    State state_=State::Native;HWND window_=nullptr;std::uint32_t generation_=0,active_generation_=0,releases_before_=0;bool hudless_=true,failed_=false;std::uint32_t flags_=0;unsigned timeouts_=0,retries_=0,retry_wait_=0;
+    State state_=State::Native;HWND window_=nullptr;std::uint32_t generation_=0,active_generation_=0,releases_before_=0;bool hudless_=true,failed_=false;int resolved_=-1;std::uint32_t flags_=0;unsigned timeouts_=0,retries_=0,retry_wait_=0;
     Stats stats_;std::array<char,64> provider_{};
 };
 inline void WorkerPresentation::Clear(WorkerPresentationTarget& t){
@@ -79,9 +84,9 @@ inline void WorkerPresentation::Frame(WorkerPresentationTarget& t,HWND window,st
     if(!want||(state_==State::Worker&&!t.Bound())){Release(t);return;}
     if(state_==State::Arming){
         if(t.RuntimeReleases()==releases_before_){Fail(t,RuntimeKeptSwapChain,E_UNEXPECTED);return;}
-        const HRESULT hr=t.Bind(window_,generation_,flags_|(hudless_?1u:0u),&provider_);if(FAILED(hr)){Fail(t,BindFailed,hr);return;}
-        state_=State::Worker;active_generation_=generation_;timeouts_=0;++stats_.binds;stats_.result=hr;}
-    if(active_generation_!=generation_){const HRESULT hr=t.Control(generation_);if(FAILED(hr)){Fail(t,BindFailed,hr);return;}active_generation_=generation_;}
+        const HRESULT hr=t.Bind(window_,Wire(),flags_|(hudless_?1u:0u),&provider_);if(FAILED(hr)){Fail(t,BindFailed,hr);return;}
+        state_=State::Worker;active_generation_=Wire();timeouts_=0;++stats_.binds;stats_.result=hr;}
+    if(active_generation_!=Wire()){const HRESULT hr=t.Control(Wire());if(FAILED(hr)){Fail(t,BindFailed,hr);return;}active_generation_=Wire();}
     if(minimized)return;
     const bool hudless=hudless_&&hudless_ready;const HRESULT hr=t.Present(frame_ms,hudless);stats_.result=hr;
     if(hr==S_OK){++stats_.presents;if(hudless)++stats_.hudless_presents;timeouts_=0;return;}

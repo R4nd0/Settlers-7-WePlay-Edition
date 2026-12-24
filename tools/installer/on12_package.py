@@ -83,7 +83,8 @@ def build(output, *, runtime, host, worker, probe, dxwrapper):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         files[name] = digest(target)
-    raw = json.dumps(dict(format=on12.FORMAT, files=dict(sorted(files.items()))), indent=2).encode('utf-8')
+    limiter = dict(frame_limiter=True) if 'on12_frame_limiter.h' in host_files else {}
+    raw = json.dumps(dict(format=on12.FORMAT, **limiter, files=dict(sorted(files.items()))), indent=2).encode('utf-8')
     (output / on12.MANIFEST).write_bytes(raw)
     return hashlib.sha256(raw).hexdigest()
 

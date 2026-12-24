@@ -1,5 +1,6 @@
 // Opt-in laboratory host for native D3D12 AA and scene/UI separation.
 #include "on12_worker_presentation.h"
+#include "on12_frame_limiter.h"
 #include "on12_frame_generation_wire.h"
 #include "on12_presentation_control.h"
 #include "on12_frame_context.h"
@@ -157,6 +158,12 @@ DWORD RuntimeQuery(std::uintptr_t which){using Query=DWORD(WINAPI*)(void*);stati
     return query?query(reinterpret_cast<void*>(which)):0xffffffffu;}
 // Worker presentation / frame generation (see FramePresent, on12_worker_presentation.h).
 On12Graphics::WorkerPresentation presentation;DWORD fg_sequence=0,fg_queue=2,fg_swap_latency=0;
+// Own frame limiter (v5 command): replaces dxwrapper's fixed cap, see on12_frame_limiter.h.
+On12Graphics::Pacing::FrameLimiter frame_limiter;
+// Frames shown without generation inputs, and the restarts of generation after them.
+std::uint64_t fg_off_frames=0,fg_resets=0,fg_applied_seen=0;bool fg_continuous=false;
+// Rejected reconstruction frames per condition bit of temporal_reject_reason.
+std::array<std::uint64_t,10> temporal_reject_counts{};
 ComPtr<IDirect3DSurface9> fg_surface,fg_hudless_surface;std::uint64_t fg_hudless_frame=0;LARGE_INTEGER fg_last_present{};
 // Runtime external-presentation control; size 0 when the runtime lacks it.
 On12PresentationControl::Packet PresentationQuery(HWND window=nullptr,int external=-1);
@@ -240,6 +247,13 @@ bool Patch(const Slot& s, bool forward) {
     if (changed && !restored) { InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(s.address), before, after); VirtualProtect(s.address, sizeof(void*), previous, &unused); }
     return changed && restored;
 }
+std::string LimiterReport(){
+    const auto l=frame_limiter.Report();std::ostringstream t;static constexpr const char* names[]={"inputs","camera","submission","history_missing","history_invalid","reactive_missing","unbalanced","bad_pixels","projection","projection_restore"};
+    static_assert(std::size(names)==std::tuple_size_v<decltype(temporal_reject_counts)>);
+    t<<",\"limiter_enabled\":"<<(frame_limiter.Enabled()?"true":"false")<<",\"limiter_cap\":"<<l.cap<<",\"limiter_refreshes\":"<<l.refreshes<<",\"limiter_generate\":"<<(frame_limiter.Current().generate?"true":"false")
+        <<",\"limiter_refresh_hz\":"<<l.refresh<<",\"limiter_locked\":"<<(l.locked?"true":"false")<<",\"limiter_clock_error_us\":"<<l.clock_error_us<<",\"limiter_wait_ms\":"<<l.wait_ms
+        <<",\"limiter_frames\":"<<l.frames<<",\"limiter_late\":"<<l.late<<",\"limiter_restarts\":"<<l.restarts<<",\"temporal_rejects\":{";
+    for(size_t n=0;n<std::size(names);++n)t<<(n?",":"")<<'"'<<names[n]<<"\":"<<temporal_reject_counts[n];t<<'}';return t.str();}
 void Live() noexcept {
     try {
     if (report_path.empty()) return;
@@ -308,6 +322,7 @@ void Live() noexcept {
         << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames << ",\"jitter_held_frames\":" << jitter_held_frames << ",\"jitter_sequence\":" << jitter_sequence << ",\"camera_motion_pixels\":" << (std::isfinite(pacing_camera_motion)?pacing_camera_motion:-1.f)
         << ",\"water_status\":" << RuntimeQuery(0) << ",\"water_gate\":" << RuntimeQuery(8) << ",\"water_zero_programs\":" << RuntimeQuery(9)
         << ",\"pso_cache\":" << RuntimeQuery(11) << ",\"pso_created\":" << RuntimeQuery(12) << ",\"pso_trimmed\":" << RuntimeQuery(13) << ",\"pso_limit_size\":" << RuntimeQuery(14) << ",\"pso_limit_age\":" << RuntimeQuery(15) << ",\"command_list_id\":" << RuntimeQuery(16) << ",\"pso_vs\":" << RuntimeQuery(17) << ",\"pso_ps\":" << RuntimeQuery(18) << ",\"pso_bias\":" << RuntimeQuery(19) << ",\"pso_state\":" << RuntimeQuery(20) << ",\"reactive_key_cache\":" << reactive_key_cache.size() << ",\"reactive_key_inserts\":" << reactive_key_inserts << ",\"reactive_key_clears\":" << reactive_key_clears << ",\"pose_shader_cache\":" << (motion_pose?motion_pose->CachedShaders():0u) << ",\"fg_mode\":" << presentation.Generation() << ",\"fg_state\":" << static_cast<int>(presentation.Current()) << ",\"fg_sequence\":" << fg_sequence << ",\"fg_queue\":" << fg_queue << ",\"fg_swap_latency\":" << fg_swap_latency << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(presentation.Report().result) << ",\"fg_presents\":" << presentation.Report().presents << ",\"fg_hudless_presents\":" << presentation.Report().hudless_presents << ",\"fg_timeouts\":" << presentation.Report().timeouts << ",\"fg_failures\":" << presentation.Report().failures << ",\"fg_binds\":" << presentation.Report().binds << ",\"fg_releases\":" << presentation.Report().releases << ",\"fg_reason\":" << presentation.Report().reason << ",\"fg_runtime_suppressed\":" << PresentationQuery().suppressed << ",\"fg_runtime_releases\":" << PresentationQuery().releases << ",\"fg_provider\":\"" << presentation.Provider().data() << "\""
+        << ",\"fg_off_frames\":" << fg_off_frames << ",\"fg_resets\":" << fg_resets << LimiterReport()
         << ",\"camera_motion_enabled\":" << (camera_motion_enabled?"true":"false") << ",\"camera_motion_mode\":" << camera_motion_mode << ",\"camera_motion_sequence\":" << camera_motion_sequence << ",\"camera_motion_skipped\":" << camera_motion_skipped
         << ",\"taa_supported\":" << (context&&GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
         << ",\"reactive_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionReactive")?"true":"false")
@@ -640,14 +655,17 @@ void FrameGenerationCommand()noexcept {
     // v3 keeps 2), and swap_latency: frames the worker's FFX swap chain may hold
     // (0 unbounded as in v3, 1 bounded by its frame latency waitable).
     // Pacing, debug, queue and swap_latency apply from the next binding.
-    struct Command{DWORD size=36,version=4,sequence=0,generation=0,hudless=1,pacing=1,debug=0,queue=2,swap_latency=0;};Command command;
+    // v5 adds the host's frame limiter: limiter 0/1, preferred frames/s, and the
+    // release point inside a refresh period in thousandths.
+    struct Command{DWORD size=36,version=4,sequence=0,generation=0,hudless=1,pacing=1,debug=0,queue=2,swap_latency=0,limiter=0,preferred=60,phase=100;};Command command;
     MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-frame-generation.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
-    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=28&&size.QuadPart!=36)
-        ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read||command.version!=(read==36?4u:3u)
-        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>1||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.sequence<=fg_sequence)return;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=28&&size.QuadPart!=36&&size.QuadPart!=48)
+        ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read||command.version!=(read==48?5u:read==36?4u:3u)
+        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>1||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.limiter>1||command.preferred<20||command.preferred>240||command.phase>999||command.sequence<=fg_sequence)return;
     namespace P=On12Graphics::Reconstruction::PresentWire;
     fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug?P::DebugGeneratedOnly:0u)|(command.swap_latency?P::FrameLatency:0u));
+    frame_limiter.Configure(command.limiter!=0,command.generation,command.preferred,command.phase/1000.0);
 }
 // The device window must be the game's own top-level window, used windowed,
 // and owned by this (the presenting) thread.
@@ -696,6 +714,11 @@ void CaptureHudless()noexcept{
 }
 // Called on the owner thread inside Present after the UI, before D3D9 Present.
 void FramePresent()noexcept{
+    if(frame_limiter.Enabled()){std::uint32_t ignored=0;HWND window=context?FrameGenerationWindow(ignored):nullptr;frame_limiter.Wait(window);
+        presentation.Resolve(frame_limiter.Current().refreshes!=0,frame_limiter.Current().generate);}
+    else presentation.Resolve(false,false);
+    const auto applied=Stats().reconstruction_applied;const bool inputs=applied!=fg_applied_seen;fg_applied_seen=applied;
+    if(presentation.Active()){if(!inputs)++fg_off_frames;else if(!fg_continuous)++fg_resets;fg_continuous=inputs;}else fg_continuous=false;
     if(!presentation.Generation()&&presentation.Current()==On12Graphics::WorkerPresentation::State::Native)return;
     std::uint32_t reason=0;HWND window=context?FrameGenerationWindow(reason):nullptr;
     LARGE_INTEGER now{},frequency{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&frequency);
@@ -1096,7 +1119,7 @@ bool GameTemporalInput(On12Graphics::TemporalSceneSettings& input){
         |(!NativeFrameBalanced()?64u:0u)|((!automatic_continuous_desired&&(automatic_bad_pixels||reactive_bad_pixels))||automatic_delivery.queued!=automatic_delivery.consumed?128u:0u)
         |(automatic_projection_stats.verified_frame!=frame||!(automatic_projection_stats.verified_banks&1)||automatic_projection_stats.readback_result!=S_OK?256u:0u)
         |(automatic_projection_stats.applied!=automatic_projection_stats.restored?512u:0u);
-    if(temporal_reject_reason){++temporal_reject_run;return reject();}
+    if(temporal_reject_reason){for(size_t n=0;n<temporal_reject_counts.size();++n)if(temporal_reject_reason&(1u<<n))++temporal_reject_counts[n];++temporal_reject_run;return reject();}
     temporal_reject_run=0;
     const auto jitter=projection_jitter->Jitter();const bool consecutive=temporal_previous_frame+1==frame;
     if(!On12Graphics::Temporal::BuildCamera(temporal_camera,consecutive?temporal_previous_camera:temporal_camera,temporal_depth_scale,
@@ -1528,7 +1551,7 @@ bool Stop() {
     if (stopped || !context) return true;
     if (InsideRender() || GetCurrentThreadId() != owner || stopping) { stop_pending.store(true, std::memory_order_release); return true; }
     struct Stopping { Stopping() { stopping = true; } ~Stopping() { stopping = false; } } stopping_scope;
-    ReleasePresentation();
+    ReleasePresentation();frame_limiter.Stop();
     if (FAILED(context->Drain(5000))) { failure = 501; Live(); return false; }
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
