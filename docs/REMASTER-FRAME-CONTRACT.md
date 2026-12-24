@@ -99,22 +99,12 @@ at 21 degrees and must not be used for shadows.
 **It limits every pass.** After the upscaler the host blends its own unprocessed
 scene back in by this mask (`lerp(reconstructed, current, mask)` in
 `on12_reconstruction_resolve.hlsl`). A pass is invisible where the mask is 1 and
-halved at .5. Observed in the product path: almost all 0 on save 68 and in the
-forest, water, far and snow views of save 69, but **.502 on 45-61 % of all pixels
-in the town, near, sunward and lee views**: buildings, trees, grass, mountains.
-
-Why (*inferred* from source and mask pictures): `ParticleDiff` marks what changed
-since the first unclassified blended draw of the frame. When that draw comes
-early, every opaque object drawn after it counts as a particle. The fix belongs
-in the hook: take the snapshot after the last opaque main colour draw, or mark
-only pixels whose change came from the blended draws themselves. The same pixels
-also lose half of their upscaler history today.
-
-Until then the passes of section 6 reach those surfaces at half strength, while
-the ground gets all of it. Worse, haze then separates objects from their ground.
-**Integration should wait for this fix**, or the final blend must take the worker's
-processed colour instead of the host's own scene. The passes themselves ignore
-mask values up to .55, so they need no change after the fix.
+halved at .5. Until 2026-12-24 the
+product marked buildings, trees, grass and mountains with .502 in many views,
+because a ground decal triggered the particle snapshot before they were drawn.
+Now only water, smoke and mist are marked; cause, proof and figures are in
+`ON12-REACTIVE-GRADING-TAA-COST.md`. The passes themselves ignore mask values up
+to .55.
 
 ## 4. Taps in the host (patch proposals for the owner of the hook)
 
