@@ -35,10 +35,10 @@ internal sealed partial class MainForm
             available,version="2.0.0-rc4.99",sequence=99,notes="",reason=available?"available":"current"});
 
         Check("on12-choices-are-part-of-the-graphics-draft",form=>{
-            var fields=new[]{form.on12FrameGeneration,form.on12Upscale};
+            var fields=new[]{form.on12FrameGeneration,form.on12Upscale,form.on12Remaster};
             foreach(var field in fields)
             {
-                int saved=field.SelectedIndex;field.SelectedIndex=0;
+                int saved=field.SelectedIndex;field.SelectedIndex=saved==0?1:0;
                 Require(form.GraphicsDirty&&form.graphicsDiscard.Enabled&&form.graphicsDraftNotice.Text==Lang.T("graphicsUnsaved"),
                     "An On12 change was shown as saved.");
                 form.DiscardGraphicsDraft();

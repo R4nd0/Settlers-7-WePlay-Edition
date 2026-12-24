@@ -1,7 +1,7 @@
 # Remaster data on the player's PC
 
 Status 2026-12-24: works in the lab copy. No qualified payload contains it, and
-every remaster switch of the host is still off by default.
+the launcher setting (section 7) is off by default.
 
 ## 1. What is made where
 
@@ -54,8 +54,8 @@ Windows, at most 120 s. `Session.prepare` copies what `remaster_files` returns.
   pass (compiler or file not there, no memory, out of time) is tried at three starts.
 - **Motion data** keeps its strict check: unknown data still ends the On12 start.
 - A payload without `Generator/remaster.json` builds and loads nothing.
-- `scene_inputs(..., progress=f)`: `f(names)` is called once, from another
-  thread, before a build. The launcher does not use it yet.
+- `scene_inputs(..., progress=f)`: `f(names)` is called before motion or remaster data
+  is built, possibly from another thread. The launcher then shows a text (section 7).
 
 ## 4. Payload additions
 
@@ -104,6 +104,47 @@ beside the host, and with the switches on the live report counted
 - Another PC: a slower processor, an older `d3dcompiler_47.dll`. Another compiler
   version may give other bytes; every program is checked against the original's
   registers and inputs, not against a fixed hash.
-- A start through the launcher window, and Gold or the Steam edition in the game.
+- A start through the launcher window (section 7 used its backend), and Gold or the Steam edition in the game.
 - An archive changed by another mod. Fixtures cover a damaged archive, a missing
   compiler, a timeout and an interrupted build.
+
+## 7. Setting in the launcher
+
+Graphics page, only with On12 selected and only if the package's payload carries the remaster.
+
+| Switch of the host | Off | Subtle | Full |
+|---|---|---|---|
+| `on12-material` | - | 7 | 7 |
+| `on12-water` | - | 1 (calm) | 2 (strong) |
+| `on12-foliage` | - | 1 | 1 |
+| `on12-ui` | - | 1 | 1 |
+| `on12-remaster`: passes | - | 511 | 511 |
+| `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
+| `on12-camera-motion` | 2519 | 6615 while frame generation runs, else 2519 | same |
+
+- `-` means that no file is written. The packet has three looks, 0 default, 1 subtle and
+  2 strong; strong is not offered. Fog over water (512) is in no level.
+- **Off writes the same bytes as before the setting existed**, checked by
+  `RemasterTests.test_off_writes_exactly_the_same_files`; the expected bytes also match the code before it.
+  The data is still built and copied when Off: the lab switches effects on in a running game.
+- **Saved** in the On12 settings as `remaster` (`subtle`, `full`). Off leaves the key out, so
+  settings of older launchers stay valid and older launchers can still read an Off setting.
+  A launcher without this field refuses settings that contain it.
+- **Filled sides on ultrawide screens** are a choice of their own, `ultrawide`: a player may want them with
+  the original look. The Remaster includes them, so the box is only shown when it is Off. It is off by default.
+- **Frame generation runs** means `fg_state` 2 and `limiter_generate` in the live report,
+  not the setting: on a display where Auto does not generate, mode 2519 stays.
+- **First start**: the text `phase_on12_data` while motion or remaster data is built.
+- **A part is missing**: its switch is not written, the launcher warns with
+  `on12_remaster_incomplete`, and `last-start.json` in the support package names part and reason.
+
+One start each through `Desktop.on12_renderer` (History test copy, 1920x1080 window, frame generation on,
+2026-12-24). Values of the host's live report:
+
+| | Off | Subtle | Full |
+|---|---:|---:|---:|
+| material / water / foliage draws | 0 / 0 / 0 | 337,913 / 63,096 / 24,322 | 338,858 / 63,380 / 24,399 |
+| water, passes, look | 0, 0, 0 | 1, 511, 1 | 2, 511, 0 |
+| camera motion mode | 2519 | 6615 | 6615 |
+| moving machine draws | 0 | 1,065 | 1,040 |
+| failures | 0 | 0 | 0 |

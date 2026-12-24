@@ -147,6 +147,116 @@ class VersionReportTests(unittest.TestCase):
             self.assertTrue({'on12_uses_none', *('on12_frame_generation_' + n for n in ('ml', '31', 'none'))} <= set(strings))
 
 
+class RemasterTests(unittest.TestCase):
+    """The host folder of one start: today's files without the remaster, its switches with it."""
+    OLD = {'frame_generation': 'auto', 'upscale': 'quality'}
+    PROGRAMS = {'materials.bin': 'on12-materials', 'water.bin': 'on12-water-programs', 'foliage.bin': 'on12-foliage-programs'}
+    PICTURES = {'rock.bin': 'on12-material-rock', 'grass.bin': 'on12-material-grass', 'soil.bin': 'on12-material-soil',
+                'water-detail.bin': 'on12-water-detail'}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.notes = []
+        (self.root / 'Base/BBA').mkdir(parents=True)
+        (self.root / 'Base/BBA/Gfx.bba').write_bytes(b'fixture')
+        self.cache, payload = self.root / on12.CACHE, self.root / 'payload'
+        self.cache.mkdir(parents=True)
+        payload.mkdir()
+        for name in ('motion', 'reactive', *self.PROGRAMS):
+            (self.cache / name).write_bytes(name.encode())
+        for name in self.PICTURES:
+            (payload / name).write_bytes(name.encode())
+        table = {name: dict(target=target + '.private.bin', own=name in self.PICTURES, sources=[])
+                 for name, target in {**self.PROGRAMS, **self.PICTURES}.items()}
+        (payload / 'remaster.json').write_text(json.dumps(table))
+        self.files = {'_pins': {}, '_limiter': True, on12.REMASTER_TABLE: payload / 'remaster.json',
+                      **{on12.REMASTER_OWN + name: payload / name for name in self.PICTURES}}
+        self.built(self.PROGRAMS)
+
+    def built(self, names):
+        keys = on12._remaster(self.root, self.files)[3]
+        state = {name: dict(key=keys[name], **(dict(sha256=on12.digest(self.cache / name)) if name in names else dict(failed='another shape', final=True)))
+                 for name in self.PROGRAMS}
+        (self.cache / on12.REMASTER_STATE).write_text(json.dumps(state))
+
+    def start(self, settings, files=None):
+        session = on12.Session(self.root, self.root / 'game.exe', self.files if files is None else files, settings, (1920, 1080),
+                               (self.cache / 'motion', self.cache / 'reactive'), self.notes.append)
+        session.prepare()
+        return session, {p.name: p.read_bytes() for p in session.directory.iterdir()}
+
+    def today(self, remaster=True):
+        """Written out here on purpose: what the launcher wrote before the setting existed."""
+        value = lambda n: struct.pack('<4I', 16, 1, 1, n)
+        return {'on12-reactive-grade.private.command': value(0x80008040), 'on12-camera-motion.private.command': value(2519),
+                'on12-frame-generation.private.command': struct.pack('<12I', 48, 5, 1, 2, 1, 1, 0, 2, 1, 1, 60, 100),
+                'on12-motion-native-assets.private.bin': b'motion', 'on12-reactive-sources.private.bin': b'reactive',
+                **({target + '.private.bin': name.encode() for name, target in {**self.PROGRAMS, **self.PICTURES}.items()} if remaster else {})}
+
+    def test_off_writes_exactly_the_same_files(self):
+        for settings in (None, self.OLD, {**self.OLD, 'remaster': 'off', 'ultrawide': False}):
+            session, written = self.start(settings)
+            self.assertEqual(written, self.today())
+            session._machines({'fg_state': 2, 'limiter_generate': True})
+            self.assertEqual({p.name: p.read_bytes() for p in session.directory.iterdir()}, self.today())
+        self.assertEqual(self.notes, [])
+        self.assertFalse((self.cache / on12.LAST_START).exists())
+
+    def switches(self, settings, files=None):
+        written = self.start(settings, files)[1]
+        return {name[5:-16]: struct.unpack(f'<{len(raw) // 4}I', raw) for name, raw in written.items()
+                if name.endswith('.command') and raw != self.today().get(name)}
+
+    def test_levels(self):
+        rest = {'material': (16, 1, 1, 7), 'foliage': (16, 1, 1, 1), 'ui': (16, 1, 1, 1)}
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 2), 'remaster': (24, 1, 1, 511, 0, 0)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 1), 'remaster': (24, 1, 1, 511, 0, 1)})
+        self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
+        self.assertEqual(self.notes, [])
+
+    def test_payload_without_the_remaster(self):
+        old = {'_pins': {}, '_limiter': True}
+        for extra in ({'remaster': 'full'}, {'ultrawide': True}):
+            session, written = self.start({**self.OLD, **extra}, old)
+            self.assertEqual(written, self.today(remaster=False))
+            self.assertIsNone(session.level)
+
+    def test_part_that_could_not_be_built(self):
+        self.built(('materials.bin', 'foliage.bin'))
+        self.assertNotIn('water', self.switches({**self.OLD, 'remaster': 'full'}))
+        self.assertEqual(self.notes, ['on12_remaster_incomplete'])
+        self.assertEqual(json.loads((self.cache / on12.LAST_START).read_text())['remaster'],
+                         {'level': 'full', 'missing': {'water.bin': 'another shape'}})
+        self.start(self.OLD)
+        self.assertEqual(len(self.notes), 1)  # nothing to say without the remaster
+
+    def test_machine_motion_follows_frame_generation(self):
+        session, _ = self.start({**self.OLD, 'remaster': 'full'})
+        mode = lambda: struct.unpack('<4I', (session.directory / 'on12-camera-motion.private.command').read_bytes())[2:]
+        self.assertEqual(mode(), (1, 2519))
+        for state, expected in (({'fg_state': 1, 'limiter_generate': True}, (1, 2519)), ({'fg_state': 2, 'limiter_generate': False}, (1, 2519)),
+                                ({'fg_state': 2, 'limiter_generate': True}, (2, 6615)), ({'fg_state': 2, 'limiter_generate': True}, (2, 6615)),
+                                ({'fg_state': 0, 'limiter_generate': True}, (3, 2519))):
+            session._machines(state)
+            self.assertEqual(mode(), expected)
+
+    def test_saved_settings(self):
+        self.assertEqual(on12.validate_settings({**self.OLD, 'remaster': 'off', 'ultrawide': False}), self.OLD)
+        for good in ({'remaster': 'subtle'}, {'remaster': 'full', 'ultrawide': True}, {'ultrawide': True}):
+            self.assertEqual(on12.validate_settings({**self.OLD, **good}), {**self.OLD, **good})
+        for bad in ({'remaster': 'max'}, {'remaster': None}, {'ultrawide': 1}, {'ultrawide': 'on'}):
+            with self.assertRaises(ValueError):
+                on12.validate_settings({**self.OLD, **bad})
+
+    def test_every_text_exists(self):
+        for language in ('en', 'de'):
+            strings = json.loads((REPOSITORY / f'tools/desktop/Strings.{language}.json').read_text(encoding='utf-8'))
+            self.assertTrue({'phase_on12_data', 'on12_remaster_incomplete', 'on12Remaster', 'on12RemasterOff', 'on12RemasterSubtle',
+                             'on12RemasterFull', 'on12RemasterInfo', 'on12Ultrawide'} <= set(strings))
+
+
 class GoldScreenTests(unittest.TestCase):
     def test_sets_exact_size_and_keeps_other_entries(self):
         with tempfile.TemporaryDirectory() as folder:

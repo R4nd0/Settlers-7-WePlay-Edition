@@ -717,6 +717,40 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse((self.desktop.state/'settings-transaction.json').exists())
         self.assertEqual(quality.load(self.desktop.game())['ShaderQuality'],2)
 
+    def test_remaster_is_saved_and_off_leaves_no_key(self):
+        self.prepare()
+        screen=self.screens[0];on12=dict(frame_generation='on',upscale='quality')
+        with patch.object(self.desktop,'supported_renderers',return_value=(*graphics.RENDERERS,'on12')):
+            for sent,kept in ((dict(remaster='full',ultrawide=True),)*2,(dict(remaster='off',ultrawide=False),{})):
+                result=self.desktop.save_settings(dict(renderer_policy='on12',player_name='Tester',quality=dict(quality.DEFAULTS),
+                    choice=dict(format=choice.FORMAT,choice=None,
+                                display=dict(device=screen['device'],width=1280,height=720,mode='windowed'),on12={**on12,**sent})))
+                self.assertEqual(result['committed_settings']['choice']['on12'],{**on12,**kept})
+            # The field is offered only when the payload of this package carries the remaster.
+            for supported in (False,True):
+                with patch('on12_pipeline.remaster_available',return_value=supported):
+                    self.assertIs(self.desktop.snapshot(displays=[])['on12_remaster_supported'],supported)
+        with patch('on12_pipeline.remaster_available',return_value=True):
+            self.assertIs(self.desktop.snapshot(displays=[])['on12_remaster_supported'],False)
+
+    def test_first_on12_start_shows_the_preparation_once(self):
+        self.prepare()
+        import on12_pipeline,platform_standalone
+        events=[]
+        self.desktop.emit=lambda kind,**fields:events.append((kind,fields.get("phase") or fields.get("code"),*([fields["reason"]] if "reason" in fields else [])))
+        def inputs(root,files,*,python,progress):
+            if first:progress(['motion']);progress(['water.bin'])
+            return None,None
+        saved=dict(choice._load_choice(self.desktop.game()),display=dict(device=self.screens[0]['device'],width=1280,height=720,mode='windowed'))
+        with patch.object(on12_pipeline,'payload',return_value={}),patch.object(on12_pipeline,'compatibility',return_value={'ok':True}), \
+                patch.object(on12_pipeline,'scene_inputs',inputs),patch.object(quality,'load',return_value={'ShaderQuality':2}), \
+                patch.object(choice,'_load_choice',return_value=saved),patch.object(platform_standalone,'load',return_value=(None,self.desktop.game()/'game.exe',None)):
+            for first in (True,False):
+                started=self.desktop.on12_renderer();self.assertIsNotNone(started,events);session=started[1]
+        self.assertEqual(events,[('progress','on12_data'),('progress','starting')])
+        session.note('on12_remaster_incomplete');session.note('on12_uses_fsr41')
+        self.assertEqual(events[2:],[('warning','on12_remaster_incomplete'),('on12_note','on12_uses_fsr41')])
+
     def test_setup_remembers_network_choice_after_committing_the_copy(self):
         def configure(root,gold):
             self.assertEqual(self.desktop.game(),root)
