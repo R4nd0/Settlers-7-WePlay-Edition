@@ -110,6 +110,10 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 ## 6. Not proven
 
 - **Ocean** stays original: no save with it was found, so nothing could be checked.
+  Two more maps were recorded on 2026-12-24 (start view, water quality medium): Tower
+  Island (`s05_m02`) draws only the river program, Sandbeken (`s00_m15`) river and map
+  border. None of the original ocean programs was among the draws. The map files name no
+  ocean; other views and maps were not looked at.
 - **Low** water quality stays original: it has no scene depth. Medium shares the
   programs' interface and is covered by the fixture only, not looked at in the game.
 - No view with boats or swans. Falls keep the game's own spray over the new white water.
