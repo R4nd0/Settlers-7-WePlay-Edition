@@ -125,10 +125,12 @@ int Run(Stage& g, const std::wstring& folder) {
         Settings off; w.Set(off); Check(!g.Render(p, &w, c) && c == a, "off: byte-identical to the original"); w.Set(on);
     }
     const Pair& p = g.pairs.front();
-    { Pair mixed = p; mixed.vertex = g.pairs.back().vertex; Check(!g.Render(mixed, &w, b), "known pixel program with another vertex program: original"); }
+    { Pair mixed = p; mixed.vertex = g.pairs[1].vertex; Check(mixed.vertex != p.vertex && !w.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !g.Render(mixed, &w, b), "known pixel program with another vertex program: original");
+      Check(w.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !w.Foreign(p.vertex.Get(), p.pixel.Get()), "foreign pair remembered, water pair not"); }
     { DWORD value = 0; float slot[4]{}; ComPtr<IDirect3DBaseTexture9> t; ComPtr<IDirect3DSurface9> rt; g.Render(p, &w, b); g.d->GetTexture(4, &t); g.d->GetSamplerState(4, D3DSAMP_MINFILTER, &value); g.d->GetPixelShaderConstantF(33, slot, 1); g.d->GetRenderTarget(0, &rt);
       Check(t.Get() == g.depth.Get() && value == D3DTEXF_POINT && slot[1] == .55f && rt == g.target, "the game's texture, sampler, constants and target untouched"); }
-    { const auto before = w.counters.copies; w.Frame(); g.Bind(p); for (int n = 0; n < 50; ++n) Draw draw(&w, g.d.Get(), p.vertex.Get(), p.pixel.Get()); Check(w.counters.copies == before + 1, "one scene copy for 50 draws of a frame"); }
+    { const auto before = w.counters.copies; w.Frame(); g.Bind(p); for (int n = 0; n < 50; ++n) Draw draw(&w, g.d.Get(), p.vertex.Get(), p.pixel.Get()); Check(w.counters.copies == before + 1, "one scene copy for 50 draws of a frame");
+      g.d->SetTexture(SceneSampler, nullptr); w.Rebind(); { Draw draw(&w, g.d.Get(), p.vertex.Get(), p.pixel.Get()); ComPtr<IDirect3DBaseTexture9> t; g.d->GetTexture(SceneSampler, &t); Check(t && w.counters.copies == before + 1, "a state block: bound again, no second copy"); } }
     auto raw = File(table);
     const auto damaged = [&](size_t at, size_t keep, const char* what) {
         auto bytes = raw; if (at < bytes.size()) bytes[at] ^= 1; bytes.resize(std::min(bytes.size(), keep));

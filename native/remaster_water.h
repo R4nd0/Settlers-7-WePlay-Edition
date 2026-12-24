@@ -34,7 +34,7 @@ class Water {
     D3DSURFACE_DESC size{};
     std::array<float, Constants * 4> sent{};
     Settings settings;
-    bool prepared = false, copied = false, broken = false;
+    bool prepared = false, taken = false, copied = false, broken = false;
 
     static bool Load(const std::wstring& path, size_t limit, std::vector<char>& out) {
         const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -112,7 +112,7 @@ class Water {
         std::memcpy(&values[16], settings.look, 16);
         if (!prepared) {
             if (!Detail(device)) return false;
-            copied = Copy(device);
+            if (!taken) { taken = true; copied = Copy(device); }
             for (const DWORD slot : {DetailSampler, SceneSampler}) {
                 const bool own = slot == DetailSampler;
                 const std::pair<D3DSAMPLERSTATETYPE, DWORD> states[]{{D3DSAMP_ADDRESSU, own ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP}, {D3DSAMP_ADDRESSV, own ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP}, {D3DSAMP_MINFILTER, own ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR},
@@ -168,8 +168,16 @@ public:
     }
     bool Ready() const { return !table.empty() && !broken; }
     void Set(const Settings& wanted) { settings = wanted; prepared = false; }
-    // Each Present, and after a state block changed the device behind us.
-    void Frame() { prepared = false; ++counters.frames; }
+    // Each Present: the next water draw takes a new copy of the scene.
+    void Frame() { prepared = taken = false; ++counters.frames; }
+    // After a state block changed the device behind us. The copy of this frame stays: water may be drawn already.
+    void Rebind() { prepared = false; }
+
+    // A pair seen before that is not water. Integer work only: needs no saved floating-point state.
+    bool Foreign(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) const noexcept {
+        const auto known = seen.find({vertex, pixel});
+        return known != seen.end() && !known->second.replacement;
+    }
 
     // vertex, pixel: the game's shaders. device: the one that really draws.
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
@@ -188,7 +196,7 @@ public:
     // Before each Reset: the scene copy lives in the default pool.
     void Lost(IDirect3DDevice9* device) {
         if (device && scene) device->SetTexture(SceneSampler, nullptr);
-        scene.Reset(); size = {}; prepared = copied = false;
+        scene.Reset(); size = {}; prepared = taken = copied = false;
     }
     void Release(IDirect3DDevice9* device) {
         Lost(device);

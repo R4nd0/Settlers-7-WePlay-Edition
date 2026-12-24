@@ -123,15 +123,15 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
 
     // Colour of the water body: red goes first, the game's own colour remains.
     float reach = (1000 - density * 990) * 1.5f * g_Look.x;
-    float3 through = exp(-(path * .6f + below * .6f) / reach * float3(1.75f, 1.0f, .85f));
+    float3 through = exp(-(path * .6f + below * .6f) / reach * float3(1.6f, 1.02f, .86f));
     float light = dot(deep, float3(.3f, .59f, .11f));
-    float3 shallow = lerp(deep, light * float3(.68f, 1.1f, 1.16f), .4f) * 1.15f;
-    float3 body = lerp(shallow, deep * .82f, saturate(below / (reach * 1.6f)));
+    float3 shallow = lerp(deep, light * float3(.74f, 1.08f, 1.14f), .3f) * 1.15f;
+    float3 body = lerp(shallow, deep * float3(.8f, .8f, .88f), saturate(below / (reach * 1.3f)));
     body *= 1 + dot(slope, -g_Sun.xy) * .35f;
     float3 color = lerp(body, bed, through);
 
     // Mirror.
-    float3 flat_ = normalize(float3(normal.xy * .45f, normal.z));
+    float3 flat_ = normalize(float3(normal.xy * .2f, normal.z));
     float3 r = reflect(v, flat_); r.z = abs(r.z);
     float facing = saturate(-dot(v, normal));
     float mirror = saturate((.05f + .75f * pow(1 - facing, 4)) * reflectiveness * 1.5f * g_Look.z);
@@ -162,9 +162,10 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float steep = saturate(1 - abs(tilt.z) / max(length(tilt), 1e-4f));
     float4 g1 = tex2D(g_Waves, (at - push * phase) / 1024), g2 = tex2D(g_Waves, (at - push * back) / 1024 + .37f);
     float grain = lerp(g1.a, g2.a, phase);
-    float white = smoothstep(.02f, .25f, steep) * smoothstep(.25f, .9f, lather + grain * .5f) + pow(1 - shore, 6) * grain * flow.z * .6f;
-    float foam = saturate(rim * .6f + white) * g_Look.y;
+    float white = smoothstep(.02f, .25f, steep) * (.2f + .6f * smoothstep(.3f, .95f, lather + grain * .5f)) + pow(1 - shore, 6) * grain * flow.z * .6f;
+    float fall = smoothstep(.02f, .25f, steep), foam = saturate(rim * .6f * (1 - fall) + white) * g_Look.y;
     float3 lit = saturate(g_Sky[4].rgb * .75f + g_SunSpecular.rgb * .45f);
+    lit = lerp(dot(lit, float3(.3f, .59f, .11f)) * float3(.97f, 1, 1.01f), lit, .25f);
     color = lerp(color, lit, foam * .85f);
     return float4(color, 1);
 }

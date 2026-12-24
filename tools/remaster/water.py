@@ -5,7 +5,7 @@ r"""Water programs of the remaster, built on the player's PC (docs/REMASTER-WATE
 Compiles native/remaster_water.hlsl (own code only) with the Windows compiler
 and names the vertex/pixel pairs of the game it replaces by SHA-256, read from
 the player's own archive. water.bin has the file layout of materials.bin,
-detail.bin the one of rock.bin. The archive stays unchanged.
+water-detail.bin the one of rock.bin. The archive stays unchanged.
 """
 import argparse
 import hashlib
@@ -55,7 +55,7 @@ def build(archive, text=None, samples=None):
                         raise ValueError(f'{record} has another interface.')
                     pairs[key(vertex), key(original)] = order.index(entry), group
                     if samples is not None:
-                        samples[f'{record}-{vendor}-{quality}'] = vertex, original
+                        samples[f'{record}-{vendor}_{quality}'] = vertex, original
     finally:
         source.close()
     raw = materials.pack(pairs, [made[name][0] for name in order])
@@ -117,7 +117,7 @@ def main(argv=None):
     raw, report = build(args.archive)
     args.output.mkdir(parents=True)
     (args.output / 'water.bin').write_bytes(raw)
-    (args.output / 'detail.bin').write_bytes(texture()[0])
+    (args.output / 'water-detail.bin').write_bytes(texture()[0])
     (args.output / 'water.json').write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
     return 0
