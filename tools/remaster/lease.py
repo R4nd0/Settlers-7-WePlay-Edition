@@ -9,6 +9,7 @@ crashed agent frees it. It also waits while a game started by someone else is
 running; it never stops that game. All worktrees of a clone share one lock.
 """
 import argparse
+import contextlib
 import json
 import msvcrt
 import os
@@ -60,6 +61,26 @@ def wait(stream, seconds, probe=games):
         time.sleep(min(2, max(0, deadline - time.monotonic())))
 
 
+@contextlib.contextmanager
+def hold(holder, command, seconds):
+    """Exclusive use for the block; for tools that free the PC before they evaluate."""
+    directory, asked = folder(), time.monotonic()
+    with open(directory / 'lease.lock', 'a+b') as stream:
+        if not wait(stream, seconds):
+            raise TimeoutError('Lease not available in time.')
+        begun = time.monotonic()
+        try:
+            (directory / 'lease.json').write_text(json.dumps(dict(holder=holder, command=command[:6], since=time.strftime('%Y-%m-%d %H:%M:%S'))))
+            yield
+        finally:
+            release(stream)
+            held = round(time.monotonic() - begun)
+            with open(directory / 'lease-log.jsonl', 'a', encoding='utf-8') as log:
+                log.write(json.dumps(dict(holder=holder, seconds=held, waited=round(begun - asked), command=command[:4])) + '\n')
+            if held > BUDGET:
+                print(f'Lease held {held} s, budget {BUDGET} s (REMASTER-PLAN.md).', file=sys.stderr)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=('run', 'idle', 'status'))
@@ -70,33 +91,25 @@ def main(argv=None):
     args = parser.parse_args(argv[:argv.index('--')] if '--' in argv else argv)
     if args.action == 'run' and not (args.holder and command):
         parser.error('run needs --holder and a command after --')
-    directory, asked = folder(), time.monotonic()
+    if args.action == 'run':
+        try:
+            with hold(args.holder, command, args.wait):
+                return subprocess.call(command)
+        except TimeoutError as error:
+            print(error, file=sys.stderr)
+            return 75
+    directory = folder()
     note = directory / 'lease.json'
     with open(directory / 'lease.lock', 'a+b') as stream:
-        if args.action == 'status':
-            free = acquire(stream)
-            if free:
-                release(stream)
-            print(json.dumps(dict(free=free, foreign_games=games() if free else [], last=json.loads(note.read_text()) if note.exists() else None)))
-            return 0
-        if not wait(stream, args.wait):
-            print('Lease not available in time.', file=sys.stderr)
-            return 75
-        try:
-            if args.action == 'idle':
-                return 0
-            note.write_text(json.dumps(dict(holder=args.holder, command=command[:6], since=time.strftime('%Y-%m-%d %H:%M:%S'))))
-            begun = time.monotonic()
-            try:
-                return subprocess.call(command)
-            finally:
-                seconds = round(time.monotonic() - begun)
-                with open(directory / 'lease-log.jsonl', 'a', encoding='utf-8') as log:
-                    log.write(json.dumps(dict(holder=args.holder, seconds=seconds, waited=round(begun - asked), command=command[:4])) + '\n')
-                if seconds > BUDGET:
-                    print(f'Lease held {seconds} s, budget {BUDGET} s (REMASTER-PLAN.md).', file=sys.stderr)
-        finally:
+        free = acquire(stream) if args.action == 'status' else wait(stream, args.wait)
+        if free:
             release(stream)
+    if args.action == 'status':
+        print(json.dumps(dict(free=free, foreign_games=games() if free else [], last=json.loads(note.read_text()) if note.exists() else None)))
+        return 0
+    if not free:
+        print('Lease not available in time.', file=sys.stderr)
+    return 0 if free else 75
 
 
 if __name__ == '__main__':
