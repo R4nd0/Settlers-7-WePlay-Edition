@@ -6,7 +6,7 @@ namespace On12Graphics::Remaster {
 // Everything is in metres, pixels or shares. `strength` values may be 0..1.5.
 struct EffectSettings {
     // ambient_occlusion
-    float occlusion_metres=3.2f,occlusion_pixels=110,occlusion_strength=1,occlusion_power=1.9f;
+    float occlusion_metres=3.2f,occlusion_pixels=110,occlusion_strength=.85f,occlusion_power=1.9f;
     // contact_shadow
     float contact_metres=2.4f,contact_thickness_metres=.9f,contact_strength=.7f;
     // Occluders lower than this shade nothing (grass cards, terrain ripples).
@@ -16,15 +16,15 @@ struct EffectSettings {
     // bounce_light
     float bounce_metres=9,bounce_strength=3;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
-    float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.5f,key_warmth=1;
+    float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.5f,key_warmth=1,crown_light=.42f;
     // aerial_perspective: clear up to `start` times the viewing distance, then
     // 63 % haze after `reach`. Both grow with the zoom.
-    float haze_strength=.6f,haze_start=1.8f,haze_reach_metres=1300,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.4f;
+    float haze_strength=.35f,haze_start=1.8f,haze_reach_metres=1300,haze_ground_metres=40,haze_height_metres=90,haze_sun_tint=.4f;
     // light_shafts
-    float shaft_strength=.6f,shaft_length=.45f;
+    float shaft_strength=.3f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
-    float bloom_strength=.35f,bloom_threshold=.55f,local_contrast=.35f;
-    float grade_contrast=.18f,grade_vibrance=.12f,grade_split=.5f,dither=1;
+    float bloom_strength=.35f,bloom_threshold=.55f,local_contrast=.15f;
+    float grade_contrast=.12f,grade_vibrance=.12f,grade_split=.5f,dither=1;
     std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns
 };
 enum class Look {Subtle,Default,Strong};

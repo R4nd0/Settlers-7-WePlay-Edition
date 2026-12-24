@@ -230,17 +230,17 @@ the upscaler.
 | Pass | Kind | Content | Default (subtle / strong) |
 |---|---|---|---|
 | `surface`, `crowns` | helpers | distance 1/1-1/8, normals from depth; where grass, crowns and water are | - |
-| `ambient_occlusion` | switch | 2 directions, 2x4 samples, 3.2 m, two filters | strength 1, power 1.9 (.7, 1.4 / 1.2, 2.4) |
+| `ambient_occlusion` | switch | 2 directions, 2x4 samples, 3.2 m, two filters | strength .85, power 1.9 (.6, 1.4 / 1.1, 2.4) |
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
-| `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.5 on lit faces, shade .82 .88 .99 (half / one and a half) |
-| `aerial_perspective` | switch | distance and height haze, sun tint | .6, reach 1300 m (.4, 1500 / .75, 950) |
-| `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .6 (.3 / 1) |
+| `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.5 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .42 (.2 / .6) |
+| `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
+| `light_shafts` | switch, needs sun | 1/4 size, two radial blurs, view toward the sun only | .3 (.15 / .6) |
 | `tone` | helper | brightness at 1/4 size and its edge-aware smooth base | - |
 | `bloom` | switch | five levels, only above .55, none on large bright areas | .35 (.18 / .6) |
-| `local_contrast` | switch | structure of several pixels, less in the darks | .35 (.18 / .55) |
-| `grading` | switch | contrast, vibrance, warm light and cool shade | .18, .12, .5 (.08, .06, .25 / .32, .16, .6) |
+| `local_contrast` | switch | structure of several pixels, less in the darks | .15 (.07 / .3) |
+| `grading` | switch | contrast, vibrance, warm light and cool shade | .12, .12, .5 (.06, .06, .25 / .24, .16, .6) |
 | `finish` | helper | one composite for the last three, dither | 1/255 |
 
 `Preset(Look::Subtle | Default | Strong)` sets these values; `EffectSettings` may
@@ -253,11 +253,17 @@ change between frames.
   gentle slopes do not. Shade is where the game's shadow mask says so, or a
   standing surface faces away from the sun; crowns get a fifth of it. Without the
   mask only the second rule works.
+- **Crowns** are the largest dark area of many maps. Where the sun reaches them their
+  brightness is lifted by a curve, not by a factor: a factor of the same mean gain raised
+  the flicker at rest from 6.06 to 6.85 % of the pixels, the curve stays at 6.10 %.
+  What is dark in the game's picture already (below display .06, fully from .24) gets
+  neither form shade nor cool shade a second time.
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
   pure fog colour turned forests and meadows blue grey. Dark pixels get less than
-  half of it, so mountains toward the sun keep their drawing. The game's own fog colour is
+  half of it, so mountains toward the sun keep their drawing. Haze and shafts lift the same
+  dark mountains; at .6 each they turned grey, so both are lower since the new light. The game's own fog colour is
   pixel constant c22 and differs per map: (.714, .820, .914) on save 68,
   (.669, .785, .872) on save 69. It must come from `Extras`; without it the first
   value is used.
@@ -345,7 +351,8 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 | bloom (now with `tone`) | 0.070 |
 | local contrast | 0.040 |
 | grading | 0.043 |
-| **all** | **0.574** (the version before, in turn with it: 0.571) |
+| sun and shade | 0.204 |
+| **all, with sun and shade** | **0.657** (0.574 without it, before) |
 | texture memory | 65 MB |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
@@ -392,7 +399,7 @@ draws them. The rest hold did, see `ON12-STATIC-VIEW-STABILITY.md`.
 
 | View | off | all on | Largest single pass |
 |---|---:|---:|---|
-| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **5.92 %** (first version 6.00 %) | local contrast 6.41 % |
+| rest with jitter running (16 frames, 12 phases): pixels that flicker | 6.14 % | **5.91 %** (first version 6.00 %) | local contrast 6.23 % |
 | rest as the product does it, jitter held | 0 % | 0.002 % | contact shadow 0.001 % |
 | moving, town: change per frame in grey levels | 3.30 | adds 1.67 | ambient occlusion 0.85 |
 | moving, water | 4.07 | adds 1.52 | local contrast 0.75 |
@@ -411,7 +418,8 @@ the same recorded sequence:
 | local contrast without its full-size share | 6.62 % | 6.41 % | 6.74 % |
 | grading curve read at the smooth base | 5.68 % | 6.41 % | 5.85 % |
 | height rule in the occlusion | 5.69 % | 6.41 % | 5.85 % |
-| less added light on dark tones and sky (now) | 5.92 % | 6.41 % | 5.85 % |
+| less added light on dark tones and sky | 5.92 % | 6.41 % | 5.85 % |
+| light on crowns, lower local contrast and grading (now) | 5.91 % | 6.23 % | 5.94 % |
 
 Local contrast alone still lies above "off"; haze, bloom and grading make up for it, so
 switching those off brings flicker back. At rest the product holds the jitter. In motion they add change, and whether that is
@@ -419,7 +427,10 @@ visible after FSR is **unproven**: the measure only stands in for FSR. The world
 
 **Still wrong in the pictures**
 
-- Local contrast alone still amplifies leaf flicker a little (above); lever: below .35.
+- Local contrast alone still amplifies leaf flicker a little (above); .15 since the new light, which
+  carries part of its contrast. In motion (frame to frame
+  change of the whole picture, off 2.819) all passes give 2.975, without local contrast 2.938,
+  sun and shade alone 2.957: the added change comes mostly from the new light, not from this pass.
 - Low props lose their contact shadow together with the grass; occlusion on
   buildings is weaker than in the first version, again a little by the height rule.
 - Tree crowns next to open ground change from shaded to unshaded within a few

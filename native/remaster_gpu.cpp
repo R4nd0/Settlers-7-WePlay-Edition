@@ -129,14 +129,19 @@ Scene Load(char** a,UINT width,UINT height){
         if(!reactive.empty()){float r;std::memcpy(&r,&reactive[j*4],4);s.reactive[i]=r>=0&&r<=1?r:1.f;}}
     return s;
 }
-// Configurations "label:look:passes:view", comma separated; passes "all" or
+// Configurations "label:look:passes:view", comma separated; a look may change
+// settings for a comparison, "default;haze_strength=.3"; passes "all" or
 // names joined by "+". Each list line: frame, colour, depth, reactive, output
 // prefix, sequence number. Output is RGB8 as the display would round it.
 void Batch(ID3D12Device* device,char** a){
     struct Config {std::string label;R::EffectSettings settings;std::vector<std::string> passes;};std::vector<Config> configs;
     const auto split=[](const std::string& text,char by){std::vector<std::string> parts;std::stringstream in(text);for(std::string part;std::getline(in,part,by);)parts.push_back(part);return parts;};
-    for(const auto& text:split(a[0],',')){const auto p=split(text,':');Need(p.size()==4,"configuration");Need(p[1]=="subtle"||p[1]=="default"||p[1]=="strong","look");
-        configs.push_back({p[0],R::Preset(p[1]=="subtle"?R::Look::Subtle:p[1]=="strong"?R::Look::Strong:R::Look::Default),split(p[2],'+')});configs.back().settings.view=static_cast<std::uint32_t>(std::stoul(p[3]));}
+    for(const auto& text:split(a[0],',')){const auto p=split(text,':');Need(p.size()==4,"configuration");const auto looks=split(p[1],';');const auto& look=looks[0];Need(look=="subtle"||look=="default"||look=="strong","look");
+        configs.push_back({p[0],R::Preset(look=="subtle"?R::Look::Subtle:look=="strong"?R::Look::Strong:R::Look::Default),split(p[2],'+')});configs.back().settings.view=static_cast<std::uint32_t>(std::stoul(p[3]));
+        for(size_t n=1;n<looks.size();++n){auto& s=configs.back().settings;const auto one=split(looks[n],'=');Need(one.size()==2,"setting");
+            const std::pair<const char*,float*> known[]{{"haze_strength",&s.haze_strength},{"haze_reach_metres",&s.haze_reach_metres},{"shaft_strength",&s.shaft_strength},{"local_contrast",&s.local_contrast},
+                {"grade_contrast",&s.grade_contrast},{"occlusion_strength",&s.occlusion_strength},{"shade_strength",&s.shade_strength},{"relief_lit",&s.relief_lit},{"crown_light",&s.crown_light}};
+            const auto it=std::find_if(std::begin(known),std::end(known),[&](const auto& k){return one[0]==k.first;});Need(it!=std::end(known),"setting name");*it->second=std::stof(one[1]);}}
     Queue gpu(device);R::EffectSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddEffects(graph,&settings),"effects");
     std::ifstream list(a[1]);unsigned frames=0;for(std::string line;std::getline(list,line);++frames){auto part=split(line,'\t');Need(part.size()==6,"list line");char* files[4]{part[0].data(),part[1].data(),part[2].data(),part[3].data()};
         const Scene scene=Load(files,0,0);Inputs in(device,gpu,scene);graph.EnableAll(false);Need(Render(device,gpu,graph,in.frame)==in.colour,"all-off real frame is not bit-identical");
