@@ -36,6 +36,7 @@ $names+=@('on12_sun_mask_pass.h','on12_scene_light.h','on12_scene_light_fixture.
 $names+=@('remaster_farground.h','remaster_slots.h')
 $names+='remaster_fx.h'
 $names+='remaster_units.h'
+$names+='remaster_cloth.h'
 $temporalSources=@('on12_temporal_camera.cpp','on12_temporal_camera_pass.cpp','on12_temporal_pass.cpp','on12_temporal_graph.cpp','on12_temporal_pipeline.cpp')
 $temporalSources+='on12_motion_binding.cpp'
 $temporalSources+=@('on12_reconstruction_session.cpp','on12_reconstruction_resolve.cpp','on12_rest_hold.cpp')
