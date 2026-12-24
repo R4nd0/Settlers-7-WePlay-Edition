@@ -13,6 +13,9 @@ foreach ($line in $lines) {$at=$line.IndexOf('=');if($at -gt 0){[Environment]::S
 New-Item -ItemType Directory -Path $output | Out-Null
 $names=@('on12_frame_context.h','on12_frame_context.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp','on12_spatial_pass.hlsl','on12_spatial_gpu.cpp','on12_spatial_hook.cpp','on12_spatial_hook.def','water_on12_identity.h','on12_output_window.h','on12_output_window.cpp','on12_output_window_fixture.cpp','on12_scene_targets.h','on12_scene_targets.cpp','on12_scene_boundary.h','on12_scene_abi_fixture.cpp','on12_temporal_inputs.h','on12_temporal_inputs_fixture.cpp','on12_depth_capture.h','on12_native_scope.h','on12_native_scope_fixture.cpp','on12_native_temporal.h','on12_native_temporal.cpp','on12_scene_projection.h','on12_temporal.h','on12_temporal.cpp')
 $files=@{}
+# Modules of on12_spatial_hook.cpp (docs/ON12-HOOK-MODULES.md).
+$names+=@('on12_spatial_hook_host.h','on12_spatial_hook_scene.h','on12_spatial_hook_presentation.h','on12_spatial_hook_materials.h','on12_spatial_hook_temporal.h','on12_spatial_hook_reconstruction.h','on12_spatial_hook_remaster.h','on12_spatial_hook_motion.h',
+    'on12_spatial_hook_reactive.h','on12_spatial_hook_capture.h','on12_spatial_hook_frame.h','on12_spatial_hook_device.h','on12_spatial_hook_report.h','on12_spatial_hook_lifecycle.h','on12_spatial_hook_install.h')
 $names+='windows_system_file.h'
 $names+='on12_alpha_history_policy.h'
 $names+=@('on12_alpha_dependencies.h','on12_colour_motion_policy.h','on12_native_colour_packet.h','on12_pose_bindings.h')
