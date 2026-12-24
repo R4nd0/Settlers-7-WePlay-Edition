@@ -183,7 +183,9 @@ public:
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
         if (!settings.enabled || !Ready() || !vertex || !pixel) return false;
         const Entry& entry = Find(device, vertex, pixel);
-        if (!entry.replacement || !Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
+        if (!entry.replacement) return false;
+        if (RemasterMaterial::shared_owner != this) { prepared = false; RemasterMaterial::shared_owner = this; }
+        if (!Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
         if (FAILED(device->SetPixelShader(entry.replacement.Get()))) { saved.Reset(); return false; }
         ++counters.draws;
         return true;
@@ -195,6 +197,7 @@ public:
 
     // Before each Reset: the scene copy lives in the default pool.
     void Lost(IDirect3DDevice9* device) {
+        RemasterMaterial::shared_owner = nullptr;
         if (device && scene) device->SetTexture(SceneSampler, nullptr);
         scene.Reset(); size = {}; prepared = taken = copied = false;
     }
