@@ -76,14 +76,8 @@ void Live() noexcept {
     const auto light=[&](const char* name,const std::array<float,4>& v){text << ",\"" << name << "\":[" << v[0] << ',' << v[1] << ',' << v[2] << ',' << v[3] << ']';};
     if(scene_light.fields){light("sun_direction",scene_light.sun_direction);light("sun_diffuse",scene_light.sun_diffuse);light("sun_specular",scene_light.sun_specular);light("sky",scene_light.sky);
         light("fog",scene_light.fog);light("fog_colour",scene_light.fog_colour);light("shadow_factor",scene_light.shadow_factor);for(unsigned n=0;n<6;++n)light(("ambient_"+std::to_string(n)).c_str(),scene_light.ambient[n]);}
-    {const auto passes=context?context->Passes():On12Graphics::Reconstruction::PassState{};
-        text << ",\"material_sequence\":" << material_sequence << ",\"material_groups\":" << material_groups << ",\"material_active\":" << material_active << ",\"material_draws\":" << materials.counters.draws
-            << ",\"material_pairs\":" << materials.counters.pairs << ",\"material_unknown_pairs\":" << materials.counters.unknown << ",\"material_programs\":" << materials.counters.programs << ",\"material_failed\":" << materials.counters.failed;
-        text << ",\"rest_hold_enabled\":" << rest_hold_enabled << ",\"rest_hold_sequence\":" << rest_hold_sequence << ",\"rest_held_frames\":" << (context?context->ReconstructionStats().rest_held:0);
-        text << ",\"remaster_supported\":true,\"remaster_sequence\":" << remaster_sequence << ",\"remaster_enabled\":" << passes.enabled << ",\"remaster_view\":" << passes.view << ",\"remaster_look\":" << passes.look
-            << ",\"remaster_hr\":" << static_cast<long>(remaster_hr) << ",\"remaster_result\":" << static_cast<long>(passes.result) << ",\"remaster_reports\":" << passes.reports << ",\"remaster_ms\":{";
-        bool first=true;if(passes.count==On12Graphics::Remaster::Timers)for(std::uint32_t n=0;n<passes.count;++n)if(passes.ran>>n&1){text << (first?"\"":",\"") << On12Graphics::Remaster::TimerNames[n] << "\":" << passes.milliseconds[n];first=false;}
-        text << '}';}
+    text << ",\"rest_hold_enabled\":" << rest_hold_enabled << ",\"rest_hold_sequence\":" << rest_hold_sequence << ",\"rest_held_frames\":" << (context?context->ReconstructionStats().rest_held:0);
+    Features::Report(text);
     text << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence

@@ -46,9 +46,9 @@ SOURCES += ('on12_native_motion_client.h','on12_native_motion_packet.h','on12_po
 SOURCES += ('on12_frame_temporal_gpu.h','on12_temporal_camera.h','on12_temporal_camera.cpp','on12_temporal_camera.hlsl',
             'on12_temporal_camera_pass.h','on12_temporal_camera_pass.cpp','on12_temporal_pass.h','on12_temporal_pass.cpp',
             'on12_temporal.hlsl','on12_temporal_graph.h','on12_temporal_graph.cpp','on12_temporal_pipeline.h','on12_temporal_pipeline.cpp')
-SOURCES += tuple(f'on12_spatial_hook_{part}.h' for part in (
-    'host', 'scene', 'presentation', 'materials', 'temporal', 'reconstruction', 'remaster', 'motion',
-    'reactive', 'capture', 'frame', 'device', 'report', 'lifecycle', 'install'))
+# Modules and features of the hook: every file of that name, as in the build script.
+SOURCES += tuple(sorted(path.name for path in (ROOT / 'native').glob('on12_spatial_hook_*.h')))
+SOURCES += ('on12_hook_feature.h', 'on12_hook_feature_fixture.cpp')
 MANIFEST = 'on12-spatial-build.json'
 WINDOWS_ON12 = '8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a'
 SOURCE_ON12 = '24aceac4aa280d09f1ec2c4c9a2b3d784bf158fe1f0f23292ab1072db9187364'

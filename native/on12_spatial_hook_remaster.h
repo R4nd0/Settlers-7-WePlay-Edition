@@ -11,10 +11,7 @@ void RemasterCommand()noexcept {
     // occlusion, contact shadow or normals instead of the picture; `look` 0
     // default, 1 subtle, 2 strong.
     struct Command{DWORD size=24,version=1,sequence=0,enabled=0,view=0,look=0;};Command command;
-    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-remaster.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
-    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
-    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
-        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.look>=On12Graphics::Remaster::Wire::Looks
+    if(!ReadCommand(L"on12-remaster.private.command",command)||command.look>=On12Graphics::Remaster::Wire::Looks
         ||command.enabled>On12Graphics::Remaster::AllSwitches||command.view>3||command.sequence<=remaster_sequence)return;
     remaster_sequence=command.sequence;remaster_enabled=command.enabled;remaster_view=command.view;remaster_look=command.look;remaster_pending=true;
 }
@@ -26,4 +23,13 @@ void RemasterPasses()noexcept {
     if(!remaster_pending&&(!remaster_enabled||presents<remaster_sent_frame+60))return;
     remaster_pending=false;remaster_sent_frame=presents;remaster_hr=context->ControlPasses(remaster_enabled,remaster_view,remaster_look);
 }
+struct RemasterFeature:On12Graphics::HookFeature {
+    static void Command()noexcept{RemasterCommand();RemasterPasses();}
+    static void Report(std::ostringstream& text){const auto passes=context?context->Passes():On12Graphics::Reconstruction::PassState{};
+        text << ",\"remaster_supported\":true,\"remaster_sequence\":" << remaster_sequence << ",\"remaster_enabled\":" << passes.enabled << ",\"remaster_view\":" << passes.view << ",\"remaster_look\":" << passes.look
+            << ",\"remaster_hr\":" << static_cast<long>(remaster_hr) << ",\"remaster_result\":" << static_cast<long>(passes.result) << ",\"remaster_reports\":" << passes.reports << ",\"remaster_ms\":{";
+        bool first=true;if(passes.count==On12Graphics::Remaster::Timers)for(std::uint32_t n=0;n<passes.count;++n)if(passes.ran>>n&1){text << (first?"\"":",\"") << On12Graphics::Remaster::TimerNames[n] << "\":" << passes.milliseconds[n];first=false;}
+        text << '}';
+    }
+};
 }
