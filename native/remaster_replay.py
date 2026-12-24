@@ -82,7 +82,7 @@ def picture(path):
     return Image.fromarray(np.frombuffer(raw, np.uint8, offset=8).reshape(height, width, 3))
 
 
-PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading')
+PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading', 'sun_and_shade')
 VIEWS = dict(occlusion=('ambient_occlusion', 1), contact=('contact_shadow', 2), normals=('ambient_occlusion', 3), haze=('aerial_perspective', 4),
              shafts=('light_shafts', 5), bounce=('bounce_light', 6), crowns=('ambient_occlusion', 7))
 
@@ -97,6 +97,16 @@ def configurations(text):
     return ','.join([configurations('looks'), *single, *(f'view-{name}:default:{p}:{v}' for name, (p, v) in VIEWS.items())])
 
 
+def with_mask(source, mask, target):
+    """The game's shadow result (0 = sunlit) as alpha of the colour, as the host sends it. Older captures have none."""
+    if not mask.exists():
+        return source
+    raw, shadow = bytearray(source.read_bytes()), plane(mask)
+    np.frombuffer(raw, np.uint8, offset=32).reshape(shadow.shape)[..., 3] = 255 - shadow[..., 2]
+    target.write_bytes(raw)
+    return target
+
+
 def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False):
     """frames: (case folder, capture sequence, frame number, image prefix). Writes PNGs, or raw RGB8 with keep_raw."""
     output.mkdir(parents=True, exist_ok=True)
@@ -104,9 +114,10 @@ def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False
     for case, sequence, frame, prefix in frames:
         name = lambda kind, end='bin': case / f'on12-{kind}-{sequence}-{frame}.private.{end}'
         meta, text = json.loads(name('scene-frame', 'json').read_text()), output / f'{prefix}.txt'
-        text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0'))
+        text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0')
+                        + (' 1' if name('sun-mask').exists() else ''))
         reactive = name('reactive-mask')
-        lines.append('\t'.join(map(str, (text, name('scene-current-source'), name('scene-depth'), reactive if reactive.exists() else '-', output / prefix, frame))))
+        lines.append('\t'.join(map(str, (text, with_mask(name('scene-current-source'), name('sun-mask'), output / f'{prefix}-colour.bin'), name('scene-depth'), reactive if reactive.exists() else '-', output / prefix, frame))))
     (output / 'list.txt').write_text('\n'.join(lines) + '\n')
     done = subprocess.run([str(executable), mode, configs, str(output / 'list.txt')], capture_output=True, text=True, timeout=1800)
     if done.returncode:

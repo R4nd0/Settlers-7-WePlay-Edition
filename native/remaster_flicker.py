@@ -4,7 +4,8 @@
 
 Moving view: frame n is moved to frame n+1 with depth and camera, then the
 change of what the pass ADDED is measured, in grey levels of 255. The same
-number for the untouched picture tells how much change is there anyway.
+number for the untouched picture tells how much change is there anyway;
+`picture_mean` is the change of the finished picture.
 Still view: the frames are accumulated like a temporal upscaler does (90 %
 history, jitter removed) and pixels are counted whose brightness goes up and
 down by 3 levels or more. This stands in for FSR; it is not FSR.
@@ -99,7 +100,7 @@ def main():
             result[label] = dict(flicker_percent=round(float(((np.minimum(rise, fall) >= 3) & solid).sum() / solid.sum() * 100), 4),
                                  mean_step=round(float(np.abs(step)[:, solid].mean()), 4))
     else:
-        rows = {label: [] for label in ['off', *labels]}
+        rows, whole = {label: [] for label in ['off', *labels]}, {label: [] for label in labels}
         for s, frames in numbers:
             loaded = {n: Frame(args.case, s, n) for n in frames}
             for a, b in zip(frames, frames[1:]):
@@ -107,10 +108,14 @@ def main():
                 change = lambda now, before: np.abs(now - bilinear(before, x, y))[good]
                 rows['off'].append(change(loaded[b].colour, loaded[a].colour))
                 for label in labels:
-                    rows[label].append(change(load(label, s, b) - loaded[b].colour, load(label, s, a) - loaded[a].colour))
+                    now, before = load(label, s, b), load(label, s, a)
+                    rows[label].append(change(now - loaded[b].colour, before - loaded[a].colour))
+                    whole[label].append(change(now, before).mean())
         for label, parts in rows.items():
             v = np.concatenate(parts)
             result[label] = dict(mean=round(float(v.mean()), 3), p99=round(float(np.percentile(v, 99)), 2), over_8_percent=round(float((v > 8).mean() * 100), 3))
+            if label in whole:
+                result[label]['picture_mean'] = round(float(np.mean(whole[label])), 3)
     for raw in args.output.glob('*.rgb8'):
         raw.unlink()
     metas = [json.loads((args.case / f'on12-scene-frame-{s}-{n}.private.json').read_text()) for _, s, n, _ in names]

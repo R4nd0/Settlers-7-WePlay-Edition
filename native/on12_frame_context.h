@@ -40,6 +40,7 @@ struct ReconstructionSceneSettings {
     // Camera-only motion for pixels without per-draw motion (static scene).
     bool camera_motion=false,sky_motion=false;Temporal::CameraParameters motion_camera{};
     const SceneLight* light=nullptr;
+    IDirect3DSurface9* sun_mask=nullptr;  // copy of the game's shadow result (A8R8G8B8, 0 = sunlit), only while a pass uses it
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.

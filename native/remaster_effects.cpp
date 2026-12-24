@@ -8,7 +8,8 @@ EffectSettings Preset(Look look){
     EffectSettings s;if(look==Look::Default)return s;const bool strong=look==Look::Strong;
     s.occlusion_strength=strong?1.2f:.7f;s.occlusion_power=strong?2.4f:1.4f;s.contact_strength=strong?.85f:.45f;s.bounce_strength=strong?5.f:1.6f;
     s.haze_strength=strong?.75f:.4f;s.haze_reach_metres=strong?950.f:1500.f;s.shaft_strength=strong?1.f:.3f;s.bloom_strength=strong?.6f:.18f;
-    s.local_contrast=strong?.55f:.18f;s.grade_contrast=strong?.32f:.08f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;return s;
+    s.local_contrast=strong?.55f:.18f;s.grade_contrast=strong?.32f:.08f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;
+    s.shade_strength=strong?1.5f:.5f;s.relief=strong?.22f:.06f;s.relief_crowns=strong?.35f:.1f;s.relief_lit=strong?2.2f:.7f;s.key_warmth=strong?1.5f:.5f;return s;
 }
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
@@ -52,6 +53,18 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         {STAGE(SmoothA),{half,bounce},{bounce2},2},{STAGE(SmoothB),{half,bounce2},{bounce},2},{STAGE(SmoothC),{half,bounce},{bounce2},2}};add(p);
     p={};p.name="shade";p.helper=true;p.needs={"surface","crowns"};p.follows={"ambient_occlusion","contact_shadow","bounce_light"};p.constants=ambient;
     p.stages={{STAGE(Apply),{distance,raw,contact,Reactive,normal,Color,bounce2,half,crowns},{ColorOut}}};add(p);
+    // Sun and shade: the light of the game computed again and made clearer.
+    const Id form_a=texture(L"remaster form distance",Distance,4),form_b=texture(L"remaster form distance 2",Distance,4),form=texture(L"remaster form",DXGI_FORMAT_R16G16B16A16_FLOAT,4),form_raw=texture(L"remaster form raw",DXGI_FORMAT_R16G16B16A16_FLOAT,4),
+        form_c=texture(L"remaster wide distance",Distance,4);
+    p={};p.name="sun_and_shade";p.inputs=NeedSun;p.needs={"surface","crowns"};
+    p.constants=[settings,ran](const Frame& f,void* data,size_t){
+        struct {float ambient[6][4],shade[4],relief[4],far_[4];std::uint32_t mask,view,unused[2];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
+        for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)c.ambient[n][k]=f.ambient[n][k];
+        const float shade[]{s.shade_tint[0],s.shade_tint[1],s.shade_tint[2],s.shade_strength},relief[]{s.relief,s.relief_crowns,s.key_warmth,s.relief_lit},far_[]{s.fade_start_metres*unit,s.fade_end_metres*3*unit,.6f,0};
+        std::memcpy(c.shade,shade,16);std::memcpy(c.relief,relief,16);std::memcpy(c.far_,far_,16);c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
+    p.stages={{STAGE(FormA),{quarter},{form_a},4},{STAGE(FormB),{form_a},{form_b},4},{STAGE(FormC),{form_b},{form_c},4},{STAGE(FormD),{form_c},{form_a},4},{STAGE(Wide),{form_a},{form},4},
+        {STAGE(Form),{form_b,form_b,form_b,form_b,normal,form},{form_raw},4},{STAGE(FormSmooth),{form_b,form_b,form_b,form_b,form_raw},{form},4},
+        {STAGE(Relight),{distance,form_b,distance,Reactive,normal,Color,form,half,crowns},{ColorOut}}};add(p);
     p={};p.name="aerial_perspective";p.needs={"surface"};p.constants=look;p.stages={{STAGE(Aerial),{distance,Color},{ColorOut}}};add(p);
     const Id open=texture(L"remaster open air",Share,4),beam=texture(L"remaster shafts",Share,4);
     p={};p.name="light_shafts";p.inputs=NeedSun;p.needs={"surface"};p.constants=look;

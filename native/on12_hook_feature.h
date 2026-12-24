@@ -4,6 +4,7 @@
 #include <iosfwd>
 
 namespace On12Graphics {
+struct ReconstructionSceneSettings;
 // A feature derives from this and hides what it needs; everything is resolved
 // at compile time, so an unused function costs nothing.
 struct HookFeature {
@@ -11,6 +12,8 @@ struct HookFeature {
     static void Command()noexcept{}
     // Every Present and every applied state block: bindings may be gone, set them again.
     static void Rebind()noexcept{}
+    // The finished scene goes to the worker: add what the feature hands over.
+    static void Scene(ReconstructionSceneSettings&)noexcept{}
     // Live report: append ,"key":value pairs.
     static void Report(std::ostringstream&){}
     // Before Reset: release every Direct3D object that Reset or the device's end forbids.
@@ -26,6 +29,7 @@ struct HookFeature {
 template<class... Feature> struct HookFeatures {
     static void Command()noexcept{(Feature::Command(),...);}
     static void Rebind()noexcept{(Feature::Rebind(),...);}
+    static void Scene(ReconstructionSceneSettings& handover)noexcept{(Feature::Scene(handover),...);}
     static void Report(std::ostringstream& text){(Feature::Report(text),...);}
     static void Release(IDirect3DDevice9* device)noexcept{(Feature::Release(device),...);}
     static void Stop(IDirect3DDevice9* device)noexcept{(Feature::Stop(device),...);}

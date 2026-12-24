@@ -169,3 +169,92 @@ float3 Incoming(uint2 p,float d){
     light+=incoming*surface*(g_bounce_strength*solid);
     c0[p]=float4(ToDisplay(light),colour.a);
 }
+
+// ---- sun and shade ----
+// The game adds its sun and an ambient cube in display space and multiplies the
+// result with the surface colour. Both constants are known, so the light a surface
+// received can be computed again from its normal and replaced by a clearer one.
+// Open, flat, sunlit ground is the reference and keeps its colour exactly.
+RWTexture2D<float4> n0:register(u0);
+Texture2D<float4> t9:register(t9);
+float PixelsPerMetre(float distance,float divisor){return g_right.w/(distance*g_forward.w*divisor);}
+// Smooth distance at quarter size: the shape of a crown, a hill or a rock without
+// its leaves and stones. Neighbours more than a few metres off are other objects.
+void FormBlur(uint2 p,float spread){
+    uint2 size;t0.GetDimensions(size.x,size.y);float d=t0[p];if(Sky(d)){u0[p]=d;return;}
+    float metre=1/g_forward.w,step=clamp(PixelsPerMetre(d,4)*spread,1,12),sum=0,weight=0;
+    [loop]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x){
+        float v=t0[clamp(int2(p)+int2(round(float2(x,y)*step)),0,int2(size)-1)],e=(v-d)/(2.2*metre+d*.006);float w=exp(-.28*(x*x+y*y)-e*e);sum+=v*w;weight+=w;}
+    u0[p]=sum/weight;
+}
+[numthreads(8,8,1)] void FormA(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,.22);}
+[numthreads(8,8,1)] void FormB(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,.4);}
+// t0 smooth distance (1/4) -> wide smooth distance: folds of the ground without tufts of grass
+[numthreads(8,8,1)] void FormC(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,1.1);}
+[numthreads(8,8,1)] void FormD(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,2);}
+float3 FormPoint(int2 q,float d){return ViewPosition(float2(q)*4+1.5,d);}
+float3 FormSide(int2 p,float centre,int2 step,int2 limit,out float error){
+    int2 a=clamp(p+step,0,limit),b=clamp(p+2*step,0,limit);float da=t0[a],db=t0[b];
+    error=abs(2/da-1/db-1/centre);if(any(a!=p+step))error=1e9;return FormPoint(a,da);
+}
+float3 FormNormal(int2 p,float metres,int2 limit){
+    float d=t0[p];int step=clamp(int(PixelsPerMetre(d,4)*metres+.5),1,8);float3 centre=FormPoint(p,d);float el,er,eu,ed;
+    float3 l=FormSide(p,d,int2(-step,0),limit,el),r=FormSide(p,d,int2(step,0),limit,er),u=FormSide(p,d,int2(0,-step),limit,eu),n=FormSide(p,d,int2(0,step),limit,ed);
+    float wx=el/(el+er+1e-12),wy=ed/(eu+ed+1e-12);
+    float3 dx=lerp(centre-l,r-centre,wx),dy=lerp(centre-n,u-centre,wy),normal=cross(dy,dx);
+    normal=normalize(normal+1e-9);return ToWorld(dot(normal,centre)>0?-normal:normal);
+}
+[numthreads(8,8,1)] void Wide(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);if(Sky(t0[p])){n0[p]=0;return;}n0[p]=float4(FormNormal(p,1.2,int2(size)-1),0);
+}
+// t0 smooth distance, t4 normals, t5 normal of the wide form -> n0 normal of the form; 0-.5 how much it stands up, .5-1 share of the exact normal
+[numthreads(8,8,1)] void Form(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);int2 limit=int2(size)-1;float d=t0[p];if(Sky(d)){n0[p]=0;return;}
+    float3 normal=FormNormal(p,.4,limit);
+    // How far this point stands above the lowest one around: grass does not count as form.
+    float here=ToWorld(FormPoint(p,d)).z,low=here,reach=clamp(PixelsPerMetre(d,4)*1.1,1,14);
+    [unroll]for(int j=-2;j<=2;++j)[unroll]for(int i=-2;i<=2;++i){int2 q=clamp(p+int2(round(float2(i,j)*reach)),0,limit);float v=t0[q];if(abs(v-d)*g_forward.w<14)low=min(low,ToWorld(FormPoint(q,v)).z);}
+    float tall=smoothstep(1.3,2.6,(here-low)*g_forward.w);
+    normal=normalize(lerp(t5[p].xyz,normal,tall)+1e-6);
+    float3 sum=0;[unroll]for(int y=-1;y<=2;++y)[unroll]for(int x=-1;x<=2;++x)sum+=t4[clamp(p*4+int2(x,y)*3,0,int2(g_size.xy)-1)].xyz*2-1;
+    n0[p]=float4(normal,tall*(.5+.5*smoothstep(.80,.96,length(sum)/16)));
+}
+// t0 smooth distance, t4 form -> n0
+[numthreads(8,8,1)] void FormSmooth(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);float d=t0[p];float4 sum=0;
+    [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x){int2 q=clamp(p+int2(x,y),0,int2(size)-1);sum+=t4[q]*((2-abs(x))*(2-abs(y))*saturate(1.2-abs(t0[q]-d)*g_forward.w/3));}
+    n0[p]=float4(normalize(sum.xyz+1e-9),sum.w/16);
+}
+cbuffer RelightConstants:register(b1){
+    float4 r_ambient[6];
+    float4 r_shade;           // tint of shade, strength
+    float4 r_relief;          // exponent on surfaces, in crowns, warm key, exponent of lit surfaces
+    float4 r_far;             // fade start, end, rest at the end, unused
+    uint r_mask,r_view,r_unused0,r_unused1;
+};
+float3 Ambient(float3 n){float3 s=n*n;return s.x*r_ambient[n.x>0?0:1].rgb+s.y*r_ambient[n.y>0?2:3].rgb+s.z*r_ambient[n.z>0?4:5].rgb;}
+static const float3 Grey=float3(.2126,.7152,.0722);
+// t0 distance, t1 smooth distance (1/4), t3 reactive, t4 normals, t5 colour, t6 form (1/4), t8 crowns
+[numthreads(8,8,1)] void Relight(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];if(Sky(d)){c0[p]=colour;return;}
+    uint2 size;t1.GetDimensions(size.x,size.y);float2 at=(p-1.5)/4;int2 base=int2(floor(at));float2 f=at-base;float4 form=0;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){int2 q=clamp(base+int2(x,y),0,int2(size)-1);
+        form+=t6[q]*((x?f.x:1-f.x)*(y?f.y:1-f.y)*(.001+saturate(1-abs(t1[q]/d-1)*20)));}
+    float3 soft=normalize(form.xyz+1e-9),exact=t4[p].xyz*2-1;float part=2*saturate(form.w/max(length(form.xyz),1e-6)),stands=saturate(part),share=saturate(part-1);
+    float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);share*=(1-crown)*smoothstep(.95,.82,dot(soft,exact));
+    float3 n=normalize(lerp(soft,exact,share)+1e-6),sun=g_sun.xyz,light;
+    light=max(g_sun_colour.rgb,.05);
+    float facing=dot(n,sun),flat=sun.z,mask=r_mask?saturate(colour.a):1,direct=lerp(.35,1,mask);
+    float full=dot(Ambient(float3(0,0,1))+light*flat*direct,Grey),got=dot(Ambient(n)+light*saturate(facing)*direct,Grey);
+    float relief=pow(max(got/full,.01),(got>full?r_relief.w:lerp(r_relief.x,r_relief.y,crown))*lerp(.1,1,stands));
+    // Open ground is in shade only where the game says so, not on every slope.
+    float lit=lerp(1,smoothstep(-.05,.2,facing),stands)*mask;
+    float3 key=lerp(1,lerp(float3(1.01,.996,.972),float3(1.15,1.055,.89),saturate((relief-1)*3)*stands),lit*r_relief.z);
+    float3 shade=lerp(1,r_shade.rgb,(1-lit)*(1-.8*crown)*r_shade.w);
+    float solid=1-smoothstep(.55,1,t3[p]),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
+    float3 k=lerp(1,relief*key*shade,solid*near),c=colour.rgb;
+    if(r_view==8){c0[p]=float4(k*.5,colour.a);return;}if(r_view==9){c0[p]=float4(n*.5+.5,colour.a);return;}
+    // The sun warms and lifts what it reaches, shade turns cool: the mean of a picture stays.
+    // Brighter without clipping, darker as a plain product.
+    c=k>1?c*k/(1+c*(k-1)):c*k;c0[p]=float4(c,colour.a);
+}

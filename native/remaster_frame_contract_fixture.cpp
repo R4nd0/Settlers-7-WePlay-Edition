@@ -19,7 +19,7 @@ int main(){
     Reject<ExtendPacket>(Offer(),[](auto& p){p.header.version=1;},"old header",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.version=Version+1;},"newer extension version",offer);Reject<ExtendPacket>(Offer(),[](auto& p){p.version=Version-1;},"older extension version",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.roles|=1u<<RoleCount;},"unknown role",offer);
-    Reject<ExtendPacket>(Offer(),[](auto& p){p.fields|=64;},"unknown field",offer);
+    Reject<ExtendPacket>(Offer(),[](auto& p){p.fields|=FieldMask+1;},"unknown field",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.resources[PreGradeColor]=0x48;},"handle without role",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.resources[MaterialId]=0;},"role without handle",offer);
     Reject<ExtendPacket>(Offer(),[](auto& p){p.resources[MaterialId]=p.resources[ShadowMask];},"aliased handle",offer);

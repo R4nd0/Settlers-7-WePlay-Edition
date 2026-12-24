@@ -5,8 +5,10 @@
 #include "on12_hook_feature.h"
 #include "on12_spatial_hook_materials.h"
 #include "on12_spatial_hook_remaster.h"
+#include "on12_spatial_hook_sun_mask.h"
 #include "on12_spatial_hook_water.h"
 
 namespace {
-using Features=On12Graphics::HookFeatures<MaterialFeature,RemasterFeature,WaterFeature>;
+// The sun mask comes first: it reads what the game has bound, before another feature changes it.
+using Features=On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature>;
 }

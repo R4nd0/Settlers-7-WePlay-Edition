@@ -179,7 +179,7 @@ int Run(const W::Nonce& nonce){
         if(W::Valid(header,P::PresentStop,sizeof(header),nonce)){finish_presentation();L::Status(P::PresentStopped,nonce,presents,0,fg_provider);continue;}
         if(W::Valid(header,X::Extend,sizeof(X::ExtendPacket),nonce)){const auto offer=ReadRest<X::ExtendPacket>(header,producer.value);
             L::Need(!extended&&!timeline.Sequence()&&X::Valid(offer,nonce),"frame contract offer");
-            X::StampPacket(agreed,X::Extended,nonce);agreed.fields=offer.fields&(X::HasSun|X::HasAmbient|X::HasFog);agreed.passes=On12Graphics::Remaster::Switches;L::Send(agreed);extended=true;continue;}
+            X::StampPacket(agreed,X::Extended,nonce);agreed.fields=offer.fields&(X::HasSun|X::HasAmbient|X::HasFog|X::HasSunMask);agreed.passes=On12Graphics::Remaster::Switches;L::Send(agreed);extended=true;continue;}
         if(W::Valid(header,X::Extras,sizeof(X::ExtrasPacket),nonce)){extras=ReadRest<X::ExtrasPacket>(header,producer.value);
             L::Need(extended&&X::Valid(extras,agreed,nonce,timeline.Sequence()+1,extras.epoch),"frame contract extras");continue;}
         if(W::Valid(header,X::PassControl,sizeof(X::ControlPacket),nonce)){const auto pc=ReadRest<X::ControlPacket>(header,producer.value);
@@ -196,6 +196,8 @@ int Run(const W::Nonce& nonce){
             scene.inputs[On12Graphics::Remaster::Motion]=frame.motion;scene.inputs[On12Graphics::Remaster::Reactive]=frame.reactive;scene.width=bind.width;scene.height=bind.height;
             scene.depth=frame.projection.parameters;scene.camera=packet.camera;scene.jitter_x=frame.jitter_x;scene.jitter_y=frame.jitter_y;scene.sequence=frame.sequence;scene.reset=frame.reset;
             if(light&&(extras.fields&X::HasSun)){for(unsigned n=0;n<3;++n){scene.sun.direction[n]=extras.sun_direction[n];scene.sun.colour[n]=extras.sun_diffuse[n];}scene.sun.valid=true;}
+            if(light&&(extras.fields&X::HasAmbient))for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)scene.ambient[n][k]=extras.ambient[n][k];
+            scene.sun_mask=light&&(extras.fields&X::HasSunMask)!=0;
             if(haze_known)scene.haze=haze;
             L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");++remastered;}
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");

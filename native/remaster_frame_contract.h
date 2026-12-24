@@ -12,7 +12,7 @@
 
 namespace On12Graphics::Remaster::Wire {
 using Header=Reconstruction::Wire::Header;using Type=Reconstruction::Wire::Type;using Nonce=Reconstruction::Wire::Nonce;
-constexpr std::uint32_t Version=2,HeaderVersion=2,MaxPasses=24,MaxCascades=4;
+constexpr std::uint32_t Version=3,HeaderVersion=2,MaxPasses=24,MaxCascades=4;
 // Types 1..12 are in use; 13..31 stay free for the presentation protocol.
 inline constexpr Type Extend=static_cast<Type>(32),Extended=static_cast<Type>(33),Extras=static_cast<Type>(34),PassControl=static_cast<Type>(35),PassReport=static_cast<Type>(36);
 // Optional shared textures, all at render size, producer-owned, same ready/done
@@ -26,7 +26,9 @@ enum Role:std::uint32_t {
     RoleCount
 };
 enum class Material:std::uint8_t {Unknown,Terrain,Cliff,Entity,Clutter,Tree,Mountain,Water,Sky,Decal,Particle,Count};
-enum Field:std::uint32_t {HasSun=1,HasAmbient=2,HasFog=4,HasCascades=8,HasPreviousCamera=16,HasClock=32,FieldMask=63};
+enum Field:std::uint32_t {HasSun=1,HasAmbient=2,HasFog=4,HasCascades=8,HasPreviousCamera=16,HasClock=32,HasSunMask=64,FieldMask=127};
+// HasSunMask: the alpha of the colour texture of this frame is the game's own shadow
+// result, 1 = sunlit. Without the bit alpha has no meaning.
 #pragma pack(push,8)
 struct ExtendPacket {Header header;std::uint32_t version=Version,roles=0,fields=0,reserved=0;std::array<std::uint64_t,RoleCount> resources{};};
 struct ExtendedPacket {Header header;std::int32_t result=0;std::uint32_t version=Version,roles=0,fields=0,passes=0,reserved=0;};
