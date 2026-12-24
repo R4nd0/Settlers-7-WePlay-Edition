@@ -24,7 +24,9 @@ SOURCES = ('a840132b8d5d5177ef8c38e68d10afe980b1a0fef7be7fd46519c05f3088ac53',
            'dea36810ecd1d1f58afdd13f614063bc690afb721f468d1712d427ffeca4f4d5',
            # ... with the LAN start that keeps the game's own multiplayer entry (session_list.lua).
            '657a8338675c1d252080774390bbd534469fce200fef97ee808a531beeb0c28b',
-           # ... with the rotation centres beyond 3276 pixels, the open room's options and its saves.
+           # ... with the rotation centres beyond 3276 pixels, the open room's options and its saves (rc4.20-dev.1).
+           '06e58ba1f8fafb4763cc6a2611f57e4184d0aff2528545b06a4aa632018eac39',
+           # ... with the list and lobby texts after the review and the seats of a saved game.
            'fae0edba11f3c761ea92aae7f54e5c3ca36bbe31a3043970f70df7cf0d46028a')
 
 

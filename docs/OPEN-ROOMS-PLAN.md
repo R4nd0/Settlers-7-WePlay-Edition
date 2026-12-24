@@ -1927,10 +1927,25 @@ replays are equal turn for turn. Seen: the new panel, lobby page and status line
   that was to leave the lobby was already loading. The picture shows the running match. The lab leaves earlier now.
 - The long loads (up to 114 s) came from other programs on the PC: less than 2 GB of memory was free at the start.
 
-Two defects of the lobby were found and fixed (built and covered by tests, not seen in a game yet):
+Two defects of the lobby were found and fixed (both seen working in lab run 16):
 
 - The host read "everyone is ready" while a new guest had not taken its seat: the launcher names a player a moment
   before the lobby shows it. In the lobby of a save the seats are taken only at START, so the page now tells the state of
   the room there: players missing, save on its way, not everyone ready, everyone ready.
 - **Guests of a save got its seats in the order they joined.** With three players two of them could have swapped their
   kingdoms. The host now gives everybody the seat with its name; a player with another name gets the first free one.
+
+## Lab run 16 (2026-12-24, one PC, three copies: Ubisoft, Steam, Gold)
+
+Observed in the games, with the adapters of rc4.20-dev.2 (History 989a0965, Gold 676a483b) and its menus:
+
+| Case | Result |
+| --- | --- |
+| Save loaded, Gold host, one guest | pass, seat as before |
+| Save loaded, Gold host, two guests that join in reversed order | pass, both seats as before |
+| Save loaded, Ubisoft host and Steam host | pass, seat as before |
+| A guest leaves and joins again; a guest leaves after START | pass |
+| Three editions, Ubisoft host | pass |
+
+All 13 compared replays agree on every turn. The pictures of the saved lobby show the lines about missing players, the
+save on its way and players that are not ready. One PC over loopback; no Internet connection, no LAN between two PCs.

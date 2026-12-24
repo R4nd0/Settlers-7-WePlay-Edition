@@ -15,6 +15,7 @@ C.trace={};C.begins=0;C.readies=0;C.stageCalls=0;C.startEvents=0;C.worldAvailabl
 function G.UI.WriteToConsole(command)
  C.commands[#C.commands+1]=command
  if command=='weplay-crossplay-v1:mode' then C.modeReads=C.modeReads+1;return C.mode end
+ if command=='weplay-crossplay-v1:directory-read' or command=='weplay-directory-read-v1' then return nil end
  if command:sub(1,#'weplay-neo-v1:')=='weplay-neo-v1:' then
   C.legacyReads=C.legacyReads+1;error('Mixed mode used legacy NEO')
  end

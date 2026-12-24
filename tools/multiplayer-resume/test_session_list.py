@@ -26,7 +26,7 @@ C.State={browserFrame={},sessionsFilterList={getSelectedItemData=function() retu
     callbacks={toHostLobby=function(options) C.transitions=C.transitions+1;C.options=options end}}
 C.getState=function() return C.State end
 C.G={require=function(name)
-    if name=="local.tools.settings" then return {weplayMPResume=C.Resume}
+    if name=="local.tools.settings" then return {weplayMPResume=C.Resume,weplayNeoLogistics={text=function(german) return german end}}
     elseif name=="local.menu.panel.shared.tools.loadSaveDialogFactory" then
         return {createLoadMultiplayerGameDialog=function() return C.dialog end}
     elseif name=="local.menu.panel.shared.loadSaveListDialog" then return {actionTypes={confirm=1,cancel=2}}
