@@ -250,7 +250,7 @@ static const float3 Grey=float3(.2126,.7152,.0722);
     // Open ground is in shade only where the game says so, not on every slope.
     float lit=lerp(1,smoothstep(-.05,.2,facing),stands)*mask;
     float3 key=lerp(1,lerp(float3(1.01,.996,.972),float3(1.15,1.055,.89),saturate((relief-1)*3)*stands),lit*r_relief.z);
-    float3 shade=lerp(1,r_shade.rgb,(1-lit)*(1-.6*crown)*r_shade.w);
+    float3 shade=lerp(1,r_shade.rgb,(1-lit)*(1-.8*crown)*r_shade.w);
     float solid=1-smoothstep(.55,1,t3[p]),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
     float3 k=lerp(1,relief*key*shade,solid*near),c=colour.rgb;
     if(r_view==8){c0[p]=float4(k*.5,colour.a);return;}if(r_view==9){c0[p]=float4(n*.5+.5,colour.a);return;}

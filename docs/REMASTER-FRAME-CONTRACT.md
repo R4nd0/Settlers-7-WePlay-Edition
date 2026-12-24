@@ -251,7 +251,7 @@ change between frames.
   to a small power. Flat open ground keeps its colour, so the colour guard holds.
   Only what stands 1.3-2.6 m above its surroundings counts as form; grass and
   gentle slopes do not. Shade is where the game's shadow mask says so, or a
-  standing surface faces away from the sun; crowns get 40 % of it. Without the
+  standing surface faces away from the sun; crowns get a fifth of it. Without the
   mask only the second rule works.
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
