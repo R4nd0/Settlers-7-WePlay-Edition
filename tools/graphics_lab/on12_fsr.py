@@ -11,8 +11,8 @@ from .capture_bootstrap import digest
 ROOT = recover.ROOT
 SOURCES = ('on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h',
            'on12_reconstruction_protocol.h', 'on12_reconstruction_transport_gpu.h', 'on12_reconstruction_backend.h',
-           'on12_fsr_parameters.h','on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_fsr_fixture.cpp', 'on12_fsr_gpu.cpp')
-ARTIFACTS = ('on12_fsr_fixture.exe', 'on12_fsr_gpu.exe', 'cpu-result.private.json', sdk.MANIFEST)
+           'on12_fsr_parameters.h', 'on12_fsr_selection.h', 'on12_fsr_rest.h', 'on12_fsr_rest.hlsl', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_fsr_fixture.cpp', 'on12_fsr_gpu.cpp')
+ARTIFACTS = ('on12_fsr_fixture.exe', 'on12_fsr_gpu.exe', 'on12_fsr_rest.shader.h', 'cpu-result.private.json', sdk.MANIFEST)
 MANIFEST = 'on12-fsr-build.json'
 BUILDER = ROOT / 'native/on12_fsr_build.ps1'
 
@@ -65,7 +65,7 @@ def adapters(build):
 
 
 def gpu(build, output, selection='auto', render_size=(640, 360),*,reactive_ab=False,adapter_luid=None):
-    if selection not in ('auto', 'fsr31', 'fsr41'): raise ValueError('Unknown FSR version selection.')
+    if selection not in ('auto', 'fsr41', 'fsr31', 'fsr23'): raise ValueError('Unknown FSR version selection.')
     if type(reactive_ab)is not bool:raise ValueError('Reactivity observation requires explicit boolean intent.')
     if adapter_luid is not None and (type(adapter_luid)is not int or not 0<adapter_luid<=0xffffffffffffffff):
         raise ValueError('Use a nonzero unsigned 64-bit LUID from the current adapter inventory.')
@@ -107,7 +107,7 @@ def gpu(build, output, selection='auto', render_size=(640, 360),*,reactive_ab=Fa
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--build', required=True); intent=parser.add_mutually_exclusive_group();intent.add_argument('--gpu', action='store_true');intent.add_argument('--adapters',action='store_true')
-    parser.add_argument('--output'); parser.add_argument('--selection', choices=('auto', 'fsr31', 'fsr41'), default='auto')
+    parser.add_argument('--output'); parser.add_argument('--selection', choices=('auto', 'fsr41', 'fsr31', 'fsr23'), default='auto')
     parser.add_argument('--render-width', type=int, default=640); parser.add_argument('--render-height', type=int, default=360);parser.add_argument('--reactive-ab',action='store_true');parser.add_argument('--adapter-luid',type=int); args = parser.parse_args()
     if args.gpu:
         if not args.output: parser.error('--gpu requires a fresh --output')

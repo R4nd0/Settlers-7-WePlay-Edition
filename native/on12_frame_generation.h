@@ -26,13 +26,15 @@ struct PresenterConfig {
     std::uint32_t depth_flags=0;bool legacy=false,hudless=false,generated_only=false;FramePacing pacing=FramePacing::Sdk;
     // 0: no limit; n: at most n frames queued in the swap chain (frame latency waitable, see WaitFrameLatency).
     UINT max_frame_latency=0;
+    bool hide_ml=false;  // fixtures only: the ML version counts as not offered
 };
 struct GenerationInfo {std::string swapchain,provider,pacing;std::uint64_t presented=0,generated_enabled=0,recorded=0,latency_waits=0,latency_timeouts=0;std::int32_t last_result=0;UINT frame_latency=0;bool generation=false;};
 class FramePresenter {
 public:
     FramePresenter();~FramePresenter();FramePresenter(const FramePresenter&)=delete;FramePresenter& operator=(const FramePresenter&)=delete;
     // legacy: the analytic FSR 3.1 frame generation and swap chain (paired with
-    // the FSR 3.1 upscaler) instead of the default ML variants.
+    // the FSR 3.1 and 2.3 upscalers) instead of the ML variants. Without it the
+    // ML version must be offered: DXGI_ERROR_UNSUPPORTED before the window is touched.
     HRESULT Initialize(ID3D12Device*,ID3D12CommandQueue*,const std::wstring& loader,const PresenterConfig&);
     // Generation on/off from the next recorded frame; presentation continues 1x when off.
     void SetGeneration(bool enabled){generation_=enabled;}

@@ -262,6 +262,13 @@ def collect_local_diagnostics(root, profile):
         lines=[line.strip() for line in raw[0].decode('ascii','replace').splitlines()]
         lines=[line for line in lines if NATIVE_LINE.fullmatch(line)]
         if lines:entries.append(('weplay/'+NATIVE_STATUS,('\n'.join(lines)+'\n').encode('ascii'),raw[1]))
+    raw=_small_file(data/'On12/last-start.json',16*1024)
+    if raw:
+        # Which FSR version and frame generation ran, and why no better one (docs/ON12-ALL-GPUS.md).
+        try:last=json.loads(raw[0])
+        except ValueError:last=None
+        if isinstance(last,dict) and last.get('format')=='s7-on12-last-start-v1':
+            entries.append(('weplay/on12-last-start.json',json.dumps(last,indent=2,sort_keys=True).encode('utf-8'),raw[1]))
     summary=graphics_summary(root,profile)
     if summary is not None:
         entries.append(('weplay/graphics-summary.json',json.dumps(summary,indent=2,sort_keys=True).encode('utf-8'),time.time()))
@@ -898,7 +905,8 @@ class Desktop:
             size=display.validate(selected['display'])
             scene=on12_pipeline.scene_inputs(root,files,python=sys.executable)
             _,executable,_=platform_standalone.load(root)
-            return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene))
+            return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene,
+                    note=lambda code:self.emit('on12_note',code=code)))
         except (OSError,ValueError,RuntimeError,KeyError,subprocess.TimeoutExpired) as error:
             self.emit('warning',code='on12_fallback',reason=str(error)[:96])
             return None

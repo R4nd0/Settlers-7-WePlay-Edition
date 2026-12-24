@@ -99,7 +99,11 @@ def build(output, *, runtime, host, worker, probe, dxwrapper):
         files[name] = digest(target)
     files.update(generator(output))
     limiter = dict(frame_limiter=True) if 'on12_frame_limiter.h' in host_files else {}
-    raw = json.dumps(dict(format=on12.FORMAT, **limiter, files=dict(sorted(files.items()))), indent=2).encode('utf-8')
+    # The FSR version choice needs a host and a worker built from the same wire header.
+    wire = 'on12_reconstruction_worker_protocol.h'
+    choice = (dict(upscaler_choice=True) if 'on12_fsr_selection.h' in worker_files
+              and host_files.get(wire, '') == worker_files.get(wire) else {})
+    raw = json.dumps(dict(format=on12.FORMAT, **limiter, **choice, files=dict(sorted(files.items()))), indent=2).encode('utf-8')
     (output / on12.MANIFEST).write_bytes(raw)
     return hashlib.sha256(raw).hexdigest()
 

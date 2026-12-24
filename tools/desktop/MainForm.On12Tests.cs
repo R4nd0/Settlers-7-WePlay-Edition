@@ -11,7 +11,7 @@ internal sealed partial class MainForm
         var fixture=JsonNode.Parse(previous.GetRawText())!.AsObject();
         fixture["renderer_modes"]=new JsonArray("dxvk","async","gplasync","native","on12");
         fixture["renderer_policy"]="on12";
-        fixture["choice"]!["on12"]=new JsonObject {["frame_generation"]="on",["upscale"]="performance"};
+        fixture["choice"]!["on12"]=new JsonObject {["frame_generation"]="on",["upscale"]="performance",["upscaler"]="fsr23"};
         try
         {
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
@@ -21,15 +21,16 @@ internal sealed partial class MainForm
             DisplayEnabled();
             if(on12Options==null||!on12Options.Visible||!on12FrameGeneration.Enabled)throw new Exception("On12 options hidden for the On12 renderer");
             if(keepDisplay.Checked)throw new Exception("On12 keeps an implicit display size");
-            if(on12FrameGeneration.SelectedIndex!=1||on12Upscale.SelectedIndex!=2)throw new Exception("Saved On12 settings were not loaded");
+            if(on12FrameGeneration.SelectedIndex!=1||on12Upscale.SelectedIndex!=2||on12Upscaler.SelectedIndex!=3)throw new Exception("Saved On12 settings were not loaded");
             monitor.SelectedIndex=0;window.SelectedIndex=0;
             if(resolution.Items.Count>0)resolution.SelectedIndex=0;
-            on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;
+            on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;on12Upscaler.SelectedIndex=2;
             using(var request=JsonDocument.Parse(JsonSerializer.Serialize(GraphicsRequest())))
             {
                 var on12=request.RootElement.GetProperty("choice").GetProperty("on12");
                 if(request.RootElement.GetProperty("renderer_policy").GetString()!="on12"
-                    ||on12.GetProperty("frame_generation").GetString()!="auto"||on12.GetProperty("upscale").GetString()!="quality")
+                    ||on12.GetProperty("frame_generation").GetString()!="auto"||on12.GetProperty("upscale").GetString()!="quality"
+                    ||on12.GetProperty("upscaler").GetString()!="fsr31")
                     throw new Exception("On12 settings did not survive the desktop request");
             }
             Application.DoEvents();

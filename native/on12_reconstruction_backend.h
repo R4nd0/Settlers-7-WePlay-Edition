@@ -22,6 +22,7 @@ struct BackendFrame {
     // Actual geometry displacement in render pixels; not an additional offset.
     float jitter_x=0,jitter_y=0,frame_ms=0,pre_exposure=1,fov_y=0,view_units_to_meters=0;
     bool reset=false;
+    bool camera_moves=false;  // the camera differs from the last frame's, however little
 };
 inline bool ValidBackendConfig(const BackendConfig& c)noexcept {
     return c.render_width&&c.render_height&&c.output_width>=c.render_width&&c.output_height>=c.render_height
