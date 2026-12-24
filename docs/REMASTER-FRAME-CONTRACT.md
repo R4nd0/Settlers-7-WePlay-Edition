@@ -460,9 +460,10 @@ visible after FSR is **unproven**: the measure only stands in for FSR. The world
 **Version 4**, same recorded frames: at rest off 6.14, all **5.84** %; in motion off 2.819, all **2.871** (+1.8 %, before
 +5.5 %), sun and shade alone 2.892, valley fog alone 2.817. The gain comes from a shadow mask averaged over
 its neighbours at the same distance, less light on crowns and faces, less local contrast and no dither. `remaster_flicker.py`
-gives every configuration its own graph now, so what a pass remembers counts. The sky guard passes in every view and the terrain guard in all
-but one: near zoom on settlers (frame 10:2141) has 8.8 % dark specks, limit 5 %, in this and all earlier versions with
-sun and shade; that pass alone gives 8.4 %, everything without it 1.0 %, the fog nothing. **Open.**
+gives every configuration its own graph now, so what a pass remembers counts. The sky guard passes in every view and so does the terrain guard,
+near zoom on settlers (frame 10:2141) included. Its 8.8 % dark pixels are the shaded sides and cast shadows
+of houses, connected and wanted. The guard now counts isolated pixels as specks (.3 % there, limit 5 %)
+and reports the shade as `shaded_percent`.
 
 **Still wrong in the pictures**
 

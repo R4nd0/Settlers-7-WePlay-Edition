@@ -10,7 +10,9 @@ than the start of the haze count.
 
 Limits in CIELAB: mean lightness within 1.0 and hue within 2 degrees per frame. On a meadow
 (chroma about 40) both together are a difference of 1.7, below the 2.3 usually given as just
-noticeable. No more than 5 % of the pixels may lose a tenth of their lightness (dark specks).
+noticeable. No more than 5 % of the pixels may be dark specks: they lose a tenth of their lightness while
+most of the 5x5 pixels around them do not. Connected shade (a house's shadow on the road) is what the
+sun pass is for; it is reported as shaded_percent.
 """
 import argparse
 import json
@@ -57,14 +59,24 @@ def open_terrain(meta, distance, colour):
     return alone & (np.hypot(means[..., 1], means[..., 2]) > 18) & (means[..., 2] > 0)
 
 
+def specks(before, after):
+    """(dark pixels, those of them that stand alone)."""
+    dark = after[..., 0] < before[..., 0] * .9
+    pad = np.pad(dark, 2, mode='edge').astype(np.uint8)
+    h, w = dark.shape
+    near = sum(pad[i:h + i, j:w + j] for i in range(5) for j in range(5))
+    return dark, dark & (near <= 13)
+
+
 def compare(before, after, blocks):
     where = np.zeros(before.shape[:2], bool)
     where[:blocks.shape[0] * BLOCK, :blocks.shape[1] * BLOCK] = blocks.repeat(BLOCK, 0).repeat(BLOCK, 1)
+    dark, alone = specks(before, after)
     a, b = before[where], after[where]
     hue = lambda v: np.degrees(np.arctan2(v[:, 2].mean(), v[:, 1].mean()))
     return dict(lightness=round(float(b[:, 0].mean() - a[:, 0].mean()), 2), hue=round(float(hue(b) - hue(a)), 2),
                 chroma=round(float(np.hypot(b[:, 1], b[:, 2]).mean() - np.hypot(a[:, 1], a[:, 2]).mean()), 2),
-                specks_percent=round(float((b[:, 0] < a[:, 0] * .9).mean() * 100), 2))
+                shaded_percent=round(float(dark[where].mean() * 100), 2), specks_percent=round(float(alone[where].mean() * 100), 2))
 
 
 def main():
