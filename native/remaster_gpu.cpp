@@ -1,0 +1,151 @@
+// GPU fixture of the remaster pass graph: synthetic geometry with known answers,
+// recorded real frames and timings.
+//   remaster_gpu check [warp]
+// "debug_layer":false in the result means that the Windows feature Graphics
+// Tools is missing: then API misuse was NOT checked, only results.
+//   remaster_gpu replay <frame.txt> <colour> <depth> <reactive|-> <output prefix>
+//   remaster_gpu time <frame.txt> <colour> <depth> <reactive|-> <width> <height> <frames>
+#include "remaster_effects.h"
+#include "on12_reconstruction_transport_gpu.h"
+#include "remaster_test_shaders.h"
+#include <d3d12sdklayers.h>
+#include <fstream>
+using namespace ReconstructionTransportGpu;namespace R=On12Graphics::Remaster;
+namespace {
+using Bytes=std::vector<unsigned char>;
+std::uint16_t HalfOf(float v){std::uint32_t b;std::memcpy(&b,&v,4);const auto s=(b>>16)&0x8000;const int e=static_cast<int>((b>>23)&255)-112;if(e<=0){return static_cast<std::uint16_t>(s|static_cast<std::uint32_t>(std::lround(std::fabs(v)*16777216.f)));}
+    return static_cast<std::uint16_t>(s|((e>=31?31:e)<<10)|(e>=31?0:(b>>13)&1023));}
+float FromHalf(std::uint16_t h){const int e=(h>>10)&31,m=h&1023;const float v=e?std::ldexp(1.f+m/1024.f,e-15):std::ldexp(static_cast<float>(m),-24);return h&0x8000?-v:v;}
+struct Scene {UINT width=0,height=0;std::array<float,16> camera{};float scale=1e6f,jitter[2]{};R::Sun sun;std::vector<float> distance,colour,reactive;};  // colour rgba 0..1
+ComPtr<ID3D12InfoQueue> messages;const char* Layer(){return messages?"true":"false";}
+unsigned Errors(){if(!messages)return 0;unsigned count=0;for(UINT64 n=0;n<messages->GetNumStoredMessages();++n){SIZE_T size=0;messages->GetMessage(n,nullptr,&size);std::vector<char> data(size);auto* m=reinterpret_cast<D3D12_MESSAGE*>(data.data());messages->GetMessage(n,m,&size);
+    if(m->Severity<=D3D12_MESSAGE_SEVERITY_WARNING){++count;std::fprintf(stderr,"D3D12: %s\n",m->pDescription);}}messages->ClearStoredMessages();return count;}
+// Scene inputs in exactly the formats and states of the worker.
+struct Inputs {
+    std::array<ComPtr<ID3D12Resource>,4> textures;std::array<Transfer,4> uploads;R::Frame frame;Bytes colour;
+    Inputs(ID3D12Device* device,Queue& gpu,const Scene& s,bool plain_colour=false){
+        const size_t count=static_cast<size_t>(s.width)*s.height;DepthProjection projection;Need(BuildDepth(s.camera,s.scale,s.width,s.height,projection),"scene projection");
+        const DXGI_FORMAT formats[]{DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R16G16_FLOAT,DXGI_FORMAT_R8_UNORM};const unsigned bytes[]{8,4,4,1};std::array<Bytes,4> data;
+        for(unsigned n=0;n<4;++n)data[n].resize(count*bytes[n]);
+        for(size_t i=0;i<count;++i){for(unsigned c=0;c<4;++c){const auto h=HalfOf(plain_colour?.5f:s.colour[i*4+c]);std::memcpy(&data[0][i*8+c*2],&h,2);}
+            float z;DeviceDepth(s.distance[i]/s.scale,projection.parameters,z);std::memcpy(&data[1][i*4],&z,4);data[3][i]=static_cast<unsigned char>(std::lround((s.reactive.empty()?0:s.reactive[i])*255));}
+        colour=data[0];gpu.Begin();
+        for(unsigned n=0;n<4;++n){auto d=Texture(0,s.width,s.height);d.Format=formats[n];d.Flags=D3D12_RESOURCE_FLAG_NONE;const auto heap=Heap(D3D12_HEAP_TYPE_DEFAULT);
+            HR(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&textures[n])),"scene texture");uploads[n].Create(device,d,true,bytes[n]);uploads[n].Upload(data[n]);
+            uploads[n].Copy(gpu.list.Get(),textures[n].Get(),true);Barrier(gpu.list.Get(),textures[n].Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);frame.inputs[n]=textures[n].Get();}
+        gpu.Execute();gpu.Drain();frame.width=s.width;frame.height=s.height;frame.depth=projection.parameters;frame.camera=s.camera;frame.jitter_x=s.jitter[0];frame.jitter_y=s.jitter[1];frame.sun=s.sun;frame.sequence=1;}
+};
+Bytes ReadBack(ID3D12Device* device,Queue& gpu,ID3D12Resource* texture){Transfer t;t.Create(device,texture->GetDesc(),false,8);
+    Barrier(gpu.list.Get(),texture,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);t.Copy(gpu.list.Get(),texture,false);Barrier(gpu.list.Get(),texture,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    gpu.Execute();gpu.Drain();return t.Read();}
+Bytes Render(ID3D12Device* device,Queue& gpu,R::Graph& graph,R::Frame& frame){ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),frame,&out),"graph record");HR(graph.Error(),"graph error");++frame.sequence;return ReadBack(device,gpu,out);}
+float Channel(const Bytes& image,const R::Frame& f,UINT x,UINT y,unsigned c){std::uint16_t h;std::memcpy(&h,&image[(static_cast<size_t>(y)*f.width+x)*8+c*2],2);return FromHalf(h);}
+
+// Floor z=0 and a wall y=wall_y facing the camera; camera above, looking down +y.
+Scene Corner(UINT width,UINT height,float jx=0,float jy=0){
+    Scene s;s.width=width;s.height=height;s.jitter[0]=jx;s.jitter[1]=jy;const double angle=.6,eye[3]{0,0,1200},f[3]{0,std::cos(angle),-std::sin(angle)},r[3]{1,0,0},u[3]{0,std::sin(angle),std::cos(angle)};
+    const double sy=1.5,sx=sy*height/width,near_z=100,far_z=1e6,A=far_z/(far_z-near_z),B=-near_z*A;double fe=0,re=0,ue=0;for(int c=0;c<3;++c){fe+=f[c]*eye[c];re+=r[c]*eye[c];ue+=u[c]*eye[c];}
+    for(int c=0;c<3;++c){s.camera[c*4]=static_cast<float>(sx*r[c]);s.camera[c*4+1]=static_cast<float>(sy*u[c]);s.camera[c*4+2]=static_cast<float>(A*f[c]);s.camera[c*4+3]=static_cast<float>(f[c]);}
+    s.camera[12]=static_cast<float>(-sx*re);s.camera[13]=static_cast<float>(-sy*ue);s.camera[14]=static_cast<float>(-A*fe+B);s.camera[15]=static_cast<float>(-fe);
+    const double wall=1800,top=700;s.distance.resize(static_cast<size_t>(width)*height);s.colour.assign(s.distance.size()*4,0);
+    for(UINT y=0;y<height;++y)for(UINT x=0;x<width;++x){const double a=(2*(x-static_cast<double>(jx))/width-1)/sx,b=(1-2*(y-static_cast<double>(jy))/height)/sy;double d[3];for(int c=0;c<3;++c)d[c]=f[c]+a*r[c]+b*u[c];
+        double t=far_z;if(d[2]<0)t=-eye[2]/d[2];if(d[1]>0){const double w=(wall-eye[1])/d[1],z=eye[2]+w*d[2];if(w<t&&z<=top)t=w;}
+        const size_t i=static_cast<size_t>(y)*width+x;s.distance[i]=static_cast<float>(t);for(unsigned c=0;c<4;++c)s.colour[i*4+c]=static_cast<float>((i*(37+c*14))&255)/255;}
+    s.sun.valid=true;s.sun.direction={0,.6f,.8f};s.sun.colour={1,1,1};return s;
+}
+UINT RowOf(const Scene& s,double world_y){const auto& m=s.camera;const double y=world_y*m[5]+m[13],w=world_y*m[7]+m[15];return static_cast<UINT>(std::lround((1-y/w)*s.height/2+s.jitter[1]));}
+
+void Check(ID3D12Device* device,const std::string& adapter){
+    Queue gpu(device);DrainGuard drain{gpu};R::AmbientSettings settings;settings.radius_metres=2;settings.contact_metres=1.5f;
+    R::Graph graph;HR(graph.Initialize(device),"graph");R::SurfaceResources surface;HR(R::AddAmbient(graph,&settings,&surface),"effects");
+    // A history pass and a chained colour pass, as later subprojects will add.
+    const auto counter=graph.Texture({L"test history",DXGI_FORMAT_R32_FLOAT,1,true});
+    R::PassDesc accumulate;accumulate.name="test_history";accumulate.stages={{"Accumulate",g_Accumulate,sizeof(g_Accumulate),{counter|R::Previous},{counter}},{"Show",g_Show,sizeof(g_Show),{counter,R::Color},{R::ColorOut}}};HR(graph.Add(accumulate),"history pass");
+    R::PassDesc invert;invert.name="test_invert";invert.stages={{"Invert",g_Invert,sizeof(g_Invert),{R::Color},{R::ColorOut}}};HR(graph.Add(invert),"colour pass");
+    {auto bad=invert;Need(FAILED(graph.Add(bad)),"duplicate name accepted");bad.name="bad";bad.stages[0].reads={R::ColorOut};Need(FAILED(graph.Add(bad)),"unknown resource accepted");
+        bad.stages[0].reads={surface.normal|R::Previous};Need(FAILED(graph.Add(bad)),"history read of a plain texture accepted");bad.stages[0].reads={R::Color};bad.needs={"missing"};Need(FAILED(graph.Add(bad)),"missing dependency accepted");}
+    Need(!graph.Enable("surface",true)&&!graph.Enable("missing",true)&&graph.Enable("ambient_occlusion",false),"switch names");
+    const Scene scene=Corner(480,270,.25f,-.125f);Inputs in(device,gpu,scene);auto& f=in.frame;
+    // Everything off: the same resource, nothing allocated, identical bytes.
+    {ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),f,&out),"empty record");Need(out==in.textures[0].Get()&&graph.Ran().empty()&&!graph.TextureBytes(),"all-off touched the frame");Need(ReadBack(device,gpu,out)==in.colour,"all-off is not bit-identical");}
+    graph.Enable("ambient_occlusion",true);
+    settings.view=3;auto image=Render(device,gpu,graph,f);
+    const UINT floor_row=RowOf(scene,1000),middle=scene.width/2;double normal_error=0;
+    for(UINT x=20;x<scene.width-20;x+=11)normal_error=(std::max)(normal_error,std::fabs(Channel(image,f,x,floor_row,2)-1.)+std::fabs(Channel(image,f,x,floor_row,0)-.5)+std::fabs(Channel(image,f,x,floor_row,1)-.5));
+    const UINT wall_row=RowOf(scene,1800)-20;const double wall_error=std::fabs(Channel(image,f,middle,wall_row,1)-0.)+std::fabs(Channel(image,f,middle,wall_row,2)-.5);
+    Need(normal_error<.02&&wall_error<.02,"rebuilt normals");
+    settings.view=1;image=Render(device,gpu,graph,f);const auto row=[&](double world){double sum=0;const UINT y=RowOf(scene,world);for(UINT x=60;x<scene.width-60;++x)sum+=Channel(image,f,x,y,0);return sum/(scene.width-120);};
+    const double open=row(900),near_wall=row(1785),mid=row(1720);
+    Need(open>.985&&open<=1.001,"an open floor must not darken");Need(near_wall>.4&&near_wall<.72,"a right-angled corner must see about half the sky");Need(mid>near_wall+.05&&mid<open,"occlusion must fall with distance");
+    settings.view=0;const auto occluded=Render(device,gpu,graph,f);Need(graph.Ran()==std::vector<std::string>({"surface","ambient_occlusion","shade"}),"pass selection");
+    unsigned changed=0,alpha=0,brighter=0;for(size_t i=0;i<occluded.size();i+=8){changed+=std::memcmp(&occluded[i],&in.colour[i],6)!=0;alpha+=std::memcmp(&occluded[i+6],&in.colour[i+6],2)!=0;
+        for(unsigned c=0;c<3;++c){std::uint16_t a,b;std::memcpy(&a,&occluded[i+c*2],2);std::memcpy(&b,&in.colour[i+c*2],2);brighter+=FromHalf(a)>FromHalf(b)+.002f;}}
+    Need(changed>1000&&!alpha&&!brighter,"occlusion must darken only and keep alpha");
+    graph.Enable("ambient_occlusion",false);graph.Enable("contact_shadow",true);settings.view=2;image=Render(device,gpu,graph,f);
+    const double shadowed=row(1760),lit=row(1000);Need(shadowed<.45&&lit>.99,"contact shadow in front of the wall");
+    {auto night=f;night.sun.valid=false;ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),night,&out),"no sun");Need(out==f.inputs[0]&&graph.Ran().empty(),"contact shadow without a sun");gpu.Execute();gpu.Drain();}
+    graph.EnableAll(true);{auto blind=f;blind.camera={};ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),blind,&out),"no camera");Need(graph.Ran()==std::vector<std::string>({"test_history","test_invert"}),"camera passes without a camera");gpu.Execute();gpu.Drain();}
+    // History: valid only when written in the frame before, cleared by reset.
+    graph.EnableAll(false);graph.Enable("test_history",true);f.reset=true;double seen[5];seen[0]=Channel(Render(device,gpu,graph,f),f,3,3,0);f.reset=false;for(int n=1;n<3;++n)seen[n]=Channel(Render(device,gpu,graph,f),f,3,3,0);
+    graph.EnableAll(false);Render(device,gpu,graph,f);graph.Enable("test_history",true);seen[3]=Channel(Render(device,gpu,graph,f),f,3,3,0);f.reset=true;seen[4]=Channel(Render(device,gpu,graph,f),f,3,3,0);f.reset=false;
+    Need(seen[0]==1&&seen[1]==2&&seen[2]==3&&seen[3]==1&&seen[4]==1,"history lifetime");
+    // Two chained colour passes, then a resize with everything on.
+    graph.EnableAll(false);graph.Enable("test_invert",true);const auto once=Render(device,gpu,graph,f);Need(std::fabs(Channel(once,f,5,5,1)+Channel(in.colour,f,5,5,1)-1)<.002,"colour chain");
+    graph.EnableAll(true);settings.view=0;const auto before=Render(device,gpu,graph,f);const auto bytes=graph.TextureBytes();
+    {const Scene odd=Corner(333,187);Inputs other(device,gpu,odd);other.frame.sequence=f.sequence;Render(device,gpu,graph,other.frame);Need(graph.TextureBytes()&&graph.TextureBytes()<bytes,"resize keeps old textures");}
+    f.sequence=2;graph.Enable("test_history",false);const auto a=Render(device,gpu,graph,f);f.sequence=2;const auto b=Render(device,gpu,graph,f);Need(a==b&&before.size()==a.size(),"same frame, same image");
+    graph.EnableAll(false);Need(Render(device,gpu,graph,f)==in.colour,"all-off after use is not bit-identical");
+    // Two lists in flight share nothing.
+    {Queue second(device);DrainGuard keep{second};R::Graph two;HR(two.Initialize(device,2),"two slots");HR(R::AddAmbient(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
+        for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
+        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==5&&t[0].name=="total"&&t[0].milliseconds>0&&t[2].name=="ambient_occlusion"&&t[2].milliseconds<=t[0].milliseconds,"timestamps");}
+    const unsigned errors=Errors();
+    std::printf("{\"format\":\"s7-remaster-gpu-check-v1\",\"adapter\":\"%s\",\"debug_layer\":%s,\"checks\":%u,\"debug_messages\":%u,\"open_floor\":%.4f,\"corner\":%.4f,\"corner_80cm\":%.4f,\"contact_wall\":%.4f,\"contact_open\":%.4f,\"normal_error\":%.4f,\"texture_bytes_480x270\":%llu}\n",
+        adapter.c_str(),Layer(),checks,errors,open,near_wall,mid,shadowed,lit,normal_error,static_cast<unsigned long long>(bytes));
+    Need(!errors,"debug layer messages");
+}
+Bytes Capture(const char* path,UINT& w,UINT& h,DWORD& format){std::ifstream file(path,std::ios::binary);Need(!!file,"capture file");std::array<DWORD,8> header{};file.read(reinterpret_cast<char*>(header.data()),32);Need(!!file&&header[0]==32&&header[1]==1&&header[2]&&header[3]&&header[2]<=16384&&header[3]<=16384,"capture header");w=header[2];h=header[3];format=header[7];
+    Bytes data(static_cast<size_t>(w)*h*4);file.read(reinterpret_cast<char*>(data.data()),static_cast<std::streamsize>(data.size()));Need(!!file,"capture size");return data;}
+// Point-samples a recorded frame to another render size for timings only.
+Scene Load(char** a,UINT width,UINT height){
+    Scene s;std::ifstream text(a[0]);text>>s.scale>>s.jitter[0]>>s.jitter[1];for(float& v:s.camera)text>>v;int sun=0;text>>sun;s.sun.valid=sun!=0;if(sun)for(float& v:s.sun.direction)text>>v;Need(!!text,"frame description");s.sun.colour={1,1,1};
+    UINT w,h,dw,dh,rw=0,rh=0;DWORD cf,df,rf;const auto colour=Capture(a[1],w,h,cf),depth=Capture(a[2],dw,dh,df);Bytes reactive;if(std::strcmp(a[3],"-"))reactive=Capture(a[3],rw,rh,rf);
+    Need((cf==21||cf==22)&&df==114&&dw==w&&dh==h&&(reactive.empty()||(rw==w&&rh==h)),"capture planes");s.width=width?width:w;s.height=height?height:h;const size_t count=static_cast<size_t>(s.width)*s.height;s.distance.resize(count);s.colour.resize(count*4);s.reactive.resize(count);
+    for(UINT y=0;y<s.height;++y)for(UINT x=0;x<s.width;++x){const size_t i=static_cast<size_t>(y)*s.width+x,j=static_cast<size_t>(y)*h/s.height*w+static_cast<size_t>(x)*w/s.width;
+        float d;std::memcpy(&d,&depth[j*4],4);s.distance[i]=d*s.scale;for(unsigned c=0;c<3;++c)s.colour[i*4+c]=colour[j*4+2-c]/255.f;s.colour[i*4+3]=colour[j*4+3]/255.f;
+        if(!reactive.empty()){float r;std::memcpy(&r,&reactive[j*4],4);s.reactive[i]=r>=0&&r<=1?r:1.f;}}
+    return s;
+}
+void Replay(ID3D12Device* device,char** a){
+    const Scene scene=Load(a,0,0);Queue gpu(device);DrainGuard drain{gpu};Inputs in(device,gpu,scene);R::AmbientSettings settings;R::Graph graph;HR(graph.Initialize(device),"graph");HR(R::AddAmbient(graph,&settings),"effects");
+    const auto save=[&](const char* name,const Bytes& image){std::ofstream out(std::string(a[4])+name+".rgba16f",std::ios::binary);const DWORD size[]{scene.width,scene.height};out.write(reinterpret_cast<const char*>(size),8);out.write(reinterpret_cast<const char*>(image.data()),static_cast<std::streamsize>(image.size()));Need(!!out,"image output");};
+    const auto off=Render(device,gpu,graph,in.frame);Need(off==in.colour,"all-off real frame is not bit-identical");save("-off",off);
+    graph.Enable("ambient_occlusion",true);save("-ao",Render(device,gpu,graph,in.frame));
+    for(std::uint32_t view:{1u,3u}){settings.view=view;save(view==1?"-view-occlusion":"-view-normals",Render(device,gpu,graph,in.frame));}
+    settings.view=0;if(scene.sun.valid){graph.Enable("contact_shadow",true);save("-all",Render(device,gpu,graph,in.frame));settings.view=2;save("-view-contact",Render(device,gpu,graph,in.frame));}
+    const unsigned errors=Errors();std::printf("{\"format\":\"s7-remaster-replay-v1\",\"width\":%u,\"height\":%u,\"all_off_identical\":true,\"colour_hash\":\"%016llx\",\"debug_layer\":%s,\"debug_messages\":%u}\n",scene.width,scene.height,static_cast<unsigned long long>(Hash(off)),Layer(),errors);Need(!errors,"debug layer messages");
+}
+void Time(ID3D12Device* device,char** a){
+    const UINT width=static_cast<UINT>(std::atoi(a[4])),height=static_cast<UINT>(std::atoi(a[5])),frames=static_cast<UINT>(std::atoi(a[6]));Need(width&&height&&frames>=50&&frames<=20000,"timing arguments");
+    const Scene scene=Load(a,width,height);Queue gpu(device);DrainGuard drain{gpu};Inputs in(device,gpu,scene);R::AmbientSettings settings;R::Graph graph;HR(graph.Initialize(device),"graph");HR(R::AddAmbient(graph,&settings),"effects");graph.Profile(gpu.queue.Get());
+    std::printf("{\"format\":\"s7-remaster-time-v1\",\"width\":%u,\"height\":%u,\"frames\":%u,\"cases\":{",width,height,frames);
+    const char* names[]{"ambient_occlusion","contact_shadow","all"};
+    for(int n=0;n<3;++n){graph.EnableAll(n==2);if(n<2)graph.Enable(names[n],true);std::vector<std::pair<std::string,std::vector<double>>> rows;
+        for(UINT k=0;k<frames+31;++k){ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),in.frame,&out),"timed record");gpu.Execute();++in.frame.sequence;
+            if(k>30)for(size_t t=0;t<graph.Timings().size();++t){if(rows.size()<=t)rows.push_back({graph.Timings()[t].name,{}});rows[t].second.push_back(graph.Timings()[t].milliseconds);}}
+        std::printf("%s\"%s\":{",n?",":"",names[n]);for(size_t t=0;t<rows.size();++t){auto& v=rows[t].second;std::sort(v.begin(),v.end());std::printf("%s\"%s\":{\"median\":%.4f,\"p95\":%.4f}",t?",":"",rows[t].first.c_str(),v[v.size()/2],v[v.size()*95/100]);}std::printf("}");}
+    std::printf("},\"texture_bytes\":%llu}\n",static_cast<unsigned long long>(graph.TextureBytes()));
+}
+}
+int main(int count,char** a){
+    try{
+        const std::string mode=count>1?a[1]:"";const bool timing=mode=="time",warp=mode=="check"&&count==3&&!std::strcmp(a[2],"warp");Need((mode=="check"&&(count==2||warp))||(mode=="replay"&&count==7)||(timing&&count==9),"arguments");
+        ComPtr<ID3D12Debug> debug;if(!timing&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))){debug->EnableDebugLayer();ComPtr<ID3D12Debug1> deep;if(SUCCEEDED(debug.As(&deep)))deep->SetEnableGPUBasedValidation(TRUE);}
+        ComPtr<IDXGIFactory4> factory;HR(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"DXGI factory");ComPtr<ID3D12Device> device;
+        if(warp){ComPtr<IDXGIAdapter> software;HR(factory->EnumWarpAdapter(IID_PPV_ARGS(&software)),"WARP adapter");HR(D3D12CreateDevice(software.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"WARP device");}else device=Device();
+        ComPtr<IDXGIAdapter1> used;DXGI_ADAPTER_DESC1 desc{};HR(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&used)),"adapter");HR(used->GetDesc1(&desc),"adapter name");std::string adapter;for(const wchar_t* c=desc.Description;*c;++c)adapter+=static_cast<char>(*c<128?*c:'?');
+        if(debug)HR(device.As(&messages),"info queue");
+        if(mode=="check")Check(device.Get(),adapter);else if(timing)Time(device.Get(),a+2);else Replay(device.Get(),a+2);
+        HR(device->GetDeviceRemovedReason(),"device removed");return 0;
+    }catch(const std::exception& e){Errors();std::fprintf(stderr,"remaster fixture: %s\n",e.what());return 1;}
+}
