@@ -115,13 +115,13 @@ Difference Compare(const Picture& a, const Picture& b) {
 }
 double Light(DWORD p) { return .299 * (p >> 16 & 255) + .587 * (p >> 8 & 255) + .114 * (p & 255); }
 
-Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; for (float* v : {s.meadow, s.earth, s.ground}) for (int n = 0; n < 4; ++n) v[n] = 0; s.groups = Rock | Stone | Ground; return s; }
+Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; for (float* v : {s.meadow, s.earth, s.ground}) for (int n = 0; n < 4; ++n) v[n] = 0; s.relief[3] = 0; s.groups = Rock | Stone | Ground | Relief; return s; }
 Settings Full() { Settings s; s.groups = Rock | Stone | Ground; return s; }
 Settings Deep() { Settings s = Full(); s.groups |= Relief; return s; }
 Settings Cheap() { Settings s = Deep(); s.steps[0] = 6; s.steps[1] = 5; return s; }
 // The programs that know the direction of the view.
 bool HasRelief(const std::string& name) {
-    for (const char* known : {"PSRock0Main", "PSRock1Main", "PSSediment0Main", "PSSediment1Main", "PSRoofMain", "PSRoofAlphaMain", "PSFortificationMain", "PSBumpLayerMain"}) if (name == known) return true;
+    for (const char* known : {"PSRock0Main", "PSRock1Main", "PSSediment0Main", "PSSediment1Main", "PSRoofMain", "PSRoofAlphaMain", "PSFortificationMain", "PSBumpLayerMain", "PS_MainInner", "PS_MainOuter"}) if (name == known) return true;
     return name.rfind("PSDiffuseNormalSpecular", 0) == 0;
 }
 
@@ -131,6 +131,7 @@ int RunCheck(Stage& g, const std::wstring& folder) {
     if (!Check(zero.Open(table, rock, Zero(), grass, soil) && full.Open(table, rock, Full(), grass, soil), "material files opened")) return 1;
     Picture a, b, c;
     for (const Pair& p : g.pairs) {
+        full.Set(p.group == Relief ? Deep() : Full());  // roads change only with relief
         g.Render(p, nullptr, a, 120); const bool x = g.Render(p, &zero, b, 120), y = g.Render(p, &full, c, 120);
         const Difference none = Compare(a, b), all = Compare(a, c);
         double mean = 0; for (DWORD v : a) mean += Light(v); mean /= a.size();
@@ -141,6 +142,7 @@ int RunCheck(Stage& g, const std::wstring& folder) {
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
         if (failures) break;
     }
+    { const Pair& road = *std::find_if(g.pairs.begin(), g.pairs.end(), [](const Pair& p) { return p.group == Relief; }); full.Set(Full()); Check(!g.Render(road, &full, b, 120), "without relief: road original"); }
     for (const Pair& p : g.pairs) {
         // 25 m across: near enough for the relief of buildings.
         Settings none = Deep(); none.relief[3] = 0;

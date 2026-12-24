@@ -37,7 +37,7 @@ Out Main(float2 at : POSITION)
 }}'''
 VALUES = dict(m_Position='position', m_Tangent='float4(tangent, 0)', m_Binormal='float4(binormal, 0)', m_Normal='float4(normal, 0)', m_View='float4(view, 0)',
               m_Weight='float4(weight, 0)', m_TexCoord0='float4(uv, uv * 12)', m_TexCoord='float4(uv, uv * 12)', m_TexCoord1='float4(world * .0002, 0)', m_TexCoord2='float4(uv * 4, 1, 1)',
-              m_WSPosition='float4(world, 1)', m_PlayerColor='float4(.7, .2, .1, 1)', m_ScreenProjectionCoord='screen', m_ScreenCoord='screen',
+              m_WSPosition='float4(world, 1)', m_PlayerColor='float4(.7, .2, .1, 1)', m_ScreenProjectionCoord='screen', m_PSPosition='float4(0, 0, 0, 1)', m_ScreenCoord='screen',
               m_ShadowTexCoord='float4(screen.xy * 3, .4, 1)', m_ShadowCoord='float4(screen.xy * 3, .4, 1)', m_ColorMark='float4(.01, .02, 0, 0)', m_FogValues='float4(0, 0, 0, 1)',
               m_ColorModifier='float3(.5, .5, .5)', m_TSLight='float3(.35, .3, .89)', m_TSView='mul(float3x3(tangent, binormal, normal), view)', m_WSView='float4(view, 1)', m_WSTangent='tangent',
               m_WSBinormal='binormal', m_WSNormal='normal', m_SSAOCoord='screen.xyw', m_TerrainTexCoord='float4(uv * .05, uv * .02)')
@@ -45,8 +45,10 @@ WIDTH = dict(float='x', float2='xy', float3='xyz', float4='xyzw')
 
 
 def vertex(fields):
+    # Roads take the depth in z: it grows along the ground like seen from above at an angle.
+    values = {**VALUES, **({'m_ScreenProjectionCoord': 'float4(screen.xy, 1, 0) * (9000 - m.y * 65)'} if any(f[:2] == ('float3', 'm_ScreenProjectionCoord') for f in fields) else {})}
     return VERTEX.format(fields=' '.join(f'{kind} {name} : {semantic};' for kind, name, semantic in fields),
-                         body=' '.join(f'o.{name} = ({VALUES[name]}).{WIDTH[kind]};' for kind, name, semantic in fields))
+                         body=' '.join(f'o.{name} = ({values[name]}).{WIDTH[kind]};' for kind, name, semantic in fields))
 
 
 def picture():

@@ -134,7 +134,7 @@ class Materials {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            if (p.program >= h.programs || (p.group != Rock && p.group != Stone && p.group != Ground)) return false;
+            if (p.program >= h.programs || (p.group != Rock && p.group != Stone && p.group != Ground && p.group != Relief)) return false;
             table[{p.vertex, p.pixel}] = {p.program, p.group};
         }
         return true;
