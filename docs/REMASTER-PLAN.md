@@ -235,6 +235,30 @@ Rules for this wave, besides sections 5 and 6:
 - Not yet shown for the whole remaster: two clients with equal checksums, long
   sessions, other GPUs. One run each at the end of the wave.
 
+### Wave 3 result (2026-12-24, before owner acceptance)
+Hook split, terrain, water, light and shadow are merged. Measured on one PC
+(RX 9070 XT), 1080p window, 60 fps cap, frame generation off, undisturbed runs.
+
+| Shipped On12 -> all effects | Town | Water | Far |
+|---|---|---|---|
+| Flicker at rest, % | .13 -> .005 | 16.7 -> 14.6 | 2.1 -> .3 |
+| Frame time, ms | 16.6 -> 16.7 | 16.7 -> 16.7 | 16.6 -> 16.7 |
+| Process CPU per frame, ms | 20.4 -> 13.2 | 22.0 -> 18.1 | 20.6 -> 15.9 |
+| GPU per frame, ms | 1.9 -> 2.7 | 1.9 -> 2.8 | 1.7 -> 2.5 |
+
+- Same host, effects off -> on: CPU +1.2 / +.3 / +.9 ms, GPU +.8 / +1.7 / +.9 ms.
+- New host with everything off against the split-only host (f4b), both orders:
+  no difference beyond noise. The earlier +.6 to +2.1 ms did not repeat.
+- One world, effects off and on: 630 of 630 turn checksums equal. Twelve minutes
+  with effects, still and moving camera: 7271 of 7271 equal, no failed draw,
+  58-61 fps, game memory stable near 1.59 GB.
+- Buildings can vanish in the *paused* world after a camera move. The game
+  itself does not submit the draws; also seen with DXVK, more often with On12.
+  The reason for that difference is unknown.
+- Open: two clients with equal checksums, a long run with frame generation, the
+  D3D12 debug layer (needs a Windows update), 1440p cost, other GPUs, ocean, low
+  water quality, and a qualified payload with an installer step for the data.
+
 ## 9. Wave 1 briefs
 
 **F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,
