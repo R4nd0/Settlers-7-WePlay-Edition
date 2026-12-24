@@ -61,7 +61,7 @@ sandbar keeps its own warm colour.
 | Item | Value |
 |---|---|
 | Switch | `on12-water.private.command`: 16, 1, sequence, 0 off, 1 calm, 2 strong. Live report: `water_*` |
-| Files | `water.bin`, `water-detail.bin` in `LocalData/On12`, copied by `on12_pipeline.prepare` |
+| Files | `water.bin` made on the PC, `water-detail.bin` own data (docs/REMASTER-PACKAGE.md), copied by `on12_pipeline.prepare` |
 | Samplers | s13 own texture, s14 scene copy (s12 belongs to the materials) |
 | Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode |
 | Scene copy | once per Present, before the first replaced draw. `Rebind` also runs for state blocks: it must not take a second copy, which would hold water already |
