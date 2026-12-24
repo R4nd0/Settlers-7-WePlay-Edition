@@ -26,6 +26,9 @@ namespace RemasterMaterial {
 using Microsoft::WRL::ComPtr;
 using Key = std::array<unsigned char, 32>;
 constexpr DWORD DetailSampler = 12;  // rock, then grass and soil
+// Materials and water share samplers 13, 14 and c218-c220: too few are free for both.
+// Who set them last; the other one sets its own again before it draws.
+inline const void* shared_owner = nullptr;
 constexpr unsigned Textures = 3;
 constexpr UINT FirstConstant = 216;
 enum Group : std::uint32_t { Rock = 1, Stone = 2, Ground = 4 };
@@ -229,7 +232,9 @@ public:
         const Entry& entry = Find(device, vertex, pixel);
         current.Reset(); saved.Reset();
         if (!entry.replacement) unchanged[Slot(vertex, pixel)] = {vertex, pixel};  // seen holds both programs
-        if (!entry.replacement || !(settings.groups & entry.group) || (entry.group == Ground && !ground) || !Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
+        if (!entry.replacement || !(settings.groups & entry.group) || (entry.group == Ground && !ground)) return false;
+        if (shared_owner != this) { prepared = false; shared_owner = this; }
+        if (!Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
         current = entry.replacement;
         return Again(device);
     }
@@ -238,7 +243,7 @@ public:
     // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or
     // Release: the same replacement without a new look. Hundreds of ground layers follow each other like this.
     bool Again(IDirect3DDevice9* device) {
-        if (!current || !saved || !prepared || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
+        if (!current || !saved || !prepared || shared_owner != this || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
         ++counters.draws;
         return true;
     }
@@ -248,6 +253,7 @@ public:
 
     // Before the device goes away. A bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
+        shared_owner = nullptr;
         for (unsigned n = 0; n < Textures; ++n) { if (device && detail[n]) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
         seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = false;
         for (auto& shader : made) shader.Reset();

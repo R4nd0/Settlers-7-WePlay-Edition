@@ -287,7 +287,7 @@ class Session:
             return
         sequences = {}
         for file, (key, value) in switches.items():
-            if not value and file in ('on12-remaster.private.command', 'on12-material.private.command') and key not in self.live():
+            if not value and file in ('on12-remaster.private.command', 'on12-material.private.command', 'on12-water.private.command') and key not in self.live():
                 continue  # an older host without the effect is the same as the effect off
             sequences[key] = command(self.host, file, key, value)
         generation = config['frame_generation'], config['frame_limit'] if self.start.limiter else None
