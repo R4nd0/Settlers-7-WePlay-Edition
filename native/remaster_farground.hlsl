@@ -94,7 +94,7 @@ float4 FarBase(float2 uv, float3 modifier)
 float4 FarMist(float4 c, float2 place)
 {
     float2 inside = min(frac(place), 1 - frac(place));
-    float out_ = smoothstep(60, 520, min(inside.x, inside.y) * g_FarRange.w);
+    float out_ = smoothstep(80, 900, min(inside.x, inside.y) * g_FarRange.w);
     float3 fog = g_PSSimpleFogColor.rgb;
     return float4(lerp(c.rgb, fog * (.35f + .65f * dot(c.rgb, float3(.299f, .587f, .114f))), out_ * g_FarEdge.x), c.a);
 }

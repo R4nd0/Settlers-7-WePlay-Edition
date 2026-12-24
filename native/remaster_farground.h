@@ -16,7 +16,7 @@ enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2 };  // Light: no hollo
 
 struct Settings {
     // Meaning: remaster_farground.hlsl.
-    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 2048}, edge[4] = {.45f, 1.7f, .6f, 0};
+    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 2048}, edge[4] = {.25f, 1.7f, .5f, 0};
     float mip_bias = 0;  // log2(render width / output width)
     std::uint32_t level = Off;
 };
