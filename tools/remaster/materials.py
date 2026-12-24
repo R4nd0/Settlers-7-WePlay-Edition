@@ -1,0 +1,275 @@
+r"""Material programs of the remaster, built on the player's PC (docs/REMASTER-MATERIALS.md).
+
+    python tools/remaster/materials.py build --archive <Gfx.bba> --output work/materials/build-01
+    python tools/remaster/materials.py texture --output work/materials/texture-01
+
+`build` reads the shader source in the player's own archive, puts
+native/remaster_material.hlsl between its helpers and its pixel programs, and
+compiles the named programs with the Windows compiler. The result, materials.bin,
+names every original vertex/pixel pair by SHA-256. Nothing in it may be
+committed or shipped: it contains the game's programs. The archive stays unchanged.
+"""
+import argparse
+import ctypes
+import hashlib
+import json
+import re
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')]
+SOURCE = ROOT / 'native/remaster_material.hlsl'
+MAGIC = b'S7MATRL1'
+HEADER, PAIR, PROGRAM = struct.Struct('<8s4I32s'), struct.Struct('<32s32s2I'), struct.Struct('<2I32s')
+FLAVORS = dict(ATI='ATI', NV='NVIDIA', ATIx='ATIx')
+ROCK, STONE = 1, 2  # switch groups
+
+UV = 'RemasterRockUV(i.m_TexCoord0.xy * {}, i.m_Tangent.xyz, i.m_Binormal.xyz);'
+WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
+# library: {original program: (input structure, group, preparation)}. Rock textures repeat about
+# every 44 m, mountains every 89 m; sediment passes world position / 5000, one unit is a centimetre.
+PROGRAMS = {
+    'Cliff': {**{f'PSRock{n}Main': (f'PSRock{n}In', ROCK, UV.format('9')) for n in range(3)},
+              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, WORLD.format('50')) for n in range(4)}},
+    'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
+    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, '') for n in (
+        'DiffuseNormalStandard', 'DiffuseNormalAlphaStandard', 'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
+        'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
+        'PSRoofMain': ('PSRoofIn', STONE, ''), 'PSRoofAlphaMain': ('PSRoofIn', STONE, ''), 'PSFortificationMain': ('PSFortificationIn', STONE, '')}}
+
+
+class Compiler:
+    """d3dcompiler_47 of Windows."""
+    LEGACY, O3 = 1 << 12, 1 << 15
+
+    def __init__(self):
+        self.dll = ctypes.WinDLL('d3dcompiler_47')
+
+    @staticmethod
+    def _take(blob):
+        if not blob:
+            return b''
+        table = ctypes.cast(ctypes.cast(blob, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        call = lambda index, result: ctypes.WINFUNCTYPE(result, ctypes.c_void_p)(table[index])(blob)
+        data = ctypes.string_at(call(3, ctypes.c_void_p), call(4, ctypes.c_size_t))
+        call(2, ctypes.c_ulong)
+        return data
+
+    def __call__(self, text, entry, profile='ps_3_0'):
+        code, errors, raw = ctypes.c_void_p(), ctypes.c_void_p(), text.encode('latin1')
+        result = self.dll.D3DCompile(raw, ctypes.c_size_t(len(raw)), b'remaster', None, None, entry.encode(), profile.encode(), self.LEGACY | self.O3, 0, ctypes.byref(code), ctypes.byref(errors))
+        data, message = self._take(code), self._take(errors).decode('latin1')
+        if result < 0 or not data:
+            raise ValueError(entry + ': ' + '; '.join(line.rsplit('\\', 1)[-1] for line in message.splitlines() if 'error' in line)[:600])
+        return data
+
+    def listing(self, code):
+        text = ctypes.c_void_p()
+        if self.dll.D3DDisassemble(code, ctypes.c_size_t(len(code)), 0, None, ctypes.byref(text)) < 0:
+            raise ValueError('Program cannot be read.')
+        return self._take(text).decode('latin1').rstrip('\0')
+
+
+def flatten(name, read, seen=()):
+    if name in seen:
+        raise ValueError('Cyclic include.')
+    return re.sub(r'(?m)^[ \t]*#include[ \t]+"([\w.]+)"[^\n]*', lambda m: flatten(m[1], read, (*seen, name)), read(name))
+
+
+def compose(text, define, own, programs, stone):
+    """Player's helpers, own functions, player's programs, own entries."""
+    first = re.search(r'(?m)^struct\s', text)
+    if not first:
+        raise ValueError('Shader source has another shape.')
+    entries = ''.join(f'\nfloat4 Remaster_{name}({kind} i) : COLOR\n{{\n    {prepare}\n    return {name}(i);\n}}\n' for name, (kind, _, prepare) in programs.items())
+    return (f'#define {define}\n#define HIGH\n' + ('#define REMASTER_STONE\n' if stone else '') + text[:first.start()] + '\n' + own + '\n' + text[first.start():] + entries)
+
+
+def inspect(listing):
+    """Registers a program declares or uses: a replacement may add only s12 and c216, c217."""
+    body = '\n'.join(line for line in listing.splitlines() if not line.strip().startswith('//'))
+    if 'ps_3_0' not in body:
+        raise ValueError('Not a ps_3_0 program.')
+    return dict(samplers=sorted({int(n) for n in re.findall(r'dcl_\w+ s(\d+)', body)}), constants=sorted({int(n) for n in re.findall(r'\bc(\d+)\b', body)}
+                - {int(n) for n in re.findall(r'(?m)^\s*def c(\d+)', body)}), inputs=sorted(re.findall(r'(dcl_\w+) v\d+', body)),
+                instructions=sum(1 for line in body.splitlines() if re.match(r'\s*[a-z]', line) and not re.match(r'\s*(ps_|dcl|def)', line)))
+
+
+def pack(pairs, programs):
+    """pairs: {(vs, ps): (program index, group)}; programs: [bytes]."""
+    if not pairs or any(not 0 <= index < len(programs) or group not in (ROCK, STONE) for index, group in pairs.values()):
+        raise ValueError('Invalid material table.')
+    body = b''.join(PAIR.pack(*key, *pairs[key]) for key in sorted(pairs))
+    at, table = 0, b''
+    for code in programs:
+        table += PROGRAM.pack(at, len(code), hashlib.sha256(code).digest())
+        at += len(code)
+    body += table + b''.join(programs)
+    return HEADER.pack(MAGIC, 1, len(pairs), len(programs), len(body), hashlib.sha256(body).digest()) + body
+
+
+def unpack(raw):
+    magic, version, pairs, programs, size, pin = HEADER.unpack_from(raw)
+    body = raw[HEADER.size:]
+    if magic != MAGIC or version != 1 or len(body) != size or hashlib.sha256(body).digest() != pin:
+        raise ValueError('Damaged material file.')
+    start = pairs * PAIR.size
+    data = start + programs * PROGRAM.size
+    table = [PROGRAM.unpack_from(body, start + n * PROGRAM.size) for n in range(programs)]
+    codes = [body[data + a:data + a + n] for a, n, _ in table]
+    if any(hashlib.sha256(c).digest() != t[2] for c, t in zip(codes, table)):
+        raise ValueError('Damaged material program.')
+    return {(v, p): (i, g) for v, p, i, g in (PAIR.unpack_from(body, n * PAIR.size) for n in range(pairs))}, codes
+
+
+def build(archive, own=None, samples=None):
+    """(materials.bin, report); samples collects one original pair and its input structure per program. Pairs and programs for the three vendor variants at high quality."""
+    from tools.graphics_lab import on12_motion_assets as assets, on12_motion_scene as scene, on12_reactive_sources as sources
+    import assets_inventory
+    own = SOURCE.read_text('ascii') if own is None else own
+    source, compiler = assets_inventory.Source(archive), Compiler()
+    read = lambda name: source.read('Graphics/Shaders/' + name).decode('latin1')
+    key = lambda code: hashlib.sha256(assets.executable(code)).digest()
+    pairs, programs, report = {}, [], {}
+    try:
+        for vendor, define in FLAVORS.items():
+            for library, wanted in PROGRAMS.items():
+                family = scene.Family(source.archive, f'Graphics/Shaders/{library}_{vendor}_High.ShaderLib', source.read)
+                text, made = compose(flatten(library + '.inc', read), define, own, wanted, library == 'Entity'), {}
+                for record in family.records:
+                    body = family.body(record)[2].decode('latin1')
+                    name = re.search(r'ps_function\s*=\s*"(\w+)"', body)
+                    if not name or name[1] not in wanted:
+                        continue
+                    name, original = name[1], family.pixel(record).code
+                    if name not in made:
+                        code = assets.executable(compiler(text, 'Remaster_' + name))
+                        old, new = inspect(compiler.listing(original)), inspect(compiler.listing(code))
+                        if (not set(new['samplers']) <= {*old['samplers'], 12} or not set(new['constants']) <= {*old['constants'], 216, 217}
+                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 216):
+                            raise ValueError(f'{name} needs more than the original offers.')
+                        if code not in programs:
+                            programs.append(code)
+                        made[name] = programs.index(code)
+                        report.setdefault(name, dict(instructions=[old['instructions'], new['instructions']], pairs=0))
+                    vertex = sources.vertex(family, record)
+                    if not scene.compatible(vertex, original) or not scene.compatible(vertex, programs[made[name]]):
+                        raise ValueError('Shader pair does not fit.')
+                    entry = made[name], wanted[name][1]
+                    if samples is not None and name not in samples:
+                        fields = re.search(r'struct\s+' + wanted[name][0] + r'\s*\{(.*?)\}', text, re.S)[1]
+                        samples[name] = vertex, original, re.findall(r'(float\d?)\s+(\w+)\s*:\s*(\w+)', re.sub('//.*', '', fields)), wanted[name][1]
+                    # Roof and standard programs can be the same words: the same replacement then serves both.
+                    known = pairs.setdefault((key(vertex), key(original)), entry)
+                    if programs[known[0]] != programs[entry[0]]:
+                        raise ValueError('One original pair has two replacements.')
+                    report[name]['pairs'] += known is entry
+    finally:
+        source.close()
+    raw = pack(pairs, programs)
+    unpack(raw)
+    return raw, dict(pairs=len(pairs), programs=len(programs), bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(), details=report)
+
+
+def noise(size, cells, seed):
+    """Periodic gradient noise."""
+    import numpy as np
+    angle = np.random.default_rng(seed).random((cells, cells)) * 2 * np.pi
+    at = np.arange(size) * cells / size
+    i, f = np.floor(at).astype(int), at % 1
+    s = f * f * f * (f * (f * 6 - 15) + 10)
+    x, y, value = f[None, :], f[:, None], 0
+    for dy in (0, 1):
+        for dx in (0, 1):
+            a = angle[np.ix_((i + dy) % cells, (i + dx) % cells)]
+            value = value + (np.cos(a) * (x - dx) + np.sin(a) * (y - dy)) * (s if dx else 1 - s)[None, :] * (s if dy else 1 - s)[:, None]
+    return value * 1.5
+
+
+def facets(size, cells, seed):
+    """Periodic broken plates: (height, distance to the nearest crack)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    points, tilt, level = rng.random((cells, cells, 2)), rng.normal(size=(cells, cells, 2)), rng.random((cells, cells))
+    warp = [noise(size, cells, seed + n) * .5 + noise(size, cells * 3, seed + 5 + n) * .2 for n in (1, 2)]
+    axis = np.arange(size) * cells / size
+    x, y = axis[None, :] + warp[0], axis[:, None] + warp[1]
+    ix, iy = np.floor(x).astype(int), np.floor(y).astype(int)
+    first, second, height = np.full((size, size), 9.), np.full((size, size), 9.), np.zeros((size, size))
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            cx, cy = (ix + dx) % cells, (iy + dy) % cells
+            px, py = x - (ix + dx + points[cy, cx, 0]), y - (iy + dy + points[cy, cx, 1])
+            d = np.hypot(px, py)
+            near = d < first
+            second = np.where(near, first, np.minimum(second, d))
+            height = np.where(near, level[cy, cx] + (tilt[cy, cx, 0] * px + tilt[cy, cx, 1] * py) * .5, height)
+            first = np.minimum(first, d)
+    return height, second - first
+
+
+def rock(size=1024, seed=7):
+    """The one own texture: HxWx4 bytes. Broken stone from about 1 m down to centimetres (6 m repeat)."""
+    import numpy as np
+    big, crack = facets(size, 6, seed)
+    small, fine = facets(size, 17, seed + 20)
+    open_ = lambda d, w: np.clip(d / w, 0, 1) ** .5
+    grain = sum(noise(size, c, seed + 40 + n) * a for n, (c, a) in enumerate(((12, .5), (24, .35), (48, .25), (96, .16), (192, .1))))
+    height = big * .55 + small * .22 + open_(crack, .16) * .5 + open_(fine, .2) * .16 + grain * .5
+    # Slopes across cracks would be spikes: a light blur keeps them within reach of one texel.
+    for axis in (0, 1):
+        height = (np.roll(height, 1, axis) + 2 * height + np.roll(height, -1, axis)) / 4
+    dx, dy = ((np.roll(height, -1, a) - np.roll(height, 1, a)) * size / 2 for a in (1, 0))
+    scale = 1 / (3 * np.sqrt((dx ** 2 + dy ** 2).mean()))
+    slope = np.tanh(np.stack([-dx, dy], -1) * scale * 1.2)
+    unit = lambda v: (v - v.mean()) / v.std()
+    tone = unit(big * .5 + small * .3 + grain * 1.1 + noise(size, 3, seed + 60) * .7)
+    sky = open_(crack, .22) * .6 + open_(fine, .25) * .4
+    image = np.stack([slope[..., 0] / 2, slope[..., 1] / 2, np.tanh(tone * .55) * .45, (sky - sky.mean()) * .8], -1)
+    image -= image.mean((0, 1))
+    return np.clip(np.rint((image + .5) * 255), 0, 255).astype(np.uint8)
+
+
+def chain(image):
+    """All mip levels, box filter, bytes in D3DFMT_A8R8G8B8 order."""
+    import numpy as np
+    level, out = image.astype(np.float32), []
+    while True:
+        out.append(np.clip(np.rint(level[..., [2, 1, 0, 3]]), 0, 255).astype(np.uint8).tobytes())
+        if level.shape[0] == 1:
+            return b''.join(out)
+        level = level.reshape(level.shape[0] // 2, 2, level.shape[1] // 2, 2, 4).mean((1, 3))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command', required=True)
+    for name in ('build', 'texture'):
+        one = commands.add_parser(name)
+        one.add_argument('--output', type=Path, required=True)
+        if name == 'build':
+            one.add_argument('--archive', type=Path, required=True)
+    args = parser.parse_args(argv)
+    if (ROOT / 'work').resolve() not in args.output.resolve().parents or args.output.exists():
+        parser.error('Use a fresh output below work/.')
+    if args.command == 'build':
+        raw, report = build(args.archive)
+        args.output.mkdir(parents=True)
+        (args.output / 'materials.bin').write_bytes(raw)
+        (args.output / 'materials.private.json').write_text(json.dumps(report, indent=1))
+        print(json.dumps(report, indent=1))
+    else:
+        from PIL import Image
+        image = rock()
+        args.output.mkdir(parents=True)
+        (args.output / 'rock.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', image.shape[0], 11) + chain(image))
+        for n, name in enumerate(('slope-x', 'slope-y', 'albedo', 'sky')):
+            Image.fromarray(image[..., n]).save(args.output / f'{name}.png')
+        print(image.mean((0, 1)).round(1), image.std((0, 1)).round(1))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

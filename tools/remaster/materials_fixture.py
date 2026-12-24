@@ -1,0 +1,99 @@
+r"""Build and run the material fixture (docs/REMASTER-MATERIALS.md).
+
+    python tools/remaster/lease.py run --holder T1 -- python tools/remaster/materials_fixture.py \
+        --archive <Gfx.bba> --runtime <product On12 folder> --output work/materials/fixture-01
+
+Runs the player's original programs and their replacements on the product's
+D3D9On12 runtime, over an own mesh and own textures. The output holds compiled
+game programs: private.
+"""
+import argparse
+import json
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import assets_fixture
+import materials
+
+HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
+
+# Own vertex program: a wavy wall. c0: metres across and down, offset; c1: tilt, view height.
+VERTEX = '''float4 c0 : register(c0); float4 c1 : register(c1);
+struct Out {{ {fields} }};
+Out Main(float2 at : POSITION)
+{{
+    Out o; float2 m = at * c0.xy + c0.zw; float w = 1 + c1.x * at.y;
+    m = (at + float2(0, 0)) * c0.xy + c0.zw;
+    float3 normal = normalize(float3(-.55 + .35 * sin(m.x * .21), -.6 + .3 * cos(m.y * .17), .45 + .25 * sin(m.x * .13 + m.y * .19)));
+    float3 tangent = normalize(cross(float3(0, 0, 1), normal)), binormal = cross(normal, tangent);
+    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(float3(-.4, -.5, .75)) * 6000;
+    float3 weight = max(0, pow(max(0, abs(normal) - .2) * 7, 3)); weight /= dot(weight, 1);
+    float2 uv = m / 44; float4 screen = float4(at.x * .5 + .5, at.y * .5 + .5, 0, 1), position = float4(at.x * w, -at.y * w, .5 * w, w);
+    {body}
+    return o;
+}}'''
+VALUES = dict(m_Position='position', m_Tangent='float4(tangent, 0)', m_Binormal='float4(binormal, 0)', m_Normal='float4(normal, 0)', m_View='float4(view, 0)',
+              m_Weight='float4(weight, 0)', m_TexCoord0='float4(uv, uv * 12)', m_TexCoord='float4(uv, uv * 12)', m_TexCoord1='float4(world * .0002, 0)', m_TexCoord2='float4(uv * 4, 1, 1)',
+              m_WSPosition='float4(world, 1)', m_PlayerColor='float4(.7, .2, .1, 1)', m_ScreenProjectionCoord='screen', m_ScreenCoord='screen',
+              m_ShadowTexCoord='float4(screen.xy * 3, .4, 1)', m_ShadowCoord='float4(screen.xy * 3, .4, 1)', m_ColorMark='float4(.01, .02, 0, 0)', m_FogValues='float4(0, 0, 0, 1)')
+WIDTH = dict(float='x', float2='xy', float3='xyz', float4='xyzw')
+
+
+def vertex(fields):
+    return VERTEX.format(fields=' '.join(f'{kind} {name} : {semantic};' for kind, name, semantic in fields),
+                         body=' '.join(f'o.{name} = ({VALUES[name]}).{WIDTH[kind]};' for kind, name, semantic in fields))
+
+
+def picture():
+    """Own noise for every texture of the game's programs: normals in alpha and green stay below unit length."""
+    import numpy as np
+    layers = [sum(materials.noise(1024, c, 90 + n * 10 + k) / (k + 1.5) for k, c in enumerate((4, 16, 64, 160))) for n in range(4)]
+    image = np.stack([np.clip(l / l.std() * a + m, 0, 1) for l, a, m in zip(layers, (.12, .12, .1, .12), (.55, .5, .45, .5))], -1)
+    return struct.pack('<8s2I', b'S7ROCK01', 1024, 11) + materials.chain(np.rint(image * 255).astype(np.uint8))
+
+
+def prepare(archive, output):
+    output.mkdir(parents=True)
+    samples = {}
+    raw, report = materials.build(archive, samples=samples)
+    (output / 'materials.bin').write_bytes(raw)
+    (output / 'rock.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 11) + materials.chain(materials.rock()))
+    (output / 'noise.bin').write_bytes(picture())
+    compiler = materials.Compiler()
+    for n, (name, (vs, ps, fields, group)) in enumerate(samples.items()):
+        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(fields), 'Main', 'vs_3_0'))):
+            (output / f'{n}.{suffix}').write_bytes(data)
+    (output / 'list.txt').write_text(''.join(f'{name} {row[3]}\n' for name, row in samples.items()))
+    (output / 'report.private.json').write_text(json.dumps(report, indent=1))
+    environment = assets_fixture.compiler()
+    cl = next(str(Path(p) / 'cl.exe') for p in environment.get('Path', environment.get('PATH', '')).split(';') if p and (Path(p) / 'cl.exe').is_file())
+    subprocess.run(['cl.exe', '/nologo', '/std:c++17', '/EHsc', '/MT', '/W4', '/WX', '/O2', f'/I{ROOT / "native"}', str(HERE / 'materials_fixture.cpp'), f'/Fe:{output / "materials_fixture.exe"}',
+                    f'/Fo:{output / "materials_fixture.obj"}', '/link', '/LARGEADDRESSAWARE', '/DYNAMICBASE', '/NXCOMPAT', '/Brepro'], check=True, env=environment, executable=cl)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--archive', type=Path, required=True)
+    parser.add_argument('--runtime', type=Path)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--mode', choices=('check', 'shimmer', 'cost'), action='append')
+    args = parser.parse_args(argv)
+    output = args.output.resolve()
+    if (ROOT / 'work').resolve() not in output.parents:
+        parser.error('Use a folder below work/.')
+    if not (output / 'materials_fixture.exe').exists():
+        prepare(args.archive, output)
+    code = 0
+    for mode in args.mode or ('check', 'shimmer', 'cost'):
+        result = subprocess.run([str(output / 'materials_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), mode], capture_output=True, text=True, timeout=600)
+        (output / f'{mode}.txt').write_text(result.stdout)
+        print(f'[{mode}] exit {result.returncode}\n{result.stdout}{result.stderr}')
+        code = code or result.returncode
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())
