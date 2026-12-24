@@ -119,7 +119,7 @@ two A runs, a fixed floor, and a share of A. The floors are in `MEASURES`
 ## Noise figures
 
 Largest difference between identical runs, On12 with FSR quality, 1920x1080,
-60 FPS limit, 11 runs in 4 groups on 2026-12-24 (one development PC). Timings
+60 FPS limit, 10 runs in 4 groups on 2026-12-24 (one development PC). Timings
 leave out one group that ran beside builds of other agents.
 
 | Measure | Town | Forest | Water | Far | Settlers | Counts above |
@@ -146,9 +146,9 @@ the longest frame is listed on the page.
   views; ground, buildings and units are equal. Judge small image changes in
   Town, Far and Settlers. In Forest and Water use fine detail, flicker and the
   2 s average.
-- The GPU lowers its clock at this small load, so GPU time per frame moves by
-  about 0.15 ms between starts. The bench cannot show a cost below 0.25 ms.
-  With `frame_limit=0` the clock is steadier, but that was not calibrated.
+- GPU time per frame moves by about 0.15 ms between starts, probably because
+  the GPU clock changes at this small load. The bench cannot show a cost below
+  0.25 ms per frame.
 - Other programs. During each timing the bench measures the CPU and GPU time of
   the rest of the PC. Above 2 busy cores or 30 % GPU it measures again, at most
   three times, and then names the scene as disturbed.
