@@ -5,9 +5,19 @@ of this document is met; DXVK stays the default. This plan orders the open On12
 work and is subproject F of the [remaster plan](REMASTER-PLAN.md). Results already documented are linked, not repeated.
 
 Labels: **measured** = seen in the real game, **code** = follows from source or
-vendor documentation, **suspected** = not shown yet.
+vendor documentation, **suspected** = not shown yet. **void** = measured, but
+not in an open world; see section 1.
 
-## 1. New measurement: frame generation cannot be even at 180 Hz
+## 1. First measurement (void, being repeated in the world)
+
+> **Not valid for the world.** The save was never opened in these runs, so the
+> figures below were probably taken on the loading screen. The tool started the
+> copy without the local connection the launcher always uses
+> (`local_connect_probe`); the adapter then refused the NEO-Logistics state of
+> the save and a message box aborted the load, while `Game.InMapMode()` still
+> returned true. Players do not take that path: every product start sets it.
+> The tool now sets it and refuses to capture unless the play camera exists and
+> no message box is shown. Confirmed by screenshot on 2026-12-24.
 
 Ubisoft History test copy, launcher start path, payload `4d15986c…`, 1920x1080
 window on a 2560x1440 180 Hz display, RX 9070 XT, FSR Quality, FG 4.0.2 with the
@@ -22,12 +32,12 @@ PresentMon 2.6). Share of displayed frames by duration in refresh periods:
 | 90 | on | 48 % | 52 % | – | – | game still delivers only ~62 fps |
 | 90 | off | – | 12 % | 78 % | 10 % | same, ~62 fps |
 
-- **Measured cause 1:** 60 real frames become 120 displayed ones; 180 / 120 =
+- **Void, but follows from arithmetic:** 60 real frames become 120 displayed ones; 180 / 120 =
   1.5 refreshes per frame, which a fixed refresh display can only show as 1-2-1-2.
   A still view shows the same figures, so image content is not the cause.
-- **Measured cause 2:** the game's own frame times scatter (p95 ~20 ms at a
+- **Void:** the game's own frame times scatter (p95 ~20 ms at a
   16.7 ms target). That accounts for the unevenness left at 45 fps and without FG.
-- **Measured limit:** with the cap at 90 the game stays near 62 fps with a
+- **Void:** with the cap at 90 the game stays near 62 fps with a
   sharp lower edge of ~15.4 ms. This looks like a second limiter; where it sits
   (engine timer, `-vSynch`, simulation) is unknown.
 - All captures are `Composed: Flip` without tearing: no VRR path in a window.
@@ -43,15 +53,15 @@ with the refresh rate.
 
 | Symptom | Cause | Label |
 |---|---|---|
-| Uneven motion with FG | cap/refresh mismatch, section 1 | measured |
-| Remaining unevenness | scattered game frame times; the FFX pacer averages 10 frames and moves real frames too | measured / code |
+| Uneven motion with FG | cap/refresh mismatch, section 1 | arithmetic; being repeated |
+| Remaining unevenness | scattered game frame times; the FFX pacer averages 10 frames and moves real frames too | void / code |
 | Trembling units, trees, water, smoke with FG | mode 2519 gives skinned units, wind leaves, blended billboards, water and particles camera motion only; FG has to guess their own motion | code / suspected |
 | Trembling while scrolling | camera time step may not match display time (animation error); slow pans under 1 px/frame hold the jitter | suspected |
 | Flicker with FG | FG is off for a frame, or resets, whenever one reconstruction frame is missing or rejected | code; rate not measured |
 | Flicker at screen edges / behind objects | known interpolation limits, FidelityFX issues [213](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/213), [190](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/190), [197](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/197) | suspected here |
 | Flicker around dust clouds | dust writes a full rectangle with reactive = 1 | documented |
 | Shimmering without FG | wobbling tree shadows; units get no new samples while the jitter is held | documented / code |
-| About 100 unreconstructed frames after a world opens | projection check (reject reason 256) not yet valid | measured |
+| About 100 unreconstructed frames after a world opens | projection check (reject reason 256) not yet valid | void, seen before the world opened |
 | FG switches off after maximizing | window binding | documented |
 
 ## 3. Work packages
@@ -74,7 +84,8 @@ with FG off and on, on the same save and camera path.
 1. **Immediate rule for `auto`:** generate only if the refresh rate is a whole
    multiple of the doubled cap (120, 240 Hz at 60 fps). Otherwise FG off. Today
    `auto` generates from 100 Hz, which is wrong for 144, 165 and 180 Hz.
-2. Find the ~62 fps limiter. Without it, 72 → 144 and 90 → 180 are impossible.
+2. The ~62 fps limit is void (section 1): repeat in the world and find what
+   limits the game there. Without 72 or 90 fps, 144 and 180 Hz cannot be filled.
 3. Replace dxwrapper's fixed limiter with our own in the host: cap derived from
    the display (45 or 90 at 180 Hz, 72 at 144 Hz), steady time base, pacing the
    present instead of the frame start. Compare 45 → 90 with 60 without FG: AMD
