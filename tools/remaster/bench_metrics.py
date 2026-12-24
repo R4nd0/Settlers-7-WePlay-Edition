@@ -153,8 +153,8 @@ def host_figures(before, after):
 # The floors of image differences are per scene ("floors" in bench_scenes.py),
 # because leaves, water and torches move on in a paused game.
 MEASURES = {
-    'flicker_pct': ('% of pixels', 0.05, 0.25, -1),
-    'flicker_1hz_pct': ('% of pixels', 0.05, 0.25, -1),
+    'flicker_pct': ('% of pixels', 0.05, 0.1, -1),
+    'flicker_1hz_pct': ('% of pixels', 0.05, 0.1, -1),
     'live_flicker_pct': ('% of pixels', 0.3, 0.3, -1),
     'still_frame_ms': ('ms', 0.5, 0.03, -1),
     'still_gpu_ms': ('ms per frame', 0.25, 0.05, -1),

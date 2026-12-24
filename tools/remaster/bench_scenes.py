@@ -12,20 +12,20 @@ SAVE = dict(save=69, turn=56440)  # Forest Realm, large town of player 1, develo
 FRAMES = 120
 
 
-def floors(mean, changed, structure):
-    return {f'{view}_{key}': value for view in ('still', 'path')
-            for key, value in (('diff_mean', mean), ('diff_changed_pct', changed), ('dissimilarity', structure))}
+def floors(average, mean, changed, structure):
+    return {'average_diff': average, **{f'{view}_{key}': value for view in ('still', 'path')
+            for key, value in (('diff_mean', mean), ('diff_changed_pct', changed), ('dissimilarity', structure))}}
 
 
 SCENES = {
-    'town': dict(SAVE, title='Town', floors=floors(1.8, 4, .03), frames=FRAMES,
+    'town': dict(SAVE, title='Town', floors=floors(.7, 1.8, 4, .03), frames=FRAMES,
                  start=(66000, 85500, 7200, 66000, 90500, 4000), end=(63872, 86743, 6400, 62500, 90500, 4000)),
-    'forest': dict(SAVE, title='Forest', floors=floors(7, 22, .17), frames=FRAMES,
+    'forest': dict(SAVE, title='Forest', floors=floors(2.5, 7, 22, .17), frames=FRAMES,
                    start=(75577, 58941, 6865, 73000, 62000, 4465), end=(73077, 60441, 6692, 70500, 63500, 4000)),
-    'water': dict(SAVE, title='Water', floors=floors(4.5, 15, .14), frames=FRAMES,
+    'water': dict(SAVE, title='Water', floors=floors(1.4, 4.5, 15, .14), frames=FRAMES,
                   start=(45773, 81268, 7000, 44000, 87000, 3500), end=(48692, 82620, 7287, 47500, 88500, 4287)),
-    'far': dict(SAVE, title='Far zoom', floors=floors(2, 2.5, .005), frames=FRAMES,
+    'far': dict(SAVE, title='Far zoom', floors=floors(.4, 2, 2.5, .008), frames=FRAMES,
                 start=(60000, 40000, 36000, 60000, 85000, 4000), end=(66000, 46000, 34000, 66000, 88000, 4000)),
-    'units': dict(SAVE, title='Settlers, near', floors=floors(1.2, 2.5, .012), frames=FRAMES, live=True,
+    'units': dict(SAVE, title='Settlers, near', floors=floors(.35, 1.2, 2.5, .012), frames=FRAMES, live=True,
                   start=(129355, 83559, 5100, 127900, 82500, 4000), end=(128655, 83966, 4900, 127200, 83300, 4000)),
 }

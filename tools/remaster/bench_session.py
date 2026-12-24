@@ -97,9 +97,12 @@ class Start(cadence.Game):
     def run(self):
         if self.session:
             return super().run()
+        import graphics_profile
         import launch_local
         spawn = launch_local.spawn_game
-        launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, environment, **options)
+        # The launcher's fixed DXVK setting; without it DXVK draws black water (docs/GRAPHICS-START.md).
+        dxvk = dict(DXVK_CONFIG=graphics_profile.SHADER_COMPATIBILITY + '; d3d9.samplerAnisotropy = -1')
+        launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, {**environment, **dxvk}, **options)
         try:
             self.code = launch_local.run(argparse.Namespace(
                 bundle=str(self.root), dotnet=str(self.root / 'Runtime/dotnet/dotnet.exe'), server=str(self.root / 'Server/S7Patcher.dll'),
@@ -143,7 +146,7 @@ def window_of(pid):
 
 
 class PatientBridge(Bridge):
-    """Reads are sent again when a request got lost (seen about once in 1000 requests)."""
+    """Reads are sent again when a request got lost."""
     def query(self, code, timeout=4.0, tries=4):
         for left in range(tries, 0, -1):
             try:
