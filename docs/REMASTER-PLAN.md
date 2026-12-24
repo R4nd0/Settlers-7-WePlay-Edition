@@ -259,6 +259,28 @@ Hook split, terrain, water, light and shadow are merged. Measured on one PC
   D3D12 debug layer (needs a Windows update), 1440p cost, other GPUs, ocean, low
   water quality, and a qualified payload with an installer step for the data.
 
+### Wave 4: the remaining planned features (owner, 2026-12-24)
+The owner asked for the planned features before anything new (relief mapping,
+tessellation). The two-client match of wave 3 is prepared and postponed.
+
+| ID | Work | Owns |
+|---|---|---|
+| V1 | foliage: light through leaves, form of crowns, trunks, grass and clutter | new `native/remaster_foliage*`, `native/on12_spatial_hook_foliage.h`, `tools/remaster/foliage*` |
+| V2 | soft smoke, dust and mist; vectors or masks for wind, units and particles (quality plan P3) | `native/on12_spatial_hook_{motion,reactive,frame}.h`, new `native/remaster_particles*` |
+| S1 | valley and height fog, light by map and time of day, weather look; then H: bloom, tone, banding, HDR output as go/no-go | `native/remaster_{effects,look,graph}*`, `on12_remaster_*`, wire extension |
+| U1 | sharp UI and fonts at 1440p and 4K, ultrawide; report first, then build | new `native/remaster_ui*`, `native/on12_spatial_hook_ui.h`, `tools/remaster/ui*` |
+
+- The rules of wave 3 stay: off by default, own switch and timer, visible at
+  normal zoom or no-go, faithful to the original.
+- Fog and light follow what the map shows. No effect may hide units, roads or
+  borders, or tell a player more than the original picture does.
+- Nothing may read back into the game: turn checksums stay equal on and off.
+- Budget for all passes together stays 5 ms GPU at 1440p and +1 ms game thread;
+  wave 3 used most of the second. V1 and V2 together get +0.4 ms.
+- `on12_spatial_hook_features.h` is the one shared file: one include and one
+  list entry each, merged by the orchestrator.
+- P (switch in the launcher, presets, package) follows once this wave is accepted.
+
 ## 9. Wave 1 briefs
 
 **F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,
