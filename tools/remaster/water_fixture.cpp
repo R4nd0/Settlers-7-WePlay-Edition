@@ -122,6 +122,7 @@ int Run(Stage& g, const std::wstring& folder) {
         Check(first && second && a != b, "replaced, another picture"); Check(b == c, "same input, same picture");
         Check(water > a.size() / 3 && lit == a.size(), "water drawn, no black point");
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
+        Settings strong = on; strong.strong = 1; w.Set(strong); Check(g.Render(p, &w, c) && c != b && c != a, "strong look: a third picture"); w.Set(on); Check(g.Render(p, &w, c) && c == b, "back to calm: same picture as before");
         Settings off; w.Set(off); Check(!g.Render(p, &w, c) && c == a, "off: byte-identical to the original"); w.Set(on);
     }
     const Pair& p = g.pairs.front();

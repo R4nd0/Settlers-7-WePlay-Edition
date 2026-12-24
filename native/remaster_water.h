@@ -15,7 +15,7 @@ constexpr DWORD DetailSampler = 13, SceneSampler = 14;
 constexpr UINT FirstConstant = 218, Constants = 6, ViewProjection = 12;
 
 // Clearness, foam, reflection, waves.
-struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; };
+struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; float strong = 0; };
 struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0; };
 
 // Holds Direct3D objects, one of them in the default pool: Lost() before each Reset,
@@ -122,6 +122,7 @@ class Water {
             if (FAILED(device->SetTexture(DetailSampler, detail.Get())) || FAILED(device->SetTexture(SceneSampler, copied ? scene.Get() : nullptr))) return false;
         }
         values[20] = copied ? 1.f : 0.f;
+        values[21] = settings.strong;
         if (!prepared || values != sent) {
             if (FAILED(device->SetPixelShaderConstantF(FirstConstant, values.data(), Constants))) return false;
             sent = values;

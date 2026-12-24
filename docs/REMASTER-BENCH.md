@@ -195,6 +195,26 @@ the longest frame is listed on the page.
 - The settlers in motion after the pause (`--full`): 22 % of the pixels reverse, plus or
   minus 6. This measure only shows gross faults.
 
+## Objects that vanish while the world is paused
+
+On save 69, walls, a tent, a house and units (about 300 draws of the depth and colour
+passes) can be missing after a camera move in the **paused** world. This is the game's own
+behaviour, not the host and not a replacement. Observed in the game on 2026-12-24, camera
+between the start and end of the `water` path:
+
+| Question | Result |
+|---|---|
+| Are the draws lost in the host? | No. The game does not submit them: 6411 against 5950 draw calls, counted at the hook's entry before any host logic. They are missing from the depth, colour and shadow passes alike |
+| An occlusion query that On12 answers differently? | No. The game only uses event queries, and all of them were answered |
+| Only with On12? | No. The same objects vanish with DXVK, without host and D3D9On12, paused, limited to 60 and to 30 FPS (1 of 10 checks each). Unlimited DXVK (168 FPS) did not show it in 28 paused checks. On12 shows it far more often, usually after the first move |
+| Does it come back? | Every time after a visit to the `town` view. After a visit to `far` only sometimes |
+| Does a player see it? | Not while the world runs: after resuming, the objects were back at the first look (below 0.2 s), and 34 checks after jumps and paths in two starts of the running world showed no loss. It needs a paused world and a moved camera |
+
+Which condition in the game skips the objects is not known; that On12 triggers it more
+often is observed, not explained. For the bench it means: a picture B can miss objects that
+A has. **Bench `town` first** (`town water far`), never `water` alone, and compare the walls
+before blaming a change.
+
 ## Limits
 
 - No battle: none of the saves of the test copy holds one. "Settlers, near" is
