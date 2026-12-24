@@ -6,7 +6,7 @@
 float4 g_FoliageCrown : register(c208);  // form, light through leaves, soft self shadow, cool shade
 float4 g_FoliageTone  : register(c209);  // warm sun side, bark, form of billboards, light through billboards
 #ifdef FOLIAGE_LAB
-float4 g_FoliageLab   : register(c210);
+float4 g_FoliageLab   : register(c215);
 #endif
 
 static const float3 s_Weights = float3(.299f, .587f, .114f);
@@ -17,6 +17,7 @@ float3 FoliageThrough(float3 albedo)
     return albedo * albedo / (dot(albedo, s_Weights) + .02f);
 }
 
+#ifndef FOLIAGE_PLANTS
 // Sun side (1) and far side (0) of a crown. Leaf cards turn to the camera and so mostly to the sun:
 // their middle is .44, that of the baked pictures .07 (measured). Both are centred here.
 float FoliageSide(float facing) { return smoothstep(-.25f, 1, facing); }
@@ -148,3 +149,168 @@ half4 FoliageFrondModel(PSBBFrondIn i) : COLOR
 #endif
     return c;
 }
+#else
+// Small plants: the programs of Clutter.inc. The game lights them per vertex or like flat ground, and
+// tells the pixel nothing about the plant. foliage.py appends one output to the game's vertex programs
+// (TEXCOORD7): place of the plant and height above its root. Positions, wind and depth stay the game's.
+float4 g_PlantLook  : register(c210);    // light through blades, dark root, variation, soft edge
+float4 g_PlantMap   : register(c211);    // ground colour map per centimetre xy, tiles per centimetre z, map known w
+float4 g_PlantSun   : register(c212);    // direction to the sun, w share of the sky on the ground
+float4 g_PlantLight : register(c213);    // colour of the sun, w share of the sun on the ground
+float4 g_PlantEye   : register(c214);    // place of the camera, w 1: with the density of the tuft
+sampler2D g_PlantGround : register(s15); // the game's colour map of the landscape
+
+// place: x, y / 262136, scale / 128 * height of the model
+struct PlantAt { float2 origin; float height; float root; float3 seed; float toward; };
+
+PlantAt PlantPlace(float4 place)
+{
+    PlantAt p;
+    p.origin = place.xy * 262136;
+    p.height = max(0, place.z * 127.996f);
+    float near = saturate(1 - p.height / 45);
+    p.root = near * near;
+    float2 cell = floor(p.origin / 16);
+    p.seed = frac(sin(float3(dot(cell, float2(12.9898f, 78.233f)), dot(cell, float2(39.3468f, 11.135f)), dot(cell, float2(73.156f, 52.235f)))) * 437.5453f);
+    // Seen from above the angle between view and sun hardly changes; the compass direction does.
+    float2 view = normalize(p.origin - g_PlantEye.xy + .01f), sun = normalize(g_PlantSun.xy + .0001f);
+    p.toward = smoothstep(-.35f, 1, dot(view, sun));
+    return p;
+}
+
+// Share of the picture covered around this point, about an eighth of a tuft wide: 1 deep inside, 0 at a single tip.
+float PlantDensity(sampler2D from, float size, float2 uv)
+{
+    float2 dx = ddx(uv) * size, dy = ddy(uv) * size;
+    float level = clamp(.5f * log2(max(dot(dx, dx), dot(dy, dy)) + 1e-6f) + 2, 2.5f, 5.5f);
+    return saturate(tex2Dlod(from, float4(uv, 0, level)).a * 1.25f);
+}
+
+// lit: result of the game. ground: lit ground below the plant. sun: with shadow.
+float3 PlantShade(float3 lit, float3 albedo, float alpha, float density, float3 ground, float known, float3 sun, PlantAt p)
+{
+    float tip = 1 - p.root;
+    float3 c = lit;
+    // Petals and ears are bright and as thin as an edge: they keep their colour, or flowers would vanish.
+    float own = 1 - smoothstep(.32f, .6f, max(albedo.r, max(albedo.g, albedo.b)));
+    // Tufts differ a little; their roots do not, they have to meet the same ground.
+    float light = 1 + (p.seed.x - .5f) * .28f, hue = (p.seed.y - .5f) * .22f;
+    c *= lerp(1, light * float3(1 + hue, 1 + .15f * hue, 1 - hue), g_PlantLook.z * tip);
+    // Little light reaches the foot and the dense middle of a tuft; the tips stand free.
+    c *= 1 - g_PlantLook.y * (.26f * p.root + .36f * tip * (density - .45f) * (.4f + .6f * own) * saturate(1.3f - p.height / 90));
+    // The foot takes the colour of the ground.
+    c = lerp(c, ground * (1 - .18f * g_PlantLook.y), known * g_PlantLook.y * .7f * p.root * own);
+    // Sun through the blades, in their own colour, strongest at thin tips and against the sun.
+    float thin = lerp(1, .25f, density) * saturate(.15f + p.height / 55);
+    // Less where the picture is bright already: ripe corn would only turn white.
+    c += FoliageThrough(albedo) * sun * (g_PlantLook.x * thin * (.12f + .78f * p.toward)) * saturate(1.15f - c);
+    // Outermost points of the cut-out: half plant, half what lies behind.
+    float edge = 1 - smoothstep(.12f, .55f, alpha);
+    c = lerp(c, ground, known * g_PlantLook.w * .6f * edge * own);
+    return saturate(c);
+}
+
+float3 PlantGroundLit(float2 origin, float ao, float shadow)
+{
+    float3 colour = tex2D(g_PlantGround, origin * g_PlantMap.xy).rgb;
+    return colour * (g_PSSkyColor.rgb * ao * g_PlantSun.w + g_PlantLight.rgb * (g_PlantLight.w * saturate(g_PlantSun.z) * shadow));
+}
+
+#ifndef FOLIAGE_FIELD
+float PlantThick(float2 uv) { return g_PlantEye.w > 0 ? PlantDensity(g_DiffuseMap, 2048, uv) : .55f; }
+
+// Grass, low bushes and ferns in the colour of the ground. With the ground materials on, PLANT_GRASS is their program.
+float4 FoliagePlantGrass(PSGrassIn i, float4 place : TEXCOORD7) : COLOR
+{
+    float4 c = PLANT_GRASS(i);
+    PlantAt p = PlantPlace(place);
+    float3 ground = tex2D(g_TerrainMap, i.m_TerrainTexCoord.xy).rgb;
+    float3 albedo = saturate(ground + GetSeasonColor(tex2D(g_DiffuseMap, i.m_TexCoord.xy).rgb, i.m_ColorModifier) - .5f);
+    float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
+    // The light of the game, whatever its ground looks like: result by colour.
+    float3 light = c.rgb / max(albedo, .04f);
+    c.rgb = PlantShade(c.rgb, albedo, c.a, PlantThick(i.m_TexCoord.xy), ground * light, 1, g_PSSunDiffuseColor.rgb * shadow, p);
+#ifdef FOLIAGE_LAB
+    if (g_FoliageLab.x == 1) c.rgb = p.height / 100;
+    if (g_FoliageLab.x == 2) c.rgb = float3(0, 0, 1);
+    if (g_FoliageLab.x == 3) c.rgb = p.seed;
+    if (g_FoliageLab.x == 4) c.rgb = p.toward;
+    if (g_FoliageLab.x == 5) c.rgb = PlantThick(i.m_TexCoord.xy);
+    if (g_FoliageLab.x == 6) c.rgb = shadow;
+#endif
+    return c;
+}
+
+// Flowers, reeds, ferns and bushes with their own colours.
+float4 FoliagePlantFlower(PSDiffuseGrassIn i, float4 place : TEXCOORD7) : COLOR
+{
+    float4 c = PSDiffuseGrassMain(i);
+    PlantAt p = PlantPlace(place);
+    float3 albedo = GetSeasonColor(tex2D(g_DiffuseMap, i.m_TexCoord.xy).rgb, i.m_ColorModifier);
+    float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
+    c.rgb = PlantShade(c.rgb, albedo, c.a, PlantThick(i.m_TexCoord.xy), PlantGroundLit(p.origin, GetVegetation(i.m_ScreenProjectionCoord), shadow), g_PlantMap.w, g_PlantLight.rgb * shadow, p);
+#ifdef FOLIAGE_LAB
+    if (g_FoliageLab.x == 1) c.rgb = p.height / 100;
+    if (g_FoliageLab.x == 2) c.rgb = float3(1, 0, 0);
+    if (g_FoliageLab.x == 3) c.rgb = p.seed;
+    if (g_FoliageLab.x == 4) c.rgb = p.toward;
+    if (g_FoliageLab.x == 5) c.rgb = PlantThick(i.m_TexCoord.xy);
+    if (g_FoliageLab.x == 6) c.rgb = shadow;
+#endif
+    return c;
+}
+
+// Large bushes, dune grass, cattails. The game never asks here whether the sun is blocked, so the light
+// it computed serves as the measure; the shadow mask need not be bound.
+float4 FoliagePlantBush(PSVegetationIn i, float4 place : TEXCOORD7) : COLOR
+{
+    float4 c = PSVegetationMain(i);
+    PlantAt p = PlantPlace(place);
+    float3 albedo = tex2D(g_DiffuseMap, i.m_TexCoord.xy).rgb;
+    c.rgb = PlantShade(c.rgb, albedo, c.a, PlantThick(i.m_TexCoord.xy), PlantGroundLit(p.origin, GetVegetation(i.m_ScreenProjectionCoord), .7f), g_PlantMap.w, g_PlantLight.rgb * .7f, p);
+#ifdef FOLIAGE_LAB
+    if (g_FoliageLab.x == 1) c.rgb = p.height / 100;
+    if (g_FoliageLab.x == 2) c.rgb = float3(0, 1, 0);
+    if (g_FoliageLab.x == 3) c.rgb = p.seed;
+    if (g_FoliageLab.x == 4) c.rgb = p.toward;
+    if (g_FoliageLab.x == 5) c.rgb = PlantThick(i.m_TexCoord.xy);
+    if (g_FoliageLab.x == 6) c.rgb = 1;
+#endif
+    return c;
+}
+#else
+// Corn. The picture has two rows, short stalks above long ones, each with its roots at the lower edge: no
+// height from the vertex program needed. The game's clip and growth stay as they are.
+float4 FoliagePlantField(PSFieldIn i) : COLOR
+{
+    float4 c = PSFieldMain(i);
+    float2 uv = i.m_TexCoord;
+    float row = frac(uv.y * 2), tall = frac(uv.y) > .5f ? 1 : .4f;
+    PlantAt p;
+    p.origin = i.m_WSPosition.xy;
+    p.height = (1 - row) * tall * 150;
+    float near = saturate(1 - p.height / 70);
+    p.root = near * near;
+    // Stalks have no place of their own here: soft patches of a few metres and, by the picture, single stalks.
+    float2 at = p.origin / 100;
+    float wide = sin(at.x * .9f + sin(at.y * .7f) * 1.7f) * sin(at.y * 1.1f + sin(at.x * .5f) * 1.3f);
+    float stalk = frac(sin(floor(uv.x * 24) * 12.9898f) * 437.5453f);
+    p.seed = float3(.5f + .3f * wide + .25f * (stalk - .5f), .5f + .35f * wide, stalk);
+    float2 view = normalize(p.origin - g_PlantEye.xy + .01f), sun = normalize(g_PlantSun.xy + .0001f);
+    p.toward = smoothstep(-.35f, 1, dot(view, sun));
+    float3 albedo = lerp(tex2D(g_BaseMap, uv).rgb, tex2D(g_GrainGreenMap, uv).rgb, i.m_Progress.y);
+    float shadow = GetShadowFactor(i.m_ShadowCoord, g_ShadowMap).x;
+    float density = g_PlantEye.w > 0 ? PlantDensity(g_BaseMap, 1024, uv) : .55f;
+    c.rgb = PlantShade(c.rgb, albedo, c.a, density, PlantGroundLit(p.origin, GetSSAO(i.m_ScreenCoord).x, shadow), g_PlantMap.w, g_PlantLight.rgb * shadow, p);
+#ifdef FOLIAGE_LAB
+    if (g_FoliageLab.x == 1) c.rgb = p.height / 150;
+    if (g_FoliageLab.x == 2) c.rgb = float3(1, 1, 0);
+    if (g_FoliageLab.x == 3) c.rgb = p.seed;
+    if (g_FoliageLab.x == 4) c.rgb = p.toward;
+    if (g_FoliageLab.x == 5) c.rgb = density;
+    if (g_FoliageLab.x == 6) c.rgb = shadow;
+#endif
+    return c;
+}
+#endif
+#endif

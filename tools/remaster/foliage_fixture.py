@@ -3,7 +3,7 @@ r"""Build and run the foliage fixture (docs/REMASTER-FOLIAGE.md).
     python tools/remaster/lease.py run --holder V1 -- python tools/remaster/foliage_fixture.py \
         --archive <Gfx.bba> --runtime <product On12 folder> --output work/foliage/fixture-01
 
-Draws an own picture with the player's original tree programs and the replacements on
+Draws an own picture with the player's original tree and plant programs and the replacements on
 the product's D3D9On12 runtime. The output holds compiled game programs: private.
 """
 import argparse
@@ -21,9 +21,10 @@ import materials_fixture
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 
 
-def vertex(listing):
+def vertex(listing, place=False):
     """Own vertex program for the inputs a pixel program declares: smooth values from -1 to 1 over the picture."""
     names = [name.upper().replace('DCL_', '') for name in re.findall(r'(dcl_(?:texcoord|color)\d*)(?:_\w+)? v\d+', listing)]
+    names += ['TEXCOORD7'] * place
     fields = ''.join(f' float4 v{n} : {name};' for n, name in enumerate(names))
     body = ' '.join(f'o.v{n} = float4(sin(at.x * {n + 1}.3 + {n}), cos(at.y * {n + 1}.7), sin(at.x * 2.1 - at.y * {n + 1}), 1);' for n in range(len(names)))
     return f'struct Out {{ float4 at : POSITION;{fields} }};\nOut Main(float2 at : POSITION) {{ Out o; o.at = float4(at, .5, 1); {body} return o; }}'
@@ -35,8 +36,8 @@ def prepare(archive, output):
     raw, _ = foliage.build(archive, samples=samples)
     (output / 'foliage.bin').write_bytes(raw)
     (output / 'noise.bin').write_bytes(materials_fixture.picture())
-    for n, (vs, ps) in enumerate(samples.values()):
-        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(compiler.listing(ps)), 'Main', 'vs_3_0'))):
+    for n, (vs, ps, *patched) in enumerate(samples.values()):
+        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(compiler.listing(ps), bool(patched)), 'Main', 'vs_3_0'))):
             (output / f'{n}.{suffix}').write_bytes(data)
     (output / 'list.txt').write_text('\n'.join(samples) + '\n')
     environment = assets_fixture.compiler()

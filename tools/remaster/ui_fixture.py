@@ -4,7 +4,7 @@ r"""Build and run the fixture of the filled sides (docs/REMASTER-UI.md).
     python tools/remaster/lease.py run --holder U1 -- python tools/remaster/ui_fixture.py \\
         --archive <Gfx.bba> --runtime <product On12 folder> --output work/ui/fixture-01
 
-Without an archive only the layout is checked. The output holds two pictures
+Without an archive only the layout is checked. The output holds pictures
 of the game: private.
 """
 import argparse
@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets_fixture
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
-PICTURES = ('gui_techboard.dds', 'gui_trade_map_large.dds')
+PICTURES = ('gui_techboard.dds', 'gui_trade_map_large.dds', 'splash.dds')
 
 
 def build(output):
@@ -44,7 +44,7 @@ def main(argv=None):
         source = assets_inventory.Source(args.archive)
         for name in PICTURES:
             (output / name).write_bytes(source.read('Graphics/Textures/GUI/' + name))
-        runs.append(['draw', str(args.runtime.resolve()) if args.runtime else '-', *(str(output / name) for name in PICTURES)])
+        runs.append(['draw', str(args.runtime.resolve()) if args.runtime else '-', *(str(output / name) for name in PICTURES), str(output)])
     code = 0
     for run in runs:
         result = subprocess.run([str(program), *run], capture_output=True, text=True, timeout=110)

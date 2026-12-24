@@ -29,8 +29,8 @@ about how good it looks, and every feature is still off by default.
   brown ground base, light blue plain models, violet plain moving models, green plants,
   red flags, pale yellow windows, white particles, cyan waterfalls.
 - The marker paints whole particle quads, so fire and smoke look larger than they are.
-- Rivers are not painted although their draws are counted; the reason was not examined.
-  The sky is not painted in the main menu either.
+- In the pictures of 2026-12-24 rivers are not painted, because their program was missing in the
+  table; it is there now. The sky is not painted in the main menu.
 
 The outputs are game pictures and a lab host. They stay in `work/` and are never shipped.
 
@@ -61,7 +61,7 @@ and highest number per frame in 15 world views (save 69, Glacier Vale, Blazing H
 | Building sites | 0 / 2 | not seen | - | original | 80 model parts use it; as stone and wood (C2) |
 | Burning and ruined buildings | 0 / 6 | not seen | - | original | 39 model parts use it (C2) |
 | Crop fields | 0 / 2 | 0-6 | 3 | original | as grass (G1) |
-| River, border water | 2 / 2 | 1-10 for all water | 8 | remastered | - |
+| River, border water | 3 / 3 | rivers 50-309, other water 1-10 | 44 | remastered | - |
 | Ocean, ocean floor | 0 / 3 | not seen | - | original | in progress (O1) |
 | Fountains and ponds in models | 0 / 2 | with water | - | original | not covered by O1's title; name it there |
 | Lava | 0 / 1 | with water | - | original | `Water.Lava`, also drawn in save 69 (O1) |
@@ -72,8 +72,9 @@ and highest number per frame in 15 world views (save 69, Glacier Vale, Blazing H
 | Map edge | 0 / 3 | 1-5 | 3 | original | small; with H1 |
 | Selection, border, grid and building marks | 0 / 15 | not seen | - | original | **leave**: game information must stay readable |
 
-About 50 to 320 draws per frame use programs that are not in the game's shader set for this
-quality level. One pair makes up most of them. They stay unpainted and **are not identified**.
+About 50 to 320 draws per frame were outside the counted set: they are the **rivers**, which the
+game draws with the program of medium quality (50 to 309 of them, replaced by the water part), plus
+at most 14 draws that only prepare glow, lava glow and depth and show nothing themselves.
 
 Not one draw program each, therefore outside the table:
 
@@ -150,10 +151,26 @@ are the feature list in `on12_spatial_hook_features.h`, `PARTS` in `build_data.p
 | 6 | Crop fields | G1 | S | `tools/remaster/foliage.py`, `native/remaster_foliage.*` |
 | 7 | Lava, fountains and ponds in models | O1 | S | its water files |
 | 8 | Rain, wet surfaces, lightning | E1 | M | its effects files |
-| 9 | Campaign and night maps: one look with everything on, then fix what falls out | open | S | none of its own |
+| 9 | Campaign and night maps: first look done (section 6); fix the swamp, look at a real night map | open | S | none of its own |
 
 Also in progress: relief (R1), grass and plants (G1), ocean, waterfalls and shores (O1), sky, fire,
 smoke, snow and particles (E1).
 
 For H1: the base program also marks the main colour pass for the reactive mask. Test that the
 mask still works when it is replaced.
+
+## 6. First look at a campaign map
+
+One start on campaign map 8 (the foggy swamp), 1920x1080, 2026-12-24, with all parts of commit
+`524ee40` except the valley fog and the interface part. Roads were not merged yet. The weather was
+switched by script; a map made for night was not opened. The opening scene kept moving the camera,
+so only two views (swamp by day, volcano light from above) can be compared directly.
+
+| What looks wrong with the remaster on | Seen in | Belongs to |
+|---|---|---|
+| Still swamp water gets surf: white foam sheets cover most of the dark water round the jetty, and bright lines run round every pool | day, near | water (O1) |
+| The same shore lines and bright pebbled ground from above; pools that were hidden in haze stand out as white outlines | rain and volcano light, far | water (O1) |
+| Swamp haze is thinner: the wooded slope behind it appears as flat pale patches with hard edges, where the game shows an even haze | day | light or terrain; which part was not separated |
+
+Not judged: night (the views differ, nothing obvious seen), rain on surfaces, dusk. No part
+reported a failure.
