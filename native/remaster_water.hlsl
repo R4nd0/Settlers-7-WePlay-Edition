@@ -28,7 +28,7 @@ float4 g_World       : register(c75);
 float4 g_Timer       : register(c80);     // milliseconds
 float4 g_ViewProjection[4] : register(c218);  // columns, from the host
 float4 g_Look        : register(c222);    // clearness, foam, reflection, waves
-float4 g_Mode        : register(c223);    // x: 1 = full size scene copy bound
+float4 g_Mode        : register(c223);    // x: 1 = full size scene copy bound, y: 0 = calm, 1 = strong look
 
 struct RiverIn
 {
@@ -122,11 +122,20 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     bed *= 1 + net * 2.4f * saturate(below / 40) * saturate(1.6f - below / 160);
 
     // Colour of the water body: red goes first, the game's own colour remains.
+    // The first half metre stays clear, so banks and sandbars keep their own warm colour.
+    float strong = g_Mode.y;
+    float clear_ = saturate(below / 230);
+    clear_ *= lerp(1, saturate(below / 150), strong);
     float reach = (1000 - density * 990) * 1.5f * g_Look.x;
-    float3 through = exp(-(path * .6f + below * .6f) / reach * float3(1.6f, 1.02f, .86f));
+    float3 through = exp(-(path * .6f + below * .6f) * clear_ / reach * lerp(float3(1.6f, 1.02f, .86f), float3(2.1f, .95f, .85f), strong));
     float light = dot(deep, float3(.3f, .59f, .11f));
     float3 shallow = lerp(deep, light * float3(.74f, 1.08f, 1.14f), .3f) * 1.15f;
     float3 body = lerp(shallow, deep * float3(.8f, .8f, .88f), saturate(below / (reach * 1.3f)));
+    // Strong: the same hue, lifted to turquoise green where light still reaches the bed.
+    float3 own = deep / max(light, 1e-3f);
+    float3 lagoon = lerp(own, float3(.42f, 1.18f, 1.12f), .6f) * (light * 1.1f + .13f);
+    float3 open_ = deep * float3(.8f, .95f, 1.02f) + light * float3(.0f, .06f, .2f);
+    body = lerp(body, lerp(lagoon, open_, smoothstep(.15f, 1.7f, below / reach)), strong);
     body *= 1 + dot(slope, -g_Sun.xy) * .35f;
     float3 color = lerp(body, bed, through);
 
@@ -135,14 +144,20 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float3 r = reflect(v, flat_); r.z = abs(r.z);
     float facing = saturate(-dot(v, normal));
     float mirror = saturate((.05f + .75f * pow(1 - facing, 4)) * reflectiveness * 1.5f * g_Look.z);
-    color = lerp(color, Reflection(world, r, 0), mirror * saturate(depth / 12));
+    // Strong: more sky at every angle, in broad slow patches as passing clouds give. Both follow
+    // only the large waves: with the fine ones the sky share flickered more than the original.
+    float broadside = saturate(-dot(v, normalize(float3(normal.xy * .4f, normal.z))));
+    float cloud = tex2Dbias(g_Detail, float4((at + v.xy / max(-v.z, .25f) * 5000) / 26000 + time * .0011f, 0, 3.5f)).z;
+    float broad = saturate((.13f + .85f * pow(1 - broadside, 3)) * reflectiveness * 1.5f * g_Look.z) * (.5f + smoothstep(.2f, .7f, cloud));
+    mirror = lerp(mirror, broad, strong);
+    color = lerp(color, Reflection(world, r, 0), saturate(mirror) * saturate(depth / 12));
 
     // Sun glitter: broad sheen and small sparks, both only where the sun mirrors.
     float3 h = normalize(g_Sun.xyz - v);
     float sheen = pow(saturate(dot(normal, h)), 90) * .35f;
     float3 fine = normalize(float3(normal.xy * 2.2f, normal.z));
     float spark = pow(saturate(dot(fine, h)), 350) * 1.1f;
-    color += (sheen + spark * saturate(1.5f - range / 14000)) * g_SunSpecular.rgb * g_Look.z * saturate(depth / 20);
+    color += (sheen * (1 + strong * .8f) + spark * saturate(1.5f - range / 14000)) * g_SunSpecular.rgb * g_Look.z * saturate(depth / 20);
 
     // Foam where anything meets the surface: height of the scene around the point.
     float close = 0, ring = 45 + screen.w * .003f;
