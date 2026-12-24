@@ -20,9 +20,13 @@ template<class Call> HRESULT SceneAccess(Call call){Guard guard;Scope scope;try{
 // The two tests of a feature that replaces scene draws. First: a world draw of
 // the scene (call it before any Scope, SceneOwn is false inside one).
 bool SceneGeometryDraw(IDirect3DDevice9* d){return SceneOwn(d)&&scene->Active()&&!scene->Suspended()&&!scene->Ui()&&boundary->Geometry();}
+bool ColourTarget(const D3DSURFACE_DESC& desc)noexcept{return (desc.Format==D3DFMT_A8R8G8B8||desc.Format==D3DFMT_X8R8G8B8)&&desc.Width==render_width&&desc.Height==render_height;}
+// Before both, integers only: the cached target already says no (depth pass, shadow map). Needs no
+// Guard; about two thousand draws of a frame leave here, in each feature that replaces draws.
+bool ForeignTarget()noexcept{return draw_cache_enabled&&draw_state.target_generation==target_generation&&(FAILED(draw_state.target_hr)||!ColourTarget(draw_state.desc));}
 // Second, inside Guard and Scope: it goes to the colour target; gives the game's shaders.
 bool SceneColourDraw(IDirect3DDevice9* d,Bound<IDirect3DVertexShader9>& vs,Bound<IDirect3DPixelShader9>& ps){
     IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};
-    if(!CachedTarget(target,desc)||(desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||desc.Width!=render_width||desc.Height!=render_height)return false;
+    if(!CachedTarget(target,desc)||!ColourTarget(desc))return false;
     return CachedShaders(d,vs,ps)&&vs&&ps;}
 }

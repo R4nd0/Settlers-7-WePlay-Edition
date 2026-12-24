@@ -75,6 +75,8 @@ struct WaterFeature:On12Graphics::HookFeature {
 - `Draw` runs for several thousand draws per frame: test the own switch first,
   inline; no lock, no allocation. `SceneGeometryDraw` and `SceneColourDraw` are
   the two tests that every replacement of a scene draw needs.
+- Before the first `Guard` of a draw ask `ForeignTarget()`: a `Guard` costs about
+  57 ns, and about 2,000 draws of a frame go to the depth targets.
 - Inside `Draw` and `Command` use `context->NativeDevice()`, in `Guard` and
   `Scope`. Two features must not claim the same shader pair. With the draw cache
   on (as shipped) `CachedShaders` gives the game's own shaders even after a feature

@@ -46,7 +46,7 @@ struct FoliageFeature:On12Graphics::HookFeature {
             if(same&&foliage_choice==FoliageChoice::Original)return;
             if(!same&&draw_cache_enabled&&draw_state.shader_generation==shader_generation&&SUCCEEDED(draw_state.shader_hr)&&foliage.Foreign(draw_state.vs,draw_state.ps)){
                 foliage_generation=shader_generation;foliage_choice=FoliageChoice::Original;return;}
-            if(!SceneGeometryDraw(d))return;
+            if(ForeignTarget()||!SceneGeometryDraw(d))return;
             try{Guard guard;Scope scope;Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!SceneColourDraw(d,vs,ps))return;
                 if(same&&foliage_choice==FoliageChoice::Replaced)replaced=foliage.Again(context->NativeDevice());
                 if(!replaced)replaced=foliage.Begin(context->NativeDevice(),vs.Get(),ps.Get());
