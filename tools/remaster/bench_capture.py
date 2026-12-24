@@ -1,6 +1,7 @@
 """Python side of bench_capture.cpp: build it once, then record frame bursts into memory."""
 import hashlib
 import json
+import itertools
 import mmap
 import os
 import subprocess
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+BURSTS = itertools.count(1)
 SOURCE = Path(__file__).with_name('bench_capture.cpp')
 
 
@@ -40,7 +42,7 @@ class Capture:
         self.size = size
         self.process = subprocess.Popen([str(program), str(int(window))], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW)
-        self.memory, self.bursts = None, 0
+        self.memory = None
         self._answer()
 
     def _answer(self):
@@ -57,8 +59,8 @@ class Capture:
 
     def begin(self, frames, luma=False):
         """Returns after the first frame arrived; recording goes on in the background."""
-        self.bursts += 1
-        name = f's7-bench-{os.getpid()}-{self.bursts}'
+        # Unique across Capture objects: a second game start must not map the first one's frames.
+        name = f's7-bench-{os.getpid()}-{next(BURSTS)}'
         self.memory = mmap.mmap(-1, frames * self.size[0] * self.size[1] * (1 if luma else 4), tagname=name)
         self._send(f'begin {frames} {"luma" if luma else "bgra"} {name}')
 
