@@ -151,9 +151,10 @@ class RemasterTests(unittest.TestCase):
     """The host folder of one start: today's files without the remaster, its switches with it."""
     OLD = {'frame_generation': 'auto', 'upscale': 'quality'}
     PROGRAMS = {'materials.bin': 'on12-materials', 'water.bin': 'on12-water-programs', 'foliage.bin': 'on12-foliage-programs',
-                'roads.bin': 'on12-roads-programs'}
+                'roads.bin': 'on12-roads-programs', 'farground.bin': 'on12-farground-programs'}
     PICTURES = {'rock.bin': 'on12-material-rock', 'grass.bin': 'on12-material-grass', 'soil.bin': 'on12-material-soil',
-                'water-detail.bin': 'on12-water-detail', 'roads-detail.bin': 'on12-roads-detail'}
+                'water-detail.bin': 'on12-water-detail', 'roads-detail.bin': 'on12-roads-detail',
+                'farground-land.bin': 'on12-farground-land'}
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -228,8 +229,8 @@ class RemasterTests(unittest.TestCase):
 
     def test_levels(self):
         rest = {'material': (16, 1, 1, 7), 'foliage': (16, 1, 1, 1), 'ui': (16, 1, 1, 1)}
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'remaster': (24, 1, 1, 511, 0, 0)})
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 1), 'roads': (16, 1, 1, 2), 'remaster': (24, 1, 1, 511, 0, 1)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'remaster': (24, 1, 1, 511, 0, 0)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 1), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'remaster': (24, 1, 1, 511, 0, 1)})
         self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
         self.assertEqual(self.notes, [])
 
@@ -241,7 +242,7 @@ class RemasterTests(unittest.TestCase):
             self.assertIsNone(session.level)
 
     def test_part_that_could_not_be_built(self):
-        self.built(('materials.bin', 'foliage.bin', 'roads.bin'))
+        self.built(('materials.bin', 'foliage.bin', 'roads.bin', 'farground.bin'))
         self.assertNotIn('water', self.switches({**self.OLD, 'remaster': 'full'}))
         self.assertEqual(self.notes, ['on12_remaster_incomplete'])
         self.assertEqual(json.loads((self.cache / on12.LAST_START).read_text())['remaster'],

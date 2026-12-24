@@ -121,6 +121,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-water` | - | 1 (calm) | 2 (strong) |
 | `on12-foliage` | - | 1 | 1 |
 | `on12-roads` | - | 2 (light) | 1 (full) |
+| `on12-farground` | - | 1 (light) | 2 (full) |
 | `on12-ui` | - | 1 | 1 |
 | `on12-remaster`: passes | - | 511 | 511 |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |

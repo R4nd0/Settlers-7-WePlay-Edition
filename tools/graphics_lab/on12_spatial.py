@@ -36,6 +36,7 @@ SOURCES += ('on12_sun_mask_pass.h', 'on12_scene_light.h', 'on12_scene_light_fixt
 SOURCES += ('on12_rest_hold.h', 'on12_rest_hold.cpp', 'on12_rest_hold.hlsl', 'on12_rest_hold_fixture.cpp')
 SOURCES += ('remaster_material.h', 'remaster_water.h', 'remaster_ui.h', 'remaster_foliage.h')
 SOURCES += ('remaster_roads.h',)
+SOURCES += ('remaster_farground.h', 'remaster_slots.h')
 SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)
