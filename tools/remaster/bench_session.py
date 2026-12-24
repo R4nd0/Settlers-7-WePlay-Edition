@@ -142,6 +142,18 @@ def window_of(pid):
     return max(found)[1]
 
 
+class PatientBridge(Bridge):
+    """Reads are sent again when a request got lost (seen about once in 1000 requests)."""
+    def query(self, code, timeout=4.0, tries=4):
+        for left in range(tries, 0, -1):
+            try:
+                return super().query(code, timeout)
+            except (PermissionError, TimeoutError):
+                if left == 1:
+                    raise
+                time.sleep(0.1)
+
+
 class Session:
     """with Session(...) as game: a running copy; the regular exit and all checks happen on leaving."""
     def __init__(self, root, work, case, config, size):
@@ -158,7 +170,7 @@ class Session:
         self.start = Start(self.root, self.case, self.size, self.config)
         self.host = self.start.session.directory if self.start.session else None
         self.ended = lambda: not self.start.is_alive()
-        self.bridge = Bridge(self.case)
+        self.bridge = PatientBridge(self.case)
         self.start.start()
         try:
             wait_until(lambda: (self.case / 'owned.private.json').exists(), 90, 'game process', abort=self.ended)

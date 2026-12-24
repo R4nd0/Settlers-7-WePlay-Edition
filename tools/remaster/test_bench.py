@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -110,6 +111,12 @@ class Interface(unittest.TestCase):
     def test_unknown_scene(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             bench.main(['compare', '--holder', 'x', '--b', '', '--output', 'x', '--scenes', 'sea'])
+
+    def test_lost_request_is_sent_again(self):
+        import bench_session
+        answers = [TimeoutError(), PermissionError(), 7]
+        with mock.patch.object(bench_session.Bridge, 'query', side_effect=answers), mock.patch.object(bench_session.time, 'sleep'):
+            self.assertEqual(bench_session.PatientBridge.query(object.__new__(bench_session.PatientBridge), 'x'), 7)
 
     def test_cadence_signatures(self):
         """The bench builds on another tool; a changed signature shall fail here and not in the game."""

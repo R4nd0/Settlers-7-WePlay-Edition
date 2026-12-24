@@ -365,7 +365,7 @@ def main(argv=None):
             sub.add_argument('--holder', required=True, help='agent name for the machine lease')
             sub.add_argument('--output', required=True, help='fresh folder name')
             sub.add_argument('--expect', choices=('change', 'same'), default='change')
-            sub.add_argument('--wait', type=int, default=1800, help='seconds to wait for each lease')
+            sub.add_argument('--wait', type=int, default=7200, help='seconds to wait for each lease')
     args = parser.parse_args(argv)
     return compare(args) if args.action == 'compare' else run_scenes(args)
 
