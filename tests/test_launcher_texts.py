@@ -6,8 +6,9 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 DESKTOP=ROOT/'tools/desktop'
-# Keys the code puts together: the prefix, and what may follow it.
-BUILT={'phase_':None,'online_':None,'lobbyEvent_':None,'settingsRecoveryField_':None}
+# Keys the code puts together: the prefix, and what may follow it (None: any name found in the sources).
+BUILT={'phase_':None,'online_':None,'lobbyEvent_':None,'settingsRecoveryField_':None,
+       'on12_uses_':None,'on12_missing_':None,'on12_refused_':None,'on12_frame_generation_':{'ml','31','none'}}
 # Sent by Windows or by an older installed backend, not by the current sources.
 KEPT={'permissionFailed'}
 
@@ -36,7 +37,8 @@ class LauncherTextTests(unittest.TestCase):
         def used(key):
             if key in quoted or key in labels or key in KEPT:return True
             if '_' in key and key in sent:return True
-            return any(key.startswith(prefix) and (key[len(prefix):] in sent or key[len(prefix):] in quoted) for prefix in BUILT)
+            return any(key.startswith(prefix) and (key[len(prefix):] in names if names else key[len(prefix):] in sent or key[len(prefix):] in quoted)
+                       for prefix,names in BUILT.items())
         self.assertEqual([key for key in self.texts['en'] if not used(key)],[])
 
     def test_named_labels_exist_and_name_no_further_label(self):
