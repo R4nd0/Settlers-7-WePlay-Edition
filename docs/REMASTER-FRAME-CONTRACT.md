@@ -331,7 +331,13 @@ and pipelines are made at the first switch-on, which may cost one hitch.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
 
-**Measured in the game** (*observed*, RX 9070 XT, save 69, paused, one start each):
+**Version 4 in the game** (*observed*, 2560x1440, FSR Quality, 1696x954 rendered, ground and water
+replacements on, save 69, paused): all passes 1.13 ms in the town, 0.86 at the river, 1.17 in the forest;
+valley fog .056, .046, .066 of it. At 1920x1080 Quality, camera moving, off against on: GPU 2.03 to 2.77 ms
+(town), 2.27 to 3.26 ms (water), frame time unchanged at the 60 fps limit; flicker at rest .006 to .004 %
+(town), 14.8 to 12.6 % (moving water).
+
+**Measured in the game, first version** (*observed*, RX 9070 XT, save 69, paused, one start each):
 
 | Figure | off | all passes on |
 |---|---:|---:|
@@ -375,7 +381,8 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 | grading | 0.043 |
 | sun and shade | 0.204 |
 | **all, with sun and shade** | **0.657** (0.574 without it, before) |
-| texture memory | 65 MB |
+| **all, with valley fog (.044 of it) and the values of section 6** | **0.707** (1.501 at 2560x1440) |
+| texture memory | 78 MB (156 MB at 2560x1440) |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
 at 2560x1440 (139 MB); the larger size was not measured again. Inside the running
@@ -447,7 +454,17 @@ Local contrast alone still lies above "off"; haze, bloom and grading make up for
 switching those off brings flicker back. At rest the product holds the jitter. In motion they add change, and whether that is
 visible after FSR is **unproven**: the measure only stands in for FSR. The world was paused, so walking units are untested.
 
+**Version 4**, same recorded frames: at rest off 6.14, all **5.84** %; in motion off 2.819, all **2.871** (+1.8 %, before
++5.5 %), sun and shade alone 2.892, valley fog alone 2.818. The gain comes from a shadow mask averaged over
+its neighbours at the same distance, less light on crowns and faces, less local contrast and no dither. `remaster_flicker.py`
+gives every configuration its own graph now, so what a pass remembers counts. Terrain and sky guards pass in every view.
+
 **Still wrong in the pictures**
+
+- Valley fog appears when the banks of a valley come into the picture for the first time, over 20 frames.
+  A map change without a reset would keep old heights until they are seen again.
+- Fog takes up to a third of the contrast of what lies in it (share up to .34 at flat view angles).
+- Haze still reads an absolute ground height of 40 m and is therefore weaker or stronger on other maps.
 
 - Local contrast alone still amplifies leaf flicker a little (above); .15 since the new light, which
   carries part of its contrast. In motion (frame to frame
