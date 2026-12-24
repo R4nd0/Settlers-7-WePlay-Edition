@@ -7,12 +7,11 @@ achieve, what they cost and how they reach the screen without changing an archiv
 
 ## 1. Recommendation
 
-**Go, small:** use the larger masters that already lie unused in the player's
-own `Gfx.bba`. 100 textures (80 building, 17 prop and 3 effect files, including their
-normal and mask maps, see section 6) at the size the artists painted, original
-DXT format, 224 MiB on disk, built in 9 seconds without any AI model.
-Expect a visible gain **at near zoom only**, mostly at 4K, on the few buildings
-that are coarse today.
+**No-go, after a run in the game (section 8):** the larger masters that lie unused in the
+player's own `Gfx.bba`. 100 textures (80 building, 17 prop and 3 effect files, section 6),
+original DXT format, 224 MiB on disk. They load and show correctly, but nobody sees them: at
+normal zoom the game does not load its own finest level, so no master is used at all; at the
+nearest zoom the difference needs a magnifier.
 
 **No-go:** AI enlargement of the whole texture set, AI for normal and mask maps,
 and normal or gloss maps guessed from the colour picture.
@@ -21,7 +20,7 @@ and normal or gloss maps guessed from the colour picture.
 the really coarse surfaces (12-24 texels per metre), and no master exists. New
 own detail textures and normals in the shader promise more than enlargement.
 
-HD textures are therefore a small item, not a pillar of the remaster. The
+HD textures are therefore not a part of the remaster. The
 buildings already have normal and mask maps; light and material shaders
 (subprojects L and M) can use far more from the shipped files than they do now.
 
@@ -205,7 +204,7 @@ It costs one lookup per bind.
 Inferred, to be confirmed in the first lab run: upload and draw happen in the
 same thread; the finest file always arrives as level 0; texture coordinates and
 mip bias depend on nothing but the texture (the shaders read use normalised
-coordinates). Nothing of this section has run inside the game.
+coordinates). The detour itself has not run inside the game; section 8 used another way.
 
 ## 6. Generators
 
@@ -290,10 +289,34 @@ scored; no neural material estimator was tried.
   the 512 MiB.
 - A later material map per texture can use the same identity as key.
 
-## 8. Next steps
+## 8. The masters in the game (observed)
 
-1. Hook in a lab build (F1's file, after its release), masters pack, saves 68 and 30: levels 5, 9, 11,
-   13, A/B pictures and flicker, frame time while slots stream.
-2. Memory in a large late game at texture quality 2.
-3. Owner looks at one near-zoom comparison: is it worth a switch in the launcher?
-4. Otherwise stop here and give the time to L and M.
+Lab build, not in this source. Save 69, 1920x1080 with FSR Quality, paused, masters off and on
+in one start, three starts, exit code 0 each time. The game fills its texture slots
+with `UpdateSurface` and `UpdateTexture`, all on the thread that draws. The lab build hashed the
+source of each copy and exchanged the texture for the draw. Hashing at bind time finds
+nothing: the slots are in the default pool and cannot be read.
+
+| Camera distance | Zoom level | Masters used (town, near, soil, units, mill) | Seen | Verdict |
+|---|---|---|---|---|
+| 79 m | 7, normal | 0, 0, 0, 0, not run | nothing | **no-go** |
+| 35 m | 11 | 1, 1, 0, 4, 2 | nothing | **no-go** |
+| 17 m | 13, nearest | 1, 1, 0, 2, 4 | finer grain only when enlarged | **no-go** |
+| 12 m | closer than the game allows | -, 1, -, -, 2 | one crack in a window sill | **no-go** |
+
+- Used in all views together: 5 of the 100 (branch office colour; windmill and shepherd's hut colour
+  and normal). The other 95 were loaded, but never seen on a building.
+- All 100 loaded: 1.86 s at one per frame, 224 MiB, 0 failed, 0 rejected. Longest upload 5.0 ms.
+- Address space: free 1969 MiB before and after, lowest 1968 MiB; private memory +5 MiB. The reserve
+  of 600 MiB is far away.
+- **Cost of recognising the content: 7.2 to 7.3 s of the game thread while a save loads**, longest
+  single copy 12.3 ms. The atlas slots are copied thousands of times. A product
+  would have to skip these first.
+
+Not proven: a real 4K picture (12 m at 1080p shows about the density of 17 m at 4K with a third
+less detail), other saves, a large late game, the other 95 textures on their buildings.
+
+## 9. Next steps
+
+None for the masters. The pack tools stay for textures of our own. The time goes to light and
+materials.

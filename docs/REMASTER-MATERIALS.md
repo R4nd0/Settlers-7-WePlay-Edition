@@ -229,7 +229,10 @@ same detail at the same world position, so patch and ground join.
 |---|---|---|---|---|---|
 | c218 grass | slope | tone | height blend | colour border (m) | 0.5, 0.32, 0.6, 0.3 |
 | c219 soil | slope | tone | height blend | colour border (m) | 0.55, 0.28, 0.6, 0.3 |
-| c220 | gain of the game's detail | second size | share for snow | warm tips | 0.8, 0.7, 0.15, 0 |
+| c220 | gain of the game's detail | second size | share for snow | warm tips (off) | 0.8, 0.7, 0.15, 0 |
+
+Tone changes lightness, not colourfulness: chroma is taken back by the tone to the power of -0.6.
+Bright ground (snow, sand) gets up to 60 % less tone, or it looks dirty.
 
 Samplers s13 (grass) and s14 (soil), mip bias +0.4. With the bias of the other
 materials (-0.58) the ground shimmered up to 29 % more than the original, relative to
@@ -252,7 +255,22 @@ Game (observed; one save, paused, 1920x1080 with FSR Quality, switched in one st
 - Camera move, temporal change divided by contrast: 4.17 without, 4.00 with it.
 - Off against the build without group 4, two starts, town: no measure differs.
 - Flicker at rest: same in town, units and far (far in the second of two runs; the first gave 0.08 to 0.14 at 1 Hz).
+- The figures above are from before the tone rule. Recorded frames after it: town 4.05 to 6.18,
+  near 3.94 to 6.69, snow view 5.07 to 7.84, units 3.98 to 6.74 (without FSR, so higher in total).
 - Normal and near zoom: visible at once. Far zoom: no gain, the layers fade out at 150 to 192 m.
+
+Other landscapes (observed; seven places each, the last one almost without ground):
+
+| Map | Ground | Mean chroma | Largest place | Lightness, largest |
+|---|---|---|---|---|
+| Forest Realm | autumn | -0.3 % | -1.5 % | +0.63 |
+| Whitewater Falls | summer | -0.1 % | -1.3 % | +0.91 |
+| Glacier Vale | snow, autumn | +1.0 % | +2.5 % | +1.01 |
+| Blazing Heat | desert | -0.2 % | -1.1 % | +0.73 |
+
+- No wrong colour, seam or tiling seen. Whitewater Falls ran just before the rule for bright ground.
+- Fine detail with ground divided by without, all but Forest Realm: 1.52 at 36 to 48 m, 1.35 at 72 to 84 m, 1.20 at
+  84 to 96 m (another mix of views), 1.43 at 108 to 120 m, 1.26 at 120 to 132 m, 1.11 to 144 m, 1.02 to 168 m, then 1.00: no visible edge.
 
 ### Cost
 
@@ -270,5 +288,5 @@ Game (observed; one save, paused, 1920x1080 with FSR Quality, switched in one st
 
 ### Not proven
 
-Other maps and seasons, snow ground from near, other GPUs, medium and low shader quality, long
+The other maps, other GPUs, medium and low shader quality, long
 sessions, the change of layers while zooming.
