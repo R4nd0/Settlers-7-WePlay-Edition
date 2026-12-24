@@ -29,8 +29,8 @@ about how good it looks, and every feature is still off by default.
   brown ground base, light blue plain models, violet plain moving models, green plants,
   red flags, pale yellow windows, white particles, cyan waterfalls.
 - The marker paints whole particle quads, so fire and smoke look larger than they are.
-- Rivers are not painted although their draws are counted; the reason was not examined.
-  The sky is not painted in the main menu either.
+- In the pictures of 2026-12-24 rivers are not painted, because their program was missing in the
+  table; it is there now. The sky is not painted in the main menu.
 
 The outputs are game pictures and a lab host. They stay in `work/` and are never shipped.
 
@@ -61,7 +61,7 @@ and highest number per frame in 15 world views (save 69, Glacier Vale, Blazing H
 | Building sites | 0 / 2 | not seen | - | original | 80 model parts use it; as stone and wood (C2) |
 | Burning and ruined buildings | 0 / 6 | not seen | - | original | 39 model parts use it (C2) |
 | Crop fields | 0 / 2 | 0-6 | 3 | original | as grass (G1) |
-| River, border water | 2 / 2 | 1-10 for all water | 8 | remastered | - |
+| River, border water | 3 / 3 | rivers 50-309, other water 1-10 | 44 | remastered | - |
 | Ocean, ocean floor | 0 / 3 | not seen | - | original | in progress (O1) |
 | Fountains and ponds in models | 0 / 2 | with water | - | original | not covered by O1's title; name it there |
 | Lava | 0 / 1 | with water | - | original | `Water.Lava`, also drawn in save 69 (O1) |
@@ -72,8 +72,9 @@ and highest number per frame in 15 world views (save 69, Glacier Vale, Blazing H
 | Map edge | 0 / 3 | 1-5 | 3 | original | small; with H1 |
 | Selection, border, grid and building marks | 0 / 15 | not seen | - | original | **leave**: game information must stay readable |
 
-About 50 to 320 draws per frame use programs that are not in the game's shader set for this
-quality level. One pair makes up most of them. They stay unpainted and **are not identified**.
+About 50 to 320 draws per frame were outside the counted set: they are the **rivers**, which the
+game draws with the program of medium quality (50 to 309 of them, replaced by the water part), plus
+at most 14 draws that only prepare glow, lava glow and depth and show nothing themselves.
 
 Not one draw program each, therefore outside the table:
 
