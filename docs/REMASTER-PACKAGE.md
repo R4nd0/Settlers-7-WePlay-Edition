@@ -117,13 +117,14 @@ Graphics page, only with On12 selected and only if the package's payload carries
 
 | Switch of the host | Off | Subtle | Full |
 |---|---|---|---|
-| `on12-material` | - | 7 | 7 |
+| `on12-material` | - | 7 | 31 (with relief, fewer samples) |
 | `on12-water` | - | 1 (calm) | 2 (strong) |
 | `on12-foliage` | - | 3 (cheaper plants) | 2 (trees, plants, corn) |
 | `on12-roads` | - | 2 (light) | 1 (full) |
 | `on12-farground` | - | 1 (light) | 2 (full) |
 | `on12-effects` | - | 1 (light) | 2 (full) |
 | `on12-units` | - | 1 (light) | 2 (full) |
+| `on12-cloth` | - | 15 (light) | 7 (full) |
 | `on12-ui` | - | 1 | 1 |
 | `on12-remaster`: passes | - | 511 | 511 |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
