@@ -1,39 +1,68 @@
 # Remaster evidence bench
 
 One command shows whether a change looks different, whether it is stable and
-what it costs. It runs configuration A, configuration B and A once more, on
-five fixed scenes of the test copy, and writes a local comparison page.
+what it costs. It starts the test copy once, switches between configuration A
+and B in the same world and pose, scene by scene, and writes a local
+comparison page.
 
 ```
-python tools/remaster/bench.py compare --holder <agent> --a "" --b "upscale=performance" --output <fresh name>
+python tools/remaster/bench.py --holder <agent> --b "command:<file>:<key>=1" --scenes town water --output <fresh name>
 ```
 
-- The command takes the machine lease itself, once per run. Do **not** wrap it
-  in `lease.py run`.
+- The command takes the machine lease itself and frees it before it evaluates.
+  Do **not** wrap it in `lease.py run`.
 - Result: `<work>/remaster/bench/<name>/index.html` (slider, side by side,
-  difference A/B, difference A/A, flicker map, all figures) and `result.json`.
-  Both stay private: they contain game images.
+  difference, flicker map, all figures) and `result.json`. Both stay private:
+  they contain game images.
 - Exit code 0: nothing got worse than the noise allows. 1: something did.
   2: a run failed.
 - `--expect same` also fails when any image changed. Use it for "effect off
   must equal the state before".
-- `--scenes town water` limits the run while developing. A gate needs all five.
+- `--scenes`: name the two or three scenes the change can affect (`town`,
+  `forest`, `water`, `far`, `units`). Default: town, water, far.
+- `--full`: all scenes, also timing of the still view, A repeated in the same
+  start. Once per wave. Above the lease budget: estimated 210 s.
+- `repeat_advised` in the output lists cost and flicker figures close to their
+  limit. Repeat only for those.
+
+## Time
+
+Measured on 2026-12-24, three scenes, one start:
+
+| Phase | Seconds |
+|---|---|
+| Game start to main menu, with checks of the copy | 13 - 16 |
+| Load the save, pause, warm scene | 21 |
+| One scene, A and B | 20 - 21 |
+| Regular quit, renderer restored | 7 |
+| **Lease held** | **106** |
+| Evaluation and page, after the lease | 5 |
+| **Total without waiting for the lease** | **112** |
+
+One scene alone holds the lease about 60 s; with a second start 2 x 51 s. The former three starts took 430 s.
 
 ## Configurations
 
 A comma separated list, or the path of a JSON file with the same names.
 Unknown names are errors.
 
-| Setting | Meaning |
-|---|---|
-| `payload=<folder>` | On12 payload folder; default is the qualified rc4.18 payload |
-| `manifest_sha256=<hash>` | allows one development payload by the hash of its manifest, in this process only; every file is still checked against that manifest |
-| `upscale=native\|quality\|performance` | FSR mode, default quality |
-| `frame_generation=off\|on\|auto` | default off |
-| `frame_limit=60` | as in the launcher |
-| `command:<file>:<sequence key>=<n>` | writes a host switch file after the world is warm and waits until the live report confirms it |
-| `env:<NAME>=<value>` | environment of the game process |
-| `renderer=dxvk` | the game with DXVK as reference; takes no On12 setting |
+| Setting | Switched | Meaning |
+|---|---|---|
+| `command:<file>:<sequence key>=<n>` | at run time | host switch file with one value; the bench waits until the live report confirms its sequence |
+| `frame_generation=off\|on\|auto` | at run time | default off |
+| `frame_limit=60` | at run time | only if the payload has its own limiter, otherwise a second start |
+| `upscale=native\|quality\|performance` | second start | FSR mode, default quality; the host fixes the render size at the start |
+| `payload=<folder>` | second start | On12 payload folder; default is the qualified rc4.18 payload |
+| `manifest_sha256=<hash>` | second start | allows one development payload by the hash of its manifest, in this process only; every file is still checked against that manifest |
+| `env:<NAME>=<value>` | second start | environment of the game process |
+| `renderer=dxvk` | second start | the game with DXVK as reference; takes no On12 setting |
+
+"Second start" means: if A and B differ there, each gets its own start and its
+own lease of about 41 s plus 10 s per scene. Put the same payload on both
+sides to test a new build with its effect off and on in one start.
+
+If only one side names a switch file, the other side gets the shipped value
+(`SHIPPED` in `bench.py`). For a new file name the value on both sides.
 
 A new remaster pass needs no change here: give its switch as `command:` or
 `env:`. Every `<name>_ticks` counter in the live report appears on the page as
@@ -79,15 +108,18 @@ The source is `CAMERA` in `tools/remaster/bench_session.py`.
 
 ## What one run does
 
-One game start, one save (slot 69 of the test copy), one paused turn. Per scene:
+One game start, one save (slot 69 of the test copy), one paused turn. Per
+scene and configuration:
 
 | Step | Data |
 |---|---|
-| still view, 3 s | PresentMon frame times; GPU and CPU running time of game and worker; host timers; frames without FSR |
-| still view | one lossless image, then 120 frames for the flicker measure |
+| stand still at the pose, same jitter phase | - |
+| 120 frames of the still view | flicker, 2 s average, one lossless image |
 | camera path, 120 steps | lossless frames around 35 % and 70 % of the path |
-| camera path back and forth, 3 s | the same timing figures while moving |
-| settlers scene only | 120 frames while the simulation runs on |
+| path back and forth, 3 s | PresentMon frame times; GPU and CPU running time of game and worker; host timers; frames without FSR |
+
+The first scene runs A then B, the next B then A, and so on. That saves
+switches and cancels slow drift.
 
 Timing and image capture never run at the same time. Capture uses
 Windows.Graphics.Capture on the game window, so the window may be covered.
@@ -112,28 +144,36 @@ At the end it checks the regular exit, the profile and the DXVK `d3d9.dll`.
 - **Fine detail**: mean brightness step between neighbouring pixels. Noise
   raises it too.
 
-A difference counts above the largest of: 1.5 times the difference of the
-two A runs, a fixed floor, and a share of A. The floors are in `MEASURES`
-(`bench_metrics.py`) and, for image differences, per scene in `bench_scenes.py`.
+A difference counts above the largest of: 1.5 times the stored noise
+(`bench_noise.json`, per scene), a fixed floor, and a share of A (`MEASURES` in
+`bench_metrics.py`). `--full` also uses the difference of its two A passes.
 
 ## Noise figures
 
-Largest difference between identical runs, On12 with FSR quality, 1920x1080,
-60 FPS limit, 10 runs in 4 groups on 2026-12-24 (one development PC). Timings
-leave out one group that ran beside builds of other agents.
+Largest difference between identical runs on 2026-12-24 (`bench_noise.json`):
+10 runs with separate starts in 4 groups, and one A/A pair within one start.
+On12 with FSR quality, 1920x1080, 60 FPS limit, one development PC. Timings
+leave out one group that ran beside builds of other agents. A verdict needs 1.5
+times these values, and at least the floor.
 
-| Measure | Town | Forest | Water | Far | Settlers | Counts above |
+| Measure | Town | Forest | Water | Far | Settlers | Floor |
 |---|---|---|---|---|---|---|
-| Flickering pixels, % | 0.004 | 0.02 | 0.06 | 0.02 | 0.004 | 0.05 or 10 % of A |
-| Difference of 2 s averages, grey levels | 0.40 | 1.45 | 0.82 | 0.25 | 0.21 | 0.7 / 2.5 / 1.4 / 0.4 / 0.35 |
-| Changed pixels, still, % | 2.8 | 10.6 | 8.1 | 0.5 | 1.1 | 4 / 22 / 15 / 2.5 / 2.5 |
-| Changed pixels, moving, % | 2.8 | 18.0 | 10.4 | 1.7 | 1.3 | as above |
-| Structure change, still, 1 - SSIM | 0.020 | 0.091 | 0.083 | 0.003 | 0.006 | 0.03 / 0.17 / 0.14 / 0.008 / 0.012 |
-| Fine detail, grey levels | 0.004 | 0.03 | 0.05 | 0.01 | 0.005 | 1 % of A |
-| GPU time per frame, ms | 0.14 | 0.17 | 0.16 | 0.14 | 0.13 | 0.25 or 5 % of A |
-| CPU time per frame, ms | 0.9 | 1.4 | 1.1 | 1.3 | 1.1 | 2 or 10 % of A |
-| Frame time, ms | see below | 0.2 | 0.2 | 0.2 | 0.2 | 0.5 or 3 % of A |
-| Frames without FSR | 0 | 0 | 0 | 0 | 0 | 0 still, 2 moving |
+| Flickering pixels, % | 0.004 | 0.020 | 0.213 | 0.021 | 0.004 | 0.05; 10 % of A |
+| Difference of 2 s averages, grey levels | 0.40 | 1.45 | 1.37 | 0.31 | 0.21 | 0.1 |
+| Changed pixels, still, % | 2.8 | 10.6 | 8.9 | 0.5 | 1.1 | 0.2 |
+| Changed pixels, moving, % | 2.8 | 18.0 | 11.2 | 1.7 | 1.3 | 0.2 |
+| Structure change, still, 1 - SSIM | 0.020 | 0.091 | 0.089 | 0.004 | 0.006 | 0.002 |
+| Fine detail, grey levels | 0.005 | 0.030 | 0.052 | 0.009 | 0.005 | 0.05; 1 % of A |
+| GPU time per frame, moving, ms | 0.11 | 0.17 | 0.08 | 0.10 | 0.04 | 0.25; 5 % of A |
+| CPU time per frame, moving, ms | 1.1 | 1.4 | 1.3 | 0.7 | 1.1 | 2; 10 % of A |
+| Frame time, moving, ms | 0.22 | 0.18 | 0.14 | 0.12 | 0.21 | 0.5; 3 % of A |
+| Frame time p95, moving, ms | 1.2 | 0.5 | 0.5 | 1.1 | 1.6 | 2; 10 % of A |
+| Frames without FSR, moving | 0 | 0 | 0 | 0 | 0 | 2 |
+
+The A/A pair within one start was judged against the older figures and failed
+one of its 45 measures: the 2 s average of Water, 1.37 against a limit of 1.23.
+Its values are now part of the table. No later identical run has tested the
+new limits.
 
 One 136 ms frame once moved the mean frame time of a 3 s capture by 0.8 ms.
 Since then the outer 2 % of the frames on each side are left out of the mean;
@@ -150,9 +190,9 @@ the longest frame is listed on the page.
   the GPU clock changes at this small load. The bench cannot show a cost below
   0.25 ms per frame.
 - Other programs. During each timing the bench measures the CPU and GPU time of
-  the rest of the PC. Above 2 busy cores or 30 % GPU it measures again, at most
-  three times, and then names the scene as disturbed.
-- The settlers in motion after the pause: 22 % of the pixels reverse, plus or
+  the rest of the PC. Above 2 busy cores or 30 % GPU it measures once more and then
+  names the scene as disturbed.
+- The settlers in motion after the pause (`--full`): 22 % of the pixels reverse, plus or
   minus 6. This measure only shows gross faults.
 
 ## Limits
@@ -160,19 +200,20 @@ the longest frame is listed on the page.
 - No battle: none of the saves of the test copy holds one. "Settlers, near" is
   the closest view with units. The save slots of the copy are never written.
 - One map, one season, one resolution, one GPU.
-- Frame generation: the image capture sees displayed frames, generated ones
-  included. That path is implemented but was not calibrated.
+- Frame generation: switching it on at run time works, but the stored noise is
+  for "off". With it the game presents through the worker, so there is no game
+  frame time; displayed frames are in the details.
+- `renderer=dxvk` is **open**. The start works, and water and animation were
+  right in a check with the launcher's DXVK setting, but no full comparison has
+  run since. It has no frame limit and no FSR.
+- `--full` has not run in the game yet.
 - The bench proves "different", "steady" and "costs". Whether it looks better
   remains a decision by eye on the page.
-- `renderer=dxvk` runs without a frame limit and without FSR. Its frame times
-  cannot be compared with a limited run; GPU and CPU time per frame can.
-- One comparison needs three game starts, about 7 minutes of machine time.
-  Waiting for the lease comes on top; the result lists both.
 
 ## Files
 
 `bench.py` command, `bench_session.py` game start and camera, `bench_scenes.py`
-poses and image limits, `bench_capture.cpp/.py` window capture (compiled on
+poses, `bench_noise.json` stored noise, `bench_capture.cpp/.py` window capture (compiled on
 first use with the Visual Studio Build Tools), `bench_metrics.py` figures and
 verdict, `bench_page.py` page. Tests:
 `cd tools/remaster && python -m unittest test_bench test_bench_metrics`.

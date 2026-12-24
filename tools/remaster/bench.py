@@ -188,7 +188,7 @@ def scene_run(game, capture, clock, record, name, role, full):
         entry['still'] = timing(game, clock, record, label + '-still')
     images['flicker'] = capture.record(STILL_FRAMES * factor, luma=True)
     images['still'] = capture.record(1)[0][0].copy()
-    capture.begin((scene['frames'] + 25) * factor)
+    capture.begin((scene['frames'] + 15) * factor)
     game.path(scene['start'], scene['end'], scene['frames'])
     images['path'], entry['path'] = candidates(capture.end(scene['frames'] / 25 + 3)[0], scene['frames'])
     game.path(scene['start'], scene['end'], scene['frames'], repeat=True)

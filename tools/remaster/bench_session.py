@@ -334,7 +334,7 @@ class Session:
                 steps += phases  # one step alone would not move
             shift = 0.5 * math.dist(pose[:3], pose[3:])  # below one pixel a step counts as standing still
             near = [value + (shift if n % 3 == 0 else 0) for n, value in enumerate(pose)]
-            state = self.after(lambda: self.path(near, pose, steps), steps + 60)
+            state = self.after(lambda: self.path(near, pose, steps), steps + 30)
             if state['jitter_sequence'] % phases == 0:
                 return
         raise RuntimeError('The jitter phase does not follow the camera steps.')

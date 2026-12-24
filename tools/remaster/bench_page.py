@@ -71,7 +71,7 @@ function draw(){
 function cut(v){state.cut=Math.max(0,Math.min(100,v));$('range').value=state.cut;$('slide')?.style.setProperty('--cut',state.cut+'%')}
 $('range').oninput=e=>cut(+e.target.value);$('zoom').onclick=()=>{state.full=!state.full;draw()};
 $('gate').append(el('b',data.gate.passed?'Passed':'Not passed',data.gate.passed?'pass':'fail'),data.gate.failed.length?' – '+data.gate.failed.join('; '):' – no figure worse than the noise of identical runs; judge the look on the images'+(data.gate.expect==='same'?', no image changed.':'.'));
-$('info').textContent=`A: ${data.a.name} | B: ${data.b.name} | ${data.gate.detected.length} differences above noise | ${data.size.join('×')} | ${data.phases.total??''} s`+(data.gate.close.length?` | Close to the limit, repeat advised: ${data.gate.close.join(', ')}`:'')+(data.disturbed.length?` | Timing disturbed by other programs: ${data.disturbed.join(', ')}`:'');
+$('info').textContent=`A: ${data.a.name} | B: ${data.b.name} | ${data.gate.detected.length} differences above noise | ${data.size.join('×')} | ${data.phases.lease??'–'} s of machine time`+(data.gate.close.length?` | Close to the limit, repeat advised: ${data.gate.close.join(', ')}`:'')+(data.disturbed.length?` | Timing disturbed by other programs: ${data.disturbed.join(', ')}`:'');
 draw();
 </script></html>
 '''
