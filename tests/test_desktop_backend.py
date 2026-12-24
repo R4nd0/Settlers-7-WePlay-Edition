@@ -738,7 +738,9 @@ class DesktopTests(unittest.TestCase):
         import on12_pipeline,platform_standalone
         events=[]
         self.desktop.emit=lambda kind,**fields:events.append((kind,fields.get("phase") or fields.get("code"),*([fields["reason"]] if "reason" in fields else [])))
-        def inputs(root,files,*,python,progress):
+        asked=[]
+        def inputs(root,files,*,python,progress,remaster_data):
+            asked.append(remaster_data)
             if first:progress(['motion']);progress(['water.bin'])
             return None,None
         saved=dict(choice._load_choice(self.desktop.game()),display=dict(device=self.screens[0]['device'],width=1280,height=720,mode='windowed'))
@@ -747,6 +749,8 @@ class DesktopTests(unittest.TestCase):
                 patch.object(choice,'_load_choice',return_value=saved),patch.object(platform_standalone,'load',return_value=(None,self.desktop.game()/'game.exe',None)):
             for first in (True,False):
                 started=self.desktop.on12_renderer();self.assertIsNotNone(started,events);session=started[1]
+            saved['on12']=dict(frame_generation='auto',upscale='quality',remaster='full');self.assertIsNotNone(self.desktop.on12_renderer())
+        self.assertEqual(asked,[False,False,True])
         self.assertEqual(events,[('progress','on12_data'),('progress','starting')])
         session.note('on12_remaster_incomplete');session.note('on12_uses_fsr41')
         self.assertEqual(events[2:],[('warning','on12_remaster_incomplete'),('on12_note','on12_uses_fsr41')])

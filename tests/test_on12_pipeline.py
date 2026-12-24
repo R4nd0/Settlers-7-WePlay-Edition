@@ -181,14 +181,14 @@ class RemasterTests(unittest.TestCase):
                  for name in self.PROGRAMS}
         (self.cache / on12.REMASTER_STATE).write_text(json.dumps(state))
 
-    def start(self, settings, files=None):
+    def start(self, settings, files=None, **options):
         session = on12.Session(self.root, self.root / 'game.exe', self.files if files is None else files, settings, (1920, 1080),
-                               (self.cache / 'motion', self.cache / 'reactive'), self.notes.append)
+                               (self.cache / 'motion', self.cache / 'reactive'), self.notes.append, **options)
         session.prepare()
         return session, {p.name: p.read_bytes() for p in session.directory.iterdir()}
 
-    def today(self, remaster=True):
-        """Written out here on purpose: what the launcher wrote before the setting existed."""
+    def today(self, remaster=False):
+        """Written out here on purpose: what the launcher writes without the remaster, and with its data for the lab."""
         value = lambda n: struct.pack('<4I', 16, 1, 1, n)
         return {'on12-reactive-grade.private.command': value(0x80008040), 'on12-camera-motion.private.command': value(2519),
                 'on12-frame-generation.private.command': struct.pack('<12I', 48, 5, 1, 2, 1, 1, 0, 2, 1, 1, 60, 100),
@@ -209,6 +209,22 @@ class RemasterTests(unittest.TestCase):
         return {name[5:-16]: struct.unpack(f'<{len(raw) // 4}I', raw) for name, raw in written.items()
                 if name.endswith('.command') and raw != self.today().get(name)}
 
+    def test_data_is_built_and_copied_for_a_level_only(self):
+        from unittest.mock import patch
+        off, fill = self.OLD, {**self.OLD, 'ultrawide': True}
+        self.assertEqual([on12.wants_remaster(s) for s in (None, off, fill, {**off, 'remaster': 'subtle'}, {**off, 'remaster': 'full'})],
+                         [False, False, False, True, True])
+        with patch.object(on12, '_motion_inputs', return_value=('motion', 'reactive')), patch.object(on12, 'build_remaster') as build:
+            self.assertEqual(on12.scene_inputs(self.root, self.files), ('motion', 'reactive'))
+            build.assert_not_called()
+            self.assertEqual(on12.scene_inputs(self.root, self.files, remaster_data=True), ('motion', 'reactive'))
+            build.assert_called_once()
+        data = {target + '.private.bin' for target in (*self.PROGRAMS.values(), *self.PICTURES.values())}
+        self.assertFalse(data & set(self.start(fill)[1]))
+        self.assertTrue(data <= set(self.start({**off, 'remaster': 'full'})[1]))
+        # The lab asks for the data although the start is Off.
+        self.assertEqual(self.start(off, remaster_data=True)[1], self.today(remaster=True))
+
     def test_levels(self):
         rest = {'material': (16, 1, 1, 7), 'foliage': (16, 1, 1, 1), 'ui': (16, 1, 1, 1)}
         self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 2), 'remaster': (24, 1, 1, 511, 0, 0)})
@@ -220,7 +236,7 @@ class RemasterTests(unittest.TestCase):
         old = {'_pins': {}, '_limiter': True}
         for extra in ({'remaster': 'full'}, {'ultrawide': True}):
             session, written = self.start({**self.OLD, **extra}, old)
-            self.assertEqual(written, self.today(remaster=False))
+            self.assertEqual(written, self.today())
             self.assertIsNone(session.level)
 
     def test_part_that_could_not_be_built(self):

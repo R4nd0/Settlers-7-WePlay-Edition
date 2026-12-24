@@ -37,7 +37,10 @@ launcher. It is pinned by the payload manifest like every other file.
 
 ## 3. Start
 
-`on12_pipeline.scene_inputs` runs `build_remaster` beside the motion data, in a
+Only with a level saved (`subtle`, `full`): with Off, and with only the filled ultrawide
+sides, nothing of this section is built or copied. The motion data is built either way.
+
+`on12_pipeline.scene_inputs(..., remaster_data=True)` runs `build_remaster` beside the motion data, in a
 second process: the package's Python with `-I -B`, `d3dcompiler_47.dll` of
 Windows, at most 120 s. `Session.prepare` copies what `remaster_files` returns.
 
@@ -126,10 +129,23 @@ Graphics page, only with On12 selected and only if the package's payload carries
   2 strong; strong is not offered. Fog over water (512) is in no level.
 - **Off writes the same bytes as before the setting existed**, checked by
   `RemasterTests.test_off_writes_exactly_the_same_files`; the expected bytes also match the code before it.
-  The data is still built and copied when Off: the lab switches effects on in a running game.
+- **Off builds and copies no remaster data**: no 9 s after an update and no 18 MB per start. The same with
+  only the filled ultrawide sides, which need no data. Data built earlier stays in `LocalData/On12` and is used
+  again by the next start with a level; if it is missing or outdated, that start builds it.
+- **Lab**: `scene_inputs` and `Session` take `remaster_data`. The launcher passes what `wants_remaster` says
+  about the saved settings. `bench_session` passes True, because it starts as Off and switches
+  effects on in the running game. There is no environment variable or marker file for it.
 - **Saved** in the On12 settings as `remaster` (`subtle`, `full`). Off leaves the key out, so
   settings of older launchers stay valid and older launchers can still read an Off setting.
-  A launcher without this field refuses settings that contain it.
+- **Older launcher on such settings** (checked with the code of rc4.20 and invented files, not in a real version switch):
+  rc4.20 refuses `remaster` and `ultrawide`, and `upscaler` too. No start fails, but the graphics choice is lost:
+  1. After the switch of version it opens its usual setup page (`managedFound`, button `update`), as after every switch.
+  2. The setup resets the whole graphics choice, display and resolution included, and says so (`preferences_reset`).
+     Quality settings and the graphics mode On12 stay. The older game copy keeps the old file.
+  3. The next start has no display for On12: `on12_fallback` is shown and the game starts with the standard
+     graphics mode. On12 works again once a display and resolution are saved.
+
+  With Remaster and fill Off and FSR on Auto none of this happens.
 - **Filled sides on ultrawide screens** are a choice of their own, `ultrawide`: a player may want them with
   the original look. The Remaster includes them, so the box is only shown when it is Off. It is off by default.
 - **Frame generation runs** means `fg_state` 2 and `limiter_generate` in the live report,
