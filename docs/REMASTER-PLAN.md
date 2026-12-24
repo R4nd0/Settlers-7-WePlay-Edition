@@ -281,6 +281,30 @@ tessellation). The two-client match of wave 3 is prepared and postponed.
   list entry each, merged by the orchestrator.
 - P (switch in the launcher, presets, package) follows once this wave is accepted.
 
+### Wave 4 result (2026-12-24, before owner acceptance)
+Merged at f8be6d2, all switches off for players. Observed in the game on an RX 9070 XT,
+1920x1080, FSR Quality, 60 fps cap, frame generation off, same host, effects off -> on:
+
+| | Town | Forest | Water | Far |
+|---|---|---|---|---|
+| Frame time, ms | 16.7, same | 16.7, same | 16.7, same | 16.7, same |
+| GPU per frame, ms | 1.8 -> 2.7 | 2.0 -> 2.9 | 1.9 -> 2.8 | 1.8 -> 2.5 |
+| Process CPU per frame, ms | 12.9 -> 14.2 | 15.8 -> 17.3 | 17.1 -> 17.5 | 14.0 -> 15.7 |
+| Pixels that flicker at rest, % | .007 -> .005 | .009 -> .013 | 16.8 -> 14.5 | .35 -> .29 |
+
+- In: foliage light, interface fill for ultrawide, motion for turning machines (mode
+  6615), retuned light, FSR 4.1/3.1/2.3 by what the card can run, remaster data built on
+  the player's PC. In the code but off: fog over water (bit 512).
+- No-go: soft particles, vectors for people and leaves, cloud shadows, HDR output, land fog.
+- Ten minutes with every effect, frame generation and mode 6615: no failure, 44.7 real fps at a
+  cap of 45, game memory 1560-1661 MiB. All 6111 turn checksums equal those of a run with
+  every effect off.
+- FSR 3.1 and 2.3 with every effect: no standing grid in town, forest and units.
+- **Missed target:** process CPU rises by .4 to 1.7 ms, the budget is 1 ms. Each value lies
+  within the bench noise, the sign is the same in all four scenes.
+- Open: two clients, the D3D12 debug layer, NVIDIA, Intel and older AMD cards, Medium and
+  Low shader quality, trade board at 32:9, units inside fog.
+
 ## 9. Wave 1 briefs
 
 **F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,
