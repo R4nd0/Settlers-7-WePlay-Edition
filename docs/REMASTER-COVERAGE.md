@@ -151,10 +151,26 @@ are the feature list in `on12_spatial_hook_features.h`, `PARTS` in `build_data.p
 | 6 | Crop fields | G1 | S | `tools/remaster/foliage.py`, `native/remaster_foliage.*` |
 | 7 | Lava, fountains and ponds in models | O1 | S | its water files |
 | 8 | Rain, wet surfaces, lightning | E1 | M | its effects files |
-| 9 | Campaign and night maps: one look with everything on, then fix what falls out | open | S | none of its own |
+| 9 | Campaign and night maps: first look done (section 6); fix the swamp, look at a real night map | open | S | none of its own |
 
 Also in progress: relief (R1), grass and plants (G1), ocean, waterfalls and shores (O1), sky, fire,
 smoke, snow and particles (E1).
 
 For H1: the base program also marks the main colour pass for the reactive mask. Test that the
 mask still works when it is replaced.
+
+## 6. First look at a campaign map
+
+One start on campaign map 8 (the foggy swamp), 1920x1080, 2026-12-24, with all parts of commit
+`524ee40` except the valley fog and the interface part. Roads were not merged yet. The weather was
+switched by script; a map made for night was not opened. The opening scene kept moving the camera,
+so only two views (swamp by day, volcano light from above) can be compared directly.
+
+| What looks wrong with the remaster on | Seen in | Belongs to |
+|---|---|---|
+| Still swamp water gets surf: white foam sheets cover most of the dark water round the jetty, and bright lines run round every pool | day, near | water (O1) |
+| The same shore lines and bright pebbled ground from above; pools that were hidden in haze stand out as white outlines | rain and volcano light, far | water (O1) |
+| Swamp haze is thinner: the wooded slope behind it appears as flat pale patches with hard edges, where the game shows an even haze | day | light or terrain; which part was not separated |
+
+Not judged: night (the views differ, nothing obvious seen), rain on surfaces, dusk. No part
+reported a failure.
