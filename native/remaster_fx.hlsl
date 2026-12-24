@@ -3,12 +3,10 @@
 // tools/remaster/effects.py compiles one part of this (FX_PARTICLE, FX_SKY, FX_RAIN,
 // FX_LIGHTNING) on the player's PC behind the player's own shader source. Every program
 // first runs the program of the game. All strengths 0: the same result as the original.
-float4 g_FxSun   : register(c200);  // direction to the sun as seen: right, up, to the viewer; w: 1 = full level
-float4 g_FxSmoke : register(c201);  // form, light through density, fine structure, bright rim against the sun
-float4 g_FxFire  : register(c202);  // colour of heat, hot core, soft edge; lightning
-float4 g_FxSky   : register(c203);  // structure, bright edges, warm light, depth of the blue
-float4 g_FxDraw  : register(c204);  // size of one picture in the texture; z: 1 = added to the scene
-float4 g_FxLight : register(c205);  // light of sun and sky; w: rain
+float4 g_FxSun   : register(c192);  // direction to the sun as seen: right, up, to the viewer; w: 1 = full level
+float4 g_FxDraw  : register(c193);  // size of one picture in the texture; z: 1 = added to the scene
+float4 g_FxLight : register(c194);  // light of sun and sky; w: strength of the rain
+float4 g_FxPart  : register(c195);  // strength of smoke, fire, sky, lightning
 
 float FxMost(float3 c) { return max(c.r, max(c.g, c.b)); }
 // Everything above `knee` comes closer to white without reaching it, and loses colour on the way:
@@ -16,7 +14,7 @@ float FxMost(float3 c) { return max(c.r, max(c.g, c.b)); }
 float3 FxShoulder(float3 c, float knee, float reach)
 {
     float m = FxMost(c), k = knee + (1 - knee) * (1 - exp(-max(0, m - knee) / reach));
-    return m > knee ? lerp(c * (k / m), k, saturate((m - knee) * .9f)) : c;
+    return m > knee ? lerp(c * (k / m), k * float3(1, .985f, .95f), saturate((m - knee) * .9f)) : c;
 }
 
 #ifdef FX_PARTICLE
@@ -27,9 +25,9 @@ float3 FxFlame(float3 c)
     float most = FxMost(c), heat = saturate(most);
     float warm = saturate((c.r - c.b) / (most + .004f) * 1.7f - .3f) * step(c.g, c.r + .004f);
     float3 hot = most * float3(1, lerp(.26f, .90f, smoothstep(.2f, 1, heat)), lerp(.03f, .55f, heat * heat * heat));
-    float3 lit = lerp(c, hot, .75f * g_FxFire.x) * (1 + .4f * g_FxFire.y * heat * heat);
+    float3 lit = lerp(c, hot, .75f * g_FxPart.y) * (1 + .4f * g_FxPart.y * heat * heat);
     // The faint rim carries the glow around the flame: a little wider and orange instead of red.
-    lit += c * float3(.35f, .55f, .2f) * (g_FxFire.z * saturate(1 - most * 2.5f));
+    lit += c * float3(.35f, .55f, .2f) * (g_FxPart.y * saturate(1 - most * 2.5f));
     return lerp(c, lit, warm);
 }
 
@@ -44,17 +42,17 @@ float3 FxSmoke(float2 uv, float4 texel, float3 colour, float3 sky, float3 sun, i
     float across = saturate(length(g_FxSun.xy) * 1.25f);
     // The puff as a ball: sun side and far side.
     float side = dot(at, way / picture) * across + sqrt(saturate(1 - .8f * dot(at, at))) * g_FxSun.z;
-    float lit = .54f + .5f * side * g_FxSmoke.x, detail = 0;
+    float lit = .54f + .5f * side * g_FxPart.x, detail = 0;
     [branch] if (g_FxSun.w > .5f)
     {
         // Less smoke toward the sun than here: this point is lit; more: it lies in the shade of the puff.
         float2 low = cell + picture * .02f, high = cell + picture * .98f, wide = way * .5f;
         float near = tex2Dgrad(g_BaseMap, clamp(uv + way * .09f, low, high), du * 2, dv * 2).a;
         float far = tex2Dgrad(g_BaseMap, clamp(uv + way * .22f, low, high), du * 3, dv * 3).a;
-        lit += (texel.a - .6f * near - .4f * far) * 1.5f * g_FxSmoke.y * (.35f + .65f * across);
+        lit += (texel.a - .6f * near - .4f * far) * 1.5f * g_FxPart.x * (.35f + .65f * across);
         // Finer billows out of the same picture; only where one picture fills the texture.
         float fine = tex2Dgrad(g_BaseMap, frac(uv * 2.3f + .37f), du * 2.3f, dv * 2.3f).a - .42f;
-        detail = fine * step(.9f, min(picture.x, picture.y)) * g_FxSmoke.z;
+        detail = fine * step(.9f, min(picture.x, picture.y)) * g_FxPart.x;
         lit += detail * .35f;
     }
     lit = saturate(lit);
@@ -65,8 +63,8 @@ float3 FxSmoke(float2 uv, float4 texel, float3 colour, float3 sky, float3 sun, i
     cover *= clamp(1 + detail * grey * (1 - .6f * texel.a), .8f, 1);
     float3 plain = sky + sun, form = sky * lerp(float3(.72f, .82f, 1.0f), 1.05f, lit) + sun * lerp(.3f, 1.75f, lit) * lerp(float3(.9f, .97f, 1.1f), float3(1.04f, 1, .95f), lit);
     // Against the sun the thin edge lights up.
-    form += sun * g_FxSmoke.w * saturate(-g_FxSun.z) * 2.4f * texel.a * (1 - texel.a);
-    float amount = grey * saturate(max(g_FxSmoke.x, g_FxSmoke.y));
+    form += sun * g_FxPart.x * saturate(-g_FxSun.z) * 2.4f * texel.a * (1 - texel.a);
+    float amount = grey * saturate(g_FxPart.x);
     return colour * lerp(plain, FxShoulder(colour * form, .72f, .7f) / max(colour, .004f), amount);
 }
 
@@ -123,24 +121,24 @@ half4 FxCloudCover(PSCloudCoverIn i) : COLOR
         float2 way = g_PSSunFXDirection.xy / (length(g_PSSunFXDirection.xy) + 1e-4f);
         billow = FxBillow(at, dx, dy);
         relief = (shape - .5f * FxCloud(at, way * .006f, dx, dy) - .5f * FxCloud(at, way * .018f, dx, dy)) * 2.6f + (billow - FxBillow(at + way * .006f, dx, dy)) * .9f + billow * .6f;
-        relief *= g_FxSky.x;
+        relief *= g_FxPart.z;
     }
-    float thick = saturate(whole + billow * .22f * g_FxSky.x - (1 - g_CloudCover)), cover = 1 - pow(g_CloudSharpness, thick * 32);
-    float light = saturate(bright * lerp(1, .92f, g_FxSky.x) + relief - thick * .3f * g_FxSky.x);
-    float3 cloud = lerp(g_CloudDarkColor.rgb * lerp(1, .92f, g_FxSky.x), g_CloudBrightColor.rgb, light);
-    cloud *= lerp(1, lerp(float3(.94f, .98f, 1.05f), float3(1.03f, 1.01f, .98f), light), g_FxSky.z);
+    float thick = saturate(whole + billow * .22f * g_FxPart.z - (1 - g_CloudCover)), cover = 1 - pow(g_CloudSharpness, thick * 32);
+    float light = saturate(bright * lerp(1, .92f, g_FxPart.z) + relief - thick * .3f * g_FxPart.z);
+    float3 cloud = lerp(g_CloudDarkColor.rgb * lerp(1, .92f, g_FxPart.z), g_CloudBrightColor.rgb, light);
+    cloud *= lerp(1, lerp(float3(.94f, .98f, 1.05f), float3(1.03f, 1.01f, .98f), light), g_FxPart.z);
     cloud = ApplyBackLighting(float4(cloud, cover), ray);
     // Thin edges glow around the sun.
     float glow = pow(toward, 6);
-    cloud += g_PSSunDiffuseColor.rgb * (g_FxSky.y * .55f * glow * cover * saturate(1 - thick * 2));
+    cloud += g_PSSunDiffuseColor.rgb * (g_FxPart.z * .55f * glow * cover * saturate(1 - thick * 2));
     // Blue gets deeper overhead and away from the sun, warmer around it.
     float high = saturate(ray.z * 2.2f);
-    sky *= lerp(1, float3(.80f, .91f, 1.03f), g_FxSky.w * high * (1 - glow));
-    sky += g_PSSunDiffuseColor.rgb * float3(.16f, .10f, .03f) * (g_FxSky.z * pow(toward, 12));
+    sky *= lerp(1, float3(.80f, .91f, 1.03f), g_FxPart.z * high * (1 - glow));
+    sky += g_PSSunDiffuseColor.rgb * float3(.16f, .10f, .03f) * (g_FxPart.z * pow(toward, 12));
     // Next to the sun the game's glare stays.
     float3 made = FxShoulder(lerp(sky, cloud, cover * weight), .88f, .6f);
     made = lerp(made, max(made, c.rgb), smoothstep(.93f, .995f, toward));
-    c.rgb = lerp(c.rgb, made, saturate(g_FxSky.x));
+    c.rgb = lerp(c.rgb, made, saturate(g_FxPart.z));
     return c;
 }
 #endif
@@ -155,9 +153,10 @@ half4 FxRainCone(PSRainConeIn i) : COLOR
     float front = saturate(c.a), back = 0;
     [branch] if (g_FxSun.w > .5f)
     {
-        float2 one = float2(2, 1.5f), two = float2(3, 2);
-        float limit = g_RainStrength * .8f, near = tex2Dgrad(g_BaseMap, at * one + float2(.37f, 0), dx * one, dy * one).g, far = tex2Dgrad(g_BaseMap, at * two + float2(.71f, .4f), dx * two, dy * two).g;
-        back = (saturate(near - limit) * .5f + saturate(far - limit) * .3f) * saturate((1 - g_RainStrength) * 4);
+        float2 one = float2(2, 1.5f), two = float2(3.3f, 2.2f);
+        // Half the footprint: the averaged lines of the small pictures would vanish.
+        float limit = g_RainStrength * .3f, near = tex2Dgrad(g_BaseMap, at * one + float2(.37f, 0), dx * one * .5f, dy * one * .5f).g, far = tex2Dgrad(g_BaseMap, at * two + float2(.71f, .4f), dx * two * .5f, dy * two * .5f).g;
+        back = (saturate(near - limit) * 1.1f + saturate(far - limit) * .8f) * saturate((1 - g_RainStrength) * 4);
     }
     float3 light = lerp(1, FxShoulder(g_FxLight.rgb * float3(.95f, 1, 1.08f), .75f, .5f), .45f);
     c.rgb = lerp(c.rgb, light, g_FxLight.w);
@@ -171,14 +170,14 @@ half4 FxRainRings(PSRainRingsIn i) : COLOR { half4 c = PSRainRingsMain(i); c.rgb
 
 #ifdef FX_LIGHTNING
 // The mesh of a bolt has no coordinate across it: only its colour can change here.
-half4 FxBolt(PSLightningIn i) : COLOR { half4 c = PSLightningMain(i); c.rgb = lerp(c.rgb, float3(.93f, .96f, 1), g_FxFire.w); return c; }
-half4 FxBoltGlow(PSLightningIn i) : COLOR { half4 c = PSLightningPostMain(i); c.rgb = lerp(c.rgb, float3(.56f, .68f, 1.3f), g_FxFire.w); return c; }
+half4 FxBolt(PSLightningIn i) : COLOR { half4 c = PSLightningMain(i); c.rgb = lerp(c.rgb, float3(.93f, .96f, 1), g_FxPart.w); return c; }
+half4 FxBoltGlow(PSLightningIn i) : COLOR { half4 c = PSLightningPostMain(i); c.rgb = lerp(c.rgb, float3(.56f, .68f, 1.3f), g_FxPart.w); return c; }
 half4 FxCloudFlash(PSCloudPostIn i) : COLOR
 {
     half4 c = PSCloudPostMain(i);
     float2 at = i.m_TexCoords * 2 - 1;
     float fall = saturate(1 - dot(at, at)), fine = tex2D(g_NoiseMap, i.m_TexCoords * 3).r, noise = tex2D(g_NoiseMap, i.m_TexCoords).r;
     float flash = noise * (.6f + .8f * fine) * fall;
-    return lerp(c, half4(lerp(float3(.30f, .36f, .72f), float3(.85f, .9f, 1), flash) * .7f, saturate(flash * fall * 1.2f) * g_FadeOut), g_FxFire.w);
+    return lerp(c, half4(lerp(float3(.30f, .36f, .72f), float3(.85f, .9f, 1), flash) * .7f, saturate(flash * fall * 1.2f) * g_FadeOut), g_FxPart.w);
 }
 #endif

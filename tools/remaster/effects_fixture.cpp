@@ -123,7 +123,7 @@ int Run(Stage& g, const std::wstring& folder) {
         g.Render(p, nullptr, a); const bool first = g.Render(p, &f, b), second = g.Render(p, &f, c);
         Check(first && second && (Difference(a, b)[0] > 8 || Difference(a, b)[1] > 8), "replaced, another picture"); if (Difference(a, b)[0] <= 8) std::printf("  differs by %d, alpha %d\n", Difference(a, b)[0], Difference(a, b)[1]); Check(b == c, "same input, same picture");
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
-        Settings none; for (float* v : {none.smoke, none.fire, none.sky}) std::fill(v, v + 4, 0.f); none.rain = 0; none.enabled = true; f.Set(none); const bool drawn = g.Render(p, &f, c); const auto rest = Difference(a, c);
+        Settings none; none.smoke = none.fire = none.sky = none.lightning = none.rain = 0; none.enabled = true; f.Set(none); const bool drawn = g.Render(p, &f, c); const auto rest = Difference(a, c);
         std::printf("  strength 0: colour differs by at most %d of 255\n", rest[0]); Check(drawn && rest[0] <= 1 && rest[1] <= 1, "strength 0: the original picture");
         Settings light = on; light.full = false; f.Set(light); Check(g.Render(p, &f, c), "light level draws");
         Settings off; f.Set(off); Check(!g.Render(p, &f, c) && c == a, "off: byte-identical to the original"); f.Set(on);

@@ -39,8 +39,8 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
 Left original: the two glow programs of particles, the small sky picture itself, the sky
 in water reflections, and the wet ground of rain (`PSRain*Main` of surfaces).
 
-Constants c200 to c205, used by no program of the game nor of the remaster (c208 and up
-belong to foliage, materials and water). No own sampler.
+Constants c192 to c195, used by no pixel program of the game nor of the remaster (c196
+and up belong to the other parts). No own sampler.
 
 ## 3. Host
 
@@ -62,3 +62,18 @@ per particle draw.
 
 `effects.bin` and the fixture folder contain programs of the game: private, never commit
 or ship them.
+
+## 5. Measured (2026-12-24, 1920x1080, upscaling quality, one PC)
+
+| | Result |
+|---|---|
+| Seen in the game (save 69) | chimney smoke, torches and forge fire, clouds from three sides, rain, the red sky of the volcano weather |
+| Only in the fixture | lightning (three programs), splashes and rings of rain |
+| Game, both processes, full look | GPU +0.03 ms with much sky (error 0.02), +0.01 to +0.03 ms with smoke; within the noise |
+| Game thread, full look | no difference above the noise (light: -0.04 +- 0.05 ms) |
+| Fixture, one full picture | sky 0.04 -> 0.10 ms, particle 0.014 -> 0.041 ms, rain 0.007 -> 0.019 ms |
+| Fixture, game thread | 0.24 us per replaced draw, 20 to 95 draws in a picture: about 0.02 ms |
+
+Not checked: flicker in numbers, 1440p in the game, other GPUs, a battle with many
+explosions, night, other maps. The light level does not change clouds as much as the full
+one: it has no heads and valleys.

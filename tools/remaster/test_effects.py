@@ -24,7 +24,7 @@ class EffectsTests(unittest.TestCase):
         first, count = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstConstant', 'Constants'))
         self.assertEqual(used, list(range(first, first + count)))
         self.assertLessEqual(set(used), set(effects.CONSTANTS))
-        self.assertLess(max(effects.CONSTANTS), 208)           # c208 and up: foliage, materials, water
+        self.assertLess(max(effects.CONSTANTS), 196)           # c196 and up: other parts of the remaster
         self.assertNotIn('register(s', OWN)                    # no sampler of its own
 
     def test_the_groups_match_the_class(self):

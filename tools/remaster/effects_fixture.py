@@ -21,6 +21,11 @@ import materials_fixture
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 
 
+def vertex(listing):
+    # Splashes and rings cut themselves away where this value is negative, as it is in all four corners.
+    return foliage_fixture.vertex(listing).replace('o.v1 = float4(sin(at.x * 2.3 + 1)', 'o.v1 = float4(.7')
+
+
 def prepare(archive, output):
     output.mkdir(parents=True)
     samples, compiler = {}, materials.Compiler()
@@ -28,7 +33,7 @@ def prepare(archive, output):
     (output / 'effects.bin').write_bytes(raw)
     (output / 'noise.bin').write_bytes(materials_fixture.picture())
     for n, (vs, ps) in enumerate(samples.values()):
-        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(foliage_fixture.vertex(compiler.listing(ps)), 'Main', 'vs_3_0'))):
+        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(compiler.listing(ps)), 'Main', 'vs_3_0'))):
             (output / f'{n}.{suffix}').write_bytes(data)
     (output / 'list.txt').write_text('\n'.join(samples) + '\n')
     environment = assets_fixture.compiler()

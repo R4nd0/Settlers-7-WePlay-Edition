@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')
 import materials
 
 SOURCE = ROOT / 'native/remaster_fx.hlsl'
-CONSTANTS = range(200, 208)
+CONSTANTS = range(192, 196)
 PARTICLE, FULLSCREEN = 1, 2  # groups: the class reads the state of the draw for a particle, not for the rest
 # part: (library, source, group, {program of the game: replacement}); a library with {} exists per vendor
 PARTS = {

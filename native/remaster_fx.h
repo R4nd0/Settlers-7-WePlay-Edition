@@ -11,14 +11,11 @@
 namespace RemasterFx {
 using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
-constexpr UINT FirstConstant = 200, Constants = 6, DrawConstant = 204;
+constexpr UINT FirstConstant = 192, Constants = 4, DrawConstant = 193;
 constexpr std::uint32_t Particle = 1, Fullscreen = 2;  // groups of the file
 
 struct Settings {
-    float smoke[4] = {1, 1, 1, 1};  // form, light through density, fine structure, bright rim against the sun
-    float fire[4] = {1, 1, 1, 1};   // colour of heat, hot core, soft edge; lightning
-    float sky[4] = {1, 1, 1, 1};    // structure, bright edges, warm light, depth of the blue
-    float rain = 1;
+    float smoke = 1, fire = 1, sky = 1, lightning = 1, rain = 1;  // strengths, 0 = the original
     bool enabled = false, full = true;  // full: light through density and fine structure (more texture reads)
 };
 struct Counters { std::uint64_t draws = 0, particles = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, sunless = 0; };
@@ -112,10 +109,10 @@ class Effects {
         if (particle && SunInView(camera, light[0], now)) std::memcpy(sun, now, 12);
         else counters.sunless += particle;  // keeps the last one
         std::memcpy(values[0], sun, 12); values[0][3] = settings.full ? 1.f : 0.f;
-        std::memcpy(values[1], settings.smoke, 16); std::memcpy(values[2], settings.fire, 16); std::memcpy(values[3], settings.sky, 16);
-        values[4][0] = values[4][1] = 1; std::memcpy(drawn, values[4], 16);
-        for (int n = 0; n < 3; ++n) values[5][n] = light[3][n] + .71f * light[1][n];
-        values[5][3] = settings.rain;
+        values[1][0] = values[1][1] = 1; std::memcpy(drawn, values[1], 16);
+        for (int n = 0; n < 3; ++n) values[2][n] = light[3][n] + .71f * light[1][n];
+        values[2][3] = settings.rain;
+        const float parts[] = {settings.smoke, settings.fire, settings.sky, settings.lightning}; std::memcpy(values[3], parts, 16);
         viewed = particle;
         return prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants));
     }
