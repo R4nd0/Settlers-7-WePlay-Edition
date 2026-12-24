@@ -229,7 +229,7 @@ same detail at the same world position, so patch and ground join.
 |---|---|---|---|---|---|
 | c218 grass | slope | tone | height blend | colour border (m) | 0.5, 0.32, 0.6, 0.3 |
 | c219 soil | slope | tone | height blend | colour border (m) | 0.55, 0.28, 0.6, 0.3 |
-| c220 | gain of the game's detail | second size | share for snow | warm tips | 0.8, 0.7, 0.4, 0 |
+| c220 | gain of the game's detail | second size | share for snow | warm tips | 0.8, 0.7, 0.15, 0 |
 
 Samplers s13 (grass) and s14 (soil), mip bias +0.4. With the bias of the other
 materials (-0.58) the ground shimmered up to 29 % more than the original, relative to

@@ -136,8 +136,10 @@ void RemasterApply(float4 d, float4 k, float warm)
 #endif
 float3 RemasterTone(float3 c)
 {
-    c *= s_Tint * s_Albedo;
-    return max(0, lerp(dot(c, float3(.299f, .587f, .114f)), c, pow(s_Albedo, -REMASTER_CALM)));
+    // The same step is far more visible on bright sand and snow than on grass.
+    float tone = lerp(s_Albedo, 1, .6f * smoothstep(.3f, .65f, dot(c, float3(.299f, .587f, .114f))));
+    c *= s_Tint * tone;
+    return max(0, lerp(dot(c, float3(.299f, .587f, .114f)), c, pow(tone, -REMASTER_CALM)));
 }
 float3 RemasterTerrainDiffuse(float3 l, float3 n, float m) { return GetDiffuseLight(l, RemasterBump(n)) * m; }
 #endif
@@ -164,7 +166,7 @@ void RemasterGround(float2 detail, float2 colour, float2 place)
     // The exponent of the highlight names the material: 60 grass and forest, 7 snow, 100 paving, 20 sand and leaves.
     float e = g_SpecularExponent;
     float grass = e > 50 && e < 70, paved = e > 90, soft = e > 6 && e < 8;
-    s_Gain = 1 + g_RemasterGround.x * saturate((level - .5f) / 2.5f);
+    s_Gain = 1 + g_RemasterGround.x * saturate((level - .5f) / 2.5f) * (soft ? g_RemasterGround.z : 1);
     [branch] if (GetAlpha(place) > .004f)
     {
         float4 d, k;

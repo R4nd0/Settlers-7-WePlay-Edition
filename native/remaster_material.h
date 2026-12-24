@@ -76,7 +76,7 @@ struct Settings {
     // Rock: slope, albedo, cavity, second scale. Stone: normal sharpening, highlight, sky reflection, highlight filter.
     float rock[4] = {1.1f, .25f, .8f, 1}, stone[4] = {.8f, 1, .5f, 2};
     // Slope, tone, height blend, colour border in metres; ground: gain of the game's detail, second size, soft, warm tips.
-    float meadow[4] = {.5f, .32f, .6f, .3f}, earth[4] = {.55f, .28f, .6f, .3f}, ground[4] = {.8f, .7f, .4f, 0};
+    float meadow[4] = {.5f, .32f, .6f, .3f}, earth[4] = {.55f, .28f, .6f, .3f}, ground[4] = {.8f, .7f, .15f, 0};
     float mip_bias = 0;         // log2(render size / output size)
     float ground_bias = .4f;    // the same for grass and soil; with less they shimmer more than the ground of the game
     std::uint32_t groups = 0;   // off: no pair is ever replaced
