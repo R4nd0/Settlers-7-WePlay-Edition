@@ -20,7 +20,7 @@ import materials
 
 SOURCE = ROOT / 'native/remaster_cloth.hlsl'
 GLASS, CLOTH, SITE = 1, 2, 4  # switch bits
-CONSTANTS = range(200, 204)
+CONSTANTS = range(211, 215)
 # program of the game: (replacement, bit). The glow pictures (PS*PostMain) go to another target
 # and the transparent building while placing one (PSGhostMain) is information: both stay original.
 # PSGlowAlphaMain is the same program, word for word, as a building material of materials.py.

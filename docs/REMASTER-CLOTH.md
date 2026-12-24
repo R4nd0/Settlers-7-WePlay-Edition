@@ -53,14 +53,14 @@ target). `PSGlowAlphaMain` has the same words as a building material and is repl
 programs; 0 off, 7 everything. Programs: `on12-cloth-programs.private.bin`, the format of the
 materials; its second half holds the cheaper programs.
 
-Constants c200 to c203, used by no program of the game nor of the remaster. No own sampler.
+Constants c211 to c214, used by no program of the game nor of the remaster. No own sampler.
 
 | Constant | x | y | z | w | Default |
 |---|---|---|---|---|---|
-| c200 glass | whole effect | sky and sun | light from inside | light on the frame | 1, 1, 1, 1 |
-| c201 cloth | light through | folds | weave | repeats of the weave | 1, 1, 1, 260 |
-| c202 sites | relief | crisp surface | embers | charcoal | 0.8, 0.35, 1, 1 |
-| c203 glow | glowing parts | their soft light | - | - | 1, 1 |
+| c211 glass | whole effect | sky and sun | light from inside | light on the frame | 1, 1, 1, 1 |
+| c212 cloth | light through | folds | weave | repeats of the weave | 1, 1, 1, 260 |
+| c213 sites | relief | crisp surface | embers | charcoal | 0.8, 0.35, 1, 1 |
+| c214 glow | glowing parts | their soft light | - | - | 1, 1 |
 
 ## 4. Build and test
 

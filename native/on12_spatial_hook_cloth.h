@@ -5,7 +5,8 @@
 
 namespace {
 // remaster_cloth.h, on12-cloth.private.command: 1 windows and glowing parts, 2 cloth, 4 building
-// sites and ruins, 8 the cheaper programs. Off by default. Never destroyed: a static object would release Direct3D objects while Windows unloads this DLL.
+// sites and ruins, 8 the cheaper programs. Off by default. Never destroyed: a static object would
+// release Direct3D objects while Windows unloads this DLL.
 RemasterCloth::Cloth& cloth=*new RemasterCloth::Cloth;bool cloth_active=false,cloth_opened=false;DWORD cloth_sequence=0,cloth_enabled=0;
 enum class ClothChoice{Unknown,Original,Replaced};ClothChoice cloth_choice=ClothChoice::Unknown;auto cloth_generation=shader_generation;
 
