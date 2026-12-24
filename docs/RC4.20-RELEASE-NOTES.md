@@ -18,6 +18,7 @@ Geprüft auf einem PC: alle drei Editionen als Host, Partien zu dritt mit Comput
 
 **Bekannte Grenzen**
 
+- **Im LAN spielen** wurde mit dieser Version nicht zwischen zwei PCs geprüft, zuletzt mit rc4.19. Falls es bei dir nicht klappt, schick uns bitte das Supportpaket.
 - Mit dieser Version noch nicht im Spiel geprüft: eine Partie über das Internet, das Entfernen eines Spielers durch den Host sowie Partien mit festen Teams als Online-Host.
 - Verliert ein Gast die Verbindung, während der Spielstand übertragen wird, endet der Raum.
 
@@ -43,6 +44,7 @@ Checked on one PC: all three editions as host, three-player matches with a compu
 
 **Known limits**
 
+- **Play on LAN** was not checked between two PCs with this version, last with rc4.19. If it does not work for you, please send us the support package.
 - Not checked in the game with this version yet: a match over the Internet, the host removing a player, and matches with fixed teams as online host.
 - If a guest loses the connection while the save is being sent, the room ends.
 
