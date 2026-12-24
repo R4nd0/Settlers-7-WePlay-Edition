@@ -6,7 +6,7 @@
 #include <mutex>
 
 namespace On12Graphics::Reconstruction {
-namespace L=Link;namespace W=WorkerWire;using Microsoft::WRL::ComPtr;
+namespace L=Link;namespace W=WorkerWire;namespace X=Remaster::Wire;using Microsoft::WRL::ComPtr;
 namespace {
 template<class T> bool Write(HANDLE pipe,const T& packet){DWORD bytes=0;return WriteFile(pipe,&packet,sizeof(packet),&bytes,nullptr)&&bytes==sizeof(packet);}
 template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Nonce& nonce,T& packet){auto* target=reinterpret_cast<unsigned char*>(&packet);DWORD remaining=sizeof(packet);const auto deadline=GetTickCount64()+10000;
@@ -28,7 +28,7 @@ struct Session::Impl {
     ComPtr<ID3D12Device> device;L::Handle worker,input,output;DWORD owner=0;Connection config;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
-    SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;
+    SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;
     // Worker presentation (see on12_frame_generation_wire.h). The objects stay
     // alive for the whole session; the watchdog may signal them at any time.
     std::array<ComPtr<ID3D12Resource>,PresentWire::Slots> present_color,present_hudless;ComPtr<ID3D12Fence> present_ready,present_done;L::Handle latency;
@@ -68,7 +68,13 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
             d.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;d.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_NONE;d.NumDescriptors=6;hr=device->CreateDescriptorHeap(&d,IID_PPV_ARGS(&s.rtv));if(FAILED(hr))return hr;}
         if(!Write(p->output.value,b))return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);W::Status status;hr=Read(p->input.value,p->worker.value,W::Type::Bound,c.nonce,status);if(FAILED(hr))return hr;
         if(status.sequence||status.epoch||!status.provider[0]||status.provider.back()!=0)return E_UNEXPECTED;
-        p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
+        // Host and worker ship as one pair. A worker without the frame contract
+        // ends at the unknown packet: report that as a version mismatch instead
+        // of running on with a worker that would ignore the new inputs.
+        X::ExtendPacket offer;X::StampPacket(offer,X::Extend,c.nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog;
+        if(!X::Valid(offer,c.nonce))return On12Invalid(200000+__LINE__);if(!Write(p->output.value,offer))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+        hr=Read(p->input.value,p->worker.value,X::Extended,c.nonce,p->agreed);if(FAILED(hr)||!X::Valid(p->agreed,offer,c.nonce))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+        p->stats.light_fields=p->agreed.fields;p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
         auto* raw=p.get();p->watchdog=std::thread([raw]{raw->Watch();});impl_=std::move(p);return S_OK;
     }catch(...){return E_FAIL;}
 }
@@ -91,7 +97,11 @@ HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     f.jitter_x=in.jitter_x;f.jitter_y=in.jitter_y;f.frame_ms=in.frame_ms;f.pre_exposure=in.pre_exposure;f.units_to_meters=s.config.units_to_meters;
     if(!s.timeline.Accept(f,s.config.nonce)||!in.frame||!in.epoch)return On12Invalid(200000+__LINE__);
     auto hr=queue->Signal(s.shared.ready.Get(),f.ready_value);if(FAILED(hr))return s.Fail(hr);++s.stats.submitted;
-    if(!Write(s.output.value,f))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
+    // One write for both packets, so the light costs no extra call per frame.
+    struct {X::ExtrasPacket extras;W::Frame frame;} lit;static_assert(sizeof(lit)==sizeof(X::ExtrasPacket)+sizeof(W::Frame),"Joined frame packets");
+    X::StampPacket(lit.extras,X::Extras,s.config.nonce);lit.extras.sequence=f.sequence;lit.extras.epoch=f.epoch;if(in.light)in.light->Fill(lit.extras,s.agreed.fields);
+    const bool send_light=lit.extras.fields&&X::Valid(lit.extras,s.agreed,s.config.nonce,f.sequence,f.epoch);if(send_light){lit.frame=f;++s.stats.lit;}
+    if(!(send_light?Write(s.output.value,lit):Write(s.output.value,f)))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
     if(status.sequence!=f.sequence||status.epoch!=f.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(f,s.config.nonce))return s.Fail(E_UNEXPECTED);
     s.current=f;s.source_frame=in.frame;s.source_epoch=in.epoch;s.acknowledged=true;s.stats.result=S_OK;return S_OK;
 }

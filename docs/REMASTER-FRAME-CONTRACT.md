@@ -110,7 +110,7 @@ to .55.
 
 All are additions in `native/on12_spatial_hook.cpp`, read from the physical
 device inside `Guard`/`Scope`, disabled without the new command, and must leave
-every bound state as it was. None is implemented.
+every bound state as it was. Only 4.1 is implemented (2026-12-24).
 
 ### 4.1 Light constants
 In `ReactiveBeforeDraw`, where a draw is accepted as `MainColourAnchor`
@@ -118,9 +118,32 @@ In `ReactiveBeforeDraw`, where a draw is accepted as `MainColourAnchor`
 `GetPixelShaderConstantF(0, block, 23)`. Take c2, c5–c8, c11, c12–c17, c22.
 Accept only if c3 equals the camera position derived from c12–c15 (tolerance 1
 unit) and |c5| is 1 within 1 %; otherwise leave the field bits off. That test is
-the proof that the block is the main view. The observed values were found that
-way, by a read-only scan of the test process for the camera position, not yet
-by a read at the draw.
+the proof that the block is the main view.
+
+**Implemented** in `native/on12_scene_light.h` (checks), the hook (read at the
+draw), `on12_reconstruction_session.cpp` (sending) and the worker. The sun,
+sky, fog and ambient colours go out as `Extras` in the same pipe
+write as their `Frame`. Live report: `scene_light_*`, `sun_*`, `fog_colour`,
+`ambient_0..5`.
+
+**One pair.** Right after `Bound` the host sends `Extend` and requires `Extended`.
+A worker without the contract is refused with `ERROR_REVISION_MISMATCH`; a new
+worker refuses the first `Frame` of an old host. Fixture, all four pairings:
+old/old and new/new run, both mixed pairs end with that error, and the picture of
+new/new equals old/old bit for bit.
+
+**Read at the draw** (game, one start per map; every frame accepted, 0 rejected):
+
+| Constant | save 68 | save 69 |
+|---|---|---|
+| sun direction c5 | -.5417, -.5417, .6428 | the same |
+| sun colour c6 | 1.185, 1.066, .926 | 1.174, 1.056, .900 |
+| fog colour c22 | .659, .787, .882 | .672, .784, .869 |
+
+Save 69 and both suns agree with the earlier memory scan within .02. The fog of
+save 68 does not (scan: .714, .820, .914). The value at the draw is the one the
+shader uses; why they differ was not examined, a fog that depends on the place or
+the time is possible.
 
 ### 4.2 Material class
 372 shader pairs in 15 families of the High profile: **no pair belongs to two

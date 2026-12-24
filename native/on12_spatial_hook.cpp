@@ -132,6 +132,8 @@ bool colour_motion_enabled=true;DWORD colour_motion_sequence=0;std::uint64_t col
 // static geometry whose motion is already written by the opaque base pass.
 // They do not write the reactive mask; otherwise later opaque occluders (trees,
 // fences) stay marked reactive because nothing clears the mask.
+// Light constants of this frame (tap 4.1). A rejected block leaves the fields off.
+On12Graphics::SceneLight scene_light;std::uint64_t scene_light_frame=0,scene_light_attempt=0,scene_light_frames=0,scene_light_rejects=0;DWORD scene_light_tries=0;std::uint32_t scene_light_result=0;
 bool static_blend_enabled=true;DWORD static_blend_sequence=0;std::uint64_t static_blend_skipped=0;
 // 0 = binary reactive coverage; GradedReactive|water = alpha/additive-graded
 // particles and a water value of water/255 (on12-reactive-grade.private.command).
@@ -316,7 +318,12 @@ void Live() noexcept {
         << ",\"colour_motion_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionColour")?"true":"false")
         << ",\"colour_motion_enabled\":" << (colour_motion_enabled?"true":"false") << ",\"colour_motion_sequence\":" << colour_motion_sequence
         << ",\"colour_motion_submitted\":" << colour_motion_submitted << ",\"colour_motion_hr\":" << static_cast<long>(colour_motion_hr)
-        << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
+        << ",\"scene_light_frames\":" << scene_light_frames << ",\"scene_light_rejects\":" << scene_light_rejects << ",\"scene_light_result\":" << scene_light_result
+        << ",\"scene_light_fields\":" << reconstruction.light_fields << ",\"scene_light_sent\":" << reconstruction.lit;
+    const auto light=[&](const char* name,const std::array<float,4>& v){text << ",\"" << name << "\":[" << v[0] << ',' << v[1] << ',' << v[2] << ',' << v[3] << ']';};
+    if(scene_light.fields){light("sun_direction",scene_light.sun_direction);light("sun_diffuse",scene_light.sun_diffuse);light("sun_specular",scene_light.sun_specular);light("sky",scene_light.sky);
+        light("fog",scene_light.fog);light("fog_colour",scene_light.fog_colour);light("shadow_factor",scene_light.shadow_factor);for(unsigned n=0;n<6;++n)light(("ambient_"+std::to_string(n)).c_str(),scene_light.ambient[n]);}
+    text << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
         << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_snapshot_discards\":" << particle_snapshot_discards << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames << ",\"jitter_held_frames\":" << jitter_held_frames << ",\"jitter_sequence\":" << jitter_sequence << ",\"camera_motion_pixels\":" << (std::isfinite(pacing_camera_motion)?pacing_camera_motion:-1.f)
@@ -1217,7 +1224,8 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(use_reconstruction){reconstructed.normalized_depth=temporal.normalized_depth;reconstructed.reactive=temporal.reactive;reconstructed.geometry_motion=temporal.geometry_motion;
             reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);
             reconstructed.fallback_antialiasing=native_aa_last_frame==presents+1?0.f:quality.antialiasing;
-            reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.sky_motion=(camera_motion_mode&2048)!=0;reconstructed.motion_camera=temporal.camera;}
+            reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.sky_motion=(camera_motion_mode&2048)!=0;reconstructed.motion_camera=temporal.camera;
+            if(scene_light_frame==presents+1)reconstructed.light=&scene_light;}
         reconstruction_fallback_antialiasing=reconstructed.fallback_antialiasing;
         // Projection provenance is independent of motion/reactive eligibility.
         // A spatial fallback must remove the same shift even when those inputs
@@ -1350,6 +1358,13 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
         if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
         const bool candidate=reactive_selection.Observe(draw);
+        // The first terrain base draw of the main view carries the game's light.
+        // A few more draws may retry it; after that the frame goes without.
+        if(draw.role==On12Graphics::ReactiveSources::MainColourAnchor&&scene_light_frame!=presents+1&&draw.camera_known&&context->ReconstructionReady()&&reactive_selection.MainCamera(draw.camera)){
+            if(scene_light_attempt!=presents+1){scene_light_attempt=presents+1;scene_light_tries=0;}
+            if(scene_light_tries<4){++scene_light_tries;On12Graphics::SceneLight::Block block{};
+                if(SUCCEEDED(d->GetPixelShaderConstantF(0,block[0].data(),static_cast<UINT>(block.size())))){scene_light_result=On12Graphics::SceneLight::Read(block,draw.camera,scene_light);
+                    if(scene_light_result==On12Graphics::SceneLight::Accepted){scene_light_frame=presents+1;++scene_light_frames;}else ++scene_light_rejects;}}}
         if(reactive_selection.TakeReset()&&reactive_surface&&FAILED(context->NativeDevice()->ColorFill(reactive_surface,nullptr,0))){reactive_selection.Invalidate();return;}
         if(reactive_selection.Engaged()&&!reactive_initialized&&reactive_selection.Target()==reinterpret_cast<std::uintptr_t>(target.Get())){
             reactive_hr=automatic_motion->InitializeReactive(reactive_surface,target.Get());

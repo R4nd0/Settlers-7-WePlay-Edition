@@ -39,6 +39,7 @@ struct ReconstructionSceneSettings {
     float depth_scale=0,frame_ms=0,pre_exposure=1,fallback_antialiasing=0;
     // Camera-only motion for pixels without per-draw motion (static scene).
     bool camera_motion=false,sky_motion=false;Temporal::CameraParameters motion_camera{};
+    const SceneLight* light=nullptr;
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.

@@ -22,7 +22,7 @@ $names=@('on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h
     'on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp',
     'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp',
     'on12_dlss_backend.h','on12_dlss_unavailable.cpp','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp',
-    'on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp')
+    'on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp','remaster_frame_contract.h')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=Pin (Join-Path $PSScriptRoot $name)}
 foreach($name in @('resolve-vs.bin','prepare-ps.bin','compose-ps.bin','spatial-vs.bin','spatial-ps.bin')){

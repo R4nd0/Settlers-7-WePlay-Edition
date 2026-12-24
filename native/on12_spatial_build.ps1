@@ -29,6 +29,7 @@ $names+=@('on12_native_mailbox.h','on12_native_mailbox_link.h')
 $names+=@('on12_native_motion_client.h','on12_native_motion_packet.h','on12_pose_history.h')
 $names+=@('on12_reactive_probe.h','on12_reactive_probe_fixture.cpp')
 $names+=@('on12_reactive_sources.h')
+$names+=@('on12_scene_light.h','on12_scene_light_fixture.cpp','on12_frame_generation_camera.h','remaster_frame_contract.h')
 $temporalSources=@('on12_temporal_camera.cpp','on12_temporal_camera_pass.cpp','on12_temporal_pass.cpp','on12_temporal_graph.cpp','on12_temporal_pipeline.cpp')
 $temporalSources+='on12_motion_binding.cpp'
 $temporalSources+=@('on12_reconstruction_session.cpp','on12_reconstruction_resolve.cpp')
@@ -77,6 +78,10 @@ try {
     if($LASTEXITCODE){throw 'Worker presentation fixture compile failed.'}
     & .\on12_worker_presentation_fixture.exe
     if($LASTEXITCODE){throw 'Worker presentation fixture failed.'}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_scene_light_fixture.cpp /Fe:on12_scene_light_fixture.exe /link /DYNAMICBASE /NXCOMPAT /Brepro
+    if($LASTEXITCODE){throw 'Scene light fixture compile failed.'}
+    & .\on12_scene_light_fixture.exe
+    if($LASTEXITCODE){throw 'Scene light fixture failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_frame_pacing_fixture.cpp /Fe:on12_frame_pacing_fixture.exe /link user32.lib gdi32.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Frame pacing fixture compile failed.'}
     & .\on12_frame_pacing_fixture.exe

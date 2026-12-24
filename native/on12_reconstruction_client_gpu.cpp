@@ -3,6 +3,7 @@
 #include "on12_reconstruction_resolve.h"
 #include "on12_reconstruction_transport_gpu.h"
 #include "on12_spatial_pass.h"
+#include "remaster_frame_contract.h"
 #include <sstream>
 #include <iomanip>
 namespace T=ReconstructionTransportGpu;namespace L=On12Graphics::Reconstruction::Link;namespace W=On12Graphics::Reconstruction::WorkerWire;
@@ -29,6 +30,8 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
     bind.width=640;bind.height=360;bind.output_width=960;bind.output_height=540;bind.color_encoding=encoding;bind.backend=backend;const UINT sw=bind.width,sh=bind.height,ow=bind.output_width,oh=bind.output_height;
     L::SharedFrames shared;shared.Create(device.Get(),bind);shared.Export(device.Get(),worker.value,bind);T::Need(W::Valid(bind,nonce),"SDK client bind validation");L::Send(bind);
     const auto bound=L::Receive<W::Status>(W::Type::Bound,nonce,10000,worker.value);L::CheckStatus(bound);const std::string provider(bound.provider.data(),strnlen_s(bound.provider.data(),bound.provider.size()));T::Need(!provider.empty(),"SDK provider missing");
+    namespace X=On12Graphics::Remaster::Wire;X::ExtendPacket offer;X::StampPacket(offer,X::Extend,nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog;L::Send(offer);
+    const auto agreed=L::Receive<X::ExtendedPacket>(X::Extended,nonce,10000,worker.value);T::Need(X::Valid(agreed,offer,nonce)&&agreed.fields==offer.fields,"SDK frame contract answer");
     const auto vs=T::Read(L"resolve-vs.bin"),prep=T::Read(L"prepare-ps.bin"),compose=T::Read(L"compose-ps.bin"),sv=T::Read(L"spatial-vs.bin"),sp=T::Read(L"spatial-ps.bin");ResolvePasses passes;T::HR(passes.Initialize(device.Get(),DXGI_FORMAT_B8G8R8A8_UNORM,vs.data(),vs.size(),prep.data(),prep.size(),compose.data(),compose.size()),"SDK client passes");
     On12Graphics::SpatialPass spatial;T::HR(spatial.Initialize(device.Get(),DXGI_FORMAT_B8G8R8A8_UNORM,sv.data(),sv.size(),sp.data(),sp.size()),"SDK client alpha reference");
     const DXGI_FORMAT source_formats[]{DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32G32B32A32_FLOAT,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_B8G8R8A8_UNORM};const unsigned source_bytes[]{4,16,4,4};std::array<ComPtr<ID3D12Resource>,4> source;std::array<T::Transfer,4> uploads;
@@ -52,7 +55,10 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
         for(unsigned r=0;r<4;++r)T::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);if(frame_number>1)T::Barrier(queue.list.Get(),mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);
         const std::array<D3D12_CPU_DESCRIPTOR_HANDLE,5> prepared{handles[0],handles[1],handles[2],handles[3],handles[4]};T::HR(passes.Prepare(queue.list.Get(),prepare_heap.Get(),prepared,projection.parameters),"SDK prepare shared inputs");
         for(unsigned r=0;r<4;++r)T::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);T::Barrier(queue.list.Get(),mask.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        queue.Execute();T::HR(queue.queue->Signal(shared.ready.Get(),frame.ready_value),"SDK source ready signal");L::Send(frame);const auto complete=L::Receive<W::Status>(W::Type::Complete,nonce,10000,worker.value);L::CheckStatus(complete,frame.sequence,frame.epoch);T::Need(std::string(complete.provider.data())==provider,"SDK provider changed in context");
+        queue.Execute();T::HR(queue.queue->Signal(shared.ready.Get(),frame.ready_value),"SDK source ready signal");
+        // Frames 2 and 4 carry light constants: with and without must both work.
+        if(frame_number%2==0){X::ExtrasPacket extras;X::StampPacket(extras,X::Extras,nonce);extras.sequence=frame.sequence;extras.epoch=frame.epoch;extras.fields=agreed.fields;extras.sun_direction={.6f,0,.8f,0};extras.sun_diffuse={1,1,1,1};L::Send(extras);}
+        L::Send(frame);const auto complete=L::Receive<W::Status>(W::Type::Complete,nonce,10000,worker.value);L::CheckStatus(complete,frame.sequence,frame.epoch);T::Need(std::string(complete.provider.data())==provider,"SDK provider changed in context");
         queue.Begin();T::HR(queue.queue->Wait(shared.done.Get(),frame.done_value),"SDK source wait completion");T::Barrier(queue.list.Get(),shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         if(frame_number>1){T::Barrier(queue.list.Get(),output.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);T::Barrier(queue.list.Get(),reference.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_RENDER_TARGET);}
         T::HR(passes.Compose(queue.list.Get(),compose_heap.Get(),handles[5],{sw,sh,ow,oh},0,frame.jitter_x,frame.jitter_y),"SDK native composition");T::HR(spatial.Record(queue.list.Get(),current_heap.Get(),current_heap->GetGPUDescriptorHandleForHeapStart(),handles[6],sw,sh,ow,oh,0,frame.jitter_x,frame.jitter_y),"SDK native alpha reference");

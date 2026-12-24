@@ -31,6 +31,8 @@ SOURCES += ('on12_scene_extent.h',)
 SOURCES += ('on12_frame_generation_wire.h', 'on12_presentation_control.h', 'on12_worker_presentation.h', 'on12_worker_presentation_fixture.cpp')
 BINARIES += ('on12_worker_presentation_fixture.exe',)
 SOURCES += ('on12_scene_capture.h',)
+SOURCES += ('on12_frame_pacing_policy.h', 'on12_frame_limiter.h', 'on12_frame_pacing_fixture.cpp', 'windows_system_file.h')
+SOURCES += ('on12_scene_light.h', 'on12_scene_light_fixture.cpp', 'on12_frame_generation_camera.h', 'remaster_frame_contract.h')
 SOURCES += ('on12_reconstruction_session.h','on12_reconstruction_session.cpp','on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_reconstruction_resolve.hlsl',
             'on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_link.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_protocol.h')
 SOURCES += ('on12_reactive_sources.h',)
