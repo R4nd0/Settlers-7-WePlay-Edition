@@ -39,6 +39,7 @@ struct Frame {
     std::array<float,16> camera{};            // game c12..c15 without jitter
     float jitter_x=0,jitter_y=0,raster_origin=0,units_to_meters=.01f;
     std::uint64_t sequence=0;bool reset=false;Sun sun;
+    std::array<float,3> haze{.714f,.820f,.914f};  // the game's fog colour (c22), display encoded; observed value until Extras delivers it
 };
 
 struct FrameConstants {  // register(b0) of every stage
@@ -54,6 +55,7 @@ static_assert(sizeof(FrameConstants)==160,"Remaster frame constants ABI");
 bool BuildFrameConstants(const Frame& frame,FrameConstants& result)noexcept;
 
 struct Stage {const char* name="";const void* code=nullptr;std::size_t bytes=0;std::vector<Id> reads,writes;std::uint32_t divisor=1;};  // 8x8 groups over size/divisor
+// A pass without stages is a plain switch for a composite that `follows` it.
 struct PassDesc {
     std::string name;std::vector<Stage> stages;
     std::uint32_t inputs=0;          // Need(...) bits that must be present

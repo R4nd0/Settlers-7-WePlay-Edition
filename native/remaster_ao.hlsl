@@ -5,10 +5,11 @@
 cbuffer PassConstants:register(b1){
     float g_radius,g_max_pixels,g_strength,g_fade_start; // units, pixels, 0..1, units
     float g_fade_end,g_contact_length,g_contact_thickness,g_contact_strength;
-    uint g_use_occlusion,g_use_contact,g_view,g_pad;     // view: 0 image, 1 occlusion, 2 contact, 3 normals
+    float g_power,g_bounce_strength,g_foliage,g_pad;       // exponent, 0..1, share removed in tree crowns
+    uint g_use_occlusion,g_use_contact,g_use_bounce,g_view; // view: 0 image, 1 occlusion, 2 contact, 3 normals, 6 bounce, 7 crowns
 };
 Texture2D<float> t0:register(t0);Texture2D<float> t1:register(t1);Texture2D<float> t2:register(t2);Texture2D<float> t3:register(t3);
-Texture2D<float4> t4:register(t4);Texture2D<float4> t5:register(t5);
+Texture2D<float4> t4:register(t4);Texture2D<float4> t5:register(t5);Texture2D<float4> t6:register(t6);Texture2D<float> t7:register(t7);Texture2D<float> t8:register(t8);
 RWTexture2D<float> u0:register(u0);RWTexture2D<float> u1:register(u1);RWTexture2D<float> u2:register(u2);RWTexture2D<float> u3:register(u3);
 RWTexture2D<float4> c0:register(u0);
 static const float Pi=3.14159265;
@@ -37,6 +38,22 @@ float3 Side(int2 p,float centre,int2 step,int2 limit,out float error){
     float3 normal=cross(dy,dx);float size=dot(normal,normal);normal=size>0?normal/sqrt(size):-normalize(centre);
     if(dot(normal,centre)>0)normal=-normal;
     c0[p]=float4(ToWorld(normal)*.5+.5,1);
+}
+
+// Tree crowns, hedges and grass: depth jumps at almost every pixel. There is no
+// material class yet, so the density of such jumps stands in for it.
+// t0 distance -> u0 share of broken pixels in a 12x12 area, quarter size
+[numthreads(8,8,1)] void Broken(uint3 id:SV_DispatchThreadID){
+    int2 limit=int2(g_size.xy)-3,c=int2(id.xy)*4+2;float count=0;
+    [loop]for(int y=-2;y<2;++y)[loop]for(int x=-2;x<2;++x){int2 q=clamp(c+int2(x,y)*3+1,2,limit);float d=t0[q];if(Sky(d))continue;
+        float across=abs(d/t0[q-int2(2,0)]+d/t0[q+int2(2,0)]-2),down=abs(d/t0[q-int2(0,2)]+d/t0[q+int2(0,2)]-2);count+=min(across,down)>.0025;}
+    u0[id.xy]=count/16;
+}
+// t0 -> u0, 5x5 tent
+[numthreads(8,8,1)] void Crowns(uint3 id:SV_DispatchThreadID){
+    uint2 size;t0.GetDimensions(size.x,size.y);float sum=0;
+    [unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x)sum+=t0[clamp(int2(id.xy)+int2(x,y),0,int2(size)-1)]*((3-abs(x))*(3-abs(y)));
+    u0[id.xy]=smoothstep(.25,.6,sum/81);
 }
 
 // t0..t3 distance full, 1/2, 1/4, 1/8; t4 normals -> u0 visibility
@@ -103,21 +120,34 @@ void Denoise(uint2 p,int spread){
 [numthreads(8,8,1)] void DenoiseNear(uint3 id:SV_DispatchThreadID){Denoise(id.xy,1);}
 [numthreads(8,8,1)] void DenoiseFar(uint3 id:SV_DispatchThreadID){Denoise(id.xy,2);}
 
-// t0 distance, t1 occlusion, t2 contact, t3 reactive, t4 normals, t5 scene colour -> c0
+// t0 distance, t1 occlusion, t2 contact, t3 reactive, t4 normals, t5 scene colour,
+// t6 bounce light and t7 its distance at half size, t8 crowns at quarter size -> c0
+float3 Incoming(uint2 p,float d){
+    uint2 size;t7.GetDimensions(size.x,size.y);float2 at=(p+.5)*.5-.5;int2 base=int2(floor(at));float2 f=at-base;float3 sum=0;float weight=1e-5;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){int2 q=clamp(base+int2(x,y),0,int2(size)-1);
+        float w=(x?f.x:1-f.x)*(y?f.y:1-f.y)*(.001+saturate(1-abs(t7[q]/d-1)*25));sum+=t6[q].rgb*w;weight+=w;}
+    return sum/weight;
+}
 [numthreads(8,8,1)] void Apply(uint3 id:SV_DispatchThreadID){
-    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];
-    float occlusion=g_use_occlusion?t1[p]:1,contact=g_use_contact?t2[p]:1;
-    if(g_view){c0[p]=float4(g_view==1?occlusion.xxx:g_view==2?contact.xxx:t4[p].xyz,colour.a);return;}
-    if(Sky(d)||(occlusion>=1&&contact>=1)){c0[p]=colour;return;}
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];bool sky=Sky(d);
+    float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0),kept=1-g_foliage*crown;
+    float occlusion=g_use_occlusion?lerp(1,pow(saturate(t1[p]),g_power),kept):1,contact=g_use_contact?lerp(1,t2[p],kept*kept):1;
+    float3 incoming=g_use_bounce&&!sky?Incoming(p,d)*kept:0;
+    if(g_view&&g_view!=4&&g_view!=5){c0[p]=float4(g_view==1?occlusion.xxx:g_view==2?contact.xxx:g_view==3?t4[p].xyz:g_view==6?ToDisplay(incoming*g_bounce_strength):crown.xxx,colour.a);return;}
+    if(sky){c0[p]=colour;return;}
     // Water, particles and other blended pixels do not own the depth below them.
-    float solid=1-saturate(t3[p]);
+    // The product mask holds .25 for water, which already means "not this surface".
+    float solid=1-saturate(t3[p]*4);
     float3 light=ToLinear(colour.rgb);
     // Multiple bounces keep bright surfaces lighter (polynomial fit of the paper).
     float3 albedo=saturate(light*1.5),a=2.0404*albedo-.3324,b=-4.7951*albedo+.6417,c=2.7552*albedo+.6903;
     float3 bounced=max(occlusion.xxx,((occlusion*a+b)*occlusion+c)*occlusion);
     // The composite already holds direct light: occlude bright (sunlit) pixels less.
-    float ambient=1-.5*saturate(dot(light,float3(.2126,.7152,.0722))*2);
-    light*=lerp(1,bounced,g_strength*ambient*solid);
+    float bright=dot(light,float3(.2126,.7152,.0722)),ambient=1-.5*saturate(bright*2);
+    // Surface colour guess: hue of the pixel at a middle brightness.
+    float3 surface=min(light/(bright+.06)*.35,.8);
+    light*=lerp(1,bounced,saturate(g_strength*ambient*solid));
     light*=lerp(1,contact,g_contact_strength*solid);
+    light+=incoming*surface*(g_bounce_strength*solid);
     c0[p]=float4(ToDisplay(light),colour.a);
 }

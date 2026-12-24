@@ -72,7 +72,7 @@ Id Graph::Texture(const TextureDesc& desc){Transient t;t.desc=desc;textures_.pus
 int Graph::Find(const std::string& name)const{for(size_t n=0;n<passes_.size();++n)if(passes_[n].desc.name==name)return static_cast<int>(n);return -1;}
 
 HRESULT Graph::Add(PassDesc desc){
-    if(!device_||desc.name.empty()||desc.stages.empty()||passes_.size()>=MaxPasses||Find(desc.name)>=0)return E_INVALIDARG;
+    if(!device_||desc.name.empty()||(desc.stages.empty()&&desc.helper)||passes_.size()>=MaxPasses||Find(desc.name)>=0)return E_INVALIDARG;
     size_t stages=desc.stages.size();for(const auto& p:passes_)stages+=p.desc.stages.size();if(stages>MaxStages)return E_INVALIDARG;
     Pass pass;
     for(const auto* names:{&desc.needs,&desc.follows})for(const auto& name:*names){const int at=Find(name);if(at<0)return E_INVALIDARG;
