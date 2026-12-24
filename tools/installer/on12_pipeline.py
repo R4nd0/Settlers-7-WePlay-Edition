@@ -297,13 +297,15 @@ def _archive(root):
     raise ValueError('on12_game_data_missing')
 
 
-def scene_inputs(root, files, *, python=None, timeout=600, progress=None):
+def scene_inputs(root, files, *, python=None, timeout=600, progress=None, remaster_data=False):
     """Return (motion, reactive) paths generated from this copy's own Gfx.bba.
 
     Cached per archive identity; a cached or new result must match the measured
     hashes, so a modified archive disables On12 instead of feeding the host
-    unknown shader pairs. The optional remaster data is built beside it;
+    unknown shader pairs. The remaster data is built beside it if remaster_data is set;
     progress(names) is called, possibly from another thread, before either takes some seconds."""
+    if not remaster_data:
+        return _motion_inputs(root, files, python, timeout, progress)
     import threading
     # Two processes side by side: the first start waits for the longer one only.
     remaster = threading.Thread(target=build_remaster, args=(root, files), kwargs=dict(python=python, progress=progress))
@@ -431,6 +433,11 @@ def build_remaster(root, files, *, python=None, timeout=120, progress=None):
     finally:
         if temporary is not None:
             shutil.rmtree(temporary, ignore_errors=True)
+
+
+def wants_remaster(settings):
+    """True when these saved On12 settings need the remaster data: with a level, not for the interface fill."""
+    return 'remaster' in validate_settings(settings)
 
 
 def remaster_available(package):
@@ -636,12 +643,15 @@ def _identity(handle, pid):
 class Session:
     """One On12 game start. All methods are called by the launcher thread that owns the game."""
 
-    def __init__(self, root, executable, files, settings, output_size, scene, note=None):
+    def __init__(self, root, executable, files, settings, output_size, scene, note=None, *, remaster_data=None):
+        # remaster_data: copy the remaster data beside the host. Default: when a level is saved. A lab session
+        # sets it to switch effects on in the running game although it starts as Off.
         self.note = note  # note(code) goes to the launcher's history
         self.noted = set()
         self.camera = (1, CAMERA_MODE)  # last command: sequence, mode
         self.root, self.executable, self.files = plain(root), plain(executable), files
         self.settings = validate_settings(settings)
+        self.remaster_data = wants_remaster(settings) if remaster_data is None else remaster_data
         self.output = tuple(output_size)
         self.render = render_size(self.output, self.settings['upscale'])
         self.scene = scene
@@ -675,7 +685,7 @@ class Session:
         shutil.copyfile(motion, self.directory / 'on12-motion-native-assets.private.bin')
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
         # Optional remaster data (docs/REMASTER-PACKAGE.md). Without it the host's switches do nothing.
-        found = remaster_files(self.root, self.files)
+        found = remaster_files(self.root, self.files) if self.remaster_data else {}
         for target, source in found.items():
             shutil.copyfile(source, self.directory / target)
         # A payload without the remaster has a host without its switches.

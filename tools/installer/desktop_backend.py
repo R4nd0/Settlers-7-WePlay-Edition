@@ -907,7 +907,8 @@ class Desktop:
             def building(names):
                 # May come from another thread, and twice: motion and remaster data are made side by side.
                 if not shown:shown.append(names);self.emit('progress',phase='on12_data',current=0,total=0)
-            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable,progress=building)
+            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable,progress=building,
+                                             remaster_data=on12_pipeline.wants_remaster(selected.get('on12')))
             if shown:self.emit('progress',phase='starting',current=0,total=0)
             _,executable,_=platform_standalone.load(root)
             return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene,

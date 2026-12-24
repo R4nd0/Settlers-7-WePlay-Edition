@@ -82,7 +82,7 @@ class Start(cadence.Game):
             self.restore = lambda: setattr(on12_pipeline, 'dxwrapper_ini', original)
             # manifest_sha256 names a development payload; every file is still checked against that manifest.
             super().__init__(root, Path(config['payload']).resolve(), case, size, config['upscale'], config['frame_limit'],
-                             config.get('manifest_sha256'))
+                             config.get('manifest_sha256'), remaster_data=True)  # effects are switched on in the running game
             self.session.settings['frame_generation'] = config['frame_generation']
         else:
             import display_settings

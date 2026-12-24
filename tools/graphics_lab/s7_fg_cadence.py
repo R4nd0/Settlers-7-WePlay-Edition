@@ -175,7 +175,7 @@ def profile_state(root):
 
 class Game(threading.Thread):
     """One regular launcher start of the copy with the On12 renderer."""
-    def __init__(self, root, payload, case, size, upscale, frame_limit, pin=None):
+    def __init__(self, root, payload, case, size, upscale, frame_limit, pin=None, remaster_data=False):
         super().__init__(daemon=True)
         import display_settings
         import on12_pipeline
@@ -195,7 +195,8 @@ class Game(threading.Thread):
         self.arguments = ('-vSynch',) + tuple(display_settings.game_arguments(
             dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
         self.session = on12_pipeline.Session(root, executable, files, dict(frame_generation='on', upscale=upscale), size,
-                                             on12_pipeline.scene_inputs(root, files, python=sys.executable))
+                                             on12_pipeline.scene_inputs(root, files, python=sys.executable, remaster_data=remaster_data),
+                                             remaster_data=remaster_data)
         self.root = root
 
     def started(self, game):
