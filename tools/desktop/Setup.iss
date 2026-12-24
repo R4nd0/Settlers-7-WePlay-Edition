@@ -4,7 +4,7 @@
 #ifndef Output
   #error Output must point to an existing output directory
 #endif
-#define WePlayDisplayVersion "rc4.20-dev.2"
+#define WePlayDisplayVersion "rc4.20"
 
 [Setup]
 #ifdef InstallerTest
@@ -15,7 +15,7 @@ AppId={{B66B3FA3-165A-4B0E-ACAA-771C64367317}
 #endif
 AppName=Settlers 7: WePlay Edition
 AppVersion={#WePlayDisplayVersion}
-VersionInfoVersion=2.0.0.81
+VersionInfoVersion=2.0.0.82
 #ifdef InstallerTest
 AppVerName=WePlay Installer TEST - {#WePlayDisplayVersion}
 #else
