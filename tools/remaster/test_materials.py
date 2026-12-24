@@ -29,6 +29,8 @@ class MaterialTests(unittest.TestCase):
                 materials.unpack(damaged)
         with self.assertRaises(ValueError):
             materials.pack({(b'a' * 32, b'b' * 32): (2, materials.ROCK)}, codes)
+        with self.assertRaises(ValueError):
+            materials.pack({(b'a' * 32, b'b' * 32): (0, 3)}, codes)
 
     def test_replacement_adds_only_its_own_registers(self):
         compiler, own = materials.Compiler(), materials.SOURCE.read_text('ascii')
@@ -52,6 +54,22 @@ class MaterialTests(unittest.TestCase):
         self.assertEqual(len(chain), sum((256 >> n) ** 2 * 4 for n in range(9)))
         self.assertTrue(all(abs(v - 127.5) <= 2 for v in chain[-4:]))
         self.assertTrue((image == materials.rock(256)).all())
+
+    def test_ground_textures_keep_the_colour_and_repeat(self):
+        import numpy as np
+        for image in (materials.grass(256, strokes=1500), materials.soil(256, stones=160)):
+            self.assertLess(np.abs(image.reshape(-1, 4).mean(0) - 127.5).max(), 1.5)
+            values = image.astype(int)
+            for axis in (0, 1):
+                inside, seam = np.abs(np.diff(values, axis=axis)).mean((0, 1)), np.abs(np.take(values, 0, axis) - np.take(values, -1, axis)).mean(0)
+                self.assertTrue((seam < inside * 2 + 2).all())
+            chain = np.frombuffer(materials.chain(image, .4), np.uint8).reshape(-1, 4).astype(float)
+            at = 0
+            for n in range(9):  # every level keeps the mean: no brighter or darker ground with distance
+                level = chain[at:at + (256 >> n) ** 2]
+                at += len(level)
+                self.assertLess(np.abs(level.mean(0) - 127.5).max(), 2)
+            self.assertEqual(at, len(chain))
 
     def test_slope_directions_match_the_games_normal_maps(self):
         """First channel -dh/du, second +dh/dv: then d(first)/dv and d(second)/du run against each other."""

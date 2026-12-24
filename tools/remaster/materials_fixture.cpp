@@ -83,6 +83,9 @@ struct Stage {
         for (auto& r : c) for (float& v : r) v = .5f;
         const float set[][5] = {{2, .5f, 1, 0, 0}, {5, -.542f, -.542f, .643f, 0}, {6, 1.18f, 1.06f, .92f, 1}, {7, 1, .95f, .85f, 1}, {8, .4f, .45f, .55f, 1}, {12, .42f, .42f, .44f, 1}, {13, .28f, .3f, .36f, 1}, {14, .42f, .4f, .42f, 1}, {15, .3f, .32f, .38f, 1}, {16, .5f, .55f, .65f, 1}, {17, .2f, .18f, .16f, 1}, {32, .6f, 18, 0, 0}, {34, 1, 24, 0, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
+        // Real values of the ground: exponent, detail, displacement; light multipliers. Grass patches hold them one register lower.
+        const float exponent[4] = {p.name == "PSLayerMain" ? 60.f : 30.f, .7f, .05f, .7f}, light[4] = {1.0447639f, 1, 1, 0};
+        if (p.group == Ground) { std::memcpy(c[33], p.name == "PSGrassMain" ? light : exponent, 16); std::memcpy(c[34], light, 16); c[34][3] = 1; }
         d->SetPixelShaderConstantF(0, c[0], 120);
     }
     void Mesh() { d->DrawPrimitive(D3DPT_TRIANGLELIST, 0, triangles); }
@@ -112,13 +115,13 @@ Difference Compare(const Picture& a, const Picture& b) {
 }
 double Light(DWORD p) { return .299 * (p >> 16 & 255) + .587 * (p >> 8 & 255) + .114 * (p & 255); }
 
-Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; s.groups = Rock | Stone; return s; }
-Settings Full() { Settings s; s.groups = Rock | Stone; return s; }
+Settings Zero() { Settings s; for (float& v : s.rock) v = 0; for (float& v : s.stone) v = 0; for (float* v : {s.meadow, s.earth, s.ground}) for (int n = 0; n < 4; ++n) v[n] = 0; s.groups = Rock | Stone | Ground; return s; }
+Settings Full() { Settings s; s.groups = Rock | Stone | Ground; return s; }
 
 int RunCheck(Stage& g, const std::wstring& folder) {
-    const std::wstring table = folder + L"\\materials.bin", rock = folder + L"\\rock.bin";
+    const std::wstring table = folder + L"\\materials.bin", rock = folder + L"\\rock.bin", grass = folder + L"\\grass.bin", soil = folder + L"\\soil.bin";
     Materials zero, full;
-    if (!Check(zero.Open(table, rock, Zero()) && full.Open(table, rock, Full()), "material files opened")) return 1;
+    if (!Check(zero.Open(table, rock, Zero(), grass, soil) && full.Open(table, rock, Full(), grass, soil), "material files opened")) return 1;
     Picture a, b, c;
     for (const Pair& p : g.pairs) {
         g.Render(p, nullptr, a, 120); const bool x = g.Render(p, &zero, b, 120), y = g.Render(p, &full, c, 120);
@@ -131,9 +134,11 @@ int RunCheck(Stage& g, const std::wstring& folder) {
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
         if (failures) break;
     }
-    const Pair& first = g.pairs.front(); const Pair& last = g.pairs.back();
+    const Pair& first = g.pairs.front(); const Pair& last = *std::find_if(g.pairs.begin(), g.pairs.end(), [](const Pair& p) { return p.group == Stone; }); const Pair& ground = *std::find_if(g.pairs.begin(), g.pairs.end(), [](const Pair& p) { return p.group == Ground; });
     { Pair mixed = first; mixed.vertex = last.vertex; Check(!g.Render(mixed, &full, b, 120), "known pixel program with another vertex program: original"); }
     { Settings only = Full(); only.groups = Stone; full.Set(only); Check(!g.Render(first, &full, b, 120) && g.Render(last, &full, b, 120), "groups switch separately"); only.groups = 0; full.Set(only); Check(!g.Render(last, &full, b, 120), "off: nothing replaced"); full.Set(Full()); }
+    { Materials older; Check(older.Open(table, rock, Full()) && !g.Render(ground, &older, b, 120) && g.Render(first, &older, b, 120), "without grass and soil: ground original, the rest replaced"); }
+    { Materials bad; Check(bad.Open(table, rock, Full(), grass, table) && !g.Render(ground, &bad, b, 120), "wrong soil texture: ground original"); }
     { DWORD value = 0; float slot[4]{}; ComPtr<IDirect3DBaseTexture9> t; g.Render(first, &full, b, 120); full.Frame(); g.d->GetTexture(0, &t); g.d->GetSamplerState(0, D3DSAMP_MAXANISOTROPY, &value); g.d->GetPixelShaderConstantF(32, slot, 1);
       Check(t.Get() == g.noise.Get() && value == 4 && slot[1] == 18, "the game's texture, sampler and constants untouched"); }
     auto raw = File(table);
@@ -178,7 +183,7 @@ int RunShimmer(Stage& g, const std::wstring& folder) {
 
 int RunCost(Stage& g, const std::wstring& folder) {
     Materials m;
-    if (!m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Full())) return 1;
+    if (!m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Full(), folder + L"\\grass.bin", folder + L"\\soil.bin")) return 1;
     std::printf("  ms for one full %ux%u picture, median of 15 batches of 60\n", W, H);
     for (const float across : {120.f}) for (const Pair& p : g.pairs) {
         std::array<std::vector<double>, 2> times;

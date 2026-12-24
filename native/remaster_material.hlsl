@@ -96,5 +96,88 @@ float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 sh
 #define GetSpecularLight RemasterSpecular
 #define GetColor RemasterColor
 #endif
+#if defined(REMASTER_GROUND) || defined(REMASTER_TUFT)
+// Ground layers. One draw is one material over a tile of 32 m; up to a dozen lie on
+// each other, so nothing is read where a layer is not there. The game repeats its
+// detail 8 times per tile; every mapping below repeats a whole number of times too.
+sampler2D g_RemasterGrass : register(s13);   // as g_RemasterDetail, w height
+sampler2D g_RemasterSoil  : register(s14);
+float4 g_RemasterMeadow : register(c218);    // slope, tone, height blend, colour border (m)
+float4 g_RemasterEarth  : register(c219);
+float4 g_RemasterGround : register(c220);    // gain of the game's own detail, second size, soft (snow, sand), warm tips
+
+static float  s_Gain = 1;
+static float2 s_Shift = 0;
+static float3 s_Tint = 1;
+static float  s_Height = 0;    // -1 to 1, times the strength of the height blend
+
+float4 RemasterLayer(sampler2D from, float2 tile, float2 dx, float2 dy)
+{
+    // 8 m, and turned by an integer matrix 14 m: together they hide the repeat.
+    float4 a = tex2Dgrad(from, tile * 4, dx * 4, dy * 4) - .5f;
+    float2 r = float2(tile.x + 2 * tile.y, tile.y - 2 * tile.x);
+    float4 b = tex2Dgrad(from, r, float2(dx.x + 2 * dx.y, dx.y - 2 * dx.x), float2(dy.x + 2 * dy.y, dy.y - 2 * dy.x)) - .5f;
+    // Slopes are (-dh/du, +dh/dv); turn the second one back.
+    b.xy = float2(b.x + 2 * b.y, b.y - 2 * b.x) * .4472f;
+    return (a + b * g_RemasterGround.y) * 2;
+}
+
+void RemasterApply(float4 d, float4 k, float warm)
+{
+    s_Bump = float3(d.x, -d.y, 0) * k.x;
+    s_Albedo = max(.2f, 1 + .035f * k.x + d.z * k.y);
+    s_Tint = 1 + float3(.6f, .25f, -1) * (d.z * g_RemasterGround.w * warm);
+    s_Height = d.w * k.z;
+}
+float3 RemasterTerrainDiffuse(float3 l, float3 n, float m) { return GetDiffuseLight(l, RemasterBump(n)) * m; }
+#endif
+
+#ifdef REMASTER_TUFT
+// Flat patches of grass that cover most of a meadow. They take the colour of the ground
+// below, so they need the same detail in the same place, or they lie on it like felt.
+void RemasterTuft(float2 tile)
+{
+    RemasterApply(RemasterLayer(g_RemasterGrass, tile, ddx(tile), ddy(tile)), g_RemasterMeadow, 1);
+}
+float3 RemasterFog(float4 fog, float3 colour) { return ApplySimpleFog(fog, colour * s_Tint * s_Albedo); }
+#define ApplySimpleFog RemasterFog
+#define GetTerrainDiffuseLight RemasterTerrainDiffuse
+#endif
+
+#ifdef REMASTER_GROUND
+// detail: 8 repeats per tile. colour: place in the ground colour map.
+void RemasterGround(float2 detail, float2 colour, float2 place)
+{
+    float2 tile = detail / 8, dx = ddx(tile), dy = ddy(tile), cx = ddx(colour);
+    float scale = length(cx) / max(length(dx), 1e-9f) / 32;    // colour map per metre
+    float level = .5f * log2(max(dot(dx, dx), dot(dy, dy)) * 4096 * 4096 + 1e-9f);
+    // The exponent of the highlight names the material: 60 grass and forest, 7 snow, 100 paving, 20 sand and leaves.
+    float e = g_SpecularExponent;
+    float grass = e > 50 && e < 70, paved = e > 90, soft = e > 6 && e < 8;
+    s_Gain = 1 + g_RemasterGround.x * saturate((level - .5f) / 2.5f);
+    [branch] if (GetAlpha(place) > .004f)
+    {
+        float4 d, k;
+        [branch] if (grass) { d = RemasterLayer(g_RemasterGrass, tile, dx, dy); k = g_RemasterMeadow; }
+        else { d = RemasterLayer(g_RemasterSoil, tile, dx, dy); k = g_RemasterEarth * (soft ? g_RemasterGround.z : paved ? .85f : 1); }
+        RemasterApply(d, k, grass);
+        s_Shift = float2(d.x, -d.y) * (k.w * scale);
+    }
+}
+
+float4 RemasterBase(float2 uv, float3 modifier)
+{
+    float4 c = GetBaseColor(uv + s_Shift, modifier);
+    return float4(c.rgb * s_Tint * s_Albedo, c.a);
+}
+// Between two materials the higher parts win; 0 and 1 stay. High parts gain more than low
+// parts lose: thinner layers everywhere would uncover the bare colour map below.
+float RemasterAlpha(float2 uv) { float a = saturate(GetAlpha(uv)); return saturate(a + (s_Height > 0 ? s_Height : s_Height * .35f) * 4 * a * (1 - a)); }
+#undef g_HighPassFactor
+#define g_HighPassFactor (PSConstant1.y * s_Gain)
+#define GetBaseColor RemasterBase
+#define GetAlpha RemasterAlpha
+#define GetTerrainDiffuseLight RemasterTerrainDiffuse
+#endif
 #define GetAmbientLight RemasterAmbient
 #define GetDiffuseLight RemasterDiffuse

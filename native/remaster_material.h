@@ -25,9 +25,10 @@
 namespace RemasterMaterial {
 using Microsoft::WRL::ComPtr;
 using Key = std::array<unsigned char, 32>;
-constexpr DWORD DetailSampler = 12;
+constexpr DWORD DetailSampler = 12;  // rock, then grass and soil
+constexpr unsigned Textures = 3;
 constexpr UINT FirstConstant = 216;
-enum Group : std::uint32_t { Rock = 1, Stone = 2 };
+enum Group : std::uint32_t { Rock = 1, Stone = 2, Ground = 4 };
 
 #pragma pack(push, 1)
 struct FileHeader { char magic[8]; std::uint32_t version, pairs, programs, bytes; Key body; };
@@ -71,7 +72,10 @@ template<class Shader> bool Identity(Shader* shader, Key& out) {
 struct Settings {
     // Rock: slope, albedo, cavity, second scale. Stone: normal sharpening, highlight, sky reflection, highlight filter.
     float rock[4] = {1.1f, .25f, .8f, 1}, stone[4] = {.8f, 1, .5f, 2};
+    // Slope, tone, height blend, colour border in metres; ground: gain of the game's detail, second size, soft, warm tips.
+    float meadow[4] = {.5f, .32f, .6f, .3f}, earth[4] = {.55f, .28f, .6f, .3f}, ground[4] = {.8f, .7f, .4f, .1f};
     float mip_bias = 0;         // log2(render size / output size)
+    float ground_bias = .4f;    // the same for grass and soil; with less they shimmer more than the ground of the game
     std::uint32_t groups = 0;   // off: no pair is ever replaced
     std::uint32_t anisotropy = 4;
 };
@@ -87,12 +91,12 @@ class Materials {
     std::vector<std::vector<DWORD>> code;
     std::vector<ComPtr<IDirect3DPixelShader9>> made;
     std::vector<bool> tried;
-    std::vector<char> image;
+    std::array<std::vector<char>, Textures> image;
     std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
-    ComPtr<IDirect3DTexture9> detail;
+    std::array<ComPtr<IDirect3DTexture9>, Textures> detail;
     ComPtr<IDirect3DPixelShader9> saved;
     Settings settings;
-    bool prepared = false, broken = false;
+    bool prepared = false, broken = false, ground = false;
 
     static bool Load(const std::wstring& path, size_t limit, std::vector<char>& out) {
         const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -122,13 +126,13 @@ class Materials {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            if (p.program >= h.programs || (p.group != Rock && p.group != Stone)) return false;
+            if (p.program >= h.programs || (p.group != Rock && p.group != Stone && p.group != Ground)) return false;
             table[{p.vertex, p.pixel}] = {p.program, p.group};
         }
         return true;
     }
 
-    bool Detail(IDirect3DDevice9* device) {
+    static bool Detail(IDirect3DDevice9* device, const std::vector<char>& image, ComPtr<IDirect3DTexture9>& detail) {
         if (detail) return true;
         TextureHeader h{};
         if (image.size() < sizeof h) return false;
@@ -151,13 +155,19 @@ class Materials {
     // Sampler and constants no program of the game uses; set once per frame.
     bool Prepare(IDirect3DDevice9* device) {
         if (prepared) return true;
-        if (!Detail(device)) return false;
-        DWORD bias; std::memcpy(&bias, &settings.mip_bias, 4);
+        for (unsigned n = 0; n < Textures; ++n) if (!image[n].empty() && !Detail(device, image[n], detail[n])) return false;
+        DWORD bias, softer; std::memcpy(&bias, &settings.mip_bias, 4); std::memcpy(&softer, &settings.ground_bias, 4);
         const std::pair<D3DSAMPLERSTATETYPE, DWORD> states[]{{D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP}, {D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP}, {D3DSAMP_MINFILTER, settings.anisotropy > 1 ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR},
             {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.anisotropy}, {D3DSAMP_MIPMAPLODBIAS, bias}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
-        for (const auto& s : states) if (FAILED(device->SetSamplerState(DetailSampler, s.first, s.second))) return false;
-        float values[8]; std::memcpy(values, settings.rock, 16); std::memcpy(values + 4, settings.stone, 16);
-        prepared = SUCCEEDED(device->SetTexture(DetailSampler, detail.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values, 2));
+        for (unsigned n = 0; n < Textures; ++n) {
+            if (!detail[n]) continue;
+            for (const auto& s : states) if (FAILED(device->SetSamplerState(DetailSampler + n, s.first, s.second))) return false;
+            if (n && FAILED(device->SetSamplerState(DetailSampler + n, D3DSAMP_MIPMAPLODBIAS, softer))) return false;
+            if (FAILED(device->SetTexture(DetailSampler + n, detail[n].Get()))) return false;
+        }
+        float values[5][4]; std::memcpy(values[0], settings.rock, 16); std::memcpy(values[1], settings.stone, 16);
+        std::memcpy(values[2], settings.meadow, 16); std::memcpy(values[3], settings.earth, 16); std::memcpy(values[4], settings.ground, 16);
+        prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], 5));
         return prepared;
     }
 
@@ -182,18 +192,26 @@ class Materials {
 public:
     Counters counters;
 
-    bool Open(const std::wstring& materials, const std::wstring& texture, const Settings& wanted) {
-        Close();
-        std::vector<char> raw;
+private:
+    static bool Texture(const std::wstring& path, std::vector<char>& image) {
         TextureHeader h{};
-        bool good = Load(materials, 1u << 20, raw) && Table(raw) && Load(texture, 8u << 20, image) && image.size() > sizeof h;
+        bool good = Load(path, 8u << 20, image) && image.size() > sizeof h;
         if (good) {
             std::memcpy(&h, image.data(), sizeof h);
             size_t total = sizeof h;
             for (std::uint32_t n = 0; n < h.levels && n < 13; ++n) total += size_t(h.size >> n) * (h.size >> n) * 4;
             good = !std::memcmp(h.magic, "S7ROCK01", 8) && h.size >= 64 && h.size <= 1024 && !(h.size & (h.size - 1)) && h.levels && (h.size >> (h.levels - 1)) == 1 && total == image.size();
         }
-        if (!good) { Close(); return false; }
+        return good;
+    }
+public:
+    // grass, soil: may be missing; then the ground stays as it is.
+    bool Open(const std::wstring& materials, const std::wstring& rock, const Settings& wanted, const std::wstring& grass = {}, const std::wstring& soil = {}) {
+        Close();
+        std::vector<char> raw;
+        if (!Load(materials, 1u << 20, raw) || !Table(raw) || !Texture(rock, image[0])) { Close(); return false; }
+        ground = !grass.empty() && !soil.empty() && Texture(grass, image[1]) && Texture(soil, image[2]);
+        if (!ground) { image[1].clear(); image[2].clear(); }
         made.resize(code.size()); tried.assign(code.size(), false);
         Set(wanted);
         return true;
@@ -207,7 +225,7 @@ public:
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
         if (!settings.groups || !Ready() || !vertex || !pixel) return false;
         const Entry& entry = Find(device, vertex, pixel);
-        if (!entry.replacement || !(settings.groups & entry.group) || !Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
+        if (!entry.replacement || !(settings.groups & entry.group) || (entry.group == Ground && !ground) || !Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
         if (FAILED(device->SetPixelShader(entry.replacement.Get()))) { saved.Reset(); return false; }
         ++counters.draws;
         return true;
@@ -219,12 +237,12 @@ public:
 
     // Before the device goes away. A bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
-        if (device && detail) device->SetTexture(DetailSampler, nullptr);
-        seen.clear(); detail.Reset(); saved.Reset(); prepared = false;
+        for (unsigned n = 0; n < Textures; ++n) { if (device && detail[n]) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
+        seen.clear(); saved.Reset(); prepared = false;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }
-    void Close() { Release(nullptr); table.clear(); code.clear(); made.clear(); tried.clear(); image.clear(); broken = false; }
+    void Close() { Release(nullptr); table.clear(); code.clear(); made.clear(); tried.clear(); for (auto& i : image) i.clear(); broken = ground = false; }
 };
 
 struct Draw {
