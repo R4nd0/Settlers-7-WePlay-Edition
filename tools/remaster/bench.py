@@ -1,0 +1,330 @@
+r"""Remaster evidence bench: does a change look different, is it stable, what does it cost?
+
+    python tools/remaster/bench.py compare --holder F1 --a "" --b "upscale=performance" --output <name>
+
+Runs configuration A, B and A again on five fixed scenes of the test copy,
+each run under its own machine lease, and writes a comparison page
+(index.html) and result.json below <work>/remaster/bench/<name>. Exit code 0:
+nothing got worse beyond the noise of the two A runs; 1: something did; 2: a
+run failed. --expect same also fails when any image changed (effect off).
+
+A configuration is a comma separated list, or the path of a JSON file:
+  renderer=on12|dxvk  payload=<folder>  manifest_sha256=<hash of a development payload>
+  upscale=native|quality|performance  frame_generation=off|on|auto  frame_limit=60
+  command:<host command file>:<sequence key in the live report>=<number>
+  env:<NAME>=<value>
+
+See docs/REMASTER-BENCH.md. Python 3.12+ with numpy, Pillow and pywin32.
+"""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import bench_metrics as metrics  # noqa: E402
+import bench_page  # noqa: E402
+import lease  # noqa: E402
+from bench_scenes import SCENES  # noqa: E402
+
+DEFAULTS = dict(name='', renderer='on12', payload='G:/Claude/Projects/Weplay/rc4.18-pin/pkgtest/Payload/On12', upscale='quality',
+                frame_generation='off', frame_limit=60)
+CHOICES = dict(renderer=('on12', 'dxvk'), upscale=('native', 'quality', 'performance'), frame_generation=('off', 'on', 'auto'))
+SIZE = (1920, 1080)
+STILL_FRAMES, CHECKPOINTS, CANDIDATES, TIMING_SECONDS = 120, (.35, .7), 5, 4
+
+
+# ---------------------------------------------------------- configuration ---
+
+def configuration(text):
+    """Parse one configuration; unknown keys and values are errors, not defaults."""
+    text = text.strip()
+    if text.endswith('.json'):
+        given = json.loads(Path(text).read_text(encoding='utf-8'))
+    else:
+        given = {}
+        for item in filter(None, (part.strip() for part in text.split(','))):
+            key, separator, value = item.partition('=')
+            if not separator:
+                raise ValueError(f'Expected key=value: {item}')
+            if key.startswith('command:'):
+                _, file, sequence_key = key.split(':')
+                given.setdefault('commands', []).append(dict(file=file, sequence_key=sequence_key, value=int(value, 0)))
+            elif key.startswith('env:'):
+                given.setdefault('environment', {})[key[4:]] = value
+            else:
+                given[key] = int(value) if key == 'frame_limit' else value
+    unknown = set(given) - set(DEFAULTS) - {'manifest_sha256', 'commands', 'environment'}
+    if unknown:
+        raise ValueError(f'Unknown setting: {", ".join(sorted(unknown))}')
+    result = {**DEFAULTS, **given}
+    for key, allowed in CHOICES.items():
+        if result[key] not in allowed:
+            raise ValueError(f'{key} must be one of {", ".join(allowed)}')
+    if result['renderer'] == 'dxvk' and set(given) - {'name', 'renderer', 'environment'}:
+        raise ValueError('DXVK takes no On12 settings.')
+    if not re.fullmatch('[0-9a-f]{64}', result.get('manifest_sha256', '0' * 64)):
+        raise ValueError('manifest_sha256 must be 64 lower case hex digits.')
+    result['name'] = result['name'] or text or 'default'
+    return result
+
+
+# --------------------------------------------------------------- one run ---
+
+class GpuClock:
+    """Running time of the GPU per process (Windows "GPU Engine" counters, all engines)."""
+    def __init__(self, processes):
+        import win32pdh
+        self.pdh, self.processes = win32pdh, processes
+        self.query = win32pdh.OpenQuery()
+        self.counter = win32pdh.AddEnglishCounter(self.query, r'\GPU Engine(*)\Running Time')
+
+    def read(self):
+        self.pdh.CollectQueryData(self.query)
+        rows = self.pdh.GetFormattedCounterArray(self.counter, self.pdh.PDH_FMT_LARGE | self.pdh.PDH_FMT_NOSCALE)
+        total = dict.fromkeys(self.processes, 0)
+        for name, value in rows.items():
+            pid = int(name.split('_')[1])
+            for role, wanted in self.processes.items():
+                if pid == wanted:
+                    total[role] += value
+        return time.perf_counter(), total
+
+
+def timing(game, clock, record, name):
+    """One capture in a steady state: PresentMon, GPU running time and host counters."""
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(csv=record(game.work, game.case, name, TIMING_SECONDS)))
+    before = game.live()
+    thread.start()
+    time.sleep(.5)
+    first = clock.read()
+    time.sleep(TIMING_SECONDS)
+    last = clock.read()
+    thread.join()
+    figures = metrics.frame_times(result['csv'])
+    seconds = last[0] - first[0]
+    per_second = {role: (last[1][role] - first[1][role]) / 10_000 / seconds for role in clock.processes}
+    frames = 1000 / figures['present_mean_ms'] if 'present_mean_ms' in figures else figures['display_fps'] / 2  # FG doubles
+    figures['gpu_ms'] = {role: value / frames for role, value in per_second.items()}
+    figures['host'] = metrics.host_figures(before, game.live())
+    return figures
+
+
+def reduce_still(burst, folder):
+    from PIL import Image
+    seconds = (burst.times[-1] - burst.times[0]) / 1e7
+    figures, count = metrics.flicker(burst.images, seconds)
+    Image.fromarray(np.minimum(count * 32, 255).astype(np.uint8)).save(folder / 'flicker.png')
+    figures.update(frames=len(burst.times), seconds=seconds)
+    return figures
+
+
+def reduce_path(burst, folder):
+    """Keep a few candidate frames around each checkpoint; the pose match picks one later."""
+    greys = [metrics.luma(image[::4, ::4]).repeat(4, 0).repeat(4, 1) for image in burst.images]
+    first, last = metrics.motion_span(greys)
+    for number, share in enumerate(CHECKPOINTS):
+        centre = round(first + share * (last - first))
+        chosen = burst.images[max(0, centre - CANDIDATES):centre + CANDIDATES + 1]
+        np.save(folder / f'path-{number}.npy', chosen)
+    return dict(first=first, last=last, frames=len(burst.times))
+
+
+def run_scenes(args):
+    """Subcommand run: one game start through all scenes (internal, below a lease)."""
+    import bench_capture
+    import bench_session
+    from tools.graphics_lab import s7_fg_cadence as cadence
+    config = json.loads(args.config.read_text(encoding='utf-8'))
+    output, work = args.output, args.work
+    program = bench_capture.build(work / 'remaster/bench-tools')
+    result = dict(config=config, scenes={})
+    begun = time.monotonic()
+
+    def record(work, case, name, seconds):
+        return cadence.record(work / cadence.PRESENTMON, case, name, seconds)
+    with bench_session.Session(args.bundle, work, output / 'session', config, SIZE) as game:
+        capture, clock = None, None
+        for name in args.scenes:
+            scene, folder = SCENES[name], output / name
+            folder.mkdir()
+            fresh = game.save != scene['save']
+            game.load(scene['save'], scene['turn'])
+            game.wait_paused()
+            game.still(scene['start'])
+            if fresh:
+                game.wait_warm()
+                game.apply_commands()
+            if capture is None:
+                capture = bench_capture.Capture(program, bench_session.window_of(game.start.pid))
+                processes = dict(game=game.start.pid)
+                if game.host:
+                    processes['worker'] = game.start.session.worker.pid
+                clock = GpuClock(processes)
+            time.sleep(2)  # the reconstruction converges on the new view
+            if not game.world_open():
+                raise RuntimeError(f'{name}: the world is not open.')
+            entry = result['scenes'][name] = dict(position=game.position())
+            entry['still'] = timing(game, clock, record, f'{name}-still')
+            image = capture.record(folder / 'still.raw', 1)
+            np.save(folder / 'still.npy', image.images[0])
+            image.discard()
+            burst = capture.record(folder / 'flicker.raw', STILL_FRAMES, luma=True)
+            entry['flicker'] = reduce_still(burst, folder)
+            burst.discard()
+            factor = 1 if config['frame_generation'] == 'off' else 2
+            capture.begin(folder / 'path.raw', (scene['frames'] + 45) * factor)
+            game.path(scene['start'], scene['end'], scene['frames'])
+            burst = capture.end(scene['frames'] / 25 + 3)
+            entry['path'] = reduce_path(burst, folder)
+            burst.discard()
+            game.path(scene['start'], scene['end'], scene['frames'], repeat=True)
+            time.sleep(.5)
+            entry['move'] = timing(game, clock, record, f'{name}-move')
+            game.still(scene['start'])
+            print(json.dumps({name: entry}), flush=True)
+        capture.close()
+        result['worlds'] = game.report['worlds']
+    result.update(session=game.report, seconds=round(time.monotonic() - begun, 1))
+    (output / 'run.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+    return 0
+
+
+# ------------------------------------------------------------- comparison ---
+
+def leased_run(args, config, folder):
+    """One run in its own process and lease; a failed On12 start is repeated once."""
+    for attempt in (1, 2):
+        target = folder if attempt == 1 else folder.with_name(folder.name + '-retry')
+        target.mkdir(parents=True)
+        (target / 'config.json').write_text(json.dumps(config, indent=2), encoding='utf-8')
+        command = [sys.executable, '-B', str(HERE / 'lease.py'), 'run', '--holder', args.holder, '--wait', str(args.wait), '--',
+                   sys.executable, '-B', str(HERE / 'bench.py'), 'run', '--config', str(target / 'config.json'), '--output', str(target),
+                   '--work', str(args.work), '--bundle', str(args.bundle), '--scenes', *args.scenes]
+        with (target / 'run.log').open('wb') as log:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
+        if code == 0:
+            return target
+        text = (target / 'run.log').read_text(errors='replace')
+        if attempt == 1 and 'on12_start_failed' in text:
+            print('On12 start failed once; the cause is in ' + str(target / 'run.log') + '. Repeating.', flush=True)
+            continue
+        raise RuntimeError(f'Run {folder.name} failed (exit {code}). Last lines of {target / "run.log"}:\n' + '\n'.join(text.splitlines()[-8:]))
+
+
+def scene_measures(entry, still, path):
+    """Flat measures of one scene in one run; image differences refer to run A."""
+    host_still, host_move = entry['still']['host'], entry['move']['host']
+    result = dict(flicker_pct=entry['flicker']['flicker_pct'], flicker_1hz_pct=entry['flicker']['flicker_1hz_pct'],
+                  still_gpu_ms=sum(entry['still']['gpu_ms'].values()), move_gpu_ms=sum(entry['move']['gpu_ms'].values()),
+                  sharpness=metrics.sharpness(metrics.luma(still[1])))
+    for state in ('still', 'move'):
+        if 'present_mean_ms' in entry[state]:
+            result[f'{state}_frame_ms'] = entry[state]['present_mean_ms']
+    if 'present_p95_ms' in entry['move']:
+        result['move_frame_p95_ms'] = entry['move']['present_p95_ms']
+    if host_still and host_move:
+        result.update(still_fsr_rejected=host_still['fsr_rejected'], move_fsr_rejected=host_move['fsr_rejected'])
+    result.update({'still_' + key: value for key, value in metrics.compare(*still).items()})
+    rows = [metrics.compare(*images) for images in path]
+    result.update({'path_' + key: float(np.mean([row[key] for row in rows])) for key in rows[0]})
+    return result
+
+
+def report(output, runs, expect, seconds):
+    """Pair the images, judge every measure and write page and JSON."""
+    from PIL import Image
+    data = {role: json.loads((folder / 'run.json').read_text(encoding='utf-8')) for role, folder in runs.items()}
+    scenes, images = {}, output / 'images'
+    images.mkdir(exist_ok=True)
+    for name in data['a']['scenes']:
+        still = {role: np.load(folder / name / 'still.npy') for role, folder in runs.items()}
+        paths = {role: [] for role in runs}
+        for number in range(len(CHECKPOINTS)):
+            candidates = {role: np.load(folder / name / f'path-{number}.npy') for role, folder in runs.items()}
+            reference = candidates['a'][len(candidates['a']) // 2]
+            grey = metrics.luma(reference)
+            for role, frames in candidates.items():
+                chosen = metrics.pair(grey, [metrics.luma(frame) for frame in frames], len(frames) // 2)
+                paths[role].append(frames[chosen])
+        measures = {role: scene_measures(data[role]['scenes'][name], (still['a'], still[role]), list(zip(paths['a'], paths[role]))) for role in runs}
+        table = {key: metrics.judge(key, measures['a'][key], measures['repeat'][key], measures['b'][key])
+                 for key in metrics.MEASURES if all(key in measures[role] for role in runs)}
+        views = {}
+        for view, pick in [('still', still)] + [(f'path{n + 1}', {role: paths[role][n] for role in runs}) for n in range(len(CHECKPOINTS))]:
+            for role in ('a', 'b'):
+                Image.fromarray(pick[role][..., 2::-1]).save(images / f'{name}-{view}-{role}.png', compress_level=3)
+            Image.fromarray(metrics.difference_image(pick['a'], pick['b'])).save(images / f'{name}-{view}-diff.png', compress_level=3)
+            Image.fromarray(metrics.difference_image(pick['a'], pick['repeat'])).save(images / f'{name}-{view}-noise.png', compress_level=3)
+            views[view] = f'images/{name}-{view}'
+        for role in ('a', 'b'):
+            shutil.copyfile(runs[role] / name / 'flicker.png', images / f'{name}-flicker-{role}.png')
+        scenes[name] = dict(title=SCENES[name]['title'], measures=table, views=views, flicker=f'images/{name}-flicker',
+                            detail={role: {state: {key: data[role]['scenes'][name][state][key] for key in ('gpu_ms', 'host', 'display_fps', 'display_sd_ms')}
+                                           for state in ('still', 'move')} for role in runs})
+    result = dict(format='s7-remaster-bench-v1', a=data['a']['config'], b=data['b']['config'], size=list(SIZE), seconds=round(seconds),
+                  run_seconds={role: value['seconds'] for role, value in data.items()},
+                  gate=metrics.conclude({name: scene['measures'] for name, scene in scenes.items()}, expect), scenes=scenes,
+                  worlds={role: value['worlds'] for role, value in data.items()})
+    (output / 'result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+    (output / 'index.html').write_text(bench_page.render(result), encoding='utf-8')
+    return result
+
+
+def compare(args):
+    begun = time.monotonic()
+    a, b = configuration(args.a), configuration(args.b)
+    output = args.work / 'remaster/bench' / args.output
+    output.mkdir(parents=True)
+    runs = {}
+    try:
+        for role, config in (('a', a), ('b', b), ('repeat', a)):
+            print(f'Run {role}: {config["name"]}', flush=True)
+            runs[role] = leased_run(args, config, output / f'run-{role}')
+    except RuntimeError as error:
+        print(error, file=sys.stderr)
+        return 2
+    result = report(output, runs, args.expect, time.monotonic() - begun)
+    for folder in runs.values():
+        for path in folder.glob('*/*.npy'):
+            path.unlink()
+    gate = result['gate']
+    print(json.dumps(dict(passed=gate['passed'], failed=gate['failed'], detected=len(gate['detected']), seconds=result['seconds'],
+                          page=str(output / 'index.html'))))
+    return 0 if gate['passed'] else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='action', required=True)
+    work = lease.folder().parent
+    for action in ('compare', 'run'):
+        sub = commands.add_parser(action)
+        sub.add_argument('--work', type=Path, default=work, help='private work folder of the main checkout')
+        sub.add_argument('--bundle', type=Path, default=work / 'sg24', help='test copy with its network filter installed')
+        sub.add_argument('--scenes', nargs='+', choices=list(SCENES), default=list(SCENES))
+        if action == 'run':
+            sub.add_argument('--config', type=Path, required=True)
+            sub.add_argument('--output', type=Path, required=True)
+        else:
+            sub.add_argument('--a', default='', help='reference configuration')
+            sub.add_argument('--b', required=True, help='changed configuration')
+            sub.add_argument('--holder', required=True, help='agent name for the machine lease')
+            sub.add_argument('--output', required=True, help='fresh folder name')
+            sub.add_argument('--expect', choices=('change', 'same'), default='change')
+            sub.add_argument('--wait', type=int, default=1800, help='seconds to wait for each lease')
+    args = parser.parse_args(argv)
+    return compare(args) if args.action == 'compare' else run_scenes(args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

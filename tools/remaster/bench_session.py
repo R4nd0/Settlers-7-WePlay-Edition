@@ -100,17 +100,19 @@ class Start(cadence.Game):
                 dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
 
     def run(self):
-        if self.session:
-            return super().run()
+        """As the cadence tool, for both renderers. With the local login the copy opens saved
+        games like a player's start does; without it a message box stops them (see world_open)."""
         import launch_local
         spawn = launch_local.spawn_game
         launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, environment, **options)
         try:
             self.code = launch_local.run(argparse.Namespace(
                 bundle=str(self.root), dotnet=str(self.root / 'Runtime/dotnet/dotnet.exe'), server=str(self.root / 'Server/S7Patcher.dll'),
-                launch_game=True, local_connect_probe=False, choose_graphics=False, game_startup=self.started))
+                launch_game=True, local_connect_probe=True, choose_graphics=False, game_startup=self.started,
+                **(dict(renderer=('on12', self.session)) if self.session else {})))
         except Exception as error:
-            self.error = f'{type(error).__name__}: {error}'
+            cause = error.__cause__
+            self.error = f'{type(error).__name__}: {error}' + (f' <- {type(cause).__name__}: {cause}' if cause else '')
         finally:
             launch_local.spawn_game = spawn
 
