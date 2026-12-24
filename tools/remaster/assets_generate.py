@@ -181,11 +181,13 @@ def samples(args):
         low = load(source, inventory.top(entry)['name'])
         if entry['role'] == 'normal':
             colour, alpha = normals(low) / 2 + .5, None
-        else:
+        elif entry['kind'] == 'vegetation':
             colour, alpha = fill(low), low[..., 3:]
+        else:  # elsewhere alpha is a gloss mask, not transparency
+            colour, alpha = low[..., :3], None
         size = (2 * low.shape[1], 2 * low.shape[0])
         results = [resize(colour, size, 'bicubic'), *[double(colour, m) for m in models]]
-        if alpha is not None and alpha.min() < .5 and entry['role'] == 'diffuse':
+        if alpha is not None and alpha.min() < .5:
             cover = resize(alpha, size)
             results = [r * cover + np.array([1, 0, 1]) * (1 - cover) for r in results]
         step = min(256, *size)
@@ -250,6 +252,45 @@ def masters(args):
     print(json.dumps(result, indent=1))
 
 
+def derived(diffuse):
+    """Common guesses from a colour picture: slope as if brightness were height, gloss from brightness or from fine grain."""
+    grey = diffuse @ np.array([.299, .587, .114], np.float32)
+    blur = lambda a: resize(resize(a[..., None], (a.shape[1] // 8, a.shape[0] // 8), 'box', False), (a.shape[1], a.shape[0]), 'bilinear', False)[..., 0]
+    grain = np.sqrt(np.maximum(blur(grey ** 2) - blur(grey) ** 2, 0))
+    return dict(x=np.roll(grey, 1, 1) - np.roll(grey, -1, 1), y=np.roll(grey, 1, 0) - np.roll(grey, -1, 0), bright=grey, grain=-grain)
+
+
+def derive(args):
+    """Correlation of maps guessed from the diffuse texture with the maps the artists made."""
+    import assets_inventory as inventory
+    data = json.loads((args.inventory / 'inventory.private.json').read_text())
+    source, rows = inventory.Source(args.archives / 'Gfx.bba'), {}
+    link = lambda a, b: float(np.corrcoef(a.ravel(), b.ravel())[0, 1]) if a.std() > 1e-4 and b.std() > 1e-4 else None
+    for base, entry in data.items():
+        if entry['role'] != 'diffuse' or not entry['used'] or '/highres/' in base:
+            continue
+        files = [inventory.top(data[base[:-1] + r]) if base[:-1] + r in data else None for r in 'nm']
+        top = inventory.top(entry)
+        if min(top['width'], top['height']) < 64 or not any(files):
+            continue
+        guess = derived(load(source, top['name'])[..., :3])
+        for kind, file in zip(('normal', 'mask'), files):
+            if not file or (file['width'], file['height']) != (top['width'], top['height']):
+                continue
+            real = load(source, file['name'])
+            if kind == 'normal':
+                values = dict(slope_x=link(guess['x'], real[..., 3]), slope_y=link(guess['y'], real[..., 1]))
+            else:  # the mask's green channel holds the specular strength
+                values = dict(gloss_from_brightness=link(guess['bright'], real[..., 1]), gloss_from_grain=link(guess['grain'], real[..., 1]))
+            for name, value in values.items():
+                if value is not None:
+                    rows.setdefault(name, []).append(value)
+    source.close()
+    result = {n: dict(textures=len(v), **{q: round(float(np.quantile(v, f)), 2) for q, f in (('p10', .1), ('median', .5), ('p90', .9))}) for n, v in rows.items()}
+    (args.output / 'derive.json').write_text(json.dumps(result, indent=1))
+    print(json.dumps(result, indent=1))
+
+
 def export(args):
     import spandrel
     import torch
@@ -270,6 +311,9 @@ def main(argv=None):
         for option in ('--archives', '--inventory', '--models', '--output'):
             one.add_argument(option, type=Path, required=True)
         one.add_argument('--only', action='append', default=[], help='texture (part of the name for score)')
+    one = commands.add_parser('derive', help='score normal and gloss maps guessed from the diffuse texture')
+    for option in ('--archives', '--inventory', '--output'):
+        one.add_argument(option, type=Path, required=True)
     one = commands.add_parser('masters', help='build a texture pack from the unused masters of the same archive')
     for option in ('--archives', '--inventory', '--texconv', '--output'):
         one.add_argument(option, type=Path, required=True)
@@ -278,7 +322,7 @@ def main(argv=None):
         parser.error('Use an output below work/.')
     if args.command != 'export':
         args.output.mkdir(parents=True, exist_ok=True)
-    {'export': export, 'score': score, 'samples': samples, 'masters': masters}[args.command](args)
+    {'export': export, 'score': score, 'samples': samples, 'masters': masters, 'derive': derive}[args.command](args)
     return 0
 
 

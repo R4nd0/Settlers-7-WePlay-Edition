@@ -5,9 +5,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).parent))
 import assets_fixture as fixture
 import assets_formats as formats
+import assets_generate as generate
 import assets_inventory as inventory
 import assets_memory as memory
 import assets_on12_bc7 as bc7
@@ -74,6 +78,44 @@ class MemoryTest(unittest.TestCase):
         mib = memory.MIB
         row = memory.summarize([(0, 10 * mib, 0x10000, 0), (10 * mib, 5 * mib, 0x1000, 0x20000), (15 * mib, 5 * mib, 0x2000, 0x20000), (20 * mib, 40 * mib, 0x10000, 0)])
         self.assertEqual((row['free'], row['largest_free'], row['free_blocks_over_16'], row['private_committed'], row['private_reserved']), (50, 40, 1, 5, 5))
+
+
+class GenerateTest(unittest.TestCase):
+    def setUp(self):
+        self.picture = np.random.default_rng(7).random((16, 16, 3), dtype=np.float32)
+
+    def test_enlarging_keeps_what_was_painted(self):
+        four = lambda rgb: np.clip(rgb.repeat(4, 0).repeat(4, 1) * .8, 0, 1)  # a model that darkens
+        soft = self.picture * .2 + .4
+        result = generate.double(soft, four)
+        self.assertEqual(result.shape, (32, 32, 3))
+        self.assertLess(abs(float(result.mean() - soft.mean())), .01)
+
+    def test_wrapped_resize_is_seamless(self):
+        ramp = np.sin(np.arange(16) / 16 * 2 * np.pi, dtype=np.float32)[None, :, None].repeat(16, 0) / 2 + .5
+        big = generate.resize(ramp, (32, 32))
+        self.assertLess(float(np.abs(big[:, 0] - big[:, -1]).max()), float(np.abs(np.diff(big, axis=1)).max()) * 1.2)
+
+    def test_hidden_colours_come_from_visible_neighbours(self):
+        rgba = np.zeros((8, 8, 4), np.float32)
+        rgba[:, :4] = (.2, .6, .1, 1)
+        result = generate.fill(rgba)
+        self.assertTrue(np.allclose(result, (.2, .6, .1), atol=1e-4))
+
+    def test_score_tells_true_from_invented_detail(self):
+        base = np.full((16, 16, 3), .5, np.float32)
+        truth = base + (self.picture - .5) * .2
+        invented = base + (np.random.default_rng(8).random((16, 16, 3)) - .5) * .2
+        self.assertEqual((generate.compare(truth, truth, base)['gain'], generate.compare(truth, truth, base)['match']), (1, 1))
+        self.assertLess(generate.compare(invented, truth, base)['gain'], 0)
+        self.assertLess(generate.compare(invented, truth, base)['match'], .3)
+
+    def test_only_the_same_picture_in_the_same_format_is_a_master(self):
+        low, other = Image.new('RGBA', (64, 64), (90, 80, 70, 255)), Image.new('RGBA', (128, 128), (90, 88, 70, 255))
+        same, one, five = low.resize((128, 128)), dict(format='DXT1'), dict(format='DXT5')
+        self.assertTrue(generate.usable(one, one, low, same))
+        self.assertFalse(generate.usable(one, five, low, same))
+        self.assertFalse(generate.usable(one, one, low, other))
 
 
 class RuntimeEditTest(unittest.TestCase):
