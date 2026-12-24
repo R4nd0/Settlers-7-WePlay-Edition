@@ -68,9 +68,13 @@ float3 UnitsLight(float3 lit, Unit u)
     gain *= lerp(1, u.open, .5f * g_UnitsForm.y);
     // The body itself: a bright side toward the sun and a deep one. Bright cloth gains less.
     float side = smoothstep(-.55f, .85f, dot(m, light)), top = max(lit.r, max(lit.g, lit.b));
-    gain *= lerp(1, lerp(1 - .7f * UNITS_SPLIT, 1 + 1.1f * UNITS_SPLIT * saturate(1.1f - top) * lerp(.5f, 1, u.shadow), side), g_UnitsForm.x);
+    // Faces stay readable, and what lies in shadow already is not darkened a second time.
+    float deep = (1 - .65f * skin) * lerp(.45f, 1, saturate(top * 1.8f));
+    gain *= lerp(1, lerp(1 - .7f * UNITS_SPLIT * deep, 1 + 1.1f * UNITS_SPLIT * saturate(1.1f - top) * lerp(.5f, 1, u.shadow), side), g_UnitsForm.x);
     // Its warm and its cool side like ground and trees; a player's colour keeps its hue.
     gain *= lerp(1, lerp(float3(.88f, .98f, 1.15f), float3(1.07f, 1.0f, .86f), side), g_UnitsTone.x * (1 - .85f * u.player));
+
+    gain = max(gain, lerp(.66f, .84f, skin));
 
     float edge = 1 - saturate(dot(m, v)), edge2 = edge * edge;
     float3 sky = GetAmbientLight(float3(0, 0, 1));
