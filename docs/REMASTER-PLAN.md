@@ -189,7 +189,7 @@ once per wave, from one prepared comparison.
   payload yet; other real refresh rates are untested.
 - The game's main thread is the limit in heavy views, not the GPU: remaster work
   must not add load there.
-- Open first: the reactive mask marks 45-61 % of some views as particles.
+- The reactive mask marked 45-61 % of some views as particles: fixed (F2).
 
 ### Known since the bench (2026-12-24)
 - `tools/remaster/bench.py` compares A and B in one start: 106 s lease, 112 s in
@@ -211,6 +211,29 @@ once per wave, from one prepared comparison.
 - Budget: 512 MiB video memory, nothing new below 600 MiB free address space.
   A really large settlement has not been measured.
 - The override is proven in a fixture, not in the game.
+
+### Wave 2 result and owner go (2026-12-24)
+Shipped On12 against the slice (bench, town / water / far): flicker at rest
+.13 -> .005 %, 16.8 -> 15.8 % (waves), 2.1 -> .3 %; frame time equal at the 60 fps
+cap; GPU 1.8 -> 2.3 ms, 1.9 -> 2.5 ms, 1.7 -> 2.2 ms. The owner said "go on".
+The step is still modest to the eye. Wave 3 therefore starts with the largest
+areas of the picture, not with more screen effects:
+
+| ID | Work | Owns |
+|---|---|---|
+| F4 | split the hook into modules, no behaviour change; then the hook patches of the others | `native/on12_spatial_hook*`, host build script |
+| M2 | terrain materials, then the 100 master textures | `native/remaster_material*`, `tools/remaster/materials*`, `assets*` |
+| W1 | water: refraction, shore foam, reflections | new `native/remaster_water*`, `tools/remaster/water*` |
+| L1 | light and shadow: larger, visible change | `native/remaster_*` passes, `on12_remaster_*`, wire extension |
+
+Rules for this wave, besides sections 5 and 6:
+- Everything is off by default, has its own run-time switch and its own timer.
+- **Visible at normal zoom.** An effect that needs a magnifier is reported as
+  no-go with its images, not polished. Faithful to the original art.
+- Total budget at 1440p, FSR Quality: 5 ms GPU; game thread +0.3 ms per agent.
+- A hook change is delivered to F4 as a tested patch with its call sites.
+- Not yet shown for the whole remaster: two clients with equal checksums, long
+  sessions, other GPUs. One run each at the end of the wave.
 
 ## 9. Wave 1 briefs
 
