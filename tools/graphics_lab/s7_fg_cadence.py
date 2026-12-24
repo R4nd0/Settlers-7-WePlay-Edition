@@ -39,7 +39,8 @@ COUNTERS = ('presents', 'fg_presents', 'fg_hudless_presents', 'fg_timeouts', 'fg
 PRESENTMON = 'perf-tools-20261126/PresentMon-2.6.0-x64.exe'
 # name: generation, pacing (0 SDK spin, 1 hybrid sleep), swap latency, camera moves
 VARIANTS = {'fg-shipped-pan': (1, 1, 1, True), 'fg-shipped-still': (1, 1, 1, False), 'fg-spin-pan': (1, 0, 1, True),
-            'fg-unbounded-pan': (1, 1, 0, True), 'fg-off-pan': (0, 1, 1, True)}
+            'fg-unbounded-pan': (1, 1, 0, True), 'fg-off-pan': (0, 1, 1, True),
+            'fg-off-still': (0, 1, 1, False)}
 
 
 def number(row, key):
@@ -72,28 +73,58 @@ def summarize(path, refresh_hz):
                      present_ms=dict(median=round(statistics.median(frame), 2), p5=percentile(frame, .05), p95=percentile(frame, .95), p99=percentile(frame, .99)))
         if shown:
             periods = collections.Counter(round(v * refresh_hz / 1000) for v in shown)
-            entry.update(displayed=len(shown), not_displayed=len(chain) - len(shown),
+            entry.update(even=round(max(periods.values()) / len(shown), 3), displayed=len(shown), not_displayed=len(chain) - len(shown),
                          displayed_ms=dict(median=round(statistics.median(shown), 2), sd=round(statistics.pstdev(shown), 2), p5=percentile(shown, .05), p95=percentile(shown, .95)),
                          refreshes_per_frame={str(k): round(v / len(shown), 3) for k, v in sorted(periods.items()) if v / len(shown) >= .005})
         result.append(entry)
     return result
 
 
+def world_open(bridge):
+    """A save really runs: play camera exists and no message box is on screen.
+
+    Game.InMapMode() is no such test: it is already true on the loading screen
+    and stays true when a message box has aborted the load."""
+    state = answer(bridge, """
+        local box = false
+        for id, w in pairs(ui.widgetList) do
+          if type(w) == 'table' and type(w.content) == 'string' and UI.WidgetIsValid(id) and UI.WidgetIsVisible(id)
+              and string.gsub(string.gsub(w.content, '{.-}', ''), '%s', '') == 'OK' then box = true end
+        end
+        return {menu = state.currentMode ~= 2, created = focalizer.created == true, mode = focalizer.mode, box = box,
+                x = focalizer.lookAt.x, y = focalizer.lookAt.y}""")
+    return state if playable(state) else None
+
+
+def answer(bridge, code):
+    for _ in range(20):
+        try:
+            return bridge.query(code)
+        except PermissionError:  # the bridge can still hold its answer file open for a moment
+            time.sleep(.05)
+    raise TimeoutError('No readable bridge answer.')
+
+
+def playable(state):
+    return (state.get('menu') is False and state.get('created') is True and (state.get('mode') or 0) != 0 and state.get('box') is False
+            and bool(state.get('x') or state.get('y')))
+
+
 class Pan(threading.Thread):
-    """Camera sweep between two map points; the game eases between the steps."""
-    def __init__(self, bridge, points=((24000, 87000), (36000, 87000)), seconds=4.0):
+    """Camera sweep around a map point; the game eases between the steps."""
+    def __init__(self, bridge, centre, reach=4000, seconds=4.0):
         super().__init__(daemon=True)
-        self.bridge, self.points, self.seconds, self.ended, self.error, self.last = bridge, points, seconds, threading.Event(), None, None
+        self.bridge, self.centre, self.reach, self.seconds, self.ended, self.error, self.last = bridge, centre, reach, seconds, threading.Event(), None, None
 
     def run(self):
         start = time.monotonic()
+        x, y = self.centre
         try:
             while not self.ended.wait(0.03):
-                phase = (time.monotonic() - start) / self.seconds % 2
-                phase = 2 - phase if phase > 1 else phase
-                (ax, ay), (bx, by) = self.points
+                phase = ((time.monotonic() - start) / self.seconds + .5) % 2
+                offset = (2 * (2 - phase if phase > 1 else phase) - 1) * self.reach
                 try:
-                    result = self.bridge.run(f'focalizer.setLookAt({ax + (bx - ax) * phase:.0f}, {ay + (by - ay) * phase:.0f}) focalizer.alpha=0.8')
+                    result = self.bridge.run(f'focalizer.setLookAt({x + offset:.0f}, {y:.0f}) focalizer.alpha=0.8')
                     self.last = result['status'], result['value']
                 except PermissionError:
                     pass  # the bridge can still hold its answer file open for a moment
@@ -155,7 +186,7 @@ class Game(threading.Thread):
         try:
             self.code = launch_local.run(argparse.Namespace(
                 bundle=str(self.root), dotnet=str(self.root / 'Runtime/dotnet/dotnet.exe'), server=str(server), launch_game=True,
-                local_connect_probe=False, choose_graphics=False, renderer=('on12', self.session), game_startup=self.started))
+                local_connect_probe=True, choose_graphics=False, renderer=('on12', self.session), game_startup=self.started))
         except Exception as error:
             cause = error.__cause__
             self.error = f'{type(error).__name__}: {error}' + (f' <- {type(cause).__name__}: {cause}' if cause else '')
@@ -170,6 +201,7 @@ def main():
     p.add_argument('--work', type=Path, default=ROOT / 'work', help='private work folder (of the main checkout)')
     p.add_argument('--save', default='68')
     p.add_argument('--variant', action='append', choices=VARIANTS)
+    p.add_argument('--view', type=float, nargs=2, help='map point to look at (default: the view of the save)')
     p.add_argument('--seconds', type=int, default=10)
     p.add_argument('--refresh', type=float, required=True, help='refresh rate of the display the window is on')
     p.add_argument('--frame-limit', type=int, default=60)
@@ -202,7 +234,11 @@ def main():
         wait_until(lambda: bridge.inject(args.bridge_build or work / 'lua-bridge-build-20261201-claude-05'), 90, 'bridge injection', poll=2, abort=ended)
         wait_until(lambda: (bridge.live() or {}).get('state_present'), 90, 'UI Lua state', abort=ended)
         on12_background_pacing.set_background_pacing(case, True)
+        wait_until(lambda: bridge.eval('state.currentMode == 1 and focalizer.created == true', 5), 90, 'main menu', poll=1, abort=ended)
         bridge.load_save(int(args.save) if args.save.isdigit() else args.save)
+        world = wait_until(lambda: world_open(bridge), 60, 'open world (no message box, play camera active)', poll=1, abort=ended)
+        centre = tuple(args.view) if args.view else (world['x'], world['y'])
+        report['view'] = [round(v) for v in centre]
         report['load_seconds'] = round(time.monotonic() - started, 1)
         for _ in range(6):  # reject reasons right after the world opened
             state = live(host)
@@ -211,6 +247,11 @@ def main():
             time.sleep(4)
         wait_until(lambda: warm(host), 110, 'warm scene', abort=ended)
         for name in args.variant or VARIANTS:
+            # Every variant starts from the same view.
+            answer(bridge, f'focalizer.setLookAt({centre[0]:.0f}, {centre[1]:.0f}) focalizer.alpha=0.8 return true')
+            time.sleep(2)
+            if not world_open(bridge):
+                raise RuntimeError('The world is not open; no capture.')
             generation, spin_or_sleep, latency, moving = VARIANTS[name]
             # Pacing and latency apply from a new binding: unbind first.
             if live(host).get('fg_ready'):
@@ -219,18 +260,22 @@ def main():
             if generation:
                 frame_generation(host, generation, True, spin_or_sleep, 0, 2, latency)
                 wait_until(lambda: live(host).get('fg_ready') is True, 30, name, abort=ended)
-            pan = Pan(bridge) if moving else None
+            pan = Pan(bridge, centre) if moving else None
             if pan:
                 pan.start()
             time.sleep(3)
-            before = live(host)
+            before, before_time = live(host), time.monotonic()
             output = record(work / PRESENTMON, case, name, args.seconds)
-            after = live(host)
+            after, after_time = live(host), time.monotonic()
             if pan:
                 pan.ended.set()
                 pan.join(20)
-            report['captures'][name] = dict(chains=summarize(output, args.refresh), pan_error=pan.error if pan else None, pan_last=pan.last if pan else None,
-                                            camera_moved=after['jitter_held_frames'] - before['jitter_held_frames'] < after['presents'] - before['presents'],
+            if not world_open(bridge):
+                raise RuntimeError('The world closed during the capture.')
+            frames = after['presents'] - before['presents']
+            report['captures'][name] = dict(camera_moving=moving, game_fps=round(frames / (after_time - before_time), 1),
+                                            chains=summarize(output, args.refresh), pan_error=pan.error if pan else None, pan_last=pan.last if pan else None,
+                                            camera_moved=after['pacing_camera_changes'] - before['pacing_camera_changes'] >= .9 * frames,
                                             counters={k: after[k] - before[k] for k in COUNTERS if isinstance(after.get(k), int) and isinstance(before.get(k), int)})
             (case / f'{name}.live.json').write_text(json.dumps(after))
             print(json.dumps({name: report['captures'][name]}), flush=True)
