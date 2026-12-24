@@ -39,6 +39,21 @@ class MaterialTests(unittest.TestCase):
         self.assertEqual(set(after['samplers']) - set(before['samplers']), {12})
         self.assertEqual(set(after['constants']) - set(before['constants']), {216})
 
+    def test_relief_moves_the_texture_and_keeps_to_its_registers(self):
+        compiler, own = materials.Compiler(), materials.SOURCE.read_text('ascii')
+        source = SOURCE.replace('float2 m_TexCoord0 : TEXCOORD3;', 'float2 m_TexCoord : TEXCOORD3; float3 m_View : TEXCOORD4;')
+        source = source.replace('return float4(', 'return tex2D(g_NormalMap, i.m_TexCoord) + i.m_View.x * .001f + float4(')
+        prepare = {name: ('Wall', materials.STONE, text) for name, text in (('PSWall', materials.ON_STONE), ('PSCut', materials.ON_CUT))}
+        source += source[source.index('float4 PSWall('):].replace('PSWall', 'PSCut')
+        text = materials.compose(source, 'ATI', own, prepare, '')
+        found = {name: materials.inspect(compiler.listing(compiler(text, name))) for name in ('PSWall', 'Remaster_PSWall', 'Remaster_PSCut')}
+        for name in ('Remaster_PSWall', 'Remaster_PSCut'):
+            self.assertEqual(set(found[name]['samplers']) - set(found['PSWall']['samplers']), set())
+            self.assertLessEqual({221, 222}, set(found[name]['constants']))
+            self.assertLessEqual(set(found[name]['constants']) - set(found['PSWall']['constants']), {216, 221, 222})
+            self.assertLess(found[name]['instructions'], 512)
+        self.assertGreater(found['Remaster_PSWall']['instructions'], found['Remaster_PSCut']['instructions'])
+
     def test_other_source_shape_is_refused(self):
         with self.assertRaises(ValueError):
             materials.compose('float4 x;', 'ATI', '', {}, False)

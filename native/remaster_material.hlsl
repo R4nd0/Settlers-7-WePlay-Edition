@@ -9,10 +9,16 @@ sampler2D g_RemasterDetail : register(s12);  // xy slope (-dh/du, +dh/dv), z alb
 float4 g_RemasterRock  : register(c216);     // slope, albedo, cavity, second scale
 float4 g_RemasterStone : register(c217);     // normal sharpening, highlight, sky reflection, highlight filter
 
+float4 g_RemasterRelief : register(c221);    // height range in cm of rock, stone, ground; sun shadow. w 0: no relief
+float4 g_RemasterSteps  : register(c222);    // samples along the view, toward the sun (at most 32); slope gain of rock, stone
+
 static float3 s_Bump = 0;      // world space, added to the normal
 static float  s_Albedo = 1;
 static float  s_Cavity = 1;    // ambient light only
 static float3 s_Sky = 0;
+static float  s_Sun = 1;       // own shadow of the relief
+static float  s_Deep = 0;      // how far relief is on: it also tilts the normals further, so the light follows the shapes
+static float  s_Pit = 1;       // ambient light, darker in its joints
 
 float3 RemasterBump(float3 n)
 {
@@ -21,7 +27,7 @@ float3 RemasterBump(float3 n)
 
 void RemasterSurface(float4 d, float3 bump)
 {
-    s_Bump = bump * g_RemasterRock.x;
+    s_Bump = bump * (g_RemasterRock.x * (1 + .35f * s_Deep));
     // Tilted normals catch less light on average; the slope share gives that back.
     s_Albedo = max(0, 1 + .011f * g_RemasterRock.x + (d.z - .5f) * 2 * g_RemasterRock.y);
     s_Cavity = max(0, 1 + (d.w - .5f) * 2 * g_RemasterRock.z);  // mean 1: no darker rock
@@ -52,17 +58,135 @@ void RemasterRockWorld(float3 p, float3 weight)
     RemasterSurface(x * weight.x + y * weight.y + z * weight.z, bump);
 }
 
-float3 RemasterAmbient(float3 n) { return GetAmbientLight(RemasterBump(n)) * (s_Albedo * s_Cavity); }
+// Relief. The normal maps hold slopes, not heights: the height along a line is the sum of
+// the slopes on it. One line runs along the view and gives the point really seen, a second
+// one from there toward the sun gives its shadow. Lengths are world units (cm); screen
+// derivatives turn them into texture steps, whatever way the texture lies on the surface.
+struct RemasterFrame
+{
+    float3 n, v, px, py;       // surface, to the eye, one pixel right and down
+    float3 gram;
+    float3 sun;
+    float  range, fade, gain;
+};
+
+// reach: longest way in the texture. Small stones and shared textures get a flatter relief,
+// or the way would leave their part of the texture.
+RemasterFrame RemasterFrameOf(float3 normal, float3 view, float3 px, float3 py, float3 sun, float2 uv, float range, float gain, float reach)
+{
+    RemasterFrame f;
+    f.n = normalize(normal); f.v = normalize(view);
+    f.px = px; f.py = py;
+    f.gram = float3(dot(f.px, f.px), dot(f.px, f.py), dot(f.py, f.py));
+    f.sun = sun; f.gain = gain;
+    // Gone where a pixel is as large as the relief, and where the surface is seen from its edge.
+    float pixel = sqrt(min(f.gram.x, f.gram.z));
+    f.range = min(range, reach * pixel / max(sqrt(length(ddx(uv)) * length(ddy(uv))), 1e-7f));
+    f.fade = saturate(1.6f - 1.6f * pixel / max(f.range, 1e-3f)) * saturate(dot(f.n, f.v) * 2.8f - .6f);
+    return f;
+}
+
+RemasterFrame RemasterStart(float3 normal, float3 view, float3 sun, float2 uv, float range, float gain, float reach)
+{
+    return RemasterFrameOf(normal, view, -ddx(view), -ddy(view), sun, uv, range, gain, reach);
+}
+// Ground: its view turns with every slope, so the pixel is measured by the texture, 4 m per repeat.
+RemasterFrame RemasterStartGround(float3 view, float3 sun, float2 uv, float range)
+{
+    return RemasterFrameOf(float3(0, 0, 1), view, float3(ddx(uv) * 400, 0), float3(ddy(uv) * 400, 0), sun, uv, range, 3, .05f);
+}
+
+// A way in the world as a share of the pixel steps.
+float2 RemasterWay(RemasterFrame f, float3 way)
+{
+    float2 d = float2(dot(way, f.px), dot(way, f.py));
+    return float2(f.gram.z * d.x - f.gram.y * d.y, f.gram.x * d.y - f.gram.y * d.x) / max(f.gram.x * f.gram.z - f.gram.y * f.gram.y, 1e-6f);
+}
+
+float2 RemasterSlope(sampler2D from, float2 uv, float step)
+{
+    float2 s = tex2Dgrad(from, uv, float2(step, 0), float2(0, step)).ag * 2 - 1;
+    return s / sqrt(max(.1f, 1 - dot(s, s)));
+}
+
+// Slope of the surface at one place. own: repeats of the own detail texture, 0 without.
+float2 RemasterRough(sampler2D from, float2 uv, float step, float own)
+{
+    float2 s = RemasterSlope(from, uv, step);
+    [branch] if (own > 0) s += (tex2Dgrad(g_RemasterDetail, uv * own, float2(step * own, 0), float2(0, step * own)).xy * 2 - 1) * g_RemasterRock.x;
+    return s;
+}
+
+// Returns the way to the visible point in pixel steps; sets s_Sun and s_Pit.
+// moved 0: shadow only, for cut-out textures.
+float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, RemasterFrame f, float moved)
+{
+    float2 tx = ddx(uv), ty = ddy(uv), found = 0;
+    [branch] if (f.fade > 0)
+    {
+        int k;
+        float step = sqrt(max(length(tx) * length(ty), 1e-12f)), part = 2 / g_RemasterSteps.x;
+        float3 way = (f.v - f.n * dot(f.n, f.v)) * (f.range / max(dot(f.n, f.v), .35f));
+        float2 pixels = RemasterWay(f, way), along = tx * pixels.x + ty * pixels.y, rise = float2(dot(t, way), dot(b, way)) * (part * f.gain);
+        // Heights count from their mean on this line, so the surface as a whole stays in its place.
+        float height = 0, mean = 0;
+        [loop] for (k = 0; k < 32; ++k)
+        {
+            if (k >= g_RemasterSteps.x) break;
+            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), step, own), rise);
+            mean += height / g_RemasterSteps.x;
+        }
+        // The first height above the ray is the one seen.
+        float place = -1, last = -mean - f.range;
+        height = -mean;
+        [loop] for (k = 0; k < 32; ++k)
+        {
+            if (k >= g_RemasterSteps.x) break;
+            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), step, own), rise);
+            float ray = 1 - (k + 1) * part, over = height - f.range * ray;
+            if (over >= 0) { place = ray + part * saturate(over / max(over - last, 1e-4f)); break; }
+            last = over;
+        }
+        place *= f.fade;
+        s_Deep = f.fade;
+        s_Pit = 1 + .7f * clamp(place, -1, .5f);
+        found = pixels * (place * moved);
+        uv += along * (place * moved);
+
+        // The sun. Steps grow, so that the contact stays sharp.
+        float up = dot(f.n, f.sun);
+        [branch] if (up > .05f)
+        {
+            float3 to = (f.sun - f.n * up) * (1.5f * f.range / max(up, .3f));
+            float2 q = RemasterWay(f, to), go = tx * q.x + ty * q.y, climb = float2(dot(t, to), dot(b, to)) * f.gain;
+            float before = 0, cover = 0;
+            height = 0;
+            [loop] for (k = 0; k < 32; ++k)
+            {
+                if (k >= g_RemasterSteps.y) break;
+                float now = (k + 1) / g_RemasterSteps.y;
+                now *= now;
+                height -= dot(RemasterRough(from, uv + go * ((now + before) / 2), step, own), climb) * (now - before);
+                cover = max(cover, (height - 1.5f * f.range * now) / (f.range * (.2f + .6f * now)));
+                before = now;
+            }
+            s_Sun = 1 - saturate(cover) * f.fade * g_RemasterRelief.w;
+        }
+    }
+    return found;
+}
+
+float3 RemasterAmbient(float3 n) { return GetAmbientLight(RemasterBump(n)) * (s_Albedo * s_Cavity * s_Pit); }
 float3 RemasterAmbient() { return GetAmbientLight(); }
 float3 RemasterDiffuse(float3 l, float3 n) { return GetDiffuseLight(l, n); }
-float3 RemasterDiffuse(float3 n) { return GetDiffuseLight(RemasterBump(n)) * s_Albedo; }
+float3 RemasterDiffuse(float3 n) { return GetDiffuseLight(RemasterBump(n)) * (s_Albedo * s_Sun * (s_Pit * .5f + .5f)); }
 
 #ifdef REMASTER_STONE
 // Stronger relief from the shipped normal map: its slope grows, the surface itself stays.
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n)
 {
     float3 r = GetWorldSpaceNormal(uv, t, b, n), g = normalize(n);
-    return normalize(r + (r - g * dot(r, g)) * g_RemasterStone.x);
+    return normalize(r + (r - g * dot(r, g)) * (g_RemasterStone.x * (1 + .8f * s_Deep)));
 }
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n, float3 m) { return GetWorldSpaceNormal(uv, t, b, n, m); }
 
@@ -80,7 +204,7 @@ float3 RemasterSpecular(float intensity, float exponent, float3 light, float3 vi
     float fresnel = pow(1 - saturate(dot(view, h)), 5), edge = pow(1 - saturate(dot(view, n)), 5);
     float3 now = gloss * (power + 8) / 16 * pow(saturate(dot(n, h)), power + .01f) * saturate(dot(n, light) * 4) * (1 + 2 * fresnel) * g_PSSunSpecularColor.rgb;
     s_Sky = GetAmbientLight(reflect(-view, n)) * (gloss * (.15f + edge)) * g_RemasterStone.z;
-    return lerp(old, now, g_RemasterStone.y);
+    return lerp(old, now, g_RemasterStone.y) * s_Sun;
 }
 float3 RemasterSpecular(float i, float e, float3 l, float3 v, float3 n, float3 c) { return GetSpecularLight(i, e, l, v, n, c); }
 float3 RemasterSpecular(float i, float e, float3 v, float3 n) { return RemasterSpecular(i, e, g_PSSunDirection.xyz, v, n); }
@@ -141,7 +265,7 @@ float3 RemasterTone(float3 c)
     c *= s_Tint * tone;
     return max(0, lerp(dot(c, float3(.299f, .587f, .114f)), c, pow(tone, -REMASTER_CALM)));
 }
-float3 RemasterTerrainDiffuse(float3 l, float3 n, float m) { return GetDiffuseLight(l, RemasterBump(n)) * m; }
+float3 RemasterTerrainDiffuse(float3 l, float3 n, float m) { return GetDiffuseLight(l, RemasterBump(n)) * (m * s_Sun * (s_Pit * .5f + .5f)); }
 #endif
 
 #ifdef REMASTER_TUFT
@@ -157,10 +281,49 @@ float3 RemasterFog(float4 fog, float3 colour) { return ApplySimpleFog(fog, Remas
 #endif
 
 #ifdef REMASTER_GROUND
-// detail: 8 repeats per tile. colour: place in the ground colour map.
-void RemasterGround(float2 detail, float2 colour, float2 place)
+// Earth and paving have real heights. Tiles of 32 m lie along the world axes. Returns the way in tiles.
+float RemasterEarthHeight(float2 tile, float2 dx, float2 dy, float paved)
 {
-    float2 tile = detail / 8, dx = ddx(tile), dy = ddy(tile), cx = ddx(colour);
+    float h = tex2Dgrad(g_RemasterSoil, tile * 4, dx * 4, dy * 4).a * 5 - 2.5f;
+    // Joints of paving are painted darker than its stones.
+    [branch] if (paved > 0) h = h * .15f + clamp((dot(tex2Dgrad(g_DetailDiffuseMap, tile * 8, dx * 8, dy * 8).rgb, .333f) - .5f) * 5, -1, 1);
+    return clamp(h, -1, 1);
+}
+float2 RemasterEarthRelief(float2 tile, float2 dx, float2 dy, float3 view, float paved)
+{
+    float range = g_RemasterRelief.z, pixel = sqrt(length(dx) * length(dy)) * 3200, up = normalize(view).z, found = 0;
+    float fade = saturate(1.6f - 1.6f * pixel / max(range, 1e-3f)) * saturate(up * 5 - .6f);
+    float2 way = normalize(view).xy / max(up, .35f) * range / 3200;
+    [branch] if (fade > 0)
+    {
+        int k; float place = -1, last = -1, part = 2 / g_RemasterSteps.x;
+        [loop] for (k = 0; k < 32; ++k)
+        {
+            if (k >= g_RemasterSteps.x) break;
+            float ray = 1 - (k + 1) * part, over = RemasterEarthHeight(tile + way * ray, dx, dy, paved) - ray;
+            if (over >= 0) { place = ray + part * saturate(over / max(over - last, 1e-4f)); break; }
+            last = over;
+        }
+        found = place * fade;
+        float start = RemasterEarthHeight(tile + way * found, dx, dy, paved);
+        float2 to = g_PSSunDirection.xy / max(g_PSSunDirection.z, .3f) * range / 3200;
+        float cover = 0;
+        [loop] for (k = 0; k < 32; ++k)
+        {
+            if (k >= g_RemasterSteps.y) break;
+            float now = (k + 1) / g_RemasterSteps.y;
+            now *= now * 1.5f;
+            cover = max(cover, (RemasterEarthHeight(tile + way * found + to * now, dx, dy, paved) - start - now) / (.15f + .4f * now));
+        }
+        s_Sun = 1 - saturate(cover) * fade * g_RemasterRelief.w;
+    }
+    return way * found;
+}
+
+// detail: 8 repeats per tile. colour: place in the ground colour map.
+void RemasterGround(inout float4 coord, float2 colour, float2 place, float3 view)
+{
+    float2 tile = coord.zw / 8, dx = ddx(tile), dy = ddy(tile), cx = ddx(colour);
     float scale = length(cx) / max(length(dx), 1e-9f) / 32;    // colour map per metre
     float level = .5f * log2(max(dot(dx, dx), dot(dy, dy)) * 4096 * 4096 + 1e-9f);
     // The exponent of the highlight names the material: 60 grass and forest, 7 snow, 100 paving, 20 sand and leaves.
@@ -171,7 +334,13 @@ void RemasterGround(float2 detail, float2 colour, float2 place)
     {
         float4 d, k;
         [branch] if (grass) { d = RemasterLayer(g_RemasterGrass, tile, dx, dy); k = g_RemasterMeadow; }
-        else { d = RemasterLayer(g_RemasterSoil, tile, dx, dy); k = g_RemasterEarth * (soft ? g_RemasterGround.z : paved ? .85f : 1); }
+        else {
+            [branch] if (g_RemasterRelief.w > 0 && !soft && view.z > 0)
+            {
+                float2 way = RemasterEarthRelief(tile, dx, dy, view, paved);
+                tile += way; coord.zw += way * 8;
+            }
+            d = RemasterLayer(g_RemasterSoil, tile, dx, dy); k = g_RemasterEarth * (soft ? g_RemasterGround.z : paved ? .85f : 1); }
         RemasterApply(d, k, grass);
         s_Shift = float2(d.x, -d.y) * (k.w * scale);
     }
@@ -184,7 +353,12 @@ float4 RemasterBase(float2 uv, float3 modifier)
 }
 // Between two materials the higher parts win; 0 and 1 stay. High parts gain more than low
 // parts lose: thinner layers everywhere would uncover the bare colour map below.
-float RemasterAlpha(float2 uv) { float a = saturate(GetAlpha(uv)); return saturate(a + (s_Height > 0 ? s_Height : s_Height * .35f) * 4 * a * (1 - a)); }
+// The game's opacity goes above 1, and its own parallax scales with it.
+float RemasterAlpha(float2 uv)
+{
+    float full = GetAlpha(uv), a = saturate(full);
+    return clamp(full + (s_Height > 0 ? s_Height : s_Height * .35f) * 4 * a * (1 - a), 0, max(full, 1));
+}
 #undef g_HighPassFactor
 #define g_HighPassFactor (PSConstant1.y * s_Gain)
 #define GetBaseColor RemasterBase
