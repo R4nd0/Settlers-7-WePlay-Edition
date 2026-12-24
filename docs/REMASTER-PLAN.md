@@ -136,7 +136,7 @@ once per wave, from one prepared comparison.
 | Question | Default |
 |---|---|
 | Look | faithful to the original art, richer, not restyled |
-| HD textures | generated on the player's PC from the player's own files; own new assets may ship; no derived original textures in packages |
+| HD textures | the larger masters in the player's own files, no AI upscaling; own new assets may ship; no derived original textures in packages |
 | Hardware | recommended RX 7000/9000 or RTX 30 and newer class; older cards use DXVK |
 | New models, ray tracing | research only |
 
@@ -164,6 +164,18 @@ once per wave, from one prepared comparison.
   than these two.
 - Open: no run with the D3D12 debug layer yet; required before the graph enters
   the worker.
+
+### Known since the asset inventory (2026-12-24)
+[REMASTER-ASSETS.md](REMASTER-ASSETS.md):
+- **T shrinks to S.** 100 larger master textures lie unused in the player's own
+  archive (224 MiB, no AI). AI upscaling of the whole set and guessed normal
+  maps are a no-go: scored against the artists' originals they add false detail.
+- Gain only at near zoom, mostly at 4K. Cliffs and mountains look soft first and
+  have no master: they need our own tiling detail textures in M.
+- Buildings and props already ship normal and mask maps, so M can start there.
+- Budget: 512 MiB video memory, nothing new below 600 MiB free address space.
+  A really large settlement has not been measured.
+- The override is proven in a fixture, not in the game.
 
 ## 9. Wave 1 briefs
 
