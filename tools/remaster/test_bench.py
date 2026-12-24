@@ -41,6 +41,22 @@ class Configuration(unittest.TestCase):
         self.assertFalse(any(s.get('live') for s in list(SCENES.values())[:-1]))  # live scene last
 
 
+class WorldImage(unittest.TestCase):
+    def path(self, moving):
+        base = np.random.default_rng(2).integers(0, 200, (72, 128, 4), np.uint8)
+        return np.stack([np.roll(base, min(max(n - 5, 0), moving), 1) for n in range(60)])
+
+    def test_loading_picture_is_no_scene(self):
+        with self.assertRaises(ValueError):
+            bench.candidates(self.path(0), 40)
+        with self.assertRaises(RuntimeError):
+            bench.candidates(self.path(3), 40)
+
+    def test_moving_world(self):
+        frames, span = bench.candidates(self.path(40), 40)
+        self.assertEqual((span['first'], span['last'], len(frames)), (6, 45, 2))
+
+
 class Report(unittest.TestCase):
     """Fixture runs through pairing, verdict, page and exit data; no game."""
     def run_folder(self, root, role, name, offset, gpu):
@@ -49,11 +65,12 @@ class Report(unittest.TestCase):
         base = np.random.default_rng(1).integers(0, 200, (72, 128, 4), np.uint8)
         still = np.clip(base.astype(int) + offset, 0, 255).astype(np.uint8)
         np.save(folder / 'still.npy', still)
+        np.save(folder / 'average.npy', metrics.luma(still).astype(np.float32))
         for number in range(len(bench.CHECKPOINTS)):
             np.save(folder / f'path-{number}.npy', np.stack([np.roll(still, shift, 1) for shift in range(-4, 5)]))
         from PIL import Image
         Image.fromarray(np.zeros((72, 128), np.uint8)).save(folder / 'flicker.png')
-        state = dict(gpu_ms=dict(game=gpu), cpu_ms=dict(game=5.0), host={}, display_fps=60.0, display_sd_ms=1.0,
+        state = dict(gpu_ms=dict(game=gpu), cpu_ms=dict(game=5.0), host={}, display_fps=60.0, other_cpu=.5, other_gpu=0.0, disturbed=False, display_sd_ms=1.0,
                      present_mean_ms=16.7, present_p95_ms=17.5)
         run = dict(config=dict(name=name), seconds=1, worlds=[], scenes=dict(town=dict(
             still=state, move=state, flicker=dict(flicker_pct=.1, flicker_1hz_pct=.05))))

@@ -17,6 +17,7 @@ A configuration is a comma separated list, or the path of a JSON file:
 See docs/REMASTER-BENCH.md. Python 3.12+ with numpy, Pillow and pywin32.
 """
 import argparse
+import ctypes
 import json
 import re
 import shutil
@@ -41,6 +42,7 @@ DEFAULTS = dict(name='', renderer='on12', payload='G:/Claude/Projects/Weplay/rc4
 CHOICES = dict(renderer=('on12', 'dxvk'), upscale=('native', 'quality', 'performance'), frame_generation=('off', 'on', 'auto'))
 SIZE = (1920, 1080)
 STILL_FRAMES, CHECKPOINTS, CANDIDATES, TIMING_SECONDS = 120, (.35, .7), 4, 3
+TIMING_TRIES, OTHER_CORES, OTHER_GPU = 3, 2.0, 0.3  # other programs' busy cores and GPU share
 
 
 # ---------------------------------------------------------- configuration ---
@@ -93,23 +95,35 @@ class Clock:
         self.counter = win32pdh.AddEnglishCounter(self.query, r'\GPU Engine(*)\Running Time')
 
     def read(self):
+        """(time, GPU by role, CPU by role); role "others" is the rest of the PC."""
         self.pdh.CollectQueryData(self.query)
         rows = self.pdh.GetFormattedCounterArray(self.counter, self.pdh.PDH_FMT_LARGE | self.pdh.PDH_FMT_NOSCALE)
-        total = dict.fromkeys(self.processes, 0)
+        roles = {pid: role for role, pid in self.processes.items()}
+        gpu = dict.fromkeys([*self.processes, 'others'], 0)
         for name, value in rows.items():
-            pid = int(name.split('_')[1])
-            for role, wanted in self.processes.items():
-                if pid == wanted:
-                    total[role] += value
+            gpu[roles.get(int(name.split('_')[1]), 'others')] += value
         cpu = {}
         for role, handle in self.handles.items():
             times = self.times(handle)
             cpu[role] = times['KernelTime'] + times['UserTime']
-        return time.perf_counter(), total, cpu
+        idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
+        ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))  # kernel includes idle
+        cpu['others'] = kernel.value + user.value - idle.value - sum(cpu.values())
+        return time.perf_counter(), gpu, cpu
 
 
 def timing(game, clock, record, name):
-    """One capture in a steady state: PresentMon, GPU running time and host counters."""
+    """Steady state figures; measured again when other work on the PC disturbed them."""
+    for attempt in range(TIMING_TRIES):
+        figures = timing_once(game, clock, record, name if attempt == 0 else f'{name}-{attempt + 1}')
+        if not figures['disturbed']:
+            break
+    figures['attempts'] = attempt + 1
+    return figures
+
+
+def timing_once(game, clock, record, name):
+    """One capture: PresentMon, GPU and CPU running time and host counters."""
     result = {}
     thread = threading.Thread(target=lambda: result.update(csv=record(game.work, game.case, name, TIMING_SECONDS)))
     before = game.live()
@@ -123,14 +137,19 @@ def timing(game, clock, record, name):
     seconds = last[0] - first[0]
     frames = 1000 / figures['present_mean_ms'] if 'present_mean_ms' in figures else figures['display_fps'] / 2  # FG doubles
     for index, name in ((1, 'gpu_ms'), (2, 'cpu_ms')):
-        figures[name] = {role: (last[index][role] - first[index][role]) / 10_000 / seconds / frames for role in clock.processes}
+        busy = {role: (last[index][role] - first[index][role]) / 10_000 / seconds for role in first[index]}  # ms per second
+        figures['other_' + name[:3]] = busy.pop('others') / 1000  # busy cores, busy engines
+        figures[name] = {role: value / frames for role, value in busy.items()}
+    figures['disturbed'] = figures['other_cpu'] > OTHER_CORES or figures['other_gpu'] > OTHER_GPU
     figures['host'] = metrics.host_figures(before, game.live())
     return figures
 
 
-def candidates(images):
+def candidates(images, scene_frames):
     """A few frames around each checkpoint of the path; the pose match picks one later."""
     first, last = metrics.motion_span([metrics.luma(image[::4, ::4]) for image in images])
+    if last - first < scene_frames / 4:  # also proves that the image is the world and no loading picture
+        raise RuntimeError('The captured image does not follow the camera path; no valid scene.')
     centres = [round(first + share * (last - first)) for share in CHECKPOINTS]
     return [images[max(0, centre - CANDIDATES):centre + CANDIDATES + 1].copy() for centre in centres], dict(first=first, last=last, frames=len(images))
 
@@ -147,6 +166,8 @@ def reduce(folder, entry, raw):
             seconds = (times[-1] - times[0]) / 1e7
             figures, count = metrics.flicker(images, seconds)
             Image.fromarray(np.minimum(count * 32, 255).astype(np.uint8)).save(folder / f'{name}.png')
+            if name == 'flicker':
+                np.save(folder / 'average.npy', images.mean(0, dtype=np.float32))
             entry[name] = dict(figures, frames=len(times), seconds=seconds)
 
 
@@ -174,14 +195,14 @@ def run_scenes(args):
                 game.hide_interface()
                 game.wait_warm()
                 game.apply_commands()
-            game.still(scene['start'])
+            game.settle(scene['start'])
             if capture is None:
                 capture = bench_capture.Capture(program, bench_session.window_of(game.start.pid), SIZE)
                 processes = dict(game=game.start.pid)
                 if game.host:
                     processes['worker'] = game.start.session.worker.pid
                 clock = Clock(processes)
-            time.sleep(2)  # the reconstruction converges on the new view
+            time.sleep(1)  # the reconstruction converges on the new view
             game.verify()
             entry = result['scenes'][name] = dict(position=game.position())
             entry['still'] = timing(game, clock, record, f'{name}-still')
@@ -189,7 +210,7 @@ def run_scenes(args):
             images['flicker'] = capture.record(STILL_FRAMES * factor, luma=True)
             capture.begin((scene['frames'] + 45) * factor)
             game.path(scene['start'], scene['end'], scene['frames'])
-            images['path'], entry['path'] = candidates(capture.end(scene['frames'] / 25 + 3)[0])
+            images['path'], entry['path'] = candidates(capture.end(scene['frames'] / 25 + 3)[0], scene['frames'])
             game.path(scene['start'], scene['end'], scene['frames'], repeat=True)
             time.sleep(.5)
             entry['move'] = timing(game, clock, record, f'{name}-move')
@@ -234,12 +255,13 @@ def leased_run(args, config, folder):
         raise RuntimeError(f'Run {folder.name} failed (exit {code}). Last lines of {target / "run.log"}:\n' + '\n'.join(text.splitlines()[-8:]))
 
 
-def scene_measures(entry, still, path):
+def scene_measures(entry, still, average, path):
     """Flat measures of one scene in one run; image differences refer to run A."""
     host_still, host_move = entry['still']['host'], entry['move']['host']
     result = dict(flicker_pct=entry['flicker']['flicker_pct'], flicker_1hz_pct=entry['flicker']['flicker_1hz_pct'],
                   **{f'{state}_{unit}': sum(entry[state][unit].values()) for state in ('still', 'move') for unit in ('gpu_ms', 'cpu_ms')},
-                  sharpness=metrics.sharpness(metrics.luma(still[1])))
+                  sharpness=metrics.sharpness(metrics.luma(still[1])),
+                  average_diff=float(np.abs(average[0] - average[1]).mean()))
     if 'live' in entry:
         result['live_flicker_pct'] = entry['live']['flicker_pct']
     for state in ('still', 'move'):
@@ -258,11 +280,13 @@ def scene_measures(entry, still, path):
 def report(output, runs, expect, seconds):
     """Pair the images, judge every measure and write page and JSON."""
     from PIL import Image
+    begun = time.monotonic()
     data = {role: json.loads((folder / 'run.json').read_text(encoding='utf-8')) for role, folder in runs.items()}
     scenes, images = {}, output / 'images'
     images.mkdir(exist_ok=True)
     for name in data['a']['scenes']:
         still = {role: np.load(folder / name / 'still.npy') for role, folder in runs.items()}
+        average = {role: np.load(folder / name / 'average.npy') for role, folder in runs.items()}
         paths = {role: [] for role in runs}
         for number in range(len(CHECKPOINTS)):
             candidates = {role: np.load(folder / name / f'path-{number}.npy') for role, folder in runs.items()}
@@ -271,8 +295,8 @@ def report(output, runs, expect, seconds):
             for role, frames in candidates.items():
                 chosen = metrics.pair(grey, [metrics.luma(frame[::4, ::4]) for frame in frames], len(frames) // 2)
                 paths[role].append(frames[chosen])
-        measures = {role: scene_measures(data[role]['scenes'][name], (still['a'], still[role]), list(zip(paths['a'], paths[role]))) for role in runs}
-        table = {key: metrics.judge(key, measures['a'][key], measures['repeat'][key], measures['b'][key])
+        measures = {role: scene_measures(data[role]['scenes'][name], (still['a'], still[role]), (average['a'], average[role]), list(zip(paths['a'], paths[role]))) for role in runs}
+        table = {key: metrics.judge(key, measures['a'][key], measures['repeat'][key], measures['b'][key], SCENES[name]['floors'].get(key))
                  for key in metrics.MEASURES if all(key in measures[role] for role in runs)}
         views = {}
         for view, pick in [('still', still)] + [(f'path{n + 1}', {role: paths[role][n] for role in runs}) for n in range(len(CHECKPOINTS))]:
@@ -284,12 +308,16 @@ def report(output, runs, expect, seconds):
         for role in ('a', 'b'):
             shutil.copyfile(runs[role] / name / 'flicker.png', images / f'{name}-flicker-{role}.png')
         scenes[name] = dict(title=SCENES[name]['title'], measures=table, views=views, flicker=f'images/{name}-flicker',
-                            detail={role: {state: {key: data[role]['scenes'][name][state][key] for key in ('gpu_ms', 'cpu_ms', 'host', 'display_fps', 'display_sd_ms')}
+                            detail={role: {state: {key: data[role]['scenes'][name][state][key] for key in ('gpu_ms', 'cpu_ms', 'host', 'display_fps', 'display_sd_ms', 'other_cpu', 'other_gpu', 'disturbed')}
                                            for state in ('still', 'move')} for role in runs})
-    result = dict(format='s7-remaster-bench-v1', a=data['a']['config'], b=data['b']['config'], size=list(SIZE), seconds=round(seconds),
+    busy = sum(value['seconds'] for value in data.values()) + time.monotonic() - begun
+    result = dict(format='s7-remaster-bench-v1', a=data['a']['config'], b=data['b']['config'], size=list(SIZE),
+                  seconds=round(busy), seconds_with_lease_waits=round(max(seconds, busy)),
                   run_seconds={role: value['seconds'] for role, value in data.items()},
                   gate=metrics.conclude({name: scene['measures'] for name, scene in scenes.items()}, expect), scenes=scenes,
                   worlds={role: value['worlds'] for role, value in data.items()})
+    result['disturbed'] = [f'{role} {name} {state}' for name, scene in scenes.items() for role, states in scene['detail'].items()
+                           for state, detail in states.items() if detail['disturbed']]
     (output / 'result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     (output / 'index.html').write_text(bench_page.render(result), encoding='utf-8')
     return result
@@ -313,7 +341,7 @@ def compare(args):
         for path in folder.glob('*/*.npy'):
             path.unlink()
     gate = result['gate']
-    print(json.dumps(dict(passed=gate['passed'], failed=gate['failed'], detected=len(gate['detected']), seconds=result['seconds'],
+    print(json.dumps(dict(passed=gate['passed'], failed=gate['failed'], detected=len(gate['detected']), disturbed=result['disturbed'], seconds=result['seconds'], with_waits=result['seconds_with_lease_waits'],
                           page=str(output / 'index.html'))))
     return 0 if gate['passed'] else 1
 

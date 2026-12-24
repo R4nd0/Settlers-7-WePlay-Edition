@@ -143,23 +143,26 @@ def host_figures(before, after):
 
 # ----------------------------------------------------------------- verdict ---
 # measure: (unit, floor, relative floor, direction). A difference counts only
-# above factor x the two identical runs of this comparison and above the floor,
-# which is the scatter seen over many identical runs (docs/REMASTER-BENCH.md).
+# above FACTOR x the two identical runs of this comparison and above the floor,
+# which covers the scatter seen over many identical runs (docs/REMASTER-BENCH.md).
 # direction: -1 lower is better, 0 neither, None image difference to A.
+# The floors of image differences are per scene ("floors" in bench_scenes.py),
+# because leaves, water and torches move on in a paused game.
 MEASURES = {
     'flicker_pct': ('% of pixels', 0.05, 0.25, -1),
     'flicker_1hz_pct': ('% of pixels', 0.05, 0.25, -1),
-    'live_flicker_pct': ('% of pixels', 0.3, 0.25, -1),
-    'still_frame_ms': ('ms', 0.3, 0.03, -1),
-    'still_gpu_ms': ('ms per frame', 0.1, 0.03, -1),
-    'still_cpu_ms': ('ms per frame', 0.5, 0.03, -1),
-    'move_frame_ms': ('ms', 0.3, 0.03, -1),
-    'move_frame_p95_ms': ('ms', 1.0, 0.08, -1),
-    'move_gpu_ms': ('ms per frame', 0.1, 0.03, -1),
-    'move_cpu_ms': ('ms per frame', 0.5, 0.03, -1),
+    'live_flicker_pct': ('% of pixels', 0.3, 0.3, -1),
+    'still_frame_ms': ('ms', 0.5, 0.03, -1),
+    'still_gpu_ms': ('ms per frame', 0.25, 0.05, -1),
+    'still_cpu_ms': ('ms per frame', 2.0, 0.1, -1),
+    'move_frame_ms': ('ms', 0.5, 0.03, -1),
+    'move_frame_p95_ms': ('ms', 2.0, 0.1, -1),
+    'move_gpu_ms': ('ms per frame', 0.25, 0.05, -1),
+    'move_cpu_ms': ('ms per frame', 2.0, 0.1, -1),
     'still_fsr_rejected': ('frames', 0, 0, -1),
     'move_fsr_rejected': ('frames', 2, 0, -1),
     'sharpness': ('grey levels', 0.05, 0.01, 0),
+    'average_diff': ('grey levels', 0.1, 0, None),
     'still_diff_mean': ('grey levels', 0.1, 0, None),
     'still_diff_changed_pct': ('% of pixels', 0.2, 0, None),
     'still_dissimilarity': ('1 - SSIM', 0.002, 0, None),
@@ -167,14 +170,14 @@ MEASURES = {
     'path_diff_changed_pct': ('% of pixels', 0.2, 0, None),
     'path_dissimilarity': ('1 - SSIM', 0.002, 0, None),
 }
-FACTOR = 2.0
+FACTOR = 1.5
 
 
-def judge(name, a, repeat, b):
+def judge(name, a, repeat, b, floor=None):
     """One measure: A, the identical repeat of A, and B. For image differences a is 0."""
-    unit, floor, relative, direction = MEASURES[name]
+    unit, common, relative, direction = MEASURES[name]
     noise = abs(repeat - a)
-    limit = max(FACTOR * noise, floor, relative * abs(a))
+    limit = max(FACTOR * noise, common if floor is None else floor, relative * abs(a))
     delta = b - (a if direction is None else (a + repeat) / 2)
     if direction is None:
         verdict = 'changed' if delta > limit else 'same'

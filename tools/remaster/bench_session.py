@@ -8,6 +8,7 @@ import argparse
 import ctypes as c
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -210,6 +211,9 @@ class Session:
         """Load a save, take over the camera and pause at one fixed simulation turn."""
         if self.save == slot:
             return
+        if self.report.get('worlds'):
+            # A later world can stay behind its loading picture although world_open() says yes.
+            raise RuntimeError('One world per game start; another save needs another start.')
         self.save = None
         self.bridge.call(f'state.restartWithSaveGame({int(slot)}) return true', 30)
 
@@ -277,6 +281,38 @@ class Session:
     # -- camera ----------------------------------------------------------
     def still(self, pose):
         self.call(f"camera.bench.mode = 'still' camera.bench.set({lua(pose)}) return true")
+
+    def settle(self, pose):
+        """Stand still at pose, always with the same FSR jitter phase.
+
+        The host freezes the jitter while the camera stands, so the still image depends on the
+        phase at which it stopped: a shift of a few hundredths of a pixel over the whole image.
+        Every camera step advances the phase by one; approach the pose with as many steps as needed."""
+        self.still(pose)
+        phases = self.live().get('projection_jitter_phases') if self.host else 0
+        if not phases:
+            return
+        for _ in range(3):
+            phase = self._held_phase(phases)
+            if phase == 0:
+                return
+            shift = 0.5 * math.dist(pose[:3], pose[3:])  # below one pixel a step counts as standing still
+            near = [value + (shift if n % 3 == 0 else 0) for n, value in enumerate(pose)]
+            steps = phases - phase
+            self.path(near, pose, steps if steps > 1 else steps + phases)  # one step alone would not move
+        raise RuntimeError('The jitter phase does not follow the camera steps.')
+
+    def _held_phase(self, phases):
+        """Phase once two later reports agree: the view stands and the report shows it."""
+        last = []
+
+        def held():
+            value = self.live()
+            if not last or value['presents'] != last[-1][0]:
+                last.append((value['presents'], value['jitter_sequence']))
+            return len(last) > 2 and last[-1][1] == last[-2][1]
+        wait_until(held, 15, 'standing view', poll=0.05, abort=self.ended)
+        return last[-1][1] % phases
 
     def path(self, start, end, frames, repeat=False):
         """Move linearly by one fixed step per game frame; repeat runs back and forth."""

@@ -80,7 +80,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.4, 5.7)['verdict'], 'same')     # below twice the noise
         self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.01, 6.0)['verdict'], 'worse')
         self.assertEqual(m.judge('still_gpu_ms', 5.0, 5.01, 4.0)['verdict'], 'better')
-        self.assertEqual(m.judge('still_diff_mean', 0, .3, .5)['verdict'], 'same')
+        self.assertEqual(m.judge('still_diff_mean', 0, .3, .4)['verdict'], 'same')
         self.assertEqual(m.judge('still_diff_mean', 0, .3, .9)['verdict'], 'changed')
 
     def test_gate(self):
