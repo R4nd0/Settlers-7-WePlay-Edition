@@ -3,7 +3,7 @@
 #include "on12_reconstruction_resolve.h"
 #include "on12_reconstruction_transport_gpu.h"
 #include "on12_spatial_pass.h"
-#include "remaster_frame_contract.h"
+#include "on12_remaster_passes.h"
 #include <sstream>
 #include <iomanip>
 namespace T=ReconstructionTransportGpu;namespace L=On12Graphics::Reconstruction::Link;namespace W=On12Graphics::Reconstruction::WorkerWire;
@@ -22,7 +22,7 @@ float Mask(const std::vector<unsigned char>& mask,UINT x,UINT y,UINT sw,UINT sh,
     const int ix=static_cast<int>(std::floor(px)),iy=static_cast<int>(std::floor(py));const float fx=px-std::floor(px),fy=py-std::floor(py);float result=0;
     for(int by=-1;by<=2;++by)for(int bx=-1;bx<=2;++bx){if((fx==0&&bx!=0)||(fy==0&&by!=0))continue;
         const auto sx=(std::max)(0,(std::min)(static_cast<int>(sw)-1,ix+bx)),sy=(std::max)(0,(std::min)(static_cast<int>(sh)-1,iy+by));result=(std::max)(result,mask[static_cast<size_t>(sy)*sw+sx]/255.f);}return result;}
-int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std::uint32_t backend,bool disconnect,std::uint32_t encoding){
+int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std::uint32_t backend,bool disconnect,std::uint32_t encoding,std::uint32_t passes_on){
     T::Need(sizeof(void*)==4,"SDK client must be x86");PROCESS_MITIGATION_CHILD_PROCESS_POLICY policy{};policy.NoChildProcessCreation=1;T::Need(!!SetProcessMitigationPolicy(ProcessChildProcessPolicy,&policy,sizeof(policy)),"SDK client no-child policy");policy={};
     T::Need(!!GetProcessMitigationPolicy(GetCurrentProcess(),ProcessChildProcessPolicy,&policy,sizeof(policy))&&policy.NoChildProcessCreation&&!policy.AuditNoChildProcessCreation,"SDK client policy verification");
     L::Handle worker(OpenProcess(PROCESS_DUP_HANDLE|PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,worker_pid));T::Need(!!worker.value&&L::Started(worker.value)==worker_started,"SDK worker creation identity");L::Sibling(worker_pid);
@@ -31,7 +31,11 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
     L::SharedFrames shared;shared.Create(device.Get(),bind);shared.Export(device.Get(),worker.value,bind);T::Need(W::Valid(bind,nonce),"SDK client bind validation");L::Send(bind);
     const auto bound=L::Receive<W::Status>(W::Type::Bound,nonce,10000,worker.value);L::CheckStatus(bound);const std::string provider(bound.provider.data(),strnlen_s(bound.provider.data(),bound.provider.size()));T::Need(!provider.empty(),"SDK provider missing");
     namespace X=On12Graphics::Remaster::Wire;X::ExtendPacket offer;X::StampPacket(offer,X::Extend,nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog;L::Send(offer);
-    const auto agreed=L::Receive<X::ExtendedPacket>(X::Extended,nonce,10000,worker.value);T::Need(X::Valid(agreed,offer,nonce)&&agreed.fields==offer.fields,"SDK frame contract answer");
+    const auto agreed=L::Receive<X::ExtendedPacket>(X::Extended,nonce,10000,worker.value);T::Need(X::Valid(agreed,offer,nonce)&&agreed.fields==offer.fields&&agreed.passes==On12Graphics::Remaster::Switches,"SDK frame contract answer");
+    std::uint64_t controls=0,sdk_hash=1469598103934665603ull;X::ReportPacket report;
+    const auto control=[&](std::uint32_t enabled){X::ControlPacket c;X::StampPacket(c,X::PassControl,nonce);c.sequence=++controls;c.enabled=enabled;L::Send(c);
+        report=L::Receive<X::ReportPacket>(X::PassReport,nonce,10000,worker.value);T::Need(X::Valid(report,nonce)&&report.sequence==controls&&!report.result&&report.count==On12Graphics::Remaster::Timers,"SDK pass report");};
+    if(passes_on)control(passes_on);
     const auto vs=T::Read(L"resolve-vs.bin"),prep=T::Read(L"prepare-ps.bin"),compose=T::Read(L"compose-ps.bin"),sv=T::Read(L"spatial-vs.bin"),sp=T::Read(L"spatial-ps.bin");ResolvePasses passes;T::HR(passes.Initialize(device.Get(),DXGI_FORMAT_B8G8R8A8_UNORM,vs.data(),vs.size(),prep.data(),prep.size(),compose.data(),compose.size()),"SDK client passes");
     On12Graphics::SpatialPass spatial;T::HR(spatial.Initialize(device.Get(),DXGI_FORMAT_B8G8R8A8_UNORM,sv.data(),sv.size(),sp.data(),sp.size()),"SDK client alpha reference");
     const DXGI_FORMAT source_formats[]{DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32G32B32A32_FLOAT,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_B8G8R8A8_UNORM};const unsigned source_bytes[]{4,16,4,4};std::array<ComPtr<ID3D12Resource>,4> source;std::array<T::Transfer,4> uploads;
@@ -70,15 +74,17 @@ int Run(DWORD worker_pid,std::uint64_t worker_started,const W::Nonce& nonce,std:
                 if(fallback>=1)T::Need(std::abs(actual-current[i*4+(2-c)])<=1,"SDK current-only RGB mismatch");else if(fallback==0){const int expected=static_cast<int>(std::lround((std::max)(0.f,(std::min)(1.f,value))*255));T::Need(std::abs(actual-expected)<=1,"SDK qualified RGB mismatch");}
                 if(!previous_sdk.empty()&&std::memcmp(sdk.data()+i*8+c*2,previous_sdk.data()+i*8+c*2,2))moved=true;}
             if(moved)++changed_rgb;if(fallback>=1)++current_pixels;else if(fallback==0)++known_pixels;}
-        previous_sdk=sdk;T::Need(timeline.Commit(frame,nonce),"SDK client publication");}
+        for(const auto byte:sdk)sdk_hash=(sdk_hash^byte)*1099511628211ull;previous_sdk=sdk;T::Need(timeline.Commit(frame,nonce),"SDK client publication");}
+    if(passes_on){control(passes_on);T::Need((report.ran&1)!=0,"SDK passes did not run");}
     if(!disconnect){W::Header stop;stop.size=sizeof(stop);stop.version=2;stop.type=W::Type::Stop;stop.nonce=nonce;L::Send(stop);L::CheckStatus(L::Receive<W::Status>(W::Type::Stopped,nonce,10000,worker.value),timeline.Sequence(),timeline.Epoch());}queue.Drain();spatial.Reset();T::Need(changed_rgb>100&&known_pixels>100&&current_pixels>100,"SDK cross-process image cases absent");
     std::ostringstream result;result<<"{\"passed\":true,\"producer_x86\":true,\"sdk_executed\":true,\"game_executed\":false,\"no_child_process_creation\":true,\"frames\":4,\"epochs\":2,\"alpha_pixels\":"<<alpha_pixels
-        <<",\"current_pixels\":"<<current_pixels<<",\"known_pixels\":"<<known_pixels<<",\"changed_rgb_pixels\":"<<changed_rgb<<",\"checks\":"<<T::checks<<",\"selected\":\""<<provider<<"\",\"color_encoding\":"<<encoding<<",\"native_alpha_exact\":true,\"closed_without_stop\":"<<(disconnect?"true":"false")<<"}\n";
+        <<",\"current_pixels\":"<<current_pixels<<",\"known_pixels\":"<<known_pixels<<",\"changed_rgb_pixels\":"<<changed_rgb<<",\"checks\":"<<T::checks<<",\"selected\":\""<<provider<<"\",\"color_encoding\":"<<encoding<<",\"passes\":"<<passes_on<<",\"passes_ran\":"<<report.ran<<",\"passes_ms\":"<<report.milliseconds[0]<<",\"sdk_output_fnv1a\":\""<<std::hex<<sdk_hash<<std::dec<<"\",\"native_alpha_exact\":true,\"closed_without_stop\":"<<(disconnect?"true":"false")<<"}\n";
     L::Report(L"producer-result.private.json",result.str());return 0;
 }
 }
-int wmain(int argc,wchar_t** argv){try{if(argc<6||wcscmp(argv[1],L"--producer"))return 2;bool disconnect=false,encoding_seen=false;std::uint64_t encoding=1;
+int wmain(int argc,wchar_t** argv){try{if(argc<6||wcscmp(argv[1],L"--producer"))return 2;bool disconnect=false,encoding_seen=false;std::uint64_t encoding=1,passes=0;
     for(int n=6;n<argc;++n){if(!wcscmp(argv[n],L"--disconnect")&&!disconnect)disconnect=true;
+        else if(!wcscmp(argv[n],L"--passes")&&!passes&&n+1<argc){passes=T::Number(argv[++n]);T::Need(passes&&passes<=On12Graphics::Remaster::AllSwitches,"SDK client passes");}
         else if(!wcscmp(argv[n],L"--color-encoding")&&!encoding_seen&&n+1<argc){encoding_seen=true;encoding=T::Number(argv[++n]);}else return 2;}
-    const auto pid=T::Number(argv[2]),backend=T::Number(argv[5]);T::Need(pid<=UINT32_MAX&&backend>=W::FsrAutomatic&&backend<=W::Dlss&&encoding>=1&&encoding<=3,"SDK client process/mode/color arguments");return Run(static_cast<DWORD>(pid),T::Number(argv[3]),L::Nonce(argv[4]),static_cast<std::uint32_t>(backend),disconnect,static_cast<std::uint32_t>(encoding));
+    const auto pid=T::Number(argv[2]),backend=T::Number(argv[5]);T::Need(pid<=UINT32_MAX&&backend>=W::FsrAutomatic&&backend<=W::Dlss&&encoding>=1&&encoding<=3,"SDK client process/mode/color arguments");return Run(static_cast<DWORD>(pid),T::Number(argv[3]),L::Nonce(argv[4]),static_cast<std::uint32_t>(backend),disconnect,static_cast<std::uint32_t>(encoding),static_cast<std::uint32_t>(passes));
 }catch(const std::exception& error){std::fprintf(stderr,"SDK client fixture: %s (win32=%lu)\n",error.what(),GetLastError());return 20;}}

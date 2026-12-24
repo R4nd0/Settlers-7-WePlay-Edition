@@ -2,6 +2,7 @@
 #include "on12_reconstruction_resolve.h"
 #include "on12_reconstruction_worker_protocol.h"
 #include "on12_scene_light.h"
+#include "on12_remaster_passes.h"
 #include <memory>
 
 namespace On12Graphics::Reconstruction {
@@ -22,6 +23,9 @@ static_assert(sizeof(ConnectionCommand)==120,"Owner-thread SDK command ABI");
 static_assert(sizeof(ConnectionCommandV2)==128,"Generation-bound SDK command ABI");
 struct SessionFrame {std::array<float,16> camera{};float depth_scale=0,jitter_x=0,jitter_y=0,frame_ms=0,pre_exposure=1;std::uint64_t frame=0,epoch=0;bool reset=false;
     const SceneLight* light=nullptr;};  // this frame's light constants; sent ahead of the frame when it carries fields
+// Remaster passes in the worker: last answer to a PassControl packet. The GPU
+// times are averages since the answer before (order: Remaster::TimerNames).
+struct PassState {std::uint32_t enabled=0,view=0,ran=0,count=0;HRESULT result=S_FALSE;std::uint64_t reports=0;std::array<float,Remaster::Wire::MaxPasses> milliseconds{};};
 struct SessionStats {std::uint64_t submitted=0,applied=0,failed=0,lit=0;std::uint32_t light_fields=0;  // frames sent with light constants, fields the worker agreed to
     HRESULT result=S_FALSE;std::array<char,64> provider{};};
 // One owner thread. The parent duplicates private pipe endpoints into this
@@ -57,6 +61,9 @@ public:
     // only then may D3D9 present into the window again.
     HRESULT StopPresent();
     bool WorkerExited()const;
+    // Switches the worker's remaster passes (bits: Remaster::SwitchNames) and
+    // reads their report. One pipe round trip; the caller decides how often.
+    HRESULT ControlPasses(std::uint32_t enabled,std::uint32_t view);PassState Passes()const;
     HRESULT Shutdown();bool Ready()const;bool Matches(UINT sw,UINT sh,UINT ow,UINT oh,DXGI_FORMAT)const;
     SessionStats Stats()const;
 private:struct Impl;std::unique_ptr<Impl> impl_;

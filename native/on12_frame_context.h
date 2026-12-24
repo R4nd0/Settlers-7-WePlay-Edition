@@ -59,6 +59,7 @@ public:
     HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed=nullptr);
     HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
     bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
+    HRESULT ControlPasses(std::uint32_t enabled,std::uint32_t view);Reconstruction::PassState Passes()const;
     // Worker presentation (frame generation): the SDK worker owns the only swap
     // chain of the top-level game window. Every finished frame (an A8R8G8B8
     // copy of the back buffer including UI, output size; optionally the same

@@ -28,7 +28,7 @@ struct Session::Impl {
     ComPtr<ID3D12Device> device;L::Handle worker,input,output;DWORD owner=0;Connection config;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
-    SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;
+    SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
     // Worker presentation (see on12_frame_generation_wire.h). The objects stay
     // alive for the whole session; the watchdog may signal them at any time.
     std::array<ComPtr<ID3D12Resource>,PresentWire::Slots> present_color,present_hudless;ComPtr<ID3D12Fence> present_ready,present_done;L::Handle latency;
@@ -173,6 +173,16 @@ HRESULT Session::StopPresent(){
     ReleasePresent();s.presenting=false;if(WorkerExited())return S_OK;if(s.failed)return E_FAIL;
     W::Header h;h.version=2;h.size=sizeof(h);h.type=PresentWire::PresentStop;h.nonce=s.config.nonce;if(!Write(s.output.value,h))return WorkerExited()?S_OK:s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
     W::Status status;const auto hr=Read(s.input.value,s.worker.value,PresentWire::PresentStopped,s.config.nonce,status);if(FAILED(hr))return WorkerExited()?S_OK:s.Fail(hr);return S_OK;
+}
+PassState Session::Passes()const{return impl_?impl_->remaster:PassState{};}
+HRESULT Session::ControlPasses(std::uint32_t enabled,std::uint32_t view){
+    if(!Ready())return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    X::ControlPacket p;X::StampPacket(p,X::PassControl,s.config.nonce);p.sequence=s.control+1;p.enabled=enabled;p.view=view;
+    if(!X::Valid(p,s.config.nonce,s.control,s.agreed.passes))return E_INVALIDARG;s.control=p.sequence;
+    if(!Write(s.output.value,p))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));X::ReportPacket r;const auto hr=Read(s.input.value,s.worker.value,X::PassReport,s.config.nonce,r);
+    // A pass that failed is reported, not fatal: the frame then stays unchanged.
+    if(hr!=S_OK&&hr!=E_FAIL)return s.Fail(hr);if(!X::Valid(r,s.config.nonce)||r.sequence!=p.sequence)return s.Fail(E_UNEXPECTED);
+    auto& o=s.remaster;o.enabled=enabled;o.view=view;o.ran=r.ran;o.count=r.count;o.result=static_cast<HRESULT>(r.result);o.milliseconds=r.milliseconds;++o.reports;return S_OK;
 }
 bool Session::WorkerExited()const{return impl_&&impl_->worker.value&&WaitForSingleObject(impl_->worker.value,0)==WAIT_OBJECT_0;}
 HRESULT Session::Shutdown(){if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;

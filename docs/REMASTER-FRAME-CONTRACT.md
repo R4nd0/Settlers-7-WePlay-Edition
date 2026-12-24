@@ -129,8 +129,9 @@ write as their `Frame`. Live report: `scene_light_*`, `sun_*`, `fog_colour`,
 **One pair.** Right after `Bound` the host sends `Extend` and requires `Extended`.
 A worker without the contract is refused with `ERROR_REVISION_MISMATCH`; a new
 worker refuses the first `Frame` of an old host. Fixture, all four pairings:
-old/old and new/new run, both mixed pairs end with that error, and the picture of
-new/new equals old/old bit for bit.
+old/old and new/new run, both mixed pairs stop before the first picture (the
+error code of the game host is by code, the fixture has its own client), and the
+picture of new/new equals old/old bit for bit.
 
 **Read at the draw** (game, one start per map; every frame accepted, 0 rejected):
 

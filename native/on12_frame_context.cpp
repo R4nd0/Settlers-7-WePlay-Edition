@@ -150,6 +150,8 @@ HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,
     if(d.Width!=c.output_width||d.Height!=c.output_height||format==DXGI_FORMAT_UNKNOWN)return On12Invalid(0+__LINE__);
     auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb,pipes_consumed);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
 }
+HRESULT FrameContext::ControlPasses(std::uint32_t enabled,std::uint32_t view){ControlState control;return ReconstructionReady()?impl_->reconstruction->ControlPasses(enabled,view):E_UNEXPECTED;}
+Reconstruction::PassState FrameContext::Passes()const{return impl_->reconstruction?impl_->reconstruction->Passes():Reconstruction::PassState{};}
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
 HRESULT FrameContext::InitializeFramePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::uint32_t queue,std::array<char,64>* provider){
     ControlState control;auto& p=*impl_;if(!p.original||p.poisoned||!p.reconstruction||!p.reconstruction->Ready()||p.reconstruction->PresentReady())return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
