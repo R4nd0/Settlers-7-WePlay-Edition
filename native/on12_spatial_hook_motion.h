@@ -30,9 +30,14 @@ bool camera_motion_enabled=false;DWORD camera_motion_mode=0,camera_motion_sequen
 // previous frame have no object motion: camera reprojection is exact for them
 // (camera_motion_mode bit 5 = 32).
 std::unordered_set<std::uint64_t> skinned_previous,skinned_current;std::uint64_t skinned_pose_frame=0,skinned_static_skipped=0;
-std::uint64_t PoseHash(const float* floats,const void* shader)noexcept{std::uint64_t value=14695981039346656037ull^reinterpret_cast<std::uintptr_t>(shader);
+// Machines (camera_motion_mode bit 12 = 4096, works with bit 2 = 4): skinned draws with
+// at most 12 bones and a real mesh, in practice the turning parts of buildings (mill sails).
+// They alone get per-draw motion, and only while their pose changes. People have 19 bones
+// and more, flags and ribbons a few dozen vertices (docs/REMASTER-PARTICLES.md).
+constexpr UINT machine_bone_constants=36,machine_vertices=100;UINT draw_vertices=0;std::uint64_t machine_checked=0,machine_moving=0;volatile long long machine_ticks=0;
+std::uint64_t PoseHash(const float* floats,const void* shader,size_t bones=150)noexcept{std::uint64_t value=14695981039346656037ull^reinterpret_cast<std::uintptr_t>(shader);
     auto mix=[&](const float* p,size_t count){const auto* w=reinterpret_cast<const std::uint64_t*>(p);for(size_t i=0;i<count/2;++i){value^=w[i];value*=1099511628211ull;value^=value>>29;}};
-    mix(floats+68*4,4*4);mix(floats+80*4,150*4);return value;}
+    mix(floats+68*4,4*4);mix(floats+80*4,bones*4);return value;}
 std::uint64_t automatic_submitted=0,automatic_confidence_pixels=0,automatic_moving_pixels=0,automatic_bad_pixels=0;
 std::uint64_t automatic_skinned_draws=0,automatic_object_tags=0,automatic_finished_frames=0,automatic_wind_draws=0;
 std::uint64_t automatic_motion_capture_frame=0;
@@ -87,7 +92,7 @@ void CameraMotionCommand()noexcept {
     MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-camera-motion.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
-        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>4095||command.sequence<=camera_motion_sequence)return;
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>8191||command.sequence<=camera_motion_sequence)return;
     // Bit 0 (1): skip static per-draw motion; bit 1 (2): camera motion in the
     // prepare pass; bit 2 (4): skip skinned per-draw motion too; bit 3 (8):
     // skip reactive and colour-motion draws (diagnostic); bit 4 (16): particle
@@ -97,6 +102,7 @@ void CameraMotionCommand()noexcept {
     // wind-animated SpeedTree draws (their leaves move with a static camera);
     // bit 10 (1024): limit that to leaf-card programs; bit 11 (2048): reproject
     // far-plane (sky) pixels as directions instead of marking them current-only.
+    // bit 12 (4096): per-draw motion for turning machines although bit 2 is set.
     // Play default: 471 (1|2|4|16|64|128|256).
     camera_motion_sequence=command.sequence;camera_motion_mode=command.enabled;draw_cache_enabled=(command.enabled&64)!=0;InvalidateDrawState();camera_motion_enabled=command.enabled==3;
 }

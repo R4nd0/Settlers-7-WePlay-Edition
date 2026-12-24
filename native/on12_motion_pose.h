@@ -79,6 +79,8 @@ public:
     DWORD Captured()const{return captured_;}DWORD Requested()const{return requested_;}
     std::uintptr_t WorldSource()const{return Own()&&!foreign_.load(std::memory_order_acquire)?source_:0;}
     std::uint64_t WorldUploadSerial()const{return Own()?world_upload_serial_:0;}
+    // Constants of the last bone upload from c80 (three per bone).
+    UINT BoneConstants()const{return Own()&&bone_first_==80?bone_count_:0;}
     const std::vector<MotionPoseRecord>& Records()const{return records_;}
     UINT CachedShaders()const{return shader_count_;}
     void InvalidateSource(){if(Own()){source_=caller_=bone_source_=bone_caller_=0;first_=count_=bone_first_=bone_count_=0;}}
