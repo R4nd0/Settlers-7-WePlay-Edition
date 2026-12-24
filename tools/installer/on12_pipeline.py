@@ -125,8 +125,9 @@ REMASTER = {level: {
     'on12-foliage.private.command': (plants, ('on12-foliage-programs.private.bin',)),
     'on12-roads.private.command': (roads, ('on12-roads-programs.private.bin', 'on12-roads-detail.private.bin')),
     'on12-farground.private.command': (far, ('on12-farground-programs.private.bin', 'on12-farground-land.private.bin')),
-    'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',))}
-    for level, water, plants, roads, far, effects in (('subtle', 1, 3, 2, 1, 1), ('full', 2, 2, 1, 2, 2))}
+    'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',)),
+    'on12-units.private.command': (units, ('on12-units-programs.private.bin',))}
+    for level, water, plants, roads, far, effects, units in (('subtle', 1, 3, 2, 1, 1, 1), ('full', 2, 2, 1, 2, 2, 2))}
 REMASTER_PASSES = 511                       # every pass but the fog over water (512)
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
