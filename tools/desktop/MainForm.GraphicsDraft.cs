@@ -88,7 +88,7 @@ internal sealed partial class MainForm
     }
     private void TrackGraphicsDraft()
     {
-        foreach(var combo in new[]{renderer,gpu,monitor,window,resolution,on12FrameGeneration,on12Upscale,on12Upscaler}.Concat(qualities.Values))
+        foreach(var combo in new[]{renderer,gpu,monitor,window,resolution,on12FrameGeneration,on12Upscale,on12Upscaler,on12Remaster}.Concat(qualities.Values))
             combo.SelectedIndexChanged+=(_,_)=>UpdateGraphicsDraft();
         antialiasing.SelectedIndexChanged+=(_,_)=>{
             if(!loading&&!changingAntialiasingChoices)suspendedSmaa=false;
@@ -96,7 +96,7 @@ internal sealed partial class MainForm
         };
         detailLevel.ValueChanged+=(_,_)=>UpdateGraphicsDraft();
         foreach(var box in new[]{keepDisplay,simple,anisotropicFiltering,linkShadowRange,detailedShadows,extendedShadowRange,
-            ultraShadows,midsummerTone,contactShadows,maximumFx}.Concat(effects.Values))
+            ultraShadows,midsummerTone,contactShadows,maximumFx,on12Ultrawide}.Concat(effects.Values))
             box.CheckedChanged+=(_,_)=>UpdateGraphicsDraft();
     }
     private void DiscardGraphicsDraft()

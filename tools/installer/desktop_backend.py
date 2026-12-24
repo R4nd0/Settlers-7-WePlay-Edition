@@ -903,10 +903,15 @@ class Desktop:
             if saved['ShaderQuality']!=2:raise ValueError('on12_high_quality_required')
             if selected.get('display') is None:raise ValueError('on12_display_required')
             size=display.validate(selected['display'])
-            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable)
+            shown=[]
+            def building(names):
+                # May come from another thread, and twice: motion and remaster data are made side by side.
+                if not shown:shown.append(names);self.emit('progress',phase='on12_data',current=0,total=0)
+            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable,progress=building)
+            if shown:self.emit('progress',phase='starting',current=0,total=0)
             _,executable,_=platform_standalone.load(root)
             return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene,
-                    note=lambda code:self.emit('on12_note',code=code)))
+                    note=lambda code:self.emit('warning' if code=='on12_remaster_incomplete' else 'on12_note',code=code)))
         except (OSError,ValueError,RuntimeError,KeyError,subprocess.TimeoutExpired) as error:
             self.emit('warning',code='on12_fallback',reason=str(error)[:96])
             return None
@@ -982,6 +987,8 @@ class Desktop:
                 'internet_available':metadata.get('internet_easytier',False) is True,
                 'crossplay_available':metadata.get('crossplay_mixed',False) is True}
         result['updates_supported']=metadata.get('update_patcher',False) is True
+        import on12_pipeline
+        result['on12_remaster_supported']='on12' in result['renderer_modes'] and on12_pipeline.remaster_available(self.package)
         result['native_graphics_features']=[]
         result['native_graphics_scales']=[100]
         if value:

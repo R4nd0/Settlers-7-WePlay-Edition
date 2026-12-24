@@ -115,9 +115,22 @@ SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
 # named one falls back the same way. The key is absent for auto, so older
 # launchers still read these settings.
 UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
+# Remaster (docs/REMASTER-PACKAGE.md): {level: {switch file: (value, data files it needs)}}.
+# Off is stored as an absent key, like the interface fill of ultrawide screens, which a
+# player can also have without the remaster.
+REMASTER = {level: {
+    'on12-material.private.command': (7, ('on12-materials.private.bin', 'on12-material-rock.private.bin',
+                                          'on12-material-grass.private.bin', 'on12-material-soil.private.bin')),
+    'on12-water.private.command': (water, ('on12-water-programs.private.bin', 'on12-water-detail.private.bin')),
+    'on12-foliage.private.command': (1, ('on12-foliage-programs.private.bin',))}
+    for level, water in (('subtle', 1), ('full', 2))}
+REMASTER_PASSES = 511                       # every pass but the fog over water (512)
+REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
+FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
 CAMERA_MODE = 2519
+MACHINE_MODE = CAMERA_MODE | 4096  # own motion of turning machines (docs/REMASTER-PARTICLES.md)
 FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
 # Host frame limiter (native/on12_frame_limiter.h): the frame rate is the divisor of
 # the refresh rate nearest to LIMITER_FPS; a frame is released LIMITER_PHASE
@@ -197,11 +210,13 @@ def available(root, *, qualified=None):
 def validate_settings(value):
     if value is None:
         return dict(SETTINGS)
-    if (not isinstance(value, dict) or set(value) - {'upscaler'} != set(SETTINGS)
+    if (not isinstance(value, dict) or set(value) - {'upscaler', 'remaster', 'ultrawide'} != set(SETTINGS)
             or value['frame_generation'] not in FG_MODES or value['upscale'] not in UPSCALE
-            or value.get('upscaler', 'auto') not in UPSCALERS):
+            or value.get('upscaler', 'auto') not in UPSCALERS or value.get('remaster', 'off') not in ('off', *REMASTER)
+            or type(value.get('ultrawide', False)) is not bool):
         raise ValueError('on12_settings_invalid')
-    return {key: value[key] for key in (*SETTINGS, 'upscaler') if key in value and (key, value[key]) != ('upscaler', 'auto')}
+    absent = dict(upscaler='auto', remaster='off', ultrawide=False)
+    return {key: value[key] for key in (*SETTINGS, *absent) if key in value and (key not in absent or value[key] != absent[key])}
 
 
 def running_version(text):
@@ -288,18 +303,18 @@ def scene_inputs(root, files, *, python=None, timeout=600, progress=None):
     Cached per archive identity; a cached or new result must match the measured
     hashes, so a modified archive disables On12 instead of feeding the host
     unknown shader pairs. The optional remaster data is built beside it;
-    progress(names) is called, from another thread, before that takes a few seconds."""
+    progress(names) is called, possibly from another thread, before either takes some seconds."""
     import threading
     # Two processes side by side: the first start waits for the longer one only.
     remaster = threading.Thread(target=build_remaster, args=(root, files), kwargs=dict(python=python, progress=progress))
     remaster.start()
     try:
-        return _motion_inputs(root, files, python, timeout)
+        return _motion_inputs(root, files, python, timeout, progress)
     finally:
         remaster.join()
 
 
-def _motion_inputs(root, files, python, timeout):
+def _motion_inputs(root, files, python, timeout, progress=None):
     root = plain(root)
     archive = _archive(root)
     cache = root / CACHE
@@ -315,6 +330,8 @@ def _motion_inputs(root, files, python, timeout):
             return motion, reactive
     except (OSError, ValueError):
         pass
+    if progress is not None:
+        progress(['motion'])
     generator = plain(files[RUNTIME].parent / GENERATOR)
     temporary = cache / ('generate-' + secrets.token_hex(4))
     temporary.mkdir()
@@ -416,6 +433,21 @@ def build_remaster(root, files, *, python=None, timeout=120, progress=None):
             shutil.rmtree(temporary, ignore_errors=True)
 
 
+def remaster_available(package):
+    """True when the package's On12 payload, already checked by package_available, carries the remaster."""
+    return (Path(package) / PACKAGE_DIRECTORY / REMASTER_TABLE).is_file()
+
+
+def remaster_missing(root, files):
+    """{part: reason} of the parts that could not be built."""
+    try:
+        _, cache, table, _, state = _remaster(root, files)
+        return {name: state.get(name, {}).get('failed', 'not built') for name, part in table.items()
+                if not part['own'] and not _remaster_built(cache, state, name)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {'all': 'data not readable'}
+
+
 def remaster_files(root, files):
     """{name beside the host: source} of the parts that are present and checked."""
     try:
@@ -442,6 +474,10 @@ def host_configuration(report, render, output):
 
 def value_command(sequence, value):
     return struct.pack('<4I', 16, 1, sequence, value)
+
+
+def remaster_command(sequence, passes, look):
+    return struct.pack('<6I', 24, 1, sequence, passes, 0, look)
 
 
 def frame_generation_command(sequence, mode, limiter=False):
@@ -603,6 +639,7 @@ class Session:
     def __init__(self, root, executable, files, settings, output_size, scene, note=None):
         self.note = note  # note(code) goes to the launcher's history
         self.noted = set()
+        self.camera = (1, CAMERA_MODE)  # last command: sequence, mode
         self.root, self.executable, self.files = plain(root), plain(executable), files
         self.settings = validate_settings(settings)
         self.output = tuple(output_size)
@@ -617,6 +654,7 @@ class Session:
         self.attempted = set()
         self.wanted = True
         self.reason = None
+        self.level = None  # remaster level of this start
         self.thread = None
         self.stopping = False
 
@@ -637,8 +675,22 @@ class Session:
         shutil.copyfile(motion, self.directory / 'on12-motion-native-assets.private.bin')
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
         # Optional remaster data (docs/REMASTER-PACKAGE.md). Without it the host's switches do nothing.
-        for target, source in remaster_files(self.root, self.files).items():
+        found = remaster_files(self.root, self.files)
+        for target, source in found.items():
             shutil.copyfile(source, self.directory / target)
+        # A payload without the remaster has a host without its switches.
+        level = self.level = self.settings.get('remaster') if REMASTER_TABLE in self.files else None
+        if level or (REMASTER_TABLE in self.files and self.settings.get('ultrawide')):
+            _atomic(self.directory / FILL, value_command(1, 1))
+        if level:
+            for name, (value, needed) in REMASTER[level].items():
+                if set(needed) <= set(found):  # otherwise the game's own picture stays
+                    _atomic(self.directory / name, value_command(1, value))
+            _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES, REMASTER_LOOK[level]))
+            missing = remaster_missing(self.root, self.files)
+            self._keep(remaster=dict(level=level, missing=missing))
+            if missing:
+                self._tell('on12_remaster_incomplete')
 
     def _invoke(self, owned, name, config, export):
         import native_graphics_loader as loader
@@ -703,6 +755,7 @@ class Session:
                             scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
                     self.armed = True
             self._reconstruction(owned, state)
+            self._machines(state)
             self._report(state)
         except Exception as error:  # noqa: BLE001 - On12 features stop, the game never does
             self.failed = True
@@ -729,6 +782,17 @@ class Session:
         if (ready and self.wanted and self.remote is None and generation > self.generation
                 and state.get('reconstruction_ready') is False and self.worker.poll() is not None):
             self._start(owned, state)
+
+    def _machines(self, state):
+        """With the remaster, turning machines get motion of their own while frame generation really runs."""
+        if not self.level:
+            return
+        running = state.get('fg_state') == 2 and state.get('limiter_generate') is True
+        sequence, mode = self.camera
+        wanted = MACHINE_MODE if running else CAMERA_MODE
+        if wanted != mode:
+            _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))
+            self.camera = (sequence + 1, wanted)
 
     def _report(self, state):
         """Name the FSR version and frame generation in use, and why a better one is not.
