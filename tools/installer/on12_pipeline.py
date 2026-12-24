@@ -269,11 +269,16 @@ def scene_inputs(root, files, *, python=None, timeout=600, progress=None):
 
     Cached per archive identity; a cached or new result must match the measured
     hashes, so a modified archive disables On12 instead of feeding the host
-    unknown shader pairs. The optional remaster data is built on the way;
-    progress(names) is called before that takes a few seconds."""
-    result = _motion_inputs(root, files, python, timeout)
-    build_remaster(root, files, python=python, progress=progress)
-    return result
+    unknown shader pairs. The optional remaster data is built beside it;
+    progress(names) is called, from another thread, before that takes a few seconds."""
+    import threading
+    # Two processes side by side: the first start waits for the longer one only.
+    remaster = threading.Thread(target=build_remaster, args=(root, files), kwargs=dict(python=python, progress=progress))
+    remaster.start()
+    try:
+        return _motion_inputs(root, files, python, timeout)
+    finally:
+        remaster.join()
 
 
 def _motion_inputs(root, files, python, timeout):

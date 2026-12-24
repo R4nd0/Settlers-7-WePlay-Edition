@@ -16,6 +16,7 @@ import on12_package
 import on12_pipeline as on12
 
 ARCHIVE = tuple(name for name, part in build_data.PARTS.items() if not part.own)
+OTHERS = tuple(name for name in ARCHIVE if name != 'materials.bin')
 
 
 class Case(unittest.TestCase):
@@ -87,7 +88,7 @@ class CacheTests(Case):
         with self.fake({name: b'data' for name in ARCHIVE}):
             self.build()
             (self.cache / 'materials.bin').write_bytes(b'dat')
-            self.assertEqual(self.loaded(), self.own | self.targets('water.bin'))
+            self.assertEqual(self.loaded(), self.own | self.targets(*OTHERS))
             self.build()
             self.assertEqual(self.runs[1:], [['materials.bin']])
 
@@ -98,7 +99,7 @@ class CacheTests(Case):
         self.assertIn('not ready', state['water.bin']['failed'])
         self.assertFalse([p for p in self.cache.iterdir() if p.is_dir()])
         (self.cache / 'remaster-dead').mkdir()  # the launcher itself was killed
-        with self.fake({'water.bin': b'later'}):
+        with self.fake({name: b'later' for name in OTHERS}):
             self.build()
         self.assertFalse((self.cache / 'remaster-dead').exists())
         self.assertEqual(self.loaded(), self.targets(*build_data.PARTS))
@@ -106,11 +107,11 @@ class CacheTests(Case):
 
 class FailureTests(Case):
     def test_final_failure_is_not_repeated(self):
-        with self.fake({'materials.bin': dict(failed='another shape', final=True), 'water.bin': b'data'}):
+        with self.fake({**{name: b'data' for name in OTHERS}, 'materials.bin': dict(failed='another shape', final=True)}):
             self.assertEqual(self.build()['materials.bin']['failed'], 'another shape')
             self.build()
         self.assertEqual(len(self.runs), 1)
-        self.assertEqual(self.loaded(), self.own | self.targets('water.bin'))
+        self.assertEqual(self.loaded(), self.own | self.targets(*OTHERS))
 
     def test_passing_failure_is_tried_three_times(self):
         with self.fake({name: dict(failed='busy', final=False) for name in ARCHIVE}):
@@ -138,6 +139,17 @@ class FailureTests(Case):
             self.assertTrue(state[name]['final'])
             self.assertNotIn('ModuleNotFound', state[name]['failed'])
             self.assertNotIn(str(self.root), json.dumps(state))
+
+
+    def test_no_compiler(self):
+        import ctypes
+        import materials
+        missing = FileNotFoundError("Could not find module 'd3dcompiler_47'")
+        with patch.object(ctypes, 'WinDLL', side_effect=missing), \
+                patch.dict(build_data.PARTS, {'x.bin': build_data.Part('x', lambda archive: materials.Compiler(), ('x',))}):
+            result = build_data.build(self.archive, self.root, 'x.bin')
+        self.assertIn('d3dcompiler_47', result['failed'])
+        self.assertFalse(result['final'])
 
 
 class PackageTests(unittest.TestCase):

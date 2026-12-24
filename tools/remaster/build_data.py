@@ -12,6 +12,7 @@ stop the others. The archive is only read.
 A new part is one entry in PARTS. Its sources go into the payload and into the
 cache key, so changing one of them rebuilds the data on the next start.
 """
+import concurrent.futures
 import functools
 import hashlib
 import json
@@ -56,6 +57,7 @@ def water_detail():
 PARTS = {
     'materials.bin': Part('on12-materials.private.bin', programs('materials'), ('native/remaster_material.hlsl',)),
     'water.bin': Part('on12-water-programs.private.bin', programs('water'), ('tools/remaster/water.py', 'native/remaster_water.hlsl')),
+    'foliage.bin': Part('on12-foliage-programs.private.bin', programs('foliage'), ('tools/remaster/foliage.py', 'native/remaster_foliage.hlsl')),
     'rock.bin': Part('on12-material-rock.private.bin', lambda: ground()['rock'], own=True),
     'grass.bin': Part('on12-material-grass.private.bin', lambda: ground()['grass'], own=True),
     'soil.bin': Part('on12-material-soil.private.bin', lambda: ground()['soil'], own=True),
@@ -75,25 +77,27 @@ def table():
 
 def reason(error):
     """Short, without local paths."""
-    text = error.strerror or '' if isinstance(error, OSError) else str(error)
+    text = getattr(error, 'strerror', None) or str(error)  # strerror leaves out the file name
     return f'{type(error).__name__}: {text}'[:200]
 
 
-def build(archive, output, names, emit):
-    for name in names:
-        started = time.perf_counter()
-        try:
-            raw = PARTS[name].make(archive)
-            (output / name).write_bytes(raw)
-            result = dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
-        except Exception as error:  # noqa: BLE001 - one part never stops another
-            # Another archive fails again; a missing file or memory may be there next time.
-            result = dict(failed=reason(error), final=not isinstance(error, (OSError, MemoryError)))
-        emit(dict(part=name, seconds=round(time.perf_counter() - started, 2), **result))
+def build(archive, output, name):
+    started = time.perf_counter()
+    try:
+        raw = PARTS[name].make(archive)
+        (output / name).write_bytes(raw)
+        result = dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
+    except Exception as error:  # noqa: BLE001 - one part never stops another
+        # Another archive fails again; a missing file or memory may be there next time.
+        result = dict(failed=reason(error), final=not isinstance(error, (OSError, MemoryError)))
+    return dict(part=name, seconds=round(time.perf_counter() - started, 2), **result)
 
 
 def main(argv):
-    build(Path(argv[1]), Path(argv[2]), argv[3:], lambda line: print(json.dumps(line), flush=True))
+    # Threads: nearly all the time is spent in the Windows compiler, outside Python's lock.
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        for done in concurrent.futures.as_completed([pool.submit(build, Path(argv[1]), Path(argv[2]), name) for name in argv[3:]]):
+            print(json.dumps(done.result()), flush=True)
     return 0
 
 
