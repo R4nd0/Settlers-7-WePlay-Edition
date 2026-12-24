@@ -82,13 +82,14 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--adapter', default='RX 9070 XT', help='part of the description of the graphics card')
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if (ROOT / 'work').resolve() not in output.parents:
         parser.error('Use a folder below work/.')
     if not (output / 'water_fixture.exe').exists():
         prepare(args.archive, output)
-    result = subprocess.run([str(output / 'water_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output)], capture_output=True, text=True, timeout=600)
+    result = subprocess.run([str(output / 'water_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), args.adapter], capture_output=True, text=True, timeout=600)
     (output / 'result.txt').write_text(result.stdout)
     print(f'exit {result.returncode}\n{result.stdout}{result.stderr}')
     return result.returncode

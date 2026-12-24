@@ -16,7 +16,7 @@ class WaterTests(unittest.TestCase):
             self.assertNotIn(12, used['samplers'])  # the materials' own
             self.assertFalse({216, 217} & set(used['constants']))
         for entry in ('River', 'Border'):  # the water without the additions knows nothing of them
-            self.assertFalse({212, 213, 214} & set(made[entry][1]['constants']))
+            self.assertFalse({188, 189, 190} & set(made[entry][1]['constants']))
         self.assertEqual(len({code for code, _ in made.values()}), len(made))
 
     def test_a_foreign_register_is_refused(self):

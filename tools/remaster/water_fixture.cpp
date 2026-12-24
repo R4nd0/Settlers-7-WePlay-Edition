@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <string>
 #include "remaster_water.h"
 #include <d3d9on12.h>
 #pragma comment(lib, "user32.lib")
@@ -29,7 +30,7 @@ struct Stage {
     // Camera 40 m above the plane, looking 45 degrees down along y.
     float eye[4] = {0, -4000, 4000, 1}, matrix[16]{};
 
-    bool Create(const wchar_t* runtime, const std::wstring& folder) {
+    bool Create(const wchar_t* runtime, const std::wstring& folder, const std::string& wanted) {
         if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
@@ -41,7 +42,16 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster water fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        if (!api || FAILED(api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        // The adapter by its description: a PC may have a second one, and the order is not fixed.
+        UINT adapter = ~0u;
+        for (UINT n = 0; api && n < api->GetAdapterCount(); ++n) {
+            D3DADAPTER_IDENTIFIER9 id{};
+            if (FAILED(api->GetAdapterIdentifier(n, 0, &id))) continue;
+            const bool fits = adapter == ~0u && std::string(id.Description).find(wanted) != std::string::npos;
+            if (fits) adapter = n;
+            std::printf("adapter %u: %s (%04lX:%04lX)%s\n", n, id.Description, id.VendorId, id.DeviceId, fits ? " used" : "");
+        }
+        if (!api || adapter == ~0u || FAILED(api->CreateDevice(adapter, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         // Columns: x' = 1.2 x, y' = (y + z) / sqrt 2 scaled, w = distance along the axis.
@@ -176,9 +186,9 @@ int Run(Stage& g, const std::wstring& folder) {
 }
 
 int wmain(int count, wchar_t** values) {
-    if (count != 3) return 2;
+    if (count != 4) return 2;
     Stage g;
-    if (!g.Create(values[1], values[2])) { std::printf("  no device or files\n"); return 3; }
+    if (!g.Create(values[1], values[2], [&] { std::string t; for (const wchar_t* c = values[3]; *c; ++c) t += static_cast<char>(*c); return t; }())) { std::printf("  no device or files\n"); return 3; }
     const int result = Run(g, values[2]);
     std::printf("%s\n", result ? "FAILED" : "passed");
     return result;

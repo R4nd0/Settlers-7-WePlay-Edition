@@ -14,7 +14,7 @@ using RemasterMaterial::Key;
 constexpr DWORD DetailSampler = 13, SceneSampler = 14;
 constexpr UINT FirstConstant = 218, Constants = 6, ViewProjection = 12;
 // Only while the additions are on: seconds, the ocean's colour and level (of the game's own constants).
-constexpr UINT FirstMore = 212, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64;
+constexpr UINT FirstMore = 188, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64;
 // Rows of the file: the water as it was, the additions calm, the additions strong.
 constexpr std::uint32_t GroupBase = 1, GroupCalm = 2, GroupStrong = 3, OceanRow = 16;  // the last a flag
 

@@ -43,9 +43,9 @@ float4 g_ViewProjection[4] : register(c218);  // columns, from the host
 float4 g_Look        : register(c222);    // clearness, foam, reflection, waves
 float4 g_Mode        : register(c223);    // x: 1 = full size scene copy bound, y: 0 = calm, 1 = strong look
 #if MORE
-float4 g_More        : register(c212);    // x: seconds, y: 1 = this frame has an ocean
-float4 g_SeaFog      : register(c213);    // the ocean's colour, density (per metre)
-float4 g_SeaLevel    : register(c214);    // x: height
+float4 g_More        : register(c188);    // x: seconds, y: 1 = this frame has an ocean
+float4 g_SeaFog      : register(c189);    // the ocean's colour, density (per metre)
+float4 g_SeaLevel    : register(c190);    // x: height
 #endif
 
 struct RiverIn
@@ -189,7 +189,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float3 lagoon = lerp(own, float3(.42f, 1.18f, 1.12f), .6f) * (light * 1.1f + .13f);
     float3 open_ = deep * float3(.8f, .95f, 1.02f) + light * float3(.0f, .06f, .2f);
     body = lerp(body, lerp(lagoon, open_, smoothstep(.15f, 1.7f, below / reach)), strong);
-    body *= 1 + dot(slope, -g_Sun.xy) * .35f;
+    body *= (1 + dot(slope, -g_Sun.xy) * .35f) * lerp(.65f, 1, lift);
     float3 color = lerp(body, bed, through);
 
     // Mirror.
@@ -212,7 +212,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float veil = tex2Dbias(g_Detail, float4(float2(dot(at, float2(.6f, .8f)), dot(at, float2(-.8f, .6f))) / 91000 + time * .0006f, 0, 2.5f)).z;
     broad = lerp(broad, min(mirror * 1.15f + .05f, .62f) * (.8f + .25f * smoothstep(.2f, .8f, veil) + .12f * smoothstep(.2f, .8f, cloud)), sea);
 #endif
-    mirror = lerp(mirror, broad, strong) * lerp(.55f, 1, lift);
+    mirror = lerp(mirror, broad, strong) * lerp(.35f, 1, lift);
     color = lerp(color, Reflection(world, r, 0), saturate(mirror) * saturate(depth / 12));
 
     // Sun glitter: broad sheen and small sparks, both only where the sun mirrors.

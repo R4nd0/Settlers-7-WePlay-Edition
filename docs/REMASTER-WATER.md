@@ -59,7 +59,8 @@ sandbar keeps its own warm colour.
   cell, 127/128 = none). Foam at objects and banks and the shore lines are scaled by it, so lakes, ponds and swamps
   only get a soft wet edge. Water near the level of an ocean keeps its surf. Rapids and falls are not affected.
 - **Dark water stays dark.** Where the map paints the water dark (colour 1 of the light settings in haze or rain,
-  as in the swamp of campaign map 8), the strong level drops its turquoise lift, has 45 % less mirror and calmer waves.
+  as in the swamp of campaign map 8), the strong level drops its turquoise lift, and both levels have a 35 % darker body, 65 % less mirror and calmer waves.
+- Seen in the game on campaign map 8 (jetty, swamp from above, river, lake) and on save 68, off, level 2 and level 6.
 - The water at the map border has no current in the game's data and therefore no foam either.
 
 ### The additions: ocean, falling water, shores, basins, lava
@@ -94,7 +95,7 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Switch | `on12-water.private.command`: 16, 1, sequence, 0 off, 1 calm, 2 strong, 5 calm and 6 strong with the additions; 3, 4 and more are refused. Live report: `water_*`, `water_more` |
 | Files | `water.bin` made on the PC, `water-detail.bin` own data (docs/REMASTER-PACKAGE.md), copied by `on12_pipeline.prepare` |
 | Samplers | s13 own texture, s14 scene copy (s12 belongs to the materials) |
-| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c212 (seconds, ocean seen), c213 and c214 (colour and level of the ocean) |
+| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c188 (seconds, ocean seen), c189 and c190 (colour and level of the ocean) |
 | Table | a pair has one row per group: 1 as before, 2 additions calm, 3 additions strong; flag 16 marks the ocean. At most 128 rows and 32 programs |
 | Scene copy | once per Present, before the first replaced draw. `Rebind` also runs for state blocks: it must not take a second copy, which would hold water already |
 | Reset | the copy lies in the default pool; `Release` gives it back |
@@ -107,6 +108,8 @@ FSR: water writes no reactive mask, as before.
     python tools/remaster/water.py build --archive <Gfx.bba> --output work/water/build-01
     python tools/remaster/test_water.py
     python tools/remaster/lease.py run --holder W1 -- python tools/remaster/water_fixture.py --archive <Gfx.bba> --runtime <payload> --output work/water/fixture-01
+
+The fixture takes the first adapter whose description contains `--adapter` (default `RX 9070 XT`) and prints all.
 
 Additions, 2026-12-24, RX 9070 XT. Pictures and figures at 1920x1080 output, render size 1280x720:
 
