@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace On12Graphics::Reconstruction {
-struct FsrInfo {std::vector<std::string> available;std::string selected;std::uint64_t version_id=0,recorded=0,committed=0,rested=0;
+struct FsrInfo {std::vector<std::string> available;std::string selected;std::uint64_t version_id=0,recorded=0,committed=0,rested=0,calmed=0;bool still_view=false;
     std::uint32_t sdk_result=0,requirements_result=0,tuning_result=0;std::uint64_t required_resources=0,optional_resources=0;bool retire_required=false;
     unsigned family=0;std::vector<FsrSkip> skipped;};  // family of the running version; versions tried or missing before it
 // Fixtures only: bit n hides family n from the offered list or refuses its creation.

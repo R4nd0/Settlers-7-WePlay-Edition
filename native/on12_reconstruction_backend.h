@@ -2,6 +2,7 @@
 #include "on12_reconstruction_depth.h"
 #include <windows.h>
 #include <d3d12.h>
+#include <limits>
 
 namespace On12Graphics::Reconstruction {
 // Perceptual carries display-encoded LDR without asserting a specific transfer
@@ -10,6 +11,7 @@ enum class ColorEncoding:std::uint32_t {Unknown=0,Linear=1,Srgb=2,Perceptual=3};
 struct BackendConfig {
     std::uint32_t render_width=0,render_height=0,output_width=0,output_height=0,depth_flags=0;
     ColorEncoding color=ColorEncoding::Unknown;bool debug=false;
+    std::uint32_t jitter_phases=0;  // cycle of the running jitter; 0: no calm still view (on12_fsr_still.h)
 };
 struct BackendFrame {
     // Caller retains resources until the committed GPU fence completes. All
@@ -22,6 +24,9 @@ struct BackendFrame {
     // Actual geometry displacement in render pixels; not an additional offset.
     float jitter_x=0,jitter_y=0,frame_ms=0,pre_exposure=1,fov_y=0,view_units_to_meters=0;
     bool reset=false;
+    // For the still view: the game's picture before the remaster passes, how far the
+    // camera moved since the last frame at most (render pixels), and whether the passes changed.
+    ID3D12Resource* game=nullptr;float camera_pixels=(std::numeric_limits<float>::infinity)();bool look_changed=false;
     bool camera_moves=false;  // the camera differs from the last frame's, however little
 };
 inline bool ValidBackendConfig(const BackendConfig& c)noexcept {
