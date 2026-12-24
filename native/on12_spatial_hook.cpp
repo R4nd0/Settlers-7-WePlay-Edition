@@ -136,6 +136,8 @@ bool colour_motion_enabled=true;DWORD colour_motion_sequence=0;std::uint64_t col
 On12Graphics::SceneLight scene_light;std::uint64_t scene_light_frame=0,scene_light_attempt=0,scene_light_frames=0,scene_light_rejects=0;DWORD scene_light_tries=0;std::uint32_t scene_light_result=0;
 // Remaster passes in the worker (on12-remaster.private.command). Off by default.
 DWORD remaster_sequence=0,remaster_enabled=0,remaster_view=0;std::uint64_t remaster_sent_frame=0;std::uint32_t remaster_accepted=0;bool remaster_pending=false;HRESULT remaster_hr=S_FALSE;
+// Rest hold of the upscaled picture (on12-rest-hold.private.command). On by default.
+bool rest_hold_enabled=true;DWORD rest_hold_sequence=0;
 bool static_blend_enabled=true;DWORD static_blend_sequence=0;std::uint64_t static_blend_skipped=0;
 // 0 = binary reactive coverage; GradedReactive|water = alpha/additive-graded
 // particles and a water value of water/255 (on12-reactive-grade.private.command).
@@ -326,6 +328,7 @@ void Live() noexcept {
     if(scene_light.fields){light("sun_direction",scene_light.sun_direction);light("sun_diffuse",scene_light.sun_diffuse);light("sun_specular",scene_light.sun_specular);light("sky",scene_light.sky);
         light("fog",scene_light.fog);light("fog_colour",scene_light.fog_colour);light("shadow_factor",scene_light.shadow_factor);for(unsigned n=0;n<6;++n)light(("ambient_"+std::to_string(n)).c_str(),scene_light.ambient[n]);}
     {const auto passes=context?context->Passes():On12Graphics::Reconstruction::PassState{};
+        text << ",\"rest_hold_enabled\":" << rest_hold_enabled << ",\"rest_hold_sequence\":" << rest_hold_sequence << ",\"rest_held_frames\":" << (context?context->ReconstructionStats().rest_held:0);
         text << ",\"remaster_supported\":true,\"remaster_sequence\":" << remaster_sequence << ",\"remaster_enabled\":" << passes.enabled << ",\"remaster_view\":" << passes.view
             << ",\"remaster_hr\":" << static_cast<long>(remaster_hr) << ",\"remaster_result\":" << static_cast<long>(passes.result) << ",\"remaster_reports\":" << passes.reports << ",\"remaster_ms\":{";
         bool first=true;if(passes.count==On12Graphics::Remaster::Timers)for(std::uint32_t n=0;n<passes.count;++n)if(passes.ran>>n&1){text << (first?"\"":",\"") << On12Graphics::Remaster::TimerNames[n] << "\":" << passes.milliseconds[n];first=false;}
@@ -553,7 +556,10 @@ void ReconstructionCommand()noexcept {
         const D3D_SHADER_MACRO macros[]{{"PREPARE","1"},{nullptr,nullptr}};
         for(UINT n=0;n<3;++n){compile_errors.Reset();reconstruction_hr=D3DCompile(On12ReconstructionResolveShader,std::strlen(On12ReconstructionResolveShader),"on12-reconstruction-host",n==1?macros:nullptr,nullptr,entries[n],n?"ps_5_0":"vs_5_0",
                 D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shaders[n],&compile_errors);if(FAILED(reconstruction_hr))return;}
-        reconstruction_hr=context->PrepareReconstruction(c,shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),&reconstruction_pipes_consumed);
+        reconstruction_hr=context->PrepareReconstruction(c,shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),&reconstruction_pipes_consumed);if(FAILED(reconstruction_hr))return;
+        for(UINT n=0;n<2;++n){shaders[n].Reset();compile_errors.Reset();reconstruction_hr=D3DCompile(On12RestHoldShader,std::strlen(On12RestHoldShader),"on12-rest-hold",nullptr,nullptr,n?"PS":"VS",n?"ps_5_0":"vs_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shaders[n],&compile_errors);if(FAILED(reconstruction_hr))return;}
+        reconstruction_hr=context->PrepareRestHold(shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize());context->SetRestHold(rest_hold_enabled);
     }catch(...){reconstruction_hr=E_OUTOFMEMORY;}
 }
 void AutomaticCommand()noexcept {
@@ -655,6 +661,14 @@ void RemasterPasses()noexcept {
     if(remaster_accepted!=reconstruction_accepted_sequence){remaster_accepted=reconstruction_accepted_sequence;remaster_pending|=remaster_enabled!=0;}
     if(!remaster_pending&&(!remaster_enabled||presents<remaster_sent_frame+60))return;
     remaster_pending=false;remaster_sent_frame=presents;remaster_hr=context->ControlPasses(remaster_enabled,remaster_view);
+}
+void RestHoldCommand()noexcept {
+    struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-rest-hold.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=rest_hold_sequence)return;
+    rest_hold_sequence=command.sequence;rest_hold_enabled=command.enabled!=0;if(context)context->SetRestHold(rest_hold_enabled);
 }
 void StaticBlendCommand()noexcept {
     struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
@@ -1485,7 +1499,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
         {
             Guard guard; Scope scope; ++presents;
             try {
-    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();RemasterCommand();RemasterPasses();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();RestHoldCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();RemasterCommand();RemasterPasses();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(SUCCEEDED(last_result))CaptureHudless();if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;

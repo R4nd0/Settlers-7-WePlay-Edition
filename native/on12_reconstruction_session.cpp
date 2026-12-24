@@ -28,7 +28,7 @@ struct Session::Impl {
     ComPtr<ID3D12Device> device;L::Handle worker,input,output;DWORD owner=0;Connection config;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
-    SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
+    RestHold hold;bool hold_enabled=true;std::uint64_t held_frame=0;float held_jitter[2]{};SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
     // Worker presentation (see on12_frame_generation_wire.h). The objects stay
     // alive for the whole session; the watchdog may signal them at any time.
     std::array<ComPtr<ID3D12Resource>,PresentWire::Slots> present_color,present_hudless;ComPtr<ID3D12Fence> present_ready,present_done;L::Handle latency;
@@ -78,6 +78,8 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
         auto* raw=p.get();p->watchdog=std::thread([raw]{raw->Watch();});impl_=std::move(p);return S_OK;
     }catch(...){return E_FAIL;}
 }
+HRESULT Session::PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb){if(!Ready())return E_UNEXPECTED;auto& s=*impl_;return s.hold.Initialize(s.device.Get(),s.config.width,s.config.height,s.config.output_width,s.config.output_height,vs,vb,ps,pb);}
+void Session::SetRestHold(bool enabled){if(impl_)impl_->hold_enabled=enabled;}
 HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p,const CameraMotionParameters* camera){
     if(!Ready()||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     const auto& c=s.config;if(!ValidDepth(p)||p.flags!=c.depth_flags||p.width!=c.width||p.height!=c.height||!Shape(color,c.width,c.height)||!Shape(depth,c.width,c.height)||!Shape(motion,c.width,c.height)||!Shape(reactive,c.width,c.height))return On12Invalid(200000+__LINE__);
@@ -109,9 +111,13 @@ HRESULT Session::WaitOutput(ID3D12CommandQueue* queue){if(!Ready()||!queue||!imp
 HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing){
     if(!Ready()||!impl_->acknowledged||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;const auto& c=s.config;
     if(!Shape(color,c.width,c.height)||!Shape(target,c.output_width,c.output_height)||target->GetDesc().Format!=s.format||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1)return On12Invalid(200000+__LINE__);
-    auto& f=s.slots[slot];auto h=f.compose->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);for(auto* r:{s.shared.textures[W::Output].Get(),color,s.mask.Get()}){View(s.device.Get(),r,h);h.ptr+=step;}
+    const bool rest=s.hold_enabled&&s.hold.Ready()&&!(s.current.flags&1u)&&s.current.sequence==s.held_frame+1&&s.current.jitter_x==s.held_jitter[0]&&s.current.jitter_y==s.held_jitter[1];
+    s.held_frame=s.current.sequence;s.held_jitter[0]=s.current.jitter_x;s.held_jitter[1]=s.current.jitter_y;auto* output=s.shared.textures[W::Output].Get();auto* motion=s.shared.textures[W::Motion].Get();
+    auto& f=s.slots[slot];auto h=f.compose->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);for(auto* r:{rest?s.hold.Output():output,color,s.mask.Get()}){View(s.device.Get(),r,h);h.ptr+=step;}
     auto out=f.rtv->GetCPUDescriptorHandleForHeapStart();out.ptr+=static_cast<SIZE_T>(5)*s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);s.device->CreateRenderTargetView(target,nullptr,out);
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    if(rest){L::Barrier(list,motion,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);const auto held=s.hold.Record(list,slot,output,color,s.mask.Get(),motion,s.current.jitter_x,s.current.jitter_y);if(FAILED(held))return held;
+        L::Barrier(list,motion,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.rest_held;}else s.hold.Invalidate();
     const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
 }

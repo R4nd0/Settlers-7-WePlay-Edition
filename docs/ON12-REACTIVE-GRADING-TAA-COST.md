@@ -358,5 +358,5 @@ still camera the input is bit-steady, yet FSR changes single edge pixels by a fe
 grey levels. Pixels that alternate within 3 s: town .45 -> 1.6 %, near .23 -> .81 %,
 sunward 11.9 -> 14.7 %, lee 16.7 -> 15.5 % (moving mist), forest 1.67 -> 1.71 %.
 Affected views now behave like the views that never had the fault. One run each;
-a Windows admin prompt fell into the run before the fix. Holding the finished
-picture where the input does not change would remove this for all views.
+the values before the fix were confirmed by a second run. The rest hold in
+`ON12-STATIC-VIEW-STABILITY.md` removes it.
