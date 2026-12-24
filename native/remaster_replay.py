@@ -79,8 +79,43 @@ def estimate_sun(colour, distance, meta, step=4):
 def picture(path):
     raw = path.read_bytes()
     width, height = struct.unpack_from('<2I', raw)
-    data = np.frombuffer(raw, np.float16, offset=8).reshape(height, width, 4)
-    return Image.fromarray((np.clip(data[..., :3].astype(np.float32), 0, 1) * 255 + .5).astype(np.uint8))
+    return Image.fromarray(np.frombuffer(raw, np.uint8, offset=8).reshape(height, width, 3))
+
+
+PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading')
+VIEWS = dict(occlusion=('ambient_occlusion', 1), contact=('contact_shadow', 2), normals=('ambient_occlusion', 3), haze=('aerial_perspective', 4),
+             shafts=('light_shafts', 5), bounce=('bounce_light', 6), crowns=('ambient_occlusion', 7))
+
+
+def configurations(text):
+    """all = every single pass, the three looks and the diagnostic views; else label:look:passes:view,..."""
+    if text == 'looks':
+        return 'subtle:subtle:all:0,default:default:all:0,strong:strong:all:0'
+    if text != 'all':
+        return text
+    single = [f'{name}:default:{name}:0' for name in PASSES]
+    return ','.join([configurations('looks'), *single, *(f'view-{name}:default:{p}:{v}' for name, (p, v) in VIEWS.items())])
+
+
+def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False):
+    """frames: (case folder, capture sequence, frame number, image prefix). Writes PNGs, or raw RGB8 with keep_raw."""
+    output.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for case, sequence, frame, prefix in frames:
+        name = lambda kind, end='bin': case / f'on12-{kind}-{sequence}-{frame}.private.{end}'
+        meta, text = json.loads(name('scene-frame', 'json').read_text()), output / f'{prefix}.txt'
+        text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0'))
+        reactive = name('reactive-mask')
+        lines.append('\t'.join(map(str, (text, name('scene-current-source'), name('scene-depth'), reactive if reactive.exists() else '-', output / prefix, frame))))
+    (output / 'list.txt').write_text('\n'.join(lines) + '\n')
+    done = subprocess.run([str(executable), mode, configs, str(output / 'list.txt')], capture_output=True, text=True, timeout=1800)
+    if done.returncode:
+        raise SystemExit(done.stderr or done.stdout)
+    if not keep_raw:
+        for raw in output.glob('*.rgb8'):
+            picture(raw).save(raw.with_suffix('.png'))
+            raw.unlink()
+    return json.loads(done.stdout)
 
 
 def main():
@@ -93,6 +128,7 @@ def main():
     p.add_argument('--output', type=Path, required=True, help='fresh folder below work/')
     p.add_argument('--sun', type=float, nargs=3)
     p.add_argument('--estimate-sun', action='store_true')
+    p.add_argument('--configs', default='all', help='all, looks, or label:look:passes:view,...')
     p.add_argument('--size', type=int, nargs=2, action='append', help='render size(s) for time')
     p.add_argument('--frames', type=int, default=600)
     args = p.parse_args()
@@ -105,19 +141,21 @@ def main():
         ranked = estimate_sun(plane(source), plane(depth)[..., 0].astype(float) * meta['depth_scale'], meta)
         sun = ranked[0][3].tolist()
         report.update(sun='estimated from the picture', candidates=[dict(correlation=round(float(c), 3), elevation=e, azimuth=a) for c, e, a, _ in ranked[:6]])
-    text = args.output / 'frame.txt'
-    text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0'))
-    base = [str(args.build / 'remaster_gpu.exe'), args.mode, str(text), str(source), str(depth), str(reactive) if reactive.exists() else '-']
-    runs = [[str(args.output / 'image')]] if args.mode != 'time' else [[str(w), str(h), str(args.frames)] for w, h in args.size or [(1707, 960)]]
-    report['runs'] = []
-    for run in runs:
-        done = subprocess.run(base + run, capture_output=True, text=True, timeout=600)
-        if done.returncode:
-            raise SystemExit(done.stderr or done.stdout)
-        report['runs'].append(json.loads(done.stdout))
-    for raw in args.output.glob('image*.rgba16f'):
-        picture(raw).save(raw.with_suffix('.png'))
-        raw.unlink()
+    executable = args.build / 'remaster_gpu.exe'
+    if args.mode != 'time':
+        report['runs'] = [batch(executable, [(args.case, args.sequence, args.frame, 'image')], configurations(args.configs), args.output, sun,
+                                'batch-warp' if args.mode.endswith('warp') else 'batch')]
+        Image.fromarray(plane(source)[..., 2::-1].copy()).save(args.output / 'image-off.png')
+    else:
+        text = args.output / 'frame.txt'
+        text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0'))
+        report['runs'] = []
+        for width, height in args.size or [(1707, 960)]:
+            done = subprocess.run([str(executable), 'time', str(text), str(source), str(depth), str(reactive) if reactive.exists() else '-',
+                                   str(width), str(height), str(args.frames)], capture_output=True, text=True, timeout=600)
+            if done.returncode:
+                raise SystemExit(done.stderr or done.stdout)
+            report['runs'].append(json.loads(done.stdout))
     (args.output / 'report.json').write_text(json.dumps(report, indent=2))
     print(json.dumps(report))
 

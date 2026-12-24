@@ -14,7 +14,7 @@ function Use-Compiler([string]$Target){
     $lines=& $env:ComSpec /d /c "call `"$setup`" $Target >nul && set";if($LASTEXITCODE){throw "Cannot initialize the $Target compiler."}
     foreach($line in $lines){$at=$line.IndexOf('=');if($at -gt 0){[Environment]::SetEnvironmentVariable($line.Substring(0,$at),$line.Substring($at+1),'Process')}}
 }
-$names=@('remaster_common.hlsli','remaster_ao.hlsl','remaster_test.hlsl','remaster_graph.h','remaster_graph.cpp','remaster_effects.h','remaster_effects.cpp','remaster_gpu.cpp',
+$names=@('remaster_common.hlsli','remaster_ao.hlsl','remaster_look.hlsl','remaster_test.hlsl','remaster_graph.h','remaster_graph.cpp','remaster_effects.h','remaster_effects.cpp','remaster_gpu.cpp',
     'remaster_frame_contract.h','remaster_frame_contract_fixture.cpp','on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h','on12_reconstruction_depth.h',
     'on12_reconstruction_depth_pass.h','on12_reconstruction_depth_cases.h','on12_reconstruction_transport_gpu.h','on12_frame_generation_camera.h')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=[ordered]@{}
@@ -23,9 +23,10 @@ $flags=@('/nologo','/std:c++17','/EHsc','/MT','/W4','/WX','/O2','/fp:strict');$l
 Push-Location $output
 try{
     Use-Compiler 'amd64'
-    foreach($set in @(@('remaster_ao.hlsl','remaster_shaders.h',@('Linearize','Halve','Normals','Occlusion','Contact','DenoiseNear','DenoiseFar','Apply')),@('remaster_test.hlsl','remaster_test_shaders.h',@('Accumulate','Show','Invert')))){
+    foreach($set in @(@('remaster_ao.hlsl','remaster_shaders.h',@('Linearize','Halve','Normals','Broken','Crowns','Occlusion','Contact','DenoiseNear','DenoiseFar','Apply')),
+        @('remaster_look.hlsl','remaster_shaders.h',@('Light','Shrink','Bounce','SmoothA','SmoothB','SmoothC','Aerial','Open','ShaftNear','ShaftFar','Shafts','Highlights','BloomDown','BloomUp','ToneMap','BaseA','BaseB','BaseC','Finish')),@('remaster_test.hlsl','remaster_test_shaders.h',@('Accumulate','Show','Invert')))){
         # Windows headers must precede the BYTE arrays; every user includes d3d12.h first.
-        Set-Content -LiteralPath $set[1] -Value '#pragma once' -Encoding ascii
+        if(!(Test-Path -LiteralPath $set[1])){Set-Content -LiteralPath $set[1] -Value '#pragma once' -Encoding ascii}
         foreach($entry in $set[2]){
             & fxc.exe /nologo /T cs_5_0 /O3 /WX /E $entry /Vn "g_$entry" /Fh "$entry.shader.h" $set[0] | Out-Null;if($LASTEXITCODE){throw "Shader $entry failed."}
             Get-Content -LiteralPath "$entry.shader.h" | Where-Object{$_ -notmatch '^\s*//'} | Add-Content -LiteralPath $set[1] -Encoding ascii}

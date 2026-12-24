@@ -1,37 +1,71 @@
 #include "remaster_effects.h"
 #include "remaster_shaders.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 namespace On12Graphics::Remaster {
-HRESULT AddAmbient(Graph& graph,const AmbientSettings* settings,SurfaceResources* surface){
+EffectSettings Preset(Look look){
+    EffectSettings s;if(look==Look::Default)return s;const bool strong=look==Look::Strong;
+    s.occlusion_strength=strong?1.2f:.7f;s.occlusion_power=strong?2.2f:1.3f;s.contact_strength=strong?.85f:.45f;s.bounce_strength=strong?5.f:1.6f;
+    s.haze_strength=strong?.9f:.45f;s.haze_reach_metres=strong?800.f:1300.f;s.shaft_strength=strong?1.f:.3f;s.bloom_strength=strong?.6f:.18f;
+    s.local_contrast=strong?.55f:.18f;s.grade_contrast=strong?.32f:.08f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;return s;
+}
+HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
-    const Id distance=graph.Texture({L"remaster distance",DXGI_FORMAT_R32_FLOAT}),half=graph.Texture({L"remaster distance 1/2",DXGI_FORMAT_R32_FLOAT,2}),
-        quarter=graph.Texture({L"remaster distance 1/4",DXGI_FORMAT_R32_FLOAT,4}),eighth=graph.Texture({L"remaster distance 1/8",DXGI_FORMAT_R32_FLOAT,8}),
-        normal=graph.Texture({L"remaster normal",DXGI_FORMAT_R10G10B10A2_UNORM}),
-        raw=graph.Texture({L"remaster occlusion raw",DXGI_FORMAT_R8_UNORM}),occlusion=graph.Texture({L"remaster occlusion",DXGI_FORMAT_R8_UNORM}),
-        contact_raw=graph.Texture({L"remaster contact raw",DXGI_FORMAT_R8_UNORM}),contact=graph.Texture({L"remaster contact",DXGI_FORMAT_R8_UNORM});
-    if(surface)*surface={distance,normal};
-    // The composite's flags follow what runs, which the graph only knows per frame.
-    const auto fill=[settings,&graph](const Frame& f,void* data,size_t){
-        struct {float values[8];std::uint32_t occlusion,contact,view,pad;} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
-        const float values[]{s.radius_metres*unit,s.max_pixels,s.strength,s.fade_start_metres*unit,s.fade_end_metres*unit,s.contact_metres*unit,s.contact_thickness_metres*unit,s.contact_strength};
-        std::memcpy(c.values,values,sizeof(values));const auto& ran=graph.Ran();
-        c.occlusion=std::find(ran.begin(),ran.end(),"ambient_occlusion")!=ran.end();c.contact=std::find(ran.begin(),ran.end(),"contact_shadow")!=ran.end();c.view=s.view;
-        std::memcpy(data,&c,sizeof(c));
+    constexpr DXGI_FORMAT Distance=DXGI_FORMAT_R32_FLOAT,Share=DXGI_FORMAT_R8_UNORM,Light=DXGI_FORMAT_R11G11B10_FLOAT,Scalar=DXGI_FORMAT_R16_FLOAT;
+    const auto texture=[&](const wchar_t* name,DXGI_FORMAT format,std::uint32_t divisor=1){return graph.Texture({name,format,divisor});};
+    const auto ran=[&graph](const char* name){const auto& r=graph.Ran();return std::uint32_t(std::find(r.begin(),r.end(),name)!=r.end());};
+    const Id distance=texture(L"remaster distance",Distance),half=texture(L"remaster distance 1/2",Distance,2),quarter=texture(L"remaster distance 1/4",Distance,4),eighth=texture(L"remaster distance 1/8",Distance,8),
+        normal=texture(L"remaster normal",DXGI_FORMAT_R10G10B10A2_UNORM),broken=texture(L"remaster broken",Share,4),crowns=texture(L"remaster crowns",Share,4),
+        raw=texture(L"remaster occlusion raw",Share),occlusion=texture(L"remaster occlusion",Share),contact_raw=texture(L"remaster contact raw",Share),contact=texture(L"remaster contact",Share);
+    if(out)*out={distance,normal};
+    // Composites follow what runs, which the graph only knows per frame.
+    const auto ambient=[settings,ran](const Frame& f,void* data,size_t){
+        struct {float values[12];std::uint32_t occlusion,contact,bounce,view;} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
+        const float values[]{s.occlusion_metres*unit,s.occlusion_pixels,s.occlusion_strength,s.fade_start_metres*unit,s.fade_end_metres*unit,s.contact_metres*unit,s.contact_thickness_metres*unit,s.contact_strength,s.occlusion_power,s.bounce_strength,s.foliage,0};
+        std::memcpy(c.values,values,sizeof(values));c.occlusion=ran("ambient_occlusion");c.contact=ran("contact_shadow");c.bounce=ran("bounce_light");c.view=s.view;std::memcpy(data,&c,sizeof(c));
     };
+    const auto look=[settings,ran](const Frame& f,void* data,size_t){
+        struct {float values[24];std::uint32_t bloom,contrast,grade,view;} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
+        // Viewing distance: from the eye along the view axis to the ground level. It
+        // depends only on the camera, so haze never pumps while the picture changes.
+        float focus=100*unit;Reconstruction::CameraBasis basis;const float ground=s.haze_ground_metres*unit;
+        if(Reconstruction::DeriveCameraBasis(f.camera,basis))focus=(std::max)(basis.position[2]-ground,20*unit)/(std::max)(-basis.forward[2],.35f);
+        const float zoom=std::sqrt((std::max)(focus/(120*unit),1.f));
+        const float values[]{f.haze[0],f.haze[1],f.haze[2],s.haze_strength,focus*s.haze_start,s.haze_reach_metres*unit*zoom,ground,s.haze_height_metres*unit*zoom,
+            s.shaft_strength,s.shaft_length,s.haze_sun_tint,focus*4,s.bounce_metres*unit,s.bounce_strength,s.fade_start_metres*.5f*unit,s.fade_end_metres*.5f*unit,
+            s.bloom_strength,s.bloom_threshold,s.local_contrast,s.dither,s.grade_contrast,s.grade_vibrance,s.grade_split,0};
+        std::memcpy(c.values,values,sizeof(values));c.bloom=ran("bloom");c.contrast=ran("local_contrast");c.grade=ran("grading");c.view=s.view;std::memcpy(data,&c,sizeof(c));
+    };
+    HRESULT hr=S_OK;const auto add=[&](PassDesc pass){if(SUCCEEDED(hr))hr=graph.Add(std::move(pass));};
 #define STAGE(entry) #entry,g_##entry,sizeof(g_##entry)
-    PassDesc prepare;prepare.name="surface";prepare.helper=true;prepare.inputs=Need(Depth)|NeedCamera;prepare.constants=fill;
-    prepare.stages={{STAGE(Linearize),{Depth},{distance}},{STAGE(Halve),{distance},{half},2},{STAGE(Halve),{half},{quarter},4},{STAGE(Halve),{quarter},{eighth},8},{STAGE(Normals),{distance},{normal}}};
-    HRESULT hr=graph.Add(std::move(prepare));if(FAILED(hr))return hr;
-    PassDesc ao;ao.name="ambient_occlusion";ao.needs={"surface"};ao.constants=fill;
-    ao.stages={{STAGE(Occlusion),{distance,half,quarter,eighth,normal},{raw}},{STAGE(DenoiseNear),{distance,raw},{occlusion}},{STAGE(DenoiseFar),{distance,occlusion},{raw}}};
-    hr=graph.Add(std::move(ao));if(FAILED(hr))return hr;
-    PassDesc shadow;shadow.name="contact_shadow";shadow.inputs=NeedSun;shadow.needs={"surface"};shadow.constants=fill;
-    shadow.stages={{STAGE(Contact),{distance,half,quarter,eighth,normal},{contact_raw}},{STAGE(DenoiseNear),{distance,contact_raw},{contact}}};
-    hr=graph.Add(std::move(shadow));if(FAILED(hr))return hr;
-    PassDesc shade;shade.name="shade";shade.helper=true;shade.needs={"surface"};shade.follows={"ambient_occlusion","contact_shadow"};shade.constants=fill;
-    shade.stages={{STAGE(Apply),{distance,raw,contact,Reactive,normal,Color},{ColorOut}}};
+    PassDesc p;p.name="surface";p.helper=true;p.inputs=Need(Depth)|NeedCamera;p.constants=ambient;
+    p.stages={{STAGE(Linearize),{Depth},{distance}},{STAGE(Halve),{distance},{half},2},{STAGE(Halve),{half},{quarter},4},{STAGE(Halve),{quarter},{eighth},8},{STAGE(Normals),{distance},{normal}}};add(p);
+    p={};p.name="crowns";p.helper=true;p.needs={"surface"};p.constants=ambient;p.stages={{STAGE(Broken),{distance,distance,distance,distance,distance,Color},{broken},4},{STAGE(Crowns),{broken},{crowns},4}};add(p);
+    p={};p.name="ambient_occlusion";p.needs={"surface"};p.constants=ambient;
+    p.stages={{STAGE(Occlusion),{distance,half,quarter,eighth,normal},{raw}},{STAGE(DenoiseNear),{distance,raw},{occlusion}},{STAGE(DenoiseFar),{distance,occlusion},{raw}}};add(p);
+    p={};p.name="contact_shadow";p.inputs=NeedSun;p.needs={"surface","crowns"};p.constants=ambient;
+    p.stages={{STAGE(Contact),{distance,half,quarter,eighth,normal,crowns},{contact_raw}},{STAGE(DenoiseNear),{distance,contact_raw},{contact}}};add(p);
+    const Id light2=texture(L"remaster light 1/2",Light,2),light4=texture(L"remaster light 1/4",Light,4),light8=texture(L"remaster light 1/8",Light,8),bounce=texture(L"remaster bounce",Light,2),bounce2=texture(L"remaster bounce smooth",Light,2);
+    p={};p.name="bounce_light";p.needs={"surface"};p.constants=look;
+    p.stages={{STAGE(Light),{Color},{light2},2},{STAGE(Shrink),{light2},{light4},4},{STAGE(Shrink),{light4},{light8},8},{STAGE(Bounce),{half,light8,normal,quarter},{bounce},2},
+        {STAGE(SmoothA),{half,bounce},{bounce2},2},{STAGE(SmoothB),{half,bounce2},{bounce},2},{STAGE(SmoothC),{half,bounce},{bounce2},2}};add(p);
+    p={};p.name="shade";p.helper=true;p.needs={"surface","crowns"};p.follows={"ambient_occlusion","contact_shadow","bounce_light"};p.constants=ambient;
+    p.stages={{STAGE(Apply),{distance,raw,contact,Reactive,normal,Color,bounce2,half,crowns},{ColorOut}}};add(p);
+    p={};p.name="aerial_perspective";p.needs={"surface"};p.constants=look;p.stages={{STAGE(Aerial),{distance,Color},{ColorOut}}};add(p);
+    const Id open=texture(L"remaster open air",Share,4),beam=texture(L"remaster shafts",Share,4);
+    p={};p.name="light_shafts";p.inputs=NeedSun;p.needs={"surface"};p.constants=look;
+    p.stages={{STAGE(Open),{quarter},{open},4},{STAGE(ShaftNear),{open},{beam},4},{STAGE(ShaftFar),{beam},{open},4},{STAGE(Shafts),{distance,open,Color},{ColorOut}}};add(p);
+    Id down[5],up[4];for(unsigned n=0;n<5;++n)down[n]=texture(L"remaster bloom down",Light,2u<<n);for(unsigned n=0;n<4;++n)up[n]=texture(L"remaster bloom up",Light,2u<<n);
+    p={};p.name="bloom";p.constants=look;p.stages={{STAGE(Highlights),{Color},{down[0]},2}};
+    for(unsigned n=1;n<5;++n)p.stages.push_back({STAGE(BloomDown),{down[n-1]},{down[n]},2u<<n});
+    for(unsigned n=4;n--;)p.stages.push_back({STAGE(BloomUp),{n==3?down[4]:up[n+1],down[n]},{up[n]},2u<<n});
+    add(p);
+    const Id tone=texture(L"remaster tone",Scalar,4),base=texture(L"remaster base tone",Scalar,4),part=texture(L"remaster base part",Scalar,4);
+    p={};p.name="local_contrast";p.constants=look;p.stages={{STAGE(ToneMap),{Color},{tone},4},{STAGE(BaseA),{tone},{base},4},{STAGE(BaseB),{base},{part},4},{STAGE(BaseC),{part},{base},4}};add(p);
+    p={};p.name="grading";add(p);  // a branch of "finish"
+    p={};p.name="finish";p.helper=true;p.follows={"bloom","local_contrast","grading"};p.constants=look;p.stages={{STAGE(Finish),{Color,up[0],base,tone},{ColorOut}}};add(p);
 #undef STAGE
-    return graph.Add(std::move(shade));
+    return hr;
 }
 }
