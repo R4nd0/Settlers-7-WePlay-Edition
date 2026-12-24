@@ -94,7 +94,9 @@ class Materials {
     std::array<std::vector<char>, Textures> image;
     std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
     std::array<ComPtr<IDirect3DTexture9>, Textures> detail;
-    ComPtr<IDirect3DPixelShader9> saved;
+    ComPtr<IDirect3DPixelShader9> saved, current;  // of the last Begin
+    std::array<std::pair<const void*, const void*>, 512> unchanged{};
+    static size_t Slot(const void* v, const void* p) { return ((reinterpret_cast<std::uintptr_t>(v) >> 4) * 31 + (reinterpret_cast<std::uintptr_t>(p) >> 4)) % 512; }
     Settings settings;
     bool prepared = false, broken = false, ground = false;
 
@@ -175,7 +177,7 @@ class Materials {
         const auto address = std::make_pair(static_cast<void*>(vertex), static_cast<void*>(pixel));
         const auto known = seen.find(address);
         if (known != seen.end()) return known->second;
-        if (seen.size() >= 4096) seen.clear();
+        if (seen.size() >= 4096) { seen.clear(); unchanged.fill({}); }
         Entry entry; entry.vertex = vertex; entry.pixel = pixel;  // the references keep the addresses unique
         Key v{}, p{};
         const auto row = Identity(vertex, v) && Identity(pixel, p) ? table.find({v, p}) : table.end();
@@ -217,28 +219,37 @@ public:
         return true;
     }
     bool Ready() const { return !table.empty() && !broken; }
-    void Set(const Settings& wanted) { settings = wanted; prepared = false; }
+    void Set(const Settings& wanted) { settings = wanted; prepared = false; saved.Reset(); current.Reset(); }
     // Each Present, and after a state block or Reset changed the device behind us.
-    void Frame() { prepared = false; ++counters.frames; }
+    void Frame() { prepared = false; saved.Reset(); current.Reset(); ++counters.frames; }
 
     // vertex, pixel: the game's shaders. device: the one that really draws; its bound program may be another object.
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
         if (!settings.groups || !Ready() || !vertex || !pixel) return false;
         const Entry& entry = Find(device, vertex, pixel);
+        current.Reset(); saved.Reset();
+        if (!entry.replacement) unchanged[Slot(vertex, pixel)] = {vertex, pixel};  // seen holds both programs
         if (!entry.replacement || !(settings.groups & entry.group) || (entry.group == Ground && !ground) || !Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
-        if (FAILED(device->SetPixelShader(entry.replacement.Get()))) { saved.Reset(); return false; }
+        current = entry.replacement;
+        return Again(device);
+    }
+    // True: a pair already looked up that no group replaces. Integers only, no call into Direct3D.
+    bool Unchanged(const void* vertex, const void* pixel) const { const auto& e = unchanged[Slot(vertex, pixel)]; return vertex && e.first == vertex && e.second == pixel; }
+    // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or
+    // Release: the same replacement without a new look. Hundreds of ground layers follow each other like this.
+    bool Again(IDirect3DDevice9* device) {
+        if (!current || !saved || !prepared || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
         ++counters.draws;
         return true;
     }
     void End(IDirect3DDevice9* device) {
         if (FAILED(device->SetPixelShader(saved.Get()))) broken = true;  // never replace again
-        saved.Reset();
     }
 
     // Before the device goes away. A bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
         for (unsigned n = 0; n < Textures; ++n) { if (device && detail[n]) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
-        seen.clear(); saved.Reset(); prepared = false;
+        seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = false;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }

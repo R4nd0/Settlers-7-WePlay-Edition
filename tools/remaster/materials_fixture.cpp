@@ -139,6 +139,9 @@ int RunCheck(Stage& g, const std::wstring& folder) {
     { Settings only = Full(); only.groups = Stone; full.Set(only); Check(!g.Render(first, &full, b, 120) && g.Render(last, &full, b, 120), "groups switch separately"); only.groups = 0; full.Set(only); Check(!g.Render(last, &full, b, 120), "off: nothing replaced"); full.Set(Full()); }
     { Materials older; Check(older.Open(table, rock, Full()) && !g.Render(ground, &older, b, 120) && g.Render(first, &older, b, 120), "without grass and soil: ground original, the rest replaced"); }
     { Materials bad; Check(bad.Open(table, rock, Full(), grass, table) && !g.Render(ground, &bad, b, 120), "wrong soil texture: ground original"); }
+    { full.Frame(); const bool early = full.Again(g.d.Get()); g.Bind(ground, 120); const bool one = full.Begin(g.d.Get(), ground.vertex.Get(), ground.pixel.Get()); ComPtr<IDirect3DPixelShader9> a1, a2, a3; g.d->GetPixelShader(&a1); full.End(g.d.Get());
+      const bool two = full.Again(g.d.Get()); g.d->GetPixelShader(&a2); full.End(g.d.Get()); g.d->GetPixelShader(&a3); Check(!early && one && two && a1 == a2 && a1 != ground.pixel && a3 == ground.pixel, "short way: same replacement, original back");
+      const bool other = full.Begin(g.d.Get(), first.vertex.Get(), ground.pixel.Get()), after = full.Again(g.d.Get()); full.Set(Full()); Check(!other && !after && !full.Again(g.d.Get()), "short way ends with another pair and with new settings"); }
     { DWORD value = 0; float slot[4]{}; ComPtr<IDirect3DBaseTexture9> t; g.Render(first, &full, b, 120); full.Frame(); g.d->GetTexture(0, &t); g.d->GetSamplerState(0, D3DSAMP_MAXANISOTROPY, &value); g.d->GetPixelShaderConstantF(32, slot, 1);
       Check(t.Get() == g.noise.Get() && value == 4 && slot[1] == 18, "the game's texture, sampler and constants untouched"); }
     auto raw = File(table);
