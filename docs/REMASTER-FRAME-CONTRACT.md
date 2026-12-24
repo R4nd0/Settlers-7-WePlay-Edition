@@ -270,32 +270,35 @@ change between frames.
 - 8 bit in, 8 bit range out. This is no HDR.
 
 ### Insertion in the worker
-In `Run()` of `native/on12_reconstruction_worker.cpp`; a copy with exactly this
-change passes the compiler's syntax check at `/W4 /WX`, with the current worker
-and with the one of `claude/remaster-F-pacing`; it was not linked or run.
-**Declare before `Provider backend`**: `Guard` then drains the queue before the
-graph frees its textures. The other order loses the device (seen in our own
-timing fixture, section 7):
 
-```cpp
-Remaster::Graph remaster;Remaster::EffectSettings look=Remaster::Preset(Remaster::Look::Default);
-const bool remaster_ready=SUCCEEDED(remaster.Initialize(device.Get()))&&SUCCEEDED(Remaster::AddEffects(remaster,&look));
-if(remaster_ready)remaster.Profile(queue.queue.Get());
-```
+**Implemented** (2026-12-24), **off by default**: `native/on12_remaster_worker.h`
+(`WorkerPasses`, before FSR) and `native/on12_remaster_passes.h` (switch, timers).
+`WorkerPasses` is declared before the FSR provider: the queue is then drained
+before the graph frees its textures. The other order loses the device. Textures
+and pipelines are made at the first switch-on, which may cost one hitch.
 
-Then between the barrier loop and `backend.Record`:
+- Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
+  passes (0 off, 255 all, bits in the order of `AddEffects`), view (0 to 3), 0.
+- Live report: `remaster_*` and `remaster_ms` with one time per pass. A new pass
+  or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
+- The look is `Preset(Look::Default)`; there is no switch for the others yet.
 
-```cpp
-if(remaster_ready){Remaster::Frame scene;scene.inputs={frame.color,frame.depth,frame.motion,frame.reactive};scene.width=bind.width;scene.height=bind.height;
-    scene.depth=frame.projection.parameters;scene.camera=packet.camera;scene.jitter_x=frame.jitter_x;scene.jitter_y=frame.jitter_y;
-    scene.sequence=frame.sequence;scene.reset=frame.reset;  // scene.sun and scene.haze from the Extras packet
-    L::HR(remaster.Record(queue.list.Get(),scene,&frame.color),"remaster passes");}
-```
+**Measured in the game** (*observed*, RX 9070 XT, save 69, paused, one start each):
 
-plus `#include "remaster_effects.h"` and `namespace Remaster=On12Graphics::Remaster;`.
-Build with `remaster_graph.cpp`, `remaster_effects.cpp` and the generated
-`remaster_shaders.h`. The shared input stays in its state for the barriers
-afterwards. The worker has one command list in flight, the graph's default.
+| Figure | off | all passes on |
+|---|---:|---:|
+| GPU, 1696x954 to 2560x1440: town / castle | 0 | 0.94 / 0.88 ms |
+| GPU, 1920x1080 native: town | 0 | 1.11 to 1.13 ms |
+| uncapped frame time | 10.0 ms | 9.1 ms (limited by the CPU) |
+| flicker at rest, share of pixels | 0.008 % | 0.006 % |
+| even frames, frame generation off | 98.3 % | 96.6 % |
+| even frames, frame generation on | 94.1 % | 95.2 % |
+
+The evenness comes from single 4 s captures; differences of 2 points between two of
+them are normal. Without the passes the SDK picture is bit-identical to the
+worker before the change (fixture).
+Keep the game's own ambient occlusion off with ours on; it is off in the test copy.
+The Direct3D debug layer was not available: API misuse is unchecked.
 
 ## 7. Build and checks
 
@@ -325,8 +328,8 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 | texture memory | 65 MB |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
-at 2560x1440 (139 MB); the larger size was not measured again. Cost inside the
-running worker, next to the game and frame generation, is not measured.
+at 2560x1440 (139 MB); the larger size was not measured again. Inside the running
+worker, next to the game, the same passes take longer: see section 6.
 
 **Open terrain guard** (`native/remaster_tone.py`; how terrain is found and why these
 limits: see its header). Default look against off, in CIELAB; limits: lightness

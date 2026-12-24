@@ -114,3 +114,15 @@ alternating pixels is equal (town, near) or lower (sunward 1.4 -> .9 %, lee
 2.0 -> 1.3 %), but fine detail is about 9 % lower in sunward and lee: the faulty
 mask had mixed the raw, unsmoothed frame into these surfaces. Town and near lie
 within the spread between captures.
+
+*Cost, frame generation, start and stop* (one run each): the pass takes .048 ms
+(median) and .19 ms (95 %) at 1920x1080 in the fixture. Frame generation gets the
+held picture: at rest .0023 % of the pixels alternate over 240 shown frames, so
+generated and real frames look the same. After a camera stop the change from
+picture to picture fades the same way with and without the hold; where the
+hold takes over it goes .030, .029, .020 grey levels, no jump.
+
+*FSR sharpening* against the lower detail in motion was tried and left off. In lee
+.2 raises detail from 9.3 to 10.0 and the alternating share from 1.3 to 1.6 %, still
+below the old 2.0 %. In a fast move over the town the share rises from 11.7
+to 13.3 %, and there is no old value for that move.
