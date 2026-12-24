@@ -50,13 +50,14 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--adapter', default='RX 9070', help='part of the graphics card\'s name; never the first one found')
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if (ROOT / 'work').resolve() not in output.parents:
         parser.error('Use a folder below work/.')
     if not (output / 'units_fixture.exe').exists():
         prepare(args.archive, output)
-    result = subprocess.run([str(output / 'units_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output)], capture_output=True, text=True, timeout=600)
+    result = subprocess.run([str(output / 'units_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), args.adapter], capture_output=True, text=True, timeout=600)
     (output / 'result.txt').write_text(result.stdout)
     print(f'exit {result.returncode}\n{result.stdout}{result.stderr}')
     return result.returncode

@@ -32,7 +32,11 @@ The program of the game runs first; its light is then shaped:
 - **Edges**: a thin warm line where the sun stands behind the unit, a weaker one toward the sky.
 - **Contact**: surfaces that look down get less light, and that is warm.
 
-Kept: a player's colour gets no tint and no material of its own, only light and shade. A
+- **Shade**: faces and what lies in shadow already are darkened less, and no part of a unit
+  below two thirds of the game's light (faces: 84 %).
+
+Kept: a player's colour gets no tint and no material of its own, only light, shade and a quarter
+of the folds. A
 highlighted or selected unit (`m_ColorMark`) keeps exactly the picture of the game.
 
 Edges and fibres fade from 2.5 to 7 map units per pixel, so units at normal zoom stay calm.
@@ -69,3 +73,23 @@ Constants c204 to c207; no own sampler. The three vendor variants of the game ar
 The fixture draws every program with the replacement on the product's runtime: strength 0 equals the
 original within 1 of 255, a highlighted unit equals the original, alpha is untouched, damaged files
 are refused.
+
+The adapter is chosen by name (`--adapter`), not by its place in the list.
+
+## Measured (RX 9070 XT, save 69)
+
+- One start of the bench, 1920x1080, upscaler on Quality, all other parts on, Full against off:
+  graphics card -0.11 to +0.08 ms (noise 0.13), game thread -0.3 to +1.0 ms (noise 1.1 to 2.0; no
+  difference can be shown), flicker the same in both views. This was before the last change to the shade.
+- Fixture, a picture of 1707x960 (what 1440p renders on Quality) covered completely: people 0.015 to
+  0.023 -> 0.059 to 0.081 ms, other surfaces 0.014 to 0.022 -> 0.034 to 0.058 ms. Real units cover
+  a small part of that. Processor 0.2 us per replaced draw; with 85 to 161 draws up to 0.03 ms.
+- Change of a wall to its version without a normal map while zooming: brightness +2.3 %, as between
+  the neighbouring steps and as in the original (+2.0 %).
+- Not measured: 1440p in the game, other graphics cards.
+
+## Limits
+
+- Sheep, deer and other animals drawn by `PSDiffuse*` share their programs with house walls. They get
+  the neutral surface, no fur; the difference is hardly visible.
+- Carts and ships near the camera belong to `materials.py`.

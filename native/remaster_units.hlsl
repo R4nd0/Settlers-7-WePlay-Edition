@@ -52,7 +52,7 @@ float3 UnitsLight(float3 lit, Unit u)
 
     float luma = dot(u.albedo, s_UnitsWeights);
     float warm = saturate((u.albedo.r - u.albedo.b) * 3) * step(u.albedo.b, u.albedo.g) * (1 - u.player);
-    float skin = warm * smoothstep(.35f, .6f, luma), leather = warm * (1 - smoothstep(.15f, .4f, luma));
+    float skin = warm * smoothstep(.3f, .5f, luma), leather = warm * (1 - smoothstep(.15f, .4f, luma));
     float metal = saturate(u.gloss * 1.5f) * (1 - u.player), cloth = (1 - metal) * (1 - leather);
 
     // Soft change from light to shade: the middle keeps its light, the edge of the shade gets some.
