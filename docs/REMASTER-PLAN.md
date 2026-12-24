@@ -1,0 +1,174 @@
+# D3D12 remaster: master plan
+
+Owner's vision, 2026-12-24: On12 is not another way to run the same picture –
+DXVK already does that. It is the **base of a remaster**. The work is split into
+subprojects that agents carry out on their own under one orchestrator.
+
+This file is the orchestrator's contract. [ON12-QUALITY-PLAN.md](ON12-QUALITY-PLAN.md)
+is subproject F, the foundation.
+
+## 1. What the remaster is
+
+The same game, simulation, maps and multiplayer, with a modern picture: rich
+materials, natural light and shadow, atmosphere, living water and vegetation,
+sharp UI at 4K, stable high frame rates.
+
+Fixed limits:
+- **No simulation change.** Remaster code never writes game state. Players with
+  and without it must share a match, with equal turn checksums.
+- **No changed game archives.** Replacements happen at render time, so content
+  identity for crossplay stays valid.
+- **No original game data in the repository or packages**, only our own code,
+  recipes, hashes and own assets.
+- DXVK stays available and is the fallback for every failed start.
+- Each effect can be switched off alone; everything off equals plain On12.
+- Executable, shader and ABI guards stay. Unknown shaders render unchanged.
+
+## 2. Architecture
+
+The game (32-bit, D3D9) runs through D3D9On12. Our host in that process already
+identifies draws by shader and separates world from UI. A 64-bit worker with a
+native D3D12 device already receives colour, depth, motion and reactive data,
+runs FSR and frame generation, and owns the only swap chain.
+
+| Layer | Place | Used for |
+|---|---|---|
+| 1. Draw replacement | game process | materials, vegetation, water surface, shadow filter: existing guarded shader swaps |
+| 2. Frame passes | x64 worker | light, AO, contact shadows, fog, reflections, tone, HDR: **new native D3D12 passes before FSR** |
+| 3. Assets | loaded at render time | higher-resolution textures and material maps |
+
+Layer 2 is what DXVK cannot offer here and carries most of the remaster. Two
+inputs are missing or unproven: surface **normals/material IDs**, and scene
+colour **before** the game's colour grading (today the input is the finished
+8-bit image). Subproject A decides both, so it comes early.
+
+## 3. Subprojects
+
+Size: S / M / L. "Needs" must have passed its gate first.
+
+| ID | Subproject | Result | Builds on | Needs | Size |
+|---|---|---|---|---|---|
+| **F** | Foundation | even pacing, no FG flicker, moving-object vectors, stable starts | quality plan P0–P6 | – | L |
+| **B** | Evidence bench | fixed scenes and camera paths, A/B images, flicker, GPU/CPU cost, checksum match | `s7_measure`, `s7_fg_cadence`, Lua bridge | – | M |
+| **A** | Frame contract and pass graph | versioned inputs (depth, motion, normals, material ID, light, camera, early colour) and switchable worker passes with GPU timers | worker, scene boundary | – | L |
+| **T** | Textures and asset pipeline | inventory, override by content hash, memory budget, local generation | archive tools, shader catalogues | – | L |
+| **L** | Light and shadow | better AO, contact shadows, soft stable cascades, bounce light approximation | AO, shadow and acne work, Mittsommer | A, B | L |
+| **M** | Materials | terrain, stone, wood, roof and unit surfaces with roughness and detail normals | material V5 | A, B, T | L |
+| **V** | Vegetation and particles | translucent leaves, wind and particle vectors, soft smoke | leaf labs, F-P3 | F-P3, B | M |
+| **W** | Water | refraction, shore foam, screen-space reflection | accepted water B | A, B | M |
+| **S** | Atmosphere | height fog, light shafts, sky, time of day, weather look | atmosphere phase, Mittsommer | A, L | M |
+| **H** | Image output | tone mapping, bloom, HDR display output | – | A | M |
+| **U** | UI | sharp UI and fonts at 1440p/4K, ultrawide | UI/world separation | B | M |
+| **P** | Product | remaster switch, presets by GPU class, launcher texts, packaging, updates | `on12_pipeline.py` | F, then each effect | M |
+| **R** | Research | ray-traced light in the worker, higher-detail models: report with go/no-go only | A | A | M |
+
+Earlier lab results that showed no visible gain (terrain macro relief, leaf
+wrap, the 2048 shadow filter) are not repeated unchanged.
+
+## 4. Waves
+
+1. **Base:** F-P0/P1, B, A (design and stand-alone pass graph), T (inventory).
+2. **First visible remaster slice:** one scene, all layers thin: AO + contact
+   shadows (L), one material family (M), tone mapping (H), F-P2/P3 beside it.
+   *Go/no-go by the owner on this slice, before anything is built wide.*
+3. **Breadth:** L, M, V, W, S, H, U in parallel.
+4. **Product:** P, performance presets, three editions, hardware tests, release
+   on the Development channel first.
+
+R runs only when capacity is free and never blocks a wave.
+
+## 5. Agents and orchestration
+
+**Orchestrator** (one session): owns this file, contracts and the integration
+branch `claude/remaster`; writes briefs, reviews diffs, runs the gate, merges,
+collects owner questions. It does not build features.
+
+**Subproject agent**: one agent, one worktree, one branch
+`claude/remaster-<id>-<topic>`. It plans, builds, tests, documents and pushes on
+its own, then reports. It decides everything inside its scope and its limits.
+
+**Review agent**: for changes to native hooks, the wire protocol or product
+start code; gets the diff and the gate, not the author's conclusion.
+
+### Rules that keep agents independent
+1. **File ownership.** A brief names the files an agent may change. One writer
+   per file and wave. `native/on12_spatial_hook.cpp` is the bottleneck: F owns it
+   in wave 1. Before wave 3 it is split into modules (scene, motion, reactive,
+   commands) without behaviour change, otherwise wave 3 cannot run in parallel.
+2. **Contracts first.** Host/worker formats are versioned; only A changes them.
+   Others request a field.
+3. **One machine, one game.** There is one test PC and GPU. Game runs and GPU
+   timings need an exclusive lease; builds, CPU tests and GPU fixtures may
+   continue but not during a timing capture. Hence at most four agents at once,
+   at most two of them needing the game.
+4. **Own test copy** per agent, with its network filter prepared up front;
+   agents never ask for elevation. Always a fixed-size window.
+5. **Stop rules.** After three failed attempts at the same cause, or when a
+   contract, a limit from section 1 or a foreign file would have to change: stop
+   and report. Never weaken a guard to continue.
+6. **Owner questions** are bundled per wave. Agents continue with the defaults
+   in section 7.
+
+### Brief
+Goal and visible effect · files owned · inputs and contract version · what was
+tried before (links) · limits · gate · test copy · default for open questions.
+
+### Report
+Commit, gate result with numbers, A/B images, cost in ms, what is not proven,
+follow-ups. The orchestrator checks the evidence itself before merging.
+
+## 6. Gate for every merge
+1. Build and fixtures pass; the effect switched off gives the same image as
+   before, within the noise of two identical runs.
+2. A/B images of the bench scenes, still and moving, at near, normal and far zoom.
+3. Flicker not worse than before; no new pacing regressions.
+4. GPU cost within budget. Working target for all passes together at 1440p on
+   the RX 9070 XT, FSR Quality: 5 ms; game thread +1 ms. Wave 2 revises this.
+5. Two-client match, remaster on against off: equal checksums.
+6. Ubisoft History first; Steam History and Gold before a release.
+7. Documentation and rollback switch present.
+
+A passing gate proves technique, not beauty. Looks are accepted by the owner,
+once per wave, from one prepared comparison.
+
+## 7. Owner decisions (defaults apply until changed)
+
+| Question | Default |
+|---|---|
+| Look | faithful to the original art, richer, not restyled |
+| HD textures | generated on the player's PC from the player's own files; own new assets may ship; no derived original textures in packages |
+| Hardware | recommended RX 7000/9000 or RTX 30 and newer class; older cards use DXVK |
+| New models, ray tracing | research only |
+
+## 8. Main risks
+- **Normals or early colour cannot be tapped cheaply.** Then rebuild normals
+  from depth and grade the 8-bit image; L, H and M shrink. Known after wave 1.
+- **32-bit address space** limits HD textures. T measures before producing any.
+- **CPU bound game.** New work belongs in the worker, not in the game process.
+- **Frame generation hides or multiplies artefacts.** Judge every effect with
+  FG off first, then on.
+- **Many small effects, no visible leap.** Hence the wave 2 slice with a real stop.
+
+## 9. Wave 1 briefs
+
+**F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,
+`on12_worker_presentation.h`, `on12_spatial_hook.cpp`, `on12_pipeline.py`.
+Gate: quality plan P1 at 180 Hz, still and with proven camera motion. Needs game.
+
+**B1 bench** – machine lease; five scenes (town, forest, water, battle, far
+zoom) with a camera path; one command that writes images, flicker, cost and a
+comparison page. Owns new files `tools/remaster/bench*`. Gate: two identical
+runs agree within a stated noise figure. Needs game.
+
+**A1 frame contract** – prove where normals, material ID, light constants and
+colour before grading can be taken; specify the format; build the pass graph
+with timers and a depth-based AO sample pass against recorded frames. Reads the
+hook, does not edit it. Owns new `native/remaster_*`. Gate: GPU fixture passes,
+costs stated, one answer per input: available, rebuildable or not. No game run
+except one capture lease.
+
+**T1 asset inventory** – count, size, format and use of textures by material;
+address space and VRAM headroom; override by content hash shown in a fixture;
+texture generation options with licences. Owns new `tools/remaster/assets*`.
+Gate: report with a memory budget and a recommendation. No game run except one
+memory lease.

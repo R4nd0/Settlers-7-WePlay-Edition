@@ -2,7 +2,7 @@
 
 Status 2026-12-24. On12 stays **experimental** until the release gate at the end
 of this document is met; DXVK stays the default. This plan orders the open On12
-work. Results already documented are linked, not repeated.
+work and is subproject F of the [remaster plan](REMASTER-PLAN.md). Results already documented are linked, not repeated.
 
 Labels: **measured** = seen in the real game, **code** = follows from source or
 vendor documentation, **suspected** = not shown yet.
