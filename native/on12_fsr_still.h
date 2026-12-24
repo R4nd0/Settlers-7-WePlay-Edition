@@ -21,7 +21,7 @@ public:
     HRESULT Initialize(ID3D12Device* device,UINT width,UINT height,UINT output_width,UINT output_height,UINT phases){
         if(!phases||phases>128)return E_INVALIDARG;device_=device;size_[0]=width;size_[1]=height;size_[2]=output_width;size_[3]=output_height;phases_=phases;
         const UINT64 bytes=UINT64(width)*height*(phases*4+1)+UINT64(output_width)*output_height*32;if(!Room(bytes))return E_OUTOFMEMORY;
-        D3D12_DESCRIPTOR_RANGE ranges[]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,6,0,0,0},{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,5,0,0,6}};
+        D3D12_DESCRIPTOR_RANGE ranges[]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,7,0,0,0},{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,5,0,0,7}};
         D3D12_ROOT_PARAMETER parameters[2]{};parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;parameters[0].DescriptorTable={2,ranges};
         parameters[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;parameters[1].Constants={0,0,sizeof(Values)/4};
         D3D12_ROOT_SIGNATURE_DESC root{2,parameters,0,nullptr,D3D12_ROOT_SIGNATURE_FLAG_NONE};Ptr<ID3DBlob> blob,error;
@@ -29,7 +29,7 @@ public:
         hr=device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_));if(FAILED(hr))return hr;
         D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline{};pipeline.pRootSignature=root_.Get();pipeline.CS={g_Change,sizeof(g_Change)};hr=device->CreateComputePipelineState(&pipeline,IID_PPV_ARGS(&change_));if(FAILED(hr))return hr;
         pipeline.CS={g_Still,sizeof(g_Still)};hr=device->CreateComputePipelineState(&pipeline,IID_PPV_ARGS(&still_));if(FAILED(hr))return hr;
-        D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,22,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};hr=device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&views_));if(FAILED(hr))return hr;
+        D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,24,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};hr=device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&views_));if(FAILED(hr))return hr;
         hr=Texture(DXGI_FORMAT_R16G16B16A16_FLOAT,true,fresh_);if(SUCCEEDED(hr))hr=Texture(DXGI_FORMAT_R8_UNORM,false,changed_);
         for(unsigned n=0;n<2&&SUCCEEDED(hr);++n){hr=Texture(DXGI_FORMAT_R16G16B16A16_FLOAT,true,mean_[n]);if(SUCCEEDED(hr))hr=Texture(DXGI_FORMAT_R10G10B10A2_UNORM,true,shown_[n]);}
         ring_.resize(phases);for(auto& r:ring_)if(SUCCEEDED(hr))hr=Texture(DXGI_FORMAT_R32_UINT,false,r.picture);
@@ -39,14 +39,15 @@ public:
     ID3D12Resource* Target()const{return fresh_.Get();}  // UAV state
     void Restart(){collected_=false;}
     // Inputs are compute shader resources, output is a UAV. game: the picture without the remaster passes.
-    void Record(ID3D12GraphicsCommandList* list,ID3D12Resource* game,ID3D12Resource* motion,ID3D12Resource* output,float jitter_x,float jitter_y,std::uint64_t sequence,float camera_pixels){
-        if(sequence!=sequence_+1)collected_=false;sequence_=sequence;drift_+=camera_pixels;
+    void Record(ID3D12GraphicsCommandList* list,ID3D12Resource* game,ID3D12Resource* motion,ID3D12Resource* reactive,ID3D12Resource* output,float jitter_x,float jitter_y,std::uint64_t sequence,float camera_pixels){
+        // A gap: the camera moved in between, or the host repeated a phase.
+        if(sequence!=sequence_+1){collected_=false;for(auto& r:ring_)r.sequence=0;}sequence_=sequence;drift_+=camera_pixels;
         Phase* phase=&ring_[0];for(auto& r:ring_){if(r.sequence&&r.jitter[0]==jitter_x&&r.jitter[1]==jitter_y){phase=&r;break;}if(r.sequence<phase->sequence)phase=&r;}
         const bool compared=phase->sequence&&phase->jitter[0]==jitter_x&&phase->jitter[1]==jitter_y&&phase->sequence+phases_==sequence&&drift_-phase->drift<.03;
         phase->sequence=sequence;phase->drift=drift_;phase->jitter[0]=jitter_x;phase->jitter[1]=jitter_y;
         const unsigned before=next_,now=1-next_;next_=now;auto *old_mean=mean_[before].Get(),*old_shown=shown_[before].Get(),*mean=mean_[now].Get(),*shown=shown_[now].Get();
-        const auto step=device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);auto cpu=views_->GetCPUDescriptorHandleForHeapStart();cpu.ptr+=static_cast<SIZE_T>(now)*11*step;auto gpu=views_->GetGPUDescriptorHandleForHeapStart();gpu.ptr+=static_cast<UINT64>(now)*11*step;
-        for(auto* r:{game,fresh_.Get(),changed_.Get(),motion,old_mean,old_shown}){device_->CreateShaderResourceView(r,nullptr,cpu);cpu.ptr+=step;}
+        const auto step=device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);auto cpu=views_->GetCPUDescriptorHandleForHeapStart();cpu.ptr+=static_cast<SIZE_T>(now)*12*step;auto gpu=views_->GetGPUDescriptorHandleForHeapStart();gpu.ptr+=static_cast<UINT64>(now)*12*step;
+        for(auto* r:{game,fresh_.Get(),changed_.Get(),motion,old_mean,old_shown,reactive}){device_->CreateShaderResourceView(r,nullptr,cpu);cpu.ptr+=step;}
         for(auto* r:{phase->picture.Get(),changed_.Get(),output,mean,shown}){device_->CreateUnorderedAccessView(r,nullptr,nullptr,cpu);cpu.ptr+=step;}
         const float moves=.02f+2*camera_pixels;const Values values{{float(size_[0])/size_[2],float(size_[1])/size_[3]},{float(size_[0]),float(size_[1])},{float(size_[2]),float(size_[3])},{jitter_x,jitter_y},
             phases_,collected_?0u:1u,compared?1u:0u,camera_pixels>0?(std::min)(Still/camera_pixels,1000.f):1000.f,moves*moves,{}};

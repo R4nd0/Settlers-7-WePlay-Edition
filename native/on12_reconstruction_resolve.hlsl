@@ -92,7 +92,9 @@ float4 ComposePS(Vertex v):SV_Target0{
     source_position+=SourceJitter;
     float2 source_uv=(source_position+.5)*float2(A,B);
     float fallback;float4 source=SourceColor(source_position,fallback);float3 reconstructed=0;
-    bool valid=false;if(fallback<1){reconstructed=Reconstructed.Load(int3(int2(v.position.xy),0)).rgb;valid=all(isfinite(reconstructed));}
+    bool valid=false;{const float4 sdk=Reconstructed.Load(int3(int2(v.position.xy),0));reconstructed=sdk.rgb;valid=all(isfinite(reconstructed));
+        // The worker's still view (on12_fsr_still.hlsl) has blended these pixels itself.
+        if(sdk.a>=1.5&&valid)fallback=0;valid=valid&&fallback<1;}
     float3 current=source.rgb;if(Scale>0&&(!valid||fallback>0))current=CurrentAntialiasing(source_uv,current);
     float3 rgb=valid?(fallback<=0?reconstructed:lerp(reconstructed,current,fallback)):current;
     return float4(rgb,source.a);
