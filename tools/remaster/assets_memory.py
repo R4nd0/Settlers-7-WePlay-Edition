@@ -24,7 +24,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/graphics_lab'), str(ROOT / 'tools/l
 MIB = 1048576
 # vBase90.dll: the two virtual tables of VTextureObject (constructor at RVA 0x7e3d0).
 TABLES = 0xce5a0, 0xce598
-ZOOM = (3, 6, 9, 11, 13)
+ZOOM = (3, 5, 7, 9, 11, 13, 2, 1)
 
 k = c.WinDLL('kernel32', use_last_error=True)
 
@@ -105,7 +105,7 @@ class Process:
                 at = data.find(main)
                 while 0 <= at <= len(data) - 0x58:
                     if at % 4 == 0 and data[at + 8:at + 12] == second:
-                        flags, name, width, height = struct.unpack_from('<IIxxxxxxxxxxxxxxxxxxxxxxxxHH', data, at + 0x14)
+                        flags, name, width, height = struct.unpack_from('<II28xHH', data, at + 0x14)
                         device = struct.unpack_from('<I', data, at + 0x54)[0]
                         found[start + offset + at] = [self.read(name, 300).split(b'\0')[0].decode('latin1') if name else '', width, height, data[at + 0x3d], data[at + 0x3f], data[at + 0x3c], flags & 0xffff, bool(device)]
                     at = data.find(main, at + 4)
@@ -125,20 +125,40 @@ class Process:
 
 
 def picture(pid, path):
-    """The window's area of the desktop, to see that the world is really open."""
+    """The game's place on the desktop, only while no foreign window covers it. Returns the picture's spread (0 = one colour)."""
+    import numpy as np
     from PIL import ImageGrab
     user, found = c.WinDLL('user32'), []
+    user.SetThreadDpiAwarenessContext.argtypes = user.WindowFromPoint.argtypes = None
+    user.SetThreadDpiAwarenessContext(c.c_void_p(-4))
+    user.WindowFromPoint.restype = w.HWND
+
+    def owner(window):
+        value = w.DWORD()
+        user.GetWindowThreadProcessId(w.HWND(window), c.byref(value))
+        return value.value
 
     @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     def visit(window, _):
-        owner = w.DWORD()
-        user.GetWindowThreadProcessId(window, c.byref(owner))
         rect = w.RECT()
-        if owner.value == pid and user.IsWindowVisible(window) and user.GetWindowRect(window, c.byref(rect)):
-            found.append(((rect.right - rect.left) * (rect.bottom - rect.top), window))
+        if owner(window) == pid and user.IsWindowVisible(w.HWND(window)) and user.GetClientRect(w.HWND(window), c.byref(rect)):
+            corner = w.POINT(0, 0)
+            user.ClientToScreen(w.HWND(window), c.byref(corner))
+            found.append((rect.right * rect.bottom, corner.x, corner.y, rect.right, rect.bottom))
         return True
     user.EnumWindows(visit, 0)
-    ImageGrab.grab(window=max(found)[1]).save(path) if found else None
+    if not found:
+        return None
+    _, x, y, width, height = max(found)
+    allowed = {pid, *(int(r.split('","')[1]) for r in subprocess.run(['tasklist', '/fo', 'csv', '/nh', '/fi', 'IMAGENAME eq on12_reconstruction_worker.exe'],
+                                                                      capture_output=True, text=True, errors='replace').stdout.splitlines() if '","' in r)}
+    for fx in range(1, 10):
+        for fy in range(1, 10):
+            if owner(user.WindowFromPoint(w.POINT(x + width * fx // 10, y + height * fy // 10)) or 0) not in allowed:
+                return None
+    image = ImageGrab.grab((x, y, x + width, y + height), all_screens=True)
+    image.save(path)
+    return round(float(np.asarray(image.convert('L'), np.float32).std()), 1)
 
 
 CAMERA = '''local w, h = system.getScreenSize()
@@ -156,13 +176,14 @@ def main(argv=None):
     parser.add_argument('--work', type=Path, required=True, help='private work folder of the main checkout')
     parser.add_argument('--save', type=int, default=68)
     parser.add_argument('--size', type=int, nargs=2, default=(1280, 720))
+    parser.add_argument('--also', type=int, action='append', default=[], help='further saves to load in the same session')
     args = parser.parse_args(argv)
     root, case, work = args.bundle.resolve(), args.output.resolve(), args.work.resolve()
     if work not in case.parents or case.exists() or work not in root.parents:
         parser.error('Use a test copy and a fresh case directory below --work.')
+    from tools.graphics_lab import s7_fg_cadence as lab  # adds the launcher's folders to the path
     import launch_local
     import platform_standalone
-    from tools.graphics_lab import s7_fg_cadence as lab
     launch_local.verify_bundle(root)
     executable = platform_standalone.load(root)[1]
     if subprocess.run([str(root / platform_standalone.POLICY_FILE), 'check', str(executable)], capture_output=True, timeout=15).returncode:
@@ -180,7 +201,7 @@ def main(argv=None):
     bridge = lab.Bridge(case)
 
     def sample(name, textures=False):
-        row = dict(name=name, seconds=round(time.monotonic() - started, 1), **process.memory())
+        row = dict(name=name, presents=lab.live(game.session.directory).get('presents'), seconds=round(time.monotonic() - started, 1), **process.memory())
         if textures:
             row['video'] = process.video()
             found = process.textures()
@@ -189,6 +210,11 @@ def main(argv=None):
             row['texture_objects'] = len(found['objects'])
         report['samples'].append(row)
         print(json.dumps(row), flush=True)
+
+    def zoom(x, y, level):
+        # setLookAt always ends at level 5; the wheel functions lead away from there.
+        step = 'zoomIn' if level > 5 else 'zoomOut'
+        lab.answer(bridge, f'focalizer.setLookAt({x:.0f}, {y:.0f}) for i = 1, {abs(level - 5)} do focalizer.{step}() end return true')
 
     try:
         lab.wait_until(lambda: (case / 'owned.private.json').exists(), 90, 'game process', abort=ended)
@@ -201,24 +227,42 @@ def main(argv=None):
         bridge.load_save(args.save)
         lab.wait_until(lambda: lab.world_open(bridge), 90, 'open world (no message box, play camera active)', poll=1, abort=ended)
         sample('opened')
+        report['saves'] = bridge.saves()
         report['texture_quality'] = lab.answer(bridge, 'return {q = UI.GfxGetActiveOptionValue(UI.GfxOptions.TextureQuality)}')
-        time.sleep(30)
+        time.sleep(15)
         home = lab.answer(bridge, 'local x, y = terrain.getSize(); return {x = focalizer.lookAt.x, y = focalizer.lookAt.y, w = x, h = y}')
         report['map_size'] = [home['w'], home['h']]
+        # Loading can end in a state where scripts run but nothing is drawn or moved.
+        lab.answer(bridge, f'focalizer.setLookAt({home["x"] + 3000:.0f}, {home["y"]:.0f}) return true')
+        time.sleep(4)
+        moved = lab.answer(bridge, CAMERA)
+        report['moved'], report['first_picture_spread'] = moved, picture(game.pid, case / 'first.png')
+        sample('moved')
+        if abs(moved['lookAt']['1'] - home['x'] - 3000) > 500:
+            raise RuntimeError('The camera does not follow: the world is not running.')
         for level in ZOOM:
-            lab.answer(bridge, f'focalizer.level = {level} focalizer.levelBackup = {level} focalizer.setLookAt({home["x"]:.0f}, {home["y"]:.0f}) return true')
+            zoom(home['x'], home['y'], level)
             time.sleep(12)
             report.setdefault('camera', {})[level] = lab.answer(bridge, CAMERA)
-            picture(game.pid, case / f'zoom-{level}.png')
+            report.setdefault('picture_spread', {})[level] = picture(game.pid, case / f'zoom-{level}.png')
             sample(f'zoom-{level}', textures=True)
         # A tour close to the ground asks for the finest levels everywhere.
-        lab.answer(bridge, 'focalizer.level = 9 focalizer.levelBackup = 9 return true')
         for step in range(16):
             x, y = home['w'] * (.2 + .2 * (step % 4)), home['h'] * (.2 + .2 * (step // 4))
-            lab.answer(bridge, f'focalizer.setLookAt({x:.0f}, {y:.0f}) return true')
+            zoom(x, y, 9)
             time.sleep(4)
             sample(f'tour-{step}')
         sample('after-tour', textures=True)
+        for slot in args.also:
+            bridge.load_save(slot)
+            lab.wait_until(lambda: lab.world_open(bridge), 90, f'open world of save {slot}', poll=1, abort=ended)
+            time.sleep(10)
+            view = lab.answer(bridge, 'return {x = focalizer.lookAt.x, y = focalizer.lookAt.y}')
+            for level in (5, 9):
+                zoom(view['x'], view['y'], level)
+                time.sleep(8)
+                report['picture_spread'][f'{slot}-{level}'] = picture(game.pid, case / f'save-{slot}-{level}.png')
+                sample(f'save-{slot}-{level}', textures=True)
         report['open_at_end'] = bool(lab.world_open(bridge))
         report['live'] = {name: value for name, value in lab.live(game.session.directory).items() if 'memory' in name or 'width' in name or 'height' in name}
     except Exception as error:

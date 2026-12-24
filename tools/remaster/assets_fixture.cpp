@@ -121,6 +121,8 @@ int RunOverride(Device& g, const wchar_t* pack) {
     Check(o.Request(&owners[0], owners[0].original.Get()), "red original found by content");
     Check(Close(g.Draw(owners[0].shown), Red), "original still drawn while loading");
     Check(o.Request(&owners[1], owners[1].original.Get()), "magenta original found (pack data damaged)");
+    { WORD block[4] = {colours[0], colours[0], 0, 0}; std::vector<char> raw; for (int n = 0; n < 256; ++n) raw.insert(raw.end(), reinterpret_cast<char*>(block), reinterpret_cast<char*>(block) + 8);
+      Key a{}, b{}; Check(Identity(64, 64, D3DFMT_DXT1, raw.data(), a) && Identity(owners[0].original.Get(), b) && a == b, "identity of the upload source equals that of the texture"); }
     Check(!o.Request(&owners[3], owners[3].original.Get()) && o.counters.misses == 1, "unknown content is a miss");
     pump(o, 2);
     Check(o.counters.applied == 1 && o.counters.failed == 1, "one applied, damaged one refused");

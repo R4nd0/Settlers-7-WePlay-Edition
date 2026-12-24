@@ -79,6 +79,15 @@ inline bool FormatTag(D3DFORMAT format, char (&tag)[4]) {
     }
 }
 
+// The same value from the bytes the engine is about to upload (level 0, tight rows).
+inline bool Identity(UINT width, UINT height, D3DFORMAT format, const void* data, Key& key) {
+    char tag[4]{};
+    const Layout layout = Level(format, width, height);
+    if (!data || !layout.row || !FormatTag(format, tag)) return false;
+    Sha256 hash;
+    return hash.Add(&width, 4) && hash.Add(&height, 4) && hash.Add(tag, 4) && hash.Add(data, static_cast<size_t>(layout.row) * layout.rows) && hash.Finish(key);
+}
+
 // SHA-256 over size, format and level 0. Needs a lockable (managed) texture.
 inline bool Identity(IDirect3DTexture9* texture, Key& key) {
     D3DSURFACE_DESC desc{};
@@ -229,10 +238,14 @@ public:
 
     // After the game has filled its texture. True if a replacement was queued.
     bool Request(void* owner, IDirect3DTexture9* original) {
+        Key key{};
+        if (entries.empty() || !Identity(original, key)) { Forget(owner); return false; }
+        return Request(owner, key);
+    }
+
+    bool Request(void* owner, const Key& key) {
         if (entries.empty()) return false;
         Forget(owner);
-        Key key{};
-        if (!Identity(original, key)) return false;
         ++counters.identities;
         const auto found = entries.find(key);
         if (found == entries.end()) { ++counters.misses; return false; }

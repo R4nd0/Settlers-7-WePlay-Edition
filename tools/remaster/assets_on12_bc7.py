@@ -28,6 +28,7 @@ EDITS = {
          '        case D3DFMT_ATI2:\r\n            return DXGI_FORMAT_BC5_UNORM;\r\n        case D3DFMT_BC7:\r\n            return DXGI_FORMAT_BC7_UNORM;\r\n'),
         ('        case D3DFMT_DXT5:\r\n        case D3DFMT_MULTI2_ARGB8:\r\n',
          '        case D3DFMT_DXT5:\r\n        case D3DFMT_BC7:\r\n        case D3DFMT_MULTI2_ARGB8:\r\n')],
+    'include/9on12Adapter.h': [('static const UINT MAX_SURFACE_FORMATS = 48;', 'static const UINT MAX_SURFACE_FORMATS = 49;')],
     'src/9on12Adapter.cpp': [(
         '            { D3DFMT_ATI2, D3DFORMAT_OP_SRGBREAD | D3DFORMAT_OP_PIXELSIZE, 0, BPP_FOR_IHV_BLOCK_COMPRESSED_FORMATS }, // A.K.A BC5\r\n',
         '            { D3DFMT_ATI2, D3DFORMAT_OP_SRGBREAD | D3DFORMAT_OP_PIXELSIZE, 0, BPP_FOR_IHV_BLOCK_COMPRESSED_FORMATS }, // A.K.A BC5\r\n'
