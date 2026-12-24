@@ -88,7 +88,7 @@ internal sealed partial class MainForm
     }
     private void TrackGraphicsDraft()
     {
-        foreach(var combo in new[]{renderer,gpu,monitor,window,resolution,on12FrameGeneration,on12Upscale}.Concat(qualities.Values))
+        foreach(var combo in new[]{renderer,gpu,monitor,window,resolution,on12FrameGeneration,on12Upscale,on12Upscaler}.Concat(qualities.Values))
             combo.SelectedIndexChanged+=(_,_)=>UpdateGraphicsDraft();
         antialiasing.SelectedIndexChanged+=(_,_)=>{
             if(!loading&&!changingAntialiasingChoices)suspendedSmaa=false;

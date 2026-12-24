@@ -16,14 +16,15 @@ ROOT = recover.ROOT
 SOURCES = ('on12_reconstruction_protocol.h', 'on12_reconstruction_worker_protocol.h', 'on12_reconstruction_link.h', 'on12_reconstruction_worker_fixture.cpp',
            'on12_reconstruction_depth.h', 'on12_reconstruction_depth_pass.h', 'on12_reconstruction_depth_cases.h', 'on12_reconstruction_transport_gpu.h',
            'on12_reconstruction_resolve.h', 'on12_reconstruction_resolve.cpp', 'on12_spatial_pass.h', 'on12_spatial_pass.cpp',
-           'on12_reconstruction_backend.h','on12_fsr_parameters.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
+           'on12_reconstruction_backend.h','on12_fsr_parameters.h', 'on12_fsr_selection.h', 'on12_fsr_rest.h', 'on12_fsr_rest.hlsl', 'on12_fsr_device.h', 'on12_fsr_backend.h', 'on12_fsr_backend.cpp', 'on12_reconstruction_worker.cpp', 'on12_reconstruction_client_gpu.cpp')
 SOURCES += ('on12_dlss_backend.h','on12_dlss_backend.cpp','on12_dlss_parameters.h','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp')
 SOURCES += ('on12_frame_generation.h', 'on12_frame_generation.cpp', 'on12_frame_generation_wire.h', 'on12_frame_generation_camera.h', 'on12_frame_generation_camera_fixture.cpp')
 SOURCES += ('on12_frame_pacing_policy.h', 'remaster_frame_contract.h', 'on12_remaster_passes.h', 'on12_remaster_worker.h', 'remaster_graph.h', 'remaster_graph.cpp',
             'remaster_effects.h', 'remaster_effects.cpp', 'remaster_common.hlsli', 'remaster_ao.hlsl', 'remaster_look.hlsl')
 SHADERS = ('resolve-vs.bin', 'prepare-ps.bin', 'compose-ps.bin', 'spatial-vs.bin', 'spatial-ps.bin')
 RUNTIME = ('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'AMD-FSR-LICENSE.txt','nvngx_dlss.dll','NVIDIA-DLSS-LICENSE.txt','amd_fidelityfx_framegeneration_dx12.dll')
-MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5)
+MODES = dict(auto=4,fsr=1,fsr31=2,fsr41=3,dlss=5,fsr23=6)
+FSR_VERSIONS = dict(fsr41='4.1.', fsr31='3.1.', fsr23='2.3.')
 ENCODINGS = dict(linear=1,srgb=2,perceptual=3)
 MANIFEST = 'on12-reconstruction-worker-build.json'
 BUILDER = ROOT / 'native/on12_reconstruction_worker_build.ps1'
@@ -162,10 +163,10 @@ def gpu(producer_build, worker_build, output, selection='auto', disconnect=False
     if (any(r.get('passed') is not True or r.get('sdk_executed') is not True or r.get('frames') != 4 or r.get('epochs') != 2 or r.get('color_encoding')!=ENCODINGS[encoding] for r in (p, w))
             or p.get('producer_x86') is not True or p.get('no_child_process_creation') is not True or p.get('native_alpha_exact') is not True
             or w.get('worker_x64') is not True or w.get('pixel_readbacks') != 0 or w.get('resets') != 2 or w.get('committed') != 4 or w.get('recorded') != 4
-            or w.get('peer_disconnected') is not disconnect or p.get('closed_without_stop') is not disconnect or not w.get('selected') or w['selected'] != p.get('selected')
+            or w.get('peer_disconnected') is not disconnect or p.get('closed_without_stop') is not disconnect or not w.get('selected') or p.get('selected') != w['selected'] + (f" ({w['skipped']})" if w.get('skipped') else '')
             or p.get('alpha_pixels') != 4*960*540 or any(p.get(k, 0) <= 100 for k in ('known_pixels', 'current_pixels', 'changed_rgb_pixels'))):
         raise RuntimeError('Incomplete SDK worker/alpha/fallback evidence.')
-    if selection in ('fsr31','fsr41') and ('3.1.' if selection == 'fsr31' else '4.1.') not in w['selected']:
+    if selection in FSR_VERSIONS and not w['selected'].startswith(FSR_VERSIONS[selection]):
         raise RuntimeError('SDK worker selected a different provider.')
     validate_provider(w,selection)
     return result
@@ -180,7 +181,7 @@ def validate_provider(value,selection):
             raise ValueError('FSR fallback lacks a rejected DLSS initialization.')
     elif selection=='dlss':
         if not nvidia or value.get('fallback_used') is not False:raise ValueError('Explicit DLSS was silently replaced.')
-    elif selection in ('fsr','fsr31','fsr41'):
+    elif selection == 'fsr' or selection in FSR_VERSIONS:
         if nvidia or value.get('dlss_attempted') is not False or value.get('fallback_used') is not False:raise ValueError('Explicit FSR did not retain its backend.')
     else:raise ValueError('Unknown provider selection.')
 

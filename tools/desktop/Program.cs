@@ -1403,7 +1403,7 @@ internal sealed partial class MainForm : Form
             // Only the backend knows whether stopping is still safe.
             operationCancellable=value.GetProperty("phase").GetString()=="cancellable";UpdateCancelButton();
         }
-        else if(kind is "online_session" or "online_note")
+        else if(kind is "online_session" or "online_note" or "on12_note")
         {
             // The in-game panel shows these; the launcher history records them. Nothing changes here.
         }

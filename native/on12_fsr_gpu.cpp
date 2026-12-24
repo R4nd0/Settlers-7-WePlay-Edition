@@ -17,8 +17,8 @@ int Adapters(){
     out<<"]}\n";std::fputs(out.str().c_str(),stdout);return 0;
 }
 int Run(const wchar_t* selection,UINT width,UINT height,bool reactive_ab=false,std::uint64_t adapter_luid=0){
-    const FsrSelection mode=!wcscmp(selection,L"auto")?FsrSelection::Automatic:!wcscmp(selection,L"fsr31")?FsrSelection::Analytic31:FsrSelection::MachineLearning41;
-    Need(!wcscmp(selection,L"auto")||!wcscmp(selection,L"fsr31")||!wcscmp(selection,L"fsr41"),"FSR selection argument");
+    const FsrSelection mode=!wcscmp(selection,L"auto")?FsrSelection::Automatic:!wcscmp(selection,L"fsr31")?FsrSelection::Analytic31:!wcscmp(selection,L"fsr23")?FsrSelection::Fsr23:FsrSelection::MachineLearning41;
+    Need(!wcscmp(selection,L"auto")||!wcscmp(selection,L"fsr31")||!wcscmp(selection,L"fsr41")||!wcscmp(selection,L"fsr23"),"FSR selection argument");
     wchar_t current[32768]{};const auto length=GetCurrentDirectoryW(32768,current);Need(length&&length<32768,"fixture directory");const std::wstring loader=std::wstring(current)+L"\\amd_fidelityfx_loader_dx12.dll";
     Need(width>=64&&height>=64&&width<=1920&&height<=1080&&width%2==0&&height%2==0,"fixture extents");
     auto device=Device(adapter_luid);Need(!adapter_luid||Luid(device->GetAdapterLuid())==adapter_luid,"requested adapter identity");Queue gpu(device.Get());FsrBackend backend;BackendConfig config;config.render_width=width;config.render_height=height;config.output_width=width*3/2;config.output_height=height*3/2;config.color=ColorEncoding::Linear;config.debug=true;

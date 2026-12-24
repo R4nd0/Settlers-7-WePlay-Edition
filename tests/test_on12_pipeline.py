@@ -44,8 +44,11 @@ class PacketTests(unittest.TestCase):
         expected = on12_reconstruction.configuration(source, peer, (0x104, 0x108), nonce, (1280, 720), (1920, 1080),
                                                      encoding=3, units_to_meters=.01, mode='fsr41', sequence=7,
                                                      device_generation=3)
-        self.assertEqual(on12.connection_command(source, peer, (0x104, 0x108), nonce, (1280, 720), (1920, 1080), 7, 3),
+        self.assertEqual(on12.connection_command(source, peer, (0x104, 0x108), nonce, (1280, 720), (1920, 1080), 7, 3, 'fsr41'),
                          expected)
+        for mode in on12.UPSCALERS:  # the lab's 'fsr' is the launcher's automatic choice
+            lab = on12_reconstruction.MODES['fsr' if mode == 'auto' else mode]
+            self.assertEqual(on12.MODES[mode], lab)
 
     def test_scene_and_settings_commands(self):
         self.assertEqual(on12.value_command(1, on12.CAMERA_MODE), struct.pack('<4I', 16, 1, 1, 2519))
@@ -85,6 +88,63 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(on12.validate_settings(None), on12.SETTINGS)
         with self.assertRaises(ValueError):
             on12.validate_settings({'frame_generation': 'always', 'upscale': 'quality'})
+        # Saved settings of older launchers have no FSR version; auto is stored the same way.
+        old = {'frame_generation': 'on', 'upscale': 'native'}
+        self.assertEqual(on12.validate_settings(old), old)
+        self.assertEqual(on12.validate_settings({**old, 'upscaler': 'auto'}), old)
+        for name in ('fsr41', 'fsr31', 'fsr23'):
+            self.assertEqual(on12.validate_settings({**old, 'upscaler': name})['upscaler'], name)
+        for bad in ({**old, 'upscaler': 'dlss'}, {**old, 'upscaler': None}, {**old, 'other': 1}):
+            with self.assertRaises(ValueError):
+                on12.validate_settings(bad)
+
+    def test_running_version(self):
+        self.assertEqual(on12.running_version('4.1.2'), ('fsr41', {}))
+        self.assertEqual(on12.running_version('2.3.4 (4.1 not offered, 3.1 failed 3)'), ('fsr23', {'fsr41': 0, 'fsr31': 3}))
+        for text in (None, '', 'DLSS SR SDK 310', '3.1.6 fallback'):
+            self.assertEqual(on12.running_version(text), (None, {}))
+
+
+class VersionReportTests(unittest.TestCase):
+    """What the player's history and the support package say about the running versions."""
+    def report(self, settings, provider, backend=None, presentation=None, upscalers=on12.UPSCALERS, polls=2):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            root, notes = Path(folder), []
+            session = on12.Session(root, root / 'game.exe', {'_upscalers': upscalers}, settings, (1920, 1080), (None, None), notes.append)
+            run = session.directory / 'worker-0001'
+            run.mkdir(parents=True)
+            session.sequence, session.worker = 1, mock.Mock(poll=lambda: None)
+            for name, value in (('worker-backend', backend), ('worker-presentation-1', presentation)):
+                if value is not None:
+                    (run / f'{name}.private.json').write_text(json.dumps(value), encoding='utf-8')
+            for _ in range(polls):
+                session._report({'reconstruction_ready': provider is not None, 'reconstruction_provider': provider or ''})
+            kept = root / on12.CACHE / on12.LAST_START
+            return notes, json.loads(kept.read_text()) if kept.is_file() else None, session._mode()
+
+    def test_reasons_are_told_once(self):
+        notes, kept, mode = self.report(None, '3.1.6 (4.1 not offered)', {'result': 0, 'selected': '3.1.6'}, {'result': 0, 'provider': '3.1.6 3.1.6 sleep'})
+        self.assertEqual(notes, ['on12_uses_fsr31', 'on12_missing_fsr41', 'on12_frame_generation_31'])
+        self.assertEqual((kept['provider'], kept['backend']['selected'], mode), ('3.1.6 (4.1 not offered)', '3.1.6', 'auto'))
+        notes, _, mode = self.report({**on12.SETTINGS, 'upscaler': 'fsr23'}, '4.1.2 (2.3 failed 3)', {'result': 0})
+        self.assertEqual((notes, mode), (['on12_uses_fsr41', 'on12_refused_fsr23'], 'fsr23'))
+
+    def test_nothing_starts(self):
+        notes, kept, _ = self.report(None, None, {'result': -2005270524, 'skipped': '4.1 not offered'}, {'result': -1, 'provider': ''})
+        self.assertEqual(notes, ['on12_uses_none', 'on12_frame_generation_none'])
+        self.assertIsNone(kept['provider'])
+
+    def test_older_payload_takes_auto(self):
+        notes, _, mode = self.report({**on12.SETTINGS, 'upscaler': 'fsr23'}, '4.1.2', upscalers=('auto', 'fsr41', 'fsr31'))
+        self.assertEqual((notes, mode), (['on12_uses_fsr41', 'on12_missing_fsr23'], 'auto'))
+
+    def test_every_code_has_a_text(self):
+        for language in ('en', 'de'):
+            strings = json.loads((REPOSITORY / f'tools/desktop/Strings.{language}.json').read_text(encoding='utf-8'))
+            for name in ('fsr41', 'fsr31', 'fsr23'):
+                self.assertTrue({f'on12_{what}_{name}' for what in ('uses', 'missing', 'refused')} <= set(strings))
+            self.assertTrue({'on12_uses_none', *('on12_frame_generation_' + n for n in ('ml', '31', 'none'))} <= set(strings))
 
 
 class GoldScreenTests(unittest.TestCase):

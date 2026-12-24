@@ -24,6 +24,15 @@ int main(){
         bad=frame;bad.view_units_to_meters=0;REQUIRE(!ValidBackendFrame(config,bad));bad=frame;bad.jitter_x=.6f;REQUIRE(!ValidBackendFrame(config,bad));
         bad=frame;bad.jitter_y=(std::numeric_limits<float>::quiet_NaN)();REQUIRE(!ValidBackendFrame(config,bad));
     }
+    // Which version runs: the SDK's list decides, every version passed over is named.
+    const std::vector<std::string> all{"2.3.4","4.1.2","3.1.6"},older{"3.1.6","2.3.4"};const auto families=[](const std::vector<FsrStep>& plan){unsigned order=0;for(const auto& s:plan)order=order*10+s.family;return order;};
+    auto plan=PlanFsr(all,FsrSelection::Automatic);REQUIRE(families(plan)==432&&plan[0].offered&&plan[0].index==1&&plan[1].index==2&&plan[2].index==0);
+    plan=PlanFsr(older,FsrSelection::Automatic);REQUIRE(families(plan)==432&&!plan[0].offered&&plan[1].offered&&plan[1].index==0);
+    REQUIRE(families(PlanFsr(all,FsrSelection::MachineLearning41))==432&&families(PlanFsr(all,FsrSelection::Analytic31))==342&&families(PlanFsr(all,FsrSelection::Fsr23))==243);
+    plan=PlanFsr({"3.1.6","3.1.10","3.0.9"},FsrSelection::Automatic);REQUIRE(plan[1].offered&&plan[1].index==1);
+    plan=PlanFsr({"","unknown","5.0.0"},FsrSelection::Automatic);REQUIRE(!plan[0].offered&&!plan[1].offered&&!plan[2].offered);
+    REQUIRE(FsrFamily("4.1.2")==4&&FsrFamily("3.1.6")==3&&FsrFamily("2.3.4")==2&&!FsrFamily("")&&!FsrFamily("41")&&!FsrFamily("5.0.0"));
+    REQUIRE(FsrDescription("4.1.2",{})=="4.1.2"&&FsrDescription("2.3.4",{{4,0},{3,3}})=="2.3.4 (4.1 not offered, 3.1 failed 3)"&&FsrDescription("3.1.6",{{2,0xffffffffu},{4,0xffffffffu}}).size()<64);
     FsrBackend backend;REQUIRE(backend.Initialize(nullptr,L"invalid",config)==E_INVALIDARG&&backend.Shutdown()==S_OK);
     std::printf("{\"passed\":true,\"checks\":%u,\"cpu_only\":true,\"sdk_loaded\":false,\"gpu_created\":false}\n",checks);return 0;
 }

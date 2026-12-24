@@ -173,7 +173,7 @@ internal static class LauncherDiagnostics
                         Warn("online_"+String(item,"reason"));
                     }
                     break;
-                case "online_note": Warn(String(item,"code"));break;
+                case "online_note" or "on12_note": Warn(String(item,"code"));break;
                 case "operation_state": lastActiveState=Status(String(item,"phase"))??lastActiveState;break;
                 case "game_started":gameStarted=true;break;
                 case "game_finished":gameExit=Number(item,"exit_code");break;

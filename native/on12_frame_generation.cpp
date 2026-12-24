@@ -45,6 +45,7 @@ HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queu
     s->configure=reinterpret_cast<PfnFfxConfigure>(GetProcAddress(s->module,"ffxConfigure"));s->query=reinterpret_cast<PfnFfxQuery>(GetProcAddress(s->module,"ffxQuery"));
     s->dispatch=reinterpret_cast<PfnFfxDispatch>(GetProcAddress(s->module,"ffxDispatch"));
     if(!s->create||!s->destroy||!s->configure||!s->query||!s->dispatch)return E_NOINTERFACE;
+    const auto version=Provider(s->query,device,FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION,c.legacy?"3.1.":"4.");if(!version||(c.hide_ml&&!c.legacy))return DXGI_ERROR_UNSUPPORTED;
     ComPtr<IDXGIFactory4> factory;auto hr=CreateDXGIFactory2(0,IID_PPV_ARGS(&factory));if(FAILED(hr))return hr;
     DXGI_SWAP_CHAIN_DESC1 d{};d.Width=c.width;d.Height=c.height;d.Format=c.format;d.SampleDesc.Count=1;d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;d.BufferCount=3;
     d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;d.Flags=DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING|(c.max_frame_latency?DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT:0u);
@@ -73,8 +74,7 @@ HRESULT FramePresenter::Initialize(ID3D12Device* device,ID3D12CommandQueue* queu
     fc.backBufferFormat=ffxApiGetSurfaceFormatDX12(c.format);fc.flags=((c.depth_flags&Reversed)?FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED:0u)|((c.depth_flags&Infinite)?FFX_FRAMEGENERATION_ENABLE_DEPTH_INFINITE:0u);
     ffxCreateBackendDX12Desc b{};b.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;b.device=device;fc.header.pNext=&b.header;
     ffxCreateContextDescFrameGenerationVersion cv{};cv.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION;cv.version=FFX_FRAMEGENERATION_VERSION;b.header.pNext=&cv.header;
-    ffxOverrideVersion fg_override{};if(c.legacy){fg_override.header.type=FFX_API_DESC_TYPE_OVERRIDE_VERSION;fg_override.versionId=Provider(t.query,device,FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION,"3.1.");
-        if(!fg_override.versionId)return DXGI_ERROR_UNSUPPORTED;cv.header.pNext=&fg_override.header;}
+    ffxOverrideVersion fg_override{};fg_override.header.type=FFX_API_DESC_TYPE_OVERRIDE_VERSION;fg_override.versionId=version;cv.header.pNext=&fg_override.header;
     info_.last_result=static_cast<std::int32_t>(t.create(&t.fg_context,&fc.header,nullptr));if(info_.last_result!=FFX_API_RETURN_OK||!t.fg_context)return E_FAIL;
     ffxQueryGetProviderVersion fv{};fv.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;if(t.query(&t.fg_context,&fv.header)==FFX_API_RETURN_OK&&fv.versionName)info_.provider=fv.versionName;
     return S_OK;

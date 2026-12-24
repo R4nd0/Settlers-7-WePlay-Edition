@@ -32,6 +32,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import struct
@@ -46,6 +47,7 @@ FORMAT = 's7-on12-payload-v1'
 SESSION = 'LocalData/On12Session'
 CACHE = 'LocalData/On12'
 JOURNAL = 'LocalData/on12-renderer.json'
+LAST_START = 'last-start.json'  # in CACHE
 
 STUB = 'dxwrapper-d3d9.dll'          # deployed as d3d9.dll
 WRAPPER = 'dxwrapper.dll'
@@ -108,6 +110,10 @@ FLAVOR = 'ATI_High'
 FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
 UPSCALE = {'native': (1, 1), 'quality': (2, 3), 'performance': (1, 2)}
 SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
+# FSR version (docs/ON12-ALL-GPUS.md): auto takes the best one this PC can run; a
+# named one falls back the same way. The key is absent for auto, so older
+# launchers still read these settings.
+UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
 CAMERA_MODE = 2519
@@ -117,7 +123,7 @@ FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
 # thousandths into a refresh period.
 LIMITER_FPS, LIMITER_PHASE = 60, 100
 FIXED_CAP, SAFETY_CAP = 60, 120
-MODES = {'fsr41': 3}
+MODES = {'auto': 1, 'fsr31': 2, 'fsr41': 3, 'fsr23': 6}  # worker wire backend
 COMMAND = struct.Struct('<4I')
 CONNECTION = struct.Struct('<4I4Q4I8IfI')
 
@@ -147,8 +153,8 @@ def payload(root, *, qualified=None, directory=None):
     with manifest.open('rb') as stream:
         raw = stream.read(65537)
     value = json.loads(raw)
-    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) - {'frame_limiter'} != {'format', 'files'}
-            or value.get('frame_limiter', True) is not True
+    if (len(raw) > 65536 or not isinstance(value, dict) or set(value) - {'frame_limiter', 'upscaler_choice'} != {'format', 'files'}
+            or value.get('frame_limiter', True) is not True or value.get('upscaler_choice', True) is not True
             or value['format'] != FORMAT or not isinstance(value['files'], dict)
             or set(value['files']) - set(BINARIES) - set(LICENSES) - {n for n in value['files'] if n.startswith(GENERATOR + '/')}
             or not set(BINARIES) | set(LICENSES) <= set(value['files'])
@@ -164,6 +170,8 @@ def payload(root, *, qualified=None, directory=None):
     # Older hosts have no frame limiter: they keep dxwrapper's fixed 60 fps cap
     # and the v4 frame-generation command.
     result['_limiter'] = 'frame_limiter' in value
+    # Older host and worker pairs know no FSR 2.3 and report no reasons.
+    result['_upscalers'] = UPSCALERS if 'upscaler_choice' in value else tuple(u for u in UPSCALERS if u != 'fsr23')
     return result
 
 
@@ -188,10 +196,20 @@ def available(root, *, qualified=None):
 def validate_settings(value):
     if value is None:
         return dict(SETTINGS)
-    if (not isinstance(value, dict) or set(value) != set(SETTINGS)
-            or value['frame_generation'] not in FG_MODES or value['upscale'] not in UPSCALE):
+    if (not isinstance(value, dict) or set(value) - {'upscaler'} != set(SETTINGS)
+            or value['frame_generation'] not in FG_MODES or value['upscale'] not in UPSCALE
+            or value.get('upscaler', 'auto') not in UPSCALERS):
         raise ValueError('on12_settings_invalid')
-    return dict(value)
+    return {key: value[key] for key in (*SETTINGS, 'upscaler') if key in value and (key, value[key]) != ('upscaler', 'auto')}
+
+
+def running_version(text):
+    """('fsr31', {'fsr41': 0}) from the worker's "3.1.6 (4.1 not offered)"; a refused version has its SDK code."""
+    match = re.fullmatch(r'([234]\.\d)[.\d]*(?: \((.*)\))?', text or '')
+    if match is None:
+        return None, {}
+    skipped = {f"fsr{m[1].replace('.', '')}": int(m[2] or 0) for m in re.finditer(r'([234]\.\d) (?:not offered|failed (\d+))', match[2] or '')}
+    return 'fsr' + match[1].replace('.', ''), skipped
 
 
 def render_size(output, upscale):
@@ -334,7 +352,7 @@ def scene_command(sequence, motion_sha256, roles_sha256):
     return struct.pack('<4I32s32s2I', 88, 5, sequence, 0, bytes.fromhex(motion_sha256), bytes.fromhex(roles_sha256), 7, 0)
 
 
-def connection_command(source, peer, handles, nonce, render, output, sequence, generation, mode='fsr41'):
+def connection_command(source, peer, handles, nonce, render, output, sequence, generation, mode='auto'):
     """on12-reconstruction command v2 (same wire format as the lab session)."""
     sw, sh = render
     ow, oh = output
@@ -478,7 +496,9 @@ def _identity(handle, pid):
 class Session:
     """One On12 game start. All methods are called by the launcher thread that owns the game."""
 
-    def __init__(self, root, executable, files, settings, output_size, scene):
+    def __init__(self, root, executable, files, settings, output_size, scene, note=None):
+        self.note = note  # note(code) goes to the launcher's history
+        self.noted = set()
         self.root, self.executable, self.files = plain(root), plain(executable), files
         self.settings = validate_settings(settings)
         self.output = tuple(output_size)
@@ -581,6 +601,7 @@ class Session:
                             scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
                     self.armed = True
             self._reconstruction(owned, state)
+            self._report(state)
         except Exception as error:  # noqa: BLE001 - On12 features stop, the game never does
             self.failed = True
             self.reason = (type(error).__name__ + ': ' + str(error))[:128]
@@ -606,6 +627,53 @@ class Session:
         if (ready and self.wanted and self.remote is None and generation > self.generation
                 and state.get('reconstruction_ready') is False and self.worker.poll() is not None):
             self._start(owned, state)
+
+    def _report(self, state):
+        """Name the FSR version and frame generation in use, and why a better one is not.
+
+        The history gets codes; LocalData/On12/last-start.json keeps the worker's own report for the support package."""
+        if self.worker is None:
+            return
+        run = self.directory / f'worker-{self.sequence:04d}'
+        backend = self._live(run / 'worker-backend.private.json')
+        provider = state.get('reconstruction_provider') if state.get('reconstruction_ready') is True else None
+        if self._once('upscaler', bool(provider)):
+            version, skipped = running_version(provider)
+            self._tell(f'on12_uses_{version}' if version else None)
+            for name, code in skipped.items():
+                self._tell(f"on12_{'refused' if code else 'missing'}_{name}")
+            chosen = self.settings.get('upscaler', 'auto')
+            if chosen != 'auto' and chosen not in (version, *skipped):  # an older payload without this choice
+                self._tell('on12_missing_' + chosen)
+            self._keep(backend=backend, provider=provider, upscaler=chosen)
+        elif backend is None and self.worker.poll() is None:
+            return
+        elif backend is not None and backend.get('result') and self._once('upscaler', True):
+            self._tell('on12_uses_none')
+            self._keep(backend=backend, provider=None, upscaler=self.settings.get('upscaler', 'auto'))
+        files = sorted(run.glob('worker-presentation-*.private.json'))
+        presentation = self._live(files[-1]) if files else None
+        if presentation is not None and self._once('frame_generation', True):
+            name = str(presentation.get('provider', ''))
+            code = 'none' if presentation.get('result') else 'ml' if name.startswith('4.') else '31'
+            self._tell('on12_frame_generation_' + code)
+            self._keep(frame_generation=presentation)
+
+    def _once(self, key, now):
+        if not now or key in self.noted:
+            return False
+        self.noted.add(key)
+        return True
+
+    def _tell(self, code):
+        if code and self.note is not None:
+            self.note(code)
+
+    def _keep(self, **values):
+        path = self.root / CACHE / LAST_START
+        self.kept = {**getattr(self, 'kept', dict(format='s7-on12-last-start-v1')), **values}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic(path, json.dumps(self.kept, indent=1).encode('utf-8'))
 
     def _start(self, owned, state):
         import msvcrt
@@ -650,10 +718,14 @@ class Session:
             source = _identity(owned._handle, owned.pid)
             peer = _identity(self.worker._handle, self.worker.pid)
             _atomic(self.directory / 'on12-reconstruction.private.command',
-                    connection_command(source, peer, tuple(remote), nonce, self.render, self.output, self.sequence, generation))
+                    connection_command(source, peer, tuple(remote), nonce, self.render, self.output, self.sequence, generation, self._mode()))
         finally:
             for fd in fds:
                 os.close(fd)
+
+    def _mode(self):
+        chosen = self.settings.get('upscaler', 'auto')
+        return chosen if chosen in self.files.get('_upscalers', ('auto',)) else 'auto'
 
     def _close_remote(self, owned):
         k = _kernel()
