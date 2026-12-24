@@ -8,6 +8,9 @@ number for the untouched picture tells how much change is there anyway.
 Still view: the frames are accumulated like a temporal upscaler does (90 %
 history, jitter removed) and pixels are counted whose brightness goes up and
 down by 3 levels or more. This stands in for FSR; it is not FSR.
+The product holds the jitter while the camera rests, so a still burst can be one
+repeated picture. The report counts jitter phases and moved steps; one phase only
+proves that a pass adds nothing by itself.
 """
 import argparse
 import json
@@ -41,7 +44,7 @@ class Frame:
         self.distance = replay.plane(name('scene-depth'))[..., 0].astype(np.float64) * self.meta['depth_scale']
         self.colour = replay.plane(name('scene-current-source'))[..., 2::-1].astype(np.float32) @ LUMA
         mask = name('reactive-mask')
-        self.blended = replay.plane(mask)[..., 0] > 0 if mask.exists() else np.zeros(self.distance.shape, bool)
+        self.blended = replay.plane(mask)[..., 0] > .55 if mask.exists() else np.zeros(self.distance.shape, bool)  # .5 also marks solid objects
 
 
 def move(now, before):
@@ -110,7 +113,11 @@ def main():
             result[label] = dict(mean=round(float(v.mean()), 3), p99=round(float(np.percentile(v, 99)), 2), over_8_percent=round(float((v > 8).mean() * 100), 3))
     for raw in args.output.glob('*.rgb8'):
         raw.unlink()
-    report = dict(view='still' if args.still else 'moving', frames=len(names), bursts=len(numbers), look=args.look, result=result)
+    metas = [json.loads((args.case / f'on12-scene-frame-{s}-{n}.private.json').read_text()) for _, s, n, _ in names]
+    moved = sum(a['sequence'] == b['sequence'] and a['camera'] != b['camera'] for a, b in zip(metas, metas[1:]))
+    if not args.still and moved < len(names) - len(numbers):
+        raise SystemExit(f'camera moved in {moved} of {len(names) - len(numbers)} steps only; not a moving view')
+    report = dict(jitter_phases=len({tuple(m['jitter']) for m in metas}), moved_steps=moved, view='still' if args.still else 'moving', frames=len(names), bursts=len(numbers), look=args.look, result=result)
     (args.output / 'flicker.json').write_text(json.dumps(report, indent=1))
     print(json.dumps(report))
 
