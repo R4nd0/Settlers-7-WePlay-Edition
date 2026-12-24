@@ -64,7 +64,8 @@ LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LIC
             'Licenses/AMD-FidelityFX-LICENSE.txt')
 MATERIALS = {'materials.bin': 'on12-materials.private.bin', 'rock.bin': 'on12-material-rock.private.bin',
              'grass.bin': 'on12-material-grass.private.bin', 'soil.bin': 'on12-material-soil.private.bin',
-             'water.bin': 'on12-water-programs.private.bin', 'water-detail.bin': 'on12-water-detail.private.bin'}
+             'water.bin': 'on12-water-programs.private.bin', 'water-detail.bin': 'on12-water-detail.private.bin',
+             'foliage.bin': 'on12-foliage-programs.private.bin'}
 BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
 DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
 
