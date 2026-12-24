@@ -22,7 +22,8 @@ float3 RemasterBump(float3 n)
 void RemasterSurface(float4 d, float3 bump)
 {
     s_Bump = bump * g_RemasterRock.x;
-    s_Albedo = max(0, 1 + (d.z - .5f) * 2 * g_RemasterRock.y);
+    // Tilted normals catch less light on average; the slope share gives that back.
+    s_Albedo = max(0, 1 + .011f * g_RemasterRock.x + (d.z - .5f) * 2 * g_RemasterRock.y);
     s_Cavity = max(0, 1 + (d.w - .5f) * 2 * g_RemasterRock.z);  // mean 1: no darker rock
 }
 
