@@ -39,6 +39,7 @@ struct ReconstructionSceneSettings {
     float depth_scale=0,frame_ms=0,pre_exposure=1,fallback_antialiasing=0;
     // Camera-only motion for pixels without per-draw motion (static scene).
     bool camera_motion=false,sky_motion=false;Temporal::CameraParameters motion_camera{};
+    const SceneLight* light=nullptr;
 };
 // One owner thread. All D3D9 state queries happen before checkout; native work
 // uses its own D3D12 command lists. The host must Drain before D3D9 Reset.
@@ -58,6 +59,8 @@ public:
     HRESULT PrepareReconstruction(const Reconstruction::Connection&,const void* vs,size_t vb,const void* prepare,size_t pb,const void* compose,size_t cb,bool* pipes_consumed=nullptr);
     HRESULT RenderReconstruction(IDirect3DSurface9*,IDirect3DSurface9*,const SpatialSettings&,const ReconstructionSceneSettings&);
     bool ReconstructionReady()const;Reconstruction::SessionStats ReconstructionStats()const;
+    HRESULT PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb);void SetRestHold(bool enabled);
+    HRESULT ControlPasses(std::uint32_t enabled,std::uint32_t view);Reconstruction::PassState Passes()const;
     // Worker presentation (frame generation): the SDK worker owns the only swap
     // chain of the top-level game window. Every finished frame (an A8R8G8B8
     // copy of the back buffer including UI, output size; optionally the same

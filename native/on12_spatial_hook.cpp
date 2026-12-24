@@ -1,6 +1,7 @@
 // Opt-in laboratory host for native D3D12 AA and scene/UI separation.
 #include "on12_worker_presentation.h"
 #include "on12_frame_limiter.h"
+#include "remaster_material.h"
 #include "on12_frame_generation_wire.h"
 #include "on12_presentation_control.h"
 #include "on12_frame_context.h"
@@ -132,6 +133,16 @@ bool colour_motion_enabled=true;DWORD colour_motion_sequence=0;std::uint64_t col
 // static geometry whose motion is already written by the opaque base pass.
 // They do not write the reactive mask; otherwise later opaque occluders (trees,
 // fences) stay marked reactive because nothing clears the mask.
+// Light constants of this frame (tap 4.1). A rejected block leaves the fields off.
+On12Graphics::SceneLight scene_light;std::uint64_t scene_light_frame=0,scene_light_attempt=0,scene_light_frames=0,scene_light_rejects=0;DWORD scene_light_tries=0;std::uint32_t scene_light_result=0;
+// Remaster passes in the worker (on12-remaster.private.command). Off by default.
+DWORD remaster_sequence=0,remaster_enabled=0,remaster_view=0;std::uint64_t remaster_sent_frame=0;std::uint32_t remaster_accepted=0;bool remaster_pending=false;HRESULT remaster_hr=S_FALSE;
+// Material replacements (remaster_material.h, on12-material.private.command: 1
+// cliffs and mountains, 2 buildings). Off by default. Never destroyed: a static
+// object would release Direct3D objects while Windows unloads this DLL.
+RemasterMaterial::Materials& materials=*new RemasterMaterial::Materials;bool material_active=false,material_opened=false;DWORD material_sequence=0,material_groups=0;
+// Rest hold of the upscaled picture (on12-rest-hold.private.command). On by default.
+bool rest_hold_enabled=true;DWORD rest_hold_sequence=0;
 bool static_blend_enabled=true;DWORD static_blend_sequence=0;std::uint64_t static_blend_skipped=0;
 // 0 = binary reactive coverage; GradedReactive|water = alpha/additive-graded
 // particles and a water value of water/255 (on12-reactive-grade.private.command).
@@ -208,7 +219,7 @@ std::unordered_set<std::uint64_t> skinned_previous,skinned_current;std::uint64_t
 std::uint64_t PoseHash(const float* floats,const void* shader)noexcept{std::uint64_t value=14695981039346656037ull^reinterpret_cast<std::uintptr_t>(shader);
     auto mix=[&](const float* p,size_t count){const auto* w=reinterpret_cast<const std::uint64_t*>(p);for(size_t i=0;i<count/2;++i){value^=w[i];value*=1099511628211ull;value^=value>>29;}};
     mix(floats+68*4,4*4);mix(floats+80*4,150*4);return value;}
-ComPtr<IDirect3DPixelShader9> particle_diff_shader;std::uint64_t particle_snapshot_frame=0,particle_diff_frames=0,particle_diff_draws=0;HRESULT particle_diff_hr=S_FALSE;
+ComPtr<IDirect3DPixelShader9> particle_diff_shader;std::uint64_t particle_snapshot_frame=0,particle_diff_frames=0,particle_diff_draws=0,particle_snapshot_discards=0;HRESULT particle_diff_hr=S_FALSE;
 bool reactive_enabled=false,reactive_initialized=false;
 std::uint64_t reactive_submitted=0,reactive_pixels=0,reactive_bad_pixels=0,reactive_ready_frame=0;
 HRESULT reactive_hr=S_FALSE;
@@ -316,10 +327,23 @@ void Live() noexcept {
         << ",\"colour_motion_supported\":" << (GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12MotionColour")?"true":"false")
         << ",\"colour_motion_enabled\":" << (colour_motion_enabled?"true":"false") << ",\"colour_motion_sequence\":" << colour_motion_sequence
         << ",\"colour_motion_submitted\":" << colour_motion_submitted << ",\"colour_motion_hr\":" << static_cast<long>(colour_motion_hr)
-        << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
+        << ",\"scene_light_frames\":" << scene_light_frames << ",\"scene_light_rejects\":" << scene_light_rejects << ",\"scene_light_result\":" << scene_light_result
+        << ",\"scene_light_fields\":" << reconstruction.light_fields << ",\"scene_light_sent\":" << reconstruction.lit;
+    const auto light=[&](const char* name,const std::array<float,4>& v){text << ",\"" << name << "\":[" << v[0] << ',' << v[1] << ',' << v[2] << ',' << v[3] << ']';};
+    if(scene_light.fields){light("sun_direction",scene_light.sun_direction);light("sun_diffuse",scene_light.sun_diffuse);light("sun_specular",scene_light.sun_specular);light("sky",scene_light.sky);
+        light("fog",scene_light.fog);light("fog_colour",scene_light.fog_colour);light("shadow_factor",scene_light.shadow_factor);for(unsigned n=0;n<6;++n)light(("ambient_"+std::to_string(n)).c_str(),scene_light.ambient[n]);}
+    {const auto passes=context?context->Passes():On12Graphics::Reconstruction::PassState{};
+        text << ",\"material_sequence\":" << material_sequence << ",\"material_groups\":" << material_groups << ",\"material_active\":" << material_active << ",\"material_draws\":" << materials.counters.draws
+            << ",\"material_pairs\":" << materials.counters.pairs << ",\"material_unknown_pairs\":" << materials.counters.unknown << ",\"material_programs\":" << materials.counters.programs << ",\"material_failed\":" << materials.counters.failed;
+        text << ",\"rest_hold_enabled\":" << rest_hold_enabled << ",\"rest_hold_sequence\":" << rest_hold_sequence << ",\"rest_held_frames\":" << (context?context->ReconstructionStats().rest_held:0);
+        text << ",\"remaster_supported\":true,\"remaster_sequence\":" << remaster_sequence << ",\"remaster_enabled\":" << passes.enabled << ",\"remaster_view\":" << passes.view
+            << ",\"remaster_hr\":" << static_cast<long>(remaster_hr) << ",\"remaster_result\":" << static_cast<long>(passes.result) << ",\"remaster_reports\":" << passes.reports << ",\"remaster_ms\":{";
+        bool first=true;if(passes.count==On12Graphics::Remaster::Timers)for(std::uint32_t n=0;n<passes.count;++n)if(passes.ran>>n&1){text << (first?"\"":",\"") << On12Graphics::Remaster::TimerNames[n] << "\":" << passes.milliseconds[n];first=false;}
+        text << '}';}
+    text << ",\"static_blend_enabled\":" << (static_blend_enabled?"true":"false") << ",\"static_blend_sequence\":" << static_blend_sequence
         << ",\"static_blend_skipped\":" << static_blend_skipped
         << ",\"reactive_grade\":" << reactive_grade << ",\"reactive_grade_sequence\":" << reactive_grade_sequence
-        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames << ",\"jitter_held_frames\":" << jitter_held_frames << ",\"jitter_sequence\":" << jitter_sequence << ",\"camera_motion_pixels\":" << (std::isfinite(pacing_camera_motion)?pacing_camera_motion:-1.f)
+        << ",\"invalid_line\":" << On12Graphics::on12_invalid_line << ",\"temporal_reject_reason\":" << temporal_reject_reason << ",\"reactive_selection_reason\":" << reactive_selection_last_reason << ",\"reactive_selection_anchors\":" << reactive_selection_last_anchors << ",\"reactive_selection_anchor_mismatch\":" << reactive_selection_last_mismatch << ",\"reactive_selection_selected\":" << reactive_selection_last_selected << ",\"reactive_selection_early_missed\":" << reactive_selection_last_missed << ",\"temporal_reject_run\":" << temporal_reject_run   << ",\"draw_cache_hits\":" << draw_cache_hits << ",\"draw_cache_misses\":" << draw_cache_misses << ",\"scene_render_ticks\":" << On12Graphics::on12_render_ticks << ",\"reconstruction_submit_ticks\":" << On12Graphics::on12_submit_ticks << ",\"particle_diff_ticks\":" << particle_diff_ticks << ",\"scene_unwrap_ticks\":" << On12Graphics::on12_unwrap_ticks << ",\"scene_return_ticks\":" << On12Graphics::on12_return_ticks << ",\"skinned_static_skipped\":" << skinned_static_skipped << ",\"particle_diff_frames\":" << particle_diff_frames << ",\"particle_diff_draws\":" << particle_diff_draws << ",\"particle_snapshot_discards\":" << particle_snapshot_discards << ",\"particle_diff_hr\":" << particle_diff_hr << ",\"reactive_exclude_sequence\":" << reactive_exclude_sequence << ",\"reactive_excluded_draws\":" << reactive_excluded_draws << ",\"jitter_suspended_frames\":" << jitter_suspended_frames << ",\"jitter_held_frames\":" << jitter_held_frames << ",\"jitter_sequence\":" << jitter_sequence << ",\"camera_motion_pixels\":" << (std::isfinite(pacing_camera_motion)?pacing_camera_motion:-1.f)
         << ",\"water_status\":" << RuntimeQuery(0) << ",\"water_gate\":" << RuntimeQuery(8) << ",\"water_zero_programs\":" << RuntimeQuery(9)
         << ",\"pso_cache\":" << RuntimeQuery(11) << ",\"pso_created\":" << RuntimeQuery(12) << ",\"pso_trimmed\":" << RuntimeQuery(13) << ",\"pso_limit_size\":" << RuntimeQuery(14) << ",\"pso_limit_age\":" << RuntimeQuery(15) << ",\"command_list_id\":" << RuntimeQuery(16) << ",\"pso_vs\":" << RuntimeQuery(17) << ",\"pso_ps\":" << RuntimeQuery(18) << ",\"pso_bias\":" << RuntimeQuery(19) << ",\"pso_state\":" << RuntimeQuery(20) << ",\"reactive_key_cache\":" << reactive_key_cache.size() << ",\"reactive_key_inserts\":" << reactive_key_inserts << ",\"reactive_key_clears\":" << reactive_key_clears << ",\"pose_shader_cache\":" << (motion_pose?motion_pose->CachedShaders():0u) << ",\"fg_mode\":" << presentation.Generation() << ",\"fg_state\":" << static_cast<int>(presentation.Current()) << ",\"fg_sequence\":" << fg_sequence << ",\"fg_queue\":" << fg_queue << ",\"fg_swap_latency\":" << fg_swap_latency << ",\"fg_ready\":" << (context&&context->FramePresentReady()?"true":"false") << ",\"fg_hr\":" << static_cast<long>(presentation.Report().result) << ",\"fg_presents\":" << presentation.Report().presents << ",\"fg_hudless_presents\":" << presentation.Report().hudless_presents << ",\"fg_timeouts\":" << presentation.Report().timeouts << ",\"fg_failures\":" << presentation.Report().failures << ",\"fg_binds\":" << presentation.Report().binds << ",\"fg_releases\":" << presentation.Report().releases << ",\"fg_reason\":" << presentation.Report().reason << ",\"fg_runtime_suppressed\":" << PresentationQuery().suppressed << ",\"fg_runtime_releases\":" << PresentationQuery().releases << ",\"fg_provider\":\"" << presentation.Provider().data() << "\""
         << ",\"fg_off_frames\":" << fg_off_frames << ",\"fg_resets\":" << fg_resets << LimiterReport()
@@ -539,7 +563,10 @@ void ReconstructionCommand()noexcept {
         const D3D_SHADER_MACRO macros[]{{"PREPARE","1"},{nullptr,nullptr}};
         for(UINT n=0;n<3;++n){compile_errors.Reset();reconstruction_hr=D3DCompile(On12ReconstructionResolveShader,std::strlen(On12ReconstructionResolveShader),"on12-reconstruction-host",n==1?macros:nullptr,nullptr,entries[n],n?"ps_5_0":"vs_5_0",
                 D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shaders[n],&compile_errors);if(FAILED(reconstruction_hr))return;}
-        reconstruction_hr=context->PrepareReconstruction(c,shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),&reconstruction_pipes_consumed);
+        reconstruction_hr=context->PrepareReconstruction(c,shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize(),shaders[2]->GetBufferPointer(),shaders[2]->GetBufferSize(),&reconstruction_pipes_consumed);if(FAILED(reconstruction_hr))return;
+        for(UINT n=0;n<2;++n){shaders[n].Reset();compile_errors.Reset();reconstruction_hr=D3DCompile(On12RestHoldShader,std::strlen(On12RestHoldShader),"on12-rest-hold",nullptr,nullptr,n?"PS":"VS",n?"ps_5_0":"vs_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_WARNINGS_ARE_ERRORS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shaders[n],&compile_errors);if(FAILED(reconstruction_hr))return;}
+        reconstruction_hr=context->PrepareRestHold(shaders[0]->GetBufferPointer(),shaders[0]->GetBufferSize(),shaders[1]->GetBufferPointer(),shaders[1]->GetBufferSize());context->SetRestHold(rest_hold_enabled);
     }catch(...){reconstruction_hr=E_OUTOFMEMORY;}
 }
 void AutomaticCommand()noexcept {
@@ -622,6 +649,46 @@ void ColourMotionCommand()noexcept {
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
         ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=colour_motion_sequence)return;
     colour_motion_sequence=command.sequence;colour_motion_enabled=command.enabled!=0;
+}
+void RemasterCommand()noexcept {
+    // Bits of `enabled`: On12Graphics::Remaster::SwitchNames; `view` 1..3 shows
+    // occlusion, contact shadow or normals instead of the picture.
+    struct Command{DWORD size=24,version=1,sequence=0,enabled=0,view=0,reserved=0;};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-remaster.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.reserved
+        ||command.enabled>On12Graphics::Remaster::AllSwitches||command.view>3||command.sequence<=remaster_sequence)return;
+    remaster_sequence=command.sequence;remaster_enabled=command.enabled;remaster_view=command.view;remaster_pending=true;
+}
+// Hands a new choice to the worker, repeats it for a reconnected worker and
+// reads the pass timers every 60 frames. Nothing is sent while all is off.
+void RemasterPasses()noexcept {
+    if(!context||!context->ReconstructionReady())return;
+    if(remaster_accepted!=reconstruction_accepted_sequence){remaster_accepted=reconstruction_accepted_sequence;remaster_pending|=remaster_enabled!=0;}
+    if(!remaster_pending&&(!remaster_enabled||presents<remaster_sent_frame+60))return;
+    remaster_pending=false;remaster_sent_frame=presents;remaster_hr=context->ControlPasses(remaster_enabled,remaster_view);
+}
+void MaterialCommand()noexcept {
+    if(stopped||stopping)return;  // Present goes on after Stop; its Direct3D objects stay released.
+    struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-material.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>(RemasterMaterial::Rock|RemasterMaterial::Stone)||command.sequence<=material_sequence)return;
+    material_sequence=command.sequence;material_groups=command.enabled;
+    // The files are read when a group is switched on for the first time.
+    if(material_groups&&!material_opened){material_opened=true;materials.Open(directory+L"\\on12-materials.private.bin",directory+L"\\on12-material-rock.private.bin",{});}
+    RemasterMaterial::Settings wanted;wanted.groups=material_groups;wanted.mip_bias=render_width&&output_width?std::log2(static_cast<float>(render_width)/output_width):0.f;materials.Set(wanted);
+    material_active=material_groups!=0&&materials.Ready();
+}
+void RestHoldCommand()noexcept {
+    struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
+    MotionAssetFile file;file.value=CreateFileW((directory+L"\\on12-rest-hold.private.command").c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
+    if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||size.QuadPart!=sizeof(command)
+        ||!ReadFile(file.value,&command,sizeof(command),&read,nullptr)||read!=sizeof(command)||command.size!=sizeof(command)||command.version!=1||command.enabled>1||command.sequence<=rest_hold_sequence)return;
+    rest_hold_sequence=command.sequence;rest_hold_enabled=command.enabled!=0;if(context)context->SetRestHold(rest_hold_enabled);
 }
 void StaticBlendCommand()noexcept {
     struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
@@ -756,6 +823,10 @@ void ReactiveExcludeCommand()noexcept {
 // first particle draw and again at the composite boundary, then write
 // saturate(max|after-before| * gain) * particle_scale into the reactive mask
 // (MAX blend) with one full-screen pass on the raw On12 device.
+// "First particle draw" is the first unclassified blended draw after the last
+// opaque one: blended ground decals outside the role table (Entity decals with
+// bump or parallax mapping) come before all objects, and a snapshot kept from
+// there marked everything drawn later as particles (45-61 % of some views).
 HRESULT ParticleTargets(){
     if(particle_before_surface&&particle_after_surface&&particle_diff_shader)return S_OK;auto* raw=context->NativeDevice();
     auto hr=raw->CreateTexture(render_width,render_height,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&particle_before_texture,nullptr);
@@ -1213,7 +1284,8 @@ HRESULT SceneBeforeDraw(IDirect3DDevice9* d){
         if(use_reconstruction){reconstructed.normalized_depth=temporal.normalized_depth;reconstructed.reactive=temporal.reactive;reconstructed.geometry_motion=temporal.geometry_motion;
             reconstructed.geometry_motion_frame=temporal.geometry_motion_frame;reconstructed.frame=temporal.frame;reconstructed.camera=temporal_camera;reconstructed.depth_scale=temporal_depth_scale;reconstructed.frame_ms=static_cast<float>(frame_ms);
             reconstructed.fallback_antialiasing=native_aa_last_frame==presents+1?0.f:quality.antialiasing;
-            reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.sky_motion=(camera_motion_mode&2048)!=0;reconstructed.motion_camera=temporal.camera;}
+            reconstructed.camera_motion=(camera_motion_mode&2)!=0;reconstructed.sky_motion=(camera_motion_mode&2048)!=0;reconstructed.motion_camera=temporal.camera;
+            if(scene_light_frame==presents+1)reconstructed.light=&scene_light;}
         reconstruction_fallback_antialiasing=reconstructed.fallback_antialiasing;
         // Projection provenance is independent of motion/reactive eligibility.
         // A spatial fallback must remove the same shift even when those inputs
@@ -1346,6 +1418,13 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
         if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
         const bool candidate=reactive_selection.Observe(draw);
+        // The first terrain base draw of the main view carries the game's light.
+        // A few more draws may retry it; after that the frame goes without.
+        if(draw.role==On12Graphics::ReactiveSources::MainColourAnchor&&scene_light_frame!=presents+1&&draw.camera_known&&context->ReconstructionReady()&&reactive_selection.MainCamera(draw.camera)){
+            if(scene_light_attempt!=presents+1){scene_light_attempt=presents+1;scene_light_tries=0;}
+            if(scene_light_tries<4){++scene_light_tries;On12Graphics::SceneLight::Block block{};
+                if(SUCCEEDED(d->GetPixelShaderConstantF(0,block[0].data(),static_cast<UINT>(block.size())))){scene_light_result=On12Graphics::SceneLight::Read(block,draw.camera,scene_light);
+                    if(scene_light_result==On12Graphics::SceneLight::Accepted){scene_light_frame=presents+1;++scene_light_frames;}else ++scene_light_rejects;}}}
         if(reactive_selection.TakeReset()&&reactive_surface&&FAILED(context->NativeDevice()->ColorFill(reactive_surface,nullptr,0))){reactive_selection.Invalidate();return;}
         if(reactive_selection.Engaged()&&!reactive_initialized&&reactive_selection.Target()==reinterpret_cast<std::uintptr_t>(target.Get())){
             reactive_hr=automatic_motion->InitializeReactive(reactive_surface,target.Get());
@@ -1355,6 +1434,8 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(reactive_selection.Engaged()&&reactive_initialized&&reactive_colour!=target.Get()&&reactive_selection.Target()==reinterpret_cast<std::uintptr_t>(target.Get())){
             if(!automatic_continuous){reactive_selection.Invalidate();return;}
             reactive_hr=automatic_motion->BindReactiveColour(target.Get());if(FAILED(reactive_hr)){reactive_selection.Invalidate();automatic_continuous=false;return;}reactive_colour=target.Get();temporal_previous_frame=0;}
+        // An opaque scene draw makes an earlier particle snapshot worthless (see ParticleTargets).
+        if(!draw.blend&&particle_snapshot_frame==presents+1&&reactive_colour==target.Get()){particle_snapshot_frame=0;++particle_snapshot_discards;}
         if(!candidate||!reactive_initialized)return;
         if((reactive_exclude_active&&pixel==reactive_excluded_pixel)||(camera_motion_mode&8)){++reactive_excluded_draws;return;}
         if(draw.role==On12Graphics::ReactiveSources::ColourMotion&&colour_motion_enabled&&!(camera_motion_mode&128)&&automatic_motion->SupportsColour()&&draw.geometry&&draw.camera_known&&reactive_selection.MainCamera(draw.camera)){
@@ -1388,15 +1469,33 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(SUCCEEDED(reactive_hr))++reactive_submitted;else{reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
     }catch(...){reactive_hr=E_OUTOFMEMORY;reactive_selection.Invalidate();automatic_remaining=0;automatic_continuous=false;}
 }
+// Replaces the pixel program of one opaque scene draw and puts the game's back.
+// Runs after the draw hooks: they find their roles by the original program.
+struct MaterialDraw {
+    bool replaced=false;
+    explicit MaterialDraw(IDirect3DDevice9* d)noexcept{if(material_active)Begin(d);}
+    ~MaterialDraw(){if(replaced){Guard guard;Scope scope;materials.End(context->NativeDevice());}}
+    MaterialDraw(const MaterialDraw&)=delete;MaterialDraw& operator=(const MaterialDraw&)=delete;
+private:
+    void Begin(IDirect3DDevice9* d)noexcept{
+        // SceneOwn is false inside a Scope: check it first.
+        if(!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
+        try{Guard guard;Scope scope;IDirect3DSurface9* target=nullptr;D3DSURFACE_DESC desc{};
+            if(!CachedTarget(target,desc)||(desc.Format!=D3DFMT_A8R8G8B8&&desc.Format!=D3DFMT_X8R8G8B8)||desc.Width!=render_width||desc.Height!=render_height)return;
+            Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!CachedShaders(d,vs,ps)||!vs||!ps)return;
+            replaced=materials.Begin(context->NativeDevice(),vs.Get(),ps.Get());
+        }catch(...){material_active=false;}
+    }
+};
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count){DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
-    const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);
+    HRESULT hr;{const MaterialDraw material(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);}
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count&&vertices){DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
-    const HRESULT hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);
+    HRESULT hr;{const MaterialDraw material(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,vertices,first,count);}
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
@@ -1417,7 +1516,7 @@ HRESULT STDMETHODCALLTYPE SceneCapture(IDirect3DStateBlock9* block){
     const HRESULT hr=block_capture(block);HRESULT after=SceneAccess([&]{auto result=scene->AfterCapture();return FAILED(result)?result:NativeResume();});return FAILED(after)?after:hr;
 }
 HRESULT STDMETHODCALLTYPE SceneApply(IDirect3DStateBlock9* block){
-    InvalidateDrawState();
+    InvalidateDrawState();if(material_active)materials.Frame();
     const bool own=SceneBlockOwn(block);
     if(own){const auto before=SceneAccess([&]{return NativeSuspend();});if(FAILED(before))return before;}
     const HRESULT hr=block_apply(block);
@@ -1436,9 +1535,9 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* d, const RECT* a, const 
     RenderCall render_call; bool use_output = false;
     if (!internal && d == admitted && GetCurrentThreadId() == owner) {
         {
-            Guard guard; Scope scope; ++presents;
+            Guard guard; Scope scope; ++presents;if(material_active)materials.Frame();
             try {
-    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();if(presents%600==0)ReactiveAttributionReport();}
+    if (presents == 1 || presents % 10 == 0) {Command();TemporalInputCommand();MotionPoseCommand();ReconstructionCommand();ColourMotionCommand();StaticBlendCommand();RestHoldCommand();MaterialCommand();ReactiveGradeCommand();CameraMotionCommand();FrameGenerationCommand();ReactiveExcludeCommand();SceneCaptureCommand();RemasterCommand();RemasterPasses();if(presents%600==0)ReactiveAttributionReport();}
                 if(scene_mode&&scene&&scene_extent_ready&&!stopped&&!failure){
                     if(scene->Active()&&!scene->Ui()){auto quality=settings;quality.enabled=1;quality.antialiasing=settings.enabled?1.0f:0.0f;last_result=NativeUi();if(SUCCEEDED(last_result))last_result=scene->BeginUi(quality);if(SUCCEEDED(last_result))CaptureHudless();if(FAILED(last_result))failure=406;}
                     width=output_width;height=output_height;
@@ -1515,6 +1614,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* 
     if (!internal && d == admitted) {
         Guard guard; Scope scope;
         if (GetCurrentThreadId() != owner) return D3DERR_INVALIDCALL;
+        if(material_opened&&context)materials.Release(context->NativeDevice());
         reconstruction_device_ready=false;
         // The worker presentation is rebound with the new device generation.
         ReleasePresentation();
@@ -1556,6 +1656,7 @@ bool Stop() {
     retired_stats = context->Stats(); retired_valid = true;
     native_jitter_remaining=projection_jitter_remaining=0;
     automatic_continuous_desired=automatic_resume_pending=false;
+    material_active=false;if(material_opened)materials.Release(context->NativeDevice());
     automatic_hr=ReleaseAutomatic();if(FAILED(automatic_hr)){failure=509;Live();return false;}
     if(motion_pose)motion_pose->Stop();
     if(native_mailbox){mailbox_hr=native_mailbox->Shutdown();if(FAILED(mailbox_hr)){failure=508;Live();return false;}}mailbox_remaining=0;

@@ -2,7 +2,8 @@
 
 State 2026-12-24. "Observed" means seen in the running game (test copy, private
 lab host), "fixture" the stand-alone program on the product's D3D9On12 runtime,
-"inferred" neither. The shipped host is unchanged; nothing here is active yet.
+"inferred" neither. The hook can draw the materials (section 5); both groups are
+off by default and no installer builds `materials.bin` yet.
 
 ## 1. Verdict
 
@@ -62,7 +63,8 @@ python tools/remaster/lease.py run --holder <agent> -- python tools/remaster/mat
 All 17 original programs of the table against their replacements at 1707x960, all checks passed:
 
 - Strength 0: at most 1 of 255 levels difference (Sediment3: 2, mean 0.19).
-- Default strengths change the picture; rock gets 3 to 4 % darker on average.
+- Default strengths change the picture; rock got 3 to 4 % darker on average (before the
+  lift described under "In the product hook").
 - Known pixel program with another vertex program, damaged table, damaged
   program, short file, missing file, wrong texture, group off: original drawn.
 - The game's textures, samplers, constants and bound program are untouched
@@ -96,6 +98,23 @@ One defect was found and solved: with replacements in use the first lab host
 ended the game with 0xC0000409 at exit. It kept Direct3D objects past the end of
 the device. With the release in step 5 below the exit is regular.
 
+### In the product hook (observed)
+
+Save 69, paused, final strengths, 1920x1080 native unless noted.
+
+- **Brightness.** At first rock was 0 to 2 % darker than the original, because tilted
+  normals catch less light. `RemasterSurface` now lifts the albedo by 0.011 times
+  the slope. Game picture before FSR (1696x954), blocks with rock: town -0.2 %, castle +0.5 %,
+  away from the sun -0.5 %, snow -0.7 %, water +0.1 %. In the finished picture of the water view: +1.9 %.
+- **On** (cliffs, bench, water view): GPU +0.14 ms, frame time and flicker the
+  same, fine detail 13.0 to 14.4.
+- **Off** against the build without the hook, two starts: CPU per frame 17.84 and
+  17.87 ms, GPU 1.87 and 1.84 ms, flicker the same. The bench still reported one
+  picture figure as changed (3.53, limit 3.48). A further start of the same build
+  matched the old build as closely as two starts of the old build match each other, so that start
+  was the odd one, not the build. Water and wind never repeat exactly.
+- About 110000 replaced draws, no failure. Regular exit with both groups still on.
+
 ### Cost
 
 RX 9070 XT, 1707x960, one full picture of the material, difference to the original:
@@ -107,8 +126,7 @@ draw is not measured.
 
 ## 4. Not proven
 
-- The final cavity formula (mean 1, because the lab pictures were 5 % darker) and the
-  final sky reflection 0.5 together with normal 0.8 ran in the fixture only.
+- Buildings were only looked at in the town view.
 - Mountains from near, other maps and seasons, other GPUs, medium and low shader
   quality (no pairs there: original).
 - Several hours, map changes and device loss in the game. The fixture covers one Reset.
@@ -117,10 +135,14 @@ draw is not measured.
 - Cliff programs of different distance use the same mapping, but the change
   between them while zooming was not watched.
 
-## 5. Hook patch proposal (owner: F1)
+## 5. Hook
 
-One change for materials and for the larger masters (REMASTER-ASSETS.md section 5).
-The material part is what ran in the lab host.
+**Implemented** in `native/on12_spatial_hook.cpp` (`MaterialDraw`, `MaterialCommand`): items 1
+to 6. Switch: `on12-material.private.command`, four 32-bit values: 16, 1, sequence, groups
+(0 off, 1 cliffs and mountains, 2 buildings, 3 both). Live report: `material_*`.
+The host opens `on12-materials.private.bin` and `on12-material-rock.private.bin` at the
+first switch-on; `on12_pipeline.prepare` copies them if `materials.bin` and
+`rock.bin` lie in `LocalData/On12`. Item 7 (masters) is still a proposal.
 
 | Item | Value |
 |---|---|

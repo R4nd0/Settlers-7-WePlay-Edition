@@ -6,7 +6,7 @@
 #include <mutex>
 
 namespace On12Graphics::Reconstruction {
-namespace L=Link;namespace W=WorkerWire;using Microsoft::WRL::ComPtr;
+namespace L=Link;namespace W=WorkerWire;namespace X=Remaster::Wire;using Microsoft::WRL::ComPtr;
 namespace {
 template<class T> bool Write(HANDLE pipe,const T& packet){DWORD bytes=0;return WriteFile(pipe,&packet,sizeof(packet),&bytes,nullptr)&&bytes==sizeof(packet);}
 template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Nonce& nonce,T& packet){auto* target=reinterpret_cast<unsigned char*>(&packet);DWORD remaining=sizeof(packet);const auto deadline=GetTickCount64()+10000;
@@ -28,7 +28,7 @@ struct Session::Impl {
     ComPtr<ID3D12Device> device;L::Handle worker,input,output;DWORD owner=0;Connection config;DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
     L::SharedFrames shared;ComPtr<ID3D12Resource> mask;ResolvePasses passes;
     struct Slot{ComPtr<ID3D12DescriptorHeap> prepare,compose,rtv;};std::array<Slot,3> slots;
-    SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;
+    RestHold hold;bool hold_enabled=true;std::uint64_t held_frame=0;float held_jitter[2]{};SessionStats stats;W::Timeline timeline;std::uint64_t source_frame=0,source_epoch=0;W::Frame current;bool acknowledged=false,failed=false;X::ExtendedPacket agreed;PassState remaster;std::uint64_t control=0;
     // Worker presentation (see on12_frame_generation_wire.h). The objects stay
     // alive for the whole session; the watchdog may signal them at any time.
     std::array<ComPtr<ID3D12Resource>,PresentWire::Slots> present_color,present_hudless;ComPtr<ID3D12Fence> present_ready,present_done;L::Handle latency;
@@ -68,10 +68,18 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
             d.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;d.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_NONE;d.NumDescriptors=6;hr=device->CreateDescriptorHeap(&d,IID_PPV_ARGS(&s.rtv));if(FAILED(hr))return hr;}
         if(!Write(p->output.value,b))return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);W::Status status;hr=Read(p->input.value,p->worker.value,W::Type::Bound,c.nonce,status);if(FAILED(hr))return hr;
         if(status.sequence||status.epoch||!status.provider[0]||status.provider.back()!=0)return E_UNEXPECTED;
-        p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
+        // Host and worker ship as one pair. A worker without the frame contract
+        // ends at the unknown packet: report that as a version mismatch instead
+        // of running on with a worker that would ignore the new inputs.
+        X::ExtendPacket offer;X::StampPacket(offer,X::Extend,c.nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog;
+        if(!X::Valid(offer,c.nonce))return On12Invalid(200000+__LINE__);if(!Write(p->output.value,offer))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+        hr=Read(p->input.value,p->worker.value,X::Extended,c.nonce,p->agreed);if(FAILED(hr)||!X::Valid(p->agreed,offer,c.nonce))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+        p->stats.light_fields=p->agreed.fields;p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
         auto* raw=p.get();p->watchdog=std::thread([raw]{raw->Watch();});impl_=std::move(p);return S_OK;
     }catch(...){return E_FAIL;}
 }
+HRESULT Session::PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb){if(!Ready())return E_UNEXPECTED;auto& s=*impl_;return s.hold.Initialize(s.device.Get(),s.config.width,s.config.height,s.config.output_width,s.config.output_height,vs,vb,ps,pb);}
+void Session::SetRestHold(bool enabled){if(impl_)impl_->hold_enabled=enabled;}
 HRESULT Session::Prepare(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters& p,const CameraMotionParameters* camera){
     if(!Ready()||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
     const auto& c=s.config;if(!ValidDepth(p)||p.flags!=c.depth_flags||p.width!=c.width||p.height!=c.height||!Shape(color,c.width,c.height)||!Shape(depth,c.width,c.height)||!Shape(motion,c.width,c.height)||!Shape(reactive,c.width,c.height))return On12Invalid(200000+__LINE__);
@@ -91,7 +99,11 @@ HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     f.jitter_x=in.jitter_x;f.jitter_y=in.jitter_y;f.frame_ms=in.frame_ms;f.pre_exposure=in.pre_exposure;f.units_to_meters=s.config.units_to_meters;
     if(!s.timeline.Accept(f,s.config.nonce)||!in.frame||!in.epoch)return On12Invalid(200000+__LINE__);
     auto hr=queue->Signal(s.shared.ready.Get(),f.ready_value);if(FAILED(hr))return s.Fail(hr);++s.stats.submitted;
-    if(!Write(s.output.value,f))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
+    // One write for both packets, so the light costs no extra call per frame.
+    struct {X::ExtrasPacket extras;W::Frame frame;} lit;static_assert(sizeof(lit)==sizeof(X::ExtrasPacket)+sizeof(W::Frame),"Joined frame packets");
+    X::StampPacket(lit.extras,X::Extras,s.config.nonce);lit.extras.sequence=f.sequence;lit.extras.epoch=f.epoch;if(in.light)in.light->Fill(lit.extras,s.agreed.fields);
+    const bool send_light=lit.extras.fields&&X::Valid(lit.extras,s.agreed,s.config.nonce,f.sequence,f.epoch);if(send_light){lit.frame=f;++s.stats.lit;}
+    if(!(send_light?Write(s.output.value,lit):Write(s.output.value,f)))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
     if(status.sequence!=f.sequence||status.epoch!=f.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(f,s.config.nonce))return s.Fail(E_UNEXPECTED);
     s.current=f;s.source_frame=in.frame;s.source_epoch=in.epoch;s.acknowledged=true;s.stats.result=S_OK;return S_OK;
 }
@@ -99,9 +111,13 @@ HRESULT Session::WaitOutput(ID3D12CommandQueue* queue){if(!Ready()||!queue||!imp
 HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing){
     if(!Ready()||!impl_->acknowledged||!list||slot>=3)return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;const auto& c=s.config;
     if(!Shape(color,c.width,c.height)||!Shape(target,c.output_width,c.output_height)||target->GetDesc().Format!=s.format||!std::isfinite(fallback_antialiasing)||fallback_antialiasing<0||fallback_antialiasing>1)return On12Invalid(200000+__LINE__);
-    auto& f=s.slots[slot];auto h=f.compose->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);for(auto* r:{s.shared.textures[W::Output].Get(),color,s.mask.Get()}){View(s.device.Get(),r,h);h.ptr+=step;}
+    const bool rest=s.hold_enabled&&s.hold.Ready()&&!(s.current.flags&1u)&&s.current.sequence==s.held_frame+1&&s.current.jitter_x==s.held_jitter[0]&&s.current.jitter_y==s.held_jitter[1];
+    s.held_frame=s.current.sequence;s.held_jitter[0]=s.current.jitter_x;s.held_jitter[1]=s.current.jitter_y;auto* output=s.shared.textures[W::Output].Get();auto* motion=s.shared.textures[W::Motion].Get();
+    auto& f=s.slots[slot];auto h=f.compose->GetCPUDescriptorHandleForHeapStart();const auto step=s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);for(auto* r:{rest?s.hold.Output():output,color,s.mask.Get()}){View(s.device.Get(),r,h);h.ptr+=step;}
     auto out=f.rtv->GetCPUDescriptorHandleForHeapStart();out.ptr+=static_cast<SIZE_T>(5)*s.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);s.device->CreateRenderTargetView(target,nullptr,out);
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    if(rest){L::Barrier(list,motion,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);const auto held=s.hold.Record(list,slot,output,color,s.mask.Get(),motion,s.current.jitter_x,s.current.jitter_y);if(FAILED(held))return held;
+        L::Barrier(list,motion,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.rest_held;}else s.hold.Invalidate();
     const auto hr=s.passes.Compose(list,f.compose.Get(),out,{c.width,c.height,c.output_width,c.output_height},fallback_antialiasing,s.current.jitter_x,s.current.jitter_y);if(FAILED(hr))return hr;
     L::Barrier(list,s.shared.textures[W::Output].Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);L::Barrier(list,s.mask.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);++s.stats.applied;return S_OK;
 }
@@ -163,6 +179,16 @@ HRESULT Session::StopPresent(){
     ReleasePresent();s.presenting=false;if(WorkerExited())return S_OK;if(s.failed)return E_FAIL;
     W::Header h;h.version=2;h.size=sizeof(h);h.type=PresentWire::PresentStop;h.nonce=s.config.nonce;if(!Write(s.output.value,h))return WorkerExited()?S_OK:s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
     W::Status status;const auto hr=Read(s.input.value,s.worker.value,PresentWire::PresentStopped,s.config.nonce,status);if(FAILED(hr))return WorkerExited()?S_OK:s.Fail(hr);return S_OK;
+}
+PassState Session::Passes()const{return impl_?impl_->remaster:PassState{};}
+HRESULT Session::ControlPasses(std::uint32_t enabled,std::uint32_t view){
+    if(!Ready())return E_UNEXPECTED;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;
+    X::ControlPacket p;X::StampPacket(p,X::PassControl,s.config.nonce);p.sequence=s.control+1;p.enabled=enabled;p.view=view;
+    if(!X::Valid(p,s.config.nonce,s.control,s.agreed.passes))return E_INVALIDARG;s.control=p.sequence;
+    if(!Write(s.output.value,p))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));X::ReportPacket r;const auto hr=Read(s.input.value,s.worker.value,X::PassReport,s.config.nonce,r);
+    // A pass that failed is reported, not fatal: the frame then stays unchanged.
+    if(hr!=S_OK&&hr!=E_FAIL)return s.Fail(hr);if(!X::Valid(r,s.config.nonce)||r.sequence!=p.sequence)return s.Fail(E_UNEXPECTED);
+    auto& o=s.remaster;o.enabled=enabled;o.view=view;o.ran=r.ran;o.count=r.count;o.result=static_cast<HRESULT>(r.result);o.milliseconds=r.milliseconds;++o.reports;return S_OK;
 }
 bool Session::WorkerExited()const{return impl_&&impl_->worker.value&&WaitForSingleObject(impl_->worker.value,0)==WAIT_OBJECT_0;}
 HRESULT Session::Shutdown(){if(!impl_)return S_OK;auto& s=*impl_;if(GetCurrentThreadId()!=s.owner)return RPC_E_WRONG_THREAD;

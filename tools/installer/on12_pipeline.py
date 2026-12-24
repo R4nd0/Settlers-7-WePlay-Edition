@@ -62,6 +62,7 @@ GENERATOR = 'Generator'
 LICENSES = ('Licenses/D3D9On12-LICENSE.txt', 'Licenses/D3D12TranslationLayer-LICENSE.txt',
             'Licenses/DirectX-Headers-LICENSE.txt', 'Licenses/dxwrapper-License.txt',
             'Licenses/AMD-FidelityFX-LICENSE.txt')
+MATERIALS = {'materials.bin': 'on12-materials.private.bin', 'rock.bin': 'on12-material-rock.private.bin'}
 BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
 DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
 
@@ -509,6 +510,11 @@ class Session:
         motion, reactive = self.scene
         shutil.copyfile(motion, self.directory / 'on12-motion-native-assets.private.bin')
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
+        # Optional remaster materials (docs/REMASTER-MATERIALS.md), built from this copy's archive beside the
+        # motion data. Without them the host's material switch does nothing.
+        for name, target in MATERIALS.items():
+            if (motion.parent / name).is_file():
+                shutil.copyfile(motion.parent / name, self.directory / target)
 
     def _invoke(self, owned, name, config, export):
         import native_graphics_loader as loader

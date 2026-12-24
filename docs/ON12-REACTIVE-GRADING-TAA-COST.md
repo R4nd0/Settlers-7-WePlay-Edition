@@ -322,3 +322,41 @@ Leaf motion therefore stays opt-in; the play default 2519 is within budget.
   repeat within a round.
 - Runtime pin `MAILBOX_GRADED_ON12` in `tools/graphics_lab/on12_spatial.py` and
   in the host's runtime allowlist.
+
+## Particle mask on opaque surfaces (fixed 2026-12-24)
+
+**Fault.** The particle mask compares the scene colour at the composite with a
+snapshot. The snapshot was taken at the first unclassified blended draw. On save
+69 that is not a particle but a ground decal of the entities, drawn right after
+the terrain and before every building, plant, tree and cliff. All of them then
+counted as particles: mask .502, half of the reconstructed picture replaced by
+the current frame.
+
+**Proof** (game, save 69 paused, 1920x1080): draw list decals 3438-3506, opaque
+scene 3539-4595, particles from 4695. Leaving only `Entity.DecalBumpShader` out
+of the mask lowered the share in the town from 67.5 to .4 %.
+
+**Fix.** An opaque draw into the scene colour discards an earlier snapshot; the
+next unclassified blended draw takes a new one. No list of programs, no asset
+change. Cost: one more copy per frame where such decals are visible
+(`particle_snapshot_discards` 1 per frame there, 0 elsewhere) and one compare per
+draw. `particle_diff_ticks` unchanged (6-7 us per frame).
+
+| View (save 69) | mask > 0 before | after | mask >= .45 before | after |
+|---|---:|---:|---:|---:|
+| town | 67.5 % | .4 % | 57.5 % | .07 % |
+| near | 76.0 % | 1.1 % | 61.5 % | .11 % |
+| sunward | 54.0 % | .1 % | 48.6 % | .05 % |
+| lee (mist) | 53.5 % | 4.8 % | 43.9 % | 1.2 % |
+| forest, water (not affected) | .6, .5 % | .4, .4 % | .04, .12 % | .04, .12 % |
+
+What stays marked is the fountain water and the mist; moving camera likewise.
+Frames of the moving camera show no trail behind them (seen, one run).
+
+**Side effect.** The wrong mask had also damped the upscaler at rest. With a
+still camera the input is bit-steady, yet FSR changes single edge pixels by a few
+grey levels. Pixels that alternate within 3 s: town .45 -> 1.6 %, near .23 -> .81 %,
+sunward 11.9 -> 14.7 %, lee 16.7 -> 15.5 % (moving mist), forest 1.67 -> 1.71 %.
+Affected views now behave like the views that never had the fault. One run each;
+the values before the fix were confirmed by a second run. The rest hold in
+`ON12-STATIC-VIEW-STABILITY.md` removes it.

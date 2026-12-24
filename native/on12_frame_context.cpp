@@ -150,6 +150,10 @@ HRESULT FrameContext::PrepareReconstruction(const Reconstruction::Connection& c,
     if(d.Width!=c.output_width||d.Height!=c.output_height||format==DXGI_FORMAT_UNKNOWN)return On12Invalid(0+__LINE__);
     auto session=std::make_unique<Reconstruction::Session>();hr=session->Initialize(p.device.Get(),format,c,vs,vb,prepare,pb,compose,cb,pipes_consumed);if(FAILED(hr))return hr;p.reconstruction=std::move(session);return S_OK;
 }
+HRESULT FrameContext::PrepareRestHold(const void* vs,size_t vb,const void* ps,size_t pb){ControlState control;return ReconstructionReady()?impl_->reconstruction->PrepareRestHold(vs,vb,ps,pb):E_UNEXPECTED;}
+void FrameContext::SetRestHold(bool enabled){if(impl_->reconstruction)impl_->reconstruction->SetRestHold(enabled);}
+HRESULT FrameContext::ControlPasses(std::uint32_t enabled,std::uint32_t view){ControlState control;return ReconstructionReady()?impl_->reconstruction->ControlPasses(enabled,view):E_UNEXPECTED;}
+Reconstruction::PassState FrameContext::Passes()const{return impl_->reconstruction?impl_->reconstruction->Passes():Reconstruction::PassState{};}
 bool FrameContext::ReconstructionReady()const{return impl_->reconstruction&&impl_->reconstruction->Ready();}
 HRESULT FrameContext::InitializeFramePresent(HWND window,std::uint32_t generation,std::uint32_t flags,std::uint32_t queue,std::array<char,64>* provider){
     ControlState control;auto& p=*impl_;if(!p.original||p.poisoned||!p.reconstruction||!p.reconstruction->Ready()||p.reconstruction->PresentReady())return E_UNEXPECTED;if(GetCurrentThreadId()!=p.owner)return RPC_E_WRONG_THREAD;
@@ -349,7 +353,7 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         hr=f.list->Close();if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));ID3D12CommandList* preparation[]{f.list.Get()};p.queue->ExecuteCommandLists(1,preparation);f.submitted=true;f.done=++p.serial;f.signaled=false;
         hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;
         Reconstruction::SessionFrame metadata;metadata.camera=reconstruction->camera;metadata.depth_scale=reconstruction->depth_scale;metadata.frame=reconstruction->frame.sequence;metadata.epoch=reconstruction->frame.projection_epoch;metadata.reset=reconstruction->frame.camera_cut;
-        metadata.jitter_x=reconstruction->frame.jitter_x;metadata.jitter_y=reconstruction->frame.jitter_y;metadata.frame_ms=reconstruction->frame_ms;metadata.pre_exposure=reconstruction->pre_exposure;
+        metadata.jitter_x=reconstruction->frame.jitter_x;metadata.jitter_y=reconstruction->frame.jitter_y;metadata.frame_ms=reconstruction->frame_ms;metadata.pre_exposure=reconstruction->pre_exposure;metadata.light=reconstruction->light;
         {On12Ticks submit_timer(on12_submit_ticks);hr=p.reconstruction->Submit(p.queue.Get(),metadata);}if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);
         hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get(),reconstruction->fallback_antialiasing);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));

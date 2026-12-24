@@ -22,7 +22,8 @@ $names=@('on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h
     'on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp',
     'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp',
     'on12_dlss_backend.h','on12_dlss_unavailable.cpp','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp',
-    'on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp')
+    'on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp','remaster_frame_contract.h',
+    'on12_remaster_passes.h','on12_remaster_worker.h','remaster_graph.h','remaster_graph.cpp','remaster_effects.h','remaster_effects.cpp','remaster_common.hlsli','remaster_ao.hlsl','remaster_look.hlsl')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=Pin (Join-Path $PSScriptRoot $name)}
 foreach($name in @('resolve-vs.bin','prepare-ps.bin','compose-ps.bin','spatial-vs.bin','spatial-ps.bin')){
@@ -46,8 +47,9 @@ try {
     if($LASTEXITCODE){throw 'Frame generation camera fixture compilation failed.'}
     & .\on12_frame_generation_camera_fixture.exe | Out-Null
     if($LASTEXITCODE){throw 'Frame generation camera basis validation failed.'}
+    & (Join-Path $PSScriptRoot 'on12_remaster_shaders.ps1') -Directory $output;$files['remaster_shaders.h']=Pin 'remaster_shaders.h'
     New-Item -ItemType Directory -Path $fgInclude | Out-Null;Copy-Item -Recurse -LiteralPath (Join-Path $fsr 'sdk/Kits/FidelityFX/api') -Destination $fgInclude;Copy-Item -Recurse -LiteralPath (Join-Path $fsr 'sdk/Kits/FidelityFX/upscalers') -Destination $fgInclude;Copy-Item -Recurse -LiteralPath (Join-Path $fg 'Kits/FidelityFX/framegeneration') -Destination $fgInclude
-    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict ('/I'+$fgInclude) $include on12_fsr_backend.cpp on12_dlss_unavailable.cpp on12_reconstruction_provider.cpp on12_frame_generation.cpp on12_reconstruction_worker.cpp /Fe:on12_reconstruction_worker.exe /link d3d12.lib dxgi.lib user32.lib advapi32.lib shell32.lib shlwapi.lib version.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict ('/I'+$fgInclude) $include on12_fsr_backend.cpp on12_dlss_unavailable.cpp on12_reconstruction_provider.cpp on12_frame_generation.cpp remaster_graph.cpp remaster_effects.cpp on12_reconstruction_worker.cpp /Fe:on12_reconstruction_worker.exe /link d3d12.lib dxgi.lib user32.lib advapi32.lib shell32.lib shlwapi.lib version.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Worker compilation failed.'}
     foreach($name in $names){if((Pin (Join-Path $PSScriptRoot $name)) -ne $files[$name]){throw 'Worker source changed during build.'}}
     $files['on12_reconstruction_worker.exe']=Pin 'on12_reconstruction_worker.exe'

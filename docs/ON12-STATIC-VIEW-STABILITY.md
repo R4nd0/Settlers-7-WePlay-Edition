@@ -69,3 +69,60 @@ camera move it settles right away.
 Trade-off: while the camera is still, units moving inside a still view get
 no new sub-pixel samples. FSR still anti-aliases them, but their edges are
 not supersampled across phases until the camera moves again.
+
+## Rest hold per pixel (2026-12-24)
+
+**Cause of the remaining noise.** With a still camera the upscaler gets the same
+picture and the same jitter in every frame, and FSR still changes single edge
+pixels by a few grey levels. The faulty particle mask
+(`ON12-REACTIVE-GRADING-TAA-COST.md`) had damped this in many views.
+
+**Change** (`on12_rest_hold.hlsl`). While the jitter repeats, a pass between FSR
+and the final composition keeps, per pixel, the running mean of *FSR minus game
+picture* and shows game picture plus mean. It never holds an old picture.
+FSR's own output is shown unchanged, from the same frame on, where
+
+- the game's picture changed by 6 of 255 within one render pixel (units, water,
+  flags, shadows),
+- the pixel moves (more than .02 pixels) or is marked as a particle,
+- FSR differs from the mean by 32 of 255.
+
+Then 24 frames of plain FSR follow before a new mean starts, so FSR can finish
+its own fade. When the camera moves the pass does not run. Switch for tests:
+`on12-rest-hold.private.command` (size 16, version 1, sequence, 0 or 1); live
+report: `rest_hold_enabled`, `rest_held_frames`.
+
+**Measured** (game, save 69 paused, 1920x1080, one run each, same jitter phase):
+share of pixels that alternate by 3 grey levels within 3 s.
+
+| View | faulty mask | mask fixed | mask fixed + hold |
+|---|---:|---:|---:|
+| town | .45 % | 1.6 % | .010 % |
+| near | .23 % | .81 % | .009 % |
+| sunward | 13.3 % | 14.7 % | 12.8 % |
+| lee (mist) | 16.7 % | 15.5 % | 12.7 % |
+
+What remains in the last two views is in the game's own picture (clouds, mist):
+only .002 and .010 % of the pixels change in the output but not in the input.
+
+*Ghosting:* running game, view near, hold on and off. The smoothed difference
+between output and game picture on moving pixels is 1.8 in both cases, around them
+.9 in both cases. People, their shadows and trees show no trail (seen).
+
+*Moving camera:* the hold is off there. Against the faulty mask the share of
+alternating pixels is equal (town, near) or lower (sunward 1.4 -> .9 %, lee
+2.0 -> 1.3 %), but fine detail is about 9 % lower in sunward and lee: the faulty
+mask had mixed the raw, unsmoothed frame into these surfaces. Town and near lie
+within the spread between captures.
+
+*Cost, frame generation, start and stop* (one run each): the pass takes .048 ms
+(median) and .19 ms (95 %) at 1920x1080 in the fixture. Frame generation gets the
+held picture: at rest .0023 % of the pixels alternate over 240 shown frames, so
+generated and real frames look the same. After a camera stop the change from
+picture to picture fades the same way with and without the hold; where the
+hold takes over it goes .030, .029, .020 grey levels, no jump.
+
+*FSR sharpening* against the lower detail in motion was tried and left off. In lee
+.2 raises detail from 9.3 to 10.0 and the alternating share from 1.3 to 1.6 %, still
+below the old 2.0 %. In a fast move over the town the share rises from 11.7
+to 13.3 %, and there is no old value for that move.

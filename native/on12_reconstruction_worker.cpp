@@ -5,6 +5,7 @@
 #include "on12_frame_generation.h"
 #include "on12_frame_generation_wire.h"
 #include "on12_frame_pacing_policy.h"
+#include "on12_remaster_worker.h"
 #include <sstream>
 #include <limits>
 #include <thread>
@@ -15,7 +16,7 @@
 using namespace On12Graphics::Reconstruction;namespace L=On12Graphics::Reconstruction::Link;namespace W=On12Graphics::Reconstruction::WorkerWire;
 namespace {
 struct Guard {L::Queue& queue;Provider& backend;~Guard(){try{queue.Drain();backend.Shutdown();}catch(...){backend.Abort();}}};
-namespace P=On12Graphics::Reconstruction::PresentWire;using Microsoft::WRL::ComPtr;
+namespace P=On12Graphics::Reconstruction::PresentWire;namespace X=On12Graphics::Remaster::Wire;using Microsoft::WRL::ComPtr;
 // Monitor refresh rate of the window's current display (Hz, 0 if unknown).
 unsigned RefreshRate(HWND window){MONITORINFOEXW info{};info.cbSize=sizeof(info);const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
     if(!monitor||!GetMonitorInfoW(monitor,&info))return 0;DEVMODEW mode{};mode.dmSize=sizeof(mode);if(!EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode))return 0;
@@ -152,8 +153,14 @@ int Run(const W::Nonce& nonce){
     wchar_t directory[32768]{},image[32768]{};const auto length=GetCurrentDirectoryW(32768,directory);L::Need(length&&length<32768,"SDK working directory");const auto cache=std::wstring(directory)+L"\\ngx-cache";
     const auto image_length=GetModuleFileNameW(nullptr,image,32768);L::Need(image_length&&image_length<32768,"SDK image directory");const std::wstring image_path(image);const auto split=image_path.find_last_of(L"\\/");L::Need(split!=std::wstring::npos,"SDK image path");const auto runtime=image_path.substr(0,split);
     if(bind.backend==W::Automatic||bind.backend==W::Dlss)L::Need(CreateDirectoryW(cache.c_str(),nullptr)!=FALSE,"fresh SDK cache");
+    // Declared before the backend: its guard drains the queue first, then the
+    // pass textures may go.
+    On12Graphics::Remaster::WorkerPasses passes;passes.Initialize(device.Get(),queue.queue.Get());std::array<float,3> haze{};bool haze_known=false;std::uint64_t control=0,remastered=0;
     Provider backend;L::HR(backend.Initialize(device.Get(),runtime,cache,config,static_cast<ProviderChoice>(bind.backend)),"SDK backend initialization");Guard guard{queue,backend};
     W::Timeline timeline;unsigned resets=0;bool disconnected=false;L::Status(W::Type::Bound,nonce,0,0,backend.Info().selected);
+    // Frame contract: the host offers right after Bound. No frame is accepted
+    // without it, so an older host cannot be paired with this worker unnoticed.
+    X::ExtendedPacket agreed;bool extended=false;X::ExtrasPacket extras,none;std::uint64_t lit=0;
     // Optional worker presentation (frame generation), see PresentationService.
     std::unique_ptr<PresentationService> presentation;std::uint64_t presents=0,binds=0;PresentationService::Stats last_stats;std::string fg_provider;
     auto finish_presentation=[&]{if(!presentation)return;presentation->Stop();last_stats=presentation->Report();presentation.reset();};
@@ -170,23 +177,38 @@ int Run(const W::Nonce& nonce){
         if(W::Valid(header,P::PresentControl,sizeof(P::Control),nonce)){const auto pc=ReadRest<P::Control>(header,producer.value);
             L::Need(presentation&&P::Valid(pc,nonce),"frame generation control");presentation->SetGeneration(pc.generation);continue;}
         if(W::Valid(header,P::PresentStop,sizeof(header),nonce)){finish_presentation();L::Status(P::PresentStopped,nonce,presents,0,fg_provider);continue;}
-        L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");const auto packet=ReadRest<W::Frame>(header,producer.value);L::Need(timeline.Accept(packet,nonce),"SDK frame continuity");
+        if(W::Valid(header,X::Extend,sizeof(X::ExtendPacket),nonce)){const auto offer=ReadRest<X::ExtendPacket>(header,producer.value);
+            L::Need(!extended&&!timeline.Sequence()&&X::Valid(offer,nonce),"frame contract offer");
+            X::StampPacket(agreed,X::Extended,nonce);agreed.fields=offer.fields&(X::HasSun|X::HasAmbient|X::HasFog);agreed.passes=On12Graphics::Remaster::Switches;L::Send(agreed);extended=true;continue;}
+        if(W::Valid(header,X::Extras,sizeof(X::ExtrasPacket),nonce)){extras=ReadRest<X::ExtrasPacket>(header,producer.value);
+            L::Need(extended&&X::Valid(extras,agreed,nonce,timeline.Sequence()+1,extras.epoch),"frame contract extras");continue;}
+        if(W::Valid(header,X::PassControl,sizeof(X::ControlPacket),nonce)){const auto pc=ReadRest<X::ControlPacket>(header,producer.value);
+            L::Need(extended&&X::Valid(pc,nonce,control,agreed.passes),"remaster pass control");control=pc.sequence;passes.Control(pc);L::Send(passes.Report(nonce,control));continue;}
+        L::Need(W::Valid(header,W::Type::Frame,sizeof(W::Frame),nonce),"SDK frame header");L::Need(extended,"host without the frame contract");const auto packet=ReadRest<W::Frame>(header,producer.value);L::Need(timeline.Accept(packet,nonce),"SDK frame continuity");
+        L::Need(!extras.sequence||(extras.sequence==packet.sequence&&extras.epoch==packet.epoch),"frame contract continuity");const bool light=extras.sequence!=0;if(light)++lit;
         BackendFrame frame;frame.color=shared.textures[W::Color].Get();frame.depth=shared.textures[W::Depth].Get();frame.motion=shared.textures[W::Motion].Get();frame.reactive=shared.textures[W::Reactive].Get();frame.output=shared.textures[W::Output].Get();
         L::Need(BuildDepth(packet.camera,packet.depth_scale,bind.width,bind.height,frame.projection)&&ProjectionFovY(packet.camera,frame.fov_y),"SDK frame camera");
         frame.sequence=packet.sequence;frame.epoch=packet.epoch;frame.reset=packet.flags!=0;frame.jitter_x=packet.jitter_x;frame.jitter_y=packet.jitter_y;frame.frame_ms=packet.frame_ms;frame.pre_exposure=packet.pre_exposure;frame.view_units_to_meters=packet.units_to_meters;
         queue.Begin();L::HR(queue.queue->Wait(shared.ready.Get(),packet.ready_value),"SDK wait source frame");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),D3D12_RESOURCE_STATE_COMMON,r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        if(light&&(extras.fields&X::HasFog)){haze={extras.fog_colour[0],extras.fog_colour[1],extras.fog_colour[2]};haze_known=true;}
+        if(passes.Active()){On12Graphics::Remaster::Frame scene;scene.inputs[On12Graphics::Remaster::Color]=frame.color;scene.inputs[On12Graphics::Remaster::Depth]=frame.depth;
+            scene.inputs[On12Graphics::Remaster::Motion]=frame.motion;scene.inputs[On12Graphics::Remaster::Reactive]=frame.reactive;scene.width=bind.width;scene.height=bind.height;
+            scene.depth=frame.projection.parameters;scene.camera=packet.camera;scene.jitter_x=frame.jitter_x;scene.jitter_y=frame.jitter_y;scene.sequence=frame.sequence;scene.reset=frame.reset;
+            if(light&&(extras.fields&X::HasSun)){for(unsigned n=0;n<3;++n){scene.sun.direction[n]=extras.sun_direction[n];scene.sun.colour[n]=extras.sun_diffuse[n];}scene.sun.valid=true;}
+            if(haze_known)scene.haze=haze;
+            L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");++remastered;}
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
         if(presentation)presentation->Capture(queue.queue.Get(),queue.list.Get(),shared.textures[W::Depth].Get(),shared.textures[W::Motion].Get(),frame,packet.camera);
         queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");
         if(presentation)presentation->Captured(frame.sequence,queue.completion.Get(),queue.serial);
         L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
-        L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().selected);
+        L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;if(light)extras=none;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().selected);
     }
     finish_presentation();
     queue.Drain();L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().selected);
-    std::ostringstream result;result<<"{\"passed\":true,\"worker_x64\":true,\"sdk_executed\":true,\"game_started_by_worker\":false,\"frames\":"<<timeline.Sequence()<<",\"epochs\":"<<timeline.Epoch()<<",\"resets\":"<<resets
+    std::ostringstream result;result<<"{\"passed\":true,\"worker_x64\":true,\"sdk_executed\":true,\"game_started_by_worker\":false,\"frames\":"<<timeline.Sequence()<<",\"epochs\":"<<timeline.Epoch()<<",\"resets\":"<<resets<<",\"contract_fields\":"<<agreed.fields<<",\"lit_frames\":"<<lit<<",\"remaster_frames\":"<<remastered<<",\"remaster_texture_bytes\":"<<passes.TextureBytes()
         <<",\"recorded\":"<<backend.Info().recorded<<",\"committed\":"<<backend.Info().committed<<",\"selected\":"<<Quote(backend.Info().selected)<<",\"color_encoding\":"<<bind.color_encoding
         <<",\"dlss_attempted\":"<<(backend.Info().dlss_attempted?"true":"false")<<",\"dlss_initialize_hr\":"<<static_cast<long>(backend.Info().dlss_result)<<",\"dlss_requirements_result\":"<<backend.Info().dlss_requirements<<",\"dlss_init_result\":"<<backend.Info().dlss_init
         <<",\"presentation_binds\":"<<binds<<",\"presents\":"<<last_stats.presented<<",\"presents_recorded\":"<<last_stats.recorded<<",\"generation_enabled\":"<<last_stats.generated<<",\"generation_mode\":"<<last_stats.mode

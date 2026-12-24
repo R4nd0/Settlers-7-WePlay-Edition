@@ -99,28 +99,18 @@ at 21 degrees and must not be used for shadows.
 **It limits every pass.** After the upscaler the host blends its own unprocessed
 scene back in by this mask (`lerp(reconstructed, current, mask)` in
 `on12_reconstruction_resolve.hlsl`). A pass is invisible where the mask is 1 and
-halved at .5. Observed in the product path: almost all 0 on save 68 and in the
-forest, water, far and snow views of save 69, but **.502 on 45-61 % of all pixels
-in the town, near, sunward and lee views**: buildings, trees, grass, mountains.
-
-Why (*inferred* from source and mask pictures): `ParticleDiff` marks what changed
-since the first unclassified blended draw of the frame. When that draw comes
-early, every opaque object drawn after it counts as a particle. The fix belongs
-in the hook: take the snapshot after the last opaque main colour draw, or mark
-only pixels whose change came from the blended draws themselves. The same pixels
-also lose half of their upscaler history today.
-
-Until then the passes of section 6 reach those surfaces at half strength, while
-the ground gets all of it. Worse, haze then separates objects from their ground.
-**Integration should wait for this fix**, or the final blend must take the worker's
-processed colour instead of the host's own scene. The passes themselves ignore
-mask values up to .55, so they need no change after the fix.
+halved at .5. Until 2026-12-24 the
+product marked buildings, trees, grass and mountains with .502 in many views,
+because a ground decal triggered the particle snapshot before they were drawn.
+Now only water, smoke and mist are marked; cause, proof and figures are in
+`ON12-REACTIVE-GRADING-TAA-COST.md`. The passes themselves ignore mask values up
+to .55.
 
 ## 4. Taps in the host (patch proposals for the owner of the hook)
 
 All are additions in `native/on12_spatial_hook.cpp`, read from the physical
 device inside `Guard`/`Scope`, disabled without the new command, and must leave
-every bound state as it was. None is implemented.
+every bound state as it was. Only 4.1 is implemented (2026-12-24).
 
 ### 4.1 Light constants
 In `ReactiveBeforeDraw`, where a draw is accepted as `MainColourAnchor`
@@ -128,9 +118,33 @@ In `ReactiveBeforeDraw`, where a draw is accepted as `MainColourAnchor`
 `GetPixelShaderConstantF(0, block, 23)`. Take c2, c5–c8, c11, c12–c17, c22.
 Accept only if c3 equals the camera position derived from c12–c15 (tolerance 1
 unit) and |c5| is 1 within 1 %; otherwise leave the field bits off. That test is
-the proof that the block is the main view. The observed values were found that
-way, by a read-only scan of the test process for the camera position, not yet
-by a read at the draw.
+the proof that the block is the main view.
+
+**Implemented** in `native/on12_scene_light.h` (checks), the hook (read at the
+draw), `on12_reconstruction_session.cpp` (sending) and the worker. The sun,
+sky, fog and ambient colours go out as `Extras` in the same pipe
+write as their `Frame`. Live report: `scene_light_*`, `sun_*`, `fog_colour`,
+`ambient_0..5`.
+
+**One pair.** Right after `Bound` the host sends `Extend` and requires `Extended`.
+A worker without the contract is refused with `ERROR_REVISION_MISMATCH`; a new
+worker refuses the first `Frame` of an old host. Fixture, all four pairings:
+old/old and new/new run, both mixed pairs stop before the first picture (the
+error code of the game host is by code, the fixture has its own client), and the
+picture of new/new equals old/old bit for bit.
+
+**Read at the draw** (game, one start per map; every frame accepted, 0 rejected):
+
+| Constant | save 68 | save 69 |
+|---|---|---|
+| sun direction c5 | -.5417, -.5417, .6428 | the same |
+| sun colour c6 | 1.185, 1.066, .926 | 1.174, 1.056, .900 |
+| fog colour c22 | .659, .787, .882 | .672, .784, .869 |
+
+Save 69 and both suns agree with the earlier memory scan within .02. The fog of
+save 68 does not (scan: .714, .820, .914). The value at the draw is the one the
+shader uses; why they differ was not examined, a fog that depends on the place or
+the time is possible.
 
 ### 4.2 Material class
 372 shader pairs in 15 families of the High profile: **no pair belongs to two
@@ -256,32 +270,35 @@ change between frames.
 - 8 bit in, 8 bit range out. This is no HDR.
 
 ### Insertion in the worker
-In `Run()` of `native/on12_reconstruction_worker.cpp`; a copy with exactly this
-change passes the compiler's syntax check at `/W4 /WX`, with the current worker
-and with the one of `claude/remaster-F-pacing`; it was not linked or run.
-**Declare before `Provider backend`**: `Guard` then drains the queue before the
-graph frees its textures. The other order loses the device (seen in our own
-timing fixture, section 7):
 
-```cpp
-Remaster::Graph remaster;Remaster::EffectSettings look=Remaster::Preset(Remaster::Look::Default);
-const bool remaster_ready=SUCCEEDED(remaster.Initialize(device.Get()))&&SUCCEEDED(Remaster::AddEffects(remaster,&look));
-if(remaster_ready)remaster.Profile(queue.queue.Get());
-```
+**Implemented** (2026-12-24), **off by default**: `native/on12_remaster_worker.h`
+(`WorkerPasses`, before FSR) and `native/on12_remaster_passes.h` (switch, timers).
+`WorkerPasses` is declared before the FSR provider: the queue is then drained
+before the graph frees its textures. The other order loses the device. Textures
+and pipelines are made at the first switch-on, which may cost one hitch.
 
-Then between the barrier loop and `backend.Record`:
+- Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
+  passes (0 off, 255 all, bits in the order of `AddEffects`), view (0 to 3), 0.
+- Live report: `remaster_*` and `remaster_ms` with one time per pass. A new pass
+  or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
+- The look is `Preset(Look::Default)`; there is no switch for the others yet.
 
-```cpp
-if(remaster_ready){Remaster::Frame scene;scene.inputs={frame.color,frame.depth,frame.motion,frame.reactive};scene.width=bind.width;scene.height=bind.height;
-    scene.depth=frame.projection.parameters;scene.camera=packet.camera;scene.jitter_x=frame.jitter_x;scene.jitter_y=frame.jitter_y;
-    scene.sequence=frame.sequence;scene.reset=frame.reset;  // scene.sun and scene.haze from the Extras packet
-    L::HR(remaster.Record(queue.list.Get(),scene,&frame.color),"remaster passes");}
-```
+**Measured in the game** (*observed*, RX 9070 XT, save 69, paused, one start each):
 
-plus `#include "remaster_effects.h"` and `namespace Remaster=On12Graphics::Remaster;`.
-Build with `remaster_graph.cpp`, `remaster_effects.cpp` and the generated
-`remaster_shaders.h`. The shared input stays in its state for the barriers
-afterwards. The worker has one command list in flight, the graph's default.
+| Figure | off | all passes on |
+|---|---:|---:|
+| GPU, 1696x954 to 2560x1440: town / castle | 0 | 0.94 / 0.88 ms |
+| GPU, 1920x1080 native: town | 0 | 1.11 to 1.13 ms |
+| uncapped frame time | 10.0 ms | 9.1 ms (limited by the CPU) |
+| flicker at rest, share of pixels | 0.008 % | 0.006 % |
+| even frames, frame generation off | 98.3 % | 96.6 % |
+| even frames, frame generation on | 94.1 % | 95.2 % |
+
+The evenness comes from single 4 s captures; differences of 2 points between two of
+them are normal. Without the passes the SDK picture is bit-identical to the
+worker before the change (fixture).
+Keep the game's own ambient occlusion off with ours on; it is off in the test copy.
+The Direct3D debug layer was not available: API misuse is unchecked.
 
 ## 7. Build and checks
 
@@ -311,8 +328,8 @@ running. A single pass includes the helpers it needs, so rows do not add up:
 | texture memory | 65 MB |
 
 The limit was 2.0 ms at 1707x960. The first version took 0.531 there and 1.190 ms
-at 2560x1440 (139 MB); the larger size was not measured again. Cost inside the
-running worker, next to the game and frame generation, is not measured.
+at 2560x1440 (139 MB); the larger size was not measured again. Inside the running
+worker, next to the game, the same passes take longer: see section 6.
 
 **Open terrain guard** (`native/remaster_tone.py`; how terrain is found and why these
 limits: see its header). Default look against off, in CIELAB; limits: lightness
