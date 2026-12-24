@@ -1,0 +1,39 @@
+"""python tools/remaster/test_effects.py (no game data needed)"""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import effects
+
+OWN = effects.SOURCE.read_text('ascii')
+CLASS = (effects.ROOT / 'native/remaster_fx.h').read_text('ascii')
+NAMES = {name: entry for *_, wanted in effects.PARTS.values() for name, entry in wanted.items()}
+
+
+class EffectsTests(unittest.TestCase):
+    def test_every_program_starts_from_the_game(self):
+        for name, entry in NAMES.items():
+            body = re.search(rf'(?:half|float)4 {entry}\(\w+ i\) : COLOR\s*{{(.*?)}}\s*\n(?:half4|float4|#endif|$)', OWN, re.S)[1]
+            self.assertRegex(body.strip(), rf'^((half|float)4 c = {name}\(i\);|return FxParticle\(i, {name}\(i\)\);)')
+        self.assertNotRegex(OWN, r'\bclip\s*\(|\bdiscard\b')
+
+    def test_registers_match_the_class_and_stay_free_of_other_owners(self):
+        used = sorted(int(n) for n in re.findall(r'register\(c(\d+)\)', OWN))
+        first, count = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstConstant', 'Constants'))
+        self.assertEqual(used, list(range(first, first + count)))
+        self.assertLessEqual(set(used), set(effects.CONSTANTS))
+        self.assertLess(max(effects.CONSTANTS), 208)           # c208 and up: foliage, materials, water
+        self.assertNotIn('register(s', OWN)                    # no sampler of its own
+
+    def test_the_groups_match_the_class(self):
+        self.assertIn(f'Particle = {effects.PARTICLE}, Fullscreen = {effects.FULLSCREEN};', CLASS)
+        self.assertEqual({group for _, _, group, _ in effects.PARTS.values()}, {effects.PARTICLE, effects.FULLSCREEN})
+
+    def test_source_inside_a_library(self):
+        self.assertEqual(effects.embedded(b'x SOURCECODE=$TAG{ one } two }$TAG rest'), ' one } two ')
+
+
+if __name__ == '__main__':
+    unittest.main()
