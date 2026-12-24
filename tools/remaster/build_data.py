@@ -62,6 +62,7 @@ PARTS = {
     'farground.bin': Part('on12-farground-programs.private.bin', programs('farground'), ('tools/remaster/farground.py', 'native/remaster_farground.hlsl')),
     'farground-land.bin': Part('on12-farground-land.private.bin', lambda: __import__('farground').texture(), own=True),
     'effects.bin': Part('on12-effects-programs.private.bin', programs('effects'), ('tools/remaster/effects.py', 'native/remaster_fx.hlsl')),
+    'units.bin': Part('on12-units-programs.private.bin', programs('units'), ('tools/remaster/units.py', 'native/remaster_units.hlsl')),
     'cloth.bin': Part('on12-cloth-programs.private.bin', programs('cloth'), ('tools/remaster/cloth.py', 'native/remaster_cloth.hlsl')),
     'rock.bin': Part('on12-material-rock.private.bin', lambda: ground()['rock'], own=True),
     'grass.bin': Part('on12-material-grass.private.bin', lambda: ground()['grass'], own=True),
