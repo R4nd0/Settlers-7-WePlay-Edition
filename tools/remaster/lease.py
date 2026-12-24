@@ -1,0 +1,93 @@
+"""Exclusive use of the one test PC for game runs and timings (REMASTER-PLAN.md).
+
+    python tools/remaster/lease.py run --holder F1 [--wait 1800] -- <command ...>
+    python tools/remaster/lease.py idle [--wait 1800]     # before a heavy build
+    python tools/remaster/lease.py status
+
+`run` holds an operating system file lock for the command's lifetime, so a
+crashed agent frees it. It also waits while a game started by someone else is
+running; it never stops that game. All worktrees of a clone share one lock.
+"""
+import argparse
+import json
+import msvcrt
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def folder():
+    common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=Path(__file__).parent,
+                            capture_output=True, text=True, check=True).stdout.strip()
+    path = Path(os.environ.get('S7_REMASTER_LEASE') or Path(common).parent / 'work/remaster')
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def games():
+    rows = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, errors='replace').stdout.splitlines()
+    return [row.split('","')[1] for row in rows if row.lower().startswith('"settlers7r.exe"')]
+
+
+def acquire(stream):
+    stream.seek(0)
+    try:
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError:
+        return False
+
+
+def release(stream):
+    stream.seek(0)
+    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def wait(stream, seconds, probe=games):
+    """Take the lock with no foreign game running, or return False in time."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if acquire(stream):
+            if not probe():
+                return True
+            release(stream)
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(min(2, max(0, deadline - time.monotonic())))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('action', choices=('run', 'idle', 'status'))
+    parser.add_argument('--holder', default='')
+    parser.add_argument('--wait', type=int, default=1800)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv[argv.index('--') + 1:] if '--' in argv else []
+    args = parser.parse_args(argv[:argv.index('--')] if '--' in argv else argv)
+    if args.action == 'run' and not (args.holder and command):
+        parser.error('run needs --holder and a command after --')
+    directory = folder()
+    note = directory / 'lease.json'
+    with open(directory / 'lease.lock', 'a+b') as stream:
+        if args.action == 'status':
+            free = acquire(stream)
+            if free:
+                release(stream)
+            print(json.dumps(dict(free=free, foreign_games=games() if free else [], last=json.loads(note.read_text()) if note.exists() else None)))
+            return 0
+        if not wait(stream, args.wait):
+            print('Lease not available in time.', file=sys.stderr)
+            return 75
+        try:
+            if args.action == 'idle':
+                return 0
+            note.write_text(json.dumps(dict(holder=args.holder, command=command[:6], since=time.strftime('%Y-%m-%d %H:%M:%S'))))
+            return subprocess.call(command)
+        finally:
+            release(stream)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

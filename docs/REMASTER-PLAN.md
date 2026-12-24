@@ -98,7 +98,7 @@ start code; gets the diff and the gate, not the author's conclusion.
 2. **Contracts first.** Host/worker formats are versioned; only A changes them.
    Others request a field.
 3. **One machine, one game.** There is one test PC and GPU. Game runs and GPU
-   timings need an exclusive lease; builds, CPU tests and GPU fixtures may
+   timings need an exclusive lease (`tools/remaster/lease.py run`); builds, CPU tests and GPU fixtures may
    continue but not during a timing capture. Hence at most four agents at once,
    at most two of them needing the game.
 4. **Own test copy** per agent, with its network filter prepared up front;
@@ -155,7 +155,7 @@ once per wave, from one prepared comparison.
 `on12_worker_presentation.h`, `on12_spatial_hook.cpp`, `on12_pipeline.py`.
 Gate: quality plan P1 at 180 Hz, still and with proven camera motion. Needs game.
 
-**B1 bench** – machine lease; five scenes (town, forest, water, battle, far
+**B1 bench** – five scenes (town, forest, water, battle, far
 zoom) with a camera path; one command that writes images, flicker, cost and a
 comparison page. Owns new files `tools/remaster/bench*`. Gate: two identical
 runs agree within a stated noise figure. Needs game.
