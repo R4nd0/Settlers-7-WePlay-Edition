@@ -13,6 +13,9 @@ foreach ($line in $lines) {$at=$line.IndexOf('=');if($at -gt 0){[Environment]::S
 New-Item -ItemType Directory -Path $output | Out-Null
 $names=@('on12_frame_context.h','on12_frame_context.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp','on12_spatial_pass.hlsl','on12_spatial_gpu.cpp','on12_spatial_hook.cpp','on12_spatial_hook.def','water_on12_identity.h','on12_output_window.h','on12_output_window.cpp','on12_output_window_fixture.cpp','on12_scene_targets.h','on12_scene_targets.cpp','on12_scene_boundary.h','on12_scene_abi_fixture.cpp','on12_temporal_inputs.h','on12_temporal_inputs_fixture.cpp','on12_depth_capture.h','on12_native_scope.h','on12_native_scope_fixture.cpp','on12_native_temporal.h','on12_native_temporal.cpp','on12_scene_projection.h','on12_temporal.h','on12_temporal.cpp')
 $files=@{}
+# Modules and features of on12_spatial_hook.cpp (docs/ON12-HOOK-MODULES.md): every file of that name.
+$names+=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'on12_spatial_hook_*.h' -File | Sort-Object Name | ForEach-Object Name)
+$names+=@('on12_hook_feature.h','on12_hook_feature_fixture.cpp')
 $names+='windows_system_file.h'
 $names+='on12_alpha_history_policy.h'
 $names+=@('on12_alpha_dependencies.h','on12_colour_motion_policy.h','on12_native_colour_packet.h','on12_pose_bindings.h')
@@ -40,6 +43,10 @@ try {
     if($LASTEXITCODE){throw 'Reactive input probe fixture compile failed.'}
     & .\on12_reactive_probe_fixture.exe
     if($LASTEXITCODE){throw 'Reactive input probe fixture failed.'}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_hook_feature_fixture.cpp /Fe:on12_hook_feature_fixture.exe /link /DYNAMICBASE /NXCOMPAT /Brepro
+    if($LASTEXITCODE){throw 'Hook feature fixture compile failed.'}
+    & .\on12_hook_feature_fixture.exe
+    if($LASTEXITCODE){throw 'Hook feature fixture failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_motion_pose_fixture.cpp /Fe:on12_motion_pose_fixture.exe /link d3dcompiler.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Motion pose fixture compile failed.'}
     & .\on12_motion_pose_fixture.exe
