@@ -257,7 +257,7 @@ float Sunlit(int2 p,float d){
     float3 n=normalize(lerp(soft,exact,share)+1e-6),sun=g_sun.xyz,light;
     light=max(g_sun_colour.rgb,.05);
     float facing=dot(n,sun),flat=sun.z,mask=r_mask?Sunlit(p,d):1,direct=lerp(.35,1,mask);
-    float full=dot(Ambient(float3(0,0,1))+light*flat*direct,Grey),got=dot(Ambient(n)+light*saturate(facing)*direct,Grey);
+    float full=max(dot(Ambient(float3(0,0,1))+light*flat*direct,Grey),.02),got=dot(Ambient(n)+light*saturate(facing)*direct,Grey);
     float relief=pow(max(got/full,.01),(got>full?r_relief.w:lerp(r_relief.x,r_relief.y,crown))*lerp(.1,1,stands));
     // A moon lifts less: what it reaches stays as dark as the game made it. 1 from a covered sky upward.
     float day=smoothstep(.15,.8,dot(g_sun_colour.rgb,Grey));if(relief>1)relief=lerp(1,relief,lerp(.4,1,day));
