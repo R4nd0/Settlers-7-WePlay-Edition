@@ -137,7 +137,7 @@ __declspec(naked) void SelectLodHook() {
 // The engine's list of models has 0x2000 places for the picture and all shadows. What comes last in a full list is not
 // drawn at all: bridges and huts far away vanished. One place more than the limit, for the engine's end mark.
 constexpr uint32_t ModelItems = 0x8000;
-Item model_items[ModelItems + 1];
+alignas(16) Item model_items[ModelItems + 1];                                  // Gold sorts with aligned moves of 16 bytes
 uint32_t& Count(unsigned char* renderer, size_t offset) { return *reinterpret_cast<uint32_t*>(renderer + offset); }
 void TagModels(unsigned char* renderer, uint32_t from, uint32_t to, uint32_t lo, uint32_t hi) {
     auto* items = *reinterpret_cast<Item**>(renderer + 0x400);
@@ -292,7 +292,7 @@ float rock_shadow = RockShadow;
 // The engine's list of rocks has 0x2000 places for all passes. With +400 % detail a map full of rocks fills it, and what
 // comes last in the collection is not drawn. The list and the matrices of its rocks get four times the room.
 constexpr uint32_t RockItems = 0x8000, RockMatrixBytes = RockItems * 64;
-Item rock_items[RockItems + 1];
+alignas(16) Item rock_items[RockItems + 1];
 void ForgetFarCells();
 uint32_t far_rocks = 0, far_left_out = 0;                                                          // single rocks added in far cells
 void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (; from < to; ++from) marks.Set(*from, lo, hi); }

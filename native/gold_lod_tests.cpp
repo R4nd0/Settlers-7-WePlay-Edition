@@ -227,6 +227,7 @@ int main() {
         Run(hook, 0); CHECK(left.eax == 2 && kept() && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(4.f) && Seen(Select).xmm0 == F(6.f));
     }
     Clear(); stack({U(renderer), 2, 3, 4}); Run(&GoldAddCombo, 16); CHECK(seen(Combo, {U(renderer), 2, 3, 4}));
+    CHECK(U(model_items) % 16 == 0 && U(rock_items) % 16 == 0);                   // the engine sorts them with aligned moves
     Clear(); given.eax = U(renderer); Run(&GoldCollectModels, 0); CHECK(Seen(CollectModel).eax == U(renderer) && at32(renderer, 0x400) == U(model_items));
     Clear(); given.eax = U(renderer); Run(&GoldCollectRocks, 0); CHECK(Seen(CollectRock).eax == U(renderer) && at32(renderer, 0x38) == U(rock_items) && rock_shadow == RockShadow);
     Clear(); stack({U(cliff)}); Run(&GoldCollectCliffs, 4); CHECK(seen(CollectCliff, {U(cliff)}) && cliff_renderer == cliff);

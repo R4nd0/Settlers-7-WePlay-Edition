@@ -53,7 +53,7 @@ void Fill() {
         const uint32_t to = static_cast<uint32_t>(Table) + i * 4;
         at[0] = 0xc7; at[1] = 0x87; memcpy(at + 2, &to, 4); memcpy(at + 6, &Original[i], 4);
     }
-    memcpy(PatchAddress(Site), OriginalBytes(Site), 5);
+    memcpy(PatchAddress(Sites[0]), OriginalBytes(Sites[0]), 5);
 }
 }
 
@@ -73,7 +73,7 @@ int main(int arguments, char**) {                                               
     SetEnvironmentVariableW(L"S7_FINE_GROUND", L"1");
     check(!Append(selected) && selected.empty(), "changed sites are refused");
     Fill();
-    check(Append(selected) && selected.size() == 1 && selected[0] == &Site, "selected");
+    check(Append(selected) && selected.size() == 1 && selected[0] == &Sites[0], "selected");
     for (const auto& guard : Guards) {
         auto* at = PatchAddress(Patch{guard.va, {}, nullptr}); at[1] ^= 1; selected.clear();
         check(!Append(selected) && selected.empty(), "each guard counts"); at[1] ^= 1;
@@ -84,11 +84,11 @@ int main(int arguments, char**) {                                               
     }
 
     // The call goes to the hook and back.
-    auto* site = PatchAddress(Site);
-    check(WritePatch(Site, false), "patch");
+    auto* site = PatchAddress(Sites[0]);
+    check(WritePatch(Sites[0], false), "patch");
     int32_t to = 0; memcpy(&to, site + 1, 4);
     check(site[0] == 0xe8 && site + 5 + to == reinterpret_cast<unsigned char*>(&ChooseHook), "call target");
-    check(WritePatch(Site, true) && !memcmp(site, OriginalBytes(Site), 5), "restored");
+    check(WritePatch(Sites[0], true) && !memcmp(site, OriginalBytes(Sites[0]), 5), "restored");
 
     // Reduced tables: from the far end, never below the engine's own.
     uint32_t table[Classes], before[Classes]; memcpy(before, Finest, sizeof(before));
