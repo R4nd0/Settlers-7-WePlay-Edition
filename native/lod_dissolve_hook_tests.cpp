@@ -13,15 +13,15 @@ static void Jump(uintptr_t va, const void* to) {
     const uint32_t relative = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(to) - reinterpret_cast<uintptr_t>(at) - 5);
     memcpy(at + 1, &relative, 4);
 }
-static int level = 0, added = 0;
+static int fake_level = 0, added = 0;
 static HostBlock fake_block{sizeof(HostBlock), 1, 1, 0, 0, 0, 0, {}};
-static Item list[256];
-static unsigned char renderer[0x10500], node[0x100], combo[0x24], camera[12];
-static int mesh[4];
-static std::vector<uint32_t> states;
+static Item fake_list[256];
+static unsigned char fake_renderer[0x10500], fake_node[0x100], fake_combo[0x24], fake_camera[12];
+static int fake_mesh[4];
+static std::vector<uint32_t> seen_states;
 static uint32_t select_ecx = 0;
 
-int __fastcall FakeLevel(const void*, void*, float, float) { return level; }
+int __fastcall FakeLevel(const void*, void*, float, float) { return fake_level; }
 __declspec(naked) int __cdecl CallSelect(const void*, float, float) {
     __asm {
         push ebp
@@ -35,23 +35,23 @@ __declspec(naked) int __cdecl CallSelect(const void*, float, float) {
         ret
     }
 }
-// Like the engine: ask for the level, write one item for it and one into a list that belongs to the object once.
+// Like the engine: ask for the fake_level, write one item for it and one into a fake_list that belongs to the object once.
 void __fastcall FakeAdd(unsigned char* r, void*, unsigned char* c, const float*, uint32_t passes) {
     ++added;
-    const int chosen = CallSelect(node, 100.f * 100.f, 1.f);
-    CHECK(select_ecx == reinterpret_cast<uintptr_t>(node));
+    const int chosen = CallSelect(fake_node, 100.f * 100.f, 1.f);
+    CHECK(select_ecx == reinterpret_cast<uintptr_t>(fake_node));
     if (chosen < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(r + 0x3fc);
-    list[count++] = {static_cast<uint32_t>(1000 + chosen), passes << 24 | 0x5a5a00 | 5, &mesh[chosen], c};
+    fake_list[count++] = {static_cast<uint32_t>(1000 + chosen), passes << 24 | 0x5a5a00 | 5, &fake_mesh[chosen], c};
     ++*reinterpret_cast<uint32_t*>(r + 0x10410);
 }
 void __fastcall FakeCollect(unsigned char* r, void*) {
     *reinterpret_cast<uint32_t*>(r + 0x3fc) = 0; *reinterpret_cast<uint32_t*>(r + 0x10410) = 0;
-    AddComboHook(r, nullptr, combo, reinterpret_cast<const float*>(camera), 0x1f);
+    AddComboHook(r, nullptr, fake_combo, reinterpret_cast<const float*>(fake_camera), 0x1f);
 }
-void __cdecl FakeDraw(Item** items, int count) { states.push_back(uint32_t{fake_block.draw}); CHECK(count == 3 && items[0]); }
+void __cdecl FakeDraw(Item** items, int count) { seen_states.push_back(uint32_t{fake_block.draw}); CHECK(count == 3 && items[0]); }
 void __fastcall FakeTreeDraw(void* self, void*, const Item* item, uint32_t a, uint32_t b, uint32_t c) {
-    states.push_back(uint32_t{fake_block.draw}); CHECK(self == renderer && item && a == 1 && b == 2 && c == 3);
+    seen_states.push_back(uint32_t{fake_block.draw}); CHECK(self == fake_renderer && item && a == 1 && b == 2 && c == 3);
 }
 static uint32_t esi_after, esp_before, esp_after;
 static void CallBatch(Item** items) {
@@ -113,48 +113,48 @@ int main() {
 
     // Models.
     Jump(0x8c95f0, &FakeLevel); Jump(0x8d52a0, &FakeAdd); Jump(0x8d5990, &FakeCollect); Jump(0x8bda20, &FakeSort);
-    *reinterpret_cast<Item**>(renderer + 0x400) = list;
-    auto number = [&] { return *reinterpret_cast<uint32_t*>(renderer + 0x3fc); };
-    auto children = [&] { return *reinterpret_cast<uint32_t*>(renderer + 0x10410); };
-    CollectModelsHook(renderer);
-    CHECK(number() == 1 && list[0].key == 1000 && !models->active);        // no host: the engine's list
+    *reinterpret_cast<Item**>(fake_renderer + 0x400) = fake_list;
+    auto number = [&] { return *reinterpret_cast<uint32_t*>(fake_renderer + 0x3fc); };
+    auto children = [&] { return *reinterpret_cast<uint32_t*>(fake_renderer + 0x10410); };
+    CollectModelsHook(fake_renderer);
+    CHECK(number() == 1 && fake_list[0].key == 1000 && !models->active);        // no host: the engine's fake_list
     host = &fake_block;
-    CollectModelsHook(renderer); CHECK(number() == 1 && list[0].key == 1000 && added == 2);
-    level = 1; CollectModelsHook(renderer);
+    CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000 && added == 2);
+    fake_level = 1; CollectModelsHook(fake_renderer);
     CHECK(number() == 2 && children() == 1 && added == 4);
-    CHECK(list[0].mesh == &mesh[1] && list[1].mesh == &mesh[0] && list[0].key != list[1].key);
-    CHECK((list[0].bits & 0xff) == 0x85 && list[0].bits >> 24 == 0x1f && list[1].bits >> 24 == 0x1f);
-    CHECK((list[0].bits >> 16 & 255) == (list[1].bits >> 8 & 255) && (list[0].bits >> 8 & 255) == 0 && (list[1].bits >> 16 & 255) == 64);
-    Item* pair[2][3] = {{&list[0], &list[0], &list[0]}, {&list[1], &list[1], &list[1]}};
-    Item plain{1000, 5, mesh, combo}; Item* whole[3] = {&plain, &plain, &plain};
+    CHECK(fake_list[0].mesh == &fake_mesh[1] && fake_list[1].mesh == &fake_mesh[0] && fake_list[0].key != fake_list[1].key);
+    CHECK((fake_list[0].bits & 0xff) == 0x85 && fake_list[0].bits >> 24 == 0x1f && fake_list[1].bits >> 24 == 0x1f);
+    CHECK((fake_list[0].bits >> 16 & 255) == (fake_list[1].bits >> 8 & 255) && (fake_list[0].bits >> 8 & 255) == 0 && (fake_list[1].bits >> 16 & 255) == 64);
+    Item* pair[2][3] = {{&fake_list[0], &fake_list[0], &fake_list[0]}, {&fake_list[1], &fake_list[1], &fake_list[1]}};
+    Item plain{1000, 5, fake_mesh, fake_combo}; Item* whole[3] = {&plain, &plain, &plain};
     CallBatch(pair[0]); CHECK(fake_block.draw == 0); CallBatch(pair[1]); CallBatch(whole);
-    CHECK(states.size() == 3 && (states[0] & 255) == 0 && states[0] >> 8 == (states[1] & 255) && states[1] >> 8 == 64 && states[2] == 0);
-    Sleep(420); CollectModelsHook(renderer); CHECK(number() == 1 && list[0].key == 1001);
-    *reinterpret_cast<float*>(node + 0xa0) = 1; *reinterpret_cast<float*>(node + 0xa4) = 2; *reinterpret_cast<float*>(node + 0xa8) = 104.f * 104.f;
-    CollectModelsHook(renderer);                                             // 100 of 104: within the last 8 %
-    CHECK(number() == 1 && (list[0].bits & 0x80) && (list[0].bits >> 8 & 255) == 0 && (list[0].bits >> 16 & 255) == 30);
-    *reinterpret_cast<float*>(node + 0xa8) = 100.f * 100.f; CollectModelsHook(renderer); CHECK(number() == 0);
-    fake_block.ready = 0; level = 0; CollectModelsHook(renderer); CHECK(number() == 1 && list[0].key == 1000); fake_block.ready = 1;
+    CHECK(seen_states.size() == 3 && (seen_states[0] & 255) == 0 && seen_states[0] >> 8 == (seen_states[1] & 255) && seen_states[1] >> 8 == 64 && seen_states[2] == 0);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
+    *reinterpret_cast<float*>(fake_node + 0xa0) = 1; *reinterpret_cast<float*>(fake_node + 0xa4) = 2; *reinterpret_cast<float*>(fake_node + 0xa8) = 104.f * 104.f;
+    CollectModelsHook(fake_renderer);                                             // 100 of 104: within the last 8 %
+    CHECK(number() == 1 && (fake_list[0].bits & 0x80) && (fake_list[0].bits >> 8 & 255) == 0 && (fake_list[0].bits >> 16 & 255) == 30);
+    *reinterpret_cast<float*>(fake_node + 0xa8) = 100.f * 100.f; CollectModelsHook(fake_renderer); CHECK(number() == 0);
+    fake_block.ready = 0; fake_level = 0; CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); fake_block.ready = 1;
 
     // Trees.
     alignas(16) unsigned char tree[0x40]{}; unsigned char speedtree[0x400]{}; const void* resource[2] = {speedtree, nullptr}; const void* resources[1] = {resource};
     *reinterpret_cast<float*>(tree + 0x28) = 1; const float eye[2] = {}; const float* stack[8] = {eye};
-    void* self = renderer; *Native<void**>(0x137a254) = self;
-    *reinterpret_cast<const void***>(renderer + 0x804) = resources;
-    *reinterpret_cast<Item**>(renderer + 8) = list; *reinterpret_cast<Item**>(renderer + 0xc) = list + 256;
+    void* self = fake_renderer; *Native<void**>(0x137a254) = self;
+    *reinterpret_cast<const void***>(fake_renderer + 0x804) = resources;
+    *reinterpret_cast<Item**>(fake_renderer + 8) = fake_list; *reinterpret_cast<Item**>(fake_renderer + 0xc) = fake_list + 256;
     auto sort = [&](uint32_t lod) {
-        list[0] = {1u << 24 | lod << 16, 1u << 24 | 84 << 8 | 0x33, nullptr, tree};
-        *reinterpret_cast<Item**>(renderer + 0x10) = list + 1;
-        SortTrees(nullptr, reinterpret_cast<const unsigned char*>(stack) + 0x1c, list, list + 1);
+        fake_list[0] = {1u << 24 | lod << 16, 1u << 24 | 84 << 8 | 0x33, nullptr, tree};
+        *reinterpret_cast<Item**>(fake_renderer + 0x10) = fake_list + 1;
+        SortTrees(nullptr, reinterpret_cast<const unsigned char*>(stack) + 0x1c, fake_list, fake_list + 1);
     };
-    sort(0); CHECK(sorted == 1 && (list[0].bits & 0xff) == 0);
-    sort(1); CHECK(sorted == 2 && *reinterpret_cast<Item**>(renderer + 0x10) == list + 2 && fake_block.fading == 1);
+    sort(0); CHECK(sorted == 1 && (fake_list[0].bits & 0xff) == 0);
+    sort(1); CHECK(sorted == 2 && *reinterpret_cast<Item**>(fake_renderer + 0x10) == fake_list + 2 && fake_block.fading == 1);
     for (auto& draw : tree_draws_original) draw.draw = reinterpret_cast<TreeBatch>(&FakeTreeDraw);
-    states.clear();
+    seen_states.clear();
     const Item plain_tree{1u << 24, 1u << 24, nullptr, tree};
-    for (const auto* item : {static_cast<const Item*>(&list[0]), static_cast<const Item*>(&list[1]), &plain_tree}) {
-        tree_draws[1].draw(renderer, item, 1, 2, 3); CHECK(fake_block.draw == 0); }
-    CHECK(states.size() == 3 && (states[0] & 255) == 0 && states[0] >> 8 == (states[1] & 255) && states[1] >> 8 == 64 && states[2] == 0);
+    for (const auto* item : {static_cast<const Item*>(&fake_list[0]), static_cast<const Item*>(&fake_list[1]), &plain_tree}) {
+        tree_draws[1].draw(fake_renderer, item, 1, 2, 3); CHECK(fake_block.draw == 0); }
+    CHECK(seen_states.size() == 3 && (seen_states[0] & 255) == 0 && seen_states[0] >> 8 == (seen_states[1] & 255) && seen_states[1] >> 8 == 64 && seen_states[2] == 0);
     std::printf("%d lod-dissolve site checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
