@@ -197,6 +197,11 @@ int main() {
     for (size_t i = 0; i < patches.size(); ++i) for (size_t j = 0; j < i; ++j)
         CHECK(patches[i].at + patches[i].after.size() <= patches[j].at || patches[j].at + patches[j].after.size() <= patches[i].at);
 
+    // Three batch hooks come back further down. That must not be inside another place that is replaced.
+    for (const auto& p : lod_sites::Patches_) {
+        const uint32_t skip = p.va == 0x7d31e9 || p.va == 0x7d839f ? 0x18 : p.va == 0x7d393a ? 0x1c : 0;
+        if (skip) for (const auto& q : lod_sites::Patches_) CHECK(p.va + 5 + skip >= q.va + 5 || p.va + 5 + skip <= q.va);
+    }
     // ---- From the shared source into the engine ----
     using namespace lod_sites;
     PlaceEngine();
@@ -262,7 +267,7 @@ int main() {
     for (const ptrdiff_t offset : {0xa0, 0xac, 0xb8}) at32(mesh, offset) = U(&FakeDraw);
     struct Batch { const void* hook; int function; uint32_t skipped; int adds; } const batches[] = {
         {&ModelBatchHook, 'a', 0, 's'}, {&GoldBatchEbx, 'a', 0, 'b'}, {&GoldBatchEdx, 'd', 0, 's'},
-        {&GoldBatchA0, 'C', 0x15, 0}, {&GoldBatchAC, 'C', 0x19, 0}, {&GoldBatchB8, 'D', 0x15, 0},
+        {&GoldBatchA0, 'C', 0x18, 's'}, {&GoldBatchAC, 'C', 0x1c, 's'}, {&GoldBatchB8, 'D', 0x18, 's'},
         {&GoldInstancedEbx, 'a', 3, 'B'}, {&GoldInstancedEdi, 'a', 3, 'I'}, {&GoldInstancedEsi, 'c', 3, 'S'},
         {&GoldInstanced, 'a', 0, 'e'}, {&GoldInstancedEcx, 'c', 0, 'e'},
     };

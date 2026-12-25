@@ -129,10 +129,11 @@ __declspec(naked) void name() { \
 }
 S7_GOLD_BATCH(GoldBatchEbx, eax, __asm add ebx, 8)
 S7_GOLD_BATCH(GoldBatchEdx, edx, __asm add esi, 8)
-// The other branch of the same calls: the load of the function starts further up, and the return goes behind the jump.
-S7_GOLD_BATCH(GoldBatchA0, dword ptr [ecx+0a0h], __asm add dword ptr [esp], 15h)
-S7_GOLD_BATCH(GoldBatchAC, dword ptr [ecx+0ach], __asm add dword ptr [esp], 19h)
-S7_GOLD_BATCH(GoldBatchB8, dword ptr [edx+0b8h], __asm add dword ptr [esp], 15h)
+// The other branch of the same calls: the load of the function starts further up, and the return goes behind
+// the place where both branches meet: that one is replaced by a call as well.
+S7_GOLD_BATCH(GoldBatchA0, dword ptr [ecx+0a0h], __asm add esi, 8 __asm add dword ptr [esp], 18h)
+S7_GOLD_BATCH(GoldBatchAC, dword ptr [ecx+0ach], __asm add esi, 8 __asm add dword ptr [esp], 1ch)
+S7_GOLD_BATCH(GoldBatchB8, dword ptr [edx+0b8h], __asm add esi, 8 __asm add dword ptr [esp], 18h)
 // Calls for 8 and more: the counter behind them is six bytes long, of which three are left to step over.
 S7_GOLD_BATCH(GoldInstancedEbx, eax, __asm add dword ptr [ebx+10dd8h], esi __asm add dword ptr [esp], 3)
 S7_GOLD_BATCH(GoldInstancedEdi, eax, __asm add dword ptr [edi+10dd8h], esi __asm add dword ptr [esp], 3)
