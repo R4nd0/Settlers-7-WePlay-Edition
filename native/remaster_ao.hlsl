@@ -412,3 +412,31 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     // In the shade there is no sun to take, but the foot of a wall still sees less of the sky.
     c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
 }
+
+// ---- shadows of clouds ----
+// Uses the constants of Relight: r_shade = most of the sun a cloud takes, 1/size (1/units),
+// share of the ground in shade, softness; r_relief.xy = way of the wind so far, in sizes,
+// r_relief.z = share by the light of the map (CloudLight).
+// Four layers of noise, turned against each other and carried at different speeds, so
+// a cloud slowly changes its form and nothing repeats. The mean of the sum is .5.
+float2 Turn(float2 p,float c,float s){return float2(p.x*c-p.y*s,p.x*s+p.y*c);}
+float CloudCover(float2 at,float footprint){
+    float2 q=Turn(at*r_shade.y,.829,.559),w=Turn(r_relief.xy,.829,.559);
+    float2 bend=float2(Value(q*.71-w*.8+31.7),Value(Turn(q,.6,.8)*.77-Turn(w,.6,.8)*.85+7.9))-.5;q+=bend*1.1;
+    float n=Value(q-w)*.6+Value(Turn(q,.454,.891)*2.13-Turn(w,.454,.891)*2.4+3.3)*.28+Value(Turn(q,-.31,.951)*4.7-Turn(w,-.31,.951)*5.6+11.1)*.12;
+    // The threshold for a share of the ground, from the measured spread of the sum.
+    float centre=.5+(.5-r_shade.z)*.42,cloud=smoothstep(centre-r_shade.w,centre+r_shade.w,n);
+    // Too small for the pixels of slanted ground (from 2 km on): slowly to their mean, so there is no edge and no shimmer.
+    return lerp(cloud,r_shade.z,smoothstep(.12,.5,footprint*r_shade.y));
+}
+// t0 distance, t3 reactive, t4 normals, t5 colour -> c0. Follows the ground along the
+// direction of the sun. Only sunlight is taken, in the tone of the game: shade stays.
+[numthreads(8,8,1)] void CloudShadow(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];c0[p]=r_view==14?float4(0,0,0,colour.a):colour;if(Sky(d))return;
+    float3 light=max(g_sun_colour.rgb,0),ray=ToWorld(ViewPosition(p,1)),at=g_eye.xyz+ray*d;
+    float day=r_relief.z;[branch]if(day<=0)return;
+    float footprint=d/g_right.w*5,cover=CloudCover(at.xy-g_sun.xy/g_sun.z*at.z,footprint);
+    if(r_view==14){c0[p]=float4((cover*day).xxx,colour.a);return;}
+    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1);float facing=saturate(dot(n,g_sun.xyz)),lit=r_mask?Sunlit(p,d):1;
+    float3 sun=light*facing*lit;c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),cover*day*r_shade.x),colour.a);
+}
