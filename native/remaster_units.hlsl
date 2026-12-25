@@ -190,8 +190,13 @@ float3 UnitsSurface(float3 lit, Unit u)
         float facing = dot(n, light), edge = 1 - saturate(dot(n, v));
         float soft = pow(saturate((facing + .45f) / 1.45f), 1.45f) - saturate(facing);      // light goes around fur
         float3 coat = g_PSSunDiffuseColor.rgb * (u.shadow * (soft * .8f + edge * edge * saturate(facing * .5f + .5f) * .9f)) + GetAmbientLight(float3(0, 0, 1)) * (edge * edge * saturate(n.z * .6f + .4f) * .6f * u.open);
-        extra += u.albedo * coat * (UNITS_FUR * round);
-        lit *= 1 - .3f * UNITS_FUR * round * smoothstep(.3f, -.9f, n.z);
+        // White wool in the sun is far above white: it bends down instead of burning out, so its curls show.
+        float around = dot(tex2Dgrad(g_BaseMap, u.uv, dx * 6, dy * 6).rgb, s_UnitsWeights), drawn = (dot(u.albedo, s_UnitsWeights) + .06f) / (around + .06f);
+        float3 body = (lit + extra + u.albedo * coat * UNITS_FUR) * lerp(.76f, 1.04f, smoothstep(-.5f, .7f, dot(m, light)));
+        body *= clamp(1 + (drawn - 1) * 1.6f, .6f, 1.25f) * (1 - .15f * smoothstep(.3f, -.9f, n.z));
+        float top = max(body.r, max(body.g, body.b));
+        body *= top > .6f ? (.6f + .34f * (1 - exp((.6f - top) * 1.6f))) / top : 1;
+        extra = lerp(extra, body - lit, round);
     }
     float marked = saturate(8 * max(abs(u.mark.r), max(abs(u.mark.g), abs(u.mark.b))));
     return lerp(saturate(lit + extra), given, marked);
