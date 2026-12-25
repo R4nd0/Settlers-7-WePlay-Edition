@@ -32,6 +32,18 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   thinned mist opened the view into the swamp.
 - **Fire:** heat gives the colour, from dark red to nearly white; the faint rim glows
   orange. Only warm, added pictures; blue and green sparks stay.
+- **Fire of burning houses, near (full level):** its flames showed coarse squares, for two
+  reasons. The picture (`Particles/Fire1.dds`) has 256 by 128 texels for 8 by 2 flames, so one
+  flame is 32 by 64 texels, each several pixels wide near the camera, and many are added up
+  to hard contours. And the upscaler draws the raster of the 2:3 scaling into content that
+  changes every frame (section 5). Not the reason: the filter (the game filters its
+  particles, `effects_pointed` 0 in every run), an alpha test, a small particle target.
+  The replacement cures the first: it reads the flame twice half a texel apart, lets the
+  tongues sway more toward the tip, and splits them with a smaller, rising copy of the same
+  flame. The clock is the number of the flame's picture, so the game's timing and pauses
+  stay. Only added textures of 8 by 2 pictures (burning houses, the volcano), and only where
+  a texel is larger than about a pixel; farther away the program is as before.
+  Torches, fireplaces and smoke use pictures of 128 to 256 texels each and lack the first reason.
 - **Sky:** folded noise gives cloud heads and valleys, two reads toward the sun light
   the flanks. Thin edges glow around the sun, the blue is deeper overhead. All of it follows
   the strength of the sun: full from luminance 1 (clear day 1.07), a quarter below .7
@@ -66,7 +78,8 @@ materials, from `effects.bin`. Unknown shader pair or damaged file: original.
 
 The class reads the camera (vertex c12 to c15) and the light (pixel c5 to c8) once per
 frame at the first particle, and the size of one picture in the texture (vertex c40, c41)
-per particle draw.
+per particle draw. If the game magnifies a particle without a filter (point), the full
+level filters it and puts the game's state back; `effects_pointed` counts these draws.
 
 ## 4. Build and test
 
@@ -91,7 +104,35 @@ smoke and sky once more under weak blue light, where they must stay close to the
 | Game, both processes, full look | GPU +0.03 ms with much sky (error 0.02), +0.01 to +0.03 ms with smoke; within the noise |
 | Game thread, full look | no difference above the noise (light: -0.04 +- 0.05 ms) |
 | Fixture, one full picture | sky 0.04 -> 0.10 ms, particle 0.014 -> 0.041 ms, rain 0.007 -> 0.019 ms |
+| Fixture, two near fires of a burning house, 120 flames, RX 9070 XT | original 0.14 ms, light 0.28 ms, full 0.35 ms |
 | Fixture, game thread | 0.24 us per replaced draw, 20 to 95 draws in a picture: about 0.02 ms |
+
+### The raster of the render pixels in near fire (2026-12-25, fixed)
+
+Near fire showed rows of dots, one render pixel wide, with upscaling and a camera that stands.
+
+| Question | Answer from recorded frames (save 69, burning house, 1280x720 to 1920x1080) |
+|---|---|
+| Is the fire in the mask? | yes, in every one of 68 frames (0.5 or 1.0). The test value 0 also gives 1.0, so mask 0 was never tried |
+| `particle_snapshot_discards` | harmless: ground decals come before the objects, the first opaque object discards that snapshot, all particles come after it |
+| Is the game's picture dotted? | no, a plain enlargement of it is smooth |
+| Where do the dots come from? | mainly the still view (`on12_fsr_still.hlsl`): it limits the old picture to the colours around the *nearest* render pixel, and that limit jumps from one render pixel to the next. FSR 4.1 adds a raster of its own where fire has no past |
+
+That is why neither the strength of the mask nor showing the current picture helped: the limit comes after both.
+Now the colours are weighted around the exact place, and marked pixels that really change show the current picture.
+
+Steps between neighbouring pixels at the border of a render pixel, compared with those inside (1.0 = no raster; two fires):
+
+| | before | after | plain enlargement |
+|---|---|---|---|
+| FSR 4.1.2 | 1.34, 1.36 | 1.05, 1.07 | 1.02, 1.01 |
+
+A second run with the fix in the game (another moment of the fire, blocks at the rim of the flames, 310 samples):
+the old shader gives 1.16 on these frames, the new one 1.03, the game itself 1.04; with a moving camera, 1.04 in the game.
+Change from frame to frame beside particles stays the same at the house (3.74 before, 3.72 after, of 255) and grows
+slightly at a small camp fire (1.27 to 1.32). Not checked for this fix: volcano, native resolution, FSR 2 and 3 in the game.
+
+Pixels without particles nearby are identical to before. `on12_fsr_still_fixture` checks this raster (before 1.28, now 1.01).
 
 Not checked: flicker in numbers, 1440p in the game, other GPUs, a battle with many
 explosions, night, other maps. The light level does not change clouds as much as the full

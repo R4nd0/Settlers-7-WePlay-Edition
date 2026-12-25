@@ -58,6 +58,26 @@ def picture():
     return struct.pack('<8s2I', b'S7ROCK01', 1024, 11) + materials.chain(np.rint(image * 255).astype(np.uint8))
 
 
+CRAFTS = dict(cart='Units/T_Merchant_Cart', ship='Doodads/D_Ship')
+
+
+def crafts(archive, output):
+    """The game's own pictures of cart and ship for the mode `craft`: private like the programs."""
+    import io
+    import numpy as np
+    from PIL import Image
+    import assets_inventory
+    source = assets_inventory.Source(archive)
+    try:
+        for name, base in CRAFTS.items():
+            for part in 'DNM':
+                data = source.read(f'Graphics/Textures/{base}_{part}_l3.dds')
+                image = np.asarray(Image.open(io.BytesIO(data)).convert('RGBA').resize((1024, 1024), Image.BOX))
+                (output / f'{name}-{part.lower()}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 11) + materials.chain(image))
+    finally:
+        source.close()
+
+
 def prepare(archive, output):
     output.mkdir(parents=True)
     samples = {}
@@ -66,6 +86,7 @@ def prepare(archive, output):
     for kind, image, keep in materials.textures():
         (output / f'{kind}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 11) + materials.chain(image, keep))
     (output / 'noise.bin').write_bytes(picture())
+    crafts(archive, output)
     compiler = materials.Compiler()
     for n, (name, (vs, ps, fields, group)) in enumerate(samples.items()):
         for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(fields), 'Main', 'vs_3_0'))):
@@ -83,7 +104,7 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--mode', choices=('check', 'shimmer', 'cost'), action='append')
+    parser.add_argument('--mode', choices=('check', 'craft', 'shimmer', 'cost'), action='append')
     fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
@@ -92,7 +113,7 @@ def main(argv=None):
     if not (output / 'materials_fixture.exe').exists():
         prepare(args.archive, output)
     code = 0
-    for mode in args.mode or ('check', 'shimmer', 'cost'):
+    for mode in args.mode or ('check', 'craft', 'shimmer', 'cost'):
         result = subprocess.run([str(output / 'materials_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), mode], env=fixture_card.environment(args.card, output / 'materials_fixture.exe'), capture_output=True, text=True, timeout=600)
         (output / f'{mode}.txt').write_text(result.stdout)
         print(f'[{mode}] exit {result.returncode}\n{result.stdout}{result.stderr}')

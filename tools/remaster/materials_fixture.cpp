@@ -1,5 +1,5 @@
 // Original against replacement material programs on a given D3D9On12 runtime (docs/REMASTER-MATERIALS.md).
-//   materials_fixture.exe <runtime folder or -> <prepared folder> check|shimmer|cost
+//   materials_fixture.exe <runtime folder or -> <prepared folder> check|craft|shimmer|cost
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -28,6 +28,7 @@ struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexBuffer9> mesh; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{}; UINT triangles = 0;
     std::vector<Pair> pairs;
+    ComPtr<IDirect3DTexture9> dress[3];  // instead of the noise: colour, normals, mask
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
         FixtureCard::Runtime(runtime);
@@ -50,10 +51,7 @@ struct Stage {
         void* to = nullptr;
         if (FAILED(d->CreateVertexBuffer(static_cast<UINT>(points.size() * 4), D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED, &mesh, nullptr)) || FAILED(mesh->Lock(0, 0, &to, 0))) return false;
         std::memcpy(to, points.data(), points.size() * 4); mesh->Unlock();
-        const auto image = File(folder + L"\\noise.bin");
-        if (FAILED(d->CreateTexture(1024, 1024, 11, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &noise, nullptr)) || image.size() < 16 + 1024 * 1024 * 4) return false;
-        const char* at = image.data() + 16;
-        for (UINT n = 0; n < 11; ++n) { D3DLOCKED_RECT r{}; noise->LockRect(n, &r, nullptr, 0); for (UINT y = 0; y < 1024u >> n; ++y, at += (1024 >> n) * 4) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, at, (1024 >> n) * 4); noise->UnlockRect(n); }
+        if (!Load(folder + L"\\noise.bin", noise)) return false;
         std::ifstream list((folder + L"\\list.txt").c_str());
         Pair p;
         for (int n = 0; list >> p.name >> p.group; ++n) {
@@ -64,6 +62,13 @@ struct Stage {
             pairs.push_back(p);
         }
         return !pairs.empty();
+    }
+    bool Load(const std::wstring& path, ComPtr<IDirect3DTexture9>& to) {
+        const auto image = File(path);
+        if (image.size() < 16 + 1024 * 1024 * 4 || FAILED(d->CreateTexture(1024, 1024, 11, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &to, nullptr))) return false;
+        const char* at = image.data() + 16;
+        for (UINT n = 0; n < 11; ++n) { D3DLOCKED_RECT r{}; to->LockRect(n, &r, nullptr, 0); for (UINT y = 0; y < 1024u >> n; ++y, at += (1024 >> n) * 4) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, at, (1024 >> n) * 4); to->UnlockRect(n); }
+        return true;
     }
     bool Targets() {
         return SUCCEEDED(d->CreateRenderTarget(W, H, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target, nullptr)) && SUCCEEDED(d->CreateOffscreenPlainSurface(W, H, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &copy, nullptr))
@@ -77,7 +82,7 @@ struct Stage {
         const float place[8] = {across / 2, across / 2 * H / W, 30 + shift_x * across / W, 20 + shift_y * across / W, tilt, 0, 0, 0};
         d->SetVertexShaderConstantF(0, place, 2);
         for (DWORD s = 0; s < 8; ++s) {
-            d->SetTexture(s, noise.Get());
+            d->SetTexture(s, s < 3 && dress[s] ? dress[s].Get() : noise.Get());
             for (const auto& v : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_ANISOTROPIC)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MIPFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAXANISOTROPY, 4ul}})
                 d->SetSamplerState(s, v.first, v.second);
         }
@@ -183,6 +188,35 @@ int RunCheck(Stage& g, const std::wstring& folder) {
     return failures != 0;
 }
 
+// Carts and ships share their programs with the houses and are told by their picture. The same picture with one of
+// its four places changed is a house: the difference is what the craft part does.
+int RunCraft(Stage& g, const std::wstring& folder) {
+    Materials m;
+    if (!Check(m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Deep()), "material files opened")) return 1;
+    for (const wchar_t* kind : {L"cart", L"ship"}) {
+        ComPtr<IDirect3DTexture9> colour, house;
+        const std::wstring path = folder + L"\\" + kind;
+        if (!Check(g.Load(path + L"-d.bin", colour) && g.Load(path + L"-d.bin", house) && g.Load(path + L"-n.bin", g.dress[1]) && g.Load(path + L"-m.bin", g.dress[2]), "pictures of the archive")) return 1;
+        const RECT place{995, 323, 1005, 333};  // the first of the four
+        D3DLOCKED_RECT r{}; house->LockRect(0, &r, &place, 0); for (int y = 0; y < 10; ++y) std::memset(static_cast<char*>(r.pBits) + y * r.Pitch, 200, 40); house->UnlockRect(0);
+        for (const Pair& p : g.pairs) {
+            if (p.name.rfind("PSDiffuseNormal", 0)) continue;
+            Picture a, b, c, far_a, far_b, plain_a, plain_b;
+            g.dress[0] = house; m.Set(Deep()); g.Render(p, nullptr, a, 44); g.Render(p, &m, b, 44); g.Render(p, &m, far_a, 400); m.Set(Full()); g.Render(p, &m, plain_a, 44);
+            g.dress[0] = colour; g.Render(p, &m, plain_b, 44); m.Set(Deep()); g.Render(p, &m, c, 44); g.Render(p, &m, far_b, 400);
+            const Difference near_by = Compare(b, c), away = Compare(far_a, far_b), light = Compare(plain_a, plain_b);
+            double before = 0, after = 0; for (DWORD v : b) before += Light(v); for (DWORD v : c) after += Light(v);
+            std::printf("  %ls %-44s near: max %d, mean %.2f, light %.3f; far: over 1 %.4f%%; subtle: over 1 %.4f%%\n", kind, p.name.c_str(), near_by.most, near_by.mean, after / before, away.over * 100, light.over * 100);
+            Check(near_by.mean > .5, "near: a different picture"); Check(after > before * .9 && after < before * 1.2, "the brightness stays");
+            Check(away.over < .002 && light.over < .002, "far away and without relief: the house's own look");
+            const auto save = [&](const Picture& x, const wchar_t* what) { std::ofstream out((folder + L"\\craft-" + kind + L"-" + std::wstring(p.name.begin(), p.name.end()) + what + L".bin").c_str(), std::ios::binary); out.write(reinterpret_cast<const char*>(x.data()), x.size() * 4); };
+            save(a, L"-0"); save(b, L"-1"); save(c, L"-2");
+        }
+    }
+    for (auto& t : g.dress) t.Reset();
+    return failures != 0;
+}
+
 // Subpixel shifts of the same view: content finer than a pixel shows as change per shift.
 // step = mean change between neighbouring quarter-pixel shifts; detail = contrast of neighbouring pixels.
 int RunShimmer(Stage& g, const std::wstring& folder) {
@@ -237,7 +271,7 @@ int wmain(int argc, wchar_t** argv) {
     Stage g;
     if (!g.Create(argv[1], argv[2])) { std::printf("No D3D9On12 device or fixture data.\n"); return 3; }
     const std::wstring mode = argv[3];
-    const int code = mode == L"check" ? RunCheck(g, argv[2]) : mode == L"shimmer" ? RunShimmer(g, argv[2]) : mode == L"cost" ? RunCost(g, argv[2]) : 2;
+    const int code = mode == L"check" ? RunCheck(g, argv[2]) : mode == L"craft" ? RunCraft(g, argv[2]) : mode == L"shimmer" ? RunShimmer(g, argv[2]) : mode == L"cost" ? RunCost(g, argv[2]) : 2;
     std::printf("%s\n", code ? "FAILED" : "PASSED");
     return code;
 }

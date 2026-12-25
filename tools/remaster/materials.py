@@ -50,6 +50,7 @@ ON_PAVING = ('[branch] if (g_RemasterRelief.w > 0) { RemasterFrame f = RemasterS
              'float2 dx = ddx(i.m_TexCoord0.zw), dy = ddy(i.m_TexCoord0.zw); [branch] if (GetAlpha(i.m_TexCoord1.xy) > .02f) { '
              'float2 way = RemasterRelief(g_DetailNormalMap, i.m_TexCoord0.zw, 0, float3(1, 0, 0), float3(0, 1, 0), f, 1); i.m_TexCoord0.zw += dx * way.x + dy * way.y; '
              'i.m_Weight.y = max(i.m_Weight.y, f.fade); } }\n    ')
+CRAFT = 'RemasterCraft(i.m_TexCoord.xy, i.m_View.xyz, i.m_Normal.xyz, 1);\n    '  # carts and ships only
 LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {});'
 SIDES = 'i.m_Weight = RemasterSides(i.m_Weight, i.m_TexCoord1); '
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
@@ -61,10 +62,10 @@ PROGRAMS = {
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
     'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
-    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, ON_CUT if 'Alpha' in n else ON_STONE) for n in (
+    'Entity': {**{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT + (ON_CUT if 'Alpha' in n else ON_STONE)) for n in (
         'DiffuseNormalSpecularStandard', 'DiffuseNormalSpecularAlphaStandard',
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
-        **{f'PS{n}Main': ('PSStandardIn', STONE, '') for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},
+        **{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT.replace('i.m_View.xyz', '0').replace('1);', '0);')) for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},
         'PSRoofMain': ('PSRoofIn', STONE, ON_STONE), 'PSRoofAlphaMain': ('PSRoofIn', STONE, ON_CUT), 'PSFortificationMain': ('PSFortificationIn', STONE, ON_WALL)}}
 
 
