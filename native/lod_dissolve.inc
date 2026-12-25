@@ -3,6 +3,7 @@
 // The engine collects models in a job of its own thread pool and trees on the render thread; the two halves
 // below share nothing that is written. The draw state is written on the render thread, after both.
 
+#pragma comment(lib, "user32.lib")
 namespace lod_sites {
 using namespace ::lod_dissolve;
 constexpr uint32_t ModelTag = 0xD1000000u;        // top byte of a tagged model item's sort key, with bit 7 behind it
@@ -12,6 +13,16 @@ constexpr float TreeEnd = .2f;                     // share of the range in whic
 // 27262.5. Those have to be gone when their cell changes over; a cell measures its own distance.
 constexpr float GroupEnd = 27262.5f, BeforeGroups = 23500.f;
 uint32_t duration = 400;
+// Squared size over distance of an object about 3 pixels high. The game's camera shows 1.155 of the distance over the
+// height of the picture. The screen can only be higher than the window, which makes the limit smaller.
+constexpr float TinyPixels = 3.f, PictureHeight = 1.155f;
+float tiny = 0;
+float TinySquare(int height) { const float part = TinyPixels * PictureHeight / static_cast<float>((std::max)(height, 1080)); return part * part; }
+// Laboratory: what the render thread is about to draw, frame by frame, for a reader outside.
+struct Count4 { uint32_t frame, models, seen, trees; };
+struct Record { uint32_t size, frames; Count4 ring[4096]; };
+Record* record = nullptr;
+bool engine_cells = false;                                                      // laboratory: limits of the cells as they were
 HostBlock idle_block{sizeof(HostBlock), 1, 0, 0, 0, 0, 0, {}};
 HostBlock* volatile host = &idle_block;           // never null; the idle block swallows writes
 
@@ -73,7 +84,7 @@ using ReadLimit = uint32_t(__thiscall*)(void*, const char*, const char*, uint32_
 template<uint32_t Original, uint32_t Wanted>
 uint32_t __fastcall ReadLimitHook(void* file, void*, const char* section, const char* name, uint32_t otherwise) {
     const uint32_t limit = Native<ReadLimit>(0x4ebf20)(file, section, name, otherwise);
-    return limit == Original ? Wanted : limit;                                  // another value was chosen by somebody
+    return limit == Original && !engine_cells ? Wanted : limit;                                  // another value was chosen by somebody
 }
 
 // Level for the object in work. ECX is the engine's level node and stays the same.
@@ -88,7 +99,8 @@ int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale
     bool fresh = false;
     auto* entry = m.table.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m.combo)), m.clock.frame, fresh);
     if (!entry) return wanted;
-    m.draw = Draw(Choose(*entry, fresh, node, wanted < 0 ? Gone : wanted, m.clock, duration, m.budget));
+    const float size = *reinterpret_cast<const float*>(node + 0xa0) * scale * scale;             // squared
+    m.draw = Draw(Choose(*entry, fresh, node, wanted < 0 ? Gone : wanted, m.clock, duration, m.budget, size > 0 && size < square * tiny));
     m.chosen = true;
     return m.draw.first;
 }
@@ -380,9 +392,21 @@ struct TreeDraw { TreeBatch draw; uint32_t name; };
 TreeDraw tree_draws[8]{}, tree_draws_original[8]{};
 Trees* trees = nullptr;
 
+void RecordFrame(uint32_t trees_listed) {
+    const auto* view = *Native<const unsigned char* const*>(0x137a020);
+    if (!view) return;
+    const uint32_t count = *reinterpret_cast<const uint32_t*>(view + 0x3fc);
+    const auto* items = *reinterpret_cast<Item* const*>(view + 0x400);
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < count; ++i) seen += items[i].bits >> 24 & 1;       // in the picture itself, not only in a shadow
+    record->ring[record->frames % std::size(record->ring)] = {record->frames, count, seen, trees_listed};
+    MemoryBarrier();
+    ++record->frames;
+}
 // `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Native<unsigned char**>(0x137a254);
+    if (record) RecordFrame(static_cast<uint32_t>(end - begin));
     auto& t = *trees;
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
         t.clock.Next(Now());
@@ -528,6 +552,14 @@ bool Append(std::vector<const Patch*>& selected) {
     wchar_t text[6]{};
     const DWORD length = GetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", text, 6);   // laboratory only
     if (length > 0 && length < 6) { const int value = _wtoi(text); if (value >= 50 && value <= 60000) duration = value; }
+    bool laboratory = false;
+    if (!VisualFlag(L"S7_LOD_LAB", laboratory) || !VisualFlag(L"S7_LOD_LAB_CELLS", engine_cells)) { SetError(InvalidConfiguration); return false; }
+    if (laboratory && !record)
+        if (const HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Record), L"WePlayLodRecord"))
+            if (void* view = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Record))) {
+                record = static_cast<Record*>(view); record->frames = 0; record->size = sizeof(Record);
+            }
+    tiny = TinySquare(GetSystemMetrics(SM_CYSCREEN));
     if (!models) models = new Models;
     if (!trees) trees = new Trees;
     if (!rocks) rocks = new Statics;

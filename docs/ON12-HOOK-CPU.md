@@ -174,10 +174,22 @@ An object that changes its version is drawn twice, each time with a program that
 The dissolve is taken off before the exchange below it (`Restore`, `Overwritten`). `on12_feature_hold_gpu.h`, section 10,
 compares pictures with the same draws taken back one by one, for changing ranges, both kinds of target, state blocks, getters, `Present` and `Reset`.
 
-Measured at +400 %, one start each, main thread ms per frame, dissolve off to on, median of the same paths. The paths are
-short and other programs ran (load 20 to 40 %), so single values scatter by 1 ms and more:
+In the adapter, changes begin together every 100 ms, so what began together has one range and one batch, and the engine's
+instanced call for 8 and more objects takes part (`lod_dissolve.inc`). The depth pass has no instanced call.
 
-| | town to zoomed out | back |
+Measured at +400 %, save 69, main thread ms per frame. The camera jumps between two views and the change takes 60 s
+(`S7_LOD_DISSOLVE_MS`), so 512 models, the limit, are in mid-change under a resting camera. Each pair is on, then off, at the same place; one start
+per state, 10 or 11 pairs a view, other programs at 20 to 50 % load in the old and about 20 % in the new start:
+
+| on minus off, lower quarter / median / upper quarter | town | zoomed out |
 |---|---:|---:|
-| old host, 3 pairs | 10.70 to 12.66 | 9.49 to 10.69 |
-| new host, 2 pairs | 10.14 to 9.95 | 8.07 to 8.47 |
+| old host and adapter | 1.30 / 1.67 / 2.61 | 0.83 / 1.58 / 2.82 |
+| both changed | 0.44 / 0.79 / 1.24 | 0.54 / 0.92 / 0.96 |
+| thinned draws a frame, old to new | 1160 to 984 | 1071 to 730 |
+
+So at the limit it is half, not yet below 0.5 ms. During real zooms of 1.5 s the average is 490 to 550 thinned draws a frame; scaled by draws
+that is about 0.45 to 0.65 ms (an estimate, not measured). What is left is mainly the draws of the second version: only fewer objects
+in change, or no change for objects of a few pixels, would lower it further.
+
+`presents` in the live report moves in steps of 20 frames. A short window has to begin and end when it changes; without that,
+single values are off by up to a third.

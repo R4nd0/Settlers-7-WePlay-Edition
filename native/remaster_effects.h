@@ -20,6 +20,8 @@ struct EffectSettings {
     float indirect_strength=12,indirect_occlusion=1.1f,indirect_power=2.8f,indirect_shaded=.15f,indirect_crowns=.5f,indirect_lit=.6f,indirect_saturation=1.35f,indirect_moon=.3f;
     // sun_contact: length of the ray, thickness of large occluders, radius of the sun's disc; strength of large and small occluders
     float sun_contact_metres=2.4f,sun_contact_thickness_metres=.9f,sun_contact_disc=.06f,sun_contact_large=.85f,sun_contact_small=.7f,sun_contact_pixels=220,sun_contact_colour=.2f,sun_contact_shaded=.35f;
+    // far_shadows: length of the ray, thickness of what shades, least height, strength; where they come in and where they go
+    float far_shadow_metres=22,far_shadow_thickness_metres=5,far_shadow_height_metres=1.2f,far_shadow_strength=.9f,far_shadow_near_metres=90,far_shadow_full_metres=160,far_shadow_fade_metres=900,far_shadow_end_metres=1800;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
     float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.2f,key_warmth=1,crown_light=.28f;
     // aerial_perspective: clear up to `start` times the viewing distance, then
@@ -36,7 +38,7 @@ struct EffectSettings {
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
     float bloom_strength=.25f,bloom_threshold=.55f,local_contrast=.1f;
     float grade_contrast=.08f,grade_vibrance=.12f,grade_split=.5f,dither=0;
-    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog, 11 indirect light, 12 its occlusion, 13 sun contact, 14 clouds
+    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog, 11 indirect light, 12 its occlusion, 13 sun contact, 14 clouds, 15 shadows from afar
 };
 enum class Look {Subtle,Default,Strong};
 EffectSettings Preset(Look look);
@@ -46,7 +48,7 @@ float CloudLight(const Frame& frame)noexcept;
 std::array<float,3> CloudTaken(const Frame& frame)noexcept;
 // Adds the switches "ambient_occlusion", "contact_shadow", "bounce_light",
 // "aerial_perspective", "light_shafts", "bloom", "local_contrast", "grading"
-// "sun_and_shade", "valley_fog", "indirect_light", "sun_contact", "cloud_shadows" and their helpers. `settings` must outlive the graph and may change between frames.
+// "sun_and_shade", "valley_fog", "indirect_light", "sun_contact", "far_shadows", "cloud_shadows" and their helpers. `settings` must outlive the graph and may change between frames.
 struct SurfaceResources {Id distance=0,normal=0;};  // for later passes that need "surface"
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* surface=nullptr);
 }

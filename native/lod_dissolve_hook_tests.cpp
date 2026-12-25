@@ -408,6 +408,25 @@ int main() {
     }
     *Native<unsigned char**>(0x13799c0) = nullptr; fake_combo[0x18] = 0;
 
+    // About 3 pixels: size over distance, never larger than on a screen of 1080 lines.
+    CHECK(std::fabs(std::sqrt(TinySquare(1080)) * 1080 / PictureHeight - 3) < 1e-3f && TinySquare(600) == TinySquare(1080));
+    CHECK(std::fabs(TinySquare(2160) * 4 / TinySquare(1080) - 1) < 1e-3f && tiny > 0 && tiny <= TinySquare(1080));
+    fake_combo[0x18] = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 90.f * 90.f;
+    for (float size : {.01f, 50.f}) {                                                // 100 away
+        *reinterpret_cast<float*>(fake_node + 0xa0) = size * size;
+        fake_level = 0; CollectModelsHook(fake_renderer); Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1);
+        fake_level = 1; CollectModelsHook(fake_renderer); CHECK(number() == (size < 1 ? 1u : 2u));
+        Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
+    }
+    // The record of the laboratory: what is in the list, and how much of it is in the picture.
+    static Record fake_record; record = &fake_record; *Native<unsigned char**>(0x137a020) = fake_renderer;
+    RecordFrame(5); fake_list[0].bits &= 0xfeffffffu; RecordFrame(6);
+    CHECK(fake_record.frames == 2 && fake_record.ring[0].models == 1 && fake_record.ring[0].seen == 1 && fake_record.ring[0].trees == 5);
+    CHECK(fake_record.ring[1].frame == 1 && fake_record.ring[1].seen == 0 && fake_record.ring[1].trees == 6);
+    record = nullptr; *Native<unsigned char**>(0x137a020) = nullptr;
+    engine_cells = true; Jump(0x4ebf20, &FakeReadLimit); fake_limit = 28;
+    CHECK((ReadLimitHook<28, 31>(fake_view, nullptr, "a", "b", 77)) == 28); engine_cells = false;
+
     // Limits of the cells as they are read from the game's settings.
     Jump(0x4ebf20, &FakeReadLimit);
     for (uint32_t limit_read : {19u, 20u, 21u, 28u, 31u}) {

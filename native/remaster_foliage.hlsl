@@ -46,6 +46,9 @@ float3 FoliageCrown(float3 lit, float3 albedo, float3 sun, float shadow, float s
 half4 FoliageLeaf(PSLeafIn i) : COLOR
 {
     half4 c = PSLeafMain(i);
+#ifdef FOLIAGE_LAB
+    float3 game = c.rgb;
+#endif
     float3 albedo = GetSeasonColor(tex2D(g_LeafDiffuseMap, i.m_BaseTexCoords.xy).rgb, i.m_LeafColorModifier);
     float3 n = normalize(tex2D(g_LeafNormalMap, i.m_BaseTexCoords.xy).xyz * 2 - 1);
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
@@ -56,6 +59,8 @@ half4 FoliageLeaf(PSLeafIn i) : COLOR
     if (g_FoliageLab.x == 2) c.rgb = shadow;
     if (g_FoliageLab.x == 3) c.rgb = float3(1, 0, 0);
     if (g_FoliageLab.x == 4) c.rgb = saturate(dot(n, i.m_TSLight));
+    if (g_FoliageLab.x == 6) c.rgb = albedo;
+    if (g_FoliageLab.x == 7) c.rgb = game;
 #endif
     return c;
 }
@@ -63,6 +68,9 @@ half4 FoliageLeaf(PSLeafIn i) : COLOR
 float4 FoliageLeafModel(PSBBLeafIn i) : COLOR
 {
     float4 c = PSBBLeafMain(i);
+#ifdef FOLIAGE_LAB
+    float3 game = c.rgb;
+#endif
     float3 albedo = GetSeasonColor(tex2D(g_LeafDiffuseMap, i.m_BaseTexCoords).rgb, i.m_LeafColorModifier);
     float3 n = normalize(tex2D(g_LeafNormalMap, i.m_BaseTexCoords).xyz * 2 - 1);
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
@@ -73,6 +81,8 @@ float4 FoliageLeafModel(PSBBLeafIn i) : COLOR
     if (g_FoliageLab.x == 2) c.rgb = shadow;
     if (g_FoliageLab.x == 3) c.rgb = float3(0, 1, 0);
     if (g_FoliageLab.x == 4) c.rgb = saturate(dot(n, i.m_TSLight));
+    if (g_FoliageLab.x == 6) c.rgb = albedo;
+    if (g_FoliageLab.x == 7) c.rgb = game;
 #endif
     return c;
 }
@@ -82,18 +92,25 @@ float4 FoliageLeafModel(PSBBLeafIn i) : COLOR
 float4 FoliageBillboard(PSBillboardIn i) : COLOR
 {
     float4 c = PSBillboardCombinedMain(i);
+#ifdef FOLIAGE_LAB
+    float3 game = c.rgb;
+#endif
     float3 albedo = GetSeasonColor(tex2D(g_BillboardDiffuseMap, i.m_DiffuseTexCoord.xy).rgb, i.m_ColorModifier);
     float4 light = tex2D(g_PrecomputedLightMap, i.m_DiffuseTexCoord.xy);
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     float front = dot(light, g_Misc), back = dot(light, g_Misc.zwxy);
     float facing = (front - back) / (front + back + .1f);
-    c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z, g_FoliageTone.w);
+    c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z * 1.2f, g_FoliageTone.w);
+    // The same trees as models are 5 % brighter and a little richer in contrast (measured, docs/REMASTER-FOLIAGE.md).
+    c.rgb *= 1 + .05f * saturate(g_FoliageTone.z);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = facing * .5f + .5f;
     if (g_FoliageLab.x == 2) c.rgb = shadow;
     if (g_FoliageLab.x == 3) c.rgb = float3(0, 0, 1);
     if (g_FoliageLab.x == 4) c.rgb = front;
     if (g_FoliageLab.x == 5) c.rgb = back;
+    if (g_FoliageLab.x == 6) c.rgb = albedo;
+    if (g_FoliageLab.x == 7) c.rgb = game;
 #endif
     return c;
 }

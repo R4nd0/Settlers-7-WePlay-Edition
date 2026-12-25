@@ -377,3 +377,19 @@ address space and VRAM headroom; override by content hash shown in a fixture;
 texture generation options with licences. Owns new `tools/remaster/assets*`.
 Gate: report with a memory budget and a recommendation. No game run except one
 memory lease.
+
+## Surfaces of buildings and props (owner, 2026-12-25)
+
+The owner misses better textures on buildings and small objects. So far they only got
+stronger normals, relief and light. Enlarged pictures stay a no-go
+([REMASTER-ASSETS.md](REMASTER-ASSETS.md)). New way: the generator on the player's PC
+makes a small material class map per texture (stone, plaster, wood, tile, thatch, metal,
+glass, canvas), and the material program adds our own drawn detail per class.
+
+| Part | Scope |
+| --- | --- |
+| Buildings | mechanism, all houses and the castle, glass |
+| Props | tents, carts, piles, fences, piers, stalls, building sites, ruins |
+
+Done when both are clearly sharper at near and normal zoom, do not shimmer and do not
+change visibly with distance. Together at most about 40 MiB of video memory.

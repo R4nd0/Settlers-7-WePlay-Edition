@@ -104,7 +104,7 @@ inline ModelDraw Draw(const ModelChoice& c) {
 struct Budget { uint32_t limit = 512, used = 0, waiting = 0; void Reset() { used = waiting = 0; } };
 
 inline ModelChoice Choose(ModelEntry& entry, bool fresh, const void* model, int wanted, const Clock& clock,
-                          uint32_t duration, Budget& budget) {
+                          uint32_t duration, Budget& budget, bool tiny = false) {
     if (fresh || !clock.Previous(entry.frame) || entry.model != model) {
         entry.model = model; entry.shown = static_cast<int8_t>(wanted); entry.old = -1;
     } else if (entry.old >= 0 && Progress(clock.now, entry.start, duration) >= Levels) entry.old = -1;
@@ -116,7 +116,8 @@ inline ModelChoice Choose(ModelEntry& entry, bool fresh, const void* model, int 
         }
         ++budget.used;
     } else if (wanted != entry.shown && clock.begin) {
-        if (budget.used < budget.limit) {
+        if (tiny) entry.shown = static_cast<int8_t>(wanted); // a few pixels: nobody sees which version it is
+        else if (budget.used < budget.limit) {
             ++budget.used;
             entry.old = entry.shown; entry.shown = static_cast<int8_t>(wanted); entry.start = clock.now;
         } else ++budget.waiting;                         // keeps the old version until there is room

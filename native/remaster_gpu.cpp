@@ -95,6 +95,10 @@ void Check(ID3D12Device* device,const std::string& adapter){
     Need(changed>1000&&!alpha&&!brighter,"occlusion must darken only and keep alpha");
     // Sun contact: the wall shades its foot, open ground stays, a low step of the ground's own colour does not count.
     {graph.EnableAll(false);graph.Enable("sun_contact",true);settings.view=13;image=Render(device,gpu,graph,f);const double foot=row(1760),field=row(1000);Need(foot<.75&&field>.99,"sun contact in front of the wall");
+    // Shadows from afar: none where the game still draws its own, the same foot of the wall once they may come near.
+    const auto kept=settings;graph.EnableAll(false);graph.Enable("far_shadows",true);settings.view=15;image=Render(device,gpu,graph,f);Need(row(1760)>.999&&row(1000)>.999,"far shadows stay away from the near ground");
+    settings.far_shadow_near_metres=0;settings.far_shadow_full_metres=.01f;image=Render(device,gpu,graph,f);Need(row(1760)<.75&&row(1000)>.99,"far shadow in front of the wall");
+    settings.view=0;settings.far_shadow_strength=0;Need(Render(device,gpu,graph,f)==in.colour,"far shadows without strength");settings=kept;graph.EnableAll(false);graph.Enable("sun_contact",true);
         settings.view=0;const auto alone=Render(device,gpu,graph,f);graph.Enable("contact_shadow",true);image=Render(device,gpu,graph,f);float twice=0;for(UINT y=0;y<scene.height;++y)for(UINT x=0;x<scene.width;++x)twice=(std::max)(twice,std::fabs(Channel(image,f,x,y,1)-Channel(alone,f,x,y,1)));Need(twice<.004f,"both contact shadows at once");
         auto night=f;night.sun.valid=false;graph.Enable("contact_shadow",false);ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),night,&out),"no sun");Need(out==f.inputs[0],"sun contact without a sun");gpu.Execute();gpu.Drain();}
     // Indirect light: open ground stays, the corner is shaded and gets the colour of the wall.
@@ -160,7 +164,7 @@ void Check(ID3D12Device* device,const std::string& adapter){
     // Two lists in flight share nothing.
     {Queue second(device);R::Graph two;DrainGuard keep{second},first{gpu};HR(two.Initialize(device,2),"two slots");HR(R::AddEffects(two,&settings),"two slot effects");two.EnableAll(true);two.Profile(gpu.queue.Get());Queue* queues[]{&gpu,&second};auto size=f;
         for(int n=0;n<6;++n){auto& q=*queues[n&1];q.Begin();if(n){HR(q.queue->Wait(queues[(n+1)&1]->local.Get(),queues[(n+1)&1]->serial),"order");}ID3D12Resource* out=nullptr;HR(two.Record(q.list.Get(),size,&out),"overlapped record");HR(two.Error(),"overlapped error");Need(out!=size.inputs[0],"overlapped output");q.Execute();}
-        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==19&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
+        gpu.Drain();second.Drain();gpu.Begin();ID3D12Resource* out=nullptr;HR(two.Record(gpu.list.Get(),size,&out),"timing record");gpu.Execute();gpu.Drain();const auto& t=two.Timings();Need(t.size()==20&&t[0].name=="total"&&t[0].milliseconds>0&&t[3].name=="ambient_occlusion"&&t[3].milliseconds<=t[0].milliseconds,"timestamps");}
     const unsigned errors=Errors();
     std::printf("{\"format\":\"s7-remaster-gpu-check-v1\",\"adapter\":\"%s\",\"debug_layer\":%s,\"checks\":%u,\"debug_messages\":%u,\"open_floor\":%.4f,\"corner\":%.4f,\"corner_80cm\":%.4f,\"contact_wall\":%.4f,\"contact_open\":%.4f,\"fog_water\":%.4f,\"fog_beside\":%.4f,\"fog_dry\":%.4f,\"normal_error\":%.4f,\"texture_bytes_480x270\":%llu}\n",
         adapter.c_str(),Layer(),checks,errors,open,near_wall,mid,shadowed,lit,fog[River].middle,fog[River].beside,fog[Dry].most,normal_error,static_cast<unsigned long long>(bytes));
@@ -209,7 +213,7 @@ void Time(ID3D12Device* device,char** a){
     const UINT width=static_cast<UINT>(std::atoi(a[4])),height=static_cast<UINT>(std::atoi(a[5])),frames=static_cast<UINT>(std::atoi(a[6]));Need(width&&height&&frames>=50&&frames<=20000,"timing arguments");
     const Scene scene=Load(a,width,height);Queue gpu(device);Inputs in(device,gpu,scene);R::EffectSettings settings;R::Graph graph;DrainGuard drain{gpu};HR(graph.Initialize(device),"graph");HR(R::AddEffects(graph,&settings),"effects");graph.Profile(gpu.queue.Get());
     std::printf("{\"format\":\"s7-remaster-time-v1\",\"width\":%u,\"height\":%u,\"frames\":%u,\"cases\":{",width,height,frames);
-    const char* names[]{"ambient_occlusion","contact_shadow","bounce_light","aerial_perspective","light_shafts","bloom","local_contrast","grading","sun_and_shade","indirect_light","sun_contact","cloud_shadows","all"};
+    const char* names[]{"ambient_occlusion","contact_shadow","bounce_light","aerial_perspective","light_shafts","bloom","local_contrast","grading","sun_and_shade","indirect_light","sun_contact","cloud_shadows","far_shadows","all"};
     for(int n=0;n<13;++n){graph.EnableAll(n==12);if(n==12){graph.Enable("contact_shadow",false);graph.Enable("ambient_occlusion",false);graph.Enable("bounce_light",false);}if(n<12)graph.Enable(names[n],true);std::vector<std::pair<std::string,std::vector<double>>> rows;
         for(UINT k=0;k<frames+31;++k){ID3D12Resource* out=nullptr;gpu.Begin();HR(graph.Record(gpu.list.Get(),in.frame,&out),"timed record");gpu.Execute();++in.frame.sequence;
             if(k>30)for(size_t t=0;t<graph.Timings().size();++t){if(rows.size()<=t)rows.push_back({graph.Timings()[t].name,{}});rows[t].second.push_back(graph.Timings()[t].milliseconds);}}
