@@ -155,12 +155,13 @@ Full picture of one water at 1707x960 (render size of 1440p Quality), fixture, e
 | River | 0.07 ms | 0.56 | 0.57 |
 | Map border | 0.04 | 0.40 | 0.41 |
 | Ocean, high and medium quality | 0.06 / 0.03 | 0.32 | 0.33 |
-| Falling water | 0.02 | 0.32 | 0.32 |
+| Falling water | 0.03 | 0.09 | 0.10 |
 | Basins | 0.03 | 0.10 | 0.11 |
 | Lava | 0.02 | 0.17 | 0.17 |
 
 Measured 2026-12-25 with no fall and no rain in the picture, while other work ran on the PC. The long strands
-took the falls from 0.13 to 0.32 and the river from 0.45 to 0.57 ms at level 6. Before moonlight path, bed light
+first took the falls from 0.13 to 0.32 and the river from 0.45 to 0.57 ms at level 6. Fewer samples along a thread, with
+the width of a pixel worked out once instead of by the anisotropic filter, brought the falls to 0.10 ms. Before moonlight path, bed light
 and trails the river took 0.33 and the ocean 0.25 ms at level 6.
 
 Seen in the game on 2026-12-25, 1920x1080, all other parts on Full: campaign map 4 (moonlight path), 6 (three falls),
@@ -216,6 +217,11 @@ On save 69 the game itself leaves out walls and houses after camera moves in the
 world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, never `water` alone.**
 
 ## 6. Not proven
+
+- White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own
+  screen shadow at s4, which the recorded falls draws have bound; with nothing bound they count as sunlit. The river has
+  its depth there, so its foam judges the shade by the brightness of the scene copy: dark ground in the sun can take a
+  little of the grey as well. Not yet seen in the game, and no recorded frame shows the foot of a fall in the shade from near.
 
 - Level 5 with the long strands was seen in recorded frames and passed the fixture; it was not looked at in the game.
 - The ocean's mirror map and foam map of the game are not used.
