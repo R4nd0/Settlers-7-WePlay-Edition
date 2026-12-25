@@ -50,6 +50,10 @@
 #include "visual_distance.h"
 #include <memory>
 #endif
+#include "lod_dissolve.h"
+#include <cmath>
+#include <iterator>
+#include <utility>
 
 // The proven native dispatch bridge can be tested against the original HE
 // executable without enabling lab hashes, profiles or loopback slot addresses.

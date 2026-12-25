@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster')]
 KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
 NAMES = 'keep', 'stone', 'plaster', 'wood', 'tile', 'straw', 'metal', 'canvas', 'glass', 'rope', 'clay', 'weathered', 'leather'
-SQUARE, EDGE, SIDE, ACROSS = 512, 32, 448, 4
+SQUARE, EDGE, SIDE, ACROSS, DOWN = 512, 32, 448, 4, 3
 METRES = 2.  # every square covers the same; the shader knows it
 MAGIC = b'S7SURF01'  # magic, width, height, levels, metres per square; then the levels, A8R8G8B8
 
@@ -196,30 +196,35 @@ def squares():
     return made
 
 
+def place(kind):
+    """Square of a class: 1 to 7, then 9 to 12; glass has none."""
+    return kind - 1 if kind < 8 else kind - 2
+
+
 def texture():
     """The file for the host."""
     import numpy as np
     made = squares()
-    whole = np.full((SQUARE * ACROSS, SQUARE * ACROSS, 4), 127.5, np.float32)
+    whole = np.full((SQUARE * DOWN, SQUARE * ACROSS, 4), 127.5, np.float32)
     around = np.arange(-EDGE, SIDE + EDGE) % SIDE
     for kind, image in made.items():
-        y, x = kind // ACROSS * SQUARE, kind % ACROSS * SQUARE
+        y, x = (v * SQUARE for v in divmod(place(kind), ACROSS))
         whole[y:y + SQUARE, x:x + SQUARE] = image[np.ix_(around, around)]
     levels, first = [], None
-    while whole.shape[0] >= ACROSS * 16:  # 16 texels a square: smaller ones would mix neighbours
+    while whole.shape[1] >= ACROSS * 16:  # 16 texels a square: smaller ones would mix neighbours
         # Averaging takes contrast away; some of it comes back, or the drawing is gone at the normal distance.
         out = np.empty_like(whole)
-        side = whole.shape[0] // ACROSS
-        spread = np.array([[whole[y * side:(y + 1) * side, x * side:(x + 1) * side].std((0, 1)) for x in range(ACROSS)] for y in range(ACROSS)])
+        side = whole.shape[1] // ACROSS
+        spread = np.array([[whole[y * side:(y + 1) * side, x * side:(x + 1) * side].std((0, 1)) for x in range(ACROSS)] for y in range(DOWN)])
         first = spread if first is None else first
         gain = np.clip((first / np.maximum(spread, 1e-3)) ** .45, 1, 2.6)
-        for y in range(ACROSS):
+        for y in range(DOWN):
             for x in range(ACROSS):
                 s = slice(y * side, (y + 1) * side), slice(x * side, (x + 1) * side)
                 out[s] = 127.5 + (whole[s] - 127.5) * gain[y, x]
         levels.append(np.clip(np.rint(out[..., [2, 1, 0, 3]]), 0, 255).astype(np.uint8).tobytes())
         whole = whole.reshape(whole.shape[0] // 2, 2, whole.shape[1] // 2, 2, 4).mean((1, 3))
-    return struct.pack('<8s3If', MAGIC, SQUARE * ACROSS, SQUARE * ACROSS, len(levels), METRES) + b''.join(levels)
+    return struct.pack('<8s3If', MAGIC, SQUARE * ACROSS, SQUARE * DOWN, len(levels), METRES) + b''.join(levels)
 
 
 def main():

@@ -10,7 +10,7 @@ classes.bin: magic S7CLAS01, width, height, used textures; then width x height x
   0..1023, 0..1023    where a texture is found (PLACES): first byte its number (0 unknown), second a check value
   1024 + number, 0..1 a texture: (x / 32, y / 32) and (side / 32, metres per picture width as 16 * (log2 + 4))
   from row 1024       the class maps: class * 16 + angle (0..7, steps of 22.5 degrees, 0 = grain
-                      along u, 4 = along v), and how sure the class is
+                      along u, 4 = along v), and one random value 1..255 per drawn stone, tile or plank, 128: none
 A texture comes in up to four files, each with a few levels; the game binds one of them, by distance.
 The program reads the last level that is there, so every file has its own place in the table.
 """
@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')]
 KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
+BOARDS, WHOLE = (WOOD, WEATHERED), (PLASTER, CANVAS, GLASS, ROPE)  # long pieces; no pieces
 MAGIC = b'S7CLAS01'
 WIDTH, LIMIT, TABLE = 2048, 4096, 1024
 # Places (sixteenths of the picture) and the channel that is read there; chosen so that no two of the
@@ -94,8 +95,10 @@ def _tables():
     return pair_sum, pair_x, pair_y, pair_xy
 
 
-def box(field, side, reach):
-    """Sums over (2 reach + 1) squared cells; the edge repeats."""
+def box(field, side, reach, down=None):
+    """Sums over (2 reach + 1) x (2 down + 1) cells; the edge repeats."""
+    down = reach if down is None else down
+
     def line(rows):
         width = 2 * reach + 1
         for row in rows:
@@ -103,9 +106,31 @@ def box(field, side, reach):
             sums = list(accumulate(row))
             yield list(map(operator.sub, sums[width:], sums))
     rows = list(line(field[n * side:(n + 1) * side] for n in range(side)))
-    padded = [rows[0]] * (reach + 1) + rows + [rows[-1]] * reach
+    padded = [rows[0]] * (down + 1) + rows + [rows[-1]] * down
     sums = list(accumulate(padded, lambda a, b: list(map(operator.add, a, b))))
-    return list(chain.from_iterable(map(operator.sub, b, a) for a, b in zip(sums, sums[2 * reach + 1:])))
+    return list(chain.from_iterable(map(operator.sub, b, a) for a, b in zip(sums, sums[2 * down + 1:])))
+
+
+def pieces(light, side, kind, turn):
+    """Which stone, tile or plank a cell belongs to: every cell climbs to the brightest one near it, so the
+    dark joints part them. One random byte 1..255 per piece; 128: none."""
+    even = box(box(light, side, 1), side, 1)
+    along, down = (box(box(light, side, *way), side, *way) for way in ((5, 0), (0, 5)))  # planks are long
+    field = [e / 81 if k not in BOARDS or t in (2, 6) else (a if t in (0, 1, 7) else d) / 121 for e, a, d, k, t in zip(even, along, down, kind, turn)]
+    top = [(int(v * 256) << 17) + n for n, v in enumerate(field)]
+    for step in (1, side):
+        rows = [top[n:n + side] for n in range(0, len(top), side)]
+        if step == 1:
+            top = list(chain.from_iterable(map(max, row, row[1:] + row[-1:], row[:1] + row[:-1]) for row in rows))
+        else:
+            top = list(chain.from_iterable(map(max, row, under, over) for row, under, over in zip(rows, rows[1:] + rows[-1:], rows[:1] + rows[:-1])))
+    to = [v & 0x1ffff for v in top]
+    while True:
+        further = [to[n] for n in to]
+        if further == to:
+            break
+        to = further
+    return bytes(0 if not k else 128 if k in WHOLE else ((n * 2654435761 & 0xffffffff) >> 24) or 1 for n, k in zip(to, kind))
 
 
 def general(r, g, b, clear, rough):
@@ -141,26 +166,29 @@ SCALE = {**SCALE, **getattr(props, 'SCALE', {})}
 
 
 def classes(blocks, across, down, alpha, base, tables):
-    """(side, bytes class * 16 + angle, bytes strength) of one level's blocks."""
+    """(side, bytes class * 16 + angle, bytes of the pieces) of one level's blocks."""
     side = across
     pair_sum, pair_x, pair_y, pair_xy = tables
     words = struct.unpack(f'<{len(blocks) // 2}H', blocks)
     first, step = (4, 8) if alpha else (0, 4)
     c0, c1, low, high = (words[first + n::step] for n in range(4))
     share = [(pair_sum[a] + pair_sum[b]) / 48 for a, b in zip(low, high)]
-    r, g, b, ex, ey, exy = [], [], [], [], [], []
+    r, g, b, ex, ey, exy, light = [], [], [], [], [], [], []
     colour = {}
     for a, z, w, l, h in zip(c0, c1, share, low, high):
         p = colour.get(a) or colour.setdefault(a, five(a))
         q = colour.get(z) or colour.setdefault(z, five(z))
         dr, dg, db = q[0] - p[0], q[1] - p[1], q[2] - p[2]
         r.append(p[0] + dr * w); g.append(p[1] + dg * w); b.append(p[2] + db * w)
-        e = (dr * .3 + dg * .59 + db * .11) ** 2 / 9
+        # Half the mean, half the darkest colour: a joint thinner than a cell counts too.
+        step = dr * .3 + dg * .59 + db * .11
+        light.append(p[0] * .3 + p[1] * .59 + p[2] * .11 + step * w * .5 + min(0, step) * .5)
+        e = step ** 2 / 9
         m = (h & 255) << 8 | l >> 8
         ex.append(e * (pair_x[l] + pair_x[h])); ey.append(e * (pair_y[l] + pair_y[h] + pair_y[m])); exy.append(e * (pair_xy[l] + pair_xy[h] + pair_xy[m]) / 4)
     if down < across:  # a picture half as high as wide: every row twice
         twice = lambda f: list(chain.from_iterable(f[n * across:(n + 1) * across] * (across // down) for n in range(down)))
-        r, g, b, ex, ey, exy = map(twice, (r, g, b, ex, ey, exy))
+        r, g, b, ex, ey, exy, light = map(twice, (r, g, b, ex, ey, exy, light))
     # The direction of a board is clearer from a wider look; the near cells still decide.
     ex, ey, exy = ([p + q / 8 for p, q in zip(box(f, side, 2), box(f, side, 6))] for f in (ex, ey, exy))
     r, g, b = (box(f, side, 1) for f in (r, g, b))
@@ -201,12 +229,7 @@ def classes(blocks, across, down, alpha, base, tables):
     # Boards run straight: only a clear slant is one.
     straight = 0, 0, 2, 4, 4, 4, 6, 0
     value = [k * 16 + (straight[t] if k in grained else 0) if k else 0 for k, t in zip(kind, turn)]
-    same = lambda a: map(operator.eq, value, a)
-    right, left = value[1:] + value[-1:], value[:1] + value[:-1]
-    below, above = value[side:] + value[-side:], value[:side] + value[:-side]
-    inside = map(operator.add, map(operator.add, same(right), same(left)), map(operator.add, same(below), same(above)))
-    strength = bytes(0 if v == 0 else (90, 90, 90, 130, 255)[n] for v, n in zip(value, inside))
-    return side, bytes(value), strength
+    return side, bytes(value), pieces(light, side, kind, turn)
 
 
 def levels(data):
@@ -267,7 +290,7 @@ def spread(value):
 
 
 def pack(rows):
-    """rows: (base, [(four values, check) of every file], side, value, strength)."""
+    """rows: (base, [(four values, check) of every file], side, value, piece)."""
     order = sorted(rows, key=lambda r: (-r[2], r[0]))
     at, x, y, line = {}, 0, TABLE, 0
     for base, _, side, *_ in order:
@@ -290,14 +313,14 @@ def pack(rows):
                             first[place], second[place] = number, check
                     elif exact:
                         alike.add(tuple(sorted((base, order[taken[place] - 1][0]))))
-    for number, (base, _, side, value, strength) in enumerate(order, 1):
+    for number, (base, _, side, value, piece) in enumerate(order, 1):
         px, py = at[base]
         scale = max(0, min(255, round(16 * (math.log2(SCALE[base]) + 4))))
         for row, pair in enumerate(((px // 32, py // 32), (side // 32, scale))):
             first[row * WIDTH + TABLE + number], second[row * WIDTH + TABLE + number] = pair
         for n in range(side):
             to = (py + n) * WIDTH + px
-            first[to:to + side], second[to:to + side] = value[n * side:(n + 1) * side], strength[n * side:(n + 1) * side]
+            first[to:to + side], second[to:to + side] = value[n * side:(n + 1) * side], piece[n * side:(n + 1) * side]
     body = bytearray(2 * WIDTH * height)
     body[::2], body[1::2] = first, second
     return struct.pack('<8s3I', MAGIC, WIDTH, height, len(order)) + bytes(body), [r[0] for r in order], sorted(alike)

@@ -63,8 +63,21 @@ class ClassTests(unittest.TestCase):
         columns = block(0x8A85, 0x49A2, 0x44444444)
         name = next(n for n in sorted(mc.SCALE) if n not in mc.REGIONS and n not in mc.RULES)
         for data, angle in ((columns, 4), (block(0x8A85, 0x49A2, 0x55005500), 0)):
-            got, value, strength = mc.classes(data * side ** 2, side, side, False, name, tables)
-            self.assertEqual((got, set(value), set(strength)), (side, {mc.WOOD * 16 + angle}, {255}))
+            got, value, piece = mc.classes(data * side ** 2, side, side, False, name, tables)
+            self.assertEqual((got, set(value)), (side, {mc.WOOD * 16 + angle}))
+            self.assertNotIn(0, piece)
+
+    def test_every_stone_is_one_piece(self):
+        # Stones of 8 x 6 cells with dark joints of one cell.
+        side = 48
+        light = [40. if x % 8 == 0 or y % 6 == 0 else 150. for y in range(side) for x in range(side)]
+        piece = mc.pieces(light, side, [mc.STONE] * side ** 2, [0] * side ** 2)
+        for y in range(0, side, 6):
+            for x in range(0, side, 8):
+                inside = {piece[(y + j) * side + x + i] for j in range(2, 5) for i in range(2, 7)}
+                self.assertEqual(len(inside), 1)
+        self.assertGreater(len(set(piece)), 30)
+        self.assertEqual(set(mc.pieces(light, side, [mc.PLASTER] * side ** 2, [0] * side ** 2)), {128})
 
     def test_places_of_the_houses(self):
         for name, places in material_regions.REGIONS.items():
@@ -84,10 +97,10 @@ class DrawingTests(unittest.TestCase):
         import numpy as np
         raw = surfaces.texture()
         magic, width, height, levels, metres = struct.unpack_from('<8s3If', raw)
-        self.assertEqual((magic, width, height, metres), (b'S7SURF01', 2048, 2048, 2))
+        self.assertEqual((magic, width, height, metres), (b'S7SURF01', 2048, 1536, 2))
         self.assertEqual(len(raw), 24 + sum((width >> n) * (height >> n) * 4 for n in range(levels)))
         first = np.frombuffer(raw, np.uint8, width * height * 4, 24).reshape(height, width, 4)
-        for kind in range(16):
+        for kind in range(12):
             square = first[kind // 4 * 512:][:512, kind % 4 * 512:][:, :512].astype(float)
             with self.subTest(kind=kind):
                 self.assertLess(np.abs(square[32:480, 32:480].mean((0, 1)) - 127.5).max(), 3)
