@@ -47,17 +47,24 @@ float3 Single(float2 position){
         colour+=c*wx[x]*wy[y];if(x>=1&&x<=2&&y>=1&&y<=2){low=min(low,c);high=max(high,c);}}
     return clamp(colour,low,high);
 }
+// The place this pixel shows, one frame ago: a slow camera moves the picture by hundredths of a pixel a frame, and a mean
+// that stays where it was follows late. Cubic, because a mean is moved again and again and would get soft otherwise.
+float3 Moved(Texture2D<float4> past,float2 position){
+    const int2 base=int2(floor(position));const float2 at=position-floor(position);const float4 wx=Cubic(at.x),wy=Cubic(at.y);float3 colour=0;
+    [unroll]for(int y=0;y<4;++y)[unroll]for(int x=0;x<4;++x)colour+=past.Load(int3(clamp(base+int2(x-1,y-1),0,int2(OutputSize)-1),0)).rgb*wx[x]*wy[y];
+    return max(colour,0);
+}
 [numthreads(8,8,1)]
 void Still(uint3 id:SV_DispatchThreadID){
     if(any(id.xy>=uint2(OutputSize)))return;
     const int2 pixel=int2(id.xy);float3 fresh=Fresh.Load(int3(pixel,0)).rgb;
     const int2 source=int2(clamp((pixel+.5)*SourcePerOutput+Jitter,0,SourceSize-1));
     // One render pixel around: the upscaler's edges reach that far.
-    float change=0,motion=0,only=0;float3 sum=0,square=0;
+    float change=0,motion=0,only=0;float3 sum=0,square=0,low=1e9,high=-1e9;
     [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x){
         const int2 near=clamp(source+int2(x,y),0,int2(SourceSize)-1);change=max(change,Change8.Load(int3(near,0))/8);
         const float2 m=Motion.Load(int3(near,0));motion=max(motion,dot(m,m));only=max(only,CurrentOnly.Load(int3(near,0)));
-        const float3 c=Fresh.Load(int3(clamp(pixel+int2(x,y),0,int2(OutputSize)-1),0)).rgb;sum+=c;square+=c*c;}
+        const float3 c=Fresh.Load(int3(clamp(pixel+int2(x,y),0,int2(OutputSize)-1),0)).rgb;sum+=c;square+=c*c;low=min(low,c);high=max(high,c);}
     // These pixels show this frame. Blended in before the mean, their jitter goes with the rest.
     [branch]if(only>0){
         // Fire has no past here: where the picture really changes, FSR 4 draws the raster of the render pixels.
@@ -71,9 +78,11 @@ void Still(uint3 id:SV_DispatchThreadID){
         fresh=all(isfinite(fresh))?lerp(fresh,Single((pixel+.5)*SourcePerOutput-.5+Jitter),only):Single((pixel+.5)*SourcePerOutput-.5+Jitter);}
     const float2 place=(pixel+.5)*SourcePerOutput-.5+Jitter,part2=frac(place);const int2 base=int2(floor(place)),last=int2(SourceSize)-1;float light=0;
     [branch]if(any(Moving>0)){[unroll]for(int k=0;k<4;++k){const int2 o=int2(k&1,k>>1);light+=Colour.Load(int3(clamp(base+o,0,last),0)).a*(o.x?part2.x:1-part2.x)*(o.y?part2.y:1-part2.y);}light*=1-only;}
-    const float3 with=1-light*Moving;fresh/=with;sum/=with;square/=with*with;float4 drifted=PreviousDrift.Load(int3(pixel,0));
+    const float3 with=1-light*Moving;fresh/=with;sum/=with;low/=with;high/=with;square/=with*with;float4 drifted=PreviousDrift.Load(int3(pixel,0));
     const float4 mean=PreviousMean.Load(int3(pixel,0)),shown=PreviousShown.Load(int3(pixel,0));
     const float cycle=Phases;const bool finite=all(isfinite(fresh));float state=round(shown.a*3),frames=abs(mean.a)+1;float3 now=mean.rgb,held=shown.rgb,calm;
+    const float2 way=Motion.Load(int3(source,0));
+    [branch]if(!Compared&&!First&&any(way!=0)&&dot(way,way)<4){const float2 past=pixel+way/SourcePerOutput;now=Moved(PreviousMean,past);if(state>0)held=Moved(PreviousShown,past);}
     // Leaves in the wind change all the time: most of their jitter goes when the mean takes
     // part, limited to the spread of the colours around the pixel. Where the mean lies far
     // outside something else has come (units have no motion vectors here): no part, no trail.
@@ -90,7 +99,9 @@ void Still(uint3 id:SV_DispatchThreadID){
         // First cycle: later frames count more, because the upscaler is still
         // collecting after a jump. Without a comparable picture the colours around the
         // pixel tell whether the mean fits.
-        const float weight=max(2/(frames+1),1/max(Window,1));now=lerp(now,fresh,weight);drifted=lerp(drifted.x,light,weight);if(!Compared)now=clamp(now,centre-spread,centre+spread);calm=now;
+        const float weight=max(2/(frames+1),1/max(Window,1));now=lerp(now,fresh,weight);drifted=lerp(drifted.x,light,weight);
+        // Fine texture is brighter or darker than the spread around it: the colours themselves are the limit there.
+        if(!Compared)now=only>0?clamp(now,centre-spread,centre+spread):clamp(now,min(low,centre-spread),max(high,centre+spread));calm=now;
         frames=min(min(frames,2/weight-1),cycle);if(frames>=cycle&&Window>=cycle){held=now;state=1;frames=0;}
     }else{
         // FSR 4 answers equal input with a mean that still wanders by a few levels. So a view

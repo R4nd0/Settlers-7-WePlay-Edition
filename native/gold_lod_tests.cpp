@@ -133,7 +133,9 @@ static void Fixture() {
     for (const auto& g : lod_sites::Guards) put(g.va, g.bytes, g.size);
     for (const auto& p : ground_level::Sites) put(p.va, p.original, 5);
     put(keep_props::Site.va, keep_props::Site.original, 5);
-    for (const auto& p : lod_sites::Patches_) put(p.va, p.original, p.pointer_slot ? 4 : 5);
+    for (const auto& p : lod_sites::Patches_) put(p.va, p.original, p.pointer_slot ? 4 : p.raw_length ? p.raw_length : 5);
+    for (const auto& g : rock_shading::Guards) put(g.va, g.bytes, g.size);
+    for (const auto& p : rock_shading::Sites) put(p.va, p.original, 5);
     for (const auto& p : lod_sites::Patches_) {
         if (p.replacement == static_cast<const void*>(&lod_sites::ModelBatchHook)) { const unsigned char tail[] = {0x83,0xc4,0x08}; put(p.va + 5, tail, 3); }
         if (p.replacement == static_cast<const void*>(&lod_sites::GoldInstancedEbx) || p.replacement == static_cast<const void*>(&lod_sites::GoldInstancedEdi)
@@ -159,8 +161,8 @@ static void Fixture() {
     for (int i = 0; i < 8; ++i) Native<uint32_t*>(0xf1f538)[i * 2] = static_cast<uint32_t>(NativeVA(draws[i]));
     for (int i = 0; i < 32; ++i) Native<float*>(0xf1edb8)[i] = 100.f * (i + 1);
 }
-static const wchar_t* const Flags[] = {L"S7_SHADOW_CASTERS", L"S7_FINE_GROUND", L"S7_KEEP_PROPS", L"S7_LOD_DISSOLVE"};
-static void Only(int which) { for (int i = 0; i < 4; ++i) SetEnvironmentVariableW(Flags[i], i == which || which == 4 ? L"1" : nullptr); }
+static const wchar_t* const Flags[] = {L"S7_SHADOW_CASTERS", L"S7_FINE_GROUND", L"S7_KEEP_PROPS", L"S7_LOD_DISSOLVE", L"S7_ROCK_SHADING"};
+static void Only(int which) { for (int i = 0; i < 5; ++i) SetEnvironmentVariableW(Flags[i], i == which || which == 5 ? L"1" : nullptr); }
 
 int main() {
     // The adapter's own image is never at this address here: everything has to go through `image`.
@@ -172,9 +174,9 @@ int main() {
     // ---- Selection ----
     std::vector<AdapterPatch> patches;
     Only(-1); CHECK(AppendTo(patches) && patches.empty());
-    const size_t sizes[] = {5, 3, 1, std::size(lod_sites::Patches_)};
-    for (int i = 0; i < 4; ++i) { patches.clear(); Only(i); CHECK(AppendTo(patches) && patches.size() == sizes[i]); }
-    for (int i = 0; i < 4; ++i) { patches.clear(); Only(-1); SetEnvironmentVariableW(Flags[i], L"2"); CHECK(!AppendTo(patches) && patches.empty()); }
+    const size_t sizes[] = {5, 3, 1, std::size(lod_sites::Patches_), 3};
+    for (int i = 0; i < 5; ++i) { patches.clear(); Only(i); CHECK(AppendTo(patches) && patches.size() == sizes[i]); }
+    for (int i = 0; i < 5; ++i) { patches.clear(); Only(-1); SetEnvironmentVariableW(Flags[i], L"2"); CHECK(!AppendTo(patches) && patches.empty()); }
     // A single changed byte of any guard, any patched place or any constant: refused, nothing selected.
     auto refuses = [&](uintptr_t va) { auto* at = Native<unsigned char*>(va); *at ^= 1; patches.clear(); const bool accepted = AppendTo(patches); *at ^= 1; CHECK(!accepted && patches.empty()); };
     Only(0); for (const auto& p : ShadowCasterPatches) for (int i : {-6, -5, -4, -3, -2, -1}) refuses(p.va + i);
@@ -182,13 +184,14 @@ int main() {
     for (uintptr_t va = 0x83102d; va < 0x83102d + 0xc0; ++va) if (*Native<unsigned char*>(va)) refuses(va);
     Only(2); for (const auto& g : keep_props::Guards) for (unsigned i = 0; i < g.size; ++i) refuses(g.va + i);
     for (int i : {0, 1, 2, 3, 4, 5, 8, 9, 10}) refuses(0x75bc90 + i);
+    Only(4); for (const auto& g : rock_shading::Guards) for (unsigned i = 0; i < g.size; ++i) refuses(g.va + i);
     Only(3); for (const auto& g : lod_sites::Guards) for (unsigned i = 0; i < g.size; ++i) refuses(g.va + i);
     for (int i = 0; i < 8; ++i) refuses(0xf1f538 + i * 8);
     refuses(0xf62e60); refuses(0xf6262c); refuses(0xf629be); refuses(0xf62a12);
     // The places themselves: AddBytes compares them one by one.
     for (const auto& p : lod_sites::Patches_) { auto* at = Native<unsigned char*>(p.va); *at ^= 1; patches.clear(); CHECK(!AppendTo(patches)); *at ^= 1; }
     // All of them in and out again.
-    Only(4); patches.clear(); CHECK(AppendTo(patches) && patches.size() == 9 + std::size(lod_sites::Patches_));
+    Only(5); patches.clear(); CHECK(AppendTo(patches) && patches.size() == 12 + std::size(lod_sites::Patches_));
     std::vector<unsigned char> before(0xdc4000); memcpy(before.data(), reinterpret_cast<void*>(image), before.size());
     for (const auto& p : patches) CHECK(Write(p, true));
     CHECK(memcmp(before.data(), reinterpret_cast<void*>(image), before.size()));
@@ -320,7 +323,7 @@ int main() {
     models->chosen = false; ChooseModelLevel(node, nullptr, 1.5e6f, 1.f); CHECK(models->chosen);
     models->phase = 0;
     // Trees: camera in the frame, both kinds of models with their own place of the range.
-    static float trees_of[4][12]; static unsigned char kind_one[0x400], kind_two[0x40], range_two[0x100], tree_renderer[0x900];
+    static float trees_of[4][12]; static unsigned char kind_one[0x400], kind_two[0x40], range_two[0x100], tree_renderer[0x57100];
     static const void* model[2][2] = {{kind_one, nullptr}, {nullptr, kind_two}}; static const void* model_table[2] = {model[0], model[1]};
     at32(kind_two, 0x28) = U(range_two); static const float camera[3] = {1000, 2000, 0};
     for (float* range : {reinterpret_cast<float*>(kind_one + 0x398), reinterpret_cast<float*>(range_two + 0xa8)}) { range[0] = 1; range[1] = 2; range[2] = 1e6f; }
@@ -331,9 +334,12 @@ int main() {
     }
     *Native<unsigned char**>(0x10e6e6c) = tree_renderer; at32(tree_renderer, 0x804) = U(model_table); at32(tree_renderer, 8) = U(tree_items);
     at32(tree_renderer, 0xc) = U(tree_items + 16); at32(tree_renderer, 0x10) = U(tree_items + 4); at32(frame, -0x58) = U(camera);
+    *reinterpret_cast<ShadowBand*>(tree_renderer + 0x57058) = {1 / (18000.f * 18000.f - 9000.f * 9000.f), -1.f / 3};
     Clear(); given.ebp = U(frame); stack({U(tree_items), U(tree_items + 4), 4}); Run(&GoldSortTrees, 0);
     CHECK(seen(Sort, {U(tree_items), U(tree_items + 4), 4}) && at32(tree_renderer, 0x10) == U(tree_items + 4));
     for (int i = 0; i < 4; ++i) CHECK(tree_items[i].bits >> 24 == (i & 1 ? 0u : 0x1fu));     // beyond the end: in no pass
+    // The shadow of a tree has its own band, up to where the groups of cards begin.
+    CHECK(std::fabs(BeforeGroups * BeforeGroups * *shadow_slope + *shadow_start - 1) < 1e-4f && std::fabs(14000.f * 14000.f * *shadow_slope + *shadow_start) < 1e-4f);
     // The draws of the trees go through the table.
     for (auto& draw : tree_draws_original) draw.draw = reinterpret_cast<TreeBatch>(&FakeTreeDraw);
     for (const auto& draw : tree_draws) draw.draw(tree_renderer, tree_items, 1, 2, 3);
@@ -345,7 +351,7 @@ int main() {
     at32(version_owner, 0x34) = U(versions); at32(models_owner, 0x28) = U(nodes); nodes[1] = node; at32(node, 0xa4) = U(level_list);
     level_list[2] = mesh_list; mesh_list[0] = 1; mesh_list[1] = U(mesh); at32(place, 0) = 3; at32(far_cell, 0x10) = U(place);
     at32(cells, 3 * 80 + 8) = U(rock); at32(rock, 0x2c) = 1; *reinterpret_cast<float*>(rock + 0x1c) = 1.f; *reinterpret_cast<float*>(rock + 0x20) = 2.f; rock[0x30] = 1;
-    at32(frame, -0xc) = U(camera); called[Select].result = 0; *reinterpret_cast<float*>(node + 0xa8) = 1e9f; at32(renderer, 0x3c) = 0;
+    at32(frame, -0xc) = U(camera); at32(frame, -8) = 0xcdcdcd01; called[Select].result = 0; *reinterpret_cast<float*>(node + 0xa8) = 1e9f; at32(renderer, 0x3c) = 0;
     const uint32_t singles = called[Rock].times;
     Clear(); given.ebp = U(frame); given.edx = U(renderer + 0x8268); given.eax = U(far_cell); stack({1}); Run(&GoldFarRocks, 4);
     CHECK(called[Rock].times == singles + 1 && Seen(Rock).ecx == U(node) && Seen(Rock).eax == U(camera) && seen(Rock, {U(renderer), U(rock), F(1.f), F(2.f), 1, 1}));
@@ -355,6 +361,28 @@ int main() {
     at32(versions, 3 * 24 + 0x14) = 9;
     Clear(); given.ebp = U(frame); given.edx = U(renderer + 0x8268); given.eax = U(far_cell); stack({1}); Run(&GoldFarRocks, 4);
     CHECK(called[Rock].times == singles + 2);
+    // Its shadow: for the shadow maps only, by the mask of the cell in the frame, also when the cell is out of the picture.
+    const float near_by = far_cell_near; far_cell_near = 0; at32(versions, 3 * 24 + 0x14) = 10; at32(frame, -8) = 0xcdcdcd3e; rocks->active = true;
+    *reinterpret_cast<float*>(rock) = 1010.f; *reinterpret_cast<float*>(rock + 4) = 2000.f;
+    Clear(); given.ebp = U(frame); given.edx = U(renderer + 0x8268); given.eax = U(far_cell); stack({0}); Run(&GoldFarRocks, 4);
+    CHECK(called[Rock].times == singles + 3 && seen(Rock, {U(renderer), U(rock), F(1.f), F(2.f), 1, 0x3e}) && seen(Far, {0}));
+    far_cell_near = near_by;
+
+    // ---- Rock shading: material in EAX, level in ESI, zero in XMM0 ----
+    static const void* textures[16], * parameters[32], * description[32], * effect[32], * material[64]; static int thing;
+    for (int n = 6; n < 10; ++n) textures[n] = &thing;
+    parameters[0x48 / 4] = parameters[0x38 / 4] = &thing; description[10] = parameters; effect[0x70 / 4] = description; material[10] = effect; material[11] = textures;
+    const void** parts[] = {nullptr, &textures[6], &textures[7], &textures[8], &textures[9], &parameters[0x38 / 4], &parameters[0x48 / 4], &description[10], &effect[0x70 / 4], &material[10], &material[11]};
+    for (const void** part : parts) for (uint32_t level = 0; level < 4; ++level) {
+        const void* kept_part = part ? *part : nullptr; if (part) *part = nullptr;
+        Clear(); given.eax = U(material); given.ecx = 7; given.esi = level; Run(&rock_shading::BranchHook, 0); if (part) *part = kept_part;
+        CHECK(left.edx == (part ? level : 0) && left.eax == U(material) && left.ecx == 7 && left.esi == level && !left.xmm0 && left.xmm5 == given.xmm5);
+    }
+    for (uint32_t number : {0u, 5u, 0xab03u, 0x12345607u}) for (uint32_t level = 0; level < 4; ++level) {
+        Clear(); given.eax = U(material); given.ecx = given.edx = number; stack({1, 2, 3, level}); Run(&rock_shading::LevelHook, 0, 2);
+        CHECK(((left.edx | (left.ecx & 0xffffff00)) == (((number * 4 + (std::min)(level, 2u)) & 0x3f) | (number & 0xffffff00))));
+        CHECK(*reinterpret_cast<const float*>(&material[23]) == static_cast<float>(level) && left.eax == U(material) && left.ecx == number);
+    }
 
     std::printf("gold level of detail: %d checks, %d failures\n", checks, failures);
     return failures != 0;

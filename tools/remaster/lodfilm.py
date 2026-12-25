@@ -239,6 +239,8 @@ def film(args):
             game.apply(config, {file: (file[5:-16] + '_sequence', value)})
         if level:  # clouds drift by the clock, not with the camera
             game.apply(config, {'on12-remaster.private.command': ('remaster_sequence', (args.passes or on12_pipeline.REMASTER_PASSES[args.remaster]) & ~4096)})
+        if 'cards_ready' in game.live() and any('cards' in file for file in level):  # new tree cards take over all at once, some 320 frames later
+            bench.wait_until(lambda: game.live()['cards_ready'] == 1, 25, 'tree cards', abort=game.ended)
         if args.shadow:
             bench.command(game.host, 'on12-shadow.private.command', 'shadow_sequence', 1)
         if game.call('return game.updateHoverInfo ~= nil'):  # the game lights up what lies under the mouse
@@ -567,6 +569,45 @@ def pairs(args):
     sheet.save(args.film / f'pairs-{args.path}.jpg', quality=92)
 
 
+def strips(args):
+    """Places of the world with the largest patches, each in a row over consecutive stops: how the change looks in motion.
+    With --other the same places of a second film stand below."""
+    from PIL import Image, ImageDraw
+    films = [args.film] + ([args.other] if args.other else [])
+    stops = [[s for s in json.loads((f / 'film.json').read_text())['stops'] if s['path'] == args.path and s['stop']] for f in films]
+    patches = [q for q in json.loads((args.film / f'patches-{args.path}.json').read_text()) if any(k in q['kind'] for k in args.kinds.split(','))]
+    keep, places, tile = {}, [], 190
+    frame = lambda f, n: keep.setdefault((f, n), dict(np.load(films[f] / f"{args.path}-{stops[f][n]['stop']:02}.npz")))
+    for q in sorted(patches, key=lambda q: -q['pixels']):
+        n, x, y = q['step'], (q['box'][0] + q['box'][2]) / 2, (q['box'][1] + q['box'][3]) / 2
+        if len(places) == args.count or n >= len(stops[0]):
+            break
+        depth = frame(0, n)['depth']
+        points, _ = world(stops[0][n]['meta'], depth.shape, depth * stops[0][n]['meta']['depth_scale'])
+        place = points[int(y), int(x)]
+        if all(np.linalg.norm(place - other[0]) > args.apart * 100 for other in places):
+            places.append((place, n, q))
+    sheet = Image.new('RGB', (tile * args.columns, (tile + 14) * len(places) * len(films)))
+    draw = ImageDraw.Draw(sheet)
+    for row, (place, n, q) in enumerate(places):
+        high, wide = frame(0, n)['depth'].shape
+        seen = [k for k in range(len(stops[0])) if (lambda x, y, d: d[0] > 0 and 0 < x[0] < wide and 0 < y[0] < high)(*project(stops[0][k]['meta'], (high, wide), place[None]))]
+        first = int(np.clip(max(n - args.columns // 2, min(seen, default=0)), 0, max(len(stops[0]) - args.columns, 0)))
+        for f in range(len(films)):
+            top = (row * len(films) + f) * (tile + 14)
+            draw.text((2, top + 1), f"{films[f].name}: {q['kind']} {q['what']}, change into stop {n + 1}, {q['metres']:.0f} m, {q['pixels']} pixels; stops {first + 1} to {first + args.columns}", fill=(255, 255, 0))
+            for k in range(min(args.columns, len(stops[f]) - first)):
+                picture = frame(f, first + k)['picture']
+                x, y, d = project(stops[f][first + k]['meta'], picture.shape[:2], place[None])
+                if d[0] <= 0:
+                    continue
+                half, x, y = args.size // 2, int(round(float(x[0]))), int(round(float(y[0])))
+                sheet.paste(Image.fromarray(picture).crop((x - half, y - half, x + half, y + half)).resize((tile - 2, tile)), (k * tile, top + 14))
+    out = args.film / f'strips-{args.path}{args.name}.png'
+    sheet.save(out)
+    print(out, len(places), 'places')
+
+
 def main(argv=None):
     import lease
     work = lease.folder().parent
@@ -598,6 +639,16 @@ def main(argv=None):
     p = sub.add_parser('measure')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--least', type=int, default=24, help='pixels of the smallest patch')
+    p = sub.add_parser('strips', help='the largest changes in motion order; needs measure first')
+    p.add_argument('--film', type=Path, required=True)
+    p.add_argument('--other', type=Path)
+    p.add_argument('--path', default='zoom')
+    p.add_argument('--kinds', default='')
+    p.add_argument('--count', type=int, default=6)
+    p.add_argument('--columns', type=int, default=10)
+    p.add_argument('--size', type=int, default=96)
+    p.add_argument('--apart', type=float, default=15, help='metres between two places')
+    p.add_argument('--name', default='')
     p = sub.add_parser('missing', help='what the original shows and the film does not')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--original', type=Path)
@@ -615,7 +666,7 @@ def main(argv=None):
             setattr(args, name, getattr(args, name).resolve())
     if getattr(args, 'output', None) and (ROOT / 'work').resolve() not in args.output.parents:
         parser.error('The output holds game data; use a folder below work/.')
-    return dict(payload=make_payload, film=film, measure=measure, missing=missing, pairs=pairs)[args.command](args)
+    return dict(payload=make_payload, film=film, measure=measure, missing=missing, pairs=pairs, strips=strips)[args.command](args)
 
 
 if __name__ == '__main__':

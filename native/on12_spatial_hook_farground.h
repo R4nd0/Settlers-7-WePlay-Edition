@@ -19,8 +19,8 @@ struct FarGroundFeature:On12Graphics::HookFeature {
     static void Command()noexcept{
         if(stopped||stopping)return;
         struct Packet{DWORD size=16,version=1,sequence=0,enabled=0;}packet;
-        if(!ReadCommand(L"on12-farground.private.command",packet)||packet.enabled>RemasterFarGround::Full||packet.sequence<=farground_sequence)return;
-        farground_sequence=packet.sequence;farground_level=packet.enabled;
+        if(!ReadCommand(L"on12-farground.private.command",packet)||(packet.enabled&~DWORD(RemasterFarGround::GameSeason))>RemasterFarGround::Full||packet.sequence<=farground_sequence)return;
+        farground_sequence=packet.sequence;farground_level=packet.enabled&~DWORD(RemasterFarGround::GameSeason);RemasterSeason::wanted=farground_level&&!(packet.enabled&RemasterFarGround::GameSeason);
         RemasterFarGround::Settings wanted;wanted.level=farground_level;wanted.mip_bias=render_width&&output_width?std::log2(static_cast<float>(render_width)/output_width):0.f;
         // The files are read when it is switched on for the first time.
         if(farground_level&&!farground_opened){farground_opened=true;try{farground.Open(directory+L"\\on12-farground-programs.private.bin",directory+L"\\on12-farground-land.private.bin",wanted);}catch(...){farground.Close();}}
@@ -33,7 +33,8 @@ struct FarGroundFeature:On12Graphics::HookFeature {
         const auto& c=farground.counters;
         text<<",\"farground_sequence\":"<<farground_sequence<<",\"farground_level\":"<<farground_level<<",\"farground_active\":"<<farground_active
             <<",\"farground_draws\":"<<c.draws<<",\"farground_pairs\":"<<c.pairs<<",\"farground_unknown_pairs\":"<<c.unknown<<",\"farground_programs\":"<<c.programs<<",\"farground_failed\":"<<c.failed
-            <<",\"farground_map_share\":"<<c.map.share<<",\"farground_map_metres\":"<<c.map.metres<<",\"farground_no_extent\":"<<c.no_extent;
+            <<",\"farground_map_share\":"<<c.map.share<<",\"farground_map_metres\":"<<c.map.metres<<",\"farground_no_extent\":"<<c.no_extent
+            <<",\"season_known\":"<<(RemasterSeason::wanted&&RemasterSeason::tint[0][3]>0)<<",\"season_grass\":["<<RemasterSeason::tint[1][0]<<","<<RemasterSeason::tint[1][1]<<","<<RemasterSeason::tint[1][2]<<"],\"season_bare\":["<<RemasterSeason::tint[0][0]<<","<<RemasterSeason::tint[0][1]<<","<<RemasterSeason::tint[0][2]<<"]";
     }
     // Replaces the pixel program of one ground draw and puts the game's back.
     struct Draw {

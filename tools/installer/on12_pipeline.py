@@ -130,14 +130,20 @@ REMASTER = {level: {
     'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',)),
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',)),
-    'on12-geometry.private.command': (rock, ())}  # made in the game from its own meshes, no data file
-    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 63, 6, 2, 1, 2, 2, 2, 7, 2))}
+    'on12-geometry.private.command': (rock, ()),  # made in the game from its own meshes, no data file
+    'on12-cards.private.command': (cards, ())}    # far trees, the same way (docs/REMASTER-FOLIAGE.md, section 7)
+    for level, material, water, plants, roads, far, effects, units, cloth, rock, cards in (
+        ('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1, 0), ('full', 63, 6, 2, 1, 2, 2, 2, 7, 2, 1))}
 # Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
 # in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
 # shadows (2048) in place of the first ones (2), drifting cloud shadows (4096)
 # and ground shadows of far trees (8192).
 REMASTER_PASSES = {'full': 32248, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
+# Changes of detail without a visible switch (docs/REMASTER-LOD.md), only with an adapter that knows them
+# (platform_standalone.SMOOTH_LOD_ADAPTERS): what the adapter reads from its environment, and the host's switches.
+SMOOTH_LOD = {'full': ({'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1', 'S7_ROCK_SHADING': '1'},
+                       {'on12-dissolve.private.command': 1, 'on12-shadow.private.command': 1})}
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
@@ -394,7 +400,7 @@ def _remaster_built(cache, state, name):
         return False
 
 
-def build_remaster(root, files, *, python=None, timeout=120, progress=None):
+def build_remaster(root, files, *, python=None, timeout=240, progress=None):
     """Build missing remaster parts from this copy's own archive (docs/REMASTER-PACKAGE.md).
 
     Never raises: On12 starts without a part that cannot be built, and
@@ -699,6 +705,7 @@ class Session:
         self.wanted = True
         self.reason = None
         self.level = None  # remaster level of this start
+        self.smooth_lod = False  # set by the launcher before prepare(): this copy's adapter knows SMOOTH_LOD
         self.thread = None
         self.stopping = False
 
@@ -738,10 +745,19 @@ class Session:
                 if set(needed) <= set(found):  # otherwise the game's own picture stays
                     _atomic(self.directory / name, value_command(1, value))
             _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES[level], REMASTER_LOOK[level]))
+            for name, value in self._smooth_lod()[1].items():
+                _atomic(self.directory / name, value_command(1, value))
             missing = {**remaster_missing(self.root, self.files), **unusable}
             self._keep(remaster=dict(level=level, missing=missing))
             if missing:
                 self._tell('on12_remaster_incomplete')
+
+    def _smooth_lod(self):
+        return SMOOTH_LOD.get(self.level, ({}, {})) if self.smooth_lod else ({}, {})
+
+    def adapter_environment(self):
+        """Environment of the game for this start, after prepare(): the level decides, not the caller."""
+        return dict(self._smooth_lod()[0])
 
     def _invoke(self, owned, name, config, export):
         import native_graphics_loader as loader

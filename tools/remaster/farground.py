@@ -21,7 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')
 import materials
 
 SOURCE = ROOT / 'native/remaster_farground.hlsl'
-GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, [*range(196, 200), 203], 22  # c22: fog colour of the map, set for the whole pass
+GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, [186, 187, *range(196, 200), 203], 22  # c22: fog colour of the map, set for the whole pass
 SIZE = 512
 BASE = 'FarSurface(i.m_TexCoord.xy, i.m_ShadowCoord.w);'
 SLOPE = 'FarSurface(i.m_TexCoord0.xy, i.m_ShadowCoord.w);'
@@ -71,7 +71,7 @@ def build(archive, own=None, samples=None):
                     for code in form:
                         new = materials.inspect(compiler.listing(code))
                         if (not set(new['samplers']) <= {*old['samplers'], SAMPLER} or not set(new['constants']) <= {*old['constants'], *CONSTANTS, FOG}
-                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= SAMPLER or max(old['constants']) >= CONSTANTS[0]):
+                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= SAMPLER or max(old['constants']) >= min(CONSTANTS)):
                             raise ValueError(f'{name} needs more than the original offers.')
                         report.setdefault(name, dict(instructions=[old['instructions']], pairs=0))['instructions'].append(new['instructions'])
                     if form not in forms:
@@ -97,26 +97,13 @@ def build(archive, own=None, samples=None):
     return raw, dict(pairs=len(pairs), programs=len(programs), bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(), details=report)
 
 
-def land(size=SIZE, seed=41, shrubs=5200):
-    """The own texture, 128 m repeat: hummocks, shrubs in loose groups, dry and lush ground."""
+def land(size=SIZE, seed=41):
+    """The own texture, 128 m repeat: uneven ground, its tone, wide patches. Noise only: no form that the eye could find again."""
     import numpy as np
-    rng, noise = np.random.default_rng(seed), materials.noise
-    height = sum(noise(size, c, seed + n) * a for n, (c, a) in enumerate(((5, 1.), (9, .8), (17, .5), (34, .28), (67, .14))))
+    noise = materials.noise
+    height = sum(noise(size, c, seed + n) * a for n, (c, a) in enumerate(((5, 1.), (9, .8), (17, .5), (34, .28), (67, .14), (131, .07))))
     patch = sum(noise(size, c, seed + 20 + n) * a for n, (c, a) in enumerate(((3, 1.), (6, .7), (13, .45), (29, .25))))
-    tone = sum(noise(size, c, seed + 30 + n) * a for n, (c, a) in enumerate(((21, .5), (43, .5), (85, .4)))) + patch * .25
-    where = noise(size, 7, seed + 9) + .6 * noise(size, 15, seed + 10)
-    for x, y, a, b, c in zip(*(rng.random((2, shrubs)) * size), rng.random(shrubs), rng.random(shrubs), rng.normal(size=shrubs)):
-        if where[int(y), int(x)] < .1 + .3 * c:
-            continue
-        r, half = 1.8 + 5 * a ** 2, 8                       # 0.5 to 1.7 m
-        gx, gy = np.arange(int(x) - half, int(x) + half + 1), np.arange(int(y) - half, int(y) + half + 1)
-        px, py = (gx[None, :] - x) / r, (gy[:, None] - y) / (r * (.7 + .3 * b))
-        rows, cols = np.nonzero(px ** 2 + py ** 2 < 1)
-        dome = np.sqrt(1 - px[0, cols] ** 2 - py[rows, 0] ** 2)
-        rows, cols = gy[rows] % size, gx[cols] % size
-        height[rows, cols] += dome * r * .06
-        cover = np.clip(dome * 2.2, 0, 1)                   # soft rim
-        tone[rows, cols] = tone[rows, cols] * (1 - cover) + cover * (-.75 + .9 * dome + .3 * c)
+    tone = sum(noise(size, c, seed + 30 + n) * a for n, (c, a) in enumerate(((21, .5), (43, .5), (85, .45), (171, .4)))) + patch * .25
     out = materials.relief(height, tone, .6, 1)
     unit = np.tanh(patch / patch.std() * .8) * .45
     out[..., 3] = np.clip(np.rint((unit - unit.mean() + .5) * 255), 0, 255)
@@ -140,7 +127,7 @@ def main(argv=None):
         from PIL import Image
         args.output.mkdir(parents=True)
         (args.output / 'farground-land.bin').write_bytes(texture())
-        for n, name in enumerate(('slope-x', 'slope-y', 'tufts', 'patches')):
+        for n, name in enumerate(('slope-x', 'slope-y', 'tone', 'patches')):
             Image.fromarray(land()[..., n]).save(args.output / f'{name}.png')
         return 0
     if not args.archive:

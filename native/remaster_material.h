@@ -21,6 +21,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "remaster_slots.h"
 #pragma comment(lib, "bcrypt.lib")
 
 namespace RemasterMaterial {
@@ -272,7 +273,7 @@ class Materials {
         std::memcpy(values[2], settings.meadow, 16); std::memcpy(values[3], settings.earth, 16); std::memcpy(values[4], settings.ground, 16);
         if (settings.groups & Relief) { std::memcpy(values[5], settings.relief, 16); std::memcpy(values[6], settings.steps, 16); if (settings.groups & Few) { values[6][0] = 6; values[6][1] = 5; } }
         if (SurfacesOn()) { std::memcpy(values[7], settings.surface, 12); values[7][3] = surface_row; }
-        prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], 8));
+        prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], 8)) && RemasterSeason::Bind(device);
         return prepared;
     }
 
@@ -331,7 +332,7 @@ public:
         return (settings.groups & Stone) && (settings.groups & Surfaces) && Ready() && Prepare(device) && SurfacesOn() && Turn(device, Stone);
     }
     // Each Present, and after a state block or Reset changed the device behind us.
-    void Frame() { prepared = false; saved.Reset(); current.Reset(); ++counters.frames; }
+    void Frame() { prepared = false; saved.Reset(); current.Reset(); ++counters.frames; RemasterSeason::seen = false; }
 
     // vertex, pixel: the game's shaders. device: the one that really draws; its bound program may be another object.
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
@@ -341,7 +342,7 @@ public:
         if (!entry.replacement) unchanged[Slot(vertex, pixel)] = {vertex, pixel};  // seen holds both programs
         if (!entry.replacement || !(settings.groups & entry.group) || (entry.group == Ground && !ground)) return false;
         if (shared_owner != this) { prepared = false; shared_owner = this; }
-        if (!Prepare(device) || !Turn(device, entry.group) || FAILED(device->GetPixelShader(&saved))) return false;
+        if (!Prepare(device) || !Turn(device, entry.group) || (entry.group == Ground && !RemasterSeason::See(device)) || FAILED(device->GetPixelShader(&saved))) return false;
         current = entry.replacement;
         return Again(device);
     }

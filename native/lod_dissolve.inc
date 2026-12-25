@@ -16,9 +16,9 @@ uint32_t duration = 400;
 // Where the two engine builds keep the same thing at another place: the level node of a model (list of its levels,
 // size and end squared), the versions of the map's cells, the camera in the frame of the collection of the trees.
 #ifndef S7_GOLD_STARTUP
-constexpr size_t NodeLevels = 0x9c, NodeSize = 0xa0, NodeEnd = 0xa8, CellVersions = 0x2c, TreeCamera = 0x1c;
+constexpr size_t NodeLevels = 0x9c, NodeSize = 0xa0, NodeEnd = 0xa8, CellVersions = 0x2c, TreeCamera = 0x1c, TreeBand = 0x57010;
 #else
-constexpr size_t NodeLevels = 0xa4, NodeSize = 0xa8, NodeEnd = 0xb0, CellVersions = 0x34, TreeCamera = 0x58;
+constexpr size_t NodeLevels = 0xa4, NodeSize = 0xa8, NodeEnd = 0xb0, CellVersions = 0x34, TreeCamera = 0x58, TreeBand = 0x57058;
 #endif
 // Squared size over distance of an object about 3 pixels high. The game's camera shows 1.155 of the distance over the
 // height of the picture. The screen can only be higher than the window, which makes the limit smaller.
@@ -28,7 +28,7 @@ float TinySquare(int height) { const float part = TinyPixels * PictureHeight / s
 // Laboratory: what the render thread is about to draw, frame by frame, for a reader outside.
 struct Count4 { uint32_t frame, models, seen, trees; };
 struct Record { uint32_t size, frames; Count4 ring[4096]; volatile uint32_t rocks_off, rocks;               // rare rocks of far cells
-    volatile uint32_t collect, draw, thread_collect, thread_draw, few, few_rocks, many, many_rocks, shadow, items, left_out, all; };   // time of all rocks in units of 1024 cycles, batches
+    volatile uint32_t collect, draw, thread_collect, thread_draw, few, few_rocks, many, many_rocks, shadow, items, left_out, all, no_far_shadows, far_shadows; };   // time of all rocks in units of 1024 cycles, batches
 Record* record = nullptr;
 // Counted in the job that has filled the list: the trees are sorted at the same time, on another thread.
 volatile uint32_t models_listed = 0, models_seen = 0, models_collected = 0;
@@ -311,6 +311,28 @@ __declspec(naked) void SelectRockHook() {
     }
 }
 #endif
+// Where the shadow of a rock ends it gets thinner over the last fifth of the way, in four steps. By distance, not in time:
+// it is 4 to 5 pixels high there, and so no rock needs a memory of its shadow. The shadow becomes an item of its own.
+constexpr uint32_t ShadowPasses = 0x3e000000u;                                 // of an item; the engine clears the same ones
+uint32_t ShadowLeft(float square, float size) {
+    const float end = size * rock_shadow, begin = end * .8f;
+    if (!(square > begin * begin) || square > end * end) return Levels;
+    return (4 - (std::min)(static_cast<uint32_t>((std::sqrt(square) - begin) / (end - begin) * 4), 3u)) * (Levels / 5);
+}
+void ThinShadow(unsigned char* renderer, uint32_t from, const float* place, const float* camera, float size) {
+    const float x = place[0] - camera[0], y = place[1] - camera[1], z = place[2] - camera[2];
+    const uint32_t left = ShadowLeft(x * x + y * y + z * z, size), to = Count(renderer, 0x3c);
+    if (left >= Levels) return;
+    auto* items = *reinterpret_cast<Item**>(renderer + 0x38);
+    for (uint32_t i = from; i < to && Count(renderer, 0x3c) < RockItems; ++i) {
+        if (!(items[i].bits & ShadowPasses)) continue;
+        Item shadow = items[i];
+        shadow.bits &= 0x00ffffffu | ShadowPasses;
+        if (!rocks->marks.Set(shadow, 0, left)) return;
+        items[i].bits &= ~ShadowPasses;
+        items[Count(renderer, 0x3c)++] = shadow;
+    }
+}
 // `place` is the rock's own position in the map, so it names the rock.
 void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, const float* place, const float* camera,
                             float scale, float size, int flag, uint32_t passes) {
@@ -323,7 +345,8 @@ void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, co
     add(renderer, node, place, camera, scale, size, flag, passes);
     r.phase = 0;
     const uint32_t middle = Count(renderer, 0x3c);
-    if (!r.chosen || middle == before) return;
+    if (middle == before) return;
+    if (!r.chosen || Range(r.draw.lo, r.draw.hi) == Whole) { ThinShadow(renderer, before, place, camera, size); return; }
     Mark(r.marks, items + before, items + middle, r.draw.lo, r.draw.hi);
     if (r.draw.second < 0) return;
     r.forced = r.draw.second; r.phase = 2;
@@ -353,20 +376,22 @@ constexpr float GroupRockSquare = 1.38849e9f;                                   
 constexpr uint32_t GroupBytes = 0x520, GroupKinds = 18, FarRockLimit = RockItems - 0x1000;
 using AddFarRocks = void(__thiscall*)(unsigned char*, const unsigned char*, uint32_t);
 struct FarRock { const unsigned char* rock, * node; int level; };
-struct FarCell { uint32_t version, built; const void* first; std::vector<FarRock> rocks; };
+struct FarCell { uint32_t version, built; const void* first; std::vector<FarRock> rocks, shadows; };
+float far_cell_near = 32000.f;                                                   // no rock of a far cell is nearer
 FarCell far_cells[4096];
-void ForgetFarCells() { for (auto& cell : far_cells) { cell.first = nullptr; cell.rocks.clear(); } }
+void ForgetFarCells() { for (auto& cell : far_cells) { cell.first = nullptr; cell.rocks.clear(); cell.shadows.clear(); } }
 bool GroupHas(const unsigned char* group, const void* mesh) {
     const uint32_t kinds = (std::min)(*reinterpret_cast<const uint32_t*>(group + 0x5c), GroupKinds);
     const auto* kind = reinterpret_cast<const void* const*>(group + 0x14);
     return std::find(kind, kind + kinds, mesh) != kind + kinds;
 }
-void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint32_t passes, const float* camera) {
-    Engine<AddFarRocks, 0x984610>()(groups, cell, passes);
-    if (!(passes & 1) || record && record->rocks_off) return;
+// The engine gives a far cell to its group for the colour pass only: beyond 350 m no rock had a shadow, and the shaded
+// sides of cliffs turned sunlit with their whole cell. The shadow maps reach further, so the rocks go into them one by one,
+// with the mesh of their group. `passes` is the engine's mask of the cell.
+FarCell* Known(unsigned char* groups, const unsigned char* cell) {
     const auto* place = *reinterpret_cast<const uint32_t* const*>(cell + 0x10);   // number, +14 and +18 the cell's column and row
     const uint32_t number = place[0], block = (place[6] >> 2) * 16 + (place[5] >> 2);
-    if (number >= std::size(far_cells) || block >= 256) return;
+    if (number >= std::size(far_cells) || block >= 256) return nullptr;
     const auto* group = groups + block * GroupBytes;
     const auto* const* cells = *Engine<const unsigned char* const* const*, 0x1379ef8>();
     const auto* versions = *reinterpret_cast<const unsigned char* const*>(*Engine<const unsigned char* const*, 0x13799d0>() + CellVersions);
@@ -374,19 +399,47 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
     auto& known = far_cells[number];
     const auto version = *reinterpret_cast<const uint32_t*>(versions + number * 24 + 0x14);
     const uint32_t built = *reinterpret_cast<const uint16_t*>(group + 0xa);
-    if (known.version != version || known.built != built || known.first != rock) {
-        known.version = version; known.built = built; known.first = rock; known.rocks.clear();
-        const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const*>(*Engine<const unsigned char* const*, 0x13799d8>() + 0x28);
-        for (; rock; rock = *reinterpret_cast<const unsigned char* const*>(rock + 0x34)) {
-            const auto* node = models_of[*reinterpret_cast<const uint32_t*>(rock + 0x2c)];
-            // The level its group would have, whatever the distance: by its true distance it would end long before the group.
-            const int level = Engine<SelectLod, 0x8c95f0>()(node, GroupRockSquare, *reinterpret_cast<const float*>(rock + 0x1c));
-            if (level < 0) continue;                                            // ends by itself about here
-            const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + NodeLevels);
-            const uint32_t* meshes = levels ? levels[2 + level] : nullptr;        // count, then the meshes
-            if (meshes && meshes[0] && !GroupHas(group, reinterpret_cast<const void*>(meshes[1]))) known.rocks.push_back({rock, node, level});
-        }
+    if (known.version == version && known.built == built && known.first == rock) return &known;
+    known.version = version; known.built = built; known.first = rock; known.rocks.clear(); known.shadows.clear();
+    const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const*>(*Engine<const unsigned char* const*, 0x13799d8>() + 0x28);
+    for (; rock; rock = *reinterpret_cast<const unsigned char* const*>(rock + 0x34)) {
+        const auto* node = models_of[*reinterpret_cast<const uint32_t*>(rock + 0x2c)];
+        // The level its group would have, whatever the distance: by its true distance it would end long before the group.
+        const int level = Engine<SelectLod, 0x8c95f0>()(node, GroupRockSquare, *reinterpret_cast<const float*>(rock + 0x1c));
+        if (level < 0) continue;                                                // ends by itself about here
+        if (*reinterpret_cast<const float*>(rock + 0x20) * WideRockShadow > far_cell_near) known.shadows.push_back({rock, node, level});
+        const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + NodeLevels);
+        const uint32_t* meshes = levels ? levels[2 + level] : nullptr;            // count, then the meshes
+        if (meshes && meshes[0] && !GroupHas(group, reinterpret_cast<const void*>(meshes[1]))) known.rocks.push_back({rock, node, level});
     }
+    return &known;
+}
+void FarShadows(unsigned char* renderer, const FarCell& known, uint32_t passes, const float* camera) {
+    for (const auto& far_rock : known.shadows) {
+        const auto* at = reinterpret_cast<const float*>(far_rock.rock);
+        const float x = at[0] - camera[0], y = at[1] - camera[1], z = at[2] - camera[2], end = at[8] * rock_shadow;
+        if (x * x + y * y + z * z > end * end) continue;
+        const uint32_t before = Count(renderer, 0x3c);
+        if (before >= FarRockLimit) { ++far_left_out; continue; }
+        rocks->phase = 2; rocks->forced = far_rock.level;
+        Engine<AddRock, 0x971380>()(renderer, far_rock.node, at, camera, at[7], at[8], far_rock.rock[0x30], passes);
+        rocks->phase = 0;
+        auto* items = *reinterpret_cast<Item**>(renderer + 0x38);
+        if (Count(renderer, 0x3c) > before && !(items[before].bits & ShadowPasses)) { Count(renderer, 0x3c) = before; continue; }   // in no map
+        ThinShadow(renderer, before, at, camera, at[8]);
+        if (record) ++record->far_shadows;
+    }
+}
+void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint32_t passes, const float* camera, uint32_t all) {
+    Engine<AddFarRocks, 0x984610>()(groups, cell, passes);
+    const uint32_t shadows = rocks->active && !(record && record->no_far_shadows) ? all & ShadowPasses >> 24 : 0;
+    const bool colour = passes & 1 && !(record && record->rocks_off);
+    if (!shadows && !colour) return;
+    const auto* found = Known(groups, cell);
+    if (!found) return;
+    const auto& known = *found;
+    if (shadows) FarShadows(groups - 0x8268, known, shadows, camera);
+    if (!colour) return;
     auto* renderer = groups - 0x8268;
     for (const auto& far_rock : known.rocks) {
         const auto* at = reinterpret_cast<const float*>(far_rock.rock);
@@ -394,18 +447,21 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
         if (*reinterpret_cast<const float*>(far_rock.node + NodeSize) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
         if (Count(renderer, 0x3c) >= FarRockLimit) { ++far_left_out; continue; }
         rocks->phase = 2; rocks->forced = far_rock.level;
+        const uint32_t before = Count(renderer, 0x3c);
         Engine<AddRock, 0x971380>()(renderer, far_rock.node, at, camera, scale, at[8], far_rock.rock[0x30], passes);
         rocks->phase = 0; ++far_rocks;
+        ThinShadow(renderer, before, at, camera, at[8]);
     }
 }
 #ifndef S7_GOLD_STARTUP
-// The engine's stack before the two arguments: +34 the camera's place.
+// The engine's stack before the two arguments: +0c the mask of the cell, +34 the camera's place.
 __declspec(naked) void FarRocksHook() {
     __asm {
         mov eax, [esp+40h]
         mov edx, [esp+4]
+        push dword ptr [esp+18h]
         push eax
-        push dword ptr [esp+0ch]
+        push dword ptr [esp+10h]
         call FarRocks
         ret 8
     }
@@ -571,10 +627,28 @@ void RecordFrame(uint32_t trees_listed) {
     MemoryBarrier();
     ++record->frames;
 }
+// The engine ends a tree's shadow with the change from tree to card, at 180 m at most: every wood lost its shadows in a
+// ring. The shadow maps reach 512 m. The shadow gets a band of its own (share left over squared distance, TreeBand
+// and the next number of the renderer) that ends where the ready-made groups of cards begin. It gets thinner over its second half.
+struct ShadowBand { float slope, start; };
+ShadowBand shadow_band{1 / (18000.f * 18000.f - 9000.f * 9000.f), -1.f / 3};      // as the engine at high quality, until the first frame
+const float* const shadow_slope = &shadow_band.slope;
+const float* const shadow_start = &shadow_band.start;
+ShadowBand WiderShadows(ShadowBand card) {
+    // Only where the card band is the longest one (high quality): lower settings keep their shorter and cheaper shadows.
+    if (!(card.slope > 0) || (1 - card.start) / card.slope < 17000.f * 17000.f) return card;
+    constexpr float from = 14000.f * 14000.f, to = BeforeGroups * BeforeGroups;
+    if ((1 - card.start) / card.slope >= to) return card;
+    return {1 / (to - from), -from / (to - from)};
+}
 // `frame` is the stack frame of the engine's collection; TreeCamera below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Engine<unsigned char**, 0x137a254>();
     if (record) RecordFrame(static_cast<uint32_t>(end - begin));
+    if (renderer) {                                                             // for the next frame
+        shadow_band = *reinterpret_cast<const ShadowBand*>(renderer + TreeBand);
+        if (HostReady() && !(record && record->shadow)) shadow_band = WiderShadows(shadow_band);
+    }
     auto& t = *trees;
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
         t.clock.Next(Now());
@@ -620,6 +694,10 @@ template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, co
 
 // ---- Sites ----
 #ifndef S7_GOLD_STARTUP
+const unsigned char AbsoluteOperand[] = {0x05};
+#define S7_TREE_SHADOW(load, sum) \
+    {load + 3, {0x83}, AbsoluteOperand, false, 1}, {load + 4, {0x10,0x70,0x05,0x00}, &shadow_slope, false, 4}, \
+    {sum + 3, {0x83}, AbsoluteOperand, false, 1}, {sum + 4, {0x14,0x70,0x05,0x00}, &shadow_start, false, 4}
 const Patch Patches_[] = {
     {0x8bdb88, {0xe8,0x03,0x7e,0x01,0x00}, &CollectModelsHook},
     {0x8d5894, {0xe8,0x07,0xfa,0xff,0xff}, &AddComboHook},
@@ -632,6 +710,8 @@ const Patch Patches_[] = {
     {0x8d5456, {0x00,0x20,0x00,0x00}, reinterpret_cast<const void*>(static_cast<uintptr_t>(ModelItems)), true},   // room of the list
     {0x94c20e, {0xe8,0x0d,0x18,0xf7,0xff}, &SortTreesHook},
     {0x941f65, {0xe8,0x66,0x00,0x00,0x00}, &CreateTreesHook},
+    // The band of the shadow, two kinds of trees in near and far cells: [EBX+57010] and [EBX+57014] become addresses.
+    S7_TREE_SHADOW(0x94b1c9, 0x94b1d5), S7_TREE_SHADOW(0x94b5c4, 0x94b5d4), S7_TREE_SHADOW(0x94bc3e, 0x94bc4a), S7_TREE_SHADOW(0x94c08d, 0x94c09d),
     {0x96f0cf, {0xe8,0x9c,0x00,0x00,0x00}, &CreateRocksHook},
     {0x94f0cf, {0x90,0x06,0x12,0x01}, tree_draws, true},
     // Single rocks: collection, the two kinds of rocks, their level, the two batch calls.
@@ -706,6 +786,8 @@ const Guard Guards[] = {
     {0x942956, 10, {0xc7,0x83,0xf8,0x2f,0x05,0x00,0x18,0x00,0x00,0x00}}, {0x942960, 10, {0xc7,0x83,0xfc,0x2f,0x05,0x00,0x00,0x00,0x10,0x00}},
     {0x96f4a2, 10, {0xc7,0x86,0x74,0xa2,0x05,0x00,0x1c,0x00,0x00,0x00}}, {0x96f4ac, 10, {0xc7,0x86,0x78,0xa2,0x05,0x00,0x00,0x00,0x20,0x00}},
     {0x94b6b1, 2, {0xd9,0x05}}, {0x94c26e, 4, {0xf3,0x0f,0x10,0x1d}},          // the two distances of the card groups
+    {0x94b1c9, 3, {0xf3,0x0f,0x10}}, {0x94b1d5, 3, {0xf3,0x0f,0x58}}, {0x94b5c4, 3, {0xf3,0x0f,0x10}}, {0x94b5d4, 3, {0xf3,0x0f,0x58}},
+    {0x94bc3e, 3, {0xf3,0x0f,0x10}}, {0x94bc4a, 3, {0xf3,0x0f,0x58}}, {0x94c08d, 3, {0xf3,0x0f,0x10}}, {0x94c09d, 3, {0xf3,0x0f,0x58}},
     // The other calls for 8 and more: function from the mesh, two arguments, both removed after it.
     {0x8d77de, 11, {0x57,0x51,0x8b,0x40,0x08,0x8b,0x80,0xb0,0x00,0x00,0x00}}, {0x8d77ee, 9, {0xaf,0xff,0xff,0x83,0xc6,0x08,0x83,0xc4,0x08}},
     {0x8d7ace, 11, {0x57,0x51,0x8b,0x40,0x08,0x8b,0x80,0xb0,0x00,0x00,0x00}}, {0x8d7ade, 9, {0xaf,0xff,0xff,0x83,0xc6,0x08,0x83,0xc4,0x08}},

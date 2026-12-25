@@ -184,11 +184,12 @@ template<typename T, uintptr_t Ubisoft> T Engine() {
 #include "shadow_casters.inc"
 #include "ground_level.inc"
 #include "keep_props.inc"
+#include "rock_shading.inc"
 #include "lod_dissolve.inc"
 
 bool AppendTo(std::vector<::Patch>& patches) {
     std::vector<const Patch*> selected;
-    if (!AppendShadowCasters(selected) || !ground_level::Append(selected) || !keep_props::Append(selected) || !lod_sites::Append(selected)) return false;
+    if (!AppendShadowCasters(selected) || !ground_level::Append(selected) || !keep_props::Append(selected) || !rock_shading::Append(selected) || !lod_sites::Append(selected)) return false;
     for (const auto* patch : selected) {
         unsigned char after[5] = {0xe8};
         size_t size = 5;

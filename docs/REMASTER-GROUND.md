@@ -58,3 +58,18 @@ in ms per frame, original -> fine; other programs used 0 to 0.3 of the graphics 
 
 The main thread stays the same within the noise; the graphics card pays 0.3 to 1.7 ms, most in wide views. Weaker cards
 are not measured.
+
+## Films
+
+`lodfilm.py`, the same path in one start, changed pixels per step (original -> fine):
+
+| film | ground vanishes or appears | ground looks different | everything |
+|---|---|---|---|
+| map 7, zoom, original first | 169 -> 0 | 1306 -> 651 | 6892 -> 4849 |
+| map 7, zoom, fine first | 190 -> 0 | 1411 -> 643 | 8505 -> 6337 |
+| save 69 | 0 -> 0 | 1693 -> 1070 | 6486 -> 6462 |
+
+The order does not matter for the ground. Beyond 450 m nearly nothing changes any more on map 7. The rest of "looks
+different" is mostly shadow; water, rocks and trees are not part of this cure.
+
+Not proven: the Steam image, weaker cards, the step back with a really full buffer in the game (only synthetic tests).

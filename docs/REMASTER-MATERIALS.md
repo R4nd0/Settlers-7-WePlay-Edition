@@ -131,8 +131,7 @@ draw is not measured.
 - Several hours, map changes and device loss in the game. The fixture covers one Reset.
 - The compiler version of Windows may give other words on another PC. Inputs are
   therefore checked, not the output: allowed registers, inputs and shader model.
-- Cliff programs of different distance use the same mapping, but the change
-  between them while zooming was not watched.
+- Rocks at different distances: section "One look at every distance". Ubisoft History only.
 
 ## 5. Hook
 
@@ -309,6 +308,14 @@ paving the game's own normal map, which the game drops beyond 32 m and the relie
   its edge. From afar the picture is the one without relief.
 - A way in the texture has a longest length. Buildings share one texture and small stones
   a small one; a longer way would show the neighbour's colours.
+- The slopes are read as coarse as the steps are long. Read finer, neighbouring pixels meet
+  different bumps between the same steps and near rock tears into a comb (campaign map 6 at
+  the waterfall). Fixture mode `streaks` guards it: near, from the side, texture drawn out.
+- No height climbs faster than 0.7 of the ray's fall, so the ray meets the surface once and
+  the shift moves smoothly over the picture. Before, near rock had several meetings, and
+  neighbouring pixels jumped between them. The price: parts no longer hide others with a hard edge.
+- Where the texture is drawn out over the surface it has no true heights: relief whole up to
+  2 : 1, gone at 4 : 1.
 - Cut-out textures (fences, holes in roofs) get the shadow only; their outline stays.
 - No relief without a view direction: the far cliff levels, mountains, models without a
   highlight. Grass has none either.
@@ -325,7 +332,8 @@ and toward the sun, slope gain of rock and stone. The loops read the step count 
 constant: bit 16 sets 6 and 5 instead of 16 and 12, with the same programs.
 
 **Measured.** Fixture, one full 1707x960 picture: rock 0.06 ms without, 0.29 with bit 16, 0.50
-full; roof 0.06, 0.16, 0.25. Game (one start, 1920x1080, FSR Quality, everything else on, 7 against 15):
+full; roof 0.06, 0.16, 0.25. Since the cure against torn near rock:
+rock 0.07, 0.37, 0.76; roof 0.06, 0.21, 0.35. The game figures that follow are from before it. Game (one start, 1920x1080, FSR Quality, everything else on, 7 against 15):
 graphics card +0.52 ms town, +0.50 ms water, +0.19 ms far. By pixel count about 0.9 ms at 1440p,
 not measured there. Flicker at rest: same. Game thread: same within a noise of 1 to 2 ms, so a
 small cost would not show; no draw or pass is added. `materials.bin` grows from 44 to 81 KB.
@@ -403,6 +411,69 @@ The picture itself stays: no enlarged and no exchanged textures.
   brightness 0.97 to 1.02. RX 9070 XT, a whole 1707 x 960 picture (1440p with FSR quality) of one house: +0.16 to
   +0.20 ms, 15 m and 55 m across. The processor sets two samplers when houses and ground take turns, nothing per draw.
   Bit off: bit-identical picture.
+
+### Light stone in the sun
+
+The game's own program cuts `colour * (ambient + sun) + highlight` at white, so light stone in the sun lost its
+drawing before any later pass (with every pass off as well). With surfaces on, `SurfaceLit` bends stone and plaster
+softly towards white instead: the drawing is taken out, the light under it is bent from 0.86 on, the drawing is put
+back, and the sum ends just below white. Nothing below that is darkened. The indirect light of `remaster_units.hlsl` uses the uncut light for the same
+reason. White and rose stone may be darkened but hardly lightened, or ledges and window stones become lamps.
+
+A castle under the mouse cursor is brightened by the game and burns out far more (38.7 % of a lit wall at white against
+3 to 4 % without the cursor). The highlight stays as it is; compare castle pictures only with the cursor elsewhere.
+
+Measured in the game, surfaces on against off, contrast between 3 and 30 pixels: castle without the cursor at 23 to
+35 m brightness 1.04 to 1.06, contrast +25 to +44 %; at 15 m the lit wall 0.97 and +29 %, a wall in the shade 1.03 and
++92 %; pixels at white in the whole picture 2.6 to 1.7 % (15 m) and 0.8 to 0.5 % (23 m). Gable of the trade office 1.04.
+In the dissolve between the near and coarse house model brightness moves by about 1 %, contrast by about 2 %.
+
+## One look at every distance
+
+Rocks and cliffs changed in brightness and sharpness while zooming. Two separate causes, both in the
+engine itself, so the original does it too. Neither lies in "single rock or group": both use the same programs.
+
+**1. Fewer pictures with each level** (`S7_ROCK_SHADING=1`, `native/rock_shading.inc`). When the engine sets up a mesh of
+a rock (0x970960), it picks one of three branches by the level of detail:
+
+| Level | Lost against the level before |
+|---|---|
+| 1 | detail picture (it darkens and sharpens) |
+| 2 and more | cover of grass or snow, shine, light at the edge, direction of the view; so our relief too |
+
+A shader alone cannot cure that: a program only gets what it declares, so at level 2 cover, detail and their constants
+are left over from the draw before (seen in a probe of the draws). The levels do carry the same pictures and parameters,
+so the hook sends every level through the engine's branch for level 0. A mesh without all four pictures and its
+parameters keeps the program of its level. The sorting key is as before. The number of the level goes to the host in the
+unused fourth part of c33, because the denser meshes choose their edge length by it.
+
+**2. No shadow in far cells** (patch for `lod_dissolve.inc`). Beyond 350 m of distance (about 245 to 270 m of depth when
+looking down) a map cell goes into its group with the colour pass only (AND DL,1 at 0x971C6E). None of its rocks
+cast a shadow from there on, although the shadow maps reach 512 m: shaded cliff sides turned sunlit, whole cells at once.
+The patch puts those rocks into the shadow maps one by one, with the mesh of their group.
+
+**Measured** (films of `lodfilm.py`, save 69, zoom, 1920x1080 native; rock pixels that change by themselves):
+
+| | Cures off | Cures on |
+|---|---|---|
+| +400 % detail, steps 4, 5, 6 (the jump) | 697, 1047, 1872 | 0, 0, 0 |
+| Normal detail, sum of 19 steps | 7640 (plain original: 29702, other look) | 2487 |
+
+At +400 % only cause 2 counts: rocks keep their near mesh there, and the shading alone changed nothing. At normal
+detail the film at +400 % serves as the reference (near mesh, near program). Mean light of the rocks from 120 to 180 m:
+117.4 there, 111.1 without the cures, 118.8 with them; 180 to 240 m: 95.6, 88.4, 96.7. Sharpness 180 to 240 m: 16.6, 14.7, 15.9.
+
+**Cost** (map 7, 1920x1080 native, three stops of the zoom, card shared with other work). Far shadows, switched eight times
+within one start: 2000 to 3000 more rocks for the shadow maps, GPU +0.2 to +0.7 ms, main thread +0.2 to +0.8 ms at normal detail
+and 0 to +1.3 ms at +400 % (spread there up to 3 ms, so only an estimate). Shading, two starts at normal detail: GPU -0.3 to +0.7 ms, main thread not separable from the spread.
+
+**State.** `rock_shading.inc` is not wired into the adapter yet (`visual_detail.inc`, `build.ps1`), the shadow patch is with the
+owner of `lod_dissolve.inc`. The addresses are those of the Ubisoft History image; Gold and Steam are not mapped. Films on
+save 69 only; snow and other seasons were not looked at. That the level arrives in c33 was tested on synthetic memory, not read in the game.
+
+**What is left.** Some rocks of the game have another *shape* at level 1: an upright boulder becomes a flat one at about
+126 m on save 69. The plain original does the same, it is the mesh itself. It dissolves, and with more detail it moves
+further away. Mountains need nothing: their renderer holds one program for all levels (0x96D64B and the three after it).
 
 ## Rock geometry
 

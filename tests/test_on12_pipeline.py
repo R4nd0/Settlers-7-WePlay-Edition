@@ -262,10 +262,27 @@ class RemasterTests(unittest.TestCase):
 
     def test_levels(self):
         rest = {'ui': (16, 1, 1, 1)}
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'geometry': (16, 1, 1, 2), 'material': (16, 1, 1, 63), 'remaster': (24, 1, 1, 32248, 0, 0), 'camera-motion': (16, 1, 1, 4055)})
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 5), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'effects': (16, 1, 1, 1), 'units': (16, 1, 1, 1), 'cloth': (16, 1, 1, 15), 'geometry': (16, 1, 1, 1), 'material': (16, 1, 1, 7), 'remaster': (24, 1, 1, 511, 0, 1)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'geometry': (16, 1, 1, 2), 'cards': (16, 1, 1, 1), 'material': (16, 1, 1, 63), 'remaster': (24, 1, 1, 32248, 0, 0), 'camera-motion': (16, 1, 1, 4055)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 5), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'effects': (16, 1, 1, 1), 'units': (16, 1, 1, 1), 'cloth': (16, 1, 1, 15), 'geometry': (16, 1, 1, 1), 'cards': (16, 1, 1, 0), 'material': (16, 1, 1, 7), 'remaster': (24, 1, 1, 511, 0, 1)})
         self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
         self.assertEqual(self.notes, [])
+
+    def test_smooth_lod_needs_level_and_adapter(self):
+        def begin(settings, knows, files=None):
+            session = on12.Session(self.root, self.root / 'game.exe', self.files if files is None else files, settings, (1920, 1080),
+                                   (self.cache / 'motion', self.cache / 'reactive'), self.notes.append)
+            session.smooth_lod = knows
+            session.prepare()
+            commands = {p.name: struct.unpack('<4I', p.read_bytes()) for p in session.directory.iterdir()
+                        if p.name in ('on12-dissolve.private.command', 'on12-shadow.private.command')}
+            return session.adapter_environment(), commands
+        full = {**self.OLD, 'remaster': 'full'}
+        self.assertEqual(begin(full, True), (
+            {'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1', 'S7_ROCK_SHADING': '1'},
+            {'on12-dissolve.private.command': (16, 1, 1, 1), 'on12-shadow.private.command': (16, 1, 1, 1)}))
+        for settings, knows, files in ((full, False, None), (self.OLD, True, None), ({**self.OLD, 'remaster': 'subtle'}, True, None),
+                                       (full, True, {'_pins': {}, '_limiter': True})):
+            self.assertEqual(begin(settings, knows, files), ({}, {}))
 
     def test_payload_without_the_remaster(self):
         old = {'_pins': {}, '_limiter': True}

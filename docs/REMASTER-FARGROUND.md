@@ -21,19 +21,14 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
 ## What it draws
 
 - **Relief** from the map's own normals: steeper slopes, more where a place differs from the 30 m
-  around it. Flat ground keeps its light.
-- **Hollows and ridges** from four wide reads of the same normals: ridges lighter, hollows darker.
-- **Hummocks, tufts and broad tone** from one own 512 texture (`farground-land.bin`, 1.3 MiB),
-  at 128 m and turned at 611 m. Its small mips are neutral, so nothing fine is left to flicker.
-- **Soil and grass**: bare red soil goes at most half way to the olive of the game's meadows. Bright soil
-  (roads, sand) is left out, snow and grey rock get no tint, bright ground 30 % of the tone.
+  around it. Meadows (below 8 degrees) keep their light, full effect from 24 degrees.
+- **Hollows and ridges** from four wide reads of the same normals, on slopes only: ridges lighter, hollows darker.
+- **Grain** from one own 512 texture (`farground-land.bin`, 1.3 MiB, 128 m, noise only): only the part that is about 2 to 3
+  pixels wide at the present height. The colour stays the map's: soil is soil, grass is grass.
 - **Map edge**: the land beyond mirrors the map, so its texture coordinate tells how far out a
   point lies. From 80 m on it fades by up to a quarter into the map's own fog colour (c22).
 - **With distance**: 30 % strength up to 110 m, full from 300 m. The start moves by up to 35 m from place to
-  place, so no circle is seen while zooming. Between 100 and 340 m tufts and hummocks are up to 1.9 times as
-  strong: the game's near layers end at 150 to 192 m and take the grain of the ground with them.
-- **Dry and moist land** (full level only): forms of 80 to 800 m from a third read of the same texture, turned and bent by
-  the smaller forms. Moist land is darker and greener, dry land lighter.
+  place, so no circle is seen while zooming.
 - **Seam at the map edge** (also in the original game): a green line about two pixels wide ran through snow where the map
   meets the land beyond. A map fills only a part of its 1024 or 2048 m textures, and the filter mixed in texels beside that part,
   which were never painted. The host now reads the map's real extent once a frame from the vertex constants of the ground
@@ -46,7 +41,64 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
 Switch: `on12-farground.private.command`, four 32-bit values 16, 1, sequence, level (0 off, 1 light,
 2 full). Light leaves out the wide reads. Live report: `farground_*`. Files beside the host:
 `on12-farground-programs.private.bin` (made on the player's PC, contains game programs: never commit)
-and `on12-farground-land.private.bin`. Sampler s11 and constants c196 to c199 and c203 belong to it alone.
+and `on12-farground-land.private.bin`. Sampler s11 and constants c196 to c199 and c203 belong to it alone; c186 and c187 (season) are shared with ground and grass.
+
+## One colour near and far
+
+The game ends its near ground layers between 150 and 192 m. In autumn a ring travelled with the camera there: brown
+meadow inside, green outside. A second, dark ring at 60 to 105 m was the remaster's own.
+
+- **Cause of the outer ring:** the season. Layers of grass, forest and ivy get a tint (season colour minus 0.5, halved);
+  the base ground below never does. The mean colour of the detail pictures, the first guess, is nearly neutral.
+- **Cure:** `SeasonTint` gives layers, base ground and the last grass the same tint at the same place. How much of the
+  grass tint a place gets follows from the hue of the ground colour map. The host reads the season at the first
+  layer draw of a frame (`RemasterSeason` in `remaster_slots.h`) and binds c186 (bare ground) and c187 (grass).
+  The mean of the detail picture and the highlight leave the layers between 40 and 150 m, so only fine detail fades.
+- **Cause of the dark ring:** the grass ends between 70 and 120 m, thin parts first. The dense middle stays longest, and
+  the remaster's shade inside a tuft made just that dark.
+- **Cure:** that shade fades between 30 and 75 m; between 60 and 100 m the grass takes the colour of the ground below it.
+- **Switch:** level bit 4 of the far ground (`farground_level` 2 + 4) is the game's way. It is also used while the
+  season is not known yet. With the materials off, layers keep the game's tint.
+
+Measured in the game (2026-12-25) by the same ground places seen from neighbouring camera heights of a zoom, original /
+Full before / Full now. The first figure is the largest change of colour (Lab) per 10 m of distance, target below 1:
+
+| Map | Largest per 10 m | Lightness, range 50 to 120 m | a and b, sum 130 to 200 m |
+|---|---|---|---|
+| save 69, autumn | 1.30 / 1.94 / 0.83 | 0.9 / 2.1 / 0.4 | -3.8 -3.3 / -4.4 -3.8 / -1.3 -0.2 |
+| campaign 7, green | - / 1.31 / 0.31 (now: first setting of the grass) | - / 2.6 / 0.4 | - / 0.3 -0.2 / -0.4 0.3 |
+| Glacier Vale, snow and autumn colours | - / 2.64 / 0.92 | - / 2.5 / 0.4 | - / -0.4 -0.8 / -0.9 0.1 |
+| Blazing Heat, desert | - / 0.70 / 0.62 (first setting) | - / 2.3 / 1.4 | - / 0.2 0.8 / 0.0 1.2 |
+
+The two skirmish maps and campaign 7 had a neutral season at their start: only save 69 shows the tint.
+In a pan the angle of view changes too and the figures scatter more (beyond 200 m to 2.2 in the original, 1.2 before, 1.9 now). No ring seen
+in either. Strength 0 stays the original in the fixtures of materials, far ground and foliage.
+Cost in the fixtures, one full 1707 x 960 picture, RX 9070 XT, before to now: a layer +0.004 to +0.007 ms, grass +0.005 ms, far ground
++0.001 ms. Processor time per replaced draw 0.33 to 0.36 us, no difference; not measured in the game.
+
+## Calm from above
+
+Until 2026-12-25 the far ground also had own tufts, hummocks of 1 to 25 m, broad light and dark patches, dry and moist land of 80 to
+800 m, and red soil that went half way to olive. Seen from 200 m up, a meadow (campaign map 7) showed dark blobs and
+small rings like pits, and soil turned green. The near ground of the same place has none of it, so all of it also came and went with
+the distance. The rings were the painted shrubs of the own texture: 1 to 3 m, dark at the foot, 3 to 11 pixels there.
+
+All of these forms are gone. The grain is the difference of two mip levels of the texture, 1.5 levels apart: it has the same
+size in pixels at every height and an even mean. Ridges, hollows and the added steepness count on slopes only.
+
+Measured in the game at the highest stop of a zoom (22,000 up, 26,000 back), contrast of the ground in forms of 6 to 12 pixels
+(rms of lightness), original / before / now, and the colour a (red) of red soil:
+
+| Map | 6 to 12 pixels | a of soil |
+|---|---|---|
+| save 69, autumn | 2.87 / 3.48 / 2.95 | 14.9 / 16.7 / 19.5 (the season tint, which the original lacks there) |
+| campaign 7, green | 2.31 / 3.08 / 2.54 (before: camera a few metres beside) | 14.4 / 9.5 / 14.5 |
+| Glacier Vale, snow | 3.08 / 3.89 / 3.36 | 14.1 / 11.1 / 13.8 |
+| Blazing Heat, desert | 2.88 / 3.39 / 3.00 | 13.5 / 12.5 / 13.2 |
+
+Largest change of colour of the same place per 10 m of distance in the same zooms: 0.84, 0.63, 0.92, 0.53.
+Cost in the fixture, RX 9070 XT, full picture: 0.067 ms, before 0.072. The evidence below from before that day (Wave 6, Weave,
+cost in the game) belongs to the older look.
 
 ## The main pass anchor
 

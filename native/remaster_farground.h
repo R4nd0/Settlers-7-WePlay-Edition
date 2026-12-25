@@ -16,11 +16,11 @@ constexpr UINT FirstConstant = 196, Constants = 4, MapConstant = 203;
 // Vertex constants of the game's terrain: regions per row, regions per row of the texture, size of a region (cm);
 // share of the texture one region takes; place of the region of this draw.
 constexpr UINT GameRegion = 66, GameScale = 68, GamePlace = 72;
-enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2 };  // Light: no hollows and ridges, a third fewer instructions
+enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2, GameSeason = 4 };  // Light: no hollows and ridges, a third fewer instructions. GameSeason, added: the season only on the near layers, as in the game
 
 struct Settings {
     // Meaning: remaster_farground.hlsl.
-    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 0}, edge[4] = {.25f, 1.7f, .5f, .14f};
+    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.3f, 0, 0, .3f}, range[4] = {110, 1 / 190.f, .3f, 0}, edge[4] = {.25f, 1.7f, 0, 0};
     float mip_bias = 0;  // log2(render width / output width)
     std::uint32_t level = Off;
 };
@@ -136,7 +136,7 @@ class FarGround {
         if (FAILED(device->GetVertexShaderConstantF(GameRegion, region, 1)) || FAILED(device->GetVertexShaderConstantF(GameScale, scale, 1)) || FAILED(device->GetVertexShaderConstantF(GamePlace, place, 1)) || !MapExtent(region, scale, place, map)) { ++counters.no_extent; return false; }
         counters.map = map;
         const float size[4] = {map.share, map.metres, 0, 0};
-        prepared = SUCCEEDED(device->SetTexture(LandSampler, land.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants)) && SUCCEEDED(device->SetPixelShaderConstantF(MapConstant, size, 1));
+        prepared = SUCCEEDED(device->SetTexture(LandSampler, land.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants)) && SUCCEEDED(device->SetPixelShaderConstantF(MapConstant, size, 1)) && RemasterSeason::Bind(device);
         return prepared;
     }
 
