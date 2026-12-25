@@ -399,8 +399,8 @@ The picture itself stays: no enlarged and no exchanged textures.
   `on12-material-surfaces.private.bin` (16 MiB, own part), read strip by strip into video memory
   when the bit is first used. Samplers 13 and 14 are shared with the ground: the two take turns.
 - **Fixture:** `materials_fixture.py --mode surfaces`; tests `test_surfaces.py`, `test_props.py`.
-- **Figures:** contrast of the forms of 3 to 30 pixels at normal zoom, fixture: +31 to +56 % on houses, mean
-  brightness 0.98 to 1.02. RX 9070 XT, a whole 1707 x 960 picture (1440p with FSR quality) of one house: +0.16 to
+- **Figures:** contrast of the forms of 3 to 30 pixels at normal zoom, fixture: +31 to +68 % on houses and castle, mean
+  brightness 0.97 to 1.02. RX 9070 XT, a whole 1707 x 960 picture (1440p with FSR quality) of one house: +0.16 to
   +0.20 ms, 15 m and 55 m across. The processor sets two samplers when houses and ground take turns, nothing per draw.
   Bit off: bit-identical picture.
 
