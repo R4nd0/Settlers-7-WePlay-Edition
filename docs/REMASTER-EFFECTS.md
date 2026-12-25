@@ -38,7 +38,7 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   (swamp map .72, night .23), so a covered or night sky keeps its cover.
 - **Rain:** two finer layers behind the first; lines and splashes take part of the light
   of the scene.
-- **Lightning:** cooler bolt and glow, a flash with a bright core. The mesh of a bolt has
+- **Lightning:** white at first, then blue, flaring up twice while it fades; a flash with a bright core. The mesh of a bolt has
   no coordinate across it, so its shape cannot change here.
 
 Left original: the two glow programs of particles, the small sky picture itself, the sky
@@ -68,12 +68,17 @@ per particle draw.
 `effects.bin` and the fixture folder contain programs of the game: private, never commit
 or ship them.
 
+The fixture draws under a clear warm day, where the change must be plain (more than 8 of 255), and
+smoke and sky once more under weak blue light, where they must stay close to the map's own mood
+(at most 12): the correction for swamp haze and night of 2026-12-25 is meant to be weak there.
+
 ## 5. Measured (2026-12-24, 1920x1080, upscaling quality, one PC)
 
 | | Result |
 |---|---|
 | Seen in the game (save 69) | chimney smoke, torches and forge fire, clouds from three sides, rain, the red sky of the volcano weather |
 | Only in the fixture | lightning (three programs), splashes and rings of rain |
+| Lightning hunt, 2026-12-25 | not seen: four runs of save 69 (`weather.set(weather.rainy, ..)` with and without the map script's own `weather.update`, `GFX.EnvSetBlend` with the id of `Rain`), every jump in brightness was a message of the game |
 | Game, both processes, full look | GPU +0.03 ms with much sky (error 0.02), +0.01 to +0.03 ms with smoke; within the noise |
 | Game thread, full look | no difference above the noise (light: -0.04 +- 0.05 ms) |
 | Fixture, one full picture | sky 0.04 -> 0.10 ms, particle 0.014 -> 0.041 ms, rain 0.007 -> 0.019 ms |

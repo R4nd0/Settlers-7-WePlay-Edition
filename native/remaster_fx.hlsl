@@ -179,15 +179,17 @@ half4 FxRainRings(PSRainRingsIn i) : COLOR { half4 c = PSRainRingsMain(i); c.rgb
 #endif
 
 #ifdef FX_LIGHTNING
-// The mesh of a bolt has no coordinate across it: only its colour can change here.
-half4 FxBolt(PSLightningIn i) : COLOR { half4 c = PSLightningMain(i); c.rgb = lerp(c.rgb, float3(.93f, .96f, 1), g_FxPart.w); return c; }
-half4 FxBoltGlow(PSLightningIn i) : COLOR { half4 c = PSLightningPostMain(i); c.rgb = lerp(c.rgb, float3(.56f, .68f, 1.3f), g_FxPart.w); return c; }
+// The mesh of a bolt has no coordinate across it: only its colour and strength can change here.
+// g_FadeOut goes from 1 to 0: a strike is white at first, cools to blue and flares up again twice.
+float FxStrike() { return saturate(g_FadeOut) * (.8f + .2f * cos(g_FadeOut * 19)) / (.8f + .2f * cos(19.0f)); }
+half4 FxBolt(PSLightningIn i) : COLOR { half4 c = PSLightningMain(i); return lerp(c, half4(lerp(float3(.52f, .62f, 1), float3(.97f, .98f, 1), smoothstep(.15f, .7f, g_FadeOut)), saturate(FxStrike())), g_FxPart.w); }
+half4 FxBoltGlow(PSLightningIn i) : COLOR { half4 c = PSLightningPostMain(i); return lerp(c, half4(lerp(float3(.42f, .50f, 1.25f), float3(.66f, .78f, 1.35f), smoothstep(.15f, .7f, g_FadeOut)), saturate(FxStrike())), g_FxPart.w); }
 half4 FxCloudFlash(PSCloudPostIn i) : COLOR
 {
     half4 c = PSCloudPostMain(i);
     float2 at = i.m_TexCoords * 2 - 1;
     float fall = saturate(1 - dot(at, at)), fine = tex2D(g_NoiseMap, i.m_TexCoords * 3).r, noise = tex2D(g_NoiseMap, i.m_TexCoords).r;
     float flash = noise * (.6f + .8f * fine) * fall;
-    return lerp(c, half4(lerp(float3(.30f, .36f, .72f), float3(.85f, .9f, 1), flash) * .7f, saturate(flash * fall * 1.2f) * g_FadeOut), g_FxPart.w);
+    return lerp(c, half4(lerp(float3(.30f, .36f, .72f), float3(.85f, .9f, 1), flash) * .7f, saturate(flash * fall * 1.2f) * saturate(FxStrike())), g_FxPart.w);
 }
 #endif
