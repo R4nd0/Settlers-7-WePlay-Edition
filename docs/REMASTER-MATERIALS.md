@@ -374,6 +374,12 @@ other data and are untouched. The new buffers lie in the default pool, at most 4
 with value 1), and go before a device reset. When they are full, meshes not seen for 120
 frames go first; a mesh without room stays as it is and is tried again after 300 frames.
 
+**Cost** (value 2, 1920x1080, card shared with other work, four pairs each). Rock view of
+map 5: 1021 draws per frame, 12.7 MB, GPU 2.4 to 3.3 ms per frame (spread 0.4). Forest: 818
+draws, 11.5 MB, 2.6 to 2.9 ms (spread 0.3). Main thread: no difference above the spread of 0.6
+to 1.6 ms. Private memory of the game: +2.5 MB. Reading and uploading takes about 2 ms of the
+render thread per mesh, once; building takes up to 28 ms on a pool thread.
+
 **Terrain: no.** Its grid already has a point every metre (33 x 33 per 32 m tile), and units,
 buildings, roads and plants stand on exactly that surface. More points add nothing without
 a new height, and a new height would lift the ground over feet and doorsteps.
