@@ -50,25 +50,74 @@ own runtime patch (`Pending`, `Safe`, `Untracked`, `End` twice).
   targets (depth pass, shadow map) enter no feature that names its programs there.
   A new feature works without an entry; with one line `S7_FEATURE_PROGRAMS` it takes part.
 
-## Two more savings, tried in the lab and not in this branch
-They change files with other owners or need a new pin.
+## Held exchange
+Material, road, cloth, unit and far ground features exchange only the pixel program of a draw.
+`DispatchedFeatures::held` keeps it bound while the game draws on with the same programs to
+the same target. It needs two more device slots (59 `CreateStateBlock`, 108 `GetPixelShader`). At
++400 % 1,817 draws of a frame need no exchange, in the town 1,284. A feature must say that it is `idle`
+or `possible` (`FeatureHold`); one that says nothing ends the hold after every draw. Without
+the draw cache (camera motion mode bit 64) nothing is held.
 
-- **Held exchange** (`on12_spatial_hook_device.h`, `_features.h`, `_install.h`). Material, road, cloth, unit
-  and far ground features exchange only the pixel program. It stays bound while the game
-  draws on with the same programs to the same target, and is taken back before another
-  program, a state block, a draw from memory, Present, Reset or a switch. It needs two more
-  device slots (59 `CreateStateBlock`, 108 `GetPixelShader`). At +400 % 1,817 draws of
-  a frame need no exchange, in the town 1,284. A feature must say that it is `idle` or
-  `possible`; one that says nothing ends the hold after every draw.
-- **Runtime locks** (`on12_native_motion.cpp`, `on12_native_mailbox.cpp`, `.h`). The four checks every draw
-  passes read an atomic flag first and lock only when there is work. The new
-  `d3d9on12.dll` needs its hash in `on12_spatial_hook_install.h`, `on12_spatial.py` and the payload.
-- No use: skipping a program the game binds twice. It never does (counter 0).
+### Why these five may be held
+A draw with the same programs as the last one ran `End` of the last draw and `Again` of this one. A held
+draw leaves out exactly these two calls. So it is enough to show that everything they and
+the tests before them read is the same, or is asked for a held draw too.
+
+| read by the feature | can it change between two draws of the same programs? | held draw |
+|---|---|---|
+| the choice and `current`, `saved` | only by the feature's `Begin`, `Frame`, `Set`, `Release` | these run in `Command`, `Rebind`, `Release`, `Stop`; each ends the hold first |
+| the game's programs | by `SetVertexShader`, `SetPixelShader`, a state block, Reset | each raises `shader_generation`; compared per draw |
+| the colour target and its size | by `SetRenderTarget`, `SetDepthStencilSurface`, a state block, Reset | each raises `target_generation`; compared per draw |
+| world draw or not (`SceneGeometryDraw`) | by the start of the interface, suspend, another thread | asked again for every held draw |
+| own samplers and constants (`prepared`, who owns 11, 13, 14) | another feature's `Begin` takes them; that needs another program pair | ends with `shader_generation` |
+| `broken` | only in `End` | not called, nothing to notice |
+| **bound textures, the game's constants, render states, samplers 0 to 10** | **yes, all the time** | **no feature of the five reads them**: `Begin`, `Again` and `End` call only `GetPixelShader` and `SetPixelShader`. The replacement reads them in the draw itself, from the device, as the game's program does |
+
+`Prepare` writes the feature's own samplers and constants once per frame, before and after
+this change alike, so a game call that overwrote them had the same effect before.
+
+Not holdable, and therefore without a line: water (copies and waves per draw), effects (one kind per
+draw), foliage (exchanges the vertex program too, counts plants per draw, depends on the
+ground's choice). The other four are `idle`: sun mask (a frame in which it is due ends the hold),
+remaster passes, rock geometry (`GeometryDraw` stands around the exchange and touches streams and
+indices only; the build checks that both have no `Draw` of their own) and interface (leaves world draws at once).
+
+### Who else could see a held program
+- The game: `GetPixelShader`, `CreateStateBlock`, `BeginStateBlock`, `Capture` and `Apply` take the exchange back first.
+- `DrawPrimitiveUP` and `DrawIndexedPrimitiveUP` are drawn by the game's program as before: taken back first.
+- The draw hooks run before the exchange and find their roles by the host's cached pointers of the game's programs. The
+  reactive probe reads the device; while it is active the hold ends before it. The probes of
+  the depth pass read after a draw to another target, where nothing is held.
+- The runtime looks at the bound program inside the draw, after the exchange, as before. Passes of the
+  host that draw themselves put back what they found.
+
+`on12_feature_hold_gpu.h` runs all this through the installed hooks on the D3D9On12 runtime, for each of the
+five classes with own programs: textures, constant, sampler and render state changed between held draws
+(same pixels as with the exchange taken back at once), features that share a sampler after each other,
+`GetPixelShader`, blocks created, captured, recorded and applied, draws from memory, another target,
+the switch, the start of the interface, Present and Reset. Left out one of the calls on purpose, it fails.
+
+Seen there, older than this change and not changed: a block made with `CreateStateBlock(D3DSBT_ALL)`
+inside the scene keeps the scaled viewport and halves it when applied. `Capture` and recorded blocks are right.
+No game picture shows it.
+
+## Runtime locks
+`on12_native_motion.cpp`, `on12_native_mailbox.cpp` and `.h`: the four checks every draw passes read an atomic flag
+first and lock only when there is work. Product runtime `9d26fadf...`; the host and the lab tools still
+accept `82229291...`, so older payloads and a new host beside the old runtime start.
+Two builds of the same source differ in four bytes (link times): the pin names one file, not the source.
+
+## Worker answer
+The host sent the frame to the worker and then asked the pipe until the answer came, before
+it recorded the composition. Now it records the composition in between (`Session::Submit`, `Acknowledge`), so
+part of the wait is used. Nothing is executed before the answer. The answer still belongs to the same
+frame: a worker that ended is seen in that frame, and the 10 s limit runs from the moment the frame was sent.
+
+No use: skipping a program the game binds twice. It never does (counter 0).
 
 ## Result
 One game start, distance step +400 %, a lab host that switches between old and new
-while the picture stands still, 1.0 s per sample. "All" is this branch with both lab
-changes. Five pairs per view, each old sample taken directly after a new one:
+while the picture stands still, 1.0 s per sample. New has everything above except the worker answer. Five pairs per view, each old sample taken directly after a new one:
 
 | old minus new | far view | town |
 |---|---:|---:|
@@ -78,8 +127,7 @@ changes. Five pairs per view, each old sample taken directly after a new one:
 
 Medians far: main 10.3 to 7.8 ms, process 20.2 to 17.0 ms. Other programs shared the
 machine, so single samples reach 17 ms; only the pairs count. The share of each change was
-sampled once and is below that noise. The branch without the two lab changes was
-not measured alone, nor was the normal distance.
+sampled once and is below that noise.
 
 Pictures: new against old differs less than two pictures of the same state (mean 0.0045
 against 0.0071 of 255 far, 0.0018 against 0.0026 town; the rest is temporal noise). All draw counters
