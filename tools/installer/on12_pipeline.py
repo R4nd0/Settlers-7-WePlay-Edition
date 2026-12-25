@@ -133,8 +133,8 @@ REMASTER = {level: {
     for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 31, 6, 2, 1, 2, 2, 2, 7, 2))}
 # Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
 # in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
-# shadows (2048) in place of the first ones (2).
-REMASTER_PASSES = {'full': 3576, 'subtle': 511}
+# shadows (2048) in place of the first ones (2), and drifting cloud shadows (4096).
+REMASTER_PASSES = {'full': 7672, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
