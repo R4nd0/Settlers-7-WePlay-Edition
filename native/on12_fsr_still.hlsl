@@ -82,13 +82,17 @@ void Still(uint3 id:SV_DispatchThreadID){
     const float part=First?1:saturate(max(max(Leaves,other),sqrt(motion)*2));const float3 live=finite?lerp(near_mean,fresh,part):0;
     // One frame longer: what has just left the pixel must not stay in the mean.
     const bool changes=First||change>=High||motion>=Moves||!finite;
+    // The camera leaves a view that stood: its settled mean would go on collecting pictures of other places, and slow
+    // far things would smear. What is shown now is only the start of a short mean.
+    if(!Compared&&state>0){now=lerp(held,now,state<2?frames/cycle:state<3?.5*frames/cycle:0);drifted=drifted.w;state=0;frames=cycle;}
     if(changes||mean.a<0||(!Compared&&other>.5)){now=held=calm=live;frames=min(2/part-1,cycle-1);if(changes)frames=-frames;state=0;drifted=light;}
     else if(state<1){
         // First cycle: later frames count more, because the upscaler is still
         // collecting after a jump. Without a comparable picture the colours around the
         // pixel tell whether the mean fits.
-        const float weight=max(2/(frames+1),1/max(Window,1));now=lerp(now,fresh,weight);drifted=lerp(drifted.x,light,weight);if(!Compared)now=clamp(now,centre-spread,centre+spread);calm=now;
-        frames=min(frames,cycle);if(frames>=cycle&&Window>=cycle){held=now;state=1;frames=0;}
+        // It spans a quarter of a render pixel of the pixel's own movement: the camera's is measured far away.
+        const float weight=max(max(2/(frames+1),1/max(Window,1)),Compared?0:saturate(sqrt(motion)*4));now=lerp(now,fresh,weight);drifted=lerp(drifted.x,light,weight);if(!Compared)now=clamp(now,centre-spread,centre+spread);calm=now;
+        frames=min(min(frames,2/weight-1),cycle);if(frames>=cycle&&Window>=cycle){held=now;state=1;frames=0;}
     }else{
         // FSR 4 answers equal input with a mean that still wanders by a few levels. So a view
         // that really stands takes one and a half cycles and is then left alone; a slow
