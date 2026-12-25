@@ -412,11 +412,46 @@ the runner, so the direct comparison of the same person is the offline one.
 
 ## Pacing at 2560x1440 (2026-12-25)
 
-Borderless client area, generation on, all effects of the full level, running world,
-capture of the displayed frames, 4 x 4 s: 89.0, 63.7, 89.9 and 87.8 frames/s, median
-11.1 ms, p95 16.7 ms (22.3 in the second burst). The second burst has one gap of 539 ms
-and the fourth one of 78 ms. Their cause is not known: the recorder itself reserves
-2.6 GB for each burst. Host and worker failures 0 throughout.
+Measured with time stamps only (host, worker, the real swap chain's Present and its
+frame statistics), borderless client area, 179.84 Hz, generation on, running world.
+
+- **What was uneven.** The worker presents evenly (11.1 ms, sd .1 to .9). The desktop
+  picks a window's frame up about .6 of a refresh after the last one. The host released
+  frames at .1, the worker presented 2.7 ms later, at .55 to .6: on that edge. Chance
+  decided whether a frame was shown one refresh earlier or later. Only 72 to 73 % of the
+  shown frames lasted the planned two refreshes.
+- **Correction.** With generation the limiter releases at `GeneratedPhase` (.62 at
+  180 Hz), so presents land half a refresh away from the edge. The worker returns the
+  counters of its swap chain with each `Complete` (`Status::shown`, asked for by the
+  binding flag `ShownFeedback`). `PhaseSearch` tries the other quarters of the refresh
+  when more than 18 % of the intervals stay off plan, and keeps one only for a clear gain.
+  The command's `phase` still holds unchanged without generation.
+- **Result**, all effects on: 97 % on plan (26 s, still), 93 and 95 % (12 to 13 s, still),
+  88 % with a moving camera, where the game itself missed 31 of 524 releases.
+- **88 instead of 90.** The target is a steady divisor: 179.84 / 4 = 44.96 game frames,
+  89.9 shown. Each frame the game finishes too late costs one more refresh. Without late
+  frames 89.99 were measured, with 25 of 980 late 89.0.
+- **Waits of ours:** the limiter overshoots its target by .02 ms on average, the handover
+  to the worker takes .25 ms, the worker's waits are 0, its Present call .15 ms.
+- **Long gaps.** Two (534 and 2495 ms) were caught in one run without a picture recording.
+  Both lie in the game thread between our handover and the next frame's reconstruction;
+  limiter, worker and presentation were idle. The same views in later runs had none above
+  50 ms. The cause is open; the first compilation of new shaders by the driver is only a guess.
+  A picture recording of 4 s alone gave no gap (worst 16.7 ms).
+- Live report: `limiter_phase`, `limiter_uneven`, `limiter_phase_moves`.
+- Not tested: other refresh rates, other graphics cards, a real move by `PhaseSearch` to a
+  better place (fixture only).
+
+`fg_failures` was 1 after every start because the first marked Present found no swap chain
+in the runtime yet, which the policy took for one that was kept. A Present that was
+flushed without a release now counts as nothing to release: 0 failures and no wait of 120
+frames.
+
+Movers in the game (lab worker that changes the switch every 8 frames, so both states show
+the same object): the sails of a mill are single and sharp instead of soft or double
+(sharpness against the real neighbours .85 to 1.01 and .87 to 1.07). A woman at work gains
+little. With a moving camera there is no measurable difference. Walking people were not in
+the pictures. Cost at 1696x954 render size: .41 ms, moving camera .5 ms (RX 9070 XT).
 
 ## Black pause after a new window size (2026-12-25)
 

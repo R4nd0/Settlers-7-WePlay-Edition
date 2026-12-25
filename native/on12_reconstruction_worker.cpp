@@ -79,6 +79,7 @@ public:
     HRESULT Result()const{return result_;}
     std::int32_t SdkResult()const{return presenter_.Info().last_result;}
     bool HudlessSlots()const{return (bind_.flags&P::HudlessSlots)!=0;}
+    std::uint32_t Shown()const{return generating_.load()?shown_.load():0;}
     std::string Provider()const{const auto& i=presenter_.Info();return i.provider+" "+i.swapchain+" "+i.pacing+(i.frame_latency?" latency"+std::to_string(i.frame_latency):"")+(fallback_?note_:"");}
     void SetGeneration(std::uint32_t mode){mode_.store(mode);refresh_.store(RefreshRate(window_));Decide();}
     // Pipe thread, reconstruction frame: copy the generation inputs into the
@@ -162,7 +163,7 @@ private:
             // Always complete the contract so the producer never waits on a missing signal.
             const auto signalled=queue_->Signal(done_.Get(),p.sequence);allocators_[p.sequence%Ring].last=p.sequence;submitted=SUCCEEDED(signalled);if(FAILED(signalled))hr=signalled;
             {std::lock_guard<std::mutex> lock(mutex_);submitted_=p.sequence;if(FAILED(hr))error_=hr,failed_=true;}submitted_cv_.notify_all();
-            if(SUCCEEDED(hr)){const auto shown=presenter_.Present();if(FAILED(shown)){std::lock_guard<std::mutex> lock(mutex_);error_=shown;failed_=true;}}
+            if(SUCCEEDED(hr)){const auto shown=presenter_.Present();if(FAILED(shown)){std::lock_guard<std::mutex> lock(mutex_);error_=shown;failed_=true;}else if(bind_.flags&P::ShownFeedback)shown_.store(presenter_.Shown());}
             ReleaseSemaphore(latency_.value,1,nullptr);
             if(++presents%300==0){refresh_.store(RefreshRate(window_));Decide();}
             {std::lock_guard<std::mutex> lock(mutex_);max_queue_=(std::max<std::uint64_t>)(max_queue_,jobs_.size()+1);}
@@ -173,7 +174,7 @@ private:
     ComPtr<ID3D12Fence> ready_,done_;L::Handle latency_,event_;ComPtr<ID3D12CommandQueue> queue_;ComPtr<ID3D12GraphicsCommandList> list_;std::array<Allocator,Ring> allocators_;
     std::unique_ptr<MoverMotion> movers_;std::future<std::unique_ptr<MoverMotion>> movers_building_;bool movers_asked_=false; // pipe thread only
     std::array<Input,Ring> inputs_;std::mutex mutex_;std::condition_variable wake_,submitted_cv_;std::deque<P::Present> jobs_;bool stop_=false,failed_=false;HRESULT error_=S_OK;std::uint64_t submitted_=0,max_queue_=0;
-    std::atomic<std::uint32_t> mode_{0};std::atomic<unsigned> refresh_{0};std::atomic<bool> generating_{false};std::thread thread_;
+    std::atomic<std::uint32_t> mode_{0};std::atomic<unsigned> refresh_{0};std::atomic<std::uint32_t> shown_{0};std::atomic<bool> generating_{false};std::thread thread_;
 };
 std::string Quote(const std::string& value){std::string out="\"";for(char c:value){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
 template<class T> T ReadRest(const W::Header& header,HANDLE producer){T packet;packet.header=header;L::Read(reinterpret_cast<unsigned char*>(&packet)+sizeof(header),sizeof(packet)-sizeof(header),10000,producer);return packet;}
@@ -246,14 +247,14 @@ int Run(const W::Nonce& nonce){
             if(light&&(extras.fields&X::HasAmbient))for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)scene.ambient[n][k]=extras.ambient[n][k];
             scene.sun_mask=light&&(extras.fields&X::HasSunMask)!=0;
             if(haze_known)scene.haze=haze;
-            L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");++remastered;}
+            L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");frame.drift=passes.Drift();++remastered;}
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
         if(presentation)presentation->Capture(queue.queue.Get(),queue.list.Get(),shared.textures[W::Depth].Get(),shared.textures[W::Motion].Get(),shared.textures[W::Output].Get(),frame,packet.camera);
         queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");
         if(presentation)presentation->Captured(frame.sequence,queue.completion.Get(),queue.serial);
         L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
-        L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;if(light)extras=none;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().description);
+        L::Need(timeline.Commit(packet,nonce),"SDK wire publication");if(packet.flags)++resets;if(light)extras=none;L::Status(W::Type::Complete,nonce,packet.sequence,packet.epoch,backend.Info().description,presentation?presentation->Shown():0);
     }
     finish_presentation();
     queue.Drain();L::HR(backend.Shutdown(),"SDK worker shutdown");if(!disconnected)L::Status(W::Type::Stopped,nonce,timeline.Sequence(),timeline.Epoch(),backend.Info().description);

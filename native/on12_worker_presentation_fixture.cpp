@@ -6,18 +6,18 @@
 using On12Graphics::WorkerPresentation;using State=WorkerPresentation::State;
 namespace {
 struct Target final:On12Graphics::WorkerPresentationTarget {
-    bool ready=true,bound=false,exited=false,runtime=true,marked=false,runtime_releases_on_present=true;std::uint32_t releases=0;
+    bool ready=true,bound=false,exited=false,runtime=true,marked=false,runtime_releases_on_present=true,holds=true;std::uint32_t releases=0,suppressed=0;
     HRESULT bind=S_OK,control=S_OK,present=S_OK,stop=S_OK;unsigned binds=0,controls=0;std::uint32_t generation=9;unsigned presents=0,hudless=0,stops=0;
     bool SessionReady()override{return ready;}bool Bound()override{return bound;}
     bool MarkExternal(HWND,bool external)override{if(!runtime)return false;marked=external;return true;}
-    std::uint32_t RuntimeReleases()override{return releases;}
+    std::uint32_t RuntimeReleases()override{return releases;}std::uint32_t RuntimeSuppressed()override{return suppressed;}
     std::uint32_t flags=0;HRESULT Bind(HWND,std::uint32_t g,std::uint32_t f,std::array<char,64>*)override{++binds;flags=f;generation=g;if(SUCCEEDED(bind))bound=true;return bind;}
     HRESULT Control(std::uint32_t g)override{++controls;generation=g;return control;}
     HRESULT Present(float,bool h)override{++presents;if(h)++hudless;return present;}
     HRESULT Stop()override{++stops;if(SUCCEEDED(stop)||exited)bound=false;return stop;}
     bool WorkerExited()override{return exited;}
     // The game's D3D9 Present: the runtime releases its swap chain for a marked window.
-    void D3D9Present(){if(marked&&runtime_releases_on_present)++releases;}
+    void D3D9Present(){if(marked&&runtime_releases_on_present){++suppressed;if(holds)++releases;}holds=!marked;}
 };
 HWND Window(){return reinterpret_cast<HWND>(static_cast<std::uintptr_t>(0x1234));}
 int checks=0,failures=0;
@@ -42,6 +42,8 @@ int main(){
     {WorkerPresentation p;Target t;t.runtime_releases_on_present=false;p.Configure(1,true);
         for(unsigned n=0;n<(WorkerPresentation::RetryLimit+2)*(WorkerPresentation::RetryFrames+2);++n)Frame(p,t);
         Check(p.Current()==State::Native&&!t.marked&&p.Report().failures==WorkerPresentation::RetryLimit+1,"bounded retries, then native for good");}
+    {WorkerPresentation p;Target t;t.holds=false;p.Configure(1,true);Frame(p,t);Frame(p,t);
+        Check(p.Current()==State::Worker&&t.binds==1&&!p.Report().failures,"a runtime without a swap chain yet has nothing to release: bind at once");}
     {WorkerPresentation p;Target t;t.runtime=false;p.Configure(1,true);Frame(p,t);Check(p.Current()==State::Native&&p.Report().reason==WorkerPresentation::RuntimeUnsupported,"runtime without export");}
     {WorkerPresentation p;Target t;t.bind=E_FAIL;p.Configure(1,true);Frame(p,t);Frame(p,t);
         Check(p.Current()==State::Native&&!t.marked&&t.stops==0&&p.Report().failures==1,"bind failure returns the window at once");

@@ -369,6 +369,27 @@ edges of about 70, 110 and 200 cm (switch value 1: 110, 170, 300), the farthest 
 Pebbles (edges under 60 cm) and mountains stay. A mesh not drawn for 1800 frames goes;
 one mesh every 16 frames is compared with the game's buffer and dropped when the game has refilled it.
 
+**Streaks.** The first version drew the texture of some rocks out into streaks. Not the
+mapping of the game's meshes was at fault: colour and detail of the light rock are projected
+from three sides by world position, and the side is chosen by the vertex normal.
+Two things made that normal lean away from the surface:
+- The new mesh itself. The capped curve and the clefts changed the surface more than the
+  normals. Over all meshes of a view 4.5 % of the area was drawn out more than threefold
+  (in most of the game's own meshes under 1 %). `Follow()` now takes the real normal at each point and lets the
+  shading normal lean 22 degrees from it at most: 1.5 %. The test holds that limit.
+- The game's own program. Rocks are scaled unevenly in the world and their normals follow
+  wrongly, so whole triangles are projected edge on, without the new mesh too.
+  `RemasterSides()` in `native/remaster_material.hlsl` takes the real surface from the
+  screen derivatives of the world position. A side loses its share as the surface
+  turns edge on to it. The change is slow on purpose: a threshold showed the single
+  triangles. It covers colour, detail and own relief alike, at all four distances of the
+  light rock and for the detail of the near dark one, about 30 instructions, no sampler.
+
+Not covered: the dark rock's colour and the normal map of both lie on texture coordinates.
+Their texture is an atlas of separate patches with empty space between them. It does not repeat, so it
+cannot be projected by world position. About 4 % of the area is stretched more than
+threefold there, in the original as well.
+
 **Limits.** The game's own buffers are only read. Collision, placement and simulation use
 other data and are untouched. The new buffers lie in the default pool, at most 48 MB (24 MB
 with value 1), and go before a device reset. When they are full, meshes not seen for 120

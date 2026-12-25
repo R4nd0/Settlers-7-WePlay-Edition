@@ -103,8 +103,11 @@ halved at .5. Until 2026-12-24 the
 product marked buildings, trees, grass and mountains with .502 in many views,
 because a ground decal triggered the particle snapshot before they were drawn.
 Now only water, smoke and mist are marked; cause, proof and figures are in
-`ON12-REACTIVE-GRADING-TAA-COST.md`. The passes themselves ignore mask values up
-to .55.
+`ON12-REACTIVE-GRADING-TAA-COST.md`.
+
+**What it marks today** (30 recorded views, five maps): at most .502, on falls, foam, spray,
+smoke and fire; the plain surface of rivers and the sea is 0. The light passes therefore end between
+.08 and .42 of the mask (until 2026-12-25 only from .55, so never). See "White water" in section 6.
 
 ## 4. Taps in the host (patch proposals for the owner of the hook)
 
@@ -242,6 +245,7 @@ the upscaler.
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
 | `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
+| `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
@@ -284,7 +288,7 @@ change between frames.
   - The strength of 12 is a matter of look, not physics: the game lights in display space, so its shade is
     much brighter than real shade and a physical bounce disappears in it. Under a moon 30 % of it remains.
   - With this switch on, `shade` leaves out the two older passes even when their bits are set, but they still cost
-    time: use 3576 (511 without 1, 2 and 4, with 1024 and 2048) instead of 511.
+    time: use 3576 (511 without 1, 2 and 4, with 1024 and 2048) instead of 511; 7672 with cloud shadows.
 - **Sun contact** (wave 6). The clearance rule of `contact_shadow` keeps meadows clean, but takes the
   shadow from everything low. Here low and thin things count within the first part of the ray when they
   differ in colour from what they shade and neither side lies in leaves or grass: a tuft has the colour
@@ -312,10 +316,31 @@ change between frames.
   tinted by its sun.
   **It stays off by default**: from the usual height it mostly reads as paler water and takes
   depth from the water shading; only along quiet, flat stretches does it look like mist.
-- **Cloud shadows: tried and taken out** (commit 6e21fc8 has them). Weak (.18) they look like uneven
-  brightness; at .32 the terrain guard fails in every view (lightness -2.4 to -15, limit 1), because a cloud
-  covers most of a normal view. At rest they have to stand still: the rest hold averages
-  up to 240 frames and a slow change would smear.
+- **White water** (2026-12-25). Falls, foam, spray, smoke and fire are blended over the ground and leave their own
+  distance nowhere. The light passes shaded them with the ground behind: the shade tint of `sun_and_shade` made white
+  water in a cliff's shade blue, and `indirect_light` and `sun_contact` drew the line where cliff and river bed meet as a dark seam.
+  `Ground()` in `remaster_ao.hlsl` now fades all three where the mask of blended things says so, and where a
+  pixel in shade is brighter than the brightest side of the ambient light could make a white wall. Snow in shade
+  stays below that limit and keeps its shade.
+- **Cloud shadows** (wave 6, off in the subtle level). Patches of 25 to 120 m (noise cell 50 m) with a rather clear edge follow the ground
+  along the direction of the sun, on land, water and far mountains alike. Four layers of noise turned against
+  each other move at different speeds, so nothing repeats and a cloud changes its form; the seed has no period.
+  - They take at most .25 of the *sun's* share, in the tone of the game: `colour * lerp(1, ambient/(ambient+sun), taken)`.
+    What the shadow mask or the form has in shade stays. On open ground that is about an eighth of the brightness.
+  - Only under a full sun (`CloudLight`): brightness of the sun colour 1.07 on the sunny maps seen, .72 on the map of
+    fogs, .23 for the moon; they begin at .75. Rain on a
+    sunny map sets the sun to the same .72 (map 7, *observed*), so rain ends them by itself.
+  - The pattern is computed once per frame on a grid of 512x512 around the point looked at, in cells of 1.25 m and,
+    around those, of 5 m; both lie fixed in the world, so a moving camera moves no cloud. The comparison with
+    the shade stays per pixel. From 800 m on the patches go slowly to their mean, without an edge.
+  - The pass is the last one, after tone and bloom, and leaves the share it took in alpha: a plain factor on the
+    finished picture, which the still view can take out and put back.
+  - **Clock.** Contract 5 has a field for a clock, but no host fills it: the only time in the game's shaders
+    (water, c80) runs on in a pause. So this is real time, like the game's own water and mist; a gap in the pictures moves no cloud.
+  - **At rest** `on12_fsr_still.hlsl` holds the picture without the clouds and lets them glide over it
+    (ON12-STATIC-VIEW-STABILITY.md, "Moving light").
+  - The first try (commit 6e21fc8) was taken out for its steps at rest and because the terrain guard judges a cloud as a fault.
+    The guard now leaves this one pass out: darker ground is what it is for.
 - **Clearance**: grass cards are mostly 30-70 cm high, some about 1 m (measured in
   recorded depth). Occluders below .6 m above the receiving surface shade nothing, full effect
   from 1.5 m; a contact shadow needs an object that goes on .84 m upwards at the
@@ -360,8 +385,8 @@ before the graph frees its textures. The other order loses the device. Textures
 and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
-  passes (0 off, 4095 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
-  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact), view (0 to 3), look
+  passes (0 off, 8191 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
+  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact, 4096 cloud shadows), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
@@ -514,7 +539,32 @@ and reports the shade as `shaded_percent`.
 The terrain guard (9 views) and the sky guard (2 views) pass. The gain is plain at castles and houses seen from near, on walls in
 shade; from the usual town height it is small, in the forest and at night hardly there. Not measured at 2560x1440
 in the game (the window with its frame does not fit the screen), and no map with falling rain.
+
+**Cloud shadows** (2026-12-25, RX 9070 XT, 1920x1080, FSR Quality with frame generation, about 90 pictures a
+second in the capture, save 69 paused; one film of 5 to 7 s per value, one start).
+
+| Figure | off (3576): town / far view | with clouds (7672): town / far view |
+|---|---:|---:|
+| GPU, pass alone at 1280x720, in the game | - | .046 / .055 ms |
+| GPU, pass alone at 1920x1080, recorded frames | - | .048 / .048 ms (first version .082 / .081, which was .140 / .120 in the game; so about .08 there, *derived*) |
+| rest, ups and downs of 3 grey levels within 1 s | .034 / .040 % | .133 / .281 % |
+| the same films, smoothed over .5 s and rounded once (even drift) | .002 / .002 % | .027 / .059 % |
+| largest step from picture to picture (99.9 % of the pixels stay below) | 1 / 1 level | 1 / 1 level |
+| distance from the smoothed film above 3 levels | .009 / .016 % | .035 / .086 % |
+| moving camera, second difference over time / brightness | .0429 / .0149 | .0436 / .0151 |
+| moving camera, second difference above 16 levels | 5.35 / .88 % | 5.33 / .80 % |
+
+The measure of ups and downs is not 0 for an even drift: where a narrow gap or tip passes, the light goes up and
+down within the second. The first version followed the clouds with the held mean and gave .84 / 1.68 %, at 60 pictures
+a second. In 5 s the light changes by 13 / 15 grey levels at 5 % of the pixels. With a moving camera the picture
+with clouds divided by the one without is .87 under a cloud and 1 beside it, without a trail behind trees or the edge of a cloud.
+The falls of map 6 (three places) show neutral white water and no seam. Not measured: 2560x1440, other cards, a real match.
+
 **Still wrong in the pictures**
+
+- A cloud takes an eighth of the brightness of open ground: clear while it moves, quiet in a still picture. More than
+  a quarter of the sun would cost sight of units. In the nearest views often only one edge is in the picture, or none.
+- White water without a mark in the mask (foam that belongs to the river surface) keeps the shade tint until it is brighter than the shade allows.
 
 - Indirect light sees only what is in the picture: a wall gets nothing from ground behind the camera or hidden by a
   roof, and light fades at the picture edge. From the usual and far height most visible faces look at the

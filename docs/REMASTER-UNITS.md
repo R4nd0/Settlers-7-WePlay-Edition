@@ -35,6 +35,13 @@ The program of the game runs first; its light is then shaped:
 - **Shade**: faces and what lies in shadow already are darkened less, and no part of a unit
   below two thirds of the game's light (faces: 84 %).
 
+- **Light from below**: the sunny ground sends warm light back to what looks away from the sky,
+  so white aprons and faces do not turn grey in their own shade.
+- **Near view**: seams, eyes and buckles are drawn finer against the mean of the colour map around
+  them; threads of cloth show only while one covers two pixels or more. Metal has a bright band
+  where it mirrors the horizon and shines less in painted dents; leather and hair have a second,
+  narrow light on worn places; skin has a soft sheen.
+
 Kept: a player's colour gets no tint and no material of its own, only light, shade and a quarter
 of the folds. A
 highlighted or selected unit (`m_ColorMark`) keeps exactly the picture of the game.
@@ -47,6 +54,10 @@ One neutral surface for walls, goods and animals: the highlight and the sky refl
 formulas of `native/remaster_material.hlsl` with the same strengths, so a house does not change
 when the game switches to its version without a normal map. Relief from the colour map stands in
 for that normal map at half strength. No tint, no rim, no fibres.
+
+Animals share these programs, but only they are small and round: their normal turns quickly over
+the way on the surface. That curvature gives them a coat, light that goes around the body and
+catches the edge, and white wool bends down instead of burning out in the sun (full level only); walls (flat) and towers (wide) keep 0. Small barrels and jars get a little of it.
 
 ## Levels
 
@@ -81,15 +92,18 @@ The adapter is chosen by name (`--card`, see `tools/remaster/fixture_card.py`); 
 - One start of the bench, 1920x1080, upscaler on Quality, all other parts on, Full against off:
   graphics card -0.11 to +0.08 ms (noise 0.13), game thread -0.3 to +1.0 ms (noise 1.1 to 2.0; no
   difference can be shown), flicker the same in both views. This was before the last change to the shade.
-- Fixture, a picture of 1707x960 (what 1440p renders on Quality) covered completely: people 0.015 to
-  0.023 -> 0.059 to 0.081 ms, other surfaces 0.014 to 0.022 -> 0.034 to 0.058 ms. Real units cover
-  a small part of that. Processor 0.2 us per replaced draw; with 85 to 161 draws up to 0.03 ms.
+- In the game, 2026-12-25, town of save 69, everything on, this part and the cloth part switched together
+  (132 and 32 draws in a picture): game thread 14.89 -> 15.08 ms, single values spread by 1.6 ms.
+- Fixture, RX 9070 XT under the lease, 2026-12-25, a picture of 1707x960 (what 1440p renders on Quality)
+  covered completely: people 0.016 to 0.026 -> 0.074 to 0.098 ms, other surfaces 0.015 to 0.023 -> 0.051 to
+  0.073 ms. Real units cover a small part of that. Processor 0.27 us per replaced draw.
 - Change of a wall to its version without a normal map while zooming: brightness +2.3 %, as between
   the neighbouring steps and as in the original (+2.0 %).
 - Not measured: 1440p in the game, other graphics cards.
 
 ## Limits
 
-- Sheep, deer and other animals drawn by `PSDiffuse*` share their programs with house walls. They get
-  the neutral surface, no fur; the difference is hardly visible.
+- No contact shadow of its own under feet: a pixel program knows neither the height above the ground
+  nor the ground beside the foot, and a drawn blob per person would cost calls on the game thread.
+  The ambient occlusion of the remaster works on the depth picture and includes people.
 - Carts and ships near the camera belong to `materials.py`.

@@ -16,35 +16,65 @@ float RemasterDay() { return smoothstep(.2f, .7f, dot(g_PSSunDiffuseColor.rgb, f
 #endif
 
 #ifdef FALLS
-// The game scrolls both coordinates by a part of 1: only whole multiples of y stay free of a jump.
+float4 g_RemasterEye       : register(c3);
+float4 g_RemasterFeet[16]  : register(c160);  // as in the river: where falls land
+
+// The game scrolls the same coordinate at two speeds, each by a part of 1. Sums of whole multiples of
+// both stay free of a jump: 2 * fast - slow runs one and a half times as fast.
 float4 Falls(PSWaterfallIn i) : COLOR
 {
-    float2 fast = i.m_TexCoord.xy, slow = i.m_TexCoord.zw;
+    float2 fast = i.m_TexCoord.xy, slow = i.m_TexCoord.zw, rush = float2(fast.x, 2 * fast.y - slow.y);
     float3 n = normalize(i.m_Normal), t = normalize(i.m_Tangent), v = normalize(i.m_View.xyz);
 
-    // Strands: narrow across, long in the direction of fall; they sway and tear into lumps.
-    float sway = (tex2D(g_RemasterDetail, slow * float2(.7f, 1)).x - .5f) * .09f;
-    float4 wide = tex2D(g_RemasterDetail, float2(slow.x + sway, slow.y) * float2(1.7f, 1) + float2(.23f, 0));
-    float4 thin = tex2D(g_RemasterDetail, float2(fast.x + sway * .6f, fast.y) * float2(5.3f, 1) + float2(.61f, 0));
-    float4 lump = tex2D(g_RemasterDetail, fast * float2(2.9f, 2) + float2(.37f, 0));
-    float strand = wide.z * .34f + thin.z * .42f + lump.z * .24f;
-#if STRONG
-    float4 spray = tex2D(g_RemasterDetail, float2(fast.x - sway, fast.y) * float2(9.7f, 3) + float2(.11f, 0));
-    strand = strand * .84f + spray.z * .16f;
-#endif
-    // The game's own picture and its vertex colour keep the shape of the fall.
+    // Where the game's colour leaves nothing of the sheet, nothing is worked out.
     float shape = tex2D(g_BaseMap, fast).r + tex2D(g_BaseMap, slow).g - i.m_WaterParameter.y;
-    float body = saturate(shape * .75f + .2f), torn = saturate((strand - .5f) * 2 + .5f);
-    float cover = smoothstep(.04f, .72f, body * (.62f + torn * .95f)) * i.m_WaterParameter.x;
+    float2 across = float2(ddx(fast.x), ddy(fast.x)), along = float2(ddx(fast.y), ddy(fast.y));
+    [branch] if (shape < -.2f || i.m_WaterParameter.x <= 0) return 0;
 
-    // No hard line where the sheet meets rock or water; there it breaks into foam.
+    // How far down: 1 at the top of the fall, 0 where it lands.
+    float2 at = g_RemasterEye.xy - i.m_View.xy;
+    float high = 1;
+    [loop] for (int k = 0; k < min(g_RemasterMore.z, 8); ++k)
+    {
+        float4 ends = g_RemasterFeet[k * 2], place = g_RemasterFeet[k * 2 + 1];
+        float2 ab = ends.zw - ends.xy, p = at - ends.xy;
+        float away = length(p - ab * saturate(dot(p, ab) / max(dot(ab, ab), 1)));
+        high = min(high, saturate((i.m_View.w - place.x) / max(place.y - place.x, 1)) + saturate(away / 300 - 1.5f));
+    }
+    float low = 1 - smoothstep(.05f, .5f, high);
+
+    // The width of a pixel in the own picture, once for all its samples.
+    float pixel = max(length(across) * 4.3f, length(along)) * 512, finer = max(length(across) * 9.1f, length(along)) * 512;
+    // The game's own strands in three speeds. Edges and gaps of the sheet stay where its colour puts them.
+    float sway = (tex2Dlod(g_RemasterDetail, float4(slow * float2(.6f, 1), 0, log2(max(pixel * .5f, 1)))).x - .5f) * .035f;
+    float third = tex2Dlod(g_BaseMap, float4(rush.x * 1.7f + .37f + sway, rush.y, 0, log2(max(max(length(across) * 1.7f, length(along)) * 512, 1)))).r;
+    // Fine threads: noise drawn out along the fall by the mean of several places on one line.
+    float thread = 0, fibre = 0;
+    [unroll] for (int s = 0; s < 4; ++s)
+    {
+        thread += tex2Dlod(g_RemasterDetail, float4(fast.x * 4.3f + sway, fast.y + s * .078f, 0, log2(max(pixel, 1)))).z / 4;
+        fibre += tex2Dlod(g_RemasterDetail, float4(rush.x * 9.1f + .61f - sway, rush.y + s * .064f, 0, log2(max(finer, 1)))).z / 4;
+    }
+    thread = (thread - .5f) * 1.7f; fibre = (fibre - .5f) * 1.7f;
+    float inside = saturate(shape * 2.6f + .1f);
+    float dense = shape * .95f + ((third - .25f) * .35f + thread * .24f + fibre * (STRONG ? .2f : .13f) + .22f) * inside;
+    // Lower down the threads tear and turn into spray: soft puffs that fall more slowly.
+    [branch] if (low > 0)
+    {
+        float broad = log2(max(pixel, 1));
+        float puff = tex2Dlod(g_RemasterDetail, float4(slow * float2(2.3f, 2) + float2(sway * 2, 0), 0, broad + 1.5f)).z * .6f + tex2Dlod(g_RemasterDetail, float4(fast * float2(3.1f, 3) + .4f, 0, broad + 1.2f)).z * .4f;
+        dense = lerp(dense, dense * .55f + puff * .5f * inside, low * .75f);
+    }
+    float cover = smoothstep(-.08f, .84f, dense) * i.m_WaterParameter.x;
+
+    // No hard line where the sheet meets rock or water.
     float2 uv = i.m_ScreenCoord.xy / i.m_ScreenCoord.w;
     float gap = tex2D(g_DepthMap, uv).r * g_RemasterCamera.w - i.m_ScreenCoord.w;
-    float soft = smoothstep(0, 38, gap);
+    float soft = smoothstep(0, 60, gap);
     cover *= soft;
 
-    // Light: the sheet is round where a strand stands out, bright on the sun's side, clear in its hollows.
-    float bend = (thin.x - .5f) * 1.5f + (wide.x - .5f) * .9f;
+    // Light: broad folds of the sheet, bright on the sun's side, a little clearer in the gaps.
+    float bend = (third - .4f) * .5f + thread * .5f;
     float3 m = normalize(n + t * bend + float3(0, 0, .35f));
     float sun = dot(g_PSSunDirection.xyz, m), through = saturate(dot(g_PSSunDirection.xyz, -v)) * .25f;
     float3 ambient = GetAmbientLight(m);
@@ -54,13 +84,22 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float3 all_ = ambient * 1.05f + light;
     float strength = dot(all_, float3(.3f, .59f, .11f));
     float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
-    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.05f, 1, .93f), RemasterDay()), max(blue, .75f));
-    float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
-    float3 color = lerp(float3(.70f, .75f, .76f), float3(.96f, .98f, .98f), white) * (.92f + .22f * strand);
-    color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.12f, RemasterDay()));
+    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.005f, 1, .985f), RemasterDay()), max(blue, .8f));
+    // The game's own shadow of the sun on what stands behind the sheet (1 = shade), the mean of a metre or two:
+    // white water in the shade of a cliff is a neutral grey, not paper.
+    float2 metre = 90 / max(i.m_ScreenCoord.w, 1) * g_RemasterCamera.z / g_RemasterCamera.xy;
+    float shade = 0;
+    [unroll] for (int q = 0; q < 4; ++q) shade += tex2Dlod(g_ShadowMap, float4(uv + metre * (q < 2 ? float2(q * 2 - 1, .4f) : float2(.4f, q * 2 - 5)), 0, 0)).r / 4;
+    float white = saturate(smoothstep(.1f, .9f, dense) + low * .15f);
+    float3 color = lerp(float3(.82f, .87f, .90f), float3(.97f, .98f, .98f), white) ;
+    color = (color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.16f, RemasterDay());
+    // Bright water bends softly toward white instead of being cut; the strands are drawn after that.
+    color = min(color, .72f + .24f * (1 - exp(-max(color - .72f, 0) / .24f)));
+    float drawn = thread * .34f * (1 - low * .5f) + fibre * .26f + (white - .6f) * .14f;
+    color = saturate(color * (1 + drawn) * lerp(1, .84f, shade));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
-    color += g_PSSunDiffuseColor.rgb * pow(saturate(dot(m, half_)), 24) * .22f * (1 - white * .5f) * (1 - .7f * blue);
+    color += g_PSSunDiffuseColor.rgb * pow(saturate(dot(m, half_)), 24) * .16f * (1 - white * .5f) * (1 - .7f * blue);
 #endif
 #ifdef DEFERRED_FOG
     float3 scattering, extinction;
@@ -70,8 +109,8 @@ float4 Falls(PSWaterfallIn i) : COLOR
 #endif
     // Rock beside and behind the thin parts of the sheet is wet: darker, without an edge.
     cover = saturate(cover * .94f);
-    float3 damp = float3(.035f, .03f, .025f) + ambient * .16f * smoothstep(.55f, .9f, thin.z);  // it glistens where a trickle runs
-    float wet = soft * i.m_WaterParameter.x * smoothstep(.02f, .4f, body) * (STRONG ? .24f : .16f) * (1 - cover) * saturate(1.5f - i.m_ScreenCoord.w / 14000);
+    float3 damp = float3(.035f, .03f, .025f) + ambient * .16f * smoothstep(.1f, .5f, fibre);  // it glistens where a trickle runs
+    float wet = soft * i.m_WaterParameter.x * smoothstep(.0f, .4f, shape + .2f) * (STRONG ? .24f : .16f) * (1 - cover) * saturate(1.5f - i.m_ScreenCoord.w / 14000);
     return float4(lerp(ApplySimpleFog(i.m_FogValues, damp), ApplySimpleFog(i.m_FogValues, color), cover / max(cover + wet, .01f)), cover + wet);
 }
 #endif

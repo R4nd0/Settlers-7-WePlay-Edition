@@ -27,7 +27,7 @@ class UnitsTests(unittest.TestCase):
 
     def test_a_marked_unit_keeps_the_picture_of_the_game(self):
         self.assertEqual(len(re.findall(r'marked = saturate\(8 \* max', OWN)), 3)
-        self.assertEqual(len(re.findall(r'lit, marked\)', OWN)) + OWN.count('c.rgb, marked)'), 3)
+        self.assertEqual(len(re.findall(r'(?:lit|given), marked\)', OWN)) + OWN.count('c.rgb, marked)'), 3)
 
     def test_houses_get_no_look_of_people(self):
         surface = OWN[OWN.index('float3 UnitsSurface('):]

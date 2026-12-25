@@ -53,6 +53,7 @@ struct Settings {
     float swell = 26;       // slow waves of the surface (cm, both ways)
     float block = 520;      // size of a block (cm)
     float shade = .9f;      // how much of the new slopes the light sees
+    float lean = .93f;      // cosine of the most a normal may lean from the surface as it now is
     float full = 1500;      // a rock of this height or more gets all of it, a smaller one its share (cm)
 };
 
@@ -146,6 +147,29 @@ inline unsigned Split(float edge, float wanted) { return static_cast<unsigned>(s
 // Bytes the result will have at most, before the work is done.
 inline size_t Estimate(const Source& s, unsigned split) { const size_t t = s.Triangles(), v = s.vertices.size() + t * 3 * (split - 1) / 2 + t * split + t * (split - 1) * (split - 2) / 2; return s.copies * (v * sizeof(Vertex) + t * split * split * 6); }
 
+// The programs of the game choose the side from which they project a texture by the normal. Where
+// that leans far from the surface, the texture is drawn out into streaks. The game's meshes keep
+// the two together; the curve and the height above do not everywhere, so the normals follow here.
+inline void Follow(Mesh& m, float lean) {
+    std::map<std::array<std::uint16_t, 3>, unsigned> places; std::vector<unsigned> point; std::vector<Vec> sum;
+    const auto at = [](const Vertex& v) { return Vec{FromHalf(v.position[0]), FromHalf(v.position[1]), FromHalf(v.position[2])}; };
+    for (const Vertex& v : m.vertices) { point.push_back(places.try_emplace({v.position[0], v.position[1], v.position[2]}, static_cast<unsigned>(places.size())).first->second); if (places.size() > sum.size()) sum.push_back({}); }
+    float outward = 0;
+    for (size_t n = 0; n < m.indices.size(); n += 3) {
+        const Vertex &a = m.vertices[m.indices[n]], &b = m.vertices[m.indices[n + 1]], &c = m.vertices[m.indices[n + 2]];
+        const Vec p = at(b) - at(a), q = at(c) - at(a), g{p.y * q.z - p.z * q.y, p.z * q.x - p.x * q.z, p.x * q.y - p.y * q.x};
+        outward += Dot(g, Direction(a.normal) + Direction(b.normal) + Direction(c.normal));
+        for (int k = 0; k < 3; ++k) { Vec& s = sum[point[m.indices[n + k]]]; s = s + g; }
+    }
+    const float side = std::sqrt((std::max)(0.f, 1 - lean * lean));
+    for (size_t n = 0; n < m.vertices.size(); ++n) {
+        Vertex& v = m.vertices[n]; const Vec old = Unit(Direction(v.normal)), g = Unit(sum[point[n]] * (outward < 0 ? -1.f : 1.f), old); const float d = Dot(old, g);
+        if (d >= lean) continue;
+        const Vec now = Unit(g * lean + Unit(old - g * d, {0, 0, 0}) * side, g); Vec t = Direction(v.tangent); t = Unit(t - now * Dot(t, now), Direction(v.tangent));
+        v.normal[0] = ToByte(now.x); v.normal[1] = ToByte(now.y); v.normal[2] = ToByte(now.z); v.tangent[0] = ToByte(t.x); v.tangent[1] = ToByte(t.y); v.tangent[2] = ToByte(t.z);
+    }
+}
+
 inline bool Refine(const Source& in, unsigned split, const Settings& s, Mesh& out) {
     if (split < 2 || split > MostSplit || !in.copies) return false;
     out = {}; out.copies = in.copies; out.split = split; out.source_vertices = static_cast<unsigned>(in.vertices.size()); out.source_indices = static_cast<unsigned>(in.indices.size());
@@ -213,6 +237,7 @@ inline bool Refine(const Source& in, unsigned split, const Settings& s, Mesh& ou
             if (i + j + 1 < split) out.indices.insert(out.indices.end(), {at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)});
         }
     }
+    if (s.lean > -1) Follow(out, s.lean);
     const size_t v = out.vertices.size(), i = out.indices.size(); out.copy_vertices = static_cast<unsigned>(v);
     out.vertices.reserve(v * in.copies); out.indices.reserve(i * in.copies);
     for (unsigned k = 1; k < in.copies; ++k) {
