@@ -371,7 +371,8 @@ one mesh every 16 frames is compared with the game's buffer and dropped when the
 
 **Limits.** The game's own buffers are only read. Collision, placement and simulation use
 other data and are untouched. The new buffers lie in the default pool, at most 48 MB (24 MB
-with value 1), and go before a device reset.
+with value 1), and go before a device reset. When they are full, meshes not seen for 120
+frames go first; a mesh without room stays as it is and is tried again after 300 frames.
 
 **Terrain: no.** Its grid already has a point every metre (33 x 33 per 32 m tile), and units,
 buildings, roads and plants stand on exactly that surface. More points add nothing without

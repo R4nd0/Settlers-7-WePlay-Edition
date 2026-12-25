@@ -12,13 +12,13 @@ namespace {
 // The game's buffers are only read, collision and placement never see the new ones.
 struct GeometryWork {  // what the pool thread touches; it holds its own reference
     std::vector<char> vertices,indices;float edge=0;unsigned split=0;size_t room=0;  // in: the game's bytes, wanted edge, split so far, bytes left
-    RemasterGeometry::Mesh result;long long ticks=0;std::atomic_int state{0};  // out: 1 done, 2 no rock mesh or a pebble, 3 stays as it is, -1 failed
+    RemasterGeometry::Mesh result;long long ticks=0;std::atomic_int state{0};  // out: 1 done, 2 no rock mesh or a pebble, 3 dense enough already, 4 no room, -1 failed
 };
 struct GeometryMesh {
     ComPtr<IDirect3DVertexBuffer9> source_vertices,vertices;ComPtr<IDirect3DIndexBuffer9> source_indices,indices;  // the references keep the addresses unique
     std::shared_ptr<GeometryWork> work;RemasterMaterial::Key content{};
     int level=9,wanted=9;  // nearest distance step seen, and the one last asked for
-    unsigned split=0,copies=0,copy_vertices=0,original_vertices=0,original_indices=0;bool refused=false;size_t bytes=0;std::uint64_t used=0;
+    unsigned split=0,copies=0,copy_vertices=0,original_vertices=0,original_indices=0;bool refused=false;size_t bytes=0;std::uint64_t used=0,again=0;  // again: frame of the next try after there was no room
 };
 using GeometryKey=std::pair<const void*,const void*>;
 struct GeometryAddress{size_t operator()(const GeometryKey& p)const noexcept{return std::hash<const void*>()(p.first)*31^std::hash<const void*>()(p.second);}};
@@ -26,11 +26,12 @@ auto& geometry_meshes=*new std::unordered_map<GeometryKey,GeometryMesh,GeometryA
 struct GeometryProgram{ComPtr<IDirect3DVertexShader9> shader;int role=0;};  // 0 no rock, 1 to 4 colour by distance, 5 depth or shadow
 auto& geometry_programs=*new std::unordered_map<const void*,GeometryProgram>;
 bool geometry_active=false;DWORD geometry_sequence=0,geometry_mode=0;std::uint64_t geometry_frame=0;auto geometry_generation=shader_generation;int geometry_role=-1;  // -1: not known yet
-size_t geometry_bytes=0;std::uint64_t geometry_draws=0,geometry_built=0,geometry_failed=0,geometry_dropped=0;long long geometry_ticks=0,geometry_longest=0;unsigned geometry_waiting=0;
+size_t geometry_bytes=0;std::uint64_t geometry_draws=0,geometry_built=0,geometry_failed=0,geometry_dropped=0,geometry_full=0;long long geometry_ticks=0,geometry_longest=0;unsigned geometry_waiting=0;
 struct GeometryReach{float edge[3];size_t most;};  // wanted edge in cm for the three nearer distance steps of the game, bytes
 constexpr GeometryReach geometry_reach[]{{},{{110,170,300},24u<<20},{{70,110,200},48u<<20}};
 constexpr float geometry_smallest=60;       // pebbles: nothing to gain
 constexpr std::uint64_t geometry_idle=1800; // frames without a draw before a mesh goes
+constexpr std::uint64_t geometry_unseen=120,geometry_retry=300;  // the same when memory is full, and frames until a refused mesh is tried again
 
 // The vertex programs of the Cliff library, the same in all three vendor variants (SHA-256 of the words without comments).
 int GeometryRole(IDirect3DVertexShader9* shader){
@@ -53,7 +54,7 @@ void CALLBACK GeometryRun(PTP_CALLBACK_INSTANCE,void* argument)noexcept{
         RemasterGeometry::Source source;
         if(!RemasterGeometry::Read(reinterpret_cast<const RemasterGeometry::Vertex*>(w.vertices.data()),w.vertices.size()/sizeof(RemasterGeometry::Vertex),reinterpret_cast<const std::uint16_t*>(w.indices.data()),w.indices.size()/2,source)||source.edge<geometry_smallest)state=2;
         else{const unsigned split=(std::max)(2u,RemasterGeometry::Split(source.edge,w.edge));
-            if(split<=w.split||RemasterGeometry::Estimate(source,split)>w.room)state=3;else if(RemasterGeometry::Refine(source,split,{},w.result))state=1;}
+            if(split<=w.split)state=3;else if(RemasterGeometry::Estimate(source,split)>w.room)state=4;else if(RemasterGeometry::Refine(source,split,{},w.result))state=1;}
     }catch(...){}
     QueryPerformanceCounter(&b);w.ticks=b.QuadPart-a.QuadPart;w.state.store(state,std::memory_order_release);
 }
@@ -82,7 +83,7 @@ bool GeometryUpload(IDirect3DDevice9* device,GeometryMesh& m,const RemasterGeome
 }
 // Between two frames: at most one mesh read or checked and one uploaded.
 void GeometryFrame(IDirect3DDevice9* device){
-    ++geometry_frame;const auto& reach=geometry_reach[geometry_mode];bool read=false,sent=false;geometry_waiting=0;
+    ++geometry_frame;const auto& reach=geometry_reach[geometry_mode];bool read=false,sent=false,full=false;geometry_waiting=0;
     const std::uint64_t turn=geometry_meshes.empty()?0:geometry_frame/16%geometry_meshes.size();std::uint64_t at=0;
     for(auto next=geometry_meshes.begin();next!=geometry_meshes.end();){
         const auto here=next++;auto& m=here->second;const bool check=!(geometry_frame%16)&&at++==turn;
@@ -91,10 +92,13 @@ void GeometryFrame(IDirect3DDevice9* device){
         if(m.work){
             const int state=m.work->state.load(std::memory_order_acquire);if(!state||sent){++geometry_waiting;continue;}
             sent=true;geometry_longest=(std::max)(geometry_longest,m.work->ticks);
-            if(state==1&&geometry_bytes-m.bytes+m.work->result.Bytes()<=reach.most&&GeometryUpload(device,m,m.work->result))++geometry_built;
+            const bool room=state!=4&&(state!=1||geometry_bytes-m.bytes+m.work->result.Bytes()<=reach.most);
+            // Full: what is out of sight makes room, and this one keeps its shape until the next try.
+            if(!room){full=true;++geometry_full;m.wanted=9;m.again=geometry_frame+geometry_retry;}
+            else if(state==1&&GeometryUpload(device,m,m.work->result))++geometry_built;
             else if(state!=3){m.refused=true;GeometryOriginal(m);geometry_failed+=state!=2;}
             m.work.reset();continue;}
-        const bool nearer=m.level<3&&m.level<m.wanted;if(!nearer&&!(check&&m.split))continue;
+        const bool nearer=m.level<3&&m.level<m.wanted&&geometry_frame>=m.again;if(!nearer&&!(check&&m.split))continue;
         if(read){geometry_waiting+=nearer;continue;}
         read=true;auto work=std::make_shared<GeometryWork>();RemasterMaterial::Key content{};
         if(!GeometryContent(m,work->vertices,work->indices,content)){m.refused=true;GeometryOriginal(m);++geometry_failed;continue;}
@@ -104,6 +108,8 @@ void GeometryFrame(IDirect3DDevice9* device){
         if(!TrySubmitThreadpoolCallback(GeometryRun,held.get(),nullptr)){++geometry_failed;continue;}
         held.release();m.work=std::move(work);++geometry_waiting;
     }
+    if(full)for(auto next=geometry_meshes.begin();next!=geometry_meshes.end();){const auto here=next++;auto& m=here->second;
+        if(m.split&&!m.work&&geometry_frame-m.used>geometry_unseen){GeometryOriginal(m);geometry_meshes.erase(here);++geometry_dropped;}}
 }
 // Around one indexed draw of any pass: the numbers to draw with and, for a rock, its denser mesh bound.
 struct GeometryDraw {
@@ -152,7 +158,7 @@ struct GeometryFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         LARGE_INTEGER f{};QueryPerformanceFrequency(&f);unsigned ready=0;for(const auto& m:geometry_meshes)ready+=m.second.split!=0;
         text<<",\"geometry_sequence\":"<<geometry_sequence<<",\"geometry_mode\":"<<geometry_mode<<",\"geometry_active\":"<<geometry_active<<",\"geometry_draws\":"<<geometry_draws<<",\"geometry_meshes\":"<<geometry_meshes.size()<<",\"geometry_ready\":"<<ready<<",\"geometry_waiting\":"<<geometry_waiting
-            <<",\"geometry_built\":"<<geometry_built<<",\"geometry_dropped\":"<<geometry_dropped<<",\"geometry_failed\":"<<geometry_failed<<",\"geometry_kb\":"<<geometry_bytes/1024<<",\"geometry_ticks\":"<<geometry_ticks<<",\"geometry_longest_us\":"<<(f.QuadPart?geometry_longest*1000000/f.QuadPart:0);
+            <<",\"geometry_built\":"<<geometry_built<<",\"geometry_dropped\":"<<geometry_dropped<<",\"geometry_full\":"<<geometry_full<<",\"geometry_failed\":"<<geometry_failed<<",\"geometry_kb\":"<<geometry_bytes/1024<<",\"geometry_ticks\":"<<geometry_ticks<<",\"geometry_longest_us\":"<<(f.QuadPart?geometry_longest*1000000/f.QuadPart:0);
     }
 };
 }
