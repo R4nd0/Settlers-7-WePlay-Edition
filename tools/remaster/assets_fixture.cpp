@@ -4,6 +4,7 @@
 #include <algorithm>
 #include "assets_override.h"
 #include <d3d9on12.h>
+#include "fixture_card.h"
 #include <dxgi1_4.h>
 #include <psapi.h>
 #include <cstdio>
@@ -26,10 +27,7 @@ struct Device {
     D3DPRESENT_PARAMETERS pp{}; HWND window = nullptr;
 
     bool Create(const wchar_t* runtime) {
-        if (wcscmp(runtime, L"-")) {
-            const HMODULE local = LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-            if (!local) return false;
-        }
+        FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
         const auto create = system ? reinterpret_cast<Entry>(GetProcAddress(system, "Direct3DCreate9On12")) : nullptr;
@@ -41,9 +39,8 @@ struct Device {
         window = CreateWindowExW(0, type.lpszClassName, L"Remaster assets fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
         pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        if (!api || FAILED(api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
-        ComPtr<IDXGIFactory4> factory; ComPtr<IDXGIAdapter> first;
-        if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) && SUCCEEDED(factory->EnumAdapters(0, &first))) first.As(&adapter);
+        if (!api || FAILED(FixtureCard::Create(api.Get(), window, &pp, &d))) return false;
+        FixtureCard::Card().adapter.As(&adapter);  // memory is read from the card that draws
         return Targets();
     }
     bool Targets() {

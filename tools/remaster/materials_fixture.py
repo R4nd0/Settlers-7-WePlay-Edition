@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets_fixture
+import fixture_card
 import materials
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
@@ -83,6 +84,7 @@ def main(argv=None):
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--mode', choices=('check', 'shimmer', 'cost'), action='append')
+    fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if (ROOT / 'work').resolve() not in output.parents:
@@ -91,7 +93,7 @@ def main(argv=None):
         prepare(args.archive, output)
     code = 0
     for mode in args.mode or ('check', 'shimmer', 'cost'):
-        result = subprocess.run([str(output / 'materials_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), mode], capture_output=True, text=True, timeout=600)
+        result = subprocess.run([str(output / 'materials_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), mode], env=fixture_card.environment(args.card, output / 'materials_fixture.exe'), capture_output=True, text=True, timeout=600)
         (output / f'{mode}.txt').write_text(result.stdout)
         print(f'[{mode}] exit {result.returncode}\n{result.stdout}{result.stderr}')
         code = code or result.returncode
