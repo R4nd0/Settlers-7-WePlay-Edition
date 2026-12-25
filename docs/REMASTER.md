@@ -184,7 +184,7 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
   with the remaster; saving and loading in such a room; a room with a released version beside it; a start through the launcher
   window; several hours.
 - Before a development release: the reworked first start, then approval of the payload. The adapters are approved (2026-12-26).
-- Main thread in a large town at +400 %: up to +1.9 ms against a goal of +1 ms.
+- Main thread in a large town at +400 %: +1.3 to +1.6 ms with the camera still, up to +2.7 ms while it moves, against a goal of +1 ms.
 - Films of snow and of most maps; most Ubisoft films were not repeated with the merged adapter.
 - Original for now: 12 programs for wet surfaces in rain; not seen in the game: lightning, lava, fountains in models, models in player colour.
 - One system crash (bugcheck 0x133, AMD's driver) in a laboratory run on 2026-12-25; the trigger is not proven.
