@@ -1,18 +1,19 @@
-# Remaster coverage: what is still the game's own
+# Remaster coverage: what is ours, what is still the game's own
 
-Subproject K1, wave 5, 2026-12-24. State of the source: `c7a2b9e`. Parts in progress
-are named by their owner (section 5).
+State 2026-12-25, source `3a85f192`. First survey: K1, 2026-12-24.
 
-**In short.** Rock, ground layers, grass patches, trees, rivers and every model with a
-normal map have a replacement. What still shows as original, largest first:
+**In short.** 153 of 222 visible programs at high shader quality have a replacement (first survey: 57).
+Everything seen in normal play on the maps counted has one: ground near and far, cliffs, trees, plants, roads,
+buildings, people, water, sky, fire and smoke. What still is the game's own:
 
-1. the ground beyond about 150 m: the largest area as soon as the camera looks far;
-2. roads and yards, in every view of all three maps;
-3. models drawn without a normal map: houses, bridges, walls, palisades, bare trees;
-4. plants and bushes, then windows, flags, fire and smoke.
+1. on purpose: selection, borders, grid and building marks (15 programs), interface, videos;
+2. the wet surfaces of rain (12), never counted in a view;
+3. 28 programs for small plants that no view has drawn so far;
+4. single ones: the slope layer next to the camera, the land border of the map edge, flat ground pictures without a
+   normal map, the farthest third cliff form, the small sky picture.
 
-"Has a replacement" means that a program of ours exists for the draw. It says nothing
-about how good it looks, and every feature is still off by default.
+"Has a replacement" says that a program of ours exists for the draw, not how good it looks.
+The Remaster is off by default and no released package contains it yet.
 
 ## 1. Make the numbers and the picture again
 
@@ -21,7 +22,7 @@ about how good it looks, and every feature is still off by default.
 
 - `numbers` needs no game. It builds the replacements and asks for each visible program
   whether one takes its place. A part added to `PARTS` in `build_data.py` counts by
-  itself, if its file has the format of `materials.py`.
+  itself, if its file has the format of `materials.py`. It takes about three minutes.
 - `coverage_picture.py` builds a private host with a marker and starts the test copy
   once for each `--world` (default: three). Use a payload built from the same sources:
   only its host is exchanged, in a copy. Result: `sheet.png` and `draws.json`.
@@ -36,41 +37,56 @@ The outputs are game pictures and a lab host. They stay in `work/` and are never
 
 ## 2. Coverage by class
 
-Programs: with a replacement / visible programs at high shader quality. Draws: lowest
-and highest number per frame in 15 world views (save 69, Glacier Vale, Blazing Heat; 1790 to
-3137 colour draws in all). Menu: the 3D scene of the main menu (1576 draws).
+Programs: with a replacement / visible programs at high shader quality, counted 2026-12-25. Draws: lowest
+and highest number per frame of the game's own draws in 15 world views (save 69, Glacier Vale, Blazing Heat; 1790 to
+3137 colour draws in all), counted 2026-12-24 with the remaster off. Menu: the 3D scene of the main menu (1576 draws).
 
-| Class | Programs | Draws | Menu | State | Why, and what a remaster would be |
-|---|---|---|---|---|---|
-| Ground layers | 3 / 3 | 0-581 | 328 | remastered | none at the farthest zoom, see next line |
-| Ground, base picture | 0 / 1 | 118-790 | 119 | original | carries the ground alone from about 150 to 192 m; needs tone and detail for the far view (**H1**) |
-| Ground on slopes | 0 / 3 | not seen | - | original | terrain layers on steep ground; with H1 |
-| Cliffs, mountains | 15 / 17 | 128-831 | 43 | remastered | the farthest cliff level is original; relief in progress (R1) |
-| Grass patches | 2 / 2 | 0-314 | 111 | remastered | - |
-| Trees | 7 / 7 | 61-192 | 49 | remastered | bare trees are plain models, see below |
-| Plants, bushes, reeds, flowers | 0 / 30 | 0-632 | 99 | original | in progress (G1): light through leaves, colour |
-| Roads, yards, ground decals | 0 / 14 | 46-155 | 154 | original | own stone and soil detail, relief, light (**P3**) |
-| Buildings and props with normals, roofs | 25 / 26 | 84-328 | 259 | remastered | relief for walls and roofs in progress (R1) |
-| Models without normals | 0 / 10 | 27-148 | 59 | original | bridges, walls, palisades, bare trees, goods; light and highlight like the neighbours (**N1**) |
-| Moving models without normals | 0 / 8 | 34-116 | 37 | original | village houses, mills, towers, animals, boats (**N1**) |
-| Same in player colour | 0 / 8 | not seen | - | original | with N1 |
-| People, soldiers, clerics (skin) | 0 / 16 | 0-17 | 31 | original | in progress (N1): light only, no guessed normals |
-| Windows | 0 / 3 | 4-55 | 100 | original | reflection of the sky, warm light at dusk (**C2**) |
-| Glowing parts | 2 / 5 | 4-29 | 41 | partly | three programs without roof share are original (C2) |
-| Flags and cloth | 0 / 10 | 0-22 | 22 | original | light through cloth, weave (C2) |
-| Building sites | 0 / 2 | not seen | - | original | 80 model parts use it; as stone and wood (C2) |
-| Burning and ruined buildings | 0 / 6 | not seen | - | original | 39 model parts use it (C2) |
-| Crop fields | 0 / 2 | 0-6 | 3 | original | as grass (G1) |
-| River, border water | 3 / 3 | rivers 50-309, other water 1-10 | 44 | remastered | - |
-| Ocean, ocean floor | 0 / 3 | not seen | - | original | in progress (O1) |
-| Fountains and ponds in models | 0 / 2 | with water | - | original | not covered by O1's title; name it there |
-| Lava | 0 / 1 | with water | - | original | `Water.Lava`, also drawn in save 69 (O1) |
-| Waterfalls | 0 / 2 | 1-34 | 5 | original | in progress (O1) |
-| Particles: fire, smoke, dust, snow, mist | 0 / 2 | 26-389 | 65 | original | in progress (E1); soft particles for all were a no-go ([particles](REMASTER-PARTICLES.md)) |
-| Sky and clouds | 0 / 2 | not counted | - | original | in progress (E1); the sky picture is 256x256 |
-| Rain and lightning | 0 / 16 | not seen | - | original | exists as weather in the game; the wet surfaces have own programs (E1) |
-| Map edge | 0 / 3 | 1-5 | 3 | original | small; with H1 |
-| Selection, border, grid and building marks | 0 / 15 | not seen | - | original | **leave**: game information must stay readable |
+Editions U / S / G (Ubisoft History, Steam History, Gold): **game** = seen or counted in the running game;
+**data** = the same programs are built from this edition's archive and pass the fixture, not seen in the game.
+
+| Class | Programs | Draws | Menu | State | What is ours, what is left | U / S / G |
+|---|---|---|---|---|---|---|
+| Ground layers | 3 / 3 | 0-581 | 328 | remastered | [materials](REMASTER-MATERIALS.md) | game / game / game |
+| Ground, base picture | 1 / 1 | 118-790 | 119 | remastered | tone, relief and grain for the far view ([far ground](REMASTER-FARGROUND.md)) | game / game / game |
+| Ground on slopes | 2 / 3 | not seen | - | partly | the layer next to the camera has no map normal and stays original | data / data / data |
+| Cliffs, mountains | 15 / 17 | 128-831 | 43 | remastered | with relief and finer meshes; the last form `Rock3` (2 programs) stays original | game / game / game |
+| Grass patches | 2 / 2 | 0-314 | 111 | remastered | [foliage](REMASTER-FOLIAGE.md) | game / game / game |
+| Trees | 7 / 7 | 61-192 | 49 | remastered | far trees are cards made from their models | game / game / game |
+| Plants, bushes, reeds, flowers | 2 / 30 | 0-632 | 99 | remastered as far as seen | the 28 others were in no view | game / game / game |
+| Roads, yards, ground decals | 12 / 14 | 46-155 | 154 | remastered | flat pictures without normal map (2) stay original ([roads](REMASTER-ROADS.md)) | game / game / game |
+| Buildings and props with normals, roofs | 25 / 26 | 84-328 | 259 | remastered | own surfaces for wall and roof; the one left draws a blank model | game / game / game |
+| Models without normals | 8 / 10 | 27-148 | 59 | remastered | [units](REMASTER-UNITS.md); the two left draw blank models | game / game / game |
+| Moving models without normals | 8 / 8 | 34-116 | 37 | remastered | village houses, mills, animals, boats | game / game / game |
+| Same in player colour | 8 / 8 | not seen | - | remastered | | data / data / data |
+| People, soldiers, clerics (skin) | 16 / 16 | 0-17 | 31 | remastered | | game / game / game |
+| Windows | 3 / 3 | 4-55 | 100 | remastered | [windows, cloth, ruins](REMASTER-CLOTH.md) | game / game / game |
+| Glowing parts | 5 / 5 | 4-29 | 41 | remastered | the glow picture stays original | game / game / game |
+| Flags and cloth | 10 / 10 | 0-22 | 22 | remastered | | game / game / game |
+| Building sites | 2 / 2 | not seen | - | remastered | | game / data / data |
+| Burning and ruined buildings | 6 / 6 | not seen | - | remastered | | game / data / data |
+| Crop fields | 2 / 2 | 0-6 | 3 | remastered | with the plants | game / game / game |
+| River, border water | 3 / 3 | rivers 50-309, other water 1-10 | 44 | remastered | [water](REMASTER-WATER.md) | game / game / game |
+| Ocean | 1 / 3 | not seen | - | remastered | two passes, `OceanColor` and `OceanFloor`, stay original | game / data / data |
+| Fountains and ponds in models | 2 / 2 | with water | - | remastered | | data / data / data |
+| Lava | 1 / 1 | with water | - | remastered | | data / data / data |
+| Waterfalls | 2 / 2 | 1-34 | 5 | remastered | | game / game / game |
+| Particles: fire, smoke, dust, snow, mist | 2 / 2 | 26-389 | 65 | remastered | [effects](REMASTER-EFFECTS.md) | game / game / game |
+| Sky and clouds | 0 / 2 here | not counted | - | remastered | the two draws that bring the sky to the screen are ours (outside this list, they are full-screen passes); the small sky picture is the game's | game / game / game |
+| Rain and lightning | 4 / 16 | not seen | - | partly | falling rain, splashes, rings, bolts are ours; 12 programs for wet surfaces are original | game / data / data |
+| Map edge | 1 / 3 | 1-5 | 3 | partly | the ground beyond the edge is ours; `Border` land and water border original, water at the border is in the river row | game / data / data |
+| Selection, border, grid and building marks | 0 / 15 | not seen | - | original | **leave**: game information must stay readable | - |
+
+Steam's `Gfx.bba` is the same file as Ubisoft's; Gold's differs only in seven interface pictures. All nine
+data files come out byte for byte the same for the three. "Game" for Steam and Gold means save 69 only
+(castle, forest, lake, town); the counts are in [package](REMASTER-PACKAGE.md), section 5.
+
+What works on more than single programs:
+
+| What | U / S / G |
+|---|---|
+| Passes on the finished picture: indirect light, contact and cloud shadows, light shafts | game / game / game |
+| Finer rock meshes, tree cards from the models | game / game / game |
+| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | laboratory adapter / not in this source / not in this source |
 
 About 50 to 320 draws per frame were outside the counted set: they are the **rivers**, which the
 game draws with the program of medium quality (50 to 309 of them, replaced by the water part), plus
@@ -81,18 +97,19 @@ Not one draw program each, therefore outside the table:
 | What | State |
 |---|---|
 | Shadows, light, ambient occlusion | work on the whole picture, original draws included; tree shadows in the ground are part of it |
-| Night and time of day | light settings of the map, not own programs. Campaign and scenario maps use dusk, night, rain and volcano settings; **not looked at with the remaster on** |
+| Night and time of day | light settings of the map, not own programs. Two campaign maps were looked at, one of them at night (section 6) |
 | Fog of war | no file or program of that name was found; nothing to cover as far as known |
 | Interface, icons, fonts | drawn after the scene. Text is sharp at output size; a sharper icon filter was a no-go ([interface](REMASTER-UI.md)). Leave |
 | Loading pictures, tech board | sides filled on ultrawide, otherwise original. Leave |
 | Main menu, 3D scene | uses the programs of the table, so every part reaches it; counted, not reviewed for look |
 | Videos | 193 Bink files. Leave |
-| Campaign and add-on maps | 12 campaign, 5 `RotR` and 2 scenario maps draw with the same shader set; **not started in this task** |
+| Campaign and add-on maps | 12 campaign, 5 `RotR` and 2 scenario maps draw with the same shader set; campaign maps 4 and 8: section 6 |
 | Low and medium shader quality | medium has its own table entries, low stays original |
 
 ## 3. What the pictures show
 
-17 pictures: save 69 (six world views and one with the interface), the main menu, four on
+First survey, 2026-12-24, before the parts for far ground, roads and plain models existed. It says where
+the classes lie in a picture. 17 pictures: save 69 (six world views and one with the interface), the main menu, four on
 Glacier Vale, five on Blazing Heat, each at rest with the remaster off.
 
 - **Far ground.** At the highest zoom of save 69 nearly the whole ground is the base picture.
@@ -136,28 +153,16 @@ thirds of its detail and turns compression blocks into lines ([assets](REMASTER-
 sections 6 and 8). Only cliffs, terrain and roads are coarse enough on screen to gain, and there
 tiling detail of our own is better: it costs one or two textures in all and ships no game data.
 
-## 5. Building tasks, by visible gain against effort
+## 5. What is left to build
 
-Gain and effort (S, M, L) are estimates. Each task has its own files; the only shared places
-are the feature list in `on12_spatial_hook_features.h`, `PARTS` in `build_data.py` and the build lists.
+The tasks of the first survey (roads, plain models, far ground, windows, cloth, crops, lava, rain, night) are done, except:
 
-| # | Task | Owner | Effort | Files |
-|---|---|---|---|---|
-| 1 | Roads, paths, yards, ground decals | P3 | M | new `tools/remaster/roads.py`, `native/remaster_roads.*`, `native/on12_spatial_hook_roads.h` |
-| 2 | Models without normals, together with people and animals | N1 | M | `tools/remaster/units.py`, `native/remaster_units.*`, `native/on12_spatial_hook_units.h` |
-| 3 | Far ground, slopes, map edge | H1 | M | new `tools/remaster/farground.py`, `native/remaster_farground.*`, its hook file |
-| 4 | Windows and glowing parts | C2 | S | new `tools/remaster/windows.py`, `native/remaster_windows.*`, its hook file |
-| 5 | Flags, cloth, building sites, burning and ruined houses | C2 | S-M | new `tools/remaster/cloth.py`, `native/remaster_cloth.*`, its hook file |
-| 6 | Crop fields | G1 | S | `tools/remaster/foliage.py`, `native/remaster_foliage.*` |
-| 7 | Lava, fountains and ponds in models | O1 | S | its water files |
-| 8 | Rain, wet surfaces, lightning | E1 | M | its effects files |
-| 9 | Campaign and night maps: first look done (section 6); fix the swamp, look at a real night map | open | S | none of its own |
-
-Also in progress: relief (R1), grass and plants (G1), ocean, waterfalls and shores (O1), sky, fire,
-smoke, snow and particles (E1).
-
-For H1: the base program also marks the main colour pass for the reactive mask. Test that the
-mask still works when it is replaced.
+| What | Gain | Note |
+|---|---|---|
+| Wet surfaces in rain, 12 programs | small to medium, only in rain | copies of the building programs with another highlight; rain is weather of single maps |
+| Slope layer next to the camera, 1 program | small | needs a normal the program does not get |
+| Changes of detail on Steam and Gold | large in motion | addresses are to be found per edition (LOD document, section 7) |
+| A look at lightning, lava, fountains and models in player colour in the game | proof, no new program | so far fixture only |
 
 ## 6. First look at a campaign map
 

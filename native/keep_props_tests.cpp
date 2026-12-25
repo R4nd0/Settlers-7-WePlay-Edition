@@ -17,16 +17,16 @@ void Fill() {
     for (const auto& guard : Guards) memcpy(At(guard.va), guard.bytes, guard.size);
     const unsigned char load[] = {0xf2,0x0f,0x10,0x05}, store[] = {0xf2,0x0f,0x11,0x46,0x28};
     const auto clock = static_cast<uint32_t>(NativeVA(0x1379e90));
-    memcpy(At(0x8012b3), load, 4); memcpy(At(0x8012b7), &clock, 4); memcpy(At(0x8012c0), store, 5);
-    memcpy(PatchAddress(Site), Site.original, 5);
+    memcpy(At(0x8012b3), load, 4); memcpy(At(0x8012b3) + 4, &clock, 4); memcpy(At(0x8012b3) + 13, store, 5);
+    memcpy(PatchAddress(Site), OriginalBytes(Site), 5);
 }
 }
 
-int main() {
+int main(int arguments, char**) {                                               // with an argument: Steam
     using namespace keep_props;
     auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1106000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     if (!memory) return 2;
-    image_base = reinterpret_cast<uintptr_t>(memory);
+    image_base = reinterpret_cast<uintptr_t>(memory); steam_history = arguments > 1;
     std::vector<const Patch*> selected;
     SetEnvironmentVariableW(L"S7_KEEP_PROPS", nullptr);
     check(Append(selected) && selected.empty(), "off without the variable, on foreign bytes");
@@ -42,15 +42,14 @@ int main() {
         At(guard.va)[1] ^= 1; selected.clear();
         check(!Append(selected) && selected.empty(), "each guard counts"); At(guard.va)[1] ^= 1;
     }
-    for (const uintptr_t va : {0x8012b3u, 0x8012b7u, 0x8012c4u}) {
-        At(va)[0] ^= 1; selected.clear(); check(!Append(selected) && selected.empty(), "the mark counts"); At(va)[0] ^= 1;
+    for (const int i : {0, 4, 17}) {
+        At(0x8012b3)[i] ^= 1; selected.clear(); check(!Append(selected) && selected.empty(), "the mark counts"); At(0x8012b3)[i] ^= 1;
     }
-    steam_history = true; selected.clear(); check(Append(selected) && selected.empty(), "Steam stays original"); steam_history = false;
 
     auto* site = PatchAddress(Site); int32_t to = 0;
     check(WritePatch(Site, false), "patch"); memcpy(&to, site + 1, 4);
     check(site[0] == 0xe8 && site + 5 + to == reinterpret_cast<unsigned char*>(&UpdateHook), "call target");
-    check(WritePatch(Site, true) && !memcmp(site, Site.original, 5), "restored");
+    check(WritePatch(Site, true) && !memcmp(site, OriginalBytes(Site), 5), "restored");
 
     auto* entry = At(0x7fa3a0); entry[0] = 0xe9;
     to = static_cast<int32_t>(reinterpret_cast<unsigned char*>(&EngineUpdate) - (entry + 5)); memcpy(entry + 1, &to, 4);

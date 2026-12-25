@@ -120,7 +120,9 @@ def replacements(archive):
     found = {}
     for name, part in build_data.PARTS.items():
         if not part.own:  # a new part of the package counts by itself
-            found.update(dict.fromkeys(materials.unpack(part.make(archive))[0], name.split('.')[0]))
+            raw = part.make(archive)
+            if raw.startswith(materials.MAGIC):  # classes.bin holds pictures' classes, no programs
+                found.update(dict.fromkeys(materials.unpack(raw)[0], name.split('.')[0]))
     return found
 
 

@@ -6,7 +6,11 @@
 #include <cstring>
 #include <vector>
 #include <array>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include "visual_distance.h"
+#include "lod_dissolve.h"
 #include <atomic>
 #include "gold_startup.h"
 #include "gold_profile.h"
@@ -269,6 +273,7 @@ bool AddBytes(std::vector<Patch>& patches, uintptr_t rva, const void* before, co
     return true;
 }
 #include "gold_visual.inc"
+#include "gold_lod.inc"
 #include "gold_background_pacing.inc"
 #ifdef S7_GOLD_LOCAL_SIMULATION
 #ifdef S7_GOLD_NATIVE_SESSION_PROVIDER
@@ -695,7 +700,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI GoldInitialize(void* opaque) {
     trace(5);
     if (!ProfileNames()) return 0;
     trace(6);
-    if (!ProfilePatches(patches) || !GoldVisualPatches(patches)
+    if (!ProfilePatches(patches) || !GoldVisualPatches(patches) || !gold_render::AppendTo(patches)
         || !CloudSavePatches(patches) || !StartupOptionsPatches(patches)
         || !GoldBackgroundPacingPatches(patches)) return 0;
 #ifdef S7_GOLD_LOCAL_SIMULATION

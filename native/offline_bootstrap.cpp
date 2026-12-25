@@ -39,6 +39,7 @@
 #include "local_pair_lab.h"
 #include "desync_diagnostics.h"
 #include "steam_history.h"
+#include "steam_lod.h"
 #include "castle_profile.h"
 #ifdef S7_PLATFORM_INDEPENDENT
 #include "ui_rotation_engine.h"
@@ -165,12 +166,20 @@ uintptr_t NativeVA(uintptr_t va) {
         bool found = false;
         for (const auto& address : SteamHistory::Addresses)
             if (address.ubisoft == va) { va = address.steam; found = true; break; }
+        if (!found) for (const auto& address : SteamHistory::LodAddresses)
+            if (address.ubisoft == va) { va = address.steam; found = true; break; }
         if (!found) Stop(WrongExecutable);
     }
     return image_base + va - PreferredBase;
 }
 template<typename T> T Native(uintptr_t va) {
     return reinterpret_cast<T>(NativeVA(va));
+}
+// The same without a search at run time, for the hooks of the render lists (steam_lod.h).
+template<typename T, uintptr_t Ubisoft> T Engine() {
+    constexpr uintptr_t steam = SteamHistory::Lod<Ubisoft>();
+    static_assert(steam != 0, "this address has no place in the Steam image yet");
+    return reinterpret_cast<T>(image_base + (steam_history ? steam : Ubisoft) - PreferredBase);
 }
 
 #ifdef S7_LOCAL_NETWORK_PUMP
@@ -1473,6 +1482,8 @@ bool ValidateImage() {
 const unsigned char* OriginalBytes(const Patch& patch) {
     if (!steam_history) return patch.original;
     for (const auto& guard : SteamHistory::Guards)
+        if (guard.ubisoft == patch.va) return guard.bytes;
+    for (const auto& guard : SteamHistory::LodGuards)
         if (guard.ubisoft == patch.va) return guard.bytes;
     Stop(WrongExecutable);
 }

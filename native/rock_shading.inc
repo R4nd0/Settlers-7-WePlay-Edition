@@ -1,4 +1,4 @@
-// One look of rocks and cliffs at every distance (docs/REMASTER-MATERIALS.md), Ubisoft History image. Drawing only.
+// One look of rocks and cliffs at every distance (docs/REMASTER-MATERIALS.md). Drawing only.
 //
 // The engine gives each mesh of a rock a program by its level of detail. From level 1 on the detail picture is missing,
 // from level 2 on the cover, the shine and the view as well: a rock gets lighter and softer the moment its mesh changes.
@@ -7,17 +7,23 @@
 // The number of the level stays in the sorting key and goes to the host in the unused fourth part of c33.
 
 namespace rock_shading {
+#ifndef S7_GOLD_STARTUP
+constexpr size_t EffectParts = 0x60, Relief = 0x40, Shine = 0x34;
+#else
+constexpr size_t EffectParts = 0x70, Relief = 0x48, Shine = 0x38;
+#endif
 bool Complete(const unsigned char* material) {
     auto at = [](const unsigned char* from, size_t offset) { return *reinterpret_cast<const unsigned char* const*>(from + offset); };
     const auto* effect = at(material, 0x28);
     const auto* textures = at(material, 0x2c);
-    const auto* description = effect ? at(effect, 0x60) : nullptr;
+    const auto* description = effect ? at(effect, EffectParts) : nullptr;
     const auto* parameters = description ? at(description, 0x28) : nullptr;
-    return parameters && at(parameters, 0x40) && at(parameters, 0x34)
+    return parameters && at(parameters, Relief) && at(parameters, Shine)
         && textures && at(textures, 0x18) && at(textures, 0x1c) && at(textures, 0x20) && at(textures, 0x24);
 }
 // The level whose branch the engine takes.
 uint32_t __fastcall Branch(const unsigned char* material, uint32_t level) { return !level || Complete(material) ? 0 : level; }
+#ifndef S7_GOLD_STARTUP
 // Replaces MOV ECX,EDX / SUB ECX,0; the engine's JE follows. EDI the material, EDX the level, EAX in use.
 __declspec(naked) void BranchHook() {
     __asm {
@@ -78,17 +84,75 @@ const Guard Guards[] = {
     {0x970e57, 11, {0x0b,0xc8,0x89,0x4f,0x04,0xc7,0x87,0xb4,0x00,0x00,0x00}},
     {0x970e70, 4, {0x8b,0x54,0x24,0x14}},  // level
 };
+#else
+// Replaces MOV EDX,ESI / SUB EDX,0; the engine's JE follows. EAX the material, ESI the level, ECX in use, XMM0 is zero.
+__declspec(naked) void BranchHook() {
+    __asm {
+        push eax
+        push ecx
+        mov ecx, eax
+        mov edx, esi
+        call Branch
+        mov edx, eax
+        pop ecx
+        pop eax
+        xorps xmm0, xmm0
+        sub edx, 0
+        ret
+    }
+}
+// Level 0 of both kinds: replaces AND EDX,0Fh / ADD EDX,EDX and steps over the second ADD. The engine's stack +0c the level.
+__declspec(naked) void LevelHook() {
+    __asm {
+        fild dword ptr [esp+10h]
+        fstp dword ptr [eax+5ch]
+        and edx, 0fh
+        shl edx, 2
+        push ecx
+        mov ecx, [esp+14h]
+        cmp ecx, 2
+        jbe known
+        mov ecx, 2
+    known:
+        or edx, ecx
+        pop ecx
+        add dword ptr [esp], 2
+        ret
+    }
+}
+
+const Patch Sites[] = {
+    {0x8848cb, {0x8b,0xd6,0x83,0xea,0x00}, &BranchHook}, {0x884b02, {0x8b,0xd6,0x83,0xea,0x00}, &BranchHook}, {0x884d2d, {0x83,0xe2,0x0f,0x03,0xd2}, &LevelHook},                       // rock, sediment, both
+};
+struct Guard { uintptr_t va; unsigned char size, bytes[20]; };
+const Guard Guards[] = {
+    {0x884811, 10, {0x8b,0x44,0xb2,0x08,0x8b,0x08,0x85,0xc9,0x0f,0x86}}, {0x884830, 2, {0x8b,0x00}}, {0x884891, 6, {0x8b,0x48,0x28,0x8b,0x51,0x28}},   // meshes of the level, material, its effect
+    {0x8848bf, 12, {0x3b,0x93,0xe8,0x80,0x00,0x00,0x0f,0x85,0x2b,0x02,0x00,0x00}},
+    {0x8848d0, 11, {0x0f,0x84,0x34,0x01,0x00,0x00,0x83,0xea,0x01,0x74,0x3f}},   // rock: level 0, then level 1
+    {0x884a0a, 6, {0x8b,0x49,0x70,0x8b,0x51,0x28}}, {0x884a16, 3, {0x83,0xc2,0x28}}, {0x884a33, 3, {0x8b,0x72,0x20}}, {0x884a89, 3, {0x8b,0x52,0x10}},   // its parameters
+    {0x884ab2, 20, {0x8b,0x48,0x2c,0x85,0xc9,0x74,0x24,0x8b,0x51,0x18,0x89,0x90,0x80,0x00,0x00,0x00,0x8b,0x51,0x1c,0x89}},
+    {0x884ac6, 20, {0x90,0x84,0x00,0x00,0x00,0x8b,0x51,0x20,0x89,0x90,0x88,0x00,0x00,0x00,0x8b,0x49,0x24,0x89,0x88,0x8c}},
+    {0x884ada, 3, {0x00,0x00,0x00}}, {0x884af1, 5, {0xe9,0x32,0x02,0x00,0x00}},   // four pictures
+    {0x884af6, 12, {0x3b,0x93,0xec,0x80,0x00,0x00,0x0f,0x85,0x3d,0x02,0x00,0x00}},
+    {0x884b07, 11, {0x0f,0x84,0x34,0x01,0x00,0x00,0x83,0xea,0x01,0x74,0x3f}},   // the same for sediment
+    {0x884c41, 6, {0x8b,0x49,0x70,0x8b,0x51,0x28}}, {0x884c4d, 3, {0x83,0xc2,0x28}}, {0x884c6a, 3, {0x8b,0x72,0x20}}, {0x884cc0, 3, {0x8b,0x52,0x10}},
+    {0x884ce9, 20, {0x8b,0x48,0x2c,0x85,0xc9,0x74,0x24,0x8b,0x51,0x18,0x89,0x90,0x80,0x00,0x00,0x00,0x8b,0x51,0x1c,0x89}},
+    {0x884cfd, 20, {0x90,0x84,0x00,0x00,0x00,0x8b,0x51,0x20,0x89,0x90,0x88,0x00,0x00,0x00,0x8b,0x49,0x24,0x89,0x88,0x8c}},
+    {0x884d11, 3, {0x00,0x00,0x00}},
+    {0x884d28, 5, {0x8b,0x48,0x04,0x8b,0xd1}}, {0x884d32, 13, {0x03,0xd2,0x81,0xe1,0x00,0xff,0xff,0xff,0x0b,0xd1,0x89,0x50,0x04}},
+    {0x884d43, 4, {0x8b,0x74,0x24,0x0c}},   // number and level
+};
+#endif
 bool SitesMatch() {
     for (const auto& guard : Guards) if (memcmp(Native<const void*>(guard.va), guard.bytes, guard.size)) return false;
     return true;
 }
 
-// S7_ROCK_SHADING=1 selects it. The Steam image is not mapped: there the game stays original.
+// S7_ROCK_SHADING=1 selects it.
 bool Append(std::vector<const Patch*>& selected) {
     bool wanted = false;
     if (!VisualFlag(L"S7_ROCK_SHADING", wanted)) { SetError(InvalidConfiguration); return false; }
     if (!wanted) return true;
-    if (steam_history) { ReportLocalStatus("local-rock-shading-unavailable"); return true; }
     if (!SitesMatch()) { SetError(ChangedCallsite); return false; }
     for (const auto& site : Sites) selected.push_back(&site);
     return true;

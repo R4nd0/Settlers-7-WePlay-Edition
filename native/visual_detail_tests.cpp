@@ -203,12 +203,12 @@ int main() {
         PatchAddress(ShadowBiasPatch)[0]^=1;
     }
     SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);
-    // Shadow casters: five marks, guarded by the instructions around each; none on the unmapped image.
-    {
+    // Shadow casters: five marks, guarded by the instructions around each, in both images.
+    for(const bool steam:{false,true}){
         const unsigned char registers[]={0x80,0x82,0x81,0x80,0x80};
         const auto prepare=[&]{for(size_t i=0;i<std::size(ShadowCasterPatches);++i){auto* at=PatchAddress(ShadowCasterPatches[i]);
             at[-11]=0x01;at[-10]=0x75;at[-9]=0x0d;at[-2]=0xc6;at[-1]=registers[i];memcpy(at,OriginalBytes(ShadowCasterPatches[i]),5);}};
-        steam_history=false;SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",L"1");prepare();
+        steam_history=steam;SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",L"1");prepare();
         selected.clear();check(AppendVisualPatches(selected)&&selected.empty());
         SetEnvironmentVariableW(L"S7_SHADOW_CASTERS",L"0");check(AppendVisualPatches(selected)&&selected.empty());
         SetEnvironmentVariableW(L"S7_SHADOW_CASTERS",L"1");check(AppendVisualPatches(selected)&&selected.size()==5);
@@ -216,9 +216,8 @@ int main() {
             check(WritePatch(*patch,false));check(at[-2]==0xc6&&at[0]==0x4c&&at[1]==0x13&&!at[2]&&!at[3]&&!at[4]);
             check(WritePatch(*patch,true));check(!memcmp(at,OriginalBytes(*patch),5));}
         for(const auto& patch:ShadowCasterPatches)for(int n:{-11,-10,-9,-2,-1}){PatchAddress(patch)[n]^=1;selected.clear();check(!AppendVisualPatches(selected)&&selected.empty());PatchAddress(patch)[n]^=1;}
-        steam_history=true;selected.clear();check(AppendVisualPatches(selected)&&selected.empty());steam_history=false;
         SetEnvironmentVariableW(L"S7_SHADOW_CASTERS",L"2");selected.clear();check(!AppendVisualPatches(selected)&&selected.empty());
-        SetEnvironmentVariableW(L"S7_SHADOW_CASTERS",nullptr);SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);
+        SetEnvironmentVariableW(L"S7_SHADOW_CASTERS",nullptr);SetEnvironmentVariableW(L"S7_ORIGINAL_SHADOW_BIAS",nullptr);steam_history=false;
     }
     VirtualFree(memory, 0, MEM_RELEASE);
     std::printf("%d visual-detail checks, %d failures\n", checks, failures);
