@@ -4,7 +4,7 @@
 
 namespace {
 // Material replacements (remaster_material.h, on12-material.private.command: 1
-// cliffs and mountains, 2 buildings, 4 ground, 8 relief on them, 16 relief with fewer samples). Off by default. Never destroyed: a static
+// cliffs and mountains, 2 buildings, 4 ground, 8 relief on them, 16 relief with fewer samples, 32 own drawn surfaces on buildings). Off by default. Never destroyed: a static
 // object would release Direct3D objects while Windows unloads this DLL.
 RemasterMaterial::Materials& materials=*new RemasterMaterial::Materials;bool material_active=false,material_opened=false;DWORD material_sequence=0,material_groups=0;
 
@@ -14,10 +14,10 @@ enum class MaterialChoice{Unknown,Original,Replaced};MaterialChoice material_cho
 void MaterialCommand()noexcept {
     if(stopped||stopping)return;  // Present goes on after Stop; its Direct3D objects stay released.
     struct Command{DWORD size=16,version=1,sequence=0,enabled=0;};Command command;
-    if(!ReadCommand(L"on12-material.private.command",command)||command.enabled>(RemasterMaterial::Rock|RemasterMaterial::Stone|RemasterMaterial::Ground|RemasterMaterial::Relief|RemasterMaterial::Few)||command.sequence<=material_sequence)return;
+    if(!ReadCommand(L"on12-material.private.command",command)||command.enabled>(RemasterMaterial::Rock|RemasterMaterial::Stone|RemasterMaterial::Ground|RemasterMaterial::Relief|RemasterMaterial::Few|RemasterMaterial::Surfaces)||command.sequence<=material_sequence)return;
     material_sequence=command.sequence;material_groups=command.enabled;
     // The files are read when a group is switched on for the first time. Without grass and soil the ground stays original.
-    if(material_groups&&!material_opened){material_opened=true;materials.Open(directory+L"\\on12-materials.private.bin",directory+L"\\on12-material-rock.private.bin",{},directory+L"\\on12-material-grass.private.bin",directory+L"\\on12-material-soil.private.bin");}
+    if(material_groups&&!material_opened){material_opened=true;materials.Open(directory+L"\\on12-materials.private.bin",directory+L"\\on12-material-rock.private.bin",{},directory+L"\\on12-material-grass.private.bin",directory+L"\\on12-material-soil.private.bin");materials.Drawn(directory+L"\\on12-material-classes.private.bin",directory+L"\\on12-material-surfaces.private.bin");}
     RemasterMaterial::Settings wanted;wanted.groups=material_groups;wanted.mip_bias=render_width&&output_width?std::log2(static_cast<float>(render_width)/output_width):0.f;materials.Set(wanted);
     material_active=material_groups!=0&&materials.Ready();material_choice=MaterialChoice::Unknown;
 }

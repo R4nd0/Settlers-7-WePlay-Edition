@@ -1,10 +1,11 @@
 // Original against replacement material programs on a given D3D9On12 runtime (docs/REMASTER-MATERIALS.md).
-//   materials_fixture.exe <runtime folder or -> <prepared folder> check|craft|shimmer|cost
+//   materials_fixture.exe <runtime folder or -> <prepared folder> check|craft|surfaces|shimmer|cost
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include "remaster_material.h"
 #include <d3d9on12.h>
+#include "remaster_units.h"
 #include "fixture_card.h"
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
@@ -23,11 +24,24 @@ std::vector<char> File(const std::wstring& path) {
 
 struct Pair { std::string name; unsigned group; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; };
 using Picture = std::vector<DWORD>;
+constexpr unsigned Borrower = 99;  // group of the unit programs here
+RemasterUnits::Units* s_units = nullptr;
+
+// As the host: a material program, or a unit program with the surfaces lent to it.
+struct AnyDraw {
+    Draw own; bool unit;
+    AnyDraw(const Pair& p, Materials* m, IDirect3DDevice9* d) : own(p.group == Borrower ? nullptr : m, d, p.vertex.Get(), p.pixel.Get()), unit(p.group == Borrower && s_units && m) {
+        if (unit) { s_units->Surfaces(m->Lend(d)); unit = s_units->Begin(d, p.vertex.Get(), p.pixel.Get()); }
+    }
+    ~AnyDraw() { if (unit) s_units->End(own.device); }
+    bool Replaced() const { return own.materials || unit; }
+};
 
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexBuffer9> mesh; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{}; UINT triangles = 0;
     std::vector<Pair> pairs;
+    float sun = 1;  // -1: it stands behind the wall
     ComPtr<IDirect3DTexture9> dress[3];  // instead of the noise: colour, normals, mask
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
@@ -65,9 +79,10 @@ struct Stage {
     }
     bool Load(const std::wstring& path, ComPtr<IDirect3DTexture9>& to) {
         const auto image = File(path);
-        if (image.size() < 16 + 1024 * 1024 * 4 || FAILED(d->CreateTexture(1024, 1024, 11, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &to, nullptr))) return false;
+        UINT levels = 0; if (image.size() > 16) std::memcpy(&levels, image.data() + 12, 4);
+        if (image.size() < 16 + 1024 * 1024 * 4 || levels > 11 || FAILED(d->CreateTexture(1024, 1024, levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &to, nullptr))) return false;
         const char* at = image.data() + 16;
-        for (UINT n = 0; n < 11; ++n) { D3DLOCKED_RECT r{}; to->LockRect(n, &r, nullptr, 0); for (UINT y = 0; y < 1024u >> n; ++y, at += (1024 >> n) * 4) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, at, (1024 >> n) * 4); to->UnlockRect(n); }
+        for (UINT n = 0; n < levels; ++n) { D3DLOCKED_RECT r{}; to->LockRect(n, &r, nullptr, 0); for (UINT y = 0; y < 1024u >> n; ++y, at += (1024 >> n) * 4) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, at, (1024 >> n) * 4); to->UnlockRect(n); }
         return true;
     }
     bool Targets() {
@@ -90,6 +105,7 @@ struct Stage {
         for (auto& r : c) for (float& v : r) v = .5f;
         const float set[][5] = {{2, .5f, 1, 0, 0}, {5, -.542f, -.542f, .643f, 0}, {6, 1.18f, 1.06f, .92f, 1}, {7, 1, .95f, .85f, 1}, {8, .4f, .45f, .55f, 1}, {12, .42f, .42f, .44f, 1}, {13, .28f, .3f, .36f, 1}, {14, .42f, .4f, .42f, 1}, {15, .3f, .32f, .38f, 1}, {16, .5f, .55f, .65f, 1}, {17, .2f, .18f, .16f, 1}, {32, .6f, 18, 0, 0}, {34, 1, 24, 0, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
+        for (int n = 0; n < 3; ++n) c[5][n] *= sun;
         // Real values of the ground: exponent, detail, displacement; light multipliers. Grass patches hold them one register lower.
         const float exponent[4] = {p.name == "PSLayerMain" ? 60.f : 30.f, .7f, .05f, .7f}, light[4] = {1.0447639f, 1, 1, 0};
         if (p.group == Ground) { std::memcpy(c[33], p.name == "PSGrassMain" ? light : exponent, 16); std::memcpy(c[34], light, 16); c[34][3] = 1; if (p.name != "PSGrassMain") c[32][1] = 2; }  // c32.y: channel of the layer's opacity, 0 to 3
@@ -98,10 +114,11 @@ struct Stage {
     void Mesh() { d->DrawPrimitive(D3DPT_TRIANGLELIST, 0, triangles); }
     bool Render(const Pair& p, Materials* m, Picture& out, float across, float sx = 0, float sy = 0, float tilt = 0) {
         bool replaced = false;
+        if (m && s_units) s_units->Frame();
         if (m) m->Frame();  // several instances share the device here
         Bind(p, across, sx, sy, tilt);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
-        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = draw.materials != nullptr; Mesh(); }
+        { AnyDraw draw(p, m, d.Get()); replaced = draw.Replaced(); Mesh(); }
         d->EndScene();
         D3DLOCKED_RECT r{};
         if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
@@ -217,6 +234,85 @@ int RunCraft(Stage& g, const std::wstring& folder) {
     return failures != 0;
 }
 
+// Own drawn surfaces on real pictures of houses. The last level of each is the game's own: by it the picture is known.
+int RunSurfaces(Stage& g, const std::wstring& folder) {
+    Materials m;
+    if (!Check(m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Deep()), "material files opened")) return 1;
+    m.Drawn(folder + L"\\classes.bin", folder + L"\\surfaces.bin");
+    Settings off = Deep(), on = Deep(); on.groups |= Surfaces;
+    const auto save = [&](const Picture& x, const std::wstring& what) { std::ofstream out((folder + L"\\surface-" + what + L".bin").c_str(), std::ios::binary); out.write(reinterpret_cast<const char*>(x.data()), x.size() * 4); };
+    Picture a, b, c;
+    for (const Pair& p : g.pairs) if (p.group == Stone) {
+        m.Set(off); g.Render(p, &m, a, 25); m.Set(on); g.Render(p, &m, b, 25);
+        // Window glass needs no picture that is known: its mask says where it is.
+        if (p.name == "PSWindowMain") Check(Compare(a, b).most > 0, "glass mirrors the sky");
+        else Check(Compare(a, b).most == 0, ("unknown picture unchanged: " + p.name).c_str());
+    }
+    // Tools and goods have no normal map: the unit programs show them and borrow the surfaces.
+    RemasterUnits::Units units; s_units = &units;
+    Check(units.Open(folder + L"\\units.bin", RemasterUnits::Look(RemasterUnits::Full)), "unit programs opened");
+    for (const char* name : {"UnitsSurfaceSpecular", "UnitsSurfacePlain"}) {
+        Pair p; p.name = name; p.group = Borrower;
+        const std::wstring path = folder + L"\\" + std::wstring(p.name.begin(), p.name.end());
+        const auto vs = File(path + L".vs"), ps = File(path + L".ps"), own = File(path + L".own");
+        if (!Check(SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), &p.vertex)) && SUCCEEDED(g.d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), &p.pixel))
+            && SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(own.data()), &p.own)), name)) return 1;
+        m.Set(off); Check(g.Render(p, &m, a, 25), "unit program drawn"); m.Set(on); g.Render(p, &m, b, 25); Check(Compare(a, b).most == 0, "unknown picture unchanged");
+        g.pairs.push_back(p);
+    }
+    std::ifstream list((folder + L"\\dress.txt").c_str());
+    std::string name, program; float metres = 0;
+    while (list >> name >> program >> metres) {
+        const std::wstring path = folder + L"\\" + std::wstring(name.begin(), name.end());
+        if (!Check(g.Load(path + L"-d.bin", g.dress[0]) && g.Load(path + L"-n.bin", g.dress[1]) && g.Load(path + L"-m.bin", g.dress[2]), name.c_str())) return 1;
+        const Pair& p = *std::find_if(g.pairs.begin(), g.pairs.end(), [&](const Pair& x) { return x.name == program; });
+        const float scale = 44 / metres;  // the wall repeats its picture every 44 units
+        for (const float wide : {15.f, 55.f}) {
+            std::array<std::vector<double>, 2> times;
+            for (int n = 0; n < 16; ++n) {
+                m.Set(n % 2 ? on : off); g.Bind(p, wide * scale); g.d->BeginScene(); g.Wait();
+                const double t = Now();
+                for (int i = 0; i < 6; ++i) { AnyDraw draw(p, &m, g.d.Get()); g.Mesh(); }
+                g.Wait();
+                if (n > 1) times[n % 2].push_back((Now() - t) / 6);
+                g.d->EndScene();
+            }
+            for (auto& t : times) std::sort(t.begin(), t.end());
+            std::printf("  %s, %.0f m across: ms for a whole %ux%u picture %.3f -> %.3f\n", name.c_str(), wide, W, H, times[0][3], times[1][3]);
+        }
+        for (const auto& view : {std::pair{L"near", 11.f}, {L"normal", 55.f}, {L"zoom", 130.f}, {L"far", 900.f}}) {
+            const float across = view.second * scale;
+            g.Render(p, nullptr, c, across); m.Set(off); g.Render(p, &m, a, across); m.Set(on); g.Render(p, &m, b, across);
+            const Difference d = Compare(a, b);
+            double before = 0, after = 0; for (DWORD v : a) before += Light(v); for (DWORD v : b) after += Light(v);
+            double step[2]{};
+            for (int k = 0; k < 2; ++k) { m.Set(k ? on : off); Picture x, y; g.Render(p, &m, x, across, .25f, .11f, .5f); g.Render(p, &m, y, across, .5f, .22f, .5f); for (size_t n = 0; n < x.size(); ++n) step[k] += std::abs(Light(x[n]) - Light(y[n])); step[k] /= x.size(); }
+            std::printf("  %s %ls: max %d, mean %.2f, light %.3f; quarter pixel step %.2f -> %.2f\n", name.c_str(), view.first, d.most, d.mean, after / before, step[0], step[1]);
+            if (view.second < 200) Check(d.mean > .4 && after > before * .93 && after < before * 1.07, "drawn, brightness kept"); else Check(d.most == 0, "nothing from afar");
+            const std::wstring tag = path.substr(folder.size() + 1) + L"-" + view.first;
+            save(c, tag + L"-0"); save(a, tag + L"-1"); save(b, tag + L"-2");
+        }
+        if (name == "s_camp_tent") {  // cloth lets the sun through, wood beside it does not
+            const float across = 11 * scale; g.sun = -1; m.Set(off); g.Render(p, &m, a, across); m.Set(on); g.Render(p, &m, b, across); g.sun = 1;
+            size_t glow = 0; for (size_t n = 0; n < a.size(); ++n) glow += Light(b[n]) > Light(a[n]) + 12;
+            std::printf("  %s against the sun: %.1f %% of the picture glows\n", name.c_str(), 100. * glow / a.size()); Check(glow > a.size() / 10 && glow < a.size() * 9 / 10, "light through the cloth");
+            save(a, path.substr(folder.size() + 1) + L"-behind-1"); save(b, path.substr(folder.size() + 1) + L"-behind-2");
+        }
+    }
+    for (auto& t : g.dress) t.Reset();
+    units.Release(); s_units = nullptr;
+    // Ground and houses share two samplers.
+    Materials both; Check(both.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", on, folder + L"\\grass.bin", folder + L"\\soil.bin"), "with the ground"); both.Drawn(folder + L"\\classes.bin", folder + L"\\surfaces.bin");
+    const auto kind = [&](unsigned group) -> const Pair& { return *std::find_if(g.pairs.begin(), g.pairs.end(), [=](const Pair& x) { return x.group == group; }); };
+    both.Set(off); g.Render(kind(Ground), &both, a, 40); both.Set(on);
+    both.Frame(); g.Bind(kind(Stone), 40); g.d->BeginScene(); { Draw draw(&both, g.d.Get(), kind(Stone).vertex.Get(), kind(Stone).pixel.Get()); g.Mesh(); } g.d->EndScene();
+    g.Bind(kind(Ground), 40); g.d->BeginScene(); g.d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0); { Draw draw(&both, g.d.Get(), kind(Ground).vertex.Get(), kind(Ground).pixel.Get()); g.Mesh(); } g.d->EndScene();
+    D3DLOCKED_RECT r{}; g.d->GetRenderTargetData(g.target.Get(), g.copy.Get()); g.copy->LockRect(&r, nullptr, D3DLOCK_READONLY); b.resize(W * H); for (UINT y = 0; y < H; ++y) std::memcpy(&b[y * W], static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, W * 4); g.copy->UnlockRect();
+    Check(Compare(a, b).most == 0, "ground after a house in one frame: its own pictures again");
+    { Materials bad; bad.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", on); bad.Drawn(folder + L"\\rock.bin", folder + L"\\surfaces.bin"); m.Set(off); g.Render(kind(Stone), &m, a, 40); Check(g.Render(kind(Stone), &bad, b, 40) && Compare(a, b).most == 0, "wrong class picture: as without the part"); }
+    return failures != 0;
+}
+
 // Subpixel shifts of the same view: content finer than a pixel shows as change per shift.
 // step = mean change between neighbouring quarter-pixel shifts; detail = contrast of neighbouring pixels.
 int RunShimmer(Stage& g, const std::wstring& folder) {
@@ -271,7 +367,7 @@ int wmain(int argc, wchar_t** argv) {
     Stage g;
     if (!g.Create(argv[1], argv[2])) { std::printf("No D3D9On12 device or fixture data.\n"); return 3; }
     const std::wstring mode = argv[3];
-    const int code = mode == L"check" ? RunCheck(g, argv[2]) : mode == L"craft" ? RunCraft(g, argv[2]) : mode == L"shimmer" ? RunShimmer(g, argv[2]) : mode == L"cost" ? RunCost(g, argv[2]) : 2;
+    const int code = mode == L"check" ? RunCheck(g, argv[2]) : mode == L"craft" ? RunCraft(g, argv[2]) : mode == L"surfaces" ? RunSurfaces(g, argv[2]) : mode == L"shimmer" ? RunShimmer(g, argv[2]) : mode == L"cost" ? RunCost(g, argv[2]) : 2;
     std::printf("%s\n", code ? "FAILED" : "PASSED");
     return code;
 }

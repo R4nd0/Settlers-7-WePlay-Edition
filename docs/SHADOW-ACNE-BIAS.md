@@ -122,3 +122,12 @@ restored.
   detached contact shadows.
 - The adapter pins in launcher and installer change only with the next
   release build.
+
+## Trees, checked again with the remaster (2026-12-25)
+
+One start each with `S7_ORIGINAL_SHADOW_BIAS=1` and `0` (History test copy, On12, 1920x1080, FSR Quality). On trees the
+two do not differ measurably: second difference in time during a slow pan 0.95 against 1.01 in the forest and 1.87 against 1.86 at near
+trees with the remaster off, 1.26 / 1.28 and 2.28 / 2.25 at Full. Standing still in a paused game, at most
+0.17 % of the pixels flicker in any state. The four steps were read back from the running game; the
+original value was not. The pulsing crowns that Full added had another cause
+([REMASTER-FRAME-CONTRACT.md](REMASTER-FRAME-CONTRACT.md), "Calm tree crowns").
