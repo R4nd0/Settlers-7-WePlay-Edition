@@ -94,6 +94,11 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Rain rings | river, border, ocean, basins | Rings of single drops while the game draws rain, near the camera, as strong as the rain; the light net fades. They swell and fade within about two seconds |
 | Lava | `Lava` | Glowing cracks in a dark crust, slow flow without a jump, a rough rim that thins out into scorched ground |
 
+- **Horizon:** toward its end the sea takes the colour of the sky right above the horizon in the same direction, from
+  the scene copy. The game's sea ends about a third of a degree below the horizon, or at the far plane (10 km), so the
+  haze goes by that angle and not by a distance: from 19 m above the sea the edge is only 3.6 km away. Where no sky is
+  visible (land up to the top of the picture, horizon above it) the game's own haze colour c22 serves. Fixture: edge
+  against sky 0 of 255, behind a high island 1 against the haze colour, for day, night, fog and dusk at 19, 100 and 340 m.
 - **No seam:** a river near the level of the ocean takes the ocean's waves, colour and clock. The host reads
   them from the game's constants when the ocean is drawn, which is the first water of the frame.
 - `native/remaster_water_scene.hlsl` (falling water, basins, lava) is compiled behind the shader source of the
@@ -218,6 +223,7 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
+- The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.
 - White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own
   screen shadow at s4, which the recorded falls draws have bound; with nothing bound they count as sunlit. The river has
   its depth there, so its foam judges the shade by the brightness of the scene copy: dark ground in the sun can take a

@@ -31,6 +31,9 @@ struct Stage {
     bool lend = true;
     // Camera 40 m above the plane, looking 45 degrees down along y.
     float eye[4] = {0, -4000, 4000, 1}, matrix[16]{};
+    // Another view: own corners of the plane, own distances, sky and light, colours painted as rectangles.
+    struct Patch { D3DRECT place; D3DCOLOR colour; };
+    std::vector<float> plane; std::vector<Patch> painted; ComPtr<IDirect3DTexture9> view_depth; float sun = .5f;
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
         FixtureCard::Runtime(runtime);
@@ -87,7 +90,7 @@ struct Stage {
         d->SetVertexShaderConstantF(12, matrix, 4); d->SetVertexShaderConstantF(16, eye, 1);
         const float seconds[4] = {10.826f, 0, 0, 0}; d->SetVertexShaderConstantF(63, seconds, 1);
         for (DWORD s = 0; s < 12; ++s) {
-            d->SetTexture(s, s == p.depth ? depth.Get() : s == (p.more ? 7u : 5u) ? nullptr : noise.Get());
+            d->SetTexture(s, s == p.depth ? Distance() : s == (p.more ? 7u : 5u) ? nullptr : noise.Get());
             const DWORD wrap = s == p.depth || s == 1 && !p.more ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP, filter = s == p.depth ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             for (const auto& v : {std::pair{D3DSAMP_ADDRESSU, wrap}, {D3DSAMP_ADDRESSV, wrap}, {D3DSAMP_MINFILTER, filter}, {D3DSAMP_MAGFILTER, filter}, {D3DSAMP_MIPFILTER, s == p.depth ? DWORD(D3DTEXF_NONE) : filter}}) d->SetSamplerState(s, v.first, v.second);
         }
@@ -96,15 +99,18 @@ struct Stage {
         const float set[][5] = {{0, 1, 1, 10, 1e6f}, {1, float(W), float(H), 1.f / W, 1.f / H}, {3, eye[0], eye[1], eye[2], 1}, {5, -.542f, -.542f, .643f, 0}, {7, 1, .95f, .85f, 1}, {16, .5f, .55f, .65f, 1}, {22, .6f, .7f, .8f, 1},
             {32, 0, .64f, .83f, 0}, {33, .42f, .55f, .67f, 1}, {34, 1, 1, 0, 0}, {38, 10.826f, 0, 0, 0}, {46, .009f, .026f, .02f, .0933f}, {47, 0, 0, 1, 0}, {51, 0, 0, 0, 1}, {64, 0, 0, 0, 0}, {75, 100000, 100000, 1, 1}, {80, 10826, 10826, 10826, 10826}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
+        for (int k = 0; k < 3; ++k) c[6][k] = sun;
         d->SetPixelShaderConstantF(0, c[0], 108);
     }
-    void Plane() { const float v[] = {-9000, -3000, 9000, -3000, -9000, 30000, 9000, 30000}; d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, 8); }
+    IDirect3DTexture9* Distance() { return view_depth ? view_depth.Get() : depth.Get(); }
+    void Plane() { if (!plane.empty()) { d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, plane.data(), 8); return; } const float v[] = {-9000, -3000, 9000, -3000, -9000, 30000, 9000, 30000}; d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, 8); }
     bool Render(const Pair& p, Water* m, Picture& out) {
         bool replaced = false;
         if (m) m->Frame();
         Bind(p);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff8a6a4a, 1, 0);
-        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get(), lend ? depth.Get() : nullptr); replaced = draw.water != nullptr; Plane(); }
+        for (const Patch& c : painted) d->Clear(1, &c.place, D3DCLEAR_TARGET, c.colour, 1, 0);
+        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get(), lend ? Distance() : nullptr); replaced = draw.water != nullptr; Plane(); }
         d->EndScene();
         D3DLOCKED_RECT r{};
         if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
@@ -152,6 +158,71 @@ void Falls(Stage& g, Water& w, const Settings& more, const Settings& on) {
     for (int n = 0; n < 2 * int(Feet::Every); ++n) w.Frame();
     Check(!w.counters.feet && g.Render(river, &w, b) && a == b, "no fall in view: the river as before");
     w.Release(g.d.Get()); w.Set(on);
+}
+
+// Level view over the open sea to the edge of the game's grid, a third of a degree below the horizon.
+// Left: free sky. Middle: an island up to the top of the picture. Right: a low island.
+void Horizon(Stage& g, Water& w, const Settings& more, const Settings& on) {
+    float old_matrix[16], old_eye[4]; std::memcpy(old_matrix, g.matrix, sizeof old_matrix); std::memcpy(old_eye, g.eye, sizeof old_eye);
+    const float fy = 2.6f, fx = fy * H / W;
+    float height = 0, tilt = 0, Edge = 0;  // Edge: where the sea ends, by the grid or by the far plane
+    const auto row = [&](float slope) { return LONG((1 - (tilt - slope * fy)) * .5f * H); };  // slope: height over distance, below the horizon
+    const auto aim = [&](float eye, float up) {
+        height = eye; tilt = up; Edge = (std::max)(.0060f, eye / .98e6f);
+        const float at[4] = {0, 0, eye, 1}, rows[3][4] = {{fx, 0, 0, 0}, {0, up, fy, -eye * fy}, {0, 1, 0, 0}};
+        std::memcpy(g.eye, at, sizeof at);
+        for (int c = 0; c < 4; ++c) { g.matrix[c * 4] = rows[0][c]; g.matrix[c * 4 + 1] = rows[1][c]; g.matrix[c * 4 + 2] = rows[2][c] * .5f; g.matrix[c * 4 + 3] = rows[2][c]; }
+        const float close = eye / .6f, far_ = eye / Edge; g.plane = {-close * 3, close, close * 3, close, -far_ * 3, far_, far_ * 3, far_};
+    };
+    const LONG left = W * 2 / 5, right = W * 3 / 5;
+    const auto stage = [&](D3DCOLOR sky, bool islands) {
+        const LONG low = (std::max)(row(-.03f), 1L), bottom = (std::max)(row(Edge), 1L);
+        g.painted = {{{0, 0, LONG(W), bottom}, sky}};
+        if (islands) { g.painted.push_back({{left, 0, right, bottom}, 0xff503010}); g.painted.push_back({{right, low, LONG(W), bottom}, 0xff503010}); }
+        ComPtr<IDirect3DTexture9> t; g.d->CreateTexture(W, H, 1, 0, D3DFMT_R32F, D3DPOOL_MANAGED, &t, nullptr);
+        D3DLOCKED_RECT r{}; t->LockRect(0, &r, nullptr, 0);
+        for (LONG y = 0; y < LONG(H); ++y) for (LONG x = 0; x < LONG(W); ++x) {
+            const float slope = (tilt - (1 - 2.f * y / H)) / fy;
+            const bool land = islands && y < bottom && (x >= left && x < right || x >= right && y >= low);
+            reinterpret_cast<float*>(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch)[x] = land ? .4f : y < bottom ? 2.f : (std::min)((height + 3000) / (std::max)(slope, 1e-4f) / 1e6f, .985f);
+        }
+        t->UnlockRect(0); g.view_depth = t;
+    };
+    const auto far_off = [&](const Picture& p, LONG x, LONG y, D3DCOLOR want) { int most = 0; for (int s : {0, 8, 16}) { int sum = 0; for (LONG n = -20; n <= 20; ++n) sum += int(p[y * W + x + n] >> s & 255); most = (std::max)(most, std::abs(sum / 41 - int(want >> s & 255))); } return most; };
+    constexpr D3DCOLOR Haze = 0xff99b3cc;  // c22 of the fixture
+    struct Weather { const char* name; D3DCOLOR sky; float sun; } weathers[] = {{"day", 0xffb8dbf5, .9f}, {"night", 0xff0c0e12, .05f}, {"fog", 0xffb0b0ae, .3f}, {"dusk", 0xff7a7418, .4f}};
+    for (const Pair& q : g.pairs) {
+        if (q.name[0] != 'O') continue;
+        for (const float strength : {0.f, 1.f}) {
+            Settings s = more; s.strong = strength; w.Set(s); Picture a, b; char text[160];
+            for (const float eye : {1900.f, 10000.f, 34000.f}) for (const Weather& t : weathers) {
+                g.sun = t.sun; aim(eye, .5f); stage(t.sky, true); g.Render(q, &w, a);
+                const LONG y = row(Edge) + 2, free_ = far_off(a, W / 5, y, t.sky), hidden = far_off(a, W / 2, y, Haze), low = far_off(a, W * 4 / 5, y, t.sky);
+                std::snprintf(text, sizeof text, "%s, eye %.0f m, %s: edge of the sea against sky %ld, low island %ld, high island (haze) %ld of 255", strength > 0 ? "strong" : "calm", eye / 100, t.name, free_, low, hidden);
+                Check(free_ <= 10 && hidden <= 10 && low <= 10, text);
+            }
+            // Where the haze has not begun, another sky changes nothing.
+            g.sun = .9f; aim(4000, .5f); stage(0xffb8dbf5, false); g.Render(q, &w, a); g.painted[0].colour = 0xff7a7418; g.Render(q, &w, b);
+            size_t other = 0; for (size_t n = size_t(row(.06f)) * W; n < a.size(); ++n) other += a[n] != b[n];
+            Check(a != b && !other, "near sea does not depend on the sky at the horizon");
+            // The horizon leaves the picture: a place on the sea keeps its colour from step to step.
+            int jump = 0; float last[3]{};
+            for (int n = 0; n <= 20; ++n) {
+                aim(4000, .93f + n * .005f); stage(0xffb8dbf5, false); g.Render(q, &w, a);
+                float now[3]{}; const LONG y = row(.016f); for (int k = 0; k < 3; ++k) for (LONG x = 200; x < LONG(W) - 200; ++x) now[k] += float(a[y * W + x] >> k * 8 & 255) / (W - 400);
+                if (n) for (int k = 0; k < 3; ++k) jump = (std::max)(jump, int(std::fabs(now[k] - last[k]) + .5f));
+                std::memcpy(last, now, sizeof now);
+            }
+            std::snprintf(text, sizeof text, "tilting the horizon out of the picture: largest step %d of 255", jump); Check(jump <= 6, text);
+            size_t black = 0; for (const DWORD v : a) black += (v & 0xffffff) == 0; Check(!black, "no black point");
+            // Cost of a view with the horizon.
+            aim(4000, .5f); stage(0xffb8dbf5, true); std::vector<double> times;
+            for (int n = 0; n < 12; ++n) { g.Bind(q); g.d->BeginScene(); g.Wait(); const double t = Now(); for (int i = 0; i < 40; ++i) { w.Frame(); Draw draw(&w, g.d.Get(), q.vertex.Get(), q.pixel.Get(), g.Distance()); g.Plane(); } g.Wait(); times.push_back((Now() - t) / 40); g.d->EndScene(); }
+            std::sort(times.begin(), times.end()); std::printf("  %-28s %s, view with horizon: %.3f ms\n", q.name.c_str(), strength > 0 ? "strong" : "calm", times[6]);
+        }
+    }
+    std::memcpy(g.matrix, old_matrix, sizeof old_matrix); std::memcpy(g.eye, old_eye, sizeof old_eye); g.plane.clear(); g.painted.clear(); g.view_depth.Reset(); g.sun = .5f;
+    w.Set(on);
 }
 
 // The game's cone of rain is only watched. Its strength reaches the water of the next frames, softly.
@@ -219,6 +290,7 @@ int Run(Stage& g, const std::wstring& folder) {
     }
     Falls(g, w, more, on);
     Rain(g, w, folder, more, on);
+    Horizon(g, w, more, on);
     {   // The picture is read again after Release; a failed texture is tried once until then.
         const std::wstring own = folder + L"\\again.bin"; const auto bytes = File(texture);
         const auto put = [&](size_t size) { std::ofstream(own.c_str(), std::ios::binary).write(bytes.data(), size); };
