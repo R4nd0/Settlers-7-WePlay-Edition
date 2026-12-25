@@ -150,9 +150,8 @@ float3 Incoming(uint2 p,float d){
     if(g_view&&g_view!=4&&g_view!=5){c0[p]=float4(g_view==1?occlusion.xxx:g_view==2?contact.xxx:g_view==3?t4[p].xyz:g_view==6?ToDisplay(incoming*g_bounce_strength):crown.xxx,colour.a);return;}
     if(sky){c0[p]=colour;return;}
     // Water, particles and other blended pixels do not own the depth below them.
-    // Only nearly full coverage counts: today's mask is .5 on many solid surfaces
-    // (docs/REMASTER-FRAME-CONTRACT.md, "The reactive mask").
-    float solid=1-smoothstep(.55,1,t3[p]);
+    // The mask is at most .5 on them (docs/REMASTER-FRAME-CONTRACT.md, "The reactive mask").
+    float solid=1-smoothstep(.08,.42,t3[p]);
     float3 light=ToLinear(colour.rgb);
     // Multiple bounces keep bright surfaces lighter (polynomial fit of the paper).
     float3 albedo=saturate(light*1.5),a=2.0404*albedo-.3324,b=-4.7951*albedo+.6417,c=2.7552*albedo+.6903;
@@ -249,6 +248,14 @@ float Sunlit(int2 p,float d){
     [unroll]for(uint n=0;n<8;++n){int2 q=clamp(p+Way[n],0,limit);float w=(n<4?1:.6)*saturate(1-abs(t0[q]/d-1)*40);sum+=saturate(t5[q].a)*w;weight+=w;}
     return sum/weight;
 }
+// Falls, foam, spray, smoke and fire have no depth of their own: distance, normal and shade are those of
+// the ground behind. 1 where the picture shows that ground, 0 where they cover it. The mask of blended
+// things (at most .5) tells most; the rest shows itself, because in shade nothing can be
+// brighter than the brightest side of the ambient light would make a white wall.
+float Ground(int2 p,float3 colour,float lit){
+    float most=.05;[unroll]for(uint n=0;n<6;++n)most=max(most,dot(r_ambient[n].rgb,Grey));
+    return (1-smoothstep(.08,.42,t3[p]))*(1-smoothstep(1.02,1.3,dot(colour,Grey)/(most+dot(max(g_sun_colour.rgb,0),Grey)*lit)));
+}
 // t0 distance, t1 smooth distance (1/4), t3 reactive, t4 normals, t5 colour, t6 form (1/4), t8 crowns
 [numthreads(8,8,1)] void Relight(uint3 id:SV_DispatchThreadID){
     uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];if(Sky(d)){c0[p]=colour;return;}
@@ -279,7 +286,7 @@ float Sunlit(int2 p,float d){
     room*=1-smoothstep(.8,.96,colour.r)*smoothstep(.15,.35,colour.r-colour.b);
     if(relief<1)relief=lerp(1,relief,room);
     float3 shade=lerp(1,r_shade.rgb,(1-lit)*(1-.8*crown)*r_shade.w*room);
-    float solid=1-smoothstep(.55,1,t3[p]),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
+    float solid=Ground(p,colour.rgb,mask),near=lerp(1,r_far.z,smoothstep(r_far.x,r_far.y,d));
     float3 k=lerp(1,relief*key*shade,solid*near),c=colour.rgb;
     if(r_view==8){c0[p]=float4(k*.5,colour.a);return;}if(r_view==9){c0[p]=float4(n*.5+.5,colour.a);return;}
     // The sun warms and lifts what it reaches, shade turns cool: the mean of a picture stays.
@@ -356,11 +363,11 @@ void Spread(int2 p,int spread){
 // t0 distance, t3 reactive, t4 normals, t5 colour, t6 light and visibility, t8 crowns -> c0
 [numthreads(8,8,1)] void Indirect(uint3 id:SV_DispatchThreadID){
     uint2 p=id.xy;float4 colour=t5[p],found=t6[p];float d=t0[p];if(Sky(d)){c0[p]=r_view==11?0:colour;return;}
-    float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0),solid=1-smoothstep(.55,1,t3[p]);
+    float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);
     // What the game lit this surface with, in its own display space: that gives the surface
     // colour, and how much of the light is ambient.
     float3 n=t4[p].xyz*2-1,sun=max(g_sun_colour.rgb,.05)*(g_sun.w>0),ambient=max(Ambient(n),.1);float lit=(r_mask?Sunlit(p,d):1)*(g_sun.w>0?saturate(dot(n,g_sun.xyz)):0);
-    float3 given=ambient+sun*lit,surface=min(ToLinear(colour.rgb/given),.75);float share=dot(ambient,Grey)/dot(given,Grey);
+    float solid=Ground(p,colour.rgb,r_mask?Sunlit(p,d):1);float3 given=ambient+sun*lit,surface=min(ToLinear(colour.rgb/given),.75);float share=dot(ambient,Grey)/dot(given,Grey);
     float3 light=ToLinear(colour.rgb);float bright=dot(light,Grey);
     // Dark already: more occlusion would only bury the painted detail.
     float visible=lerp(1,pow(saturate(found.a),i_strength.z),i_strength.y*solid*(1-crown)*lerp(.35,1,share)*lerp(.4,1,smoothstep(.01,.10,bright)));
@@ -408,7 +415,7 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
 [numthreads(8,8,1)] void SunApply(uint3 id:SV_DispatchThreadID){
     uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],taken=t1[p];if(r_view==13){c0[p]=float4(1-taken.xxx,colour.a);return;}if(Sky(d)||taken<=0){c0[p]=colour;return;}
     float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*saturate(dot(n,g_sun.xyz));float lit=r_mask?Sunlit(p,d):1;sun*=lit;
-    float solid=1-smoothstep(.55,1,t3[p]);taken*=solid;
+    taken*=Ground(p,colour.rgb,r_mask?lit:1);
     // In the shade there is no sun to take, but the foot of a wall still sees less of the sky.
     c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
 }

@@ -134,6 +134,12 @@ void Check(ID3D12Device* device,const std::string& adapter){
         for(UINT y=4;y<plain.height;++y)for(UINT x=0;x<plain.width;++x){const float v=Channel(at[0],r.frame,x,y,1);if(x<plain.width/2-2)shade=(std::max)(shade,std::fabs(v-.5f));else if(x>plain.width/2+2){least=(std::min)(least,v);most=(std::max)(most,v);}}
         Need(shade<.001f&&least>.5f*.85f&&least<.5f*.93f&&most>.499f&&most<.501f,"clouds in sunlight only");Need(steady&&at[1]!=at[0]&&at[2]!=at[1],"clouds follow the time");
         r.frame.sun.colour={.07f,.25f,.51f};Need(Render(device,gpu,graph,r.frame)==r.colour,"clouds by night");settings=R::EffectSettings{};}
+    // White water in shade has neither the depth nor the shade of the ground behind it: marked by the mask, or by being brighter than the shade allows.
+    {Scene fall=scene;for(size_t i=0;i<fall.colour.size();++i)fall.colour[i]=i%4==3?0.f:(i/4)%fall.width<fall.width/3?.45f:.88f;fall.sun_mask=true;fall.reactive.assign(fall.distance.size(),0);
+        for(size_t i=0;i<fall.reactive.size();++i)if(i%fall.width>=2*fall.width/3){fall.reactive[i]=.502f;for(unsigned c=0;c<3;++c)fall.colour[i*4+c]=.45f;}Inputs r(device,gpu,fall);
+        graph.EnableAll(false);for(const char* name:{"indirect_light","sun_contact","sun_and_shade"})graph.Enable(name,true);image=Render(device,gpu,graph,r.frame);float ground=0,water=0;
+        for(UINT y=RowOf(fall,1795);y<fall.height;++y)for(UINT x=4;x<fall.width;++x)for(unsigned c=0;c<3;++c){const size_t i=static_cast<size_t>(y)*fall.width+x;const float d=std::fabs(Channel(image,r.frame,x,y,c)-fall.colour[i*4+c]);if(x<fall.width/3-4)ground=(std::max)(ground,d);else if(x>fall.width/3+4&&std::abs(static_cast<int>(x)-static_cast<int>(2*fall.width/3))>4)water=(std::max)(water,d);}
+        Need(ground>.05f&&water<.004f,"light of the ground on white water");}
     // Finishing keeps grey levels ordered and finite, black black and white white.
     settings=R::Preset(R::Look::Strong);graph.EnableAll(false);graph.Enable("grading",true);settings.dither=0;{Scene ramp=scene;for(size_t i=0;i<ramp.colour.size();++i)ramp.colour[i]=i%4==3?1:static_cast<float>((i/4)%ramp.width)/(ramp.width-1);
         Inputs r(device,gpu,ramp);image=Render(device,gpu,graph,r.frame);float last=-1;for(UINT x=0;x<ramp.width;++x){const float v=Channel(image,r.frame,x,9,1);Need(std::isfinite(v)&&v>=last-.001f,"grading order");last=v;}Need(Channel(image,r.frame,0,9,1)<.005f&&last>.97f,"grading ends");}

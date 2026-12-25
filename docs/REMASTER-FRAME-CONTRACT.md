@@ -103,8 +103,11 @@ halved at .5. Until 2026-12-24 the
 product marked buildings, trees, grass and mountains with .502 in many views,
 because a ground decal triggered the particle snapshot before they were drawn.
 Now only water, smoke and mist are marked; cause, proof and figures are in
-`ON12-REACTIVE-GRADING-TAA-COST.md`. The passes themselves ignore mask values up
-to .55.
+`ON12-REACTIVE-GRADING-TAA-COST.md`.
+
+**What it marks today** (30 recorded views, five maps): at most .502, on falls, foam, spray,
+smoke and fire; the plain surface of rivers and the sea is 0. The light passes therefore end between
+.08 and .42 of the mask (until 2026-12-25 only from .55, so never). See "White water" in section 6.
 
 ## 4. Taps in the host (patch proposals for the owner of the hook)
 
