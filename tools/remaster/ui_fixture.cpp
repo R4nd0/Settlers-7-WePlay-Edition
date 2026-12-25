@@ -1,6 +1,6 @@
 // The side fill for ultrawide screens on a given D3D9On12 runtime (docs/REMASTER-UI.md).
 //   ui_fixture.exe layout
-//   ui_fixture.exe draw <runtime folder or -> <board.dds> <world map.dds> <splash.dds> <folder for pictures>
+//   ui_fixture.exe draw <runtime folder or -> <folder with the textures, also for pictures>
 #include "remaster_ui.h"
 #include <cstdio>
 #include <fstream>
@@ -78,17 +78,18 @@ void Layout() {
 
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DVertexDeclaration9> layout; ComPtr<IDirect3DVertexShader9> vs; ComPtr<IDirect3DPixelShader9> ps;
-    ComPtr<IDirect3DVertexBuffer9> buffer; ComPtr<IDirect3DTexture9> board, loading, splash, similar, plain;
+    ComPtr<IDirect3DVertexBuffer9> buffer; ComPtr<IDirect3DTexture9> similar, plain;
+    std::array<ComPtr<IDirect3DTexture9>, All> shown; std::array<ComPtr<IDirect3DTexture9>, 12> maps;
     UINT w = 0, h = 0;
-    ComPtr<IDirect3DTexture9> Load(const wchar_t* path, bool change) {
-        std::ifstream in(path, std::ios::binary); std::vector<char> b{std::istreambuf_iterator<char>(in), {}};
+    ComPtr<IDirect3DTexture9> Load(const std::wstring& path, bool change = false) {
+        std::ifstream in(path.c_str(), std::ios::binary); std::vector<char> b{std::istreambuf_iterator<char>(in), {}};
         ComPtr<IDirect3DTexture9> t; D3DLOCKED_RECT r{};
         if (b.size() < 128 + 1048576 || FAILED(d->CreateTexture(2048, 1024, 1, 0, D3DFMT_DXT1, D3DPOOL_MANAGED, &t, nullptr)) || FAILED(t->LockRect(0, &r, nullptr, 0))) return nullptr;
         if (change) b[128 + 500000] ^= 1;
         for (UINT y = 0; y < 256; ++y) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, &b[128 + size_t(y) * 4096], 4096);
         t->UnlockRect(0); return t;
     }
-    bool Create(const wchar_t* runtime, const wchar_t* a, const wchar_t* b, const wchar_t* c) {
+    bool Create(const wchar_t* runtime, const std::wstring& folder) {
         FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
@@ -108,8 +109,12 @@ struct Stage {
         if (FAILED(D3DCompile(pixel, sizeof pixel - 1, nullptr, nullptr, nullptr, "Main", "ps_3_0", 0, 0, &code, nullptr)) || FAILED(d->CreatePixelShader(static_cast<DWORD*>(code->GetBufferPointer()), &ps))) return false;
         if (FAILED(d->CreateVertexBuffer(1 << 20, D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, &buffer, nullptr)) || FAILED(d->CreateTexture(1, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &plain, nullptr))) return false;
         D3DLOCKED_RECT r{}; plain->LockRect(0, &r, nullptr, 0); *static_cast<DWORD*>(r.pBits) = 0xffffffff; plain->UnlockRect(0);
-        board = Load(a, false); loading = Load(b, false); splash = Load(c, false); similar = Load(a, true);
-        return board && loading && splash && similar;
+        const auto named = [&](const wchar_t* name) { return Load(folder + L"\\" + name + L".dds"); };
+        shown[Tech] = shown[Credits] = named(L"gui_techboard"); shown[Loading] = shown[Trade] = named(L"gui_trade_map_large"); shown[SmallTrade] = named(L"gui_trade_map");
+        shown[Town] = named(L"ui2"); shown[Splash] = named(L"splash"); similar = Load(folder + L"\\gui_techboard.dds", true);
+        for (int n = 0; n < 12; ++n) maps[n] = named(((n < 9 ? L"map0" : L"map") + std::to_wstring(n + 1)).c_str());
+        shown[Campaign] = maps[0];
+        return similar && std::all_of(shown.begin(), shown.end(), [](const auto& t) { return t != nullptr; }) && std::all_of(maps.begin(), maps.end(), [](const auto& t) { return t != nullptr; });
     }
     bool Size(UINT width, UINT height) { w = width; h = height; target.Reset(); copy.Reset();
         return SUCCEEDED(d->CreateRenderTarget(w, h, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target, nullptr)) && SUCCEEDED(d->CreateOffscreenPlainSurface(w, h, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &copy, nullptr)); }
@@ -148,18 +153,18 @@ void Save(const wchar_t* folder, UINT w, UINT h, int n, const char* what, const 
 
 int Draw(wchar_t** arg) {
     Stage g;
-    if (!Check(g.Create(arg[0], arg[1], arg[2], arg[3]), "device, programs and the pictures")) return 1;
+    if (!Check(g.Create(arg[0], arg[1]), "device, programs and the pictures")) return 1;
     std::uint64_t frame = 10;
-    for (const auto& s : {std::pair{2560u, 1080u}, {3440u, 1440u}, {3840u, 1080u}}) {
+    for (const auto& s : {std::pair{2560u, 1080u}, {3440u, 1440u}, {3840u, 1080u}, {2560u, 720u}}) {
         g.Size(s.first, s.second); std::printf("  %ux%u\n", g.w, g.h);
-        for (const int n : {Tech, Credits, Loading, Trade, Splash}) {
+        for (int n = 0; n < All; ++n) {
             if (!Open(n, g.w, g.h)) continue;
             const Picture p = Spots[n].picture; std::printf("  %s\n", Names[n]);
-            Sidefill fill; const auto place = Game(n, g.w, g.h, 1); auto* picture = p == Picture::Board ? g.board.Get() : p == Picture::Splash ? g.splash.Get() : g.loading.Get();
+            Sidefill fill; const auto place = Game(n, g.w, g.h, 1); auto* picture = g.shown[n].Get();
             const auto off = g.Frame(nullptr, 0, picture, place), one = g.Frame(&fill, frame, picture, place), two = g.Frame(&fill, frame + 1, picture, place), three = g.Frame(&fill, frame + 2, picture, place);
             frame += 100;
             if (Spots[n].under) Check(one == off, "board: the first frame is the game's own");
-            if (g.h == 1080) { Save(arg[4], g.w, g.h, n, "off", off); Save(arg[4], g.w, g.h, n, "on", two); }
+            if (g.h == 1080) { Save(arg[1], g.w, g.h, n, "off", off); Save(arg[1], g.w, g.h, n, "on", two); }
             Check(two == three && two != off, "a filled picture, the same each frame");
             Quad q; Place(place.data(), p, g.w, g.h, q);
             size_t world = 0, touched = 0, map = 0;
@@ -173,20 +178,22 @@ int Draw(wchar_t** arg) {
             Check(!fill.counters.failed && !fill.counters.declined && fill.counters.textures <= 1, "nothing failed or declined");
             fill.Release();
         }
+        { Sidefill fill; const auto place = Game(Campaign, g.w, g.h, 1); for (auto& map : g.maps) g.Frame(&fill, frame++, map.Get(), place);
+          Check(fill.counters.textures <= 12 && fill.counters.loadings == 12 && !fill.counters.declined && !fill.counters.failed, "all twelve campaign pictures filled"); frame += 100; }
         { Sidefill fill; const auto place = Game(Tech, g.w, g.h, 1); const auto off = g.Frame(nullptr, 0, g.similar.Get(), place); g.Frame(&fill, frame, g.similar.Get(), place);
           Check(g.Frame(&fill, frame + 1, g.similar.Get(), place) == off, "a texture with one other byte: the game's own picture"); frame += 100; }
-        { Sidefill fill; const auto place = Game(Tech, g.w, g.h, 1); g.Frame(&fill, frame, g.board.Get(), place); g.Frame(&fill, frame + 1, g.plain.Get(), place);
+        { Sidefill fill; const auto place = Game(Tech, g.w, g.h, 1); g.Frame(&fill, frame, g.shown[Tech].Get(), place); g.Frame(&fill, frame + 1, g.plain.Get(), place);
           Check(g.Frame(&fill, frame + 2, g.plain.Get(), place) == g.Frame(nullptr, 0, g.plain.Get(), place), "board closed: gone after one frame"); frame += 100; }
-        if (!Open(Trade, g.w, g.h)) { Sidefill fill; const auto place = Rect(g.w - 2.5f * g.h - 1, -108.f, g.w - 1.f, 1.52f * g.h - 108, 1); const auto off = g.Frame(nullptr, 0, g.loading.Get(), place);
-          Check(g.Frame(&fill, frame, g.loading.Get(), place) == off && fill.counters.declined, "trade board without open sides: the game's own picture"); frame += 100; }
+        if (!Open(Trade, g.w, g.h)) { Sidefill fill; const auto place = Rect(g.w - 2.5f * g.h - 1, -108.f, g.w - 1.f, 1.52f * g.h - 108, 1); const auto off = g.Frame(nullptr, 0, g.shown[Trade].Get(), place);
+          Check(g.Frame(&fill, frame, g.shown[Trade].Get(), place) == off && fill.counters.declined, "trade board without open sides: the game's own picture"); frame += 100; }
     }
     for (const auto& s : {std::pair{1920u, 1080u}, {2560u, 1440u}, {1920u, 1200u}, {1280u, 1024u}}) {
         g.Size(s.first, s.second); std::printf("  %ux%u\n", g.w, g.h);
-        for (const int n : {Tech, Loading, Trade, Splash}) { Sidefill fill; const auto place = Game(n, g.w, g.h, 1); auto* picture = n == Tech ? g.board.Get() : n == Splash ? g.splash.Get() : g.loading.Get();
+        for (int n = 0; n < All; ++n) { Sidefill fill; const auto place = Game(n, g.w, g.h, 1); auto* picture = g.shown[n].Get();
             const auto off = g.Frame(nullptr, 0, picture, place); g.Frame(&fill, frame, picture, place); Check(g.Frame(&fill, frame + 1, picture, place) == off && !fill.counters.boards && !fill.counters.loadings, (std::string(Names[n]) + " byte-identical").c_str()); frame += 100; }
     }
-    { g.Size(2560, 1080); Sidefill fill; const auto place = Game(Tech, g.w, g.h, 1); g.Frame(&fill, frame, g.board.Get(), place);
-      LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); double sum = 0; for (int n = 1; n <= 200; ++n) { g.Frame(&fill, frame + n, g.board.Get(), place); QueryPerformanceCounter(&a); for (int k = 0; k < 40; ++k) fill.Before(g.d.Get(), frame + n); QueryPerformanceCounter(&b); sum += double(b.QuadPart - a.QuadPart); }
+    { g.Size(2560, 1080); Sidefill fill; const auto place = Game(Tech, g.w, g.h, 1); g.Frame(&fill, frame, g.shown[Tech].Get(), place);
+      LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); double sum = 0; for (int n = 1; n <= 200; ++n) { g.Frame(&fill, frame + n, g.shown[Tech].Get(), place); QueryPerformanceCounter(&a); for (int k = 0; k < 40; ++k) fill.Before(g.d.Get(), frame + n); QueryPerformanceCounter(&b); sum += double(b.QuadPart - a.QuadPart); }
       std::printf("  40 repeated looks per frame: %.1f us\n", sum * 1e6 / f.QuadPart / 200); }
     return failures;
 }
@@ -195,7 +202,7 @@ int Draw(wchar_t** arg) {
 int wmain(int count, wchar_t** arg) {
     const std::wstring mode = count > 1 ? arg[1] : L"";
     if (mode == L"layout") Layout();
-    else if (mode == L"draw" && count == 7) Draw(arg + 2);
+    else if (mode == L"draw" && count == 4) Draw(arg + 2);
     else return 2;
     std::printf("%s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0;
 }

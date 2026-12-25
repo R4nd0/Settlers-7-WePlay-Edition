@@ -17,3 +17,6 @@ float Noise(uint2 pixel,float shift){return frac(52.9829189*frac(dot(float2(pixe
 // The scene colour is display encoded; shading terms are applied in approximate linear light.
 float3 ToLinear(float3 c){return pow(max(c,0),2.2);}
 float3 ToDisplay(float3 c){return pow(max(c,0),1/2.2);}
+// Smooth random values without a period.
+float Lattice(int2 p){uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u;n=(n^(n>>15))*2246822519u;return float((n^(n>>13))&65535u)/65535.;}
+float Value(float2 p){int2 i=int2(floor(p));float2 f=p-i;f=f*f*(3-2*f);return lerp(lerp(Lattice(i),Lattice(i+int2(1,0)),f.x),lerp(Lattice(i+int2(0,1)),Lattice(i+int2(1,1)),f.x),f.y);}
