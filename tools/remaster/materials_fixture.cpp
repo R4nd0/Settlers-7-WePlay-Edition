@@ -41,6 +41,7 @@ struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexBuffer9> mesh; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{}; UINT triangles = 0;
     std::vector<Pair> pairs;
+    float sun = 1;  // -1: it stands behind the wall
     ComPtr<IDirect3DTexture9> dress[3];  // instead of the noise: colour, normals, mask
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
@@ -104,6 +105,7 @@ struct Stage {
         for (auto& r : c) for (float& v : r) v = .5f;
         const float set[][5] = {{2, .5f, 1, 0, 0}, {5, -.542f, -.542f, .643f, 0}, {6, 1.18f, 1.06f, .92f, 1}, {7, 1, .95f, .85f, 1}, {8, .4f, .45f, .55f, 1}, {12, .42f, .42f, .44f, 1}, {13, .28f, .3f, .36f, 1}, {14, .42f, .4f, .42f, 1}, {15, .3f, .32f, .38f, 1}, {16, .5f, .55f, .65f, 1}, {17, .2f, .18f, .16f, 1}, {32, .6f, 18, 0, 0}, {34, 1, 24, 0, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
+        for (int n = 0; n < 3; ++n) c[5][n] *= sun;
         // Real values of the ground: exponent, detail, displacement; light multipliers. Grass patches hold them one register lower.
         const float exponent[4] = {p.name == "PSLayerMain" ? 60.f : 30.f, .7f, .05f, .7f}, light[4] = {1.0447639f, 1, 1, 0};
         if (p.group == Ground) { std::memcpy(c[33], p.name == "PSGrassMain" ? light : exponent, 16); std::memcpy(c[34], light, 16); c[34][3] = 1; if (p.name != "PSGrassMain") c[32][1] = 2; }  // c32.y: channel of the layer's opacity, 0 to 3
@@ -287,6 +289,12 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
             if (view.second < 200) Check(d.mean > .4 && after > before * .93 && after < before * 1.07, "drawn, brightness kept"); else Check(d.most == 0, "nothing from afar");
             const std::wstring tag = path.substr(folder.size() + 1) + L"-" + view.first;
             save(c, tag + L"-0"); save(a, tag + L"-1"); save(b, tag + L"-2");
+        }
+        if (name == "s_camp_tent") {  // cloth lets the sun through, wood beside it does not
+            const float across = 11 * scale; g.sun = -1; m.Set(off); g.Render(p, &m, a, across); m.Set(on); g.Render(p, &m, b, across); g.sun = 1;
+            size_t glow = 0; for (size_t n = 0; n < a.size(); ++n) glow += Light(b[n]) > Light(a[n]) + 12;
+            std::printf("  %s against the sun: %.1f %% of the picture glows\n", name.c_str(), 100. * glow / a.size()); Check(glow > a.size() / 10 && glow < a.size() * 9 / 10, "light through the cloth");
+            save(a, path.substr(folder.size() + 1) + L"-behind-1"); save(b, path.substr(folder.size() + 1) + L"-behind-2");
         }
     }
     for (auto& t : g.dress) t.Reset();
