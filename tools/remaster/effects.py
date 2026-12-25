@@ -18,12 +18,12 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')
 import materials
 
 SOURCE, SKY = ROOT / 'native/remaster_fx.hlsl', ROOT / 'native/remaster_fx_sky.hlsl'
-CONSTANTS, FOG = range(192, 196), 22  # c22: fog colour of the map, set for the whole pass; the sky's horizon needs it
+CONSTANTS = range(192, 196)
 PARTICLE, FULLSCREEN = 1, 2  # groups: the class reads the state of the draw for a particle, not for the rest
 # part: (library, source, group, {program of the game: replacement}); a library with {} exists per vendor
 PARTS = {
     'FX_PARTICLE': ('Particle_{}_High', 'Particles.inc', PARTICLE, {'PSParticleMain': 'FxParticlePlain', 'PSSoftParticleMain': 'FxParticleSoft'}),
-    'FX_SKY': ('Sky_{}_High', 'Sky.inc', FULLSCREEN, {'PSCloudCoverMain': 'FxSkyCover'}),
+    'FX_SKY': ('Sky_{}_High', 'Sky.inc', FULLSCREEN, {'PSCloudCoverMain': 'FxSkyCover', 'PSCloudCopyMain': 'FxSkyCopy'}),
     'FX_RAIN': ('Rain_{}_High', 'Rain.inc', FULLSCREEN, {'PSRainConeMain': 'FxRainCone', 'PSRainDropsMain': 'FxRainDrops', 'PSRainRingsMain': 'FxRainRings'}),
     'FX_LIGHTNING': ('Lightning', None, FULLSCREEN, {'PSLightningMain': 'FxBolt', 'PSLightningPostMain': 'FxBoltGlow', 'PSCloudPostMain': 'FxCloudFlash'}),
 }
@@ -59,7 +59,7 @@ def build(archive, own=None, samples=None):
                     if name not in made:
                         code = assets.executable(compiler(whole, wanted[name]))
                         old, new = materials.inspect(compiler.listing(original)), materials.inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= set(old['samplers']) or not set(new['constants']) <= {*old['constants'], *CONSTANTS, *([FOG] if part == 'FX_SKY' else [])}
+                        if (not set(new['samplers']) <= set(old['samplers']) or not set(new['constants']) <= {*old['constants'], *CONSTANTS}
                                 or not set(new['inputs']) <= set(old['inputs']) or max(old['constants'], default=0) >= CONSTANTS[0]):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:
