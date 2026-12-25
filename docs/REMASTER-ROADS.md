@@ -25,7 +25,35 @@ it does not move with the camera. It fades out between 0.09 and 0.26 m a pixel, 
 Painted stones are greyer than the sand between them in every road picture: that is their
 height. The mean of a picture tells earth from paving; ruts lie on earth, faintly on paving.
 
-Sampler s11 and pixel constants c200 to c202 are not used by the game or another part.
+Sampler s11 and pixel constants c184, c185 and c200 to c202 are not used by the game. Sampler s15 is shared with grass
+and c186, c187 with ground and grass (`native/remaster_slots.h`).
+
+### One colour near and far
+
+The game fades a road out between 230 and 250 m (`Decal.inc`, 23,000 to 25,000). What stays is the road painted in
+the colour picture of the map, in another colour: on save 69 pinkish grey becomes orange, all at once. Now a road takes on
+the colour of the map at the same place and the ground's own share of sky light and sunlight, evenly between 60 and
+210 m, and its border goes over into the painted one between 150 and 245 m. A road that the map does not show, because it was built
+in the game, has grass there: its colour differs too much from the map (in a channel more than a factor of 1.25 to
+1.55 darker or 1.65 to 2.45 lighter), so it keeps it and only ends over the longer way. Yards are not changed.
+
+The far ground shows the roads the picture and the light: the pairs of `PS_MainZero`, whose picture can show the whole map (c70 tells), are group 2 in
+`farground.bin`. Without the far ground (`on12-farground` 0) the roads end as in the game. **A host before this change
+refuses a `farground.bin` with group 2: host and data belong together.**
+
+Measured on 2026-12-25 (History Edition, 1080p, zoom from near to high in 20 steps, native): the largest change of a road's colour
+per 10 m of distance (Lab), and the pixels of roads that change at once per step:
+
+| Place | game | now, colour | game | now, pixels |
+|---|---|---|---|---|
+| Save 69, autumn | 3.3 at 230 m (remaster before: 4.2) | 1.5 at 40 m, below 1.05 from 50 m on | 315 (before: 388) | none listed |
+| Map 7 | 3.3 | 1.8 at 230 m | 159 | 97 |
+| Glacier Vale | 2.0 | 0.7 | 153 | 21 |
+| Blazing Heat | 3.4 | 0.65 | 266 | 81 |
+
+Left: on map 7 some roads are painted much darker in the map than they are, so they keep their colour and only their border goes
+over. Where the painted road is narrower, faint lines along it show between 150 and 220 m (Glacier Vale). Not checked: roads built
+in the game, all other maps. A full picture of road costs about 0.005 ms more (RX 9070 XT, scattered by more than that).
 Class: `native/remaster_roads.h`. Feature: `native/on12_spatial_hook_roads.h`, switch
 `on12-roads.private.command`: 0 off, 1 full, 2 light (no fine grain, no small shadows,
 less filtering), sequence key `roads_sequence`. Files: `on12-roads-programs.private.bin`

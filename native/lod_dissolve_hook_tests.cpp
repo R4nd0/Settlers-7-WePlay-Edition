@@ -16,7 +16,7 @@ static void Jump(uintptr_t va, const void* to) {
 static int fake_level = 0, fake_true_level = -2, added = 0;
 static HostBlock fake_block{sizeof(HostBlock), 1, 1, 0, 0, 0, 0, {}};
 static Item fake_list[256];
-static unsigned char fake_renderer[0x10500], fake_node[0x100], fake_combo[0x24], fake_camera[12];
+static unsigned char fake_renderer[0x57020], fake_node[0x100], fake_combo[0x24], fake_camera[12];
 static int fake_mesh[4];
 static std::vector<uint32_t> seen_states;
 static uint32_t select_ecx = 0;
@@ -486,11 +486,14 @@ int main(int arguments, char**) {
     CHECK(rock_shadow == WideRockShadow); fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(rock_shadow == RockShadow); fake_block.ready = 1; CollectRocksHook(fake_rocks); rock_calls = 1;
     {   // the shadow of a tree ends later than its model, but only with the longest band of the engine
         auto band = [](float from, float to) { return ShadowBand{1 / (to * to - from * from), -from * from / (to * to - from * from)}; };
-        auto share = [](ShadowBand b, float d) { return d * d * b.slope + b.start; };
-        const ShadowBand high = WiderShadows(band(9000, 18000)), low = WiderShadows(band(6000, 9000)), middle = WiderShadows(band(9000, 13500));
-        CHECK(std::fabs(share(high, BeforeGroups) - 1) < 1e-4f && std::fabs(share(high, 14000)) < 1e-4f && share(high, 18000) < .4f);
-        CHECK(low.slope == band(6000, 9000).slope && middle.start == band(9000, 13500).start && !WiderShadows({}).slope);
-        CHECK(std::fabs(share(shadow_band, 18000) - 1) < 1e-4f && std::fabs(share(shadow_band, 9000)) < 1e-4f);
+        CHECK(LongShadows(band(9000, 18000)) && !LongShadows(band(9000, 13500)) && !LongShadows(band(6000, 9000)) && !LongShadows({}));
+        uint32_t last = Levels, end = Levels;
+        for (float d = 9000; d < 24000; d += 20) {                               // never more than an eighth at once, none at the end
+            const uint32_t now = LongShadowLeft(d * d), own = ShortShadowLeft(shadow_band, d * d);
+            CHECK(now <= last && last - now <= 8 && (now == 0) == (d >= ShadowTo));
+            CHECK(own <= end && end - own <= 8 && (own == 0) == (d >= 18000)); last = now; end = own;
+        }
+        CHECK(LongShadowLeft(16900.f * 16900.f) == Levels && ShortShadowLeft(shadow_band, 15000.f * 15000.f) == Levels);
     }
     {   // the shadow of a rock gets thinner in four steps before it ends
         const float end = 2.f * rock_shadow; uint32_t last = Levels;

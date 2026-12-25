@@ -12,14 +12,15 @@ namespace RemasterRoads {
 using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
 constexpr UINT FirstConstant = 200, Constants = 3;
-constexpr DWORD Sampler = 11;
+constexpr DWORD Sampler = 11, GroundSampler = 15;  // the second for the colour map of the landscape, shared with grass
+constexpr UINT FarConstant = 184;  // two
 
 struct Settings {
     // Slope, tone, wheel ruts, small shadows; painted stones: relief, contrast, gain of the game's normal map,
     // calm of the tone; border: height, sharpness, full level.
     float ground[4] = {.48f, .17f, 1, .5f}, paving[4] = {1.8f, .9f, 1.4f, .6f}, edge[4] = {1, 1, 1, 0};
     float mip_bias = .2f;
-    bool enabled = false;
+    bool enabled = false, far_colour = true;  // far_colour: roads take on the colour of the map before they end
 };
 struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; };
 
@@ -107,9 +108,19 @@ class Roads {
         return true;
     }
 
+    // The picture into which the roads go over, as grass has it, and the light of the ground. Without the far ground nobody
+    // has seen them: then the roads keep the game's end.
+    bool Far(IDirect3DDevice9* device) {
+        IDirect3DBaseTexture9* const map = settings.far_colour ? RemasterSlots::landscape : nullptr;
+        float values[2][4] = {{}, {RemasterSlots::ground_light[0], RemasterSlots::ground_light[1], map ? 1.f : 0.f, 0}}; std::memcpy(values[0], RemasterSlots::landscape_place, 16);
+        for (const auto& s : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_CLAMP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_CLAMP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)},
+            {D3DSAMP_MIPFILTER, DWORD(D3DTEXF_NONE)}, {D3DSAMP_MIPMAPLODBIAS, DWORD(0)}, {D3DSAMP_SRGBTEXTURE, DWORD(FALSE)}, {D3DSAMP_MAXMIPLEVEL, DWORD(0)}}) if (FAILED(device->SetSamplerState(GroundSampler, s.first, s.second))) return false;
+        return SUCCEEDED(device->SetTexture(GroundSampler, map)) && SUCCEEDED(device->SetPixelShaderConstantF(FarConstant, values[0], 2)) && RemasterSeason::Bind(device);
+    }
     // Sampler and constants no program of the game uses; set once per frame.
     bool Prepare(IDirect3DDevice9* device) {
         if (RemasterSlots::sampler11 != this) { prepared = false; RemasterSlots::sampler11 = this; }
+        if (RemasterSlots::sampler15 != this) { prepared = false; RemasterSlots::sampler15 = this; }
         if (prepared) return true;
         if (!Detail(device)) return false;
         DWORD bias; std::memcpy(&bias, &settings.mip_bias, 4);
@@ -117,7 +128,7 @@ class Roads {
             {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.edge[2] > .5f ? 4u : 2u}, {D3DSAMP_MIPMAPLODBIAS, bias}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
         for (const auto& s : states) if (FAILED(device->SetSamplerState(Sampler, s.first, s.second))) return false;
         float values[Constants][4]; std::memcpy(values[0], settings.ground, 16); std::memcpy(values[1], settings.paving, 16); std::memcpy(values[2], settings.edge, 16);
-        prepared = SUCCEEDED(device->SetTexture(Sampler, detail.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants));
+        prepared = SUCCEEDED(device->SetTexture(Sampler, detail.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants)) && Far(device);
         return prepared;
     }
 
@@ -174,7 +185,7 @@ public:
     }
     // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or Release.
     bool Again(IDirect3DDevice9* device) {
-        if (!current || !saved || !prepared || RemasterSlots::sampler11 != this || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
+        if (!current || !saved || !prepared || RemasterSlots::sampler11 != this || RemasterSlots::sampler15 != this || broken || FAILED(device->SetPixelShader(current.Get()))) return false;
         ++counters.draws;
         return true;
     }
@@ -184,7 +195,7 @@ public:
 
     // Before the device goes away. A bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
-        if (device && detail) device->SetTexture(Sampler, nullptr);
+        if (device && detail) { device->SetTexture(Sampler, nullptr); device->SetTexture(GroundSampler, nullptr); }
         detail.Reset(); no_detail = false; Frame(); seen.clear();
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);

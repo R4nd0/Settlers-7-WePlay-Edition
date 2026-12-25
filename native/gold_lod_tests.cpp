@@ -14,21 +14,21 @@ static uint32_t F(float value) { uint32_t bits; memcpy(&bits, &value, 4); return
 
 // ---- A call with chosen registers, and what is left of them ----
 struct Registers { uint32_t eax, ecx, edx, ebx, esi, edi, ebp, xmm0, xmm1, xmm5, stack[8], count, esp; };
-static Registers given{}, left{};
+static Registers given{}, came{};
 static uint32_t own_esp, entry_esp, code_at;
 static void __declspec(naked) Back() {
     __asm {
-        mov left.eax, eax
-        mov left.ecx, ecx
-        mov left.edx, edx
-        mov left.ebx, ebx
-        mov left.esi, esi
-        mov left.edi, edi
-        mov left.ebp, ebp
-        movss left.xmm0, xmm0
-        movss left.xmm1, xmm1
-        movss left.xmm5, xmm5
-        mov left.esp, esp
+        mov came.eax, eax
+        mov came.ecx, ecx
+        mov came.edx, edx
+        mov came.ebx, ebx
+        mov came.esi, esi
+        mov came.edi, edi
+        mov came.ebp, ebp
+        movss came.xmm0, xmm0
+        movss came.xmm1, xmm1
+        movss came.xmm5, xmm5
+        mov came.esp, esp
         mov esp, own_esp
         popad
         ret
@@ -68,8 +68,8 @@ static void Run(const void* target, uint32_t popped, uint32_t skipped = 0) {
     call_site[5 + skipped] = 0xe9; const uint32_t back = U(&Back) - U(call_site + 5 + skipped) - 5; memcpy(call_site + 6 + skipped, &back, 4);
     code_at = U(call_site);
     Go();
-    CHECK(left.esp - entry_esp == popped);
-    CHECK(left.edi == given.edi && left.ebp == given.ebp);
+    CHECK(came.esp - entry_esp == popped);
+    CHECK(came.edi == given.edi && came.ebp == given.ebp);
 }
 static void Clear() { given = {}; given.ebx = 0xb1; given.esi = 0x51; given.edi = 0xd1; given.ebp = 0xe1; given.xmm5 = F(5.5f); }
 
@@ -214,7 +214,7 @@ int main() {
     auto seen = [](Which which, std::initializer_list<uint32_t> values) { size_t n = 0; for (const uint32_t v : values) if (Seen(which).stack[n++] != v) return false; return true; };
     *Native<unsigned char**>(0x10e6818) = view;
     Clear(); called[Select].result = 3; given.ecx = U(node); stack({F(2.f), F(3.f)});
-    Run(&CallSelectLod, 8); CHECK(left.eax == 3 && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(2.f) && Seen(Select).xmm0 == F(3.f));
+    Run(&CallSelectLod, 8); CHECK(came.eax == 3 && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(2.f) && Seen(Select).xmm0 == F(3.f));
     Clear(); given.ecx = 1; stack({2, 3, 4}); Run(&CallAddCombo, 12); CHECK(seen(Combo, {1, 2, 3, 4}));
     Clear(); given.ecx = 1; stack({2, 3}); Run(&CallUpdateCell, 8); CHECK(seen(Cell, {1, 2, 3}));
     Clear(); given.ecx = 1; Run(&CallChooseGround, 0); CHECK(seen(Ground, {1}));
@@ -224,26 +224,26 @@ int main() {
     Clear(); given.ecx = 1; stack({2, 3, 4, 5, 6, 7, 8}); Run(&CallAddRock, 28); // renderer; node, place, camera, scale, size, flag, passes
     CHECK(Seen(Rock).ecx == 2 && Seen(Rock).eax == 4 && seen(Rock, {1, 3, 5, 6, 7, 8}));
     Clear(); given.ecx = 1; stack({2, 3}); Run(&CallAddFarRocks, 8); CHECK(Seen(Far).edx == 1 && Seen(Far).eax == 2 && seen(Far, {3}));
-    Clear(); called[Limit].result = 30; given.ecx = 1; stack({2, 3, 4}); Run(&CallReadLimit, 12); CHECK(left.eax == 30 && Seen(Limit).edx == 2 && seen(Limit, {1, 3, 4}));
+    Clear(); called[Limit].result = 30; given.ecx = 1; stack({2, 3, 4}); Run(&CallReadLimit, 12); CHECK(came.eax == 30 && Seen(Limit).edx == 2 && seen(Limit, {1, 3, 4}));
     Clear(); given.ecx = 1; stack({0x1000, 0x1050}); Run(&CallSort, 8); CHECK(seen(Sort, {0x1000, 0x1050, 5}));
 
     // ---- From the engine into the shared source, without a host: everything goes on to the engine ----
     CHECK(models && rocks && cliffs && trees);
-    auto kept = [&] { return left.ecx == given.ecx && left.edx == given.edx && left.xmm1 == given.xmm1 && left.xmm5 == given.xmm5 && left.ebx == given.ebx && left.esi == given.esi; };
+    auto kept = [&] { return came.ecx == given.ecx && came.edx == given.edx && came.xmm1 == given.xmm1 && came.xmm5 == given.xmm5 && came.ebx == given.ebx && came.esi == given.esi; };
     for (const void* hook : {static_cast<const void*>(&GoldModelLevel), static_cast<const void*>(&GoldRockLevel)}) {
         Clear(); called[Select].result = 2; given.ecx = U(node); given.edx = 9; given.xmm1 = F(4.f); given.xmm0 = F(6.f);
-        Run(hook, 0); CHECK(left.eax == 2 && kept() && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(4.f) && Seen(Select).xmm0 == F(6.f));
+        Run(hook, 0); CHECK(came.eax == 2 && kept() && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(4.f) && Seen(Select).xmm0 == F(6.f));
     }
     Clear(); stack({U(renderer), 2, 3, 4}); Run(&GoldAddCombo, 16); CHECK(seen(Combo, {U(renderer), 2, 3, 4}));
     CHECK(U(model_items) % 16 == 0 && U(rock_items) % 16 == 0);                   // the engine sorts them with aligned moves
     Clear(); given.eax = U(renderer); Run(&GoldCollectModels, 0); CHECK(Seen(CollectModel).eax == U(renderer) && at32(renderer, 0x400) == U(model_items));
     Clear(); given.eax = U(renderer); Run(&GoldCollectRocks, 0); CHECK(Seen(CollectRock).eax == U(renderer) && at32(renderer, 0x38) == U(rock_items) && rock_shadow == RockShadow);
     Clear(); stack({U(cliff)}); Run(&GoldCollectCliffs, 4); CHECK(seen(CollectCliff, {U(cliff)}) && cliff_renderer == cliff);
-    for (uint32_t ring : {0u, 1u, 5u, 31u}) { Clear(); given.eax = ring; Run(&GoldListRing, 0); CHECK(left.xmm0 == F(100.f * (ring ? ring : 1)) && left.xmm5 == given.xmm5); }
+    for (uint32_t ring : {0u, 1u, 5u, 31u}) { Clear(); given.eax = ring; Run(&GoldListRing, 0); CHECK(came.xmm0 == F(100.f * (ring ? ring : 1)) && came.xmm5 == given.xmm5); }
     struct { const void* hook; uint32_t from, to; } const limits[] = {{&GoldReadLimit<29, 30>, 29, 30}, {&GoldReadLimit<19, 20>, 19, 20}, {&GoldReadLimit<28, 31>, 28, 31}, {&GoldReadLimit<20, 21>, 20, 21}};
     for (const auto& limit : limits) for (const uint32_t value : {limit.from, 12u}) {
         Clear(); called[Limit].result = value; given.edx = 2; stack({1, 3, 4}); Run(limit.hook, 12);
-        CHECK(left.eax == (value == 12 ? 12 : limit.to) && Seen(Limit).edx == 2 && seen(Limit, {1, 3, 4}));
+        CHECK(came.eax == (value == 12 ? 12 : limit.to) && Seen(Limit).edx == 2 && seen(Limit, {1, 3, 4}));
     }
     Clear(); given.ecx = U(node); given.eax = 4; stack({U(renderer), 3, 5, 6, 7, 8}); Run(&GoldAddRock, 24);
     CHECK(Seen(Rock).ecx == U(node) && Seen(Rock).eax == 4 && seen(Rock, {U(renderer), 3, 5, 6, 7, 8}));
@@ -251,7 +251,7 @@ int main() {
     Clear(); given.ebp = U(frame); stack({0x1000, 0x1030, 3}); Run(&GoldSortTrees, 0); CHECK(seen(Sort, {0x1000, 0x1030, 3}));
     Clear(); stack({0x1000, 0x1020, 2}); Run(&GoldSortCliffs, 0); CHECK(seen(Sort, {0x1000, 0x1020, 2}));
     Clear(); called[Select].result = 1; given.ebp = U(frame); given.ecx = U(node); given.ebx = U(cliff); given.xmm1 = F(4.f); given.xmm0 = F(6.f);
-    Run(&GoldCliffLevel, 0); CHECK(left.eax == 1 && left.ebx == U(cliff) && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(4.f) && Seen(Select).xmm0 == F(6.f));
+    Run(&GoldCliffLevel, 0); CHECK(came.eax == 1 && came.ebx == U(cliff) && Seen(Select).ecx == U(node) && Seen(Select).xmm1 == F(4.f) && Seen(Select).xmm0 == F(6.f));
 
     // Ground: the finest table while the engine chooses.
     memcpy(renderer + 0x10b44, ground_level::Original, 128);
@@ -281,27 +281,27 @@ int main() {
         if (batch.adds == 'B') given.ebx = U(counter); if (batch.adds == 'I') given.edi = U(counter); if (batch.adds == 'S') given.esi = U(counter);
         drawn_items = nullptr; Run(batch.hook, 0, batch.skipped);
         CHECK(drawn_items == items && drawn_count == 1 && drawn_state == (items == marked ? Range(3, 9) : Whole) && shared_block.draw == Whole);
-        CHECK(left.esi == given.esi + (batch.adds == 's' ? 8 : 0) && left.ebx == given.ebx + (batch.adds == 'b' ? 8 : 0));
+        CHECK(came.esi == given.esi + (batch.adds == 's' ? 8 : 0) && came.ebx == given.ebx + (batch.adds == 'b' ? 8 : 0));
         const uint32_t added = batch.adds == 'B' || batch.adds == 'I' ? 0x51 : batch.adds == 'S' ? 0xd1 : 0;
-        CHECK(at32(counter, 0x10dd8) == 1000 + added && (batch.adds != 'e' || left.eax == 0x4321));
+        CHECK(at32(counter, 0x10dd8) == 1000 + added && (batch.adds != 'e' || came.eax == 0x4321));
     }
     Item stone{100, 0x1f000021u, mesh, node}; Item* stones[] = {&stone};
     rocks->marks.Reset(); rocks->marks.Set(stone, 2, 7);
     at32(frame, 0xc) = 0x9876; Clear(); given.ebp = U(frame); given.edx = U(&FakeDraw); stack({U(stones), 1});
-    Run(&GoldRockBatch, 0); CHECK(drawn_items == stones && drawn_state == Range(2, 7) && left.edx == 0x9876 && left.esi == given.esi && shared_block.draw == Whole);
+    Run(&GoldRockBatch, 0); CHECK(drawn_items == stones && drawn_state == Range(2, 7) && came.edx == 0x9876 && came.esi == given.esi && shared_block.draw == Whole);
     at32(mesh, 4) = 0x5678; Clear(); given.edx = U(&FakeDraw); given.esi = U(mesh); stack({U(stones), 1});
-    Run(&GoldLargeRockBatch, 0); CHECK(drawn_state == Range(2, 7) && left.eax == 0x5678 && left.esi == given.esi);
+    Run(&GoldLargeRockBatch, 0); CHECK(drawn_state == Range(2, 7) && came.eax == 0x5678 && came.esi == given.esi);
     // Start of a batch of cliffs: one byte is stepped over, the zero in XMM0 stays.
     Item cliff_item{101, 0x1f000022u, mesh, node}; Item* cliff_list[] = {nullptr, nullptr, &cliff_item};
     cliffs->marks.Reset(); cliffs->marks.Set(cliff_item, 4, 64);
     Clear(); given.ebx = U(cliff_list); given.eax = 2; given.ecx = 8; given.edx = 9; given.xmm0 = F(.5f);
-    Run(&GoldCliffBatch, 0, 1); CHECK(left.eax == U(&cliff_item) && left.ebx == U(mesh) && left.ecx == 8 && left.edx == 9 && left.xmm0 == F(.5f) && shared_block.draw == Range(4, 64));
+    Run(&GoldCliffBatch, 0, 1); CHECK(came.eax == U(&cliff_item) && came.ebx == U(mesh) && came.ecx == 8 && came.edx == 9 && came.xmm0 == F(.5f) && shared_block.draw == Range(4, 64));
     // Its end: the frame of the engine's function is taken down, its two arguments removed, the state put back.
     {
         static unsigned char body[32]; DWORD old = 0; VirtualProtect(body, sizeof(body), PAGE_EXECUTE_READWRITE, &old);
         const unsigned char begin[] = {0x55, 0x8b, 0xec, 0x83, 0xec, 0x38, 0x53, 0x57, 0x33, 0xdb, 0x33, 0xff, 0xe8, 0, 0, 0, 0, 0xcc};
         memcpy(body, begin, sizeof(begin)); const uint32_t to = U(&GoldCliffsDone) - U(body + 12) - 5; memcpy(body + 13, &to, 4);
-        Clear(); stack({1, 2}); Run(body, 8); CHECK(left.ebx == given.ebx && left.esi == given.esi && shared_block.draw == Whole);
+        Clear(); stack({1, 2}); Run(body, 8); CHECK(came.ebx == given.ebx && came.esi == given.esi && shared_block.draw == Whole);
     }
 
     // ---- With a host: the offsets of this engine build ----
@@ -312,7 +312,7 @@ int main() {
     for (int level = 0; level < 2; ++level) {
         Clear(); stack({U(cliff)}); Run(&GoldCollectCliffs, 4);
         called[Select].result = level; Clear(); given.ebp = U(frame); given.ecx = U(node); given.ebx = U(cliff); given.xmm1 = F(100.f); given.xmm0 = F(1.f);
-        Run(&GoldCliffLevel, 0); CHECK(left.eax == static_cast<uint32_t>(level) && cliff_change_count == static_cast<uint32_t>(level));
+        Run(&GoldCliffLevel, 0); CHECK(came.eax == static_cast<uint32_t>(level) && cliff_change_count == static_cast<uint32_t>(level));
     }
     CHECK(cliff_changes[0].owner == node && U(cliff_changes[0].levels) == U(levels) + 8 && cliff_changes[0].from == cliff_items && (cliff_changes[0].passes & 0xff) == 0x1f && cliff_changes[0].draw.second == 0);
     cliff_change_count = 0;
@@ -338,8 +338,10 @@ int main() {
     Clear(); given.ebp = U(frame); stack({U(tree_items), U(tree_items + 4), 4}); Run(&GoldSortTrees, 0);
     CHECK(seen(Sort, {U(tree_items), U(tree_items + 4), 4}) && at32(tree_renderer, 0x10) == U(tree_items + 4));
     for (int i = 0; i < 4; ++i) CHECK(tree_items[i].bits >> 24 == (i & 1 ? 0u : 0x1fu));     // beyond the end: in no pass
-    // The shadow of a tree has its own band, up to where the groups of cards begin.
-    CHECK(std::fabs(BeforeGroups * BeforeGroups * *shadow_slope + *shadow_start - 1) < 1e-4f && std::fabs(14000.f * 14000.f * *shadow_slope + *shadow_start) < 1e-4f);
+    // Beside the longest band of the engine a tree's shadow has no end by it any more; with a shorter one it keeps it.
+    CHECK(*shadow_slope == 0 && *shadow_start == 0);
+    const float shorter = 1 / (13500.f * 13500.f - 9000.f * 9000.f); *reinterpret_cast<float*>(tree_renderer + 0x57058) = shorter;
+    SortTrees(nullptr, frame, tree_items, tree_items); CHECK(*shadow_slope == shorter && *shadow_start == -1.f / 3);
     // The draws of the trees go through the table.
     for (auto& draw : tree_draws_original) draw.draw = reinterpret_cast<TreeBatch>(&FakeTreeDraw);
     for (const auto& draw : tree_draws) draw.draw(tree_renderer, tree_items, 1, 2, 3);
@@ -376,12 +378,12 @@ int main() {
     for (const void** part : parts) for (uint32_t level = 0; level < 4; ++level) {
         const void* kept_part = part ? *part : nullptr; if (part) *part = nullptr;
         Clear(); given.eax = U(material); given.ecx = 7; given.esi = level; Run(&rock_shading::BranchHook, 0); if (part) *part = kept_part;
-        CHECK(left.edx == (part ? level : 0) && left.eax == U(material) && left.ecx == 7 && left.esi == level && !left.xmm0 && left.xmm5 == given.xmm5);
+        CHECK(came.edx == (part ? level : 0) && came.eax == U(material) && came.ecx == 7 && came.esi == level && !came.xmm0 && came.xmm5 == given.xmm5);
     }
     for (uint32_t number : {0u, 5u, 0xab03u, 0x12345607u}) for (uint32_t level = 0; level < 4; ++level) {
         Clear(); given.eax = U(material); given.ecx = given.edx = number; stack({1, 2, 3, level}); Run(&rock_shading::LevelHook, 0, 2);
-        CHECK(((left.edx | (left.ecx & 0xffffff00)) == (((number * 4 + (std::min)(level, 2u)) & 0x3f) | (number & 0xffffff00))));
-        CHECK(*reinterpret_cast<const float*>(&material[23]) == static_cast<float>(level) && left.eax == U(material) && left.ecx == number);
+        CHECK(((came.edx | (came.ecx & 0xffffff00)) == (((number * 4 + (std::min)(level, 2u)) & 0x3f) | (number & 0xffffff00))));
+        CHECK(*reinterpret_cast<const float*>(&material[23]) == static_cast<float>(level) && came.eax == U(material) && came.ecx == number);
     }
 
     std::printf("gold level of detail: %d checks, %d failures\n", checks, failures);

@@ -23,7 +23,7 @@ SOURCE, SCENE = ROOT / 'native/remaster_water.hlsl', ROOT / 'native/remaster_wat
 # record of the game: (entry, switch group); low shader quality has no scene depth and stays original.
 RECORDS = {'RiverColor': ('River', 1), 'BorderColor': ('Border', 1)}
 QUALITIES = ('High', 'Medium')
-SAMPLERS, CONSTANTS = {0, 1, 4, 7, 13, 14}, {*range(218, 224)}
+SAMPLERS, CONSTANTS = {0, 1, 4, 5, 7, 13, 14}, {*range(218, 224)}
 # The additions, switched apart: {record: (library, qualities, entry)}. Group 1 is the water as it was; group
 # CALM and STRONG replace it, one row per pair each, while the additions are on. The ocean of medium quality
 # draws a flat plane without scene depth: the same program, the host lends it the distance.

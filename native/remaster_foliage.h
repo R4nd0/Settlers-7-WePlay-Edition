@@ -115,6 +115,7 @@ class Foliage {
     // and the share of the light on it. Plants drawn before that use the last frame's: neither moves.
     bool PlantFrame(IDirect3DDevice9* device, bool grass) {
         auto& v = plant_values;
+        if (RemasterSlots::sampler15 != this) { plant_prepared = false; RemasterSlots::sampler15 = this; }
         if (!plant_prepared) {
             std::memcpy(v[0], settings.plant, 16);
             float sun[2][4]{};
@@ -184,7 +185,7 @@ public:
     }
     // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or Release.
     bool Again(IDirect3DDevice9* device, bool ground = false) {
-        if (!current || !saved || broken || ground != current_ground || !(current_plant ? plant_prepared : prepared)) return false;
+        if (!current || !saved || broken || ground != current_ground || !(current_plant ? plant_prepared && RemasterSlots::sampler15 == this : prepared)) return false;
         if (current_vertex && FAILED(device->SetVertexShader(current_vertex.Get()))) return false;
         if (FAILED(device->SetPixelShader(current.Get()))) { if (current_vertex && FAILED(device->SetVertexShader(saved_vertex.Get()))) broken = true; return false; }
         ++(current_plant ? counters.plant_draws : counters.draws);

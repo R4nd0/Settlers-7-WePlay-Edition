@@ -100,7 +100,7 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float3 all_ = ambient * 1.05f + light;
     float strength = dot(all_, float3(.3f, .59f, .11f));
     float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
-    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.005f, 1, .985f), RemasterDay()), max(blue, .8f));
+    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.005f, 1, .985f), RemasterDay()), max(blue, .8f) * lerp(.2f, 1, RemasterDay()));   // under the moon it stays blue
     // The game's own shadow of the sun on what stands behind the sheet (1 = shade), the mean of a metre or two:
     // white water in the shade of a cliff is a neutral grey, not paper.
     float2 metre = 90 / max(i.m_ScreenCoord.w, 1) * g_RemasterCamera.z / g_RemasterCamera.xy;
@@ -108,7 +108,7 @@ float4 Falls(PSWaterfallIn i) : COLOR
     [unroll] for (int q = 0; q < 4; ++q) shade += tex2Dlod(g_ShadowMap, float4(uv + metre * (q < 2 ? float2(q * 2 - 1, .4f) : float2(.4f, q * 2 - 5)), 0, 0)).r / 4;
     float white = saturate(smoothstep(.1f, .9f, dense) + low * .15f);
     float3 color = lerp(float3(.66f, .72f, .75f), float3(.95f, .96f, .96f), white);
-    color = (color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.16f, RemasterDay());
+    color = (color + i.m_ColorMark.rgb) * all_ * lerp(.82f, 1.16f, RemasterDay());
     // Bright water bends softly toward white instead of being cut; the strands are drawn after that.
     color = min(color, .72f + .24f * (1 - exp(-max(color - .72f, 0) / .24f)));
     float drawn = thread * .34f * (1 - low * .5f) + fibre * .26f + (white - .6f) * .14f + torn * .5f * stretch;
