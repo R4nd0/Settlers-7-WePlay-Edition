@@ -22,7 +22,7 @@ $names=@('on12_reconstruction_protocol.h','on12_reconstruction_worker_protocol.h
     'on12_reconstruction_resolve.h','on12_reconstruction_resolve.cpp','on12_spatial_pass.h','on12_spatial_pass.cpp',
     'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_selection.h','on12_fsr_rest.h','on12_fsr_rest.hlsl','on12_fsr_still.h','on12_fsr_still.hlsl','on12_fsr_still_fixture.cpp','on12_fsr_device.h','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_reconstruction_worker.cpp','on12_temporal.h','on12_temporal.cpp','on12_temporal_camera.h','on12_temporal_camera.cpp',
     'on12_dlss_backend.h','on12_dlss_unavailable.cpp','on12_reconstruction_provider.h','on12_reconstruction_provider.cpp',
-    'on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_movers.h','on12_frame_generation_movers.hlsl','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp','remaster_frame_contract.h',
+    'on12_frame_generation.h','on12_frame_generation.cpp','on12_frame_generation_movers.h','on12_frame_generation_movers.hlsl','on12_frame_generation_movers_fixture.cpp','on12_frame_generation_wire.h','on12_frame_pacing_policy.h','on12_frame_generation_camera.h','on12_frame_generation_camera_fixture.cpp','remaster_frame_contract.h',
     'on12_remaster_passes.h','on12_remaster_worker.h','remaster_graph.h','remaster_graph.cpp','remaster_effects.h','remaster_effects.cpp','remaster_common.hlsli','remaster_ao.hlsl','remaster_look.hlsl')
 New-Item -ItemType Directory -Path $output | Out-Null;$files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=Pin (Join-Path $PSScriptRoot $name)}
@@ -54,6 +54,10 @@ try {
         if($LASTEXITCODE){throw 'FSR still view shader compilation failed.'}}
     foreach($pass in @('Shrink','Search','Choose')){& fxc.exe /nologo /T cs_5_0 /O3 /WX /E $pass /Vn ('g_'+$pass) /Fh ('on12_frame_generation_'+$pass.ToLowerInvariant()+'.shader.h') on12_frame_generation_movers.hlsl | Out-Null
         if($LASTEXITCODE){throw 'Mover motion shader compilation failed.'}}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_frame_generation_movers_fixture.cpp /Fe:on12_frame_generation_movers_fixture.exe /link d3d12.lib dxgi.lib advapi32.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    if($LASTEXITCODE){throw 'Mover motion fixture compilation failed.'}
+    & .\on12_frame_generation_movers_fixture.exe | Out-Host
+    if($LASTEXITCODE){throw 'Mover motion fixture failed.'}
     & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 on12_fsr_still_fixture.cpp /Fe:on12_fsr_still_fixture.exe /link /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'Still view fixture compilation failed.'}
     & .\on12_fsr_still_fixture.exe | Out-Host

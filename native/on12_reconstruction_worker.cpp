@@ -94,7 +94,11 @@ public:
         CopyFrom(list,e.depth.Get(),depth);CopyFrom(list,e.motion.Get(),motion);
         // An optional improvement of the private copy: without it generation still runs.
         if((bind_.flags&P::MoverMotion)&&generating_.load()){
-            if(!movers_&&SUCCEEDED(movers_result_)){auto made=std::make_unique<MoverMotion>();movers_result_=made->Initialize(device_,static_cast<UINT>(motion->GetDesc().Width),motion->GetDesc().Height,{{g_Shrink,sizeof(g_Shrink)},{g_Search,sizeof(g_Search)},{g_Choose,sizeof(g_Choose)}});if(SUCCEEDED(movers_result_))movers_=std::move(made);}
+            // Built on a thread of its own: the driver can take seconds for the search
+            // program, and the game's render thread waits for the answer to this frame.
+            if(!movers_asked_){movers_asked_=true;movers_building_=std::async(std::launch::async,[device=device_,w=static_cast<UINT>(motion->GetDesc().Width),h=motion->GetDesc().Height]{auto made=std::make_unique<MoverMotion>();
+                if(FAILED(made->Initialize(device,w,h,{{g_Shrink,sizeof(g_Shrink)},{g_Search,sizeof(g_Search)},{g_Choose,sizeof(g_Choose)}})))made.reset();return made;});}
+            if(movers_building_.valid()&&movers_building_.wait_for(std::chrono::seconds(0))==std::future_status::ready){try{movers_=movers_building_.get();}catch(...){}}
             if(movers_){constexpr auto Common=D3D12_RESOURCE_STATE_COMMON,Read=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,Write=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
                 L::Barrier(list,picture,Common,Read);L::Barrier(list,motion,Common,Read);L::Barrier(list,e.motion.Get(),Common,Write);
                 movers_->Record(list,picture,motion,e.motion.Get(),frame.sequence,frame.reset);
@@ -167,7 +171,7 @@ private:
     ID3D12Device* device_;L::Queue& source_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;bool fallback_=false;std::string note_;HWND window_=nullptr;std::uint32_t depth_flags_=0;
     std::array<ComPtr<ID3D12Resource>,P::Slots> color_,hudless_;std::array<ComPtr<ID3D12Resource>,Ring> hudless_private_;
     ComPtr<ID3D12Fence> ready_,done_;L::Handle latency_,event_;ComPtr<ID3D12CommandQueue> queue_;ComPtr<ID3D12GraphicsCommandList> list_;std::array<Allocator,Ring> allocators_;
-    std::unique_ptr<MoverMotion> movers_;HRESULT movers_result_=S_OK; // pipe thread only
+    std::unique_ptr<MoverMotion> movers_;std::future<std::unique_ptr<MoverMotion>> movers_building_;bool movers_asked_=false; // pipe thread only
     std::array<Input,Ring> inputs_;std::mutex mutex_;std::condition_variable wake_,submitted_cv_;std::deque<P::Present> jobs_;bool stop_=false,failed_=false;HRESULT error_=S_OK;std::uint64_t submitted_=0,max_queue_=0;
     std::atomic<std::uint32_t> mode_{0};std::atomic<unsigned> refresh_{0};std::atomic<bool> generating_{false};std::thread thread_;
 };
