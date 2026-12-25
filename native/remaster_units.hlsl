@@ -12,6 +12,9 @@ float4 g_UnitsSurface : register(c207);  // relief, highlight, sky reflection, h
 #define UNITS_FOLD 4.5f     // map units between a dark and a bright spot of the colour map
 #define UNITS_SPLIT .42f   // light and shade of the body
 #define UNITS_SUN .9f      // edge lit by a sun behind it
+#define UNITS_BOUNCE .34f  // sunlight the ground sends back to what looks away from the sky
+#define UNITS_CRISP .7f    // finer drawing of the colour map near the camera
+#define UNITS_FUR .5f      // small round bodies among the things without a normal map: animals
 #endif
 static const float3 s_UnitsWeights = float3(.299f, .587f, .114f);
 
@@ -74,7 +77,11 @@ float3 UnitsLight(float3 lit, Unit u)
     // Its warm and its cool side like ground and trees; a player's colour keeps its hue.
     gain *= lerp(1, lerp(float3(.88f, .98f, 1.15f), float3(1.07f, 1.0f, .86f), side), g_UnitsTone.x * (1 - .85f * u.player));
 
-    gain = max(gain, lerp(.66f, .84f, skin));
+    gain = max(gain, lerp(lerp(.66f, .8f, smoothstep(.35f, .7f, luma)), .9f, skin));    // white cloth stays white in the shade
+
+    // The ground around a unit lies in the sun and lights it from below, in its own warm colour.
+    float3 bounce = sun * float3(.30f, .23f, .15f) * (saturate(.55f - .6f * m.z) * (1 - soft) * lerp(.45f, 1, u.shadow) * u.open);
+    extra += u.albedo * bounce * lerp(1, dot(bounce, 1) / (3 * bounce + 1e-4f), u.player) * (UNITS_BOUNCE * 3 * g_UnitsForm.x);
 
     float edge = 1 - saturate(dot(m, v)), edge2 = edge * edge;
     float3 sky = GetAmbientLight(float3(0, 0, 1));
@@ -89,6 +96,11 @@ float3 UnitsLight(float3 lit, Unit u)
 
     [branch] if (g_UnitsSize.z > 0)
     {
+        // Seams, eyes and buckles: against the mean of the colour map around them; gone at normal zoom.
+        float3 around = tex2Dgrad(g_BaseMap, u.uv, dx * 5, dy * 5).rgb;
+        float drawn = (dot(tex2Dgrad(g_BaseMap, u.uv, dx, dy).rgb, s_UnitsWeights) + .06f) / (dot(around, s_UnitsWeights) + .06f);
+        gain *= lerp(1, clamp(drawn, .7f, 1.3f), UNITS_CRISP * near * g_UnitsTone.y * (1 - .8f * u.player));
+
         float3 h = normalize(v + light);
         float spread = min(.5f, dot(bend, bend) + dot(turn, turn));     // small round things may not sparkle
         float width = lerp(.045f, .02f, saturate(u.gloss)) + spread;
@@ -96,11 +108,14 @@ float3 UnitsLight(float3 lit, Unit u)
         float3 tint = lerp(luma, u.albedo, .6f) / max(luma, .15f);
         float shine = pow(half1, power) * min(1.6f, power * .035f) * saturate(dot(m, light) * 4) * u.shadow;
         // Metal shows the sky above and the ground below, and a small sun.
-        float3 mirror = GetAmbientLight(reflect(-v, m)) * (.22f + .6f * edge2 * edge2) * u.open;
+        float3 ray = reflect(-v, m);
+        float3 mirror = GetAmbientLight(ray) * (.22f + .6f * edge2 * edge2) * u.open;
+        // A bright band where plate mirrors the horizon: the mark of polished metal.
+        mirror += (sky + sun * .35f) * (exp(-24 * (ray.z - .12f) * (ray.z - .12f)) * .3f * lerp(.4f, 1, near) * u.open);
         extra += tint * (g_PSSunSpecularColor.rgb * shine + mirror) * (metal * g_UnitsTone.z);
         gain *= 1 - .22f * metal * g_UnitsTone.z * (1 - above);
         // Leather: one broad dull light.
-        extra += g_PSSunSpecularColor.rgb * (pow(half1, 14) * .11f * leather * g_UnitsTone.w * u.shadow * saturate(facing * 3));
+        extra += g_PSSunSpecularColor.rgb * (pow(half1, 14) * .16f * leather * g_UnitsTone.w * u.shadow * saturate(facing * 3));
     }
     // Bright parts gain less, and a marked unit keeps exactly the light of the game.
     float3 result = lit * gain + extra * saturate(1.25f - top * .7f);
@@ -155,14 +170,24 @@ float3 UnitsSurface(float3 lit, Unit u)
 {
     float3 n = normalize(u.normal), v = normalize(u.view), light = g_PSSunDirection.xyz;
     float2 dx = ddx(u.uv), dy = ddy(u.uv);
-    float3 across = -ddx(u.view), down = -ddy(u.view), extra = 0, m = n;
+    float3 across = -ddx(u.view), down = -ddy(u.view), extra = 0, m = n, given = lit;
     [branch] if (g_UnitsSize.z > 0)
     {
         m = UnitsRelief(u, n, dx, dy, across, down, g_UnitsSurface.x);
         extra = u.albedo * (g_PSSunDiffuseColor.rgb * (u.shadow * (saturate(dot(m, light)) - saturate(dot(n, light)))) + (GetAmbientLight(m) - GetAmbientLight(n)) * u.open);
     }
+    // Animals share their programs with walls, but only they are small and round: their normal turns
+    // quickly over the way on the surface. Walls are flat and towers wide; both keep 0 here.
+    float3 bend = ddx(n), turn = ddy(n);
+    float way = dot(across, across) + dot(down, down), curve = sqrt((dot(bend, bend) + dot(turn, turn)) / max(way, 1e-3f));
+    float round = smoothstep(.008f, .022f, curve) * (1 - smoothstep(3, 8, sqrt(way * .5f))) * g_UnitsSurface.y * lerp(.6f, 1, g_UnitsSize.z) * (1 - .7f * u.player);
+    float facing = dot(n, light), edge = 1 - saturate(dot(n, v));
+    float soft = pow(saturate((facing + .45f) / 1.45f), 1.45f) - saturate(facing);      // light goes around fur
+    float3 coat = g_PSSunDiffuseColor.rgb * (u.shadow * (soft * .8f + edge * edge * saturate(facing * .5f + .5f) * .9f)) + GetAmbientLight(float3(0, 0, 1)) * (edge * edge * saturate(n.z * .6f + .4f) * .6f * u.open);
+    extra += u.albedo * coat * (UNITS_FUR * round);
+    lit *= 1 - .3f * UNITS_FUR * round * smoothstep(.3f, -.9f, n.z);
     float marked = saturate(8 * max(abs(u.mark.r), max(abs(u.mark.g), abs(u.mark.b))));
-    return lerp(saturate(lit + extra), lit, marked);
+    return lerp(saturate(lit + extra), given, marked);
 }
 // The same with a mask: amount and smoothness. A smoother point has a smaller and brighter highlight,
 // sun side only; the original keeps a third of it in full shadow.
