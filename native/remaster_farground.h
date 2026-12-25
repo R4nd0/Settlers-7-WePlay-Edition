@@ -20,7 +20,7 @@ enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2, GameSeason = 4 };  //
 
 struct Settings {
     // Meaning: remaster_farground.hlsl.
-    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 0}, edge[4] = {.25f, 1.7f, .5f, .14f};
+    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.3f, 0, 0, .3f}, range[4] = {110, 1 / 190.f, .3f, 0}, edge[4] = {.25f, 1.7f, 0, 0};
     float mip_bias = 0;  // log2(render width / output width)
     std::uint32_t level = Off;
 };
