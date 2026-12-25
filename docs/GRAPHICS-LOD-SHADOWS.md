@@ -178,3 +178,24 @@ restoration, exact rollback and changed-opcode rejection on synthetic memory.
 The launcher build and bilingual UI checks also pass. Actual Steam gameplay,
 other GPUs, a moving-camera shimmer assessment and longer sessions remain
 outside this local qualification.
+
+## Casters in every cascade (`S7_SHADOW_CASTERS=1`)
+
+House shadows ended at a straight line 57 to 63 m from the camera, and the line moved ahead of a camera that pans. Cause, in the
+engine: `0x8B68B0` collects the map cells for the shadow maps from the nearest map on. A cell that lies wholly inside one map gets a
+mark (renderer `+0x134C`) and is left out of all later maps, with everything that stands in it. Its shadow can
+still fall into the area of the next map, and there it was missing. The original game has the same fault.
+
+`native/shadow_casters.inc` changes the five places that set the mark (`0x8B6C0F`, `0x8B6D4D`, `0x8B6E8B`, `0x8B6FC9`, `0x8B729C`): they
+write 0 instead of 1. The mark is cleared every frame and has no other reader. Guards: the instruction, its register and the
+comparison before it. Off by default; the Steam image is not mapped and stays original.
+
+LOD film, path `pan`, save 69, +400 %, ultra shadows, dissolve on, one film each:
+
+| changed at a step of 3 m | off | on |
+|---|---:|---:|
+| all, pixels | 386 | 162 |
+| all, patches | 3.7 | 2.9 |
+| grass, median distance 56 m off, 44 m on | 206 | 13 |
+
+The town at rest cost 6.25 ms on the main thread without and 6.38 ms with it (one start each, below the noise). More objects are drawn into the later maps; the graphics card was not timed.
