@@ -15,7 +15,7 @@ buildings, people, water, sky, fire and smoke. What still is the game's own:
    normal map, the farthest third cliff form, the small sky picture.
 
 "Has a replacement" says that a program of ours exists for the draw, not how good it looks.
-The Remaster is off by default and no released package contains it yet.
+The Remaster is part of the graphics mode "D3D12 Remaster"; no released package contains it yet.
 
 ## 1. Make the numbers and the picture again
 
@@ -88,7 +88,7 @@ What works on more than single programs:
 |---|---|
 | Passes on the finished picture: indirect light, contact and cloud shadows, light shafts | game / game / game |
 | Finer rock meshes, tree cards from the models | game / game / game |
-| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | game / game / game; built, not active for players |
+| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | game / game / game; approved 2026-12-26, not yet in a published package |
 
 About 50 to 320 draws per frame were outside the counted set: they are the **rivers**, which the
 game draws with the program of medium quality (50 to 309 of them, replaced by the water part), plus

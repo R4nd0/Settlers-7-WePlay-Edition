@@ -18,7 +18,7 @@ internal sealed partial class MainForm
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
             setup.Visible=false;tabs.Visible=true;ShowSettings(graphicsPage);
             if(RendererMode!="on12")throw new Exception("The saved On12 renderer was not selected");
-            if(!(renderer.SelectedItem as Item)!.Label.Contains("On12"))throw new Exception("On12 renderer label missing");
+            if(!(renderer.SelectedItem as Item)!.Label.Contains("D3D12 Remaster"))throw new Exception("On12 renderer label missing");
             DisplayEnabled();
             if(on12Options==null||!on12Options.Visible||!on12FrameGeneration.Enabled)throw new Exception("On12 options hidden for the On12 renderer");
             if(keepDisplay.Checked)throw new Exception("On12 keeps an implicit display size");
@@ -43,6 +43,13 @@ internal sealed partial class MainForm
             var scroll=(Panel)graphicsPage.Controls[0];scroll.ScrollControlIntoView(on12Options);
             using(var image=new Bitmap(Width,Height))
             {DrawToBitmap(image,new Rectangle(0,0,Width,Height));image.Save(Path.Combine(folder,language+"-on12-fixture.png"));}
+            // First choice of this mode: the whole Remaster. A saved choice without a level stays off.
+            fixture["choice"]!["on12"]=new JsonObject {["frame_generation"]="auto",["upscale"]="quality"};
+            LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
+            if(on12Remaster.SelectedIndex!=0)throw new Exception("A saved choice without a level switched the Remaster on");
+            fixture["choice"]!.AsObject().Remove("on12");
+            LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);
+            if(on12Remaster.SelectedIndex!=2)throw new Exception("The first choice of this mode starts without the Remaster");
             // A payload without the Remaster: no field for it.
             fixture.Remove("on12_remaster_supported");fixture["choice"]!["on12"]=new JsonObject {["frame_generation"]="auto",["upscale"]="quality"};
             LoadSnapshot(JsonSerializer.SerializeToElement(fixture),acceptGraphics:true);DisplayEnabled();

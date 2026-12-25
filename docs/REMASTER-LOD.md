@@ -1,6 +1,6 @@
 # Level of detail without a visible change
 
-> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions; **not active for players**: `SMOOTH_LOD_ADAPTERS` is empty.
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions. Approved by the owner on 2026-12-26 and switched on with level Full in the development state; not yet in a published package. Adapters: `f5b0ac1a` (Ubisoft and Steam), `77997cf9` (Gold).
 
 Goal (owner, 2026-12-25): nothing pops, no front runs ahead of the camera. Native side: adapter,
 `native/lod_dissolve.*`. Picture side: On12 host. Status of each part: section 5.

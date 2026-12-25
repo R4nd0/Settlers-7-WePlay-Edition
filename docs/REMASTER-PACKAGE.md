@@ -3,7 +3,7 @@
 > **Status: partly outdated soon**, 2026-12-26: the first start (sections 3, 5 and 6) and its texts (section 7) are being reworked. Part of the [remaster documentation](REMASTER.md).
 
 Status 2026-12-25: works in the test copies of all three editions, started as the launcher
-starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) is off by default.
+starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) belongs to the graphics mode "D3D12 Remaster", which the player has to choose.
 
 ## 1. What is made where
 
@@ -174,7 +174,8 @@ limit is given up after three counted starts, until its key changes.
 
 ## 7. Setting in the launcher
 
-Graphics page, only with On12 selected and only if the package's payload carries the remaster.
+Graphics page, only with On12 selected (players see "D3D12 Remaster") and only if the package's payload carries the remaster.
+**Default** (2026-12-26): who chooses the mode for the first time gets Full. A saved choice stays; one without a level means Off (`LoadOn12` in `tools/desktop/MainForm.On12.cs`).
 
 | Switch of the host | Off | Subtle | Full |
 |---|---|---|---|
@@ -239,6 +240,6 @@ had passes 511 and no leaf motion). Values of the host's live report:
 `on12_pipeline.SMOOTH_LOD` holds what the full level adds for `docs/REMASTER-LOD.md`: five switches in the
 environment of the game (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and two of the host
 (`on12-dissolve`, `on12-shadow`). Both halves are set together or not at all. The launcher sets them only when the
-adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. That list is empty until an adapter is approved,
-so nothing changes for players today. All three editions have a built and tested adapter ([LOD](REMASTER-LOD.md), section 5);
-adding them to the list is the owner's decision.
+adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. The owner approved two on
+2026-12-26: `f5b0ac1a` (Ubisoft and Steam) and `77997cf9` (Gold), see [LOD](REMASTER-LOD.md), section 5. Level Full therefore switches the changes on in the
+development state. No published package has them yet, and the payload manifest is not approved.
