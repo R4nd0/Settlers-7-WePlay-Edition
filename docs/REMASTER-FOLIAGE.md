@@ -1,5 +1,7 @@
 # Remaster foliage
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 Trees get light through their leaves, a readable crown and trunks that no longer
 drown in shade. Replacement pixel programs, built on the player's PC and guarded like
 the materials. Off by default. Alpha, silhouette, wind and LOD stay the game's: each

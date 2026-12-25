@@ -71,11 +71,26 @@ Einstellungen → Community und in der Hilfe.
 Öffentliche EasyTier-Knoten helfen beim Verbindungsaufbau und können
 nötigenfalls Daten weiterleiten. Du brauchst keinen eigenen Server.
 
-Unter **Grafik → Grafikpipeline** stehen in rc4.04 für alle Windows-Ausgaben
+## Grafikmodus
+
+Unter **Einstellungen → Grafik → Grafikmodus** stehen für alle Windows-Ausgaben
 DXVK 3.1.1 (Standard), DXVK-Async 1.10.3 (Vulkan 1.1), DXVK-GPLAsync 2.6.2-1
-(Vulkan 1.3) und natives D3D9 (Windows) zur Wahl. **Speichern** übernimmt die
-Auswahl für den nächsten Spielstart. Die optionale Grafikprüfung unter Hilfe
-prüft den Standardrenderer. Die alternativen Renderer wählen die GPU automatisch.
+(Vulkan 1.3), natives D3D9 (Windows) und **On12 (experimentell)** zur Wahl.
+**Einstellungen speichern** übernimmt die Auswahl für den nächsten Spielstart. Die
+optionale Grafikprüfung unter Hilfe prüft den Standardmodus. Die Modi für ältere
+PCs wählen die Grafikkarte automatisch.
+
+**On12** lässt das Spiel über Direct3D 12 laufen und nutzt AMD FSR, auf Wunsch mit
+Frame Generation. Dieser Modus braucht eine feste Auflösung. Vor jedem Start prüft der Launcher,
+ob er auf deinem PC läuft, und nimmt sonst den Standardmodus. Getestet ist er bisher nur
+auf einer AMD Radeon RX 9070 XT.
+
+Künftige Versionen auf dem Kanal Development bekommen dort zusätzlich die Einstellung
+**Remaster** (Aus, Dezent, Voll) und die Wahl der FSR-Version. Noch enthält sie kein
+veröffentlichtes Paket. Alle Einstellungen, Voraussetzungen und Antworten bei Problemen:
+[Anleitung zum Remaster](REMASTER-GUIDE.md).
+
+## Bildqualität
 
 **Klare Landschaft** setzt hohe Textur-, Licht-, Schatten-, Wasser- und
 Bodendetails, lässt Objektdetails auf Mittel und schaltet Tiefenunschärfe aus.
@@ -88,6 +103,8 @@ noch CPU-Zuweisung, Bildratenlimit oder den einfachen Menümodus. Erst Speichern
 übernimmt die Vorlage. Bestehende Einstellungen werden nicht automatisch ersetzt.
 Prüfstand, Vergleich und Rückkehr zum bisherigen Bild:
 [DXVK-Bildqualität](DXVK-QUALITY.md).
+
+## Netzwerk und Support
 
 [Windows-Netzwerkfreigaben](WINDOWS-NETWORK-PERMISSIONS.md) beschreibt die
 Einrichtung für LAN, die Netzisolation und die Freigaben pro Partie.

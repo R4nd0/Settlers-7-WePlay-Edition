@@ -1,5 +1,7 @@
 # Remaster coverage: what is ours, what is still the game's own
 
+> **Status: current**, 2026-12-26; the counts are those of source `3a85f192`. Part of the [remaster documentation](REMASTER.md).
+
 State 2026-12-25, source `3a85f192`. First survey: K1, 2026-12-24.
 
 **In short.** 153 of 222 visible programs at high shader quality have a replacement (first survey: 57).
@@ -86,7 +88,7 @@ What works on more than single programs:
 |---|---|
 | Passes on the finished picture: indirect light, contact and cloud shadows, light shafts | game / game / game |
 | Finer rock meshes, tree cards from the models | game / game / game |
-| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | laboratory adapter / not in this source / not in this source |
+| Changes of detail without a visible switch ([LOD](REMASTER-LOD.md)) | game / game / game; built, not active for players |
 
 About 50 to 320 draws per frame were outside the counted set: they are the **rivers**, which the
 game draws with the program of medium quality (50 to 309 of them, replaced by the water part), plus
@@ -161,7 +163,6 @@ The tasks of the first survey (roads, plain models, far ground, windows, cloth, 
 |---|---|---|
 | Wet surfaces in rain, 12 programs | small to medium, only in rain | copies of the building programs with another highlight; rain is weather of single maps |
 | Slope layer next to the camera, 1 program | small | needs a normal the program does not get |
-| Changes of detail on Steam and Gold | large in motion | addresses are to be found per edition (LOD document, section 7) |
 | A look at lightning, lava, fountains and models in player colour in the game | proof, no new program | so far fixture only |
 
 ## 6. First look at a campaign map
@@ -173,7 +174,7 @@ so only two views (swamp by day, volcano light from above) can be compared direc
 
 | What looks wrong with the remaster on | Seen in | Belongs to |
 |---|---|---|
-| Still swamp water gets surf: white foam sheets cover most of the dark water round the jetty, and bright lines run round every pool | day, near | water (O1) |
+| Still swamp water gets surf: white foam sheets cover most of the dark water round the jetty, and bright lines run round every pool | day, near | water; corrected (still water has no surf) |
 | The same shore lines and bright pebbled ground from above; pools that were hidden in haze stand out as white outlines | rain and volcano light, far | water (O1) |
 | Swamp haze is thinner, with pale patches with hard edges in it. **Separated 2026-12-25:** the haze is mist sprites, which the smoke part made white and thinner (corrected); the pale patches are the pools of the water part, brighter than the mist | day | effects (done), water (O1) |
 

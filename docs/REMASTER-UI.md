@@ -1,5 +1,7 @@
 # Remaster interface: filled sides on ultrawide screens
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Part of Subtle and Full, and a choice of its own without them.
+
 Subproject U1, waves 4 and 5. Off by default. The game's full-screen pictures have a
 fixed width and leave the sides of an ultrawide screen open: the boards show the bright
 world there, the loading pictures black bars. The feature continues the tech board's wall

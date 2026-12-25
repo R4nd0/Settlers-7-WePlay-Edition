@@ -1,5 +1,7 @@
 # Remaster H1: the far ground
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 State 2026-12-24. "Observed" means seen in the running game (test copy), "fixture" the
 stand-alone program on the product's D3D9On12 runtime, "inferred" neither. Off by default.
 
@@ -134,4 +136,4 @@ runs and is taken back after it, so the hooked device never reports another pair
 
 - The land beyond the edge keeps the game's shape, and its colour step in snow at the seam remains in places.
 - The game itself changes its tree and shrub detail with distance; this part does not touch that.
-- Not in the launcher's switch yet. Graphics cards of other makers were not tried.
+- Graphics cards of other makers were not tried.

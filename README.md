@@ -39,6 +39,12 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 - **Graphics** through DXVK 3.1.1 by default, with optional ReShade effects and model detail distances up to `+400%`. Under **Graphics → Graphics pipeline**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or native Windows D3D9 without Vulkan.
 - **On12 (experimental)** runs the game through Direct3D 12 with AMD FidelityFX Super Resolution 4 and optional frame generation (**Off / On / Auto**). It needs windowed mode with a fixed size; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
 
+### Remaster (experimental, in development)
+
+A remaster on top of On12 is in development: new surfaces for ground, rock, water, plants and buildings, and richer light and shadow, drawn while the game runs. Story, rules, models, sound and videos stay original, and players with and without it can play together. It is meant for the **Development** channel; **no released package contains it yet**. So far it was measured on one PC with an AMD Radeon RX 9070 XT.
+
+[Player guide to the remaster](docs/REMASTER-GUIDE.md#english) · [Developer documentation](docs/REMASTER.md)
+
 [Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
 
 ## Modding
@@ -65,6 +71,12 @@ Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George
 Nach einem Launcher-Fehler, Absturz oder Desync speicherst du unter **Hilfe** oder direkt in der **Einrichtung** mit **Supportpaket speichern** die Datei `S7-Supportpaket.zip` für den Support. Sie enthält den Diagnosebericht `S7-Diagnose.json` und die Spiel-Logs, Absturzberichte, Replays und den Desync-Spielstand der letzten 7 Tage. Scheitert beim LAN- oder Privatraumstart die Windows-Netzisolationsprüfung (Startstufe 11), enthält er den ersten fehlgeschlagenen Socket-Test, den konkreten Aufruf und den verfügbaren Winsock-Code. Lehnt der Starter eine gemischte Partie in Startstufe 15 ab, nennt der Bericht den genauen Grund.
 
 Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart für jede Adressart, die der PC hat. IPv4 ist Pflicht, IPv6 optional, daher funktionieren auch PCs mit abgeschaltetem IPv6. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
+
+### Remaster (experimentell, in Entwicklung)
+
+Auf Basis von On12 entsteht ein Remaster: neue Oberflächen für Boden, Fels, Wasser, Pflanzen und Gebäude, dazu reicheres Licht und Schatten, gezeichnet während das Spiel läuft. Geschichte, Regeln, Modelle, Ton und Videos bleiben original, und Spieler mit und ohne Remaster können zusammen spielen. Es ist für den Kanal **Development** vorgesehen; **noch enthält es kein veröffentlichtes Paket**. Gemessen wurde es bisher auf einem PC mit einer AMD Radeon RX 9070 XT.
+
+[Anleitung zum Remaster](docs/REMASTER-GUIDE.md)
 
 [Launcher-Anleitung](docs/LAUNCHER-GUIDE.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
 

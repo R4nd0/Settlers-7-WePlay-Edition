@@ -1,5 +1,7 @@
 # Ground mesh without level changes
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Prepared, not active for players ([LOD](REMASTER-LOD.md), section 5).
+
 Part of the order "no visible LOD change" (docs/REMASTER-LOD.md). Switch `S7_FINE_GROUND=1`, off by default, for
 all three editions. Addresses below are those of the Ubisoft image; Steam: `native/steam_lod.h`, Gold: `native/ground_level.inc`.
 
@@ -72,4 +74,4 @@ are not measured.
 The order does not matter for the ground. Beyond 450 m nearly nothing changes any more on map 7. The rest of "looks
 different" is mostly shadow; water, rocks and trees are not part of this cure.
 
-Not proven: the Steam image, weaker cards, the step back with a really full buffer in the game (only synthetic tests).
+Steam and Gold: turn checksums equal over about 3,000 turns ([LOD](REMASTER-LOD.md), section 5). Not proven: weaker cards, the step back with a really full buffer in the game (only synthetic tests).

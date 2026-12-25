@@ -268,7 +268,7 @@ def dxwrapper_ini(limiter=False):
     """Release configuration: D3D9On12 on, no log file, a frame cap, no vsync emulation.
 
     dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
-    halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md), so it stays off.
+    halved the On12 frame rate (docs/ON12-FRAME-GENERATION.md), so it stays off.
     The frame cap matches the DXVK pipeline (graphics_profile.CONFIG, 60): an
     uncapped client ran at 1000+ frames/s and, with several clients on one PC,
     starved a background client so far that a saved-game transfer stalled.

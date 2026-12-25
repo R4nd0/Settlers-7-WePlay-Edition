@@ -1,5 +1,7 @@
 # Remaster data on the player's PC
 
+> **Status: partly outdated soon**, 2026-12-26: the first start (sections 3, 5 and 6) and its texts (section 7) are being reworked. Part of the [remaster documentation](REMASTER.md).
+
 Status 2026-12-25: works in the test copies of all three editions, started as the launcher
 starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) is off by default.
 
@@ -238,4 +240,5 @@ had passes 511 and no leaf motion). Values of the host's live report:
 environment of the game (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and two of the host
 (`on12-dissolve`, `on12-shadow`). Both halves are set together or not at all. The launcher sets them only when the
 adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. That list is empty until an adapter is approved,
-so nothing changes for players today. Steam History and Gold have no adapter with these switches.
+so nothing changes for players today. All three editions have a built and tested adapter ([LOD](REMASTER-LOD.md), section 5);
+adding them to the list is the owner's decision.
