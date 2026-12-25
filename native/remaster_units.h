@@ -15,7 +15,7 @@ constexpr UINT FirstConstant = 204, Constants = 4;
 struct Settings {
     // Soft light, contact, rim, sheen of cloth and fur; warm and cool side, relief, metal, leather.
     float form[4] = {1, 1, 1, 1}, tone[4] = {1, 1, 1, 1};
-    // Map units per pixel: full effect up to the first, reduced from the second; third: relief, metal and leather on.
+    // Map units per pixel: full effect up to the first, reduced from the second; third: relief, metal and leather on; fourth: Surfaces().
     float size[4] = {2.5f, 7, 1, 0};
     float surface[4] = {.5f, 1, .5f, 2};  // relief, highlight, sky reflection, highlight filter
     bool enabled = false;
@@ -108,6 +108,8 @@ public:
     }
     bool Ready() const { return !table.empty() && !broken; }
     void Set(const Settings& wanted) { settings = wanted; Frame(); }
+    // Whether the surfaces of remaster_material.h are bound: things without a normal map show them too.
+    void Surfaces(bool lent) { if ((settings.size[3] > 0) != lent) { settings.size[3] = lent ? 1.f : 0.f; prepared = false; current.Reset(); } }
     // Each Present, and after a state block or Reset changed the device behind us.
     void Frame() { prepared = false; saved.Reset(); current.Reset(); }
 

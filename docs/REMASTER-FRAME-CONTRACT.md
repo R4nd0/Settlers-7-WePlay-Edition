@@ -245,7 +245,8 @@ the upscaler.
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
 | `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
-| `far_shadows` | switch, needs sun; off in every level | 16 steps, 22 m towards the sun, one filter, the composite of `sun_contact` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
+| `far_shadows` | switch, needs sun; on in the full level | 16 steps, 22 m towards the sun, one filter, the composite of `sun_contact` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
+| `foot_shade` | switch, needs no sun; on in the full level | 12 taps on a ring of 1.1 m in the plane of the ground, the filter of `sun_contact` | .7 at the foot of what stands 7 cm to 1.6 m high |
 | `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
@@ -296,12 +297,21 @@ change between frames.
   of its meadow, a foot, a post or a wall base has not. The ray is dense near the surface and aims
   at a point of an enlarged sun disc, so a shadow is sharp at the foot and soft further out. The composite takes the sun out of the light the game
   gave: the shadow has the tone of the game's own and takes no sun where those lie already; there 35 % of it stays, because the foot of a wall sees less sky. Fixed noise tile, no memory.
-- **Shadows from afar** (`far_shadows`, 8192, off in every level). A tree that is a card casts no shadow in the game:
+- **Foot of low things** (`foot_shade`, 16384, on in the full level). `sun_contact` shades only where the sun is and
+  `indirect_light` leaves out what is lower than .6 m, so crates, barrels, benches and kerbs seemed to float. This
+  pass asks around each point of the ground whether something of another colour rises from it within 1.1 m. The
+  colour rule is the one of `sun_contact`: hills and steps of the same ground stay clean. Leaves give no shade here,
+  dark ground takes less. Recorded town at the usual zoom: 22 % darker at the foot of 1 % of the picture, the whole
+  picture 1.5 % darker. View 16 shows the share.
+- **Shadows from afar** (`far_shadows`, 8192, on in the full level). A tree that is a card casts no shadow in the game:
   the shadow of its leaves thins out over 143 to 187 m or 200 to 247 m, then the trunk's goes too, and nothing has one behind
   the end of the shadow range. This ray looks for blockers in the picture, up to 5 m thick, from 1.2 m above the ground, and
   takes sun only where the game left some, so its own shadows go over into these and no place is shaded twice.
   Limits: only what is in the picture can shade (a shadow fades near the edge of the picture and is missing
   behind a rock), a card is as thick as assumed, crowns get none, and the sun is never taken lower than 40 degrees.
+  Observed at 2560x1440, FSR Quality, frame generation on: .19 ms by day (save 69), .13 ms on a night map (campaign map 4, where it takes
+  5 of 255 from 1 % of the picture). At rest 16 pictures in a row are the same; in a moving camera the change of change from picture to
+  picture is no higher than without (.81 against .83 by day, .47 and .47 at night).
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
@@ -383,6 +393,30 @@ change between frames.
   look only with a scene copy in float before the game's own tone curve, a float path to the presentation and
   an interface composed separately.
 
+### Calm tree crowns in `sun_and_shade`
+
+While the camera panned, whole patches of tree crowns pulsed. The form came from one picked pixel in 4x4,
+and under leaves that is a leaf in one frame and the gap beside it in the next. Now `FormStart`
+takes the front surface of all 16 pixels, and `FormKeep` carries the form along by its place in the world
+(a tenth of the new frame each time; new where it was hidden, after a reset, a camera cut or another size).
+
+Second difference in time of the picture, frames brought to one camera, areas of trees
+(*observed*, History test copy, 1920x1080, FSR Quality, game paused, slow pan, one start before and one after):
+
+| | Remaster off | Full before | Full now | Pixels above 12 levels: off / before / now |
+|---|---:|---:|---:|---:|
+| Forest | 0.92 | 1.29 | 1.12 | 0.09 / 0.40 / 0.14 % |
+| Near trees | 1.86 to 1.89 | 2.27 | 2.11 | 2.5 / 2.9 / 2.5 % |
+
+What is left comes from the higher contrast of foliage and ground at Full. The same recorded frames through this pass
+alone: tree area with patches that jump by more than 4 levels 14.8 to 0.25 % (forest), 6.6 to 0.5 % (near);
+mean brightness the same within 0.1 level. Time of the pass 0.046 to 0.048 ms before, 0.049 to 0.062 ms now
+(1280x720, RX 9070 XT). In play with wind the pass was run over four recorded sequences of the forest: 14 to
+16 % of the tree area with such patches before, 0.3 to 0.5 % now.
+
+The far trees that smeared in a slow pan had another cause, the still view of the worker
+([ON12-STATIC-VIEW-STABILITY.md](ON12-STATIC-VIEW-STABILITY.md)).
+
 ### Insertion in the worker
 
 **Implemented** (2026-12-24), **off by default**: `native/on12_remaster_worker.h`
@@ -393,7 +427,7 @@ and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
   passes (0 off, 8191 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
-  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact, 4096 cloud shadows, 8192 shadows from afar), view (0 to 3), look
+  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact, 4096 cloud shadows, 8192 shadows from afar, 16384 foot of low things), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
@@ -427,14 +461,24 @@ The game draws one shadow map per cascade into the same texture and lays it over
 (MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
 whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 
-- **Border.** The next box is three times as wide, its edges 2.7 times as soft. The two results cannot be mixed: a
-  map leaves out what an earlier one has drawn (tried; house shadows went missing). Instead the edges of a
+- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, GRAPHICS-LOD-SHADOWS.md). Over the outer 22 % of a box the result of
+  the next cascade is laid over it, with a share that reaches 1 at the face (`native/remaster_shadow_mix.h`): the game's program with the
+  share as alpha, drawn also over the cascade before it. States, program and constants c200 to c203 go back after the draw.
+- **Border, casters as the game has them.** The two results cannot be mixed: a map leaves out what an earlier one has drawn
+  (tried; house shadows went missing). The next box is three times as wide, its edges 2.7 times as soft, so the edges of a
   cascade grow softer over the outer 30 % of its box, up to the softness of the next (`native/remaster_shadow.h`).
   The patch scales the step between two samples (PS c57) by the place in the box; PS c203, c204 are free in all variants.
 - **End of the range.** The fade (PS c47, linear) starts at 55 % of its end distance; the end stays.
 - Medium and High programs take the patch (6 of 9); the Low ones have no soft edge and get only the wider fade.
-- Switch `on12-shadow.private.command` (16, 1, sequence, 0 or 1), off by default; off leaves the draw alone.
-  Report `shadow_softened`, `shadow_ratio`, `shadow_ranges`, `shadow_lone` (last cascade), `shadow_failed`.
+- Switch `on12-shadow.private.command` (16, 1, sequence, 0 to 2), off by default; off leaves the draw alone. 1 mixes when the game was
+  started with `S7_SHADOW_CASTERS=1` and softens otherwise, 2 only softens.
+  Report `shadow_softened`, `shadow_ratio`, `shadow_ranges`, `shadow_lone` (last cascade), `shadow_failed`,
+  `shadow_mixed` and the same counters as `shadow_mix_*`.
+- LOD film, path `pan`, save 69, ultra shadows, all casters: ground whose brightness changes by more than 4 of 100 in a step of 3 m, per
+  mille at 28 to 34, 34 to 40, 52 to 58 m, two adapters, one start each: off 8.7, 8.6, 6.4 and 9.2, 8.6, 6.8; mixed 7.7, 7.5, 5.8 and
+  6.9, 7.3, 5.8; softened 9.0, 8.6, 6.6 (one adapter). From 64 m on no difference. The large fault was the missing casters; mixing takes 10 to 25 %
+  off the rest. Graphics time at 2560x1440, FSR Quality, two views, off / mixed / softened: 5.50 / 5.47 / 5.39 and 5.67 / 5.67 / 5.68 ms,
+  no difference beyond the noise.
 
 ## 7. Build and checks
 

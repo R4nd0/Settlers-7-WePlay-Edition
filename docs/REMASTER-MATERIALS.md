@@ -361,6 +361,49 @@ these get a near view of wood grain, iron and sail cloth, at the full level (bit
 - **Fixture:** mode `craft` (near a different picture with the same brightness, far and
   without relief the house's own look).
 
+## Surfaces (bit 32 of the material switch)
+
+Walls, plaster, boards, tiles, thatch, dressed stone, metal and cloth of the houses, the castle
+and small objects get a fine structure of their own, drawn by us, on top of the game's picture.
+The picture itself stays: no enlarged and no exchanged textures.
+
+- **Class map** (`tools/remaster/material_classes.py`, on the player's PC, standard library only):
+  one cell per 4 texels, about 4 to 10 cm on the house, says which material is painted there and how the
+  grain runs. A general rule reads colour, contrast and direction from the compressed blocks;
+  `material_regions.py` (houses) and `props.py` (small objects) hold the metres per picture
+  width, corrections per texture and rectangles for places the rule gets wrong. Ornament, leaves,
+  blue and violet things: "keep", nothing is added. The second byte of a cell names the drawn stone, tile or
+  plank it belongs to: every cell climbs to the brightest one near it, so the dark painted joints part
+  the pieces (planks are taken long along the grain); 1 to 255 at random per piece, 128 for none.
+  Statues and white stone have none: grain and hollows only, no patches. File `S7CLAS01`, layout in the head of the module.
+- **Drawings** (`surfaces.py`, `props.py`, own part, numpy): one 2048 x 1536 picture with 12 squares of
+  2 m each: slope, tone, height. Smaller levels get part of their lost contrast back.
+- **Recognition:** in the pixel program, by four places of the last level of the bound file. The game binds each
+  file `_l0` to `_l3` as a picture of its own, so each has its own key.
+  No work per draw on the processor. Unknown picture: the look without this part.
+- **Middle scale** (`RemasterSurfaces`, 0.1 to 3 m, what the normal zoom shows): tone, warmth and a small tilt
+  per stone, tile and plank; the painted forms of 3 to 30 pixels clearer (two rings of reads around the place);
+  hollows darker and edges lighter, from the curvature of the normal map; the picture read
+  crisper than the sampler does. `SurfaceAge`: streaks of rain down walls, olive moss in the
+  joints of stone, tile and board the sun does not reach, bleached boards. Whole up to 16 cm per pixel, gone at 45 cm.
+  Small objects have `PropMiddle` (`remaster_material_props.hlsl`) on top.
+- **Fine drawing**: two sizes (2 m and 6.9 m) turned along the grain; steps back in painted joints.
+  Whole up to 5 cm per pixel, gone at 13 cm.
+- **Fades** go by metres per pixel, never by the level of a model, so a change of level brings no step.
+- **Light** (`SurfaceLight`): metal, cloth, straw, tile, wood and leather answer in their own way; plaster is matt.
+- **Not there:** darker feet at the ground and soot by height. The program does not know the height above the
+  ground, and all free constants (c216 to c223) are taken.
+- **Window glass** (`PSWindowMain`): the sky, more at a flat angle, and a small reflection of the sun. Each pane lies a
+  little differently. The amount is taken back where the game lights the window at night.
+- **Files:** `on12-material-classes.private.bin` (14 MiB, archive part) and
+  `on12-material-surfaces.private.bin` (16 MiB, own part), read strip by strip into video memory
+  when the bit is first used. Samplers 13 and 14 are shared with the ground: the two take turns.
+- **Fixture:** `materials_fixture.py --mode surfaces`; tests `test_surfaces.py`, `test_props.py`.
+- **Figures:** contrast of the forms of 3 to 30 pixels at normal zoom, fixture: +31 to +68 % on houses and castle, mean
+  brightness 0.97 to 1.02. RX 9070 XT, a whole 1707 x 960 picture (1440p with FSR quality) of one house: +0.16 to
+  +0.20 ms, 15 m and 55 m across. The processor sets two samplers when houses and ground take turns, nothing per draw.
+  Bit off: bit-identical picture.
+
 ## Rock geometry
 
 Rocks and cliffs get more triangles: rounder outlines instead of corners several metres

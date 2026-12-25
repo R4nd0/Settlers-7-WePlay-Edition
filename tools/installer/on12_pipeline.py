@@ -121,7 +121,8 @@ UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
 # player can also have without the remaster.
 REMASTER = {level: {
     'on12-material.private.command': (material, ('on12-materials.private.bin', 'on12-material-rock.private.bin',
-                                          'on12-material-grass.private.bin', 'on12-material-soil.private.bin')),
+                                          'on12-material-grass.private.bin', 'on12-material-soil.private.bin',
+                                          'on12-material-classes.private.bin', 'on12-material-surfaces.private.bin')),
     'on12-water.private.command': (water, ('on12-water-programs.private.bin', 'on12-water-detail.private.bin')),
     'on12-foliage.private.command': (plants, ('on12-foliage-programs.private.bin',)),
     'on12-roads.private.command': (roads, ('on12-roads-programs.private.bin', 'on12-roads-detail.private.bin')),
@@ -130,18 +131,19 @@ REMASTER = {level: {
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',)),
     'on12-geometry.private.command': (rock, ())}  # made in the game from its own meshes, no data file
-    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 31, 6, 2, 1, 2, 2, 2, 7, 2))}
+    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 63, 6, 2, 1, 2, 2, 2, 7, 2))}
 # Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
 # in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
 # shadows (2048) in place of the first ones (2), drifting cloud shadows (4096)
 # and ground shadows of far trees (8192).
-REMASTER_PASSES = {'full': 15864, 'subtle': 511}
+REMASTER_PASSES = {'full': 32248, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
 CAMERA_MODE = 2519
 MACHINE_MODE = CAMERA_MODE | 4096  # own motion of turning machines (docs/REMASTER-PARTICLES.md)
+LEAF_MOTION = {'full': 512 | 1024}  # own motion of leaves in the wind (docs/ON12-REACTIVE-GRADING-TAA-COST.md)
 FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
 # Host frame limiter (native/on12_frame_limiter.h): the frame rate is the divisor of
 # the refresh rate nearest to LIMITER_FPS; a frame is released LIMITER_PHASE
@@ -709,7 +711,6 @@ class Session:
             raise ValueError('on12_path_invalid')
         _atomic(self.directory / 'on12-reactive-grade.private.command',
                 value_command(1, GRADED | WATER_REACTIVE | (PARTICLES << 8)))
-        _atomic(self.directory / 'on12-camera-motion.private.command', value_command(1, CAMERA_MODE))
         if self.files.get('_limiter', False) or self.settings['frame_generation'] != 'off':
             _atomic(self.directory / 'on12-frame-generation.private.command',
                     frame_generation_command(1, self.settings['frame_generation'], self.files.get('_limiter', False)))
@@ -728,6 +729,8 @@ class Session:
                 unusable[target] = 'not copied: ' + type(error).__name__
         # A payload without the remaster has a host without its switches.
         level = self.level = self.settings.get('remaster') if REMASTER_TABLE in self.files else None
+        self.camera = (1, CAMERA_MODE | LEAF_MOTION.get(level, 0))
+        _atomic(self.directory / 'on12-camera-motion.private.command', value_command(*self.camera))
         if level or (REMASTER_TABLE in self.files and self.settings.get('ultrawide')):
             _atomic(self.directory / FILL, value_command(1, 1))
         if level:
@@ -840,7 +843,7 @@ class Session:
             return
         running = state.get('fg_state') == 2 and state.get('limiter_generate') is True
         sequence, mode = self.camera
-        wanted = MACHINE_MODE if running else CAMERA_MODE
+        wanted = (MACHINE_MODE if running else CAMERA_MODE) | LEAF_MOTION.get(self.level, 0)
         if wanted != mode:
             try:
                 _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))

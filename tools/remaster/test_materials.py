@@ -33,14 +33,14 @@ class MaterialTests(unittest.TestCase):
             materials.pack({(b'a' * 32, b'b' * 32): (0, 3)}, codes)
 
     def test_replacement_adds_only_its_own_registers(self):
-        compiler, own = materials.Compiler(), materials.SOURCE.read_text('ascii')
+        compiler, own = materials.Compiler(), materials.source_text()
         text = materials.compose(SOURCE, 'ATI', own, {'PSWall': ('Wall', materials.ROCK, materials.UV.format('9'))}, False)
         before, after = (materials.inspect(compiler.listing(compiler(text, name))) for name in ('PSWall', 'Remaster_PSWall'))
         self.assertEqual(set(after['samplers']) - set(before['samplers']), {12})
         self.assertEqual(set(after['constants']) - set(before['constants']), {216})
 
     def test_relief_moves_the_texture_and_keeps_to_its_registers(self):
-        compiler, own = materials.Compiler(), materials.SOURCE.read_text('ascii')
+        compiler, own = materials.Compiler(), materials.source_text()
         source = SOURCE.replace('float2 m_TexCoord0 : TEXCOORD3;', 'float2 m_TexCoord : TEXCOORD3; float3 m_View : TEXCOORD4;')
         source = source.replace('return float4(', 'return tex2D(g_NormalMap, i.m_TexCoord) + i.m_View.x * .001f + float4(')
         prepare = {name: ('Wall', materials.STONE, text) for name, text in (('PSWall', materials.ON_STONE), ('PSCut', materials.ON_CUT))}
