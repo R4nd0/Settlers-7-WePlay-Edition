@@ -34,9 +34,8 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
   strong: the game's near layers end at 150 to 192 m and take the grain of the ground with them.
 - **Dry and moist land** (full level only): forms of 80 to 800 m from a third read of the same texture, turned and bent by
   the smaller forms. Moist land is darker and greener, dry land lighter.
-- **Seam at the map edge**: the game's map textures repeat, so at the edge the filter mixes in the opposite side of the
-  map: a green or dark line through the snow, wider with distance. Both sides now read one filter width further inside;
-  four widths from the edge nothing changes. Within 160 m of the edge the map takes the strength of the land beyond.
+- **Seam at the map edge** (open): a thin green and bright line runs along the map edge through snow. Moving the reads of the
+  whole-map textures inwards by a filter width did not remove it in the game (save 69), although the fixture passes.
 
 Switch: `on12-farground.private.command`, four 32-bit values 16, 1, sequence, level (0 off, 1 light,
 2 full). Light leaves out the wide reads. Live report: `farground_*`. Files beside the host:

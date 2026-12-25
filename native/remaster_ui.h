@@ -179,7 +179,7 @@ class Sidefill {
     ComPtr<IDirect3DTexture9> board, copy, copied;  // copied: the picture the copy was made of
     Quad board_quad;
     Picture board_picture = Picture::None;
-    std::uint64_t board_frame = 0, opened = 0, cleared = 0;
+    std::uint64_t board_frame = 0, opened = 0, cleared = 0, cleared_at = 0;
     std::array<UINT, 7> hint{};
     ComPtr<IDirect3DVertexShader9> program;
     std::unordered_set<void*> other;  // looked at and not wanted; forgotten often, addresses return
@@ -296,7 +296,9 @@ public:
         const bool first = opened != frame;
         if (first) {
             opened = frame;
-            if (frame >= cleared + 64 || frame < cleared) { cleared = frame; other.clear(); }
+            // By time as well: 64 frames of a loading screen can last for seconds, and its picture may lie at a known address.
+            const std::uint64_t now = GetTickCount64();
+            if (frame >= cleared + 64 || frame < cleared || now >= cleared_at + 500) { cleared = frame; cleared_at = now; other.clear(); }
             if (board && board_frame != frame && board_frame + 1 != frame) board.Reset();
             if (board && board_frame + 1 == frame && SUCCEEDED(device->GetViewport(&view)) && !view.X && !view.Y && Wide(view.Width, view.Height)) {
                 if (Sided(device, board.Get(), board_quad, board_picture, view)) ++counters.boards; else ++counters.failed;

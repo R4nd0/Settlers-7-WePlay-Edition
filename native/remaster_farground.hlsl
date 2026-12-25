@@ -29,6 +29,13 @@ float2 FarInside(float2 place)
     return place + (place < .5f ? 1 : -1) * move * (far < .51f) * saturate(g_FarEdge.x * 1000);
 }
 
+// The same step on the ground for the finer picture of a near tile; `uv` runs along the same axes as the place.
+float2 FarInsideTile(float2 uv, float2 place)
+{
+    float2 a = ddx(place), b = ddy(place);
+    return uv + (FarInside(place) - place) * (ddx(uv) * a + ddy(uv) * b) / max(a * a + b * b, 1e-16f);
+}
+
 // The land's own form over about `reach` metres: the map's normal, read with a wide footprint.
 float2 FarForm(float2 offset, float reach)
 {
