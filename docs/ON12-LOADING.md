@@ -58,4 +58,30 @@ new buffers zero in used memory, partial writes, equal pictures with all aids on
 device reset, store file round trip, 4000 damaged files, a foreign one.
 `tools/graphics_lab/test_on12_loading_patch.py`: the edits themselves.
 
-RESULTS
+## Measured
+
+Test card, 1920x1080 with frame generation, living world, the same path of views; longest frame of
+each view change in ms. "Off" is the same build with the four aids switched off.
+
+| view change | before (g71) | off (g82) | on, first start (g81) | on, second start (g83) |
+|---|---|---|---|---|
+| start to near | 184 | 177 | 72 | 66 |
+| near to units | 189 | 223 | 78 | 83 |
+| units to people | 67 | 63 | below 40 | below 40 |
+| people to mill | 161 | 161 | 61 | 72 |
+| mill to town | 111 | 111 | below 40 | below 40 |
+| near again | 100 | 100 | 50 | 61 |
+| people again | 117 | 111 | 56 | 56 |
+| mill again | 89 | 106 | below 40 | below 40 |
+
+Of what is left, 17 to 46 ms are in the runtime, most of it recording 4000 to 5000 draws; the rest
+is the game's own work.
+
+Pipelines, all 405 of that session: 3.8 s on one thread for a program the driver does not know
+(longest 188 ms), 1.5 s on three threads, 45 and 20 ms when the driver has them. In the second start
+they were ready after 100 ms; the game's thread spent 6 ms on 681 requests and never waited.
+
+500 small buffers made and filled: 255 to 70..145 ms; released: 78 to 7 ms.
+
+Not cured: while the world loads the game reads 3136 textures back one by one (1.2 s of waiting for
+the GPU in one frame).
