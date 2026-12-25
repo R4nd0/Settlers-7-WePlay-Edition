@@ -87,6 +87,10 @@ With the pass 3.1 is a little softer than 4.1 at rest, 2.3 about equal.
 softer in roof tiles and leaves (judged on two captured frames; flicker during a camera
 move was not measured).
 
+**At rest since 2026-12-25** the jitter runs on for all three versions and the worker shows the mean
+over whole cycles (`ON12-STATIC-VIEW-STABILITY.md`, "Mean over whole jitter cycles"). The rest
+of this section describes the fallback that holds one phase.
+
 **At rest** 3.1 and 2.3 needed a correction. The host repeats one jitter phase while the
 camera stands (`ON12-STATIC-VIEW-STABILITY.md`). FSR 4 keeps its smooth edges then;
 3.1 and 2.3 lose the collected sub-pixel detail within a second and end at the coarse
