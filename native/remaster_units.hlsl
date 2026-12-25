@@ -187,6 +187,9 @@ float3 UnitsSurface(float3 lit, Unit u)
             float3 r1 = cross(below, face), r2 = cross(face, right); float turned = dot(right, r1) < 0 ? -1 : 1;
             way_u = normalize((r1 * sx.x + r2 * sy.x) * turned + 1e-6f); way_v = normalize((r1 * sx.y + r2 * sy.y) * turned + 1e-6f);
             SurfaceAge(u.uv, way_u, way_v, face);
+            // The game has cut light stone off at white: its real light again, for the shoulder of SurfaceLit.
+            float3 whole = u.albedo * (GetAmbientLight(face) * u.open + g_PSSunDiffuseColor.rgb * (u.shadow * saturate(dot(face, g_PSSunDirection.xyz))));
+            [flatten] if (s_Class < 2.5f) lit = lerp(lit, max(lit, whole), smoothstep(.9f, 1, lit));
             lit = SurfaceColour(lit); u.albedo = SurfaceColour(u.albedo);
         }
     }
@@ -215,7 +218,7 @@ float3 UnitsSurface(float3 lit, Unit u)
     }
     [branch] if (s_ClassKeep > 0) extra += SurfaceLight(u.albedo, v, m, GetAmbientLight(m) * u.open, u.shadow);
     float marked = saturate(8 * max(abs(u.mark.r), max(abs(u.mark.g), abs(u.mark.b))));
-    return lerp(saturate(lit + extra), given, marked);
+    return lerp(SurfaceLit(lit + extra), given, marked);
 }
 // The same with a mask: amount and smoothness. A smoother point has a smaller and brighter highlight,
 // sun side only; the original keeps a third of it in full shadow.

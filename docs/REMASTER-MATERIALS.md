@@ -413,6 +413,22 @@ The picture itself stays: no enlarged and no exchanged textures.
   +0.20 ms, 15 m and 55 m across. The processor sets two samplers when houses and ground take turns, nothing per draw.
   Bit off: bit-identical picture.
 
+### Light stone in the sun
+
+The game's own program cuts `colour * (ambient + sun) + highlight` at white, so light stone in the sun lost its
+drawing before any later pass (with every pass off as well). With surfaces on, `SurfaceLit` bends stone and plaster
+softly towards white instead: the drawing is taken out, the light under it is bent from 0.86 on, the drawing is put
+back, and the sum ends just below white. Nothing below that is darkened. The indirect light of `remaster_units.hlsl` uses the uncut light for the same
+reason. White and rose stone may be darkened but hardly lightened, or ledges and window stones become lamps.
+
+A castle under the mouse cursor is brightened by the game and burns out far more (38.7 % of a lit wall at white against
+3 to 4 % without the cursor). The highlight stays as it is; compare castle pictures only with the cursor elsewhere.
+
+Measured in the game, surfaces on against off, contrast between 3 and 30 pixels: castle without the cursor at 23 to
+35 m brightness 1.04 to 1.06, contrast +25 to +44 %; at 15 m the lit wall 0.97 and +29 %, a wall in the shade 1.03 and
++92 %; pixels at white in the whole picture 2.6 to 1.7 % (15 m) and 0.8 to 0.5 % (23 m). Gable of the trade office 1.04.
+In the dissolve between the near and coarse house model brightness moves by about 1 %, contrast by about 2 %.
+
 ## Rock geometry
 
 Rocks and cliffs get more triangles: rounder outlines instead of corners several metres

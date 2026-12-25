@@ -300,6 +300,7 @@ float4 SurfaceEntry(float x, float y) { return tex2Dlod(g_SurfaceClass, float4((
 static float  s_ClassKeep = 0;     // the middle scale: 0.1 to 3 m, stays at the normal playing distance and beyond
 static float  s_ClassPixel = 0;    // metres per pixel
 static float  s_ClassMetres = 1;   // metres per width of the picture
+static float  s_ClassPaint = 1;    // the picture here against its surroundings
 static float  s_ClassHollow = 0;   // a joint or a hollow
 static float  s_ClassGrey = 0;     // wood the sun has bleached
 static const float3 Grey = float3(.299f, .587f, .114f);
@@ -367,9 +368,11 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
 
                     float4 own = SurfacePiece[min(kind, 7)];
                     // The game's picture as crisp as the pixel allows, and its forms of 3 to 30 pixels clearer.
-                    float plain = SurfaceLuma(uv, d.xy, d.zw), crisp = SurfaceLuma(uv, d.xy * .6f, d.zw * .6f);
+                    float3 paint = tex2Dgrad(g_BaseMap, uv, d.xy, d.zw).rgb;
+                    float plain = dot(paint, Grey), crisp = SurfaceLuma(uv, d.xy * .6f, d.zw * .6f);
                     float small = SurfaceAround(uv, max(pixel * 2.5f, .03f) / metres), large = SurfaceAround(uv, clamp(pixel * 8, .12f, .55f) / metres);
                     float fine = clamp(log((crisp + .05f) / (small + .05f)), -.6f, .3f), middle = clamp(log((small + .05f) / (large + .05f)), -.6f, .3f);
+                    s_ClassPaint = clamp((plain + .05f) / (large + .05f), .5f, 1.6f);
                     // Hollows and worn edges from the normal map, two pixels wide.
                     float ridge = 0;
 #ifndef SURFACES_WITHOUT_NORMAL_MAP
@@ -380,7 +383,18 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float all = s_ClassKeep * g_Surface.x;
                     // Marble, white cornices, columns: stone without pieces. Grain and hollows, no patches.
                     float smooth_ = kind < 1.5f ? 1 - saturate(dot(drawn, 1)) : 0;
-                    float tone = (fine * .55f + middle * .80f * (1 - .6f * smooth_) + ridge) * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) : kind < 1.5f ? .09f - .06f * smooth_ : .03f);
+                    float near_ = 1 - smoothstep(.008f, .035f, pixel), far_ = 1 - .52f * near_;  // from near the joints are wide enough
+                    // Light stones and ledges lie on dark ground in the picture: against it they must not become lamps.
+                    float light_ = max(smooth_, smoothstep(.35f, .75f, plain));
+                    middle *= middle > 0 ? 1 - .85f * light_ : 1 - .6f * smooth_;
+                    float shape = (fine * .7f + middle * .95f + ridge * 1.15f) * far_;
+                    // White stone most of all; the ochre of the castle keeps its edges.
+                    float pale = smoothstep(.30f, .60f, plain) * smoothstep(.68f, .84f, min(paint.r, min(paint.g, paint.b)) / max(max(paint.r, max(paint.g, paint.b)), .01f));
+                    // So does the rose stone of the trade office, which has more blue than ochre, less than pink plaster; red tiles half.
+                    float rose = (kind < 2.5f ? 1 : kind > 3.5f && kind < 4.5f ? .5f : 0) * smoothstep(.20f, .34f, plain) * smoothstep(.64f, .74f, paint.b / max(paint.g, .01f)) * (1 - smoothstep(.84f, .94f, paint.b / max(paint.g, .01f))) * smoothstep(1.16f, 1.28f, paint.r / max(paint.g, .01f)) * (1 - smoothstep(1.5f, 1.75f, paint.r / max(paint.g, .01f)));
+                    pale = max(pale, rose);
+                    shape *= shape > 0 ? 1 - .75f * max(smooth_, pale) : 1 - .25f * near_;
+                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
@@ -473,6 +487,21 @@ float3 SurfaceLight(float3 c, float3 view, float3 n, float3 a, float shadow)
     return out_ * (s_ClassKeep * g_Surface.z);
 }
 
+// Light stone in the sun goes far above white and the game cuts it off: joints and grain are lost. A soft shoulder
+// for the light alone; the drawing is taken out before and put back after. Stone and plaster only.
+float3 SurfaceLit(float3 c)
+{
+    [branch] if (s_ClassKeep > 0 && s_Class < 2.5f)
+    {
+        float drawn = max(.3f, s_ClassPaint * dot(s_ClassTone, Grey));
+        float3 b = c / drawn, over = max(0, b - .86f);
+        b = (min(b, .86f) + .13f * (1 - exp(-over / .13f))) * drawn;
+        over = max(0, b - .88f);
+        b = min(b, .88f) + .09f * (1 - exp(-over / .09f));
+        return lerp(saturate(c), b, s_ClassKeep * g_Surface.x);
+    }
+    return saturate(c);
+}
 // surfaces: end
 
 // Stronger relief from the shipped normal map: its slope grows, the surface itself stays.
@@ -506,7 +535,7 @@ float3 RemasterSpecular(float i, float e, float3 l, float3 v, float3 n, float3 c
 float3 RemasterSpecular(float i, float e, float3 v, float3 n) { return RemasterSpecular(i, e, g_PSSunDirection.xyz, v, n); }
 
 static float s_GlassShadow = 0;
-float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { s_GlassShadow = s.r; return GetColor(SurfaceColour(c) * s_CraftTone, o, a, d, s); }
+float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { s_GlassShadow = s.r; c = SurfaceColour(c) * s_CraftTone; return s_ClassKeep > 0 ? SurfaceLit((c + o) * (a + d * s)) : GetColor(c, o, a, d, s); }
 float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 shadow)
 {
     // The original keeps a third of the sun's highlight in full shadow.
@@ -514,7 +543,7 @@ float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 sh
     [branch] if (s_Craft > 0) craft = CraftLight(c, s_CraftView, s_CraftNormal, a, s, shadow.r);
     [branch] if (s_ClassKeep > 0) { c = SurfaceColour(c); craft += SurfaceLight(c, s_CraftView, s_CraftNormal, a, shadow.r); }
     float3 lit = (c * s_CraftTone + o) * (a + d * shadow) + craft;
-    return saturate(lit + s * lerp(shadow + .333f, shadow, g_RemasterStone.y) + s_Sky * a);
+    return SurfaceLit(lit + s * lerp(shadow + .333f, shadow, g_RemasterStone.y) + s_Sky * a);
 }
 // Window glass mirrors the sky; every pane lies a little differently. A lit window stays as it is.
 static float  s_Glass = 0;
