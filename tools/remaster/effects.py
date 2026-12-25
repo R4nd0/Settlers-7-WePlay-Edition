@@ -17,13 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')]
 import materials
 
-SOURCE = ROOT / 'native/remaster_fx.hlsl'
+SOURCE, SKY = ROOT / 'native/remaster_fx.hlsl', ROOT / 'native/remaster_fx_sky.hlsl'
 CONSTANTS = range(192, 196)
 PARTICLE, FULLSCREEN = 1, 2  # groups: the class reads the state of the draw for a particle, not for the rest
 # part: (library, source, group, {program of the game: replacement}); a library with {} exists per vendor
 PARTS = {
     'FX_PARTICLE': ('Particle_{}_High', 'Particles.inc', PARTICLE, {'PSParticleMain': 'FxParticlePlain', 'PSSoftParticleMain': 'FxParticleSoft'}),
-    'FX_SKY': ('Sky_{}_High', 'Sky.inc', FULLSCREEN, {'PSCloudCoverMain': 'FxCloudCover'}),
+    'FX_SKY': ('Sky_{}_High', 'Sky.inc', FULLSCREEN, {'PSCloudCoverMain': 'FxSkyCover', 'PSCloudCopyMain': 'FxSkyCopy'}),
     'FX_RAIN': ('Rain_{}_High', 'Rain.inc', FULLSCREEN, {'PSRainConeMain': 'FxRainCone', 'PSRainDropsMain': 'FxRainDrops', 'PSRainRingsMain': 'FxRainRings'}),
     'FX_LIGHTNING': ('Lightning', None, FULLSCREEN, {'PSLightningMain': 'FxBolt', 'PSLightningPostMain': 'FxBoltGlow', 'PSCloudPostMain': 'FxCloudFlash'}),
 }
@@ -38,7 +38,7 @@ def build(archive, own=None, samples=None):
     """(effects.bin, report); samples collects one original pair per program."""
     from tools.graphics_lab import on12_motion_assets as assets, on12_motion_scene as scene, on12_reactive_sources as sources
     import assets_inventory
-    own = SOURCE.read_text('ascii') if own is None else own
+    own = SOURCE.read_text('ascii') + '\n#ifdef FX_SKY\n' + SKY.read_text('ascii') + '\n#endif\n' if own is None else own
     source, compiler = assets_inventory.Source(archive), materials.Compiler()
     read = lambda name: source.read('Graphics/Shaders/' + name).decode('latin1')
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()

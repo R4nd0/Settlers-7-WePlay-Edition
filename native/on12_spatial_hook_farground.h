@@ -32,7 +32,8 @@ struct FarGroundFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         const auto& c=farground.counters;
         text<<",\"farground_sequence\":"<<farground_sequence<<",\"farground_level\":"<<farground_level<<",\"farground_active\":"<<farground_active
-            <<",\"farground_draws\":"<<c.draws<<",\"farground_pairs\":"<<c.pairs<<",\"farground_unknown_pairs\":"<<c.unknown<<",\"farground_programs\":"<<c.programs<<",\"farground_failed\":"<<c.failed;
+            <<",\"farground_draws\":"<<c.draws<<",\"farground_pairs\":"<<c.pairs<<",\"farground_unknown_pairs\":"<<c.unknown<<",\"farground_programs\":"<<c.programs<<",\"farground_failed\":"<<c.failed
+            <<",\"farground_map_share\":"<<c.map.share<<",\"farground_map_metres\":"<<c.map.metres<<",\"farground_no_extent\":"<<c.no_extent;
     }
     // Replaces the pixel program of one ground draw and puts the game's back.
     struct Draw {

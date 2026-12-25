@@ -34,18 +34,19 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
   strong: the game's near layers end at 150 to 192 m and take the grain of the ground with them.
 - **Dry and moist land** (full level only): forms of 80 to 800 m from a third read of the same texture, turned and bent by
   the smaller forms. Moist land is darker and greener, dry land lighter.
-- **Seam at the map edge** (open, also in the original game): a line about two pixels wide, green in colour and wrong in its
-  normal, runs through snow where the map meets the land beyond. Observed on save 69 with debug programs: it lies between
-  `PSMainBase` and `PSBorderMain`, and there the place is more than 32 m away from the edge of the 2048 m textures. So the map fills
-  only a part of them; inferred: the filter mixes in texels beside that part, which were never painted. `FarInside` works at the
-  edge of the texture and therefore helps only maps that fill it (fixture; not seen in a game). Two tries at the wrong
-  edge failed in the game. A cure needs the real extent of the map: the host could take it from the vertex constants of the map
-  ground (`g_GlobalMapScale`, `g_RegionCountPerRowOfMap`). The last 160 m and `FarMist` measure from the same wrong edge.
+- **Seam at the map edge** (also in the original game): a green line about two pixels wide ran through snow where the map
+  meets the land beyond. A map fills only a part of its 1024 or 2048 m textures, and the filter mixed in texels beside that part,
+  which were never painted. The host now reads the map's real extent once a frame from the vertex constants of the ground
+  (c66, c68, c72) and gives it to the programs in c203: x share of the texture, y metres of the whole texture. Reads stay half a texel
+  inside the map; the last 160 m and `FarMist` measure from the true edge. Numbers that do not fit together: the draw stays
+  original and `farground_no_extent` rises, no guess. Observed: save 69 .875 of 2048 m, campaign map 10 .75 of 2048 m,
+  campaign map 3 the whole 1024 m. In the game (save 69, one spot) the green peak over both sides fell from 18.8 (original) and
+  14.8 (before) to 1.5 of 255.
 
 Switch: `on12-farground.private.command`, four 32-bit values 16, 1, sequence, level (0 off, 1 light,
 2 full). Light leaves out the wide reads. Live report: `farground_*`. Files beside the host:
 `on12-farground-programs.private.bin` (made on the player's PC, contains game programs: never commit)
-and `on12-farground-land.private.bin`. Sampler s11 and constants c196 to c199 belong to it alone.
+and `on12-farground-land.private.bin`. Sampler s11 and constants c196 to c199 and c203 belong to it alone.
 
 ## The main pass anchor
 

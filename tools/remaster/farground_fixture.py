@@ -23,6 +23,7 @@ HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2
 
 PLACE = 'float4(.4 + m / 900, .3 + m / 40)'  # on the whole map, on the colour map
 WHOLE = '(at * .5 + .5).xyxy'                 # exactly one map: its edges are the edges of the picture
+PART = '((at * .5 + .5) * .875).xyxy'         # the same for a map that takes 7/8 of its textures
 
 
 def vertex(fields, place=PLACE):
@@ -45,7 +46,8 @@ def prepare(archive, output):
     for n, (vs, ps, fields) in enumerate(samples.values()):
         for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(fields), 'Main', 'vs_3_0'))):
             (output / f'{n}.{suffix}').write_bytes(data)
-    (output / 'edge.own').write_bytes(compiler(vertex(samples['PSBorderMain'][2], WHOLE), 'Main', 'vs_3_0'))
+    for name, program, place in (('edge', 'PSBorderMain', WHOLE), ('part', 'PSBorderMain', PART), ('base', 'PSMainBase', PART)):
+        (output / f'{name}.own').write_bytes(compiler(vertex(samples[program][2], place), 'Main', 'vs_3_0'))
     (output / 'list.txt').write_text('\n'.join(samples) + '\n')
     environment = assets_fixture.compiler()
     cl = next(str(Path(p) / 'cl.exe') for p in environment.get('Path', environment.get('PATH', '')).split(';') if p and (Path(p) / 'cl.exe').is_file())
