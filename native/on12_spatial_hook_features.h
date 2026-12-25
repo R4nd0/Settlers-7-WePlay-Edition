@@ -23,6 +23,21 @@ namespace {
 // (Foreign: integers only); asking each of them for every draw is what this table saves. A feature
 // that is not named here is asked for every draw.
 template<class Feature> struct FeaturePrograms{static constexpr bool known=false;static bool Foreign(IDirect3DVertexShader9*,IDirect3DPixelShader9*)noexcept{return false;}};
+// Held: features that exchange nothing but the pixel program of a draw. Their exchange may stay for the next
+// draw of the same programs (DispatchedFeatures::held). Returns the counter of their draws.
+template<class Feature> struct FeatureHold{static constexpr bool possible=false,idle=false;static void Count()noexcept{}};
+// idle: exchanges nothing at a scene draw; any other feature without a line here ends the hold.
+template<> struct FeatureHold<SunMaskFeature>{static constexpr bool possible=false,idle=true;static void Count()noexcept{}};
+template<> struct FeatureHold<RemasterFeature>:FeatureHold<SunMaskFeature>{};template<> struct FeatureHold<UiFeature>:FeatureHold<SunMaskFeature>{};
+// Its meshes go around the draw in GeometryDraw, outside of this exchange, and touch streams and indices only.
+template<> struct FeatureHold<GeometryFeature>:FeatureHold<SunMaskFeature>{};
+static_assert(std::is_same_v<GeometryFeature::Draw,On12Graphics::HookFeature::Draw>&&std::is_same_v<RemasterFeature::Draw,On12Graphics::HookFeature::Draw>,"idle: no exchange of its own around a draw");
+template<> struct FeatureHold<MaterialFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++materials.counters.draws;}};
+template<> struct FeatureHold<RoadFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++roads.counters.draws;}};
+template<> struct FeatureHold<ClothFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++cloth.counters.draws;}};
+template<> struct FeatureHold<UnitsFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++units.counters.draws;}};
+template<> struct FeatureHold<FarGroundFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++farground.counters.draws;}};
+bool SunMaskDue()noexcept{return SunMaskWanted()&&scene_light_frame==presents+1&&sun_mask_tried!=presents+1&&!sun_mask_stopped;}
 #define S7_FEATURE_PROGRAMS(Feature,active,test) template<> struct FeaturePrograms<Feature>{static constexpr bool known=true;static bool Foreign(IDirect3DVertexShader9* vs,IDirect3DPixelShader9* ps)noexcept{return !active||test(vs,ps);}}
 S7_FEATURE_PROGRAMS(MaterialFeature,material_active,materials.Unchanged);
 S7_FEATURE_PROGRAMS(WaterFeature,water_active,water.Foreign);
@@ -55,14 +70,33 @@ template<template<class...> class List,class... Feature,size_t... Bit> struct Di
         last_epoch=epoch;last_generation=shader_generation;return last_mask=row.mask;
     }
     // A switch, a new frame or released objects: every pair is asked anew.
-    static void Command()noexcept{All::Command();++epoch;}
-    static void Rebind()noexcept{All::Rebind();if(frame!=presents){frame=presents;++epoch;}}
-    static void Release(IDirect3DDevice9* device)noexcept{All::Release(device);++epoch;}
-    static void Stop(IDirect3DDevice9* device)noexcept{All::Stop(device);++epoch;}
-    template<size_t N,class T> struct When{std::optional<typename T::Draw> draw;When(unsigned mask,IDirect3DDevice9* d)noexcept{if(mask&(1u<<N))draw.emplace(d);}};
+    static void Command()noexcept{Restore();All::Command();++epoch;}
+    static void Rebind()noexcept{Restore();All::Rebind();if(frame!=presents){frame=presents;++epoch;}}
+    static void Release(IDirect3DDevice9* device)noexcept{Restore();All::Release(device);++epoch;}
+    static void Stop(IDirect3DDevice9* device)noexcept{Restore();All::Stop(device);++epoch;}
+    template<size_t N,class T> struct When{std::optional<typename T::Draw> draw;When(unsigned mask,IDirect3DDevice9* d)noexcept{if(mask&(1u<<N))draw.emplace(d);}
+        bool Replaced()const noexcept{if constexpr(FeaturePrograms<T>::known)return draw&&draw->replaced;else return false;}
+        void Drop()noexcept{if constexpr(FeaturePrograms<T>::known)if(draw)draw->replaced=false;}
+        void Count()const noexcept{if(Replaced())FeatureHold<T>::Count();}};
     // Bases are built in list order and undone in reverse, as in HookFeatures::Draw.
-    struct Draw:When<Bit,Feature>...{explicit Draw(IDirect3DDevice9* d)noexcept:Draw(Mask(),d){}Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
-    private:Draw(unsigned mask,IDirect3DDevice9* d)noexcept:When<Bit,Feature>(mask,d)...{}};
+    struct Exchange:When<Bit,Feature>...{Exchange(unsigned mask,IDirect3DDevice9* d)noexcept:When<Bit,Feature>(mask,d)...{}Exchange(const Exchange&)=delete;Exchange& operator=(const Exchange&)=delete;
+        bool Holdable()const noexcept{return ((FeaturePrograms<Feature>::known||FeatureHold<Feature>::idle)&&...)&&(When<Bit,Feature>::Replaced()||...)&&((!When<Bit,Feature>::Replaced()||FeatureHold<Feature>::possible)&&...);}
+        void Drop()noexcept{(When<Bit,Feature>::Drop(),...);}void Count()const noexcept{(When<Bit,Feature>::Count(),...);}};
+    // The exchange of the last draw. It stays bound while the game draws on with the same programs to the
+    // same target, and is taken back (Restore) before anything else can see it: another program, state
+    // blocks, the draws from memory, Present, Reset and every switch.
+    inline static std::optional<Exchange>& held=*new std::optional<Exchange>;  // never destroyed, as the features
+    inline static std::uint64_t held_generation=0,held_target=0,held_epoch=0,reused=0;
+    static void Restore()noexcept{if(held&&GetCurrentThreadId()==owner)held.reset();}
+    // The game binds another pixel program itself: nothing to put back.
+    static void Overwritten()noexcept{if(held&&GetCurrentThreadId()==owner){held->Drop();held.reset();}}
+    struct Draw{
+        explicit Draw(IDirect3DDevice9* d)noexcept{
+            if(held){if(draw_cache_enabled&&held_generation==shader_generation&&held_target==target_generation&&held_epoch==epoch&&!SunMaskDue()&&SceneGeometryDraw(d)){++reused;held->Count();return;}Restore();}
+            held.emplace(Mask(),d);held_generation=shader_generation;held_target=target_generation;held_epoch=epoch;}
+        ~Draw(){if(held&&!(draw_cache_enabled&&held->Holdable()))Restore();}
+        Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;};
+    static void Report(std::ostringstream& text){All::Report(text);text<<",\"feature_draws_held\":"<<reused;}
 };
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
 using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,UiFeature>>;

@@ -69,7 +69,9 @@ HRESULT Attach(IDirect3DDevice9* device) {
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "d2e9c5e28d0ddd42dbdf650ec76b9935ddb69b756c4e6a301272169fac0d465e")
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "8d79e366f97ea0236e57b3d597626c7072b67adc182a9780548e9e3926aaff9a")
         // WePlay product runtime (on12_runtime_build --variant product).
-        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "82229291e02e1897738031d7dc07d65e6d26d0f78742436ea327d7334094da8e")) return E_NOINTERFACE;
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "82229291e02e1897738031d7dc07d65e6d26d0f78742436ea327d7334094da8e")
+        // The same without the locks of draws that have no work (docs/ON12-HOOK-CPU.md).
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "9d26fadf96c1138399207077fc3a1bb193a236171cd51cec74117bb21820f6a4")) return E_NOINTERFACE;
     ComPtr<ID3DBlob> vs, ps, compiler_error;
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     HRESULT hr = D3DCompile(On12SpatialShader, sizeof(On12SpatialShader) - 1, "on12_spatial_pass.hlsl", nullptr, nullptr, "VS", "vs_5_0", flags, 0, &vs, &compiler_error);
@@ -112,7 +114,7 @@ HRESULT Attach(IDirect3DDevice9* device) {
             {37,reinterpret_cast<void*>(SceneSetTarget)},{38,reinterpret_cast<void*>(SceneGetTarget)},
             {39,reinterpret_cast<void*>(SceneSetDepth)},{40,reinterpret_cast<void*>(SceneGetDepth)},
             {43,reinterpret_cast<void*>(SceneClear)},{47,reinterpret_cast<void*>(SceneSetViewport)},{48,reinterpret_cast<void*>(SceneGetViewport)},
-            {60,reinterpret_cast<void*>(SceneBeginBlock)},{61,reinterpret_cast<void*>(SceneEndBlock)},
+            {59,reinterpret_cast<void*>(SceneCreateBlock)},{108,reinterpret_cast<void*>(SceneGetPixel)},{60,reinterpret_cast<void*>(SceneBeginBlock)},{61,reinterpret_cast<void*>(SceneEndBlock)},
             {65,reinterpret_cast<void*>(SceneSetTexture)},{64,reinterpret_cast<void*>(SceneGetTexture)},
             {75,reinterpret_cast<void*>(SceneSetScissor)},{76,reinterpret_cast<void*>(SceneGetScissor)},
             {81,reinterpret_cast<void*>(SceneDraw)},{82,reinterpret_cast<void*>(SceneDrawIndexed)},

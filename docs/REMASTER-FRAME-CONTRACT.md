@@ -245,7 +245,7 @@ the upscaler.
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
 | `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
-| `cloud_shadows` | switch, needs sun | four layers of noise on the world, one pass | .25 of the sun (.15 / .25), 40 % of the ground, wind 3.5 m/s |
+| `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
@@ -322,7 +322,7 @@ change between frames.
   `Ground()` in `remaster_ao.hlsl` now fades all three where the mask of blended things says so, and where a
   pixel in shade is brighter than the brightest side of the ambient light could make a white wall. Snow in shade
   stays below that limit and keeps its shade.
-- **Cloud shadows** (wave 6, off in the subtle level). Wide patches (noise cell 110 m, so 60 to 250 m) follow the ground
+- **Cloud shadows** (wave 6, off in the subtle level). Patches of 25 to 120 m (noise cell 50 m) with a rather clear edge follow the ground
   along the direction of the sun, on land, water and far mountains alike. Four layers of noise turned against
   each other move at different speeds, so nothing repeats and a cloud changes its form; the seed has no period.
   - They take at most .25 of the *sun's* share, in the tone of the game: `colour * lerp(1, ambient/(ambient+sun), taken)`.
@@ -330,12 +330,15 @@ change between frames.
   - Only under a full sun (`CloudLight`): brightness of the sun colour 1.07 on the sunny maps seen, .72 on the map of
     fogs, .23 for the moon; they begin at .75. Rain on a
     sunny map sets the sun to the same .72 (map 7, *observed*), so rain ends them by itself.
-  - The pass stands after `sun_and_shade` and before haze, shafts, tone and bloom, which therefore see the shaded ground.
-    From 2 km on the patches go slowly to their mean, without an edge.
+  - The pattern is computed once per frame on a grid of 512x512 around the point looked at, in cells of 1.25 m and,
+    around those, of 5 m; both lie fixed in the world, so a moving camera moves no cloud. The comparison with
+    the shade stays per pixel. From 800 m on the patches go slowly to their mean, without an edge.
+  - The pass is the last one, after tone and bloom, and leaves the share it took in alpha: a plain factor on the
+    finished picture, which the still view can take out and put back.
   - **Clock.** Contract 5 has a field for a clock, but no host fills it: the only time in the game's shaders
     (water, c80) runs on in a pause. So this is real time, like the game's own water and mist; a gap in the pictures moves no cloud.
-  - **At rest** `on12_fsr_still.hlsl` holds a constant mean and would follow a cloud only in steps of 6 of 255. It needs to
-    know that the light drifts: `BackendFrame.light_drifts`, set by the worker while the pass runs under a sun.
+  - **At rest** `on12_fsr_still.hlsl` holds the picture without the clouds and lets them glide over it
+    (ON12-STATIC-VIEW-STABILITY.md, "Moving light").
   - The first try (commit 6e21fc8) was taken out for its steps at rest and because the terrain guard judges a cloud as a fault.
     The guard now leaves this one pass out: darker ground is what it is for.
 - **Clearance**: grass cards are mostly 30-70 cm high, some about 1 m (measured in
@@ -537,27 +540,30 @@ The terrain guard (9 views) and the sky guard (2 views) pass. The gain is plain 
 shade; from the usual town height it is small, in the forest and at night hardly there. Not measured at 2560x1440
 in the game (the window with its frame does not fit the screen), and no map with falling rain.
 
-**Cloud shadows and white water** (2026-12-25, RX 9070 XT, 1920x1080 rendered in full, FSR native,
-save 69 paused, with the change to `on12_fsr_still.hlsl`; one run per value).
+**Cloud shadows** (2026-12-25, RX 9070 XT, 1920x1080, FSR Quality with frame generation, about 90 pictures a
+second in the capture, save 69 paused; one film of 5 to 7 s per value, one start).
 
-| Figure | off (3576) | with clouds (7672) |
+| Figure | off (3576): town / far view | with clouds (7672): town / far view |
 |---|---:|---:|
-| GPU, pass alone: town / far view | - | .140 / .120 ms, over the wanted .1 ms at this full size |
-| GPU, all passes: town / far view | 1.91 / 1.81 ms | 2.07 / 1.77 ms |
-| rest, sum of ups and downs of 3 grey levels within 1 s: town / far view | .019 / .059 % | .84 / 1.68 % |
-| rest, 10 pictures over 1 s, distance from an even drift above 1 level | .30 / .45 % | 1.08 / 3.17 % |
-| the same above 3 levels | .15 / .31 % | .04 / .18 % |
-| fastest drift (99 % of the pixels stay below) | 0 | 3 / 4 grey levels a second |
-| mean brightness: town / far view | 87.1 / 96.9 | 81.1 / 93.1 |
+| GPU, pass alone at 1280x720, in the game | - | .046 / .055 ms |
+| GPU, pass alone at 1920x1080, recorded frames | - | .048 / .048 ms (first version .082 / .081, which was .140 / .120 in the game; so about .08 there, *derived*) |
+| rest, ups and downs of 3 grey levels within 1 s | .034 / .040 % | .133 / .281 % |
+| the same films, smoothed over .5 s and rounded once (even drift) | .002 / .002 % | .027 / .059 % |
+| largest step from picture to picture (99.9 % of the pixels stay below) | 1 / 1 level | 1 / 1 level |
+| distance from the smoothed film above 3 levels | .009 / .016 % | .035 / .086 % |
+| moving camera, second difference over time / brightness | .0429 / .0149 | .0436 / .0151 |
+| moving camera, second difference above 16 levels | 5.35 / .88 % | 5.33 / .80 % |
 
-So at rest the added change is steps of about one grey level; larger ones do not increase. The falls of
-map 6 (three places) show neutral white water and no seam with all passes on. Not measured: frame generation, a moving
-camera in the game, 2560x1440.
+The measure of ups and downs is not 0 for an even drift: where a narrow gap or tip passes, the light goes up and
+down within the second. The first version followed the clouds with the held mean and gave .84 / 1.68 %, at 60 pictures
+a second. In 5 s the light changes by 13 / 15 grey levels at 5 % of the pixels. With a moving camera the picture
+with clouds divided by the one without is .87 under a cloud and 1 beside it, without a trail behind trees or the edge of a cloud.
+The falls of map 6 (three places) show neutral white water and no seam. Not measured: 2560x1440, other cards, a real match.
 
 **Still wrong in the pictures**
 
-- Cloud shadows are quiet: in a still picture one hardly notices them, in motion one does. More than a quarter of the
-  sun would make them plain and would cost sight of units.
+- A cloud takes an eighth of the brightness of open ground: clear while it moves, quiet in a still picture. More than
+  a quarter of the sun would cost sight of units. In the nearest views often only one edge is in the picture, or none.
 - White water without a mark in the mask (foam that belongs to the river surface) keeps the shade tint until it is brighter than the shade allows.
 
 - Indirect light sees only what is in the picture: a wall gets nothing from ground behind the camera or hidden by a

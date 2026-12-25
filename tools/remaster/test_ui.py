@@ -36,7 +36,7 @@ class UiTests(unittest.TestCase):
         hook = (NATIVE / 'on12_spatial_hook_ui.h').read_text('ascii')
         self.assertIn('bool ui_active=false', hook)
         features = (NATIVE / 'on12_spatial_hook_features.h').read_text('ascii')
-        self.assertEqual((features.count('on12_spatial_hook_ui.h'), features.count('UiFeature')), (1, 1))
+        self.assertEqual((features.count('on12_spatial_hook_ui.h'), features[features.index('using Features='):].count('UiFeature')), (1, 1))
 
 
 if __name__ == '__main__':

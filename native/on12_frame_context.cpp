@@ -354,9 +354,12 @@ HRESULT FrameContext::RenderScene(IDirect3DSurface9* source, IDirect3DSurface9* 
         hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;
         Reconstruction::SessionFrame metadata;metadata.camera=reconstruction->camera;metadata.depth_scale=reconstruction->depth_scale;metadata.frame=reconstruction->frame.sequence;metadata.epoch=reconstruction->frame.projection_epoch;metadata.reset=reconstruction->frame.camera_cut;
         metadata.jitter_x=reconstruction->frame.jitter_x;metadata.jitter_y=reconstruction->frame.jitter_y;metadata.frame_ms=reconstruction->frame_ms;metadata.pre_exposure=reconstruction->pre_exposure;metadata.light=reconstruction->light;
-        {On12Ticks submit_timer(on12_submit_ticks);hr=p.reconstruction->Submit(p.queue.Get(),metadata);}if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
+        {On12Ticks submit_timer(on12_submit_ticks);hr=p.reconstruction->Submit(p.queue.Get(),metadata);}if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
+        // The worker records its part while this list is recorded; the list runs only after the answer.
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_RENDER_TARGET);
-        hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get(),reconstruction->fallback_antialiasing);if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
+        hr=p.reconstruction->Compose(f.reconstruction_list.Get(),p.next,f.input.Get(),f.target12.Get(),reconstruction->fallback_antialiasing);HRESULT answered;{On12Ticks answer_timer(on12_submit_ticks);answered=p.reconstruction->Acknowledge();}
+        if(FAILED(answered))return (on12_invalid_line=-__LINE__,fail_sdk(answered));if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
+        hr=p.reconstruction->WaitOutput(p.queue.Get());if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));
         Transition(f.reconstruction_list.Get(),f.input.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);Transition(f.reconstruction_list.Get(),f.target12.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COMMON);
         hr=f.reconstruction_list->Close();if(FAILED(hr))return (on12_invalid_line=-__LINE__,fail_sdk(hr));ID3D12CommandList* composition[]{f.reconstruction_list.Get()};p.queue->ExecuteCommandLists(1,composition);f.done=++p.serial;f.signaled=false;
         hr=p.queue->Signal(p.fence.Get(),f.done);if(FAILED(hr)){p.poisoned=true;return hr;}f.signaled=true;hr=p.Return(f);if(FAILED(hr)){p.poisoned=true;return hr;}

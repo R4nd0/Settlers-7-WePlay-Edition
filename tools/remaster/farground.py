@@ -21,7 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')
 import materials
 
 SOURCE = ROOT / 'native/remaster_farground.hlsl'
-GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, range(196, 200), 22  # c22: fog colour of the map, set for the whole pass
+GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, [*range(196, 200), 203], 22  # c22: fog colour of the map, set for the whole pass
 SIZE = 512
 BASE = 'FarSurface(i.m_TexCoord.xy, i.m_ShadowCoord.w);'
 SLOPE = 'FarSurface(i.m_TexCoord0.xy, i.m_ShadowCoord.w);'
@@ -29,7 +29,8 @@ SLOPE = 'FarSurface(i.m_TexCoord0.xy, i.m_ShadowCoord.w);'
 WHOLE = ' i.m_TexCoord.zw = FarInside(i.m_TexCoord.zw);'
 # program of the game: (input structure, preparation). The map edge has no distance; it is always far away.
 # PSCliffBumpLayerMain stays original: the slope layer next to the camera, and it has no map normal.
-PROGRAMS = {'PSMainBase': ('PSBaseIn', BASE), 'PS_MainZero': ('PSZeroIn', BASE + WHOLE), 'PSBorderMain': ('PSBorderIn', 'FarSurface(i.m_TexCoord.xy, 1e6f);' + WHOLE),
+TILE = ' i.m_TexCoord.zw = FarInsideTile(i.m_TexCoord.zw, i.m_TexCoord.xy);'
+PROGRAMS = {'PSMainBase': ('PSBaseIn', BASE + TILE), 'PS_MainZero': ('PSZeroIn', BASE + WHOLE), 'PSBorderMain': ('PSBorderIn', 'FarSurface(i.m_TexCoord.xy, 1e6f);' + WHOLE),
             **{f'PSCliff{n}Main': (f'PSCliff{n}In', SLOPE) for n in ('Layer', 'LowLayer')}}
 
 

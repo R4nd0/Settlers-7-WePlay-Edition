@@ -15,7 +15,7 @@ $names=@('on12_frame_context.h','on12_frame_context.cpp','on12_spatial_pass.h','
 $files=@{}
 # Modules and features of on12_spatial_hook.cpp (docs/ON12-HOOK-MODULES.md): every file of that name.
 $names+=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'on12_spatial_hook_*.h' -File | Sort-Object Name | ForEach-Object Name)
-$names+=@('on12_hook_feature.h','on12_hook_feature_fixture.cpp')
+$names+=@('on12_hook_feature.h','on12_hook_feature_fixture.cpp','on12_feature_hold_gpu.h')
 $names+='windows_system_file.h'
 $names+='on12_alpha_history_policy.h'
 $names+=@('on12_alpha_dependencies.h','on12_colour_motion_policy.h','on12_native_colour_packet.h','on12_pose_bindings.h')

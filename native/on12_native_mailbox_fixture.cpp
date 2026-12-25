@@ -207,8 +207,10 @@ int main(){
     bad_reactive=reactive;bad_reactive.flags=2;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.grade=1;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
-    bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive|0x100u|0x80u;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
+    bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive|0x10000u|0x80u;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.grade=On12NativeMotion::GradedReactive|0x80u;REQUIRE(On12NativeMotion::Valid(bad_reactive));
+    // Bits 8 to 15 are the particle coverage scale since that was added; without a water value the grade stays invalid.
+    bad_reactive.grade=On12NativeMotion::GradedReactive|0x100u|0x80u;REQUIRE(On12NativeMotion::Valid(bad_reactive));bad_reactive.grade=On12NativeMotion::GradedReactive|0x100u;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.size--;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.version++;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
     bad_reactive=reactive;bad_reactive.width=16385;REQUIRE(!On12NativeMotion::Valid(bad_reactive));
