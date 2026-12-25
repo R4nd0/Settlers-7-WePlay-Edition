@@ -53,14 +53,22 @@ void Still(uint3 id:SV_DispatchThreadID){
     const int2 pixel=int2(id.xy);float3 fresh=Fresh.Load(int3(pixel,0)).rgb;
     const int2 source=int2(clamp((pixel+.5)*SourcePerOutput+Jitter,0,SourceSize-1));
     // One render pixel around: the upscaler's edges reach that far.
-    float change=0,motion=0,only=0;float3 near_sum=0,near_square=0;float3 sum=0,square=0;
+    float change=0,motion=0,only=0;float3 sum=0,square=0;
     [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x){
         const int2 near=clamp(source+int2(x,y),0,int2(SourceSize)-1);change=max(change,Change8.Load(int3(near,0))/8);
         const float2 m=Motion.Load(int3(near,0));motion=max(motion,dot(m,m));only=max(only,CurrentOnly.Load(int3(near,0)));
-        const float3 g=Game.Load(int3(near,0)).rgb;near_sum+=g;near_square+=g*g;
         const float3 c=Fresh.Load(int3(clamp(pixel+int2(x,y),0,int2(OutputSize)-1),0)).rgb;sum+=c;square+=c*c;}
     // These pixels show this frame. Blended in before the mean, their jitter goes with the rest.
-    [branch]if(only>0){sum=near_sum;square=near_square;fresh=all(isfinite(fresh))?lerp(fresh,Single((pixel+.5)*SourcePerOutput-.5+Jitter),only):Single((pixel+.5)*SourcePerOutput-.5+Jitter);}
+    [branch]if(only>0){
+        // Fire has no past here: where the picture really changes, FSR 4 draws the raster of the render pixels.
+        only=max(only,smoothstep(High,4*High,change));
+        // The colours around the exact place. Around the nearest render pixel they jump from one
+        // to the next, and the old picture, limited to them, showed that as rows of dots.
+        const float2 exact=(pixel+.5)*SourcePerOutput-.5+Jitter;const int2 corner=int2(floor(exact))-1;float weights=0;sum=square=0;
+        [unroll]for(int j=0;j<4;++j)[unroll]for(int i=0;i<4;++i){const float2 away=abs(float2(corner+int2(i,j))-exact);const float w=saturate(2-away.x)*saturate(2-away.y);
+            const float3 g=Game.Load(int3(clamp(corner+int2(i,j),0,int2(SourceSize)-1),0)).rgb;sum+=g*w;square+=g*g*w;weights+=w;}
+        sum*=9/weights;square*=9/weights;
+        fresh=all(isfinite(fresh))?lerp(fresh,Single((pixel+.5)*SourcePerOutput-.5+Jitter),only):Single((pixel+.5)*SourcePerOutput-.5+Jitter);}
     const float2 place=(pixel+.5)*SourcePerOutput-.5+Jitter,part2=frac(place);const int2 base=int2(floor(place)),last=int2(SourceSize)-1;float light=0;
     [branch]if(any(Moving>0)){[unroll]for(int k=0;k<4;++k){const int2 o=int2(k&1,k>>1);light+=Colour.Load(int3(clamp(base+o,0,last),0)).a*(o.x?part2.x:1-part2.x)*(o.y?part2.y:1-part2.y);}light*=1-only;}
     const float3 with=1-light*Moving;fresh/=with;sum/=with;square/=with*with;float4 drifted=PreviousDrift.Load(int3(pixel,0));
