@@ -243,9 +243,9 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         for (int n = 0; n < 16; ++n) {
             m.Set(n % 2 ? on : off); g.Bind(p, 55 * scale); g.d->BeginScene(); g.Wait();
             const double t = Now();
-            for (int i = 0; i < 20; ++i) { Draw draw(&m, g.d.Get(), p.vertex.Get(), p.pixel.Get()); g.Mesh(); }
+            for (int i = 0; i < 6; ++i) { Draw draw(&m, g.d.Get(), p.vertex.Get(), p.pixel.Get()); g.Mesh(); }
             g.Wait();
-            if (n > 1) times[n % 2].push_back((Now() - t) / 20);
+            if (n > 1) times[n % 2].push_back((Now() - t) / 6);
             g.d->EndScene();
         }
         for (auto& t : times) std::sort(t.begin(), t.end());

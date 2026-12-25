@@ -280,8 +280,8 @@ static float  s_ClassGloss = 1;
 
 // Tone, slope and broad patches per class; gloss: how much the drawn tone changes the highlight.
 static const float4 SurfaceLook[16] = {
-    float4(0, 0, 0, 0), float4(.28f, .55f, .16f, .8f), float4(.27f, .55f, .15f, .4f), float4(.36f, .70f, .16f, .7f),
-    float4(.26f, .46f, .18f, 1), float4(.32f, .60f, .16f, .3f), float4(.18f, .32f, .16f, 1.4f), float4(.22f, .55f, .10f, .2f),
+    float4(0, 0, 0, 0), float4(.28f, .55f, .24f, .8f), float4(.27f, .55f, .24f, .4f), float4(.36f, .70f, .24f, .7f),
+    float4(.26f, .46f, .28f, 1), float4(.32f, .60f, .26f, .3f), float4(.18f, .32f, .20f, 1.4f), float4(.22f, .55f, .10f, .2f),
     float4(0, 0, 0, 0), float4(.40f, .75f, .10f, .2f), float4(.22f, .45f, .14f, .5f), float4(.42f, .85f, .14f, .3f),
     float4(.28f, .55f, .12f, .8f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f)};
 
@@ -301,40 +301,47 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
             float4 corner = SurfaceEntry(1024 + found.r, 0) * 32, size = SurfaceEntry(1024 + found.r, 1);
             float side = size.r * 32, metres = exp2(size.a / 16 - 4);
             // Metres per pixel: whole at 2 cm, gone at 10 cm, where nothing of it could be seen any more.
-            float pixel = sqrt(max(dot(d.xy, d.xy), dot(d.zw, d.zw))) * metres, near = 1 - smoothstep(.045f, .11f, pixel);
-            [branch] if (near > 0)
+            float pixel = sqrt(max(dot(d.xy, d.xy), dot(d.zw, d.zw))) * metres, near = 1 - smoothstep(.045f, .11f, pixel), keep = 1 - smoothstep(.16f, .45f, pixel);
+            [branch] if (keep > 0)
             {
                 float2 cell = corner.ra + clamp(frac(uv) * side, .5f, side - .5f);
                 float id = SurfaceEntry(floor(cell.x), floor(cell.y)).r;
                 float kind = floor(id / 16 + .01f);
                 [branch] if (kind > .5f)
                 {
-                    float turn = (id - kind * 16) * .3926991f, co, si;
-                    sincos(turn, si, co);
+                    float sure = share * (1 - .7f * s_Craft) * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
                     s_Class = kind;
-                    s_ClassAmount = near * share * (1 - .7f * s_Craft) * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
-                    // Squares of 2 m; 448 of 512 texels repeat, the rest is their wrapped edge.
-                    float2x2 way = float2x2(co, si, -si, co);
-                    float scale = metres / 2;
-                    float2 at = mul(way, uv) * scale, dx = mul(way, d.xy) * scale, dy = mul(way, d.zw) * scale;
-                    float2 slot = float2(fmod(kind, 4), floor(kind / 4)) * .25f + .015625f;
-                    float4 one = tex2Dgrad(g_SurfaceDraw, slot + frac(at) * .21875f, dx * .21875f, dy * .21875f) * 2 - 1;
-                    // The same drawing larger: patches that are seen from farther away and hide the repeat.
-                    float4 two = tex2Dgrad(g_SurfaceDraw, slot + frac(at * .29f + .37f) * .21875f, dx * .0634f, dy * .0634f) * 2 - 1;
-                    float4 look = SurfaceLook[kind];
-                    float tone = one.z * look.x + two.z * look.z;
-                    // What the game has painted comes out clearer: joints, edges of tiles, grain.
-                    const float3 Grey = float3(.299f, .587f, .114f);
-                    float here = dot(tex2Dgrad(g_BaseMap, uv, d.xy, d.zw).rgb, Grey), wide = max(pixel * 5, .05f) / metres;
-                    float around = dot(tex2Dgrad(g_BaseMap, uv, float2(wide, 0), float2(0, wide)).rgb, Grey);
-                    float drawn = clamp((here + .06f) / (around + .06f), .7f, 1.35f) - 1;
-                    // In a painted joint our own drawing steps back.
-                    float open = saturate(1 + drawn * 2.5f);
-                    float all = s_ClassAmount * g_Surface.x;
-                    s_ClassTone = max(.3f, 1 + (tone * open + drawn * .55f) * all) * (1 + float3(.07f, .02f, -.06f) * (two.z * all));
-                    float2 slope = float2(co * one.x + si * one.y, co * one.y - si * one.x) + float2(co * two.x + si * two.y, co * two.y - si * two.x) * .35f;
-                    s_ClassSlope = slope * (look.y * open * s_ClassAmount * g_Surface.y);
-                    s_ClassGloss = max(0, 1 + one.z * look.w * s_ClassAmount * g_Surface.z);
+                    s_ClassAmount = near * sure;
+                    // Straw in the sun is burnt out to white in the game; calmer and warmer its stalks can be seen.
+                    // This one stays much farther than the drawing, or a roof would get lighter with the distance.
+                    if (kind > 4.5f && kind < 5.5f) s_ClassTone = lerp(1, float3(.80f, .74f, .62f), keep * sure * g_Surface.x);
+                    [branch] if (near > 0)
+                    {
+                        float turn = (id - kind * 16) * .3926991f, co, si;
+                        sincos(turn, si, co);
+                        // Squares of 2 m; 448 of 512 texels repeat, the rest is their wrapped edge.
+                        float2x2 way = float2x2(co, si, -si, co);
+                        float scale = metres / 2;
+                        float2 at = mul(way, uv) * scale, dx = mul(way, d.xy) * scale, dy = mul(way, d.zw) * scale;
+                        float2 slot = float2(fmod(kind, 4), floor(kind / 4)) * .25f + .015625f;
+                        float4 one = tex2Dgrad(g_SurfaceDraw, slot + frac(at) * .21875f, dx * .21875f, dy * .21875f) * 2 - 1;
+                        // The same drawing larger: patches that are seen from farther away and hide the repeat.
+                        float4 two = tex2Dgrad(g_SurfaceDraw, slot + frac(at * .29f + .37f) * .21875f, dx * .0634f, dy * .0634f) * 2 - 1;
+                        float4 look = SurfaceLook[kind];
+                        float tone = one.z * look.x + two.z * look.z;
+                        // What the game has painted comes out clearer: joints, edges of tiles, grain.
+                        const float3 Grey = float3(.299f, .587f, .114f);
+                        float here = dot(tex2Dgrad(g_BaseMap, uv, d.xy, d.zw).rgb, Grey), wide = max(pixel * 5, .05f) / metres;
+                        float around = dot(tex2Dgrad(g_BaseMap, uv, float2(wide, 0), float2(0, wide)).rgb, Grey);
+                        float drawn = clamp((here + .06f) / (around + .06f), .7f, 1.35f) - 1;
+                        // In a painted joint our own drawing steps back.
+                        float open = saturate(1 + drawn * 2.5f);
+                        float all = s_ClassAmount * g_Surface.x;
+                        s_ClassTone *= max(.3f, 1 + (tone * open + drawn * .75f) * all) * (1 + float3(.05f, .015f, -.04f) * (two.z * all));
+                        float2 slope = float2(co * one.x + si * one.y, co * one.y - si * one.x) + float2(co * two.x + si * two.y, co * two.y - si * two.x) * .35f;
+                        s_ClassSlope = slope * (look.y * open * s_ClassAmount * g_Surface.y);
+                        s_ClassGloss = max(0, 1 + one.z * look.w * s_ClassAmount * g_Surface.z);
+                    }
                 }
             }
         }
