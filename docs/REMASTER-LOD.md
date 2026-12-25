@@ -59,7 +59,9 @@ Rules:
 ## 3. Time and choice
 
 - A change takes 0.4 s of real time (QueryPerformanceCounter; lab value `S7_LOD_DISSOLVE_MS`), also in the paused game and at any game speed.
-- Hysteresis: a new version is taken only when the distance is 4 % beyond the border.
+- No hysteresis is needed: a change that turns back runs backwards from where it is, and a third version waits
+  until the running change is done. What is on the screen never jumps.
+- At most 512 models and 512 trees change at the same time. Others keep their old version until there is room.
 - An object that was not in the list in the frame before (outside the picture, new) starts whole with its version.
 - The end of the range is a fade by distance over its last 8 %, so it is complete however fast the camera moves.
 
@@ -75,14 +77,24 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 | SpeedTree level | choice 0x94AAA0, table 0x987A10 | 5 borders between 0.8 and 4.8 tree sizes | hard; the leaf threshold rises towards the border | yes |
 | Tree to card | 0x94A690 | near 6,000 / 9,000 / 12,000, far 9,000 / 13,500 / 18,000 by quality | fade over the whole band | no |
 | Tree shadow level | 0x94AAA0 | own distance, + 6,000 | hard, end faded | yes |
-| Attached parts of buildings (class 2 and 3) | 0x8D52A0 | simpler program from 3,000, again from 5,000 | hard | no |
-| Extra list of near objects | 0x8D52A0 | up to 2,500 | open | no |
+| Attached parts of buildings (class 2 and 3) | 0x8D52A0 | simpler program from 3,000, again from 5,000 | hard, but the programs fade their extra detail out before (2,000-3,000 and 500-5,000) | no |
+| Extra list of near objects | 0x8D52A0 | up to 2,500 | used by another pass, not a version | no |
+| Grass, small things (picture and shadow) | shaders of Clutter | 7,000 to 12,000 | fade over the border of the alpha test | no |
+| Decals on the ground | shaders of Decal | 23,000 to 25,000 | blended fade | no |
+| Fine ground detail | shaders of Terrain | 2,000-3,200, 10,000-18,000, 15,000-19,200 | fade | no |
+| Clouds | shaders of Cloud | 50,000 to 100,000 | fade | no |
 
-Further rows (grass, small things, decals, cliffs, clouds, particles, shadow cascades, loading) follow.
+A fade over the border of the alpha test is no even fade: thin leaves go first and full ones all at the end.
+These rows are constants in pixel and vertex programs and belong to the picture side.
+
+Not looked at yet: cliffs, mountains, ground mesh, particles, shadow cascades, loading of textures and models.
 
 ## 5. Status
 
 | Part | State |
 |---|---|
 | Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
-| Trees, models | in work |
+| Trees, models (Ubisoft History) | sites written, tests on synthetic memory pass; not run in the game yet |
+| Steam History, Gold | not mapped: the switch leaves the game original there |
+
+Switch: `S7_LOD_DISSOLVE=1`; without it no site is changed.
