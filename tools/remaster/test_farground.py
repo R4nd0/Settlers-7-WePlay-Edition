@@ -80,7 +80,7 @@ class FarGroundTests(unittest.TestCase):
     def test_both_forms_are_built_and_the_parts_are_listed(self):
         one = materials.pack({(b'v' * 32, b'p' * 32): (0, farground.GROUP)}, [b'full', b'lite'])
         self.assertEqual(materials.unpack(one)[1], [b'full', b'lite'])
-        self.assertIn('p.program >= h.programs / 2 || p.group != %d' % farground.GROUP, CLASS)
+        self.assertIn('p.program >= h.programs / 2 || (p.group != %d && p.group != %d)' % (farground.GROUP, farground.WHOLE_MAP), CLASS)
         for name in ('farground.bin', 'farground-land.bin'):
             self.assertIn('L"\\\\' + build_data.PARTS[name].target + '"', FEATURE)
 
