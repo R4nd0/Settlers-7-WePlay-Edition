@@ -97,6 +97,10 @@ RemasterFrame RemasterFrameOf(float3 normal, float3 view, float3 px, float3 py, 
     float pixel = sqrt(min(f.gram.x, f.gram.z));
     f.range = min(range, reach * pixel / max(sqrt(length(ddx(uv)) * length(ddy(uv))), 1e-7f));
     f.fade = saturate(1.6f - 1.6f * pixel / max(f.range, 1e-3f)) * saturate(dot(f.n, f.v) * 2.8f - .6f);
+    // A picture drawn out over the surface has no true heights: whole up to 2 : 1, gone at 4 : 1.
+    float2 tx = ddx(uv), ty = ddy(uv);
+    float3 along = px * ty.y - py * tx.y, across = py * tx.x - px * ty.x;
+    f.fade *= 1 - smoothstep(1.25f, 2.1f, (dot(along, along) + dot(across, across)) / max(2 * length(cross(along, across)), 1e-12f));
     return f;
 }
 
@@ -143,11 +147,13 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         float3 way = (f.v - f.n * dot(f.n, f.v)) * (f.range / max(dot(f.n, f.v), .35f));
         float2 pixels = RemasterWay(f, way), along = tx * pixels.x + ty * pixels.y, rise = float2(dot(t, way), dot(b, way)) * (part * f.gain);
         // Heights count from their mean on this line, so the surface as a whole stays in its place.
-        float height = 0, mean = 0;
+        // They are read as coarse as the steps are long. Finer, neighbouring pixels meet other bumps between
+        // the same steps, stop at places that have nothing to do with each other and tear the rock into a comb.
+        float height = 0, mean = 0, wide = max(step, length(along) * part);
         [loop] for (k = 0; k < 32; ++k)
         {
             if (k >= g_RemasterSteps.x) break;
-            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), step, own), rise);
+            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise);
             mean += height / g_RemasterSteps.x;
         }
         // The first height above the ray is the one seen.
@@ -156,7 +162,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         [loop] for (k = 0; k < 32; ++k)
         {
             if (k >= g_RemasterSteps.x) break;
-            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), step, own), rise);
+            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise);
             float ray = 1 - (k + 1) * part, over = height - f.range * ray;
             if (over >= 0) { place = ray + part * saturate(over / max(over - last, 1e-4f)); break; }
             last = over;
@@ -180,7 +186,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
                 if (k >= g_RemasterSteps.y) break;
                 float now = (k + 1) / g_RemasterSteps.y;
                 now *= now;
-                height -= dot(RemasterRough(from, uv + go * ((now + before) / 2), step, own), climb) * (now - before);
+                height -= dot(RemasterRough(from, uv + go * ((now + before) / 2), max(step, length(go) * (now - before)), own), climb) * (now - before);
                 cover = max(cover, (height - 1.5f * f.range * now) / (f.range * (.2f + .6f * now)));
                 before = now;
             }

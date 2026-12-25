@@ -309,6 +309,11 @@ paving the game's own normal map, which the game drops beyond 32 m and the relie
   its edge. From afar the picture is the one without relief.
 - A way in the texture has a longest length. Buildings share one texture and small stones
   a small one; a longer way would show the neighbour's colours.
+- The slopes are read as coarse as the steps are long. Read finer, neighbouring pixels meet
+  different bumps between the same steps and near rock tears into a comb (campaign map 6 at
+  the waterfall). Fixture mode `streaks` guards it: near, from the side, texture drawn out.
+- Where the texture is drawn out over the surface it has no true heights: relief whole up to
+  2 : 1, gone at 4 : 1.
 - Cut-out textures (fences, holes in roofs) get the shadow only; their outline stays.
 - No relief without a view direction: the far cliff levels, mountains, models without a
   highlight. Grass has none either.
