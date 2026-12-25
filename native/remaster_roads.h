@@ -33,10 +33,11 @@ class Roads {
     std::vector<bool> tried;
     std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
     std::vector<char> image;
+    std::wstring picture_file;
     ComPtr<IDirect3DTexture9> detail;
     ComPtr<IDirect3DPixelShader9> saved, current;  // of the last Begin
     Settings settings;
-    bool prepared = false, broken = false;
+    bool prepared = false, broken = false, no_detail = false;
 
     bool Table(const std::vector<char>& raw) {
         using namespace RemasterMaterial;
@@ -85,6 +86,12 @@ class Roads {
 
     bool Detail(IDirect3DDevice9* device) {
         if (detail) return true;
+        if (no_detail) return false;
+        // The file's copy is kept only until the texture exists: address space is short in this process. After a Release it is
+        // read again. A failure is remembered, or every draw would try again just when memory is short.
+        no_detail = true;
+        ++counters.failed;
+        if (image.empty() && (!Load(picture_file, image) || !Picture(image))) { std::vector<char>().swap(image); return false; }
         ComPtr<IDirect3DTexture9> texture;  // managed: survives Reset. 5.3 MiB once.
         if (FAILED(device->CreateTexture(1024, 1024, 11, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr))) return false;
         const char* source = image.data() + sizeof(RemasterMaterial::TextureHeader);
@@ -95,7 +102,8 @@ class Roads {
             for (UINT y = 0; y < side; ++y, source += side * 4) std::memcpy(static_cast<char*>(rect.pBits) + size_t(y) * rect.Pitch, source, side * 4);
             if (FAILED(texture->UnlockRect(n))) return false;
         }
-        detail = texture;
+        detail = texture; no_detail = false; --counters.failed;
+        std::vector<char>().swap(image);
         return true;
     }
 
@@ -138,6 +146,7 @@ public:
         Close();
         std::vector<char> raw;
         if (!Load(programs, raw) || !Table(raw) || !Load(picture, image) || !Picture(image)) { Close(); return false; }
+        picture_file = picture;
         made.resize(code.size()); tried.assign(code.size(), false);
         Set(wanted);
         return true;
@@ -176,7 +185,7 @@ public:
     // Before the device goes away. A bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
         if (device && detail) device->SetTexture(Sampler, nullptr);
-        detail.Reset(); Frame(); seen.clear();
+        detail.Reset(); no_detail = false; Frame(); seen.clear();
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }
