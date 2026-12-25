@@ -215,6 +215,34 @@ public:
     }
 };
 
+// The same for lists whose items have no bits to spare: the range stands beside the list, under the number that is the
+// item's key. An item counts as marked only with its own mesh, so no key of the engine can be taken for one of these.
+class Marks {
+    static constexpr uint32_t Tag = 0xD1000000u;
+    struct Mark { const void* mesh; uint32_t range; };
+    std::unique_ptr<Keys> keys_{new Keys};
+    std::unique_ptr<Mark[]> marks_{new Mark[Size]()};
+    uint32_t frame_ = 1, last_ = 0;
+public:
+    static constexpr uint32_t Size = 1u << 13;
+    void Reset() { ++frame_; keys_->Reset(); for (uint32_t i = 0; i < last_; ++i) marks_[i] = {}; last_ = 0; }
+    // False: no number left, the item stays whole.
+    bool Set(Item& item, uint32_t lo, uint32_t hi) {
+        const uint32_t range = Range(lo, hi);
+        if (range == Whole) return true;
+        const uint32_t id = keys_->Get(item.mesh, range, frame_, 0xffffffffu);
+        if (id >= Size) return false;
+        marks_[id] = {item.mesh, range};
+        if (id >= last_) last_ = id + 1;
+        item.key = Tag | id;
+        return true;
+    }
+    uint32_t Get(const Item& item) const {
+        const uint32_t id = item.key ^ Tag;
+        return id < last_ && marks_[id].mesh == item.mesh ? marks_[id].range : Whole;
+    }
+};
+
 // What the engine knows about the tree of an item: its model and how much of it is left at the end of the range.
 struct TreeFacts { const void* resource; uint32_t end; };
 // Works on the engine's unsorted list of a frame. `facts(owner)` is asked once per tree.

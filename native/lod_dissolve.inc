@@ -37,9 +37,9 @@ bool HostReady() {
 using Collect = void(__thiscall*)(void*);
 using AddCombo = void(__thiscall*)(unsigned char*, unsigned char*, const float*, uint32_t);
 using SelectLod = int(__thiscall*)(const unsigned char*, float, float);
-struct Models {
-    Table<ModelEntry> table{1u << 14};
-    Keys keys;
+// One list of objects that choose their level with the engine's function at 0x8C95F0.
+struct Chooser {
+    Table<ModelEntry> table;
     Clock clock;
     Budget budget;
     bool active = false;
@@ -48,13 +48,15 @@ struct Models {
     int phase = 0, forced = -1;
     bool chosen = false;
     ModelDraw draw{};
+    explicit Chooser(uint32_t size) : table(size) {}
+    void Next() { active = HostReady(); clock.Next(Now()); budget.Reset(); }
 };
+struct Models : Chooser { Keys keys; Models() : Chooser(1u << 14) {} };
 Models* models = nullptr;
 
 // Level for the object in work. ECX is the engine's level node and stays the same.
-int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, float scale) {
+int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale) {
     const int wanted = Native<SelectLod>(0x8c95f0)(node, square, scale);
-    auto& m = *models;
     if (!m.phase) return wanted;
     if (m.phase == 2) return m.forced;
     // Beyond the end of its range an object is "gone". That is a version like the others, so it leaves and comes back
@@ -67,6 +69,7 @@ int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, 
     m.chosen = true;
     return m.draw.first;
 }
+int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, float scale) { return ChooseLevel(*models, node, square, scale); }
 __declspec(naked) void SelectLodHook() {
     __asm {
         push ecx
@@ -111,8 +114,7 @@ void __fastcall AddComboHook(unsigned char* renderer, void*, unsigned char* comb
 }
 void __fastcall CollectModelsHook(void* renderer) {
     auto& m = *models;
-    m.active = HostReady();
-    m.clock.Next(Now()); m.budget.Reset(); m.keys.Reset();
+    m.Next(); m.keys.Reset();
     Native<Collect>(0x8d5990)(renderer);
 }
 
@@ -138,6 +140,169 @@ __declspec(naked) void ModelBatchHook() {
     }
 }
 
+// ---- Single rocks and cliffs ----
+// Their items carry a matrix number or nothing at all, so the ranges stand in a list of their own.
+struct Statics : Chooser { Marks marks; Statics() : Chooser(1u << 12) { budget.limit = 256; } };
+Statics* rocks = nullptr;
+Statics* cliffs = nullptr;
+void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (; from < to; ++from) marks.Set(*from, lo, hi); }
+
+using AddRock = void(__thiscall*)(unsigned char*, const void*, const float*, const float*, float, float, int, uint32_t);
+int __fastcall ChooseRockLevel(const unsigned char* node, void*, float square, float scale) { return ChooseLevel(*rocks, node, square, scale); }
+__declspec(naked) void SelectRockHook() {
+    __asm {
+        push ecx
+        push dword ptr [esp+0ch]
+        push dword ptr [esp+0ch]
+        call ChooseRockLevel
+        pop ecx
+        ret 8
+    }
+}
+// `place` is the rock's own position in the map, so it names the rock.
+void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, const float* place, const float* camera,
+                            float scale, float size, int flag, uint32_t passes) {
+    const auto add = Native<AddRock>(0x971380);
+    auto& r = *rocks;
+    if (!r.active) { add(renderer, node, place, camera, scale, size, flag, passes); return; }
+    auto* items = *reinterpret_cast<Item**>(renderer + 0x38);
+    const uint32_t before = Count(renderer, 0x3c);
+    r.combo = reinterpret_cast<const unsigned char*>(place); r.chosen = false; r.phase = 1;
+    add(renderer, node, place, camera, scale, size, flag, passes);
+    r.phase = 0;
+    const uint32_t middle = Count(renderer, 0x3c);
+    if (!r.chosen || middle == before) return;
+    Mark(r.marks, items + before, items + middle, r.draw.lo, r.draw.hi);
+    if (r.draw.second < 0) return;
+    r.forced = r.draw.second; r.phase = 2;
+    add(renderer, node, place, camera, scale, size, flag, passes);
+    r.phase = 0;
+    Mark(r.marks, items + middle, items + Count(renderer, 0x3c), r.draw.hi, Levels);
+}
+void __fastcall CollectRocksHook(void* renderer) {
+    rocks->Next(); rocks->marks.Reset();
+    Native<Collect>(0x971670)(renderer);
+}
+using RockBatch = void(__cdecl*)(Item**, int);
+void __cdecl DrawRockBatch(Item** items, int count, RockBatch draw) {
+    const uint32_t range = rocks->marks.Get(*items[0]);
+    HostBlock* block = host;
+    if (range) block->draw = range;
+    draw(items, count);
+    if (range) block->draw = Whole;
+}
+// Replaces CALL EAX / ADD ESP,8.
+__declspec(naked) void RockBatchHook() {
+    __asm {
+        push eax
+        push dword ptr [esp+0ch]
+        push dword ptr [esp+0ch]
+        call DrawRockBatch
+        add esp, 0ch
+        ret 8
+    }
+}
+// Replaces CALL EAX / MOV EAX,[ESI+4]. The arguments stay for the engine's own ADD ESP,8.
+__declspec(naked) void LargeRockBatchHook() {
+    __asm {
+        push eax
+        push dword ptr [esp+0ch]
+        push dword ptr [esp+0ch]
+        call DrawRockBatch
+        add esp, 0ch
+        mov eax, [esi+4]
+        ret
+    }
+}
+
+// The engine writes a cliff's items in the middle of its loop, so what changes is noted there and done before the sort.
+struct CliffChange { const void* owner; const uint32_t* const* levels; Item* from; ModelDraw draw; uint32_t passes; };
+CliffChange cliff_changes[256];
+uint32_t cliff_change_count = 0;
+unsigned char* cliff_renderer = nullptr;
+// `frame` is the engine's stack: +10 renderer, +14 passes, +1c the cliff, +24 its levels (count, then lists of meshes).
+int __fastcall ChooseCliffLevel(const unsigned char* node, const unsigned char* frame, float square, float scale) {
+    auto& c = *cliffs;
+    auto at = [frame](size_t offset) { return *reinterpret_cast<unsigned char* const*>(frame + offset); };
+    c.combo = at(0x1c); c.chosen = false; c.phase = c.active ? 1 : 0;
+    const int level = ChooseLevel(c, node, square, scale);
+    c.phase = 0;
+    if (c.chosen && level >= 0 && Range(c.draw.lo, c.draw.hi) != Whole && cliff_change_count < std::size(cliff_changes))
+        cliff_changes[cliff_change_count++] = {c.combo, reinterpret_cast<const uint32_t* const*>(at(0x24) + 8),
+            *reinterpret_cast<Item**>(at(0x10) + 0x1a0), c.draw, *(frame + 0x14)};
+    return level;
+}
+__declspec(naked) void SelectCliffHook() {
+    __asm {
+        push ecx
+        lea edx, [esp+10h]
+        push dword ptr [esp+0ch]
+        push dword ptr [esp+0ch]
+        call ChooseCliffLevel
+        pop ecx
+        ret 8
+    }
+}
+void __fastcall CollectCliffsHook(unsigned char* renderer) {
+    cliffs->Next(); cliffs->marks.Reset(); cliff_change_count = 0; cliff_renderer = renderer;
+    Native<Collect>(0x96e540)(renderer);
+}
+using SortItems = void(__thiscall*)(void*, Item*, Item*);
+void __fastcall SortCliffsHook(void* self, void*, Item* begin, Item* end) {
+    auto& marks = cliffs->marks;
+    auto& last = *reinterpret_cast<Item**>(cliff_renderer + 0x1a0);
+    const Item* room = *reinterpret_cast<Item**>(cliff_renderer + 0x1a4);
+    const Item* own = end;
+    for (uint32_t i = 0; i < cliff_change_count && end == last; ++i) {
+        const auto& change = cliff_changes[i];
+        for (Item* item = change.from; item < own && item->owner == change.owner; ++item) marks.Set(*item, change.draw.lo, change.draw.hi);
+        if (change.draw.second < 0) continue;
+        const uint32_t* list = change.levels[change.draw.second];
+        for (uint32_t n = 0; n < list[0] && end < room; ++n) {
+            const auto* mesh = reinterpret_cast<const uint32_t*>(list[1 + n]);
+            Item item{mesh[0], (mesh[1] & 0xffu) | change.passes << 24, mesh, change.owner};
+            if (!marks.Set(item, change.draw.hi, Levels)) break;
+            *end++ = item; last = end;
+        }
+    }
+    cliff_change_count = 0;
+    Native<SortItems>(0x8bda20)(self, begin, end);
+}
+void __cdecl SetCliffRange(const Item* item) { host->draw = cliffs->marks.Get(*item); }
+// Replaces MOV EAX,[ESI+ECX*4] / MOV ESI,[EAX+8] at the start of a batch: six bytes, so one is stepped over.
+__declspec(naked) void CliffBatchHook() {
+    __asm {
+        inc dword ptr [esp]
+        mov eax, [esi+ecx*4]
+        push eax
+        push ecx
+        push edx
+        push eax
+        call SetCliffRange
+        add esp, 4
+        pop edx
+        pop ecx
+        pop eax
+        mov esi, [eax+8]
+        ret
+    }
+}
+// Replaces the end of the function: POP EDI / POP ESI / POP EBX / MOV ESP,EBP, then its POP EBP / RET 8.
+__declspec(naked) void CliffsDoneHook() {
+    __asm {
+        mov ecx, host
+        mov dword ptr [ecx+0ch], 0
+        add esp, 4
+        pop edi
+        pop esi
+        pop ebx
+        mov esp, ebp
+        pop ebp
+        ret 8
+    }
+}
+static_assert(offsetof(HostBlock, draw) == 12);
+
 // ---- Room for the groups of far cells ----
 // Beyond 25000 trees are drawn from one buffer per map, which the engine divides evenly among the 4 x 4 cell blocks:
 // 1 MiB / 24 bytes / 196 blocks = 222 trees. What a block has beyond that it leaves out, by a random number made of the
@@ -154,7 +319,6 @@ unsigned char* __fastcall CreateTreesHook(void* memory) { return MoreRoom(Native
 unsigned char* __fastcall CreateRocksHook(void* memory) { return MoreRoom(Native<Create>(0x96f170)(memory), RockRoom, RockBytes, MoreRockBytes); }
 
 // ---- Trees ----
-using SortItems = void(__thiscall*)(void*, Item*, Item*);
 using TreeBatch = void(__thiscall*)(void*, const Item*, uint32_t, uint32_t, uint32_t);
 struct TreeDraw { TreeBatch draw; uint32_t name; };
 TreeDraw tree_draws[8]{}, tree_draws_original[8]{};
@@ -188,8 +352,8 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
         });
         end = begin + count;
         *reinterpret_cast<Item**>(renderer + 0x10) = end;
-        host->fading = t.budget.used + models->budget.used;
-        host->dropped = t.budget.waiting + models->budget.waiting;
+        host->fading = t.budget.used + models->budget.used + rocks->budget.used + cliffs->budget.used;
+        host->dropped = t.budget.waiting + models->budget.waiting + rocks->budget.waiting + cliffs->budget.waiting;
     }
     Native<SortItems>(0x8bda20)(self, begin, end);
 }
@@ -211,6 +375,19 @@ const Patch Patches_[] = {
     {0x941f65, {0xe8,0x66,0x00,0x00,0x00}, &CreateTreesHook},
     {0x96f0cf, {0xe8,0x9c,0x00,0x00,0x00}, &CreateRocksHook},
     {0x94f0cf, {0x90,0x06,0x12,0x01}, tree_draws, true},
+    // Single rocks: collection, the two kinds of rocks, their level, the two batch calls.
+    {0x8b87dc, {0xe8,0x8f,0x8e,0x0b,0x00}, &CollectRocksHook},
+    {0x971bf5, {0xe8,0x86,0xf7,0xff,0xff}, &AddRockHook},
+    {0x971c5f, {0xe8,0x1c,0xf7,0xff,0xff}, &AddRockHook},
+    {0x9713f1, {0xe8,0xfa,0x81,0xf5,0xff}, &SelectRockHook},
+    {0x97215e, {0xff,0xd0,0x83,0xc4,0x08}, &RockBatchHook},
+    {0x9721f3, {0xff,0xd0,0x8b,0x46,0x04}, &LargeRockBatchHook},
+    // Cliffs: collection, level, sort, start of a batch, end of the drawing.
+    {0x8b880c, {0xe8,0x2f,0x5d,0x0b,0x00}, &CollectCliffsHook},
+    {0x96e90d, {0xe8,0xde,0xac,0xf5,0xff}, &SelectCliffHook},
+    {0x96e9c7, {0xe8,0x54,0xf0,0xf4,0xff}, &SortCliffsHook},
+    {0x96ead7, {0x8b,0x04,0x8e,0x8b,0x70}, &CliffBatchHook},
+    {0x96ed4a, {0x5f,0x5e,0x5b,0x8b,0xe5}, &CliffsDoneHook},
     // Model batches: colour, shadow map, depth and the two passes over near and moving things.
     {0x8d7026, {0xff,0xd0,0x83,0xc6,0x08}, &ModelBatchHook},
     {0x8d731a, {0xff,0xd0,0x83,0xc6,0x08}, &ModelBatchHook},
@@ -234,6 +411,17 @@ const Guard Guards[] = {
     {0x94adc8, 8, {0xf3,0x0f,0x59,0x80,0xa0,0x03,0x00,0x00}},                 // end, sizes and kind of a tree's model
     {0x94add5, 8, {0xf3,0x0f,0x10,0x80,0x9c,0x03,0x00,0x00}}, {0x94ac60, 8, {0x8b,0x10,0x8b,0x40,0x04,0x89,0x55,0xf0}},
     {0x8c9617, 8, {0xf3,0x0f,0x10,0x89,0xa0,0x00,0x00,0x00}}, {0x8c961f, 8, {0xf3,0x0f,0x10,0x81,0xa4,0x00,0x00,0x00}},
+    {0x971380, 12, {0x55,0x8b,0xec,0x83,0xec,0x50,0x8b,0x45,0x10,0x53,0x8b,0x5d}}, // one rock into the list
+    {0x971563, 7, {0x3d,0x00,0x20,0x00,0x00,0x73,0x5d}}, {0x971caf, 7, {0xc1,0xe0,0x04,0x03,0xc2,0x50,0x52}},
+    {0x971670, 12, {0x55,0x8b,0xec,0x83,0xe4,0xf8,0x81,0xec,0x88,0x00,0x00,0x00}},
+    {0x972157, 7, {0xb8,0x10,0x0e,0x4c,0x00,0x51,0x52}}, {0x972163, 5, {0x83,0xc6,0x08,0x3b,0xf7}},
+    {0x9721ec, 7, {0xb8,0x10,0x0e,0x4c,0x00,0x51,0x52}}, {0x9721f8, 5, {0x83,0xc4,0x08,0x2b,0x06}},
+    {0x96e540, 12, {0x55,0x8b,0xec,0x83,0xe4,0xf8,0x83,0xec,0x7c,0x53,0x56,0x57}}, // cliffs: stack, levels, one item
+    {0x96e8f0, 10, {0x8b,0x44,0x24,0x1c,0x83,0xec,0x08,0x8b,0x4c,0x24}}, {0x96e912, 4, {0x8b,0x7c,0x24,0x10}},
+    {0x96e91e, 8, {0x8b,0x54,0x24,0x24,0x8b,0x54,0x82,0x08}}, {0x96e92d, 6, {0x03,0x87,0xa0,0x01,0x00,0x00}},
+    {0x96e937, 6, {0x3b,0x87,0xa4,0x01,0x00,0x00}}, {0x96e97b, 9, {0x8b,0x44,0x24,0x14,0x31,0x0f,0x88,0x47,0x07}},
+    {0x96e984, 10, {0x8b,0x44,0x24,0x1c,0x89,0x57,0x08,0x89,0x47,0x0c}},
+    {0x96eadc, 7, {0x08,0x8b,0x40,0x04,0x83,0xe0,0x3f}}, {0x96ed4f, 4, {0x5d,0xc2,0x08,0x00}},
     {0x942956, 10, {0xc7,0x83,0xf8,0x2f,0x05,0x00,0x18,0x00,0x00,0x00}}, {0x942960, 10, {0xc7,0x83,0xfc,0x2f,0x05,0x00,0x00,0x00,0x10,0x00}},
     {0x96f4a2, 10, {0xc7,0x86,0x74,0xa2,0x05,0x00,0x1c,0x00,0x00,0x00}}, {0x96f4ac, 10, {0xc7,0x86,0x78,0xa2,0x05,0x00,0x00,0x00,0x20,0x00}},
     {0x94b6b1, 2, {0xd9,0x05}}, {0x94c26e, 4, {0xf3,0x0f,0x10,0x1d}},          // the two distances of the card groups
@@ -271,6 +459,8 @@ bool Append(std::vector<const Patch*>& selected) {
     if (length > 0 && length < 6) { const int value = _wtoi(text); if (value >= 50 && value <= 60000) duration = value; }
     if (!models) models = new Models;
     if (!trees) trees = new Trees;
+    if (!rocks) rocks = new Statics;
+    if (!cliffs) cliffs = new Statics;
     memcpy(tree_draws_original, Native<const void*>(0x1120690), sizeof(tree_draws_original));
     FillTreeDraws(std::make_integer_sequence<uint32_t, 8>{});
     for (const auto& patch : Patches_) selected.push_back(&patch);

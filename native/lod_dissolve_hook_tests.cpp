@@ -75,6 +75,169 @@ void* __fastcall FakeCreate(void* memory) { return memory; }
 static int sorted = 0;
 void __fastcall FakeSort(void*, void*, Item* begin, Item* end) { sorted = static_cast<int>(end - begin); }
 
+// Rocks and cliffs: small stand-ins for the engine's code around each site.
+static unsigned char fake_rocks[0x100], fake_cliffs[0x200];
+static int fake_place[2][4];
+static uint32_t rock_calls = 0;
+static uint32_t fake_meshes[3][2] = {{100, 0x21}, {101, 0x22}, {102, 0x23}};
+static const void* fake_levels[4];                       // count, then the lists of the levels
+static const void* fake_lists[2][2] = {{reinterpret_cast<void*>(1), fake_meshes[0]}, {reinterpret_cast<void*>(1), fake_meshes[1]}};
+__declspec(naked) int __cdecl CallSelectRock(const void*, float, float) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        push dword ptr [ebp+16]
+        push dword ptr [ebp+12]
+        mov ecx, [ebp+8]
+        call SelectRockHook
+        mov select_ecx, ecx
+        pop ebp
+        ret
+    }
+}
+void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const float* place, const float* camera, float scale, float size, int flag, uint32_t passes) {
+    ++rock_calls;
+    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == 0x1f);
+    const int level = CallSelectRock(node, 100.f * 100.f, scale);
+    if (level < 0) return;
+    auto& count = *reinterpret_cast<uint32_t*>(self + 0x3c);
+    fake_list[count] = {fake_meshes[level][0], 0x1f000000u | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
+    ++count;
+}
+void __fastcall FakeCollectRocks(unsigned char* self, void*) {
+    *reinterpret_cast<uint32_t*>(self + 0x3c) = 0;
+    AddRockHook(self, nullptr, fake_node, reinterpret_cast<const float*>(fake_place[0]), reinterpret_cast<const float*>(fake_camera), 1.f, 2.f, 1, 0x1f);
+}
+// The engine's stack at the level choice: +10 renderer, +14 passes, +1c owner, +24 levels.
+static uint32_t cliff_frame[12];
+__declspec(naked) int __cdecl CallSelectCliff() {
+    __asm {
+        push ebp
+        mov ebp, esp
+        push esi
+        push edi
+        sub esp, 30h
+        mov ecx, 12
+        lea esi, cliff_frame
+        mov edi, esp
+        rep movsd
+        push 3f800000h
+        push 461c4000h
+        lea ecx, fake_node
+        call SelectCliffHook
+        mov select_ecx, ecx
+        add esp, 30h
+        pop edi
+        pop esi
+        pop ebp
+        ret
+    }
+}
+void __fastcall FakeCollectCliffs(unsigned char* self, void*) {
+    auto& last = *reinterpret_cast<Item**>(self + 0x1a0);
+    last = fake_list;
+    cliff_frame[4] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(self)); cliff_frame[5] = 0xabcdef1f;
+    cliff_frame[7] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(fake_place[1])); cliff_frame[9] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(fake_levels));
+    const int level = CallSelectCliff();
+    CHECK(select_ecx == reinterpret_cast<uintptr_t>(fake_node));
+    if (level >= 0) *last++ = {fake_meshes[level][0], 0x1f5a5a00u | fake_meshes[level][1], fake_meshes[level], fake_place[1]};
+    SortCliffsHook(nullptr, nullptr, fake_list, last);
+}
+static uint32_t eax_after;
+static void CallRockBatch(Item** items) {
+    void* draw = &FakeDraw;
+    __asm {
+        push esi
+        mov esp_before, esp
+        push 3
+        push items
+        mov eax, draw
+        call RockBatchHook
+        mov esp_after, esp
+        mov esp, esp_before
+        pop esi
+    }
+    CHECK(esp_before == esp_after);
+    uint32_t loaded[2] = {0, 0x1234};
+    __asm {
+        push esi
+        lea esi, loaded
+        mov esp_before, esp
+        push 3
+        push items
+        mov eax, draw
+        call LargeRockBatchHook
+        add esp, 8
+        mov esp_after, esp
+        mov esp, esp_before
+        mov eax_after, eax
+        pop esi
+    }
+    CHECK(esp_before == esp_after && eax_after == 0x1234);
+}
+// One batch as in the engine: a byte is left over behind the call, which must not be executed.
+static uint32_t cliff_mesh, cliff_item, cliff_state;
+__declspec(naked) void __cdecl CallCliffBatch(Item**, uint32_t) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        push esi
+        mov esi, [ebp+8]
+        mov ecx, [ebp+12]
+        call CliffBatchHook
+        _emit 0cch
+        mov cliff_mesh, esi
+        mov cliff_item, eax
+        mov eax, fake_block.draw
+        mov cliff_state, eax
+        pop esi
+        pop ebp
+        ret
+    }
+}
+__declspec(naked) void DoneBody() {
+    __asm {
+        push ebp
+        mov ebp, esp
+        sub esp, 34h
+        push ebx
+        push esi
+        push edi
+        xor ebx, ebx
+        xor esi, esi
+        xor edi, edi
+        mov eax, 77h
+        call CliffsDoneHook
+        int 3
+    }
+}
+__declspec(naked) int __cdecl CallCliffsDone() {
+    __asm {
+        push ebx
+        push esi
+        push edi
+        mov ebx, 11h
+        mov esi, 22h
+        mov edi, 33h
+        push 7
+        push 8
+        call DoneBody
+        cmp ebx, 11h
+        jne wrong
+        cmp esi, 22h
+        jne wrong
+        cmp edi, 33h
+        je right
+    wrong:
+        xor eax, eax
+    right:
+        pop edi
+        pop esi
+        pop ebx
+        ret
+    }
+}
+
 int main() {
     auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1106000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     if (!memory) return 2;
@@ -154,6 +317,46 @@ int main() {
     fake_level = -1; *reinterpret_cast<float*>(fake_node + 0xa8) = 10.f * 10.f;   // far beyond: at once
     CollectModelsHook(fake_renderer); CHECK(number() == 0);
     fake_block.ready = 0; fake_level = 0; CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); fake_block.ready = 1;
+
+    // Single rocks.
+    fake_level = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f;
+    Jump(0x971380, &FakeAddRock); Jump(0x971670, &FakeCollectRocks); Jump(0x96e540, &FakeCollectCliffs);
+    *reinterpret_cast<Item**>(fake_rocks + 0x38) = fake_list;
+    auto stones = [&] { return *reinterpret_cast<uint32_t*>(fake_rocks + 0x3c); };
+    auto rock_range = [&](int i) { return rocks->marks.Get(fake_list[i]); };
+    auto cliff_range = [&](int i) { return cliffs->marks.Get(fake_list[i]); };
+    CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 100 && rock_calls == 1 && !rock_range(0));
+    fake_level = 1; CollectRocksHook(fake_rocks);
+    CHECK(stones() == 2 && rock_calls == 3 && fake_list[0].mesh == fake_meshes[1] && fake_list[1].mesh == fake_meshes[0]);
+    CHECK((fake_list[0].bits & 0xffffff) == 0x22 && (fake_list[1].bits & 0xffffff) == 0x121 && fake_list[0].key != fake_list[1].key);   // matrix number untouched
+    CHECK((rock_range(0) & 255) == 0 && rock_range(0) >> 8 == (rock_range(1) & 255) && rock_range(1) >> 8 == 64);
+    Item foreign = fake_list[0]; foreign.mesh = fake_meshes[2]; CHECK(!rocks->marks.Get(foreign));
+    seen_states.clear();
+    Item* stone_batch[3] = {&fake_list[1], &fake_list[1], &fake_list[1]}; CallRockBatch(stone_batch); CallRockBatch(whole);
+    CHECK(seen_states.size() == 4 && seen_states[0] && seen_states[0] == seen_states[1] && !seen_states[2] && !seen_states[3] && !fake_block.draw);
+    Sleep(420); CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 101);
+    fake_level = -1; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_range(0) >> 8 == 64);
+    fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 0);
+    fake_level = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 100); fake_block.ready = 1;
+
+    // Cliffs.
+    fake_levels[0] = reinterpret_cast<void*>(2); fake_levels[2] = fake_lists[0]; fake_levels[3] = fake_lists[1];
+    auto& cliffs_end = *reinterpret_cast<Item**>(fake_cliffs + 0x1a0);
+    auto& cliffs_room = *reinterpret_cast<Item**>(fake_cliffs + 0x1a4);
+    cliffs_room = fake_list + 256;
+    fake_level = 0; CollectCliffsHook(fake_cliffs); CHECK(cliffs_end == fake_list + 1 && sorted == 1 && fake_list[0].key == 100);
+    fake_level = 1; CollectCliffsHook(fake_cliffs);
+    CHECK(cliffs_end == fake_list + 2 && sorted == 2 && fake_list[0].mesh == fake_meshes[1] && fake_list[1].mesh == fake_meshes[0]);
+    CHECK(fake_list[1].owner == fake_place[1] && fake_list[1].bits == 0x1f000021u && (fake_list[0].bits & 0xff) == 0x22);
+    CHECK(cliff_range(0) && cliff_range(0) >> 8 == (cliff_range(1) & 255) && cliff_range(1) >> 8 == 64);
+    Item* row[3] = {&fake_list[1], &plain, &fake_list[0]};
+    CallCliffBatch(row, 0); CHECK(cliff_state == cliff_range(1) && cliff_mesh == reinterpret_cast<uintptr_t>(fake_meshes[0]) && cliff_item == reinterpret_cast<uintptr_t>(&fake_list[1]));
+    CallCliffBatch(row, 1); CHECK(cliff_state == 0);
+    CallCliffBatch(row, 2); CHECK(cliff_state && fake_block.draw); CHECK(CallCliffsDone() == 0x77 && fake_block.draw == 0);
+    cliffs_room = fake_list + 1; CollectCliffsHook(fake_cliffs); CHECK(cliffs_end == fake_list + 1); cliffs_room = fake_list + 256;   // list full
+    Sleep(420); CollectCliffsHook(fake_cliffs); CHECK(cliffs_end == fake_list + 1 && fake_list[0].key == 101);
+    fake_level = -1; CollectCliffsHook(fake_cliffs); CHECK(cliffs_end == fake_list + 1 && cliff_range(0) >> 8 == 64);
+    fake_block.ready = 0; fake_level = 0; CollectCliffsHook(fake_cliffs); CHECK(cliffs_end == fake_list + 1 && fake_list[0].key == 100); fake_block.ready = 1;
 
     // Trees.
     alignas(16) unsigned char tree[0x40]{}; unsigned char speedtree[0x400]{}; const void* resource[2] = {speedtree, nullptr}; const void* resources[1] = {resource};

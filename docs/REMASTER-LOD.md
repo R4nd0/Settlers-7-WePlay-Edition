@@ -37,12 +37,16 @@ struct WePlayLodDissolve {            // export of WePlayOn12SpatialLab.dll: WeP
 |---|---|
 | new version in a change with progress n | 0 .. n |
 | old version in the same change | n .. 64 |
-| at the end of its range, coverage c | 0 .. c |
-| change at the end of the range | 0 .. n and n .. c, n < c |
+| tree at the end of its range, coverage c | 0 .. c |
+| object that leaves, progress n | n .. 64 |
+| object that comes back, progress n | 0 .. n |
 
-`threshold` is a whole number from 0 to 63, each once in a block of 8 x 8 pixels. The halves of one object
-share the border, so they add up to exactly one. The host is free to move the pattern from frame to frame,
-but for all draws of a frame alike. The adapter never sends an empty range (lo >= hi), and sends 0 for 0..64.
+`threshold` is a whole number from 0 to 63: (5x + 24y + shift) mod 64. The halves of one object share the border,
+so they add up to exactly one. `shift` follows the running jitter, for all draws of a frame alike; without jitter it
+is 0. The picture side measured with +400 %, FSR Quality, 680 to 775 objects in transition and a resting camera: mean
+step between pictures in dissolving pixels 0.24 levels with a standing pattern, 0.29 moving, 0.72 moving with frame
+generation. That does not show the moving pattern to be better. The adapter never sends an empty range (lo >= hi),
+and sends 0 for 0..64.
 
 Rules:
 - `draw` is written and read on the render thread only, directly before the draws of one batch, and set back to 0
@@ -63,7 +67,8 @@ Rules:
   until the running change is done. What is on the screen never jumps.
 - At most 512 models and 512 trees change at the same time. Others keep their old version until there is room.
 - An object that was not in the list in the frame before (outside the picture, new) starts whole with its version.
-- The end of the range is a fade by distance over its last 8 %, so it is complete however fast the camera moves.
+- Models, rocks and cliffs beyond the end of their range are "gone", a version like the others: they leave and come
+  back in time. Trees leave by distance, over the last fifth of their range.
 
 ## 4. Rules of the game that change the picture
 
@@ -90,7 +95,7 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 A fade over the border of the alpha test is no even fade: thin leaves go first and full ones all at the end.
 These rows are constants in pixel and vertex programs and belong to the picture side.
 
-Not looked at yet: cliffs, mountains, ground mesh, particles, shadow cascades, loading of textures and models.
+Not looked at yet: mountains, particles, loading of textures and models.
 
 ## 5. Status
 
@@ -99,7 +104,8 @@ Not looked at yet: cliffs, mountains, ground mesh, particles, shadow cascades, l
 | Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
 | Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
 | Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
-| Cliffs, single rocks | not built yet |
+| Cliffs, single rocks (Ubisoft History) | built, synthetic tests green; one start in the game without errors, effect not measured yet |
+| Vanishing models at 160 to 660 m | open. Leaving in time did not change them (film: 66 and 65 pixels a step). They stand in the model list or belong to another list; being traced |
 | Steam History, Gold | not mapped: the switch leaves the game original there |
 
 Switch: `S7_LOD_DISSOLVE=1`; without it no site is changed.
