@@ -198,11 +198,11 @@ programs), rocks and cliffs changing their shading at 235 to 276 m (190), roads 
 The parts are one source for all three editions; what differs stands in tables. An address without a place in the table of
 its edition is an error when the adapter is built, and a changed byte at any place leaves the game original.
 
-**Steam History.** The same engine source, built again: `native/steam_lod.h` holds 184 pairs of addresses and the bytes of
-the 49 places that contain an address or a call out of the shifted range. All offsets in objects and all other guard bytes
+**Steam History.** The same engine source, built again: `native/steam_lod.h` holds 233 pairs of addresses and the bytes of
+the 69 places that contain an address or a call out of the shifted range. All offsets in objects and all other guard bytes
 are equal. Every address was found by its own bytes in the code of the Steam program, not by adding the shift; code
-between 0x770906 and 0x9A0CD0 is indeed shifted by -0x230. The tests `lod_dissolve_hook_tests`, `ground_level_tests` and
-`keep_props_tests` run a second time on these addresses with the argument `steam`.
+between 0x770906 and 0x9A0CD0 is indeed shifted by -0x230. The tests `lod_dissolve_hook_tests`, `ground_level_tests`,
+`keep_props_tests` and `rock_shading_tests` run a second time on these addresses with the argument `steam`.
 
 **Gold.** An older build by another compiler that hands over arguments in registers, but the rules, lists, limits and
 constants are the same. `native/gold_lod.inc` translates the addresses and calls the engine's functions the way Gold does,
@@ -212,6 +212,8 @@ registers. Differences:
 - the level node lies 8 bytes further back: list of levels +a4, size +a8, end +b0; versions of the cells at +34;
 - the choice of the ground is called from three places, and part of its table is written from registers;
 - the room of the card groups is changed in the two numbers of the code instead of after the construction;
+- the band of the tree shadows lies at +57058; the parts of a rock's material at +70, +48 and +38 instead of +60, +40, +34;
+- the engine sorts the lists of models and rocks with aligned moves: own lists must begin at a multiple of 16 bytes;
 - 25 places that draw a batch of models instead of 13; the function comes in EAX, ECX or EDX, or from the mesh.
 
 **Proof for each edition:** (1) all guards match on the unchanged program; (2) switch off: same picture; (3) the second gate
