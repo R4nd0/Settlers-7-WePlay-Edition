@@ -457,7 +457,7 @@ The patch puts those rocks into the shadow maps one by one, with the mesh of the
 | | Cures off | Cures on |
 |---|---|---|
 | +400 % detail, steps 4, 5, 6 (the jump) | 697, 1047, 1872 | 0, 0, 0 |
-| Normal detail, sum of 19 steps | 7641 (plain original: 29528, other look) | 2487 |
+| Normal detail, sum of 19 steps | 7640 (plain original: 29702, other look) | 2487 |
 
 At +400 % only cause 2 counts: rocks keep their near mesh there, and the shading alone changed nothing. At normal
 detail the film at +400 % serves as the reference (near mesh, near program). Mean light of the rocks from 120 to 180 m:
@@ -465,7 +465,7 @@ detail the film at +400 % serves as the reference (near mesh, near program). Mea
 
 **Cost** (map 7, 1920x1080 native, three stops of the zoom, card shared with other work). Far shadows, switched eight times
 within one start: 2000 to 3000 more rocks for the shadow maps, GPU +0.2 to +0.7 ms, main thread +0.2 to +0.8 ms at normal detail
-and 0 to +1.3 ms at +400 % (spread there up to 3 ms, so only an estimate). Shading, two starts at normal detail: GPU -0.1 to +0.7 ms.
+and 0 to +1.3 ms at +400 % (spread there up to 3 ms, so only an estimate). Shading, two starts at normal detail: GPU -0.3 to +0.7 ms, main thread not separable from the spread.
 
 **State.** `rock_shading.inc` is not wired into the adapter yet (`visual_detail.inc`, `build.ps1`), the shadow patch is with the
 owner of `lod_dissolve.inc`. The addresses are those of the Ubisoft History image; Gold and Steam are not mapped. Films on
