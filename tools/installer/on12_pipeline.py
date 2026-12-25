@@ -142,6 +142,7 @@ FILL = 'on12-ui.private.command'
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
 CAMERA_MODE = 2519
 MACHINE_MODE = CAMERA_MODE | 4096  # own motion of turning machines (docs/REMASTER-PARTICLES.md)
+LEAF_MOTION = {'full': 512 | 1024}  # own motion of leaves in the wind (docs/ON12-REACTIVE-GRADING-TAA-COST.md)
 FG_HUDLESS, FG_PACING, FG_QUEUE, FG_SWAP_LATENCY = 1, 1, 2, 1
 # Host frame limiter (native/on12_frame_limiter.h): the frame rate is the divisor of
 # the refresh rate nearest to LIMITER_FPS; a frame is released LIMITER_PHASE
@@ -709,7 +710,6 @@ class Session:
             raise ValueError('on12_path_invalid')
         _atomic(self.directory / 'on12-reactive-grade.private.command',
                 value_command(1, GRADED | WATER_REACTIVE | (PARTICLES << 8)))
-        _atomic(self.directory / 'on12-camera-motion.private.command', value_command(1, CAMERA_MODE))
         if self.files.get('_limiter', False) or self.settings['frame_generation'] != 'off':
             _atomic(self.directory / 'on12-frame-generation.private.command',
                     frame_generation_command(1, self.settings['frame_generation'], self.files.get('_limiter', False)))
@@ -728,6 +728,8 @@ class Session:
                 unusable[target] = 'not copied: ' + type(error).__name__
         # A payload without the remaster has a host without its switches.
         level = self.level = self.settings.get('remaster') if REMASTER_TABLE in self.files else None
+        self.camera = (1, CAMERA_MODE | LEAF_MOTION.get(level, 0))
+        _atomic(self.directory / 'on12-camera-motion.private.command', value_command(*self.camera))
         if level or (REMASTER_TABLE in self.files and self.settings.get('ultrawide')):
             _atomic(self.directory / FILL, value_command(1, 1))
         if level:
@@ -840,7 +842,7 @@ class Session:
             return
         running = state.get('fg_state') == 2 and state.get('limiter_generate') is True
         sequence, mode = self.camera
-        wanted = MACHINE_MODE if running else CAMERA_MODE
+        wanted = (MACHINE_MODE if running else CAMERA_MODE) | LEAF_MOTION.get(self.level, 0)
         if wanted != mode:
             try:
                 _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))

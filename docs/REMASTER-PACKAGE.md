@@ -129,7 +129,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-geometry` | - | 1 (rock meshes, fewer triangles) | 2 (rock meshes, all) |
 | `on12-remaster`: passes | - | 511 | 15864 (with indirect light, finer contact shadows, cloud shadows and ground shadows of far trees) |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
-| `on12-camera-motion` | 2519 | 6615 while frame generation runs, else 2519 | same |
+| `on12-camera-motion` | 2519 | 6615 while frame generation runs, else 2519 | 8151 while frame generation runs, else 4055 (leaves with motion of their own) |
 
 - `-` means that no file is written. The packet has three looks, 0 default, 1 subtle and
   2 strong; strong is not offered. Fog over water (512) is in no level.
@@ -155,14 +155,14 @@ Graphics page, only with On12 selected and only if the package's payload carries
 - **Filled sides on ultrawide screens** are a choice of their own, `ultrawide`: a player may want them with
   the original look. The Remaster includes them, so the box is only shown when it is Off. It is off by default.
 - **Frame generation runs** means `fg_state` 2 and `limiter_generate` in the live report,
-  not the setting: on a display where Auto does not generate, mode 2519 stays.
+  not the setting: on a display where Auto does not generate, mode 2519 (Full: 4055) stays.
 - **First start**: the text `phase_on12_data` while motion or remaster data is built.
 - **A part is missing**: its switch is not written, the launcher warns with
   `on12_remaster_incomplete`, and `last-start.json` in the support package names part and reason.
 
 One start each through `Desktop.on12_renderer` (History test copy, 1920x1080 window, frame generation on,
 2026-12-24, before the indirect light, the finer contact shadows and the rock meshes: Full then
-had passes 511). Values of the host's live report:
+had passes 511 and no leaf motion). Values of the host's live report:
 
 | | Off | Subtle | Full |
 |---|---:|---:|---:|

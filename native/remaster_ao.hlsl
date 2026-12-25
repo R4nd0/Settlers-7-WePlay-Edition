@@ -186,6 +186,14 @@ void FormBlur(uint2 p,float spread){
         float v=t0[clamp(int2(p)+int2(round(float2(x,y)*step)),0,int2(size)-1)],e=(v-d)/(2.2*metre+d*.006);float w=exp(-.28*(x*x+y*y)-e*e);sum+=v*w;weight+=w;}
     u0[p]=sum/weight;
 }
+// t0 distance -> u0 quarter size: the front surface of 4x4 pixels. One picked pixel is a leaf in one frame and
+// the gap beside it in the next, and with it the light of a whole branch would change while the camera moves.
+[numthreads(8,8,1)] void FormStart(uint3 id:SV_DispatchThreadID){
+    int2 at=id.xy*4,limit=int2(g_size.xy)-1;float front=1e30;[unroll]for(uint n=0;n<16;++n)front=min(front,t0[min(at+int2(n&3,n>>2),limit)]);
+    if(Sky(front)){u0[id.xy]=front;return;}float sum=0,weight=0,far=front+1.5/g_forward.w+front*.01;
+    [unroll]for(uint m=0;m<16;++m){float d=t0[min(at+int2(m&3,m>>2),limit)],w=saturate((far-d)*g_forward.w/1.5);sum+=d*w;weight+=w;}
+    u0[id.xy]=sum/max(weight,1e-6);
+}
 [numthreads(8,8,1)] void FormA(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,.22);}
 [numthreads(8,8,1)] void FormB(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,.4);}
 // t0 smooth distance (1/4) -> wide smooth distance: folds of the ground without tufts of grass
@@ -223,6 +231,18 @@ float3 FormNormal(int2 p,float metres,int2 limit){
     int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);float d=t0[p];float4 sum=0;
     [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x){int2 q=clamp(p+int2(x,y),0,int2(size)-1);sum+=t4[q]*((2-abs(x))*(2-abs(y))*saturate(1.2-abs(t0[q]-d)*g_forward.w/3));}
     n0[p]=float4(normalize(sum.xyz+1e-9),sum.w/16);
+}
+// The form of a frame hangs on which leaf each sample met, and the jitter changes that every frame. So the
+// form is kept and carried along by its place in the world; only what was hidden before starts anew.
+// t0 smooth distance (1/4), t4 form, t5 form and t1 distance of the frame before -> n0 form, u1 distance
+cbuffer KeptConstants:register(b1){float4 p_unused[10],p_ray,p_right,p_up,p_forward,p_eye;};  // camera of the frame before
+[numthreads(8,8,1)] void FormKeep(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);float d=t0[p];float4 now=t4[p];n0[p]=now;u1[p]=d;if(Sky(d)||p_eye.w<=0||(g_flags&1))return;
+    float3 from=g_eye.xyz+ToWorld(FormPoint(p,d))-p_eye.xyz;float z=dot(from,p_forward.xyz);if(z<=0)return;
+    float2 at=((float2(dot(from,p_right.xyz),dot(from,p_up.xyz))/z-p_ray.zw)/p_ray.xy-1.5)/4;int2 base=int2(floor(at));float2 f=at-base;float4 old=0;float weight=0;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){int2 q=base+int2(x,y);if(any(q<0)||any(q>=int2(size)))continue;
+        float w=(x?f.x:1-f.x)*(y?f.y:1-f.y)*saturate(2-abs(t1[q]-z)*g_forward.w/(1+z*g_forward.w*.01));old+=t5[q]*w;weight+=w;}
+    if(weight<.3)return;now=lerp(old/weight,now,.1);n0[p]=float4(normalize(now.xyz+1e-9),now.w);
 }
 cbuffer RelightConstants:register(b1){
     float4 r_ambient[6];

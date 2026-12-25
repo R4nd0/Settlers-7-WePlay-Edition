@@ -3,7 +3,7 @@
 //   remaster_gpu check [warp]
 // "debug_layer":false in the result means that the Windows feature Graphics
 // Tools is missing: then API misuse was NOT checked, only results.
-//   remaster_gpu batch|batch-warp|batch-keep <label:look:passes:view,...> <list>
+//   remaster_gpu batch|batch-warp|batch-keep|batch-keep-warp <label:look:passes:view,...> <list>
 //   remaster_gpu time|time-dred <frame.txt> <colour> <depth> <reactive|-> <width> <height> <frames>
 #include "remaster_effects.h"
 #include "on12_reconstruction_transport_gpu.h"
@@ -150,6 +150,14 @@ void Check(ID3D12Device* device,const std::string& adapter){
         graph.EnableAll(false);for(const char* name:{"indirect_light","sun_contact","sun_and_shade"})graph.Enable(name,true);image=Render(device,gpu,graph,r.frame);float ground=0,water=0;
         for(UINT y=RowOf(fall,1795);y<fall.height;++y)for(UINT x=4;x<fall.width;++x)for(unsigned c=0;c<3;++c){const size_t i=static_cast<size_t>(y)*fall.width+x;const float d=std::fabs(Channel(image,r.frame,x,y,c)-fall.colour[i*4+c]);if(x<fall.width/3-4)ground=(std::max)(ground,d);else if(x>fall.width/3+4&&std::abs(static_cast<int>(x)-static_cast<int>(2*fall.width/3))>4)water=(std::max)(water,d);}
         Need(ground>.05f&&water<.004f,"light of the ground on white water");}
+    // The form of leaves stays calm while the samples meet others of them, and nothing of another place is kept.
+    {const auto leaves=[&](unsigned seed){Scene s=scene;for(size_t i=0;i<s.distance.size();++i)if(s.distance[i]<1e5f){unsigned h=(static_cast<unsigned>(i)+seed*7919u)*2654435761u;h^=h>>15;h*=2246822519u;h^=h>>13;s.distance[i]-=600*static_cast<float>(h&255)/255;}return s;};
+        std::vector<std::unique_ptr<Inputs>> frames;for(unsigned n=0;n<6;++n)frames.push_back(std::make_unique<Inputs>(device,gpu,leaves(n)));graph.EnableAll(false);graph.Enable("sun_and_shade",true);settings=R::EffectSettings{};settings.view=9;
+        std::uint64_t at=f.sequence;const auto run=[&](unsigned n,bool fresh,const std::array<float,16>* camera=nullptr){auto r=frames[n]->frame;r.sequence=at++;r.reset=fresh;if(camera)r.camera=*camera;return Render(device,gpu,graph,r);};
+        const auto change=[&](const Bytes& p,const Bytes& q){double sum=0;for(UINT y=RowOf(scene,1700);y<scene.height;y+=3)for(UINT x=8;x<scene.width-8;x+=3)for(unsigned k=0;k<3;++k)sum+=std::fabs(Channel(p,f,x,y,k)-Channel(q,f,x,y,k));return sum;};
+        Bytes alone[6],kept_form[6];for(unsigned n=0;n<6;++n)alone[n]=run(n,true);for(unsigned n=0;n<6;++n)kept_form[n]=run(n,n==0);Need(kept_form[0]==alone[0],"form after a reset");
+        Need(change(kept_form[4],kept_form[5])<.4*change(alone[4],alone[5]),"form of leaves flickers");
+        auto moved=f.camera;moved[12]-=moved[0]*50000;const auto cut=run(5,true,&moved);run(4,true);Need(change(run(5,false,&moved),cut)==0,"form kept over a camera cut");settings=R::EffectSettings{};}
     // Finishing keeps grey levels ordered and finite, black black and white white.
     settings=R::Preset(R::Look::Strong);graph.EnableAll(false);graph.Enable("grading",true);settings.dither=0;{Scene ramp=scene;for(size_t i=0;i<ramp.colour.size();++i)ramp.colour[i]=i%4==3?1:static_cast<float>((i/4)%ramp.width)/(ramp.width-1);
         Inputs r(device,gpu,ramp);image=Render(device,gpu,graph,r.frame);float last=-1;for(UINT x=0;x<ramp.width;++x){const float v=Channel(image,r.frame,x,9,1);Need(std::isfinite(v)&&v>=last-.001f,"grading order");last=v;}Need(Channel(image,r.frame,0,9,1)<.005f&&last>.97f,"grading ends");}
@@ -238,7 +246,7 @@ void Removed(ID3D12Device* device){
 int main(int count,char** a){
     ComPtr<ID3D12Device> device;
     try{
-        const std::string mode=count>1?a[1]:"";const bool timing=mode.rfind("time",0)==0,warp=mode=="batch-warp"||(mode=="check"&&count==3&&!std::strcmp(a[2],"warp"));Need((mode=="check"&&(count==2||warp))||(mode.rfind("batch",0)==0&&count==4)||(timing&&count==9),"arguments");
+        const std::string mode=count>1?a[1]:"";const bool timing=mode.rfind("time",0)==0,warp=mode=="batch-warp"||mode=="batch-keep-warp"||(mode=="check"&&count==3&&!std::strcmp(a[2],"warp"));Need((mode=="check"&&(count==2||warp))||(mode.rfind("batch",0)==0&&count==4)||(timing&&count==9),"arguments");
         ComPtr<ID3D12Debug> debug;if(!timing&&SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))){debug->EnableDebugLayer();ComPtr<ID3D12Debug1> deep;if(SUCCEEDED(debug.As(&deep)))deep->SetEnableGPUBasedValidation(TRUE);}
         // A layer older than the Windows D3D12 makes every device creation fail. It is
         // then switched off again; the result says "debug_layer":false and why.
@@ -249,7 +257,7 @@ int main(int count,char** a){
         if(warp){ComPtr<IDXGIAdapter> software;HR(factory->EnumWarpAdapter(IID_PPV_ARGS(&software)),"WARP adapter");HR(D3D12CreateDevice(software.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"WARP device");}else device=Device();
         ComPtr<IDXGIAdapter1> used;DXGI_ADAPTER_DESC1 desc{};HR(factory->EnumAdapterByLuid(device->GetAdapterLuid(),IID_PPV_ARGS(&used)),"adapter");HR(used->GetDesc1(&desc),"adapter name");std::string adapter;for(const wchar_t* c=desc.Description;*c;++c)adapter+=static_cast<char>(*c<128?*c:'?');
         if(debug)HR(device.As(&messages),"info queue");
-        if(mode=="check")Check(device.Get(),adapter);else if(timing)Time(device.Get(),a+2);else Batch(device.Get(),a+2,mode=="batch-keep");
+        if(mode=="check")Check(device.Get(),adapter);else if(timing)Time(device.Get(),a+2);else Batch(device.Get(),a+2,mode.rfind("batch-keep",0)==0);
         HR(device->GetDeviceRemovedReason(),"device removed");return 0;
     }catch(const std::exception& e){Errors();std::fprintf(stderr,"remaster fixture: %s\n",e.what());Removed(device.Get());return 1;}
 }
