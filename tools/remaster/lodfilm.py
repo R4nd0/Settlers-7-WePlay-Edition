@@ -238,8 +238,11 @@ def film(args):
         for file, (value, _) in level.items():
             game.apply(config, {file: (file[5:-16] + '_sequence', value)})
         if level:  # clouds drift by the clock, not with the camera
-            game.apply(config, {'on12-remaster.private.command': ('remaster_sequence', (args.passes or on12_pipeline.REMASTER_PASSES[args.remaster]) & ~4096)})
-        if 'cards_ready' in game.live() and any('cards' in file for file in level):  # new tree cards take over all at once, some 320 frames later
+            wanted = game.live()['remaster_sequence'] + 1
+            bench.publish(game.host, 'on12-remaster.private.command', on12_pipeline.remaster_command(
+                wanted, (args.passes or on12_pipeline.REMASTER_PASSES[args.remaster]) & ~4096, on12_pipeline.REMASTER_LOOK[args.remaster]))
+            bench.wait_until(lambda: game.live()['remaster_sequence'] == wanted, 20, 'passes and look', poll=.03, abort=game.ended)
+        if 'cards_ready' in game.live() and any('cards' in file and value for file, (value, _) in level.items()):  # new tree cards take over all at once, some 320 frames later
             bench.wait_until(lambda: game.live()['cards_ready'] == 1, 25, 'tree cards', abort=game.ended)
         if args.shadow:
             bench.command(game.host, 'on12-shadow.private.command', 'shadow_sequence', 1)
