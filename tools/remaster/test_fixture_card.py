@@ -67,7 +67,7 @@ class ScriptTests(unittest.TestCase):
                 fixture_card.environment('warp', program)
 
     def test_only_a_holder_passes_the_lease_on(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'S7_REMASTER_LEASE': folder}), patch.object(lease.wait, '__defaults__', (list,)):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'S7_REMASTER_LEASE': folder}), patch.object(lease.wait, '__defaults__', (list, lambda: True)):
             os.environ.pop(lease.HOLDER, None)
             with lease.hold('K6', ['x'], 5):
                 self.assertEqual(os.environ[lease.HOLDER], 'K6')
