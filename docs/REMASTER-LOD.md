@@ -119,7 +119,7 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
 | Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
 | Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
-| Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth; cause not known |
+| Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth: docs/REMASTER-MATERIALS.md, "One look at every distance" |
 | Cliffs, single rocks (Ubisoft History) | run in the game without errors. Adapters before 2026-12-25, 16:00 ended cliffs at 582 m by mistake: do not use them |
 | Room in the lists | 32,768 places for models and for rocks. Save 69 and map 7 at +400 %: nothing left out |
 | Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. Over the last fifth of the way they get thinner in four steps; by distance, not in time, because so few pixels are not worth a memory of each rock. Longer shadows on map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
@@ -128,7 +128,7 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Steam History | all parts built. Same path, switches off and on (dissolve, props, shadows of small things): map 7 at normal distance and at +400 %, map 12 at +400 %. No standing object lost; what differs is people and animals that moved. One small tree 170 m away is thinner than in the original, by the rule for the end of trees (section 2) |
 | Gold | all parts built. Same path on map 7: at normal distance and at +400 % no standing object lost, 102 and 93 pixels of people that moved; the same small tree is thinner. With `S7_FINE_GROUND` the outlines of ground and rock change, as they should |
 
-Switches: `S7_LOD_DISSOLVE=1`, `S7_KEEP_PROPS=1`; without them no site is changed. `S7_KEEP_PROPS` marks the objects
+Switches: `S7_LOD_DISSOLVE=1`, `S7_KEEP_PROPS=1`, `S7_FINE_GROUND=1`, `S7_SHADOW_CASTERS=1`, `S7_ROCK_SHADING=1`; without them no site is changed. `S7_KEEP_PROPS` marks the objects
 of the cells in view every half second while the turn stands still, with the engine's own function. It reads and
 writes display objects only: no game state, no random number, nothing that is saved or sent.
 
@@ -189,9 +189,60 @@ Cost on map 12 at +400 %, three views, all on but the fine ground against off: m
 to +0.25 ms (view to the horizon, 5,930 against 3,551 models). That setting stayed below 8,192 models; the cost above
 that is not measured.
 
-What is left, largest first (save 69, zoom, pixels a step): look of the ground at 76 to 176 m (564 to 728, fades in pixel
-programs), rocks and cliffs changing their shading at 235 to 276 m (190), roads changing their colour at 165 to 234 m
-(189), leaves of trees (130), grass (109 to 190), flames and other effects (43).
+### Final state before the release
+
+Adapter e59886d2 (source 5410a502), all five switches, picture side 6de55cdf. Changing pixels a step, same camera path,
+everything off and on:
+
+| Path | Off | On |
+|---|---|---|
+| Save 69, +400 %, zoom | 4,986 | 405 |
+| Save 69, +400 %, far view | 1,156 | 23 |
+| Map 7, +400 %, zoom | 3,560 | 289 (128 of them the fire of a beacon) |
+| Save 69, normal detail, zoom | 5,112 | 387 |
+| Save 69, normal detail, far view | 1,120 | 14 |
+
+By kind on the zoom path at +400 %, off and on (0: not among the twelve largest):
+
+| Kind | Save 69 | Distance now | Map 7 | Distance now |
+|---|---|---|---|---|
+| distant trees vanish | 1,737 / 0 | - | 101 / 0 | - |
+| ground, look | 1,052 / 61 | 40-204 m | 1,186 / 12 | 143-322 m |
+| rocks and mountains, look | 909 / 39 | 219-331 m, fog | 940 / 0 | - |
+| rocks and mountains vanish | 50 / 0 | - | 490 / 0 | - |
+| models, look | 307 / 4 | 175-197 m | 0 / 0 | - |
+| water, look | 281 / 0 | - | 299 / 25 | 108-132 m, waves |
+| grass, look | 171 / 14 | 41-75 m | 0 / 13 | 87-98 m |
+| distant trees, look | 132 / 79 | 175-221 m, fog | 0 / 1 | 227 m |
+| leaves vanish (in transition) | 81 / 101 | 30-233 m | 35 / 32 | 155-255 m |
+| distant trees appear (in transition) | 32 / 37 | 84-154 m | 0 / 11 | 142-189 m |
+| roads, look | 0 / 0 | - | 41 / 36 | 164-200 m |
+| small things, look | 0 / 25 | 62-78 m | 0 / 24 | 72-79 m |
+
+The strips of the largest places were looked at in order of motion (save 69 at both details, map 7): no jump and no ring.
+What changes is a dissolve in progress, a shadow that gets thinner, drifting fog, fire or waves. At normal detail a heap of
+rocks at 217 m still ends, as in the original, but over several stops instead of at once.
+
+Second gate, 17 stops each, against the same path with everything off:
+
+| Place | All but the fine ground | With the fine ground |
+|---|---|---|
+| Map 12, +400 % | 131 pixels, all people or animals that had moved on | 19,568 |
+| Save 69, normal detail | 55 pixels: grass, a person, 23 of one rock at 375 m at one stop; roads 98 | 17,703 |
+
+So the figures of the last column come from the true shape of the ground alone (feet of rocks, edges of hills). At one place of
+map 12, 831 m away, that shows bare ground where the coarse hill of the original lets rocks look out.
+
+**Cost**, camera still, 1920x1080, +400 %, two starts each, three stops of the zoom; mean of the least value of each start:
+
+| Place | Main thread, on against off | GPU, on against off |
+|---|---|---|
+| Map 7 | +0.7, +0.5, +0.4 ms (of 8.5 to 9.4; third stop: one start with everything on, and one of the two pairs with an adapter from the same day) | +1.5, +1.9, +2.8 ms (of 3.5) |
+| Map 12 | +1.0, +0.6, +0.3 ms (of 7.7 to 10.0) | +1.6, +1.9, +2.5 ms (of 4.7) |
+| Save 69 (large town) | **+1.9, +1.8, +1.6 ms** (of 7.9 to 9.0) | +1.4, +2.1, +2.8 ms (of 3.2) |
+
+The aim of +1 ms on the main thread is met on maps 7 and 12 and missed on save 69. There the shadows of far rocks and
+beyond the engine's distance are 0.5 to 0.9 ms of it (switched within one start).
 
 ## 7. Other editions
 
@@ -220,7 +271,7 @@ registers. Differences:
 on map 7, save 69 or another town, and map 12; (4) `WePlayLodRecord` without a gap of one frame; (5) two copies in a match
 with equal turn checksums, one with and one without the switches.
 
-## 7. Everything the adapter writes in the engine, and why the simulation does not see it
+## 8. Everything the adapter writes in the engine, and why the simulation does not see it
 
 Two proofs of different kinds: this list (what is written, from the disassembly) and the checksums below (what comes out).
 All sites are guarded by their original bytes; without its switch none is changed. Ubisoft History only.
@@ -255,7 +306,7 @@ and saves nothing, and changes no speed or pause. The only code here that is not
 mark of `S7_KEEP_PROPS`, called from the update of the display objects of a cell; it does nothing while turns go on.
 
 **Checksums.** Every replay holds one checksum of the simulation per turn. Save 69 from turn 56,440, one copy, camera moving out
-and back all the time, 100 to 210 turns a second, payload w41 in the last two runs:
+and back all the time, 100 to 210 turns a second, picture side of the last two runs before 6de55cdf:
 
 | Run | Turns | Different from the first |
 |---|---|---|
@@ -268,9 +319,9 @@ and back all the time, 100 to 210 turns a second, payload w41 in the last two ru
 So a loaded save gives the same turns again from run to run, and neither the switches nor the detail change them. Not shown by
 this: a match of two copies over the network, commands of players during the runs, other maps, Gold and Steam.
 
-## 8. Open points (nothing is cured here any more before the release)
+## 9. Open points (nothing is cured here any more before the release)
 
-- Roads change colour in a ring at 170 to 237 m when `S7_FINE_GROUND` is on; the cure is on the picture side.
+- Main thread on a large town (save 69) at +400 %: up to +1.9 ms instead of +1 ms.
 - Trees in ready-made groups (beyond 250 m to the middle of their cell) cast no shadow; shadows of trees dissolve before, from 170 m on.
 - Buildings, bridges and huts end at 1,641 m. More than 8,192 models at once were not measured for cost.
 - The changes are Ubisoft History only until the addresses of Steam and Gold are merged and run.
