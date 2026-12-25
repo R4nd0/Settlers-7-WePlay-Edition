@@ -16,7 +16,7 @@ static void Jump(uintptr_t va, const void* to) {
 static int fake_level = 0, fake_true_level = -2, added = 0;
 static HostBlock fake_block{sizeof(HostBlock), 1, 1, 0, 0, 0, 0, {}};
 static Item fake_list[256];
-static unsigned char fake_renderer[0x10500], fake_node[0x100], fake_combo[0x24], fake_camera[12];
+static unsigned char fake_renderer[0x57020], fake_node[0x100], fake_combo[0x24], fake_camera[12];
 static int fake_mesh[4];
 static std::vector<uint32_t> seen_states;
 static uint32_t select_ecx = 0;
@@ -487,6 +487,12 @@ int main() {
         const ShadowBand high = WiderShadows(band(9000, 18000)), low = WiderShadows(band(6000, 9000)), middle = WiderShadows(band(9000, 13500));
         CHECK(std::fabs(share(high, BeforeGroups) - 1) < 1e-4f && std::fabs(share(high, 14000)) < 1e-4f && share(high, 18000) < .4f);
         CHECK(low.slope == band(6000, 9000).slope && middle.start == band(9000, 13500).start && !WiderShadows({}).slope);
+        uint32_t last = Levels;
+        for (float d = 14000; d < 24000; d += 25) {
+            const uint32_t now = TreeShadowLeft(high, d * d); const bool gone = d * d * high.slope + high.start >= 1;
+            CHECK(now <= last && last - now <= 8 && (now == 0) == gone); last = now;
+        }
+        CHECK(TreeShadowLeft(high, 0) == Levels && TreeShadowLeft(high, 21000.f * 21000.f) == Levels && last == 0);
         CHECK(std::fabs(share(shadow_band, 18000) - 1) < 1e-4f && std::fabs(share(shadow_band, 9000)) < 1e-4f);
     }
     {   // the shadow of a rock gets thinner in four steps before it ends

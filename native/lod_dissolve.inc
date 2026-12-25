@@ -610,10 +610,20 @@ ShadowBand WiderShadows(ShadowBand card) {
     if ((1 - card.start) / card.slope >= to) return card;
     return {1 / (to - from), -from / (to - from)};
 }
+// How much of a tree's shadow is left at a squared distance. The engine thins only the leaves out, by their threshold;
+// trunk and branches, so all of a dead tree, stay whole to the end of the band and would go at once. So the whole shadow
+// dissolves over the last quarter, in eight steps (each step is a batch of its own).
+uint32_t TreeShadowLeft(const ShadowBand& band, float square) {
+    const float gone = square * band.slope + band.start;
+    if (gone < .75f) return Levels;
+    return gone >= 1 ? 0 : (std::min)(static_cast<uint32_t>((1 - gone) * 4 * 8), 7u) * (Levels / 8) + Levels / 16;
+}
 // `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Native<unsigned char**>(0x137a254);
     if (record) RecordFrame(static_cast<uint32_t>(end - begin));
+    const ShadowBand band = shadow_band;                                        // of this frame's collection
+    const bool wide = band.slope > 0 && !(record && record->shadow);
     if (renderer) {                                                             // for the next frame
         shadow_band = *reinterpret_cast<const ShadowBand*>(renderer + 0x57010);
         if (HostReady() && !(record && record->shadow)) shadow_band = WiderShadows(shadow_band);
@@ -624,7 +634,7 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
         const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const**>(renderer + 0x804);
         const auto* camera = *reinterpret_cast<const float* const*>(frame - 0x1c);
         const auto room = static_cast<uint32_t>(*reinterpret_cast<Item**>(renderer + 0xc) - begin);
-        const float cells = CellEnd(TreeCells);
+        const float cells = CellEnd(TreeCells), near_size = *reinterpret_cast<const float*>(renderer + 0xf98);
         const uint32_t count = t.Frame(begin, static_cast<uint32_t>(end - begin), room, duration, [&](const void* owner) {
             const auto* tree = static_cast<const float*>(owner);
             const auto* const* model = models_of[reinterpret_cast<const uint32_t*>(tree)[8]];
@@ -641,6 +651,10 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
                 const float full = last * (1 - TreeEnd);
                 if (square > full * full) facts.end = EndCoverage(std::sqrt(square), last, TreeEnd);
             }
+            // The band used in this frame; for a tree above a size the engine counts the distance shorter.
+            const float size = model[0] ? *reinterpret_cast<const float*>(model[0] + 0x248) * scale : 0;
+            const float nearer = size > near_size ? near_size / size : 1;
+            if (wide) facts.shadow = TreeShadowLeft(band, square * nearer * nearer);
             return facts;
         });
         end = begin + count;
