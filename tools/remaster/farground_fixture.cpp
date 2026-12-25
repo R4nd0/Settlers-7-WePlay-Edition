@@ -32,7 +32,7 @@ struct Draw {
 };
 
 struct Stage {
-    ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise, halves; ComPtr<IDirect3DVertexShader9> edge; ComPtr<IDirect3DVertexDeclaration9> layout;
+    ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise, halves, partly, even; ComPtr<IDirect3DVertexShader9> edge, smaller, base; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
 
@@ -58,8 +58,15 @@ struct Stage {
         // Two colours side by side, one normal: at the edge of the map each side must keep its own.
         if (FAILED(d->CreateTexture(1024, 1024, 0, D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &halves, nullptr))) return false;
         { D3DLOCKED_RECT r{}; halves->LockRect(0, &r, nullptr, 0); for (UINT y = 0; y < 1024; ++y) for (UINT x = 0; x < 1024; ++x) reinterpret_cast<DWORD*>(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch)[x] = x < 512 ? 0x80308060 : 0x80b08020; halves->UnlockRect(0); }
-        const auto whole = File(folder + L"\\edge.own");
-        if (whole.empty() || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(whole.data()), &edge))) return false;
+        // A map that takes 7/8 of its textures, as most maps of the game do; behind it is another colour.
+        if (FAILED(d->CreateTexture(1024, 1024, 0, D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &partly, nullptr))) return false;
+        { D3DLOCKED_RECT r{}; partly->LockRect(0, &r, nullptr, 0); for (UINT y = 0; y < 1024; ++y) for (UINT x = 0; x < 1024; ++x) reinterpret_cast<DWORD*>(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch)[x] = x < 896 && y < 896 ? 0x80b08060 : 0x8020e010; partly->UnlockRect(0); }
+        if (FAILED(d->CreateTexture(1, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &even, nullptr))) return false;
+        { D3DLOCKED_RECT r{}; even->LockRect(0, &r, nullptr, 0); *static_cast<DWORD*>(r.pBits) = 0x80b08060; even->UnlockRect(0); }
+        for (const auto& own : {std::pair{L"\\edge.own", edge.GetAddressOf()}, {L"\\part.own", smaller.GetAddressOf()}, {L"\\base.own", base.GetAddressOf()}}) {
+            const auto code = File(folder + own.first);
+            if (code.empty() || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(code.data()), own.second))) return false;
+        }
         std::ifstream list((folder + L"\\list.txt").c_str());
         Pair p;
         for (int n = 0; list >> p.name; ++n) {
@@ -75,11 +82,13 @@ struct Stage {
         return SUCCEEDED(d->CreateRenderTarget(W, H, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target, nullptr)) && SUCCEEDED(d->CreateOffscreenPlainSurface(W, H, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &copy, nullptr))
             && SUCCEEDED(d->CreateQuery(D3DQUERYTYPE_EVENT, &done));
     }
+    IDirect3DTexture9* whole = nullptr;
+    float region[3][4] = {{64, 64, 3200, 3200}, {1 / 64.f, 1 / 64.f, 0, 0}, {3200, 6400, 1 / 64.f, 2 / 64.f}};  // c66, c68, c72 of the game
     void Bind(const Pair& p) {
         d->SetRenderTarget(0, target.Get()); d->SetRenderState(D3DRS_ZENABLE, FALSE); d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
         d->SetVertexDeclaration(layout.Get()); d->SetVertexShader(p.own.Get()); d->SetPixelShader(p.pixel.Get());
         for (DWORD s = 0; s < 9; ++s) {
-            d->SetTexture(s, noise.Get());
+            d->SetTexture(s, s < 2 && whole ? whole : noise.Get());  // 0 and 1: the pictures of the whole map
             for (const auto& v : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MIPFILTER, DWORD(D3DTEXF_LINEAR)}}) d->SetSamplerState(s, v.first, v.second);
         }
         float c[81][4]{};
@@ -87,6 +96,7 @@ struct Stage {
         const float set[][5] = {{5, -.542f, -.542f, .643f, 0}, {6, 1, .95f, .85f, 1}, {2, 0, 0, 0, 0}, {32, 0, 0, 0, 1}, {34, 1, 1, 1, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         d->SetPixelShaderConstantF(0, c[0], 81);
+        d->SetVertexShaderConstantF(66, region[0], 1); d->SetVertexShaderConstantF(68, region[1], 1); d->SetVertexShaderConstantF(72, region[2], 1);
     }
     void Plane() { const float v[] = {-1, -1, 1, -1, -1, 1, 1, 1}; d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, 8); }
     bool Render(const Pair& p, FarGround* m, Picture& out) {
@@ -136,7 +146,22 @@ int Run(Stage& g, const std::wstring& folder) {
       const auto step = [](const Picture& i, UINT x, UINT y) { int most = 0; for (int s = 0; s < 24; s += 8) most = std::max(most, std::abs(int(i[size_t(H / 2) * W + x] >> s & 255) - int(i[size_t(H / 2) * W + y] >> s & 255))); return most; };
       std::printf("  %s, edge of the map: opposite colour %d and %d of 255, before %d and %d\n", rim.name.c_str(), step(b, 0, 40), step(b, W - 1, W - 41), step(a, 0, 40), step(a, W - 1, W - 41));
       Check(rim.name == "PSBorderMain" && drawn && step(a, 0, 40) > 8 && step(b, 0, 40) <= 2 && step(b, W - 1, W - 41) <= 2, "no colour of the opposite side at the map's edge"); }
+    { Settings only = on; for (float* v : {only.form, only.tone, only.edge}) std::fill(v, v + 4, 0.f); only.edge[0] = .001f; f.Set(only); g.whole = g.partly.Get();
+      // The last rows and columns of the picture are the map's edge. There the ground must be as if the texture went on.
+      Picture same; const auto step = [&](const Picture& i) { int most = 0; for (const size_t at : {size_t(H / 2) * W + W - 1, size_t(W / 2), size_t(H - 1) * W + W / 2, size_t(40) * W + W / 2})
+          for (int s = 0; s < 24; s += 8) most = std::max(most, std::abs(int(i[at] >> s & 255) - int(same[at] >> s & 255))); return most; };
+      for (const auto& own : {std::pair{std::string("PSBorderMain"), g.smaller}, {std::string("PSMainBase"), g.base}}) {
+          Pair rim = *std::find_if(g.pairs.begin(), g.pairs.end(), [&](const Pair& q) { return q.name == own.first; }); rim.own = own.second;
+          g.whole = g.even.Get(); g.Render(rim, nullptr, same); g.whole = g.partly.Get();
+          g.region[0][0] = 56; const bool drawn = g.Render(rim, &f, b); g.region[0][0] = 64; const bool wrong = g.Render(rim, &f, c); g.Render(rim, nullptr, a);
+          std::printf("  %s, edge of a map that takes 7/8 of its textures: foreign colour %d of 255, before %d, with the texture's edge taken for the map's %d\n", rim.name.c_str(), step(b), step(a), step(c));
+          Check(drawn && wrong && step(a) > 8 && step(b) <= 2 && step(c) > 8, "nothing from behind the edge of a map that does not fill its textures"); }
+      Check(f.counters.map.share == 1 && f.counters.map.metres == 2048, "size of the map read"); g.whole = nullptr; f.Set(on); }
     const Pair& p = g.pairs.front();
+    { float good[3][4]; std::memcpy(good, g.region, sizeof good); g.Render(p, nullptr, a);
+      const struct { int row, column; float value; const char* what; } wrong[] = {{0, 0, 0, "no map: original"}, {0, 0, 55.5f, "size that is no whole number: original"}, {0, 0, 65, "map larger than its textures: original"}, {1, 0, .02f, "numbers that do not belong together: original"}, {2, 1, 300000, "region outside the map: original"}, {0, 3, 1600, "region that is not square: original"}, {0, 0, NAN, "no number: original"}};
+      for (const auto& w : wrong) { g.region[w.row][w.column] = w.value; Check(!g.Render(p, &f, b) && a == b, w.what); std::memcpy(g.region, good, sizeof good); }
+      Check(g.Render(p, &f, b) && a != b, "size valid again: replaced"); }
     { Pair mixed = p; mixed.vertex = g.pairs[1].vertex; Check(mixed.vertex != p.vertex && !f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !g.Render(mixed, &f, b), "known pixel program with another vertex program: original");
       Check(f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !f.Foreign(p.vertex.Get(), p.pixel.Get()), "foreign pair remembered, ground pair not"); }
     { float slot[4]{}; ComPtr<IDirect3DBaseTexture9> t; ComPtr<IDirect3DSurface9> rt; g.Render(p, &f, b); g.d->GetTexture(1, &t); g.d->GetPixelShaderConstantF(6, slot, 1); g.d->GetRenderTarget(0, &rt);

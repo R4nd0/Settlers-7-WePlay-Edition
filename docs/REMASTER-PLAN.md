@@ -338,6 +338,22 @@ One fault was found and fixed: falls in blue daylight shade were violet (map 6).
   run, NVIDIA and Intel,
   the two-client match.
 
+### LOD without a visible change (owner, 2026-12-25)
+
+The owner's order: LOD must become perfect, nothing may pop visibly, no front running ahead
+of the camera. Longer switch distances (up to +400 %) only move the front, so they are not
+the solution.
+
+- Every change of representation dissolves: old and new version with complementary coverage,
+  also where things appear or vanish, in the shadow and depth passes too, with hysteresis.
+- Changes happen where the difference is small on screen; near and far versions match in
+  colour, brightness, silhouette and shadow.
+- The same holds for shadow cascades, the end of the shadow range and every distance limit
+  of our own effects.
+- Not hidden behind fog. Render state only: simulation, saves and checksums stay as they are.
+- Pass mark: a film of fixed camera paths, compensated for camera motion, shows no pop above
+  the noise of a path without changes, and no ring in the radial profile around the camera.
+
 ## 9. Wave 1 briefs
 
 **F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,

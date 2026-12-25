@@ -12,16 +12,32 @@ namespace RemasterFarGround {
 using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
 constexpr DWORD LandSampler = 11;
-constexpr UINT FirstConstant = 196, Constants = 4;
+constexpr UINT FirstConstant = 196, Constants = 4, MapConstant = 203;
+// Vertex constants of the game's terrain: regions per row, regions per row of the texture, size of a region (cm);
+// share of the texture one region takes; place of the region of this draw.
+constexpr UINT GameRegion = 66, GameScale = 68, GamePlace = 72;
 enum Level : std::uint32_t { Off = 0, Light = 1, Full = 2 };  // Light: no hollows and ridges, a third fewer instructions
 
 struct Settings {
     // Meaning: remaster_farground.hlsl.
-    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 2048}, edge[4] = {.25f, 1.7f, .5f, .14f};
+    float form[4] = {1.1f, .26f, .22f, .32f}, tone[4] = {.25f, .27f, .7f, .3f}, range[4] = {110, 1 / 190.f, .3f, 0}, edge[4] = {.25f, 1.7f, .5f, .14f};
     float mip_bias = 0;  // log2(render width / output width)
     std::uint32_t level = Off;
 };
-struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; };
+// Part of the whole map's textures that the map takes (both axes: every map of the game is square), and their width in metres.
+struct Extent { float share = 0, metres = 0; };
+// The numbers must belong together exactly, or it is another program's use of the same constants: no guess.
+inline bool MapExtent(const float (&region)[4], const float (&scale)[4], const float (&place)[4], Extent& out) {
+    const float count = region[0], whole = region[1], size = region[2];
+    if (!(count >= 1 && count <= whole && whole <= 256 && count == std::floor(count) && whole == std::floor(whole) && size >= 100 && size <= 100000 && region[3] == size)
+        || !(std::fabs(scale[0] * whole - 1) < 1e-4f)) return false;
+    const Extent found{count / whole, size * whole * .01f};
+    // The region of this draw lies on the map: on a map that is not square one would lie outside.
+    for (int n = 0; n < 2; ++n) if (!(place[n] >= 0 && place[n] <= size * (count - 1) + 1 && std::fabs(place[n + 2] * whole * size - place[n]) < 1)) return false;
+    out = found;
+    return true;
+}
+struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; Extent map; std::uint64_t no_extent = 0; };
 
 // Holds Direct3D objects: Release() before the device ends, never destroyed while Windows unloads the DLL.
 class FarGround {
@@ -115,7 +131,12 @@ class FarGround {
             {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.level == Full ? 4u : 2u}, {D3DSAMP_MIPMAPLODBIAS, bias}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
         for (const auto& s : states) if (FAILED(device->SetSamplerState(LandSampler, s.first, s.second))) return false;
         float values[Constants][4]; std::memcpy(values[0], settings.form, 16); std::memcpy(values[1], settings.tone, 16); std::memcpy(values[2], settings.range, 16); std::memcpy(values[3], settings.edge, 16);
-        prepared = SUCCEEDED(device->SetTexture(LandSampler, land.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants));
+        // Read once a frame, from the first ground draw that tells it. Until then the original is drawn.
+        float region[4]{}, scale[4]{}, place[4]{}; Extent map;
+        if (FAILED(device->GetVertexShaderConstantF(GameRegion, region, 1)) || FAILED(device->GetVertexShaderConstantF(GameScale, scale, 1)) || FAILED(device->GetVertexShaderConstantF(GamePlace, place, 1)) || !MapExtent(region, scale, place, map)) { ++counters.no_extent; return false; }
+        counters.map = map;
+        const float size[4] = {map.share, map.metres, 0, 0};
+        prepared = SUCCEEDED(device->SetTexture(LandSampler, land.Get())) && SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], Constants)) && SUCCEEDED(device->SetPixelShaderConstantF(MapConstant, size, 1));
         return prepared;
     }
 

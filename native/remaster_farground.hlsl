@@ -7,8 +7,9 @@
 sampler2D g_FarDetail : register(s11);   // xy slope (-dh/du, +dh/dv), z shrubs and tufts, w dry or lush; mean .5
 float4 g_FarForm  : register(c196);      // relief of the land, own hummocks, hollows and ridges, steep slopes
 float4 g_FarTone  : register(c197);      // tufts, broad tone, dry and lush, share on snow and sand
-float4 g_FarRange : register(c198);      // starts at (m), 1 / length (m), share before it, metres of the map's texture coordinate
+float4 g_FarRange : register(c198);      // starts at (m), 1 / length (m), share before it
 float4 g_FarEdge  : register(c199);      // mist beyond the map edge; hummocks on slopes; grass in soil; dry and moist land
+float4 g_FarMap   : register(c203);      // part of the whole map's textures that the map takes; their width in metres
 
 static float  s_Far = 0;                 // strength at this pixel
 static float2 s_Place = 0;               // place on the map, 0 to 1
@@ -18,30 +19,37 @@ static float  s_Tufts = 0, s_Broad = 0, s_Dry = 0, s_Ridge = 0, s_Steep = 0, s_L
 float2 FarTurn(float2 v) { return float2(v.x * .8f - v.y * .6f, v.x * .6f + v.y * .8f); }
 float2 FarBack(float2 v) { return float2(v.x * .8f + v.y * .6f, v.y * .8f - v.x * .6f); }
 
-// The textures of the whole map repeat, so at their edge the filter mixes in the opposite side. Next to it the
-// place moves inwards by the width of the filter; four widths further in nothing changes. This helps only a map
-// that fills its textures; on a smaller one the line at the map edge stays (docs/REMASTER-FARGROUND.md).
+// Behind the map's edge its textures hold nothing, or the opposite side where they repeat, and the filter mixes
+// that in. Next to the edge the place moves inwards by the width of the filter; four widths further in nothing changes.
 float2 FarInside(float2 place)
 {
     float2 wide = min(abs(ddx(place)) + abs(ddy(place)) + .5f / 1024, .02f);
-    float2 far = abs(place - .5f), move = max(0, far - .5f + wide + .75f * (.5f - far));
+    float2 half_ = g_FarMap.x * .5f, far = abs(place - half_), move = max(0, far - half_ + wide + .75f * (half_ - far));
     // Another picture that repeats on purpose is no map; without strength everything is the original.
-    return place + (place < .5f ? 1 : -1) * move * (far < .51f) * saturate(g_FarEdge.x * 1000);
+    return place + (place < half_ ? 1 : -1) * move * (far < half_ + .01f) * saturate(g_FarEdge.x * 1000);
 }
+// The same step for a picture of a part of the map, whose coordinate runs along the same axes.
+float2 FarInsideTile(float2 uv, float2 place)
+{
+    float2 a = ddx(place), b = ddy(place);
+    return uv + (FarInside(place) - place) * (ddx(uv) * a + ddy(uv) * b) / max(a * a + b * b, 1e-16f);
+}
+// Way to the map's edge in metres, along the nearer axis; beyond the edge the map is mirrored outwards.
+float FarRim(float2 place) { float2 rim = min(place, g_FarMap.x - place); return max(0, min(rim.x, rim.y)) * g_FarMap.y; }
 
 // The land's own form over about `reach` metres: the map's normal, read with a wide footprint.
 float2 FarForm(float2 offset, float reach)
 {
     float2 dx = ddx(s_Place), dy = ddy(s_Place);
-    float wide = reach / g_FarRange.w;
-    return tex2Dgrad(g_NormalMap, clamp(s_Place + offset * wide, wide, 1 - wide), max(abs(dx), float2(wide, 0)), max(abs(dy), float2(0, wide))).ag * 2 - 1;
+    float wide = reach / g_FarMap.y;
+    return tex2Dgrad(g_NormalMap, clamp(s_Place + offset * wide, wide, g_FarMap.x - wide), max(abs(dx), float2(wide, 0)), max(abs(dy), float2(0, wide))).ag * 2 - 1;
 }
 
 // place: position on the whole map. distance: along the view axis, in centimetres.
 void FarSurface(float2 place, float distance)
 {
     s_Place = place;
-    float2 m = place * g_FarRange.w;
+    float2 m = place * g_FarMap.y;
     // Hummocks and shrubs of 1 to 25 m; the same picture turned and larger for the 10 to 200 m forms.
     float4 a = tex2D(g_FarDetail, m / 128) * 2 - 1, b = tex2D(g_FarDetail, FarTurn(m) / 611 + .37f) * 2 - 1;
     // The start is moved by up to 35 m from place to place: a circle around the camera would be seen while zooming.
@@ -52,8 +60,7 @@ void FarSurface(float2 place, float distance)
     float grain = smoothstep(100, 165, metres) * (1 - smoothstep(200, 340, metres));
     // The land beyond the map edge has no distance and always the full strength. The last 160 m of the map
     // go there as well, or the edge would show as a line.
-    float2 rim = min(frac(place), 1 - frac(place)) * g_FarRange.w;
-    float inside = smoothstep(0, 160, min(rim.x, rim.y));
+    float inside = smoothstep(0, 160, FarRim(place));
     s_Far = lerp(1, s_Far, inside);
     grain = 1 + .9f * grain * inside;
     s_Slope = float2(a.x, -a.y) * grain + FarBack(float2(b.x, -b.y));
@@ -120,8 +127,7 @@ float4 FarBase(float2 uv, float3 modifier)
 // tells how far out a point lies. It fades into the map's own fog colour instead of ending at a rim.
 float4 FarMist(float4 c, float2 place)
 {
-    float2 inside = min(frac(place), 1 - frac(place));
-    float out_ = smoothstep(80, 900, min(inside.x, inside.y) * g_FarRange.w);
+    float out_ = smoothstep(80, 900, FarRim(place));
     float3 fog = g_PSSimpleFogColor.rgb;
     return float4(lerp(c.rgb, fog * (.35f + .65f * dot(c.rgb, float3(.299f, .587f, .114f))), out_ * g_FarEdge.x), c.a);
 }

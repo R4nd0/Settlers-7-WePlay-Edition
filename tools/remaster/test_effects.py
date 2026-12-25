@@ -7,14 +7,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import effects
 
-OWN = effects.SOURCE.read_text('ascii')
+SKY = effects.SKY.read_text('ascii')
+OWN = effects.SOURCE.read_text('ascii') + SKY
 CLASS = (effects.ROOT / 'native/remaster_fx.h').read_text('ascii')
 NAMES = {name: entry for *_, wanted in effects.PARTS.values() for name, entry in wanted.items()}
 
 
 class EffectsTests(unittest.TestCase):
     def test_every_program_starts_from_the_game(self):
-        for name, entry in NAMES.items():
+        for name, entry in {**NAMES, 'FxCloudCover': 'FxSkyCover', 'PSCloudCoverMain': 'FxCloudCover'}.items():
             body = re.search(rf'(?:half|float)4 {entry}\(\w+ i\) : COLOR\s*{{(.*?)}}\s*\n(?:half4|float4|#endif|$)', OWN, re.S)[1]
             self.assertRegex(body.strip(), rf'^((half|float)4 c = {name}\(i\);|return FxParticle\(i, {name}\(i\)\);)')
         self.assertNotRegex(OWN, r'\bclip\s*\(|\bdiscard\b')
