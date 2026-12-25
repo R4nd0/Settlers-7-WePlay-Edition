@@ -17,8 +17,10 @@ struct Meta {std::array<float,16> camera{};float depth_scale=0,jitter_x=0,jitter
 // middle of the picture --light F N changes the brightness by the factor F over
 // N frames from the sixth held frame on (the game's highlight of a building does
 // that), --cover N shows foreign content for N frames, as a passing unit does.
+// --calm: with --loop, the recorded frames are one whole jitter cycle and the still view
+// pass (on12_fsr_still.h) runs.
 // --lit gives the reference: the new brightness from the first frame on.
-struct Options {float light=1;unsigned fade=1,cover=0;bool lit=false;bool loop=false;FsrSelection selection=FsrSelection::Automatic;unsigned repeat=1,capture=4,hold=0;UINT width=0,height=0;bool software=false;unsigned features=0;FsrFixture fixture;FsrTuning tuning;bool tuned=false;};
+struct Options {float light=1;unsigned fade=1,cover=0;bool lit=false;bool loop=false,calm=false;FsrSelection selection=FsrSelection::Automatic;unsigned repeat=1,capture=4,hold=0;UINT width=0,height=0;bool software=false;unsigned features=0;FsrFixture fixture;FsrTuning tuning;bool tuned=false;};
 std::string Quote(const std::string& text){std::string out="\"";for(char c:text){if(c=='"'||c=='\\')out+='\\';if(static_cast<unsigned char>(c)>=32)out+=c;}return out+'"';}
 constexpr unsigned EventFrame=6;
 unsigned short ToHalf(float v){if(!(v>0))return 0;int e=0;const float m=std::frexp(v,&e);if(e<-13)return static_cast<unsigned short>(std::lround(std::ldexp(v,24)));return static_cast<unsigned short>(((e+14)<<10)+std::lround((m*2-1)*1024));}
@@ -52,7 +54,7 @@ int Run(const wchar_t* path,const Options& o){
     std::vector<Meta> metas(head.frames);std::vector<std::array<std::vector<unsigned char>,4>> inputs(head.frames);
     for(unsigned f=0;f<head.frames;++f){Take(file,&metas[f],1);for(unsigned n=0;n<4;++n){inputs[f][n].resize(static_cast<size_t>(w)*h*bytes[n]);Take(file,inputs[f][n].data(),inputs[f][n].size());}}std::fclose(file);
     auto device=Device(o.software?Software():0);const auto card=DeviceReport(device.Get());Mask(device.Get(),o.features);const auto presented=DeviceReport(device.Get());asked=0;
-    BackendConfig config;config.render_width=w;config.render_height=h;config.output_width=o.width?o.width:w;config.output_height=o.height?o.height:h;config.color=ColorEncoding::Perceptual;config.debug=true;
+    BackendConfig config;config.render_width=w;config.render_height=h;config.output_width=o.width?o.width:w;config.output_height=o.height?o.height:h;config.color=ColorEncoding::Perceptual;config.debug=true;if(o.calm)config.jitter_phases=head.frames;
     DepthProjection projection;Need(BuildDepth(metas[0].camera,metas[0].depth_scale,w,h,projection),"recorded camera");config.depth_flags=projection.parameters.flags;
     wchar_t current[32768]{};Need(GetCurrentDirectoryW(32768,current)>0,"directory");Queue gpu(device.Get());FsrBackend backend;auto fixture=o.fixture;if(o.tuned)fixture.tuning=&o.tuning;
     LARGE_INTEGER frequency{},t0{},t1{};QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&t0);stage="creation";
@@ -72,7 +74,7 @@ int Run(const wchar_t* path,const Options& o){
     if(watched){low.assign(pixels,1e9f);high.assign(pixels,-1e9f);direction.assign(pixels,0);turns.assign(pixels,0);}
     for(unsigned sequence=1;sequence<=total;++sequence){const unsigned f=o.loop?((std::min)(sequence,running)-1)%head.frames:sequence<=o.repeat?0:sequence-o.repeat;const auto& meta=metas[f];
         BackendFrame frame;frame.color=resources[0].Get();frame.depth=resources[1].Get();frame.motion=resources[2].Get();frame.reactive=resources[3].Get();frame.output=resources[4].Get();
-        Need(BuildDepth(meta.camera,meta.depth_scale,w,h,frame.projection)&&ProjectionFovY(meta.camera,frame.fov_y),"recorded camera");frame.sequence=sequence;frame.epoch=1;frame.reset=sequence==1;frame.jitter_x=meta.jitter_x;frame.jitter_y=meta.jitter_y;frame.frame_ms=meta.frame_ms;frame.view_units_to_meters=.01f;
+        Need(BuildDepth(meta.camera,meta.depth_scale,w,h,frame.projection)&&ProjectionFovY(meta.camera,frame.fov_y),"recorded camera");frame.sequence=sequence;frame.epoch=1;frame.reset=sequence==1;frame.jitter_x=meta.jitter_x;frame.jitter_y=meta.jitter_y;frame.frame_ms=meta.frame_ms;frame.view_units_to_meters=.01f;if(o.calm)frame.camera_pixels=0;
         gpu.Begin();if(sequence==1||f||o.loop)for(unsigned n=0;n<4;++n){const unsigned held=sequence>running?sequence-running:0;const bool covered=!n&&o.cover&&held>=EventFrame&&held<EventFrame+o.cover,lit=!n&&o.light!=1&&(o.lit||held>=EventFrame);
             if(covered||lit){auto changed=inputs[f][n];Event(changed,w,h,o.lit?o.light:1+(o.light-1)*(std::min)(1.f,static_cast<float>(held-EventFrame+1)/o.fade),covered);uploads[n].Upload(changed);}else uploads[n].Upload(inputs[f][n]);Barrier(gpu.list.Get(),resources[n].Get(),sequence==1?D3D12_RESOURCE_STATE_COMMON:readable,D3D12_RESOURCE_STATE_COPY_DEST);uploads[n].Copy(gpu.list.Get(),resources[n].Get(),true);Barrier(gpu.list.Get(),resources[n].Get(),D3D12_RESOURCE_STATE_COPY_DEST,readable);}
         stage="dispatch";gpu.list->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);const auto recorded=backend.Record(gpu.list.Get(),frame);if(FAILED(recorded))std::fprintf(stderr,"frame %u hr=%08lx sdk=%u\n",sequence,recorded,info.sdk_result);HR(recorded,"replay dispatch");gpu.list->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);gpu.list->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
@@ -92,13 +94,13 @@ int Run(const wchar_t* path,const Options& o){
     gpu.Drain();size_t flicker=0;for(auto t:turns)flicker+=t>=1;auto sorted=times;std::sort(sorted.begin(),sorted.end());
     HR(backend.Shutdown(),"replay shutdown");
     out<<",\"frames\":"<<total<<",\"output\":["<<config.output_width<<","<<config.output_height<<"],\"render\":["<<w<<","<<h<<"],\"gpu_ms_median\":"<<sorted[sorted.size()/2]<<",\"gpu_ms_p95\":"<<sorted[sorted.size()*95/100]
-        <<",\"rested\":"<<backend.Info().rested<<",\"still_frames_watched\":"<<watched<<",\"still_flicker_percent\":"<<(pixels?100.*flicker/pixels:0)<<"}\n";std::fputs(out.str().c_str(),stdout);return 0;
+        <<",\"rested\":"<<backend.Info().rested<<",\"calmed\":"<<backend.Info().calmed<<",\"still_frames_watched\":"<<watched<<",\"still_flicker_percent\":"<<(pixels?100.*flicker/pixels:0)<<"}\n";std::fputs(out.str().c_str(),stdout);return 0;
 }
 }
 int wmain(int argc,wchar_t** argv){SetUnhandledExceptionFilter(&Crash);try{
     if(argc<4)return 2;Options o;const std::wstring s=argv[2];o.selection=s==L"fsr41"?FsrSelection::MachineLearning41:s==L"fsr31"?FsrSelection::Analytic31:s==L"fsr23"?FsrSelection::Fsr23:FsrSelection::Automatic;Need(s==L"auto"||o.selection!=FsrSelection::Automatic,"version");
     o.repeat=static_cast<unsigned>(Number(argv[3]));Need(o.repeat<=600,"repeat");
-    for(int n=4;n<argc;++n){const std::wstring a=argv[n];if(a==L"--software"){o.software=true;continue;}if(a==L"--loop"){o.loop=true;continue;}if(a==L"--lit"){o.lit=true;continue;}if(a==L"--no-rest"){o.fixture.no_rest=true;continue;}Need(n+1<argc,"option value");const auto number=[&]{return static_cast<unsigned>(_wtoi(argv[++n]));};const auto real=[&]{o.tuned=true;return static_cast<float>(_wtof(argv[++n]));};
+    for(int n=4;n<argc;++n){const std::wstring a=argv[n];if(a==L"--software"){o.software=true;continue;}if(a==L"--loop"){o.loop=true;continue;}if(a==L"--calm"){o.calm=true;continue;}if(a==L"--lit"){o.lit=true;continue;}if(a==L"--no-rest"){o.fixture.no_rest=true;continue;}Need(n+1<argc,"option value");const auto number=[&]{return static_cast<unsigned>(_wtoi(argv[++n]));};const auto real=[&]{o.tuned=true;return static_cast<float>(_wtof(argv[++n]));};
         if(a==L"--hold")o.hold=number();else if(a==L"--cover")o.cover=number();else if(a==L"--light"){o.light=static_cast<float>(_wtof(argv[++n]));Need(n+1<argc,"light");o.fade=(std::max)(1u,number());}else if(a==L"--hide")o.fixture.hide=number();else if(a==L"--refuse")o.fixture.refuse=number();else if(a==L"--without")o.features=number();else if(a==L"--capture")o.capture=number();else if(a==L"--size"){o.width=number();Need(n+1<argc,"size");o.height=number();}
         else if(a==L"--velocity")o.tuning.velocity=real();else if(a==L"--reactiveness")o.tuning.reactiveness=real();else if(a==L"--shading")o.tuning.shading=real();else if(a==L"--accumulation")o.tuning.accumulation=real();else if(a==L"--disocclusion")o.tuning.disocclusion=real();else if(a==L"--sharpness")o.tuning.sharpness=real();else return 2;}
     return Run(argv[1],o);

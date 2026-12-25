@@ -144,3 +144,58 @@ hold takes over it goes .030, .029, .020 grey levels, no jump.
 .2 raises detail from 9.3 to 10.0 and the alternating share from 1.3 to 1.6 %, still
 below the old 2.0 %. In a fast move over the town the share rises from 11.7
 to 13.3 %, and there is no old value for that move.
+
+## Mean over whole jitter cycles (2026-12-25)
+
+**Fault.** The jitter hold gives the upscaler one sample position while the camera
+stands. Its picture ends as the game's single frame drawn larger, with stair steps on roofs,
+leaves and fences, although the same view was smooth in motion.
+
+**Change** (`on12_fsr_still.hlsl`, `on12_fsr_still.h`, in the worker after FSR). The jitter
+keeps running. The worker takes the small change from phase to phase out of FSR's
+picture, so the frame generation and the host both get a calm one.
+
+- *What changes:* the game's picture is compared with the one of the **same phase one cycle
+  ago**. The jitter itself is therefore no change. From 3 to 8 of 255 the pixel goes over
+  to a short mean; a pixel with motion of its own shows FSR's output.
+- *What stands:* per pixel the mean over the first cycle, then one and a half cycles more
+  blended in, then constant until the picture changes. FSR 4 answers equal input with a mean
+  that wanders by a few levels; without the last step 1.1 % of the pixels still alternated.
+- *Leaves and grass* change all the time. They show a short mean (newest frame .2), limited to
+  the spread of colours around the pixel. Where the mean lies far outside something else has
+  come: no share of the mean, and one frame more after it has left. Units have no motion
+  vectors in camera mode 2519; before this rule they drew a trail of dots.
+- *Particles and pixels without a history* show the current frame. The worker blends them
+  before the mean and marks its output with alpha 2, and the host leaves out its own blend.
+- A gap in the frame numbers (camera moved, phase repeated) drops the stored pictures.
+
+Host and worker agree on it with the contract field `StillView`. A worker that cannot run the
+pass (no memory, older build) declines, and the host holds one phase as before. Then, and in
+switch position 1, `on12_rest_hold.hlsl` and `on12_fsr_rest.hlsl` work as described above; with
+the running jitter neither of them runs. Switch `on12-rest-hold.private.command`: 0 off, 1 hold
+one phase, 2 running jitter (default). Report: `rest_hold_mode`, `rest_cycles`.
+
+**Measured in the game** (save 69, 1920x1080, FSR 4.1 Quality, single runs). Share of pixels
+alternating by 3 grey levels, old = one phase held, new = running jitter:
+
+| Case | old | new |
+|---|---:|---:|
+| paused, .5 to 1.2 s after a stop | .001 to .003 % | .016 to .065 % |
+| paused, 1.2 to 3 s after a stop | .002 to .004 % | .009 to .011 % |
+| paused, 1.2 to 3 s after a jump | .001 to .013 % | .011 to .18 % |
+| running, once a second or more, view units | 8.1 % | 5.0 % |
+| the same with the remaster (moving grass) | 17.2 % | 9.1 % |
+| the same with frame generation, remaster and camera mode 6615 | 9.2 % | 3.5 % |
+
+After a jump the higher share is a fade: on the counted pixels the mean step per picture
+falls from .79 levels at 1.2 s to .02 from 2.4 s on. One jump right after a device reset gave .84 %;
+its course was not looked at. *Seen:* roofs, leaves and fence are smooth from .1 s on where
+the old way ends in stair steps; a running settler and his shadow leave no trail.
+
+*GPU*, recorded frames, 2560x1440 output, RX 9070 XT, median without / with the pass: 4.1
+.92 / 1.13 ms, 3.1 .66 / .76 ms, 2.3 .46 / .71 ms.
+*Game thread*, submit time per frame, six alternating blocks each: median 92 us old, 93 us new.
+
+*Device reset* at the same size: worker and still view came back by themselves. A lasting
+**size change** ends the upscaler until the next start, with or without this pass: the
+launcher serves only the configured size (`on12_extent_changed`).

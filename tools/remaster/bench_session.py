@@ -322,7 +322,7 @@ class Session:
     def settle(self, pose):
         """Stand still at pose, always with the same FSR jitter phase, and let the image converge.
 
-        The host freezes the jitter while the camera stands, so the still image depends on the
+        With on12-rest-hold 0 or 1 the host freezes the jitter while the camera stands, so the still image depends on the
         phase at which it stopped: a shift of a few hundredths of a pixel over the whole image.
         Every camera step advances the phase by one; approach the pose with as many steps as needed."""
         for _ in range(4):
@@ -330,6 +330,10 @@ class Session:
             phases = state.get('projection_jitter_phases')
             if not phases:
                 time.sleep(1)
+                return
+            if state.get('rest_cycles'):
+                # The jitter runs on and the image is the mean over whole cycles: no phase to choose.
+                self.after(lambda: None, 4 * phases)
                 return
             steps = phases - state['jitter_sequence'] % phases
             if steps < 2:

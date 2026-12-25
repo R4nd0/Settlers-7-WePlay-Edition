@@ -72,10 +72,10 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
         // Host and worker ship as one pair. A worker without the frame contract
         // ends at the unknown packet: report that as a version mismatch instead
         // of running on with a worker that would ignore the new inputs.
-        X::ExtendPacket offer;X::StampPacket(offer,X::Extend,c.nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog|X::HasSunMask;
+        X::ExtendPacket offer;X::StampPacket(offer,X::Extend,c.nonce);offer.fields=X::HasSun|X::HasAmbient|X::HasFog|X::HasSunMask|X::StillView;
         if(!X::Valid(offer,c.nonce))return On12Invalid(200000+__LINE__);if(!Write(p->output.value,offer))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         hr=Read(p->input.value,p->worker.value,X::Extended,c.nonce,p->agreed);if(FAILED(hr)||!X::Valid(p->agreed,offer,c.nonce))return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
-        p->stats.light_fields=p->agreed.fields;p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
+        p->stats.still_view=(p->agreed.fields&X::StillView)!=0;p->agreed.fields&=~static_cast<std::uint32_t>(X::StillView);p->stats.light_fields=p->agreed.fields;p->stats.provider=status.provider;p->stats.result=S_OK;p->stop_watch.value=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!p->stop_watch.value)return HRESULT_FROM_WIN32(GetLastError());
         auto* raw=p.get();p->watchdog=std::thread([raw]{raw->Watch();});impl_=std::move(p);return S_OK;
     }catch(...){return E_FAIL;}
 }

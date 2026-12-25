@@ -1,6 +1,7 @@
 #include "on12_fsr_backend.h"
 #include "on12_fsr_parameters.h"
 #include "on12_fsr_rest.h"
+#include "on12_fsr_still.h"
 #include <wrl/client.h>
 #include <limits>
 #include <cstring>
@@ -45,7 +46,7 @@ struct FsrBackend::Impl {
     HMODULE module=nullptr;ComPtr<ID3D12Device> device;DWORD owner=0;BackendConfig config;
     PfnFfxCreateContext create=nullptr;PfnFfxDestroyContext destroy=nullptr;PfnFfxQuery query=nullptr;PfnFfxDispatch dispatch=nullptr;PfnFfxConfigure configure=nullptr;
     ffxContext context=nullptr;ffxCreateContextDescUpscale create_desc{};ffxCreateBackendDX12Desc backend_desc{};ffxCreateContextDescUpscaleVersion api_desc{};ffxOverrideVersion override_desc{};
-    ComPtr<ID3D12Fence> fence;std::uint64_t fence_value=0,last_sequence=0,last_epoch=0;BackendFrame pending;bool pending_valid=false;FsrTuning tuning;Exposure exposure;FsrRest rest;bool resting=false;
+    ComPtr<ID3D12Fence> fence;std::uint64_t fence_value=0,last_sequence=0,last_epoch=0;BackendFrame pending;bool pending_valid=false;FsrTuning tuning;Exposure exposure;FsrRest rest;bool resting=false;FsrStill still;
     ~Impl(){if(module)FreeLibrary(module);}
 };
 FsrBackend::FsrBackend()=default;
@@ -103,6 +104,7 @@ HRESULT FsrBackend::Initialize(ID3D12Device* device,const std::wstring& loader,c
     if(t.tuning.disocclusion>=-1)set(FFX_API_CONFIGURE_UPSCALE_KEY_FMINDISOCCLUSIONACCUMULATION,t.tuning.disocclusion);
     // Without this pass a still view is only coarser; it never stops the version.
     if(info_.family&&info_.family<4&&!fixture.no_rest)static_cast<void>(t.rest.Initialize(device,config.render_width,config.render_height,config.output_width,config.output_height));
+    if(config.jitter_phases)info_.still_view=SUCCEEDED(t.still.Initialize(device,config.render_width,config.render_height,config.output_width,config.output_height,config.jitter_phases));
     ffxQueryDescUpscaleGetResourceRequirements requirements{};requirements.header.type=FFX_API_QUERY_DESC_TYPE_UPSCALE_GET_RESOURCE_REQUIREMENTS;
     info_.requirements_result=impl_->query(&impl_->context,&requirements.header);info_.required_resources=requirements.required_resources;info_.optional_resources=requirements.optional_resources;return S_OK;
 }
@@ -117,16 +119,19 @@ HRESULT FsrBackend::Record(ID3D12GraphicsCommandList* list,const BackendFrame& f
         ||!Resource(f.reactive,s.device.Get(),c.render_width,c.render_height,DXGI_FORMAT_R8_UNORM)||!Resource(f.output,s.device.Get(),c.output_width,c.output_height,DXGI_FORMAT_R16G16B16A16_FLOAT,true)
         ||f.output==f.color||f.output==f.depth||f.output==f.motion||f.output==f.reactive)return E_INVALIDARG;
     s.exposure.Prepare(list);
+    const bool repeated=!f.reset&&s.last_sequence&&f.jitter_x==s.pending.jitter_x&&f.jitter_y==s.pending.jitter_y,calm=s.still.Ready()&&!f.reset&&s.last_sequence&&!repeated&&f.camera_pixels<FsrStill::Still;
+    auto* const target=calm?s.still.Target():f.output;
     ffxDispatchDescUpscale d{};d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;d.commandList=list;
     d.color=ffxApiGetResourceDX12(f.color,FFX_API_RESOURCE_STATE_COMPUTE_READ);d.depth=ffxApiGetResourceDX12(f.depth,FFX_API_RESOURCE_STATE_COMPUTE_READ);
     d.motionVectors=ffxApiGetResourceDX12(f.motion,FFX_API_RESOURCE_STATE_COMPUTE_READ);d.reactive=ffxApiGetResourceDX12(f.reactive,FFX_API_RESOURCE_STATE_COMPUTE_READ);
-    d.exposure=ffxApiGetResourceDX12(s.exposure.texture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);d.output=ffxApiGetResourceDX12(f.output,FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);d.jitterOffset={f.jitter_x,f.jitter_y};d.motionVectorScale={1,1};
+    d.exposure=ffxApiGetResourceDX12(s.exposure.texture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);d.output=ffxApiGetResourceDX12(target,FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);d.jitterOffset={f.jitter_x,f.jitter_y};d.motionVectorScale={1,1};
     d.renderSize={c.render_width,c.render_height};d.upscaleSize={c.output_width,c.output_height};d.frameTimeDelta=f.frame_ms;d.preExposure=f.pre_exposure;d.reset=f.reset;
     d.cameraNear=static_cast<float>(f.projection.near_plane);d.cameraFar=(c.depth_flags&Infinite)?(std::numeric_limits<float>::max)():static_cast<float>(f.projection.far_plane);
     d.cameraFovAngleVertical=f.fov_y;d.viewSpaceToMetersFactor=f.view_units_to_meters;d.enableSharpening=s.tuning.sharpness>0;d.sharpness=s.tuning.sharpness;d.flags=FsrDispatchFlags(c);
     info_.sdk_result=s.dispatch(&s.context,&d.header);
     if(info_.sdk_result!=FFX_API_RETURN_OK){info_.retire_required=true;return E_FAIL;}
-    const bool rest=s.rest.Ready()&&!f.reset&&s.last_sequence&&f.jitter_x==s.pending.jitter_x&&f.jitter_y==s.pending.jitter_y;
+    const bool rest=s.rest.Ready()&&repeated;
+    if(f.look_changed)s.still.Restart();if(calm){s.still.Record(list,f.game?f.game:f.color,f.motion,f.reactive,f.output,f.jitter_x,f.jitter_y,f.sequence,f.camera_pixels);++info_.calmed;}
     if(rest){s.rest.Record(list,f.color,f.motion,f.reactive,f.output,f.jitter_x,f.jitter_y,!s.resting,f.camera_moves);++info_.rested;}s.resting=rest;s.pending=f;s.pending_valid=true;++info_.recorded;return S_OK;
 }
 HRESULT FsrBackend::Commit(ID3D12Fence* fence,std::uint64_t value){

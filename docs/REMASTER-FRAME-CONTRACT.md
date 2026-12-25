@@ -1,7 +1,7 @@
 # Remaster frame contract and pass graph
 
 What native D3D12 passes in the x64 worker can use per frame, where each value
-comes from, what it costs, and how passes are added. Contract version 4,
+comes from, what it costs, and how passes are added. Contract version 5,
 2026-12-24. Nothing here is switched on in the product.
 
 **How sure.** *Observed* = seen in the running game. *Source* = read in the
@@ -202,7 +202,13 @@ off the dependent passes for that frame only. `Extras` must carry the sequence
 and epoch of the next `Frame`. New textures share the existing ready and done
 fences. An old worker ends the session on an unknown type, so only a host built
 with the same worker may send `Extend`. A new field raises
-`Remaster::Wire::Version` (3 since the sun mask field, 4 since the valley fog switch).
+`Remaster::Wire::Version` (3 since the sun mask field, 4 since the valley fog switch, 5 since
+`StillView`).
+
+`StillView` (128) is an agreement, no data: the host offers to let the jitter run while the
+camera stands, the worker accepts when it can take the jitter out of the picture itself
+(`ON12-STATIC-VIEW-STABILITY.md`, "Mean over whole jitter cycles"). Without it the host holds
+one phase as before.
 
 The fixture passes 61 checks each as x86 and x64: equal sizes and offsets, and
 rejection of foreign sessions, wrong frames, non-finite values, aliased handles
