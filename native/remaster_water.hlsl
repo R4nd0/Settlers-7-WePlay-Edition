@@ -479,9 +479,9 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float run = (5 + 4.5f * sin(time * .8f + slow * 9)) * lerp(.55f, 1.5f, sea) + 1.5f;
     float wet = 1 - smoothstep(run * .35f, run + 2, depth), damp = smoothstep(0, run * .6f, depth);  // dry ground runs into wet
     float3 ground = SceneColor(uv);
-    color = lerp(color, lerp(ground, ground * float3(.74f, .72f, .71f) + Sky(r.z) * mirror * .25f, damp), wet * saturate(1.5f - wide * .6f));
-    // Where the bank is steep or far the wet strip is narrower than a pixel: there the water sets in over the first pixels and half a metre.
-    color = lerp(lerp(ground * .8f, color, .25f), color, smoothstep(0, 1, depth / (step_ * 2.5f + 1)));
+    color = lerp(color, lerp(ground, ground * float3(.74f, .72f, .71f) + Sky(r.z) * mirror * .25f, damp), wet * saturate(1.6f - step_ / 3));  // seen as a strip only from near: thinner it is a dark line
+    // Where the bank is steep or far the wet strip is narrower than a pixel: there the water sets in over the first pixels.
+    color = lerp(ground, color, smoothstep(0, 1, depth / (step_ * 5 + 1)));
 #else
     color = lerp(color, lit, foam * .85f);
     // Still water ends in a soft wet edge.
