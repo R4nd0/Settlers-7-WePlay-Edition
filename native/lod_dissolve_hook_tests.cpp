@@ -319,7 +319,7 @@ int main() {
     for (const auto& patch : Patches_) {
         auto* at = PatchAddress(patch);
         if (patch.pointer_slot) { const uint32_t value = OriginalPointer(patch); memcpy(at, &value, 4); }
-        else memcpy(at, patch.original, 5);
+        else memcpy(at, patch.original, patch.raw_length ? patch.raw_length : 5);
         if (patch.replacement == static_cast<const void*>(&ModelBatchHook)) {
             const unsigned char before[] = {0x8b,0x80,0x90,0,0,0}, after[] = {0x83,0xc4,0x08,0x3b,0xf7};
             memcpy(at - 6, before, 6); memcpy(at + 5, after, 5);
@@ -349,7 +349,7 @@ int main() {
     CHECK(Append(selected) && selected.size() == std::size(Patches_));
     for (const auto* patch : selected) CHECK(WritePatch(*patch, false));
     for (const auto* patch : selected) { CHECK(WritePatch(*patch, true));
-        if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), patch->original, 5)); }
+        if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), patch->original, patch->raw_length ? patch->raw_length : 5)); }
 
     CHECK(models->clock.period == Period && trees->clock.period == Period && rocks->clock.period == Period && cliffs->clock.period == Period);
     for (Clock* clock : {&models->clock, &trees->clock, &rocks->clock, &cliffs->clock}) clock->period = 0;    // the cases below change at once
@@ -479,6 +479,14 @@ int main() {
     auto cliff_range = [&](int i) { return cliffs->marks.Get(fake_list[i]); };
     CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_items[0].key == 100 && rock_calls == 1 && !rock_range(0));
     CHECK(rock_shadow == WideRockShadow); fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(rock_shadow == RockShadow); fake_block.ready = 1; CollectRocksHook(fake_rocks); rock_calls = 1;
+    {   // the shadow of a tree ends later than its model, but only with the longest band of the engine
+        auto band = [](float from, float to) { return ShadowBand{1 / (to * to - from * from), -from * from / (to * to - from * from)}; };
+        auto share = [](ShadowBand b, float d) { return d * d * b.slope + b.start; };
+        const ShadowBand high = WiderShadows(band(9000, 18000)), low = WiderShadows(band(6000, 9000)), middle = WiderShadows(band(9000, 13500));
+        CHECK(std::fabs(share(high, BeforeGroups) - 1) < 1e-4f && std::fabs(share(high, 14000)) < 1e-4f && share(high, 18000) < .4f);
+        CHECK(low.slope == band(6000, 9000).slope && middle.start == band(9000, 13500).start && !WiderShadows({}).slope);
+        CHECK(std::fabs(share(shadow_band, 18000) - 1) < 1e-4f && std::fabs(share(shadow_band, 9000)) < 1e-4f);
+    }
     {   // the shadow of a rock gets thinner in four steps before it ends
         const float end = 2.f * rock_shadow; uint32_t last = Levels;
         for (int n = 0; n <= 100; ++n) {

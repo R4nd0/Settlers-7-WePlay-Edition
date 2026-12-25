@@ -565,10 +565,28 @@ void RecordFrame(uint32_t trees_listed) {
     MemoryBarrier();
     ++record->frames;
 }
+// The engine ends a tree's shadow with the change from tree to card, at 180 m at most: every wood lost its shadows in a
+// ring. The shadow maps reach 512 m. The shadow gets a band of its own (share left over squared distance, +57010 and
+// +57014 of the renderer) that ends where the ready-made groups of cards begin. It gets thinner over its second half.
+struct ShadowBand { float slope, start; };
+ShadowBand shadow_band{1 / (18000.f * 18000.f - 9000.f * 9000.f), -1.f / 3};      // as the engine at high quality, until the first frame
+const float* const shadow_slope = &shadow_band.slope;
+const float* const shadow_start = &shadow_band.start;
+ShadowBand WiderShadows(ShadowBand card) {
+    // Only where the card band is the longest one (high quality): lower settings keep their shorter and cheaper shadows.
+    if (!(card.slope > 0) || (1 - card.start) / card.slope < 17000.f * 17000.f) return card;
+    constexpr float from = 14000.f * 14000.f, to = BeforeGroups * BeforeGroups;
+    if ((1 - card.start) / card.slope >= to) return card;
+    return {1 / (to - from), -from / (to - from)};
+}
 // `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Native<unsigned char**>(0x137a254);
     if (record) RecordFrame(static_cast<uint32_t>(end - begin));
+    if (renderer) {                                                             // for the next frame
+        shadow_band = *reinterpret_cast<const ShadowBand*>(renderer + 0x57010);
+        if (HostReady() && !(record && record->shadow)) shadow_band = WiderShadows(shadow_band);
+    }
     auto& t = *trees;
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
         t.clock.Next(Now());
@@ -611,6 +629,10 @@ template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, co
 }
 
 // ---- Sites ----
+const unsigned char AbsoluteOperand[] = {0x05};
+#define S7_TREE_SHADOW(load, sum) \
+    {load + 3, {0x83}, AbsoluteOperand, false, 1}, {load + 4, {0x10,0x70,0x05,0x00}, &shadow_slope, false, 4}, \
+    {sum + 3, {0x83}, AbsoluteOperand, false, 1}, {sum + 4, {0x14,0x70,0x05,0x00}, &shadow_start, false, 4}
 const Patch Patches_[] = {
     {0x8bdb88, {0xe8,0x03,0x7e,0x01,0x00}, &CollectModelsHook},
     {0x8d5894, {0xe8,0x07,0xfa,0xff,0xff}, &AddComboHook},
@@ -623,6 +645,8 @@ const Patch Patches_[] = {
     {0x8d5456, {0x00,0x20,0x00,0x00}, reinterpret_cast<const void*>(static_cast<uintptr_t>(ModelItems)), true},   // room of the list
     {0x94c20e, {0xe8,0x0d,0x18,0xf7,0xff}, &SortTreesHook},
     {0x941f65, {0xe8,0x66,0x00,0x00,0x00}, &CreateTreesHook},
+    // The band of the shadow, two kinds of trees in near and far cells: [EBX+57010] and [EBX+57014] become addresses.
+    S7_TREE_SHADOW(0x94b1c9, 0x94b1d5), S7_TREE_SHADOW(0x94b5c4, 0x94b5d4), S7_TREE_SHADOW(0x94bc3e, 0x94bc4a), S7_TREE_SHADOW(0x94c08d, 0x94c09d),
     {0x96f0cf, {0xe8,0x9c,0x00,0x00,0x00}, &CreateRocksHook},
     {0x94f0cf, {0x90,0x06,0x12,0x01}, tree_draws, true},
     // Single rocks: collection, the two kinds of rocks, their level, the two batch calls.
@@ -697,6 +721,8 @@ const Guard Guards[] = {
     {0x942956, 10, {0xc7,0x83,0xf8,0x2f,0x05,0x00,0x18,0x00,0x00,0x00}}, {0x942960, 10, {0xc7,0x83,0xfc,0x2f,0x05,0x00,0x00,0x00,0x10,0x00}},
     {0x96f4a2, 10, {0xc7,0x86,0x74,0xa2,0x05,0x00,0x1c,0x00,0x00,0x00}}, {0x96f4ac, 10, {0xc7,0x86,0x78,0xa2,0x05,0x00,0x00,0x00,0x20,0x00}},
     {0x94b6b1, 2, {0xd9,0x05}}, {0x94c26e, 4, {0xf3,0x0f,0x10,0x1d}},          // the two distances of the card groups
+    {0x94b1c9, 3, {0xf3,0x0f,0x10}}, {0x94b1d5, 3, {0xf3,0x0f,0x58}}, {0x94b5c4, 3, {0xf3,0x0f,0x10}}, {0x94b5d4, 3, {0xf3,0x0f,0x58}},
+    {0x94bc3e, 3, {0xf3,0x0f,0x10}}, {0x94bc4a, 3, {0xf3,0x0f,0x58}}, {0x94c08d, 3, {0xf3,0x0f,0x10}}, {0x94c09d, 3, {0xf3,0x0f,0x58}},
     // The other calls for 8 and more: function from the mesh, two arguments, both removed after it.
     {0x8d77de, 11, {0x57,0x51,0x8b,0x40,0x08,0x8b,0x80,0xb0,0x00,0x00,0x00}}, {0x8d77ee, 9, {0xaf,0xff,0xff,0x83,0xc6,0x08,0x83,0xc4,0x08}},
     {0x8d7ace, 11, {0x57,0x51,0x8b,0x40,0x08,0x8b,0x80,0xb0,0x00,0x00,0x00}}, {0x8d7ade, 9, {0xaf,0xff,0xff,0x83,0xc6,0x08,0x83,0xc4,0x08}},
