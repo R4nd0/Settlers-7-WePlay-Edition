@@ -419,11 +419,11 @@ int main() {
         Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
     }
     // The record of the laboratory: what is in the list, and how much of it is in the picture.
-    static Record fake_record; record = &fake_record; *Native<unsigned char**>(0x137a020) = fake_renderer;
-    RecordFrame(5); fake_list[0].bits &= 0xfeffffffu; RecordFrame(6);
+    static Record fake_record; record = &fake_record;
+    CollectModelsHook(fake_renderer); RecordFrame(5); fake_list[0].bits &= 0xfeffffffu; CountModels(fake_renderer); RecordFrame(6);
     CHECK(fake_record.frames == 2 && fake_record.ring[0].models == 1 && fake_record.ring[0].seen == 1 && fake_record.ring[0].trees == 5);
     CHECK(fake_record.ring[1].frame == 1 && fake_record.ring[1].seen == 0 && fake_record.ring[1].trees == 6);
-    record = nullptr; *Native<unsigned char**>(0x137a020) = nullptr;
+    CHECK(models_collected == 2); record = nullptr;
     engine_cells = true; Jump(0x4ebf20, &FakeReadLimit); fake_limit = 28;
     CHECK((ReadLimitHook<28, 31>(fake_view, nullptr, "a", "b", 77)) == 28); engine_cells = false;
 

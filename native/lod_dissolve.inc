@@ -22,6 +22,8 @@ float TinySquare(int height) { const float part = TinyPixels * PictureHeight / s
 struct Count4 { uint32_t frame, models, seen, trees; };
 struct Record { uint32_t size, frames; Count4 ring[4096]; };
 Record* record = nullptr;
+// Counted in the job that has filled the list: the trees are sorted at the same time, on another thread.
+volatile uint32_t models_listed = 0, models_seen = 0, models_collected = 0;
 bool engine_cells = false;                                                      // laboratory: limits of the cells as they were
 HostBlock idle_block{sizeof(HostBlock), 1, 0, 0, 0, 0, 0, {}};
 HostBlock* volatile host = &idle_block;           // never null; the idle block swallows writes
@@ -150,6 +152,13 @@ void __fastcall AddComboHook(unsigned char* renderer, void*, unsigned char* comb
     for (size_t i = 0; i < std::size(once); ++i) Count(renderer, once[i]) = saved[i];
     TagModels(renderer, middle, Count(renderer, 0x3fc), m.draw.hi, Levels);
 }
+void CountModels(unsigned char* renderer) {
+    const uint32_t count = Count(renderer, 0x3fc);
+    const auto* items = *reinterpret_cast<Item* const*>(renderer + 0x400);
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < count; ++i) seen += items[i].bits >> 24 & 1;       // in the picture itself, not only in a shadow
+    models_listed = count; models_seen = seen; ++models_collected;
+}
 // The engine sorts each object once into one of four lists that end at different rings: the first ring where the object
 // is gone. The cells of a list are drawn up to the ring before, so objects between the two ended early, a cell at once.
 __declspec(naked) void ListRingHook() {                                          // ring in ECX, distance on the FPU stack
@@ -169,6 +178,7 @@ void __fastcall CollectModelsHook(void* renderer) {
     m.cells[0] = Square(CellEnd(Buildings)); m.cells[1] = Square(CellEnd(Characters));
     m.cells[2] = m.cells[3] = Square(CellEnd(Doodads));
     Native<Collect>(0x8d5990)(renderer);
+    if (record) CountModels(static_cast<unsigned char*>(renderer));
 }
 
 using ModelBatch = void(__cdecl*)(Item**, int);
@@ -393,13 +403,7 @@ TreeDraw tree_draws[8]{}, tree_draws_original[8]{};
 Trees* trees = nullptr;
 
 void RecordFrame(uint32_t trees_listed) {
-    const auto* view = *Native<const unsigned char* const*>(0x137a020);
-    if (!view) return;
-    const uint32_t count = *reinterpret_cast<const uint32_t*>(view + 0x3fc);
-    const auto* items = *reinterpret_cast<Item* const*>(view + 0x400);
-    uint32_t seen = 0;
-    for (uint32_t i = 0; i < count; ++i) seen += items[i].bits >> 24 & 1;       // in the picture itself, not only in a shadow
-    record->ring[record->frames % std::size(record->ring)] = {record->frames, count, seen, trees_listed};
+    record->ring[record->frames % std::size(record->ring)] = {record->frames, models_listed, models_seen, trees_listed};
     MemoryBarrier();
     ++record->frames;
 }
