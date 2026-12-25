@@ -47,6 +47,13 @@ int main() {
     for (size_t cut = 0; cut + 1 < plain.size(); ++cut) REQUIRE(RemasterDissolve::Patch({plain.begin(), plain.begin() + cut}).code.empty());
     auto indexed = plain; indexed[0] = 0xffff0200; REQUIRE(RemasterDissolve::Patch(indexed).code.empty());
 
+    // Over a cycle of the jitter each pixel shows a version for its share of the frames, also over few frames in a row.
+    for (unsigned phases : {8u, 18u, 23u, 32u, 72u}) for (unsigned n = 0; n <= 64; n += 4) for (unsigned pixel = 0; pixel < 64; ++pixel) for (unsigned frames : {phases, phases / 3 + 2}) {
+        unsigned shown = 0;
+        for (unsigned f = 0; f < frames; ++f) shown += RemasterDissolve::Threshold(pixel % 8, pixel / 8, RemasterDissolve::Shift(100 + f, phases)) < n;
+        REQUIRE(std::abs(float(shown) / frames - n / 64.f) <= (frames == phases ? 1.f : 2.3f) / frames);
+        REQUIRE(RemasterDissolve::Shift(100 + frames, phases) == RemasterDissolve::Shift(100 + frames + phases, phases));
+    }
     RemasterDissolve::Dissolve dissolve;
     const float quad[] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0};
     REQUIRE(SUCCEEDED(device->BeginScene())); device->SetRenderTarget(0, surface.Get()); device->SetFVF(D3DFVF_XYZ); device->SetVertexShader(vs.Get());

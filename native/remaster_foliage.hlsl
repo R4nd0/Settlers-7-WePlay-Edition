@@ -87,7 +87,9 @@ float4 FoliageBillboard(PSBillboardIn i) : COLOR
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     float front = dot(light, g_Misc), back = dot(light, g_Misc.zwxy);
     float facing = (front - back) / (front + back + .1f);
-    c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z, g_FoliageTone.w);
+    c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z * 1.2f, g_FoliageTone.w);
+    // The same trees as models are 5 % brighter and a little richer in contrast (measured, docs/REMASTER-FOLIAGE.md).
+    c.rgb *= 1 + .05f * saturate(g_FoliageTone.z);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = facing * .5f + .5f;
     if (g_FoliageLab.x == 2) c.rgb = shadow;
