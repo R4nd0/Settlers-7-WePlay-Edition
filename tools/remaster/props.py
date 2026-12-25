@@ -63,6 +63,8 @@ PLACES = {
         w|78.5 24.5 88 75, w|88 0 100 75''',
     'd_bridge_base': '''i74 8.5 100 11.5, i74 47.5 100 50, i74 57.5 100 60.5, w4.5 0 49 10.8, w|49 0 74 18, w8.7 11.3 48.5 17.5, w|0 11 9.5 54, w|10 25.5 21 60, w22 18 48 98, w50 18 73 98,
         w|74 0 100 99, w|0 54.5 9 100, w|9.5 60.5 21.5 98''',
+    'd_lighthousestone': 'w|67.5 5 75 34, t0 0 65 100, t80 0 100 36, d61 50 87 72, t61 36 90 50, t61 72 90 100',
+    'd_lighthousewood': 'w47 0 100 23, w45.5 24 100 39, w|46 42 65 81, w45 81 100 100, w25 24 45 100, t0 0 25 100, t73 47 100 81',
     'd_statue_angle': 't0 0 100 100', 'd_statue_deamon': 't0 0 100 100', 'd_statue_gargoyle': 't0 0 100 100',
 }
 
@@ -81,11 +83,14 @@ AMONG_HOUSES = {
         c0 68 20.5 89, c6 59.5 50 98.5, c51.5 75 68 98.5, t57 50 85 66.5, d68.5 84.5 99.5 99.5, b0 32 40 52, b55.5 35 73.5 48, b|84.5 14.5 99 26, n0 0 100 100''',
     'd_villagefortification': '''i32 51.5 53 75.5, w|0 44 10.2 100, w|71 26.5 99.5 51.7, w|77 4 99 25, w|54 28 69.5 52, w10.3 52 27.5 64, w|28 52 38 62, w39 80 67.5 99, w70 80 100 99,
         w|70 52 82.5 66, w|84 60.5 99 71''',
+    'c_birdpark_01': '''i36.5 0 43.5 21, i21.5 36 26 57, i26.5 38 37 57.5, i8 57 16 76, i21 57 60 73, i8.5 67 10.5 81, i8.5 33 22 56, i14 23 22 31, t43 0 100 33.5, t44 20 61 36, t0 22.5 8 59, w|0 59 8 82,
+        t74 33.5 99.5 44, t77 44.5 100 80, t15 72 22 77, t22 73 38 89, t38 73 51 85.5, t0 89.5 41 100, t41 86 66.5 98.5, n0 0 100 100''',
     'd_wallsegments_palisade': 'i32 34 36 39',
 }
+MORE_CAMP = 'w|93.8 63 98.8 78.5, w34.5 75 43.5 80, w|34.5 80.5 40 85.5, w|43.5 69.5 46 81.5, i26 73.7 34.2 75.2, i26 77 34.2 78.3, i26 81.8 34.2 83, w|26 73.5 34.2 85.5, w70 63.5 79.3 67.7, n26 64 49 86, '  # the same camp picture among the houses
 CART = '''c79 0 98.5 27, c0 23 8.5 44.5, c18.5 25 28 44.5, l92.5 64 100 88, b|0 45 27 75.5, b|8.5 14.5 18.5 44.5, b|28 21.5 42 60, b|28.5 44.5 54 61, b27 3 77 18, b54 31 78.5 61.5, b27 61.5 53.5 79.5,
     b52 70 76.5 79.5, b|27 80 49.5 100, b52.5 80 76 100'''
-AGED = 's_marketplacebooth', 'd_villagefortification', 'd_wallsegments_palisade', 'd_bridge_trade', 'd_lighthousewood'  # old boards everywhere
+AGED = 's_marketplacebooth', 'd_villagefortification', 'd_wallsegments_palisade', 'd_bridge_trade', 'd_bridgemilitary'  # old boards everywhere
 
 
 def parse(text, first=()):
@@ -102,9 +107,13 @@ def parse(text, first=()):
 WHOLE = 0.0, 0.0, 1.0, 1.0, None
 REGIONS = {f'textures/doodads/{name}_d': parse(text, [(KEEP, *WHOLE)]) for name, text in PLACES.items()}
 REGIONS['textures/units/t_merchant_cart_d'] = parse(CART)
+for _name, _more in ('d_bridge_base', ''), ('d_ship', ''), ('c_trainingground_01', MORE_CAMP):  # the same pictures again
+    REGIONS[f'textures/buildings/{_name}_d'] = parse(_more + PLACES[_name], [(KEEP, *WHOLE)])
+SCALE = {  # metres a picture is wide on its models, where material_regions.py has none
+    'textures/buildings/d_bridge_base_d': 11.4, 'textures/buildings/d_ship_d': 30.2, 'textures/doodads/d_birdpark_01_d': 14.8,
+}
 for _name in (*AMONG_HOUSES, *AGED):  # ((from, to), ...) changes one class of the general rule into another
-    _folder = 'doodads' if _name == 'd_lighthousewood' else 'buildings'
-    REGIONS[f'textures/{_folder}/{_name}_d'] = parse(AMONG_HOUSES.get(_name, ''), [((BOARDS, WOOD), *WHOLE)] if _name in AGED else [])
+    REGIONS[f'textures/buildings/{_name}_d'] = parse(AMONG_HOUSES.get(_name, ''), [((BOARDS, WOOD), *WHOLE)] if _name in AGED else [])
 
 
 def rule(kind, r, g, b):
@@ -115,7 +124,7 @@ def rule(kind, r, g, b):
     grey = (high - low) / high
     if kind in (WOOD, BOARDS):
         return not (b > r * .95 and grey < .25 and high > 60) and not (g > r * 1.04 and grey > .3)  # iron bands; moss and leaves
-    return kind in (CANVAS, METAL) or not (g > r * 1.15 and grey > .35)
+    return kind in (CANVAS, METAL, STONE, TILE) or not (g > r * 1.15 and grey > .35)
 
 
 def field(size, across, down, seed):
@@ -265,7 +274,7 @@ def main(argv=None):
             both = Image.new('RGB', (2048, 1024))
             both.paste(picture, (0, 0))
             both.paste(paint(base, picture), (1024, 0))
-            both.save(args.output / (base.rsplit('/', 1)[-1] + '.jpg'), quality=88)
+            both.save(args.output / (base[9:].replace('/', '-') + '.jpg'), quality=88)
         print('atlases', len(best), 'of', len(REGIONS))
 
 
