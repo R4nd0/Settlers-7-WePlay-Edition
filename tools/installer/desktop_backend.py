@@ -914,7 +914,9 @@ class Desktop:
             return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene,
                     note=lambda code:self.emit('warning' if code=='on12_remaster_incomplete' else 'on12_note',code=code)))
         except (OSError,ValueError,RuntimeError,KeyError,subprocess.TimeoutExpired) as error:
-            self.emit('warning',code='on12_fallback',reason=str(error)[:96])
+            # Without the file or command line: they hold the Windows user name, and the history goes into support packages.
+            reason=error.strerror if isinstance(error,OSError) else 'on12_timeout' if isinstance(error,subprocess.TimeoutExpired) else str(error)
+            self.emit('warning',code='on12_fallback',reason=(reason or type(error).__name__)[:96])
             return None
 
     def recover_launch_renderer(self, root=None):
