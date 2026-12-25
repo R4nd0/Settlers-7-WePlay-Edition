@@ -7,7 +7,37 @@ namespace {
 int checks = 0, failures = 0, chosen = 0;
 uint32_t table_seen[ground_level::Classes];
 void check(bool ok, const char* what) { ++checks; if (!ok) { ++failures; printf("failed: %s\n", what); } }
-void __fastcall EngineChoice(unsigned char* renderer) { ++chosen; memcpy(table_seen, renderer + ground_level::Table, sizeof(table_seen)); }
+unsigned char scene[0x4000];
+std::vector<std::vector<unsigned char>> blocks;
+unsigned char* __cdecl Scene() { return scene; }
+void __fastcall EngineChoice(unsigned char* renderer) {      // the engine's rule for the blocks of the test
+    using namespace ground_level;
+    ++chosen; memcpy(table_seen, renderer + Table, sizeof(table_seen));
+    for (auto& block : blocks) {
+        const uint32_t level = (std::min)(5u, table_seen[At<uint32_t>(block.data(), 0)] + At<uint32_t>(block.data(), 0x54));
+        At<uint32_t>(block.data(), 4) = level; At<uint32_t>(block.data(), 0x58) = (std::min)(3u, 5 - level); block[0x27] = !level;
+    }
+}
+void Jump(uintptr_t from, const void* to) {
+    auto* at = PatchAddress(Patch{from, {}, nullptr}); at[0] = 0xe9;
+    const int32_t way = static_cast<int32_t>(static_cast<const unsigned char*>(to) - (at + 5)); memcpy(at + 1, &way, 4);
+}
+void Show(size_t count, uint32_t fine_indices) {              // blocks in classes 6..21, one layer
+    using namespace ground_level;
+    blocks.assign(count, std::vector<unsigned char>(0x6e0));
+    for (size_t i = 0; i < count; ++i) {
+        auto* b = blocks[i].data(); At<uint32_t>(b, 0) = 6 + i % 16; At<uint32_t>(b, 0x54) = i % 5 == 0; At<uint64_t>(b, 0x78) = 1ull << (i % 44);
+        for (uint32_t d = 0; d < 4; ++d) At<uint32_t>(b, 0x88 + i % 44 * 36 + d * 8) = fine_indices >> 2 * d;
+        At<unsigned char*>(scene, 0x234c + i * 4) = b;
+    }
+    At<uint32_t>(scene, 0x344) = static_cast<uint32_t>(count);
+}
+uint32_t Used() {                                             // what the engine would put into the buffer
+    using namespace ground_level;
+    uint32_t sum = 0;
+    for (size_t i = 0; i < blocks.size(); ++i) sum += At<uint32_t>(blocks[i].data(), 0x88 + i % 44 * 36 + At<uint32_t>(blocks[i].data(), 0x58) * 8) * 2 + 2;
+    return sum;
+}
 void Fill() {
     using namespace ground_level;
     for (const auto& guard : Guards) memcpy(PatchAddress(Patch{guard.va, {}, nullptr}), guard.bytes, guard.size);
@@ -54,24 +84,49 @@ int main() {
     check(site[0] == 0xe8 && site + 5 + to == reinterpret_cast<unsigned char*>(&ChooseHook), "call target");
     check(WritePatch(Site, true) && !memcmp(site, Site.original, 5), "restored");
 
-    uint32_t table[Classes]; memcpy(table, Original, sizeof(table));
-    check(Apply(table, true) && !memcmp(table, Finest, sizeof(table)), "fine");
-    check(Apply(table, true) && !memcmp(table, Finest, sizeof(table)), "stays fine");
-    check(!Apply(table, false) && !memcmp(table, Original, sizeof(table)), "off gives the engine's table");
-    table[7] = 4; uint32_t other[Classes]; memcpy(other, table, sizeof(table));
-    check(!Apply(table, true) && !Apply(table, false) && !memcmp(table, other, sizeof(table)), "a foreign table stays");
+    // Reduced tables: from the far end, never below the engine's own.
+    uint32_t table[Classes], before[Classes]; memcpy(before, Finest, sizeof(before));
+    check(Reduced(0, 22, table) && !memcmp(table, Finest, sizeof(table)), "no step");
+    check(Reduced(1, 22, table) && table[21] == 4 && table[20] == 5 && table[22] == 5, "first step at the end of the layers");
+    uint32_t steps = 0;
+    for (; Reduced(steps, 22, table); ++steps) {
+        for (uint32_t c = 0; c < Classes; ++c) check(table[c] >= Original[c] && table[c] <= before[c], "falls, not below the engine");
+        memcpy(before, table, sizeof(before));
+    }
+    check(!memcmp(before, Original, 22 * 4) && steps == 4 + 2 * 4 + 3 * 3 + 1, "ends at the engine's own table");
 
-    // The hook: table first, then the engine's own choice; counters; live switch.
-    auto* entry = PatchAddress(Patch{0x938c70, {}, nullptr}); entry[0] = 0xe9;
-    const int32_t jump = static_cast<int32_t>(reinterpret_cast<unsigned char*>(&EngineChoice) - (entry + 5)); memcpy(entry + 1, &jump, 4);
-    std::vector<unsigned char> renderer(Table + sizeof(Original) + 64, 0xcd); memcpy(renderer.data() + Table, Original, sizeof(Original));
+    // The hook: finest table, the engine's own choice, counters, live switch.
+    Jump(0x938c70, &EngineChoice); Jump(0x8a5620, &Scene);
+    std::vector<unsigned char> renderer(0x1c5800, 0xcd); memcpy(renderer.data() + Table, Original, sizeof(Original)); At<uint32_t>(renderer.data(), 0x1c57b0) = 22;
     alignas(4) unsigned char ring[0x28]{}; const uint32_t used = 123456; memcpy(ring + 0x24, &used, 4);
-    ChooseHook(renderer.data());
+    Show(100, 6144); ChooseHook(renderer.data());
     check(chosen == 1 && !memcmp(table_seen, Finest, sizeof(table_seen)) && own.active == 1 && own.frames == 1 && !own.peak_index_bytes, "hook without a buffer");
+    check(!own.steps && own.needed == 100 * (6144 * 2 + 2) && Used() == own.needed, "need is exact");
     const unsigned char* pointer = ring; memcpy(PatchAddress(Patch{0x137a028, {}, nullptr}), &pointer, 4);
     control->fine = 0; ChooseHook(renderer.data());
     check(chosen == 2 && !memcmp(table_seen, Original, sizeof(table_seen)) && !own.active && own.peak_index_bytes == used, "hook off");
     check(renderer[Table - 1] == 0xcd && renderer[Table + sizeof(Original)] == 0xcd, "nothing beside the table");
+    control->fine = 1;
+
+    // Too much for the buffer: it still fits, near blocks stay finest, blocks and table agree.
+    uint32_t last = 0;
+    for (size_t count : {200, 335, 345, 400, 600, 900}) {
+        Show(count, 6144); ChooseHook(renderer.data());
+        const auto* now = &At<uint32_t>(renderer.data(), Table);
+        check(Used() <= IndexBytes - Reserve || !memcmp(now, Original, 22 * 4), "it fits, or it is the engine's own grid"); check(own.steps >= last, "more blocks, more steps"); last = own.steps;
+        bool same = true; for (auto& block : blocks) same &= At<uint32_t>(block.data(), 4) == Level(now[At<uint32_t>(block.data(), 0)], At<uint32_t>(block.data(), 0x54));
+        check(same, "blocks and table agree"); check(now[6] == 5, "near blocks stay finest");
+        check(!memcmp(table_seen, Finest, sizeof(table_seen)), "the count starts from the finest table");
+    }
+    check(last > 0, "steps were needed");
+    // Around a border nothing toggles.
+    uint32_t toggles = 0; Show(346, 6144); ChooseHook(renderer.data()); last = own.steps;
+    for (int i = 0; i < 40; ++i) { Show(343 + i % 6, 6144); ChooseHook(renderer.data()); toggles += own.steps != last; last = own.steps; }
+    check(toggles <= 1, "no toggling");
+    Show(100, 6144); ChooseHook(renderer.data()); check(!own.steps && !memcmp(&renderer[Table], Finest, sizeof(Finest)), "back to the finest");
+    // A table that somebody else wrote stays.
+    At<uint32_t>(renderer.data(), Table + 28) = 4; uint32_t other[Classes]; memcpy(other, &renderer[Table], sizeof(other));
+    ChooseHook(renderer.data()); check(!memcmp(&renderer[Table], other, sizeof(other)) && !own.active, "a foreign table stays");
     printf("ground level: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
