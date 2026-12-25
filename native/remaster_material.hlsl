@@ -382,10 +382,10 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     // White stone most of all; the ochre of the castle keeps its edges.
                     float pale = smoothstep(.30f, .60f, plain) * smoothstep(.68f, .84f, min(paint.r, min(paint.g, paint.b)) / max(max(paint.r, max(paint.g, paint.b)), .01f));
                     // So does the rose stone of the trade office, which has more blue than ochre, less than pink plaster; red tiles half.
-                    float rose = (kind < 1.5f ? 1 : kind < 2.5f ? 1 - smoothstep(.48f, .62f, plain) : kind > 3.5f && kind < 4.5f ? .5f : 0) * smoothstep(.20f, .34f, plain) * smoothstep(.64f, .74f, paint.b / max(paint.g, .01f)) * (1 - smoothstep(.84f, .94f, paint.b / max(paint.g, .01f))) * smoothstep(1.16f, 1.28f, paint.r / max(paint.g, .01f)) * (1 - smoothstep(1.5f, 1.75f, paint.r / max(paint.g, .01f)));
+                    float rose = (kind < 2.5f ? 1 : kind > 3.5f && kind < 4.5f ? .5f : 0) * smoothstep(.20f, .34f, plain) * smoothstep(.64f, .74f, paint.b / max(paint.g, .01f)) * (1 - smoothstep(.84f, .94f, paint.b / max(paint.g, .01f))) * smoothstep(1.16f, 1.28f, paint.r / max(paint.g, .01f)) * (1 - smoothstep(1.5f, 1.75f, paint.r / max(paint.g, .01f)));
                     pale = max(pale, rose);
                     shape *= shape > 0 ? 1 - .75f * max(smooth_, pale) : 1 - .25f * near_;
-                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .05f * rose : .01f);
+                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .06f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
