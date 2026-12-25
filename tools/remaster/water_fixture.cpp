@@ -21,12 +21,13 @@ std::vector<char> File(const std::wstring& path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-struct Pair { std::string name; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; DWORD depth = 4; bool more = false; };  // depth: sampler of the scene distance; more: an addition
+struct Pair { std::string name; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; DWORD depth = 4; bool more = false, flat = false; };  // depth: sampler of the scene distance; more: an addition
 
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise, depth; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
+    bool lend = true;
     // Camera 40 m above the plane, looking 45 degrees down along y.
     float eye[4] = {0, -4000, 4000, 1}, matrix[16]{};
 
@@ -78,7 +79,8 @@ struct Stage {
             if (vs.empty() || ps.empty() || own.empty() || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), p.vertex.ReleaseAndGetAddressOf())) || FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), p.pixel.ReleaseAndGetAddressOf()))
                 || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(own.data()), p.own.ReleaseAndGetAddressOf()))) return false;
             p.more = p.name[0] == 'O' || p.name[0] == 'W' || p.name[0] == 'L';
-            p.depth = p.name[0] == 'O' ? 0u : p.name[0] == 'W' ? 2u : p.name[0] == 'L' ? 16u : 4u;
+            p.flat = p.name[0] == 'O' && p.name.find("Medium") != std::string::npos;
+            p.depth = p.flat ? 16u : p.name[0] == 'O' ? 0u : p.name[0] == 'W' ? 2u : p.name[0] == 'L' ? 16u : 4u;
             pairs.push_back(p);
         }
         return !pairs.empty();
@@ -110,7 +112,7 @@ struct Stage {
         if (m) m->Frame();
         Bind(p);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff8a6a4a, 1, 0);
-        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = draw.water != nullptr; Plane(); }
+        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get(), lend ? depth.Get() : nullptr); replaced = draw.water != nullptr; Plane(); }
         d->EndScene();
         D3DLOCKED_RECT r{};
         if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
@@ -121,6 +123,44 @@ struct Stage {
     }
     void Wait() { done->Issue(D3DISSUE_END); while (done->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE) {} }
 };
+
+// A fall model of own making, once by its matrix and twice as copies: the river below finds the place.
+void Falls(Stage& g, Water& w, const Settings& more, const Settings& on) {
+    const Pair* fall = nullptr; for (const Pair& q : g.pairs) if (q.name.find("Waterfall") == 0) fall = &q;
+    if (!Check(fall != nullptr, "a pair of falling water")) return;
+    const auto half = [](float v) { if (v == 0) return std::uint16_t(0); int e = 0; const float m = std::frexp(std::fabs(v), &e); return std::uint16_t((v < 0 ? 0x8000 : 0) | (e + 14) << 10 | (int(m * 2048) & 1023)); };
+    Check(Feet::Half(half(-1024)) == -1024 && Feet::Half(half(96)) == 96 && Feet::Half(0) == 0, "half floats read");
+    ComPtr<IDirect3DVertexBuffer9> shape, places; ComPtr<IDirect3DVertexDeclaration9> layout; void* data = nullptr;
+    const float points[6][3] = {{-512, 0, -256}, {512, 0, -256}, {0, 0, -256}, {-512, 64, 1024}, {512, 64, 1024}, {0, 64, 1024}};
+    g.d->CreateVertexBuffer(4096, D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED, &shape, nullptr); shape->Lock(0, 0, &data, 0); std::memset(data, 0, 4096);
+    for (int n = 0; n < 6; ++n) { auto* v = reinterpret_cast<std::uint16_t*>(static_cast<char*>(data) + n * 24); for (int k = 0; k < 3; ++k) v[k] = half(points[n][k]); v[10] = 0xffff; }
+    shape->Unlock();
+    // Turned by a quarter: x becomes y.
+    float world[2][17] = {{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 2000, 3000, 100, 1}, {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 9000, 3000, 100, 1}};
+    g.d->CreateVertexBuffer(4096, D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED, &places, nullptr); places->Lock(0, 0, &data, 0); std::memcpy(data, world, sizeof world); places->Unlock();
+    const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT16_4, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()}; g.d->CreateVertexDeclaration(parts, &layout);
+    w.Release(g.d.Get()); w.Set(more);
+    const auto look = [&](bool copies) {
+        for (int n = 0; n < 2 * int(Feet::Every); ++n) {
+            w.Frame(); g.Bind(*fall); g.d->SetVertexDeclaration(layout.Get()); g.d->SetStreamSource(0, shape.Get(), 0, 24); g.d->SetVertexShaderConstantF(68, world[0], 4);
+            if (copies) { g.d->SetStreamSource(1, places.Get(), 0, 68); g.d->SetStreamSourceFreq(0, D3DSTREAMSOURCE_INDEXEDDATA | 2u); g.d->SetStreamSourceFreq(1, D3DSTREAMSOURCE_INSTANCEDATA | 1u); }
+            { Draw draw(&w, g.d.Get(), fall->vertex.Get(), fall->pixel.Get()); Draw layer(&w, g.d.Get(), fall->vertex.Get(), fall->pixel.Get()); }
+            g.d->SetStreamSourceFreq(0, 1); g.d->SetStreamSourceFreq(1, 1);
+        }
+        return w.counters.feet;
+    };
+    const Pair& river = g.pairs.front(); Picture a, b;
+    g.Render(river, &w, a);
+    Check(look(false) == 1, "one fall found, its second layer joined");
+    float row[8]{}; w.Frame(); { Draw draw(&w, g.d.Get(), river.vertex.Get(), river.pixel.Get()); g.d->GetPixelShaderConstantF(Feet::First, row, 2); }
+    const auto close = [](float p, float q) { return std::fabs(p - q) < 2; };
+    Check(close(row[0], 2000) && close(row[2], 2000) && close(std::min(row[1], row[3]), 2488) && close(std::max(row[1], row[3]), 3512) && close(row[4], -156) && close(row[5], 1124), "its lowest edge in the world");
+    Check(g.Render(river, &w, b) && a != b, "the river below is churned");
+    Check(look(true) == 2, "two copies: two falls");
+    for (int n = 0; n < 2 * int(Feet::Every); ++n) w.Frame();
+    Check(!w.counters.feet && g.Render(river, &w, b) && a == b, "no fall in view: the river as before");
+    w.Release(g.d.Get()); w.Set(on);
+}
 
 int Run(Stage& g, const std::wstring& folder) {
     const std::wstring table = folder + L"\\water.bin", texture = folder + L"\\detail.bin";
@@ -154,6 +194,13 @@ int Run(Stage& g, const std::wstring& folder) {
       Check(t.Get() == g.depth.Get() && value == D3DTEXF_POINT && slot[1] == .55f && rt == g.target, "the game's texture, sampler, constants and target untouched"); }
     { const auto before = w.counters.copies; w.Frame(); g.Bind(p); for (int n = 0; n < 50; ++n) Draw draw(&w, g.d.Get(), p.vertex.Get(), p.pixel.Get()); Check(w.counters.copies == before + 1, "one scene copy for 50 draws of a frame");
       g.d->SetTexture(SceneSampler, nullptr); w.Rebind(); { Draw draw(&w, g.d.Get(), p.vertex.Get(), p.pixel.Get()); ComPtr<IDirect3DBaseTexture9> t; g.d->GetTexture(SceneSampler, &t); Check(t && w.counters.copies == before + 1, "a state block: bound again, no second copy"); } }
+    for (const Pair& q : g.pairs) if (q.flat) {
+        w.Set(more); g.Render(q, nullptr, a); g.lend = false; Check(!g.Render(q, &w, b) && a == b, "flat ocean without a scene distance: byte-identical to the original"); g.lend = true;
+        g.Bind(q); g.d->SetTexture(0, g.noise.Get()); w.Frame(); { Draw draw(&w, g.d.Get(), q.vertex.Get(), q.pixel.Get(), g.depth.Get()); ComPtr<IDirect3DBaseTexture9> t; g.d->GetTexture(0, &t); Check(draw.water && t.Get() == g.depth.Get(), "flat ocean: the distance is lent"); }
+        ComPtr<IDirect3DBaseTexture9> t; DWORD u = 0, f = 0; g.d->GetTexture(0, &t); g.d->GetSamplerState(0, D3DSAMP_ADDRESSU, &u); g.d->GetSamplerState(0, D3DSAMP_MINFILTER, &f);
+        Check(t.Get() == g.noise.Get() && u == D3DTADDRESS_WRAP && f == D3DTEXF_LINEAR, "and sampler 0 put back"); w.Set(on);
+    }
+    Falls(g, w, more, on);
     auto raw = File(table);
     const auto damaged = [&](size_t at, size_t keep, const char* what) {
         auto bytes = raw; if (at < bytes.size()) bytes[at] ^= 1; bytes.resize(std::min(bytes.size(), keep));
@@ -173,7 +220,7 @@ int Run(Stage& g, const std::wstring& folder) {
         std::array<std::vector<double>, 2> times;
         for (int n = 0; n < 32; ++n) {
             g.Bind(q); g.d->BeginScene(); g.Wait(); const double t = Now();
-            for (int i = 0; i < 40; ++i) { if (n % 2) w.Frame(); Draw draw(n % 2 ? &w : nullptr, g.d.Get(), q.vertex.Get(), q.pixel.Get()); g.Plane(); }
+            for (int i = 0; i < 40; ++i) { if (n % 2) w.Frame(); Draw draw(n % 2 ? &w : nullptr, g.d.Get(), q.vertex.Get(), q.pixel.Get(), g.depth.Get()); g.Plane(); }
             g.Wait(); if (n > 1) times[n % 2].push_back((Now() - t) / 40); g.d->EndScene();
         }
         for (auto& t : times) std::sort(t.begin(), t.end());
