@@ -51,6 +51,7 @@ review was done.
 
 **Changed since (2026-12-26).** The owner renamed the mode and dropped the word "experimental", which the approval above names. Unchanged: the player has
 to choose the mode, the probe and the fallback run before every start, Windows is not touched, and the launcher text still names the WePlay build of D3D9On12.
+The owner confirmed on 2026-12-26 that the patched D3D9On12 may also ship with the mode labelled "recommended".
 
 **dxbcSigner.dll is replaced.** D3D9On12 must sign the DXBC shaders it
 generates: D3D12 accepts DXBC only with a valid container checksum. It uses an
