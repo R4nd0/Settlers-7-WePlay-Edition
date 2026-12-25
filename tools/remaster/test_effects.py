@@ -17,7 +17,7 @@ class EffectsTests(unittest.TestCase):
     def test_every_program_starts_from_the_game(self):
         for name, entry in {**NAMES, 'FxCloudCover': 'FxSkyCover', 'PSCloudCoverMain': 'FxCloudCover'}.items():
             body = re.search(rf'(?:half|float)4 {entry}\(\w+ i\) : COLOR\s*{{(.*?)}}\s*\n(?:half4|float4|#endif|$)', OWN, re.S)[1]
-            self.assertRegex(body.strip(), rf'^((half|float)4 c = {name}\(i\);|return FxParticle\(i, {name}\(i\)\);)')
+            self.assertRegex(body.strip(), rf'^((half|float)4 c = {name}\(i\);|return FxParticle\(i, {name}\(i\), (1|GetSoftParticleContrast\(i\.m_TexCoord1\))\);)')
         self.assertNotRegex(OWN, r'\bclip\s*\(|\bdiscard\b')
 
     def test_registers_match_the_class_and_stay_free_of_other_owners(self):

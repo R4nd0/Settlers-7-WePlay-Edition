@@ -32,6 +32,18 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   thinned mist opened the view into the swamp.
 - **Fire:** heat gives the colour, from dark red to nearly white; the faint rim glows
   orange. Only warm, added pictures; blue and green sparks stay.
+- **Fire of burning houses, near (full level):** its flames showed coarse squares, for two
+  reasons. The picture (`Particles/Fire1.dds`) has 256 by 128 texels for 8 by 2 flames, so one
+  flame is 32 by 64 texels, each several pixels wide near the camera, and many are added up
+  to hard contours. And the upscaler draws the raster of the 2:3 scaling into content that
+  changes every frame (section 5). Not the reason: the filter (the game filters its
+  particles, `effects_pointed` 0 in every run), an alpha test, a small particle target.
+  The replacement cures the first: it reads the flame twice half a texel apart, lets the
+  tongues sway more toward the tip, and splits them with a smaller, rising copy of the same
+  flame. The clock is the number of the flame's picture, so the game's timing and pauses
+  stay. Only added textures of 8 by 2 pictures (burning houses, the volcano), and only where
+  a texel is larger than about a pixel; farther away the program is as before.
+  Torches, fireplaces and smoke use pictures of 128 to 256 texels each and lack the first reason.
 - **Sky:** folded noise gives cloud heads and valleys, two reads toward the sun light
   the flanks. Thin edges glow around the sun, the blue is deeper overhead. All of it follows
   the strength of the sun: full from luminance 1 (clear day 1.07), a quarter below .7
@@ -66,7 +78,8 @@ materials, from `effects.bin`. Unknown shader pair or damaged file: original.
 
 The class reads the camera (vertex c12 to c15) and the light (pixel c5 to c8) once per
 frame at the first particle, and the size of one picture in the texture (vertex c40, c41)
-per particle draw.
+per particle draw. If the game magnifies a particle without a filter (point), the full
+level filters it and puts the game's state back; `effects_pointed` counts these draws.
 
 ## 4. Build and test
 
@@ -91,7 +104,26 @@ smoke and sky once more under weak blue light, where they must stay close to the
 | Game, both processes, full look | GPU +0.03 ms with much sky (error 0.02), +0.01 to +0.03 ms with smoke; within the noise |
 | Game thread, full look | no difference above the noise (light: -0.04 +- 0.05 ms) |
 | Fixture, one full picture | sky 0.04 -> 0.10 ms, particle 0.014 -> 0.041 ms, rain 0.007 -> 0.019 ms |
+| Fixture, two near fires of a burning house, 120 flames, RX 9070 XT | original 0.14 ms, light 0.28 ms, full 0.35 ms |
 | Fixture, game thread | 0.24 us per replaced draw, 20 to 95 draws in a picture: about 0.02 ms |
+
+### The raster of the upscaler in fire (2026-12-25, open)
+
+Same burning house, save 69, camera still, FSR 4.1.2:
+
+| | Rim of the flame |
+|---|---|
+| Quality (2:3), effects off and on | rows of dots and steps, one render pixel wide |
+| Native | nearly gone, with effects off and on |
+| Quality, particle part of the mask 0, 128, 255 of 255 | no difference |
+| Quality, still view changed to show the game's own interpolated picture where it changes beside particles | no difference |
+| The same for every changing pixel | no difference |
+
+A plain interpolation of the native picture shrunk to 2:3 shows no such dots, so they come
+from the upscaler's path and not from the smaller picture alone. That neither the mask nor the
+still view reaches these pixels is the clue for whoever goes on. One suspicion, not proven:
+`particle_snapshot_discards` was 462 in 900 frames; an opaque draw after the fire throws
+the snapshot of the mask away, and the fire is then missing in it.
 
 Not checked: flicker in numbers, 1440p in the game, other GPUs, a battle with many
 explosions, night, other maps. The light level does not change clouds as much as the full
