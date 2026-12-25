@@ -58,7 +58,7 @@ void __cdecl FakeDraw(Item** items, int count) { seen_states.push_back(uint32_t{
 void __fastcall FakeTreeDraw(void* self, void*, const Item* item, uint32_t a, uint32_t b, uint32_t c) {
     seen_states.push_back(uint32_t{fake_block.draw}); CHECK(self == fake_renderer && item && a == 1 && b == 2 && c == 3);
 }
-static uint32_t esi_after, esp_before, esp_after;
+static uint32_t edx_after, esi_after, esp_before, esp_after;
 static void CallBatch(Item** items) {
     void* draw = &FakeDraw;
     __asm {
@@ -79,15 +79,17 @@ static void CallBatch(Item** items) {
 // The instanced call as it stands in the executable: MOV EAX,[EBP-5034] / ADD ESI,8 / ADD ESP,8 behind it.
 #pragma warning(disable: 4731)                    // EBP is the engine's there, and is put back
 static uint32_t eax_after;
-static void CallInstanced(Item** items) {
+// `below`: where the engine's own load behind the call reads; `rest`: bytes of it that stay behind the hook.
+static void CallInstanced(Item** items, void* hook = &InstancedBatchHook, uint32_t below = 0x5034, uint32_t rest = 3, bool in_edx = false) {
     static unsigned char frame[0x5100];
-    *reinterpret_cast<uint32_t*>(frame + 0x5080 - 0x5034) = 0x1234567;
-    void* top = frame + 0x5080; void* draw = &FakeDraw; void* hook = &InstancedBatchHook;
-    static unsigned char* code = nullptr;
-    if (!code) {
+    *reinterpret_cast<uint32_t*>(frame + 0x5080 - below) = 0x1234567;
+    void* top = frame + 0x5080; void* draw = &FakeDraw;
+    unsigned char* code = nullptr;
+    {
         code = static_cast<unsigned char*>(VirtualAlloc(nullptr, 64, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
         const unsigned char body[] = {0xe8,0,0,0,0, 0xaf,0xff,0xff, 0x83,0xc6,0x08, 0x83,0xc4,0x08, 0xc3};
         memcpy(code, body, sizeof(body));
+        if (!rest) memmove(code + 5, code + 8, 7);
         const uint32_t relative = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hook) - reinterpret_cast<uintptr_t>(code) - 5);
         memcpy(code + 1, &relative, 4);
     }
@@ -109,11 +111,13 @@ static void CallInstanced(Item** items) {
         mov esp_after, esp
         mov esi_after, esi
         mov eax_after, eax
+        mov edx_after, edx
         pop ebp
         pop esi
     }
     (void)back;
-    CHECK(esi_after == 108 && esp_before == esp_after && eax_after == 0x1234567);
+    VirtualFree(code, 0, MEM_RELEASE);
+    CHECK(esi_after == 108 && esp_before == esp_after && (in_edx ? edx_after : eax_after) == 0x1234567);
 }
 void* __fastcall FakeCreate(void* memory) { return memory; }
 static int sorted = 0;
@@ -378,6 +382,15 @@ int main() {
     CallBatch(pair[0]); CHECK(fake_block.draw == 0); CallBatch(pair[1]); CallBatch(whole);
     CHECK(seen_states.size() == 3 && (seen_states[0] & 255) == 0 && seen_states[0] >> 8 == (seen_states[1] & 255) && seen_states[1] >> 8 == 64 && seen_states[2] == 0);
     CallInstanced(pair[0]); CHECK(fake_block.draw == 0); CallInstanced(whole);
+    {
+        const auto mark = seen_states.size(); const uint32_t range = seen_states[mark - 2];
+        CallInstanced(pair[0], &InstancedPassHook, 0x5030); CallInstanced(whole, &InstancedPassHook, 0x5030);
+        CallInstanced(pair[0], &InstancedNearHook, 0xc, 0, true); CallInstanced(whole, &InstancedNearHook, 0xc, 0, true);
+        CallInstanced(pair[0], &InstancedMovingHook, 0x1c, 0); CallInstanced(whole, &InstancedMovingHook, 0x1c, 0);
+        CHECK(range && seen_states.size() == mark + 6 && fake_block.draw == 0);
+        for (size_t i = 0; i < 6; ++i) CHECK(seen_states[mark + i] == (i % 2 ? 0 : range));
+        seen_states.resize(mark);
+    }
     CHECK(seen_states.size() == 5 && seen_states[3] == seen_states[0] && seen_states[4] == 0);
     Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1001);
     // End of the range: the object leaves and comes back in time, alone.
