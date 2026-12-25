@@ -7,6 +7,7 @@
 #include <string>
 #include "remaster_units.h"
 #include <d3d9on12.h>
+#include "fixture_card.h"
 #pragma comment(lib, "user32.lib")
 using namespace RemasterUnits;
 
@@ -35,8 +36,8 @@ struct Stage {
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
 
-    bool Create(const wchar_t* runtime, const std::wstring& folder, const std::wstring& card) {
-        if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
+    bool Create(const wchar_t* runtime, const std::wstring& folder) {
+        FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
         const auto create = system ? reinterpret_cast<Entry>(GetProcAddress(system, "Direct3DCreate9On12")) : nullptr;
@@ -47,15 +48,7 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster units fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        if (!api) return false;
-        UINT adapter = api->GetAdapterCount();   // by name: a second adapter may come first
-        std::string name; for (const wchar_t c : card) name += static_cast<char>(c);
-        D3DADAPTER_IDENTIFIER9 id{};
-        for (UINT n = 0; n < api->GetAdapterCount() && adapter == api->GetAdapterCount(); ++n)
-            if (SUCCEEDED(api->GetAdapterIdentifier(n, 0, &id)) && std::string(id.Description).find(name) != std::string::npos) adapter = n;
-        if (adapter == api->GetAdapterCount()) { std::printf("  no adapter with this name\n"); return false; }
-        std::printf("  adapter: %s (%04lx:%04lx)\n", id.Description, id.VendorId, id.DeviceId);
-        if (FAILED(api->CreateDevice(adapter, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        if (!api || FAILED(FixtureCard::Create(api.Get(), window, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         const auto image = File(folder + L"\\noise.bin");
@@ -105,7 +98,7 @@ struct Stage {
         copy->UnlockRect();
         return replaced;
     }
-    void Wait() { done->Issue(D3DISSUE_END); while (done->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE) {} }
+    void Wait() { FixtureCard::Wait(done.Get()); }
 };
 
 // Largest difference of colour, of alpha.
@@ -170,9 +163,9 @@ int Run(Stage& g, const std::wstring& folder) {
 }
 
 int wmain(int count, wchar_t** values) {
-    if (count != 4) return 2;
+    if (count != 3) return 2;
     Stage g;
-    if (!g.Create(values[1], values[2], values[3])) { std::printf("  no device or files\n"); return 3; }
+    if (!g.Create(values[1], values[2])) { std::printf("  no device or files\n"); return 3; }
     const int result = Run(g, values[2]);
     std::printf("%s\n", result ? "FAILED" : "passed");
     return result;

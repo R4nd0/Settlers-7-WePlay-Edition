@@ -5,7 +5,7 @@
 #include <fstream>
 #include "remaster_material.h"
 #include <d3d9on12.h>
-#include <dxgi1_6.h>
+#include "fixture_card.h"
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
 using namespace RemasterMaterial;
@@ -21,17 +21,6 @@ std::vector<char> File(const std::wstring& path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// The fast graphics card by its ids: "the first one" can be the graphics part of the processor.
-UINT Card(IDirect3D9* api) {
-    ComPtr<IDXGIFactory6> factory; ComPtr<IDXGIAdapter1> fast; DXGI_ADAPTER_DESC1 want{};
-    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || FAILED(factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&fast))) || FAILED(fast->GetDesc1(&want))) return ~0u;
-    for (UINT n = 0; n < api->GetAdapterCount(); ++n) {
-        D3DADAPTER_IDENTIFIER9 id{};
-        if (SUCCEEDED(api->GetAdapterIdentifier(n, 0, &id)) && id.VendorId == want.VendorId && id.DeviceId == want.DeviceId) { std::printf("  graphics card: %s\n", id.Description); return n; }
-    }
-    return ~0u;
-}
-
 struct Pair { std::string name; unsigned group; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; };
 using Picture = std::vector<DWORD>;
 
@@ -41,7 +30,7 @@ struct Stage {
     std::vector<Pair> pairs;
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
-        if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
+        FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
         const auto create = system ? reinterpret_cast<Entry>(GetProcAddress(system, "Direct3DCreate9On12")) : nullptr;
@@ -52,8 +41,7 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster materials fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        const UINT card = api ? Card(api.Get()) : ~0u;
-        if (card == ~0u || FAILED(api->CreateDevice(card, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        if (!api || FAILED(FixtureCard::Create(api.Get(), window, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         std::vector<float> points;
@@ -117,7 +105,7 @@ struct Stage {
         copy->UnlockRect();
         return replaced;
     }
-    void Wait() { done->Issue(D3DISSUE_END); while (done->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE) {} }
+    void Wait() { FixtureCard::Wait(done.Get()); }
 };
 
 struct Difference { int most = 0; double mean = 0, over = 0; };

@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 BUDGET = 120  # seconds per hold
+HOLDER = 'S7_REMASTER_HOLDER'
 
 
 def folder():
@@ -95,8 +96,10 @@ def hold(holder, command, seconds):
         begun = time.monotonic()
         try:
             (directory / 'lease.json').write_text(json.dumps(dict(holder=holder, command=command[:6], since=time.strftime('%Y-%m-%d %H:%M:%S'))))
+            os.environ[HOLDER] = holder  # the fixtures take the test card only from a holder (fixture_card.h)
             yield
         finally:
+            os.environ.pop(HOLDER, None)
             release(stream)
             held = round(time.monotonic() - begun)
             with open(directory / 'lease-log.jsonl', 'a', encoding='utf-8') as log:
