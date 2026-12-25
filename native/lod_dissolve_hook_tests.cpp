@@ -479,6 +479,23 @@ int main() {
     auto cliff_range = [&](int i) { return cliffs->marks.Get(fake_list[i]); };
     CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_items[0].key == 100 && rock_calls == 1 && !rock_range(0));
     CHECK(rock_shadow == WideRockShadow); fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(rock_shadow == RockShadow); fake_block.ready = 1; CollectRocksHook(fake_rocks); rock_calls = 1;
+    {   // the shadow of a rock gets thinner in four steps before it ends
+        const float end = 2.f * rock_shadow; uint32_t last = Levels;
+        for (int n = 0; n <= 100; ++n) {
+            const float d = end * (.75f + n * .0024f); const uint32_t left = ShadowLeft(d * d, 2.f);
+            CHECK(left <= last && left && (d >= end * .8f || left == Levels)); last = left;
+        }
+        CHECK(last == Levels / 5 && ShadowLeft(end * end * 1.01f, 2.f) == Levels);
+        const Item saved[3] = {rock_items[0], rock_items[1], rock_items[2]}; auto& count = *reinterpret_cast<uint32_t*>(fake_rocks + 0x3c); const uint32_t had = count;
+        const float here[3] = {}; float there[3] = {end * .99f, 0, 0};
+        auto thin = [&](uint32_t bits) { rock_items[0] = {5, bits, fake_meshes[0], nullptr}; count = 1; ThinShadow(fake_rocks, 0, here, there, 2.f); };
+        thin(0x3f000712u);
+        CHECK(count == 2 && rock_items[0].bits == 0x01000712u && rock_items[0].key == 5 && rock_items[1].bits == 0x3e000712u);
+        CHECK(rocks->marks.Get(rock_items[1]) == Range(0, Levels / 5) && rocks->marks.Get(rock_items[0]) == Whole && rock_items[1].mesh == fake_meshes[0]);
+        thin(0x41000712u); CHECK(count == 1 && rock_items[0].bits == 0x41000712u);
+        there[0] = end * .5f; thin(0x3f000712u); CHECK(count == 1 && rock_items[0].bits == 0x3f000712u);
+        std::copy(saved, saved + 3, rock_items); count = had; rocks->marks.Reset();
+    }
     fake_level = 1; CollectRocksHook(fake_rocks);
     CHECK(stones() == 2 && rock_calls == 3 && rock_items[0].mesh == fake_meshes[1] && rock_items[1].mesh == fake_meshes[0]);
     CHECK((rock_items[0].bits & 0xffffff) == 0x22 && (rock_items[1].bits & 0xffffff) == 0x121 && rock_items[0].key != rock_items[1].key);   // matrix number untouched

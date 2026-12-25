@@ -291,6 +291,28 @@ __declspec(naked) void SelectRockHook() {
         ret 8
     }
 }
+// Where the shadow of a rock ends it gets thinner over the last fifth of the way, in four steps. By distance, not in time:
+// it is 4 to 5 pixels high there, and so no rock needs a memory of its shadow. The shadow becomes an item of its own.
+constexpr uint32_t ShadowPasses = 0x3e000000u;                                 // of an item; the engine clears the same ones
+uint32_t ShadowLeft(float square, float size) {
+    const float end = size * rock_shadow, begin = end * .8f;
+    if (!(square > begin * begin) || square > end * end) return Levels;
+    return (4 - (std::min)(static_cast<uint32_t>((std::sqrt(square) - begin) / (end - begin) * 4), 3u)) * (Levels / 5);
+}
+void ThinShadow(unsigned char* renderer, uint32_t from, const float* place, const float* camera, float size) {
+    const float x = place[0] - camera[0], y = place[1] - camera[1], z = place[2] - camera[2];
+    const uint32_t left = ShadowLeft(x * x + y * y + z * z, size), to = Count(renderer, 0x3c);
+    if (left >= Levels) return;
+    auto* items = *reinterpret_cast<Item**>(renderer + 0x38);
+    for (uint32_t i = from; i < to && Count(renderer, 0x3c) < RockItems; ++i) {
+        if (!(items[i].bits & ShadowPasses)) continue;
+        Item shadow = items[i];
+        shadow.bits &= 0x00ffffffu | ShadowPasses;
+        if (!rocks->marks.Set(shadow, 0, left)) return;
+        items[i].bits &= ~ShadowPasses;
+        items[Count(renderer, 0x3c)++] = shadow;
+    }
+}
 // `place` is the rock's own position in the map, so it names the rock.
 void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, const float* place, const float* camera,
                             float scale, float size, int flag, uint32_t passes) {
@@ -303,7 +325,8 @@ void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, co
     add(renderer, node, place, camera, scale, size, flag, passes);
     r.phase = 0;
     const uint32_t middle = Count(renderer, 0x3c);
-    if (!r.chosen || middle == before) return;
+    if (middle == before) return;
+    if (!r.chosen || Range(r.draw.lo, r.draw.hi) == Whole) { ThinShadow(renderer, before, place, camera, size); return; }
     Mark(r.marks, items + before, items + middle, r.draw.lo, r.draw.hi);
     if (r.draw.second < 0) return;
     r.forced = r.draw.second; r.phase = 2;
@@ -374,8 +397,10 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
         if (*reinterpret_cast<const float*>(far_rock.node + 0xa0) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
         if (Count(renderer, 0x3c) >= FarRockLimit) { ++far_left_out; continue; }
         rocks->phase = 2; rocks->forced = far_rock.level;
+        const uint32_t before = Count(renderer, 0x3c);
         Native<AddRock>(0x971380)(renderer, far_rock.node, at, camera, scale, at[8], far_rock.rock[0x30], passes);
         rocks->phase = 0; ++far_rocks;
+        ThinShadow(renderer, before, at, camera, at[8]);
     }
 }
 // The engine's stack before the two arguments: +34 the camera's place.
