@@ -222,15 +222,18 @@ The LOD film (docs in `tools/remaster/lodfilm.py`) of campaign map 7 found 4306 
 travel, 643 with the original. Nearly all came from one term: the patches of clouded sky in the mirror. They were
 strong (a factor of 3) and slid over the water by 50 m height of cloud, so they looked like fronts. They are now soft
 (a factor of 1.8) and nearly stand by the place. On recorded frames of the same path (stops 3 and 4) the count is 183
-for the original, 2681 before and 71 now; with only the old cloud term put back it is 2640.
+for the original, 2681 before and 95 now; with only the old cloud term put back it is 2640. In the game, same camera and
+payload: 949 per step now against 4306 before (643 for the original, whose film stood 20 m higher).
 
 - Every rule of distance is now `Fade(x) = exp(-x * x)`: no start, no end. Mirrored banks, light net, ripples,
   glints and rain rings use it, in all levels.
 - Shore: where the depth grows by more than about 10 cm from pixel to pixel (steep or far bank) the foam line was a
-  dotted white line one pixel wide. It fades there, and the water sets in over the first pixels.
+  dotted white line one pixel wide, and the wet strip a dark one. Both fade there, and the water sets in over about five
+  pixels, so the straight edges of the game's coarser ground no longer show as a line.
 - A flat bay takes a tone of the water from half a metre on. Before it was as clear as air and ended in a hard
   border at the deep river.
-- What remains between two stops is the bed: the game's coarser ground drops under the water. On map 7 a spit of land
+- What remains is mostly the bed: the game changes to coarser ground below the water. Under 81 % of the changed pixels the
+  bed moved by more than 15 cm, under 15 % of the unchanged ones. On map 7 a spit of land
   at (52200, 114100) sinks from 2456 to below the water at 360 to 371 m, with and without the remaster.
 
 ## 5. Measuring trap
