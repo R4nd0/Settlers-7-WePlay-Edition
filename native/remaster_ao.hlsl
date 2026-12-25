@@ -427,26 +427,37 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
 // Four layers of noise, turned against each other and carried at different speeds, so
 // a cloud slowly changes its form and nothing repeats. The mean of the sum is .5.
 float2 Turn(float2 p,float c,float s){return float2(p.x*c-p.y*s,p.x*s+p.y*c);}
-float CloudCover(float2 at,float footprint){
+// Share of the ground a cloud covers, on the plane the sun shines through at height 0.
+float CloudCover(float2 at,bool fine){
     float2 q=Turn(at*r_shade.y,.829,.559),w=Turn(r_relief.xy,.829,.559);
     float2 bend=float2(Value(q*.71-w*.8+31.7),Value(Turn(q,.6,.8)*.77-Turn(w,.6,.8)*.85+7.9))-.5;q+=bend*1.1;
-    float n=Value(q-w)*.6+Value(Turn(q,.454,.891)*2.13-Turn(w,.454,.891)*2.4+3.3)*.28+Value(Turn(q,-.31,.951)*4.7-Turn(w,-.31,.951)*5.6+11.1)*.12;
+    float n=Value(q-w)*.66+Value(Turn(q,.454,.891)*2.13-Turn(w,.454,.891)*2.3+3.3)*.25+(fine?Value(Turn(q,-.31,.951)*4.7-Turn(w,-.31,.951)*5.2+11.1):.5)*.09;
     // The threshold for a share of the ground, from the measured spread of the sum.
-    float centre=.5+(.5-r_shade.z)*.42,cloud=smoothstep(centre-r_shade.w,centre+r_shade.w,n);
-    // Too small for the pixels of slanted ground (from 2 km on): slowly to their mean, so there is no edge and no shimmer.
-    return lerp(cloud,r_shade.z,smoothstep(.12,.5,footprint*r_shade.y));
+    float centre=.5+(.5-r_shade.z)*.46;return smoothstep(centre-r_shade.w,centre+r_shade.w,n);
 }
-// t0 distance, t3 reactive, t4 normals, t5 colour -> c0. Follows the ground along the
-// direction of the sun. Only sunlight is taken, in the tone of the game: shade stays.
+RWTexture2D<float2> m0:register(u0);
+static const float CloudGrid=512,CloudWide=4;
+// The pattern once per frame on the ground around the point looked at, x in fine cells
+// (r_far.z), y four times as wide. The cells lie fixed in the world, so a moving camera moves no cloud.
+[numthreads(8,8,1)] void CloudMap(uint3 id:SV_DispatchThreadID){
+    [branch]if(r_relief.z<=0){m0[id.xy]=0;return;}float2 cell=id.xy+.5-CloudGrid/2;
+    m0[id.xy]=float2(CloudCover((floor(r_far.xy/r_far.z)+cell)*r_far.z,true),CloudCover((floor(r_far.xy/(r_far.z*CloudWide))+cell)*r_far.z*CloudWide,false));
+}
+// t0 distance, t4 normals, t5 colour, t6 pattern -> c0, in alpha the share of the sun taken (on12_fsr_still.hlsl).
+// Follows the ground along the direction of the sun. Only sunlight is taken, in the tone of the game: shade stays.
+// The last pass: what it does to the picture is a plain factor, which a still view can take out again.
 [numthreads(8,8,1)] void CloudShadow(uint3 id:SV_DispatchThreadID){
-    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p];c0[p]=r_view==14?float4(0,0,0,colour.a):colour;if(Sky(d))return;
-    float3 light=max(g_sun_colour.rgb,0),ray=ToWorld(ViewPosition(p,1)),at=g_eye.xyz+ray*d;
-    float day=r_relief.z;[branch]if(day<=0)return;
-    float footprint=d/g_right.w*5,cover=CloudCover(at.xy-g_sun.xy/g_sun.z*at.z,footprint);
-    if(r_view==14){c0[p]=float4((cover*day).xxx,colour.a);return;}[branch]if(cover<=.002)return;
-    // The share of the sun in the light on open ground, for all surfaces turned to the sun. Taken per
-    // normal it would follow every blade of grass and shimmer when the camera moves.
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],day=r_relief.z;c0[p]=float4(r_view==14?0:colour.rgb,0);[branch]if(Sky(d)||day<=0)return;
+    float3 at=g_eye.xyz+ToWorld(ViewPosition(p,1))*d;at.xy-=g_sun.xy/g_sun.z*at.z;
+    float2 near=at.xy-floor(r_far.xy/r_far.z)*r_far.z,wide=at.xy-floor(r_far.xy/(r_far.z*CloudWide))*r_far.z*CloudWide;near/=r_far.z*CloudGrid;wide/=r_far.z*CloudWide*CloudGrid;
+    float edge=max(abs(near.x),abs(near.y)),end=max(abs(wide.x),abs(wide.y)),cover=0;
+    [branch]if(edge<.5)cover=t6.SampleLevel(g_linear,near+.5,0).x;[branch]if(edge>.4)cover=lerp(cover,t6.SampleLevel(g_linear,wide+.5,0).y,smoothstep(.4,.48,edge));
+    // Too small for the pixels of slanted ground, or beyond the pattern: slowly to their mean, so there is no edge and no shimmer.
+    cover=lerp(cover,r_shade.z,max(smoothstep(.12,.5,d/g_right.w*5*r_shade.y),smoothstep(.38,.48,end)));
+    if(r_view==14){c0[p]=float4((cover*day).xxx,0);return;}[branch]if(cover<=.002)return;
+    // The share of the sun in the light on open ground (r_ambient[0], CloudTaken in remaster_effects.cpp), for all surfaces turned
+    // to the sun. Taken per normal it would follow every blade of grass and shimmer when the camera moves.
     float3 n=t4[p].xyz*2-1;int2 limit=int2(g_size.xy)-1;[unroll]for(uint k=0;k<4;++k){int2 q=clamp(int2(p)+(int2(k&1,k>>1)*2-1)*3,0,limit);n+=(t4[q].xyz*2-1)*(abs(t0[q]/d-1)<.02);}
-    float facing=smoothstep(0,.4,dot(normalize(n+1e-6),g_sun.xyz)),lit=r_mask?Sunlit(p,d):1;float3 ambient=max(Ambient(float3(0,0,1)),.1),sun=light*g_sun.z;
-    c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),cover*day*r_shade.x*facing*lit),colour.a);
+    float taken=cover*day*r_shade.x*smoothstep(0,.4,dot(normalize(n+1e-6),g_sun.xyz))*(r_mask?Sunlit(p,d):1);
+    c0[p]=float4(colour.rgb*(1-taken*r_ambient[0].rgb),taken);
 }

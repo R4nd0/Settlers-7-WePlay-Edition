@@ -245,7 +245,7 @@ the upscaler.
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
 | `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
-| `cloud_shadows` | switch, needs sun | four layers of noise on the world, one pass | .25 of the sun (.15 / .25), 40 % of the ground, wind 3.5 m/s |
+| `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
@@ -322,7 +322,7 @@ change between frames.
   `Ground()` in `remaster_ao.hlsl` now fades all three where the mask of blended things says so, and where a
   pixel in shade is brighter than the brightest side of the ambient light could make a white wall. Snow in shade
   stays below that limit and keeps its shade.
-- **Cloud shadows** (wave 6, off in the subtle level). Wide patches (noise cell 110 m, so 60 to 250 m) follow the ground
+- **Cloud shadows** (wave 6, off in the subtle level). Patches of 25 to 120 m (noise cell 50 m) with a rather clear edge follow the ground
   along the direction of the sun, on land, water and far mountains alike. Four layers of noise turned against
   each other move at different speeds, so nothing repeats and a cloud changes its form; the seed has no period.
   - They take at most .25 of the *sun's* share, in the tone of the game: `colour * lerp(1, ambient/(ambient+sun), taken)`.
@@ -330,12 +330,15 @@ change between frames.
   - Only under a full sun (`CloudLight`): brightness of the sun colour 1.07 on the sunny maps seen, .72 on the map of
     fogs, .23 for the moon; they begin at .75. Rain on a
     sunny map sets the sun to the same .72 (map 7, *observed*), so rain ends them by itself.
-  - The pass stands after `sun_and_shade` and before haze, shafts, tone and bloom, which therefore see the shaded ground.
-    From 2 km on the patches go slowly to their mean, without an edge.
+  - The pattern is computed once per frame on a grid of 512x512 around the point looked at, in cells of 1.25 m and,
+    around those, of 5 m; both lie fixed in the world, so a moving camera moves no cloud. The comparison with
+    the shade stays per pixel. From 800 m on the patches go slowly to their mean, without an edge.
+  - The pass is the last one, after tone and bloom, and leaves the share it took in alpha: a plain factor on the
+    finished picture, which the still view can take out and put back.
   - **Clock.** Contract 5 has a field for a clock, but no host fills it: the only time in the game's shaders
     (water, c80) runs on in a pause. So this is real time, like the game's own water and mist; a gap in the pictures moves no cloud.
-  - **At rest** `on12_fsr_still.hlsl` holds a constant mean and would follow a cloud only in steps of 6 of 255. It needs to
-    know that the light drifts: `BackendFrame.light_drifts`, set by the worker while the pass runs under a sun.
+  - **At rest** `on12_fsr_still.hlsl` holds the picture without the clouds and lets them glide over it
+    (ON12-STATIC-VIEW-STABILITY.md, "Moving light").
   - The first try (commit 6e21fc8) was taken out for its steps at rest and because the terrain guard judges a cloud as a fault.
     The guard now leaves this one pass out: darker ground is what it is for.
 - **Clearance**: grass cards are mostly 30-70 cm high, some about 1 m (measured in
