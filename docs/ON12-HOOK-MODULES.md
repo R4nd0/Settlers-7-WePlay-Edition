@@ -82,6 +82,9 @@ struct WaterFeature:On12Graphics::HookFeature {
   `Scope`. Two features must not claim the same shader pair. With the draw cache
   on (as shipped) `CachedShaders` gives the game's own shaders even after a feature
   before has replaced the program; with the cache off that is not tested.
+- A feature without a line `FeatureHold` in `on12_spatial_hook_features.h` ends the held exchange with every draw.
+  If it changes nothing around a world draw, name it `idle`; if it exchanges only the pixel program and
+  its choice depends on the program pair alone, `possible`. The proof belongs into `ON12-HOOK-CPU.md`.
 - Every state changed in `Begin` is put back in `End`. Samplers and constants of
   your own are listed in `REMASTER-MATERIALS.md`, section 5; take others.
 - Off by default. The sequence key and all counters appear in the live report;

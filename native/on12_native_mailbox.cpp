@@ -109,7 +109,7 @@ bool State::Receive(void* resource,DWORD token,bool* control){
     }return false;
 }
 void State::ObserveDrawOwner(){owner_.store(GetCurrentThreadId(),std::memory_order_release);}
-bool State::Pending(){if(!enabled_.load(std::memory_order_acquire))return false;std::lock_guard<std::mutex> lock(mutex);return owner_==GetCurrentThreadId()&&pending_valid_;}
+bool State::Pending(){if(!enabled_.load(std::memory_order_acquire)||!pending_valid_.load(std::memory_order_acquire))return false;std::lock_guard<std::mutex> lock(mutex);return owner_==GetCurrentThreadId()&&pending_valid_;}
 DWORD State::ConsumeDraw(const Geometry* geometry,Message* message,std::shared_ptr<On12NativeMotion::Work>* motion){
     std::lock_guard<std::mutex> lock(mutex);if(!owner_||owner_!=GetCurrentThreadId())return WrongOwner;if(!pending_valid_)return NoMessage;
     if(pending_motion_&&pending_motion_->automatic&&pending_motion_->automatic->kind==On12NativeMotion::AutomaticEnd)return Malformed;

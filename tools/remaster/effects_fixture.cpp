@@ -106,6 +106,39 @@ struct Stage {
         copy->UnlockRect();
         return replaced;
     }
+    // Two fires of a burning house: sixty flames each, added up as the game does. filter: the magnifying filter the game left.
+    ComPtr<IDirect3DTexture9> flames; ComPtr<IDirect3DVertexShader9> flame;
+    bool OpenFire(const std::wstring& folder) {
+        const auto image = File(folder + L"\\fire.bin"), own = File(folder + L"\\fire.own");
+        if (image.size() != 256 * 128 * 4 || own.empty() || FAILED(d->CreateTexture(256, 128, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &flames, nullptr)) || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(own.data()), &flame))) return false;
+        D3DLOCKED_RECT r{}; flames->LockRect(0, &r, nullptr, 0); for (UINT y = 0; y < 128; ++y) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, image.data() + size_t(y) * 1024, 1024); flames->UnlockRect(0);
+        return true;
+    }
+    bool Fire(const Pair& p, Effects* m, DWORD filter, float size, Picture& out, bool read = true) {
+        added = true; Bind(p); added = false;
+        if (m) m->Frame();
+        const float frame[2][4] = {{.125f, .5f, .002f, .004f}, {1, 0, 0, 0}}, bright[4] = {0, 0, 0, 0};
+        d->SetVertexShader(flame.Get()); d->SetVertexShaderConstantF(40, frame[0], 2); d->SetPixelShaderConstantF(74, bright, 1);
+        d->SetTexture(1, flames.Get()); d->SetSamplerState(1, D3DSAMP_MAGFILTER, filter);
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE); d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA); d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+        const BOOL lit = FALSE; d->SetPixelShaderConstantB(74, &lit, 1);
+        bool replaced = true; unsigned seed = 7; const auto next = [&] { seed = seed * 1103515245u + 12345u; return (seed >> 16 & 0x7fff) / 32767.f; };
+        d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff20180c, 1, 0);
+        for (int n = 0; n < 120; ++n) {
+            const float life = next(), picture = std::floor(life * 7.f), high = size * (.8f + .5f * next());
+            const float at[2][4] = {{(n % 2 ? .45f : -.45f) + (next() - .5f) * size * .9f, -.35f + life * size * 1.6f, high * H / W, high}, {picture, picture + 1, next(), (next() - .5f) * .6f + (n % 2 ? .5f : 0)}};
+            d->SetVertexShaderConstantF(0, at[0], 2);
+            Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = replaced && draw.effects; Plane();
+        }
+        DWORD kept = 0; d->GetSamplerState(1, D3DSAMP_MAGFILTER, &kept);
+        d->EndScene(); d->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        if (!read) return replaced;
+        D3DLOCKED_RECT r{};
+        if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
+        out.resize(W * H); for (UINT y = 0; y < H; ++y) std::memcpy(&out[y * W], static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, W * 4);
+        copy->UnlockRect();
+        return replaced && kept == filter;
+    }
     void Wait() { FixtureCard::Wait(done.Get()); }
 };
 
@@ -140,6 +173,21 @@ int Run(Stage& g, const std::wstring& folder) {
     }
     const Pair& p = g.pairs.front();
     { g.added = true; g.Render(p, nullptr, a); Check(g.Render(p, &f, b) && a != b, "added to the scene: flame colours"); g.added = false; }
+    {   // The fire of burning houses, near (a texel covers several pixels) and far.
+        if (!Check(g.OpenFire(folder), "fire of the game")) return 1;
+        const auto save = [&](const Picture& x, const wchar_t* name) { std::ofstream((folder + L"\\" + name).c_str(), std::ios::binary).write(reinterpret_cast<const char*>(x.data()), x.size() * 4); };
+        const auto light = [](const Picture& x) { double sum = 0; for (DWORD v : x) sum += (v >> 16 & 255) + (v >> 8 & 255) + (v & 255); return sum; };
+        // Share of the pixels where the colour jumps as at the edge of a square, of all that carry fire.
+        const auto steps = [](const Picture& x) { size_t jump = 0, all = 1; for (size_t n = 0; n + 1 < x.size(); ++n) { const int one = x[n] >> 8 & 255, two = x[n + 1] >> 8 & 255; if (one > 60 && one < 230) { ++all; jump += std::abs(one - two) > 24; } } return 100. * jump / all; };
+        Settings low = on; low.full = false; Picture point, line, less, off;
+        g.Fire(p, nullptr, D3DTEXF_POINT, .16f, point); save(point, L"fire-point.bin"); g.Fire(p, nullptr, D3DTEXF_LINEAR, .16f, line); save(line, L"fire-linear.bin");
+        f.Set(low); g.Fire(p, &f, D3DTEXF_LINEAR, .16f, less); save(less, L"fire-subtle.bin");
+        f.Set(on); Check(g.Fire(p, &f, D3DTEXF_LINEAR, .16f, b), "fire replaced"); save(b, L"fire-full.bin"); Check(g.Fire(p, &f, D3DTEXF_POINT, .16f, c) && b == c, "an unfiltered fire becomes smooth, the game's filter comes back");
+        std::printf("  jumps: unfiltered %.1f %%, filtered %.1f %%, subtle %.1f %%, full %.1f %%; light of full against subtle %.3f\n", steps(point), steps(line), steps(less), steps(b), light(b) / light(less));
+        Check(steps(b) < steps(less) && b != less, "full: softer edges than the filtered flame"); Check(light(b) > light(less) * .85 && light(b) < light(less) * 1.15, "as much fire as before");
+        Settings none = on; none.fire = none.smoke = 0; f.Set(none); g.Fire(p, &f, D3DTEXF_LINEAR, .16f, off); const auto rest = Difference(line, off); std::printf("  strength 0: %d\n", rest[0]); Check(rest[0] <= 2, "strength 0: the game's fire"); f.Set(on);
+        for (int k = 0; k < 3; ++k) { std::vector<double> times; f.Set(k == 2 ? on : low); for (int n = 0; n < 15; ++n) { g.Wait(); const double t = Now(); for (int i = 0; i < 4; ++i) g.Fire(p, k ? &f : nullptr, D3DTEXF_LINEAR, .16f, c, false); g.Wait(); times.push_back((Now() - t) / 4); } std::sort(times.begin(), times.end()); std::printf("  two fires, %s: %.3f ms\n", k == 0 ? "original" : k == 1 ? "subtle" : "full", times[7]); }
+    }
     { const float camera[4][4] = {{2, 0, 0, 0}, {0, 0, 0, 5}, {0, 3, 0, 0}, {0, 0, 0, 0}}, sun[4] = {0, -.6f, .8f, 0}, wrong[4] = {0, 0, .5f, 0}; float seen[3]{};
       Check(SunInView(camera, sun, seen) && seen[0] == 0 && std::fabs(seen[1] - .8f) < 1e-6f && std::fabs(seen[2] - .6f) < 1e-6f, "sun behind the camera and above"); Check(!SunInView(camera, wrong, seen), "no unit vector: no sun"); }
     { Pair mixed = p; mixed.vertex = g.pairs.back().vertex; Check(mixed.vertex != p.vertex && !f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !g.Render(mixed, &f, b), "known pixel program with another vertex program: original");

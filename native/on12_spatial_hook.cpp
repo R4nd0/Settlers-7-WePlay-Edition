@@ -149,6 +149,10 @@ extern "C" HRESULT On12SpatialFixtureAttach(IDirect3DDevice9* device) {
     if (!Module(wrapper, Wrapper)) return E_NOINTERFACE;
     apphelp = GetModuleHandleW(L"apphelp.dll"); return Attach(device);
 }
+#include "on12_feature_hold_gpu.h"
+extern "C" int On12SpatialFixtureHold(IDirect3DDevice9* device,D3DPRESENT_PARAMETERS* pp,IDirect3DVertexShader9* v,IDirect3DPixelShader9* p,unsigned* checks){
+    errors=0;const int line=!scene_mode||!context?-1:FeatureHoldGpu::Run(device,*pp,v,p);*checks=FeatureHoldGpu::checks;return line;}
+static bool FixtureEnd();
 extern "C" bool On12SpatialFixtureClose() {
     WaterOn12Identity::Guard guard; const UINT64 expected_presents=scene_mode?4u:1u,expected_resets=scene_mode?4u:1u,expected_applied=scene_mode?3u:1u;
     const UINT64 expected_errors=scene_mode?1u:0u; // The scene test provokes one refused Reset; HookReset counts it.
@@ -157,6 +161,10 @@ extern "C" bool On12SpatialFixtureClose() {
     if (!context || presents != expected_presents || original_calls + output_calls != expected_presents || resets != expected_resets || failure || errors != expected_errors || Stats().applied != expected_applied
         || (output_width&&!scene_mode && (output_calls != 1 || !output_validated))
         || (scene_mode&&(!scene||scene->Stats().upscaled!=3||scene->Stats().ui_width!=32||ui_draw_calls!=3))) return false;
+    return FixtureEnd();
+}
+extern "C" bool On12SpatialFixtureHoldClose(){WaterOn12Identity::Guard guard;const bool good=context&&!failure&&!errors&&FixtureEnd();if(!good)std::fprintf(stderr,"feature hold close: failure %lu errors %llu last %08lx\n",failure,errors,last_result);return good;}
+static bool FixtureEnd() {
     if (!Stop()) return false;
     for (auto it = device_slots.rbegin(); it != device_slots.rend(); ++it) if (!Patch(*it, false)) return false;
     delete context; context = nullptr; admitted = nullptr; owner = 0; presents = original_calls = output_calls = resets = 0; stopped = false;

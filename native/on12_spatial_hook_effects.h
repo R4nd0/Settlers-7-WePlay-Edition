@@ -25,7 +25,7 @@ struct EffectsFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         const auto& c=effects.counters;
         text<<",\"effects_sequence\":"<<effects_sequence<<",\"effects_enabled\":"<<effects_enabled<<",\"effects_active\":"<<effects_active<<",\"effects_draws\":"<<c.draws<<",\"effects_particles\":"<<c.particles
-            <<",\"effects_pairs\":"<<c.pairs<<",\"effects_unknown_pairs\":"<<c.unknown<<",\"effects_programs\":"<<c.programs<<",\"effects_failed\":"<<c.failed<<",\"effects_sunless\":"<<c.sunless
+            <<",\"effects_pairs\":"<<c.pairs<<",\"effects_unknown_pairs\":"<<c.unknown<<",\"effects_programs\":"<<c.programs<<",\"effects_failed\":"<<c.failed<<",\"effects_sunless\":"<<c.sunless<<",\"effects_pointed\":"<<c.pointed
             <<",\"effects_sun\":["<<effects.sun[0]<<','<<effects.sun[1]<<','<<effects.sun[2]<<']';
     }
     // Replaces the pixel program of one effect draw and puts the game's back.

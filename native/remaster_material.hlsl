@@ -196,11 +196,80 @@ float3 RemasterDiffuse(float3 l, float3 n) { return GetDiffuseLight(l, n); }
 float3 RemasterDiffuse(float3 n) { return GetDiffuseLight(RemasterBump(n)) * (s_Albedo * s_Sun * (s_Pit * .5f + .5f)); }
 
 #ifdef REMASTER_STONE
+// Merchant carts, carriages and ships. They share their programs with every house, so the picture itself
+// tells them: four places of the base texture that hold the same plain colours in every size of the file.
+// No other of the 3061 textures of the game comes nearer than twice the limit (docs/REMASTER-MATERIALS.md).
+static float s_Craft = 0;         // 0 on everything else and far away: nothing below changes a bit then
+static float s_CraftIron = 0, s_CraftSail = 0, s_CraftTone = 1;
+static float3 s_CraftView = float3(0, 0, 1), s_CraftNormal = float3(0, 0, 1);
+static float3 s_CraftSmooth = 0;  // the surface without its normal map
+
+float CraftIs(float4 place, float3 colour) { return dot(abs(place - float4(colour, 1)), 1); }
+// seen 0: the program of the game knows neither the view nor a mask.
+void RemasterCraft(float2 uv, float3 view, float3 normal, float seen)
+{
+    float2 dx = ddx(uv), dy = ddy(uv);
+    float pixel = max(length(ddx(view)), length(ddy(view)));  // cm in the world
+    if (seen == 0) pixel = max(length(dx), length(dy)) * 1000;
+    float near = (1 - smoothstep(2.2f, 5, pixel)) * (g_RemasterRelief.w > 0) * saturate(g_RemasterStone.x * 4);
+    [branch] if (near > 0)
+    {
+        float4 a = tex2Dlod(g_BaseMap, float4(.9766f, .3203f, 0, 0)), b = tex2Dlod(g_BaseMap, float4(.7891f, .3516f, 0, 0));
+        float4 c = tex2Dlod(g_BaseMap, float4(.2422f, .9297f, 0, 0)), d = tex2Dlod(g_BaseMap, float4(.5391f, .8984f, 0, 0));
+        const float3 Brown = float3(.349f, .227f, .098f);
+        float cart = max(max(CraftIs(a, Brown), CraftIs(b, Brown)), CraftIs(c, Brown)) < .055f;
+        float ship = max(max(CraftIs(a, 0), CraftIs(b, 0)), dot(d, 1)) < .035f && CraftIs(c, float3(.71f, .66f, .53f)) < .35f;
+        [branch] if (cart + ship > 0)
+        {
+            const float3 Grey = float3(.299f, .587f, .114f);
+            float4 here = tex2Dgrad(g_BaseMap, uv, dx, dy);
+            float wide = max(max(length(dx), length(dy)) * 5, .0035f), tone = dot(here.rgb, Grey), most = max(here.r, max(here.g, here.b));
+            float2 sx = float2(wide, 0), sy = float2(0, wide);
+            float left = dot(tex2Dgrad(g_BaseMap, uv - sx, sx, sy).rgb, Grey), right = dot(tex2Dgrad(g_BaseMap, uv + sx, sx, sy).rgb, Grey);
+            float up = dot(tex2Dgrad(g_BaseMap, uv - sy, sx, sy).rgb, Grey), down = dot(tex2Dgrad(g_BaseMap, uv + sy, sx, sy).rgb, Grey);
+            float around = (left + right + up + down) * .25f, colourful = (most - min(here.r, min(here.g, here.b))) / (most + .02f);
+            s_Craft = near;
+            s_CraftSmooth = normalize(normal);
+            if (seen > 0) s_CraftIron = saturate(tex2Dgrad(g_MaskMap, uv, dx, dy).g * 3 - .25f);
+            s_CraftSail = ship * smoothstep(.42f, .6f, tone) * (1 - smoothstep(.35f, .5f, colourful)) * (1 - s_CraftIron);
+            float iron = saturate(1 - colourful * 5) * smoothstep(.12f, .25f, tone) * (1 - s_CraftSail);
+            s_CraftIron = max(s_CraftIron, iron * .6f);
+            // The painted grain, a little clearer. Bright sheet and cloth stay calm.
+            float drawn = clamp((tone + .05f) / (around + .05f), .6f, 1.45f);
+            // Finer grain along the painted one: the boards run where the picture changes least.
+            float across = abs(left - right), along = abs(up - down), way = saturate((across - along) / (across + along + .02f) * 2 + .5f);
+            float2 at = uv * 26;
+            float2 lie = float2(at.x * .11f, at.y), stand = float2(at.y * .11f + .5f, at.x);
+            float2 lx = float2(dx.x * .11f, dx.y) * 26, ly = float2(dy.x * .11f, dy.y) * 26, tx = float2(dx.y * .11f, dx.x) * 26, ty = float2(dy.y * .11f, dy.x) * 26;
+            float grain = lerp(tex2Dgrad(g_RemasterDetail, lie, lx, ly).z, tex2Dgrad(g_RemasterDetail, stand, tx, ty).z, way) - .5f;
+            grain *= abs(way * 2 - 1) * (1 - smoothstep(.85f, .98f, colourful));  // no clear direction, painted cloth: none
+            float2 thread = abs(frac(uv * 210) * 2 - 1);
+            float weave = (max(thread.x, thread.y) - .67f) * saturate(1.4f - 420 * max(length(dx), length(dy)) * 1.6f);
+            float wood = (1 - s_CraftIron) * (1 - s_CraftSail);
+            s_CraftTone = lerp(1, lerp(1, drawn, .55f * wood + .3f) * (1 + grain * .75f * wood + weave * .22f * s_CraftSail), near);
+        }
+    }
+}
+// Wood gets a dull shine in long strokes, iron a horizon and a narrow light, sails let the sun through.
+float3 CraftLight(float3 c, float3 view, float3 n, float3 a, float3 s, float shadow)
+{
+    float3 light = g_PSSunDirection.xyz, h = normalize(view + light), r = reflect(-view, n);
+    float edge = pow(1 - saturate(dot(view, n)), 4), lit = saturate(dot(n, light) * 3) * shadow;
+    float3 sun = g_PSSunDiffuseColor.rgb, sky = a / max(s_Albedo, .1f);
+    float wood = (1 - s_CraftIron) * (1 - s_CraftSail);
+    float band = smoothstep(-.12f, .1f, r.z) * (1 - .55f * smoothstep(.2f, .8f, r.z));
+    float3 iron = lerp(1, c / max(max(c.r, max(c.g, c.b)), .05f), .55f) * (sky * (.10f + .55f * band * (.35f + edge)) + sun * lit * .55f * pow(saturate(dot(n, h)), 60));
+    float3 plank = sun * lit * (.10f + .4f * edge) * pow(saturate(dot(n, h)), 14) + sky * edge * .10f;
+    float back = saturate(-dot(s_CraftSmooth, light)) * saturate(dot(-view, light) * .5f + .5f);
+    float3 sail = c * sun * float3(1, .86f, .62f) * (.45f * back);
+    return (iron * s_CraftIron + plank * wood + sail * s_CraftSail) * s_Craft;
+}
+
 // Stronger relief from the shipped normal map: its slope grows, the surface itself stays.
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n)
 {
     float3 r = GetWorldSpaceNormal(uv, t, b, n), g = normalize(n);
-    return normalize(r + (r - g * dot(r, g)) * (g_RemasterStone.x * (1 + .8f * s_Deep)));
+    return normalize(r + (r - g * dot(r, g)) * (g_RemasterStone.x * (1 + .8f * s_Deep + .7f * s_Craft)));
 }
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n, float3 m) { return GetWorldSpaceNormal(uv, t, b, n, m); }
 
@@ -217,17 +286,20 @@ float3 RemasterSpecular(float intensity, float exponent, float3 light, float3 vi
     float power = 2 / width - 2;
     float fresnel = pow(1 - saturate(dot(view, h)), 5), edge = pow(1 - saturate(dot(view, n)), 5);
     float3 now = gloss * (power + 8) / 16 * pow(saturate(dot(n, h)), power + .01f) * saturate(dot(n, light) * 4) * (1 + 2 * fresnel) * g_PSSunSpecularColor.rgb;
+    s_CraftView = view; s_CraftNormal = n;
     s_Sky = GetAmbientLight(reflect(-view, n)) * (gloss * (.15f + edge)) * g_RemasterStone.z;
     return lerp(old, now, g_RemasterStone.y) * s_Sun;
 }
 float3 RemasterSpecular(float i, float e, float3 l, float3 v, float3 n, float3 c) { return GetSpecularLight(i, e, l, v, n, c); }
 float3 RemasterSpecular(float i, float e, float3 v, float3 n) { return RemasterSpecular(i, e, g_PSSunDirection.xyz, v, n); }
 
-float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { return GetColor(c, o, a, d, s); }
+float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { return GetColor(c * s_CraftTone, o, a, d, s); }
 float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 shadow)
 {
     // The original keeps a third of the sun's highlight in full shadow.
-    float3 lit = (c + o) * (a + d * shadow);
+    float3 craft = 0;
+    [branch] if (s_Craft > 0) craft = CraftLight(c, s_CraftView, s_CraftNormal, a, s, shadow.r);
+    float3 lit = (c * s_CraftTone + o) * (a + d * shadow) + craft;
     return saturate(lit + s * lerp(shadow + .333f, shadow, g_RemasterStone.y) + s_Sky * a);
 }
 #define GetWorldSpaceNormal RemasterNormal

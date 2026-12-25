@@ -18,7 +18,7 @@ struct Settings {
     float smoke = 1, fire = 1, sky = 1, lightning = 1, rain = 1;  // strengths, 0 = the original
     bool enabled = false, full = true;  // full: light through density and fine structure (more texture reads)
 };
-struct Counters { std::uint64_t draws = 0, particles = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, sunless = 0; };
+struct Counters { std::uint64_t draws = 0, particles = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, sunless = 0; std::uint64_t pointed = 0; };
 
 // Direction to the sun as the viewer sees it: right, up, toward the viewer. camera: the game's
 // vertex constants c12..c15, clip = c12 * x + c13 * y + c14 * z + c15; w grows away from the viewer.
@@ -46,6 +46,7 @@ class Effects {
     ComPtr<IDirect3DPixelShader9> saved;  // of the last Begin
     float drawn[4]{};                     // c204 as it is set
     Settings settings;
+    bool pointed = false;                 // the last Begin smoothed the texture of a particle
     bool prepared = false, viewed = false, broken = false;  // viewed: with the camera of a particle
 
     bool Table(const std::vector<char>& raw) {
@@ -156,10 +157,15 @@ public:
         saved.Reset();
         if (!entry.replacement || ((!prepared || (entry.particle && !viewed)) && !Prepare(device, entry.particle)) || (entry.particle && !Describe(device))) return false;
         if (FAILED(device->GetPixelShader(&saved)) || !saved || FAILED(device->SetPixelShader(entry.replacement.Get()))) return false;
-        ++counters.draws; counters.particles += entry.particle;
+        // Without a filter every texel is a square of several pixels near the camera, plainest in the flames of 32 by 64 texels.
+        DWORD filter = 0;
+        pointed = entry.particle && settings.full && SUCCEEDED(device->GetSamplerState(1, D3DSAMP_MAGFILTER, &filter)) && filter == D3DTEXF_POINT && SUCCEEDED(device->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
+        ++counters.draws; counters.particles += entry.particle; counters.pointed += pointed;
         return true;
     }
     void End(IDirect3DDevice9* device) {
+        if (pointed && FAILED(device->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_POINT))) broken = true;
+        pointed = false;
         if (FAILED(device->SetPixelShader(saved.Get()))) broken = true;  // never replace again
     }
 
