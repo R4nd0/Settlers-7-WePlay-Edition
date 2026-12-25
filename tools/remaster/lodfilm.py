@@ -212,7 +212,7 @@ def film(args):
         for file, (value, _) in level.items():
             game.apply(config, {file: (file[5:-16] + '_sequence', value)})
         if level:  # clouds drift by the clock, not with the camera
-            game.apply(config, {'on12-remaster.private.command': ('remaster_sequence', on12_pipeline.REMASTER_PASSES[args.remaster] & ~4096)})
+            game.apply(config, {'on12-remaster.private.command': ('remaster_sequence', (args.passes or on12_pipeline.REMASTER_PASSES[args.remaster]) & ~4096)})
         if args.shadow:
             bench.command(game.host, 'on12-shadow.private.command', 'shadow_sequence', 1)
         if game.call('return game.updateHoverInfo ~= nil'):  # the game lights up what lies under the mouse
@@ -481,6 +481,7 @@ def main(argv=None):
     p.add_argument('--map', help='a campaign map instead of save 69, e.g. c00_m07_Storm_over_the_Meadows')
     p.add_argument('--paths', default='pan,zoom,turn,far')
     p.add_argument('--remaster', default='full')
+    p.add_argument('--passes', type=int, default=0, help='passes of on12-remaster in place of the level, as a sum of bits')
     p.add_argument('--settle', type=int, default=14, help='pictures at a stop before it is kept')
     p.add_argument('--limit', type=int, default=60)
     p.add_argument('--budget', type=float, default=108, help='seconds after which no new stop is filmed')

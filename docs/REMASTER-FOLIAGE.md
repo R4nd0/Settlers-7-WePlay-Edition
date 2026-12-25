@@ -119,6 +119,7 @@ Observed in the game, one still view each unless noted:
 | Same with all remaster effects | 1.10 to 1.34 against off; without foliage 0.93 to 1.17, so the two only multiply |
 | Points at full white | at most 1.5 % of the leaves (town, all effects) |
 | Changeover to billboards, 100 to 170 m | near and distant within 0.05 of each other, same shift of hue; own models 1.21 to 1.22 against 1.18 to 1.20 |
+| The same tree as model and then as billboard (2026-12-25, LOD film, places of 6 m, linear light, billboard / leaves) | before: .96 at 150 m, .94 at 200 m, contrast .93 and .86; with the billboard 5 % brighter and its form 1.2 times: .99, .97, contrast .96 and .91. Unchanged trees: 1.00 |
 | Maps | autumn (Forest Realm), green (Whitewater Falls), Glacier Vale, Blazing Heat: red/green and blue/green of the trees move by 0.06 at most |
 | Flicker at rest (town, forest, far) | unchanged, alone and with all effects |
 | GPU | no difference above the noise of the bench (0.1 to 0.17 ms) |

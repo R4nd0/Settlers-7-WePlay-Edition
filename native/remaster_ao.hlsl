@@ -420,6 +420,30 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
 }
 
+// ---- shadows from afar ----
+// The game gives trees no shadow once they are cards, and nothing one behind the end of its shadow range.
+// Here a ray goes from the ground towards the sun and looks for something in the picture that stands in its way.
+// Where the game still draws its own shadow there is no sun left to take, so one goes over into the other.
+// k_reach: length, thickness of what shades, least height (units), strength. k_strength.xy: from where it comes in, i_share.xy: where it goes.
+// t0 distance, t4 normals, t8 crowns -> u0 share of the sun that is taken
+[numthreads(8,8,1)] void FarRay(uint3 id:SV_DispatchThreadID){
+    const uint Steps=16;uint2 p=id.xy;float d=t0[p];u0[p]=0;if(Sky(d)||d<=k_strength.x||d>=i_share.y)return;
+    float3 normal=ToView(t4[p].xyz*2-1),sun=ToView(g_sun.xyz);float facing=dot(normal,sun);if(facing<=0||g_sun.z<=.05)return;
+    float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);if(crown>=.95)return;
+    // A low sun would need a ray across half the map: the shadow is cut instead.
+    float reach=min(k_reach.x,k_reach.x*.6428/g_sun.z),from=k_reach.z/g_sun.z,along=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16;
+    float3 start=ViewPosition(p,d)+normal*d*.0008;float least=max(k_reach.z*.3,d*.0012),taken=0;
+    [loop]for(uint k=0;k<Steps;++k){
+        float t=(k+along)/Steps,far_=from+(reach-from)*t;float3 ray=start+sun*far_;if(ray.z<d*.05)break;
+        float2 q=round(PixelOf(ray));if(any(q<0)||any(q>=g_size.xy))break;if(all(q==float2(p)))continue;
+        float behind=ray.z-t0[uint2(q)];if(behind<=least||behind>=k_reach.y)continue;
+        // Nothing beyond the edge of the picture can shade, so a shadow goes before its tree leaves it.
+        float2 rim=min(q,g_size.xy-1-q)*g_size.w;
+        taken=saturate(min(rim.x,rim.y)*20)*saturate(5-5*t)*saturate((k_reach.y-behind)/(k_reach.y*.3));if(taken>0)break;
+    }
+    u0[p]=taken*k_reach.w*(1-crown)*saturate(facing*8)*smoothstep(k_strength.x,k_strength.y,d)*(1-smoothstep(i_share.x,i_share.y,d));
+}
+
 // ---- shadows of clouds ----
 // Uses the constants of Relight: r_shade = most of the sun a cloud takes, 1/size (1/units),
 // share of the ground in shade, softness; r_relief.xy = way of the wind so far, in sizes,
