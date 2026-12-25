@@ -59,14 +59,15 @@ internal sealed partial class MainForm
     {
         on12RemasterAvailable=value.TryGetProperty("on12_remaster_supported",out var remaster)&&remaster.ValueKind==JsonValueKind.True;
         if(!replaceFields)return;
-        // Without a saved choice the backend uses these defaults; Discard must return to them too.
+        // Who picks this mode for the first time gets the Remaster it is named after. A saved choice without a level means off.
         on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;on12Upscaler.SelectedIndex=0;
-        on12Remaster.SelectedIndex=0;on12Ultrawide.Checked=false;
+        on12Remaster.SelectedIndex=on12RemasterAvailable?2:0;on12Ultrawide.Checked=false;
         if(!value.GetProperty("choice").TryGetProperty("on12",out var saved)||saved.ValueKind!=JsonValueKind.Object)return;
         if(saved.TryGetProperty("frame_generation",out var mode)&&Array.IndexOf(On12FrameGenerationModes,mode.GetString()) is int fg and >=0)
             on12FrameGeneration.SelectedIndex=fg;
         if(saved.TryGetProperty("upscale",out var scale)&&Array.IndexOf(On12UpscaleModes,scale.GetString()) is int up and >=0)
             on12Upscale.SelectedIndex=up;
+        on12Remaster.SelectedIndex=0;
         if(saved.TryGetProperty("upscaler",out var version)&&Array.IndexOf(On12Upscalers,version.GetString()) is int chosen and >=0)
             on12Upscaler.SelectedIndex=chosen;
         if(saved.TryGetProperty("remaster",out var level)&&Array.IndexOf(On12RemasterLevels,level.GetString()) is int look and >=0)
