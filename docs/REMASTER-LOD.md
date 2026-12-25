@@ -156,39 +156,44 @@ two gates (`tools/remaster/lodfilm.py`):
 Paths `gate` (zoom, 9 stops) and `horizon` (8 directions, view to the horizon). Counter-check: an adapter that removes
 far cliffs shows 250,166 missing rock pixels on map 7. Each stop also records how full the engine's lists are.
 
-### Results, 2026-12-25, adapter 712089e3
+### Results, 2026-12-25
+
+Films, save 69 at normal detail and map 12 at +400 %: adapter c722636c. The other gates and the cost: adapter 712089e3, the same
+but for four batch calls (0x8D77E9, 0x8D7AD9, 0x8F3BAA, 0x8F3927) that drew 8 and more equal models without their range.
 
 Changing pixels a step, +400 % detail, all switches off and on, same camera path:
 
 | Path | Off | On |
 |---|---|---|
-| Save 69, zoom | 5,312 | 1,391 |
-| Save 69, far view | 1,169 | 242 |
-| Map 7 (Storm over the Meadows), zoom | 4,166 | 836 |
+| Save 69, zoom | 5,312 | 1,612 (1,391 with 712089e3) |
+| Save 69, far view | 1,169 | 225 |
+| Map 7 (Storm over the Meadows), zoom | 4,166 | 817 |
+
+Save 69 changes about 2,000 pixels a step with the camera standing still, so its zoom figure moves from run to run.
 
 Second gate against the original, 17 stops each, everything on but the fine ground:
 
 | Place | +400 % | normal detail |
 |---|---|---|
-| Map 7 | 73 pixels (two people) | MAP7 |
-| Save 69 | 14 pixels (one person at 237 m) | SAVE69 |
-| Map 12 (The Final Frontier) | 710 pixels (animals at another moment of their walk) | MAP12 |
+| Map 7 | 73 pixels (two people) | 67 pixels (people or animals) |
+| Save 69 | 14 pixels (one person at 237 m; 712089e3) | 0 (roads 97, not painted 37) |
+| Map 12 (The Final Frontier) | 687 pixels (animals at another moment) | 1,030 pixels (mostly flying bats at another moment) |
 
 With the fine ground on, 14,000 to 67,000 pixels count, nearly all of them feet of rocks: the fine ground has the true
 height far away too and covers them, as it does near by in the original. No object is missing there.
 
-Cost on map 12 at +400 %, three views, all on but the fine ground against off: main thread between -0.2 and +0.2 ms, GPU up
+Cost on map 12 at +400 %, three views, all on but the fine ground against off: main thread between -0.24 and +0.28 ms, GPU up
 to +0.25 ms (view to the horizon, 5,930 against 3,551 models). That setting stayed below 8,192 models; the cost above
 that is not measured.
 
-What is left, largest first (save 69, zoom, pixels a step): look of the ground at 76 to 176 m (564, fades in pixel
+What is left, largest first (save 69, zoom, pixels a step): look of the ground at 76 to 176 m (564 to 728, fades in pixel
 programs), rocks and cliffs changing their shading at 235 to 276 m (190), roads changing their colour at 165 to 234 m
-(189), leaves of trees (130), grass (109), flames and other effects (43).
+(189), leaves of trees (130), grass (109 to 190), flames and other effects (43).
 
 ## 7. Other editions
 
 **Steam History.** The adapter leaves the game original there. The engine is the same source, built again: in the known
-pairs of `native/steam_history.h` all 33 addresses from 0x770906 to 0x9A0CD0 are shifted by -0x230. 153 of the 169
+pairs of `native/steam_history.h` all 33 addresses from 0x770906 to 0x9A0CD0 are shifted by -0x230. 165 of the 181
 addresses of `lod_dissolve.inc`, `keep_props.inc`, `ground_level.inc` and `shadow_casters.inc` lie in that range. That is
 a strong expectation, not a proof; each address still needs its own look. To be found one by one:
 
