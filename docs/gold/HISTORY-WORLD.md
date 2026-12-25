@@ -1,0 +1,223 @@
+# Gold and History in one world: arithmetic, positions and NEO logistics
+
+Why a Gold world and a History world drifted apart, how the Gold adapter now calculates like History, how the shared NEO logistics reads both engines, and how to measure whether two worlds are equal.
+Current state: all corrections below are installed by the normal Gold adapter for a shared world (`InstallWorldMath` in `native/crossplay_production_world.inc`). They do nothing outside such a world.
+Related: [setup, start and turns](HISTORY-BRIDGE.md), [rooms with several editions](MIXED-ROOMS.md), [Gold task field layout](EDITION.md#neo-layout-task-fields).
+
+Addresses are virtual addresses at image base `0x400000`. "Pair" means two real game processes on one PC over loopback. "CPU check" means original code on a modeled CPU.
+
+## The common cause
+
+Gold was compiled for the x87 unit: intermediate results have more precision than a `float`. History uses SSE and rounds after **every** step to single precision. A difference in the last bit of a point is enough: another path, an animal that arrives one turn earlier, another animation, another number of random draws, and at last another checksum. The visible fault is often hundreds of turns after the cause.
+
+Rules:
+
+- **Gold is made to calculate like History**, never the other way round, and only at the places named below.
+- Do not change the FPU precision of the whole process. It changes unrelated code.
+- Do not touch random numbers, checksums, clocks or events to hide a difference. The random counter is only the first place where an earlier difference is seen.
+- Each correction keeps the original control flow and changes one operand or one temporary value. It checks code bytes, call site, owner thread, object tables and value limits, and keeps registers, flags, x87/SSE state and `LastError`. A call that fails the check runs the original code.
+- The corrections stay for the whole life of the shared world. The modules have no uninstall; a later room of the same process uses them again.
+- Installation order: path points before movement time, because the path-point guard covers the original movement-time routine.
+
+### Corrections in the order they were found
+
+| First difference | Cause | Correction | Gold addresses |
+| --- | --- | --- | --- |
+| Finished turn 0, checksum | engine mode flag, input 39 of 42 | [start chapter](HISTORY-BRIDGE.md#start) | `0x10e5b79` |
+| 1,518 different bytes in the saves of the first desync | building approach, waiting and activity points | `crossplay_gold_building_math.h` | `0x65ed40` initializer |
+| 1,442 bytes left | approach points of trees, piles, mines, fields, spawns | `crossplay_gold_resource_math.h` | `0x7436a0` initializer |
+| Finished turn 510 | travel time of animals | `crossplay_gold_animal_movement_time.h` | call `0x73ce56`, helper `0xbaf0e0` |
+| Finished turn 2792 | smoothing points of animal paths | `crossplay_gold_animal_path_points.h` | calls `0x746fef`, `0x747028`, helper `0x4efe60` |
+| Finished turn 1278, with AI players | A* search and combat movement of units | `crossplay_gold_movement_precision.h`, `_wrapper.h` | see below |
+
+`crossplay_gold_workshop_angles.h` (constructor `0xb0a0e0`) is a further port for workshops. Alone it did not remove the turn 1278 fault.
+
+After the building and resource corrections 65 bytes still differed, the first near animal records. They were never completely mapped. The full save files of two editions were never byte-equal.
+
+## Building and resource points
+
+- History converts degrees with single-precision steps (`degrees * 3.1415927 / 180`), takes sine and cosine from the hardware instructions `fsin`/`fcos` and rounds each product and sum. Gold uses x87 products and the CRT functions.
+- The correction lets Gold's original initializer and its allocations run, then writes the bounded points again with History's arithmetic (`crossplay_building_point_math.h`). In a pair it recalculated 52 buildings and 35,195 resource objects.
+- Resources use another object layout and six class tables. The building code cannot be reused for them.
+- CPU check: 36,864 building values and 10,240 resource values equal to the original Steam History code (`tools/gold/verify_building_point_math.py`, `--kind building` or `resource`).
+
+## Animal travel time
+
+At a waypoint, distance 9 and speed 0.2 (`float`) gives 44 ms in Gold and 45 ms in History: Gold truncates the x87 quotient, History rounds the quotient to `float` first. Gold carries 1 ms into the next segment and starts the next animation one turn early.
+
+- The correction replaces only the quotient that goes into Gold's own integer conversion (`crossplay_movement_time_math.h`).
+- It applies only to movement objects of animals (table `0xf404b0`, animal `0xf3f454`, manager `0xf3f784` at logic `+0xfc`) with a matching entry in the animal registry.
+- CPU check: 8,197 cases, equal to both History editions; uncorrected Gold differs in 1,810 (`verify_movement_time.py`).
+- Pairs then matched 1,561 (Ubisoft) and 1,550 (Steam) turns, past the old fault at 510.
+
+## Path points of animals
+
+Between two path nodes both engines add two temporary points at `ratio + 0.01` and `ratio - 0.01`. Gold keeps x87 precision there. A tiny difference changed the smoothing choice, one animal came two turns later, and random draws moved.
+
+- The correction changes only the temporary point before each of the two original vector appends (`crossplay_path_point_math.h`).
+- CPU check: 2,053 node lists and 18,458 points equal to both editions; uncorrected Gold differs in 1,817 lists (`verify_path_points.py`).
+- Pairs matched 4,539 (Ubisoft) and 4,949 (Steam) turns.
+
+## Path search and movement precision
+
+With two AI players the checksums differed again at finished turn 1278, every time. Units took other paths before any random number differed.
+
+| Item | Gold address |
+| --- | --- |
+| A* path search | `0x707e00` |
+| Combat movement | `0x70c760` |
+| Two calls of the CRT `atan2` in it | `0x70c69b`, `0x70ca7b` |
+| CRT `atan2` | `0xdc5418` |
+
+- A* and movement run once each, with x87 control set to single precision only inside that scope. The `atan2` calls get double precision back. The old control word is restored, also when an exception unwinds.
+- Building a path may happen before the movement part is chosen; the execution needs the chosen part. Other threads keep their precision.
+- The wrapper `crossplay_gold_movement_wrapper.h` must be installed too. An earlier build contained the precision part without its owner, so it did nothing. Check that both scopes have really run.
+- CPU check: on 32 synthetic grids stock Gold gave 21 different paths in 96 queries, on 48 larger grids 70 in 192; with single precision none.
+- Pairs with two AI players: 3,334 equal checksums with Ubisoft, 3,137 and later 4,862 (turns 0-4861) with Steam.
+
+Ruled out as the cause of turn 1278: a worker thread (all sampled calls ran on the main thread), History's terrain-search and workshop-resume repairs (the fault came without them too), the workshop port alone, and a formation transform (0 corrections applied, 9,169 calls excluded, so it proved nothing).
+
+## Castle positions
+
+The position event (`0x0ea630cc`, subtype 49) only redraws the lobby in History. The preparation row needs the original setter.
+
+| | Ubisoft | Steam |
+| --- | --- | --- |
+| Setter (87 bytes), `thiscall(config, slot, castle)` | `0x5863e0` | `0x585ea0` |
+| Lookup helper (121 bytes) | `0x585c20` | `0x5856e0` |
+
+- The setter looks into the two index lists of the preparation. If the wanted castle is taken, it **swaps** the two players. Writing the one byte at row `+0x58` would lose that.
+- `crossplay_preparation_positions.h` reads the lists (at most 25 nodes in all), checks links, repeats and double positions, predicts the complete swap and compares afterwards.
+- Limits of `ProjectHistoryCastlePosition`: slots 1-2, castles 1-4, four-player map. Seen in real lobbies: swap of the two humans and back. Rooms use their own option path, see [MIXED-ROOMS](MIXED-ROOMS.md).
+- A position change makes an earlier setup agreement invalid.
+
+## NEO logistics binding (Gold and History)
+
+This is the read-only access to the native transport tasks that the shared NEO logistics sorts. Source: `native/crossplay_gold_logistics_binding.h` (Gold only) and `native/crossplay_logistics_binding.h` (all three). The binding itself has no hooks, writes nothing and gives no right to start a world. The caller must have checked the executable, the shared world and the simulation thread.
+
+### Tables and offsets
+
+| Item | Gold | Ubisoft | Steam |
+| --- | --- | --- | --- |
+| Logic pointer | `0x10f8354` | `0x13a5220` | `0x13a2314` |
+| Logic table | `0xf317e0` | `0x1141534` | `0x113fa54` |
+| Main table (logic `+0x14c`) | `0xf4bb0c` | `0x1147f40` | `0x11464d0` |
+| Priority table (main `+4`) | `0xf4beb4` | `0x1148328` | `0x1146850` |
+| Request task table | `0xf4c684` | `0x1148a68` | `0x1146f90` |
+| Production task table | `0xf4c74c` | `0x1148b6c` | `0x1147094` |
+| Task registry, from priority | `+0x164c` | `+0x1134` | `+0x1134` |
+| Transfer record registry, from transfers (main `+8`) | `+0x19c` | `+0x148` | `+0x148` |
+| Reservation handle in the request | `+0x70` | not used | not used |
+| Transfer wrapper check | `+0x1a8` = transfers `+0x194` | none | none |
+| Original comparator | inlined and `0x91ad00` | `0x78f380` | `0x78f150` |
+
+Gold has **two** comparator paths: the sort entry `0x91ad00` and an inlined copy at `0x91b747`. Both must be bridged. In the first bounded run the inlined path was never seen.
+
+| Common task field | Offset |
+| --- | --- |
+| Own ID | `+0x08` |
+| Priority | `+0x14` |
+| Group, bucket (0-10) | `+0x1c`, `+0x20` |
+| Parent ID | `+0x24` |
+| Creation turn | `+0x2c` |
+| Player (low byte, below 25) | `+0x34` |
+| Parent pointer | `+0x38` |
+
+A registry is an array of pairs (ID, pointer). The low 16 bits of an ID are the index; the whole ID with its generation must match.
+
+### What the first model had wrong
+
+The first Gold model came from synthetic data and accepted not one real comparison. The caller, the stack and the IDs were right; the meaning of the objects was wrong.
+
+| Gold property | Right meaning |
+| --- | --- |
+| Request `+0x4c` | type of goods, not the reservation |
+| Request `+0x70` | reservation handle, points back to the transfer record |
+| Group 9 | occurs on real requests; not an error |
+| Group 10 (unset) | unsupported, keep the original order |
+| Transfers from a production task | several records may point to the same task, so there is no one-to-one reservation |
+
+After the correction a Gold/Steam pair checked 12,356 comparisons without one refusal. NEO was off in that run; the policy would have changed 1,045 decisions.
+
+### Sorting policy
+
+- An ordinary request is sorted by its creation turn and the inherited wish of the player. Equal turns count as equal, so the stable original order stays.
+- Transfers from production and tasks with an unknown root get the original priority key. No rule for groups is added.
+- Wishes come from the original priority command. The transport of the command never writes the ledger itself.
+- Saved wishes are fully decoded and bound to the live tasks before they replace the ledger. If one step fails, the old ledger stays.
+- The ledger has 65,536 marks. Keep it on the heap or static, never on a callback stack.
+- Tasks, stock, reservations, checksums and time are never written.
+
+### Shared feature mask
+
+| Bit | Meaning | In a room with Gold |
+| ---: | --- | --- |
+| 1 | FIFO | yes |
+| 2 | saved wish per task | yes |
+| 4 | distance | no |
+| 8 | workshop pickup | no |
+| 16 | priority commands (needs bit 2) | yes |
+
+The shared mask is **19**. It is not the complete History NEO5, must not be shown as such, and must never run together with the NEO5 hooks.
+
+- The host chooses with a checkbox in the lobby, off at first. The choice is frozen when the start is held. A guest who is already Ready blocks a change.
+- `S7NSEL\0\x01` (120 bytes) carries the choice: `u32` features, revision, enabled, then at `+56` the content digest and at `+88` the digest of the configuration. For that hash, CIDs and human Ready fields are normalised in a copy; the native bytes stay.
+- `S7NEOA\0\x01` (152 bytes) is the agreement: `u32` kind (1 offer, 2 confirm), features, enabled, then at `+56` content, `+88` setup, `+120` saved state. Both offers and both confirmations are needed. It is no permission to start.
+- Saves of both editions held byte-identical NEO2 metadata with two live wishes. The world files themselves differ between editions.
+
+Active NEO was seen in pairs with two humans and two AI players on Monhaim Valley at normal speed: 2,854 equal checksums with Steam and 3,412 with Ubisoft, storehouses of both humans finished, AI players expanded and got goods. The Ubisoft run ended with an unexplained failure of the world check.
+
+## World evidence
+
+### Reading the logs
+
+`tools/gold/world_evidence.py` compares the turn records that each side sent itself. It opens no port and changes nothing.
+
+```powershell
+python tools/gold/world_evidence.py GOLD_LOG HISTORY_LOG --seconds 120
+```
+
+- It shows the common finished turns, the first different checksum, gaps and waiting input.
+- Accepted are only schema 2 records of single end-of-turn events with the original-sender flag. A *received* record is no second witness.
+- Equal repeats are harmless. Different repeats, turns that go back, a replaced or shortened log stop the comparison. `TurnExcluded` is counted apart and forbids a claim about stability or speed.
+- A speed needs at least 30 live seconds without backlog. An old log gives a comparison but no speed.
+
+### What a result proves
+
+| Observation | Proves | Does not prove |
+| --- | --- | --- |
+| Equal frame fingerprints | transport is right | equal worlds |
+| Desync flag clear | nothing for sure | equal checksums |
+| Equal type 1 checksums for turns 0-n | equal checked state in that run | equal complete state, or turns after n |
+| Command queued on the other side | delivery | that the building gets finished |
+| Building progress 100 % | progress | that the object counts as finished; count the finished buildings |
+| Idle run | little | commands. Use commands of both players and AI players |
+
+A run that ends before the known fault turn says nothing about the correction.
+
+### How a first difference was found
+
+1. Take the first turn with a different type 1 checksum.
+2. Record the inputs and accumulators of the original checksum on both sides (42 inputs on turn 0). The first different input is the lead.
+3. If it is the random state, trace who drew the extra number, then look at the objects before that turn.
+4. Compare the two `DESYNCSAVE` world payloads. They had equal length (23,964,766 bytes), so a byte comparison leads to the objects.
+5. Rebuild the arithmetic, compare it on the modeled CPU with the original History code for thousands of cases, then run a pair past the fault turn.
+
+### Speed
+
+`SetGameTurnDuration(5)` asks for 20 times the speed. The setter only queues the value; the getter can still say 100 in the same update, so read it again later. The value was accepted in lab pairs, but the measured speed stayed near 9 to 13 turns per second. An accepted value is not a speed.
+
+### Laboratory tools
+
+- `tools/gold/pair_interface.py --edition ... --source ... --output ...` builds a test interface archive from an exactly known one. Options: `--duration-ms` (normal exit, default 180000), `--construction-probe` (one paid storehouse and one road per player), `--speed 1|20`, `--map-token`, `--ai-players 0|2`, `--ai-difficulty 0|1|2`. It never installs anything. The input archives are pinned, so a newer interface needs new pins.
+- The construction probe must set the camera to **both** road ends, wait 250 ms and calculate the screen positions again. With old screen positions the road was not placed.
+- `tools/gold/native_lobby_driver.lua` is the older driver. It stalls at "creating" and wraps jobs in `pcall`; use `native_pair_driver.lua`.
+- Two games on one PC must get different CPU cores. When both had the same pair of cores, setup steps took hundreds to thousands of milliseconds instead of tens, and the ten-second limits failed.
+
+## Open
+
+- The 65 different bytes near animal records after the first corrections are not explained.
+- The late world check failure of one Ubisoft pair (after turn 3411) is not explained in these notes.
+- All runs here used Monhaim Valley. They prove nothing about other maps.
+- Distance and workshop pickup (bits 4 and 8) do not exist for Gold.
+- Equal type 1 checksums are not a proof of a completely equal state.

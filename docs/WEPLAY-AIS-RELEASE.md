@@ -1,12 +1,18 @@
 # Releasing the WePlay AIs
 
+State: the five AIs ship since rc4.16. This page keeps the design of the
+install-time pack and the acceptance of December 2026. Revisions and digests
+below are from that time; the current ones are in
+`tools/ai-modding/ai-pack-pins.json` and in the strategy modules.
+
 The owner wants Kingfredo, Queen Marry X, Highpriest Fab, Lord George II and
 Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 
 - The AIs reach a release only once crossplay with AI players is stable in
   all three editions (Gold, Ubisoft History, Steam History), each as host.
   The native Gold↔History desync with AI (turn 1,278, see
-  [GOLD-HISTORY-AI-PREPARATION.md](GOLD-HISTORY-AI-PREPARATION.md)) blocks it.
+  [arithmetic differences](network/DESYNC-AND-CRASHES.md#arithmetic-gold-computes-differently))
+  blocked it and is cured.
 - The archives are written by WePlay's own BBA writer, not S7Packer.
 - The work reaches `develop` through a pull request.
 
@@ -14,7 +20,7 @@ Lady Ute in a release and in multiplayer games. Owner decisions (December 4):
 
 | Block | State |
 | --- | --- |
-| Strategies (XML only, identical on every client) | Kingfredo revision 16 (conqueror), Queen Marry X 7, Highpriest Fab 8, Lord George II 8, Lady Ute 8 (victory point tuning, [WEPLAY-AIS.md](WEPLAY-AIS.md#victory-point-tuning-december-2026)) |
+| Strategies (XML only, identical on every client) | Kingfredo revision 16 (conqueror), Queen Marry X 7, Highpriest Fab 8, Lord George II 8, Lady Ute 8 (victory point tuning, [WEPLAY-AIS.md](ai/WEPLAY-AIS.md#what-was-measured)) |
 | Own BBA writer (`bba.Archive.add`) | done; lab match 77 loaded its archive |
 | AI pack (`tools/ai-modding/ai_pack.py`) | done: deterministic, same pack digest `a7d7243c…` in Gold, Ubisoft History and Steam History |
 | History installer step | done: last archive step of `install.prepare`, pinned input and output |
@@ -52,7 +58,7 @@ release with these strategies needs a newly approved catalog digest after the
 three-edition acceptance, as for `47599391…`; the existing approvals do not
 cover it.
 
-The second tuning round (December 6, owner settings, see WEPLAY-AIS.md)
+The second tuning round (December 6, owner settings, see [WEPLAY-AIS.md](ai/WEPLAY-AIS.md))
 changed the strategies again: pack digest `da246547…`, Shr outputs Gold
 `0b0a6b51…` and History `8750cd8a…` (same inputs). The installer step test
 passed on the Gold source archives; the History output was computed from the
@@ -136,5 +142,5 @@ check with the added profiles in all three editions.
    castle, a full match each.
 3. Same-edition multiplayer with AI players in each edition, host and guest.
 4. Three-edition crossplay with AI players, each edition as host, several
-   minutes with equal checksums (blocked by the desync).
+   minutes with equal checksums.
 5. Save and resume a multiplayer game with AI players.

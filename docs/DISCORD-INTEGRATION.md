@@ -36,7 +36,7 @@ public directory works without Discord. Private rooms use an invitation shared
 by their creator; public listings obtain room access through the encrypted join
 broker. Players select the actual match inside S7 after connecting. A Discord
 community link, a publisher connection code and a room invitation have different
-purposes; see the [launcher flows](LAUNCHER-LOBBY-FLOWS.md).
+purposes; see the [launcher flows](launcher/LAUNCHER.md).
 
 1. In #🎮multiplayer run `/weplay-hilfe` and choose **Launcher verbinden**.
 2. Copy the private connection code from Discord's ephemeral response into
