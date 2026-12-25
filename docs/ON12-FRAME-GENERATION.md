@@ -345,3 +345,11 @@ are equal within ~10 %, so no frame-rate change is claimed.
 Not yet verified: generated-frame quality with a moving camera and around the
 UI (no HUD-less colour is passed yet), latency, a high-refresh display, a
 D3D9 Reset while frame generation is active, and Quality upscaling + FG.
+
+## Input ring freed under a running copy (2026-12-25)
+
+Turning frame generation off, and a normal worker stop, freed the depth and motion
+ring after waiting for the presentation queue only. The last copy into that ring
+runs on the reconstruction queue, so it could still be running. `Stop` now waits for
+both queues. Found by reading the code after a system crash; frame generation was
+off in that run, so this was not its cause. The gap was never seen to fail.

@@ -44,7 +44,7 @@ constexpr double FixedCap=On12Graphics::Pacing::PreferredFps;
 class PresentationService {
 public:
     static constexpr unsigned Ring=4;
-    PresentationService(ID3D12Device* d,HANDLE producer,const P::Bind& b,const W::Bind& session,unsigned upscaler,const std::wstring& runtime):device_(d),bind_(b){
+    PresentationService(ID3D12Device* d,L::Queue& source,HANDLE producer,const P::Bind& b,const W::Bind& session,unsigned upscaler,const std::wstring& runtime):device_(d),source_(source),bind_(b){
         for(unsigned n=0;n<P::Slots;++n){color_[n]=L::Open<ID3D12Resource>(device_,b.color[n]);Check(color_[n].Get());
             if(b.flags&P::HudlessSlots){hudless_[n]=L::Open<ID3D12Resource>(device_,b.hudless[n]);Check(hudless_[n].Get());}}
         ready_=L::Open<ID3D12Fence>(device_,b.ready_fence);done_=L::Open<ID3D12Fence>(device_,b.done_fence);
@@ -96,7 +96,9 @@ public:
         // Frames that were never presented still complete their contract.
         for(const auto& p:jobs_){queue_->Wait(ready_.Get(),p.sequence);queue_->Signal(done_.Get(),p.sequence);ReleaseSemaphore(latency_.value,1,nullptr);}jobs_.clear();
         static_cast<void>(presenter_.Shutdown());
-        Drain();}
+        // Two queues use the input ring: Capture's last copy runs on the reconstruction
+        // queue. Freeing its target under that list would remove the device.
+        Drain();source_.Drain();}
     struct Stats {std::uint64_t presented=0,generated=0,recorded=0,max_queue=0,latency_waits=0,latency_timeouts=0;unsigned refresh=0;std::uint32_t mode=0;bool generating=false;};
     Stats Report()const{Stats s;const auto& i=presenter_.Info();s.presented=i.presented;s.generated=i.generated_enabled;s.recorded=i.recorded;s.max_queue=max_queue_;s.latency_waits=i.latency_waits;s.latency_timeouts=i.latency_timeouts;s.refresh=refresh_.load();s.mode=mode_.load();s.generating=generating_.load();return s;}
 private:
@@ -146,7 +148,7 @@ private:
             {std::lock_guard<std::mutex> lock(mutex_);max_queue_=(std::max<std::uint64_t>)(max_queue_,jobs_.size()+1);}
             static_cast<void>(submitted);}
     }
-    ID3D12Device* device_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;bool fallback_=false;std::string note_;HWND window_=nullptr;std::uint32_t depth_flags_=0;
+    ID3D12Device* device_;L::Queue& source_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;bool fallback_=false;std::string note_;HWND window_=nullptr;std::uint32_t depth_flags_=0;
     std::array<ComPtr<ID3D12Resource>,P::Slots> color_,hudless_;std::array<ComPtr<ID3D12Resource>,Ring> hudless_private_;
     ComPtr<ID3D12Fence> ready_,done_;L::Handle latency_,event_;ComPtr<ID3D12CommandQueue> queue_;ComPtr<ID3D12GraphicsCommandList> list_;std::array<Allocator,Ring> allocators_;
     std::array<Input,Ring> inputs_;std::mutex mutex_;std::condition_variable wake_,submitted_cv_;std::deque<P::Present> jobs_;bool stop_=false,failed_=false;HRESULT error_=S_OK;std::uint64_t submitted_=0,max_queue_=0;
@@ -188,7 +190,7 @@ int Run(const W::Nonce& nonce){
     for(;;){W::Header header;if(!L::ReadHeader(header)){disconnected=true;break;}if(W::Valid(header,W::Type::Stop,sizeof(header),nonce))break;
         if(W::Valid(header,W::Type::PresentBind,sizeof(P::Bind),nonce)){const auto pb=ReadRest<P::Bind>(header,producer.value);
             L::Need(!presentation&&P::Valid(pb,nonce)&&pb.width==bind.output_width&&pb.height==bind.output_height,"frame generation bind");
-            presentation=std::make_unique<PresentationService>(device.Get(),producer.value,pb,bind,backend.Info().family,runtime);presents=0;++binds;
+            presentation=std::make_unique<PresentationService>(device.Get(),queue,producer.value,pb,bind,backend.Info().family,runtime);presents=0;++binds;
             const auto hr=presentation->Result();fg_provider=presentation->Provider();
             W::Status status;W::Stamp(status,W::Type::PresentBound,nonce);status.result=SUCCEEDED(hr)?0:static_cast<std::int32_t>(hr);
             strncpy_s(status.provider.data(),status.provider.size(),fg_provider.c_str(),_TRUNCATE);
