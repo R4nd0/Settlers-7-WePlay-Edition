@@ -7,6 +7,7 @@
 #include "on12_spatial_hook_farground.h"
 #include "on12_spatial_hook_cloth.h"
 #include "on12_spatial_hook_foliage.h"
+#include "on12_spatial_hook_geometry.h"
 #include "on12_spatial_hook_materials.h"
 #include "on12_spatial_hook_remaster.h"
 #include "on12_spatial_hook_roads.h"
@@ -17,5 +18,5 @@
 
 namespace {
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,UiFeature>;
+using Features=On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,UiFeature>;
 }
