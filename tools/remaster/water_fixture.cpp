@@ -162,6 +162,31 @@ void Falls(Stage& g, Water& w, const Settings& more, const Settings& on) {
     w.Release(g.d.Get()); w.Set(on);
 }
 
+// The game's cone of rain is only watched. Its strength reaches the water of the next frames, softly.
+void Rain(Stage& g, Water& w, const std::wstring& folder, const Settings& more, const Settings& on) {
+    const auto vs = File(folder + L"\\rain.vs"), ps = File(folder + L"\\rain.ps");
+    ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel;
+    if (!Check(!vs.empty() && !ps.empty() && SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), &vertex)) && SUCCEEDED(g.d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), &pixel)), "the game's rain programs")) return;
+    w.Release(g.d.Get()); w.Set(more);
+    bool replaced = false;
+    const auto pass = [&](int frames, float limit) {
+        for (int n = 0; n < frames; ++n) {
+            w.Frame(); g.Bind(g.pairs.front());
+            const float c[4] = {limit, 0, 0, 0}; g.d->SetPixelShaderConstantF(33, c, 1);
+            Draw draw(&w, g.d.Get(), vertex.Get(), pixel.Get()); replaced |= draw.water != nullptr;
+        }
+    };
+    for (const Pair& q : g.pairs) {
+        if (q.name.find("WaterShader") && q.name.find("RiverColor-NV_High") && q.name.find("OceanWater-NV_High")) continue;
+        Picture dry, wet;
+        pass(300, 1); g.Render(q, &w, dry); Check(w.counters.rain == 0, "threshold 1: no rain");
+        pass(300, .3f); Check(g.Render(q, &w, wet) && dry != wet && std::fabs(w.counters.rain - .67f) < .05f, "rain: rings on the water");
+        pass(300, 1); Check(g.Render(q, &w, wet) && dry == wet, "after the rain: the same picture as before");
+    }
+    Check(!replaced && !w.Foreign(vertex.Get(), pixel.Get()), "the rain itself stays the game's and is watched every frame");
+    w.Release(g.d.Get()); w.Set(on);
+}
+
 int Run(Stage& g, const std::wstring& folder) {
     const std::wstring table = folder + L"\\water.bin", texture = folder + L"\\detail.bin";
     Settings on; on.enabled = true;
@@ -201,6 +226,7 @@ int Run(Stage& g, const std::wstring& folder) {
         Check(t.Get() == g.noise.Get() && u == D3DTADDRESS_WRAP && f == D3DTEXF_LINEAR, "and sampler 0 put back"); w.Set(on);
     }
     Falls(g, w, more, on);
+    Rain(g, w, folder, more, on);
     {   // The picture is read again after Release; a failed texture is tried once until then.
         const std::wstring own = folder + L"\\again.bin"; const auto bytes = File(texture);
         const auto put = [&](size_t size) { std::ofstream(own.c_str(), std::ios::binary).write(bytes.data(), size); };

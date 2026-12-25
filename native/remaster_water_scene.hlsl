@@ -8,7 +8,7 @@
 #endif
 sampler2D g_RemasterDetail : register(s13);   // own: xy slope, z foam, w light net
 float4 g_RemasterCamera    : register(c0);    // near plane size, near, far
-float4 g_RemasterMore      : register(c180);  // x: seconds, y: 1 = this frame has an ocean
+float4 g_RemasterMore      : register(c180);  // x: seconds, y: 1 = this frame has an ocean, w: rain
 
 // How much of a clear day the map's sun or moon gives, as in the river.
 #ifndef LAVA
@@ -54,9 +54,9 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float3 all_ = ambient * 1.05f + light;
     float strength = dot(all_, float3(.3f, .59f, .11f));
     float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
-    all_ = lerp(all_, strength * float3(.93f, .98f, 1.0f), max(blue, .75f));
+    all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.05f, 1, .93f), RemasterDay()), max(blue, .75f));
     float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
-    float3 color = lerp(float3(.56f, .65f, .68f), float3(.96f, .98f, .98f), white) * (.86f + .34f * strand);
+    float3 color = lerp(float3(.60f, .66f, .67f), float3(.96f, .98f, .98f), white) * (.86f + .34f * strand);
     color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.12f, RemasterDay()));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
@@ -70,12 +70,22 @@ float4 Falls(PSWaterfallIn i) : COLOR
 #endif
     // Rock beside and behind the thin parts of the sheet is wet: darker, without an edge.
     cover = saturate(cover * .94f);
+    float3 damp = float3(.035f, .03f, .025f) + ambient * .16f * smoothstep(.55f, .9f, thin.z);  // it glistens where a trickle runs
     float wet = soft * i.m_WaterParameter.x * smoothstep(.02f, .4f, body) * (STRONG ? .24f : .16f) * (1 - cover) * saturate(1.5f - i.m_ScreenCoord.w / 14000);
-    return float4(lerp(ApplySimpleFog(i.m_FogValues, float3(.035f, .03f, .025f)), ApplySimpleFog(i.m_FogValues, color), cover / max(cover + wet, .01f)), cover + wet);
+    return float4(lerp(ApplySimpleFog(i.m_FogValues, damp), ApplySimpleFog(i.m_FogValues, color), cover / max(cover + wet, .01f)), cover + wet);
 }
 #endif
 
 #ifdef BASIN
+// Rings of single drops: one per cell and beat, each time at another place. As in the river.
+float2 RemasterDrops(float2 at, float cell, float beat)
+{
+    float2 p = at / cell, c = floor(p), k = frac(c / 64) * 64;
+    float turn = beat + frac(sin(dot(k, float2(12.99f, 78.23f))) * 437.58f), t = frac(turn), n = fmod(floor(turn), 64);
+    float2 o = p - c - .3f - .4f * frac(sin(float2(dot(k, float2(26.65f, 11.13f)), dot(k, float2(9.17f, 41.71f))) + n * 7.31f) * 437.58f);
+    float r = length(o), away = r - t * .32f;
+    return o / max(r, 1e-3f) * cos(away * 58) * saturate(1 - abs(away) * 11) * (1 - t) * (1 - t);
+}
 // Fountains and ponds inside models: the calm river in small. The surface is flat, blended over what lies below.
 float4 Basin(PSWaterIn i) : COLOR
 {
@@ -88,6 +98,8 @@ float4 Basin(PSWaterIn i) : COLOR
 #if STRONG
     slope += (tex2D(g_RemasterDetail, at / 93 + frac(time * float2(.067f, -.053f))).xy - .5f) * .4f;
 #endif
+    [branch] if (g_RemasterMore.w > .01f)
+        slope += (RemasterDrops(at, 61, time * 1.3f) + RemasterDrops(at.yx + 57, 89, time * 1.05f).yx) * g_RemasterMore.w * (STRONG ? 1.1f : .8f);
     float3 n = normalize(float3(-slope * .42f, 1));
 
     // Water along the ray, in centimetres: clear at the rim, teal where it is deep.
@@ -97,8 +109,10 @@ float4 Basin(PSWaterIn i) : COLOR
     float3 ambient = GetAmbientLight(float3(0, 0, 1));
     float3 light = ambient + g_PSSunSpecularColor.rgb * saturate(g_PSSunDirection.z) * .35f;
     float3 body = lerp(float3(.13f, .43f, .50f), float3(.05f, .26f, .37f), saturate(below / 110)) * light * 1.2f;
-    float net = tex2D(g_RemasterDetail, at / 240 + slope * .05f).w * tex2D(g_RemasterDetail, at.yx / 330 - frac(time * .017f)).w;
-    body += net * light * .35f * saturate(below / 25) * stay;
+    // Two slow nets of light, bright where both have a line; a green tone over the shelf of the rim.
+    float n1 = tex2D(g_RemasterDetail, at / 240 + slope * .05f + frac(time * float2(.013f, .008f))).w, n2 = tex2D(g_RemasterDetail, at.yx / 310 - slope * .04f - frac(time * float2(.009f, .012f))).w;
+    body += (min(n1, n2) * .75f + n1 * n2 * .4f) * light * (STRONG ? .5f : .35f) * RemasterDay() * saturate(below / 25) * stay;
+    body = lerp(body, dot(light, float3(.3f, .59f, .11f)) * float3(.20f, .52f, .42f), saturate(below / 20) * saturate(1.5f - below / 60) * (STRONG ? .4f : .25f));
 
     float facing = saturate(dot(v, n));
     float mirror = (.05f + .7f * pow(1 - facing, 4)) * (STRONG ? 1.35f : 1);
@@ -107,6 +121,11 @@ float4 Basin(PSWaterIn i) : COLOR
     above *= lerp(saturate(dot(ambient, float3(.3f, .59f, .11f)) * 1.3f), 1, RemasterDay());
     float3 h = normalize(g_PSSunDirection.xyz + v);
     float spark = pow(saturate(dot(normalize(float3(n.xy * 1.8f, n.z)), h)), 260);
+
+    // Night: a broken silver path toward the side of the moon, as on the river.
+    float2 side = normalize(g_PSSunDirection.xy + 1e-4f);
+    float road = pow(saturate(dot(normalize(float3(-v.xy, max(v.z, .2f))), normalize(float3(side, .6f))) * .5f + .5f), 6);
+    spark += road * smoothstep(.5f, .85f, a.z * .5f + b.z * .5f) * (1 - RemasterDay()) * .35f;
 
     // A thin line of foam that breathes where the water meets the stone.
     float lap = 5 + 2 * sin(time * 1.3f + a.z * 8);

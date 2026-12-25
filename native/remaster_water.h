@@ -15,9 +15,9 @@ using RemasterMaterial::Key;
 constexpr DWORD DetailSampler = 13, SceneSampler = 14;
 constexpr UINT FirstConstant = 218, Constants = 6, ViewProjection = 12;
 // Only while the additions are on: seconds, the ocean's colour and level (of the game's own constants).
-constexpr UINT FirstMore = 180, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64;
+constexpr UINT FirstMore = 180, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64, GameRain = 33;
 // Rows of the file: the water as it was, the additions calm, the additions strong.
-constexpr std::uint32_t GroupBase = 1, GroupCalm = 2, GroupStrong = 3, OceanRow = 16, DepthRow = 32, FallRow = 64;  // the last three are flags
+constexpr std::uint32_t GroupBase = 1, GroupCalm = 2, GroupStrong = 3, OceanRow = 16, DepthRow = 32, FallRow = 64, RainRow = 128;  // the last four are flags; a rain row is only watched, never replaced
 
 // Where falling water lands. The river program churns the water below a fall and has to know the place:
 // the lowest edge of each fall model, read once from its vertices, moved by the matrices of the draw.
@@ -43,7 +43,7 @@ struct Feet {
     static bool Edge(const std::vector<Point>& all, Mesh& mesh) {
         if (all.size() < 3) return false;
         float low = all[0].z, high = low;
-        for (const Point& p : all) { low = std::min(low, p.z); high = std::max(high, p.z); }
+        for (const Point& p : all) { low = (std::min)(low, p.z); high = (std::max)(high, p.z); }
         if (!(high - low >= 150)) return false;  // a flat sheet lands nowhere
         const float limit = low + .12f * (high - low);
         float n = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0, tx = 0, ty = 0;
@@ -52,7 +52,7 @@ struct Feet {
         for (const Point& p : all) if (p.z <= limit) { xx += (p.x - x) * (p.x - x); xy += (p.x - x) * (p.y - y); yy += (p.y - y) * (p.y - y); }
         const float turn = .5f * std::atan2(2 * xy, xx - yy), dx = std::cos(turn), dy = std::sin(turn);
         float first = 0, last = 0;
-        for (const Point& p : all) if (p.z <= limit) { const float t = (p.x - x) * dx + (p.y - y) * dy; first = std::min(first, t); last = std::max(last, t); }
+        for (const Point& p : all) if (p.z <= limit) { const float t = (p.x - x) * dx + (p.y - y) * dy; first = (std::min)(first, t); last = (std::max)(last, t); }
         mesh.a = {x + dx * first, y + dy * first, low}; mesh.b = {x + dx * last, y + dy * last, low};
         mesh.top = {tx / all.size(), ty / all.size(), high};
         return true;
@@ -82,7 +82,7 @@ struct Feet {
     void Add(const Mesh& mesh, const float* m) {
         const auto place = [&](const Point& p) { return Point{p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13], p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]}; };
         const Point a = place(mesh.a), b = place(mesh.b), top = place(mesh.top);
-        const Line line{a.x, a.y, b.x, b.y, std::min(a.z, b.z), top.z};
+        const Line line{a.x, a.y, b.x, b.y, (std::min)(a.z, b.z), top.z};
         for (const float v : {line.ax, line.ay, line.bx, line.by, line.low, line.high}) if (!(std::fabs(v) < 1e7f)) return;
         if (found.size() < 512) found.push_back(line);
     }
@@ -101,7 +101,7 @@ struct Feet {
             if (SUCCEEDED(device->GetVertexShaderConstantF(World, world, 4))) Add(mesh, world);
             return;
         }
-        const UINT copies = std::min<UINT>(often & 0x3fffffff, 256);
+        const UINT copies = (std::min<UINT>)(often & 0x3fffffff, 256);
         D3DVERTEXBUFFER_DESC d{};
         void* data = nullptr;
         if (!(other & D3DSTREAMSOURCE_INSTANCEDATA) || FAILED(device->GetStreamSource(1, &places, &at, &step)) || !places || step != Instance || FAILED(places->GetDesc(&d)) || d.Pool != D3DPOOL_MANAGED
@@ -119,10 +119,10 @@ struct Feet {
             const float mx = (l.ax + l.bx) * .5f, my = (l.ay + l.by) * .5f;
             bool joined = false;
             for (Line& k : kept) {
-                const float s = std::max(size(k), 1.f), dx = (k.bx - k.ax) / s, dy = (k.by - k.ay) / s, t = (mx - k.ax) * dx + (my - k.ay) * dy, away = std::fabs((my - k.ay) * dx - (mx - k.ax) * dy);
+                const float s = (std::max)(size(k), 1.f), dx = (k.bx - k.ax) / s, dy = (k.by - k.ay) / s, t = (mx - k.ax) * dx + (my - k.ay) * dy, away = std::fabs((my - k.ay) * dx - (mx - k.ax) * dy);
                 if (t < -200 || t > s + 200 || away > 450 || l.low > k.high || l.high < k.low) continue;
-                const float p = (l.ax - k.ax) * dx + (l.ay - k.ay) * dy, q = (l.bx - k.ax) * dx + (l.by - k.ay) * dy, first = std::min({0.f, p, q}), last = std::max({s, p, q}), x = k.ax, y = k.ay;
-                k = {x + dx * first, y + dy * first, x + dx * last, y + dy * last, std::min(k.low, l.low), std::max(k.high, l.high)};
+                const float p = (l.ax - k.ax) * dx + (l.ay - k.ay) * dy, q = (l.bx - k.ax) * dx + (l.by - k.ay) * dy, first = (std::min)({0.f, p, q}), last = (std::max)({s, p, q}), x = k.ax, y = k.ay;
+                k = {x + dx * first, y + dy * first, x + dx * last, y + dy * last, (std::min)(k.low, l.low), (std::max)(k.high, l.high)};
                 joined = true;
                 break;
             }
@@ -130,7 +130,7 @@ struct Feet {
         }
         const auto far_ = [&](const Line& l) { return std::hypot((l.ax + l.bx) * .5f - eye[0], (l.ay + l.by) * .5f - eye[1]); };
         std::stable_sort(kept.begin(), kept.end(), [&](const Line& p, const Line& q) { return far_(p) < far_(q); });
-        count = static_cast<unsigned>(std::min<size_t>(kept.size(), Count));
+        count = static_cast<unsigned>((std::min<size_t>)(kept.size(), Count));
         constants.fill(0);
         for (unsigned n = 0; n < count; ++n) { const Line& l = kept[n]; const float row[8] = {l.ax, l.ay, l.bx, l.by, l.low, l.high, 1, 0}; std::memcpy(&constants[size_t(n) * 8], row, sizeof row); }
         found.clear();
@@ -140,12 +140,12 @@ struct Feet {
 
 // Clearness, foam, reflection, waves.
 struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; float strong = 0; bool more = false; };
-struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0, feet = 0; };
+struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0, feet = 0; float rain = 0; };
 
 // Holds Direct3D objects, one of them in the default pool: Lost() before each Reset,
 // Release() before the device ends, never destroyed while Windows unloads the DLL.
 class Water {
-    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; bool sea = false, flat = false, falls = false; };
+    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; bool sea = false, flat = false, falls = false, rain = false; };
     struct Address { size_t operator()(const std::pair<void*, void*>& p) const noexcept { return std::hash<void*>()(p.first) * 31 ^ std::hash<void*>()(p.second); } };
     struct Row { std::uint32_t program[3] = {~0u, ~0u, ~0u}; std::uint32_t flags = 0; };
     std::map<std::pair<Key, Key>, Row> table;
@@ -168,6 +168,7 @@ class Water {
     std::array<float, Constants * 4> sent{};
     std::array<float, MoreConstants * 4> more{};
     float eye[4]{};
+    float falling = 0;  // rain seen in this frame
     Settings settings;
     bool prepared = false, taken = false, copied = false, broken = false;
 
@@ -200,12 +201,12 @@ class Water {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            const std::uint32_t group = p.group & ~(OceanRow | DepthRow | FallRow);
+            const std::uint32_t group = p.group & ~(OceanRow | DepthRow | FallRow | RainRow);
             if (p.program >= h.programs || group < GroupBase || group > GroupStrong) return false;
             Row& row = table[{p.vertex, p.pixel}];
             if (row.program[group - 1] != ~0u) return false;
             row.program[group - 1] = p.program;
-            row.flags = p.group & (OceanRow | DepthRow | FallRow);
+            row.flags = p.group & (OceanRow | DepthRow | FallRow | RainRow);
         }
         return true;
     }
@@ -306,6 +307,7 @@ class Water {
         const auto row = RemasterMaterial::Identity(vertex, v) && RemasterMaterial::Identity(pixel, p) ? table.find({v, p}) : table.end();
         const std::uint32_t n = row == table.end() ? ~0u : row->second.program[!settings.more ? 0 : settings.strong > 0 ? 2 : 1];
         if (n == ~0u) ++counters.unknown;
+        else if (row->second.flags & RainRow) entry.rain = true;
         else {
             if (!tried[n]) { tried[n] = true; if (SUCCEEDED(device->CreatePixelShader(code[n].data(), &made[n]))) ++counters.programs; else ++counters.failed; }
             entry.replacement = made[n];
@@ -356,6 +358,8 @@ public:
     // Each Present: the next water draw takes a new copy of the scene.
     void Frame() {
         prepared = taken = false; more[1] = 0; ++counters.frames;
+        more[3] += (falling - more[3]) * .04f; if (more[3] < .005f && falling == 0) more[3] = 0;
+        counters.rain = more[3]; falling = 0;
         if (feet.looking) { feet.looking = false; feet.Settle(eye); counters.feet = feet.count; }
         else if (settings.enabled && settings.more && counters.frames % Feet::Every == 0) feet.looking = true;
     }
@@ -365,13 +369,19 @@ public:
     // A pair seen before that is not water. Integer work only: needs no saved floating-point state.
     bool Foreign(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) const noexcept {
         const auto known = seen.find({vertex, pixel});
-        return known != seen.end() && !known->second.replacement;
+        return known != seen.end() && !known->second.replacement && !known->second.rain;
     }
 
     // vertex, pixel: the game's shaders. device: the one that really draws. distance: the scene's of this frame, for the ocean of medium quality.
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel, IDirect3DTexture9* distance = nullptr) {
         if (!settings.enabled || !Ready() || !vertex || !pixel) return false;
         const Entry& entry = Find(device, vertex, pixel);
+        if (entry.rain) {
+            // The game's threshold: 1 = no rain. Drawn after the water, so the next frame uses it.
+            float limit[4]{};
+            if (SUCCEEDED(device->GetPixelShaderConstantF(GameRain, limit, 1)) && limit[0] >= 0 && limit[0] < 1) falling = 1 - limit[0];
+            return false;
+        }
         if (!entry.replacement || entry.flat && !distance) return false;
         if (entry.falls && feet.looking) { device->GetPixelShaderConstantF(3, eye, 1); feet.Look(device); }
         if (RemasterMaterial::shared_owner != this) { prepared = false; RemasterMaterial::shared_owner = this; }
@@ -397,7 +407,7 @@ public:
         Lost(device);
         if (device && detail) device->SetTexture(DetailSampler, nullptr);
         no_detail = false;
-        seen.clear(); detail.Reset(); saved.Reset(); under.Reset(); feet.Clear(); counters.feet = 0;
+        seen.clear(); detail.Reset(); saved.Reset(); under.Reset(); feet.Clear(); counters.feet = 0; more[3] = falling = counters.rain = 0;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }
