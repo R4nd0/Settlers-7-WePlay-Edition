@@ -1,4 +1,4 @@
-// Ground mesh without level changes (docs/REMASTER-GROUND.md) in the Ubisoft History image. Render only: heights
+// Ground mesh without level changes (docs/REMASTER-GROUND.md) in the two History images (addresses of the Ubisoft one, Steam: steam_lod.h). Render only: heights
 // for picking, building and the simulation come from the map, never from the drawn grid.
 //
 // The engine draws the ground in blocks of 32 m with a grid of 1, 2, 4, 8, 16 or 32 m. The grid follows from 32
@@ -65,14 +65,14 @@ using Choose = void(__thiscall*)(void*);
 uint32_t table_now[Classes], steps_now = 0;
 void __fastcall ChooseHook(unsigned char* renderer) {
     auto* table = &At<uint32_t>(renderer, Table);
-    const auto choose = Native<Choose>(0x938c70);
+    const auto choose = Engine<Choose, 0x938c70>();
     const bool known = Take(table, table_now), fine = known && control->fine;
     if (known) memcpy(table, fine ? Finest : Original, sizeof(Original));
     memcpy(table_now, table, sizeof(table_now));
     ours = known;
     choose(renderer);
     if (fine) {
-        auto* scene = Native<unsigned char*(__cdecl*)()>(0x8a5620)();
+        auto* scene = Engine<unsigned char*(__cdecl*)(), 0x8a5620>()();
         const uint32_t count = At<uint32_t>(scene, 0x344), near_end = At<uint32_t>(renderer, 0x1c57ac),
                        end = (std::min)(At<uint32_t>(renderer, 0x1c57b4), uint32_t{Classes});
         auto** blocks = &At<unsigned char*>(scene, 0x234c);
@@ -96,7 +96,7 @@ void __fastcall ChooseHook(unsigned char* renderer) {
     } else steps_now = 0;
     control->active = fine; control->steps = steps_now;
     // Bytes in use of the engine's index buffer, for measurements.
-    if (auto* indices = *Native<unsigned char**>(0x137a028))
+    if (auto* indices = *Engine<unsigned char**, 0x137a028>())
         control->peak_index_bytes = (std::max)(control->peak_index_bytes, At<uint32_t>(indices, 0x24));
     ++control->frames;
 }
@@ -127,7 +127,7 @@ const Guard Guards[] = {
 bool SitesMatch() {
     for (const auto& guard : Guards) if (memcmp(Native<const void*>(guard.va), guard.bytes, guard.size)) return false;
     // The 32 constants of the table, in order: MOV DWORD PTR [EDI+disp32],imm32.
-    const auto* at = Native<const unsigned char*>(0x92821b);
+    const auto* at = Engine<const unsigned char*, 0x92821b>();
     for (uint32_t i = 0; i < Classes; ++i, at += 10) {
         const uint32_t to = static_cast<uint32_t>(Table) + i * 4;
         if (at[0] != 0xc7 || at[1] != 0x87 || memcmp(at + 2, &to, 4) || memcmp(at + 6, &Original[i], 4)) return false;
@@ -135,14 +135,13 @@ bool SitesMatch() {
     return true;
 }
 
-// S7_FINE_GROUND=1 selects it. The Steam image is not mapped: there the ground stays original.
+// S7_FINE_GROUND=1 selects it.
 bool Append(std::vector<const Patch*>& selected) {
     bool wanted = false, laboratory = false;
     if (!VisualFlag(L"S7_FINE_GROUND", wanted) || !VisualFlag(L"S7_FINE_GROUND_LAB", laboratory)) {
         SetError(InvalidConfiguration); return false;
     }
     if (!wanted) return true;
-    if (steam_history) { ReportLocalStatus("local-fine-ground-unavailable"); return true; }
     if (!SitesMatch()) { SetError(ChangedCallsite); return false; }
     if (laboratory) {                                                           // switch and counters for measurements
         if (const HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Control), L"WePlayGroundLevel"))

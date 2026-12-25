@@ -19,12 +19,11 @@ bool ShadowCasterSites() {
     }
     return true;
 }
-// S7_SHADOW_CASTERS=1 selects them. The Steam image is not mapped: there the game stays original.
+// S7_SHADOW_CASTERS=1 selects them.
 bool AppendShadowCasters(std::vector<const Patch*>& selected) {
     bool wanted = false;
     if (!VisualFlag(L"S7_SHADOW_CASTERS", wanted)) { SetError(InvalidConfiguration); return false; }
     if (!wanted) return true;
-    if (steam_history) { ReportLocalStatus("local-shadow-casters-unavailable"); return true; }
     if (!ShadowCasterSites()) { SetError(ChangedCallsite); return false; }
     for (const auto& patch : ShadowCasterPatches) selected.push_back(&patch);
     return true;

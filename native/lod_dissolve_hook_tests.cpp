@@ -307,19 +307,23 @@ __declspec(naked) int __cdecl CallCliffsDone() {
     }
 }
 
-int main() {
+// With an argument: the same on the Steam addresses and original bytes.
+int main(int arguments, char**) {
     auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1106000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     if (!memory) return 2;
-    image_base = reinterpret_cast<uintptr_t>(memory);
+    image_base = reinterpret_cast<uintptr_t>(memory); steam_history = arguments > 1;
     // Original bytes of all sites.
     for (const auto& guard : lod_sites::Guards) memcpy(Native<void*>(guard.va), guard.bytes, guard.size);
-    const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
-    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable *Native<uint32_t*>(0x115eafc) = 0x4ea58579; *Native<uint32_t*>(0x115e8f8) = 0x41e49249;
-    for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(image_base + draws[i] - PreferredBase);
+    const auto profile = static_cast<uint32_t>(NativeVA(0x4c0e10));
+    for (const uintptr_t va : {0x972157, 0x9721ec}) memcpy(Native<unsigned char*>(va) + 1, &profile, 4);
+    const uintptr_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
+    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable
+    *Native<uint32_t*>(0x115eafc) = 0x4ea58579; *Native<uint32_t*>(0x115e8f8) = 0x41e49249;
+    for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(NativeVA(draws[i]));
     for (const auto& patch : Patches_) {
         auto* at = PatchAddress(patch);
         if (patch.pointer_slot) { const uint32_t value = OriginalPointer(patch); memcpy(at, &value, 4); }
-        else memcpy(at, patch.original, 5);
+        else memcpy(at, OriginalBytes(patch), 5);
         if (patch.replacement == static_cast<const void*>(&ModelBatchHook)) {
             const unsigned char before[] = {0x8b,0x80,0x90,0,0,0}, after[] = {0x83,0xc4,0x08,0x3b,0xf7};
             memcpy(at - 6, before, 6); memcpy(at + 5, after, 5);
@@ -334,22 +338,21 @@ int main() {
     CHECK(Append(selected) && selected.empty());
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE", L"2"); CHECK(!Append(selected) && selected.empty());
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE", L"1");
-    steam_history = true; CHECK(Append(selected) && selected.empty()); steam_history = false;
-    auto refuses = [&](uintptr_t va) {
-        auto* at = Native<unsigned char*>(va); *at ^= 1; selected.clear();
+    auto refuses = [&](uintptr_t va, int offset = 0) {
+        auto* at = Native<unsigned char*>(va) + offset; *at ^= 1; selected.clear();
         CHECK(!Append(selected) && selected.empty()); *at ^= 1;
     };
     for (const auto& guard : lod_sites::Guards) for (unsigned i = 0; i < guard.size; ++i)
-        if (guard.va + i != 0x94f0cf) refuses(guard.va + i);
-    for (int i = 0; i < 8; ++i) refuses(0x1120690 + i * 8);
+        if (guard.va + i != 0x94f0cf) refuses(guard.va, i);
+    for (int i = 0; i < 8; ++i) refuses(0x1120690, i * 8);
     refuses(0x115eaf0); refuses(0x115eaf4); *Native<float*>(0x115e8f8) = 30.f; selected.clear(); CHECK(!Append(selected)); *Native<uint32_t*>(0x115e8f8) = 0x41e49249; *Native<float*>(0x115eafc) = 1e9f; selected.clear(); CHECK(!Append(selected)); *Native<float*>(0x115eafc) = GroupRockSquare;
-    refuses(0x8d7026 - 6); refuses(0x8f3e45 + 9);
-    for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va + i);
+    refuses(0x8d7026, -6); refuses(0x8f3e45, 9); refuses(0x972157, 1); refuses(0x9721ec, 4);
+    for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va, i);
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", L"400");
     CHECK(Append(selected) && selected.size() == std::size(Patches_));
     for (const auto* patch : selected) CHECK(WritePatch(*patch, false));
     for (const auto* patch : selected) { CHECK(WritePatch(*patch, true));
-        if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), patch->original, 5)); }
+        if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), OriginalBytes(*patch), 5)); }
 
     CHECK(models->clock.period == Period && trees->clock.period == Period && rocks->clock.period == Period && cliffs->clock.period == Period);
     for (Clock* clock : {&models->clock, &trees->clock, &rocks->clock, &cliffs->clock}) clock->period = 0;    // the cases below change at once

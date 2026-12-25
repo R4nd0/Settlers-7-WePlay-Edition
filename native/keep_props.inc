@@ -1,4 +1,4 @@
-// Small things of the map while the game turn stands still (docs/REMASTER-LOD.md), Ubisoft History image. Display
+// Small things of the map while the game turn stands still (docs/REMASTER-LOD.md), both History images. Display
 // objects only: nothing here is read by the simulation, saved, sent or drawn from a random number.
 //
 // The engine keeps display objects (props, piles, fences, people) per map cell and frees those that have not been
@@ -17,10 +17,10 @@ using Update = void(__thiscall*)(unsigned char*, unsigned char*, uint32_t);
 using Mark = void(__thiscall*)(void*, unsigned char*);
 void __fastcall UpdateHook(unsigned char* map, void*, unsigned char* cell, uint32_t changed) {
     const uint32_t before = *reinterpret_cast<uint32_t*>(cell + CellTurn);
-    Native<Update>(0x7fa3a0)(map, cell, changed);
+    Engine<Update, 0x7fa3a0>()(map, cell, changed);
     const uint32_t index = *reinterpret_cast<uint32_t*>(cell + CellIndex);
     if (index >= MaxCells) return;
-    const double now = *Native<const double*>(0x1379e90);
+    const double now = *Engine<const double*, 0x1379e90>();
     double& last = marked[index];
     if (*reinterpret_cast<uint32_t*>(cell + CellTurn) != before) { last = now; return; }    // the engine has marked it
     if (now >= last && now - last < Interval) return;
@@ -44,18 +44,17 @@ const Guard Guards[] = {
 bool SitesMatch() {
     for (const auto& guard : Guards) if (memcmp(Native<const void*>(guard.va), guard.bytes, guard.size)) return false;
     // The mark reads the clock (MOVSD XMM0,[clock]) and stores it in the object.
-    const auto* at = Native<const unsigned char*>(0x8012b3);
+    const auto* at = Engine<const unsigned char*, 0x8012b3>();
     const unsigned char load[] = {0xf2,0x0f,0x10,0x05}, store[] = {0xf2,0x0f,0x11,0x46,0x28};
     const auto clock = static_cast<uint32_t>(NativeVA(0x1379e90));
     return !memcmp(at, load, 4) && !memcmp(at + 4, &clock, 4) && !memcmp(at + 13, store, 5);
 }
 
-// S7_KEEP_PROPS=1 selects it. The Steam image is not mapped: there the game stays original.
+// S7_KEEP_PROPS=1 selects it.
 bool Append(std::vector<const Patch*>& selected) {
     bool wanted = false;
     if (!VisualFlag(L"S7_KEEP_PROPS", wanted)) { SetError(InvalidConfiguration); return false; }
     if (!wanted) return true;
-    if (steam_history) { ReportLocalStatus("local-keep-props-unavailable"); return true; }
     if (!SitesMatch()) { SetError(ChangedCallsite); return false; }
     static double table[MaxCells];
     marked = table;

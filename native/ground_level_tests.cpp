@@ -53,15 +53,15 @@ void Fill() {
         const uint32_t to = static_cast<uint32_t>(Table) + i * 4;
         at[0] = 0xc7; at[1] = 0x87; memcpy(at + 2, &to, 4); memcpy(at + 6, &Original[i], 4);
     }
-    memcpy(PatchAddress(Site), Site.original, 5);
+    memcpy(PatchAddress(Site), OriginalBytes(Site), 5);
 }
 }
 
-int main() {
+int main(int arguments, char**) {                                               // with an argument: Steam
     using namespace ground_level;
     auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1106000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     if (!memory) return 2;
-    image_base = reinterpret_cast<uintptr_t>(memory);
+    image_base = reinterpret_cast<uintptr_t>(memory); steam_history = arguments > 1;
     std::vector<const Patch*> selected;
     SetEnvironmentVariableW(L"S7_FINE_GROUND", nullptr); SetEnvironmentVariableW(L"S7_FINE_GROUND_LAB", nullptr);
     check(Append(selected) && selected.empty(), "off without the variable, on foreign bytes");
@@ -79,17 +79,16 @@ int main() {
         check(!Append(selected) && selected.empty(), "each guard counts"); at[1] ^= 1;
     }
     for (uint32_t i = 0; i < Classes; ++i) {
-        auto* at = PatchAddress(Patch{0x92821b + i * 10, {}, nullptr}); at[6] ^= 1; selected.clear();
+        auto* at = PatchAddress(Patch{0x92821b, {}, nullptr}) + i * 10; at[6] ^= 1; selected.clear();
         check(!Append(selected) && selected.empty(), "each constant counts"); at[6] ^= 1;
     }
-    steam_history = true; selected.clear(); check(Append(selected) && selected.empty(), "Steam stays original"); steam_history = false;
 
     // The call goes to the hook and back.
     auto* site = PatchAddress(Site);
     check(WritePatch(Site, false), "patch");
     int32_t to = 0; memcpy(&to, site + 1, 4);
     check(site[0] == 0xe8 && site + 5 + to == reinterpret_cast<unsigned char*>(&ChooseHook), "call target");
-    check(WritePatch(Site, true) && !memcmp(site, Site.original, 5), "restored");
+    check(WritePatch(Site, true) && !memcmp(site, OriginalBytes(Site), 5), "restored");
 
     // Reduced tables: from the far end, never below the engine's own.
     uint32_t table[Classes], before[Classes]; memcpy(before, Finest, sizeof(before));

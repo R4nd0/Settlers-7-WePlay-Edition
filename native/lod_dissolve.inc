@@ -1,4 +1,4 @@
-// Sites of the LOD dissolve (docs/REMASTER-LOD.md) in the Ubisoft History image. Render lists only: no
+// Sites of the LOD dissolve (docs/REMASTER-LOD.md) in the two History images (addresses of the Ubisoft one, Steam: steam_lod.h). Render lists only: no
 // simulation, picking, save or transport state is read for a decision or written.
 // The engine collects models in a job of its own thread pool and trees on the render thread; the two halves
 // below share nothing that is written. The draw state is written on the render thread, after both.
@@ -73,10 +73,10 @@ Models* models = nullptr;
 constexpr float BeforeCells = .92f;
 enum CellKind : size_t { Buildings, Doodads, Characters, TreeCells };
 float CellEnd(CellKind kind) {
-    const auto* view = *Native<const unsigned char* const*>(0x13799c0);
+    const auto* view = *Engine<const unsigned char* const*, 0x13799c0>();
     const uint32_t limit = view ? *reinterpret_cast<const uint32_t*>(view + 0x228 + kind * 4) : 0;
     if (!limit || limit > 32) return (std::numeric_limits<float>::max)();
-    return Native<const float*>(0x1120a70)[limit - 1] * BeforeCells;
+    return Engine<const float*, 0x1120a70>()[limit - 1] * BeforeCells;
 }
 float Square(float value) { return value < 1e18f ? value * value : (std::numeric_limits<float>::max)(); }
 
@@ -88,14 +88,14 @@ float Square(float value) { return value < 1e18f ? value * value : (std::numeric
 using ReadLimit = uint32_t(__thiscall*)(void*, const char*, const char*, uint32_t);
 template<uint32_t Original, uint32_t Wanted>
 uint32_t __fastcall ReadLimitHook(void* file, void*, const char* section, const char* name, uint32_t otherwise) {
-    const uint32_t limit = Native<ReadLimit>(0x4ebf20)(file, section, name, otherwise);
+    const uint32_t limit = Engine<ReadLimit, 0x4ebf20>()(file, section, name, otherwise);
     return limit == Original && !engine_cells ? Wanted : limit;                                  // another value was chosen by somebody
 }
 
 // Level for the object in work. ECX is the engine's level node and stays the same.
 int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale, float cells = (std::numeric_limits<float>::max)()) {
-    if (record && record->all) return Native<SelectLod>(0x8c95f0)(node, 1.f, scale);           // laboratory: everything, as if it were near
-    int wanted = Native<SelectLod>(0x8c95f0)(node, square, scale);
+    if (record && record->all) return Engine<SelectLod, 0x8c95f0>()(node, 1.f, scale);           // laboratory: everything, as if it were near
+    int wanted = Engine<SelectLod, 0x8c95f0>()(node, square, scale);
     if (!m.phase) return wanted;
     if (m.phase == 2) return m.forced;
     // Beyond the end of its range an object is "gone". That is a version like the others, so it leaves and comes back
@@ -138,7 +138,7 @@ void TagModels(unsigned char* renderer, uint32_t from, uint32_t to, uint32_t lo,
     }
 }
 void __fastcall AddComboHook(unsigned char* renderer, void*, unsigned char* combo, const float* camera, uint32_t passes) {
-    const auto add = Native<AddCombo>(0x8d52a0);
+    const auto add = Engine<AddCombo, 0x8d52a0>();
     auto& m = *models;
     if (!m.active) { add(renderer, combo, camera, passes); return; }
     const uint32_t before = Count(renderer, 0x3fc);
@@ -176,7 +176,12 @@ __declspec(naked) void ListRingHook() {                                         
         dec ecx
     first:
         mov eax, image_base
+        cmp steam_history, 0
+        jne steam
         add eax, 4c97d0h
+        jmp eax
+    steam:
+        add eax, 4c95a0h
         jmp eax
     }
 }
@@ -186,7 +191,7 @@ void __fastcall CollectModelsHook(void* renderer) {
     m.cells[0] = Square(CellEnd(Buildings)); m.cells[1] = Square(CellEnd(Characters));
     m.cells[2] = m.cells[3] = Square(CellEnd(Doodads));
     *reinterpret_cast<Item**>(static_cast<unsigned char*>(renderer) + 0x400) = model_items;   // from the engine's pool, which nobody gives back
-    Native<Collect>(0x8d5990)(renderer);
+    Engine<Collect, 0x8d5990>()(renderer);
     if (record) CountModels(static_cast<unsigned char*>(renderer));
 }
 
@@ -294,7 +299,7 @@ __declspec(naked) void SelectRockHook() {
 // `place` is the rock's own position in the map, so it names the rock.
 void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, const float* place, const float* camera,
                             float scale, float size, int flag, uint32_t passes) {
-    const auto add = Native<AddRock>(0x971380);
+    const auto add = Engine<AddRock, 0x971380>();
     auto& r = *rocks;
     if (!r.active) { add(renderer, node, place, camera, scale, size, flag, passes); return; }
     auto* items = *reinterpret_cast<Item**>(renderer + 0x38);
@@ -319,7 +324,7 @@ void __fastcall CollectRocksHook(void* renderer) {
     rock_shadow = rocks->active ? WideRockShadow : RockShadow;
     if (record && record->shadow) rock_shadow = RockShadow * record->shadow;
     const uint64_t begin = record ? __rdtsc() : 0;
-    Native<Collect>(0x971670)(renderer);
+    Engine<Collect, 0x971670>()(renderer);
     if (!record) return;
     record->rocks = far_rocks; record->items = Count(static_cast<unsigned char*>(renderer), 0x3c); record->left_out = far_left_out;
     record->thread_collect = GetCurrentThreadId();
@@ -342,25 +347,25 @@ bool GroupHas(const unsigned char* group, const void* mesh) {
     return std::find(kind, kind + kinds, mesh) != kind + kinds;
 }
 void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint32_t passes, const float* camera) {
-    Native<AddFarRocks>(0x984610)(groups, cell, passes);
+    Engine<AddFarRocks, 0x984610>()(groups, cell, passes);
     if (!(passes & 1) || record && record->rocks_off) return;
     const auto* place = *reinterpret_cast<const uint32_t* const*>(cell + 0x10);   // number, +14 and +18 the cell's column and row
     const uint32_t number = place[0], block = (place[6] >> 2) * 16 + (place[5] >> 2);
     if (number >= std::size(far_cells) || block >= 256) return;
     const auto* group = groups + block * GroupBytes;
-    const auto* const* cells = *Native<const unsigned char* const* const*>(0x1379ef8);
-    const auto* versions = *reinterpret_cast<const unsigned char* const*>(*Native<const unsigned char* const*>(0x13799d0) + 0x2c);
+    const auto* const* cells = *Engine<const unsigned char* const* const*, 0x1379ef8>();
+    const auto* versions = *reinterpret_cast<const unsigned char* const*>(*Engine<const unsigned char* const*, 0x13799d0>() + 0x2c);
     const auto* rock = *reinterpret_cast<const unsigned char* const*>(*cells + number * 80 + 8);
     auto& known = far_cells[number];
     const auto version = *reinterpret_cast<const uint32_t*>(versions + number * 24 + 0x14);
     const uint32_t built = *reinterpret_cast<const uint16_t*>(group + 0xa);
     if (known.version != version || known.built != built || known.first != rock) {
         known.version = version; known.built = built; known.first = rock; known.rocks.clear();
-        const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const*>(*Native<const unsigned char* const*>(0x13799d8) + 0x28);
+        const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const*>(*Engine<const unsigned char* const*, 0x13799d8>() + 0x28);
         for (; rock; rock = *reinterpret_cast<const unsigned char* const*>(rock + 0x34)) {
             const auto* node = models_of[*reinterpret_cast<const uint32_t*>(rock + 0x2c)];
             // The level its group would have, whatever the distance: by its true distance it would end long before the group.
-            const int level = Native<SelectLod>(0x8c95f0)(node, GroupRockSquare, *reinterpret_cast<const float*>(rock + 0x1c));
+            const int level = Engine<SelectLod, 0x8c95f0>()(node, GroupRockSquare, *reinterpret_cast<const float*>(rock + 0x1c));
             if (level < 0) continue;                                            // ends by itself about here
             const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + 0x9c);
             const uint32_t* meshes = levels ? levels[2 + level] : nullptr;        // count, then the meshes
@@ -374,7 +379,7 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
         if (*reinterpret_cast<const float*>(far_rock.node + 0xa0) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
         if (Count(renderer, 0x3c) >= FarRockLimit) { ++far_left_out; continue; }
         rocks->phase = 2; rocks->forced = far_rock.level;
-        Native<AddRock>(0x971380)(renderer, far_rock.node, at, camera, scale, at[8], far_rock.rock[0x30], passes);
+        Engine<AddRock, 0x971380>()(renderer, far_rock.node, at, camera, scale, at[8], far_rock.rock[0x30], passes);
         rocks->phase = 0; ++far_rocks;
     }
 }
@@ -456,7 +461,7 @@ __declspec(naked) void SelectCliffHook() {
 }
 void __fastcall CollectCliffsHook(unsigned char* renderer) {
     cliffs->Next(); cliffs->marks.Reset(); cliff_change_count = 0; cliff_renderer = renderer;
-    Native<Collect>(0x96e540)(renderer);
+    Engine<Collect, 0x96e540>()(renderer);
 }
 using SortItems = void(__thiscall*)(void*, Item*, Item*);
 void __fastcall SortCliffsHook(void* self, void*, Item* begin, Item* end) {
@@ -477,7 +482,7 @@ void __fastcall SortCliffsHook(void* self, void*, Item* begin, Item* end) {
         }
     }
     cliff_change_count = 0;
-    Native<SortItems>(0x8bda20)(self, begin, end);
+    Engine<SortItems, 0x8bda20>()(self, begin, end);
 }
 void __cdecl SetCliffRange(const Item* item) { host->draw = cliffs->marks.Get(*item); }
 // Replaces MOV EAX,[ESI+ECX*4] / MOV ESI,[EAX+8] at the start of a batch: six bytes, so one is stepped over.
@@ -526,8 +531,8 @@ unsigned char* MoreRoom(unsigned char* renderer, size_t offset, uint32_t from, u
     if (renderer) { auto& bytes = *reinterpret_cast<uint32_t*>(renderer + offset); if (bytes == from) bytes = to; }
     return renderer;
 }
-unsigned char* __fastcall CreateTreesHook(void* memory) { return MoreRoom(Native<Create>(0x941fd0)(memory), TreeRoom, TreeBytes, MoreTreeBytes); }
-unsigned char* __fastcall CreateRocksHook(void* memory) { return MoreRoom(Native<Create>(0x96f170)(memory), RockRoom, RockBytes, MoreRockBytes); }
+unsigned char* __fastcall CreateTreesHook(void* memory) { return MoreRoom(Engine<Create, 0x941fd0>()(memory), TreeRoom, TreeBytes, MoreTreeBytes); }
+unsigned char* __fastcall CreateRocksHook(void* memory) { return MoreRoom(Engine<Create, 0x96f170>()(memory), RockRoom, RockBytes, MoreRockBytes); }
 
 // ---- Trees ----
 using TreeBatch = void(__thiscall*)(void*, const Item*, uint32_t, uint32_t, uint32_t);
@@ -542,7 +547,7 @@ void RecordFrame(uint32_t trees_listed) {
 }
 // `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
-    auto* renderer = *Native<unsigned char**>(0x137a254);
+    auto* renderer = *Engine<unsigned char**, 0x137a254>();
     if (record) RecordFrame(static_cast<uint32_t>(end - begin));
     auto& t = *trees;
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
@@ -574,7 +579,7 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
         host->fading = t.budget.used + models->budget.used + rocks->budget.used + cliffs->budget.used;
         host->dropped = t.budget.waiting + models->budget.waiting + rocks->budget.waiting + cliffs->budget.waiting;
     }
-    Native<SortItems>(0x8bda20)(self, begin, end);
+    Engine<SortItems, 0x8bda20>()(self, begin, end);
 }
 __declspec(naked) void SortTreesHook() { __asm { mov edx, ebp } __asm { jmp SortTrees } }
 template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, const Item* item, uint32_t first, uint32_t count, uint32_t pass) {
@@ -661,8 +666,8 @@ const Guard Guards[] = {
     {0x971c21, 4, {0x8b,0x74,0xce,0x08}}, {0x971c5a, 3, {0xff,0x34,0x88}}, {0x971b1d, 4, {0x8b,0x44,0xc2,0x14}},
     {0x984610, 7, {0x55,0x8b,0xec,0x53,0x8a,0x5d,0x0c}}, {0x984640, 6, {0x69,0xd6,0x20,0x05,0x00,0x00}},
     {0x984a91, 3, {0x83,0xfa,0x12}}, {0x984b2a, 7, {0x8b,0x4a,0x5c,0x89,0x44,0x8a,0x14}}, {0x984e96, 4, {0x66,0x89,0x41,0x0a}},
-    {0x972157, 7, {0xb8,0x10,0x0e,0x4c,0x00,0x51,0x52}}, {0x972163, 5, {0x83,0xc6,0x08,0x3b,0xf7}},
-    {0x9721ec, 7, {0xb8,0x10,0x0e,0x4c,0x00,0x51,0x52}}, {0x9721f8, 5, {0x83,0xc4,0x08,0x2b,0x06}},
+    {0x972157, 1, {0xb8}}, {0x97215c, 2, {0x51,0x52}}, {0x972163, 5, {0x83,0xc6,0x08,0x3b,0xf7}},
+    {0x9721ec, 1, {0xb8}}, {0x9721f1, 2, {0x51,0x52}}, {0x9721f8, 5, {0x83,0xc4,0x08,0x2b,0x06}},
     {0x96e540, 12, {0x55,0x8b,0xec,0x83,0xe4,0xf8,0x83,0xec,0x7c,0x53,0x56,0x57}}, // cliffs: stack, levels, one item
     {0x96e8f0, 10, {0x8b,0x44,0x24,0x1c,0x83,0xec,0x08,0x8b,0x4c,0x24}}, {0x96e912, 4, {0x8b,0x7c,0x24,0x10}},
     {0x96e91e, 8, {0x8b,0x54,0x24,0x24,0x8b,0x54,0x82,0x08}}, {0x96e92d, 6, {0x03,0x87,0xa0,0x01,0x00,0x00}},
@@ -693,25 +698,26 @@ bool SitesMatch() {
         const unsigned char tail[] = {0x83,0xc4,0x08,0x3b,0xf7};
         if (at[-6] != 0x8b || at[-5] != 0x80 || at[-3] || at[-2] || at[-1] || memcmp(at + 5, tail, sizeof(tail))) return false;
     }
-    if (std::fabs(*Native<const float*>(0x115e8f8) - RockShadow) > .001f) return false;
-    if (std::fabs(*Native<const float*>(0x115eafc) - GroupRockSquare) > 1e4f) return false;
-    if (*Native<const float*>(0x115eaf0) != 6.25e8f || *Native<const float*>(0x115eaf4) != GroupEnd * GroupEnd) return false;
-    const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
-    const auto* table = Native<const uint32_t*>(0x1120690);
+    if (std::fabs(*Engine<const float*, 0x115e8f8>() - RockShadow) > .001f) return false;
+    if (std::fabs(*Engine<const float*, 0x115eafc>() - GroupRockSquare) > 1e4f) return false;
+    if (*Engine<const float*, 0x115eaf0>() != 6.25e8f || *Engine<const float*, 0x115eaf4>() != GroupEnd * GroupEnd) return false;
+    const auto profile = static_cast<uint32_t>(NativeVA(0x4c0e10));                  // what the engine calls before a batch of rocks
+    if (memcmp(Engine<const unsigned char*, 0x972157>() + 1, &profile, 4) || memcmp(Engine<const unsigned char*, 0x9721ec>() + 1, &profile, 4)) return false;
+    const uintptr_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
+    const auto* table = Engine<const uint32_t*, 0x1120690>();
     for (size_t i = 0; i < std::size(draws); ++i)
-        if (table[i * 2] != static_cast<uint32_t>(image_base + draws[i] - PreferredBase)) return false;
+        if (table[i * 2] != static_cast<uint32_t>(NativeVA(draws[i]))) return false;
     return true;
 }
 template<uint32_t... Index> void FillTreeDraws(std::integer_sequence<uint32_t, Index...>) {
     ((tree_draws[Index] = {reinterpret_cast<TreeBatch>(&TreeBatchHook<Index>), tree_draws_original[Index].name}), ...);
 }
 
-// S7_LOD_DISSOLVE=1 selects the sites. The Steam image is not mapped: there the game stays original.
+// S7_LOD_DISSOLVE=1 selects the sites.
 bool Append(std::vector<const Patch*>& selected) {
     bool wanted = false;
     if (!VisualFlag(L"S7_LOD_DISSOLVE", wanted)) { SetError(InvalidConfiguration); return false; }
     if (!wanted) return true;
-    if (steam_history) { ReportLocalStatus("local-lod-dissolve-unavailable"); return true; }
     if (!SitesMatch()) { SetError(ChangedCallsite); return false; }
     wchar_t text[6]{};
     const DWORD length = GetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", text, 6);   // laboratory only
@@ -729,7 +735,7 @@ bool Append(std::vector<const Patch*>& selected) {
     if (!rocks) rocks = new Statics;
     if (!cliffs) cliffs = new Statics;
     for (Clock* clock : {&models->clock, &trees->clock, &rocks->clock, &cliffs->clock}) clock->period = Period;
-    memcpy(tree_draws_original, Native<const void*>(0x1120690), sizeof(tree_draws_original));
+    memcpy(tree_draws_original, Engine<const void*, 0x1120690>(), sizeof(tree_draws_original));
     FillTreeDraws(std::make_integer_sequence<uint32_t, 8>{});
     for (const auto& patch : Patches_) selected.push_back(&patch);
     return true;
