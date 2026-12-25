@@ -236,6 +236,9 @@ cbuffer RelightConstants:register(b1){
     float4 i_strength;        // light, occlusion, exponent of the occlusion, clearance (units)
     float4 i_share;           // fade start, fade end (units), light of what lies in shade, rest in crowns
     float4 i_receive;         // light on sunlit surfaces, saturation of the light, rest under a moon, unused
+    // sun_contact only
+    float4 k_reach;           // length, thickness of large occluders, clearance (units), radius of the sun's disc
+    float4 k_strength;        // of large occluders, of small ones, most pixels, colour step that tells a thing from grass
 };
 float3 Ambient(float3 n){float3 s=n*n;return s.x*r_ambient[n.x>0?0:1].rgb+s.y*r_ambient[n.y>0?2:3].rgb+s.z*r_ambient[n.z>0?4:5].rgb;}
 static const float3 Grey=float3(.2126,.7152,.0722);
@@ -366,4 +369,44 @@ void Spread(int2 p,int spread){
     float3 glow=max(lerp(dot(found.rgb,Grey),found.rgb,i_receive.y),0)*(i_strength.x*solid*lerp(1,i_share.w,crown)*lerp(i_receive.x,1,smoothstep(.35,.95,share))*lerp(i_receive.z,1,day));
     if(r_view==11){c0[p]=float4(ToDisplay(glow),colour.a);return;}if(r_view==12){c0[p]=float4(visible.xxx,colour.a);return;}
     c0[p]=float4(saturate(ToDisplay(light+glow*surface)),colour.a);
+}
+
+// ---- contact shadows of the sun, large and small ----
+// One ray towards a point of the sun's disc, dense near the surface, so a shadow is sharp at the foot
+// of a thing and soft further out. What goes on upwards by the clearance counts as before. Lower things
+// (feet, fence posts, barrels, wall bases) count when they differ in colour from what they shade and
+// neither side lies in leaves or grass: a tuft has the colour of its meadow.
+// t0 distance, t4 normals, t5 colour, t8 crowns -> u0 share of the sun that is taken
+float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
+[numthreads(8,8,1)] void SunRay(uint3 id:SV_DispatchThreadID){
+    const uint Steps=14;uint2 p=id.xy;float d=t0[p];u0[p]=0;if(Sky(d)||d>=i_share.y)return;
+    float3 normal=ToView(t4[p].xyz*2-1),sun=ToView(g_sun.xyz);float facing=dot(normal,sun);if(facing<=0||(r_mask&&t5[p].a<=0))return;
+    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4;float2 disc;sincos(turn*2*Pi,disc.y,disc.x);
+    float3 side=normalize(cross(sun,abs(sun.y)<.9?float3(0,1,0):float3(1,0,0))),up=cross(side,sun);sun=normalize(sun+(side*disc.x+up*disc.y)*(k_reach.w*sqrt(along)));
+    float reach=min(k_reach.x,k_strength.z*d/g_right.w),taken=0;float3 start=ViewPosition(p,d)+normal*d*(.0005+.001*(1-facing)),upward=ToView(float3(0,0,1)),own=t5[p].rgb;
+    float smooth=1-t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);if((start+sun*reach).z<d*.05)return;
+    [loop]for(uint k=0;k<Steps;++k){
+        float t=(k+along)/Steps;t=t*t+.004;float3 ray=start+sun*reach*t;float2 q=round(PixelOf(ray));if(any(q<0)||any(q>=g_size.xy))break;if(all(q==float2(p)))continue;
+        float behind=ray.z-t0[uint2(q)];if(behind<=d*.0004||behind>=k_reach.y*lerp(.3,1,sqrt(t)))continue;
+        float leaf=1-t8.SampleLevel(g_linear,(q+.5)*g_size.zw,0);float3 top=ViewPosition(q,t0[uint2(q)])+upward*(k_reach.z*1.4);float2 at=clamp(round(PixelOf(top)),0,g_size.xy-1);
+        float share=t0[uint2(at)]<top.z+k_reach.z*.6?k_strength.x*leaf:0;
+        // Thin or low: only close by, where the shadow belongs to its foot.
+        float3 other=t5[uint2(q)].rgb;float step_=length(Hue(other)-Hue(own))+abs(dot(other-own,Grey))*.5;
+        share=max(share,k_strength.y*smooth*leaf*smoothstep(k_strength.w,k_strength.w*2.5,step_)*saturate(1.6-3*t));
+        taken=max(taken,share*(1-t*t));if(taken>=k_strength.x)break;
+    }
+    u0[p]=saturate(taken)*saturate(facing*8)*(1-smoothstep(i_share.x,i_share.y,d));
+}
+// t0 distance, t1 share -> u0, as Untile
+[numthreads(8,8,1)] void SunSoft(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy,limit=int2(g_size.xy)-1;float d=t0[p];if(Sky(d)){u0[p]=0;return;}float inverse=1/d,weight=1e-3,sum=t1[p]*1e-3;float2 slope=Slope(p,inverse,limit);
+    [unroll]for(int y=-2;y<2;++y)[unroll]for(int x=-2;x<2;++x){int2 q=clamp(p+int2(x,y),0,limit);float w=saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(x,y)))*d*100);sum+=t1[q]*w;weight+=w;}
+    u0[p]=sum/weight;
+}
+// t0 distance, t1 share, t3 reactive, t4 normals, t5 colour -> c0. The sun is taken out of the light the
+// game gave, so the shadow has the tone of the game's own and ends where those begin.
+[numthreads(8,8,1)] void SunApply(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],taken=t1[p];if(r_view==13){c0[p]=float4(1-taken.xxx,colour.a);return;}if(Sky(d)||taken<=0){c0[p]=colour;return;}
+    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*((r_mask?Sunlit(p,d):1)*saturate(dot(n,g_sun.xyz)));
+    float solid=1-smoothstep(.55,1,t3[p]);c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken*solid),colour.a);
 }

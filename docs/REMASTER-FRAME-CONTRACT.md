@@ -228,7 +228,8 @@ passes it follows. Example: `native/remaster_effects.cpp`. The graph provides
 An error before recording gives the unchanged input. HLSL starts with
 `remaster_common.hlsli` (distance, position, world and view space, noise).
 
-All passes are own code; ambient occlusion follows Jimenez et al., *Practical
+All passes are own code; indirect light follows Therrien, Levesque, Gilet, *Screen Space Indirect
+Lighting with Visibility Bitmask* (2023), ambient occlusion Jimenez et al., *Practical
 Realtime Strategies for Accurate Indirect Occlusion* (2016). No third-party
 source, no licence duty. Order as listed; all work on the input colour before
 the upscaler.
@@ -240,6 +241,7 @@ the upscaler.
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
+| `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
 | `valley_fog` | switch, not in the default (511) | thin mist over water, soft up to 22 m beside it, gone 5 m above it; from the land seen so far, 512 x 512 cells of 4 m | at most .32 of the light (.15 / .36) |
@@ -265,6 +267,23 @@ change between frames.
   the flicker at rest from 6.06 to 6.85 % of the pixels, the curve stays at 6.10 %.
   What is dark in the game's picture already (below display .06, fully from .24) gets
   neither form shade nor cool shade a second time.
+- **Indirect light** (wave 6). Sunlit ground and walls colour the shade beside them: plaster and
+  castle walls away from the sun turn from blue grey to the warm or green tone of the ground
+  in front, and eaves and wall feet get a softer, wider occlusion.
+  - What a surface sends out is the game's picture in linear light; what lies in shade (sun mask, or
+    turned away from the sun) counts 15 %. The receiver's own colour is the picture divided by the light the
+    game gave it (ambient cube and sun, in the game's display space), so white walls take more than dark roofs.
+    Sunlit receivers take 60 %, crowns half, water and other blended pixels none.
+  - Occlusion takes from the ambient share only: full in shade, about half in the sun.
+  - Samples have a thickness of 1.2 m, light passes behind trunks and masts; grass
+    stays below the same clearance as in the occlusion.
+  - **No memory.** The noise is a fixed 4x4 tile and one 4x4 filter takes it out; two wide
+    filters smooth the light alone. Nothing can trail behind a unit, and a picture at rest gives the same result
+    every frame.
+  - The strength of 12 is a matter of look, not physics: the game lights in display space, so its shade is
+    much brighter than real shade and a physical bounce disappears in it. Under a moon 30 % of it remains.
+  - With this switch on, `shade` leaves out the two older passes even when their bits are set, but they still cost
+    time: use 1530 (511 without 1 and 4, with 1024) instead of 511.
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
@@ -334,8 +353,8 @@ before the graph frees its textures. The other order loses the device. Textures
 and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
-  passes (0 off, 1023 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
-  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog), view (0 to 3), look
+  passes (0 off, 2047 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
+  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
@@ -471,7 +490,12 @@ near zoom on settlers (frame 10:2141) included. Its 8.8 % dark pixels are the sh
 of houses, connected and wanted. The guard now counts isolated pixels as specks (.3 % there, limit 5 %)
 and reports the shade as `shaded_percent`.
 
+@@RES@@
 **Still wrong in the pictures**
+
+- Indirect light sees only what is in the picture: a wall gets nothing from ground behind the camera or hidden by a
+  roof, and light fades at the picture edge. From the usual and far height most visible faces look at the
+  sun; there the change is small.
 
 - Valley fog appears when water comes into the picture for the first time, over 20 frames.
   A map change without a reset would keep old water until the place is seen again.
