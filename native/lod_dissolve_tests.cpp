@@ -36,6 +36,16 @@ int main() {
         c = frame(5000, 2, &other); CHECK(c.shown == 2 && c.old < 0);          // after a long gap
         clock.Next(5010); c = frame(5020, 1, &other); CHECK(c.shown == 1 && c.old < 0);  // not seen for a frame
     }
+    {   // a few pixels: at once, without a place in the budget; a change that runs goes on
+        Clock clock; clock.period = 100; Budget budget; budget.limit = 0; ModelEntry entry; int model = 0;
+        auto frame = [&](uint32_t time, int wanted, bool tiny) { clock.Next(time); budget.Reset(); return Choose(entry, false, &model, wanted, clock, 400, budget, tiny); };
+        frame(1010, 1, true); frame(1020, 1, true);
+        auto c = frame(1030, 2, true); CHECK(c.shown == 1 && c.old < 0);           // together with the others of the period
+        c = frame(1106, 2, true); CHECK(c.shown == 2 && c.old < 0 && !budget.used && !budget.waiting);
+        c = frame(1206, Gone, true); CHECK(c.shown == Gone && c.old < 0 && Draw(c).first == -1);
+        budget.limit = 9; c = frame(1306, 1, false); CHECK(c.shown == 1 && c.old == Gone && budget.used == 1);
+        c = frame(1350, 1, true); CHECK(c.shown == 1 && c.old == Gone && c.part > 1 && budget.used == 1);
+    }
     {   // with a period: what wants to change in between waits with its old version, then all have one range
         Clock clock; clock.period = 100; Budget budget; ModelEntry a, b; int model = 0;
         auto frame = [&](uint32_t time, int first, int second) {

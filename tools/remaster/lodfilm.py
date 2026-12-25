@@ -4,6 +4,7 @@ r"""What changes in the picture although only the camera moves (docs/REMASTER-LO
     python tools/remaster/lease.py run --holder <name> -- python tools/remaster/lodfilm.py film
         --payload work/lod/<fresh>/payload --marker work/lod/<fresh>/marker --output work/lod/<film> [--detail 5] [--paths pan,zoom,turn,far]
     python tools/remaster/lodfilm.py measure --film work/lod/<film>
+    python tools/remaster/lodfilm.py missing --film work/lod/<film> [--original work/lod/<the same film with all switches off>]
 
 film: one start of the test copy, one save, simulation paused. The camera goes along fixed
 paths and stops at every step until the picture has settled; each stop keeps the picture,
@@ -16,6 +17,8 @@ A pop is a connected patch that this does not explain:
   look            the surface is there but its colour differs by more than its surroundings allow
 Pops per metre of camera path by class, and changed share of the visible area by distance: a
 front that runs with the camera is a peak in that profile.
+missing: the second gate. "measure" is content with things that are never drawn, so this counts, at every stop, what the
+original shows and the film does not, by class; without --original against the stop with everything drawn (film --all).
 Pictures and depth are game data: keep them below work/.
 """
 import argparse
@@ -23,6 +26,7 @@ import contextlib
 import concurrent.futures as futures
 import ctypes as c
 import json
+import mmap
 import shutil
 import struct
 import sys
@@ -59,14 +63,22 @@ PATHS = {  # start and end pose, stops
     'turn': ((66000, 85500, 7200, 66000, 90500, 4000), (66000, 85500, 7200, 69500, 88900, 4000), 13),
     'far': ((62000, 58000, 22000, 62000, 84000, 4000), (62000, 68000, 22000, 62000, 94000, 4000), 13),
 }
+RECORD_ALL = 8 + 4096 * 16 + 52  # Record::all in native/lod_dissolve.inc
 LOD_MUL = 0x51178D  # operand of the native scale setter, see native/visual_detail.inc
+MODELS = 0x137a020  # the renderer of models; its lists: main (0x2000 places), then those of 0x800 and 0x400, then the animated ones
+MODEL_LISTS = 0x3fc, 0x10408, 0x10410, 0x10418, 0x10420, 0x10428, 0x10430, 0x10438, 0x10448, 0x10404
 
 
 HOME = 66000, 90500, 4000  # the paths belong to a camera that looks here on save 69; on another map they start where it looks
 
 
 def poses(name, home=HOME):
-    first, last, count = PATHS[name]
+    if name == 'horizon':  # once around, looking out over the map
+        x, y, z = home
+        eight = [np.pi * n / 4 for n in range(8)]
+        return [(x - 16000 * np.cos(a), y - 16000 * np.sin(a), z + 9000, x + 44000 * np.cos(a), y + 44000 * np.sin(a), z) for a in eight]
+    first, last, count = PATHS['zoom' if name == 'gate' else name]
+    count = 9 if name == 'gate' else count
     first, last = (tuple(v + home[n % 3] - HOME[n % 3] for n, v in enumerate(pose)) for pose in (first, last))
     return [tuple(a + (b - a) * n / (count - 1) for a, b in zip(first, last)) for n in range(count)]
 
@@ -95,11 +107,21 @@ class Scale:
         if code[:4] != b'\xf3\x0f\x59\x05' or at is None:
             raise ValueError('The LOD setter differs from the verified image.')
         self.address = struct.unpack('<I', code[at + 4:at + 8])[0]
+        self.models = base + MODELS - 0x400000
         if not .3 < self.get() < 10:
             raise ValueError(f'Unexpected LOD scale {self.get()}')
 
     def get(self):
         return struct.unpack('<f', self.read(self.address, 4))[0]
+
+    def lists(self):
+        """How full the engine's lists of models are. A full list drops what comes last, without a dissolve."""
+        at = struct.unpack('<I', self.read(self.models, 4))[0]
+        most = [0] * len(MODEL_LISTS)
+        for _ in range(12):  # the lists are filled anew in every picture
+            most = [max(a, struct.unpack('<I', self.read(at + k, 4))[0]) for a, k in zip(most, MODEL_LISTS)]
+            time.sleep(.004)
+        return most
 
 
 def quick(folder):
@@ -217,7 +239,8 @@ def film(args):
             bench.command(game.host, 'on12-shadow.private.command', 'shadow_sequence', 1)
         if game.call('return game.updateHoverInfo ~= nil'):  # the game lights up what lies under the mouse
             game.call('game.updateHoverInfo = function() end return true')
-        facts['scale'] = Scale(case).get()
+        lod = Scale(case)
+        facts['scale'] = lod.get()
         say('ready, LOD scale', facts['scale'])
         window = bench.window_of(game.start.pid)
         sequence, saving, pool = 1, [], futures.ThreadPoolExecutor(2)
@@ -244,6 +267,20 @@ def film(args):
             for f in files:
                 f.unlink()
 
+        def capture(file):
+            meta, plane, files = burst()
+            keep = dict(picture=plane('scene-output')[..., 2::-1], depth=plane('scene-depth')[..., 0].astype(np.float32))
+            drop(files)
+            marked(1)
+            time.sleep(.03)
+            _, plane, files = burst()
+            keep['marker'] = plane('scene-current-source')[..., 2::-1]
+            drop(files)
+            marked(0)
+            saving.append(pool.submit(np.savez, out / file, **keep))
+            return meta
+
+        record = mmap.mmap(-1, RECORD_ALL + 4, tagname='WePlayLodRecord') if args.all else None  # S7_LOD_LAB=1, native/lod_dissolve.inc
         for name in args.paths.split(','):
             stops = poses(name, home)
             for n, pose in enumerate([stops[0]] + stops):  # the first stop twice: what changes without any movement
@@ -255,17 +292,14 @@ def film(args):
                 c.windll.user32.GetCursorPos(c.byref(point))
                 c.windll.user32.ScreenToClient(w.HWND(window), c.byref(point))
                 time.sleep(args.settle / 60)
-                meta, plane, files = burst()
-                keep = dict(picture=plane('scene-output')[..., 2::-1], depth=plane('scene-depth')[..., 0].astype(np.float32))
-                drop(files)
-                marked(1)
-                time.sleep(.03)
-                _, plane, files = burst()
-                keep['marker'] = plane('scene-current-source')[..., 2::-1]
-                drop(files)
-                marked(0)
-                saving.append(pool.submit(np.savez, out / f'{name}-{n:02}.npz', **keep))
-                facts['stops'].append(dict(path=name, stop=n, pose=pose, mouse=(point.x, point.y), meta={k: meta[k] for k in ('camera', 'depth_scale', 'jitter', 'render_size')}))
+                lists = lod.lists()
+                meta = capture(f'{name}-{n:02}.npz')
+                if record and n:
+                    record[RECORD_ALL:RECORD_ALL + 4] = struct.pack('<I', 1)
+                    time.sleep(.1)
+                    capture(f'{name}-{n:02}-all.npz')
+                    record[RECORD_ALL:RECORD_ALL + 4] = struct.pack('<I', 0)
+                facts['stops'].append(dict(path=name, stop=n, lists=lists, pose=pose, mouse=(point.x, point.y), meta={k: meta[k] for k in ('camera', 'depth_scale', 'jitter', 'render_size')}))
             say(name, len(stops), 'stops, failure', game.live()['failure'])
             (out / 'film.json').write_text(json.dumps(facts))
         facts['live'] = {k: v for k, v in game.live().items() if isinstance(v, (int, float, str))}
@@ -326,15 +360,20 @@ def explain(a, b):
 
 
 def load(film, stop):
-    data = np.load(film / f"{stop['path']}-{stop['stop']:02}.npz")
+    return load_file(film / f"{stop['path']}-{stop['stop']:02}.npz", stop)
+
+
+def load_file(file, stop):
+    data = np.load(file)
     meta = dict(stop['meta'])
     distance = data['depth'].astype(np.float32) * meta['depth_scale']
     picture = data['picture']
     colours = np.array([colour for _, colour, _ in CLASSES], np.int32)
     small = data['marker'].astype(np.int32)
-    kind = np.stack([((small - q) ** 2).sum(-1) for q in colours]).argmin(0).astype(np.uint8)
+    away = np.stack([((small - q) ** 2).sum(-1) for q in colours])
+    kind = away.argmin(0).astype(np.uint8)
     return dict(meta=meta, distance=distance, picture=picture, near=around(distance, True), deep=around(distance, False), low=around(picture, True),
-                high=around(picture, False), kind=kind, far=meta['depth_scale'] * .98, stop=stop)
+                high=around(picture, False), kind=kind, painted=away.min(0) < 900, far=meta['depth_scale'] * .98, stop=stop)
 
 
 BINS = np.array([0, 20, 40, 60, 80, 100, 130, 160, 200, 250, 300, 370, 450, 550, 700, 900, 1200, 1600, 2500, 1e9]) * 100
@@ -426,6 +465,70 @@ def measure(args):
     (args.film / 'measure.json').write_text(json.dumps(report, indent=1))
 
 
+THIN = 'roads and decals', 'grass'  # lie on the ground: the depth does not tell whether they are there
+GROUND = 'ground', 'water', 'roads and decals', 'sky', 'not painted'  # differ with the fineness of the ground; coarse tiles of the original carry no marker
+
+
+def missing(args):
+    """What the original, or the stop with everything drawn, shows and the film does not: the same camera, pixel on pixel."""
+    from PIL import Image
+    from scipy.ndimage import binary_dilation, binary_opening, find_objects, label
+    facts = json.loads((args.film / 'film.json').read_text())
+    others = json.loads(((args.original or args.film) / 'film.json').read_text())
+    names, report, tiles, totals = [n for n, _, _ in CLASSES], [], [], {}
+    for stop in facts['stops']:
+        if not stop['stop']:
+            continue
+        name = f"{stop['path']}-{stop['stop']:02}"
+        if args.original:
+            twin = next((s for s in others['stops'] if (s['path'], s['stop']) == (stop['path'], stop['stop'])), None)
+            if twin is None or np.abs(np.subtract(twin['meta']['camera'], stop['meta']['camera'])).max() > 1:
+                raise SystemExit(f'{name}: the cameras differ, these films are no pair')
+        file = args.original / f'{name}.npz' if args.original else args.film / f'{name}-all.npz'
+        now, full = load(args.film, stop), load_file(file, stop)
+        gone = now['near'] > full['distance'] * 1.02 + 60
+        for kind in THIN:  # the marker of a flame ('other') covers what lies behind it
+            k = names.index(kind)
+            gone |= (full['kind'] == k) & ~binary_dilation(now['kind'] == k, iterations=2) & (now['kind'] != names.index('other')) & (np.abs(now['distance'] - full['distance']) < full['distance'] * .02 + 60)
+        # Small things far away stand nearer to the ground behind them than the depth can tell: by kind, where we show only ground.
+        bare = np.isin(now['kind'], [names.index(k) for k in ('ground', 'water', 'roads and decals')]) & now['painted'] & full['painted']
+        for k, kind in enumerate(names):
+            if kind not in GROUND + THIN + ('other',):  # white: also ground without a marker
+                gone |= (full['kind'] == k) & bare & ~binary_dilation(now['kind'] == k, iterations=2) & (now['distance'] > full['distance'] * .98 - 60)
+        marks, count = label(binary_opening(gone, np.ones((2, 2), bool)), np.ones((3, 3), int))
+        size = np.bincount(marks.ravel(), minlength=count + 1)
+        for n, box in enumerate(find_objects(marks), 1):
+            if size[n] < args.least:
+                continue
+            inside = marks[box] == n
+            kind = names[int(np.bincount(full['kind'][box][inside]).argmax())] if full['painted'][box][inside].mean() > .5 else 'not painted'
+            row = dict(stop=name, kind=kind, pixels=int(size[n]), metres=round(float(np.median(full['distance'][box][inside])) / 100), box=[box[1].start, box[0].start, box[1].stop, box[0].stop])
+            report.append(row)
+            k = totals.setdefault(kind, dict(patches=0, pixels=0, stops=set(), metres=[]))
+            k['patches'] += 1
+            k['pixels'] += row['pixels']
+            k['stops'].add(name)
+            k['metres'].append(row['metres'])
+    if not any(s['stop'] for s in facts['stops']):
+        raise SystemExit(f'{args.film.name} has no stops: nothing was compared')
+    print(args.film.name, 'against', args.original.name if args.original else 'everything drawn', len([s for s in facts['stops'] if s['stop']]), 'stops')
+    for kind, k in sorted(totals.items(), key=lambda e: -e[1]['pixels']):
+        print(f"   {kind:26} {k['patches']:5} patches {k['pixels']:8} pixels at {len(k['stops'])} stops, metres {np.percentile(k['metres'], (10, 50, 90)).round().tolist()}")
+    objects = sum(k['pixels'] for kind, k in totals.items() if kind not in GROUND)
+    print('   objects missing:', objects, 'pixels', '- passed' if not objects else '- LOOK')
+    suffix = 'original' if args.original else 'all'
+    (args.film / f'missing-{suffix}.json').write_text(json.dumps(report))
+    for row in sorted((r for r in report if args.kinds in r['kind']), key=lambda r: -r['pixels'])[:args.count]:
+        x, y = (row['box'][0] + row['box'][2]) // 2, (row['box'][1] + row['box'][3]) // 2
+        left, top = int(np.clip(x - 90, 0, SIZE[0] - 180)), int(np.clip(y - 90, 0, SIZE[1] - 180))
+        file = args.original / f"{row['stop']}.npz" if args.original else args.film / f"{row['stop']}-all.npz"
+        print('  ', row)
+        tiles.append(np.hstack([np.load(f)['picture'][top:top + 180, left:left + 180] for f in (file, args.film / f"{row['stop']}.npz")]))
+    if tiles:
+        tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % 4)
+        Image.fromarray(np.vstack([np.hstack(tiles[n:n + 4]) for n in range(0, len(tiles), 4)])).save(args.film / f'missing-{suffix}.jpg', quality=92)
+
+
 def pairs(args):
     """The largest patches of a measured path as one picture: the same place of the world before and after."""
     from PIL import Image, ImageDraw
@@ -482,6 +585,7 @@ def main(argv=None):
     p.add_argument('--paths', default='pan,zoom,turn,far')
     p.add_argument('--remaster', default='full')
     p.add_argument('--passes', type=int, default=0, help='passes of on12-remaster in place of the level, as a sum of bits')
+    p.add_argument('--all', action='store_true', help='every stop a second time with everything drawn; needs S7_LOD_LAB=1')
     p.add_argument('--settle', type=int, default=14, help='pictures at a stop before it is kept')
     p.add_argument('--limit', type=int, default=60)
     p.add_argument('--budget', type=float, default=108, help='seconds after which no new stop is filmed')
@@ -490,18 +594,24 @@ def main(argv=None):
     p = sub.add_parser('measure')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--least', type=int, default=24, help='pixels of the smallest patch')
+    p = sub.add_parser('missing', help='what the original shows and the film does not')
+    p.add_argument('--film', type=Path, required=True)
+    p.add_argument('--original', type=Path)
+    p.add_argument('--least', type=int, default=12)
+    p.add_argument('--kinds', default='', help='part of a class name, for the pictures')
+    p.add_argument('--count', type=int, default=16)
     p = sub.add_parser('pairs', help='the largest patches of a measured film, before and after')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--path', default='zoom')
     p.add_argument('--kinds', default='ground,rock,models,roads,grass,tree,small,people', help='parts of class names')
     p.add_argument('--count', type=int, default=25)
     args = parser.parse_args(argv)
-    for name in ('output', 'film', 'payload', 'marker', 'data'):
+    for name in ('output', 'film', 'original', 'payload', 'marker', 'data'):
         if isinstance(getattr(args, name, None), Path):
             setattr(args, name, getattr(args, name).resolve())
     if getattr(args, 'output', None) and (ROOT / 'work').resolve() not in args.output.parents:
         parser.error('The output holds game data; use a folder below work/.')
-    return dict(payload=make_payload, film=film, measure=measure, pairs=pairs)[args.command](args)
+    return dict(payload=make_payload, film=film, measure=measure, missing=missing, pairs=pairs)[args.command](args)
 
 
 if __name__ == '__main__':

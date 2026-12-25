@@ -37,12 +37,16 @@ struct WePlayLodDissolve {            // export of WePlayOn12SpatialLab.dll: WeP
 |---|---|
 | new version in a change with progress n | 0 .. n |
 | old version in the same change | n .. 64 |
-| at the end of its range, coverage c | 0 .. c |
-| change at the end of the range | 0 .. n and n .. c, n < c |
+| tree at the end of its range, coverage c | 0 .. c |
+| object that leaves, progress n | n .. 64 |
+| object that comes back, progress n | 0 .. n |
 
-`threshold` is a whole number from 0 to 63, each once in a block of 8 x 8 pixels. The halves of one object
-share the border, so they add up to exactly one. The host is free to move the pattern from frame to frame,
-but for all draws of a frame alike. The adapter never sends an empty range (lo >= hi), and sends 0 for 0..64.
+`threshold` is a whole number from 0 to 63: (5x + 24y + shift) mod 64. The halves of one object share the border,
+so they add up to exactly one. `shift` follows the running jitter, for all draws of a frame alike; without jitter it
+is 0. The picture side measured with +400 %, FSR Quality, 680 to 775 objects in transition and a resting camera: mean
+step between pictures in dissolving pixels 0.24 levels with a standing pattern, 0.29 moving, 0.72 moving with frame
+generation. That does not show the moving pattern to be better. The adapter never sends an empty range (lo >= hi),
+and sends 0 for 0..64.
 
 Rules:
 - `draw` is written and read on the render thread only, directly before the draws of one batch, and set back to 0
@@ -62,8 +66,15 @@ Rules:
 - No hysteresis is needed: a change that turns back runs backwards from where it is, and a third version waits
   until the running change is done. What is on the screen never jumps.
 - At most 512 models and 512 trees change at the same time. Others keep their old version until there is room.
+- An object whose picture is under 3 pixels changes at once; nobody sees it and it takes no place among the 512.
 - An object that was not in the list in the frame before (outside the picture, new) starts whole with its version.
-- The end of the range is a fade by distance over its last 8 %, so it is complete however fast the camera moves.
+- Things end at 92 % of the distance at which the engine leaves out their map cell, each at its own place, or at the
+  end of their own range if that is nearer. So that nothing ends before it does in the original, the cells of small
+  things last to 1,528 m (before 1,272) and those of people and animals to 248 m (before 216). Groups of trees and rocks and the streets have no end of
+  their own: their cells last longer instead, trees and rocks to 1,784 m, streets one ring more (312 m), where their
+  pixel programs have faded them out already. The list of a model is chosen by the ring before, so no list ends early.
+- Models, rocks and cliffs beyond the end of their range are "gone", a version like the others: they leave and come
+  back in time. Trees leave by distance, over the last fifth of their range.
 
 ## 4. Rules of the game that change the picture
 
@@ -84,13 +95,22 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 | Fine ground detail | shaders of Terrain | 2,000-3,200, 10,000-18,000, 15,000-19,200 | fade | no |
 | Trees of far map cells | 0x94AAA0 (distance 25,000), groups built in 0x94C220 and 0x984A50 | one buffer of 1 MiB for the map, evenly divided over the blocks of 4 x 4 cells; the rest of a block's trees is left out | hard, the whole cell at once: the wave at 250 m | no |
 | Rocks of far map cells | 0x971670 (35,000), same builder | buffer of 2 MiB, 28 bytes each | the same | no |
+| Kinds of rock in a group of far cells | 0x984A50 | 18 kinds of mesh for a block of 4 x 4 cells, the most frequent ones; the rest is left out. Large rocks are the rare kinds. Save 69: 123 of 162 blocks were full. Groups of trees: none full | hard, whole large rocks at once at 350 m | no |
 | Cliffs | choice at 0x96E90D | as models | hard | yes |
+| Shadow of a single rock | 0x97140E | the rock leaves all shadow maps at 28.57 times its size, where it is about 33 pixels high at 1080 lines | hard | no |
+| Room in the list of models | 0x8D5450 | 8,192 places for the picture and all shadows; what comes last is not drawn. Save 69 at +400 %, towards the horizon: the original needs up to 8,016, with things ending farther out 10,441 | hard: far bridges and huts vanish | no |
+| Room in the list of rocks | 0x971563, 0x9715F9 | 8,192 places likewise. Map 7 at +400 %: full in the original too; 9,236 needed | hard | no |
+| End of a kind of thing by map cells | limits read in 0x8B4770 (Display.ini, Culling), distances 0x1120A70 | rings: buildings 31 (1,784 m), props 29 (1,272 m), people and animals 19 (216 m), trees 28 (1,016 m), streets 20 (248 m). Cliffs have none: 0x96E540 walks all cliffs of the map and tests only whether they are in view | hard, a whole cell at once, once its nearest point is beyond the distance | no |
+| Lists of the models | 0x8D4C70, passed over in 0x8D5820 | each object goes into one of four lists that end at about 4/9, 2/3 and all of the limit above | hard, a whole cell at once; ends up to one ring before the object's own range | no |
+| Display objects (props, piles, fences, people) in a pause | cells updated in 0x81C770, freed in 0x811D50 | freed after 2.5 to 5 s without a mark; marks come with the game turn only | things in view go in bunches as soon as new cells come into view, and stay away until the next turn | no |
+| Shadow casters per cascade | 0x8B68B0 | a cell wholly inside one cascade is left out of the later ones | straight line in the shadow ahead of the camera; cure `S7_SHADOW_CASTERS` | no |
+| Ground mesh | see `REMASTER-GROUND.md` | 32 distance classes | hard; cure `S7_FINE_GROUND` | no |
 | Clouds | shaders of Cloud | 50,000 to 100,000 | fade | no |
 
 A fade over the border of the alpha test is no even fade: thin leaves go first and full ones all at the end.
 These rows are constants in pixel and vertex programs and belong to the picture side.
 
-Not looked at yet: cliffs, mountains, ground mesh, particles, shadow cascades, loading of textures and models.
+Not looked at yet: mountains, particles, loading of textures and models.
 
 ## 5. Status
 
@@ -99,7 +119,99 @@ Not looked at yet: cliffs, mountains, ground mesh, particles, shadow cascades, l
 | Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
 | Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
 | Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
-| Cliffs, single rocks | not built yet |
+| Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth; cause not known |
+| Cliffs, single rocks (Ubisoft History) | run in the game without errors. Adapters before 2026-12-25, 16:00 ended cliffs at 582 m by mistake: do not use them |
+| Room in the lists | 32,768 places for models and for rocks. Save 69 and map 7 at +400 %: nothing left out |
+| Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. They still switch, they do not dissolve. Map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
+| Vanishing models at 160 to 660 m | two causes. The larger one is the pause (row "Display objects"): the untouched adapter lost 1,173 of 1,695 models in view after one zoom out and back in a paused game; in the running game none stay away (2,315 in view, at most 8 moved on). It was seen only when the game was paused right after loading (1,359 of 1,695 missing; back 0.14 s after resuming); a pause after a few seconds of play lost none for good (10 of 1,695, people and carts that had moved). Cure `S7_KEEP_PROPS`: on the same path 0 of 2,323 missing, in the pause after loading and in a later one (at most 10 there, things that had moved). The other is the end by map cells; cured with the dissolve. Both built, tests green |
 | Steam History, Gold | not mapped: the switch leaves the game original there |
 
-Switch: `S7_LOD_DISSOLVE=1`; without it no site is changed.
+Switches: `S7_LOD_DISSOLVE=1`, `S7_KEEP_PROPS=1`; without them no site is changed. `S7_KEEP_PROPS` marks the objects
+of the cells in view every half second while the turn stands still, with the engine's own function. It reads and
+writes display objects only: no game state, no random number, nothing that is saved or sent.
+
+Laboratory only: `S7_LOD_DISSOLVE_MS` (time of a change), `S7_LOD_LAB=1` (the lists of every frame in the shared memory
+`WePlayLodRecord`: 4,584 frames in a row, running, paused and zooming, without a gap of one frame) and
+`S7_LOD_LAB_CELLS=1` (map cells end as in the original).
+
+Trees and rocks to 1,784 m instead of 1,016 m cost nothing that could be measured at +400 % in the widest view (main
+thread 9.02 against 9.01 ms, GPU 1.77 against 1.76 ms).
+
+Metres in the film tool are depth along the view, not distance: a rock that vanished at 350 m stood there as 250 m.
+
+Films and picture pairs of a paused game need the same camera path, or pictures from before the first zoom out.
+
+## 6. Two gates for every film
+
+Counting changed pixels alone rewards missing things: the adapter without far cliffs looked best. So each film passes
+two gates (`tools/remaster/lodfilm.py`):
+
+1. `measure` and `pairs`: how much changes from step to step.
+2. `missing --film X --original Y`: the same stops with all switches off. A place counts when we show
+   something farther away there (2 % and 0.6 m tolerance), or bare ground where the original shows an object. Without `--original` the film is
+   compared with everything drawn (film with `--all`, laboratory switch in `WePlayLodRecord`: nearest version, no end).
+   Objects must come to 0 apart from changes in progress. Ground, water and roads are listed apart: fine ground has
+   another shape than the coarse tiles of the original.
+
+Paths `gate` (zoom, 9 stops) and `horizon` (8 directions, view to the horizon). Counter-check: an adapter that removes
+far cliffs shows 250,166 missing rock pixels on map 7. Each stop also records how full the engine's lists are.
+
+### Results, 2026-12-25
+
+Films, save 69 at normal detail and map 12 at +400 %: adapter c722636c. The other gates and the cost: adapter 712089e3, the same
+but for four batch calls (0x8D77E9, 0x8D7AD9, 0x8F3BAA, 0x8F3927) that drew 8 and more equal models without their range.
+
+Changing pixels a step, +400 % detail, all switches off and on, same camera path:
+
+| Path | Off | On |
+|---|---|---|
+| Save 69, zoom | 5,312 | 1,612 (1,391 with 712089e3) |
+| Save 69, far view | 1,169 | 225 |
+| Map 7 (Storm over the Meadows), zoom | 4,166 | 817 |
+
+Save 69 changes about 2,000 pixels a step with the camera standing still, so its zoom figure moves from run to run.
+
+Second gate against the original, 17 stops each, everything on but the fine ground:
+
+| Place | +400 % | normal detail |
+|---|---|---|
+| Map 7 | 73 pixels (two people) | 67 pixels (people or animals) |
+| Save 69 | 14 pixels (one person at 237 m; 712089e3) | 0 (roads 97, not painted 37) |
+| Map 12 (The Final Frontier) | 687 pixels (animals at another moment) | 1,030 pixels (mostly flying bats at another moment) |
+
+With the fine ground on, 14,000 to 67,000 pixels count, nearly all of them feet of rocks: the fine ground has the true
+height far away too and covers them, as it does near by in the original. No object is missing there.
+
+Cost on map 12 at +400 %, three views, all on but the fine ground against off: main thread between -0.24 and +0.28 ms, GPU up
+to +0.25 ms (view to the horizon, 5,930 against 3,551 models). That setting stayed below 8,192 models; the cost above
+that is not measured.
+
+What is left, largest first (save 69, zoom, pixels a step): look of the ground at 76 to 176 m (564 to 728, fades in pixel
+programs), rocks and cliffs changing their shading at 235 to 276 m (190), roads changing their colour at 165 to 234 m
+(189), leaves of trees (130), grass (109 to 190), flames and other effects (43).
+
+## 7. Other editions
+
+**Steam History.** The adapter leaves the game original there. The engine is the same source, built again: in the known
+pairs of `native/steam_history.h` all 33 addresses from 0x770906 to 0x9A0CD0 are shifted by -0x230. 165 of the 181
+addresses of `lod_dissolve.inc`, `keep_props.inc`, `ground_level.inc` and `shadow_casters.inc` lie in that range. That is
+a strong expectation, not a proof; each address still needs its own look. To be found one by one:
+
+- code: 0x4EBF20 (and its end 0x4EBF42), 0x4FD100, 0x4C97D0 (written in the hook `ListRingHook`), 0x4C0E10 (only inside
+  guard bytes);
+- constants: 0x1120690, 0x1120A70, 0x115E8F8, 0x115EAF0, 0x115EAF4, 0x115EAFC, by value and by who reads them;
+- data: 0x13799C0, 0x13799D0, 0x13799D8, 0x1379E90, 0x1379EF8, 0x137A028, 0x137A254. The known pairs from 0x135DB88 to
+  0x138B950 are all shifted by -0x2F10.
+
+Guard bytes and original bytes that contain an address or a relative call out of the shifted range need a Steam version
+(calls within the range keep their bytes). `Native()` stops the game at an address without a pair, so the table must be
+complete before the switch opens. Offsets in objects should be the same; the guards on the loads show it.
+
+**Gold.** Another program with other code (`native/gold_visual.inc` finds even the level setter by other instructions), so
+nothing carries over by a shift. To be found: choice of a level, adding a model, collecting models, rocks, trees and
+cliffs, the lists and their limits, the reading of the culling rings, the batch calls, the cells and their display
+objects. First check whether the rule exists there at all; table 4 is the list to go through.
+
+**Proof for each edition:** (1) all guards match on the unchanged program; (2) switch off: same picture; (3) the second gate
+on map 7, save 69 or another town, and map 12; (4) `WePlayLodRecord` without a gap of one frame; (5) two copies in a match
+with equal turn checksums, one with and one without the switches.
