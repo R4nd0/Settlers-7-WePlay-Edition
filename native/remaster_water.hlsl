@@ -507,6 +507,20 @@ float4 Ocean(OceanIn i) : COLOR
     float3 world = i.view + g_Eye.xyz, crest = i.normal * (i.normal.z < 0 ? -1 : 1);
     float3 color = Water(i.screen, world, 0, .75f, 0, world.z, 0, 1, float3(-crest.xy / max(crest.z, .3f), 0)).rgb;
     color = lerp(i.scattering + color * i.extinction.xyz, color, i.extinction.w);
+    // Haze over the open sea: the last kilometres take the colour of the sky right above the horizon in the same
+    // direction, from the copy of the scene, so there is no edge in any weather. An island in the way: a little higher.
+    float haze_ = smoothstep(250000, 1100000, length(i.view)) * g_Mode.x;
+    [branch] if (haze_ > 0)
+    {
+        float2 way = i.view.xy / max(length(i.view.xy), 1) * 1200000;
+        float4 above = 0;
+        [unroll] for (int n = 2; n >= 0; --n)
+        {
+            float3 q = Project(float3(g_Eye.xy + way, world.z + 14000 + 45000 * n));
+            if (SceneDistance(q.xy) > g_Camera.w * .99f && q.y > 0) above = float4(SceneColor(q.xy), saturate(q.y * 25));
+        }
+        color = lerp(color, above.rgb, haze_ * above.w);
+    }
     return float4(color, 1);
 }
 #endif
