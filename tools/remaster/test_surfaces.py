@@ -17,7 +17,7 @@ def block(a, b, bits):
 
 class ClassTests(unittest.TestCase):
     def rows(self, *names):
-        return [(name, ([20 + 60 * n, 200 - 50 * n, 90, 14], 77 + n), 128, bytes([mc.WOOD * 16 + 4]) * 128 ** 2, b'\xff' * 128 ** 2) for n, name in enumerate(names)]
+        return [(name, [([20 + 60 * n, 200 - 50 * n, 90, 14], 77 + n), ([200, 90 + 40 * n, 30, 130], 50 + n)], 128, bytes([mc.WOOD * 16 + 4]) * 128 ** 2, b'\xff' * 128 ** 2) for n, name in enumerate(names)]
 
     def test_file_is_found_by_the_smallest_level(self):
         names = sorted(mc.SCALE)[:3]
@@ -30,6 +30,8 @@ class ClassTests(unittest.TestCase):
             for off in (-3, 0, 3):  # other decoders round differently
                 a, b, c, d = (v + off >> 3 for v in (20 + 60 * n, 200 - 50 * n, 90, 14))
                 self.assertEqual(tuple(texel(a * 32 + b, c * 32 + d)), (order.index(name) + 1, 77 + n))
+                a, b, c, d = (v + off >> 3 for v in (200, 90 + 40 * n, 30, 130))  # another file of the same picture
+                self.assertEqual(tuple(texel(a * 32 + b, c * 32 + d)), (order.index(name) + 1, 50 + n))
             number = order.index(name) + 1
             (x, y), (side, scale) = texel(1024 + number, 0), texel(1024 + number, 1)
             self.assertEqual(side * 32, 128)
@@ -41,6 +43,14 @@ class ClassTests(unittest.TestCase):
         a, b = sorted(mc.SCALE)[:2]
         one, two = self.rows(a, b)
         self.assertEqual(mc.pack([one, (b, one[1], *two[2:])])[2], [(a, b)])
+
+    def test_place_between_texels(self):
+        # Left half 0, right half 255 within every block: at 32 texels the card reads the mean of two.
+        data = block(0xffff, 0, 0x55555555 & 0x0f0f0f0f) * 64
+        texels = mc.decode(data, 32, 32, False)
+        four, check = mc.places(data, 32, 32, False)
+        for value, (x, y, k) in zip(four, mc.PLACES):
+            self.assertAlmostEqual(value, sum(texels[(2 * y + j) * 32 + 2 * x + i][k] for i in (0, 1) for j in (0, 1)) / 4, delta=.51)
 
     def test_colours(self):
         for colour, clear, rough, wanted in (((225, 210, 190), 1, 1, mc.PLASTER), ((120, 75, 40), 8, 6, mc.WOOD), ((130, 128, 120), 2, 8, mc.STONE),

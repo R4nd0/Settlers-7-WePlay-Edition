@@ -92,18 +92,19 @@ def dress(archive, output):
     source = assets_inventory.Source(archive)
     try:
         names = {name.lower(): name for name in source.names('.dds')}
-        for name in DRESS:
+        for number, name in enumerate(DRESS):
             for part in 'dnm':
                 files = [names[f'graphics/textures/buildings/{name}_{part}{end}.dds'] for end in ('_l3', '_l2', '_l1', '_l0', '') if f'graphics/textures/buildings/{name}_{part}{end}.dds' in names]
                 image = np.asarray(Image.open(io.BytesIO(source.read(files[0]))).convert('RGBA').resize((1024, 1024), Image.BOX))
-                chain = materials.chain(image)[:sum((1024 >> n) ** 2 * 4 for n in range(6))]
+                # The colour ends with the last level of one of the game's files: each file is known by its own.
+                *_, last = material_classes.levels(source.read(files[number % len(files)]))
+                count = 1024 // last[1] if part == 'd' else 32
+                count = count.bit_length()
+                chain = materials.chain(image)[:sum((1024 >> n) ** 2 * 4 for n in range(count - (part == 'd')))]
                 if part == 'd':
-                    *_, last = material_classes.levels(source.read(next(f for f in files if '_l0' in f.lower() or f == files[-1])))
-                    small = np.array(material_classes.decode(last[0], last[1], last[2], last[3]), np.uint8).reshape(last[2], last[1], 3)
+                    small = np.array(material_classes.decode(*last), np.uint8).reshape(last[2], last[1], 3).repeat(last[1] // last[2], 0)
                     chain += np.dstack([small[..., ::-1], np.full(small.shape[:2], 255, np.uint8)]).tobytes()
-                    (output / f'{name}-{part}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 7) + chain)
-                else:
-                    (output / f'{name}-{part}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 6) + chain)
+                (output / f'{name}-{part}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, count) + chain)
     finally:
         source.close()
     raw, _ = material_classes.build(archive)

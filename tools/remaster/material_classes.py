@@ -11,7 +11,8 @@ classes.bin: magic S7CLAS01, width, height, used textures; then width x height x
   1024 + number, 0..1 a texture: (x / 32, y / 32) and (side / 32, metres per picture width as 16 * (log2 + 4))
   from row 1024       the class maps: class * 16 + angle (0..7, steps of 22.5 degrees, 0 = grain
                       along u, 4 = along v), and how sure the class is
-A texture is known by its smallest level, which is the same whatever size the game has loaded.
+A texture comes in up to four files, each with a few levels; the game binds one of them, by distance.
+The program reads the last level that is there, so every file has its own place in the table.
 """
 import argparse
 import math
@@ -28,16 +29,27 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')
 KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
 MAGIC = b'S7CLAS01'
 WIDTH, LIMIT, TABLE = 2048, 4096, 1024
-# Texels of the smallest level (16 x 16) and the channel that is read there; chosen so that no two of the
+# Places (sixteenths of the picture) and the channel that is read there; chosen so that no two of the
 # textures below share a place in the table. The next channel of each goes into the check value.
 PLACES = (13, 6, 0), (10, 11, 0), (1, 1, 0), (3, 7, 2)
 B, D = 'textures/buildings/', 'textures/doodads/'
 
 
-def places(level, width, height):
-    """(four values 0..255, check value) of a decoded smallest level."""
-    at = [level[min(y * height // 16, height - 1) * width + min(x * width // 16, width - 1)] for x, y, _ in PLACES]
-    return [c[k] for c, (_, _, k) in zip(at, PLACES)], sum(c[(k + 1) % 3] for c, (_, _, k) in zip(at, PLACES)) // 4
+def places(blocks, width, height, alpha):
+    """(four values 0..255, check value) as the card reads them from one level, between four texels."""
+    size, across, colours = 16 if alpha else 8, max(1, (width + 3) // 4), []
+
+    def texel(x, y):
+        x, y = min(max(x, 0), width - 1), min(max(y, 0), height - 1)
+        n = (y // 4 * across + x // 4) * size
+        return decode(blocks[n:n + size], 4, 4, alpha)[y % 4 * 4 + x % 4]
+    for x, y, _ in PLACES:
+        u, v = (x + .5) / 16 * width - .5, (y + .5) / 16 * height - .5
+        i, j = math.floor(u), math.floor(v)
+        s, t = u - i, v - j
+        four = texel(i, j), texel(i + 1, j), texel(i, j + 1), texel(i + 1, j + 1)
+        colours.append([(p * (1 - s) + q * s) * (1 - t) + (k * (1 - s) + l * s) * t for p, q, k, l in zip(*four)])
+    return [round(c[k]) for c, (_, _, k) in zip(colours, PLACES)], round(sum(c[(k + 1) % 3] for c, (_, _, k) in zip(colours, PLACES)) / 4)
 
 
 NINTH = [n // 9 for n in range(256 * 9)]  # sums of nine cells
@@ -211,13 +223,13 @@ def levels(data):
 
 
 def read(source, base, files):
-    """(blocks of the level that is read, blocks across, down, alpha, colours of PLACES)."""
-    small = list(levels(source.read(files[min(files)])))[-1]
-    texels = decode(small[0], small[1], small[2], small[3])
+    """(blocks of the level that is read, blocks across, down, alpha, colours of PLACES for every file)."""
+    raw = {n: list(levels(source.read(name))) for n, name in files.items()}
+    known = [places(*chain_[-1]) for chain_ in raw.values()]
     # A cell of the map is 4 texels, at most about a decimetre on the house.
     size = 1024 if SCALE[base] > 13 else 512
-    best = min((l for n in files for l in levels(source.read(files[n]))), key=lambda l: (l[1] > size, abs(l[1] - size)))
-    return best[0], max(1, (best[1] + 3) // 4), max(1, (best[2] + 3) // 4), best[3], places(texels, small[1], small[2])
+    best = min((l for chain_ in raw.values() for l in chain_), key=lambda l: (l[1] > size, abs(l[1] - size)))
+    return best[0], max(1, (best[1] + 3) // 4), max(1, (best[2] + 3) // 4), best[3], known
 
 
 def wanted(source):
@@ -255,7 +267,7 @@ def spread(value):
 
 
 def pack(rows):
-    """rows: (base, (four values, check), side, value, strength)."""
+    """rows: (base, [(four values, check) of every file], side, value, strength)."""
     order = sorted(rows, key=lambda r: (-r[2], r[0]))
     at, x, y, line = {}, 0, TABLE, 0
     for base, _, side, *_ in order:
@@ -267,13 +279,18 @@ def pack(rows):
         raise ValueError('Too many textures.')
     first, second = bytearray(WIDTH * height), bytearray(WIDTH * height)
     taken, alike = {}, set()
-    for number, (base, (four, check), side, value, strength) in enumerate(order, 1):
-        for a, b, c, d in product(*map(spread, four)):
-            place = (c * 32 + d) * WIDTH + a * 32 + b
-            if taken.setdefault(place, number) == number:
-                first[place], second[place] = number, check
-            else:
-                alike.add(tuple(sorted((base, order[taken[place] - 1][0]))))
+    # First the exact places, then their neighbours where nothing else is.
+    for exact in (True, False):
+        for number, (base, known, *_) in enumerate(order, 1):
+            for four, check in known:
+                for a, b, c, d in [tuple(v >> 3 for v in four)] if exact else product(*map(spread, four)):
+                    place = (c * 32 + d) * WIDTH + a * 32 + b
+                    if taken.setdefault(place, number) == number:
+                        if exact or not first[place]:
+                            first[place], second[place] = number, check
+                    elif exact:
+                        alike.add(tuple(sorted((base, order[taken[place] - 1][0]))))
+    for number, (base, _, side, value, strength) in enumerate(order, 1):
         px, py = at[base]
         scale = max(0, min(255, round(16 * (math.log2(SCALE[base]) + 4))))
         for row, pair in enumerate(((px // 32, py // 32), (side // 32, scale))):

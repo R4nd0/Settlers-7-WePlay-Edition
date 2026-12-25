@@ -312,7 +312,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float turn = (id - kind * 16) * .3926991f, co, si;
                     sincos(turn, si, co);
                     s_Class = kind;
-                    s_ClassAmount = near * share * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
+                    s_ClassAmount = near * share * (1 - .7f * s_Craft) * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
                     // Squares of 2 m; 448 of 512 texels repeat, the rest is their wrapped edge.
                     float2x2 way = float2x2(co, si, -si, co);
                     float scale = metres / 2;
