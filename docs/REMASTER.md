@@ -103,6 +103,8 @@ Filling it is the owner's decision. Detail: [LOD](REMASTER-LOD.md), [ground mesh
 | Release channels | [RELEASE-CHANNELS.md](RELEASE-CHANNELS.md) |
 
 A release needs three pins, each with the owner's approval: payload manifest, adapters, smooth-LOD list.
+The smooth-LOD list (`SMOOTH_LOD_ADAPTERS`) is still empty, so level Full does not switch the smooth changes on yet. The [player guide](REMASTER-GUIDE.md)
+describes the release, where they are on: **merge its text only together with the commit that sets the pins.**
 
 ## 6. Build, test, film, measure
 

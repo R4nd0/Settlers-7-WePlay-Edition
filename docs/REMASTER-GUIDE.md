@@ -2,9 +2,8 @@
 
 *Stand: 26. Dezember 2026 · [English version below](#english)*
 
-> **Experimentell und noch nicht veröffentlicht.** Das Remaster ist für den Kanal **Development** vorgesehen. Bis heute enthält es kein
-> veröffentlichtes Paket. Siehst du die Einstellung „Remaster“ im Launcher nicht, hat deine Version sie noch nicht.
-> Bis zur Veröffentlichung können sich Einzelheiten ändern.
+> **Experimentell.** Das Remaster gehört zum Kanal **Development**. Siehst du die Einstellung „Remaster“ im Launcher nicht,
+> hat deine Version sie noch nicht.
 
 <!-- PIC town -->
 
@@ -56,8 +55,9 @@ weicher Schatten. In „Voll“ ziehen Wolkenschatten über das Land.
 
 <!-- PIC rain -->
 
-**Fernsicht ohne Umspringen.** Beim Zoomen wechselt das Spiel zwischen groben und feinen Modellen. Künftig sollen sie weich ineinander übergehen.
-**Das ist vorbereitet, aber noch nicht aktiv.** Im Moment siehst du die Wechsel wie im Original.
+**Fernsicht ohne Umspringen.** Beim Zoomen wechselt das Spiel zwischen groben und feinen Modellen. Im Original springt das sichtbar um.
+Mit „Voll“ gehen Bäume, Felsen, Häuser und kleine Dinge in weniger als einer halben Sekunde weich ineinander über. Der Boden behält auch in der Ferne seine feine Form,
+und Wälder verlieren ihre Schatten nicht mehr auf einen Schlag. Das kostet etwas Leistung, am meisten in großen Städten. „Dezent“ und „Aus“ wechseln wie im Original.
 
 <!-- PIC far-view -->
 
@@ -82,7 +82,7 @@ Launcher, ob On12 auf deinem PC läuft. Wenn nicht, startet das Spiel im Standar
 |---|---|---|
 | **Aus (Originalbild)** | Das Spiel sieht aus wie bisher. Voreinstellung. | Du willst nur FSR, oder dein PC ist am Limit. |
 | **Dezent** | Neue Oberflächen, ruhiges Wasser, Licht nahe am Original, keine Wolkenschatten. | Du magst den Look des Originals. |
-| **Voll** | Alles, mit kräftigerem Wasser, reicherem Licht und Wolkenschatten. | Du willst das ganze Remaster und hast eine schnelle Grafikkarte. |
+| **Voll** | Alles, mit kräftigerem Wasser, reicherem Licht, Wolkenschatten und weichen Übergängen beim Zoomen. | Du willst das ganze Remaster und hast eine schnelle Grafikkarte. |
 
 „Dezent“ rechnet an einigen Stellen weniger. Wie viel schneller es ist, wurde nicht gemessen.
 
@@ -127,7 +127,8 @@ Der Regler liegt unter **Einzelne Effekte und Schatten** und bestimmt, wie weit 
 | **+50 % bis +200 %** | Der Mittelweg. Mit dem Remaster sind diese Stufen kaum gemessen. |
 | **+400 %** | Feinste Modelle in der Ferne, für schnelle PCs. |
 
-Ein höherer Wert schiebt das Umspringen nur weiter weg, er beseitigt es nicht. Daneben liegen Schalter für Auflösung und Reichweite der Schatten.
+Gegen das Umspringen brauchst du den Regler nicht: Mit „Voll“ sind die Übergänge auf jeder Stufe weich. Mit „Dezent“ und „Aus“ schiebt ein höherer Wert das Umspringen nur weiter weg.
+Bei „Voll“ und +400 % kosteten die weichen Übergänge auf dem Test-PC bis zu 2 ms Prozessorzeit und 3 ms Grafikzeit pro Bild. Daneben liegen Schalter für Auflösung und Reichweite der Schatten.
 Auch sie kosten Leistung.
 
 ## Was dein PC braucht
@@ -211,7 +212,8 @@ Verschickt wird sie nur von dir selbst.
 ## Bekannte Grenzen
 
 - Getestet auf einem einzigen PC mit einer AMD-Karte, siehe oben.
-- Der weiche Wechsel der Modelle ist noch nicht aktiv.
+- Weiche Übergänge: Auf den gefilmten Strecken war kein Umspringen zu sehen. Gefilmt sind nur wenige Karten, Schnee noch nicht. Schaust du genau hin, siehst du beim Übergang kurz ein feines Punktmuster.
+  Feines Gras und Bodenstruktur werden mit der Entfernung weiterhin schwächer.
 - Nasse Oberflächen bei Regen, einige sehr seltene Pflanzen und ein kleines Himmelsbild sind noch original.
 - Im laufenden Spiel noch nicht angesehen, nur im Testprogramm: Blitze, Lava und Brunnen an Modellen.
 - Ultrawide: im Spiel geprüft mit 2560 × 1080 und 2560 × 720, im Testprogramm mit 3440 × 1440 und 3840 × 1080. Videos sind nicht geprüft.
@@ -230,8 +232,8 @@ Wie es technisch funktioniert, steht in der [Entwickler-Dokumentation](REMASTER.
 
 *State: 26 December 2026*
 
-> **Experimental and not released yet.** The remaster is meant for the **Development** channel. No released package contains it so far. If
-> the launcher shows no "Remaster" setting, your version does not have it yet. Details can change before the release.
+> **Experimental.** The remaster belongs to the **Development** channel. If the launcher shows no "Remaster" setting,
+> your version does not have it yet.
 
 <!-- PIC town -->
 
@@ -283,8 +285,9 @@ With "Full", cloud shadows drift over the land.
 
 <!-- PIC rain -->
 
-**Distant view without popping.** When you zoom, the game switches between coarse and fine models. In future they are meant to blend softly.
-**This is prepared but not active yet.** For now you see the switches as in the original.
+**Distant view without popping.** When you zoom, the game switches between coarse and fine models. In the original you see them jump.
+With "Full", trees, rocks, houses and small things blend softly into each other in less than half a second. The ground keeps its fine shape in the distance too,
+and forests no longer lose their shadows all at once. This costs some performance, most in large towns. "Subtle" and "Off" switch as in the original.
 
 <!-- PIC far-view -->
 
@@ -309,7 +312,7 @@ whether On12 runs on your PC. If not, the game starts in the standard graphics m
 |---|---|---|
 | **Off (original look)** | The game looks as before. The default. | You only want FSR, or your PC is at its limit. |
 | **Subtle** | New surfaces, calm water, light close to the original, no cloud shadows. | You like the original look. |
-| **Full** | Everything, with stronger water, richer light and cloud shadows. | You want the whole remaster and have a fast graphics card. |
+| **Full** | Everything, with stronger water, richer light, cloud shadows and soft changes when you zoom. | You want the whole remaster and have a fast graphics card. |
 
 "Subtle" calculates less in some places. How much faster it is was not measured.
 
@@ -354,7 +357,8 @@ The slider is under **Individual effects and shadows** and decides how far away 
 | **+50 % to +200 %** | The middle way. These steps were hardly measured with the remaster. |
 | **+400 %** | The finest distant models, for fast PCs. |
 
-A higher value only moves the switching further away; it does not remove it. Next to it are options for the resolution and range of shadows.
+You do not need the slider against popping: with "Full" the changes are soft at every step. With "Subtle" and "Off" a higher value only moves the popping further away.
+With "Full" and +400 %, the soft changes cost up to 2 ms of processor time and 3 ms of graphics time per frame on the test PC. Next to it are options for the resolution and range of shadows.
 They cost performance too.
 
 ### What your PC needs
@@ -438,7 +442,8 @@ Only you send it.
 ### Known limits
 
 - Tested on one single PC with an AMD card, see above.
-- The soft change of models is not active yet.
+- Soft changes: no popping was seen on the filmed camera paths. Only a few maps were filmed, and none with snow. If you look closely, you briefly see a fine dot pattern during a change.
+  Fine grass and ground structure still fade with distance.
 - Wet surfaces in rain, some very rare plants and a small sky picture are still original.
 - Not looked at in the running game yet, only in the test program: lightning, lava and fountains on models.
 - Ultrawide: checked in the game at 2560 × 1080 and 2560 × 720, in the test program at 3440 × 1440 and 3840 × 1080. Videos were not checked.
