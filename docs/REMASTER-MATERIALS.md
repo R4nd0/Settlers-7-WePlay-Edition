@@ -334,12 +334,56 @@ small cost would not show; no draw or pass is added. `materials.bin` grows from 
 tiles and rocks are crisper side by side. Town zoom and earth: hardly any difference. Bit 16
 looks almost like the full level. Seen on one autumn map, paused; not judged in motion.
 
-**Real tessellation.** D3D9 has no hull or domain stage, and D3D9On12 builds its pipelines
-from the D3D9 shaders. Real tessellation would need own D3D12 pipelines beside On12 for
-terrain and rock, with the game's vertex programs (instancing and height decoding included)
-rebuilt as domain shaders and neighbouring patches split alike. The shadow map, depth
-prepass, SSAO and motion passes would have to draw the same new geometry, or shadows and
-FSR would not fit it. That is feasible for terrain and rock, but a subproject of its own.
+**Real tessellation.** See the next section: it is done with denser meshes.
+
+## Rock geometry
+
+Rocks and cliffs get more triangles: rounder outlines instead of corners several metres
+apart, clefts between blocks and slow waves in the surface. Switch
+`on12-geometry.private.command`: 0 off, 1 fewer triangles, 2 all. It needs no data file and
+does not depend on the material switch. Files: `native/on12_spatial_hook_geometry_mesh.h` (the mesh work, no Direct3D),
+`native/on12_spatial_hook_geometry.h` (host part), `native/on12_spatial_hook_geometry_test.cpp`.
+
+**Why not hull and domain stages.** D3D9 has none, and D3D9On12 builds its pipelines from the
+D3D9 programs. Own pipelines would need the game's 20 cliff vertex programs as domain
+programs and the draws of three passes taken out of On12, for a gain that the way below has too:
+no level depends on the camera within a mesh, so nothing is lost by making it once.
+
+**What the game has** (recorded frames, three views). Every rock mesh has its own small buffers, filled
+once, 24 bytes per vertex, eight copies for batches. 28 to 320 triangles for a rock of 5 to
+23 m, edges of 3 to 11 m. All passes (depth, shadow map, colour) draw the same buffers.
+
+**How.**
+1. The first draw in the colour pass names the mesh. Between two frames the host reads its
+   two buffers (system memory, no wait) and a pool thread makes the denser mesh.
+2. Every triangle becomes up to 8 x 8. The new points lie on a curve through the game's
+   own normals (PN triangle), at most 70 cm from the flat triangle, then clefts and waves
+   are added along the normal. Small rocks get a share by their height. Normals and tangents follow.
+3. Points on an edge are computed from that edge alone, so both sides get the same bits: no
+   cracks. An edge without exactly two sides keeps its line.
+4. Between two frames the new buffers take the place of the old ones in every pass at once.
+   Shadows, depth, SSAO and camera motion fit without further work.
+
+The four distance steps of a rock are four meshes of the game. The three nearer ones get
+edges of about 70, 110 and 200 cm (switch value 1: 110, 170, 300), the farthest stays.
+Pebbles (edges under 60 cm) and mountains stay. A mesh not drawn for 1800 frames goes;
+one mesh every 16 frames is compared with the game's buffer and dropped when the game has refilled it.
+
+**Limits.** The game's own buffers are only read. Collision, placement and simulation use
+other data and are untouched. The new buffers lie in the default pool, at most 48 MB (24 MB
+with value 1), and go before a device reset. When they are full, meshes not seen for 120
+frames go first; a mesh without room stays as it is and is tried again after 300 frames.
+
+**Cost** (value 2, 1920x1080, card shared with other work, four pairs each). Rock view of
+map 5: 1021 draws per frame, 12.7 MB, GPU 2.4 to 3.3 ms per frame (spread 0.4). Forest: 818
+draws, 11.5 MB, 2.6 to 2.9 ms (spread 0.3). Main thread: no difference above the spread of 0.6
+to 1.6 ms. Private memory of the game: +2.5 MB. Reading and uploading takes about 2 ms of the
+render thread per mesh, once; building takes up to 28 ms on a pool thread.
+
+**Terrain: no.** Its grid already has a point every metre (33 x 33 per 32 m tile), and units,
+buildings, roads and plants stand on exactly that surface. More points add nothing without
+a new height, and a new height would lift the ground over feet and doorsteps.
+Its relief stays in the pixel program (previous section).
 
 ## Shader quality
 
