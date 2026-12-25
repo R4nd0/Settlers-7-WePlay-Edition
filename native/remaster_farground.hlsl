@@ -115,9 +115,21 @@ float3 FarColour(float3 c)
     // The tone moves the lightness; the colourfulness follows it only in part (as RemasterTone).
     return max(0, lerp(dot(c, eye), c, pow(tone, -.6f)));
 }
+// Tint of the season for this colour of the map (docs/REMASTER-FARGROUND.md, "One colour near and far"). The map is painted
+// green where grass grows and red or grey where the soil is bare. The same lines stand in three files: near ground, far
+// ground and grass must agree at every place.
+float4 g_SeasonBare  : register(c186);   // added to bare ground; w 1: known, 0: the game's own way
+float4 g_SeasonGrass : register(c187);
+float3 SeasonTint(float3 map)
+{
+    float high = max(map.r, max(map.g, map.b)), low = min(map.r, min(map.g, map.b));
+    float grass = saturate((map.g - map.r) / max(high, .02f) * 2.5f + 1.125f) * smoothstep(.1f, .3f, (high - low) / max(high, .02f));
+    return lerp(g_SeasonBare.rgb, g_SeasonGrass.rgb, grass);
+}
 float4 FarBase(float2 uv, float3 modifier)
 {
-    float4 c = GetBaseColor(uv, modifier);
+    float4 c = GetBaseColor(uv, g_SeasonBare.w > 0 ? .5f : modifier);
+    c.rgb += SeasonTint(c.rgb) * g_SeasonBare.w;
     return float4(FarColour(c.rgb), c.a);
 }
 #define GetWorldSpaceNormal FarUnitNormal
