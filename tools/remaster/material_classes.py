@@ -1,0 +1,335 @@
+r"""Class maps of the building textures, made on the player's PC (docs/REMASTER-MATERIALS.md, "Surfaces").
+
+    python tools/remaster/material_classes.py --archive <Gfx.bba> --output work/classes/01
+
+Reads the textures of houses, castle and small objects in the player's archive and writes
+one picture that says for every place which material is painted there. Nothing of it may be
+committed or shipped. Standard library only: the launcher's Python has nothing else.
+
+classes.bin: magic S7CLAS01, width, height, used textures; then width x height x 2 bytes, D3DFMT_A8L8.
+  0..255, 0..255      where a texture is found: first byte its number (0 unknown), second a check value
+  256 + number, 0..3  column of a texture: (x / 32, y / 32), (side / 32, metres per picture width,
+                      16 * (log2 + 4)), (colour of its third place: red, green), (blue, 255)
+  from row 256        the class maps: class * 16 + angle (0..7, steps of 22.5 degrees, 0 = grain
+                      along u, 4 = along v), and how sure the class is
+A texture is known by its smallest level, which is the same whatever size the game has loaded.
+"""
+import argparse
+import math
+import operator
+import os
+import struct
+import subprocess
+import sys
+from itertools import accumulate, chain, repeat
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')]
+KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
+MAGIC = b'S7CLAS01'
+WIDTH, LIMIT, TABLE = 2048, 4096, 256
+# Places in the smallest level, as shares of the picture: the middle of a texel of 16 (and always inside a smaller level).
+PLACES = (0.21875, 0.28125), (0.71875, 0.40625), (0.40625, 0.78125)
+B, D = 'textures/buildings/', 'textures/doodads/'
+
+
+def places(level, side):
+    """Colours (r, g, b) 0..255 of PLACES in a decoded level of side x side texels."""
+    return [level[min(int(v * side[1]), side[1] - 1) * side[0] + min(int(u * side[0]), side[0] - 1)] for u, v in PLACES]
+
+
+def five(c):
+    return (c >> 11) * 527 + 23 >> 6, (c >> 5 & 63) * 259 + 33 >> 6, (c & 31) * 527 + 23 >> 6
+
+
+def decode(data, width, height, alpha):
+    """One DXT1 or DXT5 level as a list of (r, g, b)."""
+    out, across = [(0, 0, 0)] * (width * height), max(1, (width + 3) // 4)
+    for n in range(across * max(1, (height + 3) // 4)):
+        a, b, bits = struct.unpack_from('<2HI', data, n * (16 if alpha else 8) + (8 if alpha else 0))
+        p, q = five(a), five(b)
+        if a > b or alpha:
+            colours = p, q, tuple((2 * x + y) // 3 for x, y in zip(p, q)), tuple((x + 2 * y) // 3 for x, y in zip(p, q))
+        else:
+            colours = p, q, tuple((x + y) // 2 for x, y in zip(p, q)), (0, 0, 0)
+        for k in range(16):
+            x, y = n % across * 4 + k % 4, n // across * 4 + k // 4
+            if x < width and y < height:
+                out[y * width + x] = colours[bits >> 2 * k & 3]
+    return out
+
+
+# What 4 x 4 texels say about their direction, from the two index bits of each texel.
+def _tables():
+    weight = 0, 3, 1, 2
+    rows = [[weight[n >> 2 * k & 3] for k in range(4)] for n in range(256)]
+    total = [sum(r) for r in rows]
+    steps = [(r[1] - r[0], r[2] - r[1], r[3] - r[2]) for r in rows]
+    along = [a * a + b * b + c * c for a, b, c in steps]
+    pair_sum, pair_x, pair_y, pair_xy = [], [], [], []
+    for high in range(256):
+        h, sh, th, ah = rows[high], steps[high], total[high], along[high]
+        for low in range(256):
+            l, sl = rows[low], steps[low]
+            a, b, c, d = h[0] - l[0], h[1] - l[1], h[2] - l[2], h[3] - l[3]
+            pair_sum.append(th + total[low]); pair_x.append(ah + along[low]); pair_y.append(a * a + b * b + c * c + d * d)
+            pair_xy.append((sh[0] + sl[0]) * (a + b) + (sh[1] + sl[1]) * (b + c) + (sh[2] + sl[2]) * (c + d))
+    return pair_sum, pair_x, pair_y, pair_xy
+
+
+def box(field, side, reach):
+    """Sums over (2 reach + 1) squared cells; the edge repeats."""
+    def line(rows):
+        width = 2 * reach + 1
+        for row in rows:
+            row = [row[0]] * (reach + 1) + row + [row[-1]] * reach
+            sums = list(accumulate(row))
+            yield list(map(operator.sub, sums[width:], sums))
+    rows = list(line(field[n * side:(n + 1) * side] for n in range(side)))
+    padded = [rows[0]] * (reach + 1) + rows + [rows[-1]] * reach
+    sums = list(accumulate(padded, lambda a, b: list(map(operator.add, a, b))))
+    return list(chain.from_iterable(map(operator.sub, b, a) for a, b in zip(sums, sums[2 * reach + 1:])))
+
+
+def general(r, g, b, clear, rough):
+    """The class by colour (0..255), clearness of the direction (0..10) and roughness (0..15)."""
+    most, least = max(r, g, b), min(r, g, b)
+    rich = (most - least) / (most + 4)
+    if most < 22:
+        return KEEP
+    hue = 0 if most == least else ((g - b) / (most - least) % 6 if most == r else (b - r) / (most - least) + 2 if most == g else (r - g) / (most - least) + 4) * 60
+    if 62 < hue < 170 and rich > .42 and clear < 6:
+        return KEEP  # leaves, moss
+    if rich > .5 and 170 <= hue < 330:
+        return KEEP  # painted blue and violet things
+    if 34 < hue < 56 and rich > .62 and most > 150 and clear < 6:
+        return METAL  # gilt
+    if clear >= 6 and rich > .2 and rough > 1:
+        return WOOD
+    if (hue < 46 or hue > 345) and rich > .5 and most < 190:
+        return WOOD
+    if 175 < hue < 270 and rich > .1:
+        return METAL if most < 140 else STONE
+    if most > 140 and rough < 4 and rich < .5:
+        return PLASTER
+    return STONE
+
+
+# {texture: [(class, u0, v0, u1, v1, angle or None)]}; later entries win. A first word 'only'
+# in RULES names the classes the general rule may give there; anything else becomes the last of them.
+from material_regions import REGIONS, RULES, SCALE  # noqa: E402
+
+
+def name_of(base):
+    return base.rsplit('/', 1)[-1]
+
+
+def classes(blocks, across, down, alpha, base, tables):
+    """(side, bytes class * 16 + angle, bytes strength) of one level's blocks."""
+    side = across
+    pair_sum, pair_x, pair_y, pair_xy = tables
+    words = struct.unpack(f'<{len(blocks) // 2}H', blocks)
+    first, step = (4, 8) if alpha else (0, 4)
+    c0, c1, low, high = (words[first + n::step] for n in range(4))
+    share = [(pair_sum[a] + pair_sum[b]) / 48 for a, b in zip(low, high)]
+    r, g, b, ex, ey, exy = [], [], [], [], [], []
+    colour = {}
+    for a, z, w, l, h in zip(c0, c1, share, low, high):
+        p = colour.get(a) or colour.setdefault(a, five(a))
+        q = colour.get(z) or colour.setdefault(z, five(z))
+        dr, dg, db = q[0] - p[0], q[1] - p[1], q[2] - p[2]
+        r.append(p[0] + dr * w); g.append(p[1] + dg * w); b.append(p[2] + db * w)
+        e = (dr * .3 + dg * .59 + db * .11) ** 2 / 9
+        m = (h & 255) << 8 | l >> 8
+        ex.append(e * (pair_x[l] + pair_x[h])); ey.append(e * (pair_y[l] + pair_y[h] + pair_y[m])); exy.append(e * (pair_xy[l] + pair_xy[h] + pair_xy[m]) / 4)
+    if down < across:  # a picture half as high as wide: every row twice
+        twice = lambda f: list(chain.from_iterable(f[n * across:(n + 1) * across] * (across // down) for n in range(down)))
+        r, g, b, ex, ey, exy = map(twice, (r, g, b, ex, ey, exy))
+    ex, ey, exy = box(ex, side, 2), box(ey, side, 2), box(exy, side, 2)
+    r, g, b = (box(f, side, 1) for f in (r, g, b))
+    only = RULES.get(name_of(base))
+    known, kind, turn = {}, [], []
+    for x, y, xy, red, green, blue in zip(ex, ey, exy, r, g, b):
+        x *= .75  # three steps in a row of four, but also between the rows' halves
+        total = x + y + 1e-3
+        clear = math.sqrt((x - y) ** 2 + 4 * xy * xy) / total
+        key = int(red) // 45, int(green) // 45, int(blue) // 45, int(clear * 10), min(15, int(math.sqrt(total) / 14))
+        found = known.get(key)
+        if found is None:
+            found = general(*(5 * n + 2 for n in key[:3]), *key[3:])
+            if only and found not in only and found != KEEP:
+                found = only[-1]
+            known[key] = found
+        kind.append(found)
+        # The grain runs across the steepest way.
+        turn.append(int(round((math.atan2(2 * xy, x - y) / 2 + math.pi / 2) / (math.pi / 8))) & 7)
+    # Single cells follow their neighbours.
+    votes = {n: box([int(k == n) for k in kind], side, 2) for n in set(kind)}
+    names = list(votes)
+    kind = [names[row.index(max(row))] for row in zip(*votes.values())]
+    for entry in REGIONS.get(name_of(base), ()):
+        what, u0, v0, u1, v1, angle = entry
+        x0, x1 = round(u0 * side), round(u1 * side)
+        for y in range(round(v0 * side), round(v1 * side)):
+            at = y * side
+            if isinstance(what, tuple):  # (from, to): only this class changes
+                kind[at + x0:at + x1] = [what[1] if k == what[0] else k for k in kind[at + x0:at + x1]]
+            else:
+                kind[at + x0:at + x1] = [what] * (x1 - x0)
+            if angle is not None:
+                turn[at + x0:at + x1] = [angle] * (x1 - x0)
+    grained = WOOD, STRAW, WEATHERED, ROPE, TILE, CANVAS
+    # Boards run straight: only a clear slant is one.
+    straight = 0, 0, 2, 4, 4, 4, 6, 0
+    value = [k * 16 + (straight[t] if k in grained else 0) if k else 0 for k, t in zip(kind, turn)]
+    same = lambda a: map(operator.eq, value, a)
+    right, left = value[1:] + value[-1:], value[:1] + value[:-1]
+    below, above = value[side:] + value[-side:], value[:side] + value[:-side]
+    inside = map(operator.add, map(operator.add, same(right), same(left)), map(operator.add, same(below), same(above)))
+    strength = bytes(0 if v == 0 else (90, 90, 90, 130, 255)[n] for v, n in zip(value, inside))
+    return side, bytes(value), strength
+
+
+def read(source, base, files):
+    """(blocks of the level next to 1024 texels, blocks across, down, alpha, colours of PLACES)."""
+    import assets_formats as formats
+    def levels(name):
+        data = source.read(name)
+        info = formats.dds(data)
+        if info['format'] not in ('DXT1', 'DXT5'):
+            raise ValueError(f'{name}: {info["format"]}')
+        at, w, h, size = 128, info['width'], info['height'], 16 if info['format'] == 'DXT5' else 8
+        for _ in range(max(1, info['levels'])):
+            count = max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * size
+            yield data[at:at + count], w, h, size == 16
+            at, w, h = at + count, max(1, w // 2), max(1, h // 2)
+    small = list(levels(files[min(files)]))[-1]
+    texels = decode(small[0], small[1], small[2], small[3])
+    best = min((l for l in levels(files[max(files)])), key=lambda l: (l[1] > 1024, abs(l[1] - 1024)))
+    return best[0], max(1, (best[1] + 3) // 4), max(1, (best[2] + 3) // 4), best[3], places(texels, small[1:3])
+
+
+def wanted(source):
+    """{family: {level: file}} of every texture with a scale."""
+    import assets_formats as formats
+    found = {}
+    for name in source.names('.dds'):
+        base, level = formats.family(name)
+        if base in SCALE:
+            found.setdefault(base, {})[-1 if level is None else level] = name
+    return found
+
+
+def part(archive, bases):
+    import assets_inventory
+    source, tables = assets_inventory.Source(archive), _tables()
+    try:
+        files = wanted(source)
+        out = []
+        for base in bases:
+            blocks, across, down, alpha, colours = read(source, base, files[base])
+            out.append((base, colours, *classes(blocks, across, down, alpha, base, tables)))
+        return out
+    finally:
+        source.close()
+
+
+def cell(value):
+    return min(15, value >> 4)
+
+
+def check(colours):
+    """A second word about the picture: what the place in the table does not hold."""
+    return (colours[0][2] + colours[1][2] + colours[2][1]) // 3
+
+
+def spread(value):
+    """The steps of 16 a card may see: decoders differ by a few units."""
+    return {cell(max(0, value - 4)), cell(min(255, value + 4))}
+
+
+def pack(rows):
+    """rows: (base, colours, side, value, strength)."""
+    order = sorted(rows, key=lambda r: (-r[2], r[0]))
+    at, x, y, line = {}, 0, TABLE, 0
+    for base, _, side, *_ in order:
+        if x + side > WIDTH:
+            x, y, line = 0, y + line, 0
+        at[base], x, line = (x, y), x + side, max(line, side)
+    height = y + line
+    if len(order) > 255 or height > LIMIT:
+        raise ValueError('Too many textures.')
+    first, second = bytearray(WIDTH * height), bytearray(WIDTH * height)
+    taken = {}
+    for number, (base, colours, side, value, strength) in enumerate(order, 1):
+        (r, g, _), (r1, g1, _), (r2, _, b2) = colours
+        # u: red of the first and green of the second place, v: green of the first and red of the third.
+        for a in spread(r):
+            for b in spread(g1):
+                for c in spread(g):
+                    for d in spread(r2):
+                        place = (c * 16 + d) * WIDTH + a * 16 + b
+                        if taken.setdefault(place, number) == number:
+                            first[place], second[place] = number, check(colours)
+                        elif abs(second[place] - check(colours)) < 12:
+                            raise ValueError(f'{base} and {order[taken[place] - 1][0]} look alike.')
+        px, py = at[base]
+        scale = max(0, min(255, round(16 * (math.log2(SCALE[base]) + 4))))
+        for row, pair in enumerate(((px // 32, py // 32), (side // 32, scale))):
+            first[row * WIDTH + TABLE + number], second[row * WIDTH + TABLE + number] = pair
+        for n in range(side):
+            to = (py + n) * WIDTH + px
+            first[to:to + side], second[to:to + side] = value[n * side:(n + 1) * side], strength[n * side:(n + 1) * side]
+    body = bytearray(2 * WIDTH * height)
+    body[::2], body[1::2] = first, second
+    return struct.pack('<8s3I', MAGIC, WIDTH, height, len(order)) + bytes(body), [r[0] for r in order]
+
+
+def build(archive, workers=None):
+    """(classes.bin, report)."""
+    import assets_inventory
+    import pickle
+    source = assets_inventory.Source(archive)
+    bases = sorted(wanted(source))
+    source.close()
+    workers = min(workers or max(1, (os.cpu_count() or 1) // 2), 6)
+    if workers == 1:
+        rows = part(archive, bases)
+    else:
+        runs = [subprocess.Popen([sys.executable, '-I', '-B', __file__, '--part', str(n), str(workers), str(archive)], stdout=subprocess.PIPE,
+                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) for n in range(workers)]
+        texts = [run.communicate()[0] for run in runs]
+        if any(run.returncode for run in runs):
+            raise ValueError('A class map could not be made.')
+        rows = list(chain.from_iterable(pickle.loads(text) for text in texts))  # our own processes wrote it
+    raw, order = pack(rows)
+    return raw, dict(textures=len(order), bytes=len(raw), order=order)
+
+
+def main():
+    if sys.argv[1:2] == ['--part']:
+        import pickle
+        import assets_inventory
+        n, count, archive = int(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[4])
+        source = assets_inventory.Source(archive)
+        bases = sorted(wanted(source))
+        source.close()
+        sys.stdout.buffer.write(pickle.dumps(part(archive, bases[n::count])))
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--archive', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    if (ROOT / 'work').resolve() not in args.output.resolve().parents or args.output.exists():
+        parser.error('Use a fresh output below work/.')
+    raw, report = build(args.archive)
+    args.output.mkdir(parents=True)
+    (args.output / 'classes.bin').write_bytes(raw)
+    (args.output / 'order.private.txt').write_text('\n'.join(report['order']))
+    print(report['textures'], 'textures,', report['bytes'], 'bytes')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
