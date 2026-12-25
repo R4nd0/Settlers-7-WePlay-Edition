@@ -376,7 +376,7 @@ internal sealed partial class MainForm : Form
         footer.Controls.Add(progress,0,0);footer.SetColumnSpan(progress,6);
         footer.Controls.Add(status,0,1);footer.Controls.Add(cancelButton,1,1);footer.Controls.Add(startupDiagnosticsLink,2,1);
         footer.Controls.Add(globalUpdateLink,3,1);footer.Controls.Add(discordCommunity,4,1);
-        footer.Controls.Add(coffeeLink,5,1);
+        footer.Controls.Add(coffeeLink,5,1);footerLinks.AddRange([discordCommunity,coffeeLink]);
         Controls.Add(body); Controls.Add(footer); Controls.Add(header);
         body.Controls.Add(tabs); body.Controls.Add(setup);
         installButton=Button("install",InstallGame,true);
@@ -396,7 +396,14 @@ internal sealed partial class MainForm : Form
         {
             if(updateExit)return;
             if (gameRunning) { e.Cancel = true; WindowState = FormWindowState.Minimized; ShowInTaskbar = false; tray.Visible = true; ExplainTray(); }
-            else if (busy) { e.Cancel = true; if (!cancelRequested&&MessageBox.Show(this,Lang.T("closeBusy"),Lang.T("app"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes) RequestCancellation(); }
+            else if (busy)
+            {
+                e.Cancel = true;bool making=makingRemasterData;
+                if (cancelRequested||MessageBox.Show(this,Lang.T(making?"closeRemasterData":"closeBusy"),Lang.T("app"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return;
+                // The answer may come after the end of the operation it was about.
+                closeAfterCancel=making;
+                if(busy)RequestCancellation();else if(making)Close();
+            }
             else if(GraphicsDirty&&!closeDraftApproved)
             {
                 e.Cancel=true;if(closingDraft)return;closingDraft=true;bool accepted=false;
@@ -938,6 +945,10 @@ internal sealed partial class MainForm : Form
                 string.Join(Environment.NewLine,failures.EnumerateArray().Select(item=>Lang.T(item.GetString()!))),
                 Lang.T("setupNetworkTitle"),MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
+        // Said before the Windows prompt appears; without the permission the old copy stays and nothing else changes.
+        if(result.TryGetProperty("cleanup_permission",out var copies)&&copies.GetInt32()>0&&Confirm("cleanupPermissionQuestion"))
+            try{await RemoveOldCopies();}
+            catch(BackendError error)when(error.Code=="cleanup_permission"){status.Text=Lang.T(error.Code);}
     }
     private void RefreshUpdateControls()
     {
@@ -947,7 +958,7 @@ internal sealed partial class MainForm : Form
         updateChannelChoice.Enabled=startupUpdateCheck.Enabled=updateCheck.Enabled&&!busy;startupRetry.Enabled=!busy;
         updateInstall.Enabled=homeUpdateInstall.Enabled=updatesSupported&&remoteUpdateAvailable&&!busy&&!gameRunning&&!updateChecking;
         updateInstall.Visible=homeUpdateInstall.Visible=remoteUpdateAvailable;
-        globalUpdateLink.Visible=remoteUpdateAvailable;
+        globalUpdateLink.Visible=remoteUpdateAvailable&&!makingRemasterData;
         globalUpdateLink.Enabled=updateInstall.Enabled;
         globalUpdateLink.Text=string.Format(Lang.T("updateGlobal"),remoteUpdateVersion);
         // On Home as well: after a failed update the launcher starts again and has to say why nothing changed.
@@ -1227,7 +1238,10 @@ internal sealed partial class MainForm : Form
     private bool cleaningUp;
     private async Task Cleanup()
     {
-        if(!Confirm("cleanupConfirm"))return;
+        if(Confirm("cleanupConfirm"))await RemoveOldCopies();
+    }
+    private async Task RemoveOldCopies()
+    {
         JsonElement result;cleaningUp=true;
         try{result=await RunUiBackend("cleanup",new {});}
         finally{cleaningUp=false;}
@@ -1319,15 +1333,18 @@ internal sealed partial class MainForm : Form
         // The Internet permission for WePlay Online is asked here, once, before S7 starts; never while the game runs.
         // A LAN start uses no Internet and does not ask.
         if(!sharedLan){SaveLobbyTitle();AskInternetConsentBeforeStart();}
+        string remaster=await PrepareRemaster();
+        if(remaster=="")return;
+        bool without=remaster=="without";
         for(int starts=0;;starts++)
         {
             JsonElement result;
             if(lan)
             {
                 if(lanDiscoveryPort.Value!=savedLanDiscoveryPort)await SaveLanDiscoveryPort((int)lanDiscoveryPort.Value);
-                result=await RunUiBackend(sharedLan?"lan-shared-play":"lan-play",new {player_name=name});
+                result=await RunUiBackend(sharedLan?"lan-shared-play":"lan-play",without?new {player_name=name,without_remaster=true}:new {player_name=name});
             }
-            else result=await RunUiBackend("play",new {});
+            else result=await RunUiBackend("play",without?new {without_remaster=true}:new {});
             QueueDirectorySwitch(result);
             // The player asked in the game for a restart (a new lobby in a game that stays bound to its old room):
             // the same start again, without a window in between. The panel then opens by itself on the main menu.
@@ -1383,7 +1400,7 @@ internal sealed partial class MainForm : Form
             // running" (chain lab 2026-12-17: it still said the room was being checked after the game had given up).
             if(gameRunning)return;
             if(cancelRequested){status.Text=Lang.T("cancelRequested");progress.Style=ProgressBarStyle.Marquee;return;}
-            status.Text=Lang.T("phase_"+phase)+Amount(phase,current,total);
+            status.Text=phase=="on12_data"&&value.TryGetProperty("parts",out var parts)&&parts.GetInt32()>1?RemasterProgress(value):Lang.T("phase_"+phase)+Amount(phase,current,total);
             progress.Visible=true;progress.Style=total>0?ProgressBarStyle.Continuous:ProgressBarStyle.Marquee;
             if(total>0)progress.Value=(int)Math.Clamp(current*100/total,0,100);
         }
@@ -1833,6 +1850,7 @@ internal sealed partial class MainForm : Form
                 using var setupImage=new Bitmap(form.Width,form.Height);form.DrawToBitmap(setupImage,new Rectangle(0,0,form.Width,form.Height));setupImage.Save(Path.Combine(folder,language+"-setup.png"));
                 form.TestNativeGraphicsUi(folder,language);
                 form.TestOn12Ui(folder,language);
+                form.TestRemasterDataUi(folder,language);
                 form.DiscardGraphicsDraft();form.Close();
                 TestPrimaryActionScaling(json.RootElement,folder,language);
             }

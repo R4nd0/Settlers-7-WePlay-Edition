@@ -31,7 +31,7 @@ internal sealed partial class MainForm
         on12RemasterField=Field("on12Remaster",on12Remaster);fields.Controls.Add(on12RemasterField,1,1);
         Bind(on12Ultrawide,"on12Ultrawide");on12RemasterInfo=Label("on12RemasterInfo");
         options.Controls.Add(fields,0,0);options.Controls.Add(on12Ultrawide,0,1);
-        options.Controls.Add(on12RemasterInfo,0,2);options.Controls.Add(Label("rendererOn12Info"),0,3);
+        options.Controls.Add(on12RemasterInfo,0,2);options.Controls.Add(BuildRemasterData(),0,3);options.Controls.Add(Label("rendererOn12Info"),0,4);
         on12Remaster.SelectedIndexChanged+=(_,_)=>UpdateOn12();
         Add(parent,options);on12Options=options;
         ApplyOn12Language();
@@ -58,6 +58,7 @@ internal sealed partial class MainForm
     private void LoadOn12(JsonElement value,bool replaceFields)
     {
         on12RemasterAvailable=value.TryGetProperty("on12_remaster_supported",out var remaster)&&remaster.ValueKind==JsonValueKind.True;
+        remasterDataAsked=false;
         if(!replaceFields)return;
         // Who picks this mode for the first time gets the Remaster it is named after. A saved choice without a level means off.
         on12FrameGeneration.SelectedIndex=2;on12Upscale.SelectedIndex=1;on12Upscaler.SelectedIndex=0;
@@ -85,6 +86,7 @@ internal sealed partial class MainForm
     {
         bool active=RendererMode=="on12";
         if(on12Options!=null)on12Options.Visible=active;
+        UpdateRemasterData(active);
         on12FrameGeneration.Enabled=on12Upscale.Enabled=on12Upscaler.Enabled=on12Remaster.Enabled=on12Ultrawide.Enabled=active&&Editable;
         // An older payload has neither; the Remaster includes the filled sides, so the box is only asked without it.
         if(on12RemasterField!=null)on12RemasterField.Visible=on12RemasterAvailable;

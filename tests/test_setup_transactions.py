@@ -70,7 +70,7 @@ class DesktopSetupTransactionTests(unittest.TestCase):
         self.d.write(pending,dict(format='weplay-preparation-v1',owner=self.d.owner,
             instance=instance,container=str(root.parent),allocated=True))
         cleanup=self.d.cleanup_instance
-        def busy(container,name):
+        def busy(container,name,**_):
             if name==instance:
                 raise ValueError('managed_copy_busy')
             return cleanup(container,name)

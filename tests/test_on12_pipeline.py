@@ -249,11 +249,11 @@ class RemasterTests(unittest.TestCase):
         off, fill = self.OLD, {**self.OLD, 'ultrawide': True}
         self.assertEqual([on12.wants_remaster(s) for s in (None, off, fill, {**off, 'remaster': 'subtle'}, {**off, 'remaster': 'full'})],
                          [False, False, False, True, True])
-        with patch.object(on12, '_motion_inputs', return_value=('motion', 'reactive')), patch.object(on12, 'build_remaster') as build:
-            self.assertEqual(on12.scene_inputs(self.root, self.files), ('motion', 'reactive'))
-            build.assert_not_called()
-            self.assertEqual(on12.scene_inputs(self.root, self.files, remaster_data=True), ('motion', 'reactive'))
-            build.assert_called_once()
+        with patch.object(on12, '_motion_ready', return_value=True), patch.object(on12, 'make_data') as make:
+            on12.scene_inputs(self.root, self.files)
+            make.assert_not_called()
+            on12.scene_inputs(self.root, self.files, remaster_data=True)
+            self.assertTrue(make.call_args.kwargs['remaster'])
         data = {target + '.private.bin' for target in (*self.PROGRAMS.values(), *self.PICTURES.values())}
         self.assertFalse(data & set(self.start(fill)[1]))
         self.assertTrue(data <= set(self.start({**off, 'remaster': 'full'})[1]))
@@ -403,10 +403,10 @@ class GeneratorTests(unittest.TestCase):
             runtime = root / 'payload' / on12.RUNTIME
             runtime.parent.mkdir()
             seen = []
-            def run(command, **_):
+            def maker(command):
                 seen.append(command)
                 raise OSError('stop after the command')
-            with patch.object(on12.subprocess, 'run', run), self.assertRaises(OSError):
+            with patch.object(on12, '_Maker', maker), self.assertRaises(ValueError):
                 on12.scene_inputs(root, {on12.RUNTIME: runtime}, python='python.exe')
             self.assertIn('-B', seen[0])
             self.assertIn('-I', seen[0])

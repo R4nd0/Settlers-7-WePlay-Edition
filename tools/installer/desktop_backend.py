@@ -1297,7 +1297,7 @@ class Desktop:
                 root.rmdir();path.unlink()
                 continue
             try:
-                self.cleanup_instance(value['container'],value['instance'])
+                self.cleanup_instance(value['container'],value['instance'],elevate=False,prepared=True)
             except ValueError as error:
                 if str(error) not in ('managed_copy_busy','firewall_remove_failed','ownership_invalid'):
                     raise
@@ -2432,9 +2432,10 @@ class Desktop:
             return verified_copy.proven(root,self.verify_record(root),files) if isinstance(files,dict) else {}
         except (OSError,ValueError,KeyError,TypeError):return {}
 
-    def cleanup_instance(self,container,name,elevate=None):
+    def cleanup_instance(self,container,name,elevate=None,prepared=False):
         """elevate: whether Windows may ask the player for permission. False: never. True: he was told before; if he
-        refuses, the copy stays as it is. None (uninstall): the files go in any case."""
+        refuses, the copy stays as it is. None (uninstall): the files go in any case. So do those of a copy that was only
+        prepared: it never got network rules, and nobody would understand a question about it."""
         root=self.instance(container,name)
         record=self.read(root/'desktop-files.json')
         if not record or set(record)!={'format','owner','files'} or record['owner']!=self.owner or record['format']!=FORMAT:
@@ -2464,7 +2465,7 @@ class Desktop:
             if platform_standalone.enabled(root):platform_standalone.configure(root,'remove',**({} if elevate is not False else {'elevate':False}))
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
             refused=str(error)=='cleanup_permission' or getattr(error,'winerror',None)==1223  # ERROR_CANCELLED: the player said no
-            if refused and elevate is not None:raise ValueError('cleanup_permission') from error
+            if refused and elevate is not None and not prepared:raise ValueError('cleanup_permission') from error
             self.emit('warning',code='cleanup_deferred')
         if marker is not None:
             if self.lan_rules_marker(root) is None:raise ValueError('ownership_invalid')
