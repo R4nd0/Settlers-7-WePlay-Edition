@@ -146,11 +146,11 @@ __declspec(naked) int __cdecl CallSelectRock(const void*, float, float) {
 }
 void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const float* place, const float* camera, float scale, float size, int flag, uint32_t passes) {
     ++rock_calls;
-    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == (far_check ? 1u : 0x1fu));
+    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == (!far_check ? 0x1fu : passes & 1 ? 1u : 0x3eu));
     const int level = CallSelectRock(node, 100.f * 100.f, scale);
     if (level < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(self + 0x3c);
-    (*reinterpret_cast<Item**>(self + 0x38))[count] = {fake_meshes[level][0], 0x1f000000u | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
+    (*reinterpret_cast<Item**>(self + 0x38))[count] = {fake_meshes[level][0], (passes & 1 ? 0x1fu : passes) << 24 | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
     ++count;
 }
 void __fastcall FakeCollectRocks(unsigned char* self, void*) {
@@ -158,7 +158,7 @@ void __fastcall FakeCollectRocks(unsigned char* self, void*) {
     AddRockHook(self, nullptr, fake_node, reinterpret_cast<const float*>(fake_place[0]), reinterpret_cast<const float*>(fake_camera), 1.f, 2.f, 1, 0x1f);
 }
 // A far cell: the engine's stack with the two arguments on top and the camera's place at +34.
-static uint32_t far_entries = 0, far_passes = 0;
+static uint32_t far_entries = 0, far_passes = 0, far_mask = 0xcdcdcd01;
 void __fastcall FakeAddFar(unsigned char*, void*, const unsigned char*, uint32_t passes) { ++far_entries; far_passes = passes; }
 __declspec(naked) int __cdecl CallFarRocks(void*, const void*, uint32_t, const void*) {
     __asm {
@@ -167,6 +167,8 @@ __declspec(naked) int __cdecl CallFarRocks(void*, const void*, uint32_t, const v
         sub esp, 38h
         mov eax, [ebp+20]
         mov [esp+34h], eax
+        mov eax, far_mask
+        mov [esp+0ch], eax
         push dword ptr [ebp+16]
         push dword ptr [ebp+12]
         mov ecx, [ebp+8]
@@ -562,6 +564,21 @@ int main() {
         fake_level = 2; word(group, 0x5c) = 2; ForgetFarCells(); CHECK(run(1) == 0 && !far_rocks); fake_level = -1; ForgetFarCells(); CHECK(run(1) == 0 && !far_rocks);
         // A new map may have the same numbers: when the engine makes all groups anew, nothing of the old one is used.
         fake_level = 1; ForgetFarCells(); CHECK(run(1) == 0 && far_rocks == 3); far_check = false; fake_rocks[0x5e2a4] = 1; CollectRocksHook(fake_rocks); fake_rocks[0x5e2a4] = 0; far_check = true; CHECK(far_cells[5].rocks.empty() && !far_cells[5].first);
+        {   // the shadows of a far cell: single items for the shadow maps only, also out of the picture
+            fake_level = 1; word(group, 0x5c) = 2; far_mask = 0xcdcdcd3f;
+            ForgetFarCells(); CHECK(run(0) == 0 && word(big, 0x3c) == 0 && far_cells[5].shadows.empty());    // too small for a shadow that far away
+            const float near_by = far_cell_near; far_cell_near = 0; ForgetFarCells();
+            const bool active = rocks->active; rocks->active = true;
+            CHECK(run(0) == 0 && word(big, 0x3c) == 3 && !far_rocks && far_entries == 1 && !rocks->phase);
+            for (int i = 0; i < 3; ++i) CHECK(!(fake_list[i].bits & 0xc1000000u) && (fake_list[i].bits & ShadowPasses));
+            CHECK(run(1) == 0 && word(big, 0x3c) == 3u + far_rocks);
+            fake_level = -1; ForgetFarCells(); CHECK(run(0) == 0 && word(big, 0x3c) == 0); fake_level = 1; ForgetFarCells();
+            const float saved = rock_shadow; rock_shadow = 1.f;                 // the first stone beyond the end of its shadow
+            float& x = *reinterpret_cast<float*>(stones_[0]); const float was = x; x += 100.f;
+            CHECK(run(0) == 0 && word(big, 0x3c) == 2); x = was; rock_shadow = saved;
+            word(big, 0x3c) = FarRockLimit; CallFarRocks(big + 0x8268, cell, 0, fake_camera); CHECK(word(big, 0x3c) == FarRockLimit);
+            far_mask = 0xcdcdcd01; CHECK(run(0) == 0 && word(big, 0x3c) == 0); far_cell_near = near_by; ForgetFarCells(); rocks->active = active;
+        }
         where[0] = 5000; fake_level = 1; CHECK(run(1) == 0 && !far_rocks);
         far_check = false; fake_level = 0; word(fake_node, 0x9c) = old_levels;
     }

@@ -122,7 +122,8 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth; cause not known |
 | Cliffs, single rocks (Ubisoft History) | run in the game without errors. Adapters before 2026-12-25, 16:00 ended cliffs at 582 m by mistake: do not use them |
 | Room in the lists | 32,768 places for models and for rocks. Save 69 and map 7 at +400 %: nothing left out |
-| Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. They still switch, they do not dissolve. Map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
+| Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. Over the last fifth of the way they get thinner in four steps; by distance, not in time, because so few pixels are not worth a memory of each rock. Longer shadows on map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
+| Shadows of trees | the engine ended them with the change from tree to card, at 180 m at most, so every wood lost its shadows in a ring. They have a band of their own now, 140 to 235 m, where all shadows fade out together (the ready-made groups of cards beyond cast none). Only with the longest band of the engine (high quality). Map 7, zoom, +400 %: ground that changes 386 pixels a step before, 191 after |
 | Vanishing models at 160 to 660 m | two causes. The larger one is the pause (row "Display objects"): the untouched adapter lost 1,173 of 1,695 models in view after one zoom out and back in a paused game; in the running game none stay away (2,315 in view, at most 8 moved on). It was seen only when the game was paused right after loading (1,359 of 1,695 missing; back 0.14 s after resuming); a pause after a few seconds of play lost none for good (10 of 1,695, people and carts that had moved). Cure `S7_KEEP_PROPS`: on the same path 0 of 2,323 missing, in the pause after loading and in a later one (at most 10 there, things that had moved). The other is the end by map cells; cured with the dissolve. Both built, tests green |
 | Steam History, Gold | not mapped: the switch leaves the game original there |
 
@@ -146,7 +147,8 @@ Films and picture pairs of a paused game need the same camera path, or pictures 
 Counting changed pixels alone rewards missing things: the adapter without far cliffs looked best. So each film passes
 two gates (`tools/remaster/lodfilm.py`):
 
-1. `measure` and `pairs`: how much changes from step to step.
+1. `measure` and `pairs`: how much changes from step to step. `strips` shows the same places of the world over consecutive
+   stops, with `--other` of two films. Look at them: a road that changes its colour in a ring counts few pixels and is seen at once.
 2. `missing --film X --original Y`: the same stops with all switches off. A place counts when we show
    something farther away there (2 % and 0.6 m tolerance), or bare ground where the original shows an object. Without `--original` the film is
    compared with everything drawn (film with `--all`, laboratory switch in `WePlayLodRecord`: nearest version, no end).
