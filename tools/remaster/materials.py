@@ -193,8 +193,8 @@ def build(archive, own=None, samples=None):
                     if known_as not in made:
                         code = assets.executable(compiler(text, 'Remaster_' + name))
                         old, new = inspect(compiler.listing(original)), inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 224)}
-                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 216):
+                        if (not set(new['samplers']) <= {*old['samplers'], 12, 13, 14} or not set(new['constants']) <= {*old['constants'], *range(216, 224), 186, 187}
+                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= 12 or max(old['constants']) >= 186):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:
                             programs.append(code)

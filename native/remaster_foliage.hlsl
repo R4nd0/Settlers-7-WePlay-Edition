@@ -240,6 +240,17 @@ float3 PlantGroundLit(float2 origin, float ao, float shadow)
 #ifndef FOLIAGE_FIELD
 float PlantThick(float2 uv) { return g_PlantEye.w > 0 ? PlantDensity(g_DiffuseMap, 2048, uv) : .55f; }
 
+// Tint of the season for this colour of the map (docs/REMASTER-FARGROUND.md, "One colour near and far"). The map is painted
+// green where grass grows and red or grey where the soil is bare. The same lines stand in three files: near ground, far
+// ground and grass must agree at every place.
+float4 g_SeasonBare  : register(c186);   // added to bare ground; w 1: known, 0: the game's own way
+float4 g_SeasonGrass : register(c187);
+float3 SeasonTint(float3 map)
+{
+    float high = max(map.r, max(map.g, map.b)), low = min(map.r, min(map.g, map.b));
+    float grass = saturate((map.g - map.r) / max(high, .02f) * 2.5f + 1.125f) * smoothstep(.1f, .3f, (high - low) / max(high, .02f));
+    return lerp(g_SeasonBare.rgb, g_SeasonGrass.rgb, grass);
+}
 // Grass, low bushes and ferns in the colour of the ground. With the ground materials on, PLANT_GRASS is their program.
 float4 FoliagePlantGrass(PSGrassIn i, float4 place : TEXCOORD7) : COLOR
 {
@@ -250,7 +261,12 @@ float4 FoliagePlantGrass(PSGrassIn i, float4 place : TEXCOORD7) : COLOR
     float shadow = GetShadowFactor(i.m_ShadowTexCoord, g_ShadowMap).x;
     // The light of the game, whatever its ground looks like: result by colour.
     float3 light = c.rgb / max(albedo, .04f);
+    // The game takes the grass away between 70 and 120 m, thin parts first: the dark middle of the tufts stayed to the last
+    // and a dark ring ran with the camera. The own shades end before, and what is left turns into the ground below it.
+    float away = i.m_ScreenProjectionCoord.w, plain = saturate((away - 4000) / 5000) * g_SeasonBare.w, gone = saturate((away - 7000) / 3500) * g_SeasonBare.w;
+    float3 lit = c.rgb;
     c.rgb = PlantShade(c.rgb, albedo, c.a, PlantThick(i.m_TexCoord.xy), ground * light, 1, g_PSSunDiffuseColor.rgb * shadow, p);
+    c.rgb = lerp(lerp(c.rgb, lit, plain), saturate(ground + SeasonTint(ground)) * light, gone);
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = p.height / 100;
     if (g_FoliageLab.x == 2) c.rgb = float3(0, 0, 1);

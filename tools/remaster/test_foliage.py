@@ -25,8 +25,8 @@ class FoliageTests(unittest.TestCase):
         used = sorted(int(n) for n in re.findall(r'register\(c(\d+)\)', OWN))
         first, count = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstConstant', 'Constants'))
         plant, plants = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstPlantConstant', 'PlantConstants'))
-        self.assertEqual(used, [*range(first, first + count), *range(plant, plant + plants), 215])   # 215: lab
-        self.assertLessEqual(set(used), set(foliage.CONSTANTS))
+        self.assertEqual(used, [186, 187, *range(first, first + count), *range(plant, plant + plants), 215])   # 215: lab
+        self.assertLessEqual(set(used), {*foliage.CONSTANTS, *foliage.SEASON})
         self.assertLess(max(used), 216)                        # c216 and up: materials and water
         self.assertEqual(re.findall(r'register\(s(\d+)\)', OWN), [str(foliage.GROUND_MAP)])
         self.assertIn(f'GroundSampler = {foliage.GROUND_MAP}', CLASS)

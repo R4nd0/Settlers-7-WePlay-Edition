@@ -20,14 +20,14 @@ class FarGroundTests(unittest.TestCase):
     def test_registers_match_the_class_and_stay_free_of_other_owners(self):
         used = sorted(int(n) for n in re.findall(r'register\(c(\d+)\)', OWN))
         first, count = (int(re.search(rf'\b{name} = (\d+)', CLASS)[1]) for name in ('FirstConstant', 'Constants'))
-        self.assertEqual(used, [*range(first, first + count), int(re.search(r'MapConstant = (\d+)', CLASS)[1])])
+        self.assertEqual(used, [186, 187, *range(first, first + count), int(re.search(r'MapConstant = (\d+)', CLASS)[1])])
         self.assertEqual(used, list(farground.CONSTANTS))
         self.assertEqual(re.findall(r'register\(s(\d+)\)', OWN), [str(farground.SAMPLER)])
         self.assertIn(f'LandSampler = {farground.SAMPLER};', CLASS)
         for name in ('material', 'water', 'foliage'):
             other = (ROOT / f'native/remaster_{name}.hlsl').read_text('ascii')
             taken = set(re.findall(r'register\((\w+)\)', other))
-            self.assertFalse(({f'c{n}' for n in used} | {f's{farground.SAMPLER}'}) & taken)
+            self.assertFalse(({f'c{n}' for n in used if n not in (186, 187)} | {f's{farground.SAMPLER}'}) & taken)
 
     def test_the_replacement_never_writes_alpha_or_discards(self):
         self.assertNotRegex(OWN, r'\b(clip|discard)\b')
