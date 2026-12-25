@@ -62,8 +62,8 @@ def composed(source, vendor, quality, entry, level, original, compiler, own):
     head = f'#define {materials.FLAVORS[vendor]}\n#define {quality.upper()}\n#define {entry.upper()} 1\n#define STRONG {int(level == STRONG)}\n'
     code = assets.executable(compiler(head + game + '\n' + own, entry))
     old, new = materials.inspect(compiler.listing(original)), materials.inspect(compiler.listing(code))
-    extra = {180, 218, 219, 220, 221, 223} if entry == 'Lava' else {0}
-    # The game keeps the camera in c0 for all pixel programs of the scene.
+    extra = {180, 218, 219, 220, 221, 223} if entry == 'Lava' else {0, 6}
+    # The game keeps the camera in c0 and the colour of the sun in c6 for all pixel programs of the scene.
     if (not set(new['samplers']) <= {*old['samplers'], 13, *((14,) if entry == 'Lava' else ())} or not set(new['constants']) <= {*old['constants'], *extra}
             or not set(new['inputs']) <= {*old['inputs'], *('dcl_texcoord3' if entry == 'Basin' else 'dcl_texcoord',)}):  # handed over by the vertex programs
         raise ValueError(f'{entry} needs more than the original offers.')

@@ -10,6 +10,11 @@ sampler2D g_RemasterDetail : register(s13);   // own: xy slope, z foam, w light 
 float4 g_RemasterCamera    : register(c0);    // near plane size, near, far
 float4 g_RemasterMore      : register(c180);  // x: seconds, y: 1 = this frame has an ocean
 
+// How much of a clear day the map's sun or moon gives, as in the river.
+#ifndef LAVA
+float RemasterDay() { return smoothstep(.2f, .7f, dot(g_PSSunDiffuseColor.rgb, float3(.3f, .59f, .11f))); }
+#endif
+
 #ifdef FALLS
 // The game scrolls both coordinates by a part of 1: only whole multiples of y stay free of a jump.
 float4 Falls(PSWaterfallIn i) : COLOR
@@ -46,7 +51,7 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float3 light = g_PSSunDiffuseColor.rgb * (saturate(sun * .7f + .3f) * .85f + through);
     float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
     float3 color = lerp(float3(.44f, .58f, .64f), float3(.95f, .97f, .98f), white) * (.74f + .34f * strand);
-    color = saturate((color + i.m_ColorMark.rgb) * (ambient * 1.05f + light));
+    color = saturate((color + i.m_ColorMark.rgb) * (ambient * 1.05f + light) * lerp(.7f, 1, RemasterDay()));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
     color += g_PSSunDiffuseColor.rgb * pow(saturate(dot(m, half_)), 24) * .22f * (1 - white * .5f);
@@ -90,6 +95,7 @@ float4 Basin(PSWaterIn i) : COLOR
     float mirror = (.05f + .7f * pow(1 - facing, 4)) * (STRONG ? 1.35f : 1);
     float3 r = reflect(-v, normalize(float3(n.xy * .35f, n.z)));
     float3 above = lerp(texCUBE(g_CubeMap, r).rgb, GetAmbientLight(r), .5f) * float3(.78f, .98f, 1.12f);
+    above *= lerp(saturate(dot(ambient, float3(.3f, .59f, .11f)) * 1.3f), 1, RemasterDay());
     float3 h = normalize(g_PSSunDirection.xyz + v);
     float spark = pow(saturate(dot(normalize(float3(n.xy * 1.8f, n.z)), h)), 260);
 

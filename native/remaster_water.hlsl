@@ -31,6 +31,7 @@ float4 g_Camera      : register(c0);      // near plane size, near, far
 float4 g_Screen      : register(c1);
 float4 g_Eye         : register(c3);
 float4 g_Sun         : register(c5);
+float4 g_SunLight    : register(c6);      // colour of the map's sun or moon
 float4 g_SunSpecular : register(c7);
 float4 g_Sky[6]      : register(c12);     // ambient cube, [4] from above
 float4 g_Haze        : register(c22);
@@ -117,6 +118,8 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float time = g_Timer.x * .001f;
 #endif
     float2 at = world.xy;
+    // How much of a clear day the map's sun or moon gives: about 0 at night, .1 in rain, 1 in sunshine.
+    float day = smoothstep(.2f, .7f, dot(g_SunLight.rgb, float3(.3f, .59f, .11f)));
 
     // Waves: two calm sizes everywhere, a finer one that follows the current.
     float rush = saturate(flow.z * 2);
@@ -153,7 +156,8 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
 #if MORE
     lift = max(lift, sea);
 #endif
-    slope *= g_Look.w * lerp(.6f, 1, lift);
+    float2 rough = slope * g_Look.w;
+    slope = rough * lerp(.6f, 1, lift);
     float3 normal = normalize(float3(-slope * .5f, 1));
 
     // Bed below: exact point of the ray, and the one the bent ray meets.
@@ -168,7 +172,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
 
     // Light net on the bed, strongest in shallow water.
     float net = tex2D(g_Detail, at / 420 + slope * .05f + frac(time * float2(.02f, .013f))).w * tex2D(g_Detail, at.yx / 610 - frac(time * float2(.017f, .021f))).w;
-    bed *= 1 + net * 2.4f * saturate(below / 40) * saturate(1.6f - below / 160);
+    bed *= 1 + day * net * 2.4f * saturate(below / 40) * saturate(1.6f - below / 160);
 
     // Colour of the water body: red goes first, the game's own colour remains.
     // The first half metre stays clear, so banks and sandbars keep their own warm colour.
@@ -186,10 +190,10 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float3 body = lerp(shallow, deep * float3(.8f, .8f, .88f), saturate(below / (reach * 1.3f)));
     // Strong: the same hue, lifted to turquoise green where light still reaches the bed.
     float3 own = deep / max(light, 1e-3f);
-    float3 lagoon = lerp(own, float3(.42f, 1.18f, 1.12f), .6f) * (light * 1.1f + .13f);
+    float3 lagoon = lerp(own, float3(.42f, 1.18f, 1.12f), .6f) * (light * 1.1f + .13f * day);
     float3 open_ = deep * float3(.8f, .95f, 1.02f) + light * float3(.0f, .06f, .2f);
     body = lerp(body, lerp(lagoon, open_, smoothstep(.15f, 1.7f, below / reach)), strong);
-    body *= (1 + dot(slope, -g_Sun.xy) * .35f) * lerp(.65f, 1, lift);
+    body *= (1 + dot(slope, -g_Sun.xy) * .35f) * lerp(.65f, 1, lift) * lerp(.7f, 1, day);
     float3 color = lerp(body, bed, through);
 
     // Mirror.
@@ -212,7 +216,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float veil = tex2Dbias(g_Detail, float4(float2(dot(at, float2(.6f, .8f)), dot(at, float2(-.8f, .6f))) / 91000 + time * .0006f, 0, 2.5f)).z;
     broad = lerp(broad, min(mirror * 1.15f + .05f, .62f) * (.8f + .25f * smoothstep(.2f, .8f, veil) + .12f * smoothstep(.2f, .8f, cloud)), sea);
 #endif
-    mirror = lerp(mirror, broad, strong) * lerp(.35f, 1, lift);
+    mirror = lerp(mirror, broad, strong * day) * lerp(.35f, 1, lift) * lerp(.6f, 1, day);
     color = lerp(color, Reflection(world, r, 0), saturate(mirror) * saturate(depth / 12));
 
     // Sun glitter: broad sheen and small sparks, both only where the sun mirrors.
@@ -224,6 +228,11 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     spark *= lerp(1, .22f * saturate(1.6f - range / 9000), sea);
 #endif
     color += (sheen * (1 + strong * .8f) + spark * saturate(1.5f - range / 14000)) * g_SunSpecular.rgb * g_Look.z * saturate(depth / 20);
+    // Weak light, a moon above all: a soft path toward it, broken into glints by the steeper waves.
+    float path_ = pow(saturate(dot(normalize(float3(rough * -.2f, 1)), h)), 40);
+    float glint = pow(saturate(dot(normalize(float3(rough * -1.7f, 1)), h)), 110);
+    float3 moon = lerp(dot(g_SunSpecular.rgb, float3(.3f, .59f, .11f)), g_SunSpecular.rgb, .5f);
+    color += (path_ * .22f + glint * 1.1f) * (1 - day) * moon * g_Look.z * saturate(depth / 20);
 
     // Foam where anything meets the surface: height of the scene around the point.
     float close = 0, ring = 45 + screen.w * .003f;
@@ -255,7 +264,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     white = lerp(white, torn * .95f, fall) + torn * saturate(rush * 1.4f - .7f) * .45f;
 #endif
 #endif
-    float foam = saturate(rim * .6f * (1 - fall) * alive + white) * g_Look.y;
+    float foam = saturate(rim * .6f * (1 - fall) * alive + white) * g_Look.y * lerp(.4f, 1, day);
     float3 lit = saturate(g_Sky[4].rgb * .75f + g_SunSpecular.rgb * .45f);
     lit = lerp(dot(lit, float3(.3f, .59f, .11f)) * float3(.97f, 1, 1.01f), lit, .25f);
 #if MORE
@@ -265,11 +274,11 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float saw = frac(beat), line_ = smoothstep(.45f, .93f, saw) * (1 - smoothstep(.93f, 1, saw));
     float reach_ = saturate(1.25f - depth / (165 * size)) * saturate(depth / (9 * size)) * saturate(1.4f - wide * 1.5f);
     float lace = smoothstep(.95f, 1.45f, lather + line_ * .62f + b.z * .25f);
-    foam = saturate(foam * lerp(1, .8f, sea) + (lace * .8f + line_ * lather * .3f) * reach_ * (STRONG ? 1 : .55f) * g_Look.y * lerp(.55f, 1, sea) * alive);
+    foam = saturate(foam * lerp(1, .8f, sea) + (lace * .8f + line_ * lather * .3f) * reach_ * (STRONG ? 1 : .55f) * g_Look.y * lerp(.55f, 1, sea) * alive * lerp(.5f, 1, day));
 #if STRONG
     // White caps on the open sea: few, small, in the gusts.
     float cap = smoothstep(1.02f, 1.3f, a.z * .55f + c.z * .4f + s2.z * .35f) * smoothstep(.5f, .75f, gust) * near_ * sea * saturate(depth / 250 - .4f);
-    foam = saturate(foam + cap * .5f);
+    foam = saturate(foam + cap * .5f * day);
 #endif
     color = lerp(color, lit * (.88f + .24f * lather), foam * .85f);
     float run = (5 + 4.5f * sin(time * .8f + slow * 9)) * lerp(.55f, 1.5f, sea) + 1.5f;
