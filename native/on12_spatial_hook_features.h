@@ -6,6 +6,7 @@
 #include "on12_spatial_hook_dissolve.h"
 #include "on12_spatial_hook_effects.h"
 #include "on12_spatial_hook_farground.h"
+#include "on12_spatial_hook_cards.h"
 #include "on12_spatial_hook_cloth.h"
 #include "on12_spatial_hook_foliage.h"
 #include "on12_spatial_hook_geometry.h"
@@ -34,6 +35,8 @@ template<> struct FeatureHold<RemasterFeature>:FeatureHold<SunMaskFeature>{};tem
 // Its meshes go around the draw in GeometryDraw, outside of this exchange, and touch streams and indices only.
 template<> struct FeatureHold<GeometryFeature>:FeatureHold<SunMaskFeature>{};
 static_assert(std::is_same_v<GeometryFeature::Draw,On12Graphics::HookFeature::Draw>&&std::is_same_v<RemasterFeature::Draw,On12Graphics::HookFeature::Draw>,"idle: no exchange of its own around a draw");
+// Around the draw as well, in CardsDraw: textures and their filter only.
+template<> struct FeatureHold<CardsFeature>:FeatureHold<SunMaskFeature>{};
 template<> struct FeatureHold<MaterialFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++materials.counters.draws;}};
 template<> struct FeatureHold<RoadFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++roads.counters.draws;}};
 template<> struct FeatureHold<ClothFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++cloth.counters.draws;}};
@@ -114,5 +117,5 @@ template<template<class...> class List,class... Feature,size_t... Bit> struct Di
     static void Report(std::ostringstream& text){All::Report(text);text<<",\"feature_draws_held\":"<<reused;}
 };
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,ShadowFeature,UiFeature,DissolveFeature>>;
+using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,CardsFeature,ShadowFeature,UiFeature,DissolveFeature>>;
 }

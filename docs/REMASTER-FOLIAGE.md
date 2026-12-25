@@ -153,7 +153,63 @@ Medium shares its programs with High; Low stays original (REMASTER-MATERIALS.md,
 quality"). Not covered or not proven: a moving picture of one
 tree during its changeover, a highlighted tree, wind at simulation speed, other GPUs.
 
-## 7. Measured, plants (2026-12-24, one short run, 1920x1080 native)
+## 7. Tree cards from the models (`on12-cards.private.command`, off by default)
+
+Beyond the distance of the last model the game draws a tree as an upright picture, the card. It
+makes these pictures itself, from the tree models: all 320 (kinds by directions) in one frame when a map
+opens, afterwards one per frame, over and over. With High quality a card has 113x113 texels
+of a 2048 atlas, the light from four sides stands in the four channels of a second atlas; with Low
+it is 56 of 1024. Each model is drawn into a small target and then copied without filter, as a
+view from the side. The player looks from above, so at the change the round, lit crown turned
+into a lumpy mushroom.
+
+`remaster_cards.h` uses the game's own draws for a better card. Nothing derived from the game is
+shipped or stored:
+
+- **Finer.** Every draw of a model into a card target runs a second time into an own target of
+  512x512. That gives 4.5 times the samples in each direction. Averages of it, down to the level needed, are
+  kept in own atlases with coverage in alpha (colour 2048 with five levels, light 1024 with four).
+  The alpha test of the game's card shader then cuts leaves instead of lumps.
+- **From above.** For colour and light the view is turned down 30 degrees about the foot of the
+  tree and stretched by 1/cos 30, so that the picture is right on the upright card. The depth
+  from the light keeps the game's view. The angle is fixed: one that followed the camera would
+  change the cards while it moves.
+- **Fitted.** From above a round crown can reach over the top of its card (97 of 320 did). Its
+  upper half is then pressed together until it fits. Other trees and all lower halves keep their place.
+- **Crisp as the model.** Level one finer than one texel per pixel; light strength 0.75, fitted on
+  Forest Realm (autumn) and Storm over the Meadows (green).
+
+The exchange happens around the draw, by the pixel program that reads the atlas. So
+colour, depth, shadow, the change by pattern and the coverage motion all see the same card. Own cards
+are used once all are drawn: at once when the command comes before the map opens,
+otherwise after a full round of about 320 frames. After eight failures the module frees
+everything and the game's cards stay. Memory: 27 MiB kept, about 9 MiB for drawing.
+
+Test: `native/remaster_cards_fixture.cpp` (both sizes, place, area, colour, light, view from above,
+fitting, restored state, device reset).
+
+Once all cards are there, a finished one is made again only one time in seven (`Rest`); its colour pass runs
+always, so that a new map is noticed with its first card.
+
+Measured 2026-12-25 in the game (cards on against off):
+
+| | game's card | own card |
+|---|---|---|
+| Save 69, trees turning into cards on the zoom path (388 and 383): median colour distance to the model | 10.3 | 9.3 |
+| the same, lightness on average (at strength 0.75; 0.8 is the final value) | -1.2 | -1.6 |
+| Same place near and far, small sunlit green trees, L (strength 0.82): save 69 / Storm over the Meadows | -5.1 / -6.0 | +0.4 / -3.1 |
+| Dark trees there (green), L | +6.4 / +2.7 | +7.5 / +4.2 |
+| Second difference between shown frames in motion, 2560x1421, zoom / pan | 3.39 / 3.91 | 3.58 / 4.09 |
+| Graphics time a frame, widest view, 2560x1421 FSR Quality, GPU at full clock | 4.61 ms | 4.66 ms |
+
+At half the clock the difference was about 0.2 ms. The outline as an area does not overlap better than before
+(0.87 both): the gain is in its leafy edge and in the inner form. The distance of the change is the
+same with S7_EXTENDED_DETAIL=5 (REMASTER-LOD.md), so there is no second distance to judge.
+
+Not proven: the cost of the frame in which a map opens, turn checksums, winter and desert maps, other
+GPUs, Low and Medium quality in the game (the fixture covers their card size).
+
+## 8. Measured, plants (2026-12-24, one short run, 1920x1080 native)
 
 Observed in the game, value 2 against value 1 (trees only), three blocks each:
 
