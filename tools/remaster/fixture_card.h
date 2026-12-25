@@ -120,6 +120,13 @@ inline void Runtime(const wchar_t* runtime) {
     if (Redirect(module) != 1) Refuse("this D3D9On12 runtime makes its devices in an unknown way");
 }
 
+// The runtime that Runtime() has loaded and redirected, for its own exports.
+inline HMODULE Loaded() {
+    const HMODULE module = Card().device ? GetModuleHandleW(L"d3d9on12.dll") : nullptr;
+    if (!module) Refuse("no redirected runtime");
+    return module;
+}
+
 inline HRESULT Create(IDirect3D9* api, HWND window, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
     if (!api || !Card().device) Refuse("no card chosen");
     const HRESULT hr = api->CreateDevice(0, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, pp, out);
