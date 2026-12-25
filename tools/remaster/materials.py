@@ -74,7 +74,8 @@ PROGRAMS = {
         'DiffuseNormalSpecularPlayerColor', 'DiffuseNormalSpecularAlphaPlayerColor')},
         **{f'PS{n}Main': ('PSStandardIn', STONE, CRAFT.replace('i.m_View.xyz', '0').replace('1);', '0);') + FLAT + DRAWN) for n in ('DiffuseNormalStandard', 'DiffuseNormalAlphaStandard')},
         'PSRoofMain': ('PSRoofIn', STONE, FLAT + ON_STONE + DRAWN), 'PSRoofAlphaMain': ('PSRoofIn', STONE, FLAT + ON_CUT + DRAWN),
-        'PSFortificationMain': ('PSFortificationIn', STONE, FLAT_WALL + ON_WALL + DRAWN_WALL), 'PSConstructionSiteMain': ('PSConstructionSiteIn', STONE, FLAT + DRAWN)}}
+        'PSFortificationMain': ('PSFortificationIn', STONE, FLAT_WALL + ON_WALL + DRAWN_WALL), 'PSConstructionSiteMain': ('PSConstructionSiteIn', STONE, FLAT + DRAWN),
+        'PSWindowMain': ('PSWindowIn', STONE, 'RemasterGlass(i.m_TexCoord.xy, i.m_Tangent, i.m_Binormal, i.m_Normal, i.m_WSView);')}}
 
 
 class Compiler:

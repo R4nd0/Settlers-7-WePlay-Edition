@@ -357,7 +357,7 @@ public:
     // Before the device goes away. A bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
         shared_owner = nullptr;
-        for (unsigned n = 0; n < Textures; ++n) { if (device && detail[n]) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
+        for (unsigned n = 0; n < Textures; ++n) { if (device && (detail[n] || surface_bound)) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
         for (auto& s : surface) s.Reset();
         seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = no_detail = no_surface = surface_bound = false;
         for (auto& shader : made) shader.Reset();
