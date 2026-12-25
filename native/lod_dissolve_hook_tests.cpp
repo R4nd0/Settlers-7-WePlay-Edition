@@ -13,7 +13,7 @@ static void Jump(uintptr_t va, const void* to) {
     const uint32_t relative = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(to) - reinterpret_cast<uintptr_t>(at) - 5);
     memcpy(at + 1, &relative, 4);
 }
-static int fake_level = 0, added = 0;
+static int fake_level = 0, fake_true_level = -2, added = 0;
 static HostBlock fake_block{sizeof(HostBlock), 1, 1, 0, 0, 0, 0, {}};
 static Item fake_list[256];
 static unsigned char fake_renderer[0x10500], fake_node[0x100], fake_combo[0x24], fake_camera[12];
@@ -21,7 +21,7 @@ static int fake_mesh[4];
 static std::vector<uint32_t> seen_states;
 static uint32_t select_ecx = 0;
 
-int __fastcall FakeLevel(const void*, void*, float, float) { return fake_level; }
+int __fastcall FakeLevel(const void*, void*, float square, float) { return fake_true_level != -2 && square < 1e6f ? fake_true_level : fake_level; }
 __declspec(naked) int __cdecl CallSelect(const void*, float, float) {
     __asm {
         push ebp
@@ -310,7 +310,7 @@ int main() {
     // Original bytes of all sites.
     for (const auto& guard : lod_sites::Guards) memcpy(Native<void*>(guard.va), guard.bytes, guard.size);
     const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
-    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable *Native<uint32_t*>(0x115eafc) = 0x4ea58579;
+    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable *Native<uint32_t*>(0x115eafc) = 0x4ea58579; *Native<uint32_t*>(0x115e8f8) = 0x41e49249;
     for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(image_base + draws[i] - PreferredBase);
     for (const auto& patch : Patches_) {
         auto* at = PatchAddress(patch);
@@ -338,7 +338,7 @@ int main() {
     for (const auto& guard : lod_sites::Guards) for (unsigned i = 0; i < guard.size; ++i)
         if (guard.va + i != 0x94f0cf) refuses(guard.va + i);
     for (int i = 0; i < 8; ++i) refuses(0x1120690 + i * 8);
-    refuses(0x115eaf0); refuses(0x115eaf4); *Native<float*>(0x115eafc) = 1e9f; selected.clear(); CHECK(!Append(selected)); *Native<float*>(0x115eafc) = GroupRockSquare;
+    refuses(0x115eaf0); refuses(0x115eaf4); *Native<float*>(0x115e8f8) = 30.f; selected.clear(); CHECK(!Append(selected)); *Native<uint32_t*>(0x115e8f8) = 0x41e49249; *Native<float*>(0x115eafc) = 1e9f; selected.clear(); CHECK(!Append(selected)); *Native<float*>(0x115eafc) = GroupRockSquare;
     refuses(0x8d7026 - 6); refuses(0x8f3e45 + 9);
     for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va + i);
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", L"400");
@@ -403,7 +403,7 @@ int main() {
     CHECK(CellEnd(Characters) == (std::numeric_limits<float>::max)());
     limit(Characters) = 33; CHECK(CellEnd(Characters) == (std::numeric_limits<float>::max)());
     limit(Characters) = 32; CHECK(CellEnd(Characters) == 1000.f * BeforeCells);
-    limit(Buildings) = 5; limit(Doodads) = 5; limit(Characters) = 4; limit(CliffCells) = 5;
+    limit(Buildings) = 5; limit(Doodads) = 5; limit(Characters) = 4;
     fake_level = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f;
     for (int group : {0, 2, 3}) { fake_combo[0x18] = static_cast<unsigned char>(group); Sleep(420); CollectModelsHook(fake_renderer); Sleep(420);
         CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); }
@@ -465,6 +465,7 @@ int main() {
     auto rock_range = [&](int i) { return rocks->marks.Get(fake_list[i]); };
     auto cliff_range = [&](int i) { return cliffs->marks.Get(fake_list[i]); };
     CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 100 && rock_calls == 1 && !rock_range(0));
+    CHECK(rock_shadow == WideRockShadow); fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(rock_shadow == RockShadow); fake_block.ready = 1; CollectRocksHook(fake_rocks); rock_calls = 1;
     fake_level = 1; CollectRocksHook(fake_rocks);
     CHECK(stones() == 2 && rock_calls == 3 && fake_list[0].mesh == fake_meshes[1] && fake_list[1].mesh == fake_meshes[0]);
     CHECK((fake_list[0].bits & 0xffffff) == 0x22 && (fake_list[1].bits & 0xffffff) == 0x121 && fake_list[0].key != fake_list[1].key);   // matrix number untouched
@@ -506,8 +507,12 @@ int main() {
         word(group, 0x5c) = 2; word(group, 0x14) = 0x77; word(group, 0x18) = 0xa0; word(group, 0x8) = 7u << 16;
         CHECK(run(1) == 0 && far_entries == 1 && !far_rocks);                    // its kind is in the group
         fake_level = 1; CHECK(run(1) == 0 && !far_rocks);                        // nothing new: not looked at again
+        // By its true distance it would be gone or of another level: it takes the level of the group, whole, without the budget.
+        word(versions, 5 * 24 + 0x14) = 40; fake_true_level = -1;
+        CHECK(run(1) == 0 && far_rocks == 3 && word(big, 0x3c) == 3 && fake_list[0].mesh == fake_meshes[1] && !rock_range(0) && !rocks->phase);
+        fake_true_level = -2;
         word(versions, 5 * 24 + 0x14) = 4; CHECK(run(1) == 0 && far_rocks == 3); // the cell has changed: another kind
-        word(big, 0x3c) = FarRockLimit; far_rocks = 0; CallFarRocks(big + 0x8268, cell, 1, fake_camera); CHECK(!far_rocks);
+        word(big, 0x3c) = FarRockLimit; far_rocks = far_left_out = 0; CallFarRocks(big + 0x8268, cell, 1, fake_camera); CHECK(!far_rocks && far_left_out == 3);
         word(group, 0x5c) = 40; word(group, 0x14 + 18 * 4) = 0xb0; CHECK(run(1) == 0 && far_rocks == 3);       // 18 at most
         {   // under three pixels: left out, and looked at again when the camera is nearer
             const float size = *reinterpret_cast<float*>(fake_node + 0xa0), place = *reinterpret_cast<float*>(stones_[1]);
@@ -526,6 +531,7 @@ int main() {
     auto& cliffs_end = *reinterpret_cast<Item**>(fake_cliffs + 0x1a0);
     auto& cliffs_room = *reinterpret_cast<Item**>(fake_cliffs + 0x1a4);
     cliffs_room = fake_list + 256;
+    limit(5) = 3;                                                                    // the engine never ends a cliff with its cell
     fake_level = 0; CollectCliffsHook(fake_cliffs); CHECK(cliffs_end == fake_list + 1 && sorted == 1 && fake_list[0].key == 100);
     fake_level = 1; CollectCliffsHook(fake_cliffs);
     CHECK(cliffs_end == fake_list + 2 && sorted == 2 && fake_list[0].mesh == fake_meshes[1] && fake_list[1].mesh == fake_meshes[0]);

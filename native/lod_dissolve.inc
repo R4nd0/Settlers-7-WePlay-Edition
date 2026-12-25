@@ -20,7 +20,8 @@ float tiny = 0;
 float TinySquare(int height) { const float part = TinyPixels * PictureHeight / static_cast<float>((std::max)(height, 1080)); return part * part; }
 // Laboratory: what the render thread is about to draw, frame by frame, for a reader outside.
 struct Count4 { uint32_t frame, models, seen, trees; };
-struct Record { uint32_t size, frames; Count4 ring[4096]; volatile uint32_t rocks_off, rocks; };     // last: rare rocks of far cells
+struct Record { uint32_t size, frames; Count4 ring[4096]; volatile uint32_t rocks_off, rocks;               // rare rocks of far cells
+    volatile uint32_t collect, draw, thread_collect, thread_draw, few, few_rocks, many, many_rocks, shadow, items, left_out; };   // time of all rocks in units of 1024 cycles, batches
 Record* record = nullptr;
 // Counted in the job that has filled the list: the trees are sorted at the same time, on another thread.
 volatile uint32_t models_listed = 0, models_seen = 0, models_collected = 0;
@@ -70,7 +71,7 @@ Models* models = nullptr;
 // Every kind of thing ends at a ring of map cells (Display.ini, Culling): the engine leaves out a cell as a whole
 // when its nearest point lies beyond the ring before. Things have to be gone a little earlier, each at its own distance.
 constexpr float BeforeCells = .92f;
-enum CellKind : size_t { Buildings, Doodads, Characters, TreeCells, Streets, CliffCells };
+enum CellKind : size_t { Buildings, Doodads, Characters, TreeCells };
 float CellEnd(CellKind kind) {
     const auto* view = *Native<const unsigned char* const*>(0x13799c0);
     const uint32_t limit = view ? *reinterpret_cast<const uint32_t*>(view + 0x228 + kind * 4) : 0;
@@ -223,7 +224,10 @@ __declspec(naked) void InstancedBatchHook() {
 struct Statics : Chooser { Marks marks; Statics() : Chooser(1u << 12) { budget.limit = 256; } };
 Statics* rocks = nullptr;
 Statics* cliffs = nullptr;
-uint32_t far_rocks = 0;                                                          // single rocks added in far cells
+// The engine takes a rock out of all shadow maps, hard, beyond 28.57 times its size: 33 pixels high at 1080 lines.
+constexpr float RockShadow = 28.5714f, WideRockShadow = RockShadow * 5;           // 7 pixels, or the end of the shadows before
+float rock_shadow = RockShadow;
+uint32_t far_rocks = 0, far_left_out = 0;                                                          // single rocks added in far cells
 void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (; from < to; ++from) marks.Set(*from, lo, hi); }
 
 using AddRock = void(__thiscall*)(unsigned char*, const void*, const float*, const float*, float, float, int, uint32_t);
@@ -259,9 +263,15 @@ void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, co
     Mark(r.marks, items + middle, items + Count(renderer, 0x3c), r.draw.hi, Levels);
 }
 void __fastcall CollectRocksHook(void* renderer) {
-    rocks->Next(); rocks->marks.Reset(); far_rocks = 0;
+    rocks->Next(); rocks->marks.Reset(); far_rocks = far_left_out = 0;
+    rock_shadow = rocks->active ? WideRockShadow : RockShadow;
+    if (record && record->shadow) rock_shadow = RockShadow * record->shadow;
+    const uint64_t begin = record ? __rdtsc() : 0;
     Native<Collect>(0x971670)(renderer);
-    if (record) record->rocks = far_rocks;
+    if (!record) return;
+    record->rocks = far_rocks; record->items = Count(static_cast<unsigned char*>(renderer), 0x3c); record->left_out = far_left_out;
+    record->thread_collect = GetCurrentThreadId();
+    record->collect += static_cast<uint32_t>((__rdtsc() - begin) >> 10);
 }
 // Beyond 35000 the rocks of a map cell come from a ready-made group for 4 x 4 cells. A group has room for 18 kinds of
 // mesh; the engine keeps the most frequent ones and leaves the rest out, and large rocks are the rare kinds: they
@@ -305,10 +315,12 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
         const auto* at = reinterpret_cast<const float*>(rock);
         const float x = at[0] - camera[0], y = at[1] - camera[1], z = at[2] - camera[2];
         if (*reinterpret_cast<const float*>(node + 0xa0) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
-        if (Count(renderer, 0x3c) >= FarRockLimit) return;
-        AddRockHook(renderer, nullptr, node, reinterpret_cast<const float*>(rock), camera, scale,
-                    *reinterpret_cast<const float*>(rock + 0x20), rock[0x30], passes);
-        ++far_rocks;
+        if (Count(renderer, 0x3c) >= FarRockLimit) { ++far_left_out; continue; }
+        // The level its group would have, whatever the distance: by its true distance it would end long before the group.
+        rocks->phase = 2; rocks->forced = level;
+        Native<AddRock>(0x971380)(renderer, node, reinterpret_cast<const float*>(rock), camera, scale,
+                                  *reinterpret_cast<const float*>(rock + 0x20), rock[0x30], passes);
+        rocks->phase = 0; ++far_rocks;
     }
 }
 // The engine's stack before the two arguments: +34 the camera's place.
@@ -326,9 +338,14 @@ using RockBatch = void(__cdecl*)(Item**, int);
 void __cdecl DrawRockBatch(Item** items, int count, RockBatch draw) {
     const uint32_t range = rocks->marks.Get(*items[0]);
     HostBlock* block = host;
+    const uint64_t begin = record ? __rdtsc() : 0;
     if (range) block->draw = range;
     draw(items, count);
     if (range) block->draw = Whole;
+    if (!record) return;
+    auto& r = *record;
+    r.draw += static_cast<uint32_t>((__rdtsc() - begin) >> 10); r.thread_draw = GetCurrentThreadId();
+    if (count < 8) { ++r.few; r.few_rocks += count; } else { ++r.many; r.many_rocks += count; }
 }
 // Replaces CALL EAX / ADD ESP,8.
 __declspec(naked) void RockBatchHook() {
@@ -364,7 +381,7 @@ int __fastcall ChooseCliffLevel(const unsigned char* node, const unsigned char* 
     auto& c = *cliffs;
     auto at = [frame](size_t offset) { return *reinterpret_cast<unsigned char* const*>(frame + offset); };
     c.combo = at(0x1c); c.chosen = false; c.phase = c.active ? 1 : 0;
-    const int level = ChooseLevel(c, node, square, scale, Square(CellEnd(CliffCells)));
+    const int level = ChooseLevel(c, node, square, scale);              // all cliffs of the map are looked at: no cells
     c.phase = 0;
     if (c.chosen && level >= 0 && Range(c.draw.lo, c.draw.hi) != Whole && cliff_change_count < std::size(cliff_changes))
         cliff_changes[cliff_change_count++] = {c.combo, reinterpret_cast<const uint32_t* const*>(at(0x24) + 8),
@@ -530,6 +547,7 @@ const Patch Patches_[] = {
     {0x971bf5, {0xe8,0x86,0xf7,0xff,0xff}, &AddRockHook},
     {0x971c5f, {0xe8,0x1c,0xf7,0xff,0xff}, &AddRockHook},
     {0x9713f1, {0xe8,0xfa,0x81,0xf5,0xff}, &SelectRockHook},
+    {0x971412, {0xf8,0xe8,0x15,0x01}, &rock_shadow, true},                      // factor of the size at which its shadow ends
     {0x971c7c, {0xe8,0x8f,0x29,0x01,0x00}, &FarRocksHook},                     // a far cell: into its group
     {0x97215e, {0xff,0xd0,0x83,0xc4,0x08}, &RockBatchHook},
     {0x9721f3, {0xff,0xd0,0x8b,0x46,0x04}, &LargeRockBatchHook},
@@ -571,6 +589,7 @@ const Guard Guards[] = {
     {0x971563, 7, {0x3d,0x00,0x20,0x00,0x00,0x73,0x5d}}, {0x971caf, 7, {0xc1,0xe0,0x04,0x03,0xc2,0x50,0x52}},
     {0x971670, 12, {0x55,0x8b,0xec,0x83,0xe4,0xf8,0x81,0xec,0x88,0x00,0x00,0x00}},
     // Groups of rocks: how the collection reaches a rock, limit and list of the kinds of a group, its number.
+    {0x97140e, 4, {0xf3,0x0f,0x59,0x0d}}, {0x971416, 14, {0x8a,0x45,0x20,0xf3,0x0f,0x59,0xc9,0x0f,0x2f,0xc1,0x76,0x02,0x24,0xc1}},
     {0x971ad7, 4, {0x89,0x44,0x24,0x34}}, {0x971c6e, 14, {0x80,0xe2,0x01,0x8d,0x8f,0x68,0x82,0x00,0x00,0x0f,0xb6,0xc2,0x50,0x56}},
     {0x971c21, 4, {0x8b,0x74,0xce,0x08}}, {0x971c5a, 3, {0xff,0x34,0x88}}, {0x971b1d, 4, {0x8b,0x44,0xc2,0x14}},
     {0x984610, 7, {0x55,0x8b,0xec,0x53,0x8a,0x5d,0x0c}}, {0x984640, 6, {0x69,0xd6,0x20,0x05,0x00,0x00}},
@@ -602,6 +621,7 @@ bool SitesMatch() {
         const unsigned char tail[] = {0x83,0xc4,0x08,0x3b,0xf7};
         if (at[-6] != 0x8b || at[-5] != 0x80 || at[-3] || at[-2] || at[-1] || memcmp(at + 5, tail, sizeof(tail))) return false;
     }
+    if (std::fabs(*Native<const float*>(0x115e8f8) - RockShadow) > .001f) return false;
     if (std::fabs(*Native<const float*>(0x115eafc) - GroupRockSquare) > 1e4f) return false;
     if (*Native<const float*>(0x115eaf0) != 6.25e8f || *Native<const float*>(0x115eaf4) != GroupEnd * GroupEnd) return false;
     const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
