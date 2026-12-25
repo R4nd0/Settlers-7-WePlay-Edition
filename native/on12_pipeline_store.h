@@ -66,7 +66,7 @@ inline void Plain(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& f, D3D12_GRAPHICS_PI
     t.IBStripCutValue = f.IBStripCutValue; t.PrimitiveTopologyType = f.PrimitiveTopologyType; t.NumRenderTargets = f.NumRenderTargets; t.DSVFormat = f.DSVFormat; t.SampleDesc = f.SampleDesc; t.NodeMask = f.NodeMask; t.Flags = f.Flags;
 }
 
-struct Entry { Description d; std::uint32_t last = 0; int state = 0; /* 0 waiting, 1 in work, 2 ready, 3 failed, 4 only known */ ID3D12PipelineState* object = nullptr; };
+struct Entry { Description d; std::atomic<std::uint32_t> last{0}; int state = 0; /* 0 waiting, 1 in work, 2 ready, 3 failed, 4 only known */ ID3D12PipelineState* object = nullptr; };
 struct Statistics { std::uint32_t loaded, ready, served, waited, fresh, failed, dropped, saved; std::uint64_t ahead_us, own_us, waited_us; };
 
 // Covers the header too, except the checksum itself, which is its last field.
@@ -202,18 +202,20 @@ private:
     // game's thread; oldest ones leave when the limit is reached.
     void Keep() {
         for (;;) {
-            std::string raw;
+            std::vector<const Entry*> keep; std::uint32_t start = 0;
             {
                 std::unique_lock<std::mutex> hold(lock_); change_.wait_for(hold, std::chrono::seconds(2), [&] { return closing_; }); const bool last = closing_;
                 if (!changed_ || (!last && GetTickCount64() - changed_at_ < 4000)) { if (last) return; continue; }
-                changed_ = false; std::vector<const Entry*> keep; keep.reserve(entries_.size());
+                changed_ = false; start = start_; keep.reserve(entries_.size());
                 for (auto& e : entries_) if (e->state != 3 && start_ - e->last <= KeepStarts) keep.push_back(e.get());
                 std::stable_sort(keep.begin(), keep.end(), [](const Entry* a, const Entry* b) { return a->last > b->last; });
                 std::size_t bytes = 0; std::map<const std::string*, bool> seen; std::size_t n = 0;
                 for (; n < keep.size() && n < MaxPipelines; ++n) { for (const auto* b : { keep[n]->d.vs.get(), keep[n]->d.ps.get() }) if (seen.emplace(b, true).second) bytes += b->size(); bytes += sizeof(Row) + sizeof(keep[n]->d.state) + keep[n]->d.elements.size() * sizeof(Element); if (bytes > MaxFile - (1u << 20) || seen.size() > MaxPrograms - 2) break; }
-                keep.resize(n); raw = Serialize(keep, runtime_, start_);
+                keep.resize(n);
             }
-            Write(raw);
+            // Entries stay where they are and their description never changes:
+            // the game need not wait for this.
+            Write(Serialize(keep, runtime_, start));
         }
     }
     void Write(const std::string& raw) {
