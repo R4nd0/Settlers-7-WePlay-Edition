@@ -5,6 +5,10 @@
 #include "on12_reconstruction_provider.h"
 #include "on12_fsr_device.h"
 #include "on12_frame_generation.h"
+#include "on12_frame_generation_movers.h"
+#include "on12_frame_generation_shrink.shader.h"
+#include "on12_frame_generation_search.shader.h"
+#include "on12_frame_generation_choose.shader.h"
 #include "on12_frame_generation_wire.h"
 #include "on12_frame_pacing_policy.h"
 #include "on12_remaster_worker.h"
@@ -80,14 +84,25 @@ public:
     // Pipe thread, reconstruction frame: copy the generation inputs into the
     // ring before the producer can reuse its shared depth/motion. Issues the
     // queue waits on `queue` and records the copies into `list`.
-    void Capture(ID3D12CommandQueue* queue,ID3D12GraphicsCommandList* list,ID3D12Resource* depth,ID3D12Resource* motion,const BackendFrame& frame,const std::array<float,16>& camera){
+    void Capture(ID3D12CommandQueue* queue,ID3D12GraphicsCommandList* list,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* picture,const BackendFrame& frame,const std::array<float,16>& camera){
         auto& e=inputs_[frame.sequence%Ring];std::uint64_t last=0;{std::unique_lock<std::mutex> lock(mutex_);last=e.last_read;
             // The present that last read this entry must have queued its done signal.
             if(last&&!submitted_cv_.wait_for(lock,std::chrono::seconds(2),[&]{return submitted_>=last||failed_;}))L::Need(false,"frame generation input reuse timeout");
             L::HR(error_,"frame generation presentation");e.frame=0;}
         if(last)L::HR(queue->Wait(done_.Get(),last),"frame generation input reuse");
-        Match(depth,e.depth);Match(motion,e.motion);
+        Match(depth,e.depth);Match(motion,e.motion,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         CopyFrom(list,e.depth.Get(),depth);CopyFrom(list,e.motion.Get(),motion);
+        // An optional improvement of the private copy: without it generation still runs.
+        if((bind_.flags&P::MoverMotion)&&generating_.load()){
+            // Built on a thread of its own: the driver can take seconds for the search
+            // program, and the game's render thread waits for the answer to this frame.
+            if(!movers_asked_){movers_asked_=true;movers_building_=std::async(std::launch::async,[device=device_,w=static_cast<UINT>(motion->GetDesc().Width),h=motion->GetDesc().Height]{auto made=std::make_unique<MoverMotion>();
+                if(FAILED(made->Initialize(device,w,h,{{g_Shrink,sizeof(g_Shrink)},{g_Search,sizeof(g_Search)},{g_Choose,sizeof(g_Choose)}})))made.reset();return made;});}
+            if(movers_building_.valid()&&movers_building_.wait_for(std::chrono::seconds(0))==std::future_status::ready){try{movers_=movers_building_.get();}catch(...){}}
+            if(movers_){constexpr auto Common=D3D12_RESOURCE_STATE_COMMON,Read=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,Write=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                L::Barrier(list,picture,Common,Read);L::Barrier(list,motion,Common,Read);L::Barrier(list,e.motion.Get(),Common,Write);
+                movers_->Record(list,picture,motion,e.motion.Get(),frame.sequence,frame.reset);
+                L::Barrier(list,e.motion.Get(),Write,Common);L::Barrier(list,motion,Read,Common);L::Barrier(list,picture,Read,Common);}}
         e.pending=frame;e.pending_camera=camera;e.pending_sequence=frame.sequence;
     }
     // After the reconstruction list carrying Capture executed and signalled `serial` on `completion`.
@@ -111,8 +126,8 @@ private:
     struct Allocator {ComPtr<ID3D12CommandAllocator> allocator;std::uint64_t last=0;};
     void Check(ID3D12Resource* r)const{const auto d=r->GetDesc();L::Need(d.Width==bind_.width&&d.Height==bind_.height&&d.Format==static_cast<DXGI_FORMAT>(bind_.format),"frame generation slot");}
     void Decide(){const auto mode=mode_.load();generating_.store(mode==P::On||(mode==P::Automatic&&On12Graphics::Pacing::GenerationFits(refresh_.load(),FixedCap)));}
-    void Match(ID3D12Resource* source,ComPtr<ID3D12Resource>& target){
-        auto desc=source->GetDesc();desc.Flags&=~D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+    void Match(ID3D12Resource* source,ComPtr<ID3D12Resource>& target,D3D12_RESOURCE_FLAGS add=D3D12_RESOURCE_FLAG_NONE){
+        auto desc=source->GetDesc();desc.Flags&=~D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;desc.Flags|=add;
         if(target){const auto t=target->GetDesc();if(t.Width==desc.Width&&t.Height==desc.Height&&t.Format==desc.Format)return;target.Reset();}
         D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;L::HR(device_->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COMMON,nullptr,IID_PPV_ARGS(&target)),"frame generation ring");}
     static void CopyFrom(ID3D12GraphicsCommandList* list,ID3D12Resource* target,ID3D12Resource* source){
@@ -156,6 +171,7 @@ private:
     ID3D12Device* device_;L::Queue& source_;P::Bind bind_;FramePresenter presenter_;HRESULT result_=E_FAIL;bool fallback_=false;std::string note_;HWND window_=nullptr;std::uint32_t depth_flags_=0;
     std::array<ComPtr<ID3D12Resource>,P::Slots> color_,hudless_;std::array<ComPtr<ID3D12Resource>,Ring> hudless_private_;
     ComPtr<ID3D12Fence> ready_,done_;L::Handle latency_,event_;ComPtr<ID3D12CommandQueue> queue_;ComPtr<ID3D12GraphicsCommandList> list_;std::array<Allocator,Ring> allocators_;
+    std::unique_ptr<MoverMotion> movers_;std::future<std::unique_ptr<MoverMotion>> movers_building_;bool movers_asked_=false; // pipe thread only
     std::array<Input,Ring> inputs_;std::mutex mutex_;std::condition_variable wake_,submitted_cv_;std::deque<P::Present> jobs_;bool stop_=false,failed_=false;HRESULT error_=S_OK;std::uint64_t submitted_=0,max_queue_=0;
     std::atomic<std::uint32_t> mode_{0};std::atomic<unsigned> refresh_{0};std::atomic<bool> generating_{false};std::thread thread_;
 };
@@ -233,7 +249,7 @@ int Run(const W::Nonce& nonce){
             L::HR(passes.Record(queue.list.Get(),scene,&frame.color),"remaster passes");++remastered;}
         L::HR(backend.Record(queue.list.Get(),frame),"SDK frame dispatch");
         for(size_t r=0;r<W::ResourceCount;++r)L::Barrier(queue.list.Get(),shared.textures[r].Get(),r==W::Output?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
-        if(presentation)presentation->Capture(queue.queue.Get(),queue.list.Get(),shared.textures[W::Depth].Get(),shared.textures[W::Motion].Get(),frame,packet.camera);
+        if(presentation)presentation->Capture(queue.queue.Get(),queue.list.Get(),shared.textures[W::Depth].Get(),shared.textures[W::Motion].Get(),shared.textures[W::Output].Get(),frame,packet.camera);
         queue.Execute();L::HR(backend.Commit(queue.completion.Get(),queue.serial),"SDK frame publication");
         if(presentation)presentation->Captured(frame.sequence,queue.completion.Get(),queue.serial);
         L::HR(queue.queue->Signal(shared.done.Get(),packet.done_value),"SDK shared completion");
