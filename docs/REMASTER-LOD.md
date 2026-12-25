@@ -31,17 +31,18 @@ struct WePlayLodDissolve {            // export of WePlayOn12SpatialLab.dll: WeP
 };
 ```
 
-`draw`: bits 0-7 the coverage n (0 to 64), bit 8 the half.
+`draw` = lo | hi << 8, both 0 to 64; 0 = whole object. A pixel stays if lo <= threshold(x, y) < hi.
 
-| Value | Pixels that stay |
+| Object | Range |
 |---|---|
-| 0 | all |
-| n | threshold(x, y) < n |
-| 0x100 + n | threshold(x, y) >= n |
+| new version in a change with progress n | 0 .. n |
+| old version in the same change | n .. 64 |
+| at the end of its range, coverage c | 0 .. c |
+| change at the end of the range | 0 .. n and n .. c, n < c |
 
-`threshold` is a whole number from 0 to 63, each once in a block of 8 x 8 pixels. The two halves of one
-object carry the same n in the same frame, so they add up to exactly one. A thing that appears or goes has
-only the first form. The host is free to move the pattern from frame to frame, but for all draws of a frame alike.
+`threshold` is a whole number from 0 to 63, each once in a block of 8 x 8 pixels. The halves of one object
+share the border, so they add up to exactly one. The host is free to move the pattern from frame to frame,
+but for all draws of a frame alike. The adapter never sends an empty range (lo >= hi), and sends 0 for 0..64.
 
 Rules:
 - `draw` is written and read on the render thread only, directly before the draws of one batch, and set back to 0
@@ -51,11 +52,13 @@ Rules:
   draws with the depth test EQUAL.
 - A changed program is the program that would have run, plus `clip`. It must work for every program,
   also for a draw without a pixel program or with a replaced one.
+- lo and hi are fixed once per frame, for the depth pass, all shadow cascades and the colour pass.
+- Nothing blended without a depth write gets a state.
 - When the host sets `ready` to 0, the adapter ends all transitions in the next frame.
 
 ## 3. Time and choice
 
-- A change takes 0.4 s of real time (QueryPerformanceCounter), also in the paused game and at any game speed.
+- A change takes 0.4 s of real time (QueryPerformanceCounter; lab value `S7_LOD_DISSOLVE_MS`), also in the paused game and at any game speed.
 - Hysteresis: a new version is taken only when the distance is 4 % beyond the border.
 - An object that was not in the list in the frame before (outside the picture, new) starts whole with its version.
 - The end of the range is a fade by distance over its last 8 %, so it is complete however fast the camera moves.
@@ -81,5 +84,5 @@ Further rows (grass, small things, decals, cliffs, clouds, particles, shadow cas
 
 | Part | State |
 |---|---|
-| Interface | proposed 2026-12-25 |
+| Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
 | Trees, models | in work |
