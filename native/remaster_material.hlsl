@@ -296,8 +296,8 @@ static const float3 Grey = float3(.299f, .587f, .114f);
 
 // Tone, warmth and tilt from piece to piece (stone, tile, plank); joints and worn edges.
 static const float4 SurfacePiece[8] = {
-    float4(0, 0, 0, 0), float4(.17f, .10f, .10f, 1), float4(0, 0, 0, .8f), float4(.17f, .09f, .07f, 1),
-    float4(.17f, .10f, .12f, 1), float4(.09f, .06f, .05f, .8f), float4(.06f, .03f, .03f, .8f), float4(.12f, .07f, .05f, .9f)};
+    float4(0, 0, 0, 0), float4(.19f, .10f, .11f, 1.3f), float4(0, 0, 0, 1.2f), float4(.18f, .09f, .07f, 1.05f),
+    float4(.17f, .10f, .12f, 1), float4(.13f, .08f, .07f, 1.5f), float4(.06f, .03f, .03f, .9f), float4(.12f, .07f, .05f, .9f)};
 
 float4 SurfaceSquare(float kind, float2 at, float2 dx, float2 dy)  // 448 of 512 texels repeat, the rest is their wrapped edge
 {
@@ -368,7 +368,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     ridge = clamp(ridge * .9f, -.35f, .25f);
 #endif
                     float all = s_ClassKeep * g_Surface.x;
-                    float tone = (fine * .42f + middle * .55f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .07f : .02f);
+                    float tone = (fine * .42f + middle * .55f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .115f : .04f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
                     float2 slope = float2(dot(drawn, sin(pieces * 17)), dot(drawn, cos(pieces * 23))) * (own.z * s_ClassKeep * g_Surface.y);
@@ -387,7 +387,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     s_ClassTone = clamp(crisp + .02f, .7f * (plain + .02f), 1.35f * (plain + .02f)) / (plain + .02f);
                     s_ClassTone = lerp(1, s_ClassTone, all);
                     // Straw in the sun is burnt out to white in the game; calmer and warmer its stalks can be seen.
-                    if (kind > 4.5f && kind < 5.5f) s_ClassTone *= lerp(1, float3(.88f, .82f, .70f), all);
+                    if (kind > 4.5f && kind < 5.5f) s_ClassTone *= lerp(1, float3(.92f, .87f, .75f), all);
                     [branch] if (near > 0)
                     {
                         float4 one = SurfaceSquare(kind, at, dx, dy);
