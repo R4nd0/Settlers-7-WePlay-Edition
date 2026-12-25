@@ -71,6 +71,45 @@ static void CallBatch(Item** items) {
     }
     CHECK(esi_after == 108 && esp_before == esp_after);
 }
+// The instanced call as it stands in the executable: MOV EAX,[EBP-5034] / ADD ESI,8 / ADD ESP,8 behind it.
+#pragma warning(disable: 4731)                    // EBP is the engine's there, and is put back
+static uint32_t eax_after;
+static void CallInstanced(Item** items) {
+    static unsigned char frame[0x5100];
+    *reinterpret_cast<uint32_t*>(frame + 0x5080 - 0x5034) = 0x1234567;
+    void* top = frame + 0x5080; void* draw = &FakeDraw; void* hook = &InstancedBatchHook;
+    static unsigned char* code = nullptr;
+    if (!code) {
+        code = static_cast<unsigned char*>(VirtualAlloc(nullptr, 64, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+        const unsigned char body[] = {0xe8,0,0,0,0, 0xaf,0xff,0xff, 0x83,0xc6,0x08, 0x83,0xc4,0x08, 0xc3};
+        memcpy(code, body, sizeof(body));
+        const uint32_t relative = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hook) - reinterpret_cast<uintptr_t>(code) - 5);
+        memcpy(code + 1, &relative, 4);
+    }
+    void* site = code; void* back = nullptr;
+    __asm {
+        push esi
+        push ebp
+        mov esi, 100
+        mov esp_before, esp
+        mov ecx, site
+        mov eax, draw
+        mov edx, items
+        mov ebp, top
+        push offset done
+        push 3
+        push edx
+        jmp ecx
+    done:
+        mov esp_after, esp
+        mov esi_after, esi
+        mov eax_after, eax
+        pop ebp
+        pop esi
+    }
+    (void)back;
+    CHECK(esi_after == 108 && esp_before == esp_after && eax_after == 0x1234567);
+}
 void* __fastcall FakeCreate(void* memory) { return memory; }
 static int sorted = 0;
 void __fastcall FakeSort(void*, void*, Item* begin, Item* end) { sorted = static_cast<int>(end - begin); }
@@ -92,6 +131,10 @@ int main() {
             const unsigned char before[] = {0x8b,0x80,0x90,0,0,0}, after[] = {0x83,0xc4,0x08,0x3b,0xf7};
             memcpy(at - 6, before, 6); memcpy(at + 5, after, 5);
         }
+        if (patch.replacement == static_cast<const void*>(&InstancedBatchHook)) {
+            const unsigned char before[] = {0x8b,0x80,0xa4,0,0,0}, after[] = {0xaf,0xff,0xff,0x83,0xc6,0x08,0x83,0xc4,0x08};
+            memcpy(at - 6, before, 6); memcpy(at + 5, after, 9);
+        }
     }
     std::vector<const Patch*> selected;
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE", nullptr);
@@ -108,11 +151,15 @@ int main() {
     for (int i = 0; i < 8; ++i) refuses(0x1120690 + i * 8);
     refuses(0x115eaf0); refuses(0x115eaf4);
     refuses(0x8d7026 - 6); refuses(0x8f3e45 + 9);
+    for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va + i);
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", L"400");
     CHECK(Append(selected) && selected.size() == std::size(Patches_));
     for (const auto* patch : selected) CHECK(WritePatch(*patch, false));
     for (const auto* patch : selected) { CHECK(WritePatch(*patch, true));
         if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), patch->original, 5)); }
+
+    CHECK(models->clock.period == Period && trees->clock.period == Period);
+    models->clock.period = trees->clock.period = 0;                            // the cases below change at once
 
     // Room of the far groups: only the size the executable has is changed.
     static unsigned char fake_big[0x5a300];
@@ -141,6 +188,8 @@ int main() {
     Item plain{1000, 5, fake_mesh, fake_combo}; Item* whole[3] = {&plain, &plain, &plain};
     CallBatch(pair[0]); CHECK(fake_block.draw == 0); CallBatch(pair[1]); CallBatch(whole);
     CHECK(seen_states.size() == 3 && (seen_states[0] & 255) == 0 && seen_states[0] >> 8 == (seen_states[1] & 255) && seen_states[1] >> 8 == 64 && seen_states[2] == 0);
+    CallInstanced(pair[0]); CHECK(fake_block.draw == 0); CallInstanced(whole);
+    CHECK(seen_states.size() == 5 && seen_states[3] == seen_states[0] && seen_states[4] == 0);
     Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
     // End of the range: the object leaves and comes back in time, alone.
     auto bits = [&](int shift) { return fake_list[0].bits >> shift & 255; };

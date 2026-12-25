@@ -6,7 +6,7 @@
 namespace lod_sites {
 using namespace ::lod_dissolve;
 constexpr uint32_t ModelTag = 0xD1000000u;        // top byte of a tagged model item's sort key, with bit 7 behind it
-constexpr uint32_t InstancingFrom = 8;            // the engine's own call for larger model batches is not a site
+constexpr uint32_t Period = 100;                   // ms between the frames in which changes begin: few ranges, large batches
 constexpr float TreeEnd = .2f;                     // share of the range in which trees leave
 // Beyond 25000 the engine draws ready-made groups of cards per map cell, without the trees that end before
 // 27262.5. Those have to be gone when their cell changes over; a cell measures its own distance.
@@ -82,7 +82,7 @@ uint32_t& Count(unsigned char* renderer, size_t offset) { return *reinterpret_ca
 void TagModels(unsigned char* renderer, uint32_t from, uint32_t to, uint32_t lo, uint32_t hi) {
     auto* items = *reinterpret_cast<Item**>(renderer + 0x400);
     for (uint32_t i = from; i < to; ++i) {
-        items[i].key = ModelTag | models->keys.Get(items[i].mesh, lo | hi << 8, models->clock.frame, InstancingFrom - 1);
+        items[i].key = ModelTag | models->keys.Get(items[i].mesh, lo | hi << 8, models->clock.frame, ~0u);
         items[i].bits = (items[i].bits & 0xff00007fu) | 0x80u | lo << 8 | hi << 16;
     }
 }
@@ -134,6 +134,21 @@ __declspec(naked) void ModelBatchHook() {
         call DrawModelBatch
         add esp, 0ch
         add esi, 8
+        ret
+    }
+}
+
+// The same for the engine's instanced call (batches from 8 on). It replaces CALL EAX and the first three bytes of
+// MOV EAX,[EBP-5034]; the hook does the load and returns behind it.
+__declspec(naked) void InstancedBatchHook() {
+    __asm {
+        push eax
+        push dword ptr [esp+0ch]
+        push dword ptr [esp+0ch]
+        call DrawModelBatch
+        add esp, 0ch
+        add dword ptr [esp], 3
+        mov eax, dword ptr [ebp-5034h]
         ret
     }
 }
@@ -219,6 +234,8 @@ const Patch Patches_[] = {
     {0x8f3985, {0xff,0xd0,0x83,0xc6,0x08}, &ModelBatchHook},
     {0x8f3c34, {0xff,0xd0,0x83,0xc6,0x08}, &ModelBatchHook},
     {0x8f3e45, {0xff,0xd0,0x83,0xc6,0x08}, &ModelBatchHook},
+    {0x8d6fa9, {0xff,0xd0,0x8b,0x85,0xcc}, &InstancedBatchHook},                // colour and shadow map, 8 and more
+    {0x8d72a9, {0xff,0xd0,0x8b,0x85,0xcc}, &InstancedBatchHook},
 };
 struct Guard { uintptr_t va; unsigned char size, bytes[12]; };
 const Guard Guards[] = {
@@ -243,6 +260,11 @@ bool SitesMatch() {
     for (const auto& guard : Guards) if (memcmp(Native<const void*>(guard.va), guard.bytes, guard.size)) return false;
     // Each batch call: the function in EAX comes from the mesh, two arguments are removed after it.
     for (const auto& patch : Patches_) {
+        if (patch.replacement == static_cast<const void*>(&InstancedBatchHook)) {
+            const auto* at = Native<const unsigned char*>(patch.va);
+            const unsigned char head[] = {0x8b,0x80,0xa4,0x00,0x00,0x00}, rest[] = {0xaf,0xff,0xff,0x83,0xc6,0x08,0x83,0xc4,0x08};
+            if (memcmp(at - 6, head, sizeof(head)) || memcmp(at + 5, rest, sizeof(rest))) return false;
+        }
         if (patch.replacement != static_cast<const void*>(&ModelBatchHook)) continue;
         const auto* at = Native<const unsigned char*>(patch.va);
         const unsigned char tail[] = {0x83,0xc4,0x08,0x3b,0xf7};
@@ -271,6 +293,7 @@ bool Append(std::vector<const Patch*>& selected) {
     if (length > 0 && length < 6) { const int value = _wtoi(text); if (value >= 50 && value <= 60000) duration = value; }
     if (!models) models = new Models;
     if (!trees) trees = new Trees;
+    models->clock.period = trees->clock.period = Period;
     memcpy(tree_draws_original, Native<const void*>(0x1120690), sizeof(tree_draws_original));
     FillTreeDraws(std::make_integer_sequence<uint32_t, 8>{});
     for (const auto& patch : Patches_) selected.push_back(&patch);
