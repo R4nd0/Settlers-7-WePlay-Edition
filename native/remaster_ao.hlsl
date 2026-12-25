@@ -437,6 +437,9 @@ float CloudCover(float2 at,float footprint){
     float day=r_relief.z;[branch]if(day<=0)return;
     float footprint=d/g_right.w*5,cover=CloudCover(at.xy-g_sun.xy/g_sun.z*at.z,footprint);
     if(r_view==14){c0[p]=float4((cover*day).xxx,colour.a);return;}
-    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1);float facing=saturate(dot(n,g_sun.xyz)),lit=r_mask?Sunlit(p,d):1;
-    float3 sun=light*facing*lit;c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),cover*day*r_shade.x),colour.a);
+    // The share of the sun in the light on open ground, for all surfaces turned to the sun. Taken per
+    // normal it would follow every blade of grass and shimmer when the camera moves.
+    float3 n=t4[p].xyz*2-1;int2 limit=int2(g_size.xy)-1;[unroll]for(uint k=0;k<4;++k){int2 q=clamp(int2(p)+(int2(k&1,k>>1)*2-1)*3,0,limit);n+=(t4[q].xyz*2-1)*(abs(t0[q]/d-1)<.02);}
+    float facing=smoothstep(0,.4,dot(normalize(n+1e-6),g_sun.xyz)),lit=r_mask?Sunlit(p,d):1;float3 ambient=max(Ambient(float3(0,0,1)),.1),sun=light*g_sun.z;
+    c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),cover*day*r_shade.x*facing*lit),colour.a);
 }
