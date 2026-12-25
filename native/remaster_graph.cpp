@@ -151,7 +151,10 @@ HRESULT Graph::Record(ID3D12GraphicsCommandList* list,const Frame& frame,ID3D12R
     if(!colour)return E_POINTER;*colour=frame.inputs[Color];if(!device_||!list||!frame.inputs[Color])return E_INVALIDARG;
     ran_names_.clear();error_=S_OK;++serial_;const size_t slot_index=static_cast<size_t>(serial_%slots_.size());auto& slot=slots_[slot_index];Collect(slot);
     const std::uint32_t active=Select(frame);if(!active)return S_OK;
-    error_=Prepare(frame,active);if(FAILED(error_))return S_OK;
+    // A card without memory: no new attempt every frame, but at once for another size or other passes.
+    const std::array<std::uint32_t,3> wanted{frame.width,frame.height,active};
+    if(FAILED(failed_)&&wanted==failed_for_&&serial_<failed_at_+RetryFrames){error_=failed_;return S_OK;}
+    error_=failed_=Prepare(frame,active);if(FAILED(error_)){failed_for_=wanted;failed_at_=serial_;return S_OK;}
     const UINT64 constant_base=static_cast<UINT64>(slot_index)*SlotConstants;
     FrameConstants shared;BuildFrameConstants(frame,shared);shared.ran=active;std::memcpy(mapped_+constant_base,&shared,sizeof(shared));
     ID3D12DescriptorHeap* heaps[]{heap_.Get()};list->SetDescriptorHeaps(1,heaps);list->SetComputeRootSignature(root_.Get());

@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets_pack as packs
+import fixture_card
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 
@@ -82,6 +83,7 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--runtime', type=Path, help='default: the runtime of Windows')
     parser.add_argument('--mode', choices=('override', 'memory', 'formats'), action='append')
+    fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if (ROOT / 'work').resolve() not in output.parents:
@@ -90,7 +92,7 @@ def main(argv=None):
         build(output)
     code = 0
     for mode in args.mode or ['formats', 'override']:
-        result = subprocess.run([str(output / 'assets_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output / 'pack'), mode], capture_output=True, text=True, timeout=300)
+        result = subprocess.run([str(output / 'assets_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output / 'pack'), mode], env=fixture_card.environment(args.card, output / 'assets_fixture.exe'), capture_output=True, text=True, timeout=300)
         (output / f'{mode}{"-" + args.runtime.name if args.runtime else ""}.txt').write_text(result.stdout)
         print(f'[{mode}] exit {result.returncode}\n{result.stdout}{result.stderr}')
         code = code or result.returncode

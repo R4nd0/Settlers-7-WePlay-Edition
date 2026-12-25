@@ -26,12 +26,13 @@ QUALITIES = ('High', 'Medium')
 SAMPLERS, CONSTANTS = {0, 1, 4, 7, 13, 14}, {*range(218, 224)}
 # The additions, switched apart: {record: (library, qualities, entry)}. Group 1 is the water as it was; group
 # CALM and STRONG replace it, one row per pair each, while the additions are on. The ocean of medium quality
-# has another interface without scene depth and stays original.
-CALM, STRONG, SEA = 2, 3, 16  # SEA: a flag, the host reads the level and colour of the ocean at this draw
-MORE = {**{record: ('Water', QUALITIES, entry) for record, (entry, _) in RECORDS.items()}, 'OceanWater': ('Water', ('High',), 'Ocean')}
+# draws a flat plane without scene depth: the same program, the host lends it the distance.
+CALM, STRONG, SEA, DEPTH, FALL, RAIN = 2, 3, 16, 32, 64, 128  # RAIN: the cone of rain, only watched; DEPTH: the host lends the scene distance at s0; FALL: the host reads where the water lands; SEA: a flag, the host reads the level and colour of the ocean at this draw
+MORE = {**{record: ('Water', QUALITIES, entry) for record, (entry, _) in RECORDS.items()}, 'OceanWater': ('Water', QUALITIES, 'Ocean')}
 SCENES = {'WaterfallShader': ('Entity', QUALITIES, 'Falls'), 'WaterfallInstancingShader': ('Entity', QUALITIES, 'Falls'),
           'WaterShader': ('Entity', QUALITIES, 'Basin'), 'WaterInstancingShader': ('Entity', QUALITIES, 'Basin'), 'Lava': ('Water', QUALITIES, 'Lava')}
-MORE_CONSTANTS = CONSTANTS | {180, 181, 182}
+MORE_CONSTANTS = CONSTANTS | {180, 181, 182, *range(160, 176)}
+RAIN_CONSTANT = 33  # pixel constant, a threshold: 1 = no rain
 LIMITS = 128, 32  # pairs and programs the host accepts
 
 
@@ -62,7 +63,7 @@ def composed(source, vendor, quality, entry, level, original, compiler, own):
     head = f'#define {materials.FLAVORS[vendor]}\n#define {quality.upper()}\n#define {entry.upper()} 1\n#define STRONG {int(level == STRONG)}\n'
     code = assets.executable(compiler(head + game + '\n' + own, entry))
     old, new = materials.inspect(compiler.listing(original)), materials.inspect(compiler.listing(code))
-    extra = {180, 218, 219, 220, 221, 223} if entry == 'Lava' else {0, 6}
+    extra = {180, 218, 219, 220, 221, 223} if entry == 'Lava' else {0, 6, 180} if entry == 'Basin' else {0, 6}
     # The game keeps the camera in c0 and the colour of the sun in c6 for all pixel programs of the scene.
     if (not set(new['samplers']) <= {*old['samplers'], 13, *((14,) if entry == 'Lava' else ())} or not set(new['constants']) <= {*old['constants'], *extra}
             or not set(new['inputs']) <= {*old['inputs'], *('dcl_texcoord3' if entry == 'Basin' else 'dcl_texcoord',)}):  # handed over by the vertex programs
@@ -74,7 +75,7 @@ def pack(rows, codes):
     """The layout of materials.bin; a pair may have one row per group."""
     rows = sorted(rows)
     if (not rows or len(rows) > LIMITS[0] or not 0 < len(codes) <= LIMITS[1] or len({(v, p, g) for v, p, g, _ in rows}) != len(rows)
-            or any(not 0 <= n < len(codes) or g & ~SEA not in (1, CALM, STRONG) for _, _, g, n in rows)):
+            or any(not 0 <= n < len(codes) or g & ~(SEA | DEPTH | FALL | RAIN) not in (1, CALM, STRONG) for _, _, g, n in rows)):
         raise ValueError('Invalid water table.')
     body, at, table = b''.join(materials.PAIR.pack(v, p, n, g) for v, p, g, n in rows), 0, b''
     for code in codes:
@@ -122,9 +123,22 @@ def build(archive, text=None, samples=None, own=None):
                         name = f'{entry}-{level}'
                         if record not in MORE and (vendor, quality, name) not in more:
                             more[vendor, quality, name] = made[name] = composed(source, vendor, quality, entry, level, original, compiler, own)
-                        row(vertex, original, level | SEA * (entry == 'Ocean'), (made[name] if record in MORE else more[vendor, quality, name])[0])
+                        row(vertex, original, level | SEA * (entry == 'Ocean') | DEPTH * (entry == 'Ocean' and quality == 'Medium') | FALL * (entry == 'Falls'), (made[name] if record in MORE else more[vendor, quality, name])[0])
                     if samples is not None:
                         samples[f'{record}-{vendor}_{quality}'] = vertex, original
+            family = scene.Family(source.archive, f'Graphics/Shaders/Rain_{vendor}_High.ShaderLib', source.read)
+            for record in family.records:
+                if b'"PSRainConeMain"' not in family.body(record)[2]:
+                    continue
+                vertex, original = sources.vertex(family, record), family.pixel(record).code
+                if RAIN_CONSTANT not in materials.inspect(compiler.listing(original))['constants']:
+                    raise ValueError('The rain keeps its strength elsewhere.')
+                for level in (CALM, STRONG):
+                    rows.setdefault((key(vertex), key(original), level | RAIN), 0)
+                if samples is not None:
+                    samples[f'Rain-{vendor}_High'] = vertex, original
+        if not any(g & RAIN for *_, g in rows):
+            raise ValueError('The rain program is missing.')
     finally:
         source.close()
     raw = pack([(*at, n) for at, n in rows.items()], codes)

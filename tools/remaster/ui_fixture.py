@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets_fixture
+import fixture_card
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 PICTURES = ('gui_techboard.dds', 'gui_trade_map_large.dds', 'splash.dds')
@@ -33,6 +34,7 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if (ROOT / 'work').resolve() not in output.parents:
@@ -47,7 +49,7 @@ def main(argv=None):
         runs.append(['draw', str(args.runtime.resolve()) if args.runtime else '-', *(str(output / name) for name in PICTURES), str(output)])
     code = 0
     for run in runs:
-        result = subprocess.run([str(program), *run], capture_output=True, text=True, timeout=110)
+        result = subprocess.run([str(program), *run], env=fixture_card.environment(args.card, program), capture_output=True, text=True, timeout=110)
         (output / f'{run[0]}.txt').write_text(result.stdout)
         print(f'{run[0]}: exit {result.returncode}\n{result.stdout}{result.stderr}')
         code = code or result.returncode

@@ -158,7 +158,7 @@ float Water(float3 c){
     if(WorldHeight(id.xy*8+4,d)-z>g_tree*.4)return;
     // The bed of water is flat; shaded rock has its colour but not its form.
     float water=0;[unroll]for(uint n=0;n<4;++n){uint2 p=min(id.xy*8+uint2(n&1?6:2,n&2?6:2),uint2(g_size.xy)-1);water+=Water(t2[p].rgb)*smoothstep(.72,.88,t3[p].z);}
-    InterlockedAdd(m1[cell],(uint(water*4+.5)<<16)+1,unused);
+    InterlockedAdd(m1[cell],(uint(water+.5)<<16)+1,unused);
 }
 // t0, t1 marks, t2 land of the frame before -> g0. Lower ground is believed quickly and
 // higher slowly, so a passing cart or a new tree does not move the mist. New land fades
@@ -167,7 +167,7 @@ float Water(float3 c){
     float4 old=kept[id.xy];uint mark=marks[id.xy],seen=wet[id.xy];bool fresh=kept[uint2(0,0)].y<=0;
     if(mark!=0xffffffffu){float z=float(mark)-1e6;bool other=old.y<=0||abs(z-old.x)>g_low.x*9;
         if(other)old=float4(z,fresh?1:.05,-1,0);else{old.x=lerp(old.x,z,z<old.x?.3:.03);old.y=min(old.y+.05,1);}
-        if(seen&0xffffu){float water=float(seen>>16)/(16*float(seen&0xffffu));old.z=old.z<0?water:lerp(old.z,water,water>old.z?.1:.02);}}
+        if(seen&0xffffu){float water=float(seen>>16)/(4*float(seen&0xffffu));old.z=old.z<0?water:lerp(old.z,water,water>old.z?.1:.02);}}
     if(all(id.xy==0))old.y=max(old.y,1e-4);g0[id.xy]=old;
 }
 float4 CellAt(float2 cell){return land0[Wrap(int2(floor(cell+.5)))];}
