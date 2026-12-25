@@ -73,7 +73,8 @@ sandbar keeps its own warm colour.
   it is the clouded sky at up to 22 %, plus glints where a wave leans toward the light. Both are
   rebuilt from the strength and colour of c7, the sheen in broad patches and fainter in the distance.
 - **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour.
-- Seen in the game on campaign map 4 (night) and 8 (own weather and rainy), off, level 2 and level 6. Ocean, lava and
+- Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
+  night map also turns it into day: rain at night was not seen. No other way to set the time of day was tried. Ocean, lava and
   basins at night follow the same rule but were not looked at there.
 
 ### The additions: ocean, falling water, shores, basins, lava
@@ -252,6 +253,9 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
+- Rapids beside an islet (campaign map 7) show thin dark outlines round some foam patches; the cause was not looked for.
+- The softer, wider moon path: recorded frames only.
+- The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
 - The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.
 - White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own
   screen shadow at s4, which the recorded falls draws have bound; with nothing bound they count as sunlit. The river has
