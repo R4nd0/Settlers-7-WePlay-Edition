@@ -36,6 +36,12 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   the flanks. Thin edges glow around the sun, the blue is deeper overhead. All of it follows
   the strength of the sun: full from luminance 1 (clear day 1.07), a quarter below .7
   (swamp map .72, night .23), so a covered or night sky keeps its cover.
+- **Sky, second part** (`native/remaster_fx_sky.hlsl`, entry `FxSkyCover`): the game draws its dome into a picture of
+  half the size with 8 bits. 17 reads smooth its steps, except at the sun's disc, and a dither of less than one step
+  hides the rest. The dome is a box open below; its last part goes into the map's haze (c22), where a hard stepped rim
+  met the bare haze on maps with a gap behind the land. A warm sun spreads a faint glow low over the horizon.
+  Tried and dropped: haze over the whole low sky. The game's sea takes the colour of the dome, not of the haze, so
+  the horizon got harder and dusk and night lost their colour (map 10, captured draws).
 - **Rain:** two finer layers behind the first; lines and splashes take part of the light
   of the scene.
 - **Lightning:** cooler bolt and glow, a flash with a bright core. The mesh of a bolt has
