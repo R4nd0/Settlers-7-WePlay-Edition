@@ -118,7 +118,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | Switch of the host | Off | Subtle | Full |
 |---|---|---|---|
 | `on12-material` | - | 7 | 31 (with relief, fewer samples) |
-| `on12-water` | - | 1 (calm) | 2 (strong) |
+| `on12-water` | - | 5 (calm, with ocean, falls and lava) | 6 (strong, with ocean, falls and lava) |
 | `on12-foliage` | - | 3 (cheaper plants) | 2 (trees, plants, corn) |
 | `on12-roads` | - | 2 (light) | 1 (full) |
 | `on12-farground` | - | 1 (light) | 2 (full) |
