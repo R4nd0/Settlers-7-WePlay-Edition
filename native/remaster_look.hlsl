@@ -196,8 +196,6 @@ float Wet(float2 cell){
     float2 sum=0;float weight=0;[unroll]for(int y=-2;y<=2;++y)[unroll]for(int x=-2;x<=2;++x){float2 v=mist0[Wrap(int2(id.xy)+int2(x,y))];float w=(3-abs(x))*(3-abs(y))*(v.y<1e8);sum+=v*w;weight+=w;}
     n0[id.xy]=weight>0?sum/weight:float2(0,1e9);
 }
-float Lattice(int2 p){uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u;n=(n^(n>>15))*2246822519u;return float((n^(n>>13))&65535u)/65535.;}
-float Value(float2 p){int2 i=int2(floor(p));float2 f=p-i;f=f*f*(3-2*f);return lerp(lerp(Lattice(i),Lattice(i+int2(1,0)),f.x),lerp(Lattice(i+int2(0,1)),Lattice(i+int2(1,1)),f.x),f.y);}
 // t0 mist, t1 distance, t2 colour -> u0
 [numthreads(8,8,1)] void ValleyFog(uint3 id:SV_DispatchThreadID){
     float4 colour=t2[id.xy];float d=h1[id.xy];u0[id.xy]=g_air_view==10?float4(0,0,0,colour.a):colour;if(Sky(d))return;

@@ -91,7 +91,9 @@ def main():
     args = p.parse_args()
     frames = [tuple(map(int, f.split(':'))) for f in args.frames]
     if args.build:
-        replay.batch(args.build / 'remaster_gpu.exe', [(args.case, s, n, f'{s}-{n}') for s, n in frames], f'{args.look}:{args.look}:all:0', args.output, args.sun, args.mode)
+        # A cloud darkens open ground on purpose, by at most a quarter of the sun; everything else must not.
+        passes = '+'.join(p for p in replay.PASSES if p != 'cloud_shadows')
+        replay.batch(args.build / 'remaster_gpu.exe', [(args.case, s, n, f'{s}-{n}') for s, n in frames], f'{args.look}:{args.look}:{passes}:0', args.output, args.sun, args.mode)
     report, failed = {}, False
     for s, n in frames:
         name = lambda kind, end='bin': args.case / f'on12-{kind}-{s}-{n}.private.{end}'
