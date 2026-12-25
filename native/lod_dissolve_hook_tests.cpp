@@ -49,6 +49,11 @@ void __fastcall FakeCollect(unsigned char* r, void*) {
     *reinterpret_cast<uint32_t*>(r + 0x3fc) = 0; *reinterpret_cast<uint32_t*>(r + 0x10410) = 0;
     AddComboHook(r, nullptr, fake_combo, reinterpret_cast<const float*>(fake_camera), 0x1f);
 }
+static uint32_t fake_limit = 0;
+uint32_t __fastcall FakeReadLimit(void* file, void*, const char* section, const char* name, uint32_t otherwise) {
+    CHECK(file && *section == 'a' && *name == 'b' && otherwise == 77);
+    return fake_limit;
+}
 void __cdecl FakeDraw(Item** items, int count) { seen_states.push_back(uint32_t{fake_block.draw}); CHECK(count == 3 && items[0]); }
 void __fastcall FakeTreeDraw(void* self, void*, const Item* item, uint32_t a, uint32_t b, uint32_t c) {
     seen_states.push_back(uint32_t{fake_block.draw}); CHECK(self == fake_renderer && item && a == 1 && b == 2 && c == 3);
@@ -402,6 +407,14 @@ int main() {
         CHECK(distance == rings[ring ? ring - 1 : 0] && kept == 0x1234);
     }
     *Native<unsigned char**>(0x13799c0) = nullptr; fake_combo[0x18] = 0;
+
+    // Limits of the cells as they are read from the game's settings.
+    Jump(0x4ebf20, &FakeReadLimit);
+    for (uint32_t limit_read : {19u, 20u, 21u, 28u, 31u}) {
+        fake_limit = limit_read;
+        CHECK((ReadLimitHook<28, 31>(fake_view, nullptr, "a", "b", 77)) == (limit_read == 28 ? 31 : limit_read));
+        CHECK((ReadLimitHook<20, 21>(fake_view, nullptr, "a", "b", 77)) == (limit_read == 20 ? 21 : limit_read));
+    }
 
     // Single rocks.
     fake_level = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f;
