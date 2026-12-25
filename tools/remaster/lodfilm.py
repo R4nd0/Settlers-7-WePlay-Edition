@@ -62,8 +62,12 @@ PATHS = {  # start and end pose, stops
 LOD_MUL = 0x51178D  # operand of the native scale setter, see native/visual_detail.inc
 
 
-def poses(name):
+HOME = 66000, 90500, 4000  # the paths belong to a camera that looks here on save 69; on another map they start where it looks
+
+
+def poses(name, home=HOME):
     first, last, count = PATHS[name]
+    first, last = (tuple(v + home[n % 3] - HOME[n % 3] for n, v in enumerate(pose)) for pose in (first, last))
     return [tuple(a + (b - a) * n / (count - 1) for a, b in zip(first, last)) for n in range(count)]
 
 
@@ -137,6 +141,19 @@ def make_payload(args):
 
 
 @contextlib.contextmanager
+def profile(root):
+    """The game notes each map it opened in Profiles.xml; the file comes back byte for byte."""
+    file = next((root / 'LocalData/ProfileRoot').glob('*/Profiles.xml'))
+    own = file.read_bytes()
+    try:
+        yield
+    finally:
+        if file.read_bytes() != own:
+            file.write_bytes(own)
+            print('Profiles.xml restored', flush=True)
+
+
+@contextlib.contextmanager
 def options(root, quality):
     """The copy's own Options.ini with every quality level set; the file comes back byte for byte."""
     file = root / 'LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'
@@ -149,6 +166,21 @@ def options(root, quality):
         yield
     finally:
         file.write_bytes(before)
+
+
+def campaign(game, name):
+    """Open a campaign map, end its opening scene and pause it. Gives the place its camera looks at."""
+    game.bridge.call(f'Network.SetGameMode(1) map.loadSetupMapConfig("Maps/Campaign/{name}") assert(MapSetup.IsValid(),"setup") Network.StartGame() state.restartWithSetupMapConfig() return true', 30)
+    game._wait(lambda: game.call('return camera.bench == nil') and game.call('return state.currentMode == 4 and focalizer.created == true and Game.GetCurrentTurn() > 5'), 75, 'campaign map')
+    time.sleep(1.5)
+    game.call('if movie.isCreated() then if movie.suicide then movie.suicide() end if movie.isCreated() then movie.destroy() end end '
+              'if conversation.isCreated() then conversation.destroy() end fader.cleanUp() tutorial.update=function() end takeMgr.update=function() end return 1')
+    time.sleep(.5)
+    import bench_session as bench
+    turn = game.call(f'{bench.CAMERA} camera.bench.stop = Game.GetCurrentTurn() + 10 return camera.bench.stop')
+    game.report.setdefault('worlds', []).append(dict(map=name, stop_turn=turn))
+    place = game.query('local x, y, z = GUI.GetCamLookAt() return {x, y, z}')
+    return tuple(place[str(n)] for n in (1, 2, 3))
 
 
 def film(args):
@@ -165,11 +197,15 @@ def film(args):
     case = args.work / 'remaster/lod' / out.name
     level = on12_pipeline.REMASTER[args.remaster] if args.remaster != 'off' else {}
     facts = dict(scale=None, stops=[], detail=args.detail, quality=args.quality)
-    with options(args.bundle, min(args.quality, 2)), bench.Session(args.bundle, args.work, case, config, SIZE) as game:
+    with profile(args.bundle), options(args.bundle, min(args.quality, 2)), bench.Session(args.bundle, args.work, case, config, SIZE) as game:
         for f in args.data.iterdir():
             shutil.copyfile(f, game.host / f.name)
         shutil.copyfile(args.marker / 'marker.bin', game.host / 'on12-marker.private.bin')
-        game.load(69, 56440)
+        home = HOME
+        if args.map:
+            home = campaign(game, args.map)
+        else:
+            game.load(69, 56440)
         game.wait_paused()
         game.hide_interface()
         game.wait_warm()
@@ -209,7 +245,7 @@ def film(args):
                 f.unlink()
 
         for name in args.paths.split(','):
-            stops = poses(name)
+            stops = poses(name, home)
             for n, pose in enumerate([stops[0]] + stops):  # the first stop twice: what changes without any movement
                 if time.monotonic() - began > args.budget:
                     say('time is up at', name, n)
@@ -408,6 +444,7 @@ def main(argv=None):
     p.add_argument('--shadow-range', type=int, default=0, help='S7_EXTENDED_SHADOW_RANGE, 0 to 5')
     p.add_argument('--shadow', action='store_true', help='with the cascades that meet softly')
     p.add_argument('--quality', type=int, default=2, choices=(0, 1, 2, 3), help='level of every quality option of the game; 3 is high with ultra shadows')
+    p.add_argument('--map', help='a campaign map instead of save 69, e.g. c00_m07_Storm_over_the_Meadows')
     p.add_argument('--paths', default='pan,zoom,turn,far')
     p.add_argument('--remaster', default='full')
     p.add_argument('--settle', type=int, default=14, help='pictures at a stop before it is kept')

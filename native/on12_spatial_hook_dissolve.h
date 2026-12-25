@@ -8,7 +8,7 @@
 namespace {
 WePlayLodDissolve dissolve_block;                                   // for the life of the DLL
 RemasterDissolve::Dissolve& dissolve=*new RemasterDissolve::Dissolve;  // never destroyed, as the other features
-bool dissolve_active=false;DWORD dissolve_sequence=0;std::uint64_t dissolve_elsewhere=0;
+bool dissolve_active=false;DWORD dissolve_sequence=0;std::uint64_t dissolve_shadow=0,dissolve_depth=0;
 
 struct DissolveFeature:On12Graphics::HookFeature {
     static void Command()noexcept{
@@ -22,7 +22,7 @@ struct DissolveFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         const auto& c=dissolve.counters;
         text<<",\"dissolve_sequence\":"<<dissolve_sequence<<",\"dissolve_ready\":"<<dissolve_block.ready<<",\"dissolve_native\":"<<dissolve_block.native_ready
-            <<",\"dissolve_fading\":"<<dissolve_block.fading<<",\"dissolve_dropped\":"<<dissolve_block.dropped<<",\"dissolve_draws\":"<<c.draws<<",\"dissolve_elsewhere\":"<<dissolve_elsewhere
+            <<",\"dissolve_fading\":"<<dissolve_block.fading<<",\"dissolve_dropped\":"<<dissolve_block.dropped<<",\"dissolve_draws\":"<<c.draws<<",\"dissolve_depth\":"<<dissolve_depth<<",\"dissolve_shadow\":"<<dissolve_shadow
             <<",\"dissolve_equal\":"<<c.equal<<",\"dissolve_empty\":"<<c.empty<<",\"dissolve_whole\":"<<c.whole<<",\"dissolve_programs\":"<<c.programs<<",\"dissolve_failed\":"<<c.failed;
     }
     struct Thinned {
@@ -33,7 +33,7 @@ struct DissolveFeature:On12Graphics::HookFeature {
     private:
         void Begin(IDirect3DDevice9* d,DWORD draw)noexcept{
             if(!dissolve_active||!SceneOwn(d)||internal)return;
-            try{Guard guard;Scope scope;changed=dissolve.Begin(context->NativeDevice(),draw,0);if(changed&&ForeignTarget())++dissolve_elsewhere;}
+            try{Guard guard;Scope scope;changed=dissolve.Begin(context->NativeDevice(),draw,0);if(changed&&ForeignTarget())++(draw_state.desc.Width==draw_state.desc.Height?dissolve_shadow:dissolve_depth);}  // the maps of the light are square
             catch(...){dissolve_active=false;dissolve_block.ready=0;}
         }
     };

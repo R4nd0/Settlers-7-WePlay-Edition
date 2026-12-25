@@ -414,6 +414,21 @@ worker before the change (fixture).
 Keep the game's own ambient occlusion off with ours on; it is off in the test copy.
 The Direct3D debug layer was not available: API misuse is unchecked.
 
+### Shadow cascades
+
+The game draws one shadow map per cascade into the same texture and lays it over its shadow result
+(MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
+whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
+
+- **Border.** The next box is three times as wide, its edges 2.7 times as soft. The two results cannot be mixed: a
+  map leaves out what an earlier one has drawn (tried; house shadows went missing). Instead the edges of a
+  cascade grow softer over the outer 30 % of its box, up to the softness of the next (`native/remaster_shadow.h`).
+  The patch scales the step between two samples (PS c57) by the place in the box; PS c203, c204 are free in all variants.
+- **End of the range.** The fade (PS c47, linear) starts at 55 % of its end distance; the end stays.
+- Medium and High programs take the patch (6 of 9); the Low ones have no soft edge and get only the wider fade.
+- Switch `on12-shadow.private.command` (16, 1, sequence, 0 or 1), off by default; off leaves the draw alone.
+  Report `shadow_softened`, `shadow_ratio`, `shadow_ranges`, `shadow_lone` (last cascade), `shadow_failed`.
+
 ## 7. Build and checks
 
 ```
