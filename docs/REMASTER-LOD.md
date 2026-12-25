@@ -1,0 +1,85 @@
+# Level of detail without a visible change
+
+Goal (owner, 2026-12-25): nothing pops, no front runs ahead of the camera. Native side: adapter,
+`native/lod_dissolve.*`. Picture side: On12 host. Status of each part: section 5.
+
+## 1. Idea
+
+Most rules of the game choose one version of an object per frame and switch in one frame. The adapter
+remembers per object which version was shown. When the choice changes, both versions go into the game's own
+draw list for a short time: the new one with a growing part of the pixels, the old one with exactly the rest.
+Objects at the end of their range fade the same way. The list of an object without a change stays as it was,
+so only objects in transition cost a second draw, with an upper bound per frame.
+
+The game draws solid things in a depth pass first and in colour with the depth test EQUAL after it. So only
+the depth pass and the shadow pass have to leave pixels out. Colour follows by itself.
+
+## 2. Interface between adapter and host (version 1)
+
+The host owns the block and exports its address. The adapter looks for the export once per frame until it is
+found. Without the host (DXVK, native Direct3D, older host) nothing is found and the game stays original.
+
+```c
+struct WePlayLodDissolve {            // export of WePlayOn12SpatialLab.dll: WePlayLodDissolve* __cdecl WePlayLodDissolveState()
+    DWORD size;                       // sizeof
+    DWORD version;                    // 1
+    volatile DWORD ready;             // host: 1 while it can leave pixels out, else 0. 0 = original picture
+    volatile DWORD draw;              // adapter: state of the draws that follow, 0 = whole object
+    volatile DWORD fading, dropped;   // adapter, last frame: objects in transition; changes without one (limit reached)
+    volatile DWORD native_ready;      // adapter: 1 while its sites are patched
+    volatile DWORD reserved[9];
+};
+```
+
+`draw`: bits 0-7 the coverage n (0 to 64), bit 8 the half.
+
+| Value | Pixels that stay |
+|---|---|
+| 0 | all |
+| n | threshold(x, y) < n |
+| 0x100 + n | threshold(x, y) >= n |
+
+`threshold` is a whole number from 0 to 63, each once in a block of 8 x 8 pixels. The two halves of one
+object carry the same n in the same frame, so they add up to exactly one. A thing that appears or goes has
+only the first form. The host is free to move the pattern from frame to frame, but for all draws of a frame alike.
+
+Rules:
+- `draw` is written and read on the render thread only, directly before the draws of one batch, and set back to 0
+  directly after it. A host that reads it in its draw hook needs one load and one test per draw.
+- `draw` is set in the depth pass, in the shadow passes and in the colour pass. The host needs a changed pixel
+  program in the depth and shadow passes and for draws that write depth in the colour pass themselves. It may ignore it for
+  draws with the depth test EQUAL.
+- A changed program is the program that would have run, plus `clip`. It must work for every program,
+  also for a draw without a pixel program or with a replaced one.
+- When the host sets `ready` to 0, the adapter ends all transitions in the next frame.
+
+## 3. Time and choice
+
+- A change takes 0.4 s of real time (QueryPerformanceCounter), also in the paused game and at any game speed.
+- Hysteresis: a new version is taken only when the distance is 4 % beyond the border.
+- An object that was not in the list in the frame before (outside the picture, new) starts whole with its version.
+- The end of the range is a fade by distance over its last 8 %, so it is complete however fast the camera moves.
+
+## 4. Rules of the game that change the picture
+
+Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 %" says whether
+`S7_EXTENDED_DETAIL` moves the border.
+
+| Rule | Address | Present value | Kind | Moved by +400 % |
+|---|---|---|---|---|
+| Model LOD (buildings, props, people, animals, carts, S7M trees) | choice 0x8C95F0, borders set in 0x5068D0 | up to 4 levels, border = file value x resolution / 300 | hard | yes |
+| End of range of models | the same | size x 78 x class factor, at least 20,000 (high) | hard; things above a class size never end | yes |
+| SpeedTree level | choice 0x94AAA0, table 0x987A10 | 5 borders between 0.8 and 4.8 tree sizes | hard; the leaf threshold rises towards the border | yes |
+| Tree to card | 0x94A690 | near 6,000 / 9,000 / 12,000, far 9,000 / 13,500 / 18,000 by quality | fade over the whole band | no |
+| Tree shadow level | 0x94AAA0 | own distance, + 6,000 | hard, end faded | yes |
+| Attached parts of buildings (class 2 and 3) | 0x8D52A0 | simpler program from 3,000, again from 5,000 | hard | no |
+| Extra list of near objects | 0x8D52A0 | up to 2,500 | open | no |
+
+Further rows (grass, small things, decals, cliffs, clouds, particles, shadow cascades, loading) follow.
+
+## 5. Status
+
+| Part | State |
+|---|---|
+| Interface | proposed 2026-12-25 |
+| Trees, models | in work |
