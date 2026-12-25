@@ -1,6 +1,7 @@
 // The memory of shown versions: halves add up, way back, waiting, end of a tree's list. No engine code.
 #include "lod_dissolve.h"
 #include <cstdio>
+#include <utility>
 #include <vector>
 using namespace lod_dissolve;
 static int checks = 0, failures = 0;
@@ -34,6 +35,26 @@ int main() {
         budget.limit = 9; c = frame(1260, 1, &other); CHECK(c.shown == 1 && c.old == 0);
         c = frame(5000, 2, &other); CHECK(c.shown == 2 && c.old < 0);          // after a long gap
         clock.Next(5010); c = frame(5020, 1, &other); CHECK(c.shown == 1 && c.old < 0);  // not seen for a frame
+    }
+    {   // with a period: what wants to change in between waits with its old version, then all have one range
+        Clock clock; clock.period = 100; Budget budget; ModelEntry a, b; int model = 0;
+        auto frame = [&](uint32_t time, int first, int second) {
+            clock.Next(time); budget.Reset();
+            return std::pair{Choose(a, false, &model, first, clock, 400, budget), Choose(b, false, &model, second, clock, 400, budget)}; };
+        frame(1010, 1, 1); frame(1020, 1, 1);
+        auto c = frame(1040, 2, 1); CHECK(c.first.shown == 1 && c.first.old < 0 && !budget.used && !budget.waiting);
+        c = frame(1090, 2, 2); CHECK(c.first.shown == 1 && c.second.shown == 1);
+        c = frame(1106, 2, 2); CHECK(c.first.shown == 2 && c.first.old == 1 && c.second.shown == 2 && c.first.part == c.second.part && c.first.part == 1);
+        c = frame(1150, 1, 2); CHECK(c.first.shown == 2 && c.first.old == 1 && c.first.part == c.second.part && c.first.part > 1);  // the way back waits as well
+        c = frame(1206, 1, 2); CHECK(c.first.shown == 1 && c.first.old == 2 && c.first.part >= 47 && c.second.shown == 2 && c.second.part <= 17);
+        c = frame(1330, 1, 2); CHECK(c.first.shown == 1 && c.first.old < 0 && c.second.old == 1);
+        c = frame(1520, 1, 2); CHECK(c.second.shown == 2 && c.second.old < 0);
+        TreeEntry tree; const Part near_{1, 0, nullptr}, far_{2, 0, nullptr};
+        auto grow = [&](uint32_t time, const Part& part) { clock.Next(time); return Choose(tree, false, &model, &part, 1, clock, 400, budget); };
+        CHECK(grow(1610, near_) == 64 && grow(1620, far_) == 64 && tree.shown[0].key == 1 && !tree.old_count);
+        CHECK(grow(1705, far_) == 1 && tree.shown[0].key == 2 && tree.old_count == 1);
+        CHECK(grow(1750, near_) > 1 && tree.shown[0].key == 2);
+        CHECK(grow(1805, near_) >= 47 && tree.shown[0].key == 1);
     }
     {   // the two passes of a model: together every pixel once, or the part that is left of a single version
         for (uint32_t part = 1; part < 64; ++part) {

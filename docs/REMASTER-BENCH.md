@@ -230,6 +230,23 @@ before blaming a change.
 - The bench proves "different", "steady" and "costs". Whether it looks better
   remains a decision by eye on the page.
 
+## LOD film
+
+`tools/remaster/lodfilm.py` finds what pops while the camera moves. It takes a paused world along a fixed path
+(`pan`, `zoom`, `turn`, `far`), about one stop a second, projects each picture into the next by depth and
+reports what changed although nothing hides it: by class, by kind (appear, vanish, look) and by distance.
+
+1. `payload` adds the class marker to a built payload; the game draws it instead of the product payload.
+2. `film` takes the pictures. `--detail 5` is +400 %, `--quality 3` High with ultra shadows, `--map` a
+   campaign map, `--shadow` the soft cascade borders.
+3. `measure` writes `measure.json`, `patches-<path>.json` and the worst pair as a picture.
+4. `pairs` puts the largest patches side by side, before and after: look at them before naming a cause.
+
+Limits: the first step is a standing camera and gives the noise. Mist and smoke drift in a paused world and count as
+`ground, look`, at changing steps; water shows its reflection. Shadows have no class of their own; they
+count to the surface they lie on. Stops are far apart, so the film counts changes and says nothing about how
+long a dissolve takes. The mouse is kept away from models, because the game brightens the one under it.
+
 ## Files
 
 `bench.py` command, `bench_session.py` game start and camera, `bench_scenes.py`

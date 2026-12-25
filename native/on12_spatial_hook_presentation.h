@@ -1,6 +1,7 @@
 // Part of on12_spatial_hook.cpp: worker presentation, frame generation, limiter.
 // Owns: the presentation policy, the frame limiter and the copies of finished frames.
 #pragma once
+#include "on12_loading_control.h"
 
 namespace {
 // Worker presentation / frame generation (see FramePresent, on12_worker_presentation.h).
@@ -22,9 +23,21 @@ On12PresentationControl::Packet PresentationQuery(HWND window,int external){
     using Control=DWORD(WINAPI*)(void*);static const auto control=reinterpret_cast<Control>(GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12PresentationControl"));
     On12PresentationControl::Packet p;if(external>=0){p.operation=On12PresentationControl::Set;p.window=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(window));p.external=static_cast<std::uint32_t>(external);}
     if(!control){p.size=0;return p;}const auto status=control(&p);if(status!=On12PresentationControl::Accepted)p.size=0;return p;}
+// Loading aids of the runtime (WePlayOn12Loading, on12_loading_control.h): all
+// on unless switched off; the file of known pipelines lies in the On12 cache
+// folder beside this session's folder. Size 0: the runtime has none.
+On12Loading::Packet LoadingAids(int off=-1)noexcept{
+    using Control=DWORD(WINAPI*)(void*);static const auto control=reinterpret_cast<Control>(GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"),"WePlayOn12Loading"));
+    On12Loading::Packet p{};if(!control)return p;p.size=sizeof(p);p.version=1;
+    if(off>=0){p.set=1;p.flags=On12Loading::All&~static_cast<std::uint32_t>(off);
+        const auto folder=directory.substr(0,directory.find_last_of(L'\\'))+L"\\On12",file=folder+L"\\known-pipelines.bin";const auto attributes=GetFileAttributesW(folder.c_str());
+        if(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_DIRECTORY)&&!(attributes&FILE_ATTRIBUTE_REPARSE_POINT)&&file.size()<std::size(p.path))file.copy(p.path,file.size());}
+    if(control(&p))p=On12Loading::Packet{};return p;}
 void FrameGenerationCommand()noexcept {
+    static bool opened=false;if(!opened){opened=true;(void)LoadingAids(0);}
     // pacing: 0 SDK default, 1 hybrid sleep (recommended); debug: bit 0 present only generated
-    // frames, bit 1 no motion of small movers from the picture (both for comparison).
+    // frames, bit 1 no motion of small movers from the picture, bits 2 to 5 the runtime
+    // without one of its loading aids (On12Loading flags); all for comparison.
     // v4 adds queue: frames the game may have in flight to the worker (1 or 2;
     // v3 keeps 2), and swap_latency: frames the worker's FFX swap chain may hold
     // (0 unbounded as in v3, 1 bounded by its frame latency waitable).
@@ -36,9 +49,10 @@ void FrameGenerationCommand()noexcept {
     if(file.value==INVALID_HANDLE_VALUE)return;BY_HANDLE_FILE_INFORMATION info{};LARGE_INTEGER size{};DWORD read=0;
     if(!GetFileInformationByHandle(file.value,&info)||(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)||!GetFileSizeEx(file.value,&size)||(size.QuadPart!=28&&size.QuadPart!=36&&size.QuadPart!=48)
         ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read||command.version!=(read==48?5u:read==36?4u:3u)
-        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>3||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.limiter>1||command.preferred<20||command.preferred>240||command.phase>999||command.sequence<=fg_sequence)return;
+        ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>63||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.limiter>1||command.preferred<20||command.preferred>240||command.phase>999||command.sequence<=fg_sequence)return;
     namespace P=On12Graphics::Reconstruction::PresentWire;
     fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug&1?P::DebugGeneratedOnly:0u)|(command.debug&2?0u:P::MoverMotion)|(command.swap_latency?P::FrameLatency:0u)|P::ShownFeedback);
+    (void)LoadingAids(static_cast<int>(command.debug>>2));
     frame_limiter.Configure(command.limiter!=0,command.generation,command.preferred,command.phase/1000.0);
 }
 // The device window must be the game's own top-level window, used windowed,

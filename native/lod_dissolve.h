@@ -36,8 +36,12 @@ inline uint32_t EndCoverage(float distance, float last, float share) {
 
 struct Clock {
     uint32_t frame = 2, now = 0;
+    // Changes begin (and turn round) only in the first frame of a period: what began together has the same range
+    // all the way and is drawn in one batch. 0: in every frame.
+    uint32_t period = 0;
+    bool begin = true;
     // A long pause between two frames (loading, menu) ends every memory of the picture before it.
-    void Next(uint32_t time) { frame += time - now > 1000 ? 2 : 1; now = time; }
+    void Next(uint32_t time) { frame += time - now > 1000 ? 2 : 1; begin = !period || time / period != now / period; now = time; }
     bool Previous(uint32_t seen) const { return seen + 1 == frame; }
 };
 
@@ -106,12 +110,12 @@ inline ModelChoice Choose(ModelEntry& entry, bool fresh, const void* model, int 
     } else if (entry.old >= 0 && Progress(clock.now, entry.start, duration) >= Levels) entry.old = -1;
     entry.frame = clock.frame;
     if (entry.old >= 0) {
-        if (wanted == entry.old) {
+        if (wanted == entry.old && clock.begin) {
             entry.start = Reversed(clock.now, entry.start, duration);
             entry.old = entry.shown; entry.shown = static_cast<int8_t>(wanted);
         }
         ++budget.used;
-    } else if (wanted != entry.shown) {
+    } else if (wanted != entry.shown && clock.begin) {
         if (budget.used < budget.limit) {
             ++budget.used;
             entry.old = entry.shown; entry.shown = static_cast<int8_t>(wanted); entry.start = clock.now;
@@ -171,11 +175,12 @@ inline uint32_t Choose(TreeEntry& entry, bool fresh, const void* resource, const
         }
         take();
     } else if (entry.old_count) {
-        if (version == Version(entry.old, entry.old_count)) {
+        if (clock.begin && version == Version(entry.old, entry.old_count)) {
             entry.start = Reversed(clock.now, entry.start, duration);
             memcpy(entry.old, entry.shown, sizeof(entry.old)); entry.old_count = entry.count; take();
         }                                                // a third version waits for the end of this change
-    } else if (budget.used < budget.limit) {
+    } else if (!clock.begin) return Levels;
+    else if (budget.used < budget.limit) {
         memcpy(entry.old, entry.shown, sizeof(entry.old)); entry.old_count = entry.count; take();
         entry.start = clock.now;
     } else { ++budget.waiting; return Levels; }

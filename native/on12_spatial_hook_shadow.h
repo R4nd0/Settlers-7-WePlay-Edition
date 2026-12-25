@@ -1,4 +1,4 @@
-// Part of on12_spatial_hook.cpp: the cascades of the game's shadows flow into each other
+// Part of on12_spatial_hook.cpp: the cascades of the game's shadows look alike where they meet
 // (native/remaster_shadow.h; docs/REMASTER-FRAME-CONTRACT.md, "Shadow cascades").
 // Switch: on12-shadow.private.command, 0 off, 1 on. Off by default.
 #pragma once
@@ -19,7 +19,7 @@ struct ShadowFeature:On12Graphics::HookFeature {
     static void Stop(IDirect3DDevice9*)noexcept{cascades_active=false;cascades.Release();}
     static void Report(std::ostringstream& text){
         const auto& c=cascades.counters;
-        text<<",\"shadow_sequence\":"<<cascades_sequence<<",\"shadow_active\":"<<cascades_active<<",\"shadow_draws\":"<<c.draws<<",\"shadow_blended\":"<<c.blended
+        text<<",\"shadow_sequence\":"<<cascades_sequence<<",\"shadow_active\":"<<cascades_active<<",\"shadow_draws\":"<<c.draws<<",\"shadow_softened\":"<<c.softened<<",\"shadow_ratio\":"<<c.ratio
             <<",\"shadow_ranges\":"<<c.ranges<<",\"shadow_lone\":"<<c.lone<<",\"shadow_programs\":"<<c.programs<<",\"shadow_failed\":"<<c.failed;
     }
     struct Draw {

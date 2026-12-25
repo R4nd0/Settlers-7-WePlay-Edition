@@ -7,14 +7,13 @@ r"""What changes in the picture although only the camera moves (docs/REMASTER-LO
 
 film: one start of the test copy, one save, simulation paused. The camera goes along fixed
 paths and stops at every step until the picture has settled; each stop keeps the picture,
-the depth, the shadow result of the game and the class of the program that drew each pixel
+the depth and the class of the program that drew each pixel
 (lab host of coverage_marker.h). A stop has no jitter and no history, so what differs
 between two stops is a change of what is drawn and not noise.
 measure: every pixel of a stop is carried by its depth into the stop before and after it.
 A pop is a connected patch that this does not explain:
   vanish/appear   the surface is gone and what lies behind it is seen, or the reverse
   look            the surface is there but its colour differs by more than its surroundings allow
-  shadow          the same with a changed shadow result of the game
 Pops per metre of camera path by class, and changed share of the visible area by distance: a
 front that runs with the camera is a peak in that profile.
 Pictures and depth are game data: keep them below work/.
@@ -63,8 +62,12 @@ PATHS = {  # start and end pose, stops
 LOD_MUL = 0x51178D  # operand of the native scale setter, see native/visual_detail.inc
 
 
-def poses(name):
+HOME = 66000, 90500, 4000  # the paths belong to a camera that looks here on save 69; on another map they start where it looks
+
+
+def poses(name, home=HOME):
     first, last, count = PATHS[name]
+    first, last = (tuple(v + home[n % 3] - HOME[n % 3] for n, v in enumerate(pose)) for pose in (first, last))
     return [tuple(a + (b - a) * n / (count - 1) for a, b in zip(first, last)) for n in range(count)]
 
 
@@ -138,6 +141,19 @@ def make_payload(args):
 
 
 @contextlib.contextmanager
+def profile(root):
+    """The game notes each map it opened in Profiles.xml; the file comes back byte for byte."""
+    file = next((root / 'LocalData/ProfileRoot').glob('*/Profiles.xml'))
+    own = file.read_bytes()
+    try:
+        yield
+    finally:
+        if file.read_bytes() != own:
+            file.write_bytes(own)
+            print('Profiles.xml restored', flush=True)
+
+
+@contextlib.contextmanager
 def options(root, quality):
     """The copy's own Options.ini with every quality level set; the file comes back byte for byte."""
     file = root / 'LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'
@@ -150,6 +166,21 @@ def options(root, quality):
         yield
     finally:
         file.write_bytes(before)
+
+
+def campaign(game, name):
+    """Open a campaign map, end its opening scene and pause it. Gives the place its camera looks at."""
+    game.bridge.call(f'Network.SetGameMode(1) map.loadSetupMapConfig("Maps/Campaign/{name}") assert(MapSetup.IsValid(),"setup") Network.StartGame() state.restartWithSetupMapConfig() return true', 30)
+    game._wait(lambda: game.call('return camera.bench == nil') and game.call('return state.currentMode == 4 and focalizer.created == true and Game.GetCurrentTurn() > 5'), 75, 'campaign map')
+    time.sleep(1.5)
+    game.call('if movie.isCreated() then if movie.suicide then movie.suicide() end if movie.isCreated() then movie.destroy() end end '
+              'if conversation.isCreated() then conversation.destroy() end fader.cleanUp() tutorial.update=function() end takeMgr.update=function() end return 1')
+    time.sleep(.5)
+    import bench_session as bench
+    turn = game.call(f'{bench.CAMERA} camera.bench.stop = Game.GetCurrentTurn() + 10 return camera.bench.stop')
+    game.report.setdefault('worlds', []).append(dict(map=name, stop_turn=turn))
+    place = game.query('local x, y, z = GUI.GetCamLookAt() return {x, y, z}')
+    return tuple(place[str(n)] for n in (1, 2, 3))
 
 
 def film(args):
@@ -166,11 +197,15 @@ def film(args):
     case = args.work / 'remaster/lod' / out.name
     level = on12_pipeline.REMASTER[args.remaster] if args.remaster != 'off' else {}
     facts = dict(scale=None, stops=[], detail=args.detail, quality=args.quality)
-    with options(args.bundle, min(args.quality, 2)), bench.Session(args.bundle, args.work, case, config, SIZE) as game:
+    with profile(args.bundle), options(args.bundle, min(args.quality, 2)), bench.Session(args.bundle, args.work, case, config, SIZE) as game:
         for f in args.data.iterdir():
             shutil.copyfile(f, game.host / f.name)
         shutil.copyfile(args.marker / 'marker.bin', game.host / 'on12-marker.private.bin')
-        game.load(69, 56440)
+        home = HOME
+        if args.map:
+            home = campaign(game, args.map)
+        else:
+            game.load(69, 56440)
         game.wait_paused()
         game.hide_interface()
         game.wait_warm()
@@ -210,7 +245,7 @@ def film(args):
                 f.unlink()
 
         for name in args.paths.split(','):
-            stops = poses(name)
+            stops = poses(name, home)
             for n, pose in enumerate([stops[0]] + stops):  # the first stop twice: what changes without any movement
                 if time.monotonic() - began > args.budget:
                     say('time is up at', name, n)
@@ -222,7 +257,6 @@ def film(args):
                 time.sleep(args.settle / 60)
                 meta, plane, files = burst()
                 keep = dict(picture=plane('scene-output')[..., 2::-1], depth=plane('scene-depth')[..., 0].astype(np.float32))
-                keep['sun'] = plane('scene-current-source')[..., 3]  # alpha: the game's shadow result
                 drop(files)
                 marked(1)
                 time.sleep(.03)
@@ -300,7 +334,7 @@ def load(film, stop):
     small = data['marker'].astype(np.int32)
     kind = np.stack([((small - q) ** 2).sum(-1) for q in colours]).argmin(0).astype(np.uint8)
     return dict(meta=meta, distance=distance, picture=picture, near=around(distance, True), deep=around(distance, False), low=around(picture, True),
-                high=around(picture, False), kind=kind, sun=data['sun'] if 'sun' in data else None, far=meta['depth_scale'] * .98, stop=stop)
+                high=around(picture, False), kind=kind, far=meta['depth_scale'] * .98, stop=stop)
 
 
 BINS = np.array([0, 20, 40, 60, 80, 100, 130, 160, 200, 250, 300, 370, 450, 550, 700, 900, 1200, 1600, 2500, 1e9]) * 100
@@ -392,6 +426,40 @@ def measure(args):
     (args.film / 'measure.json').write_text(json.dumps(report, indent=1))
 
 
+def pairs(args):
+    """The largest patches of a measured path as one picture: the same place of the world before and after."""
+    from PIL import Image, ImageDraw
+    stops = [s for s in json.loads((args.film / 'film.json').read_text())['stops'] if s['path'] == args.path]
+    patches = json.loads((args.film / f'patches-{args.path}.json').read_text())
+    patches = sorted((q for q in patches if any(k in q['kind'] for k in args.kinds.split(','))), key=lambda q: -q['pixels'])
+    tiles, used, margin, half = [], [], 200, 45
+    for q in patches:
+        n, x, y = q['step'], (q['box'][0] + q['box'][2]) / 2, (q['box'][1] + q['box'][3]) / 2
+        if len(tiles) == args.count:
+            break
+        if any(u[0] == n and abs(u[1] - x) + abs(u[2] - y) < 2 * half for u in used):
+            continue
+        used.append((n, x, y))
+        before, after = (np.load(args.film / f'{args.path}-{k:02}.npz') for k in (n, n + 1))
+        high, wide = after['depth'].shape
+        old, new = (np.array(stops[k]['meta']['camera'], float).reshape(4, 4) for k in (n, n + 1))
+        at, away = (x / wide * 2 - 1, 1 - y / high * 2), float(after['depth'][int(y), int(x)]) * stops[n + 1]['meta']['depth_scale']
+        rows = [new[:, 0] - at[0] * new[:, 3], new[:, 1] - at[1] * new[:, 3], new[:, 3]]
+        place = np.linalg.solve([r[:3] for r in rows], [-rows[0][3], -rows[1][3], away - rows[2][3]])
+        clip = np.append(place, 1) @ old
+        tile = Image.new('RGB', (380, 190))
+        for k, (data, u, v) in enumerate(((before, (clip[0] / clip[3] + 1) * wide / 2, (1 - clip[1] / clip[3]) * high / 2), (after, x, y))):
+            picture = np.pad(data['picture'], ((margin, margin), (margin, margin), (0, 0)))
+            left, top = (int(np.clip(round(value) - half, -margin, size + margin - 2 * half)) + margin for value, size in ((u, wide), (v, high)))
+            tile.paste(Image.fromarray(picture[top:top + 2 * half, left:left + 2 * half]).resize((190, 190)), (190 * k, 0))
+        ImageDraw.Draw(tile).text((2, 2), f"{q['kind'][:10]} {q['what']}, step {n}, {q['metres']:.0f} m, {q['pixels']}", fill=(255, 255, 0))
+        tiles.append(tile)
+    sheet = Image.new('RGB', (380 * 5, 190 * ((len(tiles) + 4) // 5)))
+    for k, tile in enumerate(tiles):
+        sheet.paste(tile, (k % 5 * 380, k // 5 * 190))
+    sheet.save(args.film / f'pairs-{args.path}.jpg', quality=92)
+
+
 def main(argv=None):
     import lease
     work = lease.folder().parent
@@ -406,10 +474,11 @@ def main(argv=None):
     p.add_argument('--marker', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--data', type=Path, required=True, help='folder with the data files of the remaster parts')
-    p.add_argument('--detail', type=int, default=0, help='S7_EXTENDED_DETAIL, 0 to 5: 5 is +400 %%')
+    p.add_argument('--detail', type=int, default=0, help='S7_EXTENDED_DETAIL, 0 to 5: 5 is +400 %%; the adapter of the copy must know the value, an old one ends the game at the start')
     p.add_argument('--shadow-range', type=int, default=0, help='S7_EXTENDED_SHADOW_RANGE, 0 to 5')
-    p.add_argument('--shadow', action='store_true', help='with the blended cascades')
+    p.add_argument('--shadow', action='store_true', help='with the cascades that meet softly')
     p.add_argument('--quality', type=int, default=2, choices=(0, 1, 2, 3), help='level of every quality option of the game; 3 is high with ultra shadows')
+    p.add_argument('--map', help='a campaign map instead of save 69, e.g. c00_m07_Storm_over_the_Meadows')
     p.add_argument('--paths', default='pan,zoom,turn,far')
     p.add_argument('--remaster', default='full')
     p.add_argument('--settle', type=int, default=14, help='pictures at a stop before it is kept')
@@ -420,13 +489,18 @@ def main(argv=None):
     p = sub.add_parser('measure')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--least', type=int, default=24, help='pixels of the smallest patch')
+    p = sub.add_parser('pairs', help='the largest patches of a measured film, before and after')
+    p.add_argument('--film', type=Path, required=True)
+    p.add_argument('--path', default='zoom')
+    p.add_argument('--kinds', default='ground,rock,models,roads,grass,tree,small,people', help='parts of class names')
+    p.add_argument('--count', type=int, default=25)
     args = parser.parse_args(argv)
     for name in ('output', 'film', 'payload', 'marker', 'data'):
         if isinstance(getattr(args, name, None), Path):
             setattr(args, name, getattr(args, name).resolve())
     if getattr(args, 'output', None) and (ROOT / 'work').resolve() not in args.output.parents:
         parser.error('The output holds game data; use a folder below work/.')
-    return dict(payload=make_payload, film=film, measure=measure)[args.command](args)
+    return dict(payload=make_payload, film=film, measure=measure, pairs=pairs)[args.command](args)
 
 
 if __name__ == '__main__':

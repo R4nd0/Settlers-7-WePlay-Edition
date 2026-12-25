@@ -24,7 +24,7 @@ def stop(x, things, tint=0):
     picture = np.repeat(np.clip(colour + tint, 0, 255).astype(np.uint8)[..., None], 3, 2)
     a = lodfilm.around
     return dict(meta=dict(camera=m.ravel().tolist(), depth_scale=FAR, jitter=[0, 0]), distance=distance, picture=picture, near=a(distance, True), deep=a(distance, False),
-                low=a(picture, True), high=a(picture, False), kind=kind, sun=None, far=FAR * .98, stop={})
+                low=a(picture, True), high=a(picture, False), kind=kind, far=FAR * .98, stop={})
 
 
 class Film(unittest.TestCase):

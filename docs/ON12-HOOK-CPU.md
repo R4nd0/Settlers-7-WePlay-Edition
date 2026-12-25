@@ -159,3 +159,25 @@ went on without it: one fallback, longest time between two reported frames 0.34 
 
 Frame generation on (merged state, normal distance, town and far, then 1600x900): 9 effects active, no failure, timeout or
 fallback, the worker bound again after the new size (17.4 s). Its cost was not compared with the old host.
+
+## Dissolve while the camera moves
+An object that changes its version is drawn twice, each time with a program that keeps a part of the pixels
+(`REMASTER-LOD.md`): 700 to 1,400 such draws a frame at +400 % while zooming. Changed in the host:
+
+- The test has a constant pair of its own (c156, c157). Game programs end at c111, ours begin at c160, so it is written and
+  never read or put back. A program that uses the pair itself gets another one, and that is put back.
+- The thinned program stays bound for the next draw under the rules of the held exchange; another range is one constant call. In the
+  depth pass and the shadow maps it stays without an exchange below it too.
+- A draw with the depth test EQUAL needs no test and no longer ends the held exchange; draws into the depth pass and the shadow maps
+  are not asked for the test at all.
+
+The dissolve is taken off before the exchange below it (`Restore`, `Overwritten`). `on12_feature_hold_gpu.h`, section 10,
+compares pictures with the same draws taken back one by one, for changing ranges, both kinds of target, state blocks, getters, `Present` and `Reset`.
+
+Measured at +400 %, one start each, main thread ms per frame, dissolve off to on, median of the same paths. The paths are
+short and other programs ran (load 20 to 40 %), so single values scatter by 1 ms and more:
+
+| | town to zoomed out | back |
+|---|---:|---:|
+| old host, 3 pairs | 10.70 to 12.66 | 9.49 to 10.69 |
+| new host, 2 pairs | 10.14 to 9.95 | 8.07 to 8.47 |
