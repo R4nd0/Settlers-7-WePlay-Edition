@@ -115,7 +115,7 @@ frame: a worker that ended is seen in that frame, and the 10 s limit runs from t
 
 No use: skipping a program the game binds twice. It never does (counter 0).
 
-## Result
+## Result against the state before all changes
 One game start, distance step +50 %, a lab host that switches between old and new
 while the picture stands still, 1.0 s per sample. New has everything above except the worker answer. Five pairs per view, each old sample taken directly after a new one:
 
@@ -132,3 +132,27 @@ sampled once and is below that noise.
 Pictures: new against old differs less than two pictures of the same state (mean 0.0045
 against 0.0071 of 255 far, 0.0018 against 0.0026 town; the rest is temporal noise). All draw counters
 are equal; only `draw_cache_hits` falls, because fewer features ask.
+
+Correction: these figures and the table "Before" were first labelled +400 %. The adapter of the test copy was
+older than the distance steps and knew only on (+50 %) and off. They are +50 %.
+
+## Result of held exchange, runtime and worker answer alone
+Shipped host builds, one game start each, 6 samples of 1 s per view. "Old" is the merged state with
+the cheaper `Guard`, object lookup and dispatch, runtime `82229291`; "new" adds the last three sections, runtime
+`9d26fadf`. +400 % with the adapter of rc4.20-remaster.1. Median ms per frame, old to new:
+
+| | main | D3D9 worker | game process |
+|---|---:|---:|---:|
+| normal distance, far | 6.32 to 6.28 | 6.72 to 5.82 | 13.87 to 13.30 |
+| normal distance, town | 6.13 to 6.09 | 5.79 to 5.09 | 13.33 to 12.57 |
+| +400 %, far | 9.34 to 9.54 | 11.87 to 10.78 | 22.90 to 22.08 |
+| +400 %, town | 7.08 to 7.17 | 7.14 to 6.50 | 16.75 to 16.21 |
+
+So the main thread gains nothing that can be measured; the D3D9 worker gains 0.6 to 1.1 ms, and at +400 % that is the longest thread.
+3,270 draws of a frame are held at +400 % far, 1,550 in the town. Draw counts are equal; pictures differ in moving leaves
+and lamp flames only. Left out: a first old start at +400 % under load from other programs (main 16.1 and 8.6 ms, and the
+worker process, which is the same program, cost twice as much far), and an old start whose effect files were missing.
+
+New host, also seen: a new window size 1920x1080 to 1600x900 at +400 % brings the upscaler back after 13.1 s (the pause is explained
+in `ON12-FRAME-GENERATION.md`; not timed with the old host). With the worker process ended from outside, the game
+went on without it: one fallback, longest time between two reported frames 0.34 s, 120 frames in 2 s. Failure 0 in every start.
