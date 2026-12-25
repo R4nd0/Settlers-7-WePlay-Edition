@@ -201,9 +201,10 @@ half4 FxRainCone(PSRainConeIn i) : COLOR
     [branch] if (g_FxSun.w > .5f)
     {
         float2 one = float2(2, 1.5f), two = float2(3.3f, 2.2f);
-        // Half the footprint: the averaged lines of the small pictures would vanish.
-        float limit = g_RainStrength * .3f, near = tex2Dgrad(g_BaseMap, at * one + float2(.37f, 0), dx * one * .5f, dy * one * .5f).g, far = tex2Dgrad(g_BaseMap, at * two + float2(.71f, .4f), dx * two * .5f, dy * two * .5f).g;
-        back = (saturate(near - limit) * 1.1f + saturate(far - limit) * .8f) * saturate((1 - g_RainStrength) * 4);
+        // The whole footprint: half of it hops from line to line and the ground behind flickers. The averaged
+        // lines of the small pictures are pale, so they are raised over their own mean.
+        float limit = g_RainStrength * .3f, near = tex2Dgrad(g_BaseMap, at * one + float2(.37f, 0), dx * one, dy * one).g, far = tex2Dgrad(g_BaseMap, at * two + float2(.71f, .4f), dx * two, dy * two).g;
+        back = (saturate(near * 1.6f - .35f - limit) * .9f + saturate(far * 1.8f - .4f - limit) * .5f) * saturate((1 - g_RainStrength) * 4);
     }
     float3 light = lerp(1, FxShoulder(g_FxLight.rgb * float3(.95f, 1, 1.08f), .75f, .5f), .45f);
     c.rgb = lerp(c.rgb, light, g_FxLight.w);
