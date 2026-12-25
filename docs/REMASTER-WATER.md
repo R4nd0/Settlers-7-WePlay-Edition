@@ -85,11 +85,11 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Ocean | `OceanWater`, high and medium quality | The river program with the ocean's own level, colour and moving grid. Three swell sizes in turned directions; the smaller ones give way with distance, so no tiles show from afar |
 | Shores | river, border, ocean | Lines of foam that run up the beach and thin out, a wet edge that runs softly into the dry ground |
 | Rapids | river, where the surface falls or runs fast | Strands torn by the current, dark water between them |
-| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | Strands that sway and tear, white also in the shade, light from the map's sun and sky, a soft end at rock and water |
+| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | The game's own strands in three speeds plus fine threads drawn out along the fall (the mean of six places on one line); dense white with soft gaps, spray in the lower half, white also in the shade, a soft end at rock and water |
 | Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples, two nets of light, a green shelf, a silver path at night |
 | Moonlight path | river, border, ocean | Broken silver light on the waves toward the moon's side, continuous when the camera turns. Only in weak light; it replaces the blue streaks along the current |
 | Near water | river, border | Light net at the place where the light meets the bed, sharp in shallow and blurred in deep or distant water; green shelf in half-deep water; dark calm trail with torn foam behind rocks, piers and bridge pillars, rings round what stands in still-standing flow. None of it on water without a current |
-| Foot of falls | river, border, ocean | Foam, rings and light mist where a fall lands, and paler, airy water round it |
+| Foot of falls | river, border, ocean | Threads of foam that run outward and fan out at the ends, faint rings and light mist where a fall lands, and paler, airy water round it |
 | Wet rock | falls | The rim of a fall darkens the rock behind it; trickles glisten |
 | Rain rings | river, border, ocean, basins | Rings of single drops while the game draws rain, near the camera, as strong as the rain; the light net fades. They swell and fade within about two seconds |
 | Lava | `Lava` | Glowing cracks in a dark crust, slow flow without a jump, a rough rim that thins out into scorched ground |
@@ -152,14 +152,15 @@ Full picture of one water at 1707x960 (render size of 1440p Quality), fixture, e
 
 | Program | Original | Level 5 | Level 6 |
 |---|---|---|---|
-| River | 0.07 ms | 0.42 | 0.45 |
-| Map border | 0.04 | 0.39 | 0.41 |
-| Ocean, high and medium quality | 0.06 / 0.03 | 0.31 | 0.32 |
-| Falling water | 0.03 | 0.11 | 0.13 |
+| River | 0.07 ms | 0.56 | 0.57 |
+| Map border | 0.04 | 0.40 | 0.41 |
+| Ocean, high and medium quality | 0.06 / 0.03 | 0.32 | 0.33 |
+| Falling water | 0.02 | 0.32 | 0.32 |
 | Basins | 0.03 | 0.10 | 0.11 |
 | Lava | 0.02 | 0.17 | 0.17 |
 
-Measured 2026-12-25 with no fall and no rain in the picture, while other work ran on the PC. Before moonlight path, bed light
+Measured 2026-12-25 with no fall and no rain in the picture, while other work ran on the PC. The long strands
+took the falls from 0.13 to 0.32 and the river from 0.45 to 0.57 ms at level 6. Before moonlight path, bed light
 and trails the river took 0.33 and the ocean 0.25 ms at level 6.
 
 Seen in the game on 2026-12-25, 1920x1080, all other parts on Full: campaign map 4 (moonlight path), 6 (three falls),
@@ -171,6 +172,17 @@ Flicker at rest, flickering / 1 Hz, water off, level 2, level 6:
 | Map 4, night, from above | 0.44 / 0.07 % | 0.37 / 0.13 | 0.43 / 0.16 |
 | Amber Coast, medium quality | 0.60 / 0.05 | 0.95 / 0.09 | 1.28 / 0.18 |
 | Map 6, one fall fills the picture | 39.5 / 29.7 | 38.6 / 26.5 | 41.0 / 35.2 |
+
+These are from before the long strands and the calmer far sea. After them, one start, on Amber Coast in the order
+off, old, new, old, new, off ("old" is level 6 of commit c7bae3c, put into the slot of level 5 for this run):
+
+| View | Off | Level 6 before | Level 6 now |
+|---|---|---|---|
+| Amber Coast, medium quality | 0.55, 0.83 / 0.04, 0.14 | 0.85, 0.82 / 0.10, 0.11 | 1.28, 0.69 / 0.26, 0.14 |
+| Map 6, one fall fills the picture | 38.8 / 27.2 | not measured | 37.3 / 27.8 |
+
+**On Amber Coast no gain is proven in the game:** the same setting moves by up to 0.6 points inside one start, more than
+old and new differ. Recorded frames did fall for the sea (5.65 to 4.48 %, 1 Hz 2.22 to 1.54 %).
 
 Results of 2026-12-24 for levels 1 and 2 before the rule for still water, RX 9070 XT, host of this branch. "Game" is observed in the game at
 1920x1080 output (render size 1280x720), "fixture" is synthetic. Off and on come from the
@@ -205,6 +217,7 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
+- Level 5 with the long strands was seen in recorded frames and passed the fixture; it was not looked at in the game.
 - The ocean's mirror map and foam map of the game are not used.
 - **Shade over white water.** The passes of the worker (occlusion and shade light, `on12-remaster.private.command`) know only
   the distance without water. In the shade of a cliff they tint falls and foam blue and draw the line of the ground

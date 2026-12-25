@@ -220,12 +220,20 @@ float4 ClothRuin(PSRubbleIn i, float4 c, float tiling)
     float3 lit = base * (GetAmbientLight(n) * GetSSAO(i.m_ScreenCoord) + GetDiffuseLight(n) * GetShadowFactor(i.m_ShadowCoord, g_ShadowMap)) * i.m_TexCoord.w;
     // Charred beams keep their form instead of turning black.
     float3 coal = lerp(dot(lit, s_ClothWeights), lit, .35f) * float3(.30f, .26f, .24f) * g_ClothSite.w;
-    float heat = saturate(crack * move * 1.5f);
+    // Ash settles where the wood looks up, patchy and pale; the clean cracks of the charcoal stay dark.
+    float up = smoothstep(.45f, .9f, n.z), patch = saturate(move * 1.6f - .15f);
+    coal = lerp(coal, dot(lit, s_ClothWeights) * .55f * float3(1, .97f, .93f) + .012f, up * patch * .55f * g_ClothSite.w);
+    // Embers breathe: places far from each other are never bright together.
+    float breath = 1 + .28f * sin(g_PSTimer * 1.9f + dot(floor(uv * 6), float2(2.4f, 5.1f)) + move * 5) * g_ClothSite.z;
+    float heat = saturate(crack * move * 1.5f * breath);
     float3 fire = ClothEmber(heat);
 #ifndef CLOTH_SIMPLE
     float soft = tex2Dbias(g_MaskMap, float4(uv * tiling, 0, 3)).r;
     fire += float3(.42f, .11f, .02f) * (soft * (.4f + .6f * move)) * (1 - heat);
 #endif
+    // What no longer burns keeps soot in its hollows: the darker the painted place, the deeper.
+    float soot = saturate(1 - i.m_TexCoord.w) * (1 - smoothstep(.1f, .5f, dot(base, s_ClothWeights)));
+    lit *= 1 - .35f * soot * g_ClothSite.w;
     float3 now = lerp(lit * (1 + heat * burn * .5f), ClothSoft(coal + lerp(heat * float3(1, 0, 0), fire, g_ClothSite.z)), burn);
     c.rgb = lerp(c.rgb, ApplySimpleFog(i.m_FogValues, now), saturate(dot(g_ClothSite, 100)));
     return c;

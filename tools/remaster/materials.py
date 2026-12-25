@@ -51,12 +51,13 @@ ON_PAVING = ('[branch] if (g_RemasterRelief.w > 0) { RemasterFrame f = RemasterS
              'float2 way = RemasterRelief(g_DetailNormalMap, i.m_TexCoord0.zw, 0, float3(1, 0, 0), float3(0, 1, 0), f, 1); i.m_TexCoord0.zw += dx * way.x + dy * way.y; '
              'i.m_Weight.y = max(i.m_Weight.y, f.fade); } }\n    ')
 LAYER = 'RemasterGround(i.m_TexCoord0, i.m_TexCoord1.zw, i.m_TexCoord1.xy, {});'
+SIDES = 'i.m_Weight = RemasterSides(i.m_Weight, i.m_TexCoord1); '
 WORLD = 'RemasterRockWorld(i.m_TexCoord1 * {}, i.m_Weight);'
 # library: {original program: (input structure, group, preparation)}. Rock textures repeat about
 # every 44 m, mountains every 89 m; sediment passes world position / 5000, one unit is a centimetre.
 PROGRAMS = {
-    'Cliff': {'PSRock0Main': ('PSRock0In', ROCK, ON_ROCK + UV.format('9')), 'PSRock1Main': ('PSRock1In', ROCK, ON_ROCK_1 + UV.format('9')), 'PSRock2Main': ('PSRock2In', ROCK, UV.format('9')),
-              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, (ON_SEDIMENT if n < 2 else '') + WORLD.format('50')) for n in range(4)}},
+    'Cliff': {'PSRock0Main': ('PSRock0In', ROCK, SIDES + ON_ROCK + UV.format('9')), 'PSRock1Main': ('PSRock1In', ROCK, ON_ROCK_1 + UV.format('9')), 'PSRock2Main': ('PSRock2In', ROCK, UV.format('9')),
+              **{f'PSSediment{n}Main': (f'PSSediment{n}In', ROCK, SIDES + (ON_SEDIMENT if n < 2 else '') + WORLD.format('50')) for n in range(4)}},
     'Mountain': {'PSMountain0Main': ('PSMountain0In', ROCK, 'RemasterRockUV(i.m_TexCoord.xy * 15, i.m_Tangent, i.m_Binormal);')},
     'Terrain': {f'PS{n}Main': (f'PS{n}In', GROUND, (ON_PAVING if n == 'BumpLayer' else '') + LAYER.format('i.m_WSView.xyz' if n == 'Layer' else '0')) for n in ('Layer', 'BumpLayer', 'ParallaxLayer')},
     'Clutter': {'PSGrassMain': ('PSGrassIn', GROUND, 'RemasterTuft(i.m_TerrainTexCoord.zw * 64);')},  # 64 tiles of 32 m
