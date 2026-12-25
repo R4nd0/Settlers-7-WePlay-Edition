@@ -407,6 +407,10 @@ the frame left out, inside the moving people: 4.0.2 8.1 -> 7.4, 3.1.6 7.9 -> 6.7
 passes take .27 to .36 ms on the graphics card. The runner becomes one figure with both
 generators. The numbers stay above zero mainly because the test doubles the time step
 and limbs turn. Bit 1 of `debug` in the frame generation command switches the passes off.
+  Seen on a man running across the picture (4 px per shown frame, two starts of the same save):
+  without the passes arms and hands fade or double in every generated frame, with them they stay
+  solid; the change of sharpness from frame to frame falls from .90 to .41. One scene, and the two
+  recordings catch different steps of the run.
 In the game: ran with failures 0; the recording with the passes on did not contain
 the runner, so the direct comparison of the same person is the offline one.
 

@@ -71,8 +71,8 @@ def project_inputs(variant):
         from . import on12_mailbox_patch
         return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS)
     if variant=='product':
-        from . import on12_mailbox_patch,on12_product_patch
-        return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS,*on12_product_patch.INPUTS)
+        from . import on12_loading_patch,on12_mailbox_patch,on12_product_patch
+        return (*PROJECT_INPUTS,*on12_water_patch.INPUTS,*on12_mailbox_patch.INPUTS,*on12_product_patch.INPUTS,*on12_loading_patch.INPUTS)
     return (*PROJECT_INPUTS,*on12_water_patch.INPUTS)
 
 
@@ -125,6 +125,10 @@ def expected_inputs(directory,variant='stock'):
                     if variant=='product':
                         from . import on12_product_patch
                         if name in on12_product_patch.EDITS:raw=on12_product_patch.patched(name,raw)
+                if variant=='product' and folder.startswith('sources/'):
+                    from . import on12_loading_patch
+                    name=folder.split('/')[1]+'/'+str(PurePosixPath(*parts))
+                    if name in on12_loading_patch.EDITS:raw=on12_loading_patch.patched(name,raw)
                 result[key]=hashlib.sha256(raw).hexdigest()
     if variant!='stock':
         for name,path in on12_water_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
@@ -137,6 +141,8 @@ def expected_inputs(directory,variant='stock'):
     if variant=='product':
         from . import on12_product_patch
         for name,path in on12_product_patch.ADDED.items():result['sources/D3D9On12/'+name]=digest(ROOT/path)
+        from . import on12_loading_patch
+        for name,path in on12_loading_patch.ADDED.items():result['sources/'+name]=digest(ROOT/path)
     return result
 
 def download(url,pin,path):
@@ -205,6 +211,8 @@ def build(directory,*,variant='stock',archive_cache=None,dependency_cache=None):
     if variant=='product':
         from . import on12_product_patch
         on12_product_patch.apply(directory)
+        from . import on12_loading_patch
+        on12_loading_patch.apply(directory)
     project=directory/'project';project.mkdir();output=directory/'build'
     output.mkdir();packages=output/'packages';packages.mkdir()
     shutil.copytree(directory/'dependencies/signer',packages/'Microsoft.Direct3D.DxbcSigner.1.0.0')

@@ -71,7 +71,9 @@ HRESULT Attach(IDirect3DDevice9* device) {
         // WePlay product runtime (on12_runtime_build --variant product).
         && !Module(GetModuleHandleW(L"d3d9on12.dll"), "82229291e02e1897738031d7dc07d65e6d26d0f78742436ea327d7334094da8e")
         // The same without the locks of draws that have no work (docs/ON12-HOOK-CPU.md).
-        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "9d26fadf96c1138399207077fc3a1bb193a236171cd51cec74117bb21820f6a4")) return E_NOINTERFACE;
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "9d26fadf96c1138399207077fc3a1bb193a236171cd51cec74117bb21820f6a4")
+        // With ready memory and known pipelines for view changes (docs/ON12-LOADING.md).
+        && !Module(GetModuleHandleW(L"d3d9on12.dll"), "01dad212e5ed4d47d7c9a63cf4ed6a724b7cef2ce1cc1b8f0edbd1f41b3f9344")) return E_NOINTERFACE;
     ComPtr<ID3DBlob> vs, ps, compiler_error;
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     HRESULT hr = D3DCompile(On12SpatialShader, sizeof(On12SpatialShader) - 1, "on12_spatial_pass.hlsl", nullptr, nullptr, "VS", "vs_5_0", flags, 0, &vs, &compiler_error);
