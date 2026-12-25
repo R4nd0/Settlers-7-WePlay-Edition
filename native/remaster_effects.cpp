@@ -79,6 +79,14 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     p={};p.name="sun_contact";p.inputs=NeedSun;p.needs={"surface","crowns"};p.constants=near_light;
     p.stages={{STAGE(SunRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{sun_raw}},{STAGE(SunSoft),{distance,sun_raw},{sun_soft}},
         {STAGE(SunApply),{distance,sun_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
+    const Id far_raw=texture(L"remaster far shadow raw",Share),far_soft=texture(L"remaster far shadow",Share);
+    p={};p.name="far_shadows";p.inputs=NeedSun;p.needs={"surface","crowns"};
+    p.constants=[near_light,settings](const Frame& f,void* data,size_t size){
+        near_light(f,data,size);const auto& s=*settings;const float unit=1/f.units_to_meters;auto* row=reinterpret_cast<float(*)[4]>(data);  // rows of RelightConstants
+        const float share[]{s.far_shadow_fade_metres*unit,s.far_shadow_end_metres*unit,1,0},reach[]{s.far_shadow_metres*unit,s.far_shadow_thickness_metres*unit,s.far_shadow_height_metres*unit,s.far_shadow_strength},in[]{s.far_shadow_near_metres*unit,s.far_shadow_full_metres*unit,0,0};
+        std::memcpy(row[12],share,16);row[13][3]=0;std::memcpy(row[14],reach,16);std::memcpy(row[15],in,16);const std::uint32_t view=s.view==15?13:0;std::memcpy(&row[9][1],&view,4);};
+    p.stages={{STAGE(FarRay),{distance,distance,distance,distance,normal,distance,distance,distance,crowns},{far_raw}},{STAGE(SunSoft),{distance,far_raw},{far_soft}},
+        {STAGE(SunApply),{distance,far_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
     p={};p.name="indirect_light";p.needs={"surface","crowns"};p.constants=near_light;
     p.stages={{STAGE(Emit),{distance,distance,distance,distance,normal,Color},{emit2},2},{STAGE(EmitHalf),{distance,distance,distance,distance,normal,emit2},{emit4},4},{STAGE(EmitHalf),{distance,distance,distance,distance,normal,emit4},{emit8},8},
         {STAGE(Trace),{distance,half,quarter,eighth,normal,emit2,emit4,distance,distance,emit8},{indirect}},{STAGE(Untile),{distance,distance,distance,distance,normal,indirect},{indirect2}},
