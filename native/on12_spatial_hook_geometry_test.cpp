@@ -50,20 +50,33 @@ static void Whole(const std::vector<Vertex>& vertices, const std::vector<std::ui
             double far = 0, turned = 1; const size_t step = std::max<size_t>(1, m.copy_vertices / 300);
             for (size_t n = 0; n < m.copy_vertices; n += step) { const auto& v = m.vertices[n]; far = std::max(far, Away({FromHalf(v.position[0]), FromHalf(v.position[1]), FromHalf(v.position[2])}, s)); }
             // Triangles must not fold over: the new face looks the way the old one did.
-            size_t folded = 0, faces = 0; double area0 = 0, area1 = 0;
+            size_t folded = 0, faces = 0; double area0 = 0, area1 = 0, lean = 0, lean0 = 0;
             for (size_t t = 0; t < s.indices.size(); t += 3) {
                 const auto face = [&](const Vertex& a, const Vertex& b, const Vertex& c) { const auto P = [](const Vertex& v) { return Vec{FromHalf(v.position[0]), FromHalf(v.position[1]), FromHalf(v.position[2])}; }; const Vec p = P(a), q = P(b) - p, r = P(c) - p; return Vec{q.y * r.z - q.z * r.y, q.z * r.x - q.x * r.z, q.x * r.y - q.y * r.x}; };
                 const Vec old = face(s.vertices[s.indices[t]], s.vertices[s.indices[t + 1]], s.vertices[s.indices[t + 2]]); area0 += Length(old);
-                for (size_t k = 0; k < split * split; ++k) { const size_t at = (t / 3 * split * split + k) * 3; const Vec now = face(m.vertices[m.indices[at]], m.vertices[m.indices[at + 1]], m.vertices[m.indices[at + 2]]); area1 += Length(now); ++faces; const double c = Dot(Unit(old), Unit(now)); turned = std::min(turned, c); folded += c < -.2; }
+                const auto leans = [](const Vec f, const Vertex& a, const Vertex& b, const Vertex& c) { return std::fabs(Dot(Unit(f), Unit(Direction(a.normal) + Direction(b.normal) + Direction(c.normal)))) < .7071f ? Length(f) : 0.f; };
+                lean0 += leans(old, s.vertices[s.indices[t]], s.vertices[s.indices[t + 1]], s.vertices[s.indices[t + 2]]);
+                for (size_t k = 0; k < split * split; ++k) { const size_t at = (t / 3 * split * split + k) * 3; const Vec now = face(m.vertices[m.indices[at]], m.vertices[m.indices[at + 1]], m.vertices[m.indices[at + 2]]); area1 += Length(now); lean += leans(now, m.vertices[m.indices[at]], m.vertices[m.indices[at + 1]], m.vertices[m.indices[at + 2]]); ++faces; const double c = Dot(Unit(old), Unit(now)); turned = std::min(turned, c); folded += c < -.2; }
             }
             CHECK(folded * 200 < faces);
+            // Normals far from the surface draw the projected textures out into streaks.
+            if (lean / area1 > lean0 / area0 + (s.size < 300 ? .06 : .025)) { std::printf("%s: normals lean over 45 degrees on %.3f of the area, original %.3f\n", name, lean / area1, lean0 / area0); ++failures; }
             const Settings set; CHECK(far < set.bulge + set.depth + set.swell + 1);
             std::printf("%s: %u triangles, %zu places, %u copies, edge %.0f, open %zu; split 4: %u vertices, %.0f KB, %.2f ms, at most %.0f cm away, %zu of %zu folded, area %.2f\n", name, s.Triangles(), s.place.size(), s.copies, s.edge, before.size(), m.copy_vertices, m.Bytes() / 1024., ms, far, folded, faces, area1 / area0);
         }
     }
 }
-static void Ball(std::vector<Vertex>& v, std::vector<std::uint16_t>& i, bool hole) {  // seams like the game's: vertices double along one side
-    const int around = 12, up = 7; std::vector<Vertex> one; std::vector<std::uint16_t> f;
+// The most a normal leans from the mean surface around its place, as a cosine.
+static float Leans(const std::vector<Vertex>& v, const std::vector<std::uint16_t>& i, float lean) {
+    Source s; Mesh m; Settings set; set.lean = lean; CHECK(Read(v.data(), v.size(), i.data(), i.size(), s) && Refine(s, 6, set, m));
+    const auto P = [](const Vertex& x) { return Vec{FromHalf(x.position[0]), FromHalf(x.position[1]), FromHalf(x.position[2])}; };
+    std::map<std::array<std::uint16_t, 3>, Vec> sum; const size_t one = m.indices.size() / m.copies;
+    for (size_t n = 0; n < one; n += 3) { const Vertex* q[3]{&m.vertices[m.indices[n]], &m.vertices[m.indices[n + 1]], &m.vertices[m.indices[n + 2]]}; const Vec a = P(*q[1]) - P(*q[0]), b = P(*q[2]) - P(*q[0]), g{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; for (const auto* x : q) { Vec& to = sum[{x->position[0], x->position[1], x->position[2]}]; to = to + g; } }
+    float worst = 1; for (unsigned n = 0; n < m.copy_vertices; ++n) { const Vertex& x = m.vertices[n]; worst = std::min(worst, std::fabs(Dot(Unit(sum[{x.position[0], x.position[1], x.position[2]}]), Unit(Direction(x.normal))))); }
+    return worst;
+}
+static void Ball(std::vector<Vertex>& v, std::vector<std::uint16_t>& i, bool hole, int around = 12, int up = 7) {  // seams like the game's: vertices double along one side
+    std::vector<Vertex> one; std::vector<std::uint16_t> f;
     const auto put = [&](Vec n, float x, float y) { Vertex a{}; const float r[3]{900, 700, 1000}; const float q[3]{n.x, n.y, n.z}; for (int k = 0; k < 3; ++k) { a.position[k] = ToHalf(q[k] * r[k]); a.normal[k] = ToByte(q[k]); } a.normal[3] = 255; a.tangent[0] = 255; a.tangent[1] = a.tangent[2] = 128; a.uv[0] = ToHalf(x); a.uv[1] = ToHalf(y); std::memset(a.rest, 255, 4); one.push_back(a); };
     for (int y = 0; y <= up; ++y) for (int x = 0; x <= around; ++x) { const double p = 6.283185307 * (x % around) / around, t = 3.14159265 * y / up; const double r = y == 0 || y == up ? 0 : std::sin(t); put({float(r * std::cos(p)), float(r * std::sin(p)), float(std::cos(t))}, x / float(around), y / float(up)); }
     for (int y = 0; y < up; ++y) for (int x = 0; x < around; ++x) {
@@ -82,6 +95,7 @@ int main(int count, char** arguments) {
     std::vector<Vertex> v; std::vector<std::uint16_t> i; Ball(v, i, false); Whole(v, i, "ball", true);
     // Padding behind the copies, as in the game's buffers.
     auto pv = v; auto pi = i; pv.resize(v.size() + 40); pi.resize(i.size() + 5); Source s; CHECK(Read(pv.data(), pv.size(), pi.data(), pi.size(), s) && s.copies == 8 && s.vertices.size() == v.size() / 8);
+    std::vector<Vertex> cv; std::vector<std::uint16_t> ci; Ball(cv, ci, false, 5, 3); Whole(cv, ci, "coarse ball", true); { const float loose = Leans(cv, ci, -1), held = Leans(cv, ci, Settings().lean); std::printf("lean: %.3f without, %.3f with the limit\n", loose, held); CHECK(loose < .9f && held > Settings().lean - .02f); }  // edges of 10 m, as the largest rocks
     std::vector<Vertex> hv; std::vector<std::uint16_t> hi; Ball(hv, hi, true); Whole(hv, hi, "ball with a hole", false);
     // Not such a mesh: one copy, an index outside, a copy that differs, not a number.
     CHECK(!Read(v.data(), v.size() / 8, i.data(), i.size() / 8, s)); CHECK(!Read(v.data(), 0, i.data(), 0, s));

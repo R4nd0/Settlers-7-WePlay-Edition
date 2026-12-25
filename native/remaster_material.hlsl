@@ -58,6 +58,20 @@ void RemasterRockWorld(float3 p, float3 weight)
     RemasterSurface(x * weight.x + y * weight.y + z * weight.z, bump);
 }
 
+// The game projects its rock textures from the side the smoothed normal points to. On a large
+// triangle the surface can lie almost along that direction, and the texture is drawn out into
+// streaks. A side loses its share as the surface turns edge on to it, slowly, or the triangles
+// would show; the sides the surface really faces take over. Where a side fits it keeps its
+// share. p: any world position.
+float3 RemasterSides(float3 weight, float3 p)
+{
+    float3 g = cross(ddx(p), ddy(p));
+    g = abs(g) / max(sqrt(dot(g, g)), 1e-20f);
+    float3 fits = smoothstep(.05f, .6f, g), own = weight * fits;
+    own += (1 - dot(own, 1)) * g * g;
+    return lerp(weight, own / dot(own, 1), g_RemasterRock.x > 0);
+}
+
 // Relief. The normal maps hold slopes, not heights: the height along a line is the sum of
 // the slopes on it. One line runs along the view and gives the point really seen, a second
 // one from there toward the sun gives its shadow. Lengths are world units (cm); screen
