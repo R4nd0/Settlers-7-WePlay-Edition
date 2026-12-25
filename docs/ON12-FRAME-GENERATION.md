@@ -343,8 +343,8 @@ between runs (47-85 fps, also before the fix); total presents over the run
 are equal within ~10 %, so no frame-rate change is claimed.
 
 Not yet verified: generated-frame quality with a moving camera and around the
-UI (no HUD-less colour is passed yet), latency, a high-refresh display, a
-D3D9 Reset while frame generation is active, and Quality upscaling + FG.
+UI (no HUD-less colour is passed yet), latency, a high-refresh display, and
+Quality upscaling + FG. (A D3D9 Reset: see "New window size" below.)
 
 ## Input ring freed under a running copy (2026-12-25)
 
@@ -353,3 +353,52 @@ ring after waiting for the presentation queue only. The last copy into that ring
 runs on the reconstruction queue, so it could still be running. `Stop` now waits for
 both queues. Found by reading the code after a system crash; frame generation was
 off in that run, so this was not its cause. The gap was never seen to fail.
+
+## New window size (2026-12-25)
+
+A changed window size is a D3D9 Reset. The host always drained its queues, released
+the worker presentation and computed a new scene size, but the launcher's worker
+session refused every size other than the first one, so upscaler, remaster passes and
+frame generation stayed off until the next start. The session now starts a worker for
+the size the host reports. It waits .3 s after the last change, so dragging a window
+edge starts one worker, not one per step. Sizes without a smaller scene of exactly the
+same aspect (1366x768, 1921x1081) are reconstructed 1:1.
+
+Seen in the game with all effects and generation on: 1920x1080 to 1600x900, 1366x768
+and, dragged in 12 steps, back to 1920x1080; minimise and restore twice. Generation
+resumed each time, failures 0, always one worker, memory of the game 1665 to 1627 MB.
+
+## Two pipeline builds that stalled the game (2026-12-25)
+
+The render thread waits up to 10 s for the worker's answers. The compute pipelines of
+the remaster passes were built inside the answer to PassControl; with a cold shader
+cache on a slow computer that can exceed the limit, and upscaling is lost. They are now
+built on a thread of their own and start with the first frame after they are ready.
+The same mistake in the first version of the mover passes below showed the effect on a
+fast computer: a cold build took longer than 10 s and the session failed.
+The two answers that wait for SDK creation (Bound, PresentBound) may take 60 s; a worker
+that ends is noticed at once. If a wait for the graphics card times out while the worker
+stops, the process ends instead of freeing what a list may still use.
+
+## People and animals shown twice (2026-12-25)
+
+Every generated frame showed a moving person as two half transparent copies, one from
+each neighbour; real frames were sharp. At 45 real frames per second this alternation
+looks like trembling. Checked by recording depth, motion and picture of consecutive
+frames in the worker and running the generator offline: every second frame was left out
+and the generated frame compared with it.
+
+- With exact vectors both generators (4.0.2 and 3.1.6) follow moving cut-outs of a game
+  picture almost perfectly, down to 30 pixels. Depth, units and scale are right.
+- With the camera's motion only, both blend. This is the state the game was in: vectors
+  for skinned draws are off because they cost the game thread 1.4 ms.
+- Turning them on does not cure it: the runner in the test view had no vector at all in
+  mode 2515, and the people who had one were matched only in part.
+
+Fix: the worker finds the displacement in the finished picture
+(`on12_frame_generation_movers.hlsl`). It shrinks the picture to render size, searches
+every 8x8 tile that the known motion does not explain (up to 14x8 render pixels), and
+lets each pixel choose among the tiles around it. It writes into the worker's private
+copy of the motion texture, so the upscaler is not affected, and costs the game thread
+nothing.
+
