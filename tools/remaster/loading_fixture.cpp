@@ -28,7 +28,7 @@ struct Lab {
         window = CreateWindowExW(0, type.lpszClassName, L"Remaster loading fixture", WS_POPUP, 0, 0, 256, 256, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 256; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
         if (FAILED(FixtureCard::Create(api.Get(), window, &pp, &device))) return false;
-        loading = reinterpret_cast<DWORD(WINAPI*)(void*)>(GetProcAddress(GetModuleHandleW(L"d3d9on12.dll"), "WePlayOn12Loading"));
+        loading = reinterpret_cast<DWORD(WINAPI*)(void*)>(GetProcAddress(FixtureCard::Loaded(), "WePlayOn12Loading"));
         return loading && SUCCEEDED(device.As(&bridge)) && SUCCEEDED(bridge->GetD3D12Device(IID_PPV_ARGS(&native))) && Targets();
     }
     bool Targets() { return SUCCEEDED(device->CreateRenderTarget(256, 256, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target, nullptr)) && SUCCEEDED(device->CreateOffscreenPlainSurface(256, 256, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &copy, nullptr)); }
