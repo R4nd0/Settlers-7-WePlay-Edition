@@ -359,7 +359,8 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
 
                     float4 own = SurfacePiece[min(kind, 7)];
                     // The game's picture as crisp as the pixel allows, and its forms of 3 to 30 pixels clearer.
-                    float plain = SurfaceLuma(uv, d.xy, d.zw), crisp = SurfaceLuma(uv, d.xy * .6f, d.zw * .6f);
+                    float3 paint = tex2Dgrad(g_BaseMap, uv, d.xy, d.zw).rgb;
+                    float plain = dot(paint, Grey), crisp = SurfaceLuma(uv, d.xy * .6f, d.zw * .6f);
                     float small = SurfaceAround(uv, max(pixel * 2.5f, .03f) / metres), large = SurfaceAround(uv, clamp(pixel * 8, .12f, .55f) / metres);
                     float fine = clamp(log((crisp + .05f) / (small + .05f)), -.6f, .3f), middle = clamp(log((small + .05f) / (large + .05f)), -.6f, .3f);
                     s_ClassPaint = clamp((plain + .05f) / (large + .05f), .5f, 1.6f);
@@ -373,11 +374,18 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float all = s_ClassKeep * g_Surface.x;
                     // Marble, white cornices, columns: stone without pieces. Grain and hollows, no patches.
                     float smooth_ = kind < 1.5f ? 1 - saturate(dot(drawn, 1)) : 0;
-                    float far_ = lerp(.55f, 1, smoothstep(.008f, .035f, pixel));  // from near the joints are wide enough
-                    float shape = (fine * .55f + middle * .80f * (1 - .6f * smooth_) + ridge) * far_;
-                    // Light stones and ledges lie on dark ground in the picture: they must not become lamps.
-                    shape *= shape > 0 ? lerp(1, .3f, max(smooth_, smoothstep(.35f, .75f, plain))) : 1;
-                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) : kind < 1.5f ? .045f : .03f);
+                    float near_ = 1 - smoothstep(.008f, .035f, pixel), far_ = 1 - .52f * near_;  // from near the joints are wide enough
+                    // Light stones and ledges lie on dark ground in the picture: against it they must not become lamps.
+                    float light_ = max(smooth_, smoothstep(.35f, .75f, plain));
+                    middle *= middle > 0 ? 1 - .85f * light_ : 1 - .6f * smooth_;
+                    float shape = (fine * .7f + middle * .95f + ridge * 1.15f) * far_;
+                    // White stone most of all; the ochre of the castle keeps its edges.
+                    float pale = smoothstep(.30f, .60f, plain) * smoothstep(.68f, .84f, min(paint.r, min(paint.g, paint.b)) / max(max(paint.r, max(paint.g, paint.b)), .01f));
+                    // So does the rose stone of the trade office, which has more blue than ochre, less than pink plaster; red tiles half.
+                    float rose = (kind < 1.5f ? 1 : kind < 2.5f ? 1 - smoothstep(.48f, .62f, plain) : kind > 3.5f && kind < 4.5f ? .5f : 0) * smoothstep(.20f, .34f, plain) * smoothstep(.64f, .74f, paint.b / max(paint.g, .01f)) * (1 - smoothstep(.84f, .94f, paint.b / max(paint.g, .01f))) * smoothstep(1.16f, 1.28f, paint.r / max(paint.g, .01f)) * (1 - smoothstep(1.5f, 1.75f, paint.r / max(paint.g, .01f)));
+                    pale = max(pale, rose);
+                    shape *= shape > 0 ? 1 - .75f * max(smooth_, pale) : 1 - .25f * near_;
+                    float tone = shape * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) - .08f * rose : kind < 1.5f ? .02f + .04f * max(smooth_, pale) + .05f * rose : kind < 2.5f ? .01f + .05f * rose : .01f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
@@ -479,8 +487,8 @@ float3 SurfaceLit(float3 c)
         float drawn = max(.3f, s_ClassPaint * dot(s_ClassTone, Grey));
         float3 b = c / drawn, over = max(0, b - .86f);
         b = (min(b, .86f) + .13f * (1 - exp(-over / .13f))) * drawn;
-        over = max(0, b - .92f);
-        b = min(b, .92f) + .08f * (1 - exp(-over / .08f));
+        over = max(0, b - .88f);
+        b = min(b, .88f) + .09f * (1 - exp(-over / .09f));
         return lerp(saturate(c), b, s_ClassKeep * g_Surface.x);
     }
     return saturate(c);
