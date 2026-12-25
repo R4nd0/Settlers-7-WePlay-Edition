@@ -192,7 +192,9 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         DWORD blend=0;if(FAILED(d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))){reactive_selection.Invalidate();return;}
         On12Graphics::ReactiveSelection::Draw draw;draw.resource=reinterpret_cast<std::uintptr_t>(target.Get());draw.role=keys.role;
         draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
-        if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
+        // Only these two roles look at the camera, here and in ReactiveSelection::Observe.
+        const bool camera_role=draw.role==On12Graphics::ReactiveSources::MainColourAnchor||draw.role==On12Graphics::ReactiveSources::ColourMotion;
+        if(camera_role&&draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
         const bool candidate=reactive_selection.Observe(draw);
         // The first terrain base draw of the main view carries the game's light.
         // A few more draws may retry it; after that the frame goes without.
