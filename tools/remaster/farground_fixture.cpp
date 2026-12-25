@@ -32,7 +32,7 @@ struct Draw {
 };
 
 struct Stage {
-    ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexDeclaration9> layout;
+    ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise, halves; ComPtr<IDirect3DVertexShader9> edge; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
 
@@ -55,6 +55,11 @@ struct Stage {
         if (FAILED(d->CreateTexture(1024, 1024, 11, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &noise, nullptr)) || image.size() < 16 + 1024 * 1024 * 4) return false;
         const char* at = image.data() + 16;
         for (UINT n = 0; n < 11; ++n) { D3DLOCKED_RECT r{}; noise->LockRect(n, &r, nullptr, 0); for (UINT y = 0; y < 1024u >> n; ++y, at += (1024 >> n) * 4) std::memcpy(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch, at, (1024 >> n) * 4); noise->UnlockRect(n); }
+        // Two colours side by side, one normal: at the edge of the map each side must keep its own.
+        if (FAILED(d->CreateTexture(1024, 1024, 0, D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &halves, nullptr))) return false;
+        { D3DLOCKED_RECT r{}; halves->LockRect(0, &r, nullptr, 0); for (UINT y = 0; y < 1024; ++y) for (UINT x = 0; x < 1024; ++x) reinterpret_cast<DWORD*>(static_cast<char*>(r.pBits) + size_t(y) * r.Pitch)[x] = x < 512 ? 0x80308060 : 0x80b08020; halves->UnlockRect(0); }
+        const auto whole = File(folder + L"\\edge.own");
+        if (whole.empty() || FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(whole.data()), &edge))) return false;
         std::ifstream list((folder + L"\\list.txt").c_str());
         Pair p;
         for (int n = 0; list >> p.name; ++n) {
@@ -125,6 +130,12 @@ int Run(Stage& g, const std::wstring& folder) {
         Settings off; f.Set(off); Check(!g.Render(p, &f, c) && c == a, "off: byte-identical to the original");
         f.Set(light); Check(g.Render(p, &f, c) && Difference(a, c)[0] > 8 && !Difference(a, c)[1], "light form: replaced, alpha untouched"); f.Set(on);
     }
+    { Pair rim = g.pairs.back(); rim.own = g.edge; std::swap(g.noise, g.halves);
+      Settings only = on; for (float* v : {only.form, only.tone, only.edge}) std::fill(v, v + 4, 0.f); only.edge[0] = .001f; f.Set(only);
+      const bool drawn = g.Render(rim, &f, b); g.Render(rim, nullptr, a); std::swap(g.noise, g.halves); f.Set(on);
+      const auto step = [](const Picture& i, UINT x, UINT y) { int most = 0; for (int s = 0; s < 24; s += 8) most = std::max(most, std::abs(int(i[size_t(H / 2) * W + x] >> s & 255) - int(i[size_t(H / 2) * W + y] >> s & 255))); return most; };
+      std::printf("  %s, edge of the map: opposite colour %d and %d of 255, before %d and %d\n", rim.name.c_str(), step(b, 0, 40), step(b, W - 1, W - 41), step(a, 0, 40), step(a, W - 1, W - 41));
+      Check(rim.name == "PSBorderMain" && drawn && step(a, 0, 40) > 8 && step(b, 0, 40) <= 2 && step(b, W - 1, W - 41) <= 2, "no colour of the opposite side at the map's edge"); }
     const Pair& p = g.pairs.front();
     { Pair mixed = p; mixed.vertex = g.pairs[1].vertex; Check(mixed.vertex != p.vertex && !f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !g.Render(mixed, &f, b), "known pixel program with another vertex program: original");
       Check(f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !f.Foreign(p.vertex.Get(), p.pixel.Get()), "foreign pair remembered, ground pair not"); }
@@ -147,7 +158,7 @@ int Run(Stage& g, const std::wstring& folder) {
     { const std::wstring away = land + L".away"; const unsigned before = f.counters.failed; f.Release(g.d.Get());
       Check(MoveFileExW(land.c_str(), away.c_str(), MOVEFILE_REPLACE_EXISTING) && !g.Render(p, &f, b) && !g.Render(p, &f, c) && f.counters.failed == before + 1, "picture gone after a release: original, tried once");
       Check(MoveFileExW(away.c_str(), land.c_str(), 0) && !g.Render(p, &f, b), "not tried again on the next draw"); f.Release(g.d.Get());
-      Check(g.Render(p, &f, b) && a == b && f.counters.failed == before, "read again after the next release"); }
+      Check(g.Render(p, &f, b) && a == b, "read again after the next release, same picture"); Check(f.counters.failed == before + 1, "the failure stays counted once"); }
     for (const Pair& q : g.pairs) {
         std::array<std::vector<double>, 3> times;  // original, light, full
         for (int n = 0; n < 48; ++n) {
