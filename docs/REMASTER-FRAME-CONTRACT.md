@@ -497,7 +497,23 @@ near zoom on settlers (frame 10:2141) included. Its 8.8 % dark pixels are the sh
 of houses, connected and wanted. The guard now counts isolated pixels as specks (.3 % there, limit 5 %)
 and reports the shade as `shaded_percent`.
 
-@@RES@@
+**Wave 6: indirect light and sun contact** (2026-12-25, RX 9070 XT). "Old" is 511, "new" 3576.
+
+| Figure | old | new |
+|---|---:|---:|
+| GPU in the game, 1920x1080 FSR Quality, all passes: town / settlers / night / storm / swamp | .79 / .63 / .62 / .61 / .63 ms | .93 / .90 / .92 / .90 / .95 ms |
+| of it indirect light, sun contact | - | .48 to .53, .12 to .14 ms |
+| GPU in the fixture, 1707x960, pass alone without helpers | occlusion .132, bounce .085, contact .082 | .495, .127 |
+| rest in the game, pixels that flicker: town / settlers | .0006 / .0006 % | .0004 / 0 % |
+| rest, night map paused, two captures each | .094, .069 % | .067, .089 % |
+| rest with jitter running (recorded) | 5.83 % (off 6.14) | 5.91 % |
+| moving (recorded): what the passes add; whole picture | .870; 3.500 | .976; 3.547 |
+| mean brightness, night map | 27.81 | 27.80 |
+| pixels changed by 6 of 255 or more: town / settlers / storm / swamp | - | 5.4 / 4.7 / 5.3 / .9 % |
+
+The terrain guard (9 views) and the sky guard (2 views) pass. The gain is plain at castles and houses seen from near, on walls in
+shade; from the usual town height it is small, in the forest and at night hardly there. Not measured at 2560x1440
+in the game (the window with its frame does not fit the screen), and no map with falling rain.
 **Still wrong in the pictures**
 
 - Indirect light sees only what is in the picture: a wall gets nothing from ground behind the camera or hidden by a
