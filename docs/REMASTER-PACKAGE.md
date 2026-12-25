@@ -165,7 +165,7 @@ One start each through `Desktop.on12_renderer` (History test copy, 1920x1080 win
 | | Off | Subtle | Full |
 |---|---:|---:|---:|
 | material / water / foliage draws | 0 / 0 / 0 | 337,913 / 63,096 / 24,322 | 338,858 / 63,380 / 24,399 |
-| water, passes, look | 0, 0, 0 | 1, 511, 1 | 2, 1530, 0 |
+| water, passes, look | 0, 0, 0 | 1, 511, 1 | 2, 3576, 0 |
 | camera motion mode | 2519 | 6615 | 6615 |
 | moving machine draws | 0 | 1,065 | 1,040 |
 | failures | 0 | 0 | 0 |
