@@ -33,11 +33,11 @@ void PropMiddle(float kind, float2 at, float2 dx, float2 dy, float piece, inout 
         tone *= 1 + patch * float3(.10, .10, .12) - saturate(stain - .25) * float3(.10, .17, .28);
         gloss *= 1 + fold * .3 * fade;
     }
-    else [branch] if (kind == 11 || kind == 3)
+    else [branch] if (kind == 11)
     {
         // One plank silver from the sun, its neighbour still brown, another damp and dark.
         float pale = saturate(piece), damp = saturate(-piece), patch = PropPatch(at * float2(.45, 1.2), 1.2, pixel);
-        tone *= 1 + piece * .26 + pale * float3(-.05, .01, .09) - damp * float3(0, .03, .07) + patch * .10;
+        tone *= 1 + piece * .18 + pale * float3(-.05, .01, .09) - damp * float3(0, .03, .07) + patch * .10;
         slope.y += piece * .10;  // no two lie quite level
         gloss *= 1 + damp * .7 - pale * .4;
     }

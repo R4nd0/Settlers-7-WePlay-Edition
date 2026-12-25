@@ -326,6 +326,10 @@ public:
     void Drawn(const std::wstring& classes, const std::wstring& drawings) { surface_file = {classes, drawings}; }
     bool Ready() const { return !table.empty() && !broken; }
     void Set(const Settings& wanted) { settings = wanted; prepared = false; saved.Reset(); current.Reset(); }
+    // The pictures and the constant of the surfaces for a program of another part (remaster_units.h). false: not on.
+    bool Lend(IDirect3DDevice9* device) {
+        return (settings.groups & Stone) && (settings.groups & Surfaces) && Ready() && Prepare(device) && SurfacesOn() && Turn(device, Stone);
+    }
     // Each Present, and after a state block or Reset changed the device behind us.
     void Frame() { prepared = false; saved.Reset(); current.Reset(); ++counters.frames; }
 
