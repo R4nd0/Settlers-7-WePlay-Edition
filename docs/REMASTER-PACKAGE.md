@@ -42,7 +42,7 @@ sides, nothing of this section is built or copied. The motion data is built eith
 
 `on12_pipeline.scene_inputs(..., remaster_data=True)` runs `build_remaster` beside the motion data, in a
 second process: the package's Python with `-I -B`, `d3dcompiler_47.dll` of
-Windows, at most 120 s. `Session.prepare` copies what `remaster_files` returns.
+Windows, at most 240 s. `Session.prepare` copies what `remaster_files` returns.
 
 - **Key** of a part: path, size and time of `Gfx.bba`, the SHA-256 of every
   Python file of the generator, and of the part's own files. A changed shader
@@ -98,7 +98,7 @@ The copies were only read. "Identical" means byte for byte. Repeated on 2026-12-
 through `build_remaster` with each copy's own archive for all nine archive parts
 (materials, classes, water, foliage, roads, farground, effects, units, cloth).
 One build took 73 to 75 s on the PC while others used it, water last; the limit
-is 120 s, and a slower PC then gets the missing parts at its next start.
+is 240 s (75 s were measured on a busy fast PC), and a slower PC then gets the missing parts at its next start.
 
 Why Gold gives the same: of the 10,870 files of `Gfx.bba` only seven differ, all
 pictures of the interface. In `Shr.bba` only texts and key bindings differ, in

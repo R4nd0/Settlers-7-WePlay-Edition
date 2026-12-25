@@ -400,7 +400,7 @@ def _remaster_built(cache, state, name):
         return False
 
 
-def build_remaster(root, files, *, python=None, timeout=120, progress=None):
+def build_remaster(root, files, *, python=None, timeout=240, progress=None):
     """Build missing remaster parts from this copy's own archive (docs/REMASTER-PACKAGE.md).
 
     Never raises: On12 starts without a part that cannot be built, and
