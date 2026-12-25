@@ -36,4 +36,4 @@ It can be a different PC from the one hosting the match.
 - **Search port in use:** wait a moment and start again. The port is under
   **Settings → Network → Advanced** and must be the same on every PC.
 
-[Technical LAN details](AUTOMATIC-LAN.md)
+[Technical LAN details](network/LAN-AND-INTERNET.md#automatic-lan)

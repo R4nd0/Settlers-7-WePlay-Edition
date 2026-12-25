@@ -45,7 +45,7 @@ New surfaces for ground, rock, water, plants and buildings, richer light and sha
 
 [Player guide to the remaster](docs/REMASTER-GUIDE.md#english) · [Developer documentation](docs/REMASTER.md)
 
-[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
+[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/network/SAVED-GAMES.md#for-players) · [All documents](docs/README.md) · [Changelog](CHANGELOG.md)
 
 ## Modding
 
@@ -78,7 +78,7 @@ Neue Oberflächen für Boden, Fels, Wasser, Pflanzen und Gebäude, reicheres Lic
 
 [Anleitung zum Remaster](docs/REMASTER-GUIDE.md)
 
-[Launcher-Anleitung](docs/LAUNCHER-GUIDE.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
+[Launcher-Anleitung](docs/LAUNCHER-GUIDE.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md) · [Alle Dokumente](docs/README.md) · [Änderungen je Version](CHANGELOG.md)
 
 **Modding:** [KI-Gegner und Verhalten bearbeiten](docs/MODDING-AI.md) · [Spielarchive entpacken und neu packen](tools/s7packer/README.md)
 

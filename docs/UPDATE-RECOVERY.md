@@ -1,7 +1,7 @@
 # Recoverable installer and managed-game updates
 
 RC3.14 includes this follow-up to the
-[update/patch audit](UPDATE-PATCH-AUDIT.md). Published RC3.13 assets and existing
+[update/patch audit](launcher/INSTALL-AND-UPDATE.md#why-updates-failed-in-the-past). Published RC3.13 assets and existing
 private ZIPs have not been replaced. No game executable, native adapter, service
 binary, account check or ABI guard was changed by this work.
 
@@ -81,8 +81,6 @@ The old instances can subsequently be cleaned with the normal guards.
 
 ## Qualification
 
-The [verification record](verification/update-recovery-20261103.json) distinguishes
-invented-file regressions, actual installer fault injection, real standalone
-update/relocation checks and GUI rendering tests. It also identifies intentionally
-omitted checks. These tests qualify the update paths; they do not establish
+The checks of 2026-11-03 covered invented-file regressions, actual installer fault
+injection, real standalone update/relocation runs and GUI rendering. These tests qualify the update paths; they do not establish
 long-match stability, freedom from desync or a new multiplayer release.

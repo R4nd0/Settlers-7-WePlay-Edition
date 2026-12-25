@@ -8,7 +8,7 @@
 #include <vector>
 
 // Minimap paths and crosshairs displaced into the world picture on screens wider than 3276 pixels
-// (docs/UI-ROTATION-CENTER-FIX.md). The Vision engine DLL is the same file in all three editions; its one
+// (docs/graphics/ENGINE.md). The Vision engine DLL is the same file in all three editions; its one
 // CreateVertexShader call gets the corrected program for exactly the original GUI shader. Every other shader, and
 // this one after any mismatch or failure, is created as before. Visual only: a refused install never stops the game.
 namespace UiRotationEngine {

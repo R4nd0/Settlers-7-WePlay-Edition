@@ -5,7 +5,7 @@ using System.Text;
 namespace S7Patcher.Source
 {
     // Verified CreateSession_V1 wire shape; semantic fields stay opaque until
-    // GetSession/member handling is implemented. See LOCAL-SESSION-CREATION.
+    // GetSession/member handling is implemented. See docs/network/LOCAL-SESSIONS.md.
     internal static class LocalSessionCreationCodec
     {
         private const string Protocol = "MatchmakingProtocol";

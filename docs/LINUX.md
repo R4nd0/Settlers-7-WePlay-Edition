@@ -8,7 +8,7 @@ game content. Windows and Linux use separate adapters.
 
 Earlier Linux game tests used Ubisoft History Edition on Ubuntu 24.04 under
 WSL2/WSLg, WineHQ 11 and WineD3D. Those runs describe the earlier renderer and
-build. [Historical verification](verification/linux-20261106.json)
+build.
 
 The installer, launcher, local service and join-cryptography helper run as Linux
 processes. The original 32-bit History Edition and the fingerprinted native

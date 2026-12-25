@@ -10,7 +10,7 @@ Status: plan, nothing implemented. Owner direction of 2026-12-08:
 
 Builds on [PUBLIC-CROSSPLAY-LOBBY.md](PUBLIC-CROSSPLAY-LOBBY.md) (crossplay
 is the only Internet path, any edition mix) and
-[NATIVE-THREE-EDITION-ROOM.md](NATIVE-THREE-EDITION-ROOM.md) (room transport
+[MIXED-ROOMS.md](gold/MIXED-ROOMS.md#room-and-transport) (room transport
 and native admission).
 
 ## What the player sees (target)
@@ -660,7 +660,7 @@ Everything below is implemented, tested and pushed except these. Order matters.
 5. **Gold late bind (step B), built.** True late bind works in real Gold (see "Gold late bind: result"). The launcher still has to start the Gold service with the plain identity name and offer the choice (Gold has no in-game WePlay list).
 6. **Lab housekeeping:** remove the lab network-scope rules for c1, c2 and c3 when the lab ends
    (`platform_standalone.configure(root,'remove')`, UAC), stop lab clients only after checking
-   their paths under `G:\Claude\Projects\Weplay\xp-only\lab\`, and leave the `work/ai-lab`
+   their paths under `<lab>\xp-only\lab\`, and leave the `work/ai-lab`
    processes alone (other session).
 
 ## Gold late bind: findings so far (2026-12-11, owner: Gold needs it)
@@ -822,7 +822,7 @@ archive), (3) needs a Gold LAN transport that does not exist, and none of it can
 the lab (not allowed without agreement). A half-done list would show rows that cannot be joined.
 
 Proposal (one model for all editions): treat a LAN game as a crossplay lobby whose transport is the LAN instead of the EasyTier
-overlay. The launcher already runs both services (LAN coordinator, `AUTOMATIC-LAN.md`; directory for public). It publishes one
+overlay. The launcher already runs both services (LAN coordinator, `network/LAN-AND-INTERNET.md`; directory for public). It publishes one
 snapshot with a kind per row (`lan` or `public`, extension of `global-games-v1.txt`: one more field), the in-game list of every
 edition (History WePlay page, Gold page) shows it with the kind, and Create asks LAN or Public (a choice in the existing
 consent dialog of the launcher, `late-join:yes:<humans>` gets the kind). Join and create use `LateJoin` and the same late bind;
@@ -1339,7 +1339,7 @@ humans than map seats (needs the native shrink above), the real launcher path (t
 
 State after the merge of the lab branch: the NEO hang of H2/S1/B1 is explained (the fixed "exactly 4 players" checks, see "Cause and fix" above, fixed
 in dev.8/dev.9); matrix M0..M8/U0..U8 (one-process room, CPU seats, Steam/Ubisoft hosts) reach the map. The lab branch is merged here (`0d21619`).
-The release-stage copies `G:/Claude/Projects/Weplay/rc4.18-dev.8-t5/i/{1,2,3}` now hold two instance folders per edition (a repair created a second
+The release-stage copies `<lab>/rc4.18-dev.8-t5/i/{1,2,3}` now hold two instance folders per edition (a repair created a second
 one), so `lan_run.py --copies-from` stops at "expected exactly one instance"; the lab needs a copy set with one instance (or `CopyMap` must pick the
 newest) before any run, and a run of the product's open-seat path (`LateJoin`, LAN kind) with the lock request is not in the case table yet.
 
@@ -1379,7 +1379,7 @@ Lab (copies in `room-lock-lab`, History host Steam + Ubisoft seat, Amber Coast, 
 
 ### Update 2026-12-14: post-roster stall found and fixed
 
-Two defects, both found with a lab trace build (kept out of the repo, `G:/Claude/Projects/Weplay/room-trace`):
+Two defects, both found with a lab trace build (kept out of the repo, `<lab>/room-trace`):
 1. The host kept all bound map positions; the admission requires zero positions beyond the present members (`ValidRoomSlots`). `ResolveRoomMap` now zeroes them.
 2. `ResolveRoomMap` changed only the runtime's copy of the launch; the History start hold validates against the process launch (`Bound(2)`, capacity mismatch). New `CrossplayProduction::ResolveHostChoice` updates the process launch.
 
@@ -1506,7 +1506,7 @@ Implemented (owner decision: the Gold host sends the root from before its Start 
 - Lab (trace builds, not committed): Gold host via the real UI + Ubisoft guest, Throne of Tandria (4 seats, 2 humans) and Whitewater Falls (4 seats, 2 humans): both reach the world, relay thousands of messages, no desync in either game log. Throne once more with the final build: same.
 - Not verified: reload, 3 humans, a Gold guest of a Gold host with closed seats, History host paths after this change (only the Gold-host branch changed), real START hook for History.
 
-Pinned (night 12): clean git-archive builds of 646d1d7 at `G:/Claude/Projects/Weplay/adapter-build-roomlock6/src`, two builds each, identical hashes: History `8befaa79…14fb` (`HISTORY_ROOM_LOCK`), Gold `92394bd6…b4ab` (`GOLD`). Catalog digest (measured with every digest accepted, NOT entered into `APPROVED_DIGESTS`): `2fc764733cde43f6a272895bc7e7b0a66f5e1ab9b411330a1347c0cd452d0b08`; the package check reports `crossplay_catalog_unapproved` until the owner approves it. The lab runs above used trace builds of the same source, not these exact binaries: the pinned adapters themselves have not been run in the lab.
+Pinned (night 12): clean git-archive builds of 646d1d7 at `<lab>/adapter-build-roomlock6/src`, two builds each, identical hashes: History `8befaa79…14fb` (`HISTORY_ROOM_LOCK`), Gold `92394bd6…b4ab` (`GOLD`). Catalog digest (measured with every digest accepted, NOT entered into `APPROVED_DIGESTS`): `2fc764733cde43f6a272895bc7e7b0a66f5e1ab9b411330a1347c0cd452d0b08`; the package check reports `crossplay_catalog_unapproved` until the owner approves it. The lab runs above used trace builds of the same source, not these exact binaries: the pinned adapters themselves have not been run in the lab.
 
 ## Update 2026-12-15 (night 12, verification of the pinned adapters)
 
@@ -1677,13 +1677,13 @@ log of a game process also keeps the lines of its earlier matches.
   This is the one additional History task that the replay checksums showed.
 - Gold now creates the task at that call, with the native creation (`0x908490`) and the arguments of Gold's own storage step
   (`LocalStorehouseRequest` in `native/gold_startup.cpp`). The checksums are not touched.
-- It is the same kind of gap as the transport searches in `GOLD-LOCAL-SIMULATION.md`. History's handler calls two more
+- It is the same kind of gap as the transport searches in `gold/EDITION.md`. History's handler calls two more
   functions of the game logic (`0x799f50`, `0x79a160`). As far as read, they only collect values for messages.
 - All Gold players of a room need the same build. A Gold copy without this change still leaves the task out.
 
 ## Earlier desync sources, checked against the open rooms (2026-12-23, code reading)
 
-The git history was searched for every earlier desync fix (`RC4-DESYNC-COVERAGE.md`, `3204b18`, `7304b35`, `ca422ce`,
+The git history was searched for every earlier desync fix (`network/DESYNC-AND-CRASHES.md`, `3204b18`, `7304b35`, `ca422ce`,
 `e6be812`, `897124e`), first of all the animals: Gold computed the time per waypoint (turn 510) and the path points
 (turn 2792) with other rounding than History, so an animal changed its animation in another turn and drew another
 random number.
@@ -1879,7 +1879,7 @@ teams and the saved seats as open; the players see no message when a START is gi
 ### After run 14: the three open points (not seen in a game yet)
 
 - **Transfer:** the save no longer waits for the host's menu frames, see
-  [MULTIPLAYER-RESUME-TRANSFER.md](MULTIPLAYER-RESUME-TRANSFER.md), "WePlay Online rooms". Both sides show the percent
+  [SAVED-GAMES.md](network/SAVED-GAMES.md#sending-the-save), "WePlay Online rooms". Both sides show the percent
   that has arrived (`room-saved-progress`).
 - **The lobby of a loaded save** shows the seats of the save (`room-saved-roster`, from the original's player rows: name,
   person/computer/nobody, team). A seat nobody has taken yet names the person who played it. Teams, start positions and

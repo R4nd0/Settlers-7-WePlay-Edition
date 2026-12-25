@@ -1,5 +1,5 @@
 // Full frame rate without focus, Gold 1.12.1396 (same mechanism as the
-// Ubisoft History BackgroundPacingPatch, see docs/BACKGROUND-FRAME-PACING.md).
+// Ubisoft History BackgroundPacingPatch, see docs/launcher/LAB.md).
 // 5A6967 tests the application's inactive flag (+96), set by WM_ACTIVATE,
 // WM_KILLFOCUS and WM_MOUSELEAVE. In single-player mode its consumer then
 // calls Sleep(50) every frame at 5A699E. Only the JE at 5A696E becomes JMP to
