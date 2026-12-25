@@ -147,15 +147,27 @@ struct TreeDraw { TreeBatch draw; uint32_t name; };
 TreeDraw tree_draws[8]{}, tree_draws_original[8]{};
 Trees* trees = nullptr;
 
-void __fastcall SortTreesHook(void* self, void*, Item* begin, Item* end) {
+// `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
+void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Native<unsigned char**>(0x137a254);
     auto& t = *trees;
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
         t.clock.Next(Now());
-        const auto* const* resources = *reinterpret_cast<const void* const**>(renderer + 0x804);
+        const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const**>(renderer + 0x804);
+        const auto* camera = *reinterpret_cast<const float* const*>(frame - 0x1c);
         const auto room = static_cast<uint32_t>(*reinterpret_cast<Item**>(renderer + 0xc) - begin);
-        const uint32_t count = t.Frame(begin, static_cast<uint32_t>(end - begin), room, duration, [&](const Item& item) {
-            return resources[*reinterpret_cast<const uint32_t*>(static_cast<const unsigned char*>(item.owner) + 0x20)];
+        const uint32_t count = t.Frame(begin, static_cast<uint32_t>(end - begin), room, duration, [&](const void* owner) {
+            const auto* tree = static_cast<const float*>(owner);
+            const auto* const* model = models_of[reinterpret_cast<const uint32_t*>(tree)[8]];
+            // size squared, smallest size squared with an end, end squared
+            const unsigned char* range = model[0] ? model[0] + 0x398
+                : *reinterpret_cast<const unsigned char* const*>(model[1] + 0x28) + 0xa0;
+            const auto* limits = reinterpret_cast<const float*>(range);
+            const float scale = tree[10], x = tree[0] - camera[0], y = tree[1] - camera[1], square = x * x + y * y;
+            TreeFacts facts{model, Levels};
+            if (limits[0] * scale * scale < limits[1] && square > limits[2] * scale * scale * .84f)
+                facts.end = EndCoverage(std::sqrt(square), std::sqrt(limits[2]) * scale);
+            return facts;
         });
         end = begin + count;
         *reinterpret_cast<Item**>(renderer + 0x10) = end;
@@ -164,6 +176,7 @@ void __fastcall SortTreesHook(void* self, void*, Item* begin, Item* end) {
     }
     Native<SortItems>(0x8bda20)(self, begin, end);
 }
+__declspec(naked) void SortTreesHook() { __asm { mov edx, ebp } __asm { jmp SortTrees } }
 template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, const Item* item, uint32_t first, uint32_t count, uint32_t pass) {
     const uint32_t range = TreeRange(item->bits & 0xff);
     HostBlock* block = host;
@@ -197,6 +210,11 @@ const Guard Guards[] = {
     {0x8bda20, 9, {0x55,0x8b,0xec,0x83,0xec,0x0c,0x89,0x4d,0xf4}},
     {0x94c206, 8, {0xff,0x73,0x10,0x8b,0xce,0xff,0x73,0x08}},                // list of the trees
     {0x94f0cc, 3, {0x8b,0x04,0xc5}}, {0x94f0d3, 1, {0x53}}, {0x94f0dd, 6, {0xff,0xd0,0x8b,0x54,0x24,0x10}},
+    {0x94aca0, 5, {0xf3,0x0f,0x5c,0x58,0x04}},                                // distance on the ground, from the camera
+    {0x94c1f3, 3, {0x8b,0x75,0xcc}}, {0x94ac8b, 3, {0x8b,0x75,0xe4}},
+    {0x94adc8, 8, {0xf3,0x0f,0x59,0x80,0xa0,0x03,0x00,0x00}},                 // end, sizes and kind of a tree's model
+    {0x94add5, 8, {0xf3,0x0f,0x10,0x80,0x9c,0x03,0x00,0x00}}, {0x94ac60, 8, {0x8b,0x10,0x8b,0x40,0x04,0x89,0x55,0xf0}},
+    {0x8c9617, 8, {0xf3,0x0f,0x10,0x89,0xa0,0x00,0x00,0x00}}, {0x8c961f, 8, {0xf3,0x0f,0x10,0x81,0xa4,0x00,0x00,0x00}},
     {0x94b6e0, 9, {0x8b,0x4e,0x20,0x8b,0x83,0x04,0x08,0x00,0x00}},           // model table and number of a tree
 };
 bool SitesMatch() {

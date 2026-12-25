@@ -122,6 +122,8 @@ constexpr uint32_t MaximumParts = 6;
 constexpr uint32_t Kind(const Item& item) { return item.key >> 24; }
 constexpr uint32_t Passes(const Item& item) { return item.bits >> 24; }
 constexpr bool Mesh(uint32_t kind) { return kind >= 4 && kind <= 6; }      // has a mesh and a real part byte
+// The engine writes the items for the picture and for the shadow maps apart, with their own level.
+constexpr bool Shadow(const Item& item) { return !(Passes(item) & (Mesh(Kind(item)) ? 0xe1u : 0xc1u)); }
 
 struct Part { uint32_t key, bits; const void* mesh; };                     // bits: part byte and alpha border
 struct TreeEntry {
@@ -206,7 +208,9 @@ public:
     }
 };
 
-// Works on the engine's unsorted list of a frame. `resource(item)` names the tree's model.
+// What the engine knows about the tree of an item: its model and how much of it is left at the end of the range.
+struct TreeFacts { const void* resource; uint32_t end; };
+// Works on the engine's unsorted list of a frame. `facts(owner)` is asked once per tree.
 class Trees {
     Table<TreeEntry> table_{1u << 14};
     Keys keys_;
@@ -219,21 +223,31 @@ public:
     Clock clock;
     Budget budget;
     // Returns the new number of items. `room` counts all places including the ones in use.
-    template<class Resource> uint32_t Frame(Item* items, uint32_t count, uint32_t room, uint32_t duration, Resource resource) {
+    template<class Facts> uint32_t Frame(Item* items, uint32_t count, uint32_t room, uint32_t duration, Facts facts) {
         budget.Reset(); keys_.Reset();
         uint32_t end = count;
+        const void* known = nullptr;
+        TreeFacts tree{nullptr, Levels};
         for (uint32_t i = 0; i < count;) {
             const uint32_t kind = Kind(items[i]);
-            if (kind < 1 || kind > 6 || Passes(items[i]) == 0x40) { items[i].bits &= ~0xffu; ++i; continue; }
             const void* owner = items[i].owner;
-            const uint32_t shadow = Passes(items[i]) & 0x1e;
+            const bool card = kind == 7 && Passes(items[i]) != 0x40;
+            if (!owner || !card && (kind < 1 || kind > 6 || Passes(items[i]) == 0x40)) { items[i].bits &= ~0xffu; ++i; continue; }
+            if (owner != known) { known = owner; tree = facts(owner); }
+            if (card) {
+                items[i].bits &= ~0xffu;
+                if (!tree.end) items[i].bits &= 0x00ffffffu;
+                else if (tree.end < Levels) items[i].bits |= TreeCode(tree.end, false);
+                ++i; continue;
+            }
+            const bool shadow = Shadow(items[i]);
             Part wanted[MaximumParts]; uint32_t at[MaximumParts], parts = 0;
             bool fits = true;
             uint32_t j = i;
             for (; j < count && items[j].owner == owner; ++j) {
                 const uint32_t k = Kind(items[j]);
                 if (k < 1 || k > 6) break;
-                if ((Passes(items[j]) & 0x1e) != shadow) break;
+                if (Shadow(items[j]) != shadow) break;
                 if (!Mesh(k)) items[j].bits &= ~0xffu;    // the engine leaves this byte as it was
                 if (parts == MaximumParts) { fits = false; continue; }
                 at[parts] = j;
@@ -242,10 +256,21 @@ public:
             const Item like = items[i];
             i = j;
             if (!fits) continue;
+            if (tree.end < Levels) {                         // going: one version, less and less of it
+                for (uint32_t p = 0; p < parts; ++p) {
+                    if (!tree.end) { items[at[p]].bits &= 0x00ffffffu; continue; }
+                    const uint32_t code = TreeCode(tree.end, false);
+                    Part value = wanted[p];
+                    if (Mesh(value.key >> 24)) value.key = (value.key & 0xff000000u) | keys_.Get(value.mesh, code, clock.frame, 0xffffffffu);
+                    else value.mesh = items[at[p]].mesh;
+                    Write(items[at[p]], value, like, code);
+                }
+                continue;
+            }
             bool fresh = false;
             auto* entry = table_.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(owner)) | (shadow ? 1u : 0u), clock.frame, fresh);
             if (!entry) continue;
-            const uint32_t part = Choose(*entry, fresh, resource(like), wanted, parts, clock, duration, budget);
+            const uint32_t part = Choose(*entry, fresh, tree.resource, wanted, parts, clock, duration, budget);
             if (part >= Levels && entry->version == Version(wanted, parts)) continue;
             // Not what the engine wrote: put the shown and the old version in its place.
             uint32_t place = 0;

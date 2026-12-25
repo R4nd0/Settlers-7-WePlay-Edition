@@ -137,14 +137,15 @@ int main() {
     fake_block.ready = 0; level = 0; CollectModelsHook(renderer); CHECK(number() == 1 && list[0].key == 1000); fake_block.ready = 1;
 
     // Trees.
-    alignas(16) unsigned char tree[0x40]{}; int resource = 0; const void* resources[1] = {&resource};
+    alignas(16) unsigned char tree[0x40]{}; unsigned char speedtree[0x400]{}; const void* resource[2] = {speedtree, nullptr}; const void* resources[1] = {resource};
+    *reinterpret_cast<float*>(tree + 0x28) = 1; const float eye[2] = {}; const float* stack[8] = {eye};
     void* self = renderer; *Native<void**>(0x137a254) = self;
     *reinterpret_cast<const void***>(renderer + 0x804) = resources;
     *reinterpret_cast<Item**>(renderer + 8) = list; *reinterpret_cast<Item**>(renderer + 0xc) = list + 256;
     auto sort = [&](uint32_t lod) {
         list[0] = {1u << 24 | lod << 16, 1u << 24 | 84 << 8 | 0x33, nullptr, tree};
         *reinterpret_cast<Item**>(renderer + 0x10) = list + 1;
-        SortTreesHook(nullptr, nullptr, list, list + 1);
+        SortTrees(nullptr, reinterpret_cast<const unsigned char*>(stack) + 0x1c, list, list + 1);
     };
     sort(0); CHECK(sorted == 1 && (list[0].bits & 0xff) == 0);
     sort(1); CHECK(sorted == 2 && *reinterpret_cast<Item**>(renderer + 0x10) == list + 2 && fake_block.fading == 1);
