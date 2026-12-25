@@ -85,15 +85,24 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Ocean | `OceanWater`, high and medium quality | The river program with the ocean's own level, colour and moving grid. Three swell sizes in turned directions; the smaller ones give way with distance, so no tiles show from afar |
 | Shores | river, border, ocean | Lines of foam that run up the beach and thin out, a wet edge that runs softly into the dry ground |
 | Rapids | river, where the surface falls or runs fast | Strands torn by the current, dark water between them |
-| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | The game's own strands in three speeds plus fine threads drawn out along the fall (the mean of six places on one line); dense white with soft gaps, spray in the lower half, white also in the shade, a soft end at rock and water |
+| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | The game's own strands in three speeds plus fine threads drawn out along the fall (the mean of several places on one line); dense white with soft gaps, spray in the lower half, white also in the shade, a soft end at rock and water |
 | Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples, two nets of light, a green shelf, a silver path at night |
 | Moonlight path | river, border, ocean | Broken silver light on the waves toward the moon's side, continuous when the camera turns. Only in weak light; it replaces the blue streaks along the current |
 | Near water | river, border | Light net at the place where the light meets the bed, sharp in shallow and blurred in deep or distant water; green shelf in half-deep water; dark calm trail with torn foam behind rocks, piers and bridge pillars, rings round what stands in still-standing flow. None of it on water without a current |
 | Foot of falls | river, border, ocean | Threads of foam that run outward and fan out at the ends, faint rings and light mist where a fall lands, and paler, airy water round it |
-| Wet rock | falls | The rim of a fall darkens the rock behind it; trickles glisten |
 | Rain rings | river, border, ocean, basins | Rings of single drops while the game draws rain, near the camera, as strong as the rain; the light net fades. They swell and fade within about two seconds |
 | Lava | `Lava` | Glowing cracks in a dark crust, slow flow without a jump, a rough rim that thins out into scorched ground |
 
+- **Sheets of a fall.** The game builds a fall of several overlapping meshes whose texture scale differs two to four
+  times (campaign map 6: about 300 to 2000 cm per unit). Threads tied to that scale changed width and length at a hard
+  line, and a dark tint for wet rock, laid on by every sheet, turned the part with many sheets grey. The threads now
+  take a finer scale on stretched sheets (over 1250 cm of fall per unit, from derivatives), with torn patches of
+  the game's own strands, and the tint is gone. Brightness down the left fall now follows the original's steps.
+- **Colour of deep water.** A river's bed has crests that hide the deep behind them. The depth under the pixel jumps
+  there: a hard line between green and blue across the river of campaign map 7. The colour now follows the map's own
+  depth picture (s7, twenty metres in one byte, checked against the scene depth on two maps), the mean of 14 places
+  within twelve metres. Banks keep the true depth. The thin brown lines came from the soft first pixels of a bank,
+  which go by the depth step and also took hold at a crest; now only beside a bank.
 - **Horizon:** toward its end the sea takes the colour of the sky right above the horizon in the same direction, from
   the scene copy. The game's sea ends about a third of a degree below the horizon, or at the far plane (10 km), so the
   haze goes by that angle and not by a distance: from 19 m above the sea the edge is only 3.6 km away. Where no sky is
