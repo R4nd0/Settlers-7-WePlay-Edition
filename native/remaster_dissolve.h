@@ -25,6 +25,23 @@ namespace RemasterDissolve {
 constexpr unsigned StepX = 5, StepY = 24;
 inline unsigned Threshold(unsigned x, unsigned y, unsigned shift = 0) { return (x * StepX + y * StepY + shift) % 64; }
 
+// The pattern of a frame in a cycle of so many. The step is the one whose first multiples stay furthest from
+// where they began, so few frames in a row come close to every share too.
+inline unsigned Shift(std::uint64_t frame, unsigned phases) {
+    if (phases < 2) return 0;
+    static unsigned known = 0, step = 1;
+    if (known != phases) {
+        unsigned most = 0; known = phases; step = 1;
+        for (unsigned s = 1; s < phases; ++s) {
+            unsigned a = s, c = phases, least = ~0u;
+            while (c) { const unsigned rest = a % c; a = c; c = rest; }
+            for (unsigned k = 1; k < 9 && k < phases; ++k) { const unsigned place = k * s % phases; least = (std::min)(least, (std::min)(place, phases - place) * k); }
+            if (a == 1 && least > most) { most = least; step = s; }
+        }
+    }
+    return unsigned(frame % phases) * step % phases * 64 / phases;
+}
+
 struct Patched { std::vector<DWORD> code; UINT constant = 0; };  // constant and the one after it hold the test
 
 // The program with the test in front; code stays empty if it cannot carry it.
