@@ -440,6 +440,35 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
 }
 
+// ---- the foot of low things ----
+// Crates, barrels, posts and tents are lower than the clearance of the occlusion, so nothing told them from the
+// ground around them. Here what rises a little close by takes some of the sky from flat ground, on every side and
+// in shade too, with the rule of SunRay for leaves and tufts. r_shade: reach, least rise, most rise (units), strength.
+// t0 distance, t4 normals, t5 colour, t8 crowns -> u0 share of the sky that is hidden
+[numthreads(8,8,1)] void FootRay(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float d=t0[p];u0[p]=0;if(Sky(d)||d>=i_share.y)return;
+    float flat=smoothstep(.45,.8,t4[p].z*2-1),smooth=1-t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);if(flat*smooth<=.01)return;
+    float reach=min(r_shade.x*g_right.w/d,64);if(reach<1.5)return;
+    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,sum=0;float3 centre=ViewPosition(p,d),upward=ToView(float3(0,0,1)),own=t5[p].rgb;
+    [unroll]for(uint k=0;k<12;++k){
+        // A ring in the plane of the ground: seen flat it stays round on the ground, not in the picture.
+        float2 way;sincos((k+turn)*Pi/6,way.y,way.x);float far_=r_shade.x*sqrt((frac(k*.618+along)+.08)/1.08);
+        float2 q=round(PixelOf(centre+ToView(float3(way*far_,0))));if(any(q<0)||any(q>=g_size.xy)||all(q==float2(p)))continue;
+        float z=t0[uint2(q)];if(Sky(z))continue;float3 delta=ViewPosition(q,z)-centre;float rise=dot(delta,upward);
+        // What hides the ground from the camera stands before it: its foot is nearer than the point that is seen.
+        float2 other_=ToWorld(delta).xy;float near=saturate(2-1.4*length(other_)/r_shade.x);
+        float leaf=1-t8.SampleLevel(g_linear,(q+.5)*g_size.zw,0);float3 other=t5[uint2(q)].rgb;float step_=length(Hue(other)-Hue(own))+abs(dot(other-own,Grey))*.5;
+        sum+=smoothstep(r_shade.y,r_shade.y*3,rise)*(1-smoothstep(r_shade.z,r_shade.z*2,rise))*near*leaf*smoothstep(k_strength.w,k_strength.w*2.5,step_)*(1.25-far_/r_shade.x);
+    }
+    u0[p]=(1-exp(-sum*.65))*flat*smooth*(1-smoothstep(i_share.x,i_share.y,d));
+}
+// t0 distance, t1 share, t3 reactive, t4 normals, t5 colour -> c0
+[numthreads(8,8,1)] void FootApply(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],hidden=t1[p];if(r_view==16){c0[p]=float4(1-hidden.xxx,colour.a);return;}if(Sky(d)||hidden<=0){c0[p]=colour;return;}
+    // Dark ground lies in shade already and keeps its drawing.
+    hidden*=r_shade.w*Ground(p,colour.rgb,r_mask?Sunlit(p,d):1)*lerp(.4,1,smoothstep(.06,.25,dot(colour.rgb,Grey)));c0[p]=float4(colour.rgb*(1-hidden*float3(.96,1,1)),colour.a);
+}
+
 // ---- shadows from afar ----
 // The game gives trees no shadow once they are cards, and nothing one behind the end of its shadow range.
 // Here a ray goes from the ground towards the sun and looks for something in the picture that stands in its way.

@@ -117,7 +117,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 
 | Switch of the host | Off | Subtle | Full |
 |---|---|---|---|
-| `on12-material` | - | 7 | 31 (with relief, fewer samples) |
+| `on12-material` | - | 7 | 63 (with relief, fewer samples, own surfaces) |
 | `on12-water` | - | 5 (calm, with ocean, falls and lava) | 6 (strong, with ocean, falls and lava) |
 | `on12-foliage` | - | 3 (cheaper plants) | 2 (trees, plants, corn) |
 | `on12-roads` | - | 2 (light) | 1 (full) |
@@ -127,7 +127,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-cloth` | - | 15 (light) | 7 (full) |
 | `on12-ui` | - | 1 | 1 |
 | `on12-geometry` | - | 1 (rock meshes, fewer triangles) | 2 (rock meshes, all) |
-| `on12-remaster`: passes | - | 511 | 15864 (with indirect light, finer contact shadows, cloud shadows and ground shadows of far trees) |
+| `on12-remaster`: passes | - | 511 | 32248 (with indirect light, finer contact shadows, cloud shadows, ground shadows of far trees and shade at the foot of things) |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
 | `on12-camera-motion` | 2519 | 6615 while frame generation runs, else 2519 | 8151 while frame generation runs, else 4055 (leaves with motion of their own) |
 

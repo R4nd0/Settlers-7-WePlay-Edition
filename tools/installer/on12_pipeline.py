@@ -121,7 +121,8 @@ UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
 # player can also have without the remaster.
 REMASTER = {level: {
     'on12-material.private.command': (material, ('on12-materials.private.bin', 'on12-material-rock.private.bin',
-                                          'on12-material-grass.private.bin', 'on12-material-soil.private.bin')),
+                                          'on12-material-grass.private.bin', 'on12-material-soil.private.bin',
+                                          'on12-material-classes.private.bin', 'on12-material-surfaces.private.bin')),
     'on12-water.private.command': (water, ('on12-water-programs.private.bin', 'on12-water-detail.private.bin')),
     'on12-foliage.private.command': (plants, ('on12-foliage-programs.private.bin',)),
     'on12-roads.private.command': (roads, ('on12-roads-programs.private.bin', 'on12-roads-detail.private.bin')),
@@ -130,12 +131,12 @@ REMASTER = {level: {
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',)),
     'on12-geometry.private.command': (rock, ())}  # made in the game from its own meshes, no data file
-    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 31, 6, 2, 1, 2, 2, 2, 7, 2))}
+    for level, material, water, plants, roads, far, effects, units, cloth, rock in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15, 1), ('full', 63, 6, 2, 1, 2, 2, 2, 7, 2))}
 # Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
 # in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
 # shadows (2048) in place of the first ones (2), drifting cloud shadows (4096)
 # and ground shadows of far trees (8192).
-REMASTER_PASSES = {'full': 15864, 'subtle': 511}
+REMASTER_PASSES = {'full': 32248, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
