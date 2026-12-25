@@ -43,6 +43,27 @@ class LeaseTest(unittest.TestCase):
             self.assertTrue(lease.wait(other, 5, probe=list))
             lease.release(other)
 
+    def test_who_asked_first_is_served_first(self):
+        directory = Path(self.folder.name)
+        with open(self.path, 'a+b') as early, open(self.path, 'a+b') as late, lease.ticket(directory, 'A') as first:
+            with lease.ticket(directory, 'B') as second:
+                self.assertEqual(lease.waiting(directory), ['A', 'B'])
+                self.assertFalse(lease.wait(late, 0, probe=list, first=second))
+                self.assertTrue(lease.wait(early, 0, probe=list, first=first))
+                lease.release(early)
+        self.assertEqual(lease.waiting(directory), [])
+
+    def test_killed_waiter_leaves_the_queue(self):
+        code = ("import sys,time;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import lease;"
+                "c=lease.ticket(Path(sys.argv[2]),'dead');c.__enter__();print('in',flush=True);time.sleep(60)")
+        child = subprocess.Popen([sys.executable, '-c', code, str(TOOL.parent), self.folder.name], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(child.stdout.readline().strip(), 'in')
+        self.assertEqual(lease.waiting(Path(self.folder.name)), ['dead'])
+        child.kill()
+        child.wait()
+        child.stdout.close()
+        self.assertEqual(lease.waiting(Path(self.folder.name)), [])
+
     def test_exit_code_passes_through(self):
         if lease.games():
             self.skipTest('a game is running')

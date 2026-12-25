@@ -755,6 +755,15 @@ class DesktopTests(unittest.TestCase):
         session.note('on12_remaster_incomplete');session.note('on12_uses_fsr41')
         self.assertEqual(events[2:],[('warning','on12_remaster_incomplete'),('on12_note','on12_uses_fsr41')])
 
+    def test_on12_fallback_names_no_local_path(self):
+        self.prepare()
+        import subprocess,on12_pipeline
+        events=[];self.desktop.emit=lambda kind,**fields:events.append(fields['reason'])
+        for error in (PermissionError(13,'Access is denied',r'C:\Users\somebody\file'),subprocess.TimeoutExpired([r'C:\Users\somebody\python.exe'],600),
+                      OSError(),ValueError('on12_unavailable')):
+            with patch.object(on12_pipeline,'payload',side_effect=error):self.assertIsNone(self.desktop.on12_renderer())
+        self.assertEqual(events,['Access is denied','on12_timeout','OSError','on12_unavailable'])
+
     def test_setup_remembers_network_choice_after_committing_the_copy(self):
         def configure(root,gold):
             self.assertEqual(self.desktop.game(),root)

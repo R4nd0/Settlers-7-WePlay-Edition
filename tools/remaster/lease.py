@@ -7,6 +7,8 @@
 `run` holds an operating system file lock for the command's lifetime, so a
 crashed agent frees it. It also waits while a game started by someone else is
 running; it never stops that game. All worktrees of a clone share one lock.
+Who asked first is served first: every waiting command holds a ticket file that
+Windows removes with the process.
 """
 import argparse
 import contextlib
@@ -48,11 +50,31 @@ def release(stream):
     msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def wait(stream, seconds, probe=games):
-    """Take the lock with no foreign game running, or return False in time."""
+@contextlib.contextmanager
+def ticket(directory, holder=''):
+    """A place in the queue; yields a function that tells whether nobody waits before it."""
+    queue = directory / 'lease-queue'
+    queue.mkdir(exist_ok=True)
+    safe = ''.join(c for c in holder if c.isalnum())[:16] or 'any'
+    name = f'{time.time_ns():020d}-{os.getpid()}-{safe}'
+    # O_TEMPORARY: gone with the last handle, also after a crash.
+    handle = os.open(queue / name, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_TEMPORARY)
+    try:
+        yield lambda: min(os.listdir(queue), default=name) >= name
+    finally:
+        os.close(handle)
+
+
+def waiting(directory):
+    queue = directory / 'lease-queue'
+    return [name.split('-', 2)[-1] for name in sorted(os.listdir(queue))] if queue.is_dir() else []
+
+
+def wait(stream, seconds, probe=games, first=lambda: True):
+    """Take the lock in turn with no foreign game running, or return False in time."""
     deadline = time.monotonic() + seconds
     while True:
-        if acquire(stream):
+        if first() and acquire(stream):
             if not probe():
                 return True
             release(stream)
@@ -66,7 +88,9 @@ def hold(holder, command, seconds):
     """Exclusive use for the block; for tools that free the PC before they evaluate."""
     directory, asked = folder(), time.monotonic()
     with open(directory / 'lease.lock', 'a+b') as stream:
-        if not wait(stream, seconds):
+        with ticket(directory, holder) as first:
+            taken = wait(stream, seconds, first=first)
+        if not taken:
             raise TimeoutError('Lease not available in time.')
         begun = time.monotonic()
         try:
@@ -105,7 +129,7 @@ def main(argv=None):
         if free:
             release(stream)
     if args.action == 'status':
-        print(json.dumps(dict(free=free, foreign_games=games() if free else [], last=json.loads(note.read_text()) if note.exists() else None)))
+        print(json.dumps(dict(free=free, foreign_games=games() if free else [], waiting=waiting(directory), last=json.loads(note.read_text()) if note.exists() else None)))
         return 0
     if not free:
         print('Lease not available in time.', file=sys.stderr)

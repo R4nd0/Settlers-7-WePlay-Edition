@@ -58,6 +58,13 @@ class MaterialTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             materials.compose('float4 x;', 'ATI', '', {}, False)
 
+    def test_no_memory_in_the_compiler_is_no_final_failure(self):
+        compiler = object.__new__(materials.Compiler)
+        for code, wanted in ((0x8007000E, MemoryError), (0x80004005, ValueError)):
+            compiler.dll = type('Dll', (), dict(D3DCompile=staticmethod(lambda *_, code=code: code - (1 << 32))))
+            with self.assertRaises(wanted):
+                compiler('', 'Main')
+
     def test_texture_is_flat_from_afar_and_repeats(self):
         import numpy as np
         image = materials.rock(256)
