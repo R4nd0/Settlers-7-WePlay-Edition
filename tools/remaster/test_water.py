@@ -43,6 +43,7 @@ class WaterTests(unittest.TestCase):
         raw = water.pack([(a, b, 1, 0), (a, b, water.CALM, 1), (a, b, water.STRONG | water.SEA | water.DEPTH, 1)], [code, code + code])
         self.assertEqual(water.materials.unpack(raw)[1], [code, code + code])
         self.assertEqual(water.materials.HEADER.unpack_from(raw)[2], 3)
+        water.pack([(a, b, water.CALM | water.RAIN, 0)], [code])
         for rows in ([], [(a, b, 1, 2)], [(a, b, 4, 0)], [(a, b, 1, 0), (a, b, 1, 1)], [(bytes([n]) * 32, b, 1, 0) for n in range(water.LIMITS[0] + 1)]):
             with self.assertRaises(ValueError):
                 water.pack(rows, [code, code])

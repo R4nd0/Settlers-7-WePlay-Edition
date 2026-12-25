@@ -82,19 +82,27 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 
 | Part | Programs of the game | What is new |
 |---|---|---|
-| Ocean | `OceanWater`, high quality | The river program with the ocean's own level, colour and moving grid. Three swell sizes in turned directions; the smaller ones give way with distance, so no tiles show from afar |
+| Ocean | `OceanWater`, high and medium quality | The river program with the ocean's own level, colour and moving grid. Three swell sizes in turned directions; the smaller ones give way with distance, so no tiles show from afar |
 | Shores | river, border, ocean | Lines of foam that run up the beach and thin out, a wet edge that runs softly into the dry ground |
 | Rapids | river, where the surface falls or runs fast | Strands torn by the current, dark water between them |
-| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | Strands that sway and tear, light from the map's sun and sky, a soft end at rock and water |
-| Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples |
+| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | Strands that sway and tear, white also in the shade, light from the map's sun and sky, a soft end at rock and water |
+| Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples, two nets of light, a green shelf, a silver path at night |
+| Moonlight path | river, border, ocean | Broken silver light on the waves toward the moon's side, continuous when the camera turns. Only in weak light; it replaces the blue streaks along the current |
+| Near water | river, border | Light net at the place where the light meets the bed, sharp in shallow and blurred in deep or distant water; green shelf in half-deep water; dark calm trail with torn foam behind rocks, piers and bridge pillars, rings round what stands in still-standing flow. None of it on water without a current |
+| Foot of falls | river, border, ocean | Foam, rings and light mist where a fall lands, and paler, airy water round it |
+| Wet rock | falls | The rim of a fall darkens the rock behind it; trickles glisten |
+| Rain rings | river, border, ocean, basins | Rings of single drops while the game draws rain, near the camera, as strong as the rain; the light net fades. They swell and fade within about two seconds |
 | Lava | `Lava` | Glowing cracks in a dark crust, slow flow without a jump, a rough rim that thins out into scorched ground |
 
 - **No seam:** a river near the level of the ocean takes the ocean's waves, colour and clock. The host reads
   them from the game's constants when the ocean is drawn, which is the first water of the frame.
 - `native/remaster_water_scene.hlsl` (falling water, basins, lava) is compiled behind the shader source of the
   player's archive, as the materials are. `water.bin` therefore holds programs of the game: never commit or ship it.
-- One program serves all vendors and both qualities, except the ocean: at medium quality it has another
-  interface without scene depth and stays original.
+- One program serves all vendors and both qualities. At medium quality the game draws the ocean as a flat plane and
+  gives it no scene distance: the host lends the distance the reconstruction found for the frame at s0 and puts
+  sampler 0 back after the draw. Without it (reconstruction not running, `native` upscaling) this ocean stays original.
+- Ships and boats of the game only rock in place, none travels. They get rings and foam like piers, no wakes.
+- Fountains, wells and ponds in models: all 18 materials use `WaterShader`, which is replaced at high and medium quality.
 - The ocean is on 19 maps (byte 16 of `TerrainData.bin.gz`), for instance Amber Coast, which also has falls.
   Fiery Chasm has lava and a fountain.
 
@@ -108,10 +116,12 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Switch | `on12-water.private.command`: 16, 1, sequence, 0 off, 1 calm, 2 strong, 5 calm and 6 strong with the additions; 3, 4 and more are refused. Live report: `water_*`, `water_more` |
 | Files | `water.bin` made on the PC, `water-detail.bin` own data (docs/REMASTER-PACKAGE.md), copied by `on12_pipeline.prepare` |
 | Samplers | s13 own texture, s14 scene copy (s12 belongs to the materials) |
-| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c180 (seconds, ocean seen), c181 and c182 (colour and level of the ocean) |
-| Table | a pair has one row per group: 1 as before, 2 additions calm, 3 additions strong; flag 16 marks the ocean. At most 128 rows and 32 programs |
+| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c180 (seconds, ocean seen), c181 and c182 (colour and level of the ocean), c180.w rain, c180.z and c160-c175 (up to eight feet of falls: two points of the lowest edge, height of foot and top) |
+| Feet of falls | `Feet`: in one frame of sixteen, at replaced draws of falling water. Lowest edge of each model read once from its managed vertex buffer (kept referenced), moved by vertex c68-c71 or the instance stream; layers are joined, the eight nearest to the camera are sent. Other layouts or pools: no foot |
+| Table | a pair has one row per group: 1 as before, 2 additions calm, 3 additions strong; flag 16 marks the ocean, 32 the one without scene distance, 64 falling water, 128 the cone of rain, which is only watched: its pixel c33 is a threshold (1 = no rain) and serves the next frame. At most 128 rows and 32 programs |
 | Scene copy | once per Present, before the first replaced draw. `Rebind` also runs for state blocks: it must not take a second copy, which would hold water already |
 | Reset | the copy lies in the default pool; `Release` gives it back |
+| Own picture | read at start, freed once its texture exists, read again after `Release`. A failed texture is not tried again until then |
 | Failure | original program: damaged file, unknown pair, creation error, switch off |
 
 FSR: water writes no reactive mask, as before.
@@ -142,12 +152,25 @@ Full picture of one water at 1707x960 (render size of 1440p Quality), fixture, e
 
 | Program | Original | Level 5 | Level 6 |
 |---|---|---|---|
-| River | 0.06 ms | 0.30 | 0.33 |
-| Map border | 0.04 | 0.29 | 0.30 |
-| Ocean | 0.06 | 0.24 | 0.25 |
-| Falling water | 0.02 | 0.11 | 0.13 |
-| Basins | 0.03 | 0.09 | 0.10 |
+| River | 0.07 ms | 0.42 | 0.45 |
+| Map border | 0.04 | 0.39 | 0.41 |
+| Ocean, high and medium quality | 0.06 / 0.03 | 0.31 | 0.32 |
+| Falling water | 0.03 | 0.11 | 0.13 |
+| Basins | 0.03 | 0.10 | 0.11 |
 | Lava | 0.02 | 0.17 | 0.17 |
+
+Measured 2026-12-25 with no fall and no rain in the picture, while other work ran on the PC. Before moonlight path, bed light
+and trails the river took 0.33 and the ocean 0.25 ms at level 6.
+
+Seen in the game on 2026-12-25, 1920x1080, all other parts on Full: campaign map 4 (moonlight path), 6 (three falls),
+7 (river from above and near), 8 (swamp, calm, in rain), Amber Coast at **medium** quality (ocean, dry and in rain).
+Flicker at rest, flickering / 1 Hz, water off, level 2, level 6:
+
+| View | Off | Level 2 | Level 6 |
+|---|---|---|---|
+| Map 4, night, from above | 0.44 / 0.07 % | 0.37 / 0.13 | 0.43 / 0.16 |
+| Amber Coast, medium quality | 0.60 / 0.05 | 0.95 / 0.09 | 1.28 / 0.18 |
+| Map 6, one fall fills the picture | 39.5 / 29.7 | 38.6 / 26.5 | 41.0 / 35.2 |
 
 Results of 2026-12-24 for levels 1 and 2 before the rule for still water, RX 9070 XT, host of this branch. "Game" is observed in the game at
 1920x1080 output (render size 1280x720), "fixture" is synthetic. Off and on come from the
@@ -182,13 +205,18 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
-- **Ocean at medium quality** stays original. Its mirror map and foam map of the game are not used.
+- The ocean's mirror map and foam map of the game are not used.
+- **Shade over white water.** The passes of the worker (occlusion and shade light, `on12-remaster.private.command`) know only
+  the distance without water. In the shade of a cliff they tint falls and foam blue and draw the line of the ground
+  below as a dark seam (map 6, west fall). With the passes off the same picture is white and without a seam; the
+  water starts a little warm to balance the tint. The cure is a mask of water in those passes.
+- Basins with their new light nets, night path and rain rings: fixture only.
 - `LavaGlow`, the game's bloom of the lava, stays original; its shape follows the old picture.
 - The additions at 2560x1440 in the game: the picture tool cannot capture a framed window of the size of the desktop.
-- Units, moving ships, borders and fishing grounds over the additions: the pictures show moored ships only.
+- Units, borders and fishing grounds over the additions: the pictures show moored ships only.
 - **Low** shader quality stays original: it has no scene depth. Medium was looked at in
   the game on one save (REMASTER-MATERIALS.md, "Shader quality").
-- No view with boats or swans. Falls keep the game's own spray over the new white water.
+- Falls keep the game's own spray over the new white water.
 - Calm hardly changes open water and the far zoom. Strong is visible in both.
 - Clean timing of materials and strong water together with the draw cache on.
 - Several hours, device loss in the game, other GPUs, Reset in the game.

@@ -71,6 +71,8 @@ def prepare(archive, output):
         entry, values = kinds[name.split('-')[0]]
         for suffix, data in (('vs', samples[name][0]), ('ps', samples[name][1]), ('own', compiler(vertex(FIELDS[entry], values), 'Main', 'vs_3_0'))):
             (output / f'{n}.{suffix}').write_bytes(data)
+    for suffix, data in zip(('vs', 'ps'), samples['Rain-NV_High']):
+        (output / f'rain.{suffix}').write_bytes(data)
     (output / 'list.txt').write_text('\n'.join(SAMPLES + MORE) + '\n')
     environment = assets_fixture.compiler()
     cl = next(str(Path(p) / 'cl.exe') for p in environment.get('Path', environment.get('PATH', '')).split(';') if p and (Path(p) / 'cl.exe').is_file())
