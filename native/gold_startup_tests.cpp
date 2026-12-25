@@ -400,6 +400,8 @@ void RequestSetup() {
     const auto at=[](const auto& value) { return static_cast<unsigned int>(reinterpret_cast<uintptr_t>(value.data())); };
     request_slots={0x10000,1,0x20001,1,0x70002,1};
     request_entities[0x24/4]=at(request_slots);request_entities[0x28/4]=at(request_slots)+sizeof(request_slots);
+    // Written once in full: untouched pages of the image have another protection, which splits the range.
+    for (auto& value : request_tasks) *const_cast<volatile unsigned int*>(&value)=0;
     request_logistics[1]=at(request_tasks);
     request_logic[0x3c/4]=at(request_entities);request_logic[0x14c/4]=at(request_logistics);
     *reinterpret_cast<unsigned int*>(image+0xcf8354)=at(request_logic);

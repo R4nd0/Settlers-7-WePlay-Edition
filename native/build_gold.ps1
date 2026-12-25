@@ -81,6 +81,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Gold native fixture build failed.' }
     & (Join-Path $nativeOutput 'gold_startup_tests.exe')
     if ($LASTEXITCODE -ne 0) { throw "Gold native startup fixtures failed ($LASTEXITCODE)." }
+    & cl.exe @common (Join-Path $nativeSource 'gold_lod_tests.cpp') (Join-Path $nativeSource 'network_guard.cpp') @productionSources /Fe:gold_lod_tests.exe /link bcrypt.lib ws2_32.lib winhttp.lib shell32.lib user32.lib "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
+    if ($LASTEXITCODE -ne 0) { throw 'Gold level of detail fixture build failed.' }
+    & (Join-Path $nativeOutput 'gold_lod_tests.exe')
+    if ($LASTEXITCODE -ne 0) { throw "Gold level of detail fixtures failed ($LASTEXITCODE)." }
     & cl.exe @common (Join-Path $nativeSource 'gold_movement_precision_tests.cpp') /Fe:gold_movement_precision_tests.exe /link /DYNAMICBASE /NXCOMPAT "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
     if ($LASTEXITCODE -ne 0) { throw 'Gold movement precision fixture build failed.' }
     & (Join-Path $nativeOutput 'gold_movement_precision_tests.exe')

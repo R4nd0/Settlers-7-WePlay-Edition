@@ -64,8 +64,11 @@ PATHS = {  # start and end pose, stops
     'far': ((62000, 58000, 22000, 62000, 84000, 4000), (62000, 68000, 22000, 62000, 94000, 4000), 13),
 }
 RECORD_ALL = 8 + 4096 * 16 + 52  # Record::all in native/lod_dissolve.inc
-LOD_MUL = 0x51178D  # operand of the native scale setter, see native/visual_detail.inc
-MODELS = 0x137a020  # the renderer of models; its lists: main (0x2000 places), then those of 0x800 and 0x400, then the animated ones
+# Per edition: operand of the native scale setter (native/visual_detail.inc, gold_visual.inc) and the renderer of models.
+# Its lists: main (0x2000 places), then those of 0x800 and 0x400, then the animated ones. The same offsets in all three.
+EDITIONS = {'4ef51632a8a193050ebe8ef3f3fe38a9b240b4aa57ff62a4f381bc0f539df64f': (0x51178D, 0x137a020),   # Ubisoft History
+            '8349ae6523dfb5c54feaaa61370ec65708d2cde6d1063c1c9cfbe030b2aab410': (0x510D2D, 0x1377110),   # Steam History
+            '76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab': (0x5593CA, 0x10e6e2c)}   # Gold
 MODEL_LISTS = 0x3fc, 0x10408, 0x10410, 0x10418, 0x10420, 0x10428, 0x10430, 0x10438, 0x10448, 0x10404
 
 
@@ -89,8 +92,9 @@ class Scale:
         from tools.graphics_lab import on12_background_pacing as pacing
         self.k = pacing.k
         owned = json.loads((Path(case) / 'owned.private.json').read_text())
-        if owned['sha256'] != pacing.UBISOFT_HISTORY_SHA256:
-            raise ValueError('Only the Ubisoft History lab client is known here.')
+        if owned['sha256'] not in EDITIONS:
+            raise ValueError('This game is none of the three known editions.')
+        operand, models = EDITIONS[owned['sha256']]
         self.handle = self.k.OpenProcess(0x0410, False, owned['pid'])
         pacing._need(self.handle)
         path, size = c.create_unicode_buffer(32768), w.DWORD(32768)
@@ -102,12 +106,12 @@ class Scale:
         self.read = lambda address, count: pacing._read(self.handle, address, count)
         base = modules[0] or 0
         # mul xmm0,[scale operand]; ... ; movss [scale],xmm0: found by its opcodes, as native/graphics_observation.cpp does.
-        code = self.read(base + LOD_MUL - 0x400000 - 4, 48)
+        code = self.read(base + operand - 0x400000 - 4, 48)
         at = next((n for n in range(0, 40, 4) if code[n:n + 4] == b'\xf3\x0f\x11\x05'), None)
         if code[:4] != b'\xf3\x0f\x59\x05' or at is None:
             raise ValueError('The LOD setter differs from the verified image.')
         self.address = struct.unpack('<I', code[at + 4:at + 8])[0]
-        self.models = base + MODELS - 0x400000
+        self.models = base + models - 0x400000
         if not .3 < self.get() < 10:
             raise ValueError(f'Unexpected LOD scale {self.get()}')
 
@@ -178,7 +182,7 @@ def profile(root):
 @contextlib.contextmanager
 def options(root, quality):
     """The copy's own Options.ini with every quality level set; the file comes back byte for byte."""
-    file = root / 'LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'
+    file = next((root / 'LocalData/ProfileRoot').glob('*/Options.ini'))
     before = file.read_bytes()
     names = ('ShaderQuality', 'TextureQuality', 'WaterQuality', 'ShadowQuality', 'ObjectQuality', 'ClutterQuality', 'DistanceCulling')
     lines = [line for line in before.decode('utf-8-sig').splitlines() if line.split('=')[0].strip() not in names]

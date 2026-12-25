@@ -31,6 +31,7 @@ void __fastcall UpdateHook(unsigned char* map, void*, unsigned char* cell, uint3
             reinterpret_cast<Mark>((*reinterpret_cast<uintptr_t**>(kind))[KindMark / 4])(kind, cell);
 }
 
+#ifndef S7_GOLD_STARTUP
 const Patch Site = {0x81c881, {0xe8,0x1a,0xdb,0xfd,0xff}, &UpdateHook};
 struct Guard { uintptr_t va; unsigned char size, bytes[20]; };
 const Guard Guards[] = {
@@ -41,13 +42,34 @@ const Guard Guards[] = {
     {0x7fa256, 14, {0x75,0x0e,0x80,0x78,0x18,0x00,0x75,0x08,0x8b,0x01,0x56,0xff,0x50,0x20}},   // the engine's own mark
     {0x7f9fa9, 3, {0x8b,0x46,0x40}},                                            // index of the cell
 };
+#else
+// Gold: map, cell and flag on the stack, removed by the function.
+void __stdcall GoldUpdate(unsigned char* map, unsigned char* cell, uint32_t changed) { UpdateHook(map, nullptr, cell, changed); }
+const Patch Site = {0x77df60, {0xe8,0xcb,0x90,0xfd,0xff}, &GoldUpdate};
+struct Guard { uintptr_t va; unsigned char size, bytes[20]; };
+const Guard Guards[] = {
+    {0x77df4f, 17, {0x80,0x7e,0x34,0x00,0x74,0x58,0x8b,0x44,0x24,0x0c,0x8b,0x4c,0x24,0x08,0x50,0x56,0x51}},
+    {0x757030, 3, {0x55,0x8b,0xec}}, {0x757038, 11, {0x8a,0x48,0x18,0x53,0x8b,0x5d,0x08,0x57,0x84,0xc9,0x74}},
+    {0x757050, 6, {0x8b,0x7d,0x0c,0x3b,0x47,0x3c}}, {0x7570b6, 3, {0xc2,0x0c,0x00}},   // three arguments, turn of the cell
+    {0x756f1b, 3, {0x83,0xeb,0x80}}, {0x756f43, 9, {0x46,0x83,0xc3,0x04,0x83,0xfe,0x2c,0x7c,0xd4}}, {0x756ec5, 7, {0x8b,0x8c,0xb7,0x80,0x00,0x00,0x00}},   // kinds of things
+    {0x756ecc, 8, {0x8b,0x11,0x8b,0x42,0x20,0x53,0xff,0xd0}},   // the engine's own mark
+    {0x756e23, 3, {0x8b,0x46,0x40}},   // index of the cell
+};
+#endif
 bool SitesMatch() {
     for (const auto& guard : Guards) if (memcmp(Native<const void*>(guard.va), guard.bytes, guard.size)) return false;
-    // The mark reads the clock (MOVSD XMM0,[clock]) and stores it in the object.
-    const auto* at = Engine<const unsigned char*, 0x8012b3>();
+    // The mark reads the clock and stores it in the object.
+#ifndef S7_GOLD_STARTUP
+    const auto* at = Engine<const unsigned char*, 0x8012b3>();                       // MOVSD
     const unsigned char load[] = {0xf2,0x0f,0x10,0x05}, store[] = {0xf2,0x0f,0x11,0x46,0x28};
-    const auto clock = static_cast<uint32_t>(NativeVA(0x1379e90));
-    return !memcmp(at, load, 4) && !memcmp(at + 4, &clock, 4) && !memcmp(at + 13, store, 5);
+    constexpr size_t stored = 13;
+#else
+    const auto* at = Native<const unsigned char*>(0x75bc90);                         // FLD, FSTP
+    const unsigned char load[] = {0xdd,0x05}, store[] = {0xdd,0x5e,0x28};
+    constexpr size_t stored = 8;
+#endif
+    const auto clock = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(Engine<const void*, 0x1379e90>()));
+    return !memcmp(at, load, sizeof(load)) && !memcmp(at + sizeof(load), &clock, 4) && !memcmp(at + stored, store, sizeof(store));
 }
 
 // S7_KEEP_PROPS=1 selects it.

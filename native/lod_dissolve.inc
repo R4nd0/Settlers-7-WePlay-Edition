@@ -13,6 +13,13 @@ constexpr float TreeEnd = .2f;                     // share of the range in whic
 // 27262.5. Those have to be gone when their cell changes over; a cell measures its own distance.
 constexpr float GroupEnd = 27262.5f, BeforeGroups = 23500.f;
 uint32_t duration = 400;
+// Where the two engine builds keep the same thing at another place: the level node of a model (list of its levels,
+// size and end squared), the versions of the map's cells, the camera in the frame of the collection of the trees.
+#ifndef S7_GOLD_STARTUP
+constexpr size_t NodeLevels = 0x9c, NodeSize = 0xa0, NodeEnd = 0xa8, CellVersions = 0x2c, TreeCamera = 0x1c;
+#else
+constexpr size_t NodeLevels = 0xa4, NodeSize = 0xa8, NodeEnd = 0xb0, CellVersions = 0x34, TreeCamera = 0x58;
+#endif
 // Squared size over distance of an object about 3 pixels high. The game's camera shows 1.155 of the distance over the
 // height of the picture. The screen can only be higher than the window, which makes the limit smaller.
 constexpr float TinyPixels = 3.f, PictureHeight = 1.155f;
@@ -101,11 +108,11 @@ int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale
     // Beyond the end of its range an object is "gone". That is a version like the others, so it leaves and comes back
     // in time, not over a distance: nothing stays half dissolved under a resting camera. Far beyond nobody has to know.
     if (square > cells) wanted = -1;
-    if (wanted < 0 && square > (std::min)(*reinterpret_cast<const float*>(node + 0xa8) * scale * scale, cells) * 2.25f) return wanted;
+    if (wanted < 0 && square > (std::min)(*reinterpret_cast<const float*>(node + NodeEnd) * scale * scale, cells) * 2.25f) return wanted;
     bool fresh = false;
     auto* entry = m.table.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m.combo)), m.clock.frame, fresh);
     if (!entry) return wanted;
-    const float size = *reinterpret_cast<const float*>(node + 0xa0) * scale * scale;             // squared
+    const float size = *reinterpret_cast<const float*>(node + NodeSize) * scale * scale;             // squared
     m.draw = Draw(Choose(*entry, fresh, node, wanted < 0 ? Gone : wanted, m.clock, duration, m.budget, size > 0 && size < square * tiny));
     m.chosen = true;
     return m.draw.first;
@@ -114,6 +121,7 @@ int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, 
     // Behind the object in the record: its group of cells (0 buildings, 1 characters, 2 and 3 other things).
     return ChooseLevel(*models, node, square, scale, models->cells[models->combo ? models->combo[0x18] & 3 : 0]);
 }
+#ifndef S7_GOLD_STARTUP
 __declspec(naked) void SelectLodHook() {
     __asm {
         push ecx
@@ -124,6 +132,7 @@ __declspec(naked) void SelectLodHook() {
         ret 8
     }
 }
+#endif
 
 // The engine's list of models has 0x2000 places for the picture and all shadows. What comes last in a full list is not
 // drawn at all: bridges and huts far away vanished. One place more than the limit, for the engine's end mark.
@@ -169,6 +178,7 @@ void CountModels(unsigned char* renderer) {
 }
 // The engine sorts each object once into one of four lists that end at different rings: the first ring where the object
 // is gone. The cells of a list are drawn up to the ring before, so objects between the two ended early, a cell at once.
+#ifndef S7_GOLD_STARTUP
 __declspec(naked) void ListRingHook() {                                          // ring in ECX, distance on the FPU stack
     __asm {
         test ecx, ecx
@@ -185,6 +195,7 @@ __declspec(naked) void ListRingHook() {                                         
         jmp eax
     }
 }
+#endif
 void __fastcall CollectModelsHook(void* renderer) {
     auto& m = *models;
     m.Next(); m.keys.Reset();
@@ -217,6 +228,7 @@ __declspec(naked) void ModelBatchHook() {
     }
 }
 
+#ifndef S7_GOLD_STARTUP
 // The same for the engine's instanced call (batches from 8 on). It replaces CALL EAX and the first three bytes of
 // MOV EAX,[EBP-5034]; the hook does the load and returns behind it.
 __declspec(naked) void InstancedBatchHook() {
@@ -267,6 +279,7 @@ __declspec(naked) void InstancedMovingHook() {
         ret
     }
 }
+#endif
 
 // ---- Single rocks and cliffs ----
 // Their items carry a matrix number or nothing at all, so the ranges stand in a list of their own.
@@ -286,6 +299,7 @@ void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (;
 
 using AddRock = void(__thiscall*)(unsigned char*, const void*, const float*, const float*, float, float, int, uint32_t);
 int __fastcall ChooseRockLevel(const unsigned char* node, void*, float square, float scale) { return ChooseLevel(*rocks, node, square, scale); }
+#ifndef S7_GOLD_STARTUP
 __declspec(naked) void SelectRockHook() {
     __asm {
         push ecx
@@ -296,6 +310,7 @@ __declspec(naked) void SelectRockHook() {
         ret 8
     }
 }
+#endif
 // `place` is the rock's own position in the map, so it names the rock.
 void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, const float* place, const float* camera,
                             float scale, float size, int flag, uint32_t passes) {
@@ -354,7 +369,7 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
     if (number >= std::size(far_cells) || block >= 256) return;
     const auto* group = groups + block * GroupBytes;
     const auto* const* cells = *Engine<const unsigned char* const* const*, 0x1379ef8>();
-    const auto* versions = *reinterpret_cast<const unsigned char* const*>(*Engine<const unsigned char* const*, 0x13799d0>() + 0x2c);
+    const auto* versions = *reinterpret_cast<const unsigned char* const*>(*Engine<const unsigned char* const*, 0x13799d0>() + CellVersions);
     const auto* rock = *reinterpret_cast<const unsigned char* const*>(*cells + number * 80 + 8);
     auto& known = far_cells[number];
     const auto version = *reinterpret_cast<const uint32_t*>(versions + number * 24 + 0x14);
@@ -367,7 +382,7 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
             // The level its group would have, whatever the distance: by its true distance it would end long before the group.
             const int level = Engine<SelectLod, 0x8c95f0>()(node, GroupRockSquare, *reinterpret_cast<const float*>(rock + 0x1c));
             if (level < 0) continue;                                            // ends by itself about here
-            const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + 0x9c);
+            const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + NodeLevels);
             const uint32_t* meshes = levels ? levels[2 + level] : nullptr;        // count, then the meshes
             if (meshes && meshes[0] && !GroupHas(group, reinterpret_cast<const void*>(meshes[1]))) known.rocks.push_back({rock, node, level});
         }
@@ -376,13 +391,14 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
     for (const auto& far_rock : known.rocks) {
         const auto* at = reinterpret_cast<const float*>(far_rock.rock);
         const float x = at[0] - camera[0], y = at[1] - camera[1], z = at[2] - camera[2], scale = at[7];
-        if (*reinterpret_cast<const float*>(far_rock.node + 0xa0) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
+        if (*reinterpret_cast<const float*>(far_rock.node + NodeSize) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
         if (Count(renderer, 0x3c) >= FarRockLimit) { ++far_left_out; continue; }
         rocks->phase = 2; rocks->forced = far_rock.level;
         Engine<AddRock, 0x971380>()(renderer, far_rock.node, at, camera, scale, at[8], far_rock.rock[0x30], passes);
         rocks->phase = 0; ++far_rocks;
     }
 }
+#ifndef S7_GOLD_STARTUP
 // The engine's stack before the two arguments: +34 the camera's place.
 __declspec(naked) void FarRocksHook() {
     __asm {
@@ -394,6 +410,7 @@ __declspec(naked) void FarRocksHook() {
         ret 8
     }
 }
+#endif
 using RockBatch = void(__cdecl*)(Item**, int);
 void __cdecl DrawRockBatch(Item** items, int count, RockBatch draw) {
     const uint32_t range = rocks->marks.Get(*items[0]);
@@ -407,6 +424,7 @@ void __cdecl DrawRockBatch(Item** items, int count, RockBatch draw) {
     r.draw += static_cast<uint32_t>((__rdtsc() - begin) >> 10); r.thread_draw = GetCurrentThreadId();
     if (count < 8) { ++r.few; r.few_rocks += count; } else { ++r.many; r.many_rocks += count; }
 }
+#ifndef S7_GOLD_STARTUP
 // Replaces CALL EAX / ADD ESP,8.
 __declspec(naked) void RockBatchHook() {
     __asm {
@@ -430,6 +448,7 @@ __declspec(naked) void LargeRockBatchHook() {
         ret
     }
 }
+#endif
 
 // The engine writes a cliff's items in the middle of its loop, so what changes is noted there and done before the sort.
 struct CliffChange { const void* owner; const uint32_t* const* levels; Item* from; ModelDraw draw; uint32_t passes; };
@@ -448,6 +467,7 @@ int __fastcall ChooseCliffLevel(const unsigned char* node, const unsigned char* 
             *reinterpret_cast<Item**>(at(0x10) + 0x1a0), c.draw, *(frame + 0x14)};
     return level;
 }
+#ifndef S7_GOLD_STARTUP
 __declspec(naked) void SelectCliffHook() {
     __asm {
         push ecx
@@ -459,6 +479,7 @@ __declspec(naked) void SelectCliffHook() {
         ret 8
     }
 }
+#endif
 void __fastcall CollectCliffsHook(unsigned char* renderer) {
     cliffs->Next(); cliffs->marks.Reset(); cliff_change_count = 0; cliff_renderer = renderer;
     Engine<Collect, 0x96e540>()(renderer);
@@ -485,6 +506,7 @@ void __fastcall SortCliffsHook(void* self, void*, Item* begin, Item* end) {
     Engine<SortItems, 0x8bda20>()(self, begin, end);
 }
 void __cdecl SetCliffRange(const Item* item) { host->draw = cliffs->marks.Get(*item); }
+#ifndef S7_GOLD_STARTUP
 // Replaces MOV EAX,[ESI+ECX*4] / MOV ESI,[EAX+8] at the start of a batch: six bytes, so one is stepped over.
 __declspec(naked) void CliffBatchHook() {
     __asm {
@@ -517,6 +539,7 @@ __declspec(naked) void CliffsDoneHook() {
         ret 8
     }
 }
+#endif
 static_assert(offsetof(HostBlock, draw) == 12);
 
 // ---- Room for the groups of far cells ----
@@ -524,15 +547,18 @@ static_assert(offsetof(HostBlock, draw) == 12);
 // 1 MiB / 24 bytes / 196 blocks = 222 trees. What a block has beyond that it leaves out, by a random number made of the
 // position, so a wood lost up to a quarter of its trees when its cell changed over. Rocks have a buffer of their own.
 // The sizes are read later, when the device makes the buffers; the engine's own limit is 2048 objects a block.
+constexpr uint32_t MoreTreeBytes = 4u << 20, MoreRockBytes = 8u << 20;
+#ifndef S7_GOLD_STARTUP
+constexpr uint32_t TreeBytes = 0x100000, RockBytes = 0x200000;
 using Create = unsigned char*(__thiscall*)(void*);
 constexpr size_t TreeRoom = 0x52ffc, RockRoom = 0x5a278;
-constexpr uint32_t TreeBytes = 0x100000, RockBytes = 0x200000, MoreTreeBytes = 4u << 20, MoreRockBytes = 8u << 20;
 unsigned char* MoreRoom(unsigned char* renderer, size_t offset, uint32_t from, uint32_t to) {
     if (renderer) { auto& bytes = *reinterpret_cast<uint32_t*>(renderer + offset); if (bytes == from) bytes = to; }
     return renderer;
 }
 unsigned char* __fastcall CreateTreesHook(void* memory) { return MoreRoom(Engine<Create, 0x941fd0>()(memory), TreeRoom, TreeBytes, MoreTreeBytes); }
 unsigned char* __fastcall CreateRocksHook(void* memory) { return MoreRoom(Engine<Create, 0x96f170>()(memory), RockRoom, RockBytes, MoreRockBytes); }
+#endif
 
 // ---- Trees ----
 using TreeBatch = void(__thiscall*)(void*, const Item*, uint32_t, uint32_t, uint32_t);
@@ -545,7 +571,7 @@ void RecordFrame(uint32_t trees_listed) {
     MemoryBarrier();
     ++record->frames;
 }
-// `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
+// `frame` is the stack frame of the engine's collection; TreeCamera below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Engine<unsigned char**, 0x137a254>();
     if (record) RecordFrame(static_cast<uint32_t>(end - begin));
@@ -553,7 +579,7 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
         t.clock.Next(Now());
         const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const**>(renderer + 0x804);
-        const auto* camera = *reinterpret_cast<const float* const*>(frame - 0x1c);
+        const auto* camera = *reinterpret_cast<const float* const*>(frame - TreeCamera);
         const auto room = static_cast<uint32_t>(*reinterpret_cast<Item**>(renderer + 0xc) - begin);
         const float cells = CellEnd(TreeCells);
         const uint32_t count = t.Frame(begin, static_cast<uint32_t>(end - begin), room, duration, [&](const void* owner) {
@@ -561,7 +587,7 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
             const auto* const* model = models_of[reinterpret_cast<const uint32_t*>(tree)[8]];
             // size squared, smallest size squared with an end, end squared
             const unsigned char* range = model[0] ? model[0] + 0x398
-                : *reinterpret_cast<const unsigned char* const*>(model[1] + 0x28) + 0xa0;
+                : *reinterpret_cast<const unsigned char* const*>(model[1] + 0x28) + NodeSize;
             const auto* limits = reinterpret_cast<const float*>(range);
             const float scale = tree[10], x = tree[0] - camera[0], y = tree[1] - camera[1], square = x * x + y * y;
             TreeFacts facts{model, Levels};
@@ -581,7 +607,9 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
     }
     Engine<SortItems, 0x8bda20>()(self, begin, end);
 }
+#ifndef S7_GOLD_STARTUP
 __declspec(naked) void SortTreesHook() { __asm { mov edx, ebp } __asm { jmp SortTrees } }
+#endif
 template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, const Item* item, uint32_t first, uint32_t count, uint32_t pass) {
     const uint32_t range = TreeRange(item->bits & 0xff);
     HostBlock* block = host;
@@ -591,6 +619,7 @@ template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, co
 }
 
 // ---- Sites ----
+#ifndef S7_GOLD_STARTUP
 const Patch Patches_[] = {
     {0x8bdb88, {0xe8,0x03,0x7e,0x01,0x00}, &CollectModelsHook},
     {0x8d5894, {0xe8,0x07,0xfa,0xff,0xff}, &AddComboHook},
@@ -709,6 +738,9 @@ bool SitesMatch() {
         if (table[i * 2] != static_cast<uint32_t>(NativeVA(draws[i]))) return false;
     return true;
 }
+#else
+#include "gold_lod_sites.inc"
+#endif
 template<uint32_t... Index> void FillTreeDraws(std::integer_sequence<uint32_t, Index...>) {
     ((tree_draws[Index] = {reinterpret_cast<TreeBatch>(&TreeBatchHook<Index>), tree_draws_original[Index].name}), ...);
 }
