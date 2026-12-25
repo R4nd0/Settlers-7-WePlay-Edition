@@ -17,6 +17,8 @@ static const char Text[] = R"(
 sampler2D g_BranchDiffuseMap:register(s0);sampler2D g_BranchDetailMap:register(s2);float4 g_Misc:register(c80);
 float4 Shift:register(c0);
 void VS(float p:POSITION,out float4 o:POSITION,out float2 uv:TEXCOORD0){float2 c=float2(p==1||p==2,p>=2);o=float4(c*2-1+Shift.xy,.5,1);uv=float2(c.x,1-c.y);}
+float4x4 g_Object2ViewTM:register(c68);float4x4 g_View2ClipTM:register(c64);
+void Deep(float p:POSITION,out float4 o:POSITION,out float2 uv:TEXCOORD0){float2 c=float2(p==1||p==2,p>=2);o=mul(g_View2ClipTM,mul(g_Object2ViewTM,float4(c*2-1,Shift.z,1)));uv=float2(c.x,1-c.y);}
 float4 PS(float2 uv:TEXCOORD0):COLOR{float2 q=uv-float2(.55,.4);float r=length(q);clip(.3-r);clip(r-.08+.03*q.x);if(g_Misc.x<=0)return float4(.2,.6,.4,1)*tex2D(g_BranchDiffuseMap,0).a;if(g_Misc.x<=1)return uv.x<.5?.5:1;
     return .5*(g_Misc.z?tex2D(g_BranchDetailMap,uv).x:1);}
 float4 Post(float2 uv:TEXCOORD0):COLOR{return tex2D(g_BranchDiffuseMap,uv)*(g_Misc.y+1);}
@@ -37,7 +39,7 @@ static Picture Read(IDirect3DDevice9* device, IDirect3DBaseTexture9* base, UINT 
 }
 
 static void Run(IDirect3DDevice9* device, const std::vector<DWORD>& vs_code, const std::vector<DWORD>& ps_code, const std::vector<DWORD>& post_code, const std::vector<DWORD>& other_code, UINT card_size, UINT atlas_size, UINT cell_size, bool shaded) {
-    RemasterCards::Cards cards;
+    RemasterCards::Cards cards; cards.sun = 1;
     {
         ComPtr<IDirect3DVertexShader9> vs; ComPtr<IDirect3DPixelShader9> ps, post, other; REQUIRE(SUCCEEDED(device->CreateVertexShader(vs_code.data(), &vs)) && SUCCEEDED(device->CreatePixelShader(ps_code.data(), &ps)));
         REQUIRE(SUCCEEDED(device->CreatePixelShader(post_code.data(), &post)) && SUCCEEDED(device->CreatePixelShader(other_code.data(), &other)));
@@ -108,6 +110,35 @@ static void Run(IDirect3DDevice9* device, const std::vector<DWORD>& vs_code, con
     cards.Release(); REQUIRE(!cards.Ready());
 }
 
+// A round crown that stands behind the foot of its tree, seen from above, reaches over the card: it has to fit, not be cut.
+static void Above(IDirect3DDevice9* device, float behind, bool over) {
+    RemasterCards::Cards cards; cards.sun = 1; const auto vs_code = Compile("Deep", "vs_3_0"), plain_code = Compile("VS", "vs_3_0"), ps_code = Compile("PS", "ps_3_0"), post_code = Compile("Post", "ps_3_0");
+    ComPtr<IDirect3DVertexShader9> vs, plain; ComPtr<IDirect3DPixelShader9> ps, post; REQUIRE(SUCCEEDED(device->CreateVertexShader(vs_code.data(), &vs)) && SUCCEEDED(device->CreateVertexShader(plain_code.data(), &plain)) && SUCCEEDED(device->CreatePixelShader(ps_code.data(), &ps)) && SUCCEEDED(device->CreatePixelShader(post_code.data(), &post)));
+    const D3DVERTEXELEMENT9 elements[]{{0, 0, D3DDECLTYPE_FLOAT1, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()}; ComPtr<IDirect3DVertexDeclaration9> declaration; REQUIRE(SUCCEEDED(device->CreateVertexDeclaration(elements, &declaration)));
+    ComPtr<IDirect3DVertexBuffer9> corners; ComPtr<IDirect3DIndexBuffer9> order; void* p = nullptr;
+    REQUIRE(SUCCEEDED(device->CreateVertexBuffer(16, 0, 0, D3DPOOL_MANAGED, &corners, nullptr)) && SUCCEEDED(corners->Lock(0, 0, &p, 0))); const float numbers[]{0, 1, 2, 3}; std::memcpy(p, numbers, 16); corners->Unlock();
+    REQUIRE(SUCCEEDED(device->CreateIndexBuffer(12, 0, D3DFMT_INDEX16, D3DPOOL_MANAGED, &order, nullptr)) && SUCCEEDED(order->Lock(0, 0, &p, 0))); const WORD index[]{0, 1, 2, 0, 2, 3}; std::memcpy(p, index, 12); order->Unlock();
+    ComPtr<IDirect3DTexture9> leaf, scratch, atlas; ComPtr<IDirect3DSurface9> from, to, back, z;
+    REQUIRE(SUCCEEDED(device->CreateTexture(1, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &leaf, nullptr))); D3DLOCKED_RECT lock{}; leaf->LockRect(0, &lock, nullptr, 0); *static_cast<DWORD*>(lock.pBits) = 0xffffffff; leaf->UnlockRect(0);
+    REQUIRE(SUCCEEDED(device->CreateTexture(128, 128, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &scratch, nullptr)) && SUCCEEDED(device->CreateTexture(2048, 2048, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &atlas, nullptr)));
+    scratch->GetSurfaceLevel(0, &from); atlas->GetSurfaceLevel(0, &to); device->GetRenderTarget(0, &back); device->GetDepthStencilSurface(&z); device->SetDepthStencilSurface(nullptr);
+    device->SetVertexDeclaration(declaration.Get()); device->SetStreamSource(0, corners.Get(), 0, 4); device->SetIndices(order.Get()); device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    const float misc[4]{}, object[4][4]{{1}, {0, 1}, {0, 0, 1}, {0, 0, 0, 1}}, clip[4][4]{{1}, {0, 1}, {0, 0, .1f}, {0, 0, .5f, 1}}, place[4]{0, 0, behind, 0}, half[4]{-1.f / 64, 1.f / 64, 0, 0};
+    device->SetPixelShaderConstantF(80, misc, 1); device->BeginScene();
+    const auto draw = [&] { const auto once = [&] { return device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, 4, 0, 2); }; REQUIRE(SUCCEEDED(once())); REQUIRE(cards.Target(device)); cards.Drew(device, once); };
+    for (UINT cell = 0; cell < 16; ++cell) {
+        device->SetRenderTarget(0, from.Get()); device->SetVertexShader(vs.Get()); device->SetPixelShader(ps.Get()); device->SetTexture(0, leaf.Get()); device->SetVertexShaderConstantF(68, object[0], 4); device->SetVertexShaderConstantF(64, clip[0], 4); device->SetVertexShaderConstantF(0, place, 1); draw();
+        float now[4][4]{}; device->GetVertexShaderConstantF(68, now[0], 4); REQUIRE(!std::memcmp(now, object, sizeof now)); device->GetVertexShaderConstantF(64, now[0], 4); REQUIRE(!std::memcmp(now, clip, sizeof now));
+        device->SetRenderTarget(0, to.Get()); const D3DVIEWPORT9 at{cell * 113, 2048 - 113, 113, 113, 0, 1}; device->SetViewport(&at); device->SetVertexShader(plain.Get()); device->SetVertexShaderConstantF(0, half, 1); device->SetPixelShader(post.Get()); device->SetTexture(0, scratch.Get()); draw(); device->SetTexture(0, nullptr); }
+    device->EndScene(); cards.Frame(); REQUIRE(cards.Ready() && cards.counters.failed == 0);
+    const Picture own = Read(device, cards.Own(atlas.Get()), 0); std::vector<double> row(113), wanted(113); const double up = behind * std::tan(30 * 3.14159265 / 180) / 2;
+    for (UINT y = 0; y < 113; ++y) for (UINT x = 0; x < 113; ++x) row[y] += own.At(x, 2048 - 113 + y)[3] / 255. / 113;
+    for (UINT y = 0; y < 113; ++y) for (UINT x = 0; x < 1000; ++x) { const double u = (x + .5) / 1000, v = (y + .5) / 113 + up, r = std::hypot(u - .55, v - .4); if (v <= 1 && r <= .3 && r >= .08 - .03 * (u - .55)) wanted[y] += .001; }
+    REQUIRE(row[0] < (over ? .2 : .001)); if (over) { REQUIRE(wanted[0] > .3); double top = 0; for (int y = 0; y < 8; ++y) top += row[y]; REQUIRE(top > .3); }  // cut off it would be flat; pressed it ends just below the edge
+    for (UINT y = over ? 60 : 0; y < 113; ++y) REQUIRE(std::fabs(row[y] - wanted[y]) < .025);
+    device->SetRenderTarget(0, back.Get()); device->SetDepthStencilSurface(z.Get()); device->SetPixelShader(nullptr); device->SetVertexShader(nullptr); device->SetTexture(0, nullptr); device->SetStreamSource(0, nullptr, 0, 0); device->SetIndices(nullptr);
+}
+
 int main() {
     const HWND window = CreateWindowW(L"STATIC", L"", 0, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
     ComPtr<IDirect3D9> d3d; d3d.Attach(Direct3DCreate9(D3D_SDK_VERSION)); REQUIRE(d3d);
@@ -136,5 +167,6 @@ int main() {
     REQUIRE(SUCCEEDED(device->Reset(&present)));  // nothing of ours is left on the device
     Run(device.Get(), vs_code, ps_code, post_code, other_code, 128, 2048, 113, true);
     REQUIRE(SUCCEEDED(device->Reset(&present)));
+    Above(device.Get(), .2f, false); Above(device.Get(), .9f, true); REQUIRE(SUCCEEDED(device->Reset(&present)));
     std::printf("cards fixture: %d checks passed\n", checks);
 }

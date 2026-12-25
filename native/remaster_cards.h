@@ -19,6 +19,7 @@ namespace RemasterCards {
 using Microsoft::WRL::ComPtr;
 constexpr UINT Drawn = 512, DrawnLevels = 7;                    // a card is drawn at this size and averaged down to 8
 constexpr UINT Size[2] = {2048, 1024}, Levels[2] = {5, 4};     // kept: colour with coverage, light; 27 MiB together
+constexpr float Room = .8f;                                    // of a drawing from above; the rest is for what reaches over the card
 constexpr UINT MostCells = 32 * 32;
 
 struct Counters {
@@ -49,7 +50,8 @@ inline int Register(const std::vector<DWORD>& code, const char* name) {
 struct View {
     typedef float Matrix[4][4]; Matrix object, clip, light; float sun[4];
     static void Multiply(const Matrix a, const Matrix b, Matrix out) { Matrix m; for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) { m[c][r] = 0; for (int k = 0; k < 4; ++k) m[c][r] += a[k][r] * b[c][k]; } std::memcpy(out, m, sizeof m); }
-    bool Pitch(float degrees) {
+    // room: the share of the picture the card itself takes, from its foot up.
+    bool Pitch(float degrees, float room = 1) {
         if (std::fabs(clip[2][2]) < 1e-9f || std::fabs(object[3][3] - 1) > 1e-4f) return false;
         const float angle = degrees * 3.14159265f / 180, c = std::cos(angle), s = std::sin(angle) * (clip[2][2] > 0 ? 1.f : -1.f), y = object[3][1], z = object[3][2];
         // y up, z away: what lies behind comes up.
@@ -57,24 +59,29 @@ struct View {
         // Taller by 1/cos, and less deep, so that no crown is cut off in front or behind.
         const Matrix stretch{{1, 0, 0, 0}, {0, 1 / c, 0, 0}, {0, 0, .5f, 0}, {0, y - y / c, z - .5f * z, 1}};
         Multiply(turn, object, object); Multiply(clip, stretch, clip); Multiply(light, back, light);
+        for (auto& column : clip) column[1] = column[1] * room + column[3] * (room - 1);
         const float up = sun[1], away = sun[2]; sun[1] = c * up + s * away; sun[2] = c * away - s * up; return true;
     }
 };
 
 inline const char* Source() {
     // The drawn card is light times coverage. Texels without a leaf take the colour of the nearest ones, so that
-    // filtering at an edge never mixes in black. Place: scale and offset from the quad to the card, level, light.
+    // filtering at an edge never mixes in black. Place: scale and offset from the quad to the card.
+    // Level: level, light, room, strength of the light. From above a round crown can reach over its card: its upper half
+    // is then pressed together until it fits; the lower half and every other tree keep their place.
     return "sampler2D Card:register(s0);sampler2D Cover:register(s1);float4 Place:register(c0);float4 Level:register(c1);"
-           "float4 main(float2 uv:TEXCOORD0):COLOR0{uv=uv*Place.xy+Place.zw;float4 sum=0;float cover=0,own=0;"
+           "float4 main(float2 uv:TEXCOORD0):COLOR0{uv=uv*Place.xy+Place.zw;if(Level.z<1){float top=1;"
+           "[unroll]for(int r=6;r>=0;r--){float most=0;[unroll]for(int k=0;k<16;k++)most=max(most,tex2Dlod(Cover,float4((k+.5)/16,(r+.5)/32,0,4)).a);if(most>.04)top=max(top,(1-r/32.)/Level.z);}"
+           "float h=1-uv.y,over=max(h-.5,0);uv.y=1-(h+(top-1)*4*over*over)*Level.z;}float4 sum=0;float cover=0,own=0;"
            "[unroll]for(int n=0;n<6;n++){float4 at=float4(uv,0,min(Level.x+n,6));float4 c=tex2Dlod(Card,at);float a=tex2Dlod(Cover,at).a;"
            "if(n==0)own=a;if(cover<=.003){sum=c;cover=a;}}"
-           "sum/=max(cover,.003);return Level.y>0?sum:float4(sum.rgb,own);}";
+           "sum/=max(cover,.003);return Level.y>0?sum*Level.w:float4(sum.rgb,own);}";
 }
 
 class Cards {
 public:
     Counters counters;
-    float pitch = 38;   // degrees down
+    float pitch = 30, sun = .75f;   // degrees down; strength of the light on a card
     bool Ready() const { return counters.ready != 0; }
     IDirect3DBaseTexture9* Own(const void* game) const {
         if (!game || !Ready()) return nullptr;
@@ -114,7 +121,7 @@ private:
     std::array<ComPtr<IDirect3DTexture9>, 3> card_;         // and 2 the depth from the light, for the shade within a crown
     ComPtr<IDirect3DTexture9> shade_;                       // the game's own of that
     ComPtr<IDirect3DSurface9> depth_; ComPtr<IDirect3DPixelShader9> keep_; std::map<void*, Known> programs_;
-    std::array<bool, MostCells> seen_{}; std::array<bool, 3> open_{}; UINT atlas_ = 0; int role_ = 0, colour_cell_ = -1; unsigned frame_cells_ = 0; bool failed_ = false;
+    std::array<bool, MostCells> seen_{}; std::array<bool, 3> open_{}; bool turned_ = false; UINT atlas_ = 0; int role_ = 0, colour_cell_ = -1; unsigned frame_cells_ = 0; bool failed_ = false;
 
     const Known* Program(IDirect3DPixelShader9* shader) {
         auto found = programs_.find(shader); if (found != programs_.end()) return &found->second;
@@ -159,7 +166,7 @@ private:
         if (registers_[0] < 0 || registers_[1] < 0) return false;
         std::memset(&plain, 0, sizeof plain); device->GetVertexShaderConstantF(registers_[0], plain.object[0], 4); device->GetVertexShaderConstantF(registers_[1], plain.clip[0], 4);
         if (registers_[2] >= 0) device->GetVertexShaderConstantF(registers_[2], plain.light[0], 4); if (registers_[3] >= 0) device->GetPixelShaderConstantF(registers_[3], plain.sun, 1);
-        view = plain; if (!view.Pitch(pitch)) return false; Put(device, view); return true;
+        view = plain; if (!view.Pitch(pitch, Room)) return false; Put(device, view); return true;
     }
     template<class Again> HRESULT DrawCard(IDirect3DDevice9* device, int kind, int shade, Again& again) {
         HRESULT hr = Make(device); if (FAILED(hr)) return hr;
@@ -172,7 +179,7 @@ private:
         // The light pass looks up the depth the card has from the light; the finer one lies in the same place.
         ComPtr<IDirect3DBaseTexture9> game; if (shade >= 0 && shade_) device->GetTexture(static_cast<DWORD>(shade), &game);
         const bool finer = game && game.Get() == static_cast<IDirect3DBaseTexture9*>(shade_.Get()); if (finer) device->SetTexture(static_cast<DWORD>(shade), card_[2].Get());
-        View view, plain; const bool turned = Turn(device, kind, plain, view);
+        View view, plain; const bool turned = Turn(device, kind, plain, view); if (kind != 2) turned_ = turned;
         hr = again(); if (turned) Put(device, plain); if (finer) device->SetTexture(static_cast<DWORD>(shade), game.Get());
         if (SUCCEEDED(hr)) ++counters.drawn; return hr;
     }
@@ -204,7 +211,7 @@ private:
             const auto first = [](float at) { return static_cast<UINT>(std::ceil(at - .5f)); };
             const D3DVIEWPORT9 at{first(left), first(top), first(left + wide) - first(left), first(top + wide) - first(top), v.MinZ, v.MaxZ}; device->SetViewport(&at);
             const float x = at.Width / wide, y = at.Height / wide;
-            const float place[8]{x, y, (at.X + .5f - left) / wide - x / 128, (at.Y + .5f - top) / wide - y / 128, std::floor(std::log2(Drawn / wide) + .3f), static_cast<float>(kind)};
+            const float place[8]{x, y, (at.X + .5f - left) / wide - x / 128, (at.Y + .5f - top) / wide - y / 128, std::floor(std::log2(Drawn / wide) + .3f), static_cast<float>(kind), turned_ ? Room : 1.f, sun};
             device->SetPixelShaderConstantF(0, place, 2); hr = again(); }
         device->SetPixelShader(program.Get()); device->SetPixelShaderConstantF(0, constant, 2);
         for (DWORD s = 0; s < 2; ++s) { device->SetTexture(s, textures[s].Get()); for (size_t n = 0; n < std::size(sampler); ++n) device->SetSamplerState(s, sampler[n].first, kept[s][n]); }

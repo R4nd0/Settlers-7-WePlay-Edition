@@ -6,6 +6,7 @@
 namespace {
 RemasterCards::Cards& cards=*new RemasterCards::Cards;  // never destroyed, as the other features
 bool cards_active=false,cards_target=false;DWORD cards_sequence=0;unsigned cards_stages=0;std::uint64_t cards_generation=0;
+constexpr float CardsLevel=-1;  // one level finer than one texel per pixel: a model at the same distance is as crisp
 auto cards_programs_generation=shader_generation;bool cards_stages_known=false;
 
 // Around one draw call: a card reads the larger picture, with its smaller levels.
@@ -17,7 +18,7 @@ struct CardsDraw{
         try{Guard guard;Scope scope;
             if(!same){Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!CachedShaders(d,vs,ps))return;
                 cards_stages=cards.Stages(ps.Get());cards_programs_generation=shader_generation;cards_stages_known=true;if(!cards_stages)return;}
-            auto* raw=context->NativeDevice();const float ratio=render_width&&output_width?std::log2(static_cast<float>(render_width)/output_width):0.f;DWORD bias;std::memcpy(&bias,&ratio,4);
+            auto* raw=context->NativeDevice();const float ratio=CardsLevel+(render_width&&output_width?std::log2(static_cast<float>(render_width)/output_width):0.f);DWORD bias;std::memcpy(&bias,&ratio,4);
             // Bits 0-15: sampler of the colour picture, 16-31: of the light.
             for(size_t n=0;n<kept.size();++n){const unsigned at=(cards_stages>>(16*n))&0xffffu;if(!at)continue;
                 auto& k=kept[n];k.stage=0;while(!(at>>k.stage&1))++k.stage;raw->GetTexture(k.stage,&k.texture);auto* own=cards.Own(k.texture.Get());if(!own){k.texture.Reset();continue;}
