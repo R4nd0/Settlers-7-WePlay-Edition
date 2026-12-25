@@ -22,7 +22,7 @@ import units
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 
-# Own vertex program: a wavy wall. c0: metres across and down, offset; c1: tilt, view height.
+# Own vertex program: a wavy wall. c0: metres across and down, offset; c1: tilt, how far the view lies along the wall, stretch of the picture less 1.
 VERTEX = '''float4 c0 : register(c0); float4 c1 : register(c1);
 struct Out {{ {fields} }};
 Out Main(float2 at : POSITION)
@@ -31,9 +31,9 @@ Out Main(float2 at : POSITION)
     m = (at + float2(0, 0)) * c0.xy + c0.zw;
     float3 normal = normalize(float3(-.55 + .35 * sin(m.x * .21), -.6 + .3 * cos(m.y * .17), .45 + .25 * sin(m.x * .13 + m.y * .19)));
     float3 tangent = normalize(cross(float3(0, 0, 1), normal)), binormal = cross(normal, tangent);
-    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(float3(.4, -.8, .75)) * 9000 - float3(at.x * c0.x * 70, -at.x * c0.x * 70, -at.y * c0.y * 100);
+    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(lerp(float3(.4, -.8, .75), float3(.489, -.946, .203), c1.y)) * 9000 - float3(at.x * c0.x * 70, -at.x * c0.x * 70, -at.y * c0.y * 100);
     float3 weight = max(0, pow(max(0, abs(normal) - .2) * 7, 3)); weight /= dot(weight, 1);
-    float2 uv = m / 44; float4 screen = float4(at.x * .5 + .5, at.y * .5 + .5, 0, 1), position = float4(at.x * w, -at.y * w, .5 * w, w);
+    float2 uv = m / 44 / float2(1 + c1.z, 1); float4 screen = float4(at.x * .5 + .5, at.y * .5 + .5, 0, 1), position = float4(at.x * w, -at.y * w, .5 * w, w);
     {body}
     return o;
 }}'''
@@ -149,7 +149,7 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--mode', choices=('check', 'craft', 'surfaces', 'shimmer', 'cost'), action='append')
+    parser.add_argument('--mode', choices=('check', 'craft', 'surfaces', 'streaks', 'shimmer', 'cost'), action='append')
     fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
@@ -158,7 +158,7 @@ def main(argv=None):
     if not (output / 'materials_fixture.exe').exists():
         prepare(args.archive, output)
     code = 0
-    for mode in args.mode or ('check', 'craft', 'surfaces', 'shimmer', 'cost'):
+    for mode in args.mode or ('check', 'craft', 'surfaces', 'streaks', 'shimmer', 'cost'):
         result = subprocess.run([str(output / 'materials_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), mode], env=fixture_card.environment(args.card, output / 'materials_fixture.exe'), capture_output=True, text=True, timeout=600)
         (output / f'{mode}.txt').write_text(result.stdout)
         print(f'[{mode}] exit {result.returncode}\n{result.stdout}{result.stderr}')

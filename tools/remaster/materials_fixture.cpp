@@ -41,6 +41,7 @@ struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexBuffer9> mesh; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{}; UINT triangles = 0;
     std::vector<Pair> pairs;
+    float graze = 0, stretch = 0;  // the wall seen from the side, its picture drawn out
     float sun = 1;  // -1: it stands behind the wall
     ComPtr<IDirect3DTexture9> dress[3];  // instead of the noise: colour, normals, mask
 
@@ -94,7 +95,7 @@ struct Stage {
         d->SetRenderTarget(0, target.Get()); d->SetRenderState(D3DRS_ZENABLE, FALSE); d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
         d->SetVertexDeclaration(layout.Get()); d->SetStreamSource(0, mesh.Get(), 0, 8);
         d->SetVertexShader(p.own.Get()); d->SetPixelShader(p.pixel.Get());
-        const float place[8] = {across / 2, across / 2 * H / W, 30 + shift_x * across / W, 20 + shift_y * across / W, tilt, 0, 0, 0};
+        const float place[8] = {across / 2, across / 2 * H / W, 30 + shift_x * across / W, 20 + shift_y * across / W, tilt, graze, stretch, 0};
         d->SetVertexShaderConstantF(0, place, 2);
         for (DWORD s = 0; s < 8; ++s) {
             d->SetTexture(s, s < 3 && dress[s] ? dress[s].Get() : noise.Get());
@@ -336,6 +337,29 @@ int RunShimmer(Stage& g, const std::wstring& folder) {
     return 0;
 }
 
+// Rocks near by, from the side, with a drawn out picture. The height along the ray must be read as coarse as its
+// steps are long: finer, neighbouring pixels stop at places that have nothing to do with each other, and the rock tears into a comb.
+int RunStreaks(Stage& g, const std::wstring& folder) {
+    Materials m;
+    if (!Check(m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Full()), "material files opened")) return 1;
+    for (const char* name : {"PSRock0Main", "PSRock1Main", "PSSediment0Main"}) for (const float across : {8.f, 25.f, 110.f}) for (const float graze : {0.f, .5f, .9f}) for (const float stretch : {0.f, 3.f}) {
+        const Pair& p = *std::find_if(g.pairs.begin(), g.pairs.end(), [&](const Pair& x) { return x.name == name; });
+        g.graze = graze; g.stretch = stretch;
+        Picture a, b; double fine[2]{};
+        m.Set(Full()); g.Render(p, &m, a, across); m.Set(Deep()); g.Render(p, &m, b, across);
+        for (int k = 0; k < 2; ++k) for (UINT y = 40; y < H - 40; y += 2) for (UINT x = 40; x < W - 40; x += 2) {
+            const Picture& q = k ? b : a; const size_t i = size_t(y) * W + x;
+            fine[k] += std::abs(2 * Light(q[i]) - Light(q[i - 1]) - Light(q[i + 1])) + std::abs(2 * Light(q[i]) - Light(q[i - W]) - Light(q[i + W]));
+        }
+        std::printf("  %-16s %4.0f m, side %.1f, stretch %.0f: finest detail %.2f -> %.2f, x%.2f\n", name, across, graze, stretch + 1, fine[0] * 4 / a.size(), fine[1] * 4 / a.size(), fine[1] / fine[0]);
+        if (across < 100) Check(fine[1] < fine[0] * 1.45, "no comb in the relief");
+        std::ofstream out((folder + L"\\streak-" + std::wstring(p.name.begin(), p.name.end()) + L"-" + std::to_wstring(int(across)) + L"-" + std::to_wstring(int(graze * 10)) + L"-" + std::to_wstring(int(stretch)) + L".bin").c_str(), std::ios::binary);
+        out.write(reinterpret_cast<const char*>(a.data()), a.size() * 4); out.write(reinterpret_cast<const char*>(b.data()), b.size() * 4);
+    }
+    g.graze = g.stretch = 0;
+    return failures != 0;
+}
+
 int RunCost(Stage& g, const std::wstring& folder) {
     Materials m;
     if (!m.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", Full(), folder + L"\\grass.bin", folder + L"\\soil.bin")) return 1;
@@ -367,7 +391,7 @@ int wmain(int argc, wchar_t** argv) {
     Stage g;
     if (!g.Create(argv[1], argv[2])) { std::printf("No D3D9On12 device or fixture data.\n"); return 3; }
     const std::wstring mode = argv[3];
-    const int code = mode == L"check" ? RunCheck(g, argv[2]) : mode == L"craft" ? RunCraft(g, argv[2]) : mode == L"surfaces" ? RunSurfaces(g, argv[2]) : mode == L"shimmer" ? RunShimmer(g, argv[2]) : mode == L"cost" ? RunCost(g, argv[2]) : 2;
+    const int code = mode == L"check" ? RunCheck(g, argv[2]) : mode == L"craft" ? RunCraft(g, argv[2]) : mode == L"surfaces" ? RunSurfaces(g, argv[2]) : mode == L"streaks" ? RunStreaks(g, argv[2]) : mode == L"shimmer" ? RunShimmer(g, argv[2]) : mode == L"cost" ? RunCost(g, argv[2]) : 2;
     std::printf("%s\n", code ? "FAILED" : "PASSED");
     return code;
 }
