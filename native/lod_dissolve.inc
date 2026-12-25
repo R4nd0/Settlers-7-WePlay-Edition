@@ -7,6 +7,10 @@ namespace lod_sites {
 using namespace ::lod_dissolve;
 constexpr uint32_t ModelTag = 0xD1000000u;        // top byte of a tagged model item's sort key, with bit 7 behind it
 constexpr uint32_t InstancingFrom = 8;            // the engine's own call for larger model batches is not a site
+constexpr float ModelEnd = .08f, TreeEnd = .2f;     // share of the range in which things leave
+// Beyond 25000 the engine draws ready-made groups of cards per map cell, without the trees that end before
+// 27262.5. Those have to be gone when their cell changes over; a cell measures its own distance.
+constexpr float GroupEnd = 27262.5f, BeforeGroups = 23500.f;
 uint32_t duration = 400;
 HostBlock idle_block{sizeof(HostBlock), 1, 0, 0, 0, 0, 0, {}};
 HostBlock* volatile host = &idle_block;           // never null; the idle block swallows writes
@@ -58,7 +62,7 @@ int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, 
     const auto value = [&](size_t offset) { return *reinterpret_cast<const float*>(node + offset); };
     m.end = Levels;
     if (value(0xa0) * scale * scale < value(0xa4)) {           // the only objects with an end
-        m.end = EndCoverage(std::sqrt(square), std::sqrt(value(0xa8)) * scale);
+        m.end = EndCoverage(std::sqrt(square), std::sqrt(value(0xa8)) * scale, ModelEnd);
         if (!m.end) return -1;
     }
     bool fresh = false;
@@ -165,8 +169,12 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
             const auto* limits = reinterpret_cast<const float*>(range);
             const float scale = tree[10], x = tree[0] - camera[0], y = tree[1] - camera[1], square = x * x + y * y;
             TreeFacts facts{model, Levels};
-            if (limits[0] * scale * scale < limits[1] && square > limits[2] * scale * scale * .84f)
-                facts.end = EndCoverage(std::sqrt(square), std::sqrt(limits[2]) * scale);
+            if (limits[0] * scale * scale < limits[1]) {
+                float last = std::sqrt(limits[2]) * scale;
+                if (last > BeforeGroups && last < GroupEnd) last = BeforeGroups;
+                const float full = last * (1 - TreeEnd);
+                if (square > full * full) facts.end = EndCoverage(std::sqrt(square), last, TreeEnd);
+            }
             return facts;
         });
         end = begin + count;
@@ -215,6 +223,7 @@ const Guard Guards[] = {
     {0x94adc8, 8, {0xf3,0x0f,0x59,0x80,0xa0,0x03,0x00,0x00}},                 // end, sizes and kind of a tree's model
     {0x94add5, 8, {0xf3,0x0f,0x10,0x80,0x9c,0x03,0x00,0x00}}, {0x94ac60, 8, {0x8b,0x10,0x8b,0x40,0x04,0x89,0x55,0xf0}},
     {0x8c9617, 8, {0xf3,0x0f,0x10,0x89,0xa0,0x00,0x00,0x00}}, {0x8c961f, 8, {0xf3,0x0f,0x10,0x81,0xa4,0x00,0x00,0x00}},
+    {0x94b6b1, 2, {0xd9,0x05}}, {0x94c26e, 4, {0xf3,0x0f,0x10,0x1d}},          // the two distances of the card groups
     {0x94b6e0, 9, {0x8b,0x4e,0x20,0x8b,0x83,0x04,0x08,0x00,0x00}},           // model table and number of a tree
 };
 bool SitesMatch() {
@@ -226,6 +235,7 @@ bool SitesMatch() {
         const unsigned char tail[] = {0x83,0xc4,0x08,0x3b,0xf7};
         if (at[-6] != 0x8b || at[-5] != 0x80 || at[-3] || at[-2] || at[-1] || memcmp(at + 5, tail, sizeof(tail))) return false;
     }
+    if (*Native<const float*>(0x115eaf0) != 6.25e8f || *Native<const float*>(0x115eaf4) != GroupEnd * GroupEnd) return false;
     const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
     const auto* table = Native<const uint32_t*>(0x1120690);
     for (size_t i = 0; i < std::size(draws); ++i)

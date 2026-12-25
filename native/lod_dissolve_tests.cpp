@@ -12,7 +12,7 @@ static Item Tree(uint32_t kind, uint32_t level, uint32_t passes, const void* own
 int main() {
     CHECK(Range(0, 64) == 0 && Range(0, 10) == 0xA00 && Range(10, 64) == 0x400A);
     CHECK(Progress(100, 100, 400) == 1 && Progress(499, 100, 400) == 63 && Progress(500, 100, 400) == 64);
-    CHECK(EndCoverage(90, 100) == 64 && EndCoverage(100, 100) == 0 && EndCoverage(96, 100) == 32);
+    CHECK(EndCoverage(90, 100, .08f) == 64 && EndCoverage(100, 100, .08f) == 0 && EndCoverage(96, 100, .08f) == 32 && EndCoverage(90, 100, .2f) == 32);
     for (uint32_t part = 1; part < 64; ++part) {
         const uint32_t a = TreeRange(TreeCode(part, false)), b = TreeRange(TreeCode(part, true));
         CHECK((a & 255) == 0 && a >> 8 == part && (b & 255) == part && b >> 8 == 64);

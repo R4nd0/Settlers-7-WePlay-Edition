@@ -81,6 +81,7 @@ int main() {
     // Original bytes of all sites.
     for (const auto& guard : lod_sites::Guards) memcpy(Native<void*>(guard.va), guard.bytes, guard.size);
     const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
+    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable
     for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(image_base + draws[i] - PreferredBase);
     for (const auto& patch : Patches_) {
         auto* at = PatchAddress(patch);
@@ -104,6 +105,7 @@ int main() {
     for (const auto& guard : lod_sites::Guards) for (unsigned i = 0; i < guard.size; ++i)
         if (guard.va + i != 0x94f0cf) refuses(guard.va + i);
     for (int i = 0; i < 8; ++i) refuses(0x1120690 + i * 8);
+    refuses(0x115eaf0); refuses(0x115eaf4);
     refuses(0x8d7026 - 6); refuses(0x8f3e45 + 9);
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", L"400");
     CHECK(Append(selected) && selected.size() == std::size(Patches_));

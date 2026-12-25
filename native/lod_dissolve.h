@@ -27,9 +27,9 @@ inline uint32_t Reversed(uint32_t now, uint32_t start, uint32_t duration) {
     const uint32_t elapsed = now - start;
     return elapsed >= duration ? now : now - (duration - elapsed);
 }
-// Coverage at the end of the range, 0..64: full until 92 % of the last distance.
-inline uint32_t EndCoverage(float distance, float last) {
-    const float part = (last - distance) / (last * .08f);
+// Coverage at the end of the range, 0..64: it falls over the last `share` of the distance.
+inline uint32_t EndCoverage(float distance, float last, float share) {
+    const float part = (last - distance) / (last * share);
     if (!(part > 0)) return 0;
     return part >= 1 ? Levels : static_cast<uint32_t>(part * Levels);
 }
