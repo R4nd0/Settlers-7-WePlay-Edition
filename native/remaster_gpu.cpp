@@ -18,7 +18,7 @@ using Bytes=std::vector<unsigned char>;
 std::uint16_t HalfOf(float v){std::uint32_t b;std::memcpy(&b,&v,4);const auto s=(b>>16)&0x8000;const int e=static_cast<int>((b>>23)&255)-112;if(e<=0){return static_cast<std::uint16_t>(s|static_cast<std::uint32_t>(std::lround(std::fabs(v)*16777216.f)));}
     return static_cast<std::uint16_t>(s|((e>=31?31:e)<<10)|(e>=31?0:(b>>13)&1023));}
 float FromHalf(std::uint16_t h){const int e=(h>>10)&31,m=h&1023;const float v=e?std::ldexp(1.f+m/1024.f,e-15):std::ldexp(static_cast<float>(m),-24);return h&0x8000?-v:v;}
-struct Scene {UINT width=0,height=0;std::array<float,16> camera{};float scale=1e6f,jitter[2]{};R::Sun sun;bool sun_mask=false,lit=false;std::array<float,3> haze{};std::array<float,4> air{};std::array<std::array<float,3>,6> ambient{};std::vector<float> distance,colour,reactive;};  // colour rgba 0..1
+struct Scene {UINT width=0,height=0;std::array<float,16> camera{};float scale=1e6f,jitter[2]{};R::Sun sun;bool sun_mask=false;std::vector<float> distance,colour,reactive;};  // colour rgba 0..1
 ComPtr<ID3D12InfoQueue> messages;const char* Layer(){return messages?"true":"false";}
 unsigned Errors(){if(!messages)return 0;unsigned count=0;for(UINT64 n=0;n<messages->GetNumStoredMessages();++n){SIZE_T size=0;messages->GetMessage(n,nullptr,&size);std::vector<char> data(size);auto* m=reinterpret_cast<D3D12_MESSAGE*>(data.data());messages->GetMessage(n,m,&size);
     if(m->Severity<=D3D12_MESSAGE_SEVERITY_WARNING){++count;std::fprintf(stderr,"D3D12: %s\n",m->pDescription);}}messages->ClearStoredMessages();return count;}
@@ -35,7 +35,7 @@ struct Inputs {
         for(unsigned n=0;n<4;++n){auto d=Texture(0,s.width,s.height);d.Format=formats[n];d.Flags=D3D12_RESOURCE_FLAG_NONE;const auto heap=Heap(D3D12_HEAP_TYPE_DEFAULT);
             HR(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&textures[n])),"scene texture");uploads[n].Create(device,d,true,bytes[n]);uploads[n].Upload(data[n]);
             uploads[n].Copy(gpu.list.Get(),textures[n].Get(),true);Barrier(gpu.list.Get(),textures[n].Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);frame.inputs[n]=textures[n].Get();}
-        gpu.Execute();gpu.Drain();frame.width=s.width;frame.height=s.height;frame.depth=projection.parameters;frame.camera=s.camera;frame.jitter_x=s.jitter[0];frame.jitter_y=s.jitter[1];frame.sun=s.sun;if(s.lit){frame.haze=s.haze;frame.air=s.air;frame.ambient=s.ambient;}frame.sun_mask=s.sun_mask;frame.sequence=1;}
+        gpu.Execute();gpu.Drain();frame.width=s.width;frame.height=s.height;frame.depth=projection.parameters;frame.camera=s.camera;frame.jitter_x=s.jitter[0];frame.jitter_y=s.jitter[1];frame.sun=s.sun;frame.sun_mask=s.sun_mask;frame.sequence=1;}
 };
 Bytes ReadBack(ID3D12Device* device,Queue& gpu,ID3D12Resource* texture){Transfer t;t.Create(device,texture->GetDesc(),false,8);
     Barrier(gpu.list.Get(),texture,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);t.Copy(gpu.list.Get(),texture,false);Barrier(gpu.list.Get(),texture,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -144,8 +144,6 @@ Bytes Capture(const char* path,UINT& w,UINT& h,DWORD& format){std::ifstream file
 // Point-samples a recorded frame to another render size for timings only.
 Scene Load(char** a,UINT width,UINT height){
     Scene s;std::ifstream text(a[0]);text>>s.scale>>s.jitter[0]>>s.jitter[1];for(float& v:s.camera)text>>v;int sun=0;text>>sun;s.sun.valid=sun!=0;if(sun)for(float& v:s.sun.direction)text>>v;Need(!!text,"frame description");int mask=0;if(text>>mask)s.sun_mask=mask!=0;s.sun.colour={1.168f,1.050f,.883f};
-    // The light of the frame as the host read it: sun colour, fog colour, haze, ambient cube.
-    float first;if(text>>first){s.lit=true;s.sun.colour[0]=first;text>>s.sun.colour[1]>>s.sun.colour[2];for(float& v:s.haze)text>>v;for(float& v:s.air)text>>v;for(auto& side:s.ambient)for(float& v:side)text>>v;Need(!!text,"frame light");}
     UINT w,h,dw,dh,rw=0,rh=0;DWORD cf,df,rf;const auto colour=Capture(a[1],w,h,cf),depth=Capture(a[2],dw,dh,df);Bytes reactive;if(std::strcmp(a[3],"-"))reactive=Capture(a[3],rw,rh,rf);
     Need((cf==21||cf==22)&&df==114&&dw==w&&dh==h&&(reactive.empty()||(rw==w&&rh==h)),"capture planes");s.width=width?width:w;s.height=height?height:h;const size_t count=static_cast<size_t>(s.width)*s.height;s.distance.resize(count);s.colour.resize(count*4);s.reactive.resize(count);
     for(UINT y=0;y<s.height;++y)for(UINT x=0;x<s.width;++x){const size_t i=static_cast<size_t>(y)*s.width+x,j=static_cast<size_t>(y)*h/s.height*w+static_cast<size_t>(x)*w/s.width;

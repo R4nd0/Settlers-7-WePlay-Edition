@@ -65,7 +65,14 @@ float3 FxSmoke(float2 uv, float4 texel, float3 colour, float3 sky, float3 sun, i
     // Against the sun the thin edge lights up.
     form += sun * g_FxPart.x * saturate(-g_FxSun.z) * 2.4f * texel.a * (1 - texel.a);
     float amount = grey * saturate(g_FxPart.x);
-    return colour * lerp(plain, FxShoulder(colour * form, .72f, .7f) / max(colour, .004f), amount);
+    float3 made = FxShoulder(colour * form, .72f, .7f), given = saturate(colour * plain);
+    // Mist, and smoke under a moon or a blue sky: it carries the colour and density of the map's
+    // haze. It keeps both and only takes the shade side; white and thinner it would open the view.
+    const float3 Grey = float3(.2126f, .7152f, .0722f);
+    float cool = saturate((given.b - given.r) / max(FxMost(given), .004f) * 6 - .2f);
+    made = lerp(made, given * clamp(dot(made, Grey) / max(dot(given, Grey), .004f), .85f, 1), cool);
+    cover = lerp(cover, 1, cool);
+    return lerp(colour * plain, made, amount);
 }
 
 float4 FxParticle(PSParticleIn i, float4 c)
@@ -108,6 +115,9 @@ float FxBillow(float2 at, float2 dx, float2 dy)
 half4 FxCloudCover(PSCloudCoverIn i) : COLOR
 {
     float4 c = PSCloudCoverMain(i);
+    // Form and deep blue belong to a strong sun. Under a covered, foggy or night sky they would open
+    // the cover and make it brighter than the map wants.
+    float part = g_FxPart.z * lerp(.25f, 1, smoothstep(.7f, 1, dot(g_PSSunDiffuseColor.rgb, float3(.2126f, .7152f, .0722f))));
     float2 screen = i.m_ScreenCoord.xy / i.m_ScreenCoord.w;
     float reach = length(i.m_Direction), weight = saturate((2000000.0f - reach) / 1500000.0f);
     float3 ray = i.m_Direction / reach, sky = tex2D(g_SkyMap, screen).rgb;
@@ -121,24 +131,24 @@ half4 FxCloudCover(PSCloudCoverIn i) : COLOR
         float2 way = g_PSSunFXDirection.xy / (length(g_PSSunFXDirection.xy) + 1e-4f);
         billow = FxBillow(at, dx, dy);
         relief = (shape - .5f * FxCloud(at, way * .006f, dx, dy) - .5f * FxCloud(at, way * .018f, dx, dy)) * 2.6f + (billow - FxBillow(at + way * .006f, dx, dy)) * .9f + billow * .6f;
-        relief *= g_FxPart.z;
+        relief *= part;
     }
-    float thick = saturate(whole + billow * .22f * g_FxPart.z - (1 - g_CloudCover)), cover = 1 - pow(g_CloudSharpness, thick * 32);
-    float light = saturate(bright * lerp(1, .92f, g_FxPart.z) + relief - thick * .3f * g_FxPart.z);
-    float3 cloud = lerp(g_CloudDarkColor.rgb * lerp(1, .92f, g_FxPart.z), g_CloudBrightColor.rgb, light);
-    cloud *= lerp(1, lerp(float3(.94f, .98f, 1.05f), float3(1.03f, 1.01f, .98f), light), g_FxPart.z);
+    float thick = saturate(whole + billow * .22f * part - (1 - g_CloudCover)), cover = 1 - pow(g_CloudSharpness, thick * 32);
+    float light = saturate(bright * lerp(1, .92f, part) + relief - thick * .3f * part);
+    float3 cloud = lerp(g_CloudDarkColor.rgb * lerp(1, .92f, part), g_CloudBrightColor.rgb, light);
+    cloud *= lerp(1, lerp(float3(.94f, .98f, 1.05f), float3(1.03f, 1.01f, .98f), light), part);
     cloud = ApplyBackLighting(float4(cloud, cover), ray);
     // Thin edges glow around the sun.
     float glow = pow(toward, 6);
-    cloud += g_PSSunDiffuseColor.rgb * (g_FxPart.z * .55f * glow * cover * saturate(1 - thick * 2));
+    cloud += g_PSSunDiffuseColor.rgb * (part * .55f * glow * cover * saturate(1 - thick * 2));
     // Blue gets deeper overhead and away from the sun, warmer around it.
     float high = saturate(ray.z * 2.2f);
-    sky *= lerp(1, float3(.80f, .91f, 1.03f), g_FxPart.z * high * (1 - glow));
-    sky += g_PSSunDiffuseColor.rgb * float3(.16f, .10f, .03f) * (g_FxPart.z * pow(toward, 12));
+    sky *= lerp(1, float3(.80f, .91f, 1.03f), part * high * (1 - glow));
+    sky += g_PSSunDiffuseColor.rgb * float3(.16f, .10f, .03f) * (part * pow(toward, 12));
     // Next to the sun the game's glare stays.
     float3 made = FxShoulder(lerp(sky, cloud, cover * weight), .88f, .6f);
     made = lerp(made, max(made, c.rgb), smoothstep(.93f, .995f, toward));
-    c.rgb = lerp(c.rgb, made, saturate(g_FxPart.z));
+    c.rgb = lerp(c.rgb, made, saturate(part));
     return c;
 }
 #endif

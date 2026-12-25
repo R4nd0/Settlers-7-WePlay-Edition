@@ -10,7 +10,7 @@ cbuffer PassConstants:register(b1){
     float4 g_grade;           // contrast, vibrance, split tone, unused
     uint g_use_bloom,g_use_contrast,g_use_grade,g_view;
 };
-Texture2D<float4> t0:register(t0);Texture2D<float4> t1:register(t1);Texture2D<float4> t2:register(t2);Texture2D<float4> t3:register(t3);Texture2D<float> t4:register(t4);
+Texture2D<float4> t0:register(t0);Texture2D<float4> t1:register(t1);Texture2D<float4> t2:register(t2);Texture2D<float4> t3:register(t3);
 RWTexture2D<float4> u0:register(u0);RWTexture2D<float> f0:register(u0);
 static const float3 Luminance=float3(.2126,.7152,.0722);
 // Added light on a dark surface. Added in linear light it would push all dark tones
@@ -64,6 +64,7 @@ void Smooth(uint2 p,int spread){
 // ---- air ----
 // Share of haze in front of a surface. The start and reach already follow the
 // zoom (see the C++ side), so the ground the player looks at stays clear.
+float3 WorldRay(float2 pixel){return ToWorld(float3(g_ray.xy*pixel+g_ray.zw,1));}
 float Haze(float distance,float3 ray){
     float slant=length(ray),path=max(distance-g_air.x,0)*slant;
     // Mean density of an exponential layer between the eye end and the surface.
@@ -76,7 +77,7 @@ float Glow(float3 ray){float c=saturate(dot(normalize(ray),g_sun.xyz)*.5+.5);c*=
 // t0 distance, t1 colour -> u0
 [numthreads(8,8,1)] void Aerial(uint3 id:SV_DispatchThreadID){
     float4 colour=t1[id.xy];float d=t0[id.xy].x;float3 ray=WorldRay(id.xy);
-    float share=Sky(d)?0:Haze(d,ray)*g_haze.w*SeenShare(id.xy,d);  // the game's sky is already hazy at the horizon
+    float share=Sky(d)?0:Haze(d,ray)*g_haze.w;  // the game's sky is already hazy at the horizon
     [branch]if(share<=0&&g_view!=4){u0[id.xy]=colour;return;}
     float3 light=ToLinear(colour.rgb),air=ToLinear(g_haze.rgb),warm=g_sun.w>0?g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01):1;
     // The map's fog colour, half way to a neutral of the same brightness: the pure
@@ -246,18 +247,16 @@ void Base(int2 p,int spread){
 [numthreads(8,8,1)] void BaseA(uint3 id:SV_DispatchThreadID){Base(id.xy,1);}
 [numthreads(8,8,1)] void BaseB(uint3 id:SV_DispatchThreadID){Base(id.xy,2);}
 [numthreads(8,8,1)] void BaseC(uint3 id:SV_DispatchThreadID){Base(id.xy,4);}
-// t0 colour, t1 bloom, t2 base tone, t3 tone, t4 distance -> u0
+// t0 colour, t1 bloom, t2 base tone, t3 tone -> u0
 [numthreads(8,8,1)] void Finish(uint3 id:SV_DispatchThreadID){
     float2 uv=(id.xy+.5)*g_size.zw;float4 source=t0[id.xy];float3 c=saturate(source.rgb);
     const float tone=t2.SampleLevel(g_linear,uv,0).x,base=saturate(exp2(tone)-.04);  // brightness of the surroundings
-    // Haze has no structure and no colour of its own to bring out.
-    float seen=g_use_contrast||g_use_grade?SeenShare(id.xy,t4[id.xy]):1;if(g_use_grade&&Sky(t4[id.xy]))seen=1;
     if(g_use_contrast){
         // Structure of several pixels only: raising single-pixel detail would also
         // raise the flicker of leaves and grass (measured).
         float detail=t3.SampleLevel(g_linear,uv,0).x-tone;
         // Large steps are silhouettes: leave them alone, otherwise they get halos.
-        float gain=g_finish.z*seen*detail/(1+detail*detail*1.5);
+        float gain=g_finish.z*detail/(1+detail*detail*1.5);
         c*=exp2(gain*(gain>0?1-smoothstep(.55,1,dot(c,Luminance)):smoothstep(.03,.3,dot(c,Luminance))));
     }
     if(g_use_bloom){
@@ -269,7 +268,7 @@ void Base(int2 p,int spread){
         c=saturate(c);
         // The curve is read at the smooth brightness of the surroundings: as a curve
         // per pixel it would raise single-pixel contrast, and with it the flicker.
-        float y=base;const float3 before=c;
+        float y=base;
         // Contrast around the brightness of sunlit meadows, which therefore stay as
         // painted. Below, half as much and none near black: shaded walls keep detail.
         const float Pivot=.42;float up=1-(1-Pivot)*pow(saturate((1-y)/(1-Pivot)),1+g_grade.x),down=Pivot*pow(max(y,1e-4)/Pivot,1+g_grade.x*.5);
@@ -281,7 +280,7 @@ void Base(int2 p,int spread){
         // Warm light, cool shade on stone, plaster and snow only: on saturated grass
         // the same tint turns green into olive. Brightness stays.
         float3 tint=lerp(float3(.93,.99,1.10),float3(1.03,1.0,.95),smoothstep(.1,.7,wanted));tint/=dot(tint,Luminance);
-        c*=lerp(1,tint,g_grade.z*saturate(1-chroma*1.6)*room);c=lerp(before,c,seen);
+        c*=lerp(1,tint,g_grade.z*saturate(1-chroma*1.6)*room);
     }
     float noise=(Noise(id.xy,0)+Noise(id.xy,71.3)-1)*g_finish.w/255;  // triangular, against banding of the 8-bit source
     u0[id.xy]=float4(saturate(c+noise),source.a);
