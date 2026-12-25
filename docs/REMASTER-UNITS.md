@@ -59,6 +59,13 @@ Animals share these programs, but only they are small and round: their normal tu
 the way on the surface. That curvature gives them a coat, light that goes around the body and
 catches the edge, and white wool bends down instead of burning out in the sun (full level only); walls (flat) and towers (wide) keep 0. Small barrels and jars get a little of it.
 
+With bit 32 of the material switch these programs also show the own drawn surfaces of the houses
+(docs/REMASTER-MATERIALS.md, "Surfaces"): `units.py` takes the block between the marks `surfaces: begin` and
+`surfaces: end` out of `remaster_material.hlsl`, and `Materials::Lend` binds samplers 13, 14 and c223 before the draw.
+c206.w says whether they are bound, so a value left over from an earlier frame does nothing. Known pictures only:
+animals are in no class map and stay as they are. The way along the picture comes from its derivatives, as there is
+no tangent. Check: `materials_fixture.py --mode surfaces`, picture `d_tools_goods`.
+
 ## Levels
 
 | | Subtle | Full |

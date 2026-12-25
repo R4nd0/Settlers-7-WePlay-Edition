@@ -186,6 +186,14 @@ void FormBlur(uint2 p,float spread){
         float v=t0[clamp(int2(p)+int2(round(float2(x,y)*step)),0,int2(size)-1)],e=(v-d)/(2.2*metre+d*.006);float w=exp(-.28*(x*x+y*y)-e*e);sum+=v*w;weight+=w;}
     u0[p]=sum/weight;
 }
+// t0 distance -> u0 quarter size: the front surface of 4x4 pixels. One picked pixel is a leaf in one frame and
+// the gap beside it in the next, and with it the light of a whole branch would change while the camera moves.
+[numthreads(8,8,1)] void FormStart(uint3 id:SV_DispatchThreadID){
+    int2 at=id.xy*4,limit=int2(g_size.xy)-1;float front=1e30;[unroll]for(uint n=0;n<16;++n)front=min(front,t0[min(at+int2(n&3,n>>2),limit)]);
+    if(Sky(front)){u0[id.xy]=front;return;}float sum=0,weight=0,far=front+1.5/g_forward.w+front*.01;
+    [unroll]for(uint m=0;m<16;++m){float d=t0[min(at+int2(m&3,m>>2),limit)],w=saturate((far-d)*g_forward.w/1.5);sum+=d*w;weight+=w;}
+    u0[id.xy]=sum/max(weight,1e-6);
+}
 [numthreads(8,8,1)] void FormA(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,.22);}
 [numthreads(8,8,1)] void FormB(uint3 id:SV_DispatchThreadID){FormBlur(id.xy,.4);}
 // t0 smooth distance (1/4) -> wide smooth distance: folds of the ground without tufts of grass
@@ -223,6 +231,18 @@ float3 FormNormal(int2 p,float metres,int2 limit){
     int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);float d=t0[p];float4 sum=0;
     [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x){int2 q=clamp(p+int2(x,y),0,int2(size)-1);sum+=t4[q]*((2-abs(x))*(2-abs(y))*saturate(1.2-abs(t0[q]-d)*g_forward.w/3));}
     n0[p]=float4(normalize(sum.xyz+1e-9),sum.w/16);
+}
+// The form of a frame hangs on which leaf each sample met, and the jitter changes that every frame. So the
+// form is kept and carried along by its place in the world; only what was hidden before starts anew.
+// t0 smooth distance (1/4), t4 form, t5 form and t1 distance of the frame before -> n0 form, u1 distance
+cbuffer KeptConstants:register(b1){float4 p_unused[10],p_ray,p_right,p_up,p_forward,p_eye;};  // camera of the frame before
+[numthreads(8,8,1)] void FormKeep(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy;uint2 size;t0.GetDimensions(size.x,size.y);float d=t0[p];float4 now=t4[p];n0[p]=now;u1[p]=d;if(Sky(d)||p_eye.w<=0||(g_flags&1))return;
+    float3 from=g_eye.xyz+ToWorld(FormPoint(p,d))-p_eye.xyz;float z=dot(from,p_forward.xyz);if(z<=0)return;
+    float2 at=((float2(dot(from,p_right.xyz),dot(from,p_up.xyz))/z-p_ray.zw)/p_ray.xy-1.5)/4;int2 base=int2(floor(at));float2 f=at-base;float4 old=0;float weight=0;
+    [unroll]for(int y=0;y<2;++y)[unroll]for(int x=0;x<2;++x){int2 q=base+int2(x,y);if(any(q<0)||any(q>=int2(size)))continue;
+        float w=(x?f.x:1-f.x)*(y?f.y:1-f.y)*saturate(2-abs(t1[q]-z)*g_forward.w/(1+z*g_forward.w*.01));old+=t5[q]*w;weight+=w;}
+    if(weight<.3)return;now=lerp(old/weight,now,.1);n0[p]=float4(normalize(now.xyz+1e-9),now.w);
 }
 cbuffer RelightConstants:register(b1){
     float4 r_ambient[6];
@@ -418,6 +438,35 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
     taken*=Ground(p,colour.rgb,r_mask?lit:1);
     // In the shade there is no sun to take, but the foot of a wall still sees less of the sky.
     c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
+}
+
+// ---- the foot of low things ----
+// Crates, barrels, posts and tents are lower than the clearance of the occlusion, so nothing told them from the
+// ground around them. Here what rises a little close by takes some of the sky from flat ground, on every side and
+// in shade too, with the rule of SunRay for leaves and tufts. r_shade: reach, least rise, most rise (units), strength.
+// t0 distance, t4 normals, t5 colour, t8 crowns -> u0 share of the sky that is hidden
+[numthreads(8,8,1)] void FootRay(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float d=t0[p];u0[p]=0;if(Sky(d)||d>=i_share.y)return;
+    float flat=smoothstep(.45,.8,t4[p].z*2-1),smooth=1-t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0);if(flat*smooth<=.01)return;
+    float reach=min(r_shade.x*g_right.w/d,64);if(reach<1.5)return;
+    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,sum=0;float3 centre=ViewPosition(p,d),upward=ToView(float3(0,0,1)),own=t5[p].rgb;
+    [unroll]for(uint k=0;k<12;++k){
+        // A ring in the plane of the ground: seen flat it stays round on the ground, not in the picture.
+        float2 way;sincos((k+turn)*Pi/6,way.y,way.x);float far_=r_shade.x*sqrt((frac(k*.618+along)+.08)/1.08);
+        float2 q=round(PixelOf(centre+ToView(float3(way*far_,0))));if(any(q<0)||any(q>=g_size.xy)||all(q==float2(p)))continue;
+        float z=t0[uint2(q)];if(Sky(z))continue;float3 delta=ViewPosition(q,z)-centre;float rise=dot(delta,upward);
+        // What hides the ground from the camera stands before it: its foot is nearer than the point that is seen.
+        float2 other_=ToWorld(delta).xy;float near=saturate(2-1.4*length(other_)/r_shade.x);
+        float leaf=1-t8.SampleLevel(g_linear,(q+.5)*g_size.zw,0);float3 other=t5[uint2(q)].rgb;float step_=length(Hue(other)-Hue(own))+abs(dot(other-own,Grey))*.5;
+        sum+=smoothstep(r_shade.y,r_shade.y*3,rise)*(1-smoothstep(r_shade.z,r_shade.z*2,rise))*near*leaf*smoothstep(k_strength.w,k_strength.w*2.5,step_)*(1.25-far_/r_shade.x);
+    }
+    u0[p]=(1-exp(-sum*.65))*flat*smooth*(1-smoothstep(i_share.x,i_share.y,d));
+}
+// t0 distance, t1 share, t3 reactive, t4 normals, t5 colour -> c0
+[numthreads(8,8,1)] void FootApply(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],hidden=t1[p];if(r_view==16){c0[p]=float4(1-hidden.xxx,colour.a);return;}if(Sky(d)||hidden<=0){c0[p]=colour;return;}
+    // Dark ground lies in shade already and keeps its drawing.
+    hidden*=r_shade.w*Ground(p,colour.rgb,r_mask?Sunlit(p,d):1)*lerp(.4,1,smoothstep(.06,.25,dot(colour.rgb,Grey)));c0[p]=float4(colour.rgb*(1-hidden*float3(.96,1,1)),colour.a);
 }
 
 // ---- shadows from afar ----

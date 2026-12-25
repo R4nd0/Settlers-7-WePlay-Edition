@@ -5,7 +5,7 @@
 // light to its result. All strengths 0: the same result as the original program.
 float4 g_UnitsForm : register(c204);  // soft light, contact, rim, sheen of cloth and fur
 float4 g_UnitsTone : register(c205);  // warm and cool side, relief, metal, leather
-float4 g_UnitsSize : register(c206);  // map units per pixel: full effect up to x, reduced from y; z the costly part on
+float4 g_UnitsSize : register(c206);  // map units per pixel: full effect up to x, reduced from y; z the costly part on; w the surfaces of remaster_material.hlsl are bound
 float4 g_UnitsSurface : register(c207);  // relief, highlight, sky reflection, highlight filter
 
 #ifndef UNITS_FOLD
@@ -176,17 +176,32 @@ float4 UnitsSkinSpecularAlphaPlayerColor(PSSkinIn i) : COLOR { return UnitsGloss
 // remaster_material.hlsl beside them: highlight and sky by the mask, no tint, no rim, no fibres.
 float3 UnitsSurface(float3 lit, Unit u)
 {
+    float3 way_u = 0, way_v = 0;
+    [branch] if (g_UnitsSize.w > 0)
+    {
+        // Own drawn surfaces, found by the picture as on the houses; there is no tangent, the picture itself tells the way.
+        float2 sx = ddx(u.uv), sy = ddy(u.uv); float3 right = -ddx(u.view), below = -ddy(u.view), face = normalize(u.normal);
+        RemasterSurfaces(u.uv, float4(sx, sy), 1 - u.player);
+        [branch] if (s_ClassKeep > 0)
+        {
+            float3 r1 = cross(below, face), r2 = cross(face, right); float turned = dot(right, r1) < 0 ? -1 : 1;
+            way_u = normalize((r1 * sx.x + r2 * sy.x) * turned + 1e-6f); way_v = normalize((r1 * sx.y + r2 * sy.y) * turned + 1e-6f);
+            SurfaceAge(u.uv, way_u, way_v, face);
+            lit = SurfaceColour(lit); u.albedo = SurfaceColour(u.albedo);
+        }
+    }
     float3 n = normalize(u.normal), v = normalize(u.view), light = g_PSSunDirection.xyz;
     float2 dx = ddx(u.uv), dy = ddy(u.uv);
     float3 across = -ddx(u.view), down = -ddy(u.view), extra = 0, m = n, given = lit, bend = ddx(n), turn = ddy(n);
     [branch] if (g_UnitsSize.z > 0)
     {
         m = UnitsRelief(u, n, dx, dy, across, down, g_UnitsSurface.x);
+        [branch] if (s_ClassKeep > 0) m = normalize(m + way_u * s_ClassSlope.x + way_v * s_ClassSlope.y);
         extra = u.albedo * (g_PSSunDiffuseColor.rgb * (u.shadow * (saturate(dot(m, light)) - saturate(dot(n, light)))) + (GetAmbientLight(m) - GetAmbientLight(n)) * u.open);
         // Animals share their programs with walls, but only they are small and round: their normal turns
         // quickly over the way on the surface. Walls are flat and towers wide; both keep 0 here.
         float way = dot(across, across) + dot(down, down), curve = sqrt((dot(bend, bend) + dot(turn, turn)) / max(way, 1e-3f));
-        float round = smoothstep(.008f, .022f, curve) * (1 - smoothstep(3, 8, sqrt(way * .5f))) * g_UnitsSurface.y * (1 - .7f * u.player);
+        float round = smoothstep(.008f, .022f, curve) * (1 - smoothstep(3, 8, sqrt(way * .5f))) * g_UnitsSurface.y * (1 - .7f * u.player) * (1 - s_ClassKeep);
         float facing = dot(n, light), edge = 1 - saturate(dot(n, v));
         float soft = pow(saturate((facing + .45f) / 1.45f), 1.45f) - saturate(facing);      // light goes around fur
         float3 coat = g_PSSunDiffuseColor.rgb * (u.shadow * (soft * .8f + edge * edge * saturate(facing * .5f + .5f) * .9f)) + GetAmbientLight(float3(0, 0, 1)) * (edge * edge * saturate(n.z * .6f + .4f) * .6f * u.open);
@@ -198,6 +213,7 @@ float3 UnitsSurface(float3 lit, Unit u)
         body *= top > .6f ? (.6f + .34f * (1 - exp((.6f - top) * 1.6f))) / top : 1;
         extra = lerp(extra, body - lit, round);
     }
+    [branch] if (s_ClassKeep > 0) extra += SurfaceLight(u.albedo, v, m, GetAmbientLight(m) * u.open, u.shadow);
     float marked = saturate(8 * max(abs(u.mark.r), max(abs(u.mark.g), abs(u.mark.b))));
     return lerp(saturate(lit + extra), given, marked);
 }

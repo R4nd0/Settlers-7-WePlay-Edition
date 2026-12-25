@@ -262,7 +262,7 @@ class RemasterTests(unittest.TestCase):
 
     def test_levels(self):
         rest = {'ui': (16, 1, 1, 1)}
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'geometry': (16, 1, 1, 2), 'material': (16, 1, 1, 31), 'remaster': (24, 1, 1, 15864, 0, 0)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'geometry': (16, 1, 1, 2), 'material': (16, 1, 1, 31), 'remaster': (24, 1, 1, 15864, 0, 0), 'camera-motion': (16, 1, 1, 4055)})
         self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 5), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'effects': (16, 1, 1, 1), 'units': (16, 1, 1, 1), 'cloth': (16, 1, 1, 15), 'geometry': (16, 1, 1, 1), 'material': (16, 1, 1, 7), 'remaster': (24, 1, 1, 511, 0, 1)})
         self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
         self.assertEqual(self.notes, [])
@@ -323,21 +323,22 @@ class RemasterTests(unittest.TestCase):
             self.assertEqual((session.failed, session.armed, motion.exists()), (False, False, False))
             locked.discard(motion.name)
             session.observe(None)
-            self.assertEqual((session.failed, session.armed, session.camera), (False, True, (1, on12.CAMERA_MODE)))
+            self.assertEqual((session.failed, session.armed, session.camera), (False, True, (1, on12.CAMERA_MODE | 1536)))
             locked.clear()
             session.observe(None)
-        self.assertEqual(struct.unpack('<4I', camera.read_bytes())[2:], (2, on12.MACHINE_MODE))
+        self.assertEqual(struct.unpack('<4I', camera.read_bytes())[2:], (2, on12.MACHINE_MODE | 1536))
         self.assertFalse([p for p in (*session.directory.iterdir(), *self.cache.iterdir()) if p.suffix == '.tmp'])
 
     def test_machine_motion_follows_frame_generation(self):
-        session, _ = self.start({**self.OLD, 'remaster': 'full'})
-        mode = lambda: struct.unpack('<4I', (session.directory / 'on12-camera-motion.private.command').read_bytes())[2:]
-        self.assertEqual(mode(), (1, 2519))
-        for state, expected in (({'fg_state': 1, 'limiter_generate': True}, (1, 2519)), ({'fg_state': 2, 'limiter_generate': False}, (1, 2519)),
-                                ({'fg_state': 2, 'limiter_generate': True}, (2, 6615)), ({'fg_state': 2, 'limiter_generate': True}, (2, 6615)),
-                                ({'fg_state': 0, 'limiter_generate': True}, (3, 2519))):
-            session._machines(state)
-            self.assertEqual(mode(), expected)
+        for level, still, running in (('subtle', 2519, 6615), ('full', 4055, 8151)):  # full: leaves have motion of their own too
+            session, _ = self.start({**self.OLD, 'remaster': level})
+            mode = lambda: struct.unpack('<4I', (session.directory / 'on12-camera-motion.private.command').read_bytes())[2:]
+            self.assertEqual(mode(), (1, still))
+            for state, expected in (({'fg_state': 1, 'limiter_generate': True}, (1, still)), ({'fg_state': 2, 'limiter_generate': False}, (1, still)),
+                                    ({'fg_state': 2, 'limiter_generate': True}, (2, running)), ({'fg_state': 2, 'limiter_generate': True}, (2, running)),
+                                    ({'fg_state': 0, 'limiter_generate': True}, (3, still))):
+                session._machines(state)
+                self.assertEqual(mode(), expected)
 
     def test_saved_settings(self):
         self.assertEqual(on12.validate_settings({**self.OLD, 'remaster': 'off', 'ultrawide': False}), self.OLD)

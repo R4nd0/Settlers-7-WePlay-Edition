@@ -2,6 +2,7 @@
 // Owns: the unit programs and their switch.
 #pragma once
 #include "remaster_units.h"
+#include "on12_spatial_hook_materials.h"
 
 namespace {
 // People, soldiers, animals and what they carry (remaster_units.h, on12-units.private.command: 1 subtle, 2 full). Off by default. Never
@@ -46,6 +47,7 @@ struct UnitsFeature:On12Graphics::HookFeature {
             if(ForeignTarget()||!SceneGeometryDraw(d))return;
             try{Guard guard;Scope scope;Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;if(!SceneColourDraw(d,vs,ps))return;
                 if(same&&units_choice==UnitsChoice::Replaced)replaced=units.Again(context->NativeDevice());
+                if(!replaced)units.Surfaces(material_active&&materials.Lend(context->NativeDevice()));
                 if(!replaced)replaced=units.Begin(context->NativeDevice(),vs.Get(),ps.Get());
                 units_generation=shader_generation;units_choice=replaced?UnitsChoice::Replaced:UnitsChoice::Original;
             }catch(...){units_active=false;}

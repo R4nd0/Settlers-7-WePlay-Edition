@@ -5,6 +5,7 @@
 #include <fstream>
 #include "remaster_material.h"
 #include <d3d9on12.h>
+#include "remaster_units.h"
 #include "fixture_card.h"
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
@@ -23,11 +24,24 @@ std::vector<char> File(const std::wstring& path) {
 
 struct Pair { std::string name; unsigned group; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; };
 using Picture = std::vector<DWORD>;
+constexpr unsigned Borrower = 99;  // group of the unit programs here
+RemasterUnits::Units* s_units = nullptr;
+
+// As the host: a material program, or a unit program with the surfaces lent to it.
+struct AnyDraw {
+    Draw own; bool unit;
+    AnyDraw(const Pair& p, Materials* m, IDirect3DDevice9* d) : own(p.group == Borrower ? nullptr : m, d, p.vertex.Get(), p.pixel.Get()), unit(p.group == Borrower && s_units && m) {
+        if (unit) { s_units->Surfaces(m->Lend(d)); unit = s_units->Begin(d, p.vertex.Get(), p.pixel.Get()); }
+    }
+    ~AnyDraw() { if (unit) s_units->End(own.device); }
+    bool Replaced() const { return own.materials || unit; }
+};
 
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexBuffer9> mesh; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{}; UINT triangles = 0;
     std::vector<Pair> pairs;
+    float sun = 1;  // -1: it stands behind the wall
     ComPtr<IDirect3DTexture9> dress[3];  // instead of the noise: colour, normals, mask
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
@@ -91,6 +105,7 @@ struct Stage {
         for (auto& r : c) for (float& v : r) v = .5f;
         const float set[][5] = {{2, .5f, 1, 0, 0}, {5, -.542f, -.542f, .643f, 0}, {6, 1.18f, 1.06f, .92f, 1}, {7, 1, .95f, .85f, 1}, {8, .4f, .45f, .55f, 1}, {12, .42f, .42f, .44f, 1}, {13, .28f, .3f, .36f, 1}, {14, .42f, .4f, .42f, 1}, {15, .3f, .32f, .38f, 1}, {16, .5f, .55f, .65f, 1}, {17, .2f, .18f, .16f, 1}, {32, .6f, 18, 0, 0}, {34, 1, 24, 0, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
+        for (int n = 0; n < 3; ++n) c[5][n] *= sun;
         // Real values of the ground: exponent, detail, displacement; light multipliers. Grass patches hold them one register lower.
         const float exponent[4] = {p.name == "PSLayerMain" ? 60.f : 30.f, .7f, .05f, .7f}, light[4] = {1.0447639f, 1, 1, 0};
         if (p.group == Ground) { std::memcpy(c[33], p.name == "PSGrassMain" ? light : exponent, 16); std::memcpy(c[34], light, 16); c[34][3] = 1; if (p.name != "PSGrassMain") c[32][1] = 2; }  // c32.y: channel of the layer's opacity, 0 to 3
@@ -99,10 +114,11 @@ struct Stage {
     void Mesh() { d->DrawPrimitive(D3DPT_TRIANGLELIST, 0, triangles); }
     bool Render(const Pair& p, Materials* m, Picture& out, float across, float sx = 0, float sy = 0, float tilt = 0) {
         bool replaced = false;
+        if (m && s_units) s_units->Frame();
         if (m) m->Frame();  // several instances share the device here
         Bind(p, across, sx, sy, tilt);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
-        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = draw.materials != nullptr; Mesh(); }
+        { AnyDraw draw(p, m, d.Get()); replaced = draw.Replaced(); Mesh(); }
         d->EndScene();
         D3DLOCKED_RECT r{};
         if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
@@ -232,6 +248,18 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         if (p.name == "PSWindowMain") Check(Compare(a, b).most > 0, "glass mirrors the sky");
         else Check(Compare(a, b).most == 0, ("unknown picture unchanged: " + p.name).c_str());
     }
+    // Tools and goods have no normal map: the unit programs show them and borrow the surfaces.
+    RemasterUnits::Units units; s_units = &units;
+    Check(units.Open(folder + L"\\units.bin", RemasterUnits::Look(RemasterUnits::Full)), "unit programs opened");
+    for (const char* name : {"UnitsSurfaceSpecular", "UnitsSurfacePlain"}) {
+        Pair p; p.name = name; p.group = Borrower;
+        const std::wstring path = folder + L"\\" + std::wstring(p.name.begin(), p.name.end());
+        const auto vs = File(path + L".vs"), ps = File(path + L".ps"), own = File(path + L".own");
+        if (!Check(SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), &p.vertex)) && SUCCEEDED(g.d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), &p.pixel))
+            && SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(own.data()), &p.own)), name)) return 1;
+        m.Set(off); Check(g.Render(p, &m, a, 25), "unit program drawn"); m.Set(on); g.Render(p, &m, b, 25); Check(Compare(a, b).most == 0, "unknown picture unchanged");
+        g.pairs.push_back(p);
+    }
     std::ifstream list((folder + L"\\dress.txt").c_str());
     std::string name, program; float metres = 0;
     while (list >> name >> program >> metres) {
@@ -243,7 +271,7 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         for (int n = 0; n < 16; ++n) {
             m.Set(n % 2 ? on : off); g.Bind(p, 55 * scale); g.d->BeginScene(); g.Wait();
             const double t = Now();
-            for (int i = 0; i < 6; ++i) { Draw draw(&m, g.d.Get(), p.vertex.Get(), p.pixel.Get()); g.Mesh(); }
+            for (int i = 0; i < 6; ++i) { AnyDraw draw(p, &m, g.d.Get()); g.Mesh(); }
             g.Wait();
             if (n > 1) times[n % 2].push_back((Now() - t) / 6);
             g.d->EndScene();
@@ -262,8 +290,15 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
             const std::wstring tag = path.substr(folder.size() + 1) + L"-" + view.first;
             save(c, tag + L"-0"); save(a, tag + L"-1"); save(b, tag + L"-2");
         }
+        if (name == "s_camp_tent") {  // cloth lets the sun through, wood beside it does not
+            const float across = 11 * scale; g.sun = -1; m.Set(off); g.Render(p, &m, a, across); m.Set(on); g.Render(p, &m, b, across); g.sun = 1;
+            size_t glow = 0; for (size_t n = 0; n < a.size(); ++n) glow += Light(b[n]) > Light(a[n]) + 12;
+            std::printf("  %s against the sun: %.1f %% of the picture glows\n", name.c_str(), 100. * glow / a.size()); Check(glow > a.size() / 10 && glow < a.size() * 9 / 10, "light through the cloth");
+            save(a, path.substr(folder.size() + 1) + L"-behind-1"); save(b, path.substr(folder.size() + 1) + L"-behind-2");
+        }
     }
     for (auto& t : g.dress) t.Reset();
+    units.Release(); s_units = nullptr;
     // Ground and houses share two samplers.
     Materials both; Check(both.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", on, folder + L"\\grass.bin", folder + L"\\soil.bin"), "with the ground"); both.Drawn(folder + L"\\classes.bin", folder + L"\\surfaces.bin");
     const auto kind = [&](unsigned group) -> const Pair& { return *std::find_if(g.pairs.begin(), g.pairs.end(), [=](const Pair& x) { return x.group == group; }); };
