@@ -78,11 +78,11 @@ float3 UnitsLight(float3 lit, Unit u)
     // Its warm and its cool side like ground and trees; a player's colour keeps its hue.
     gain *= lerp(1, lerp(float3(.88f, .98f, 1.15f), float3(1.07f, 1.0f, .86f), side), g_UnitsTone.x * (1 - .85f * u.player));
 
-    gain = max(gain, lerp(lerp(.66f, .8f, smoothstep(.35f, .7f, luma)), .9f, skin));    // white cloth stays white in the shade
+    gain = max(gain, lerp(lerp(.66f, .8f, smoothstep(.35f, .7f, luma) * (1 - u.player)), .9f, skin));    // white cloth stays white in the shade
 
     // The ground around a unit lies in the sun and lights it from below, in its own warm colour.
     float3 bounce = sun * float3(.30f, .23f, .15f) * (saturate(.55f - .6f * m.z) * (1 - soft) * lerp(.45f, 1, u.shadow) * u.open);
-    extra += u.albedo * bounce * lerp(1, dot(bounce, 1) / (3 * bounce + 1e-4f), u.player) * (UNITS_BOUNCE * 3 * g_UnitsForm.x);
+    extra += u.albedo * bounce * (UNITS_BOUNCE * 3 * g_UnitsForm.x * (1 - u.player));    // on a player's colour it would change the hue and flatten the form
 
     float edge = 1 - saturate(dot(m, v)), edge2 = edge * edge;
     float3 sky = GetAmbientLight(float3(0, 0, 1));
@@ -178,22 +178,21 @@ float3 UnitsSurface(float3 lit, Unit u)
 {
     float3 n = normalize(u.normal), v = normalize(u.view), light = g_PSSunDirection.xyz;
     float2 dx = ddx(u.uv), dy = ddy(u.uv);
-    float3 across = -ddx(u.view), down = -ddy(u.view), extra = 0, m = n, given = lit;
+    float3 across = -ddx(u.view), down = -ddy(u.view), extra = 0, m = n, given = lit, bend = ddx(n), turn = ddy(n);
     [branch] if (g_UnitsSize.z > 0)
     {
         m = UnitsRelief(u, n, dx, dy, across, down, g_UnitsSurface.x);
         extra = u.albedo * (g_PSSunDiffuseColor.rgb * (u.shadow * (saturate(dot(m, light)) - saturate(dot(n, light)))) + (GetAmbientLight(m) - GetAmbientLight(n)) * u.open);
+        // Animals share their programs with walls, but only they are small and round: their normal turns
+        // quickly over the way on the surface. Walls are flat and towers wide; both keep 0 here.
+        float way = dot(across, across) + dot(down, down), curve = sqrt((dot(bend, bend) + dot(turn, turn)) / max(way, 1e-3f));
+        float round = smoothstep(.008f, .022f, curve) * (1 - smoothstep(3, 8, sqrt(way * .5f))) * g_UnitsSurface.y * (1 - .7f * u.player);
+        float facing = dot(n, light), edge = 1 - saturate(dot(n, v));
+        float soft = pow(saturate((facing + .45f) / 1.45f), 1.45f) - saturate(facing);      // light goes around fur
+        float3 coat = g_PSSunDiffuseColor.rgb * (u.shadow * (soft * .8f + edge * edge * saturate(facing * .5f + .5f) * .9f)) + GetAmbientLight(float3(0, 0, 1)) * (edge * edge * saturate(n.z * .6f + .4f) * .6f * u.open);
+        extra += u.albedo * coat * (UNITS_FUR * round);
+        lit *= 1 - .3f * UNITS_FUR * round * smoothstep(.3f, -.9f, n.z);
     }
-    // Animals share their programs with walls, but only they are small and round: their normal turns
-    // quickly over the way on the surface. Walls are flat and towers wide; both keep 0 here.
-    float3 bend = ddx(n), turn = ddy(n);
-    float way = dot(across, across) + dot(down, down), curve = sqrt((dot(bend, bend) + dot(turn, turn)) / max(way, 1e-3f));
-    float round = smoothstep(.008f, .022f, curve) * (1 - smoothstep(3, 8, sqrt(way * .5f))) * g_UnitsSurface.y * lerp(.6f, 1, g_UnitsSize.z) * (1 - .7f * u.player);
-    float facing = dot(n, light), edge = 1 - saturate(dot(n, v));
-    float soft = pow(saturate((facing + .45f) / 1.45f), 1.45f) - saturate(facing);      // light goes around fur
-    float3 coat = g_PSSunDiffuseColor.rgb * (u.shadow * (soft * .8f + edge * edge * saturate(facing * .5f + .5f) * .9f)) + GetAmbientLight(float3(0, 0, 1)) * (edge * edge * saturate(n.z * .6f + .4f) * .6f * u.open);
-    extra += u.albedo * coat * (UNITS_FUR * round);
-    lit *= 1 - .3f * UNITS_FUR * round * smoothstep(.3f, -.9f, n.z);
     float marked = saturate(8 * max(abs(u.mark.r), max(abs(u.mark.g), abs(u.mark.b))));
     return lerp(saturate(lit + extra), given, marked);
 }
