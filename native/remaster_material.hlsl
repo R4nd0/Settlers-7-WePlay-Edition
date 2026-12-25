@@ -368,7 +368,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     ridge = clamp(ridge * 1.15f, -.42f, .3f);
 #endif
                     float all = s_ClassKeep * g_Surface.x;
-                    float tone = (fine * .55f + middle * .80f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .155f : .07f);
+                    float tone = (fine * .55f + middle * .80f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .15f : .045f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
                     float2 slope = float2(dot(drawn, sin(pieces * 17)), dot(drawn, cos(pieces * 23))) * (own.z * s_ClassKeep * g_Surface.y);
