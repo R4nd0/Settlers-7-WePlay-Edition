@@ -1,9 +1,10 @@
 # Remaster M1: materials for the wave 2 slice
 
+> **Status: current**, 2026-12-26, except where a section names an older state; sections 1 and 2 describe the first step of 2026-12-24. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 State 2026-12-24. "Observed" means seen in the running game (test copy, private
 lab host), "fixture" the stand-alone program on the product's D3D9On12 runtime,
-"inferred" neither. The hook can draw the materials (section 5); both groups are
-off by default and the launcher builds `materials.bin` (docs/REMASTER-PACKAGE.md).
+"inferred" neither. The hook draws the materials (section 5); the launcher builds `materials.bin` (docs/REMASTER-PACKAGE.md).
 
 ## 1. Verdict
 

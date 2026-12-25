@@ -24,12 +24,11 @@ Look up the visible declaration when a name also appears on campaign variants.
 Changing a strategy affects every profile that selects that folder. For example,
 Emilia and the regular Ludowig share `MilitaryTradeCleric`.
 
-The [AI XML toolkit](AI-XML-TOOLKIT.md) lists every analyzer, goal element,
+The [AI XML toolkit](ai/ENGINE-AI.md#xml-toolkit) lists every analyzer, goal element,
 plan and preference that the XML can use, and what it cannot express.
 
-[Kingfredo](KINGFREDO.md) is a separate opponent built from local game assets.
-His profile defaults to Hard and gives research and trade expeditions greater
-priority.
+[The five WePlay AIs](ai/WEPLAY-AIS.md) are separate opponents built from local
+game assets. That page shows how they are built, tested and tuned.
 
 ## Regular opponents
 
@@ -51,7 +50,7 @@ priority.
 | Raspun | `Profile8` | `MilitaryCleric` |
 
 The original catalog also contains 33 hidden campaign variants and placeholders.
-See the [AI catalog documentation](AI-CATALOG-UNLOCK.md) for the scope of
+See the [opponent catalogue](ai/ENGINE-AI.md#opponent-catalogue) for the scope of
 WePlay's opponent-selection patch.
 
 ## Extract and edit a strategy

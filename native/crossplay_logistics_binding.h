@@ -4,7 +4,7 @@
 // Read-only cross-edition logistics binding. No hooks or native calls.
 // Caller must bind the exact supported executable, its authenticated owned world
 // and the simulation owner thread. CaptureWorld alone grants no session rights.
-// See docs/GOLD-HISTORY-NEO-BINDING.md for actual qualification and limits.
+// See docs/gold/HISTORY-WORLD.md for actual qualification and limits.
 namespace CrossplayLogisticsBinding {
 using namespace CrossplayNativeCodec;
 static_assert(sizeof(void*)==4,"Cross-edition logistics binding requires x86");

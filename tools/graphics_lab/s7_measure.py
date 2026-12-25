@@ -446,7 +446,7 @@ def build_parser():
     p.add_argument('--bursts', action='store_true', help='after each capture, record a 4-frame scene burst')
     p.add_argument('--frame-limit', type=int, default=60, help='dxwrapper LimitPerFrameFPS for this run (0 = off)')
     # dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
-    # halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md); 2 turns it off.
+    # halved the On12 frame rate (docs/ON12-FRAME-GENERATION.md); 2 turns it off.
     p.add_argument('--force-vsync', type=int, choices=(0, 1, 2), default=2, help='dxwrapper ForceVsyncMode (0 = unchanged, 2 = off)')
     p.add_argument('--keep-inactive-sleep', action='store_true', help='do not remove the unfocused Sleep(50)')
     for key, value in DEFAULT_GAME.items():

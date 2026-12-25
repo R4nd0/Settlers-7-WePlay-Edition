@@ -36,10 +36,16 @@ copy, and prepare a new folder. Install Wine 11 with 32-bit support and a
 - **WePlay Online** connects Gold, Ubisoft History and Steam History in one public lobby list, in any mix. Create a lobby or join one inside the game under **WePlay Online**; no restart is needed. It needs an Internet connection. Every player needs the same WePlay version.
 - **Play on LAN** needs no Internet: every PC on the same home network starts with this launcher button and finds the others in the game under **Multiplayer**. Everyone needs the same History Edition (Ubisoft with Ubisoft, Steam with Steam). [LAN guide](docs/LAN-PLAYERS.md)
 - **WePlay AIs**: five new computer opponents (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) in all three editions, in single player and multiplayer.
-- **Graphics** through DXVK 3.1.1 by default, with optional ReShade effects and model detail distances up to `+400%`. Under **Graphics → Graphics pipeline**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or native Windows D3D9 without Vulkan.
-- **On12 (experimental)** runs the game through Direct3D 12 with AMD FidelityFX Super Resolution 4 and optional frame generation (**Off / On / Auto**). It needs windowed mode with a fixed size; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
+- **DXVK (compatible graphics)** is what a new installation starts with (DXVK 3.1.1), with optional ReShade effects and model detail distances up to `+400%`. Under **Settings → Graphics → Graphics mode**, choose DXVK-Async 1.10.3, DXVK-GPLAsync 2.6.2-1, or **D3D9 (legacy)**, which works without Vulkan.
+- **D3D12 Remaster (recommended)** shows the game with Direct3D 12, new surfaces and light, AMD FidelityFX Super Resolution and optional frame generation (**Off / On / Auto**). It needs a fixed resolution; the launcher checks compatibility before every start and falls back to DXVK. Tested on an AMD Radeon RX 9070 XT only.
 
-[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
+### D3D12 Remaster
+
+New surfaces for ground, rock, water, plants and buildings, richer light and shadow, and soft changes between coarse and fine models when you zoom, all drawn while the game runs. Story, rules, models, sound and videos stay original, and players with and without it can play together. It belongs to the **Development** channel; older versions do not have it yet.
+
+[Player guide to the remaster](docs/REMASTER-GUIDE.md#english) · [Developer documentation](docs/REMASTER.md)
+
+[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/network/SAVED-GAMES.md#for-players) · [All documents](docs/README.md) · [Changelog](CHANGELOG.md)
 
 ## Modding
 
@@ -56,7 +62,7 @@ Unter **Updates → Release-Kanal** kannst du zwischen **Stable** und **Developm
 
 Schließe WePlay und das Spiel vor dem Update. Wähle im Installer den bisherigen WePlay-Ordner oder den vollständigen Standalone-Export. Im Launcher kannst du die vorhandene Kopie über **Aktualisieren / reparieren** übernehmen. Bei einem zu langen Zielpfad wähle über **Ändern…** einen kürzeren Ordner. **Hilfe / Diagnose** steht direkt in der Einrichtung.
 
-Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB Speicherplatz für die getrennte Kopie. Bei einer Reparatur wird vorübergehend mehr Platz benötigt. Unter **Grafik → Grafikpipeline** kannst du für ältere Vulkan-Treiber DXVK-Async oder DXVK-GPLAsync wählen. Natives D3D9 läuft ohne Vulkan. Neu ist **On12 (experimentell)**: Direct3D 12 mit AMD FidelityFX Super Resolution 4 und wahlweise Frame Generation (**Aus / An / Auto**), im Fenstermodus mit fester Größe. Der Launcher prüft vor jedem Start, ob On12 funktioniert, und startet sonst mit DXVK. Bisher nur auf einer AMD Radeon RX 9070 XT getestet.
+Benötigt werden Windows 10 ab Build 19045 oder Windows 11 (x64) und rund 7 GB Speicherplatz für die getrennte Kopie. Bei einer Reparatur wird vorübergehend mehr Platz benötigt. Unter **Einstellungen → Grafik → Grafikmodus** kannst du für ältere Vulkan-Treiber DXVK-Async oder DXVK-GPLAsync wählen. **D3D9 (legacy)** läuft ohne Vulkan. Eine neue Installation startet mit **DXVK (kompatible Grafik)**. Empfohlen ist **D3D12 Remaster**: Direct3D 12 mit neuen Oberflächen, neuem Licht, AMD FidelityFX Super Resolution und wahlweise Frame Generation (**Aus / An / Auto**), mit fester Auflösung. Der Launcher prüft vor jedem Start, ob dieser Modus funktioniert, und startet sonst mit DXVK. Bisher nur auf einer AMD Radeon RX 9070 XT getestet.
 
 Fünf neue **WePlay-KIs** (Kingfredo, Queen Marry X, Highpriest Fab, Lord George II, Lady Ute) stehen in allen drei Editionen im Einzel- und Mehrspieler zur Verfügung.
 
@@ -66,7 +72,13 @@ Nach einem Launcher-Fehler, Absturz oder Desync speicherst du unter **Hilfe** od
 
 Die Windows-Einrichtung aktualisiert die Netzfilter der Spielkopie auf explizite IPv4- und IPv6-Adressgrenzen. WePlay prüft die Isolation beim Spielstart für jede Adressart, die der PC hat. IPv4 ist Pflicht, IPv6 optional, daher funktionieren auch PCs mit abgeschaltetem IPv6. Der Launcher sichert zudem die letzte bestätigte Grafikkonfiguration.
 
-[Launcher-Anleitung](docs/LAUNCHER-GUIDE.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md)
+### D3D12 Remaster
+
+Neue Oberflächen für Boden, Fels, Wasser, Pflanzen und Gebäude, reicheres Licht und Schatten und weiche Übergänge zwischen groben und feinen Modellen beim Zoomen, alles gezeichnet, während das Spiel läuft. Geschichte, Regeln, Modelle, Ton und Videos bleiben original, und Spieler mit und ohne Remaster können zusammen spielen. Es gehört zum Kanal **Development**; ältere Versionen haben es noch nicht.
+
+[Anleitung zum Remaster](docs/REMASTER-GUIDE.md)
+
+[Launcher-Anleitung](docs/LAUNCHER-GUIDE.md) · [Update und Wiederherstellung](docs/UPDATE-RECOVERY.md) · [Alle Dokumente](docs/README.md) · [Änderungen je Version](CHANGELOG.md)
 
 **Modding:** [KI-Gegner und Verhalten bearbeiten](docs/MODDING-AI.md) · [Spielarchive entpacken und neu packen](tools/s7packer/README.md)
 

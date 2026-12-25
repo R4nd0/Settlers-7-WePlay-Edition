@@ -175,7 +175,7 @@ class PlatformStandaloneTests(unittest.TestCase):
             def chain(self,callback):return callback
             def start(self,game):pass
             def close(self):pass
-        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_SAVED_ROOM),('steam',platform.HISTORY_SAVED_ROOM)):
+        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_SMOOTH_LOD),('steam',platform.HISTORY_SMOOTH_LOD)):
             record=dict(value,edition=edition,files=dict(value['files'],**{name:pin}))
             for listed in (False,True):
                 session=Session()
@@ -189,6 +189,13 @@ class PlatformStandaloneTests(unittest.TestCase):
                     platform.launch(root,environment={},renderer=('on12',session))
                     self.assertIs(session.known,listed)
                     self.assertEqual('S7_LOD_DISSOLVE' in repr(launch.call_args),listed)
+
+    def test_smooth_detail_is_on_for_the_shipped_adapters_only(self):
+        self.assertEqual(platform.SMOOTH_LOD_ADAPTERS,{platform.GOLD,platform.HISTORY_SMOOTH_LOD})
+        for old in (platform.HISTORY_SAVED_ROOM,platform.GOLD_SAVED_ROOM):
+            self.assertNotIn(old,platform.SMOOTH_LOD_ADAPTERS)
+        self.assertIn(platform.HISTORY_SAVED_ROOM,platform.adapter_pins())
+        self.assertIn(platform.GOLD_SAVED_ROOM,platform.adapter_pins(gold=True))
 
     def test_unrelated_native_start_error_does_not_refresh_the_policy(self):
         from standalone_entry import FAILURE_EXIT_BASE,NativeStartupError

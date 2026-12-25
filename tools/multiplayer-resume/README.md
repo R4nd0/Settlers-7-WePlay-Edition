@@ -14,7 +14,7 @@ requires the native template-name lifetime correction included in RC3.16. The ho
 template must still exist under the saved map; an absent template is rejected
 before creating a lobby. The received-world slot 1000 is never indexed; native
 autosave 1001 and manual slots 1002..1009 are supported. See the
-[variant checks and their limits](../../docs/MULTIPLAYER-MAP-VARIANTS.md).
+[variant checks and their limits](../../docs/network/SAVED-GAMES.md#multiplayer-map-variants).
 
 The host autosave scheduler uses a separate 300000 ms game-time interval. Manual
 saving does not postpone it. Starting or destroying a world resets the timer;
@@ -50,7 +50,7 @@ page change inside the original update or a session leave inside the resume
 callback. Late configuration events cannot update native slots for a destroyed
 lobby. A local comparison reproduces the reported native slot-update crash with
 the old hook and prevents it with this correction; the supplied save still fails
-the preceding host-state check. See the [actual limits and receipt](../../docs/SUPPORT-HISTORY-CRASH-20261117.md).
+the preceding host-state check. See the [actual limits and receipt](../../docs/network/DESYNC-AND-CRASHES.md#support-crash-of-2026-11-17).
 
 Observed native verification on 2026-11-02: a manually saved 2-human/2-AI match
 was resumed after both processes fully exited. Both original human roles and
@@ -71,5 +71,5 @@ processes exited; 3860 common CRCs matched before the restart and 4291 after it.
 The resumed Steam host produced another actual five-minute autosave. Guests'
 automatic slots remained unchanged, and all four runs exited normally.
 Both editions held early starts until the actual sender drained and refreshed
-the UI without a second Ready click. See the [release qualification](../../docs/RC3.11-MULTIPLAYER-SAVES.md)
+the UI without a second Ready click. See the [release qualification](../../docs/network/SAVED-GAMES.md#for-players)
 for laboratory identities, memory-monitor gaps and remaining limits.

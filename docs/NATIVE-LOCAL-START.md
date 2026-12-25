@@ -24,7 +24,7 @@ three isolated clients then exited with code zero. The three original
 100-ms clocks had advanced beyond the saved replay turn and restoration
 verified the test copies. The repeat did not capture the late Ready
 diagnostic marker. Exact installed-package gameplay remains pending.
-[Measured room departure](receipts/gold-mixed-room-departure-20261119.json)
+[Measured room departure](gold/MIXED-ROOMS.md#what-was-measured-and-what-is-open)
 
 The Ubisoft History host continued its original save with Gold and Steam
 History as guests. Each guest received 2,961 original packets and verified
@@ -34,7 +34,7 @@ advanced beyond the saved replay turn at 100 ms and matched 885 consecutive
 finished-turn checksums over 440.166 seconds with zero mismatches. The
 watchdog terminated all three test processes and the isolated profiles and
 assets were restored.
-[Measured Ubisoft host reload](receipts/ubisoft-host-mixed-reload-20261119.json)
+[Measured Ubisoft host reload](gold/MIXED-ROOMS.md#loading-a-saved-match)
 
 Ubisoft History hosted Gold and Steam History with one AI at normal speed
 under DXVK 3.1.1. Its original save at logic turn 60 contains all four
@@ -42,7 +42,7 @@ participants and enabled NEO. All three clients continued after saving and
 matched 522 consecutive finished-turn checksums over 257.184 seconds. The
 three original clocks reported 100 ms and all three processes exited with
 code zero. Restoration verified the isolated copies.
-[Measured Ubisoft host save](receipts/ubisoft-host-mixed-save-20261119.json)
+[Measured Ubisoft host save](gold/MIXED-ROOMS.md#save-transfer)
 
 The Steam History host reloaded its original multiplayer save with Gold and
 Ubisoft History as guests. Each guest verified 23,683 original file packets
@@ -53,7 +53,7 @@ replay turn, and 357 consecutive finished-turn checksums agreed over
 172.630 seconds. The diagnostic watchdog ultimately terminated all three
 isolated processes, and restoration verified the test copies. The
 final installed-package run and a clean Steam-hosted reload exit are pending.
-[Measured Steam host reload](receipts/steam-host-mixed-reload-20261119.json)
+[Measured Steam host reload](gold/MIXED-ROOMS.md#loading-a-saved-match)
 
 The follow-up Steam History host run wrote an original multiplayer save at
 logic turn 60 and kept the session running. The History host menu stores the confirmed
@@ -63,7 +63,7 @@ archive reader verified replay turn 61, three human seats, one AI and enabled
 NEO. The three DXVK 3.1.1 clients matched 252 consecutive native checksums over
 271.677 seconds. Their original clocks still reported 100 ms after the save.
 All three exited with code zero and the isolated copies were restored.
-[Measured Steam host save](receipts/steam-host-mixed-save-20261119.json)
+[Measured Steam host save](gold/MIXED-ROOMS.md#save-transfer)
 
 On 2026-11-19, Steam History hosted Gold and Ubisoft History with one AI under
 DXVK 3.1.1. The room held the original History Start until all three clients
@@ -77,7 +77,7 @@ The Steam host reached the original save action. The WePlay resume metadata
 check stopped it before an archive was written. All three processes exited
 with code zero and the isolated copies were restored. Steam-hosted reload,
 Ubisoft-hosted world tests, and all final installed-package runs remain open.
-[Measured Steam host result](receipts/steam-host-mixed-fresh-world-20261119.json)
+[Measured Steam host result](gold/MIXED-ROOMS.md#what-was-measured-and-what-is-open)
 
 An isolated Steam-hosted room verified the original Gold and Ubisoft
 guest Ready actions and the original Steam host's readback on all three
@@ -122,8 +122,8 @@ construction goods against **each original History edition**, standalone under
 DXVK at normal 100-ms pace, without x20. Both original loaders, matching original
 CRCs/EOT, common NEO snapshots and a new original save after reload were measured.
 All four clients exited0 with strict restoration. See the
-[implementation, actual pair results and limits](NATIVE-PRODUCTION-SAVED-RELOAD.md)
-and [measured receipt](receipts/native-production-saved-reload-20261117.json).
+[implementation, actual pair results and limits](gold/MIXED-ROOMS.md#loading-a-saved-match)
+and [measured receipt](gold/MIXED-ROOMS.md#what-was-measured-and-what-is-open).
 Ordinary mixed-entry/content approval gates remain closed. This is shared
 FIFO/individual-intent feature19, not complete History NEO5; reverse hosting,
 remote EasyTier, other maps/rosters, nonempty saved marks and installed-package
@@ -137,27 +137,27 @@ exited with code 0 and strict restoration. Fresh generation 2 checkpoints retain
 lifetime and original Ready results are never substituted. This diagnostic-entry
 result does not qualify active FIFO goods, mixed save/reload, other maps/AI,
 reverse roles, remote transport or final installed packages. See the
-[bounded original-world receipt](receipts/native-production-world-turns-20261116.json)
-and the [production contract](GOLD-HISTORY-PRODUCTION-CONTRACT.md).
+[bounded original-world receipt](gold/MIXED-ROOMS.md#what-was-measured-and-what-is-open)
+and the [production contract](gold/HISTORY-BRIDGE.md#launch-contract).
 
 Gold crossplay update (2026-11-15): an experimental scoped pathfinding/movement
 precision port passed bounded local DXVK worlds against both original History
 editions, with 3334 and 3137 common original checksums and no mismatches. Ordinary
 adapters do not activate this component. NEO, mixed save/reload and separate-PC
-qualification remain open; see [cause, guards and measured limits](GOLD-HISTORY-MOVEMENT-PRECISION.md).
+qualification remain open; see [cause, guards and measured limits](gold/HISTORY-WORLD.md#path-search-and-movement-precision).
 
 Gold logistics binding update (2026-11-15): the detached native model now accepts
 real Gold request and production-backed transfers in a bounded mixed world.
 Original sorting remains active; this does not enable NEO gameplay. See
-[corrected fields, native evidence and integration requirements](GOLD-HISTORY-NEO-BINDING.md).
+[corrected fields, native evidence and integration requirements](gold/HISTORY-WORLD.md#neo-logistics-binding-gold-and-history).
 
 A separate active FIFO/individual-priority candidate has now produced genuine
 Gold/Steam and Gold/Ubisoft save files with identical nonempty NEO metadata at
 LogicTurn 300. Mixed session reload and complete NEO5 remain unproven; see
-[active native tests and their limits](GOLD-HISTORY-NEO-ACTIVE.md).
+[active native tests and their limits](gold/HISTORY-WORLD.md#neo-logistics-binding-gold-and-history).
 
-RC3.18 adds the [NEO pickup correction](NEO-WORKSHOP-PICKUP.md) and
-[eligible warehouse distance selection](NEO-LOGISTICS-DISTANCE.md), with NEO5
+RC3.18 adds the [NEO pickup correction](ai/ENGINE-AI.md#neo-logistics) and
+[eligible warehouse distance selection](ai/ENGINE-AI.md#neo-logistics), with NEO5
 peer compatibility. Its release profile enables bounded `ResumeCatchup` and uses
 the same two-core limit as the verified NEO5 loopback reload. Those later reloads
 now completed normally; the older transfer investigation below records its
@@ -168,14 +168,14 @@ Source update (2026-11-06): the native Map Forge template getter returned a
 pointer into a destroyed string. The guarded bridge copies the live session
 name before the original Lua-result constructor consumes it. Map Forge
 checkpoints also preserve their template in setup and resume-lobby creation. See the
-[variant investigation and runtime verification](MULTIPLAYER-MAP-VARIANTS.md).
+[variant investigation and runtime verification](network/SAVED-GAMES.md#multiplayer-map-variants).
 RC3.16 includes this correction. Published RC3.15b packages remain unchanged.
 
 Workshop resume correction (RC3.15b, 2026-11-05): the constructor
 left a constant AI rotation table uninitialized, and saved active searches
 skipped its normal setup. The guarded factory now initializes those seven
 values after the original constructor. See
-[cause, ABI guards and comparison results](MULTIPLAYER-RESUME-WORKSHOP.md).
+[cause, ABI guards and comparison results](network/SAVED-GAMES.md#workshop-search-with-random-angles).
 RC3.15b includes this correction. The original RC3.15 assets remain unchanged.
 
 NEO-Logistics (2026-11-05): the explicit `-NeoLogistics` candidate adds a map
@@ -184,15 +184,15 @@ protocol. Native single-player start/save/load passed with NEO on and off;
 saved individual priorities restore exactly on both clients. The later native
 desync reproduced with NEO on and off is corrected in newer source by the
 workshop initialization fix above. Broader resume qualification remains limited; see
-[candidate status and guards](NEO-LOGISTICS-MAP-OPTION.md). Ordinary builds exclude
+[candidate status and guards](ai/ENGINE-AI.md#neo-logistics). Ordinary builds exclude
 these hooks. The earlier `-NeoFifoLab` comparison build remains separate; its
-intent ledger is not saved. See [measured comparison and limits](NEO-LOGISTICS-FIFO.md).
+intent ledger is not saved. See [measured comparison and limits](ai/ENGINE-AI.md#neo-logistics).
 
 Resume terrain-search correction (2026-11-04): an extreme finite AI footprint
 angle could overflow native rotation/raster bounds and stall the host after
 loading. The guarded constructor bridge reduces only extreme finite degrees
 with bounded integer modulo; ordinary inputs and native checks stay intact.
-See [failure mechanism, ABI protection and verification](MULTIPLAYER-RESUME-TERRAIN.md).
+See [failure mechanism, ABI protection and verification](network/SAVED-GAMES.md#terrain-search-that-never-ends).
 
 Resume transfer investigation (2026-11-04): `-ResumeCatchup` is an opt-in build
 candidate for slow lobby updates. It retains the nominal eight 1-KiB fragments
@@ -203,7 +203,7 @@ sender queue gate, but the candidate's subsequent world-start check stalled.
 It remains unqualified for release. Published RC3.14 assets are unchanged;
 source adapter pins advanced separately for the safe invitation button and
 the terrain-search correction.
-See [transfer findings and qualification](MULTIPLAYER-RESUME-TRANSFER.md).
+See [transfer findings and qualification](network/SAVED-GAMES.md#sending-the-save).
 
 RC3.11 checkpoint integration (2026-11-03): `resume_transfer.inc` implements
 bounded, paced native save fragments and restricts the original readiness
@@ -212,7 +212,7 @@ independent callback-pointer, instruction and executable guards. Session
 create/join cancels fragments from the previous ownership interval. No world
 checksums or native acknowledgements are fabricated. Laboratory RNG, AI and
 Lua observers are excluded from the original-executable release build. See
-[save/resume verification and limits](RC3.11-MULTIPLAYER-SAVES.md).
+[save/resume verification and limits](network/SAVED-GAMES.md#for-players).
 
 Lobby desync correction (2026-11-02): a guest can retain reciprocal AI allies
 from an earlier lobby while accepting the next host's different TeamIDs. The
@@ -220,7 +220,7 @@ full-roster scalar setter is now routed through the game's team-affiliation
 update for guarded preparation-buffer players. Ubisoft and Steam use separate
 callsite bytes and native addresses. Active-world/replay entries are excluded;
 neutral relations and native checksum detection remain unchanged. See the
-[reproduction and qualification](MULTIPLAYER-CASTLES.md) before treating a build
+[reproduction and qualification](network/SAVED-GAMES.md#multiplayer-castles) before treating a build
 as verified for a particular multiplayer setup.
 
 Next-RC startup correction (2026-10-31): the verified Ubisoft and Steam profiles
@@ -231,25 +231,25 @@ ownership and owner thread are checked. Its later session gate stays unchanged.
 The three patch sites retain their original build-specific bytes; no EXE on
 disk, registry registration, launcher DLL, credential or synthetic session is
 created. Steam keeps its genuine Steam SDK and ownership requirements. See
-[standalone integration](PRIVATE-STANDALONE.md#next-rc-integration).
+[standalone integration](launcher/INSTALL-AND-UPDATE.md#private-standalone-copy).
 
 The same candidate corrects unequal local/peer castle data and mutable outgoing
 join snapshots. Those regressions are separate from startup and remain subject
-to multiplayer verification; see [castle follow-up](MULTIPLAYER-CASTLES.md#desync-follow-up-2026-10-31).
+to multiplayer verification; see [castle follow-up](network/SAVED-GAMES.md#multiplayer-castles).
 
 Castle update (2026-10-31): RC3.7 enables `CastleWirePrototype` by default in
 the native build, restoring the selected design and transferring it through
 the existing join/player-data messages. Two isolated Ubisoft/Steam clients have
 shown both distinct castles in running matches with either edition hosting.
 RC3.7 uses matching new payload pins; older RC3.6 assets remain intact. See
-[multiplayer castle verification](MULTIPLAYER-CASTLES.md) for the build command,
+[multiplayer castle verification](network/SAVED-GAMES.md#multiplayer-castles) for the build command,
 wire bounds and remaining release qualification.
 
 Steam development update (2026-10-30): a separate guarded address/byte profile
 now supports the identified unchanged Steam EXE and product ID 5321. Real
 DXVK startup and local two-client matches in both freshly started host
 directions have been observed. Session reuse after a match still needs a
-restart for role changes. See [Steam verification](STEAM-COMPATIBILITY.md)
+restart for role changes. See [Steam verification](launcher/INSTALL-AND-UPDATE.md#steam-against-ubisoft)
 for exact identities and the remaining two-PC/Internet qualification limits.
 
 This is an incomplete separate-copy prototype for the fingerprinted History
@@ -261,7 +261,7 @@ The original installation used for development remains unchanged.
 For PC1 performance diagnosis, `native/build.ps1 -MaximumPhysicalCores 2`
 selects a two-physical-core limit; existing builds default to four. Current
 measurements, passive observer usage, review fixes and limits of the on/off
-comparison are in [PERFORMANCE-DIAGNOSTICS.md](PERFORMANCE-DIAGNOSTICS.md).
+comparison are in [LAB-RESULTS.md](graphics/LAB-RESULTS.md#performance-diagnostics).
 
 ## Original-executable network-pump candidate
 
@@ -585,7 +585,7 @@ service still needs an actual create handler.
 The post-RC3.12 adapter also answers the exact startup-options reset question
 with No automatically, preserving parsed settings when a stale `Startup.tag`
 survives menu-only use. Ubisoft and Steam retain separate callsite guards and
-the original dialog stack cleanup. See [cause and verification](STARTUP-OPTIONS.md).
+the original dialog stack cleanup. See [cause and verification](launcher/LAUNCHER.md#startup-question-about-options).
 
 `tools/offline-ui/prepare.py` applies seven fingerprinted raw-Lua deltas to
 `mainMenu.lua`, retaining its original constant-table header. Both movie
@@ -620,7 +620,7 @@ up with its service child on exit. The native configuration reader rejects
 files older than five minutes. The service uses a one-hour overall cap, while
 the baseline two-response Login probe retains its two-minute per-peer limit.
 The opt-in local-connect launcher selects the bounded keepalive experiment:
-two minutes idle or twenty minutes total. See [local keepalive details](LOCAL-LOGIN-PROBE.md).
+two minutes idle or twenty minutes total. See [local keepalive details](network/PROTOCOL.md#lifetime).
 `--launch-game` is required to start the game. Without that flag it runs a
 preflight and exits, which is how the prepared bundle was checked.
 
@@ -634,7 +634,7 @@ and fast startup; source/build checks alone would not establish that outcome.
 The scoped create gate from `7b5bbd9` is live-verified: two real
 `CreateSession_V1` requests reached the service. The next candidate changes the
 service and create-button Lua only; the deployed native adapter remains intact.
-See [local session creation](LOCAL-SESSION-CREATION.md) for the pending response
+See [local session creation](network/LOCAL-SESSIONS.md#session-creation) for the pending response
 test, first-visit button correction and remaining lobby limitations.
 
 - x86 builds with `/W4 /WX`, no warnings or errors.
@@ -846,4 +846,4 @@ network rules were removed.
 Some clients sharing the local desktop briefly displayed the waiting dialog
 at 100% during world entry. Bringing the waiting client's window forward
 allowed the session to continue. The test scope was one Windows PC using the
-local room broker. [Measured all-host receipt](receipts/windows-crossplay-all-hosts-20261127.json)
+local room broker. [Measured all-host receipt](gold/MIXED-ROOMS.md#what-was-measured-and-what-is-open)

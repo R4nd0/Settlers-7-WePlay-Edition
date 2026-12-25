@@ -1,5 +1,7 @@
 # Modules of the On12 host hook
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md).
+
 `native/on12_spatial_hook.cpp` is one translation unit. It includes the modules
 below in this order; each may use the ones above it, never one below. That keeps
 the per-draw code inlinable and the state in plain variables: a module is a file

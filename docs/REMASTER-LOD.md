@@ -1,5 +1,7 @@
 # Level of detail without a visible change
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). Built and run on all three editions. Approved by the owner on 2026-12-26 and switched on with level Full in the development state; not yet in a published package. Adapters: `f5b0ac1a` (Ubisoft and Steam), `77997cf9` (Gold).
+
 Goal (owner, 2026-12-25): nothing pops, no front runs ahead of the camera. Native side: adapter,
 `native/lod_dissolve.*`. Picture side: On12 host. Status of each part: section 5.
 
@@ -277,7 +279,8 @@ with equal turn checksums, one with and one without the switches.
 ## 8. Everything the adapter writes in the engine, and why the simulation does not see it
 
 Two proofs of different kinds: this list (what is written, from the disassembly) and the checksums below (what comes out).
-All sites are guarded by their original bytes; without its switch none is changed. Ubisoft History only.
+All sites are guarded by their original bytes; without its switch none is changed. The addresses are those of Ubisoft History;
+Steam and Gold have their own in `native/steam_lod.h`, `native/ground_level.inc` and `native/gold_lod.inc`.
 
 **Code and constants** (written once at the start, before the game runs)
 
@@ -320,11 +323,17 @@ and back all the time, 100 to 210 turns a second, picture side of the last two r
 | everything off, +400 %, final adapter | 5,649 | 0 |
 
 So a loaded save gives the same turns again from run to run, and neither the switches nor the detail change them. Not shown by
-this: a match of two copies over the network, commands of players during the runs, other maps, Gold and Steam.
+this: commands of players during the runs and other maps. Steam and Gold: section 5.
+
+**Copies with and without the switches in one match** (laboratory run `room-r1`, 2026-12-25): Ubisoft and Gold with On12 at Full, Steam on DXVK without the switches, one
+computer player. 468 turns, 0 checksums different, one storehouse built by the host. That the switches were on follows from the launcher's code
+and the laboratory's list of adapters, not from a log inside the game.
 
 ## 9. Open points (nothing is cured here any more before the release)
 
 - Main thread on a large town (save 69) at +400 %: up to +1.9 ms instead of +1 ms.
 - Trees in ready-made groups (beyond 250 m to the middle of their cell) cast no shadow; shadows of trees dissolve before, from 170 m on.
 - Buildings, bridges and huts end at 1,641 m. More than 8,192 models at once were not measured for cost.
-- The changes are Ubisoft History only until the addresses of Steam and Gold are merged and run.
+- The films, costs and most checksums on Ubisoft are of the adapter before the merge (`e59886d2`). With the merged one (`f5b0ac1a`) were repeated: checksums on
+  save 78 (about 3,000 turns, 0 different) and the second gate on map 7 at +400 % without fine ground. Not repeated: map 7 at normal distance, map 12, save 69, cost.
+- Snow and most maps were not filmed. What can be said is "no jump seen on the filmed paths", not "nothing pops anywhere".

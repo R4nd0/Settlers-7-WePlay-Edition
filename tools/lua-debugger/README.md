@@ -2,14 +2,14 @@
 
 Gold also has an opt-in, exact-marker capture for the original `UI.WriteToLog`
 and `UI.WriteToConsole`, including a separate log-only mode and a guarded
-real-loader self-test. [Usage, native guards and live verification](../../docs/GOLD-LUA-MARKER-CAPTURE.md).
+real-loader self-test. [Usage, native guards and live verification](../../docs/gold/EDITION.md#lua-marker-capture).
 
 This opt-in Frida adapter uses the **real LuaJIT inside S7**. It supports source
 line breakpoints, continue, step-in, step-over, step-out, bounded call stacks and
 local values. Separate guarded API profiles cover Gold 1.12.1396, Ubisoft History
 and Steam History. It launches prepared isolated copies, never an installed
 original. Unknown executable builds are refused.
-The earlier [binary investigation](../../docs/LUA-DEBUGGER-INVESTIGATION.md)
+The earlier [binary investigation](../../docs/ai/LUA-TOOLS.md#lua-debugger-investigation)
 explains which debugger internals survived in each edition.
 
 ## Actual game verification, 2026-11-12
@@ -39,7 +39,7 @@ offline emulator or a separate Lua interpreter:
 - Options/profile settings were restored. Existing saves, local platform saves,
   the shared original profiles, EXE, platform DLL and Interface remained unchanged.
 
-The [sanitized live receipt](../../docs/receipts/lua-debugger-live-20261112.json)
+The [sanitized live receipt](../../docs/ai/LUA-TOOLS.md#what-the-debugger-was-proven-to-do)
 pins the tested sources and records these checks. The complete local traces and
 profile backups stay under ignored `work/`. Earlier failed attempts are retained
 there; they are excluded from the successful-run qualification.
@@ -79,10 +79,10 @@ and exited normally with 0. All restoration checks passed.
 The final observer/pinning source was then rechecked in Gold and Ubisoft B:
 eleven real stops each, no script/hook errors, normal exit 0 and all restoration
 checks passed. These current-source regressions and the client-absent Steam run
-are included in the [follow-up receipt](../../docs/receipts/steam-local-facade-20261112.json);
+are included in the [follow-up receipt](../../docs/launcher/INSTALL-AND-UPDATE.md#laboratory-facade-for-steam);
 the earlier receipt remains pinned to its original source revision.
 The local startup path and its narrower qualification are documented in the
-[standalone follow-up](../../docs/PLATFORM-INDEPENDENCE-FOLLOWUP.md).
+[standalone follow-up](../../docs/launcher/INSTALL-AND-UPDATE.md#platform-independence).
 
 ## Requirements and preparation
 
