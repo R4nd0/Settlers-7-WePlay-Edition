@@ -10,7 +10,8 @@ struct Bind {Header header;std::uint32_t producer=0,worker=0;std::uint64_t produ
     std::array<std::uint64_t,ResourceCount> resources{};std::uint64_t ready_fence=0,done_fence=0;};
 struct Frame {Header header;std::uint64_t sequence=0,epoch=0,ready_value=0,done_value=0;std::array<float,16> camera{};
     float depth_scale=0;std::uint32_t flags=0;float jitter_x=0,jitter_y=0,frame_ms=0,pre_exposure=1,units_to_meters=0;std::uint32_t reserved=0;};
-struct Status {Header header;std::int32_t result=0;std::uint32_t reserved=0;std::uint64_t sequence=0,epoch=0;std::array<char,64> provider{};};
+// shown: 0 unless the presentation binding asked for it (PresentWire::ShownFeedback).
+struct Status {Header header;std::int32_t result=0;std::uint32_t shown=0;std::uint64_t sequence=0,epoch=0;std::array<char,64> provider{};};
 #pragma pack(pop)
 static_assert(sizeof(Bind)==160&&sizeof(Frame)==168&&sizeof(Status)==128,"SDK worker cross-architecture ABI");
 static_assert(offsetof(Bind,resources)==104&&offsetof(Frame,jitter_x)==144,"SDK worker offsets");

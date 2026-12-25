@@ -46,32 +46,40 @@ inline double Release(const DisplayClock& clock,double now,double previous,unsig
 
 class FrameLimiter {
 public:
-    struct Stats {std::uint64_t frames=0,late=0,restarts=0;double cap=0,refresh=0,clock_error_us=0,wait_ms=0;unsigned refreshes=0;bool locked=false;};
+    static constexpr double DefaultPhase=.1;
+    struct Stats {std::uint64_t frames=0,late=0,restarts=0;double cap=0,refresh=0,clock_error_us=0,wait_ms=0,phase=0,uneven=0;unsigned refreshes=0,phase_moves=0;bool locked=false;};
     void Configure(bool enabled,unsigned mode,double preferred,double phase){if(enabled&&enabled_&&mode==mode_&&preferred==preferred_&&phase==phase_)return;
-        enabled_=enabled;mode_=mode;preferred_=preferred;phase_=phase;previous_=0;Choose();if(!enabled)Stop();}
+        enabled_=enabled;mode_=mode;preferred_=preferred;phase_=phase;previous_=0;search_.Reset();Choose();if(!enabled)Stop();}
     bool Enabled()const{return enabled_;}const Choice& Current()const{return choice_;}
-    Stats Report()const{auto s=stats_;s.cap=choice_.cap;s.refreshes=choice_.refreshes;s.refresh=refresh_;return s;}
+    Stats Report()const{auto s=stats_;s.cap=choice_.cap;s.refreshes=choice_.refreshes;s.refresh=refresh_;s.phase=Phase();s.uneven=search_.Uneven();s.phase_moves=search_.Moves();return s;}
+    // Owner thread, after Wait: what the worker's swap chain reported (PackShown),
+    // 0 while the worker does not present or generate.
+    void Shown(std::uint32_t shown){if(enabled_&&choice_.generate)search_.Sample(shown,choice_.refreshes/2,late_);}
+
     // Owner thread, directly before the frame is handed to its presenter.
     void Wait(HWND window){
         if(!enabled_)return;if(!(stats_.frames++%60))Display(window);if(!choice_.refreshes)return;
         const double now=Now();DisplayClock clock;{std::lock_guard<std::mutex> lock(shared_->lock);clock=shared_->clock;}
         if(!clock.Locked())clock.Reset(frequency_/refresh_);  // no phase yet: steady rate only
         stats_.locked=clock.Locked();stats_.clock_error_us=clock.Error()*1e6/frequency_;
-        bool late=false;const double target=clock.Locked()?Release(clock,now,previous_,choice_.refreshes,phase_,late):(std::max)(now,previous_+choice_.refreshes*clock.Period());
-        if(late)++stats_.late;stats_.wait_ms+=((std::max)(target-now,0.)*1e3/frequency_-stats_.wait_ms)*.05;
+        bool late=false;const double target=clock.Locked()?Release(clock,now,previous_,choice_.refreshes,Phase(),late):(std::max)(now,previous_+choice_.refreshes*clock.Period());
+        late_=late;if(late)++stats_.late;stats_.wait_ms+=((std::max)(target-now,0.)*1e3/frequency_-stats_.wait_ms)*.05;
         Sleep(target);previous_=target;}
     void Stop(){if(!thread_)return;shared_->stop=true;WaitForSingleObject(thread_,1000);CloseHandle(thread_);thread_=nullptr;}
 private:
     // Outlives the DLL's statics: at process exit the thread is already gone.
     struct Shared {std::mutex lock;DisplayClock clock;std::atomic<bool> stop{false};wchar_t device[32]{};double period=0;};
     static double Now(){LARGE_INTEGER v;QueryPerformanceCounter(&v);return static_cast<double>(v.QuadPart);}
+    // The set phase holds without generation. A worker that generates presents
+    // later than the release, see GeneratedPhase.
+    double Phase()const{if(!choice_.generate)return phase_;const double p=phase_-DefaultPhase+GeneratedPhase(refresh_)+search_.Offset();return p-std::floor(p);}
     void Choose(){choice_=refresh_>0?Pacing::Choose(refresh_,mode_,preferred_):Choice{};}
     void Display(HWND window){
         MONITORINFOEXW info{};info.cbSize=sizeof(info);DEVMODEW mode{};mode.dmSize=sizeof(mode);
         const auto monitor=MonitorFromWindow(window,MONITOR_DEFAULTTOPRIMARY);
         if(!monitor||!GetMonitorInfoW(monitor,&info)||!EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)||mode.dmDisplayFrequency<30)mode.dmDisplayFrequency=60;
         if(thread_&&refresh_==mode.dmDisplayFrequency&&!wcscmp(info.szDevice,device_))return;
-        Stop();LARGE_INTEGER f;QueryPerformanceFrequency(&f);frequency_=static_cast<double>(f.QuadPart);refresh_=mode.dmDisplayFrequency;wcscpy_s(device_,info.szDevice);previous_=0;Choose();++stats_.restarts;
+        Stop();LARGE_INTEGER f;QueryPerformanceFrequency(&f);frequency_=static_cast<double>(f.QuadPart);refresh_=mode.dmDisplayFrequency;wcscpy_s(device_,info.szDevice);previous_=0;search_.Reset();Choose();++stats_.restarts;
         shared_=new Shared;shared_->period=frequency_/refresh_;shared_->clock.Reset(shared_->period);wcscpy_s(shared_->device,device_);
         thread_=CreateThread(nullptr,0,Observe,shared_,0,nullptr);if(thread_)SetThreadPriority(thread_,THREAD_PRIORITY_TIME_CRITICAL);}
     static DWORD WINAPI Observe(void* context){
@@ -95,7 +103,7 @@ private:
         for(;;){const double left=(target-Now())/frequency_;if(left<=0)return;if(left>1)return;  // never hold a frame for a second
             if(left>.0007&&timer_){LARGE_INTEGER due;due.QuadPart=-static_cast<LONGLONG>((left-.0005)*1e7);if(SetWaitableTimer(timer_,&due,0,nullptr,nullptr,FALSE)){WaitForSingleObject(timer_,1000);continue;}}
             YieldProcessor();}}
-    bool enabled_=false;unsigned mode_=0;double preferred_=PreferredFps,phase_=.1,previous_=0,frequency_=1,refresh_=0;Choice choice_;Stats stats_;
+    bool enabled_=false;unsigned mode_=0;double preferred_=PreferredFps,phase_=DefaultPhase,previous_=0,frequency_=1,refresh_=0;Choice choice_;Stats stats_;PhaseSearch search_;bool late_=false;
     wchar_t device_[32]{};Shared* shared_=nullptr;HANDLE thread_=nullptr,timer_=nullptr;
 };
 }
