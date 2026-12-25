@@ -22,22 +22,22 @@ void PropMiddle(float kind, float2 at, float2 dx, float2 dy, float piece, inout 
         // Canvas hangs in broad folds; its light and dark side come from the slope and, for shaded cloth, from the tone.
         float bend = 1.1 * sin(at.x * 1.9 + .7) + .5 * sin(at.x * 4.3), turn = at.y * 6.9 + bend, fade = PropFade(.9, pixel);
         float fold = sin(turn), side = cos(turn);
-        slope.y += side * .34 * fade;
+        slope.y += side * .45 * fade;
         slope.x += side * .10 * cos(at.x * 1.9 + .7) * fade;
         float patch = PropPatch(at + 3.7, 2.3, pixel), stain = PropPatch(at.yx * 1.3 + 9.1, 1.1, pixel);
         // Seams every 1.2 m: a dark line as wide as a pixel, weaker where it would be thinner.
         float far_ = abs(frac(at.x / 1.2) - .5) * 1.2, width = max(pixel, .03);
         float seam = saturate(1.5 - far_ / width) * min(1, .05 / width);
-        tone *= 1.0f + fold * .11 * fade - seam * .30;
+        tone *= 1.03f + fold * .17 * fade - seam * .35;
         // Bleached by the sun, browned by rain.
-        tone *= 1 + patch * float3(.10, .10, .12) - saturate(stain - .25) * float3(.10, .17, .28);
+        tone *= 1 + patch * float3(.15, .15, .17) - saturate(stain - .25) * float3(.10, .17, .28);
         gloss *= 1 + fold * .3 * fade;
     }
     else [branch] if (kind == 11)
     {
         // One plank silver from the sun, its neighbour still brown, another damp and dark.
         float pale = saturate(piece), damp = saturate(-piece), patch = PropPatch(at * float2(.45, 1.2), 1.2, pixel);
-        tone *= .95 + piece * .24 + pale * float3(-.05, .01, .09) - damp * float3(0, .03, .07) + patch * .10;
+        tone *= .95 + piece * .20 + pale * float3(-.02, .01, .05) - damp * float3(0, .03, .07) + patch * .10;
         slope.y += piece * .10;  // no two lie quite level
         gloss *= 1 + damp * .7 - pale * .4;
     }
