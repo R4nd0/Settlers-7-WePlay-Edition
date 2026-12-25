@@ -119,14 +119,16 @@ UPSCALERS = ('auto', 'fsr41', 'fsr31', 'fsr23')
 # Off is stored as an absent key, like the interface fill of ultrawide screens, which a
 # player can also have without the remaster.
 REMASTER = {level: {
-    'on12-material.private.command': (7, ('on12-materials.private.bin', 'on12-material-rock.private.bin',
+    'on12-material.private.command': (material, ('on12-materials.private.bin', 'on12-material-rock.private.bin',
                                           'on12-material-grass.private.bin', 'on12-material-soil.private.bin')),
     'on12-water.private.command': (water, ('on12-water-programs.private.bin', 'on12-water-detail.private.bin')),
     'on12-foliage.private.command': (plants, ('on12-foliage-programs.private.bin',)),
     'on12-roads.private.command': (roads, ('on12-roads-programs.private.bin', 'on12-roads-detail.private.bin')),
     'on12-farground.private.command': (far, ('on12-farground-programs.private.bin', 'on12-farground-land.private.bin')),
-    'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',))}
-    for level, water, plants, roads, far, effects in (('subtle', 1, 3, 2, 1, 1), ('full', 2, 2, 1, 2, 2))}
+    'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',)),
+    'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
+    'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',))}
+    for level, material, water, plants, roads, far, effects, units, cloth in (('subtle', 7, 1, 3, 2, 1, 1, 1, 15), ('full', 31, 2, 2, 1, 2, 2, 2, 7))}
 REMASTER_PASSES = 511                       # every pass but the fog over water (512)
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
