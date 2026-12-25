@@ -35,6 +35,13 @@ The program of the game runs first; its light is then shaped:
 - **Shade**: faces and what lies in shadow already are darkened less, and no part of a unit
   below two thirds of the game's light (faces: 84 %).
 
+- **Light from below**: the sunny ground sends warm light back to what looks away from the sky,
+  so white aprons and faces do not turn grey in their own shade.
+- **Near view**: seams, eyes and buckles are drawn finer against the mean of the colour map around
+  them; threads of cloth show only while one covers two pixels or more. Metal has a bright band
+  where it mirrors the horizon and shines less in painted dents; leather and hair have a second,
+  narrow light on worn places; skin has a soft sheen.
+
 Kept: a player's colour gets no tint and no material of its own, only light, shade and a quarter
 of the folds. A
 highlighted or selected unit (`m_ColorMark`) keeps exactly the picture of the game.
@@ -47,6 +54,10 @@ One neutral surface for walls, goods and animals: the highlight and the sky refl
 formulas of `native/remaster_material.hlsl` with the same strengths, so a house does not change
 when the game switches to its version without a normal map. Relief from the colour map stands in
 for that normal map at half strength. No tint, no rim, no fibres.
+
+Animals share these programs, but only they are small and round: their normal turns quickly over
+the way on the surface. That curvature gives them a coat, light that goes around the body and
+catches the edge; walls (flat) and towers (wide) keep 0. Small barrels and jars get a little of it.
 
 ## Levels
 
@@ -90,6 +101,7 @@ The adapter is chosen by name (`--adapter`), not by its place in the list.
 
 ## Limits
 
-- Sheep, deer and other animals drawn by `PSDiffuse*` share their programs with house walls. They get
-  the neutral surface, no fur; the difference is hardly visible.
+- No contact shadow of its own under feet: a pixel program knows neither the height above the ground
+  nor the ground beside the foot, and a drawn blob per person would cost calls on the game thread.
+  The ambient occlusion of the remaster works on the depth picture and includes people.
 - Carts and ships near the camera belong to `materials.py`.

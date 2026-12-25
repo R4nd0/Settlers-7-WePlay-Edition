@@ -14,6 +14,7 @@ float4 g_UnitsSurface : register(c207);  // relief, highlight, sky reflection, h
 #define UNITS_SUN .9f      // edge lit by a sun behind it
 #define UNITS_BOUNCE .34f  // sunlight the ground sends back to what looks away from the sky
 #define UNITS_CRISP .7f    // finer drawing of the colour map near the camera
+#define UNITS_WEAVE .10f   // threads of cloth at the closest zoom only
 #define UNITS_FUR .5f      // small round bodies among the things without a normal map: animals
 #endif
 static const float3 s_UnitsWeights = float3(.299f, .587f, .114f);
@@ -100,6 +101,9 @@ float3 UnitsLight(float3 lit, Unit u)
         float3 around = tex2Dgrad(g_BaseMap, u.uv, dx * 5, dy * 5).rgb;
         float drawn = (dot(tex2Dgrad(g_BaseMap, u.uv, dx, dy).rgb, s_UnitsWeights) + .06f) / (dot(around, s_UnitsWeights) + .06f);
         gain *= lerp(1, clamp(drawn, .7f, 1.3f), UNITS_CRISP * near * g_UnitsTone.y * (1 - .8f * u.player));
+        // Threads over and under each other. Gone before one of them is smaller than two pixels.
+        float2 thread = u.uv * 300, wide = abs(dx * 300) + abs(dy * 300), over = sin(thread * 6.2832f);
+        gain *= 1 + over.x * over.y * (saturate(1.3f - 2.6f * max(wide.x, wide.y)) * UNITS_WEAVE * cloth * (1 - skin) * g_UnitsForm.w);
 
         float3 h = normalize(v + light);
         float spread = min(.5f, dot(bend, bend) + dot(turn, turn));     // small round things may not sparkle
@@ -112,10 +116,14 @@ float3 UnitsLight(float3 lit, Unit u)
         float3 mirror = GetAmbientLight(ray) * (.22f + .6f * edge2 * edge2) * u.open;
         // A bright band where plate mirrors the horizon: the mark of polished metal.
         mirror += (sky + sun * .35f) * (exp(-24 * (ray.z - .12f) * (ray.z - .12f)) * .3f * lerp(.4f, 1, near) * u.open);
-        extra += tint * (g_PSSunSpecularColor.rgb * shine + mirror) * (metal * g_UnitsTone.z);
+        // Dents and rivets are painted darker and shine less.
+        extra += tint * (g_PSSunSpecularColor.rgb * shine + mirror) * (metal * g_UnitsTone.z * lerp(1, clamp(drawn, .5f, 1.4f), near));
         gain *= 1 - .22f * metal * g_UnitsTone.z * (1 - above);
-        // Leather: one broad dull light.
-        extra += g_PSSunSpecularColor.rgb * (pow(half1, 14) * .16f * leather * g_UnitsTone.w * u.shadow * saturate(facing * 3));
+        // Leather and hair: a broad dull light and a narrow one on worn, brighter places.
+        float dull = pow(half1, 14) * .13f + pow(half1, 48) * .20f * saturate(drawn - .6f);
+        extra += g_PSSunSpecularColor.rgb * (dull * leather * g_UnitsTone.w * u.shadow * saturate(facing * 3));
+        // Skin: a soft sheen on forehead, nose and shoulders, and the sky along the cheek.
+        extra += (g_PSSunSpecularColor.rgb * (pow(half1, 9) * .07f * u.shadow * saturate(facing * 3)) + sky * (edge2 * .10f * above * u.open)) * (skin * g_UnitsTone.w);
     }
     // Bright parts gain less, and a marked unit keeps exactly the light of the game.
     float3 result = lit * gain + extra * saturate(1.25f - top * .7f);

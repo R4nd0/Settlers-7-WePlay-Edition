@@ -37,7 +37,8 @@ result in.
   shipped normal map, for flags also the painted folds and the real shape of the
   moved surface. A weave appears at near zoom and fades before it could shimmer.
 - **Sites and ruins** get the relief of the remastered houses and a crisper surface. Burning parts keep
-  their form as charcoal; the cracks go from dark red over orange to yellow.
+  their form as charcoal with pale ash where the wood looks up; the cracks go from dark red over
+  orange to yellow and breathe slowly. Soot stays in the hollows of what no longer burns.
 - **Flags** keep the exact hue of the player's colour: folds, waves and light change only the brightness, between 0.6 and 1.4 times.
 - Bright colours bend towards white late and keep their hue (`ClothSoft`), so cloth
   does not turn pale.
