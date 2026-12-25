@@ -15,6 +15,7 @@ border find these inputs, which the replacement uses too:
 | s0 | river normals, foam grain in alpha |
 | s1 | copy of the scene, half size, 16 bit |
 | s4 | distance of the scene, full render size |
+| s5 | the game's picture of the sky for the river (cube), read at night only |
 | s7 | water depth of the map; alpha: mask of the border water |
 | c0-c22, c32-c34, c75, c80 | camera, light, haze, border water, world size, time in ms |
 | interpolants | position, water colour, current, density, plane height, haze |
@@ -69,11 +70,18 @@ sandbar keeps its own warm colour.
   Rain setting (.32), 1 on a clear day (1.07) and in the haze of campaign map 8 (.73). At 1 every term below
   is neutral: a clear day is the same picture to the last bit (offline replay of two frames, strong additions).
 - Towards 0 the turquoise lift, light net, broad mirror patches, foam, white caps, falls and basins get weaker.
-- **Moonlight.** The original's pale river is no mirror image of the moon, which stands behind the usual camera:
-  it is the clouded sky at up to 22 %, plus glints where a wave leans toward the light. Both are
-  rebuilt from the strength and colour of c7, the sheen in broad patches and fainter in the distance.
-- **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour.
-- Seen in the game on campaign map 4 (night) and 8 (own weather and rainy), off, level 2 and level 6. Ocean, lava and
+- **Rain and covered sky by day.** The light of the rainy weather has luminance .73, so `day` is 1 there. A second value,
+  `grey` (0 from luminance 1 up, full at .74 and below, times `day`), takes the blue of the mirrored sky and the turquoise of
+  the water body down to a darker slate grey. In sunshine it is 0 and the picture stays the same to the last bit
+  (offline replay of four frames).
+- **Moonlight (additions, river and border).** `Moonlit()` works with the game's own river normals (s0, a little
+  blurred for longer glints), its direction of the light (c5), its view vector and its picture of the sky (s5). So the pale
+  lane and the glints lie where the original has them; its foam is silver. Beside them the water is dark blue: the bed
+  shows through less and the water body loses its light. It replaces the own path of moonlight. The ocean keeps
+  its sheen and glints, the levels without additions stay as they were. By day the branch is not entered.
+- **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour. At night they keep the blue.
+- Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
+  night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` exists and was not looked at. Ocean, lava and
   basins at night follow the same rule but were not looked at there.
 
 ### The additions: ocean, falling water, shores, basins, lava
@@ -85,15 +93,24 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Ocean | `OceanWater`, high and medium quality | The river program with the ocean's own level, colour and moving grid. Three swell sizes in turned directions; the smaller ones give way with distance, so no tiles show from afar |
 | Shores | river, border, ocean | Lines of foam that run up the beach and thin out, a wet edge that runs softly into the dry ground |
 | Rapids | river, where the surface falls or runs fast | Strands torn by the current, dark water between them |
-| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | The game's own strands in three speeds plus fine threads drawn out along the fall (the mean of six places on one line); dense white with soft gaps, spray in the lower half, white also in the shade, a soft end at rock and water |
+| Falling water | `WaterfallShader`, `WaterfallInstancingShader` | The game's own strands in three speeds plus fine threads drawn out along the fall (the mean of several places on one line); dense white with soft gaps, spray in the lower half, white also in the shade, a soft end at rock and water |
 | Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples, two nets of light, a green shelf, a silver path at night |
-| Moonlight path | river, border, ocean | Broken silver light on the waves toward the moon's side, continuous when the camera turns. Only in weak light; it replaces the blue streaks along the current |
+| Moonlight | river, border | The game's own lane of light and glints over dark blue water, silver foam. Only in weak light |
 | Near water | river, border | Light net at the place where the light meets the bed, sharp in shallow and blurred in deep or distant water; green shelf in half-deep water; dark calm trail with torn foam behind rocks, piers and bridge pillars, rings round what stands in still-standing flow. None of it on water without a current |
 | Foot of falls | river, border, ocean | Threads of foam that run outward and fan out at the ends, faint rings and light mist where a fall lands, and paler, airy water round it |
-| Wet rock | falls | The rim of a fall darkens the rock behind it; trickles glisten |
 | Rain rings | river, border, ocean, basins | Rings of single drops while the game draws rain, near the camera, as strong as the rain; the light net fades. They swell and fade within about two seconds |
 | Lava | `Lava` | Glowing cracks in a dark crust, slow flow without a jump, a rough rim that thins out into scorched ground |
 
+- **Sheets of a fall.** The game builds a fall of several overlapping meshes whose texture scale differs two to four
+  times (campaign map 6: about 300 to 2000 cm per unit). Threads tied to that scale changed width and length at a hard
+  line, and a dark tint for wet rock, laid on by every sheet, turned the part with many sheets grey. The threads now
+  take a finer scale on stretched sheets (over 1250 cm of fall per unit, from derivatives), with torn patches of
+  the game's own strands, and the tint is gone. Brightness down the left fall now follows the original's steps.
+- **Colour of deep water.** A river's bed has crests that hide the deep behind them. The depth under the pixel jumps
+  there: a hard line between green and blue across the river of campaign map 7. The colour now follows the map's own
+  depth picture (s7, twenty metres in one byte, checked against the scene depth on two maps), the mean of 14 places
+  within twelve metres. Banks keep the true depth. The thin brown lines came from the soft first pixels of a bank,
+  which go by the depth step and also took hold at a crest; now only beside a bank.
 - **Horizon:** toward its end the sea takes the colour of the sky right above the horizon in the same direction, from
   the scene copy. The game's sea ends about a third of a degree below the horizon, or at the far plane (10 km), so the
   haze goes by that angle and not by a distance: from 19 m above the sea the edge is only 3.6 km away. Where no sky is
@@ -243,6 +260,15 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
+- Rapids beside an islet (campaign map 7): the dark outlines round foam patches are not made by the water programs. The
+  crown lift in `Relight` (`native/remaster_ao.hlsl`) raises blue water like leaves and stops at each patch of foam.
+  With a trial program that leaves out anything as blue as green the outlines are gone in the game; the program itself
+  is not part of this change.
+- Rain (campaign map 4): the flicker came from the two back layers of `FxRainCone` (`native/remaster_fx.hlsl`), read
+  with half their footprint. With the whole footprint, as a trial: 27 -> 7.0 % of the pixels, all effects off 5.5 %.
+- Moonlight was seen on campaign map 4 and on map 7 with the weather set by script; border water at night was not looked at.
+- The wall of the river mesh behind a fall (`cliff`): seen in the game at one fall (map 8), another from a recorded frame.
+- The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
 - The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.
 - White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own
   screen shadow at s4, which the recorded falls draws have bound; with nothing bound they count as sunlit. The river has

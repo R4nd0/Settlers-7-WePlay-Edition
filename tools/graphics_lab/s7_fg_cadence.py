@@ -17,6 +17,7 @@ import collections
 import csv
 import hashlib
 import json
+import os
 import shutil
 import statistics
 import struct
@@ -173,6 +174,27 @@ def profile_state(root):
             for p in folder.rglob('*') if p.is_file() and (p.suffix == '.s7s' or p.name in ('Options.ini', 'Profiles.xml'))}
 
 
+def layout(root):
+    """(edition, executable) of a test copy. Gold has another folder layout; an unknown copy raises."""
+    import platform_standalone
+    value, executable, _ = platform_standalone.load(root)
+    return value['edition'], executable
+
+
+def start_gold(root, arguments, renderer, started):
+    """Gold has no local service: the launcher starts it directly, and so does this. Gives its exit code."""
+    import platform_standalone
+    inherited = {name: value for name, value in os.environ.items()
+                 if not name.upper().startswith(('DXVK_', 'WEPLAY_'))}
+    game = platform_standalone.launch(root, environment=inherited, arguments=arguments, renderer=renderer)
+    try:
+        started(game)
+        return game.wait(close=False)
+    finally:
+        if game.poll() is not None:
+            game.close()
+
+
 class Game(threading.Thread):
     """One regular launcher start of the copy with the On12 renderer."""
     def __init__(self, root, payload, case, size, upscale, frame_limit, pin=None, remaster_data=False):
@@ -188,24 +210,30 @@ class Game(threading.Thread):
         probe = on12_pipeline.compatibility(files)
         if not probe['ok']:
             raise ValueError('on12_incompatible_' + probe['stage'])
-        executable = root / 'Base/Bin/Settlers7R.exe'
+        self.edition, self.executable = layout(root)
         displays = display_settings.enumerate_displays()
         device = next(d for d in displays if d['primary'])['device']
         display_settings.prepare_windowed(root)
         self.arguments = ('-vSynch',) + tuple(display_settings.game_arguments(
             dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
-        self.session = on12_pipeline.Session(root, executable, files, dict(frame_generation='on', upscale=upscale), size,
+        self.session = on12_pipeline.Session(root, self.executable, files, dict(frame_generation='on', upscale=upscale), size,
                                              on12_pipeline.scene_inputs(root, files, python=sys.executable, remaster_data=remaster_data),
                                              remaster_data=remaster_data)
         self.root = root
 
     def started(self, game):
-        path = self.root / 'Base/Bin/Settlers7R.exe'
+        path = self.executable
         self.pid = game.pid
         (self.case / 'owned.private.json').write_text(json.dumps(dict(
             pid=game.pid, path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())))
 
     def run(self):
+        if self.edition == 'gold':
+            try:
+                self.code = start_gold(self.root, self.arguments, ('on12', self.session), self.started)
+            except Exception as error:
+                self.error = f'{type(error).__name__}: {error}'
+            return
         import launch_local
         spawn = launch_local.spawn_game
         launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, environment, **options)

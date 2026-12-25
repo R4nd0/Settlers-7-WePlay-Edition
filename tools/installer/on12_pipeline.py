@@ -142,7 +142,7 @@ REMASTER_PASSES = {'full': 32248, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 # Changes of detail without a visible switch (docs/REMASTER-LOD.md), only with an adapter that knows them
 # (platform_standalone.SMOOTH_LOD_ADAPTERS): what the adapter reads from its environment, and the host's switches.
-SMOOTH_LOD = {'full': ({'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1'},
+SMOOTH_LOD = {'full': ({'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1', 'S7_ROCK_SHADING': '1'},
                        {'on12-dissolve.private.command': 1, 'on12-shadow.private.command': 1})}
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
@@ -400,7 +400,7 @@ def _remaster_built(cache, state, name):
         return False
 
 
-def build_remaster(root, files, *, python=None, timeout=120, progress=None):
+def build_remaster(root, files, *, python=None, timeout=240, progress=None):
     """Build missing remaster parts from this copy's own archive (docs/REMASTER-PACKAGE.md).
 
     Never raises: On12 starts without a part that cannot be built, and

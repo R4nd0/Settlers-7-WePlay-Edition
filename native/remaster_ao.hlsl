@@ -298,7 +298,8 @@ float Ground(int2 p,float3 colour,float lit){
     key=lerp(dot(key,Grey),key,saturate((g_sun_colour.r/max(g_sun_colour.b,.01)-1)*5));
     // Crowns are the largest dark area of many maps: their sunward side carries the difference.
     // A curve instead of a factor: leaves and gaps rise alike, so the leaf edges flicker no more than before.
-    float tree=r_far.w*crown*stands*mask*smoothstep(.1,.75,facing)*day,lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
+    // Water counts as a crown too (Broken): no leaf is as blue as green, and foam would show as dark holes in the lifted water.
+    float leaf=smoothstep(1,.85,colour.b/max(colour.g,.02)),tree=r_far.w*crown*leaf*stands*mask*smoothstep(.1,.75,facing)*day,lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
     key*=1+(lift-1)*float3(1.05,1,.8);
     // What is dark already lies in the game's own shade and gets no second one.
     float room=smoothstep(.06,.24,dot(colour.rgb,Grey));

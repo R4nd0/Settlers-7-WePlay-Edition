@@ -42,7 +42,7 @@ sides, nothing of this section is built or copied. The motion data is built eith
 
 `on12_pipeline.scene_inputs(..., remaster_data=True)` runs `build_remaster` beside the motion data, in a
 second process: the package's Python with `-I -B`, `d3dcompiler_47.dll` of
-Windows, at most 120 s. `Session.prepare` copies what `remaster_files` returns.
+Windows, at most 240 s. `Session.prepare` copies what `remaster_files` returns.
 
 - **Key** of a part: path, size and time of `Gfx.bba`, the SHA-256 of every
   Python file of the generator, and of the part's own files. A changed shader
@@ -94,20 +94,52 @@ programs, 6.5 of 10 s under the profiler); reading the archive's directory takes
 | History, Steam (same archive as Ubisoft) | as pinned | identical |
 | Gold (another archive) | as pinned | identical |
 
-The copies were only read. "Identical" means byte for byte for all three archive
-parts; the four pictures are identical too.
+The copies were only read. "Identical" means byte for byte. Repeated on 2026-12-25
+through `build_remaster` with each copy's own archive for all nine archive parts
+(materials, classes, water, foliage, roads, farground, effects, units, cloth).
+One build took 73 to 75 s on the PC while others used it, water last; the limit
+is 240 s (75 s were measured on a busy fast PC), and a slower PC then gets the missing parts at its next start.
+
+Why Gold gives the same: of the 10,870 files of `Gfx.bba` only seven differ, all
+pictures of the interface. In `Shr.bba` only texts and key bindings differ, in
+`Maps.bba` three files of the maps Battle of Tanholm and Throne of Tandria.
 
 In the game (History, 1920x1080, one start of the lab copy with files left there
 by hand in an older version): the old files were replaced, all seven parts lay
 beside the host, and with the switches on the live report counted
 275,360 material, 51,680 water and 19,840 foliage draws, `*_failed` 0, `failure` 0.
 
+### Steam History and Gold in the game
+
+2026-12-25, level Full in the separate test copies, 1920x1080, the same save, paused
+turn and camera in all three. The Gold copy carries the released adapter `676a483b`;
+an older Gold adapter refuses On12. Exchanged draws per frame, castle / forest / lake / town:
+
+| Part | Ubisoft | Steam | Gold |
+|---|---|---|---|
+| materials | 1375 / 1381 / 1247 / 1076 | same | same |
+| water (with the fall) | 148 / 156 / 147 / 80 | same | same |
+| foliage | 146 / 176 / 133 / 98 | same | same |
+| roads | 104 / 85 / 92 / 96 | same | same |
+| far ground | 467 / 323 / 283 / 237 | same | same |
+| units | 130 / 170 / 70 / 117 | same | same |
+| cloth | 68 / 49 / 55 / 32 | same | same |
+| effects (particles vary) | 129 / 145 / 23 / 63 | 131 / 145 / 25 / 63 | 129 / 145 / 23 / 63 |
+| geometry | 529 / 823 / 420 / 480 | same | 521 / 815 / 415 / 468 |
+
+Tree cards were drawn and exchanged in all three. Every `*_failed` was 0, frame
+generation ran with 0 failures, the game ended with 0 and DXVK was back.
+
+Gold draws fewer rocks because its copy had Midsummer selected: another sun. The meshes
+are the same; the shadow map holds others. With the sun turned in Gold the same views gave
+520 / 821 / 420 / 467.
+
 ## 6. Not proven
 
 - Another PC: a slower processor, an older `d3dcompiler_47.dll`. Another compiler
   version may give other bytes; every program is checked against the original's
   registers and inputs, not against a fixed hash.
-- A start through the launcher window (section 7 used its backend), and Gold or the Steam edition in the game.
+- A start through the launcher window (section 7 used its backend).
 - An archive changed by another mod. Fixtures cover a damaged archive, a missing
   compiler, a timeout and an interrupted build.
 
@@ -175,8 +207,8 @@ had passes 511 and no leaf motion). Values of the host's live report:
 
 ## Changes of detail without a visible switch
 
-`on12_pipeline.SMOOTH_LOD` holds what the full level adds for `docs/REMASTER-LOD.md`: four switches in the
-environment of the game (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`) and two of the host
+`on12_pipeline.SMOOTH_LOD` holds what the full level adds for `docs/REMASTER-LOD.md`: five switches in the
+environment of the game (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CASTERS`, `S7_FINE_GROUND`, `S7_ROCK_SHADING`) and two of the host
 (`on12-dissolve`, `on12-shadow`). Both halves are set together or not at all. The launcher sets them only when the
 adapter of this copy is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. That list is empty until an adapter is approved,
 so nothing changes for players today. Steam History and Gold have no adapter with these switches.

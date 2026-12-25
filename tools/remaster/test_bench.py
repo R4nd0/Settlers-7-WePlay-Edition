@@ -164,5 +164,45 @@ class Interface(unittest.TestCase):
         self.assertEqual(list(inspect.signature(cadence.world_open).parameters), ['bridge'])
 
 
+class Editions(unittest.TestCase):
+    """Gold has another folder layout, no local-bundle.json and no local service."""
+    def check(self, edition, executable):
+        import bench_session
+        import launch_local
+        import platform_standalone
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            game = root / executable
+            game.parent.mkdir(parents=True)
+            game.with_name('d3d9.dll').write_bytes(b'dxvk')
+            with mock.patch.object(platform_standalone, 'load', return_value=(dict(edition=edition), game, None)), \
+                    mock.patch.object(launch_local, 'verify_bundle') as bundle, \
+                    mock.patch.object(bench_session, 'DXVK_SHA256', bench_session.digest(game.with_name('d3d9.dll'))), \
+                    mock.patch.object(bench_session.subprocess, 'run', return_value=mock.Mock(returncode=0)):
+                self.assertEqual(bench_session.verify_copy(root), (edition, game))
+                game.with_name('d3d9.dll').write_bytes(b'other')
+                with self.assertRaises(ValueError):
+                    bench_session.verify_copy(root)
+        return bundle.called
+
+    def test_copies(self):
+        self.assertTrue(self.check('history', 'Base/Bin/Settlers7R.exe'))
+        self.assertFalse(self.check('gold', 'Data/Base/_Dbg/Bin/Release/Settlers7R.exe'))
+
+    def test_gold_start(self):
+        import bench_session
+        import platform_standalone
+        game, seen = mock.Mock(), []
+        game.wait.return_value, game.poll.return_value = 0, 0
+        with mock.patch.object(platform_standalone, 'launch', return_value=game) as launch, \
+                mock.patch.dict('os.environ', dict(DXVK_HUD='1', WEPLAY_X='1', S7_KEEP='1')):
+            self.assertEqual(bench_session.cadence.start_gold(Path('x'), ('-a',), ('on12', 1), seen.append), 0)
+        given = launch.call_args.kwargs
+        self.assertEqual((given['arguments'], given['renderer'], seen), (('-a',), ('on12', 1), [game]))
+        self.assertIn('S7_KEEP', given['environment'])
+        self.assertFalse({'DXVK_HUD', 'WEPLAY_X'} & set(given['environment']))
+        game.close.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

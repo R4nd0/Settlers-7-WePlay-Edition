@@ -133,7 +133,12 @@ private:
             if(FAILED(raw->GetStreamSource(0,&v,&offset,&stride))||FAILED(raw->GetIndices(&i))||!v||!i||offset||stride!=sizeof(RemasterGeometry::Vertex))return;
             const GeometryKey key{v.Get(),i.Get()};auto found=geometry_meshes.find(key);
             if(found==geometry_meshes.end()){if(geometry_role==5||geometry_meshes.size()>=1024)return;found=geometry_meshes.try_emplace(key).first;found->second.source_vertices=v;found->second.source_indices=i;}
-            auto& m=found->second;m.used=geometry_frame;if(geometry_role<5)m.level=(std::min)(m.level,geometry_role-1);
+            auto& m=found->second;m.used=geometry_frame;
+            if(geometry_role<5&&m.level>=geometry_role){
+                // With S7_ROCK_SHADING every level draws with the nearest program and names itself in c33.w; 0 without it.
+                int level=geometry_role-1;float blend[4]{};
+                if(!level&&SUCCEEDED(raw->GetPixelShaderConstantF(33,blend,1))&&blend[3]>0&&blend[3]<4)level=static_cast<int>(blend[3]);
+                m.level=(std::min)(m.level,level);}
             RemasterGeometry::Range range;if(!m.split||!RemasterGeometry::Map(m.copies,m.split,m.copy_vertices,m.original_vertices,m.original_indices,base,vertices,minimum,first,count,range))return;
             if(FAILED(raw->SetStreamSource(0,m.vertices.Get(),0,stride)))return;
             if(FAILED(raw->SetIndices(m.indices.Get()))){raw->SetStreamSource(0,v.Get(),0,stride);return;}
