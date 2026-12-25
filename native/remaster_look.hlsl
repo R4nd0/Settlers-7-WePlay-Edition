@@ -114,7 +114,7 @@ float4 Along(uint2 p,float scale){
     float beam=t1.SampleLevel(g_linear,(id.xy+.5)*g_size.zw,0).x*Glow(ray)*g_shaft.x*reach;
     if(g_view==5){u0[id.xy]=float4(beam.xxx,colour.a);return;}
     [branch]if(beam<=0){u0[id.xy]=colour;return;}  // the normal view, sun behind the camera
-    float3 low=Floor(ToLinear(colour.rgb)),sun=g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),.01);
+    float3 low=Floor(ToLinear(colour.rgb)),sun=g_sun_colour.rgb/max(dot(g_sun_colour.rgb,Luminance),1);  // a weak sun or a moon gives weak shafts
     u0[id.xy]=float4(Lift(colour.rgb,low,low+(1-saturate(low))*sun*beam*.35),colour.a);
 }
 

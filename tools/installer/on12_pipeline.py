@@ -128,7 +128,7 @@ REMASTER = {level: {
     'on12-effects.private.command': (effects, ('on12-effects-programs.private.bin',)),
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',))}
-    for level, material, water, plants, roads, far, effects, units, cloth in (('subtle', 7, 1, 3, 2, 1, 1, 1, 15), ('full', 31, 2, 2, 1, 2, 2, 2, 7))}
+    for level, material, water, plants, roads, far, effects, units, cloth in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15), ('full', 31, 6, 2, 1, 2, 2, 2, 7))}
 REMASTER_PASSES = 511                       # every pass but the fog over water (512)
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'

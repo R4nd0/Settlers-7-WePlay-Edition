@@ -27,10 +27,15 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   sees it. Two more reads toward the sun compare density: less smoke there means light,
   more means shade. A third gives finer billows. Against the sun the thin rim lights up.
   Only grey, blended, lit pictures; leaves, stones, signs over buildings stay as they are.
+  Where the lit puff is blue (the mist sheets of the swamp map, smoke under a moon) it keeps
+  the colour and density the game gives it and only gets the shade side: whitened and
+  thinned mist opened the view into the swamp.
 - **Fire:** heat gives the colour, from dark red to nearly white; the faint rim glows
   orange. Only warm, added pictures; blue and green sparks stay.
 - **Sky:** folded noise gives cloud heads and valleys, two reads toward the sun light
-  the flanks. Thin edges glow around the sun, the blue is deeper overhead.
+  the flanks. Thin edges glow around the sun, the blue is deeper overhead. All of it follows
+  the strength of the sun: full from luminance 1 (clear day 1.07), a quarter below .7
+  (swamp map .72, night .23), so a covered or night sky keeps its cover.
 - **Rain:** two finer layers behind the first; lines and splashes take part of the light
   of the scene.
 - **Lightning:** cooler bolt and glow, a flash with a bright core. The mesh of a bolt has

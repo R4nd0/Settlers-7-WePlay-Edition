@@ -4,7 +4,8 @@
 #include "remaster_water.h"
 
 namespace {
-// Water programs (remaster_water.h, on12-water.private.command: 1 calm, 2 strong look). Off by
+// Water programs (remaster_water.h, on12-water.private.command: 1 calm, 2 strong look; 5 and 6
+// the same with ocean, falling water, shores and lava). Off by
 // default. Never destroyed: a static object would release Direct3D objects while
 // Windows unloads this DLL.
 RemasterWater::Water& water=*new RemasterWater::Water;bool water_active=false,water_opened=false;DWORD water_sequence=0,water_enabled=0;std::uint64_t water_present=0,water_foreign=0;
@@ -13,9 +14,9 @@ struct WaterFeature:On12Graphics::HookFeature {
     static void Command()noexcept{
         if(stopped||stopping)return;
         struct Packet{DWORD size=16,version=1,sequence=0,enabled=0;}packet;
-        if(!ReadCommand(L"on12-water.private.command",packet)||packet.enabled>2||packet.sequence<=water_sequence)return;
+        if(!ReadCommand(L"on12-water.private.command",packet)||(packet.enabled&~4u)>2||packet.enabled==4||packet.sequence<=water_sequence)return;
         water_sequence=packet.sequence;water_enabled=packet.enabled;
-        RemasterWater::Settings wanted;wanted.enabled=water_enabled!=0;wanted.strong=water_enabled==2?1.f:0.f;
+        RemasterWater::Settings wanted;wanted.enabled=water_enabled!=0;wanted.strong=(water_enabled&3)==2?1.f:0.f;wanted.more=(water_enabled&4)!=0;
         // The files are read when it is switched on for the first time.
         if(water_enabled&&!water_opened){water_opened=true;try{water.Open(directory+L"\\on12-water-programs.private.bin",directory+L"\\on12-water-detail.private.bin",wanted);}catch(...){water.Close();}}
         water.Set(wanted);water_foreign=0;water_active=water_enabled&&water.Ready();
@@ -26,7 +27,7 @@ struct WaterFeature:On12Graphics::HookFeature {
     static void Stop(IDirect3DDevice9* device)noexcept{water_active=false;Release(device);}
     static void Report(std::ostringstream& text){
         const auto& c=water.counters;
-        text<<",\"water_sequence\":"<<water_sequence<<",\"water_enabled\":"<<water_enabled<<",\"water_active\":"<<water_active<<",\"water_draws\":"<<c.draws<<",\"water_scene_copies\":"<<c.copies
+        text<<",\"water_sequence\":"<<water_sequence<<",\"water_enabled\":"<<water_enabled<<",\"water_more\":"<<((water_enabled&4)!=0)<<",\"water_active\":"<<water_active<<",\"water_draws\":"<<c.draws<<",\"water_scene_copies\":"<<c.copies
             <<",\"water_pairs\":"<<c.pairs<<",\"water_unknown_pairs\":"<<c.unknown<<",\"water_programs\":"<<c.programs<<",\"water_failed\":"<<c.failed;
     }
     // Replaces the pixel program of one water draw and puts the game's back.

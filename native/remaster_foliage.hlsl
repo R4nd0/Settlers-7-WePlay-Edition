@@ -31,10 +31,14 @@ float FoliageBack(float3 n, float3 light) { float back = saturate(.5f - .5f * do
 // the camera looks into the sun.
 float3 FoliageCrown(float3 lit, float3 albedo, float3 sun, float shadow, float side, float back, float toward, float form, float through)
 {
-    float3 tint = lerp(lerp(1, float3(.90f, .99f, 1.14f), g_FoliageCrown.w), lerp(1, float3(1.07f, 1.0f, .86f), g_FoliageTone.x), side);
+    // The moon draws the same sides, but weakly and without warmth: factors that suit the day make
+    // dark crowns stand out of a night. 1 from a covered sky upward.
+    float day = smoothstep(.15f, .8f, dot(g_PSSunDiffuseColor.rgb, s_Weights)), weak = lerp(.35f, 1, day);
+    form *= weak; through *= weak;
+    float3 tint = lerp(lerp(1, float3(.90f, .99f, 1.14f), g_FoliageCrown.w * weak), lerp(1, float3(1.07f, 1.0f, .86f), g_FoliageTone.x * day), side);
     float3 c = lit * lerp(1 - .4f * form, 1 + .45f * form * saturate(1.15f - max(lit.r, lit.g)), side) * tint;
     // The shadow map shades a crown with its own leaves as if they were boards.
-    c += albedo * sun * (g_FoliageCrown.z * .3f * side * (1 - shadow));
+    c += albedo * sun * (g_FoliageCrown.z * weak * .3f * side * (1 - shadow));
     c += FoliageThrough(albedo) * sun * (through * back * lerp(.35f, 1, shadow) * (.3f + .9f * toward));
     return c;
 }
