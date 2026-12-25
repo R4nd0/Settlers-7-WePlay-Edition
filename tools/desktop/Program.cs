@@ -269,15 +269,17 @@ internal sealed partial class MainForm : Form
     private void SetRendererModes(IEnumerable<string> modes, string selected)
     {
         renderer.Items.Clear();
-        foreach (string mode in modes)
+        // The recommended mode stands first; an unknown saved mode still falls back to DXVK.
+        foreach (string mode in modes.OrderBy(mode=>mode=="on12"?0:1))
         {
             string? label=mode switch { "dxvk"=>"rendererDxvk", "async"=>"rendererAsync",
                 "gplasync"=>"rendererGplAsync", "native"=>"rendererNative", "on12"=>"rendererOn12", _=>null };
             if(label!=null)renderer.Items.Add(new Item(mode,Lang.T(label)));
         }
         renderer.SelectedIndex=renderer.Items.Count>0?0:-1;
-        for(int index=1;index<renderer.Items.Count;index++)
-            if(renderer.Items[index] is Item item&&item.Key==selected)renderer.SelectedIndex=index;
+        foreach(string key in new[]{"dxvk",selected})
+            for(int index=0;index<renderer.Items.Count;index++)
+                if(renderer.Items[index] is Item item&&item.Key==key)renderer.SelectedIndex=index;
     }
     private readonly Dictionary<string,ComboBox> qualities = [];
     private readonly Dictionary<string,CheckBox> effects = [];
