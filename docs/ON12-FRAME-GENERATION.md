@@ -402,3 +402,28 @@ lets each pixel choose among the tiles around it. It writes into the worker's pr
 copy of the motion texture, so the upscaler is not affected, and costs the game thread
 nothing.
 
+Measured offline on one recording at 1280x720 render size (RX 9070 XT), error against
+the frame left out, inside the moving people: 4.0.2 8.1 -> 7.4, 3.1.6 7.9 -> 6.7. The
+passes take .27 to .36 ms on the graphics card. The runner becomes one figure with both
+generators. The numbers stay above zero mainly because the test doubles the time step
+and limbs turn. Bit 1 of `debug` in the frame generation command switches the passes off.
+In the game: ran with failures 0; the recording with the passes on did not contain
+the runner, so the direct comparison of the same person is the offline one.
+
+## Pacing at 2560x1440 (2026-12-25)
+
+Borderless client area, generation on, all effects of the full level, running world,
+capture of the displayed frames, 4 x 4 s: 89.0, 63.7, 89.9 and 87.8 frames/s, median
+11.1 ms, p95 16.7 ms (22.3 in the second burst). The second burst has one gap of 539 ms
+and the fourth one of 78 ms. Their cause is not known: the recorder itself reserves
+2.6 GB for each burst. Host and worker failures 0 throughout.
+
+## Black pause after a new window size (2026-12-25)
+
+After a Reset the game shows no frame for 10.4 s, with and without the remaster effects.
+It is not a hang: the main thread uses 6.3 s of processor time in 9 s. The game reloads
+its resources. Stack samples of the main thread: 31 % game code, 26 % D3DX (reading and
+converting textures), 28 % waiting in D3D9On12 (`CommandListManager`: submit the list and
+wait for the graphics card) and 5 % with our host on the stack. Only the waiting part,
+about 2.5 to 3 s, could be saved, and only by a change of the D3D9On12 runtime. Which
+lock causes it is not proven. The start of the worker adds 1 s.
