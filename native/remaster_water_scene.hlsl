@@ -34,7 +34,7 @@ float4 Falls(PSWaterfallIn i) : COLOR
 #endif
     // The game's own picture and its vertex colour keep the shape of the fall.
     float shape = tex2D(g_BaseMap, fast).r + tex2D(g_BaseMap, slow).g - i.m_WaterParameter.y;
-    float body = saturate(shape * .75f + .2f), torn = saturate((strand - .5f) * 2.4f + .5f);
+    float body = saturate(shape * .75f + .2f), torn = saturate((strand - .5f) * 2 + .5f);
     float cover = smoothstep(.04f, .72f, body * (.62f + torn * .95f)) * i.m_WaterParameter.x;
 
     // No hard line where the sheet meets rock or water; there it breaks into foam.
@@ -56,7 +56,7 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
     all_ = lerp(all_, strength * lerp(float3(.93f, .98f, 1), float3(1.05f, 1, .93f), RemasterDay()), max(blue, .75f));
     float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
-    float3 color = lerp(float3(.60f, .66f, .67f), float3(.96f, .98f, .98f), white) * (.86f + .34f * strand);
+    float3 color = lerp(float3(.70f, .75f, .76f), float3(.96f, .98f, .98f), white) * (.92f + .22f * strand);
     color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.12f, RemasterDay()));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
