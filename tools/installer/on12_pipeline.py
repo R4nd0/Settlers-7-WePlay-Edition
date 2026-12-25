@@ -138,6 +138,10 @@ REMASTER = {level: {
 # and ground shadows of far trees (8192).
 REMASTER_PASSES = {'full': 32248, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
+# Changes of detail without a visible switch (docs/REMASTER-LOD.md), only with an adapter that knows them
+# (platform_standalone.SMOOTH_LOD_ADAPTERS): what the adapter reads from its environment, and the host's switches.
+SMOOTH_LOD = {'full': ({'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1'},
+                       {'on12-dissolve.private.command': 1, 'on12-shadow.private.command': 1})}
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
 GRADED, WATER_REACTIVE, PARTICLES = 0x80000000, 64, 128
@@ -699,6 +703,7 @@ class Session:
         self.wanted = True
         self.reason = None
         self.level = None  # remaster level of this start
+        self.smooth_lod = False  # set by the launcher before prepare(): this copy's adapter knows SMOOTH_LOD
         self.thread = None
         self.stopping = False
 
@@ -738,10 +743,19 @@ class Session:
                 if set(needed) <= set(found):  # otherwise the game's own picture stays
                     _atomic(self.directory / name, value_command(1, value))
             _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES[level], REMASTER_LOOK[level]))
+            for name, value in self._smooth_lod()[1].items():
+                _atomic(self.directory / name, value_command(1, value))
             missing = {**remaster_missing(self.root, self.files), **unusable}
             self._keep(remaster=dict(level=level, missing=missing))
             if missing:
                 self._tell('on12_remaster_incomplete')
+
+    def _smooth_lod(self):
+        return SMOOTH_LOD.get(self.level, ({}, {})) if self.smooth_lod else ({}, {})
+
+    def adapter_environment(self):
+        """Environment of the game for this start, after prepare(): the level decides, not the caller."""
+        return dict(self._smooth_lod()[0])
 
     def _invoke(self, owned, name, config, export):
         import native_graphics_loader as loader
