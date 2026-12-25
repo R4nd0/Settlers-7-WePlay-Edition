@@ -19,14 +19,16 @@ static float  s_Tone = 1;
 static float  s_Open = 1;     // sky light in joints and ruts
 static float  s_Sun = 1;      // small shadows
 static float  s_Height = 0;   // -1 to 1
+static float3 s_FarColour = 1; // toward the colour of the map at this place
+static float2 s_FarLight = 1;  // toward the light of the ground: sky, sun
 static float  s_Near = 0;     // 1 near, 0 far: the border gets its softness back
 
 float3 RoadNormal(float3 n) { return normalize(float3(n.xy * s_Relief + s_Bump.xy, n.z)); }
 // Sky light has no direction in these programs; a share of the slope toward the sun keeps relief in the shade.
-float RoadSky() { return s_Open * (1 + .4f * dot(s_Bump.xy, g_PSSunDirection.xy)); }
+float RoadSky() { return s_FarLight.x * s_Open * (1 + .4f * dot(s_Bump.xy, g_PSSunDirection.xy)); }
 float3 RoadAmbient() { return GetAmbientLight() * RoadSky(); }
 float3 RoadAmbient(float3 n) { return GetAmbientLight(n); }
-float3 RoadDiffuse(float3 n) { return GetDiffuseLight(RoadNormal(n)) * s_Sun; }
+float3 RoadDiffuse(float3 n) { return GetDiffuseLight(RoadNormal(n)) * (s_Sun * s_FarLight.y); }
 float3 RoadDiffuse(float3 l, float3 n) { return GetDiffuseLight(l, RoadNormal(n)) * s_Sun; }
 float3 RoadGroundAmbient(float m) { return GetTerrainAmbientLight(m) * RoadSky(); }
 float3 RoadGroundDiffuse(float3 l, float3 n, float m) { return GetTerrainDiffuseLight(l, RoadNormal(n), m) * s_Sun; }
@@ -34,7 +36,7 @@ float3 RoadGroundDiffuse(float3 l, float3 n, float m) { return GetTerrainDiffuse
 // The tone moves the lightness; the colourfulness follows it only in part, or light spots of soil look orange.
 float3 RoadFog(float4 fog, float3 c)
 {
-    c *= s_Tone;
+    c *= s_Tone * s_FarColour;
     float grey = dot(c, float3(.299f, .587f, .114f));
     return ApplySimpleFog(fog, max(0, lerp(grey, c, pow(s_Tone, -g_RoadPaving.w))));
 }
@@ -112,6 +114,36 @@ void RoadPainted(sampler2D from, float2 p, float2 across, float on)
     s_Height += here.x * .5f * on;
 }
 
+#ifdef ROAD_STRIP
+sampler2D g_RoadMap : register(s15);     // the game's colour picture of the whole map
+float4 g_RoadPlace  : register(c184);    // place in that picture = xy + zw * place in the map's normals
+float4 g_RoadFar    : register(c185);    // the ground's factors of sky light and sunlight; z 1: map and factors known
+float4 g_SeasonBare  : register(c186);   // added to bare ground; w 1: known, 0: the game's own way
+float4 g_SeasonGrass : register(c187);
+float3 SeasonTint(float3 map)
+{
+    float high = max(map.r, max(map.g, map.b)), low = min(map.r, min(map.g, map.b));
+    float grass = saturate((map.g - map.r) / max(high, .02f) * 2.5f + 1.125f) * smoothstep(.1f, .3f, (high - low) / max(high, .02f));
+    return lerp(g_SeasonBare.rgb, g_SeasonGrass.rgb, grass);
+}
+
+// The game ends a road between 230 and 250 m, and the road painted in the map stays: another colour, all at once.
+// Here the road takes on the colour and the light of the map from 60 to 210 m, and its border goes over into the
+// painted one from 150 m on. A road the map does not show (built in the game) has grass there: it keeps its colour.
+// Returns what is left of the road.
+float RoadFar(sampler2D from, float2 p, float2 place, float depth, float on)
+{
+    float3 mean = tex2Dlod(from, float4(p, 0, 9)).rgb + .02f, map = tex2Dlod(g_RoadMap, float4(g_RoadPlace.xy + g_RoadPlace.zw * place, 0, 0)).rgb;
+    float3 way = (map + SeasonTint(map) * g_SeasonBare.w + .02f) / mean, off = log(max(way, .05f));
+    on *= g_RoadFar.z;
+    float share = on * saturate((depth - 6000) / 15000) * (1 - smoothstep(.5f, .9f, max(off.r, max(off.g, off.b))))
+        * (1 - smoothstep(.2f, .45f, -min(off.r, min(off.g, off.b))));  // sooner for a darker map: the painted road's soft rim would become a dark line
+    s_FarColour = lerp(1, way, share);
+    s_FarLight = lerp(1, g_RoadFar.xy, share);
+    return 1 - on * saturate((depth - 15000) / 9500);
+}
+#endif
+
 // Higher parts reach further into the grass, and the border gets firm near by. 0 and 1 stay.
 float RoadAlpha(float a, float share)
 {
@@ -146,16 +178,18 @@ float4 RoadInner(m_FogValues i) : COLOR
 {
     float on = RoadOn();
     RoadPainted(g_InnerDiffuseMap, i.m_TexCoord0.zw, i.m_TexCoord1.xy, on);
+    float left = RoadFar(g_InnerDiffuseMap, i.m_TexCoord0.zw, i.m_TexCoord0.xy, i.m_ScreenProjectionCoord.z, on);
     float4 c = PS_MainInner(i);
-    c.a = RoadAlpha(tex2D(g_InnerMaskMap, i.m_TexCoord1.xy).r, .5f * on) * i.m_TexCoord1.z;
+    c.a = RoadAlpha(tex2D(g_InnerMaskMap, i.m_TexCoord1.xy).r, .5f * on) * min(i.m_TexCoord1.z, left);
     return c;
 }
 float4 RoadOuter(m_FogValues i) : COLOR
 {
     float on = RoadOn();
     RoadPainted(g_OuterDiffuseMap, i.m_TexCoord0.zw, i.m_TexCoord1.xy, on);
+    float left = RoadFar(g_OuterDiffuseMap, i.m_TexCoord0.zw, i.m_TexCoord0.xy, i.m_ScreenProjectionCoord.z, on);
     float4 c = PS_MainOuter(i);
-    c.a = RoadAlpha(tex2D(g_OuterMaskMap, i.m_TexCoord1.xy).r, on) * i.m_TexCoord1.z;
+    c.a = RoadAlpha(tex2D(g_OuterMaskMap, i.m_TexCoord1.xy).r, on) * min(i.m_TexCoord1.z, left);
     return c;
 }
 #else

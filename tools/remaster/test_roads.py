@@ -31,10 +31,14 @@ class RoadTests(unittest.TestCase):
     def test_registers_match_the_class_and_stay_free_of_other_owners(self):
         number = lambda name: int(re.search(rf'\b{name} = (\d+)', CLASS)[1])
         used = sorted(int(n) for n in re.findall(r'register\(c(\d+)\)', OWN))
+        self.assertEqual({n for n in used if n < 200}, roads.FAR)
+        self.assertEqual(min(used), number('FarConstant'))
+        used = [n for n in used if n >= 200]
         self.assertEqual(used, list(range(number('FirstConstant'), number('FirstConstant') + number('Constants'))))
         self.assertEqual(used, list(roads.CONSTANTS))
         self.assertLess(max(used), 204)                        # c204 and up: units, foliage, materials, water
-        self.assertEqual([int(n) for n in re.findall(r'register\(s(\d+)\)', OWN)], [roads.SAMPLER])
+        self.assertEqual([int(n) for n in re.findall(r'register\(s(\d+)\)', OWN)], [roads.SAMPLER, roads.GROUND_MAP])
+        self.assertEqual(number('GroundSampler'), roads.GROUND_MAP)
         self.assertEqual(number('Sampler'), roads.SAMPLER)
 
     def test_the_table_has_one_group(self):

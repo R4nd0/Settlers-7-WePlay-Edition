@@ -22,6 +22,7 @@ import materials
 
 SOURCE = ROOT / 'native/remaster_roads.hlsl'
 GROUP, SAMPLER, CONSTANTS = 1, 11, range(200, 203)
+GROUND_MAP, FAR = 15, {184, 185, 186, 187}  # roads and paths only: colour map of the landscape, its light, the season (remaster_slots.h)
 ENTRIES = '//ENTRIES'
 # library: {program of the game: replacement}. Selections and borders have libraries of their own (Overlay, Border).
 PROGRAMS = {
@@ -64,8 +65,8 @@ def build(archive, own=None, samples=None):
                     if name not in made:
                         code = assets.executable(compiler(whole, wanted[name]))
                         new = materials.inspect(compiler.listing(code))
-                        if (not set(new['samplers']) <= {*old['samplers'], SAMPLER} or not set(new['constants']) <= {*old['constants'], *CONSTANTS}
-                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= SAMPLER or max(old['constants']) >= CONSTANTS[0]):
+                        if (not set(new['samplers']) <= {*old['samplers'], SAMPLER, *([GROUND_MAP] if library == 'Decal' else [])} or not set(new['constants']) <= {*old['constants'], *CONSTANTS, *(FAR if library == 'Decal' else ())}
+                                or not set(new['inputs']) <= set(old['inputs']) or max(old['samplers']) >= SAMPLER or max(old['constants']) >= min(FAR)):
                             raise ValueError(f'{name} needs more than the original offers.')
                         if code not in programs:
                             programs.append(code)

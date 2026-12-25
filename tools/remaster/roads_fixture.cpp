@@ -34,7 +34,7 @@ struct Draw {
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
-    std::vector<Pair> pairs; float mark = 0;  // c69: colour of a marked road
+    std::vector<Pair> pairs; float mark = 0, depth = 0;  // c69: colour of a marked road; view depth in cm
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
         FixtureCard::Runtime(runtime);
@@ -82,6 +82,7 @@ struct Stage {
         const float set[][5] = {{5, -.54f, -.54f, .64f, 0}, {6, 1, .95f, .85f, 1}, {69, mark, 0, 0, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         d->SetPixelShaderConstantF(0, c[0], 200);
+        const float far_[4] = {depth}; d->SetVertexShaderConstantF(250, far_, 1);
     }
     void Plane() { const float v[] = {-1, -1, 1, -1, -1, 1, 1, 1}; d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, 8); }
     bool Render(const Pair& p, Roads* m, Picture& out) {
@@ -126,6 +127,20 @@ int Run(Stage& g, const std::wstring& folder) {
         Settings light = on; light.edge[2] = 0; f.Set(light); Check(g.Render(p, &f, c) && Difference(a, c)[0] > 8, "light level: another picture"); f.Set(on);
         if (p.name.find("PS_Main") == 0) { g.mark = .4f; Picture m; g.Render(p, nullptr, m); const bool on_mark = g.Render(p, &f, c); g.mark = 0; const auto d = Difference(m, c);
             std::printf("  marked road: differs by at most %d of 255\n", std::max(d[0], d[1])); Check(on_mark && m != a && d[0] <= 1 && d[1] <= 1, "marked road: the original picture"); }
+    }
+    // A map without grass colour for the road: its own picture is the map, brighter light on the ground.
+    for (int n = 0; n < 2; ++n) {
+        const Pair& p = g.pairs[n]; Check(p.name.find("PS_Main") == 0, "a road program");
+        RemasterSlots::ground_light[0] = 1.3f; RemasterSlots::ground_light[1] = .8f;
+        const auto show = [&](bool map, float depth, Picture& out) { RemasterSlots::landscape = map ? g.noise.Get() : nullptr; g.depth = depth; const bool drawn = g.Render(p, &f, out); g.depth = 0; RemasterSlots::landscape = nullptr; return drawn; };
+        const auto alpha = [](const Picture& a) { double sum = 0; for (DWORD v : a) sum += v >> 24; return sum / a.size(); };
+        Check(show(false, 0, a) && show(true, 2000, b) && show(false, 2000, c) && b == c && Difference(a, c)[1] == 0, "near: the map changes nothing");
+        Check(show(true, 14900, b) && show(false, 14900, c) && Difference(b, c)[0] > 8 && !Difference(b, c)[1], "far: colour of the map, same border");
+        std::printf("  mean alpha at 150, 200, 246 m:"); double last = 1e9; bool falls = true;
+        for (float depth : {14900.f, 20000.f, 24600.f}) { show(true, depth, b); const double now = alpha(b); std::printf(" %.1f", now); falls &= now < last; last = now; }
+        std::printf("\n"); Check(falls && last < .01, "the road ends before the game's end");
+        g.mark = .4f; Picture m; g.depth = 20000; g.Render(p, nullptr, m); g.depth = 0; Check(show(true, 20000, c) && Difference(m, c)[0] <= 1 && Difference(m, c)[1] <= 1, "marked road: the original picture far away too"); g.mark = 0;
+        RemasterSlots::ground_light[0] = RemasterSlots::ground_light[1] = 1;
     }
     const Pair& p = g.pairs.front();
     { Pair mixed = p; mixed.vertex = g.pairs[2].vertex; Check(mixed.vertex != p.vertex && !f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !g.Render(mixed, &f, b), "known pixel program with another vertex program: original");

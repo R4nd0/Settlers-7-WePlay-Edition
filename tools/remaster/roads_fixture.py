@@ -22,12 +22,13 @@ import materials_fixture
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 
 
-def vertex(listing):
+def vertex(listing, strip=False):
     """Own vertex program for the inputs a pixel program declares: smooth values from -1 to 1 over the picture."""
     names = [name.upper().replace('DCL_', '') for name in re.findall(r'(dcl_(?:texcoord|color)\d*)(?:_\w+)? v\d+', listing)]
     fields = ''.join(f' float4 v{n} : {name};' for n, name in enumerate(names))
     body = ' '.join(f'o.v{n} = float4(sin(at.x * {n + 1}.3 + {n}), cos(at.y * {n + 1}.7), sin(at.x * 2.1 - at.y * {n + 1}), 1);' for n in range(len(names)))
-    return f'struct Out {{ float4 at : POSITION;{fields} }};\nOut Main(float2 at : POSITION) {{ Out o; o.at = float4(at, .5, 1); {body} return o; }}'
+    body += ' o.v%d.z += g_Depth.x;' % names.index('TEXCOORD3') if strip else ''  # view depth of a road
+    return f'float4 g_Depth : register(c250);\nstruct Out {{ float4 at : POSITION;{fields} }};\nOut Main(float2 at : POSITION) {{ Out o; o.at = float4(at, .5, 1); {body} return o; }}'
 
 
 def prepare(archive, output):
@@ -37,8 +38,8 @@ def prepare(archive, output):
     (output / 'roads.bin').write_bytes(raw)
     (output / 'roads-detail.bin').write_bytes(roads.texture())
     (output / 'noise.bin').write_bytes(materials_fixture.picture())
-    for n, (vs, ps) in enumerate(samples.values()):
-        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(compiler.listing(ps)), 'Main', 'vs_3_0'))):
+    for n, (name, (vs, ps)) in enumerate(samples.items()):
+        for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(compiler.listing(ps), name.startswith('PS_Main')), 'Main', 'vs_3_0'))):
             (output / f'{n}.{suffix}').write_bytes(data)
     (output / 'list.txt').write_text('\n'.join(samples) + '\n')
     environment = assets_fixture.compiler()

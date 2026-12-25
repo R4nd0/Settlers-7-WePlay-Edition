@@ -22,6 +22,7 @@ import materials
 
 SOURCE = ROOT / 'native/remaster_farground.hlsl'
 GROUP, SAMPLER, CONSTANTS, FOG = 1, 11, [186, 187, *range(196, 200), 203], 22  # c22: fog colour of the map, set for the whole pass
+WHOLE_MAP = 2  # group of the program whose colour picture can be the whole map: the class shows it to the roads
 SIZE = 512
 BASE = 'FarSurface(i.m_TexCoord.xy, i.m_ShadowCoord.w);'
 SLOPE = 'FarSurface(i.m_TexCoord0.xy, i.m_ShadowCoord.w);'
@@ -83,7 +84,7 @@ def build(archive, own=None, samples=None):
                 if samples is not None and name not in samples:
                     fields = re.search(r'struct\s+' + PROGRAMS[name][0] + r'\s*\{(.*?)\}', text, re.S)[1]
                     samples[name] = vertex, original, re.findall(r'(float\d?)\s+(\w+)\s*:\s*(\w+)', re.sub('//.*', '', fields))
-                known = pairs.setdefault((key(vertex), key(original)), (made[name], GROUP))
+                known = pairs.setdefault((key(vertex), key(original)), (made[name], WHOLE_MAP if name == 'PS_MainZero' else GROUP))
                 if known[0] != made[name]:
                     raise ValueError('One original pair has two replacements.')
                 report[name]['pairs'] += known[0] == made[name]
