@@ -50,12 +50,12 @@ float4 Falls(PSWaterfallIn i) : COLOR
         fibre += tex2D(g_RemasterDetail, float2(rush.x * 9.1f + .61f - sway, rush.y + s * .043f)).z / 6;
     }
     thread = (thread - .5f) * 1.7f; fibre = (fibre - .5f) * 1.7f;
-    float inside = saturate(shape * 2.5f + .15f);
-    float dense = shape * .95f + ((third - .25f) * .35f + thread * .24f + fibre * (STRONG ? .2f : .13f) + .26f) * inside;
+    float inside = saturate(shape * 2.6f + .1f);
+    float dense = shape * .95f + ((third - .25f) * .35f + thread * .24f + fibre * (STRONG ? .2f : .13f) + .22f) * inside;
     // Lower down the threads tear and turn into spray: soft puffs that fall more slowly.
     float puff = tex2Dbias(g_RemasterDetail, float4(slow * float2(2.3f, 2) + float2(sway * 2, 0), 0, 2)).z * .6f + tex2Dbias(g_RemasterDetail, float4(fast * float2(3.1f, 3) + .4f, 0, 1.5f)).z * .4f;
     dense = lerp(dense, dense * .55f + puff * .5f * inside, low * .75f);
-    float cover = smoothstep(-.12f, .84f, dense) * i.m_WaterParameter.x;
+    float cover = smoothstep(-.08f, .84f, dense) * i.m_WaterParameter.x;
 
     // No hard line where the sheet meets rock or water.
     float2 uv = i.m_ScreenCoord.xy / i.m_ScreenCoord.w;
