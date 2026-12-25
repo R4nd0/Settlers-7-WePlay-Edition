@@ -167,26 +167,26 @@ def wood(size, seed=101):
         t, cols = at - a, np.arange(size)[None, :]
         return lines[a % size, cols] * (1 - t) + lines[(a + 1) % size, cols] * t
     edge = lambda v: np.tanh(v * 1.8)  # painted: strokes with an edge instead of a wash
-    fibre = edge(streak(3, 14, 2)) * .5 + edge(streak(5, 38, 3)) * .6 + edge(streak(8, 90, 4)) * .5
+    fibre = edge(streak(3, 12, 2)) * .5 + edge(streak(5, 30, 3)) * .7 + edge(streak(8, 62, 4)) * .6
     crack = np.zeros((size, size))
     for cx, cy, half, slant in zip(rng.random(14), (np.arange(14) + rng.random(14)) / 14, .05 + .13 * rng.random(14), rng.normal(size=14) * .03):
         dx = ((x - cx + .5) % 1 - .5) / half
         dy = (y - cy - slant * half * dx - bend * .6 + .5) % 1 - .5
-        crack = np.maximum(crack, np.clip(1 - np.abs(dy) * size / 2.2, 0, 1) * np.clip(1 - dx * dx, 0, 1))
-    return finish(fibre * .3 - crack * 1.2 - knot * .3, fibre * .8 + field(size, 3, 3, seed + 7) * .3 - crack * 2.6 - knot * 1.4, .9, .42)
+        crack = np.maximum(crack, np.clip(1 - np.abs(dy) * size / 3, 0, 1) * np.clip(1 - dx * dx, 0, 1))
+    return finish(fibre * .3 - crack * 1.6 - knot * .3, fibre * .8 + field(size, 3, 3, seed + 7) * .3 - crack * 2.6 - knot * 1.4, .9, .42)
 
 
 def canvas(size, seed=131):
     """Tent cloth: a visible coarse weave, uneven threads, soft creases and stains."""
     import numpy as np
     y, x = np.mgrid[:size, :size] / size
-    n = 40  # threads of 5 cm: finer ones would never reach a pixel
+    n = 44  # threads of 4.5 cm: finer ones would never reach a pixel
     a, b = np.sin(np.pi * n * (x + .004 * field(size, 6, 6, seed))), np.sin(np.pi * n * (y + .004 * field(size, 6, 6, seed + 1)))
     over = a * b > 0
     weave = np.where(over, np.abs(a), np.abs(b)) ** .7
     thread = np.where(over, field(size, 5, n * 2, seed + 2), field(size, n * 2, 5, seed + 3))
     crease = 1 - np.abs(np.tanh(field(size, 4, 3, seed + 4) * 2.2))
-    return finish(weave * .5 + crease * .5 + thread * .08, weave * .6 + thread * .5 + field(size, 4, 4, seed + 5) * .7 - crease * .5, .7, .32)
+    return finish(weave * .5 + crease * .5 + thread * .08, weave * 1.1 + thread * .7 + field(size, 4, 4, seed + 5) * .6 - crease * .8, .8, .38)
 
 
 def rope(size, seed=151):
