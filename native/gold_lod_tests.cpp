@@ -241,6 +241,12 @@ int main() {
     Clear(); stack({U(cliff)}); Run(&GoldCollectCliffs, 4); CHECK(seen(CollectCliff, {U(cliff)}) && cliff_renderer == cliff);
     for (uint32_t ring : {0u, 1u, 5u, 31u}) { Clear(); given.eax = ring; Run(&GoldListRing, 0); CHECK(came.xmm0 == F(100.f * (ring ? ring : 1)) && came.xmm5 == given.xmm5); }
     struct { const void* hook; uint32_t from, to; } const limits[] = {{&GoldReadLimit<29, 30>, 29, 30}, {&GoldReadLimit<19, 20>, 19, 20}, {&GoldReadLimit<28, 31>, 28, 31}, {&GoldReadLimit<20, 21>, 20, 21}};
+    // The engine reads each limit twice, when the view is made and when settings are applied: the last one counts.
+    for (const auto& limit : limits) {
+        int made = 0, applied = 0;
+        for (const auto& p : lod_sites::Patches_) if (p.replacement == limit.hook) ++(p.va < 0x7a6000 ? made : applied);
+        CHECK(made == 1 && applied == 1);
+    }
     for (const auto& limit : limits) for (const uint32_t value : {limit.from, 12u}) {
         Clear(); called[Limit].result = value; given.edx = 2; stack({1, 3, 4}); Run(limit.hook, 12);
         CHECK(came.eax == (value == 12 ? 12 : limit.to) && Seen(Limit).edx == 2 && seen(Limit, {1, 3, 4}));
