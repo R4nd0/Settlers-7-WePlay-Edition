@@ -162,6 +162,34 @@ class PlatformStandaloneTests(unittest.TestCase):
             launch.assert_called_once()
             configure.assert_called_once_with(root,'refresh')
 
+    def test_smooth_detail_follows_the_adapter_hash_in_every_edition(self):
+        import on12_pipeline
+        root=self.prepare()
+        value,executable,adapter=platform.load(root)
+        name=adapter.relative_to(root).as_posix()
+        class Session:
+            def __init__(self):
+                self.executable,self.files,self.output,self.smooth_lod=content.plain(executable),{},None,None
+            def prepare(self):self.known=self.smooth_lod
+            def adapter_environment(self):return {'S7_LOD_DISSOLVE':'1'} if self.known else {}
+            def chain(self,callback):return callback
+            def start(self,game):pass
+            def close(self):pass
+        for edition,pin in (('gold',platform.GOLD),('ubisoft',platform.HISTORY_SAVED_ROOM),('steam',platform.HISTORY_SAVED_ROOM)):
+            record=dict(value,edition=edition,files=dict(value['files'],**{name:pin}))
+            for listed in (False,True):
+                session=Session()
+                with self.subTest(edition=edition,listed=listed), patch.object(platform,'load',return_value=(record,executable,adapter)), \
+                        patch.object(platform,'SMOOTH_LOD_ADAPTERS',frozenset((pin,) if listed else ())), \
+                        patch.object(platform,'launch_environment',return_value={}), patch.object(on12_pipeline,'Session',Session), \
+                        patch.object(on12_pipeline,'apply_renderer'), patch.object(on12_pipeline,'recover_renderer'), \
+                        patch.object(on12_pipeline,'gold_screen_size'), \
+                        patch.object(platform.subprocess,'run',return_value=SimpleNamespace(returncode=0)), \
+                        patch.object(isolated_process,'launch',return_value=SimpleNamespace()) as launch:
+                    platform.launch(root,environment={},renderer=('on12',session))
+                    self.assertIs(session.known,listed)
+                    self.assertEqual('S7_LOD_DISSOLVE' in repr(launch.call_args),listed)
+
     def test_unrelated_native_start_error_does_not_refresh_the_policy(self):
         from standalone_entry import FAILURE_EXIT_BASE,NativeStartupError
         root=self.prepare()
