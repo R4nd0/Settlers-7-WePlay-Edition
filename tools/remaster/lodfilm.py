@@ -487,9 +487,14 @@ def missing(args):
         file = args.original / f'{name}.npz' if args.original else args.film / f'{name}-all.npz'
         now, full = load(args.film, stop), load_file(file, stop)
         gone = now['near'] > full['distance'] * 1.02 + 60
-        for kind in THIN:
+        for kind in THIN:  # the marker of a flame ('other') covers what lies behind it
             k = names.index(kind)
-            gone |= (full['kind'] == k) & ~binary_dilation(now['kind'] == k, iterations=2) & (np.abs(now['distance'] - full['distance']) < full['distance'] * .02 + 60)
+            gone |= (full['kind'] == k) & ~binary_dilation(now['kind'] == k, iterations=2) & (now['kind'] != names.index('other')) & (np.abs(now['distance'] - full['distance']) < full['distance'] * .02 + 60)
+        # Small things far away stand nearer to the ground behind them than the depth can tell: by kind, where we show only ground.
+        bare = np.isin(now['kind'], [names.index(k) for k in ('ground', 'water', 'roads and decals')]) & now['painted'] & full['painted']
+        for k, kind in enumerate(names):
+            if kind not in GROUND + THIN + ('other',):  # white: also ground without a marker
+                gone |= (full['kind'] == k) & bare & ~binary_dilation(now['kind'] == k, iterations=2) & (now['distance'] > full['distance'] * .98 - 60)
         marks, count = label(binary_opening(gone, np.ones((2, 2), bool)), np.ones((3, 3), int))
         size = np.bincount(marks.ravel(), minlength=count + 1)
         for n, box in enumerate(find_objects(marks), 1):

@@ -96,7 +96,10 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 | Rocks of far map cells | 0x971670 (35,000), same builder | buffer of 2 MiB, 28 bytes each | the same | no |
 | Kinds of rock in a group of far cells | 0x984A50 | 18 kinds of mesh for a block of 4 x 4 cells, the most frequent ones; the rest is left out. Large rocks are the rare kinds. Save 69: 123 of 162 blocks were full. Groups of trees: none full | hard, whole large rocks at once at 350 m | no |
 | Cliffs | choice at 0x96E90D | as models | hard | yes |
-| End of a kind of thing by map cells | limits read in 0x8B4770 (Display.ini, Culling), distances 0x1120A70 | rings: buildings 31 (1,784 m), props 29 (1,272 m), people and animals 19 (216 m), trees 28 (1,016 m), streets 20 (248 m), cliffs 25 (632 m) | hard, a whole cell at once, once its nearest point is beyond the distance | no |
+| Shadow of a single rock | 0x97140E | the rock leaves all shadow maps at 28.57 times its size, where it is about 33 pixels high at 1080 lines | hard | no |
+| Room in the list of models | 0x8D5450 | 8,192 places for the picture and all shadows; what comes last is not drawn. Save 69 at +400 %, towards the horizon: the original needs up to 8,016, with things ending farther out 10,441 | hard: far bridges and huts vanish | no |
+| Room in the list of rocks | 0x971563, 0x9715F9 | 8,192 places likewise. Map 7 at +400 %: full in the original too; 9,236 needed | hard | no |
+| End of a kind of thing by map cells | limits read in 0x8B4770 (Display.ini, Culling), distances 0x1120A70 | rings: buildings 31 (1,784 m), props 29 (1,272 m), people and animals 19 (216 m), trees 28 (1,016 m), streets 20 (248 m). Cliffs have none: 0x96E540 walks all cliffs of the map and tests only whether they are in view | hard, a whole cell at once, once its nearest point is beyond the distance | no |
 | Lists of the models | 0x8D4C70, passed over in 0x8D5820 | each object goes into one of four lists that end at about 4/9, 2/3 and all of the limit above | hard, a whole cell at once; ends up to one ring before the object's own range | no |
 | Display objects (props, piles, fences, people) in a pause | cells updated in 0x81C770, freed in 0x811D50 | freed after 2.5 to 5 s without a mark; marks come with the game turn only | things in view go in bunches as soon as new cells come into view, and stay away until the next turn | no |
 | Shadow casters per cascade | 0x8B68B0 | a cell wholly inside one cascade is left out of the later ones | straight line in the shadow ahead of the camera; cure `S7_SHADOW_CASTERS` | no |
@@ -115,8 +118,10 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
 | Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
 | Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
-| Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Main thread at +400 %, map 7: +0.65 ms in the widest view (2,202 such rocks), +0.4 ms zoomed out (1,147); GPU at most +0.04 ms |
-| Cliffs, single rocks (Ubisoft History) | run in the game without errors |
+| Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth; cause not known |
+| Cliffs, single rocks (Ubisoft History) | run in the game without errors. Adapters before 2026-12-25, 16:00 ended cliffs at 582 m by mistake: do not use them |
+| Room in the lists | 32,768 places for models and for rocks. Save 69 and map 7 at +400 %: nothing left out |
+| Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. They still switch, they do not dissolve. Map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
 | Vanishing models at 160 to 660 m | two causes. The larger one is the pause (row "Display objects"): the untouched adapter lost 1,173 of 1,695 models in view after one zoom out and back in a paused game; in the running game none stay away (2,315 in view, at most 8 moved on). It was seen only when the game was paused right after loading (1,359 of 1,695 missing; back 0.14 s after resuming); a pause after a few seconds of play lost none for good (10 of 1,695, people and carts that had moved). Cure `S7_KEEP_PROPS`: on the same path 0 of 2,323 missing, in the pause after loading and in a later one (at most 10 there, things that had moved). The other is the end by map cells; cured with the dissolve. Both built, tests green, effect in the game being filmed |
 | Steam History, Gold | not mapped: the switch leaves the game original there |
 
@@ -134,3 +139,18 @@ thread 9.02 against 9.01 ms, GPU 1.77 against 1.76 ms).
 Metres in the film tool are depth along the view, not distance: a rock that vanished at 350 m stood there as 250 m.
 
 Films and picture pairs of a paused game need the same camera path, or pictures from before the first zoom out.
+
+## 6. Two gates for every film
+
+Counting changed pixels alone rewards missing things: the adapter without far cliffs looked best. So each film passes
+two gates (`tools/remaster/lodfilm.py`):
+
+1. `measure` and `pairs`: how much changes from step to step.
+2. `missing --film X --original Y`: the same stops with all switches off. A place counts when we show
+   something farther away there (2 % and 0.6 m tolerance), or bare ground where the original shows an object. Without `--original` the film is
+   compared with everything drawn (film with `--all`, laboratory switch in `WePlayLodRecord`: nearest version, no end).
+   Objects must come to 0 apart from changes in progress. Ground, water and roads are listed apart: fine ground has
+   another shape than the coarse tiles of the original.
+
+Paths `gate` (zoom, 9 stops) and `horizon` (8 directions, view to the horizon). Counter-check: an adapter that removes
+far cliffs shows 250,166 missing rock pixels on map 7. Each stop also records how full the engine's lists are.
