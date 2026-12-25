@@ -65,7 +65,7 @@ def composed(source, vendor, quality, entry, level, original, compiler, own):
     old, new = materials.inspect(compiler.listing(original)), materials.inspect(compiler.listing(code))
     extra = {180, 218, 219, 220, 221, 223} if entry == 'Lava' else {0, 6, 180} if entry == 'Basin' else {0, 3, 6, 180, *range(160, 176)}
     # The game keeps the camera in c0 and the colour of the sun in c6 for all pixel programs of the scene.
-    if (not set(new['samplers']) <= {*old['samplers'], 13, *((14,) if entry == 'Lava' else ())} or not set(new['constants']) <= {*old['constants'], *extra}
+    if (not set(new['samplers']) <= {*old['samplers'], 13, *((14,) if entry == 'Lava' else (4,) if entry == 'Falls' else ())} or not set(new['constants']) <= {*old['constants'], *extra}
             or not set(new['inputs']) <= {*old['inputs'], *('dcl_texcoord3' if entry == 'Basin' else 'dcl_texcoord',)}):  # handed over by the vertex programs
         raise ValueError(f'{entry} needs more than the original offers.')
     return code, new

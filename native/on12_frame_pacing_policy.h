@@ -3,6 +3,7 @@
 // frames fit. Shared by the host (limiter) and the SDK worker (automatic frame
 // generation); pure arithmetic, tested by on12_frame_pacing_fixture.
 #include <cmath>
+#include <cstdint>
 
 namespace On12Graphics::Pacing {
 constexpr double PreferredFps=60,MinimumGeneratedFps=40,MaximumFps=75,Tolerance=.02;
@@ -33,4 +34,55 @@ inline Choice Choose(double refresh_hz,unsigned mode,double preferred=PreferredF
     }
     c.cap=refresh_hz/c.refreshes;if(mode==2)c.generate=c.refreshes%2==0&&c.cap>=MinimumGeneratedFps;return c;
 }
+// Where in a refresh a frame is released decides whether both displayed frames
+// of a pair stay two refreshes apart. The worker presents about GenerationMs
+// later, and the desktop picks a window's frame up about PickupMs before the
+// refresh: a present that lands on that edge is shown one refresh early or
+// late by chance (17 % of the frames at 180 Hz with the release at .1).
+// Aim half a refresh away from the edge: shown as planned 97 to 98 % there, 84 %
+// a third behind it. Measured on one PC, therefore only the start value of
+// PhaseSearch.
+constexpr double GenerationMs=2.7,PickupMs=2.2,BehindPickup=.5;
+inline double GeneratedPhase(double refresh_hz){if(!(refresh_hz>0))return 0;const double p=BehindPickup-(GenerationMs+PickupMs)*refresh_hz/1000;return p-std::floor(p);}
+// Two 16-bit counters of the worker's swap chain (frames presented, refresh at
+// which the last of them was shown) in one word; 0: not known.
+inline std::uint32_t PackShown(std::uint32_t frames,std::uint32_t refreshes){return (frames&0xffffu)<<16|(refreshes&0xffffu);}
+// Keeps the release point where the display shows the frames evenly. Counts how
+// often the shown frames took another number of refreshes than planned; when
+// that stays above Disturbed (an edge gives about .3) it tries the other quarters of the refresh and keeps the best.
+class PhaseSearch {
+public:
+    static constexpr unsigned Window=90,Skip=6,Positions=4;static constexpr double Limit=.1,Disturbed=.18,Gain=.05;
+    void Reset(){*this={};}
+    double Offset()const{constexpr double order[Positions]={0,.5,.25,.75};return order[position_];}
+    double Uneven()const{return score_;}unsigned Moves()const{return moves_;}
+    // Once per game frame. refreshes: planned per shown frame. late: the game
+    // missed its release, so the display cannot be even around this frame.
+    // Returns true when the release point moved.
+    bool Sample(std::uint32_t shown,unsigned refreshes,bool late){
+        if(!shown||!refreshes){last_=0;return false;}
+        const auto before=last_;last_=shown;if(late)skip_=Skip;
+        const unsigned frames=(shown>>16)-(before>>16)&0xffffu,took=(shown-before)&0xffffu;
+        if(!before||!frames){if(!frames)last_=before?before:shown;return false;}
+        if(skip_){--skip_;return false;}if(frames>8)return false;
+        if(took!=frames*refreshes)++uneven_;
+        if(++samples_<Window)return false;
+        score_=static_cast<double>(uneven_)/samples_;samples_=uneven_=0;
+        if(!tried_){ // holding a position
+            if(rest_){--rest_;return false;}
+            if(score_<=Disturbed){high_=0;return false;}if(++high_<3)return false;
+            high_=0;start_=position_;for(auto& s:scores_)s=2;}
+        scores_[position_]=score_;++tried_;
+        if(score_<=Limit||tried_==Positions){
+            // Move for good only where it helps clearly.
+            unsigned best=start_;for(unsigned n=0;n<Positions;++n)if(scores_[n]<scores_[start_]-Gain&&scores_[n]<scores_[best])best=n;
+            // No position was even: something else disturbs, so ask less often.
+            if(scores_[best]>Limit){wait_=wait_?(wait_<120?wait_*2:wait_):15;rest_=wait_;}else wait_=0;
+            tried_=0;return Move(best);}
+        for(unsigned n=0;n<Positions;++n)if(scores_[n]>1)return Move(n);
+        return false;}
+private:
+    bool Move(unsigned to){if(to==position_)return false;position_=to;++moves_;skip_=Skip;return true;}
+    std::uint32_t last_=0;unsigned position_=0,start_=0,skip_=0,samples_=0,uneven_=0,high_=0,tried_=0,rest_=0,wait_=0,moves_=0;double score_=0,scores_[Positions]{2,2,2,2};
+};
 }

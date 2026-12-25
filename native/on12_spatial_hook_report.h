@@ -7,7 +7,7 @@ std::string LimiterReport(){
     static_assert(std::size(names)==std::tuple_size_v<decltype(temporal_reject_counts)>);
     t<<",\"limiter_enabled\":"<<(frame_limiter.Enabled()?"true":"false")<<",\"limiter_cap\":"<<l.cap<<",\"limiter_refreshes\":"<<l.refreshes<<",\"limiter_generate\":"<<(frame_limiter.Current().generate?"true":"false")
         <<",\"limiter_refresh_hz\":"<<l.refresh<<",\"limiter_locked\":"<<(l.locked?"true":"false")<<",\"limiter_clock_error_us\":"<<l.clock_error_us<<",\"limiter_wait_ms\":"<<l.wait_ms
-        <<",\"limiter_frames\":"<<l.frames<<",\"limiter_late\":"<<l.late<<",\"limiter_restarts\":"<<l.restarts<<",\"temporal_rejects\":{";
+        <<",\"limiter_frames\":"<<l.frames<<",\"limiter_late\":"<<l.late<<",\"limiter_phase\":"<<l.phase<<",\"limiter_uneven\":"<<l.uneven<<",\"limiter_phase_moves\":"<<l.phase_moves<<",\"limiter_restarts\":"<<l.restarts<<",\"temporal_rejects\":{";
     for(size_t n=0;n<std::size(names);++n)t<<(n?",":"")<<'"'<<names[n]<<"\":"<<temporal_reject_counts[n];t<<'}';return t.str();}
 void Live() noexcept {
     try {

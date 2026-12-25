@@ -127,7 +127,7 @@ Graphics page, only with On12 selected and only if the package's payload carries
 | `on12-cloth` | - | 15 (light) | 7 (full) |
 | `on12-ui` | - | 1 | 1 |
 | `on12-geometry` | - | 1 (rock meshes, fewer triangles) | 2 (rock meshes, all) |
-| `on12-remaster`: passes | - | 511 | 3576 (with indirect light and finer contact shadows) |
+| `on12-remaster`: passes | - | 511 | 7672 (with indirect light, finer contact shadows and cloud shadows) |
 | `on12-remaster`: look | - | 1 (subtle) | 0 (default) |
 | `on12-camera-motion` | 2519 | 6615 while frame generation runs, else 2519 | same |
 

@@ -30,7 +30,7 @@ struct EffectSettings {
     float fog_strength=1,fog_cell_metres=4,fog_reach_metres=22,fog_height_metres=5,fog_limit=.32f;
     // cloud_shadows: most of the sun's share a cloud takes, size, share of the ground in
     // shade, softness of the edge (0..1 noise), wind (metres a second)
-    float cloud_strength=.25f,cloud_metres=110,cloud_cover=.4f,cloud_soft=.065f,cloud_wind=3.5f;
+    float cloud_strength=.25f,cloud_metres=50,cloud_cover=.4f,cloud_soft=.04f,cloud_wind=5;
     // light_shafts
     float shaft_strength=.3f,shaft_length=.45f;
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
@@ -42,6 +42,8 @@ enum class Look {Subtle,Default,Strong};
 EffectSettings Preset(Look look);
 // 0..1, how much of the cloud shadows the light of this frame carries: none by night, in rain or under a closed cover.
 float CloudLight(const Frame& frame)noexcept;
+// Share of the sun in the light on level ground, by colour. The pass takes alpha * CloudTaken of the picture.
+std::array<float,3> CloudTaken(const Frame& frame)noexcept;
 // Adds the switches "ambient_occlusion", "contact_shadow", "bounce_light",
 // "aerial_perspective", "light_shafts", "bloom", "local_contrast", "grading"
 // "sun_and_shade", "valley_fog", "indirect_light", "sun_contact", "cloud_shadows" and their helpers. `settings` must outlive the graph and may change between frames.

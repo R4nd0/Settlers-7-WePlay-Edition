@@ -161,6 +161,12 @@ picture, so the frame generation and the host both get a calm one.
 - *What stands:* per pixel the mean over the first cycle, then one and a half cycles more
   blended in, then constant until the picture changes. FSR 4 answers equal input with a mean
   that wanders by a few levels; without the last step 1.1 % of the pixels still alternated.
+- *Moving light* (cloud shadows of the remaster) is not in the game's picture and never stops. Following it
+  with the mean showed steps, and FSR 4's own wandering with them. So it is taken out before the mean and put
+  back after it: that pass is the last one and a plain factor, `1 - alpha * BackendFrame.drift`, with alpha in the
+  upscaler's input. The picture below becomes constant as without clouds; the factor has a mean per whole
+  cycle of its own and glides in a straight line from one to the next, at most one and a half cycles late.
+  Without such light the factor is 1 and the result is the same as before. Cost: 16 bytes per output pixel.
 - *Leaves and grass* change all the time. They show a short mean (newest frame .2), limited to
   the spread of colours around the pixel. Where the mean lies far outside something else has
   come: no share of the mean, and one frame more after it has left. Units have no motion

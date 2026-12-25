@@ -38,7 +38,7 @@ void FrameGenerationCommand()noexcept {
         ||!ReadFile(file.value,&command,static_cast<DWORD>(size.QuadPart),&read,nullptr)||read!=size.QuadPart||command.size!=read||command.version!=(read==48?5u:read==36?4u:3u)
         ||command.generation>2||command.hudless>1||command.pacing>1||command.debug>3||command.queue<1||command.queue>On12Graphics::Reconstruction::PresentWire::Depth||command.swap_latency>1||command.limiter>1||command.preferred<20||command.preferred>240||command.phase>999||command.sequence<=fg_sequence)return;
     namespace P=On12Graphics::Reconstruction::PresentWire;
-    fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug&1?P::DebugGeneratedOnly:0u)|(command.debug&2?0u:P::MoverMotion)|(command.swap_latency?P::FrameLatency:0u));
+    fg_sequence=command.sequence;fg_queue=command.queue;fg_swap_latency=command.swap_latency;presentation.Configure(command.generation,command.hudless!=0,(command.pacing?P::HybridPacing:0u)|(command.debug&1?P::DebugGeneratedOnly:0u)|(command.debug&2?0u:P::MoverMotion)|(command.swap_latency?P::FrameLatency:0u)|P::ShownFeedback);
     frame_limiter.Configure(command.limiter!=0,command.generation,command.preferred,command.phase/1000.0);
 }
 // The device window must be the game's own top-level window, used windowed,
@@ -71,6 +71,7 @@ public:
     bool Bound()override{return context&&context->FramePresentReady();}
     bool MarkExternal(HWND window,bool external)override{return PresentationQuery(window,external?1:0).size!=0;}
     std::uint32_t RuntimeReleases()override{return PresentationQuery().releases;}
+    std::uint32_t RuntimeSuppressed()override{return PresentationQuery().suppressed;}
     HRESULT Bind(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider)override{fg_last_present={};return context->InitializeFramePresent(window,generation,flags,fg_queue,provider);}
     HRESULT Control(std::uint32_t generation)override{return context->ControlFramePresent(generation);}
     HRESULT Present(float frame_ms,bool hudless)override{
@@ -88,7 +89,7 @@ void CaptureHudless()noexcept{
 }
 // Called on the owner thread inside Present after the UI, before D3D9 Present.
 void FramePresent()noexcept{
-    if(frame_limiter.Enabled()){std::uint32_t ignored=0;HWND window=context?FrameGenerationWindow(ignored):nullptr;frame_limiter.Wait(window);
+    if(frame_limiter.Enabled()){std::uint32_t ignored=0;HWND window=context?FrameGenerationWindow(ignored):nullptr;frame_limiter.Wait(window);frame_limiter.Shown(presentation.Active()&&context->ReconstructionReady()?context->ReconstructionStats().shown:0);
         presentation.Resolve(frame_limiter.Current().refreshes!=0,frame_limiter.Current().generate);}
     else presentation.Resolve(false,false);
     const auto applied=Stats().reconstruction_applied;const bool inputs=applied!=fg_applied_seen;fg_applied_seen=applied;
