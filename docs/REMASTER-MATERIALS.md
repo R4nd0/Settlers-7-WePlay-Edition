@@ -353,6 +353,11 @@ these get a near view of wood grain, iron and sail cloth, at the full level (bit
   places painted over is identical (0 of 255) with the programs before and after, six programs, both textures.
 - **Not covered:** small rowing boats and the broken carts of the landscape; they share
   their textures with piers and other doodads.
+- **Cost for all other models:** one full 1707x960 picture on an RX 9070 XT, full relief: .25 to
+  .26 ms before, .26 to .27 ms with the recognition; the two programs without a mask .03 and
+  .05 ms. The cost of a picture full of ship was not measured.
+- **Seen in the game:** the ship of Amber Coast from three near sides and from afar
+  (2026-12-25). The cart only in the fixture: no save at hand has a merchant on the road.
 - **Fixture:** mode `craft` (near a different picture with the same brightness, far and
   without relief the house's own look).
 
