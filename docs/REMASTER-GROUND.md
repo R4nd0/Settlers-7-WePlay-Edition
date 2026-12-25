@@ -1,7 +1,7 @@
 # Ground mesh without level changes
 
-Part of the order "no visible LOD change" (docs/REMASTER-LOD.md). Switch `S7_FINE_GROUND=1`, off by default, Ubisoft
-History image only; on the Steam image the ground stays original.
+Part of the order "no visible LOD change" (docs/REMASTER-LOD.md). Switch `S7_FINE_GROUND=1`, off by default, for
+all three editions. Addresses below are those of the Ubisoft image; Steam: `native/steam_lod.h`, Gold: `native/ground_level.inc`.
 
 ## What the game does
 
