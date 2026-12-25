@@ -113,7 +113,7 @@ class Start(cadence.Game):
         import graphics_profile
         import launch_local
         spawn = launch_local.spawn_game
-        # The launcher's fixed DXVK setting; without it DXVK draws black water (docs/GRAPHICS-START.md).
+        # The launcher's fixed DXVK setting; without it DXVK draws black water (docs/graphics/DX9-LOOKS.md).
         dxvk = dict(DXVK_CONFIG=graphics_profile.SHADER_COMPATIBILITY + '; d3d9.samplerAnisotropy = -1')
         launch_local.spawn_game = lambda root, _, environment, **options: spawn(root, self.arguments, {**environment, **dxvk}, **options)
         try:

@@ -4,7 +4,7 @@ The shared game directory uses `0002_join_directory.sql` and
 `src/directory.mjs`. Independent public hosting adds `0003_public_hosts.sql` and
 `src/public-publisher.mjs`, and `0004_public_source.sql` the network of an independent
 host. Apply all migrations before deploying the entry point.
-See [protocol, client flow and test limits](../../docs/SHARED-GAME-DIRECTORY.md).
+See [protocol, client flow and test limits](../../docs/network/LOBBY-SERVICE.md#shared-game-directory).
 The existing minute Cron also removes expired encrypted requests, host leases
 and temporary keyed rate buckets. No additional Discord scope or paid plan is
 needed. Reader and join codes are returned only in signed, scoped ephemeral
@@ -24,7 +24,7 @@ The existing service now uses the neutral community address. Actual native publi
 reporting and encrypted joining without Discord credentials passed with two
 local game clients. The old single publisher grant was invalidated during the
 owner-approved address change, and Discord confirmed the new interaction endpoint.
-See [current service operations and test limits](../../docs/PUBLIC-LOBBY-SERVICE.md).
+See [current service operations and test limits](../../docs/network/LOBBY-SERVICE.md#public-lobby-service).
 
 ## Public configuration
 

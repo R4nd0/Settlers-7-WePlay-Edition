@@ -1,5 +1,7 @@
 # Remaster effects
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 Smoke, dust, fire, sky, rain and lightning beside the new ground, water and trees.
 Replacement pixel programs, built on the player's PC and guarded like the materials.
 Off by default. No extra draw, no other blending or order: only the pixel program of a

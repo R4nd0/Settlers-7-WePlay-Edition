@@ -1,25 +1,16 @@
 # WePlay signed update patcher
 
-Windows rc4.10 is published under the tag
-[`rc4.10`](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.10)
-with update sequence **39**. Both signed manifests use the short public tag and
-point to its Setup.exe.
+Version, update sequence and channel of the current build are constants in
+`tools/desktop/build_rc2.py`; published versions are listed in the
+[changelog](../CHANGELOG.md). Which channel uses which manifests is described in
+[release channels](RELEASE-CHANNELS.md). All three editions share one installer.
+Protected copies require the isolated signed manifest. Adapter pins and builder
+inputs: [adapter migration](launcher/INSTALL-AND-UPDATE.md#adapter-migration).
 
-The public download for rc4.01 is
-[`rc4.01`](https://github.com/R4nd0/Settlers-7-WePlay-Edition/releases/tag/rc4.01).
-Its installer is byte-identical to the signed sequence-30 download. Existing
-launchers retain the original signed URL for sequence 30 because changing a
-signed URL at the same sequence invalidates the update on clients that cached
-the earlier offer.
-
-RC4.00 uses technical version `2.0.0-rc4.0`, tag `v2.0.0-rc4.00` and update
-sequence **29**. Launcher versions and update notices display **rc4.00** without
-the technical prefix. The common installer covers Gold, Steam History and Ubisoft
-History with the existing mandatory platform-isolation contract. The maintainer
-approved the exact MixedCandidate7 installer for this preview with the three
-mixed reload tests still open. Protected copies require the isolated signed manifest.
-[RC4.00 installation and compatibility](RC4.00-RELEASE-NOTES.md).
-[Current/legacy adapter migration and builder inputs](RC4-ADAPTER-MIGRATION.md).
+Two sequences have special cases. Sequence 30 (rc4.01) keeps its original signed
+URL, because changing a signed URL at the same sequence invalidates the update on
+clients that cached the earlier offer. Sequence 29 (rc4.00) was approved for one
+exact installer; see the [rc4.00 gate](RC4-RELOAD-RELEASE-GATE.md).
 
 The RC3.4 bootstrap and later launchers can check for signed preview releases at
 startup and on demand. Checking does not hold the game operation lock or require
@@ -132,11 +123,11 @@ never deleted to make an update succeed. An obsolete or unsigned launcher needs
 the bootstrap installer once before it can recognize signed future updates.
 If an existing RC3.4 handoff is blocked by its current script policy, run the
 RC3.5 installer directly once rather than changing that policy. See
-[Windows helpers](WINDOWS-HELPERS.md).
+[Windows helpers](launcher/LAUNCHER.md#windows-helpers).
 
-The [2026-11-03 update/patch audit](UPDATE-PATCH-AUDIT.md) records reproduced
+The [2026-11-03 update/patch audit](launcher/INSTALL-AND-UPDATE.md#why-updates-failed-in-the-past) records reproduced
 package-overlay and portable-metadata failure cases, incomplete-copy cleanup
-limits and disk-budget concerns in the audited revision. The unreleased
+limits and disk-budget concerns in the audited revision. The
 [recovery changes](UPDATE-RECOVERY.md) implement the remedies without changing
 the published installer or relaxing its verification.
 
@@ -167,23 +158,7 @@ gh release create v2.0.0-rc3.10 outputs/Your-Verified-Release/Setup.exe outputs/
 ```
 
 Publishing is an operator action; the implementation does not silently create
-or overwrite a release. Existing published assets remain intact. The signed
-RC3.4 bootstrap is published as v2.0.0-rc3.4 (sequence 1). RC3.5 is published as
-v2.0.0-rc3.5 (initial sequence 2, privacy rebuild sequence 3). RC3.6 uses sequence 4;
-RC3.7 Castle Restoration uses sequence 5; RC3.7.1 maintenance uses sequence 6.
-RC3.8 Standalone and Castles is published as v2.0.0-rc3.8 with sequence 7.
-RC3.9 Lobby Desync Fix uses v2.0.0-rc3.9 and sequence 8. RC3.10 Logistics
-Crash Fix uses v2.0.0-rc3.10 and sequence 9, retaining network revision 7.
-RC3.14 uses sequence 13. RC3.15 NEO-Logistics and Resume Fixes uses sequence 14;
-its NEO3 session carrier additionally requires matching adapters on all peers.
-RC3.15b Workshop Resume Fix uses sequence 15 and tag `v2.0.0-rc3.15b`.
-The original RC3.15 assets/tag remain unchanged; all peers need matching adapter
-content for RC3.15b, even when NEO is disabled.
-RC3.16 Map Variant Multiplayer Fix uses sequence 16 and tag `v2.0.0-rc3.16`.
-RC3.17 Native Linux Preview uses sequence 17 and tag `v2.0.0-rc3.17`.
-All Windows/Linux peers need RC3.17 for its cross-platform content contract.
-RC3.16 and earlier assets/tags remain unchanged. RC3.16 included both the native
-getter and UI loading fix; RC3.17 retains those corrections.
+or overwrite a release. Existing published assets remain intact.
 The release ZIP includes the separately downloadable Setup
 and signed manifest; the updater continues to validate and download Setup.
 Building/signing a local candidate does not publish it
@@ -209,18 +184,4 @@ exercise readiness, the real named mutex and exact process-exit wait, successful
 installation/restart, installer failure without restart, incorrect process
 creation tokens, concurrent helpers and installer tampering after readiness.
 They use a disposable signing key and isolated paths containing spaces. All five
-pass. The packaged RC3.4 launcher also passes its compiled UI/private-pipe test;
-a real feed check reports no_signed_release until signed assets are published.
-
-
-RC3.18 Logistics and Internet Fixes uses sequence 18 and tag `v2.0.0-rc3.18`.
-All participants must update for NEO5, including with NEO off. Its signed update
-metadata covers the exact installer. Old assisted invitations require recreation
-to use the replacement relay. Existing public release assets remain unchanged.
-See [release notes](RC3.18-LOGISTICS-INTERNET.md).
-
-RC3.18 is published with 14 assets. Public downloads, exact SHA-256 values,
-README/document links and the signed live update feed were checked after
-publication. Older releases remain unchanged. The
-[publication receipt](verification/rc318-publication-20261106.json) records the
-build commit and test scope, including the protected portable-update busy case.
+pass.

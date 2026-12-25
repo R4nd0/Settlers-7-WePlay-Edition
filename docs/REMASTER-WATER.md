@@ -1,5 +1,7 @@
 # Remaster water
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 Rivers, lakes and the water at the map border get replacement pixel programs. They
 are built on the player's PC and replace the game's by the same guarded mechanism as
 the materials. Off by default. The simulation is not touched.
@@ -207,31 +209,8 @@ off, old, new, old, new, off ("old" is level 6 of commit c7bae3c, put into the s
 **On Amber Coast no gain is proven in the game:** the same setting moves by up to 0.6 points inside one start, more than
 old and new differ. Recorded frames did fall for the sea (5.65 to 4.48 %, 1 Hz 2.22 to 1.54 %).
 
-Results of 2026-12-24 for levels 1 and 2 before the rule for still water, RX 9070 XT, host of this branch. "Game" is observed in the game at
-1920x1080 output (render size 1280x720), "fixture" is synthetic. Off and on come from the
-same start, so each look has its own off value.
-
-| Check | Off -> calm | Off -> strong | Source |
-|---|---|---|---|
-| River (save 69), flickering pixels | 16.8 -> 14.0 % | 16.9 -> 13.8 % | game |
-| River, at 1 Hz | 13.7 -> 6.3 % | 13.7 -> 6.8 % | game |
-| Lake (save 68), flickering / 1 Hz | 24.7 -> 24.2 / 21.0 -> 17.9 % | 25.0 -> 24.8 / 21.6 -> 16.6 % | game |
-| Bridge (save 68), flickering / 1 Hz | 11.0 -> 10.3 / 9.1 -> 6.2 % | 11.4 -> 10.9 / 9.7 -> 5.1 % | game |
-| Far zoom, flickering / 1 Hz | not repeated | 0.33 -> 0.31 / 0.19 -> 0.10 % | game |
-| River with ground materials (group 7) | | 17.0 -> 14.8 %, 1 Hz 13.9 -> 7.7 % | game |
-| GPU per frame while moving | -0.08 to +0.19 ms | +0.03 to +0.19 ms | game, inside the bench noise |
-| Full picture of water, 1707x960 | 0.06 -> 0.23 ms | not measured apart | fixture |
-| Sandbar colour, red : green : blue | 1.26 : 1 : 0.75 (replay) | 1.14 : 1 : 0.84; original 1.17 : 1 : 0.85 | game |
-
-| Other checks | Result | Source |
-|---|---|---|
-| Threads of the game (earlier host, same draw path) | draw thread +0.18 ms river, +0.06 ms town; all threads +0.28 and +0.22 ms | game, cycles |
-| Materials (7) and water together, draw cache on and off | 1278 and 126 draws, one copy per frame, no failure | game |
-| The same, draw cache **off** | about +2.1 ms processor time over all threads in three of three runs: fails the bench. This is a lab setting; players have the cache on | game |
-| The same, draw cache on | no loss found, but other programs disturbed these timings | game |
-
-Without the early exit for foreign draws, which needs the draw cache, each of several
-thousand draws pays for a floating-point state save.
+The first measurement of levels 1 and 2 (2026-12-24) found less flicker at 1 Hz on river, lake and bridge (13.7 to 6.8 %, 21.6 to 16.6 %, 9.7 to 5.1 %) and up to +.19 ms GPU. With
+the draw cache off, a laboratory setting, materials and water together cost about 2 ms of processor time; players have it on.
 
 ### Nothing pops with distance
 
@@ -260,12 +239,15 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
-- Rapids beside an islet (campaign map 7): the dark outlines round foam patches are not made by the water programs. The
-  crown lift in `Relight` (`native/remaster_ao.hlsl`) raises blue water like leaves and stops at each patch of foam.
-  With a trial program that leaves out anything as blue as green the outlines are gone in the game; the program itself
-  is not part of this change.
-- Rain (campaign map 4): the flicker came from the two back layers of `FxRainCone` (`native/remaster_fx.hlsl`), read
-  with half their footprint. With the whole footprint, as a trial: 27 -> 7.0 % of the pixels, all effects off 5.5 %.
+Corrected on 2026-12-25, each seen in the game as a trial before it was merged:
+
+- Dark outlines round foam (campaign map 7): the crown lift in `Relight` (`native/remaster_ao.hlsl`) took blue water for leaves. Water now counts as no crown.
+- Flicker in rain (campaign map 4): two layers of `FxRainCone` (`native/remaster_fx.hlsl`) were read with half their footprint. 27 to 7.0 % of the pixels, all effects off 5.5 %.
+- Shade over white water: the light passes shaded falls with the ground behind them. `Ground()` in `native/remaster_ao.hlsl` fades them there
+  ([frame contract](REMASTER-FRAME-CONTRACT.md), "White water").
+
+Still open or not seen:
+
 - Moonlight was seen on campaign map 4 and on map 7 with the weather set by script; border water at night was not looked at.
 - The wall of the river mesh behind a fall (`cliff`): seen in the game at one fall (map 8), another from a recorded frame.
 - The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
@@ -277,10 +259,6 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 - Level 5 with the long strands was seen in recorded frames and passed the fixture; it was not looked at in the game.
 - The ocean's mirror map and foam map of the game are not used.
-- **Shade over white water.** The passes of the worker (occlusion and shade light, `on12-remaster.private.command`) know only
-  the distance without water. In the shade of a cliff they tint falls and foam blue and draw the line of the ground
-  below as a dark seam (map 6, west fall). With the passes off the same picture is white and without a seam; the
-  water starts a little warm to balance the tint. The cure is a mask of water in those passes.
 - Basins with their new light nets, night path and rain rings: fixture only.
 - `LavaGlow`, the game's bloom of the lava, stays original; its shape follows the old picture.
 - The additions at 2560x1440 in the game: the picture tool cannot capture a framed window of the size of the desktop.

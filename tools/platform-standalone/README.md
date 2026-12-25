@@ -104,5 +104,5 @@ or performance qualification.
 The game's observed platform modules were the two local DLLs; no client module
 or child process was observed. This is not an exhaustive IPC/egress capture or a
 general qualification of later-loaded modules. Longer play, multiplayer and production integration
-remain open. See the [separate acceptance criteria](../../docs/PLATFORM-INDEPENDENCE-FOLLOWUP.md)
-and [sanitized receipt](../../docs/receipts/steam-local-facade-20261112.json).
+remain open. See the [separate acceptance criteria](../../docs/launcher/INSTALL-AND-UPDATE.md#platform-independence)
+and [sanitized receipt](../../docs/launcher/INSTALL-AND-UPDATE.md#laboratory-facade-for-steam).

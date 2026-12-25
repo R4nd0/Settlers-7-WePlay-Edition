@@ -97,7 +97,7 @@ and a second player joins it. No new UI.
   start, WePlay Online, Create, room bound, map chosen, lobby listed, second
   client joins, match starts, both leave. Host on this PC, guest in Windows
   Sandbox (see the `weplay-release` skill, T9). The seed is
-  `G:\Claude\Projects\Weplay\rc4.18-dev.11-lab\chain.py` (bridge attach, widget
+  `<lab>\rc4.18-dev.11-lab\chain.py` (bridge attach, widget
   texts including table contents, click by text, mode and late-bound state).
 - No Windows prompt while the game runs. dev.12 already asks for administrator
   rights once at launcher start; verify that network rule, EasyTier and game

@@ -14,7 +14,7 @@ native-menu measurements reproduced stalls; the user clarified that a later
 reported system block could not be assigned unambiguously to a particular run.
 Reducing graphics quality and adding a warning do not establish that either
 problem is fixed. The separate shared DXVK investigation is described in
-[GRAPHICS-START.md](../../docs/GRAPHICS-START.md); it is not deployed by this tool.
+[DX9-LOOKS.md](../../docs/graphics/DX9-LOOKS.md#start-of-graphics); it is not deployed by this tool.
 
 ## Observed results
 
@@ -300,7 +300,7 @@ The subsequent shared-source integration exposes this exact fixed combination
 as an optional **Simple main menu + VSync** test checkbox, default off for new
 and legacy preferences, with English warnings. It uses only a validated local
 JSON boolean and fixed game arguments, preserving content IDs and cancellation.
-See [GRAPHICS-START.md](../../docs/GRAPHICS-START.md). It does not reopen this
+See [DX9-LOOKS.md](../../docs/graphics/DX9-LOOKS.md#start-of-graphics). It does not reopen this
 research launcher's gameplay gate, update delivered packages, or establish
 working multiplayer/long-gameplay with the new option.
 

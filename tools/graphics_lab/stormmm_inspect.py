@@ -1,6 +1,6 @@
 """Read-only integrity check of S7's StormMM allocator in an owned lab client.
 
-The world-exit crash (docs/WORLD-EXIT-CRASH-20261201.md) is StormMM free()
+The world-exit crash (docs/launcher/LAB.md) is StormMM free()
 (D351D0) unlinking a block whose header (ptr-0x34) has next == NULL. This
 tool walks, without stopping the game:
 

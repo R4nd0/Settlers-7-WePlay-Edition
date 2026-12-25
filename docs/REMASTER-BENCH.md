@@ -1,5 +1,7 @@
 # Remaster evidence bench
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md).
+
 One command shows whether a change looks different, whether it is stable and
 what it costs. It starts the test copy once, switches between configuration A
 and B in the same world and pose, scene by scene, and writes a local

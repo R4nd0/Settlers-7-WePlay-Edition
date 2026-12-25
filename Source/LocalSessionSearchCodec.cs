@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 namespace S7Patcher.Source
 {
     // Empty local catalogue only. No hosting/joining, external lookup or argument
-    // persistence. Layout anchors are documented in docs/LOCAL-SESSION-SEARCH.md.
+    // persistence. Layout anchors are documented in docs/network/LOCAL-SESSIONS.md.
     internal static class LocalSessionSearchCodec
     {
         private const string Protocol = "MatchmakingProtocol";

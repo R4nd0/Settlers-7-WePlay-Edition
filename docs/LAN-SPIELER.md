@@ -38,4 +38,4 @@ bis alle fertig sind. Das kann ein anderer PC sein als der Gastgeber der Partie.
 - **Suchport belegt:** Kurz warten und erneut starten. Der Port steht unter
   **Einstellungen → Netzwerk → Erweitert** und muss auf allen PCs gleich sein.
 
-[Technische LAN-Details (Englisch)](AUTOMATIC-LAN.md)
+[Technische LAN-Details (Englisch)](network/LAN-AND-INTERNET.md#automatic-lan)

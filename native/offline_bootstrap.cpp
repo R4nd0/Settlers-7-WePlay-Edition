@@ -574,7 +574,7 @@ bool __fastcall SkipLocalNetworkStartup(void* self, void*) {
 }
 
 // Late-game multiplayer freeze until mouse/camera input (rc4.14 report,
-// docs/MESSAGE-DRIVEN-NETWORK-PUMP.md). The local platform reports offline
+// docs/network/LAN-AND-INTERNET.md). The local platform reports offline
 // mode, so UPlayAdapter+80 is set and the main loop's per-frame query at
 // EC7632 (MOV EDX,[EAX+28]; CALL EDX) skips the original network update
 // 52B360 -> ED7950. Our replacement pump then only ran from UPLAY_Update,
@@ -1135,7 +1135,7 @@ const unsigned char MissingPriorityBounds[] = {0x73,0x3c};
 const unsigned char MissingPriorityGeneration[] = {0x75,0x2b};
 const unsigned char PriorityNextEntryGuard[] = {0x8b,0x36,0x3b,0xf7,0x0f,0x85,0x60,0xff,0xff,0xff};
 #endif
-// World-exit crash (docs/WORLD-EXIT-CRASH-20261201.md): OnlineCore's registry
+// World-exit crash (docs/launcher/LAB.md): OnlineCore's registry
 // drain at E6E7F0 hands every object still registered to the tagged StormMM
 // free wrapper E580F0, which unconditionally unlinks a header at object-34h.
 // Most registered objects are embedded in arrays and have no such header; on

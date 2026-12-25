@@ -80,7 +80,7 @@ STANDSTILL = 300                  # seconds in which no process of a generator w
 BINARIES = (STUB, WRAPPER, RUNTIME, HOST, WORKER, *FFX, PROBE)
 DEPLOYED = {'d3d9.dll': STUB, 'dxwrapper.dll': WRAPPER, 'd3d9on12.dll': RUNTIME, 'dxwrapper.ini': None}
 
-# Pinned dxwrapper 1.9.8700.25 release (docs/DXWRAPPER-LAB.md).
+# Pinned dxwrapper 1.9.8700.25 release (docs/graphics/DX9-LOOKS.md).
 STUB_SHA256 = 'b8b878e29c2931d6a8d064665c4c93edb28a0105152e7247f8f543c1603985c3'
 WRAPPER_SHA256 = '23a2889e0785a02f17f1ee764254bf22b937fc5bdc6ed6374201a9f50cc7b43d'
 DXVK_SHA256 = '265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa'
@@ -277,7 +277,7 @@ def dxwrapper_ini(limiter=False):
     """Release configuration: D3D9On12 on, no log file, a frame cap, no vsync emulation.
 
     dxwrapper's windowed vsync emulation waits in DwmFlush on every present and
-    halved the On12 frame rate (docs/ON12-PRESENT-VSYNC.md), so it stays off.
+    halved the On12 frame rate (docs/ON12-FRAME-GENERATION.md), so it stays off.
     The frame cap matches the DXVK pipeline (graphics_profile.CONFIG, 60): an
     uncapped client ran at 1000+ frames/s and, with several clients on one PC,
     starved a background client so far that a saved-game transfer stalled.

@@ -3,7 +3,7 @@
 -- client. Returns the per-turn hook.
 -- Probe 1 (December 6) stopped the simulation at turn 1 without an error in
 -- the debug stream; it called Game.GetCurrentTurn() every turn. The hook now
--- counts its own calls. Probe 2 listed the API (see docs/WEPLAY-AIS.md).
+-- counts its own calls. Probe 2 listed the API (see docs/ai/WEPLAY-AIS.md).
 -- Probe 3: players, teams and AI profiles as the global state sees them. Its
 -- first run crashed the game natively (access violation) inside one of the
 -- calls; each result is now emitted before the next call.

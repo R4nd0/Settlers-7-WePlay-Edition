@@ -1,5 +1,7 @@
 # Remaster roads, paths and yards
 
+> **Status: current**, 2026-12-26; the figures of 2026-12-24 are of an earlier look. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 Off by default. Trodden earth gets grain, small stones, cracks and wheel ruts; paving keeps
 the game's painted stones and gives them relief, joints and contrast; yards around buildings
 lie in the same ground. Light follows the slopes toward the map's sun. Borders break into the

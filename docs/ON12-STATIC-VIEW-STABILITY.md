@@ -1,5 +1,7 @@
 # On12: static view stability (jitter hold, fixed FSR exposure)
 
+> **Status: current**, 2026-12-26; the first sections describe the state before the mean over whole jitter cycles. Part of the [remaster documentation](REMASTER.md).
+
 Problem (rc4.16-dev.5, On12 with FSR): a still or paused view kept
 shimmering on trees, rocks and building edges. With the TAA inputs paused
 (spatial anti-aliasing fallback) the same view was calm, so the flicker came
@@ -236,4 +238,4 @@ the old way ends in stair steps; a running settler and his shadow leave no trail
 
 *Device reset* at the same size: worker and still view came back by themselves. A lasting
 **size change** ended the upscaler until the next start when this was measured; since
-2026-12-25 the launcher starts a worker for the new size (docs/ON12-FRAME-GENERATION.md).
+2026-12-25 the launcher starts a worker for the new size ([ON12-FRAME-GENERATION.md](ON12-FRAME-GENERATION.md)).
