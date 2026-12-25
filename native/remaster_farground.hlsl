@@ -45,7 +45,7 @@ void FarSurface(float2 place, float distance)
     // Hummocks and shrubs of 1 to 25 m; the same picture turned and larger for the 10 to 200 m forms.
     float4 a = tex2D(g_FarDetail, m / 128) * 2 - 1, b = tex2D(g_FarDetail, FarTurn(m) / 611 + .37f) * 2 - 1;
     // The start is moved by up to 35 m from place to place: a circle around the camera would be seen while zooming.
-    float metres = distance * .01f + (b.w * .7f + a.w * .3f) * 35;
+    float metres = distance * .01f + (b.w * .9f + a.w * .1f) * 35;
     s_Far = lerp(g_FarRange.z, 1, smoothstep(0, 1, saturate((metres - g_FarRange.x) * g_FarRange.y)));
     // The game's near layers end between 150 and 192 m and take the grain of the ground with them. There the own
     // tufts and hummocks are stronger; they calm down until 340 m, where they are too small to be seen singly.
@@ -58,15 +58,16 @@ void FarSurface(float2 place, float distance)
     grain = 1 + .9f * grain * inside;
     s_Slope = float2(a.x, -a.y) * grain + FarBack(float2(b.x, -b.y));
     s_Tufts = a.z * grain;
-    s_Broad = b.z * .6f + a.w * .4f;
-    s_Dry = b.w * .8f + a.w * .4f;
+    // Only a little of the patches of `a`: they come back every 128 m and show as a weave on open land.
+    s_Broad = b.z * .6f + b.w * .25f + a.w * .1f;
+    s_Dry = b.w * .9f + a.w * .1f;
 #ifndef FAR_LIGHT
     // Where the slopes run apart is a ridge, where they meet a hollow. Two widths.
     float near = FarForm(float2(1, 0), 10).x - FarForm(float2(-1, 0), 10).x + FarForm(float2(0, 1), 10).y - FarForm(float2(0, -1), 10).y;
     s_Ridge = clamp(near * 1.6f, -1, 1);
     // Dry and moist land in forms of 80 to 800 m. The place is bent by the smaller forms, so that no outline of
     // one picture is found again where it repeats, after 2.3 km and turned.
-    s_Land = tex2D(g_FarDetail, float2(m.y, -m.x) / 2333 + float2(b.w, a.w) * .02f + .61f).w * 2 - 1;
+    s_Land = tex2D(g_FarDetail, float2(m.y, -m.x) / 2333 + float2(b.w, -b.w) * .03f + .61f).w * 2 - 1;
     s_Dry += s_Land * .5f;
 #endif
 }
