@@ -78,6 +78,7 @@ smoke and sky once more under weak blue light, where they must stay close to the
 |---|---|
 | Seen in the game (save 69) | chimney smoke, torches and forge fire, clouds from three sides, rain, the red sky of the volcano weather |
 | Only in the fixture | lightning (three programs), splashes and rings of rain |
+| Lightning hunt, 2026-12-25 | not seen: four runs of save 69 (`weather.set(weather.rainy, ..)` with and without the map script's own `weather.update`, `GFX.EnvSetBlend` with the id of `Rain`), every jump in brightness was a message of the game |
 | Game, both processes, full look | GPU +0.03 ms with much sky (error 0.02), +0.01 to +0.03 ms with smoke; within the noise |
 | Game thread, full look | no difference above the noise (light: -0.04 +- 0.05 ms) |
 | Fixture, one full picture | sky 0.04 -> 0.10 ms, particle 0.014 -> 0.041 ms, rain 0.007 -> 0.019 ms |
