@@ -443,7 +443,7 @@ float CloudCover(float2 at,float footprint){
     float3 light=max(g_sun_colour.rgb,0),ray=ToWorld(ViewPosition(p,1)),at=g_eye.xyz+ray*d;
     float day=r_relief.z;[branch]if(day<=0)return;
     float footprint=d/g_right.w*5,cover=CloudCover(at.xy-g_sun.xy/g_sun.z*at.z,footprint);
-    if(r_view==14){c0[p]=float4((cover*day).xxx,colour.a);return;}
+    if(r_view==14){c0[p]=float4((cover*day).xxx,colour.a);return;}[branch]if(cover<=.002)return;
     // The share of the sun in the light on open ground, for all surfaces turned to the sun. Taken per
     // normal it would follow every blade of grass and shimmer when the camera moves.
     float3 n=t4[p].xyz*2-1;int2 limit=int2(g_size.xy)-1;[unroll]for(uint k=0;k<4;++k){int2 q=clamp(int2(p)+(int2(k&1,k>>1)*2-1)*3,0,limit);n+=(t4[q].xyz*2-1)*(abs(t0[q]/d-1)<.02);}

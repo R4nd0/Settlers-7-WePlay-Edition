@@ -15,9 +15,9 @@ EffectSettings Preset(Look look){
     s.cloud_strength=strong?.25f:.15f;s.fog_limit=strong?.36f:.15f;s.sun_contact_large=strong?1.f:.55f;s.sun_contact_small=strong?.9f:.4f;s.indirect_strength=strong?16.f:6.f;s.indirect_occlusion=strong?1.25f:.7f;s.indirect_power=strong?3.2f:2.f;return s;
 }
 float CloudLight(const Frame& f)noexcept {
-    // A sun that is weak, or weak against the sky, stands for all of these.
+    // Brightness of the sun: 1.07 on sunny maps, .72 on the map of fogs, .23 for the moon. Weak against the sky counts as covered too.
     const auto grey=[](const std::array<float,3>& c){return c[0]*.2126f+c[1]*.7152f+c[2]*.0722f;};const auto step=[](float a,float b,float v){v=(std::min)((std::max)((v-a)/(b-a),0.f),1.f);return v*v*(3-2*v);};
-    const float sun=grey(f.sun.colour),height=f.sun.direction[2];return f.sun.valid&&height>.1f?step(.45f,.9f,sun)*step(.3f,.65f,sun*height/(std::max)(grey(f.ambient[4]),.05f)):0;
+    const float sun=grey(f.sun.colour),height=f.sun.direction[2];return f.sun.valid&&height>.1f?step(.75f,1,sun)*step(.3f,.65f,sun*height/(std::max)(grey(f.ambient[4]),.05f)):0;
 }
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
