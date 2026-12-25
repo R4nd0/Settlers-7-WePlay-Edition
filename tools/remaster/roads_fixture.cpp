@@ -132,10 +132,12 @@ int Run(Stage& g, const std::wstring& folder) {
     for (int n = 0; n < 2; ++n) {
         const Pair& p = g.pairs[n]; Check(p.name.find("PS_Main") == 0, "a road program");
         RemasterSlots::ground_light[0] = 1.3f; RemasterSlots::ground_light[1] = .8f;
+        const float part[4] = {.5f, .5f, .4f, .4f}; std::memcpy(RemasterSlots::landscape_place[1], part, 16);  // the places run from -1 to 1
         const auto show = [&](bool map, float depth, Picture& out) { RemasterSlots::landscape = map ? g.noise.Get() : nullptr; g.depth = depth; const bool drawn = g.Render(p, &f, out); g.depth = 0; RemasterSlots::landscape = nullptr; return drawn; };
         const auto alpha = [](const Picture& a) { double sum = 0; for (DWORD v : a) sum += v >> 24; return sum / a.size(); };
         Check(show(false, 0, a) && show(true, 2000, b) && show(false, 2000, c) && b == c && Difference(a, c)[1] == 0, "near: the map changes nothing");
         Check(show(true, 14900, b) && show(false, 14900, c) && Difference(b, c)[0] > 8 && !Difference(b, c)[1], "far: colour of the map, same border");
+        { const float beyond[4] = {2, 2, .1f, .1f}; std::memcpy(RemasterSlots::landscape_place[1], beyond, 16); Check(show(true, 14900, b) && show(false, 14900, c) && b == c, "beyond the part of the map the picture shows: as without it"); std::memcpy(RemasterSlots::landscape_place[1], part, 16); }
         std::printf("  mean alpha at 150, 200, 246 m:"); double last = 1e9; bool falls = true;
         for (float depth : {14900.f, 20000.f, 24600.f}) { show(true, depth, b); const double now = alpha(b); std::printf(" %.1f", now); falls &= now < last; last = now; }
         std::printf("\n"); Check(falls && last < .01, "the road ends before the game's end");

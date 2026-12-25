@@ -41,7 +41,7 @@ template<> struct FeatureHold<MaterialFeature>{static constexpr bool possible=tr
 template<> struct FeatureHold<RoadFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++roads.counters.draws;}};
 template<> struct FeatureHold<ClothFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++cloth.counters.draws;}};
 template<> struct FeatureHold<UnitsFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++units.counters.draws;}};
-template<> struct FeatureHold<FarGroundFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++farground.counters.draws;}};
+template<> struct FeatureHold<FarGroundFeature>{static constexpr bool possible=true,idle=false;static void Count()noexcept{++farground.counters.draws;FarGroundFeature::Look();}};
 bool SunMaskDue()noexcept{return SunMaskWanted()&&scene_light_frame==presents+1&&sun_mask_tried!=presents+1&&!sun_mask_stopped;}
 #define S7_FEATURE_PROGRAMS(Feature,active,test) template<> struct FeaturePrograms<Feature>{static constexpr bool known=true;static bool Foreign(IDirect3DVertexShader9* vs,IDirect3DPixelShader9* ps)noexcept{return !active||test(vs,ps);}}
 S7_FEATURE_PROGRAMS(MaterialFeature,material_active,materials.Unchanged);

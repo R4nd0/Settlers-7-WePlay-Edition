@@ -13,7 +13,7 @@ using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
 constexpr UINT FirstConstant = 200, Constants = 3;
 constexpr DWORD Sampler = 11, GroundSampler = 15;  // the second for the colour map of the landscape, shared with grass
-constexpr UINT FarConstant = 184;  // two
+constexpr UINT FarConstant = 183;  // three
 
 struct Settings {
     // Slope, tone, wheel ruts, small shadows; painted stones: relief, contrast, gain of the game's normal map,
@@ -112,10 +112,10 @@ class Roads {
     // has seen them: then the roads keep the game's end.
     bool Far(IDirect3DDevice9* device) {
         IDirect3DBaseTexture9* const map = settings.far_colour ? RemasterSlots::landscape : nullptr;
-        float values[2][4] = {{}, {RemasterSlots::ground_light[0], RemasterSlots::ground_light[1], map ? 1.f : 0.f, 0}}; std::memcpy(values[0], RemasterSlots::landscape_place, 16);
-        for (const auto& s : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_CLAMP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_CLAMP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)},
+        float values[3][4] = {{}, {}, {RemasterSlots::ground_light[0], RemasterSlots::ground_light[1], map ? 1.f : 0.f, 0}}; std::memcpy(values[0], RemasterSlots::landscape_place, 32);
+        for (const auto& s : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_WRAP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)},
             {D3DSAMP_MIPFILTER, DWORD(D3DTEXF_NONE)}, {D3DSAMP_MIPMAPLODBIAS, DWORD(0)}, {D3DSAMP_SRGBTEXTURE, DWORD(FALSE)}, {D3DSAMP_MAXMIPLEVEL, DWORD(0)}}) if (FAILED(device->SetSamplerState(GroundSampler, s.first, s.second))) return false;
-        return SUCCEEDED(device->SetTexture(GroundSampler, map)) && SUCCEEDED(device->SetPixelShaderConstantF(FarConstant, values[0], 2)) && RemasterSeason::Bind(device);
+        return SUCCEEDED(device->SetTexture(GroundSampler, map)) && SUCCEEDED(device->SetPixelShaderConstantF(FarConstant, values[0], 3)) && RemasterSeason::Bind(device);
     }
     // Sampler and constants no program of the game uses; set once per frame.
     bool Prepare(IDirect3DDevice9* device) {

@@ -22,7 +22,7 @@ import materials
 
 SOURCE = ROOT / 'native/remaster_roads.hlsl'
 GROUP, SAMPLER, CONSTANTS = 1, 11, range(200, 203)
-GROUND_MAP, FAR = 15, {184, 185, 186, 187}  # roads and paths only: colour map of the landscape, its light, the season (remaster_slots.h)
+GROUND_MAP, FAR = 15, {183, 184, 185, 186, 187}  # roads and paths only: colour map of the landscape, its light, the season (remaster_slots.h)
 ENTRIES = '//ENTRIES'
 # library: {program of the game: replacement}. Selections and borders have libraries of their own (Overlay, Border).
 PROGRAMS = {
