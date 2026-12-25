@@ -440,7 +440,7 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
         float leaf=1-t8.SampleLevel(g_linear,(q+.5)*g_size.zw,0);float3 other=t5[uint2(q)].rgb;float step_=length(Hue(other)-Hue(own))+abs(dot(other-own,Grey))*.5;
         sum+=smoothstep(r_shade.y,r_shade.y*3,rise)*(1-smoothstep(r_shade.z,r_shade.z*2,rise))*near*leaf*smoothstep(k_strength.w,k_strength.w*2.5,step_)*(1.25-far_/r_shade.x);
     }
-    u0[p]=saturate(sum/3.6)*flat*smooth*(1-smoothstep(i_share.x,i_share.y,d));
+    u0[p]=(1-exp(-sum*.65))*flat*smooth*(1-smoothstep(i_share.x,i_share.y,d));
 }
 // t0 distance, t1 share, t3 reactive, t4 normals, t5 colour -> c0
 [numthreads(8,8,1)] void FootApply(uint3 id:SV_DispatchThreadID){
