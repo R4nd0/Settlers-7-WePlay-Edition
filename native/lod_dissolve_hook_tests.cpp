@@ -71,6 +71,7 @@ static void CallBatch(Item** items) {
     }
     CHECK(esi_after == 108 && esp_before == esp_after);
 }
+void* __fastcall FakeCreate(void* memory) { return memory; }
 static int sorted = 0;
 void __fastcall FakeSort(void*, void*, Item* begin, Item* end) { sorted = static_cast<int>(end - begin); }
 
@@ -112,6 +113,15 @@ int main() {
     for (const auto* patch : selected) CHECK(WritePatch(*patch, false));
     for (const auto* patch : selected) { CHECK(WritePatch(*patch, true));
         if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), patch->original, 5)); }
+
+    // Room of the far groups: only the size the executable has is changed.
+    static unsigned char fake_big[0x5a300];
+    Jump(0x941fd0, &FakeCreate); Jump(0x96f170, &FakeCreate);
+    auto room = [&](size_t offset) -> uint32_t& { return *reinterpret_cast<uint32_t*>(fake_big + offset); };
+    room(0x52ffc) = 0x100000; room(0x5a278) = 0x200000;
+    CHECK(CreateTreesHook(fake_big) == fake_big && room(0x52ffc) == 0x400000 && room(0x5a278) == 0x200000);
+    CHECK(CreateRocksHook(fake_big) == fake_big && room(0x5a278) == 0x800000);
+    room(0x52ffc) = 77; CHECK(CreateTreesHook(fake_big) == fake_big && room(0x52ffc) == 77 && !CreateTreesHook(nullptr));
 
     // Models.
     Jump(0x8c95f0, &FakeLevel); Jump(0x8d52a0, &FakeAdd); Jump(0x8d5990, &FakeCollect); Jump(0x8bda20, &FakeSort);
