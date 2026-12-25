@@ -151,12 +151,15 @@ Full picture of one water at 1707x960 (render size of 1440p Quality), fixture, e
 
 | Program | Original | Level 5 | Level 6 |
 |---|---|---|---|
-| River | 0.06 ms | 0.30 | 0.33 |
-| Map border | 0.04 | 0.29 | 0.30 |
-| Ocean | 0.06 | 0.24 | 0.25 |
-| Falling water | 0.02 | 0.11 | 0.13 |
-| Basins | 0.03 | 0.09 | 0.10 |
+| River | 0.07 ms | 0.42 | 0.45 |
+| Map border | 0.04 | 0.39 | 0.41 |
+| Ocean, high and medium quality | 0.06 / 0.03 | 0.31 | 0.32 |
+| Falling water | 0.03 | 0.11 | 0.13 |
+| Basins | 0.03 | 0.10 | 0.11 |
 | Lava | 0.02 | 0.17 | 0.17 |
+
+Measured 2026-12-25 with no fall and no rain in the picture, while other work ran on the PC. Before moonlight path, bed light
+and trails the river took 0.33 and the ocean 0.25 ms at level 6.
 
 Results of 2026-12-24 for levels 1 and 2 before the rule for still water, RX 9070 XT, host of this branch. "Game" is observed in the game at
 1920x1080 output (render size 1280x720), "fixture" is synthetic. Off and on come from the
