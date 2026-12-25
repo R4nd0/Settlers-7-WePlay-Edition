@@ -123,9 +123,11 @@ float MoonPath(float3 v, float2 wave, float2 grain)
     float2 off = h.xy / max(h.z, .05f) + wave;     // slope still missing to a mirror
     float across = dot(off, float2(to.y, -to.x)), along = dot(off, to);
     float band = exp(-(across * across * 8 + along * along * 2.2f));
-    float2 fine = off + grain * 1.5f;              // short waves break it into glints
+    float2 fine = off + grain;              // short waves break it into glints
     across = dot(fine, float2(to.y, -to.x)); along = dot(fine, to);
-    return band * .3f + exp(-(across * across * 60 + along * along * 24)) * (.25f + band) * .65f;
+    // Few bright glints over a dark river: an even grey would read as stone.
+    float glint = exp(-(across * across * 60 + along * along * 24));
+    return band * .08f + glint * (.2f + band) * .8f;
 }
 
 // Rings of single drops: one per cell and beat, each time at another place; xy slope, z height. Only while the game draws rain.
@@ -177,6 +179,12 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float day = smoothstep(.2f, .7f, dot(g_SunLight.rgb, float3(.3f, .59f, .11f)));
 
 #if MORE
+#if !OCEAN
+    // At the brink of a fall the river's own mesh goes down like a wall. Pictures laid out by the place on the
+    // map have one point there for the whole height and became straight lines.
+    float3 face = cross(ddx(world), ddy(world)); face /= max(length(face), 1e-4f);
+    float cliff = smoothstep(.45f, .8f, 1 - abs(face.z));
+#endif
     // What stands around the point: height of the scene above the surface. Ground that rises to a bank and
     // things that stand in the water (pillars, rocks, hulls) differ in the depth the map itself has there.
     float close = 0, ring = 45 + screen.w * .003f, solid = 0;
@@ -254,6 +262,9 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float2 way = 0;
     [branch] if (g_More.z > 0) foot = Foot(at, plane_, time, way) * float4(1, 1, .28f, .28f);
     slope += foot.zw * near_;
+#if !OCEAN
+    slope *= 1 - cliff;
+#endif
     float2 large = lerp(slope, swell * 1.05f + crest.xy * .5f * near_, .7f * sea);  // what the sky share follows
 #endif
     // Water that the map paints dark, as in swamps, stays dark and quiet: no turquoise lift, less sky.
@@ -400,7 +411,7 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     // A few glints everywhere, and the path of light: silver, not the blue of the light itself.
     float silver = dot(g_SunSpecular.rgb, float3(.3f, .59f, .11f));
     color += smoothstep(.3f, .8f, lean) * smoothstep(.45f, .75f, a.z * .6f + b.z * .4f) * .45f * dusk * ripple_ * lerp(silver, moon, .35f) * g_Look.z;
-    float road = MoonPath(v, large * g_Look.w * .5f, grain_ * (.35f + .65f * ripple_));
+    float road = MoonPath(v, large * g_Look.w * .5f, large * g_Look.w * .75f + grain_ * (.74f + 1.36f * ripple_));
     color += road * dusk * lerp(silver * float3(.92f, 1, 1.1f), moon, .25f) * (STRONG ? 1 : .7f) * g_Look.z;
 #else
     color += smoothstep(.24f, .72f, lean) * smoothstep(.38f, .72f, a.z * .6f + b.z * .4f) * 1.1f * dusk * ripple_ * moon * g_Look.z;
@@ -456,6 +467,8 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
         strand += lerp(tex2D(g_Detail, (at + down * s * 44 - push * 1.9f * phase) / 330 + .13f).z, tex2D(g_Detail, (at + down * s * 44 - push * 1.9f * back) / 330 + .61f).z, phase) / 4;
     strand = saturate((strand - .5f) * 1.7f + .5f);
     float torn = smoothstep(.6f, 1.5f, strand * .85f + grain * .6f + fall * .15f);
+    // On the wall the threads are laid out by its height. The sheets of the fall hang before it.
+    torn = lerp(torn, smoothstep(.5f, .8f, tex2Dlod(g_Detail, float4((at.x + at.y * .7f) / 330, world.z / 1700 + time * .3f, 0, max(log2(range / 900), 0))).z), cliff);
     white = lerp(white, torn * .8f, fall) + torn * saturate(rush * 1.4f - .7f) * .45f;
     // Trail behind pillars and rocks; churned water where a fall lands.
     white += lee * smoothstep(.55f, 1.05f, strand * .6f + lather * .5f) * (STRONG ? .75f : .45f);
@@ -500,6 +513,9 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     color = lerp(color, lerp(ground, ground * float3(.74f, .72f, .71f) + Sky(r.z) * mirror * .25f, damp), wet * saturate(1.6f - step_ / 3));  // seen as a strip only from near: thinner it is a dark line
     // Where the bank is steep or far the wet strip is narrower than a pixel: there the water sets in over the first pixels.
     // Only beside a bank: a crest under water has the same jump in depth and showed as a thin line of ground.
+#if !OCEAN
+    color = lerp(color, ground, cliff * .8f);     // the wall behind a fall is thin, as in the original
+#endif
     color = lerp(ground, color, smoothstep(0, 1, depth / (step_ * 5 * saturate(close * 4) + 1)));
 #else
     color = lerp(color, lit, foam * .85f);

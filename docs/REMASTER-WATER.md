@@ -253,8 +253,15 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
 
 ## 6. Not proven
 
-- Rapids beside an islet (campaign map 7) show thin dark outlines round some foam patches; the cause was not looked for.
-- The softer, wider moon path: recorded frames only.
+- Rapids beside an islet (campaign map 7): the dark outlines round foam patches are not made by the water programs. The
+  crown lift in `Relight` (`native/remaster_ao.hlsl`) raises blue water like leaves and stops at each patch of foam.
+  With a trial program that leaves out anything as blue as green the outlines are gone in the game; the program itself
+  is not part of this change.
+- Rain (campaign map 4): the flicker came from the two back layers of `FxRainCone` (`native/remaster_fx.hlsl`), read
+  with half their footprint. With the whole footprint, as a trial: 27 -> 7.0 % of the pixels, all effects off 5.5 %.
+- The moon path was seen in the game on campaign map 4 only. It is a little darker there than the original river; at
+  rest it flickers less (0.3 against 1.2 % of the pixels).
+- The wall of the river mesh behind a fall (`cliff`): seen in the game at one fall (map 8), another from a recorded frame.
 - The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
 - The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.
 - White water in the shade (from recorded frames: a shaded fall 23 % darker, a sunlit one 5 %). Falls read the game's own
