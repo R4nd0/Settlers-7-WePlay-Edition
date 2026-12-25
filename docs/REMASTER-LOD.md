@@ -217,3 +217,58 @@ objects. First check whether the rule exists there at all; table 4 is the list t
 **Proof for each edition:** (1) all guards match on the unchanged program; (2) switch off: same picture; (3) the second gate
 on map 7, save 69 or another town, and map 12; (4) `WePlayLodRecord` without a gap of one frame; (5) two copies in a match
 with equal turn checksums, one with and one without the switches.
+
+## 7. Everything the adapter writes in the engine, and why the simulation does not see it
+
+Two proofs of different kinds: this list (what is written, from the disassembly) and the checksums below (what comes out).
+All sites are guarded by their original bytes; without its switch none is changed. Ubisoft History only.
+
+**Code and constants** (written once at the start, before the game runs)
+
+| Switch | Sites | What changes |
+|---|---|---|
+| `S7_LOD_DISSOLVE` | calls inside the collection and drawing of models, trees, rocks and cliffs (0x8D4EE6 to 0x8F3E45, 0x941F65 to 0x972200, 0x8B87DC, 0x8B880C, 0x8BDB88) | the renderer's own functions, called while a picture is made; the draw functions of trees at 0x94F0CF |
+| | 0x8B48FC, 0x8B492E, 0x8B495F, 0x8B4991 | up to which ring of map cells the renderer looks for small things, people, trees, streets (Display.ini, Culling) |
+| | 0x8D5456, 0x971564, 0x9715FA, 0x96F94C | room of the lists of models and rocks to draw |
+| | 0x971412; 0x94B1C9 to 0x94C0A1; 0x94B103, 0x94BB77 | distance at which shadows of rocks and trees end |
+| `S7_SHADOW_CASTERS` | 0x8B6C11, 0x8B6D4F, 0x8B6E8D, 0x8B6FCB, 0x8B729E | a mark per cell and frame, read by the shadow cascades only |
+| `S7_FINE_GROUND` | 0x8B734F | choice of the ground grid to draw |
+| `S7_ROCK_SHADING` | 0x9709A3, 0x970BE3, 0x970C12, 0x970E52 | shader of a rock mesh |
+| `S7_KEEP_PROPS` | 0x81C881 | see the last row below |
+
+**Data** (written while the game runs)
+
+| What | Where | Who reads it |
+|---|---|---|
+| draw items: key, mesh, passes, range | lists of the renderer, made anew for every picture (models +0x3FC/+0x400, trees +8/+0x10, rocks +0x38/+0x3C, cliffs) | sorting and drawing |
+| address of the list of models | renderer +0x400 | the same |
+| size of the buffers for groups of trees and rocks | +0x52FFC and +0x5A278 of their renderers, once when they are made | making of the graphics buffers |
+| table of 32 ground levels; level, detail, edge of a ground block | terrain renderer +0x10B44; block +4, +0x58, +0x27 | drawing of the ground. Heights for building, walking and picking come from the map |
+| level in the sorting key and in shader constant c33.w | the material of a rock mesh, by the engine's own branch | drawing |
+| time of last use of display objects (+0x28) | by the engine's own function, for cells in view while the turn stands still (`S7_KEEP_PROPS`) | the clean-up of display objects only |
+| range of the running draw | memory of the host | the host's shaders |
+
+The adapter writes no turn, player, settler, building, stock, path or map value, calls no random number of the game, sends
+and saves nothing, and changes no speed or pause. The only code here that is not called from the making of a picture is the
+mark of `S7_KEEP_PROPS`, called from the update of the display objects of a cell; it does nothing while turns go on.
+
+**Checksums.** Every replay holds one checksum of the simulation per turn. Save 69 from turn 56,440, one copy, camera moving out
+and back all the time, 100 to 210 turns a second, payload w41 in the last two runs:
+
+| Run | Turns | Different from the first |
+|---|---|---|
+| everything off, normal detail | 6,026 | (the first) |
+| all but rock shading, +400 % | 4,935 | 0 |
+| all switches, +400 %, adapter before the last tree shadow changes | 5,403 | 0 |
+| all switches, +400 %, final adapter, up to 989 objects dissolving at once | 5,519 | 0 |
+| everything off, +400 %, final adapter | 5,649 | 0 |
+
+So a loaded save gives the same turns again from run to run, and neither the switches nor the detail change them. Not shown by
+this: a match of two copies over the network, commands of players during the runs, other maps, Gold and Steam.
+
+## 8. Open points (nothing is cured here any more before the release)
+
+- Roads change colour in a ring at 170 to 237 m when `S7_FINE_GROUND` is on; the cure is on the picture side.
+- Trees in ready-made groups (beyond 250 m to the middle of their cell) cast no shadow; shadows of trees dissolve before, from 170 m on.
+- Buildings, bridges and huts end at 1,641 m. More than 8,192 models at once were not measured for cost.
+- The changes are Ubisoft History only until the addresses of Steam and Gold are merged and run.
