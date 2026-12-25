@@ -110,6 +110,7 @@ FLAVOR = 'ATI_High'
 
 FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
 UPSCALE = {'native': (1, 1), 'quality': (2, 3), 'performance': (1, 2)}
+SETTLE_SECONDS = 0.3  # a new window size must last this long before its worker starts
 SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
 # FSR version (docs/ON12-ALL-GPUS.md): auto takes the best one this PC can run; a
 # named one falls back the same way. The key is absent for auto, so older
@@ -484,6 +485,17 @@ def host_configuration(report, render, output):
     return struct.pack('<7I', 1052, 3, 3, sw, sh, ow, oh) + raw.ljust(1024, b'\0')
 
 
+def scene_extent(state):
+    """((render width, height), (output width, height)) of a live report, None when no worker accepts them."""
+    sizes = tuple(state.get(key) for key in ('scene_width', 'scene_height', 'output_width', 'output_height'))
+    if any(type(value) is not int for value in sizes):
+        return None
+    sw, sh, ow, oh = sizes
+    if not (0 < sw <= ow <= 4096 and 0 < sh <= oh <= 4096 and sw * oh == sh * ow):
+        return None
+    return (sw, sh), (ow, oh)
+
+
 def value_command(sequence, value):
     return struct.pack('<4I', 16, 1, sequence, value)
 
@@ -667,6 +679,7 @@ class Session:
         self.sequence = 0
         self.generation = 0
         self.attempted = set()
+        self.pending = (0, 0.0)  # newest device generation and when it was first seen
         self.wanted = True
         self.reason = None
         self.level = None  # remaster level of this start
@@ -861,10 +874,11 @@ class Session:
         generation = state['reconstruction_device_generation']
         if generation in self.attempted:
             return
-        render = (state.get('scene_width'), state.get('scene_height'))
-        output = (state.get('output_width'), state.get('output_height'))
-        if render != self.render or output != self.output:
-            raise RuntimeError('on12_extent_changed')
+        # The host scales its scene to the window's present size after every device reset; the worker follows it.
+        extent = scene_extent(state)
+        if extent is None or not self._settled(generation):
+            return
+        self.render, self.output = extent
         self.attempted.add(generation)
         self.sequence = max(self.sequence, state.get('reconstruction_sequence', 0)) + 1
         self.generation = generation
@@ -903,6 +917,13 @@ class Session:
         finally:
             for fd in fds:
                 os.close(fd)
+
+    def _settled(self, generation):
+        """Pulling at the window's edge resets the device many times a second: only the last size gets a worker."""
+        now = time.monotonic()
+        if self.pending[0] != generation:
+            self.pending = (generation, now)
+        return not self.attempted or now - self.pending[1] >= SETTLE_SECONDS
 
     def _mode(self):
         chosen = self.settings.get('upscaler', 'auto')

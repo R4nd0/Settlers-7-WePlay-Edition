@@ -17,7 +17,9 @@ inline bool ResizeSceneExtent(const SceneExtent& basis,std::uint32_t width,std::
     auto count=static_cast<std::uint32_t>(2*((numerator+denominator)/(2*denominator)));
     const auto minimum_width=(std::min)(640u,basis.render_width),minimum_height=(std::min)(360u,basis.render_height);
     count=(std::max)(count,(std::max)((minimum_width+aw-1)/aw,(minimum_height+ah-1)/ah));count=(std::max)(count,(common+1)/2);count=(count+1)&~1u;
-    if(!count||count>=common)return false;
+    // No smaller scene has exactly this aspect (1366x768, a window pulled to any size):
+    // keep the reconstruction and render 1:1. Slivers stay without it.
+    if(!count||count>=common){if(width<640||height<360)return false;out={width,height,width,height};return true;}
     out={aw*count,ah*count,width,height};return true;
 }
 }
