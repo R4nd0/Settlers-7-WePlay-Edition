@@ -65,6 +65,8 @@ PATHS = {  # start and end pose, stops
 }
 RECORD_ALL = 8 + 4096 * 16 + 52  # Record::all in native/lod_dissolve.inc
 LOD_MUL = 0x51178D  # operand of the native scale setter, see native/visual_detail.inc
+MODELS = 0x137a020  # the renderer of models; its lists: main (0x2000 places), then those of 0x800 and 0x400, then the animated ones
+MODEL_LISTS = 0x3fc, 0x10408, 0x10410, 0x10418, 0x10420, 0x10428, 0x10430, 0x10438, 0x10448, 0x10404
 
 
 HOME = 66000, 90500, 4000  # the paths belong to a camera that looks here on save 69; on another map they start where it looks
@@ -105,11 +107,21 @@ class Scale:
         if code[:4] != b'\xf3\x0f\x59\x05' or at is None:
             raise ValueError('The LOD setter differs from the verified image.')
         self.address = struct.unpack('<I', code[at + 4:at + 8])[0]
+        self.models = base + MODELS - 0x400000
         if not .3 < self.get() < 10:
             raise ValueError(f'Unexpected LOD scale {self.get()}')
 
     def get(self):
         return struct.unpack('<f', self.read(self.address, 4))[0]
+
+    def lists(self):
+        """How full the engine's lists of models are. A full list drops what comes last, without a dissolve."""
+        at = struct.unpack('<I', self.read(self.models, 4))[0]
+        most = [0] * len(MODEL_LISTS)
+        for _ in range(12):  # the lists are filled anew in every picture
+            most = [max(a, struct.unpack('<I', self.read(at + k, 4))[0]) for a, k in zip(most, MODEL_LISTS)]
+            time.sleep(.004)
+        return most
 
 
 def quick(folder):
@@ -227,7 +239,8 @@ def film(args):
             bench.command(game.host, 'on12-shadow.private.command', 'shadow_sequence', 1)
         if game.call('return game.updateHoverInfo ~= nil'):  # the game lights up what lies under the mouse
             game.call('game.updateHoverInfo = function() end return true')
-        facts['scale'] = Scale(case).get()
+        lod = Scale(case)
+        facts['scale'] = lod.get()
         say('ready, LOD scale', facts['scale'])
         window = bench.window_of(game.start.pid)
         sequence, saving, pool = 1, [], futures.ThreadPoolExecutor(2)
@@ -279,13 +292,14 @@ def film(args):
                 c.windll.user32.GetCursorPos(c.byref(point))
                 c.windll.user32.ScreenToClient(w.HWND(window), c.byref(point))
                 time.sleep(args.settle / 60)
+                lists = lod.lists()
                 meta = capture(f'{name}-{n:02}.npz')
                 if record and n:
                     record[RECORD_ALL:RECORD_ALL + 4] = struct.pack('<I', 1)
                     time.sleep(.1)
                     capture(f'{name}-{n:02}-all.npz')
                     record[RECORD_ALL:RECORD_ALL + 4] = struct.pack('<I', 0)
-                facts['stops'].append(dict(path=name, stop=n, pose=pose, mouse=(point.x, point.y), meta={k: meta[k] for k in ('camera', 'depth_scale', 'jitter', 'render_size')}))
+                facts['stops'].append(dict(path=name, stop=n, lists=lists, pose=pose, mouse=(point.x, point.y), meta={k: meta[k] for k in ('camera', 'depth_scale', 'jitter', 'render_size')}))
             say(name, len(stops), 'stops, failure', game.live()['failure'])
             (out / 'film.json').write_text(json.dumps(facts))
         facts['live'] = {k: v for k, v in game.live().items() if isinstance(v, (int, float, str))}
@@ -490,6 +504,8 @@ def missing(args):
             k['pixels'] += row['pixels']
             k['stops'].add(name)
             k['metres'].append(row['metres'])
+    if not any(s['stop'] for s in facts['stops']):
+        raise SystemExit(f'{args.film.name} has no stops: nothing was compared')
     print(args.film.name, 'against', args.original.name if args.original else 'everything drawn', len([s for s in facts['stops'] if s['stop']]), 'stops')
     for kind, k in sorted(totals.items(), key=lambda e: -e[1]['pixels']):
         print(f"   {kind:26} {k['patches']:5} patches {k['pixels']:8} pixels at {len(k['stops'])} stops, metres {np.percentile(k['metres'], (10, 50, 90)).round().tolist()}")

@@ -123,6 +123,10 @@ __declspec(naked) void SelectLodHook() {
     }
 }
 
+// The engine's list of models has 0x2000 places for the picture and all shadows. What comes last in a full list is not
+// drawn at all: bridges and huts far away vanished. One place more than the limit, for the engine's end mark.
+constexpr uint32_t ModelItems = 0x8000;
+Item model_items[ModelItems + 1];
 uint32_t& Count(unsigned char* renderer, size_t offset) { return *reinterpret_cast<uint32_t*>(renderer + offset); }
 void TagModels(unsigned char* renderer, uint32_t from, uint32_t to, uint32_t lo, uint32_t hi) {
     auto* items = *reinterpret_cast<Item**>(renderer + 0x400);
@@ -179,6 +183,7 @@ void __fastcall CollectModelsHook(void* renderer) {
     m.Next(); m.keys.Reset();
     m.cells[0] = Square(CellEnd(Buildings)); m.cells[1] = Square(CellEnd(Characters));
     m.cells[2] = m.cells[3] = Square(CellEnd(Doodads));
+    *reinterpret_cast<Item**>(static_cast<unsigned char*>(renderer) + 0x400) = model_items;   // from the engine's pool, which nobody gives back
     Native<Collect>(0x8d5990)(renderer);
     if (record) CountModels(static_cast<unsigned char*>(renderer));
 }
@@ -231,7 +236,7 @@ float rock_shadow = RockShadow;
 // The engine's list of rocks has 0x2000 places for all passes. With +400 % detail a map full of rocks fills it, and what
 // comes last in the collection is not drawn. The list and the matrices of its rocks get four times the room.
 constexpr uint32_t RockItems = 0x8000, RockMatrixBytes = RockItems * 64;
-Item rock_items[RockItems];
+Item rock_items[RockItems + 1];
 void ForgetFarCells();
 uint32_t far_rocks = 0, far_left_out = 0;                                                          // single rocks added in far cells
 void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (; from < to; ++from) marks.Set(*from, lo, hi); }
@@ -550,6 +555,7 @@ const Patch Patches_[] = {
     {0x8b495f, {0xe8,0xbc,0x75,0xc3,0xff}, &ReadLimitHook<28, 31>},             // trees and rocks
     {0x8b4991, {0xe8,0x8a,0x75,0xc3,0xff}, &ReadLimitHook<20, 21>},             // streets
     {0x8d53e3, {0xe8,0x08,0x42,0xff,0xff}, &SelectLodHook},
+    {0x8d5456, {0x00,0x20,0x00,0x00}, reinterpret_cast<const void*>(static_cast<uintptr_t>(ModelItems)), true},   // room of the list
     {0x94c20e, {0xe8,0x0d,0x18,0xf7,0xff}, &SortTreesHook},
     {0x941f65, {0xe8,0x66,0x00,0x00,0x00}, &CreateTreesHook},
     {0x96f0cf, {0xe8,0x9c,0x00,0x00,0x00}, &CreateRocksHook},
@@ -590,7 +596,7 @@ const Guard Guards[] = {
     {0x8d4ee3, 3, {0x8b,0x0c,0x97}}, {0x8c97d0, 3, {0xd9,0x04,0x8d}}, {0x8d4e1a, 3, {0x88,0x46,0x18}}, // list and group of an object
     {0x8b4964, 8, {0xba,0x04,0x00,0x00,0x00,0x6b,0xca,0x03}}, {0x8b4996, 8, {0xb9,0x04,0x00,0x00,0x00,0xc1,0xe1,0x02}},
     {0x4ebf20, 7, {0x55,0x8b,0xec,0x8b,0x55,0x08,0x85}}, {0x4ebf42, 4, {0x5d,0xc2,0x0c,0x00}},
-    {0x8d5450, 10, {0x81,0xbe,0xfc,0x03,0x00,0x00,0x00,0x20,0x00,0x00}},     // main list and its limit
+    {0x8d5450, 6, {0x81,0xbe,0xfc,0x03,0x00,0x00}}, {0x8d545a, 6, {0x0f,0x83,0x32,0x03,0x00,0x00}},   // main list, and full
     {0x8d5990, 11, {0x55,0x8b,0xec,0x83,0xec,0x24,0x53,0x56,0x57,0x8b,0xf9}},
     {0x8bda20, 9, {0x55,0x8b,0xec,0x83,0xec,0x0c,0x89,0x4d,0xf4}},
     {0x94c206, 8, {0xff,0x73,0x10,0x8b,0xce,0xff,0x73,0x08}},                // list of the trees

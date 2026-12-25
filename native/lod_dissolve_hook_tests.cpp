@@ -42,7 +42,7 @@ void __fastcall FakeAdd(unsigned char* r, void*, unsigned char* c, const float*,
     CHECK(select_ecx == reinterpret_cast<uintptr_t>(fake_node));
     if (chosen < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(r + 0x3fc);
-    fake_list[count++] = {static_cast<uint32_t>(1000 + chosen), passes << 24 | 0x5a5a00 | 5, &fake_mesh[chosen], c};
+    (*reinterpret_cast<Item**>(r + 0x400))[count++] = {static_cast<uint32_t>(1000 + chosen), passes << 24 | 0x5a5a00 | 5, &fake_mesh[chosen], c};
     ++*reinterpret_cast<uint32_t*>(r + 0x10410);
 }
 void __fastcall FakeCollect(unsigned char* r, void*) {
@@ -365,33 +365,33 @@ int main() {
     auto number = [&] { return *reinterpret_cast<uint32_t*>(fake_renderer + 0x3fc); };
     auto children = [&] { return *reinterpret_cast<uint32_t*>(fake_renderer + 0x10410); };
     CollectModelsHook(fake_renderer);
-    CHECK(number() == 1 && fake_list[0].key == 1000 && !models->active);        // no host: the engine's fake_list
+    CHECK(number() == 1 && model_items[0].key == 1000 && !models->active);        // no host: the engine's list
     host = &fake_block;
-    CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000 && added == 2);
+    CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1000 && added == 2);
     fake_level = 1; CollectModelsHook(fake_renderer);
     CHECK(number() == 2 && children() == 1 && added == 4);
-    CHECK(fake_list[0].mesh == &fake_mesh[1] && fake_list[1].mesh == &fake_mesh[0] && fake_list[0].key != fake_list[1].key);
-    CHECK((fake_list[0].bits & 0xff) == 0x85 && fake_list[0].bits >> 24 == 0x1f && fake_list[1].bits >> 24 == 0x1f);
-    CHECK((fake_list[0].bits >> 16 & 255) == (fake_list[1].bits >> 8 & 255) && (fake_list[0].bits >> 8 & 255) == 0 && (fake_list[1].bits >> 16 & 255) == 64);
-    Item* pair[2][3] = {{&fake_list[0], &fake_list[0], &fake_list[0]}, {&fake_list[1], &fake_list[1], &fake_list[1]}};
+    CHECK(model_items[0].mesh == &fake_mesh[1] && model_items[1].mesh == &fake_mesh[0] && model_items[0].key != model_items[1].key);
+    CHECK((model_items[0].bits & 0xff) == 0x85 && model_items[0].bits >> 24 == 0x1f && model_items[1].bits >> 24 == 0x1f);
+    CHECK((model_items[0].bits >> 16 & 255) == (model_items[1].bits >> 8 & 255) && (model_items[0].bits >> 8 & 255) == 0 && (model_items[1].bits >> 16 & 255) == 64);
+    Item* pair[2][3] = {{&model_items[0], &model_items[0], &model_items[0]}, {&model_items[1], &model_items[1], &model_items[1]}};
     Item plain{1000, 5, fake_mesh, fake_combo}; Item* whole[3] = {&plain, &plain, &plain};
     CallBatch(pair[0]); CHECK(fake_block.draw == 0); CallBatch(pair[1]); CallBatch(whole);
     CHECK(seen_states.size() == 3 && (seen_states[0] & 255) == 0 && seen_states[0] >> 8 == (seen_states[1] & 255) && seen_states[1] >> 8 == 64 && seen_states[2] == 0);
     CallInstanced(pair[0]); CHECK(fake_block.draw == 0); CallInstanced(whole);
     CHECK(seen_states.size() == 5 && seen_states[3] == seen_states[0] && seen_states[4] == 0);
-    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1001);
     // End of the range: the object leaves and comes back in time, alone.
-    auto bits = [&](int shift) { return fake_list[0].bits >> shift & 255; };
+    auto bits = [&](int shift) { return model_items[0].bits >> shift & 255; };
     *reinterpret_cast<float*>(fake_node + 0xa8) = 90.f * 90.f;
     fake_level = -1; CollectModelsHook(fake_renderer);
-    CHECK(number() == 1 && fake_list[0].mesh == &fake_mesh[1] && bits(8) >= 1 && bits(8) < 40 && bits(16) == 64);
+    CHECK(number() == 1 && model_items[0].mesh == &fake_mesh[1] && bits(8) >= 1 && bits(8) < 40 && bits(16) == 64);
     Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 0);
     fake_level = 1; CollectModelsHook(fake_renderer);
-    CHECK(number() == 1 && fake_list[0].mesh == &fake_mesh[1] && bits(8) == 0 && bits(16) >= 1 && bits(16) < 40);
-    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
+    CHECK(number() == 1 && model_items[0].mesh == &fake_mesh[1] && bits(8) == 0 && bits(16) >= 1 && bits(16) < 40);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1001);
     fake_level = -1; *reinterpret_cast<float*>(fake_node + 0xa8) = 10.f * 10.f;   // far beyond: at once
     CollectModelsHook(fake_renderer); CHECK(number() == 0);
-    fake_block.ready = 0; fake_level = 0; CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); fake_block.ready = 1;
+    fake_block.ready = 0; fake_level = 0; CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1000); fake_block.ready = 1;
 
     // End of the cells of a kind: gone before the engine leaves out the cell, whatever the object's own range is.
     static unsigned char fake_view[0x300];
@@ -406,13 +406,13 @@ int main() {
     limit(Buildings) = 5; limit(Doodads) = 5; limit(Characters) = 4;
     fake_level = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f;
     for (int group : {0, 2, 3}) { fake_combo[0x18] = static_cast<unsigned char>(group); Sleep(420); CollectModelsHook(fake_renderer); Sleep(420);
-        CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); }
+        CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1000); }
     fake_combo[0x18] = 1; CollectModelsHook(fake_renderer);                          // 100 away, characters end at 96.6
-    CHECK(number() == 1 && fake_list[0].mesh == &fake_mesh[0] && bits(8) >= 1 && bits(8) < 40 && bits(16) == 64);
+    CHECK(number() == 1 && model_items[0].mesh == &fake_mesh[0] && bits(8) >= 1 && bits(8) < 40 && bits(16) == 64);
     Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 0);
     limit(Characters) = 3; CollectModelsHook(fake_renderer); CHECK(number() == 0);    // far beyond
     limit(Characters) = 5; CollectModelsHook(fake_renderer); CollectModelsHook(fake_renderer); CHECK(number() == 1);
-    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1000);
     // The four lists: the distance of the ring before, EDX (the counter of the loop) stays.
     unsigned char* ring_distance = Native<unsigned char*>(0x8c97d0); const auto table = reinterpret_cast<uint32_t>(rings);
     ring_distance[0] = 0xd9; ring_distance[1] = 0x04; ring_distance[2] = 0x8d; memcpy(ring_distance + 3, &table, 4); ring_distance[7] = 0xc3;
@@ -438,11 +438,11 @@ int main() {
         *reinterpret_cast<float*>(fake_node + 0xa0) = size * size;
         fake_level = 0; CollectModelsHook(fake_renderer); Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1);
         fake_level = 1; CollectModelsHook(fake_renderer); CHECK(number() == (size < 1 ? 1u : 2u));
-        Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
+        Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && model_items[0].key == 1001);
     }
     // The record of the laboratory: what is in the list, and how much of it is in the picture.
     static Record fake_record; record = &fake_record;
-    CollectModelsHook(fake_renderer); RecordFrame(5); fake_list[0].bits &= 0xfeffffffu; CountModels(fake_renderer); RecordFrame(6);
+    CollectModelsHook(fake_renderer); RecordFrame(5); model_items[0].bits &= 0xfeffffffu; CountModels(fake_renderer); RecordFrame(6);
     CHECK(fake_record.frames == 2 && fake_record.ring[0].models == 1 && fake_record.ring[0].seen == 1 && fake_record.ring[0].trees == 5);
     CHECK(fake_record.ring[1].frame == 1 && fake_record.ring[1].seen == 0 && fake_record.ring[1].trees == 6);
     CHECK(models_collected == 2); record = nullptr;
