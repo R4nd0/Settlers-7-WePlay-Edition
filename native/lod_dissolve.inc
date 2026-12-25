@@ -302,6 +302,9 @@ void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint3
         const uint32_t* meshes = levels ? levels[2 + level] : nullptr;            // count, then the meshes
         if (!meshes || !meshes[0] || GroupHas(group, reinterpret_cast<const void*>(meshes[1]))) continue;
         known.missing = true;
+        const auto* at = reinterpret_cast<const float*>(rock);
+        const float x = at[0] - camera[0], y = at[1] - camera[1], z = at[2] - camera[2];
+        if (*reinterpret_cast<const float*>(node + 0xa0) * scale * scale < (x * x + y * y + z * z) * tiny) continue;    // a few pixels: not worth a draw
         if (Count(renderer, 0x3c) >= FarRockLimit) return;
         AddRockHook(renderer, nullptr, node, reinterpret_cast<const float*>(rock), camera, scale,
                     *reinterpret_cast<const float*>(rock + 0x20), rock[0x30], passes);

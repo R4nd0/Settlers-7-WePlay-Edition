@@ -509,6 +509,13 @@ int main() {
         word(versions, 5 * 24 + 0x14) = 4; CHECK(run(1) == 0 && far_rocks == 3); // the cell has changed: another kind
         word(big, 0x3c) = FarRockLimit; far_rocks = 0; CallFarRocks(big + 0x8268, cell, 1, fake_camera); CHECK(!far_rocks);
         word(group, 0x5c) = 40; word(group, 0x14 + 18 * 4) = 0xb0; CHECK(run(1) == 0 && far_rocks == 3);       // 18 at most
+        {   // under three pixels: left out, and looked at again when the camera is nearer
+            const float size = *reinterpret_cast<float*>(fake_node + 0xa0), place = *reinterpret_cast<float*>(stones_[1]);
+            *reinterpret_cast<float*>(fake_node + 0xa0) = 100.f * 100.f; *reinterpret_cast<float*>(stones_[1]) = 60000.f;
+            CHECK(run(1) == 0 && far_rocks == 2);
+            *reinterpret_cast<float*>(stones_[1]) = place; CHECK(run(1) == 0 && far_rocks == 3);
+            *reinterpret_cast<float*>(fake_node + 0xa0) = size;
+        }
         fake_level = 2; CHECK(run(1) == 0 && !far_rocks); fake_level = -1; CHECK(run(1) == 0 && !far_rocks);
         where[0] = 5000; fake_level = 1; CHECK(run(1) == 0 && !far_rocks);
         far_check = false; fake_level = 0; word(fake_node, 0x9c) = old_levels;
