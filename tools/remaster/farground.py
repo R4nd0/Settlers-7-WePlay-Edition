@@ -27,10 +27,9 @@ BASE = 'FarSurface(i.m_TexCoord.xy, i.m_ShadowCoord.w);'
 SLOPE = 'FarSurface(i.m_TexCoord0.xy, i.m_ShadowCoord.w);'
 # These two read the colour picture of the whole map, which has the same edge as the normals.
 WHOLE = ' i.m_TexCoord.zw = FarInside(i.m_TexCoord.zw);'
-TILE = ' i.m_TexCoord.zw = FarInsideTile(i.m_TexCoord.zw, i.m_TexCoord.xy);'
 # program of the game: (input structure, preparation). The map edge has no distance; it is always far away.
 # PSCliffBumpLayerMain stays original: the slope layer next to the camera, and it has no map normal.
-PROGRAMS = {'PSMainBase': ('PSBaseIn', BASE + TILE), 'PS_MainZero': ('PSZeroIn', BASE + WHOLE), 'PSBorderMain': ('PSBorderIn', 'FarSurface(i.m_TexCoord.xy, 1e6f);' + WHOLE),
+PROGRAMS = {'PSMainBase': ('PSBaseIn', BASE), 'PS_MainZero': ('PSZeroIn', BASE + WHOLE), 'PSBorderMain': ('PSBorderIn', 'FarSurface(i.m_TexCoord.xy, 1e6f);' + WHOLE),
             **{f'PSCliff{n}Main': (f'PSCliff{n}In', SLOPE) for n in ('Layer', 'LowLayer')}}
 
 

@@ -72,8 +72,8 @@ class FarGroundTests(unittest.TestCase):
             self.assertGreater(np.diff(moved).min(), 0)
             inner = far < .5 - 4 * wide - 1e-9
             self.assertLess(np.abs(moved - place)[inner].max(), 1e-12)
-        for name, call in (('PSMainBase', 'FarInsideTile(i.m_TexCoord.zw, i.m_TexCoord.xy)'), ('PS_MainZero', 'FarInside(i.m_TexCoord.zw)'), ('PSBorderMain', 'FarInside(i.m_TexCoord.zw)')):
-            self.assertIn(call, farground.PROGRAMS[name][1])
+        for name, moved in (('PSMainBase', False), ('PS_MainZero', True), ('PSBorderMain', True)):  # a near tile has a picture of its own
+            self.assertEqual('FarInside(i.m_TexCoord.zw)' in farground.PROGRAMS[name][1], moved)
 
     def test_both_forms_are_built_and_the_parts_are_listed(self):
         one = materials.pack({(b'v' * 32, b'p' * 32): (0, farground.GROUP)}, [b'full', b'lite'])

@@ -18,22 +18,15 @@ static float  s_Tufts = 0, s_Broad = 0, s_Dry = 0, s_Ridge = 0, s_Steep = 0, s_L
 float2 FarTurn(float2 v) { return float2(v.x * .8f - v.y * .6f, v.x * .6f + v.y * .8f); }
 float2 FarBack(float2 v) { return float2(v.x * .8f + v.y * .6f, v.y * .8f - v.x * .6f); }
 
-// The textures of the whole map repeat, so at its edge the filter mixes in the opposite side: a green or dark
-// line through the snow, wider with distance, on the map and on the land beyond. Next to the edge the place
-// moves inwards by the width of the filter; four widths further in nothing changes.
+// The textures of the whole map repeat, so at their edge the filter mixes in the opposite side. Next to it the
+// place moves inwards by the width of the filter; four widths further in nothing changes. This helps only a map
+// that fills its textures; on a smaller one the line at the map edge stays (docs/REMASTER-FARGROUND.md).
 float2 FarInside(float2 place)
 {
     float2 wide = min(abs(ddx(place)) + abs(ddy(place)) + .5f / 1024, .02f);
     float2 far = abs(place - .5f), move = max(0, far - .5f + wide + .75f * (.5f - far));
     // Another picture that repeats on purpose is no map; without strength everything is the original.
     return place + (place < .5f ? 1 : -1) * move * (far < .51f) * saturate(g_FarEdge.x * 1000);
-}
-
-// The same step on the ground for the finer picture of a near tile; `uv` runs along the same axes as the place.
-float2 FarInsideTile(float2 uv, float2 place)
-{
-    float2 a = ddx(place), b = ddy(place);
-    return uv + (FarInside(place) - place) * (ddx(uv) * a + ddy(uv) * b) / max(a * a + b * b, 1e-16f);
 }
 
 // The land's own form over about `reach` metres: the map's normal, read with a wide footprint.
