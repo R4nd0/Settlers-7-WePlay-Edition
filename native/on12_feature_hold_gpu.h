@@ -35,7 +35,7 @@ struct Stage {
     std::uint64_t* draws[5]{&materials.counters.draws,&roads.counters.draws,&cloth.counters.draws,&units.counters.draws,&farground.counters.draws};
     bool Same(int feature)const{ComPtr<IDirect3DPixelShader9> now;return SUCCEEDED(raw->GetPixelShader(&now))&&now==own[feature];}
     bool Draw(int quad){const bool good=SUCCEEDED(d->DrawPrimitive(D3DPT_TRIANGLESTRIP,quad*4,2));if(at_once)Features::Restore();return good;}
-    bool Bind(int feature){
+    bool Bind(int feature){const float map[3][4]{{8,8,1000,1000},{.125f,.125f,.125f,.125f},{0,0,0,0}};if(FAILED(d->SetVertexShaderConstantF(66,map[0],1))||FAILED(d->SetVertexShaderConstantF(68,map[1],1))||FAILED(d->SetVertexShaderConstantF(72,map[2],1)))return false;
         static const float identity[]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};const float tint[]{1,.9f,.8f,1};
         // A block created with D3DSBT_ALL in the scene keeps the scaled viewport, with and without held programs: set the full one.
         const D3DVIEWPORT9 full{0,0,output_width,output_height,0,1};if(FAILED(d->SetViewport(&full)))return false;
