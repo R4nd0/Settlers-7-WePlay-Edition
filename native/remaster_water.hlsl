@@ -126,14 +126,15 @@ float MoonPath(float3 v, float2 wave, float2 grain)
     return band * .3f + exp(-(across * across * 60 + along * along * 24)) * (.25f + band) * .9f;
 }
 
-// Rings of single drops: one per cell and beat, each time at another place. Only while the game draws rain.
-float2 Drops(float2 at, float cell, float beat)
+// Rings of single drops: one per cell and beat, each time at another place; xy slope, z height. Only while the game draws rain.
+float3 Drops(float2 at, float cell, float beat)
 {
     float2 p = at / cell, c = floor(p), k = frac(c / 64) * 64;
     float turn = beat + frac(sin(dot(k, float2(12.99f, 78.23f))) * 437.58f), t = frac(turn), n = fmod(floor(turn), 64);
     float2 o = p - c - .3f - .4f * frac(sin(float2(dot(k, float2(26.65f, 11.13f)), dot(k, float2(9.17f, 41.71f))) + n * 7.31f) * 437.58f);
     float r = length(o), away = r - t * .32f;
-    return o / max(r, 1e-3f) * cos(away * 58) * saturate(1 - abs(away) * 11) * (1 - t) * (1 - t);
+    float wave = cos(away * 48) * saturate(1 - abs(away) * 9) * (1 - t) * saturate(r * 30);
+    return float3(o / max(r, 1e-3f), 1) * wave;
 }
 
 // Falling water lands here: x foam, y mist, zw slope of the rings that run away from it.
@@ -224,10 +225,13 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float stir = max(sea * .75f, saturate(alive * (.35f + rush))) * near_;
     float rings = saturate(solid * 7) * saturate(1.5f - solid * 1.7f) * stir;
     slope += away * cos(solid * 34 + time * 3) * rings * (STRONG ? .5f : .3f);
+    float drops = 0;
     [branch] if (g_More.w > .01f)
     {
-        float near_rain = saturate(1.7f - range / 7000);
-        slope += (Drops(at, 118, time * 1.3f) + Drops(at.yx + 57, 171, time * 1.05f).yx + Drops(at + 211, 83, time * 1.6f) * .7f) * g_More.w * near_rain * (STRONG ? 1.15f : .8f);
+        float near_rain = saturate(1.5f - range / 5500);
+        float3 sum = Drops(at, 118, time * 2.3f) + Drops(at.yx + 57, 171, time * 1.9f).yxz + Drops(at + 211, 83, time * 2.8f) * .7f;
+        sum *= saturate(g_More.w * 1.4f) * near_rain * (STRONG ? 1 : .7f);
+        slope += sum.xy * 1.6f; drops = sum.z;
     }
 #if !OCEAN
     float2 down = flow.xy / max(flow.z, 1e-3f);
@@ -414,6 +418,8 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     foam = saturate(foam + cap * .5f * day);
 #endif
     color = lerp(color, lit * (.88f + .24f * lather), foam * .85f);
+    color *= 1 + drops * .3f;
+    color += lit * max(0, drops) * lerp(.10f, .22f, day);  // the crest of a ring takes light from the sky
     // Spray that hangs over the place, in slow swaths.
     float swath = tex2Dbias(g_Detail, float4(at / 1300 + time * float2(.05f, .035f), 0, 3)).z * .6f + tex2Dbias(g_Detail, float4(at.yx / 700 - time * float2(.06f, -.04f), 0, 3)).z * .4f;
     color = lerp(color, lit * .97f, saturate(foot.y * smoothstep(.2f, .8f, swath) * (STRONG ? .5f : .3f)) * lerp(.5f, 1, day));

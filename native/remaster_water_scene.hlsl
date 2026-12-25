@@ -77,14 +77,15 @@ float4 Falls(PSWaterfallIn i) : COLOR
 #endif
 
 #ifdef BASIN
-// Rings of single drops: one per cell and beat, each time at another place. As in the river.
-float2 RemasterDrops(float2 at, float cell, float beat)
+// Rings of single drops: one per cell and beat, each time at another place; xy slope, z height. As in the river.
+float3 RemasterDrops(float2 at, float cell, float beat)
 {
     float2 p = at / cell, c = floor(p), k = frac(c / 64) * 64;
     float turn = beat + frac(sin(dot(k, float2(12.99f, 78.23f))) * 437.58f), t = frac(turn), n = fmod(floor(turn), 64);
     float2 o = p - c - .3f - .4f * frac(sin(float2(dot(k, float2(26.65f, 11.13f)), dot(k, float2(9.17f, 41.71f))) + n * 7.31f) * 437.58f);
     float r = length(o), away = r - t * .32f;
-    return o / max(r, 1e-3f) * cos(away * 58) * saturate(1 - abs(away) * 11) * (1 - t) * (1 - t);
+    float wave = cos(away * 48) * saturate(1 - abs(away) * 9) * (1 - t) * saturate(r * 30);
+    return float3(o / max(r, 1e-3f), 1) * wave;
 }
 // Fountains and ponds inside models: the calm river in small. The surface is flat, blended over what lies below.
 float4 Basin(PSWaterIn i) : COLOR
@@ -98,8 +99,12 @@ float4 Basin(PSWaterIn i) : COLOR
 #if STRONG
     slope += (tex2D(g_RemasterDetail, at / 93 + frac(time * float2(.067f, -.053f))).xy - .5f) * .4f;
 #endif
+    float drops = 0;
     [branch] if (g_RemasterMore.w > .01f)
-        slope += (RemasterDrops(at, 61, time * 1.3f) + RemasterDrops(at.yx + 57, 89, time * 1.05f).yx) * g_RemasterMore.w * (STRONG ? 1.1f : .8f);
+    {
+        float3 sum = (RemasterDrops(at, 61, time * 1.3f) + RemasterDrops(at.yx + 57, 89, time * 1.05f).yxz) * saturate(g_RemasterMore.w * 1.4f) * (STRONG ? 1 : .7f);
+        slope += sum.xy * 1.4f; drops = max(0, sum.z);
+    }
     float3 n = normalize(float3(-slope * .42f, 1));
 
     // Water along the ray, in centimetres: clear at the rim, teal where it is deep.
@@ -133,7 +138,7 @@ float4 Basin(PSWaterIn i) : COLOR
 
     float cover = 1 - stay * (1 - mirror);
     float3 color = (body * (1 - stay) * (1 - mirror) + above * mirror) / max(cover, .02f);
-    float white = saturate(foam + spark * .8f);
+    float white = saturate(foam + spark * .8f + drops * .15f);
     color = lerp(color, float3(.95f, .97f, .98f) * saturate(light), white);
     cover = max(cover, white) * smoothstep(0, 3, below);
     color = saturate(color + i.m_ColorMark.rgb * .5f);
