@@ -571,7 +571,8 @@ def launch_environment(value, executable, inherited, *, graphics_options=None):
     return environment
 
 
-def configure(root, action='install'):
+def configure(root, action='install', elevate=True):
+    """elevate=False: PermissionError where Windows would have to ask the player first."""
     root = content.plain(root)
     value, executable, _ = load(root)
     if action not in ('install','check','remove','refresh') or (
@@ -582,6 +583,7 @@ def configure(root, action='install'):
     result = subprocess.run([str(helper), action, str(executable)], timeout=30,capture_output=True,
                             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if result.returncode == 5 and action in ('install','remove','refresh'):
+        if not elevate:raise PermissionError('cleanup_permission')
         import network_elevation
         try:
             network_elevation.run(helper,executable,action)

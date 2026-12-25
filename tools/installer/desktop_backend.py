@@ -51,6 +51,7 @@ from update_join_menu import GameRunningError
 
 FORMAT='s7-desktop-install-v1'
 INSTALL_FORMAT='s7-desktop-install-v2'
+REMASTER_DISK=100*1024*1024  # free space for the generated data (15 MB) and what Windows needs beside it
 REQUEST='s7-desktop-request-v1'
 HEX=re.compile('[0-9a-f]{32}')
 GAME_LOG_NAME=re.compile(r'(?:THE SETTLERS 7 - History Edition|Profiles)_AGame_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.log',re.ASCII)
@@ -487,6 +488,7 @@ class Desktop:
         self.cancel=graphics._plain(self.state/('cancel-'+self.operation))
         self.last_progress=0.0
         self.finalizing=False
+        self.without_remaster=False
         self._verification=None
         self._settings_lock_held=False
 
@@ -903,21 +905,64 @@ class Desktop:
             if saved['ShaderQuality']!=2:raise ValueError('on12_high_quality_required')
             if selected.get('display') is None:raise ValueError('on12_display_required')
             size=display.validate(selected['display'])
+            settings=selected.get('on12')
+            if self.without_remaster and settings:settings={**settings,'remaster':'off'}
+            # Only what On12 itself needs is made here. The launcher has the remaster data made before it starts the
+            # game (make_remaster_data), or the player chose to play without the missing parts.
             shown=[]
-            def building(names):
-                # May come from another thread, and twice: motion and remaster data are made side by side.
-                if not shown:shown.append(names);self.emit('progress',phase='on12_data',current=0,total=0)
-            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable,progress=building,
-                                             remaster_data=on12_pipeline.wants_remaster(selected.get('on12')))
+            def tick(state):shown.append(1);self.data_progress(state)
+            scene=on12_pipeline.scene_inputs(root,files,python=sys.executable,tick=tick)
             if shown:self.emit('progress',phase='starting',current=0,total=0)
             _,executable,_=platform_standalone.load(root)
-            return ('on12',on12_pipeline.Session(root,executable,files,selected.get('on12'),(size['width'],size['height']),scene,
+            return ('on12',on12_pipeline.Session(root,executable,files,settings,(size['width'],size['height']),scene,
                     note=lambda code:self.emit('warning' if code=='on12_remaster_incomplete' else 'on12_note',code=code)))
         except (OSError,ValueError,RuntimeError,KeyError,subprocess.TimeoutExpired) as error:
             # Without the file or command line: they hold the Windows user name, and the history goes into support packages.
             reason=error.strerror if isinstance(error,OSError) else 'on12_timeout' if isinstance(error,subprocess.TimeoutExpired) else str(error)
             self.emit('warning',code='on12_fallback',reason=(reason or type(error).__name__)[:96])
             return None
+
+    def data_progress(self,state):
+        """One look at the generators for the launcher; raises Cancelled when the player stopped it."""
+        if self.cancel.exists():raise Cancelled('cancelled')
+        now=time.monotonic()
+        if now-self.last_progress<.25:return
+        self.last_progress=now
+        left=state['left']
+        self.emit('progress',phase='on12_data',current=int(state['share']*1000),total=1000,part=(state['part'] or '').removesuffix('.bin'),
+                  done=state['done'],parts=state['parts'],elapsed=int(state['elapsed']),left=None if left is None else int(left))
+
+    def on12_data(self):
+        import on12_pipeline
+        if not self.snapshot_supports_remaster():raise ValueError('renderer_unsupported')
+        return on12_pipeline,self.game(),on12_pipeline.payload(None,directory=Path(self.package)/on12_pipeline.PACKAGE_DIRECTORY)
+
+    def snapshot_supports_remaster(self):
+        import on12_pipeline
+        return 'on12' in self.supported_renderers() and on12_pipeline.remaster_available(self.package)
+
+    def remaster_data_state(self):
+        """State of the generated data. "needed": the next start wants it, and something can still be made."""
+        pipeline,root,files=self.on12_data()
+        state=pipeline.data_state(root,files)
+        saved=choice._load_choice(root).get('on12')
+        parts={name.removesuffix('.bin'):value for name,value in state['parts'].items()}
+        return {'parts':len(parts),'ready':sum(value=='ready' for value in parts.values()),'bytes':state['bytes'],
+                'missing':[name for name,value in parts.items() if value=='missing'],
+                'failed':[name for name,value in parts.items() if value not in ('ready','missing')],
+                'needed':self.installed()['renderer_policy']=='on12' and pipeline.wants_remaster(saved) and bool(state['todo'])}
+
+    def make_remaster_data(self,again):
+        pipeline,root,files=self.on12_data()
+        if shutil.disk_usage(root).free<REMASTER_DISK:raise ValueError('disk_low')
+        pipeline.make_data(root,files,python=sys.executable,tick=self.data_progress,again=again)
+        return self.remaster_data_state()
+
+    def delete_remaster_data(self):
+        pipeline,root,_=self.on12_data()
+        graphics.ensure_closed()
+        pipeline.delete_data(root)
+        return self.remaster_data_state()
 
     def recover_launch_renderer(self, root=None):
         if root is None:
@@ -1454,10 +1499,11 @@ class Desktop:
         # Publish and verify first. Only then retire the old owned game files;
         # cleanup failure must not turn a successful installation into failure.
         self.finalizing=True
+        waiting=0
         if history_writable:
-            try:self.clean_old(automatic=True)
+            try:waiting=self.clean_old(automatic=True).get('permission',0)
             except (OSError,ValueError,subprocess.TimeoutExpired):self.emit('warning',code='cleanup_deferred')
-        return {**self.snapshot(),'network_setup_failures':network_failures}
+        return {**self.snapshot(),'network_setup_failures':network_failures,'cleanup_permission':waiting}
 
     def record_ownership(self,root,manifest=None):
         self.write(root/'desktop-files.json',self.ownership_record(root,manifest))
@@ -2386,7 +2432,9 @@ class Desktop:
             return verified_copy.proven(root,self.verify_record(root),files) if isinstance(files,dict) else {}
         except (OSError,ValueError,KeyError,TypeError):return {}
 
-    def cleanup_instance(self,container,name):
+    def cleanup_instance(self,container,name,elevate=None):
+        """elevate: whether Windows may ask the player for permission. False: never. True: he was told before; if he
+        refuses, the copy stays as it is. None (uninstall): the files go in any case."""
         root=self.instance(container,name)
         record=self.read(root/'desktop-files.json')
         if not record or set(record)!={'format','owner','files'} or record['owner']!=self.owner or record['format']!=FORMAT:
@@ -2408,12 +2456,16 @@ class Desktop:
         try:paths=windows_system.process_paths()
         except (OSError,ValueError,subprocess.TimeoutExpired):raise ValueError('managed_copy_busy')
         if any(p and Path(p).is_relative_to(root) for p in paths):raise ValueError('managed_copy_busy')
+        marker=self.read(root/'LocalData/desktop-firewall.json')
+        if elevate is False and marker is not None and not windows_system.elevated():raise ValueError('cleanup_permission')
         # The Windows network filters name this copy's EXE; nothing else would ever remove them.
         import platform_standalone
         try:
-            if platform_standalone.enabled(root):platform_standalone.configure(root,'remove')
-        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):self.emit('warning',code='cleanup_deferred')
-        marker=self.read(root/'LocalData/desktop-firewall.json')
+            if platform_standalone.enabled(root):platform_standalone.configure(root,'remove',**({} if elevate is not False else {'elevate':False}))
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
+            refused=str(error)=='cleanup_permission' or getattr(error,'winerror',None)==1223  # ERROR_CANCELLED: the player said no
+            if refused and elevate is not None:raise ValueError('cleanup_permission') from error
+            self.emit('warning',code='cleanup_deferred')
         if marker is not None:
             if self.lan_rules_marker(root) is None:raise ValueError('ownership_invalid')
             # Use the current app's helper, including cleanup of legacy copies.
@@ -2455,7 +2507,7 @@ class Desktop:
     def clean_old(self,automatic=False):
         graphics.ensure_closed();self.recover_publication();self.cleanup_preparations();value=self.installed()
         if not value:return {'cleaned':0}
-        count=0;pending=[]
+        count=0;pending=[];permission=0
         active=self.instance(value['container'],value['current'])
         for index,reference in enumerate(value['previous']):
             place=self.old_copy(reference)
@@ -2465,16 +2517,17 @@ class Desktop:
             try:
                 root=self.instance(reference['container'],reference['instance'])
                 if active.is_relative_to(root):raise ValueError('ownership_invalid')
-                self.progress('cleanup');self.cleanup_instance(reference['container'],reference['instance']);count+=1
-            except (OSError,ValueError,subprocess.TimeoutExpired):
-                pending.append(reference)
+                self.progress('cleanup');self.cleanup_instance(reference['container'],reference['instance'],elevate=not automatic);count+=1
+            except (OSError,ValueError,subprocess.TimeoutExpired) as error:
+                pending.append(reference);permission+=str(error)=='cleanup_permission'
                 if not automatic:
                     value['previous']=[*pending,*value['previous'][index+1:]]
                     self.write(self.state/'installation.json',value)
                     raise
         value['previous']=pending;self.write(self.state/'installation.json',value)
-        if pending:self.emit('warning',code='cleanup_deferred')
-        return {'cleaned':count,**({'remaining':len(pending)} if pending else {})}
+        # Only the permission is missing: the launcher explains it and asks, nothing waits for a Windows window here.
+        if len(pending)>permission:self.emit('warning',code='cleanup_deferred')
+        return {'cleaned':count,**({'remaining':len(pending)} if pending else {}),**({'permission':permission} if permission else {})}
 
     def uninstall(self):
         graphics.ensure_closed();value=self.installed()
@@ -2673,6 +2726,7 @@ def dispatch(desktop,request):
             if request['action']=='directory-list':return desktop.directory_list()
             if request['action']=='recovery-status':return desktop.recovery_status()
             if request['action']=='diagnostics':return desktop.diagnostics()
+            if request['action']=='remaster-status':return desktop.remaster_data_state()
             if request['action']=='support-bundle':return desktop.support_bundle()
     with desktop.verification():
         desktop.operation_state('cancellable')
@@ -2778,6 +2832,10 @@ def _dispatch(desktop,request):
             return desktop.install_game(source,container)
         if action=='save':return desktop.save_settings(data)
         if action=='restore-graphics' and not data:return desktop.restore_graphics(desktop.game())
+        if action=='remaster-build' and set(data)=={'again'} and type(data['again']) is bool:return desktop.make_remaster_data(data['again'])
+        if action=='remaster-delete' and not data:return desktop.delete_remaster_data()
+        if action in ('play','lan-play','lan-shared-play') and data.get('without_remaster') is True:
+            data={name:value for name,value in data.items() if name!='without_remaster'};desktop.without_remaster=True
         if action=='play' and not data:return desktop.play()
         if action=='lan-list' and not data:return desktop.lan_list()
         if action=='lan-port':return desktop.save_lan_discovery_port(data)
@@ -2842,7 +2900,7 @@ def error_code(error):
                 'crossplay_invitation_invalid','crossplay_content_changed','crossplay_service_failed'}
     known.update(('discord_unavailable','discord_not_connected','update_unavailable','update_parent_invalid','permissionFailed'))
     known.update(('directory_unavailable','directory_not_connected','directory_invalid','directory_join_failed','directory_join_unavailable','directory_code_invalid'))
-    known.update(('disk_low','on12_start_failed','on12_display_required','on12_high_quality_required','directory_full',
+    known.update(('cleanup_permission','disk_low','on12_start_failed','on12_display_required','on12_high_quality_required','directory_full',
         'crossplay_start_failed','crossplay_launch_failed',
         *('crossplay_lobby_'+name for name in ('failed','busy','kicked','closed','refused','lost','invalid','full','started',
                                               'editions','name_taken'))))

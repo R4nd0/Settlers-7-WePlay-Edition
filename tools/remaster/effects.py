@@ -43,14 +43,20 @@ def build(archive, own=None, samples=None):
     read = lambda name: source.read('Graphics/Shaders/' + name).decode('latin1')
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()
     pairs, programs, report = {}, [], {}
+    variants = lambda library: materials.FLAVORS.items() if '{}' in library else [('', '')]
+
+    def whole_text(part, vendor, define):
+        library, include, *_ = PARTS[part]
+        text = materials.flatten(include, read) if include else embedded(source.read(f'Graphics/Shaders/{library.format(vendor)}.ShaderLib'))
+        text = re.sub(r'(?m)^[ \t]*#include[ \t]+"([\w.]+)"[^\n]*', lambda m: materials.flatten(m[1], read), text)
+        return (f'#define {define}\n#define HIGH\n' if define else '') + text + f'\n#define {part}\n' + own
     try:
+        for part, (library, _, _, wanted) in PARTS.items():
+            compiler.expect(whole_text(part, *next(iter(variants(library)))), dict.fromkeys(wanted.values()))
         for part, (library, include, group, wanted) in PARTS.items():
-            for vendor, define in materials.FLAVORS.items() if '{}' in library else [('', '')]:
+            for vendor, define in variants(library):
                 resource = f'Graphics/Shaders/{library.format(vendor)}.ShaderLib'
-                family, made = scene.Family(source.archive, resource, source.read), {}
-                text = materials.flatten(include, read) if include else embedded(source.read(resource))
-                text = re.sub(r'(?m)^[ \t]*#include[ \t]+"([\w.]+)"[^\n]*', lambda m: materials.flatten(m[1], read), text)
-                whole = (f'#define {define}\n#define HIGH\n' if define else '') + text + f'\n#define {part}\n' + own
+                family, made, whole = scene.Family(source.archive, resource, source.read), {}, whole_text(part, vendor, define)
                 for record in family.records:
                     name = re.search(r'ps_function\s*=\s*"(\w+)"', family.body(record)[2].decode('latin1'))
                     if not name or name[1] not in wanted:

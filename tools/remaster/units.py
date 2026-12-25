@@ -7,7 +7,6 @@ compiles one program per unit program of the game. units.bin has the format of
 materials.bin and contains programs of the game: never commit or ship it.
 """
 import argparse
-import concurrent.futures
 import hashlib
 import json
 import re
@@ -59,14 +58,12 @@ def build(archive, own=None, samples=None):
     source, compiler = assets_inventory.Source(archive), materials.Compiler()
     read = lambda name: source.read('Graphics/Shaders/' + name).decode('latin1')
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()
-    pairs, programs, report, rows, pool = {}, [], {}, wanted(), None
+    pairs, programs, report, rows = {}, [], {}, wanted()
     try:
         text = materials.flatten('Entity.inc', read)
         own = '\n' + text + '\n' + own
-        # The Windows compiler takes nearly all the time and works outside Python's lock.
-        pool = concurrent.futures.ThreadPoolExecutor()
-        compiled = {(define, name): pool.submit(compiler, f'#define {define}\n#define HIGH' + own, name)
-                    for define in materials.FLAVORS.values() for name in sorted(set(PROGRAMS.values()))}
+        whole = {define: f'#define {define}\n#define HIGH' + own for define in materials.FLAVORS.values()}
+        compiler.expect(next(iter(whole.values())), sorted(set(PROGRAMS.values())))
         for vendor, define in materials.FLAVORS.items():
             family = scene.Family(source.archive, f'Graphics/Shaders/Entity_{vendor}_High.ShaderLib', source.read)
             made, met = {}, set()
@@ -79,7 +76,7 @@ def build(archive, own=None, samples=None):
                 met.add((names[0][1], names[1][1]))
                 original, vertex = family.pixel(record).code, sources.vertex(family, record)
                 if name not in made:
-                    code = assets.executable(compiled[define, name].result())
+                    code = assets.executable(compiler(whole[define], name))
                     old, new = (materials.inspect(compiler.listing(c)) for c in (original, code))
                     lent = set(LENT[0]) if name in SURFACE.values() else set()
                     # The view direction is new for some programs; whether the vertex program gives it is checked below.
@@ -101,8 +98,6 @@ def build(archive, own=None, samples=None):
             if met != set(rows):
                 raise ValueError('A unit program is missing.')
     finally:
-        if pool:
-            pool.shutdown(cancel_futures=True)
         source.close()
     raw = materials.pack(pairs, programs)
     materials.unpack(raw)
