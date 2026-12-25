@@ -28,7 +28,7 @@ struct WaterFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         const auto& c=water.counters;
         text<<",\"water_sequence\":"<<water_sequence<<",\"water_enabled\":"<<water_enabled<<",\"water_more\":"<<((water_enabled&4)!=0)<<",\"water_active\":"<<water_active<<",\"water_draws\":"<<c.draws<<",\"water_scene_copies\":"<<c.copies
-            <<",\"water_pairs\":"<<c.pairs<<",\"water_unknown_pairs\":"<<c.unknown<<",\"water_programs\":"<<c.programs<<",\"water_failed\":"<<c.failed<<",\"water_falls\":"<<c.feet;
+            <<",\"water_pairs\":"<<c.pairs<<",\"water_unknown_pairs\":"<<c.unknown<<",\"water_programs\":"<<c.programs<<",\"water_failed\":"<<c.failed<<",\"water_falls\":"<<c.feet<<",\"water_rain\":"<<c.rain;
     }
     // Replaces the pixel program of one water draw and puts the game's back.
     struct Draw {

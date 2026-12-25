@@ -15,9 +15,9 @@ using RemasterMaterial::Key;
 constexpr DWORD DetailSampler = 13, SceneSampler = 14;
 constexpr UINT FirstConstant = 218, Constants = 6, ViewProjection = 12;
 // Only while the additions are on: seconds, the ocean's colour and level (of the game's own constants).
-constexpr UINT FirstMore = 180, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64;
+constexpr UINT FirstMore = 180, MoreConstants = 3, GameSeconds = 63, GameSeaFog = 46, GameSeaLevel = 64, GameRain = 33;
 // Rows of the file: the water as it was, the additions calm, the additions strong.
-constexpr std::uint32_t GroupBase = 1, GroupCalm = 2, GroupStrong = 3, OceanRow = 16, DepthRow = 32, FallRow = 64;  // the last three are flags
+constexpr std::uint32_t GroupBase = 1, GroupCalm = 2, GroupStrong = 3, OceanRow = 16, DepthRow = 32, FallRow = 64, RainRow = 128;  // the last four are flags; a rain row is only watched, never replaced
 
 // Where falling water lands. The river program churns the water below a fall and has to know the place:
 // the lowest edge of each fall model, read once from its vertices, moved by the matrices of the draw.
@@ -140,12 +140,12 @@ struct Feet {
 
 // Clearness, foam, reflection, waves.
 struct Settings { float look[4] = {1, 1, 1, 1}; bool enabled = false; float strong = 0; bool more = false; };
-struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0, feet = 0; };
+struct Counters { std::uint64_t draws = 0, copies = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0, frames = 0, feet = 0; float rain = 0; };
 
 // Holds Direct3D objects, one of them in the default pool: Lost() before each Reset,
 // Release() before the device ends, never destroyed while Windows unloads the DLL.
 class Water {
-    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; bool sea = false, flat = false, falls = false; };
+    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel, replacement; bool sea = false, flat = false, falls = false, rain = false; };
     struct Address { size_t operator()(const std::pair<void*, void*>& p) const noexcept { return std::hash<void*>()(p.first) * 31 ^ std::hash<void*>()(p.second); } };
     struct Row { std::uint32_t program[3] = {~0u, ~0u, ~0u}; std::uint32_t flags = 0; };
     std::map<std::pair<Key, Key>, Row> table;
@@ -168,6 +168,7 @@ class Water {
     std::array<float, Constants * 4> sent{};
     std::array<float, MoreConstants * 4> more{};
     float eye[4]{};
+    float falling = 0;  // rain seen in this frame
     Settings settings;
     bool prepared = false, taken = false, copied = false, broken = false;
 
@@ -200,12 +201,12 @@ class Water {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            const std::uint32_t group = p.group & ~(OceanRow | DepthRow | FallRow);
+            const std::uint32_t group = p.group & ~(OceanRow | DepthRow | FallRow | RainRow);
             if (p.program >= h.programs || group < GroupBase || group > GroupStrong) return false;
             Row& row = table[{p.vertex, p.pixel}];
             if (row.program[group - 1] != ~0u) return false;
             row.program[group - 1] = p.program;
-            row.flags = p.group & (OceanRow | DepthRow | FallRow);
+            row.flags = p.group & (OceanRow | DepthRow | FallRow | RainRow);
         }
         return true;
     }
@@ -306,6 +307,7 @@ class Water {
         const auto row = RemasterMaterial::Identity(vertex, v) && RemasterMaterial::Identity(pixel, p) ? table.find({v, p}) : table.end();
         const std::uint32_t n = row == table.end() ? ~0u : row->second.program[!settings.more ? 0 : settings.strong > 0 ? 2 : 1];
         if (n == ~0u) ++counters.unknown;
+        else if (row->second.flags & RainRow) entry.rain = true;
         else {
             if (!tried[n]) { tried[n] = true; if (SUCCEEDED(device->CreatePixelShader(code[n].data(), &made[n]))) ++counters.programs; else ++counters.failed; }
             entry.replacement = made[n];
@@ -356,6 +358,8 @@ public:
     // Each Present: the next water draw takes a new copy of the scene.
     void Frame() {
         prepared = taken = false; more[1] = 0; ++counters.frames;
+        more[3] += (falling - more[3]) * .04f; if (more[3] < .005f && falling == 0) more[3] = 0;
+        counters.rain = more[3]; falling = 0;
         if (feet.looking) { feet.looking = false; feet.Settle(eye); counters.feet = feet.count; }
         else if (settings.enabled && settings.more && counters.frames % Feet::Every == 0) feet.looking = true;
     }
@@ -365,13 +369,19 @@ public:
     // A pair seen before that is not water. Integer work only: needs no saved floating-point state.
     bool Foreign(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) const noexcept {
         const auto known = seen.find({vertex, pixel});
-        return known != seen.end() && !known->second.replacement;
+        return known != seen.end() && !known->second.replacement && !known->second.rain;
     }
 
     // vertex, pixel: the game's shaders. device: the one that really draws. distance: the scene's of this frame, for the ocean of medium quality.
     bool Begin(IDirect3DDevice9* device, IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel, IDirect3DTexture9* distance = nullptr) {
         if (!settings.enabled || !Ready() || !vertex || !pixel) return false;
         const Entry& entry = Find(device, vertex, pixel);
+        if (entry.rain) {
+            // The game's threshold: 1 = no rain. Drawn after the water, so the next frame uses it.
+            float limit[4]{};
+            if (SUCCEEDED(device->GetPixelShaderConstantF(GameRain, limit, 1)) && limit[0] >= 0 && limit[0] < 1) falling = 1 - limit[0];
+            return false;
+        }
         if (!entry.replacement || entry.flat && !distance) return false;
         if (entry.falls && feet.looking) { device->GetPixelShaderConstantF(3, eye, 1); feet.Look(device); }
         if (RemasterMaterial::shared_owner != this) { prepared = false; RemasterMaterial::shared_owner = this; }
@@ -397,7 +407,7 @@ public:
         Lost(device);
         if (device && detail) device->SetTexture(DetailSampler, nullptr);
         no_detail = false;
-        seen.clear(); detail.Reset(); saved.Reset(); under.Reset(); feet.Clear(); counters.feet = 0;
+        seen.clear(); detail.Reset(); saved.Reset(); under.Reset(); feet.Clear(); counters.feet = 0; more[3] = falling = counters.rain = 0;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }

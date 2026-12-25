@@ -183,7 +183,7 @@ The sun of this map has luminance .23 (clear day 1.07) and is blue.
 |---|---|
 | Tree crowns stood out bright green: factors of the leaf programs and of the sun pass suited the day | corrected: they follow the strength of the sun, without warm tint under a moon |
 | Light shafts were scaled to full strength for any sun, the sun side of walls was always warm | corrected |
-| Rivers lose the path of moonlight and show blue streaks along the flow instead | open, water (O1) |
+| Rivers lost the path of moonlight and showed blue streaks along the flow instead | corrected: broken silver path (wave 6) |
 
 The haze the game itself lays over far surfaces was looked for as a cause and is none: the
 passes on the finished picture alone leave the swamp haze as it is.

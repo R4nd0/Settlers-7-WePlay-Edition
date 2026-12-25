@@ -74,7 +74,7 @@ The fixture draws every program with the replacement on the product's runtime: s
 original within 1 of 255, a highlighted unit equals the original, alpha is untouched, damaged files
 are refused.
 
-The adapter is chosen by name (`--adapter`), not by its place in the list.
+The adapter is chosen by name (`--card`, see `tools/remaster/fixture_card.py`); the test card only with the lease.
 
 ## Measured (RX 9070 XT, save 69)
 

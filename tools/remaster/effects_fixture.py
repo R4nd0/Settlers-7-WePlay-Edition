@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets_fixture
+import fixture_card
 import effects
 import foliage_fixture
 import materials
@@ -47,13 +48,14 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
     if (ROOT / 'work').resolve() not in output.parents:
         parser.error('Use a folder below work/.')
     if not (output / 'effects_fixture.exe').exists():
         prepare(args.archive, output)
-    result = subprocess.run([str(output / 'effects_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output)], capture_output=True, text=True, timeout=600)
+    result = subprocess.run([str(output / 'effects_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output)], env=fixture_card.environment(args.card, output / 'effects_fixture.exe'), capture_output=True, text=True, timeout=600)
     (output / 'result.txt').write_text(result.stdout)
     print(f'exit {result.returncode}\n{result.stdout}{result.stderr}')
     return result.returncode

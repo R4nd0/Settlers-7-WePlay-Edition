@@ -6,6 +6,7 @@
 #include <string>
 #include "remaster_water.h"
 #include <d3d9on12.h>
+#include "fixture_card.h"
 #pragma comment(lib, "user32.lib")
 using namespace RemasterWater;
 
@@ -31,8 +32,8 @@ struct Stage {
     // Camera 40 m above the plane, looking 45 degrees down along y.
     float eye[4] = {0, -4000, 4000, 1}, matrix[16]{};
 
-    bool Create(const wchar_t* runtime, const std::wstring& folder, const std::string& wanted) {
-        if (wcscmp(runtime, L"-") && !LoadLibraryExW((std::wstring(runtime) + L"\\d3d9on12.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) return false;
+    bool Create(const wchar_t* runtime, const std::wstring& folder) {
+        FixtureCard::Runtime(runtime);
         const HMODULE system = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         using Entry = IDirect3D9* (WINAPI*)(UINT, D3D9ON12_ARGS*, UINT);
         const auto create = system ? reinterpret_cast<Entry>(GetProcAddress(system, "Direct3DCreate9On12")) : nullptr;
@@ -43,16 +44,7 @@ struct Stage {
         RegisterClassW(&type);
         const HWND window = CreateWindowExW(0, type.lpszClassName, L"Remaster water fixture", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, type.hInstance, nullptr);
         pp.Windowed = TRUE; pp.BackBufferWidth = pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = window; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-        // The adapter by its description: a PC may have a second one, and the order is not fixed.
-        UINT adapter = ~0u;
-        for (UINT n = 0; api && n < api->GetAdapterCount(); ++n) {
-            D3DADAPTER_IDENTIFIER9 id{};
-            if (FAILED(api->GetAdapterIdentifier(n, 0, &id))) continue;
-            const bool fits = adapter == ~0u && std::string(id.Description).find(wanted) != std::string::npos;
-            if (fits) adapter = n;
-            std::printf("adapter %u: %s (%04lX:%04lX)%s\n", n, id.Description, id.VendorId, id.DeviceId, fits ? " used" : "");
-        }
-        if (!api || adapter == ~0u || FAILED(api->CreateDevice(adapter, D3DDEVTYPE_HAL, window, D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE, &pp, &d))) return false;
+        if (!api || FAILED(FixtureCard::Create(api.Get(), window, &pp, &d))) return false;
         const D3DVERTEXELEMENT9 parts[] = {{0, 0, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
         if (FAILED(d->CreateVertexDeclaration(parts, &layout)) || !Targets()) return false;
         // Columns: x' = 1.2 x, y' = (y + z) / sqrt 2 scaled, w = distance along the axis.
@@ -121,7 +113,7 @@ struct Stage {
         copy->UnlockRect();
         return replaced;
     }
-    void Wait() { done->Issue(D3DISSUE_END); while (done->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE) {} }
+    void Wait() { FixtureCard::Wait(done.Get()); }
 };
 
 // A fall model of own making, once by its matrix and twice as copies: the river below finds the place.
@@ -159,6 +151,31 @@ void Falls(Stage& g, Water& w, const Settings& more, const Settings& on) {
     Check(look(true) == 2, "two copies: two falls");
     for (int n = 0; n < 2 * int(Feet::Every); ++n) w.Frame();
     Check(!w.counters.feet && g.Render(river, &w, b) && a == b, "no fall in view: the river as before");
+    w.Release(g.d.Get()); w.Set(on);
+}
+
+// The game's cone of rain is only watched. Its strength reaches the water of the next frames, softly.
+void Rain(Stage& g, Water& w, const std::wstring& folder, const Settings& more, const Settings& on) {
+    const auto vs = File(folder + L"\\rain.vs"), ps = File(folder + L"\\rain.ps");
+    ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel;
+    if (!Check(!vs.empty() && !ps.empty() && SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), &vertex)) && SUCCEEDED(g.d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), &pixel)), "the game's rain programs")) return;
+    w.Release(g.d.Get()); w.Set(more);
+    bool replaced = false;
+    const auto pass = [&](int frames, float limit) {
+        for (int n = 0; n < frames; ++n) {
+            w.Frame(); g.Bind(g.pairs.front());
+            const float c[4] = {limit, 0, 0, 0}; g.d->SetPixelShaderConstantF(33, c, 1);
+            Draw draw(&w, g.d.Get(), vertex.Get(), pixel.Get()); replaced |= draw.water != nullptr;
+        }
+    };
+    for (const Pair& q : g.pairs) {
+        if (q.name.find("WaterShader") && q.name.find("RiverColor-NV_High") && q.name.find("OceanWater-NV_High")) continue;
+        Picture dry, wet;
+        pass(300, 1); g.Render(q, &w, dry); Check(w.counters.rain == 0, "threshold 1: no rain");
+        pass(300, .3f); Check(g.Render(q, &w, wet) && dry != wet && std::fabs(w.counters.rain - .67f) < .05f, "rain: rings on the water");
+        pass(300, 1); Check(g.Render(q, &w, wet) && dry == wet, "after the rain: the same picture as before");
+    }
+    Check(!replaced && !w.Foreign(vertex.Get(), pixel.Get()), "the rain itself stays the game's and is watched every frame");
     w.Release(g.d.Get()); w.Set(on);
 }
 
@@ -201,6 +218,7 @@ int Run(Stage& g, const std::wstring& folder) {
         Check(t.Get() == g.noise.Get() && u == D3DTADDRESS_WRAP && f == D3DTEXF_LINEAR, "and sampler 0 put back"); w.Set(on);
     }
     Falls(g, w, more, on);
+    Rain(g, w, folder, more, on);
     {   // The picture is read again after Release; a failed texture is tried once until then.
         const std::wstring own = folder + L"\\again.bin"; const auto bytes = File(texture);
         const auto put = [&](size_t size) { std::ofstream(own.c_str(), std::ios::binary).write(bytes.data(), size); };
@@ -243,9 +261,9 @@ int Run(Stage& g, const std::wstring& folder) {
 }
 
 int wmain(int count, wchar_t** values) {
-    if (count != 4) return 2;
+    if (count != 3) return 2;
     Stage g;
-    if (!g.Create(values[1], values[2], [&] { std::string t; for (const wchar_t* c = values[3]; *c; ++c) t += static_cast<char>(*c); return t; }())) { std::printf("  no device or files\n"); return 3; }
+    if (!g.Create(values[1], values[2])) { std::printf("  no device or files\n"); return 3; }
     const int result = Run(g, values[2]);
     std::printf("%s\n", result ? "FAILED" : "passed");
     return result;
