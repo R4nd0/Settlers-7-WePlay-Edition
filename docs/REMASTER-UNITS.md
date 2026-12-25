@@ -106,4 +106,4 @@ The adapter is chosen by name (`--card`, see `tools/remaster/fixture_card.py`); 
 - No contact shadow of its own under feet: a pixel program knows neither the height above the ground
   nor the ground beside the foot, and a drawn blob per person would cost calls on the game thread.
   The ambient occlusion of the remaster works on the depth picture and includes people.
-- Carts and ships near the camera belong to `materials.py`.
+- Merchant carts, carriages and big ships near the camera: `materials.py`, see "Carts and ships" in `docs/REMASTER-MATERIALS.md`.

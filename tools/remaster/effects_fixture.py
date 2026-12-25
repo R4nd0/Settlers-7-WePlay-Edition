@@ -27,6 +27,34 @@ def vertex(listing):
     return foliage_fixture.vertex(listing).replace('o.v1 = float4(sin(at.x * 2.3 + 1)', 'o.v1 = float4(.7')
 
 
+# One flame of the game's fire: c0 place and size in the picture, c1 number of the picture, next one, blend, turn.
+FLAME = '''float4 c0 : register(c0); float4 c1 : register(c1);
+struct Out { float4 at : POSITION; float4 colour : COLOR0; float4 uv : TEXCOORD0; float4 more : TEXCOORD1; float3 seen : TEXCOORD2; float3 fog : TEXCOORD3; };
+float2 Cell(float n, float2 corner) { return (float2(fmod(n, 8), floor(n / 8)) + float2(.02, .01) + float2(.96, .98) * corner) * float2(.125, .5); }
+Out Main(float2 at : POSITION)
+{
+    Out o; float2 corner = float2(at.x * .5 + .5, .5 - at.y * .5), turned = float2(at.x * cos(c1.w) - at.y * sin(c1.w), at.x * sin(c1.w) + at.y * cos(c1.w));
+    o.at = float4(c0.xy + turned * c0.zw, .5, 1); o.colour = float4(.875, .65, .585, 1);
+    o.uv = float4(Cell(c1.x, corner), Cell(c1.y, corner)); o.more = float4(0, 0, c1.z, 1); o.seen = 1; o.fog = 0;
+    return o;
+}'''
+
+
+def fire(archive, compiler, output):
+    """The game's own fire, private like the programs: 256 by 128, sixteen flames."""
+    import io
+    import numpy as np
+    from PIL import Image
+    import assets_inventory
+    source = assets_inventory.Source(archive)
+    try:
+        image = np.asarray(Image.open(io.BytesIO(source.read('Particles/Fire1.dds'))).convert('RGBA'))
+    finally:
+        source.close()
+    (output / 'fire.bin').write_bytes(image[..., [2, 1, 0, 3]].tobytes())
+    (output / 'fire.own').write_bytes(compiler(FLAME, 'Main', 'vs_3_0'))
+
+
 def prepare(archive, output):
     output.mkdir(parents=True)
     samples, compiler = {}, materials.Compiler()
@@ -36,6 +64,7 @@ def prepare(archive, output):
     for n, (vs, ps) in enumerate(samples.values()):
         for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(compiler.listing(ps)), 'Main', 'vs_3_0'))):
             (output / f'{n}.{suffix}').write_bytes(data)
+    fire(archive.with_name('Shr.bba'), compiler, output)
     (output / 'list.txt').write_text('\n'.join(samples) + '\n')
     environment = assets_fixture.compiler()
     cl = next(str(Path(p) / 'cl.exe') for p in environment.get('Path', environment.get('PATH', '')).split(';') if p and (Path(p) / 'cl.exe').is_file())

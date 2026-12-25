@@ -3,6 +3,7 @@
 // module above this file, and no other file of the hook needs a change.
 #pragma once
 #include "on12_hook_feature.h"
+#include "on12_spatial_hook_dissolve.h"
 #include "on12_spatial_hook_effects.h"
 #include "on12_spatial_hook_farground.h"
 #include "on12_spatial_hook_cloth.h"
@@ -11,6 +12,7 @@
 #include "on12_spatial_hook_materials.h"
 #include "on12_spatial_hook_remaster.h"
 #include "on12_spatial_hook_roads.h"
+#include "on12_spatial_hook_shadow.h"
 #include "on12_spatial_hook_sun_mask.h"
 #include "on12_spatial_hook_ui.h"
 #include "on12_spatial_hook_units.h"
@@ -28,7 +30,7 @@ template<class Feature> struct FeaturePrograms{static constexpr bool known=false
 template<class Feature> struct FeatureHold{static constexpr bool possible=false,idle=false;static void Count()noexcept{}};
 // idle: exchanges nothing at a scene draw; any other feature without a line here ends the hold.
 template<> struct FeatureHold<SunMaskFeature>{static constexpr bool possible=false,idle=true;static void Count()noexcept{}};
-template<> struct FeatureHold<RemasterFeature>:FeatureHold<SunMaskFeature>{};template<> struct FeatureHold<UiFeature>:FeatureHold<SunMaskFeature>{};
+template<> struct FeatureHold<RemasterFeature>:FeatureHold<SunMaskFeature>{};template<> struct FeatureHold<UiFeature>:FeatureHold<SunMaskFeature>{};template<> struct FeatureHold<DissolveFeature>:FeatureHold<SunMaskFeature>{};
 // Its meshes go around the draw in GeometryDraw, outside of this exchange, and touch streams and indices only.
 template<> struct FeatureHold<GeometryFeature>:FeatureHold<SunMaskFeature>{};
 static_assert(std::is_same_v<GeometryFeature::Draw,On12Graphics::HookFeature::Draw>&&std::is_same_v<RemasterFeature::Draw,On12Graphics::HookFeature::Draw>,"idle: no exchange of its own around a draw");
@@ -47,6 +49,7 @@ S7_FEATURE_PROGRAMS(RoadFeature,roads_active,roads.Foreign);
 S7_FEATURE_PROGRAMS(ClothFeature,cloth_active,cloth.Foreign);
 S7_FEATURE_PROGRAMS(UnitsFeature,units_active,units.Foreign);
 S7_FEATURE_PROGRAMS(FarGroundFeature,farground_active,farground.Foreign);
+template<> struct FeaturePrograms<ShadowFeature>{static constexpr bool known=true;static bool Foreign(IDirect3DVertexShader9*,IDirect3DPixelShader9* ps)noexcept{return !cascades_active||cascades.Foreign(ps);}};
 #undef S7_FEATURE_PROGRAMS
 
 template<class List> struct FeatureOrder;
@@ -90,14 +93,16 @@ template<template<class...> class List,class... Feature,size_t... Bit> struct Di
     static void Restore()noexcept{if(held&&GetCurrentThreadId()==owner)held.reset();}
     // The game binds another pixel program itself: nothing to put back.
     static void Overwritten()noexcept{if(held&&GetCurrentThreadId()==owner){held->Drop();held.reset();}}
+    // A draw that keeps only a part of its pixels (docs/REMASTER-LOD.md) stands alone: one load and one test for every other.
     struct Draw{
+        const bool whole=!dissolve_block.draw;std::optional<DissolveFeature::Thinned> thinned;
         explicit Draw(IDirect3DDevice9* d)noexcept{
-            if(held){if(draw_cache_enabled&&held_generation==shader_generation&&held_target==target_generation&&held_epoch==epoch&&!SunMaskDue()&&SceneGeometryDraw(d)){++reused;held->Count();return;}Restore();}
-            held.emplace(Mask(),d);held_generation=shader_generation;held_target=target_generation;held_epoch=epoch;}
-        ~Draw(){if(held&&!(draw_cache_enabled&&held->Holdable()))Restore();}
+            if(held){if(whole&&draw_cache_enabled&&held_generation==shader_generation&&held_target==target_generation&&held_epoch==epoch&&!SunMaskDue()&&SceneGeometryDraw(d)){++reused;held->Count();return;}Restore();}
+            held.emplace(Mask(),d);held_generation=shader_generation;held_target=target_generation;held_epoch=epoch;if(!whole)thinned.emplace(d);}
+        ~Draw(){thinned.reset();if(held&&!(whole&&draw_cache_enabled&&held->Holdable()))Restore();}
         Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;};
     static void Report(std::ostringstream& text){All::Report(text);text<<",\"feature_draws_held\":"<<reused;}
 };
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,UiFeature>>;
+using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,ShadowFeature,UiFeature,DissolveFeature>>;
 }

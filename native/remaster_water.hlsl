@@ -507,19 +507,29 @@ float4 Ocean(OceanIn i) : COLOR
     float3 world = i.view + g_Eye.xyz, crest = i.normal * (i.normal.z < 0 ? -1 : 1);
     float3 color = Water(i.screen, world, 0, .75f, 0, world.z, 0, 1, float3(-crest.xy / max(crest.z, .3f), 0)).rgb;
     color = lerp(i.scattering + color * i.extinction.xyz, color, i.extinction.w);
-    // Haze over the open sea: the last kilometres take the colour of the sky right above the horizon in the same
-    // direction, from the copy of the scene, so there is no edge in any weather. An island in the way: a little higher.
-    float haze_ = smoothstep(250000, 1100000, length(i.view)) * g_Mode.x;
+    // Haze over the open sea: toward its end the sea takes the colour of the sky right above the horizon in the
+    // same direction, from the copy of the scene, so there is no edge in any weather. The game's sea ends a third of a
+    // degree below the horizon or at the far plane, so the haze goes by the angle, not by a fixed distance.
+    float range = length(i.view), dip = -i.view.z / range, end_ = max(.0065f, -i.view.z / (g_Camera.w * .95f));
+    float haze_ = (1 - smoothstep(end_ * 1.15f, end_ * 4.5f, dip)) * smoothstep(30000, 100000, range) * g_Mode.x;
     [branch] if (haze_ > 0)
     {
+        // No sky to be seen (land up to the top, or the horizon is above the picture): the game's own haze colour.
         float2 way = i.view.xy / max(length(i.view.xy), 1) * 1200000;
-        float4 above = 0;
+        float3 above = g_Haze.rgb;
         [unroll] for (int n = 2; n >= 0; --n)
         {
-            float3 q = Project(float3(g_Eye.xy + way, world.z + 14000 + 45000 * n));
-            if (SceneDistance(q.xy) > g_Camera.w * .99f && q.y > 0) above = float4(SceneColor(q.xy), saturate(q.y * 25));
+            float3 q = Project(float3(g_Eye.xy + way, g_Eye.z + 8000 + 45000 * n)), sum = 0;
+            float open = 0;
+            [unroll] for (int k = -2; k <= 2; ++k)  // land in the way: a little higher, with a soft change
+            {
+                float2 at = float2(q.x + k * .008f, q.y);
+                float free_ = SceneDistance(at) > g_Camera.w * .99f;
+                sum += SceneColor(at) * free_; open += free_;
+            }
+            above = lerp(above, sum / max(open, 1), open / 5 * saturate(q.y * 25));
         }
-        color = lerp(color, above.rgb, haze_ * above.w);
+        color = lerp(color, above, haze_);
     }
     return float4(color, 1);
 }

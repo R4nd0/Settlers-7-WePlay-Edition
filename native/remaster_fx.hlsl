@@ -75,9 +75,46 @@ float3 FxSmoke(float2 uv, float4 texel, float3 colour, float3 sky, float3 sun, i
     return lerp(colour * plain, made, amount);
 }
 
-float4 FxParticle(PSParticleIn i, float4 c)
+// The fire of burning houses and volcanoes, the only added texture of 8 by 2 pictures: 256 by 128 texels, so one
+// flame has 32 by 64 and each of them covers several pixels. Two filtered reads half a texel apart take the
+// squares away. at: place in the picture, 0 to 1.
+float4 FxFlameAt(float2 cell, float2 at, float2 picture, float2 dx, float2 dy)
 {
-    float4 texel = lerp(tex2D(g_BaseMap, i.m_TexCoord0.xy), tex2D(g_BaseMap, i.m_TexCoord0.zw), i.m_TexCoord1.z);
+    const float2 Texel = float2(1.0f / 32, 1.0f / 64);
+    float2 low = clamp(at - Texel * float2(.42f, .30f), Texel, 1 - Texel), high = clamp(at + Texel * float2(.42f, .30f), Texel, 1 - Texel);
+    return (tex2Dgrad(g_BaseMap, cell + low * picture, dx, dy) + tex2Dgrad(g_BaseMap, cell + high * picture, dx, dy)) * .5f;
+}
+float2 FxFold(float2 x) { return abs(frac(x * .5f) * 2 - 1); }
+// The flame near the camera. The number of its picture is the clock: the game's own timing, and it stands still in a pause.
+float4 FxFire(float4 uv, float2 picture, float next)
+{
+    float2 cell = floor(uv.xy / picture) * picture, at = (uv.xy - cell) / picture, dx = ddx(uv.xy), dy = ddy(uv.xy);
+    float clock = cell.x / picture.x + cell.y / picture.y * 8 + next, up = 1 - at.y;
+    // Tongues sway, more toward the tip, and the waves run upward.
+    at.x += .034f * up * (sin(at.y * 15 + clock * 1.9f) + .4f * sin(at.y * 33 + clock * 3.1f + at.x * 5));
+    float4 flame = FxFlameAt(cell, at, picture, dx, dy);
+    [branch] if (next > 0) flame = lerp(flame, FxFlameAt(floor(uv.zw / picture) * picture, at, picture, dx, dy), next);
+    // The same flame, narrower and rising, splits the wide tongues.
+    float2 fine = float2(.06f, .25f) + float2(.88f, .5f) * FxFold(float2(at.x * 2.3f + .3f, at.y * 1.1f + clock * .13f));
+    float thin = tex2Dgrad(g_BaseMap, cell + fine * picture, dx * 2, dy * 2).a;
+    flame.rgb *= 1 + .65f * (1 - .6f * saturate(FxMost(flame.rgb))) * (thin * 2 - .8f);
+    // Nothing touches the border of the picture.
+    flame.a *= saturate(min(at.x, 1 - at.x) * 12 + .15f);
+    return flame;
+}
+
+float4 FxParticle(PSParticleIn i, float4 c, float soft)
+{
+    float4 texel = lerp(tex2D(g_BaseMap, i.m_TexCoord0.xy), tex2D(g_BaseMap, i.m_TexCoord0.zw), i.m_TexCoord1.z), given = texel;
+    // Texels per pixel; from one on the texture is fine enough.
+    float2 wide = float2(length(float2(ddx(i.m_TexCoord0.x), ddy(i.m_TexCoord0.x))) * 256, length(float2(ddx(i.m_TexCoord0.y), ddy(i.m_TexCoord0.y))) * 128);
+    float fire = saturate((1.1f - max(wide.x, wide.y)) * 3) * saturate(g_FxPart.y) * (g_FxSun.w > .5f && g_FxDraw.z > .5f && abs(g_FxDraw.x - .125f) + abs(g_FxDraw.y - .5f) < .01f);
+    [branch] if (fire > 0)
+    {
+        texel = lerp(texel, FxFire(i.m_TexCoord0, g_FxDraw.xy, i.m_TexCoord1.z), fire);
+        c.rgb += (texel.rgb - given.rgb) * i.m_Color.rgb * (g_UseSceneBrightness ? g_PSSkyColor.rgb * K_AMBIENT + g_PSSunDiffuseColor.rgb * K_DIFFUSE : 1) * i.m_FogTransmittance;
+        c.a = lerp(c.a, i.m_Color.a * texel.a * soft, fire);
+    }
     float3 colour = texel.rgb * i.m_Color.rgb, sky = g_PSSkyColor.rgb * K_AMBIENT, sun = g_PSSunDiffuseColor.rgb * K_DIFFUSE;
     float3 before = g_UseSceneBrightness ? colour * (sky + sun) : colour, after = before;
     float cover = 1;
@@ -92,8 +129,8 @@ float4 FxParticle(PSParticleIn i, float4 c)
     c.a *= cover;
     return c;
 }
-float4 FxParticlePlain(PSParticleIn i) : COLOR { return FxParticle(i, PSParticleMain(i)); }
-float4 FxParticleSoft(PSParticleIn i) : COLOR { return FxParticle(i, PSSoftParticleMain(i)); }
+float4 FxParticlePlain(PSParticleIn i) : COLOR { return FxParticle(i, PSParticleMain(i), 1); }
+float4 FxParticleSoft(PSParticleIn i) : COLOR { return FxParticle(i, PSSoftParticleMain(i), GetSoftParticleContrast(i.m_TexCoord1)); }
 #endif
 
 #ifdef FX_SKY
