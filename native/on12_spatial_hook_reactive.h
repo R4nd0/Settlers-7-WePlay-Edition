@@ -18,11 +18,17 @@ DWORD reactive_grade=0,reactive_grade_sequence=0,reactive_selection_last_reason=
 // Diagnostic: omit one pixel shader (executable key) from the reactive mask
 // (on12-reactive-exclude.private.command) to attribute mask regions.
 std::array<unsigned char,32> reactive_excluded_pixel{};bool reactive_exclude_active=false;DWORD reactive_exclude_sequence=0;std::uint64_t reactive_excluded_draws=0;
-struct ReactiveShaderKeys{ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;std::string vk,pk;std::array<unsigned char,32> vertex{},pixel{};DWORD role=0;};
-std::map<std::pair<void*,void*>,ReactiveShaderKeys> reactive_key_cache;std::uint64_t reactive_key_inserts=0,reactive_key_clears=0;
+struct ReactiveAttribution{std::uint64_t draws=0;bool blend=false;DWORD src=0,dst=0,op=0,alpha_test=0,role=0;};
+struct ReactiveShaderKeys{ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;std::string vk,pk;std::array<unsigned char,32> vertex{},pixel{};DWORD role=0;ReactiveAttribution* row=nullptr;};
+struct ReactivePairHash{size_t operator()(const std::pair<void*,void*>& p)const noexcept{const auto a=reinterpret_cast<std::uintptr_t>(p.first),b=reinterpret_cast<std::uintptr_t>(p.second);return (a>>4)*31^(b>>4);}};
+std::unordered_map<std::pair<void*,void*>,ReactiveShaderKeys,ReactivePairHash> reactive_key_cache;std::uint64_t reactive_key_inserts=0,reactive_key_clears=0;
+// The entry of the last draw: it holds until the game binds another shader (shader_generation).
+ReactiveShaderKeys* reactive_key_last=nullptr;std::uint64_t reactive_key_generation=0;
+void ClearReactiveKeys()noexcept{reactive_key_last=nullptr;reactive_key_cache.clear();}
+// The depth camera the selection has accepted last, and in which frame.
+On12Graphics::ReactiveSelection::Camera reactive_depth_camera{};std::uint64_t reactive_depth_frame=0;
 // Diagnostic attribution: which executable shader pairs write the reactive
 // mask, with their blend/alpha-test state. Read-only; no rendering change.
-struct ReactiveAttribution{std::uint64_t draws=0;bool blend=false;DWORD src=0,dst=0,op=0,alpha_test=0,role=0;};
 std::unordered_map<std::string,ReactiveAttribution> reactive_attribution;
 IDirect3DTexture9* reactive_texture=nullptr;IDirect3DSurface9* reactive_surface=nullptr;IDirect3DSurface9* reactive_colour=nullptr;
 ComPtr<IDirect3DTexture9> particle_before_texture,particle_after_texture;ComPtr<IDirect3DSurface9> particle_before_surface,particle_after_surface;
@@ -171,6 +177,7 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         Bound<IDirect3DVertexShader9> current_vs;Bound<IDirect3DPixelShader9> current_ps;
         if(!CachedShaders(d,current_vs,current_ps)||!current_vs||!current_ps){reactive_selection.Invalidate();return;}
         const Bound<IDirect3DSurface9> target{current_target};
+        if(!draw_cache_enabled||!reactive_key_last||reactive_key_generation!=shader_generation){
         const auto cache_key=std::make_pair(static_cast<void*>(current_vs.Get()),static_cast<void*>(current_ps.Get()));
         auto cached=reactive_key_cache.find(cache_key);
         if(cached==reactive_key_cache.end()){
@@ -178,12 +185,12 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
             const auto key=[](const std::string& text){std::array<unsigned char,32> out{};const auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
                 for(size_t n=0;n<32;++n)out[n]=static_cast<unsigned char>(digit(text[n*2])*16+digit(text[n*2+1]));return out;};
             entry.vs=current_vs.Get();entry.ps=current_ps.Get();entry.vertex=key(entry.vk);entry.pixel=key(entry.pk);entry.role=reactive_sources.Find(entry.vertex,entry.pixel);
-            if(reactive_key_cache.size()>=4096){reactive_key_cache.clear();++reactive_key_clears;}
+            if(reactive_key_cache.size()>=4096){ClearReactiveKeys();++reactive_key_clears;}
             cached=reactive_key_cache.emplace(cache_key,std::move(entry)).first;++reactive_key_inserts;}
-        const std::string& vk=cached->second.vk;const std::string& pk=cached->second.pk;
-        const auto& vertex=cached->second.vertex;const auto& pixel=cached->second.pixel;
+        reactive_key_last=&cached->second;reactive_key_generation=shader_generation;}
+        auto& keys=*reactive_key_last;const auto& vertex=keys.vertex;const auto& pixel=keys.pixel;
         DWORD blend=0;if(FAILED(d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend))){reactive_selection.Invalidate();return;}
-        On12Graphics::ReactiveSelection::Draw draw;draw.resource=reinterpret_cast<std::uintptr_t>(target.Get());draw.role=cached->second.role;
+        On12Graphics::ReactiveSelection::Draw draw;draw.resource=reinterpret_cast<std::uintptr_t>(target.Get());draw.role=keys.role;
         draw.full=true;draw.geometry=boundary->Geometry();draw.blend=blend!=0;
         if(draw.geometry&&boundary->ProjectionRegister()==12&&projection_jitter){draw.camera_known=SUCCEEDED(projection_jitter->GetConstants(12,draw.camera.data(),4));}
         const bool candidate=reactive_selection.Observe(draw);
@@ -219,9 +226,10 @@ void ReactiveBeforeDraw(IDirect3DDevice9* d)noexcept {
         if(presents%60==0){   // One attribution row per shader pair and blend state (sampled frames).
             DWORD src=0,dst=0,op=0,test=0;d->GetRenderState(D3DRS_SRCBLEND,&src);d->GetRenderState(D3DRS_DESTBLEND,&dst);
             d->GetRenderState(D3DRS_BLENDOP,&op);d->GetRenderState(D3DRS_ALPHATESTENABLE,&test);
-            const auto attribution_key=vk+":"+pk+":"+std::to_string(draw.blend?1:0)+"-"+std::to_string(src)+"-"+std::to_string(dst)+"-"+std::to_string(op);
+            if(auto* row=keys.row;row&&row->blend==draw.blend&&row->src==src&&row->dst==dst&&row->op==op){++row->draws;row->alpha_test=test;row->role=draw.role;}else{
+            const auto attribution_key=keys.vk+":"+keys.pk+":"+std::to_string(draw.blend?1:0)+"-"+std::to_string(src)+"-"+std::to_string(dst)+"-"+std::to_string(op);
             if(reactive_attribution.size()<512||reactive_attribution.count(attribution_key)){
-                auto& stat=reactive_attribution[attribution_key];++stat.draws;stat.blend=draw.blend;stat.src=src;stat.dst=dst;stat.op=op;stat.alpha_test=test;stat.role=draw.role;}}
+                auto& stat=reactive_attribution[attribution_key];++stat.draws;stat.blend=draw.blend;stat.src=src;stat.dst=dst;stat.op=op;stat.alpha_test=test;stat.role=draw.role;keys.row=&stat;}}}
         if(draw.role==On12Graphics::ReactiveSources::StaticBlend&&static_blend_enabled){++static_blend_skipped;return;}
         // Blended tree billboards outside the colour-motion path are opaque in
         // their interior; marking them reactive removed all history from trees.

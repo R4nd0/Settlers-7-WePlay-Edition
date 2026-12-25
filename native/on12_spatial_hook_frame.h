@@ -11,8 +11,8 @@ HRESULT ReleaseAutomatic(){
     automatic_depth.Reset();temporal_static_surface.Reset();temporal_static_texture.Reset();temporal_requested=temporal_frame_active=false;
     temporal_camera_frame=temporal_previous_frame=0;temporal_camera_valid=false;
     if(reactive_surface){reactive_surface->Release();reactive_surface=nullptr;}if(reactive_texture){reactive_texture->Release();reactive_texture=nullptr;}
-    reactive_key_cache.clear();particle_before_surface.Reset();particle_after_surface.Reset();particle_before_texture.Reset();particle_after_texture.Reset();particle_diff_shader.Reset();particle_snapshot_frame=0;
-    reactive_colour=nullptr;reactive_enabled=reactive_initialized=false;reactive_selection.Begin(0);reactive_sources.Load(nullptr,0);
+    ClearReactiveKeys();particle_before_surface.Reset();particle_after_surface.Reset();particle_before_texture.Reset();particle_after_texture.Reset();particle_diff_shader.Reset();particle_snapshot_frame=0;
+    reactive_colour=nullptr;reactive_enabled=reactive_initialized=false;reactive_selection.Begin(0);reactive_depth_frame=0;reactive_sources.Load(nullptr,0);
     if(automatic_surface){automatic_surface->Release();automatic_surface=nullptr;}if(automatic_texture){automatic_texture->Release();automatic_texture=nullptr;}
     automatic_remaining=0;automatic_queued=false;return S_OK;
 }
@@ -185,7 +185,7 @@ HRESULT NativeBegin(){
     frame_rejected_start=automatic_stats.rejected;frame_failures_start=automatic_stats.failures;frame_dropped_start=automatic_delivery.dropped;
     temporal_frame_active=temporal_requested&&AutomaticActive();temporal_camera_frame=0;temporal_camera_valid=false;
     if(reactive_enabled&&AutomaticActive()){reactive_selection_last_reason=reactive_selection.Reason();reactive_selection_last_anchors=reactive_selection.Anchors();
-        reactive_selection_last_mismatch=reactive_selection.AnchorCameraMismatch();reactive_selection_last_selected=reactive_selection.Selected()?1:0;reactive_selection_last_missed=reactive_selection.EarlyMissed();reactive_selection.Begin(presents+1);reactive_ready_frame=0;
+        reactive_selection_last_mismatch=reactive_selection.AnchorCameraMismatch();reactive_selection_last_selected=reactive_selection.Selected()?1:0;reactive_selection_last_missed=reactive_selection.EarlyMissed();reactive_selection.Begin(presents+1);reactive_depth_frame=0;reactive_ready_frame=0;
         if(reactive_surface){reactive_hr=context->NativeDevice()->ColorFill(reactive_surface,nullptr,0);if(FAILED(reactive_hr))reactive_selection.Invalidate();}}
     if(reactive_probe)reactive_probe->Begin(presents+1);
     if(motion_pose)motion_pose->Begin(presents+1);
@@ -239,13 +239,16 @@ bool PoseRepeated(std::uint64_t hash){
     if(skinned_current.size()<65536)skinned_current.insert(hash);
     return skinned_previous.count(hash)!=0;
 }
+// One draw's constants, on the owner thread only. Not cleared per draw (4.4 KB): each path below
+// reads just the registers it has loaded.
+On12Graphics::ShaderPose draw_pose;
 void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
     if(!AutomaticActive()||!automatic_motion||!SceneOwn(d)||!scene->Active()||scene->Suspended()||scene->Ui()||!boundary->Geometry())return;
     std::optional<Guard> guard;if(!draw_guarded)guard.emplace();Scope scope;
     try {IDirect3DSurface9* current_target=nullptr;D3DSURFACE_DESC desc{};
         if(!CachedTarget(current_target,desc)||desc.Format!=D3DFMT_R32F||desc.Width!=render_width||desc.Height!=render_height)return;
         const Bound<IDirect3DSurface9> target{current_target};
-        On12Graphics::ShaderPose pose;std::uint64_t object=0;Bound<IDirect3DVertexShader9> shader;Bound<IDirect3DPixelShader9> unused_pixel;bool skinned=false;
+        auto& pose=draw_pose;std::uint64_t object=0;Bound<IDirect3DVertexShader9> shader;Bound<IDirect3DPixelShader9> unused_pixel;bool skinned=false;
         if(!projection_jitter){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
         // Object classification needs the application's CTAB metadata; the
         // physical runtime shader may retain only executable instructions.
@@ -254,15 +257,16 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
             if(kind&1){++automatic_skinned_draws;skinned=true;}else if((kind&2)&&(camera_motion_mode&512)&&(!(camera_motion_mode&1024)||(kind&4))){++automatic_wind_draws;wind=true;}}
         // Static draws in camera-motion mode need only the camera (c12-c15) and
         // depth scale (c17); skip copying the full constant pose for them.
-        bool machine=false;
+        bool machine=false,world_loaded=false;
         if(skinned&&(camera_motion_mode&4100)==4100&&draw_vertices>=machine_vertices){const UINT bones=motion_pose->BoneConstants();
             if(bones&&bones<=machine_bone_constants){On12Graphics::On12Ticks timer(machine_ticks);++machine_checked;
                 if(FAILED(projection_jitter->GetConstants(68,pose.floats.data()+68*4,12+bones))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
-                machine=!PoseRepeated(PoseHash(pose.floats.data(),shader.Get(),bones));if(machine)++machine_moving;}}
+                world_loaded=true;machine=!PoseRepeated(PoseHash(pose.floats.data(),shader.Get(),bones));if(machine)++machine_moving;}}
         const bool full_pose=!(camera_motion_mode&1)||(skinned&&!(camera_motion_mode&4))||machine||wind||camera_motion_opened_frame!=presents+1;
         if(full_pose?(FAILED(projection_jitter->GetConstants(0,pose.floats.data(),256))||FAILED(d->GetVertexShaderConstantI(0,pose.integers.data(),16))||FAILED(d->GetVertexShaderConstantB(0,pose.booleans.data(),16)))
             :FAILED(projection_jitter->GetConstants(12,pose.floats.data()+48,6))){automatic_hr=E_FAIL;automatic_remaining=0;automatic_continuous=false;return;}
-        if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
+        // Without the world matrix (c68) no object can match; Resolve costs several system calls.
+        if(skinned&&motion_pose->WorldUploadSerial()!=automatic_world_upload){automatic_world_upload=motion_pose->WorldUploadSerial();if(full_pose||world_loaded)object=doodad_lifetimes->Resolve(motion_pose->WorldSource(),pose.floats.data()+68*4);}
         if(object)++automatic_object_tags;
         const auto jitter=projection_jitter->Enabled()?projection_jitter->Jitter():std::array<float,2>{0,0};
         if(automatic_continuous&&automatic_depth&&automatic_depth.Get()!=target.Get()&&temporal_camera_frame==0){++automatic_epoch;temporal_previous_frame=0;}
@@ -280,7 +284,10 @@ void AutomaticBeforeDraw(IDirect3DDevice9* d)noexcept {
                     On12Graphics::Temporal::CameraParameters checked;temporal_camera_valid=On12Graphics::Temporal::BuildCamera(camera,camera,scale,render_width,render_height,jitter[0],jitter[1],0,checked);}
                 else if(automatic_depth.Get()!=target.Get()||std::memcmp(temporal_camera.data(),camera.data(),sizeof(camera))||temporal_depth_scale!=scale)temporal_camera_valid=false;}
             if(reactive_enabled&&boundary->ProjectionRegister()==12){On12Graphics::ReactiveSelection::Camera camera;
-                std::memcpy(camera.data(),pose.floats.data()+12*4,sizeof(camera));reactive_selection.Depth(camera);}
+                std::memcpy(camera.data(),pose.floats.data()+12*4,sizeof(camera));
+                // The same camera again changes nothing in the selection.
+                if(reactive_depth_frame!=presents+1||std::memcmp(reactive_depth_camera.data(),camera.data(),sizeof(camera))){
+                    reactive_depth_frame=reactive_selection.Depth(camera)?presents+1:0;reactive_depth_camera=camera;}}
         }else {automatic_remaining=0;automatic_continuous=false;}
     }catch(...){automatic_hr=E_OUTOFMEMORY;automatic_remaining=0;automatic_continuous=false;}
 }
