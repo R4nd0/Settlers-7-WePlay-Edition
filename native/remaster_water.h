@@ -43,7 +43,7 @@ struct Feet {
     static bool Edge(const std::vector<Point>& all, Mesh& mesh) {
         if (all.size() < 3) return false;
         float low = all[0].z, high = low;
-        for (const Point& p : all) { low = std::min(low, p.z); high = std::max(high, p.z); }
+        for (const Point& p : all) { low = (std::min)(low, p.z); high = (std::max)(high, p.z); }
         if (!(high - low >= 150)) return false;  // a flat sheet lands nowhere
         const float limit = low + .12f * (high - low);
         float n = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0, tx = 0, ty = 0;
@@ -52,7 +52,7 @@ struct Feet {
         for (const Point& p : all) if (p.z <= limit) { xx += (p.x - x) * (p.x - x); xy += (p.x - x) * (p.y - y); yy += (p.y - y) * (p.y - y); }
         const float turn = .5f * std::atan2(2 * xy, xx - yy), dx = std::cos(turn), dy = std::sin(turn);
         float first = 0, last = 0;
-        for (const Point& p : all) if (p.z <= limit) { const float t = (p.x - x) * dx + (p.y - y) * dy; first = std::min(first, t); last = std::max(last, t); }
+        for (const Point& p : all) if (p.z <= limit) { const float t = (p.x - x) * dx + (p.y - y) * dy; first = (std::min)(first, t); last = (std::max)(last, t); }
         mesh.a = {x + dx * first, y + dy * first, low}; mesh.b = {x + dx * last, y + dy * last, low};
         mesh.top = {tx / all.size(), ty / all.size(), high};
         return true;
@@ -82,7 +82,7 @@ struct Feet {
     void Add(const Mesh& mesh, const float* m) {
         const auto place = [&](const Point& p) { return Point{p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13], p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]}; };
         const Point a = place(mesh.a), b = place(mesh.b), top = place(mesh.top);
-        const Line line{a.x, a.y, b.x, b.y, std::min(a.z, b.z), top.z};
+        const Line line{a.x, a.y, b.x, b.y, (std::min)(a.z, b.z), top.z};
         for (const float v : {line.ax, line.ay, line.bx, line.by, line.low, line.high}) if (!(std::fabs(v) < 1e7f)) return;
         if (found.size() < 512) found.push_back(line);
     }
@@ -119,10 +119,10 @@ struct Feet {
             const float mx = (l.ax + l.bx) * .5f, my = (l.ay + l.by) * .5f;
             bool joined = false;
             for (Line& k : kept) {
-                const float s = std::max(size(k), 1.f), dx = (k.bx - k.ax) / s, dy = (k.by - k.ay) / s, t = (mx - k.ax) * dx + (my - k.ay) * dy, away = std::fabs((my - k.ay) * dx - (mx - k.ax) * dy);
+                const float s = (std::max)(size(k), 1.f), dx = (k.bx - k.ax) / s, dy = (k.by - k.ay) / s, t = (mx - k.ax) * dx + (my - k.ay) * dy, away = std::fabs((my - k.ay) * dx - (mx - k.ax) * dy);
                 if (t < -200 || t > s + 200 || away > 450 || l.low > k.high || l.high < k.low) continue;
-                const float p = (l.ax - k.ax) * dx + (l.ay - k.ay) * dy, q = (l.bx - k.ax) * dx + (l.by - k.ay) * dy, first = std::min({0.f, p, q}), last = std::max({s, p, q}), x = k.ax, y = k.ay;
-                k = {x + dx * first, y + dy * first, x + dx * last, y + dy * last, std::min(k.low, l.low), std::max(k.high, l.high)};
+                const float p = (l.ax - k.ax) * dx + (l.ay - k.ay) * dy, q = (l.bx - k.ax) * dx + (l.by - k.ay) * dy, first = (std::min)({0.f, p, q}), last = (std::max)({s, p, q}), x = k.ax, y = k.ay;
+                k = {x + dx * first, y + dy * first, x + dx * last, y + dy * last, (std::min)(k.low, l.low), (std::max)(k.high, l.high)};
                 joined = true;
                 break;
             }
