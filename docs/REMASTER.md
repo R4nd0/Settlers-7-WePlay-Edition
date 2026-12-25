@@ -89,7 +89,7 @@ Five switches of the adapter (`S7_LOD_DISSOLVE`, `S7_KEEP_PROPS`, `S7_SHADOW_CAS
 two of the host (`on12-dissolve`, `on12-shadow`) belong together. The full level sets them, subtle does not, and only when the
 adapter's hash is in `platform_standalone.SMOOTH_LOD_ADAPTERS`. **That list is empty**: prepared, not active for players.
 Filling it is the owner's decision. Detail: [LOD](REMASTER-LOD.md), [ground mesh](REMASTER-GROUND.md),
-[detail distance and shadows](GRAPHICS-LOD-SHADOWS.md).
+[detail distance and shadows](graphics/ENGINE.md#detail-distances).
 
 ## 5. Launcher and package
 
@@ -255,5 +255,5 @@ At +400 % detail distance the smooth changes cost +0.3 to +1.9 ms on the main th
 | [ON12-HOOK-CPU](ON12-HOOK-CPU.md) | processor time per draw |
 | [ON12-LOADING](ON12-LOADING.md) | shorter pauses when the view changes |
 
-**Beside them:** [GRAPHICS-LOD-SHADOWS](GRAPHICS-LOD-SHADOWS.md) (detail distance, shadows, in every graphics mode) and
-[SHADOW-ACNE-BIAS](SHADOW-ACNE-BIAS.md) (flickering shadows on rock and houses).
+**Beside them:** [Detail distance and shadows](graphics/ENGINE.md#detail-distances) (detail distance, shadows, in every graphics mode) and
+[Shadow acne](graphics/ENGINE.md#acne-on-rocks-and-buildings-depth-bias) (flickering shadows on rock and houses).

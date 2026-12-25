@@ -45,7 +45,7 @@ A remaster on top of On12 is in development: new surfaces for ground, rock, wate
 
 [Player guide to the remaster](docs/REMASTER-GUIDE.md#english) · [Developer documentation](docs/REMASTER.md)
 
-[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/RC3.11-MULTIPLAYER-SAVES.md)
+[Launcher guide (German)](docs/LAUNCHER-GUIDE.md) · [Graphics help](docs/VISUAL-QUALITY.md) · [Multiplayer saves](docs/network/SAVED-GAMES.md#for-players)
 
 ## Modding
 

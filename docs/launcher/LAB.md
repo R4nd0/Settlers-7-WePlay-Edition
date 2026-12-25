@@ -80,7 +80,8 @@ Found while joining in the pair laboratory. Useful when a join hangs with "sessi
 | --- | --- |
 | Player event RequestJoin | `B64190`, vtable `1087F1C` |
 | Player handler | `B833E0`, called at `B7D92F` |
-| Event RequestTicketSessionId | `B643C0`, vtable `108737C` |
+| Event RequestTicketSessionId | `B643C0`, vtable `108737C`; initialised by `C0BC30`, dispatched at `C0E809` |
+| Dispatchers of the scheduler: Echo, PlayerManager | `C0CD90`, `B7D570` |
 | Session lookup | `C25610`, then `C24BC0` |
 | Transport to the host | `C2BEB0`, `C0BAE0` (thiscall, `RET 1C`) |
 | Host receives and approves the request | `C22790`, `C223F0`, `C15E80` |

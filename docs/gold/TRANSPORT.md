@@ -60,6 +60,8 @@ The original packet writer is at RVA `0x91D1F0`.
 | Reply | protocol, `01`, call id u32, method with bit `0x8000`, results |
 | Error | protocol, `00`, error u32 (`0x80010002` = refused), call id u32 |
 
+The original stream constructor and scalar readers are at RVA `0x8648A0`, `0x861990`, `0x82A900`, `0x82A9A0`.
+
 Strings: u16 length including the final zero, then the bytes. In session records, length 0 is a null string and differs from an empty string. In memory a Gold `QString` is one pointer to UTF-16 text, unlike History's strings.
 
 ## Login

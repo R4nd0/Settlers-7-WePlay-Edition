@@ -463,7 +463,7 @@ The game draws one shadow map per cascade into the same texture and lays it over
 (MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
 whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 
-- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, GRAPHICS-LOD-SHADOWS.md). Over the outer 22 % of a box the result of
+- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, graphics/ENGINE.md). Over the outer 22 % of a box the result of
   the next cascade is laid over it, with a share that reaches 1 at the face (`native/remaster_shadow_mix.h`): the game's program with the
   share as alpha, drawn also over the cascade before it. States, program and constants c200 to c203 go back after the draw.
 - **Border, casters as the game has them.** The two results cannot be mixed: a map leaves out what an earlier one has drawn

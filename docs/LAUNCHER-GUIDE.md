@@ -102,11 +102,11 @@ zusätzlich Objektdetails auf Hoch. Beide Vorlagen wählen die abschaltbare
 noch CPU-Zuweisung, Bildratenlimit oder den einfachen Menümodus. Erst Speichern
 übernimmt die Vorlage. Bestehende Einstellungen werden nicht automatisch ersetzt.
 Prüfstand, Vergleich und Rückkehr zum bisherigen Bild:
-[DXVK-Bildqualität](DXVK-QUALITY.md).
+[DXVK-Bildqualität](graphics/DX9-LOOKS.md#dxvk-settings).
 
 ## Netzwerk und Support
 
-[Windows-Netzwerkfreigaben](WINDOWS-NETWORK-PERMISSIONS.md) beschreibt die
+[Windows-Netzwerkfreigaben](launcher/LAUNCHER.md#windows-network-permissions) beschreibt die
 Einrichtung für LAN, die Netzisolation und die Freigaben pro Partie.
 
 Das **Supportpaket** speicherst du unter **Hilfe** oder direkt in der
@@ -132,5 +132,5 @@ Diagnosebericht teilen möchte, wählt beim Speichern den Dateityp JSON. Bei
 einem defekten Spielprofil oder Hintergrundprozess bleiben die bereits
 erfassten Launcher-Vorgänge verfügbar.
 
-Weitere Details: [Internetverbindung](RC3-INTERNET.md),
+Weitere Details: [Internetverbindung](network/LAN-AND-INTERNET.md),
 [Discord-Anzeige](DISCORD-INTEGRATION.md), [LAN](LAN-SPIELER.md).

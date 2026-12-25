@@ -28,7 +28,7 @@ A preset keeps your screen, resolution, graphics card and menu choice.
 | For older graphics drivers, DXVK-GPLAsync 2.6.2-1 | If Standard does not start (needs Vulkan 1.3) |
 | For older graphics cards, DXVK-Async 1.10.3 | Next try (needs Vulkan 1.1) |
 | Without Vulkan, Direct3D 9 from Windows | Last try |
-| Experimental, On12 | Direct3D 12 with AMD FSR and frame generation. Also offers the **Remaster**: Off, Subtle or Full. |
+| Experimental, On12 | Direct3D 12 with AMD FSR and frame generation. Development versions also offer the **Remaster**: Off, Subtle or Full ([guide](REMASTER-GUIDE.md)). |
 
 The three modes for older PCs pick the graphics card themselves and pause the ReShade effects.
 

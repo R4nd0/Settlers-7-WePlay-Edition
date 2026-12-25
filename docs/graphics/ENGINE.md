@@ -358,4 +358,5 @@ They are not graphics, but were found and guarded together (`native/offline_boot
 | `770915` jumps to `770906` | reward of a known offer counts as unlocked; missing offers stay missing |
 | `54A3B0`, `54A3FD` | the engine's own branch for all campaign maps (`GetUnlockedCampaignMaps(true)`) |
 
-Gold's reward and crash patches from the old patcher do not fit at History offsets.
+The old patcher's definition file had for the Ubisoft executable (file offsets): developer mode `13D9FC` = `94`, debug `AC5D4A` (two NOPs),
+processor pinning `458BAB`, `D31AD0`, `AC6505`. Gold's reward and crash patches do not fit at History offsets.

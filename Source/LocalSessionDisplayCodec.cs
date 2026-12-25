@@ -8,7 +8,7 @@ namespace S7Patcher.Source
 {
     // Explicit one-client wire/display experiment, NEVER a live catalogue.
     // Reuses the caller's last left lobby, not an invented descriptor type or
-    // another peer's identity/route. See LOCAL-SESSION-DISPLAY-PROBE.md.
+    // another peer's identity/route. See docs/network/LOCAL-SESSIONS.md.
     internal static class LocalSessionDisplayCodec
     {
         internal const string Title = "Anzeigetest - kein Beitritt";

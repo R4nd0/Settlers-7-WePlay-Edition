@@ -1,7 +1,7 @@
 # S7 History bootstrap routing probe
 
 For the separate, offline Lua debugger investigation, see
-[the findings and reproduction command](../../docs/LUA-DEBUGGER-INVESTIGATION.md).
+[the findings and reproduction command](../../docs/ai/LUA-TOOLS.md#lua-debugger-investigation).
 `audit_lua_debugger.py` checks fingerprinted original/analysis images and runs
 bounded native LuaJIT hook calls against synthetic state. It never attaches to
 or launches a game.
