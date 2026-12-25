@@ -40,6 +40,17 @@ def program():
     return '#define SURFACES_WITHOUT_NORMAL_MAP\nstatic const float s_Craft = 0;\n' + block + '\n' + SOURCE.read_text('ascii')
 
 
+def fields(archive):
+    """What the game's vertex program hands to the surface programs: [(type, name, semantic)]."""
+    import assets_inventory
+    source = assets_inventory.Source(archive)
+    try:
+        text = materials.flatten('Entity.inc', lambda name: source.read('Graphics/Shaders/' + name).decode('latin1'))
+    finally:
+        source.close()
+    return re.findall(r'(float\d?)\s+(\w+)\s*:\s*(\w+)', re.search(r'(?s)struct\s+PSStandardIn\s*\{(.*?)\}', text)[1])
+
+
 def build(archive, own=None, samples=None):
     """(units.bin, report); samples collects one original pair per replacement."""
     from tools.graphics_lab import on12_motion_assets as assets, on12_motion_scene as scene, on12_reactive_sources as sources

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets_fixture
 import fixture_card
 import materials
+import units
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 
@@ -79,7 +80,8 @@ def crafts(archive, output):
 
 
 DRESS = {'b_residence': 'PSDiffuseNormalSpecularStandardMain', 'b_lodge': 'PSDiffuseNormalSpecularStandardMain', 's_church': 'PSDiffuseNormalSpecularStandardMain', 's_storehouse_01': 'PSDiffuseNormalSpecularStandardMain',
-         'g_shingle_roof_01': 'PSRoofMain', 'b_castleforgeconstruction': 'PSDiffuseNormalSpecularStandardMain', 'w_ironminershut': 'PSConstructionSiteMain'}
+         'g_shingle_roof_01': 'PSRoofMain', 'b_castleforgeconstruction': 'PSDiffuseNormalSpecularStandardMain', 'w_ironminershut': 'PSConstructionSiteMain',
+         'doodads/d_tools_goods': 'UnitsSurfaceSpecular'}  # a program of units.py, which borrows the surfaces
 
 
 def dress(archive, output):
@@ -92,9 +94,10 @@ def dress(archive, output):
     source = assets_inventory.Source(archive)
     try:
         names = {name.lower(): name for name in source.names('.dds')}
-        for number, name in enumerate(DRESS):
+        for number, path in enumerate(DRESS):
+            folder, name = ('buildings/' + path).split('/')[-2:]
             for part in 'dnm':
-                files = [names[f'graphics/textures/buildings/{name}_{part}{end}.dds'] for end in ('_l3', '_l2', '_l1', '_l0', '') if f'graphics/textures/buildings/{name}_{part}{end}.dds' in names]
+                files = [names[f'graphics/textures/{folder}/{name}_{part}{end}.dds'] for end in ('_l3', '_l2', '_l1', '_l0', '') if f'graphics/textures/{folder}/{name}_{part}{end}.dds' in names]
                 image = np.asarray(Image.open(io.BytesIO(source.read(files[0]))).convert('RGBA').resize((1024, 1024), Image.BOX))
                 # The colour ends with the last level of one of the game's files: each file is known by its own.
                 *_, last = material_classes.levels(source.read(files[number % len(files)]))
@@ -111,7 +114,7 @@ def dress(archive, output):
     (output / 'classes.bin').write_bytes(raw)
     import surfaces
     (output / 'surfaces.bin').write_bytes(surfaces.texture())
-    (output / 'dress.txt').write_text(''.join(f'{name} {program} {material_classes.SCALE[f"textures/buildings/{name}_d"]}\n' for name, program in DRESS.items()))
+    (output / 'dress.txt').write_text(''.join(f'{name.split("/")[-1]} {program} {material_classes.SCALE["textures/" + "/".join(("buildings/" + name).split("/")[-2:]) + "_d"]}\n' for name, program in DRESS.items()))
 
 
 def prepare(archive, output):
@@ -130,6 +133,11 @@ def prepare(archive, output):
             (output / f'{n}.{suffix}').write_bytes(data)
     (output / 'list.txt').write_text(''.join(f'{name} {row[3]}\n' for name, row in samples.items()))
     (output / 'report.private.json').write_text(json.dumps(report, indent=1))
+    borrowers = {}
+    (output / 'units.bin').write_bytes(units.build(archive, samples=borrowers)[0])
+    for name in ('UnitsSurfaceSpecular', 'UnitsSurfacePlain'):
+        for suffix, data in (('vs', borrowers[name][0]), ('ps', borrowers[name][1]), ('own', compiler(vertex(units.fields(archive)), 'Main', 'vs_3_0'))):
+            (output / f'{name}.{suffix}').write_bytes(data)
     environment = assets_fixture.compiler()
     cl = next(str(Path(p) / 'cl.exe') for p in environment.get('Path', environment.get('PATH', '')).split(';') if p and (Path(p) / 'cl.exe').is_file())
     subprocess.run(['cl.exe', '/nologo', '/std:c++17', '/EHsc', '/MT', '/W4', '/WX', '/O2', f'/I{ROOT / "native"}', str(HERE / 'materials_fixture.cpp'), f'/Fe:{output / "materials_fixture.exe"}',

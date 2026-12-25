@@ -5,6 +5,7 @@
 #include <fstream>
 #include "remaster_material.h"
 #include <d3d9on12.h>
+#include "remaster_units.h"
 #include "fixture_card.h"
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "user32.lib")
@@ -23,6 +24,18 @@ std::vector<char> File(const std::wstring& path) {
 
 struct Pair { std::string name; unsigned group; ComPtr<IDirect3DVertexShader9> vertex, own; ComPtr<IDirect3DPixelShader9> pixel; };
 using Picture = std::vector<DWORD>;
+constexpr unsigned Borrower = 99;  // group of the unit programs here
+RemasterUnits::Units* s_units = nullptr;
+
+// As the host: a material program, or a unit program with the surfaces lent to it.
+struct AnyDraw {
+    Draw own; bool unit;
+    AnyDraw(const Pair& p, Materials* m, IDirect3DDevice9* d) : own(p.group == Borrower ? nullptr : m, d, p.vertex.Get(), p.pixel.Get()), unit(p.group == Borrower && s_units && m) {
+        if (unit) { s_units->Surfaces(m->Lend(d)); unit = s_units->Begin(d, p.vertex.Get(), p.pixel.Get()); }
+    }
+    ~AnyDraw() { if (unit) s_units->End(own.device); }
+    bool Replaced() const { return own.materials || unit; }
+};
 
 struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexBuffer9> mesh; ComPtr<IDirect3DVertexDeclaration9> layout;
@@ -99,10 +112,11 @@ struct Stage {
     void Mesh() { d->DrawPrimitive(D3DPT_TRIANGLELIST, 0, triangles); }
     bool Render(const Pair& p, Materials* m, Picture& out, float across, float sx = 0, float sy = 0, float tilt = 0) {
         bool replaced = false;
+        if (m && s_units) s_units->Frame();
         if (m) m->Frame();  // several instances share the device here
         Bind(p, across, sx, sy, tilt);
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
-        { Draw draw(m, d.Get(), p.vertex.Get(), p.pixel.Get()); replaced = draw.materials != nullptr; Mesh(); }
+        { AnyDraw draw(p, m, d.Get()); replaced = draw.Replaced(); Mesh(); }
         d->EndScene();
         D3DLOCKED_RECT r{};
         if (FAILED(d->GetRenderTargetData(target.Get(), copy.Get())) || FAILED(copy->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
@@ -232,6 +246,18 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         if (p.name == "PSWindowMain") Check(Compare(a, b).most > 0, "glass mirrors the sky");
         else Check(Compare(a, b).most == 0, ("unknown picture unchanged: " + p.name).c_str());
     }
+    // Tools and goods have no normal map: the unit programs show them and borrow the surfaces.
+    RemasterUnits::Units units; s_units = &units;
+    Check(units.Open(folder + L"\\units.bin", RemasterUnits::Look(RemasterUnits::Full)), "unit programs opened");
+    for (const char* name : {"UnitsSurfaceSpecular", "UnitsSurfacePlain"}) {
+        Pair p; p.name = name; p.group = Borrower;
+        const std::wstring path = folder + L"\\" + std::wstring(p.name.begin(), p.name.end());
+        const auto vs = File(path + L".vs"), ps = File(path + L".ps"), own = File(path + L".own");
+        if (!Check(SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(vs.data()), &p.vertex)) && SUCCEEDED(g.d->CreatePixelShader(reinterpret_cast<const DWORD*>(ps.data()), &p.pixel))
+            && SUCCEEDED(g.d->CreateVertexShader(reinterpret_cast<const DWORD*>(own.data()), &p.own)), name)) return 1;
+        m.Set(off); Check(g.Render(p, &m, a, 25), "unit program drawn"); m.Set(on); g.Render(p, &m, b, 25); Check(Compare(a, b).most == 0, "unknown picture unchanged");
+        g.pairs.push_back(p);
+    }
     std::ifstream list((folder + L"\\dress.txt").c_str());
     std::string name, program; float metres = 0;
     while (list >> name >> program >> metres) {
@@ -243,7 +269,7 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         for (int n = 0; n < 16; ++n) {
             m.Set(n % 2 ? on : off); g.Bind(p, 55 * scale); g.d->BeginScene(); g.Wait();
             const double t = Now();
-            for (int i = 0; i < 6; ++i) { Draw draw(&m, g.d.Get(), p.vertex.Get(), p.pixel.Get()); g.Mesh(); }
+            for (int i = 0; i < 6; ++i) { AnyDraw draw(p, &m, g.d.Get()); g.Mesh(); }
             g.Wait();
             if (n > 1) times[n % 2].push_back((Now() - t) / 6);
             g.d->EndScene();
@@ -264,6 +290,7 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         }
     }
     for (auto& t : g.dress) t.Reset();
+    units.Release(); s_units = nullptr;
     // Ground and houses share two samplers.
     Materials both; Check(both.Open(folder + L"\\materials.bin", folder + L"\\rock.bin", on, folder + L"\\grass.bin", folder + L"\\soil.bin"), "with the ground"); both.Drawn(folder + L"\\classes.bin", folder + L"\\surfaces.bin");
     const auto kind = [&](unsigned group) -> const Pair& { return *std::find_if(g.pairs.begin(), g.pairs.end(), [=](const Pair& x) { return x.group == group; }); };
