@@ -245,6 +245,7 @@ the upscaler.
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
 | `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
+| `far_shadows` | switch, needs sun; off in every level | 16 steps, 22 m towards the sun, one filter, the composite of `sun_contact` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
 | `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
@@ -295,6 +296,12 @@ change between frames.
   of its meadow, a foot, a post or a wall base has not. The ray is dense near the surface and aims
   at a point of an enlarged sun disc, so a shadow is sharp at the foot and soft further out. The composite takes the sun out of the light the game
   gave: the shadow has the tone of the game's own and takes no sun where those lie already; there 35 % of it stays, because the foot of a wall sees less sky. Fixed noise tile, no memory.
+- **Shadows from afar** (`far_shadows`, 8192, off in every level). A tree that is a card casts no shadow in the game:
+  the shadow of its leaves thins out over 143 to 187 m or 200 to 247 m, then the trunk's goes too, and nothing has one behind
+  the end of the shadow range. This ray looks for blockers in the picture, up to 5 m thick, from 1.2 m above the ground, and
+  takes sun only where the game left some, so its own shadows go over into these and no place is shaded twice.
+  Limits: only what is in the picture can shade (a shadow fades near the edge of the picture and is missing
+  behind a rock), a card is as thick as assumed, crowns get none, and the sun is never taken lower than 40 degrees.
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
@@ -386,7 +393,7 @@ and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
   passes (0 off, 8191 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
-  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact, 4096 cloud shadows), view (0 to 3), look
+  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact, 4096 cloud shadows, 8192 shadows from afar), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.
@@ -574,6 +581,20 @@ down within the second. The first version followed the clouds with the held mean
 a second. In 5 s the light changes by 13 / 15 grey levels at 5 % of the pixels. With a moving camera the picture
 with clouds divided by the one without is .87 under a cloud and 1 beside it, without a trail behind trees or the edge of a cloud.
 The falls of map 6 (three places) show neutral white water and no seam. Not measured: 2560x1440, other cards, a real match.
+
+**Shadows from afar** (2026-12-25, RX 9070 XT, 1920x1080, FSR Quality without frame generation, save 69 paused, seen
+from high up; one start, off / on / off).
+
+| Figure | off (3576) | on (3576 with 8192) |
+|---|---:|---:|
+| GPU, pass alone; all passes | -; .90, .92 ms | .118; 1.04 ms |
+| rest, mean step from picture to picture (99.9 % stay below) | .0024, .0009 (.7, .3) levels | .0009 (.3) levels |
+| moving camera, second difference; share above 16 levels | 5.47; 7.6 % | 5.30; 7.2 % |
+| pixels darker by 6 levels or more; mean brightness | .08 % (off against off); -.08 | 9.9 %; -2.3 levels |
+| recorded frames, moving: what the passes add | 1.136 (all without it) | 1.215; .125 alone |
+
+The two moving films are not frame for frame the same path, so they show no added noise, not a gain. Off gives the same
+picture (fixture). Not measured: with frame generation, 2560x1440, other cards, a map at night.
 
 **Still wrong in the pictures**
 
