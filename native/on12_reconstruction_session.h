@@ -27,7 +27,7 @@ struct SessionFrame {std::array<float,16> camera{};float depth_scale=0,jitter_x=
 // Remaster passes in the worker: last answer to a PassControl packet. The GPU
 // times are averages since the answer before (order: Remaster::TimerNames).
 struct PassState {std::uint32_t enabled=0,view=0,look=0,ran=0,count=0;HRESULT result=S_FALSE;std::uint64_t reports=0;std::array<float,Remaster::Wire::MaxPasses> milliseconds{};};
-struct SessionStats {std::uint64_t submitted=0,applied=0,failed=0,lit=0,rest_held=0;std::uint32_t light_fields=0;  // frames sent with light constants, fields the worker agreed to
+struct SessionStats {std::uint64_t submitted=0,applied=0,failed=0,lit=0,rest_held=0;bool still_view=false;std::uint32_t light_fields=0;  // frames sent with light constants, fields the worker agreed to
     HRESULT result=S_FALSE;std::array<char,64> provider{};};
 // One owner thread. The parent duplicates private pipe endpoints into this
 // process before configuration; Initialize consumes them after identity checks.

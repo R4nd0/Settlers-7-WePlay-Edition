@@ -191,7 +191,7 @@ HRESULT NativeBegin(){
     if(motion_pose)motion_pose->Begin(presents+1);
     if(projection_jitter){const auto phases=context&&context->ReconstructionReady()?On12Graphics::Temporal::UpscaleJitterPhases(render_width,render_height,output_width,output_height):8u;
         const bool jitter_allowed=temporal_reject_run<120||(presents%240)<16;if(!jitter_allowed)++jitter_suspended_frames;
-        const bool hold=pacing_camera_still&&jitter_sequence&&projection_jitter_remaining==0;pacing_camera_still=false;
+        const bool hold=pacing_camera_still&&jitter_sequence&&projection_jitter_remaining==0&&!StillViewCycles();pacing_camera_still=false;
         if(hold)++jitter_held_frames;else ++jitter_sequence;
         projection_jitter_hr=projection_jitter->Begin(presents+1,render_width,render_height,(automatic_continuous&&jitter_allowed)||projection_jitter_remaining!=0,phases,jitter_sequence);if(FAILED(projection_jitter_hr))return projection_jitter_hr;}
     if(!native_temporal||!native_temporal->Scope().Ready())return S_OK;

@@ -206,8 +206,8 @@ float3 PlantShade(float3 lit, float3 albedo, float alpha, float density, float3 
     c = lerp(c, ground * (1 - .18f * g_PlantLook.y), known * g_PlantLook.y * .7f * p.root * own);
     // Sun through the blades, in their own colour, strongest at thin tips and against the sun.
     float thin = lerp(1, .25f, density) * saturate(.15f + p.height / 55);
-    // Less where the picture is bright already: ripe corn would only turn white.
-    c += FoliageThrough(albedo) * sun * (g_PlantLook.x * thin * (.12f + .78f * p.toward)) * saturate(1.15f - c);
+    // Less where the picture is bright already, by its brightest colour: by each one, ripe corn turned pale.
+    c += FoliageThrough(albedo) * sun * (g_PlantLook.x * thin * (.12f + .78f * p.toward)) * saturate(1.15f - max(c.r, max(c.g, c.b)));
     // Outermost points of the cut-out: half plant, half what lies behind.
     float edge = 1 - smoothstep(.12f, .55f, alpha);
     c = lerp(c, ground, known * g_PlantLook.w * .6f * edge * own);
@@ -299,7 +299,7 @@ float4 FoliagePlantField(PSFieldIn i) : COLOR
     float2 at = p.origin / 100;
     float wide = sin(at.x * .9f + sin(at.y * .7f) * 1.7f) * sin(at.y * 1.1f + sin(at.x * .5f) * 1.3f);
     float stalk = frac(sin(floor(uv.x * 24) * 12.9898f) * 437.5453f);
-    p.seed = float3(.5f + .3f * wide + .25f * (stalk - .5f), .5f + .35f * wide, stalk);
+    p.seed = float3(.5f + .3f * wide + .25f * (stalk - .5f), .5f + .35f * abs(wide), stalk);  // only warmer: colder patches look like mould on ripe corn
     float2 view = normalize(p.origin - g_PlantEye.xy + .01f), sun = normalize(g_PlantSun.xy + .0001f);
     p.toward = smoothstep(-.35f, 1, dot(view, sun));
     float3 albedo = lerp(tex2D(g_BaseMap, uv).rgb, tex2D(g_GrainGreenMap, uv).rgb, i.m_Progress.y);

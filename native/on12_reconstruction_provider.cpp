@@ -1,7 +1,7 @@
 #include "on12_reconstruction_provider.h"
 namespace On12Graphics::Reconstruction {
 void Provider::Snapshot(){
-    if(active_==Active::Fsr){const auto& value=fsr_.Info();info_.recorded=value.recorded;info_.committed=value.committed;info_.retire_required=value.retire_required;}
+    if(active_==Active::Fsr){const auto& value=fsr_.Info();info_.calmed=value.calmed;info_.recorded=value.recorded;info_.committed=value.committed;info_.retire_required=value.retire_required;}
     if(active_==Active::Dlss){const auto& value=dlss_.Info();info_.recorded=value.recorded;info_.committed=value.committed;info_.retire_required=value.retire_required;}
 }
 HRESULT Provider::Initialize(ID3D12Device* device,const std::wstring& directory,const std::wstring& cache,const BackendConfig& config,ProviderChoice choice,FsrFixture fixture){
@@ -18,7 +18,7 @@ HRESULT Provider::Initialize(ID3D12Device* device,const std::wstring& directory,
     active_=Active::Fsr;const auto selected=choice==ProviderChoice::Fsr31?FsrSelection::Analytic31:choice==ProviderChoice::Fsr41?FsrSelection::MachineLearning41:choice==ProviderChoice::Fsr23?FsrSelection::Fsr23:FsrSelection::Automatic;
     const auto result=fsr_.Initialize(device,directory+L"\\amd_fidelityfx_loader_dx12.dll",config,selected,fixture);Snapshot();
     const auto& fsr=fsr_.Info();info_.available=fsr.available;info_.skipped=FsrSkipText(fsr.skipped);
-    if(result==S_OK){info_.selected=fsr.selected;info_.family=fsr.family;info_.description=FsrDescription(fsr.selected,fsr.skipped);info_.fallback_used=info_.dlss_attempted;}return result;
+    if(result==S_OK){info_.selected=fsr.selected;info_.family=fsr.family;info_.still_view=fsr.still_view;info_.description=FsrDescription(fsr.selected,fsr.skipped);info_.fallback_used=info_.dlss_attempted;}return result;
 }
 HRESULT Provider::Record(ID3D12GraphicsCommandList* list,const BackendFrame& frame){
     if(GetCurrentThreadId()!=owner_)return RPC_E_WRONG_THREAD;const auto result=active_==Active::Fsr?fsr_.Record(list,frame):active_==Active::Dlss?dlss_.Record(list,frame):E_UNEXPECTED;Snapshot();return result;

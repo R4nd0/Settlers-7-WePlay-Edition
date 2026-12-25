@@ -15,7 +15,7 @@ $lines=& $env:ComSpec /d /c "call `"$setup`" amd64 >nul && set"
 if($LASTEXITCODE){throw 'Cannot initialize the x64 compiler.'}
 foreach($line in $lines){$at=$line.IndexOf('=');if($at -gt 0){[Environment]::SetEnvironmentVariable($line.Substring(0,$at),$line.Substring($at+1),'Process')}}
 $names=@('on12_reconstruction_depth.h','on12_reconstruction_depth_pass.h','on12_reconstruction_depth_cases.h','on12_reconstruction_protocol.h','on12_reconstruction_transport_gpu.h',
-    'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_selection.h','on12_fsr_rest.h','on12_fsr_rest.hlsl','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_fsr_fixture.cpp','on12_fsr_gpu.cpp')
+    'on12_reconstruction_backend.h','on12_fsr_parameters.h','on12_fsr_selection.h','on12_fsr_rest.h','on12_fsr_rest.hlsl','on12_fsr_still.h','on12_fsr_still.hlsl','on12_fsr_backend.h','on12_fsr_backend.cpp','on12_fsr_fixture.cpp','on12_fsr_gpu.cpp')
 New-Item -ItemType Directory -Path $output | Out-Null
 $files=@{}
 foreach($name in $names){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $output;$files[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -29,7 +29,9 @@ Push-Location $output
 try {
     & fxc.exe /nologo /T cs_5_0 /O3 /WX /E Rest /Vn g_Rest /Fh on12_fsr_rest.shader.h on12_fsr_rest.hlsl | Out-Null
     if($LASTEXITCODE){throw 'FSR rest shader compilation failed.'}
-    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict $include on12_fsr_backend.cpp on12_fsr_fixture.cpp /Fe:on12_fsr_fixture.exe /link d3d12.lib /DYNAMICBASE /NXCOMPAT /Brepro
+    foreach($pass in @(@('Change','on12_fsr_still_change.shader.h'),@('Still','on12_fsr_still.shader.h'))){& fxc.exe /nologo /T cs_5_0 /O3 /WX /E $pass[0] /Vn ('g_'+$pass[0]) /Fh $pass[1] on12_fsr_still.hlsl | Out-Null
+        if($LASTEXITCODE){throw 'FSR still view shader compilation failed.'}}
+    & cl.exe /nologo /std:c++17 /EHsc /MT /W4 /WX /O2 /fp:strict $include on12_fsr_backend.cpp on12_fsr_fixture.cpp /Fe:on12_fsr_fixture.exe /link d3d12.lib dxgi.lib /DYNAMICBASE /NXCOMPAT /Brepro
     if($LASTEXITCODE){throw 'FSR backend CPU fixture compilation failed.'}
     $result=& .\on12_fsr_fixture.exe
     if($LASTEXITCODE){throw 'FSR backend CPU input checks failed.'}

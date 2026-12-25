@@ -4,8 +4,8 @@
 namespace On12Graphics::Reconstruction {
 enum class ProviderChoice:std::uint32_t {FsrAutomatic=1,Fsr31=2,Fsr41=3,Automatic=4,Dlss=5,Fsr23=6};
 struct ProviderInfo {
-    std::string selected,description,skipped;std::vector<std::string> available;unsigned family=0;  // family: FSR generation, 0 for DLSS
-    std::uint64_t recorded=0,committed=0;
+    std::string selected,description,skipped;std::vector<std::string> available;unsigned family=0;bool still_view=false;  // family: FSR generation, 0 for DLSS; still_view: calms a running jitter at rest
+    std::uint64_t recorded=0,committed=0,calmed=0;
     bool dlss_attempted=false,fallback_used=false,retire_required=false;
     HRESULT dlss_result=S_FALSE;std::uint32_t dlss_requirements=0,dlss_init=0;
 };
