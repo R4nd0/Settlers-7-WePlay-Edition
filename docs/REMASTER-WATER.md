@@ -63,6 +63,19 @@ sandbar keeps its own warm colour.
 - Seen in the game on campaign map 8 (jetty, swamp from above, river, lake) and on save 68, off, level 2 and level 6.
 - The water at the map border has no current in the game's data and therefore no foam either.
 
+### Weak light: night and rain (all levels)
+
+- `day` = `smoothstep(.2, .7, luminance of c6)`, the map's own sun or moon: 0 to .01 at night (.22), .12 in the
+  Rain setting (.32), 1 on a clear day (1.07) and in the haze of campaign map 8 (.73). At 1 every term below
+  is neutral: a clear day is the same picture to the last bit (offline replay of two frames, strong additions).
+- Towards 0 the turquoise lift, light net, broad mirror patches, foam, white caps, falls and basins get weaker.
+- **Moonlight.** The original's pale river is no mirror image of the moon, which stands behind the usual camera:
+  it is the clouded sky at up to 22 %, plus glints where a wave leans toward the light. Both are
+  rebuilt from the strength and colour of c7, the sheen in broad patches and fainter in the distance.
+- **Falls under a blue sun or moon** stay white: they take its strength and only a little of its colour.
+- Seen in the game on campaign map 4 (night) and 8 (own weather and rainy), off, level 2 and level 6. Ocean, lava and
+  basins at night follow the same rule but were not looked at there.
+
 ### The additions: ocean, falling water, shores, basins, lava
 
 Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without them.

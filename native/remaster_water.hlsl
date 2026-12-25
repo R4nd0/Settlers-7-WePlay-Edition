@@ -228,11 +228,14 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     spark *= lerp(1, .22f * saturate(1.6f - range / 9000), sea);
 #endif
     color += (sheen * (1 + strong * .8f) + spark * saturate(1.5f - range / 14000)) * g_SunSpecular.rgb * g_Look.z * saturate(depth / 20);
-    // Weak light, a moon above all: a soft path toward it, broken into glints by the steeper waves.
-    float path_ = pow(saturate(dot(normalize(float3(rough * -.2f, 1)), h)), 40);
-    float glint = pow(saturate(dot(normalize(float3(rough * -1.7f, 1)), h)), 110);
-    float3 moon = lerp(dot(g_SunSpecular.rgb, float3(.3f, .59f, .11f)), g_SunSpecular.rgb, .5f);
-    color += (path_ * .22f + glint * 1.1f) * (1 - day) * moon * g_Look.z * saturate(depth / 20);
+    // Weak light, a moon above all. As in the original: a pale sheen of the clouded night sky in
+    // broad patches, and glints where a wave leans toward the light, from wherever one looks.
+    float3 moon = lerp(dot(g_SunSpecular.rgb, float3(.3f, .59f, .11f)), g_SunSpecular.rgb, .4f);
+    float dusk = (1 - day) * lerp(.35f, 1, lift) * saturate(reflectiveness * 1.4f) * saturate(depth / 20);
+    float2 grain_ = tex2D(g_Detail, at.yx / 215 + rough * .06f + frac(time * float2(.037f, -.029f))).xy - .5f;
+    float lean = saturate(dot(-(rough * .55f + grain_ * 1.5f), g_Sun.xy) * 1.35f), ripple_ = saturate(1.6f - range / 26000);
+    color = lerp(color, min(moon * 2.4f, .6f), dusk * lerp(.19f, .08f, saturate(range / 12000 - 1)) * (.55f + .9f * smoothstep(.25f, .7f, cloud)));
+    color += smoothstep(.24f, .72f, lean) * smoothstep(.38f, .72f, a.z * .6f + b.z * .4f) * 1.1f * dusk * ripple_ * moon * g_Look.z;
 
     // Foam where anything meets the surface: height of the scene around the point.
     float close = 0, ring = 45 + screen.w * .003f;

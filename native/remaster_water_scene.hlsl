@@ -49,12 +49,16 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float sun = dot(g_PSSunDirection.xyz, m), through = saturate(dot(g_PSSunDirection.xyz, -v)) * .25f;
     float3 ambient = GetAmbientLight(m);
     float3 light = g_PSSunDiffuseColor.rgb * (saturate(sun * .7f + .3f) * .85f + through);
+    // White water stays white: of a blue sun or moon it takes the strength and only a breath of the colour.
+    float blue = saturate((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3);
+    float3 all_ = ambient * 1.05f + light;
+    all_ = lerp(all_, dot(all_, float3(.3f, .59f, .11f)) * float3(.86f, .94f, 1.0f), blue);
     float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
     float3 color = lerp(float3(.44f, .58f, .64f), float3(.95f, .97f, .98f), white) * (.74f + .34f * strand);
-    color = saturate((color + i.m_ColorMark.rgb) * (ambient * 1.05f + light) * lerp(.7f, 1, RemasterDay()));
+    color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1, RemasterDay()));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
-    color += g_PSSunDiffuseColor.rgb * pow(saturate(dot(m, half_)), 24) * .22f * (1 - white * .5f);
+    color += g_PSSunDiffuseColor.rgb * pow(saturate(dot(m, half_)), 24) * .22f * (1 - white * .5f) * (1 - .7f * blue);
 #endif
 #ifdef DEFERRED_FOG
     float3 scattering, extinction;
