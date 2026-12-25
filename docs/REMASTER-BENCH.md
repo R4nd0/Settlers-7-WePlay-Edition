@@ -240,6 +240,7 @@ reports what changed although nothing hides it: by class, by kind (appear, vanis
 2. `film` takes the pictures. `--detail 5` is +400 %, `--quality 3` High with ultra shadows, `--map` a
    campaign map, `--shadow` the soft cascade borders.
 3. `measure` writes `measure.json`, `patches-<path>.json` and the worst pair as a picture.
+4. `pairs` puts the largest patches side by side, before and after: look at them before naming a cause.
 
 Limits: the first step is a standing camera and gives the noise. Mist and smoke drift in a paused world and count as
 `ground, look`, at changing steps; water shows its reflection. Shadows have no class of their own; they

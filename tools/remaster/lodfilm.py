@@ -426,6 +426,40 @@ def measure(args):
     (args.film / 'measure.json').write_text(json.dumps(report, indent=1))
 
 
+def pairs(args):
+    """The largest patches of a measured path as one picture: the same place of the world before and after."""
+    from PIL import Image, ImageDraw
+    stops = [s for s in json.loads((args.film / 'film.json').read_text())['stops'] if s['path'] == args.path]
+    patches = json.loads((args.film / f'patches-{args.path}.json').read_text())
+    patches = sorted((q for q in patches if any(k in q['kind'] for k in args.kinds.split(','))), key=lambda q: -q['pixels'])
+    tiles, used, margin, half = [], [], 200, 45
+    for q in patches:
+        n, x, y = q['step'], (q['box'][0] + q['box'][2]) / 2, (q['box'][1] + q['box'][3]) / 2
+        if len(tiles) == args.count:
+            break
+        if any(u[0] == n and abs(u[1] - x) + abs(u[2] - y) < 2 * half for u in used):
+            continue
+        used.append((n, x, y))
+        before, after = (np.load(args.film / f'{args.path}-{k:02}.npz') for k in (n, n + 1))
+        high, wide = after['depth'].shape
+        old, new = (np.array(stops[k]['meta']['camera'], float).reshape(4, 4) for k in (n, n + 1))
+        at, away = (x / wide * 2 - 1, 1 - y / high * 2), float(after['depth'][int(y), int(x)]) * stops[n + 1]['meta']['depth_scale']
+        rows = [new[:, 0] - at[0] * new[:, 3], new[:, 1] - at[1] * new[:, 3], new[:, 3]]
+        place = np.linalg.solve([r[:3] for r in rows], [-rows[0][3], -rows[1][3], away - rows[2][3]])
+        clip = np.append(place, 1) @ old
+        tile = Image.new('RGB', (380, 190))
+        for k, (data, u, v) in enumerate(((before, (clip[0] / clip[3] + 1) * wide / 2, (1 - clip[1] / clip[3]) * high / 2), (after, x, y))):
+            picture = np.pad(data['picture'], ((margin, margin), (margin, margin), (0, 0)))
+            left, top = (int(np.clip(round(value) - half, -margin, size + margin - 2 * half)) + margin for value, size in ((u, wide), (v, high)))
+            tile.paste(Image.fromarray(picture[top:top + 2 * half, left:left + 2 * half]).resize((190, 190)), (190 * k, 0))
+        ImageDraw.Draw(tile).text((2, 2), f"{q['kind'][:10]} {q['what']}, step {n}, {q['metres']:.0f} m, {q['pixels']}", fill=(255, 255, 0))
+        tiles.append(tile)
+    sheet = Image.new('RGB', (380 * 5, 190 * ((len(tiles) + 4) // 5)))
+    for k, tile in enumerate(tiles):
+        sheet.paste(tile, (k % 5 * 380, k // 5 * 190))
+    sheet.save(args.film / f'pairs-{args.path}.jpg', quality=92)
+
+
 def main(argv=None):
     import lease
     work = lease.folder().parent
@@ -440,7 +474,7 @@ def main(argv=None):
     p.add_argument('--marker', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--data', type=Path, required=True, help='folder with the data files of the remaster parts')
-    p.add_argument('--detail', type=int, default=0, help='S7_EXTENDED_DETAIL, 0 to 5: 5 is +400 %%')
+    p.add_argument('--detail', type=int, default=0, help='S7_EXTENDED_DETAIL, 0 to 5: 5 is +400 %%; the adapter of the copy must know the value, an old one ends the game at the start')
     p.add_argument('--shadow-range', type=int, default=0, help='S7_EXTENDED_SHADOW_RANGE, 0 to 5')
     p.add_argument('--shadow', action='store_true', help='with the cascades that meet softly')
     p.add_argument('--quality', type=int, default=2, choices=(0, 1, 2, 3), help='level of every quality option of the game; 3 is high with ultra shadows')
@@ -455,13 +489,18 @@ def main(argv=None):
     p = sub.add_parser('measure')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--least', type=int, default=24, help='pixels of the smallest patch')
+    p = sub.add_parser('pairs', help='the largest patches of a measured film, before and after')
+    p.add_argument('--film', type=Path, required=True)
+    p.add_argument('--path', default='zoom')
+    p.add_argument('--kinds', default='ground,rock,models,roads,grass,tree,small,people', help='parts of class names')
+    p.add_argument('--count', type=int, default=25)
     args = parser.parse_args(argv)
     for name in ('output', 'film', 'payload', 'marker', 'data'):
         if isinstance(getattr(args, name, None), Path):
             setattr(args, name, getattr(args, name).resolve())
     if getattr(args, 'output', None) and (ROOT / 'work').resolve() not in args.output.parents:
         parser.error('The output holds game data; use a folder below work/.')
-    return dict(payload=make_payload, film=film, measure=measure)[args.command](args)
+    return dict(payload=make_payload, film=film, measure=measure, pairs=pairs)[args.command](args)
 
 
 if __name__ == '__main__':
