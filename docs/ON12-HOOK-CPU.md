@@ -159,3 +159,37 @@ went on without it: one fallback, longest time between two reported frames 0.34 
 
 Frame generation on (merged state, normal distance, town and far, then 1600x900): 9 effects active, no failure, timeout or
 fallback, the worker bound again after the new size (17.4 s). Its cost was not compared with the old host.
+
+## Dissolve while the camera moves
+An object that changes its version is drawn twice, each time with a program that keeps a part of the pixels
+(`REMASTER-LOD.md`): 700 to 1,400 such draws a frame at +400 % while zooming. Changed in the host:
+
+- The test has a constant pair of its own (c156, c157). Game programs end at c111, ours begin at c160, so it is written and
+  never read or put back. A program that uses the pair itself gets another one, and that is put back.
+- The thinned program stays bound for the next draw under the rules of the held exchange; another range is one constant call. In the
+  depth pass and the shadow maps it stays without an exchange below it too.
+- A draw with the depth test EQUAL needs no test and no longer ends the held exchange; draws into the depth pass and the shadow maps
+  are not asked for the test at all.
+
+The dissolve is taken off before the exchange below it (`Restore`, `Overwritten`). `on12_feature_hold_gpu.h`, section 10,
+compares pictures with the same draws taken back one by one, for changing ranges, both kinds of target, state blocks, getters, `Present` and `Reset`.
+
+In the adapter, changes begin together every 100 ms, so what began together has one range and one batch, and the engine's
+instanced call for 8 and more objects takes part (`lod_dissolve.inc`). The depth pass has no instanced call.
+
+Measured at +400 %, save 69, main thread ms per frame. The camera jumps between two views and the change takes 60 s
+(`S7_LOD_DISSOLVE_MS`), so 512 models, the limit, are in mid-change under a resting camera. Each pair is on, then off, at the same place; one start
+per state, 10 or 11 pairs a view, other programs at 20 to 50 % load in the old and about 20 % in the new start:
+
+| on minus off, lower quarter / median / upper quarter | town | zoomed out |
+|---|---:|---:|
+| old host and adapter | 1.30 / 1.67 / 2.61 | 0.83 / 1.58 / 2.82 |
+| both changed | 0.44 / 0.79 / 1.24 | 0.54 / 0.92 / 0.96 |
+| thinned draws a frame, old to new | 1160 to 984 | 1071 to 730 |
+
+So at the limit it is half, not yet below 0.5 ms. During real zooms of 1.5 s the average is 490 to 550 thinned draws a frame; scaled by draws
+that is about 0.45 to 0.65 ms (an estimate, not measured). What is left is mainly the draws of the second version: only fewer objects
+in change, or no change for objects of a few pixels, would lower it further.
+
+`presents` in the live report moves in steps of 20 frames. A short window has to begin and end when it changes; without that,
+single values are off by up to a third.

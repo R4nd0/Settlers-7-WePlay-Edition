@@ -386,6 +386,30 @@ change between frames.
   look only with a scene copy in float before the game's own tone curve, a float path to the presentation and
   an interface composed separately.
 
+### Calm tree crowns in `sun_and_shade`
+
+While the camera panned, whole patches of tree crowns pulsed. The form came from one picked pixel in 4x4,
+and under leaves that is a leaf in one frame and the gap beside it in the next. Now `FormStart`
+takes the front surface of all 16 pixels, and `FormKeep` carries the form along by its place in the world
+(a tenth of the new frame each time; new where it was hidden, after a reset, a camera cut or another size).
+
+Second difference in time of the picture, frames brought to one camera, areas of trees
+(*observed*, History test copy, 1920x1080, FSR Quality, game paused, slow pan, one start before and one after):
+
+| | Remaster off | Full before | Full now | Pixels above 12 levels: off / before / now |
+|---|---:|---:|---:|---:|
+| Forest | 0.92 | 1.29 | 1.12 | 0.09 / 0.40 / 0.14 % |
+| Near trees | 1.86 to 1.89 | 2.27 | 2.11 | 2.5 / 2.9 / 2.5 % |
+
+What is left comes from the higher contrast of foliage and ground at Full. The same recorded frames through this pass
+alone: tree area with patches that jump by more than 4 levels 14.8 to 0.25 % (forest), 6.6 to 0.5 % (near);
+mean brightness the same within 0.1 level. Time of the pass 0.046 to 0.048 ms before, 0.049 to 0.062 ms now
+(1280x720, RX 9070 XT). In play with wind the pass was run over four recorded sequences of the forest: 14 to
+16 % of the tree area with such patches before, 0.3 to 0.5 % now.
+
+The far trees that smeared in a slow pan had another cause, the still view of the worker
+([ON12-STATIC-VIEW-STABILITY.md](ON12-STATIC-VIEW-STABILITY.md)).
+
 ### Insertion in the worker
 
 **Implemented** (2026-12-24), **off by default**: `native/on12_remaster_worker.h`

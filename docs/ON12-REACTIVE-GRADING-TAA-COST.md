@@ -316,6 +316,22 @@ neighbouring `taa:pause` as baseline):
 
 Leaf motion therefore stays opt-in; the play default 2519 is within budget.
 
+**Measured again with the remaster at Full, 2026-12-25** (History test copy, RX 9070 XT, 1920x1080,
+FSR Quality, camera still, game paused, modes in turns of 1 s, five each, median per frame; other work
+kept 26 to 96 % of the processor busy, and the frame rate was capped, so frame times say nothing):
+
+| Scene | GPU 2519 / 4055 | Window thread | Whole game, all threads |
+|---|---:|---:|---:|
+| Near trees | 3.64 / 3.71 ms (+1.9 %) | 8.89 / 8.45 ms | 19.2 / 18.6 ms |
+| Forest | 4.03 / 4.09 ms (+1.5 %) | 8.82 / 8.71 ms | 22.5 / 22.5 ms |
+| Near trees, frame generation (6615 / 8151) | 5.76 / 5.81 ms (+0.8 %) | 9.24 / 8.98 ms | 20.0 / 19.7 ms |
+| Forest, frame generation (6615 / 8151) | 6.16 / 6.23 ms (+1.1 %) | 10.27 / 10.61 ms | 24.6 / 25.6 ms |
+
+The processor figures differ by up to 5 % in both directions, which is the noise of that run. 16 to 20
+draws per frame get the motion. In the wind the fine detail of near crowns matches the current picture
+better: 0.82 and 0.84 against 0.78 and 0.79. Full of the remaster therefore uses leaf motion;
+Subtle and Off keep 2519.
+
 ## Tooling
 
 - `s7_measure --variant taa:on|taa:off|taa:pause` (off is final within a session: the

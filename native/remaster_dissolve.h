@@ -42,6 +42,9 @@ inline unsigned Shift(std::uint64_t frame, unsigned phases) {
     return unsigned(frame % phases) * step % phases * 64 / phases;
 }
 
+// Nothing else uses this pair: game programs end at c111, replaced ones begin at c160. It is written, never put back.
+constexpr UINT OwnConstant = 156;
+
 struct Patched { std::vector<DWORD> code; UINT constant = 0; };  // constant and the one after it hold the test
 
 // The program with the test in front; code stays empty if it cannot carry it.
@@ -70,7 +73,7 @@ inline Patched Patch(const std::vector<DWORD>& code) {
         if (setup && op != 0xfffe) start = at;
     }
     if (at + 1 != code.size()) return out;
-    int r = 31, c = 222;
+    int r = 31, c = constant[OwnConstant] || constant[OwnConstant + 1] ? 222 : int(OwnConstant);
     while (r >= 0 && temp[r]) --r;
     while (c >= 0 && (constant[c] || constant[c + 1])) --c;
     if (r < 0 || c < 0) return out;
@@ -127,27 +130,38 @@ class Dissolve {
 public:
     Counters counters;
 
-    // draw is not 0. true: End must follow the draw.
-    bool Begin(IDirect3DDevice9* device, DWORD draw, unsigned shift) {
-        const unsigned lo = draw & 255, hi = (std::min)(draw >> 8 & 255, 64ul);
-        if (lo == 0 && hi == 64) return false;
+    // Behind a depth pass only what it left is drawn: nothing to do. Not asked for the depth pass and the shadow maps themselves.
+    bool Equal(IDirect3DDevice9* device) {
         DWORD test = 0, function = 0;
-        // Behind a depth pass only what it left is drawn: nothing to do.
-        if (SUCCEEDED(device->GetRenderState(D3DRS_ZENABLE, &test)) && test && SUCCEEDED(device->GetRenderState(D3DRS_ZFUNC, &function)) && function == D3DCMP_EQUAL) { ++counters.equal; return false; }
+        if (FAILED(device->GetRenderState(D3DRS_ZFUNC, &function)) || function != D3DCMP_EQUAL || FAILED(device->GetRenderState(D3DRS_ZENABLE, &test)) || !test) return false;
+        ++counters.equal;
+        return true;
+    }
+    // draw is not 0. true: the thinned program is bound; End or Drop must follow the draw, Change may come in between.
+    bool Begin(IDirect3DDevice9* device, DWORD draw, unsigned shift) {
+        if ((draw & 255) == 0 && (draw >> 8 & 255) >= 64) return false;
         bound_.Reset();
         if (FAILED(device->GetPixelShader(&bound_))) { ++counters.whole; return false; }
         const auto& program = Known(device, bound_.Get());
-        float values[8]; Test(lo, hi, shift, values);
         constant_ = program.constant;
-        if (!program.thinned || FAILED(device->GetPixelShaderConstantF(constant_, saved_, 2)) || FAILED(device->SetPixelShaderConstantF(constant_, values, 2))) { ++counters.whole; bound_.Reset(); return false; }
-        if (FAILED(device->SetPixelShader(program.thinned.Get()))) { device->SetPixelShaderConstantF(constant_, saved_, 2); ++counters.whole; bound_.Reset(); return false; }
+        const bool shared = constant_ != OwnConstant;
+        if (!program.thinned || (shared && FAILED(device->GetPixelShaderConstantF(constant_, saved_, 2))) || !Change(device, draw, shift)) { ++counters.whole; bound_.Reset(); return false; }
+        if (FAILED(device->SetPixelShader(program.thinned.Get()))) { if (shared) device->SetPixelShaderConstantF(constant_, saved_, 2); ++counters.whole; --counters.draws; bound_.Reset(); return false; }
+        return true;
+    }
+    // Another range or pattern for the program that is bound.
+    bool Change(IDirect3DDevice9* device, DWORD draw, unsigned shift) {
+        const unsigned lo = draw & 255, hi = (std::min)(draw >> 8 & 255, 64ul);
+        float values[8]; Test(lo, hi, shift, values);
+        if (FAILED(device->SetPixelShaderConstantF(constant_, values, 2))) return false;
         if (lo >= hi) ++counters.empty;
         ++counters.draws;
         return true;
     }
-    void End(IDirect3DDevice9* device) {
-        device->SetPixelShader(bound_.Get());
-        device->SetPixelShaderConstantF(constant_, saved_, 2);
+    void End(IDirect3DDevice9* device) { device->SetPixelShader(bound_.Get()); Drop(device); }
+    // Another program has taken its place already.
+    void Drop(IDirect3DDevice9* device) {
+        if (constant_ != OwnConstant) device->SetPixelShaderConstantF(constant_, saved_, 2);
         bound_.Reset();
     }
     void Release() { bound_.Reset(); programs_.clear(); }

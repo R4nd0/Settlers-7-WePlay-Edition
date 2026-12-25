@@ -131,8 +131,32 @@ int Run(IDirect3DDevice9* device,D3DPRESENT_PARAMETERS pp,IDirect3DVertexShader9
         S7_HOLD(g.Hold(n)&&end());const HRESULT reset=device->Reset(&pp);if(FAILED(reset))std::fprintf(stderr,"feature hold: reset %08lx failure %lu\n",reset,failure);S7_HOLD(SUCCEEDED(reset)&&!Features::held);
         S7_HOLD(frame()&&g.Clear()&&g.Four(n)&&g.Read(seen)&&seen==wanted[n]&&end());
     }
+    // 10. Draws that keep a part of their pixels: held as well, with the range changing from draw to draw.
+    {const auto parts=[&](int feature,std::initializer_list<DWORD> ranges){if(!g.Bind(feature))return false;int n=0;for(const DWORD range:ranges){dissolve_block.draw=range;if(!g.Draw(n++&3))return false;}dissolve_block.draw=0;return true;};
+        const DWORD low=20<<8,high=20|64<<8;dissolve_active=true;
+        for(int n=0;n<6;++n){std::vector<DWORD> reference;S7_HOLD(frame());
+            g.at_once=true;S7_HOLD(g.Clear()&&parts(n,{low,low,high,0,high,0,low,0})&&g.Read(reference)&&g.Same(n));
+            g.at_once=false;S7_HOLD(g.Clear()&&parts(n,{low,low,high,0,high,0,low,0})&&g.Read(seen)&&seen==reference);
+            S7_HOLD(g.Clear()&&g.Four(n)&&g.Read(seen));if(n<5)S7_HOLD(seen==wanted[n]&&seen!=reference);
+            // Behind a depth pass (test EQUAL) nothing is thinned and the exchange stays.
+            if(n<5){S7_HOLD(g.Hold(n));const auto again=Features::reused,thinned=dissolve.counters.draws;S7_HOLD(SUCCEEDED(device->SetRenderState(D3DRS_ZFUNC,D3DCMP_EQUAL))&&SUCCEEDED(device->SetRenderState(D3DRS_ZENABLE,TRUE)));
+                dissolve_block.draw=low;S7_HOLD(g.Draw(1)&&Features::reused==again+1&&dissolve.counters.draws==thinned);dissolve_block.draw=0;
+                S7_HOLD(SUCCEEDED(device->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL))&&SUCCEEDED(device->SetRenderState(D3DRS_ZENABLE,FALSE)));}
+            // The game asks, sets another program, applies a block: the thinned program is gone each time.
+            dissolve_block.draw=low;S7_HOLD(g.Bind(n)&&g.Draw(0));{ComPtr<IDirect3DPixelShader9> now;S7_HOLD(SUCCEEDED(device->GetPixelShader(&now))&&now==g.game[n]&&g.Same(n)&&!DissolveFeature::range);}
+            S7_HOLD(g.Draw(0)&&SUCCEEDED(device->SetPixelShader(g.game[5].Get()))&&g.Same(5)&&!DissolveFeature::range);
+            {ComPtr<IDirect3DStateBlock9> block;S7_HOLD(g.Bind(n)&&g.Draw(0)&&SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL,&block))&&g.Same(n)&&g.Draw(0)&&SUCCEEDED(block->Apply())&&g.Same(n));}
+            // Another target (depth pass, shadow map): the thinned program stays between draws, a whole draw ends it.
+            {ComPtr<IDirect3DSurface9> main,other;S7_HOLD(SUCCEEDED(device->GetRenderTarget(0,&main))&&SUCCEEDED(device->CreateRenderTarget(64,64,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,FALSE,&other,nullptr))&&SUCCEEDED(device->SetRenderTarget(0,other.Get())));
+                g.at_once=true;S7_HOLD(g.Clear()&&parts(n,{low,low,high,0,high,0,low,0})&&g.Read(reference)&&g.Same(n));
+                g.at_once=false;S7_HOLD(g.Clear()&&parts(n,{low,low,high,0,high,0,low,0})&&g.Same(n)&&g.Read(seen)&&seen==reference);
+                dissolve_block.draw=low;S7_HOLD(g.Bind(n)&&g.Draw(0)&&!g.Same(n)&&DissolveFeature::range==low);dissolve_block.draw=high;S7_HOLD(g.Draw(1)&&DissolveFeature::range==high);
+                S7_HOLD(SUCCEEDED(device->SetRenderTarget(0,main.Get()))&&g.Clear());dissolve_block.draw=0;S7_HOLD(g.Draw(0)&&!DissolveFeature::range);}
+            dissolve_block.draw=low;S7_HOLD(g.Bind(n)&&g.Draw(0));dissolve_block.draw=0;S7_HOLD(end()&&SUCCEEDED(device->Present(nullptr,nullptr,nullptr,nullptr))&&g.Same(n)&&!DissolveFeature::range&&SUCCEEDED(device->BeginScene()));
+            dissolve_block.draw=low;S7_HOLD(g.Bind(n)&&g.Draw(0));dissolve_block.draw=0;S7_HOLD(end());S7_HOLD(SUCCEEDED(device->Reset(&pp))&&!DissolveFeature::range&&!Features::held);}
+        dissolve_active=false;S7_HOLD(!dissolve.counters.whole&&!dissolve.counters.failed);}
     S7_HOLD(!failure);
-    // 10. Without the draw cache nothing is held.
+    // 11. Without the draw cache nothing is held.
     draw_cache_enabled=false;S7_HOLD(frame()&&g.Clear());const auto before=Features::reused;S7_HOLD(g.Four(0)&&g.Same(0)&&Features::reused==before&&g.Read(seen)&&seen==wanted[0]&&end());
     all(false);draw_cache_enabled=original_cache;S7_HOLD(SUCCEEDED(device->SetVertexShader(nullptr))&&SUCCEEDED(device->SetPixelShader(nullptr))&&SUCCEEDED(device->SetTexture(0,nullptr))&&SUCCEEDED(device->SetStreamSource(0,nullptr,0,0)));
     Features::Release(context->NativeDevice());materials.Close();roads.Close();cloth.Close();units.Close();farground.Close();material_opened=roads_opened=cloth_opened=units_opened=farground_opened=false;directory.clear();
