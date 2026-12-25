@@ -30,6 +30,27 @@ struct Picture {
     void Send(Gpu& g){unsigned char* data=nullptr;HR(upload->Map(0,nullptr,reinterpret_cast<void**>(&data)),"map");for(UINT y=0;y<H;++y)for(UINT x=0;x<W;++x)std::memcpy(data+y*print.Footprint.RowPitch+x*floats*4,value[y][x],floats*4);upload->Unmap(0,nullptr);
         D3D12_TEXTURE_COPY_LOCATION to{texture.Get(),D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}},from{upload.Get(),D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,{}};from.PlacedFootprint=print;g.Move(texture.Get(),Shader,D3D12_RESOURCE_STATE_COPY_DEST);g.list->CopyTextureRegion(&to,0,0,0,&from,nullptr);g.Move(texture.Get(),D3D12_RESOURCE_STATE_COPY_DEST,Shader);}
 };
+// Fire at 2:3: colours that run through the picture, all of it marked as particles. The upscaled picture is
+// grey, so everything comes from the pass. Its steps must not be larger where the nearest render pixel changes.
+float Raster(Gpu& g){
+    constexpr UINT Out=W*3/2,Phases=18,Frames=40;static_assert(Out*8%D3D12_TEXTURE_DATA_PITCH_ALIGNMENT==0,"half float rows");constexpr auto Written=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    On12Graphics::Reconstruction::FsrStill still;HR(still.Initialize(g.device.Get(),W,H,Out,Out,Phases),"initialize the raster check");
+    Picture game(g,DXGI_FORMAT_R32G32B32A32_FLOAT,4),colour(g,DXGI_FORMAT_R32G32B32A32_FLOAT,4),motion(g,DXGI_FORMAT_R32G32_FLOAT,2),mask(g,DXGI_FORMAT_R32_FLOAT,1);motion.Fill(0);colour.Fill(0);mask.Fill(1);
+    auto output=Make(g,D3D12_HEAP_TYPE_DEFAULT,still.Target()->GetDesc(),Written),readback=Make(g,D3D12_HEAP_TYPE_READBACK,Buffer(Out*8*Out),D3D12_RESOURCE_STATE_COPY_DEST);
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT print{};print.Footprint={DXGI_FORMAT_R16G16B16A16_FLOAT,Out,Out,1,Out*8};
+    const auto real=[](unsigned short v){return v?std::ldexp(1.f+static_cast<float>(v&1023)/1024,static_cast<int>((v>>10)&31)-15):0.f;};double border=0,inside=0;unsigned borders=0,insides=0;
+    for(unsigned frame=0;frame<Frames;++frame){const float jx=((frame%Phases)*7%Phases+.5f)/Phases-.5f,jy=((frame%Phases)*11%Phases+.5f)/Phases-.5f;
+        // The render pixel n shows the place n - jitter.
+        for(UINT y=0;y<H;++y)for(UINT x=0;x<W;++x)for(UINT c=0;c<4;++c)game.value[y][x][c]=.5f+.24f*std::sin(.55f*(x-jx)+.21f*(y-jy)+.7f*frame)+.24f*std::sin(.6f*(y-jy)-.17f*(x-jx)+1.1f*frame);
+        for(Picture* p:{&game,&colour,&motion,&mask})p->Send(g);
+        still.Record(g.list.Get(),game.texture.Get(),colour.texture.Get(),motion.texture.Get(),mask.texture.Get(),output.Get(),jx,jy,frame+1,0);
+        g.Move(output.Get(),Written,D3D12_RESOURCE_STATE_COPY_SOURCE);D3D12_TEXTURE_COPY_LOCATION from{output.Get(),D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}},to{readback.Get(),D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,{}};to.PlacedFootprint=print;
+        g.list->CopyTextureRegion(&to,0,0,0,&from,nullptr);g.Move(output.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,Written);g.Run();if(frame<Phases)continue;
+        const unsigned short* texel=nullptr;HR(readback->Map(0,nullptr,reinterpret_cast<void**>(const_cast<unsigned short**>(&texel))),"read");
+        for(UINT y=8;y<Out-8;++y)for(UINT x=8;x<Out-8;++x){const auto nearest=[&](UINT at){return std::floor((at+.5f)*W/Out+jx);};const double step=std::fabs(real(texel[(y*Out+x+1)*4])-real(texel[(y*Out+x)*4]));if(nearest(x)!=nearest(x+1)){border+=step;++borders;}else{inside+=step;++insides;}}
+        readback->Unmap(0,nullptr);}
+    return static_cast<float>((border/borders)/(inside/insides));
+}
 }
 int main(){
     constexpr UINT Phases=8;constexpr auto Written=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -68,5 +89,6 @@ int main(){
     for(unsigned n=0;n<2*Phases;++n)step();drift=.1f;step();step();Need(close(out[20][20],.6f,.06f),"easing out stays near the picture");
     game.Fill(.3f);frame+=Phases;noise=step();Need(close(out[20][20],.4f+noise,.002f),"another view shows the upscaler's own");for(unsigned n=1;n<Phases;++n)step();
     game.Fill(.5f);frame+=Phases;noise=step();Need(close(out[20][20],.6f+noise,.002f),"a gap in the frames starts anew");
+    const float raster=Raster(g);std::printf("fire: steps at the borders of the render pixels %.3f times those inside\n",raster);Need(raster<1.1f,"no raster of the render pixels in fire");
     std::puts("{\"fixture\":\"fsr-still\",\"passed\":true}");return 0;
 }

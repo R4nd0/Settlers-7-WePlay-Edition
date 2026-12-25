@@ -107,23 +107,32 @@ smoke and sky once more under weak blue light, where they must stay close to the
 | Fixture, two near fires of a burning house, 120 flames, RX 9070 XT | original 0.14 ms, light 0.28 ms, full 0.35 ms |
 | Fixture, game thread | 0.24 us per replaced draw, 20 to 95 draws in a picture: about 0.02 ms |
 
-### The raster of the upscaler in fire (2026-12-25, open)
+### The raster of the render pixels in near fire (2026-12-25, fixed)
 
-Same burning house, save 69, camera still, FSR 4.1.2:
+Near fire showed rows of dots, one render pixel wide, with upscaling and a camera that stands.
 
-| | Rim of the flame |
+| Question | Answer from recorded frames (save 69, burning house, 1280x720 to 1920x1080) |
 |---|---|
-| Quality (2:3), effects off and on | rows of dots and steps, one render pixel wide |
-| Native | nearly gone, with effects off and on |
-| Quality, particle part of the mask 0, 128, 255 of 255 | no difference |
-| Quality, still view changed to show the game's own interpolated picture where it changes beside particles | no difference |
-| The same for every changing pixel | no difference |
+| Is the fire in the mask? | yes, in every one of 68 frames (0.5 or 1.0). The test value 0 also gives 1.0, so mask 0 was never tried |
+| `particle_snapshot_discards` | harmless: ground decals come before the objects, the first opaque object discards that snapshot, all particles come after it |
+| Is the game's picture dotted? | no, a plain enlargement of it is smooth |
+| Where do the dots come from? | mainly the still view (`on12_fsr_still.hlsl`): it limits the old picture to the colours around the *nearest* render pixel, and that limit jumps from one render pixel to the next. FSR 4.1 adds a raster of its own where fire has no past |
 
-A plain interpolation of the native picture shrunk to 2:3 shows no such dots, so they come
-from the upscaler's path and not from the smaller picture alone. That neither the mask nor the
-still view reaches these pixels is the clue for whoever goes on. One suspicion, not proven:
-`particle_snapshot_discards` was 462 in 900 frames; an opaque draw after the fire throws
-the snapshot of the mask away, and the fire is then missing in it.
+That is why neither the strength of the mask nor showing the current picture helped: the limit comes after both.
+Now the colours are weighted around the exact place, and marked pixels that really change show the current picture.
+
+Steps between neighbouring pixels at the border of a render pixel, compared with those inside (1.0 = no raster; two fires):
+
+| | before | after | plain enlargement |
+|---|---|---|---|
+| FSR 4.1.2 | 1.34, 1.36 | 1.05, 1.07 | 1.02, 1.01 |
+
+A second run with the fix in the game (another moment of the fire, blocks at the rim of the flames, 310 samples):
+the old shader gives 1.16 on these frames, the new one 1.03, the game itself 1.04; with a moving camera, 1.04 in the game.
+Change from frame to frame beside particles stays the same at the house (3.74 before, 3.72 after, of 255) and grows
+slightly at a small camp fire (1.27 to 1.32). Not checked for this fix: volcano, native resolution, FSR 2 and 3 in the game.
+
+Pixels without particles nearby are identical to before. `on12_fsr_still_fixture` checks this raster (before 1.28, now 1.01).
 
 Not checked: flicker in numbers, 1440p in the game, other GPUs, a battle with many
 explosions, night, other maps. The light level does not change clouds as much as the full
