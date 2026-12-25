@@ -427,14 +427,22 @@ The game draws one shadow map per cascade into the same texture and lays it over
 (MaskShader, stencil value = number of the cascade) before the next. A pixel belongs to the first cascade
 whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
 
-- **Border.** The next box is three times as wide, its edges 2.7 times as soft. The two results cannot be mixed: a
-  map leaves out what an earlier one has drawn (tried; house shadows went missing). Instead the edges of a
+- **Border, all casters in every map** (`S7_SHADOW_CASTERS=1`, GRAPHICS-LOD-SHADOWS.md). Over the outer 22 % of a box the result of
+  the next cascade is laid over it, with a share that reaches 1 at the face (`native/remaster_shadow_mix.h`): the game's program with the
+  share as alpha, drawn also over the cascade before it. States, program and constants c200 to c203 go back after the draw.
+- **Border, casters as the game has them.** The two results cannot be mixed: a map leaves out what an earlier one has drawn
+  (tried; house shadows went missing). The next box is three times as wide, its edges 2.7 times as soft, so the edges of a
   cascade grow softer over the outer 30 % of its box, up to the softness of the next (`native/remaster_shadow.h`).
   The patch scales the step between two samples (PS c57) by the place in the box; PS c203, c204 are free in all variants.
 - **End of the range.** The fade (PS c47, linear) starts at 55 % of its end distance; the end stays.
 - Medium and High programs take the patch (6 of 9); the Low ones have no soft edge and get only the wider fade.
-- Switch `on12-shadow.private.command` (16, 1, sequence, 0 or 1), off by default; off leaves the draw alone.
-  Report `shadow_softened`, `shadow_ratio`, `shadow_ranges`, `shadow_lone` (last cascade), `shadow_failed`.
+- Switch `on12-shadow.private.command` (16, 1, sequence, 0 to 2), off by default; off leaves the draw alone. 1 mixes when the game was
+  started with `S7_SHADOW_CASTERS=1` and softens otherwise, 2 only softens.
+  Report `shadow_softened`, `shadow_ratio`, `shadow_ranges`, `shadow_lone` (last cascade), `shadow_failed`,
+  `shadow_mixed` and the same counters as `shadow_mix_*`.
+- LOD film, path `pan`, save 69, ultra shadows, all casters, one start each: ground whose brightness changes by more than 4 of 100 in a step
+  of 3 m, per mille at 28 to 34, 34 to 40 and 52 to 58 m: off 8.7, 8.6, 6.4; softened 9.0, 8.6, 6.6; mixed 7.7, 7.5, 5.8. From 64 m on no
+  difference. The large fault was the missing casters; what mixing adds is small and near the noise of single starts.
 
 ## 7. Build and checks
 
