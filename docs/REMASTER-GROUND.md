@@ -29,3 +29,32 @@ ground and layers twice, and two surfaces with different heights cut through roa
 Only a table that holds exactly the engine's or our 32 values is written. Guards: call, choice, both readers, the 32
 constants and the limit of the index buffer. Heights for picking, building and the simulation come from the map and are
 not touched.
+
+## The index buffer of the layers cannot run over
+
+- Before the first draw of a frame the hook adds up the indices that the layers of the blocks in view will take, by the
+  engine's own rule: materials 0 to 35 up to distance class 17, only 32 to 35 in the classes 18 to 23, detail 5 - level,
+  at most 3. If the sum leaves less than 128 KiB free, the farthest classes go back one level each, never below the
+  engine's own table, until it fits. Steps are taken back only with 384 KiB more room, so that nothing toggles.
+- In the game the sum was right to 0.1 % and never too small (save 69: 2 140 130 counted, 2 139 012 used).
+- Largest need in 147 camera poses over each map, detail +400 %: save 69 2.14 MB, map 12 (one of the four largest)
+  1.44 MB, of 4.19 MB. The step back was never needed. If it ever is, the far classes change by one level at once: that
+  would be a visible change, small and far away, in place of a missing layer.
+
+## Cost
+
+One start each, original and fine grid in turns, detail +400 %, 1920x1080, upscaling "quality". Smallest of four samples
+in ms per frame, original -> fine; other programs used 0 to 0.3 of the graphics card.
+
+| view | main thread | graphics card | index bytes used |
+|---|---|---|---|
+| save 69, far | 8.00 -> 7.65 | 3.34 -> 4.77 | 0 -> 0 |
+| save 69, town | 6.47 -> 6.91 | 2.56 -> 2.96 | 0.47 -> 1.73 MB |
+| save 69, zoomed out | 7.87 -> 7.61 | 3.03 -> 4.01 | 0 -> 0 |
+| save 69, snow | 6.87 -> 6.70 | 2.82 -> 3.16 | 0.74 -> 1.96 MB |
+| map 12, town | 8.05 -> 7.61 | 4.08 -> 4.64 | 0.42 -> 1.23 MB |
+| map 12, high | 5.04 -> 4.96 | 3.39 -> 3.92 | 0.41 -> 1.05 MB |
+| map 12, zoomed out | 5.70 -> 5.45 | 3.66 -> 5.35 | 0 -> 0 |
+
+The main thread stays the same within the noise; the graphics card pays 0.3 to 1.7 ms, most in wide views. Weaker cards
+are not measured.
