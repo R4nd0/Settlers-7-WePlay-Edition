@@ -13,7 +13,9 @@ inline const void* sampler15 = nullptr;  // the same for the colour map of the l
 // The game's colour picture of the whole map, as the distant ground has it. Held by the far ground until its Release.
 inline IDirect3DBaseTexture9* landscape = nullptr;
 inline float ground_light[2] = {1, 1};  // the terrain's own factors of sky light and sunlight, seen with it
-inline float landscape_place[4] = {0, 0, 1, 1};  // place in it = first two + last two * place in the map's normals
+// Place in it = first two + last two * place in the map's normals. The second row the same without the turn of a picture that
+// follows the camera: 0 to 1 is the part of the map it shows.
+inline float landscape_place[2][4] = {{0, 0, 1, 1}, {0, 0, 1, 1}};
 }
 
 // The colour of the season (docs/REMASTER-FARGROUND.md, "One colour near and far"). The game tints only the layers of

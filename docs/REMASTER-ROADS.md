@@ -25,7 +25,7 @@ it does not move with the camera. It fades out between 0.09 and 0.26 m a pixel, 
 Painted stones are greyer than the sand between them in every road picture: that is their
 height. The mean of a picture tells earth from paving; ruts lie on earth, faintly on paving.
 
-Sampler s11 and pixel constants c184, c185 and c200 to c202 are not used by the game. Sampler s15 is shared with grass
+Sampler s11 and pixel constants c183 to c185 and c200 to c202 are not used by the game. Sampler s15 is shared with grass
 and c186, c187 with ground and grass (`native/remaster_slots.h`).
 
 ### One colour near and far
@@ -37,9 +37,12 @@ the colour of the map at the same place and the ground's own share of sky light 
 in the game, has grass there: its colour differs too much from the map (in a channel more than a factor of 1.25 to
 1.55 darker or 1.65 to 2.45 lighter), so it keeps it and only ends over the longer way. Yards are not changed.
 
-The far ground shows the roads the picture and the light: the pairs of `PS_MainZero`, whose picture can show the whole map (c70 tells), are group 2 in
-`farground.bin`. Without the far ground (`on12-farground` 0) the roads end as in the game. **A host before this change
-refuses a `farground.bin` with group 2: host and data belong together.**
+The far ground shows the roads the picture and the light. The game draws the ground with three kinds of picture: the whole map
+(`PS_MainZero`, group 2 in `farground.bin`; not drawn with `S7_FINE_GROUND`), and parts of 1,024 and 512 m that follow the camera
+and wrap around in their texture (`PSMainBase`, group 4). c70 says which part, c71 where it begins. The widest one of the
+frame is taken, and a part only in its own frame. Counters: `farground_whole_maps`, `farground_windows`; if both stay 0, the
+roads end as in the game. So they do without the far ground (`on12-farground` 0). **A host before this change refuses a
+`farground.bin` with these groups: host and data belong together.**
 
 Measured on 2026-12-25 (History Edition, 1080p, zoom from near to high in 20 steps, native): the largest change of a road's colour
 per 10 m of distance (Lab), and the pixels of roads that change at once per step:
@@ -50,6 +53,9 @@ per 10 m of distance (Lab), and the pixels of roads that change at once per step
 | Map 7 | 3.3 | 1.8 at 230 m | 159 | 97 |
 | Glacier Vale | 2.0 | 0.7 | 153 | 21 |
 | Blazing Heat | 3.4 | 0.65 | 266 | 81 |
+
+The table is without the fine ground. With it (`S7_FINE_GROUND`, +400 %) the same films give 1.5 at 40 m, 1.4, 0.8 and 0.65, and no
+road, 48, 13 and 47 pixels a step.
 
 Left: on map 7 some roads are painted much darker in the map than they are, so they keep their colour and only their border goes
 over. Where the painted road is narrower, faint lines along it show between 150 and 220 m (Glacier Vale). Not checked: roads built

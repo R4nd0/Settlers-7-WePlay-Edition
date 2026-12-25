@@ -116,7 +116,8 @@ void RoadPainted(sampler2D from, float2 p, float2 across, float on)
 
 #ifdef ROAD_STRIP
 sampler2D g_RoadMap : register(s15);     // the game's colour picture of the whole map
-float4 g_RoadPlace  : register(c184);    // place in that picture = xy + zw * place in the map's normals
+float4 g_RoadPlace  : register(c183);    // place in that picture = xy + zw * place in the map's normals
+float4 g_RoadPart   : register(c184);    // the same as a share of what the picture shows: 0 to 1, outside it knows nothing
 float4 g_RoadFar    : register(c185);    // the ground's factors of sky light and sunlight; z 1: map and factors known
 float4 g_SeasonBare  : register(c186);   // added to bare ground; w 1: known, 0: the game's own way
 float4 g_SeasonGrass : register(c187);
@@ -135,7 +136,8 @@ float RoadFar(sampler2D from, float2 p, float2 place, float depth, float on)
 {
     float3 mean = tex2Dlod(from, float4(p, 0, 9)).rgb + .02f, map = tex2Dlod(g_RoadMap, float4(g_RoadPlace.xy + g_RoadPlace.zw * place, 0, 0)).rgb;
     float3 way = (map + SeasonTint(map) * g_SeasonBare.w + .02f) / mean, off = log(max(way, .05f));
-    on *= g_RoadFar.z;
+    float2 part = g_RoadPart.xy + g_RoadPart.zw * place, rim = min(part, 1 - part);
+    on *= g_RoadFar.z * saturate(min(rim.x, rim.y) * 40);
     float share = on * saturate((depth - 6000) / 15000) * (1 - smoothstep(.5f, .9f, max(off.r, max(off.g, off.b))))
         * (1 - smoothstep(.2f, .45f, -min(off.r, min(off.g, off.b))));  // sooner for a darker map: the painted road's soft rim would become a dark line
     s_FarColour = lerp(1, way, share);
