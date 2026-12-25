@@ -420,6 +420,7 @@ def build_remaster(root, files, *, python=None, timeout=120, progress=None):
                 results[value.pop('part')] = value
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue  # a line cut off by the end of the generator
+        progress_made = any('sha256' in value for value in results.values())
         for name in wanted:
             result = results.get(name, dict(failed=missing, final=False))
             if 'sha256' in result:
@@ -430,7 +431,8 @@ def build_remaster(root, files, *, python=None, timeout=120, progress=None):
                 except (OSError, ValueError) as error:
                     result = dict(failed='result not stored: ' + type(error).__name__, final=False)
             if 'sha256' not in result:
-                result['tries'] = state.get(name, {}).get('tries', 0) + 1
+                # A slow PC builds a few parts per start: one that was not reached is no failed try.
+                result['tries'] = state.get(name, {}).get('tries', 0) + (name in results or not progress_made)
             state[name] = dict(key=keys[name], **result)
         _atomic(cache / REMASTER_STATE, json.dumps(state, indent=1).encode('utf-8'))
     except Exception:  # noqa: BLE001 - optional data never stops On12; remaster_files() admits checked files only
@@ -515,8 +517,15 @@ def connection_command(source, peer, handles, nonce, render, output, sequence, g
 
 def _atomic(path, data):
     temporary = path.with_name(path.name + '.' + secrets.token_hex(4) + '.tmp')
-    temporary.write_bytes(data)
-    os.replace(temporary, path)
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    except OSError:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def gold_screen_size(options, size):
@@ -691,8 +700,14 @@ class Session:
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
         # Optional remaster data (docs/REMASTER-PACKAGE.md). Without it the host's switches do nothing.
         found = remaster_files(self.root, self.files) if self.remaster_data else {}
-        for target, source in found.items():
-            shutil.copyfile(source, self.directory / target)
+        unusable = {}
+        for target, source in list(found.items()):
+            try:
+                shutil.copyfile(source, self.directory / target)
+            except OSError as error:  # a full disk: the game starts without this part
+                (self.directory / target).unlink(missing_ok=True)
+                del found[target]
+                unusable[target] = 'not copied: ' + type(error).__name__
         # A payload without the remaster has a host without its switches.
         level = self.level = self.settings.get('remaster') if REMASTER_TABLE in self.files else None
         if level or (REMASTER_TABLE in self.files and self.settings.get('ultrawide')):
@@ -702,7 +717,7 @@ class Session:
                 if set(needed) <= set(found):  # otherwise the game's own picture stays
                     _atomic(self.directory / name, value_command(1, value))
             _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES, REMASTER_LOOK[level]))
-            missing = remaster_missing(self.root, self.files)
+            missing = {**remaster_missing(self.root, self.files), **unusable}
             self._keep(remaster=dict(level=level, missing=missing))
             if missing:
                 self._tell('on12_remaster_incomplete')
@@ -766,8 +781,11 @@ class Session:
                          and state.get('projection_jitter_hr') == 0 and state.get('native_jitter_remaining', 0) == 0
                          and state.get('reconstruction_ready') is True)
                 if ready:
-                    _atomic(self.directory / 'on12-auto-motion.private.command',
-                            scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
+                    try:
+                        _atomic(self.directory / 'on12-auto-motion.private.command',
+                                scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
+                    except OSError:  # held for a moment by a virus scanner: next poll
+                        return
                     self.armed = True
             self._reconstruction(owned, state)
             self._machines(state)
@@ -806,7 +824,10 @@ class Session:
         sequence, mode = self.camera
         wanted = MACHINE_MODE if running else CAMERA_MODE
         if wanted != mode:
-            _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))
+            try:
+                _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))
+            except OSError:  # the host reads the old command: next poll
+                return
             self.camera = (sequence + 1, wanted)
 
     def _report(self, state):
@@ -853,8 +874,11 @@ class Session:
     def _keep(self, **values):
         path = self.root / CACHE / LAST_START
         self.kept = {**getattr(self, 'kept', dict(format='s7-on12-last-start-v1')), **values}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic(path, json.dumps(self.kept, indent=1).encode('utf-8'))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic(path, json.dumps(self.kept, indent=1).encode('utf-8'))
+        except OSError:  # only for the support package: neither the start nor the supervision depends on it
+            pass
 
     def _start(self, owned, state):
         import msvcrt
