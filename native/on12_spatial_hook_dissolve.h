@@ -1,7 +1,7 @@
 // Part of on12_spatial_hook.cpp: objects that change their version dissolve (docs/REMASTER-LOD.md, section 2).
 // Owns: the block through which the adapter says which pixels its next draws keep, and the programs with the test.
 // Switch: on12-dissolve.private.command, 0 off, 1 on. Off by default; the adapter then sends nothing.
-// Last of the features: it changes the program that really runs, a replaced one as well.
+// Goes around the draw after every exchange (DispatchedFeatures::Draw): it changes the program that really runs.
 #pragma once
 #include "remaster_dissolve.h"
 
@@ -25,12 +25,11 @@ struct DissolveFeature:On12Graphics::HookFeature {
             <<",\"dissolve_fading\":"<<dissolve_block.fading<<",\"dissolve_dropped\":"<<dissolve_block.dropped<<",\"dissolve_draws\":"<<c.draws<<",\"dissolve_elsewhere\":"<<dissolve_elsewhere
             <<",\"dissolve_equal\":"<<c.equal<<",\"dissolve_empty\":"<<c.empty<<",\"dissolve_whole\":"<<c.whole<<",\"dissolve_programs\":"<<c.programs<<",\"dissolve_failed\":"<<c.failed;
     }
-    // One load and one test for every other draw.
-    struct Draw {
+    struct Thinned {
         bool changed=false;
-        explicit Draw(IDirect3DDevice9* d)noexcept{const DWORD draw=dissolve_block.draw;if(draw)Begin(d,draw);}
-        ~Draw(){if(changed){Guard guard;Scope scope;dissolve.End(context->NativeDevice());}}
-        Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
+        explicit Thinned(IDirect3DDevice9* d)noexcept{Begin(d,dissolve_block.draw);}
+        ~Thinned(){if(changed){Guard guard;Scope scope;dissolve.End(context->NativeDevice());}}
+        Thinned(const Thinned&)=delete;Thinned& operator=(const Thinned&)=delete;
     private:
         void Begin(IDirect3DDevice9* d,DWORD draw)noexcept{
             if(!dissolve_active||!SceneOwn(d)||internal)return;

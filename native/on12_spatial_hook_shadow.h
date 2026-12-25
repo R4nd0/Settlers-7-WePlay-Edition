@@ -23,15 +23,15 @@ struct ShadowFeature:On12Graphics::HookFeature {
             <<",\"shadow_ranges\":"<<c.ranges<<",\"shadow_lone\":"<<c.lone<<",\"shadow_programs\":"<<c.programs<<",\"shadow_failed\":"<<c.failed;
     }
     struct Draw {
-        bool changed=false;
+        bool replaced=false;
         explicit Draw(IDirect3DDevice9* d)noexcept{
             if(!cascades_active||ForeignTarget()||!SceneOwn(d)||scene->Ui()||scene->Suspended())return;
             if(draw_cache_enabled&&draw_state.shader_generation==shader_generation&&SUCCEEDED(draw_state.shader_hr)&&cascades.Foreign(draw_state.ps))return;
             try{Guard guard;Scope scope;Bound<IDirect3DVertexShader9> vs;Bound<IDirect3DPixelShader9> ps;
-                if(SceneColourDraw(d,vs,ps))changed=cascades.Begin(context->NativeDevice(),ps.Get(),presents);
+                if(SceneColourDraw(d,vs,ps))replaced=cascades.Begin(context->NativeDevice(),ps.Get(),presents);
             }catch(...){cascades_active=false;}
         }
-        ~Draw(){if(changed){Guard guard;Scope scope;cascades.End(context->NativeDevice());}}
+        ~Draw(){if(replaced){Guard guard;Scope scope;cascades.End(context->NativeDevice());}}
         Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
     };
 };
