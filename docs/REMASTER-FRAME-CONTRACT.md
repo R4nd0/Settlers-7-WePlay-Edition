@@ -245,7 +245,7 @@ the upscaler.
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
 | `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
-| `far_shadows` | switch, needs sun; off in every level | 16 steps, 22 m towards the sun, one filter, the composite of `sun_contact` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
+| `far_shadows` | switch, needs sun; on in the full level | 16 steps, 22 m towards the sun, one filter, the composite of `sun_contact` | .9 of the sun; in from 90 to 160 m, out from 900 to 1800 m |
 | `cloud_shadows` | switch, needs sun; last pass | the pattern once per frame on a grid of 512x512 on the ground, then a lookup per pixel | .25 of the sun (.15 / .25), 40 % of the ground, cell 50 m, wind 5 m/s |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
@@ -296,12 +296,15 @@ change between frames.
   of its meadow, a foot, a post or a wall base has not. The ray is dense near the surface and aims
   at a point of an enlarged sun disc, so a shadow is sharp at the foot and soft further out. The composite takes the sun out of the light the game
   gave: the shadow has the tone of the game's own and takes no sun where those lie already; there 35 % of it stays, because the foot of a wall sees less sky. Fixed noise tile, no memory.
-- **Shadows from afar** (`far_shadows`, 8192, off in every level). A tree that is a card casts no shadow in the game:
+- **Shadows from afar** (`far_shadows`, 8192, on in the full level). A tree that is a card casts no shadow in the game:
   the shadow of its leaves thins out over 143 to 187 m or 200 to 247 m, then the trunk's goes too, and nothing has one behind
   the end of the shadow range. This ray looks for blockers in the picture, up to 5 m thick, from 1.2 m above the ground, and
   takes sun only where the game left some, so its own shadows go over into these and no place is shaded twice.
   Limits: only what is in the picture can shade (a shadow fades near the edge of the picture and is missing
   behind a rock), a card is as thick as assumed, crowns get none, and the sun is never taken lower than 40 degrees.
+  Observed at 2560x1440, FSR Quality, frame generation on: .19 ms by day (save 69), .13 ms on a night map (campaign map 4, where it takes
+  5 of 255 from 1 % of the picture). At rest 16 pictures in a row are the same; in a moving camera the change of change from picture to
+  picture is no higher than without (.81 against .83 by day, .47 and .47 at night).
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
@@ -440,9 +443,11 @@ whose unit box holds it. TerrainMaskShader then adds the shade of the terrain.
   started with `S7_SHADOW_CASTERS=1` and softens otherwise, 2 only softens.
   Report `shadow_softened`, `shadow_ratio`, `shadow_ranges`, `shadow_lone` (last cascade), `shadow_failed`,
   `shadow_mixed` and the same counters as `shadow_mix_*`.
-- LOD film, path `pan`, save 69, ultra shadows, all casters, one start each: ground whose brightness changes by more than 4 of 100 in a step
-  of 3 m, per mille at 28 to 34, 34 to 40 and 52 to 58 m: off 8.7, 8.6, 6.4; softened 9.0, 8.6, 6.6; mixed 7.7, 7.5, 5.8. From 64 m on no
-  difference. The large fault was the missing casters; what mixing adds is small and near the noise of single starts.
+- LOD film, path `pan`, save 69, ultra shadows, all casters: ground whose brightness changes by more than 4 of 100 in a step of 3 m, per
+  mille at 28 to 34, 34 to 40, 52 to 58 m, two adapters, one start each: off 8.7, 8.6, 6.4 and 9.2, 8.6, 6.8; mixed 7.7, 7.5, 5.8 and
+  6.9, 7.3, 5.8; softened 9.0, 8.6, 6.6 (one adapter). From 64 m on no difference. The large fault was the missing casters; mixing takes 10 to 25 %
+  off the rest. Graphics time at 2560x1440, FSR Quality, two views, off / mixed / softened: 5.50 / 5.47 / 5.39 and 5.67 / 5.67 / 5.68 ms,
+  no difference beyond the noise.
 
 ## 7. Build and checks
 
