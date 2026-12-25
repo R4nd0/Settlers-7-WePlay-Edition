@@ -33,9 +33,11 @@ S7_FEATURE_PROGRAMS(UnitsFeature,units_active,units.Foreign);
 S7_FEATURE_PROGRAMS(FarGroundFeature,farground_active,farground.Foreign);
 #undef S7_FEATURE_PROGRAMS
 
-template<class Order,class... Feature> struct DispatchedFeatures;
-template<size_t... Bit,class... Feature> struct DispatchedFeatures<std::index_sequence<Bit...>,Feature...>:On12Graphics::HookFeatures<Feature...>{
-    using All=On12Graphics::HookFeatures<Feature...>;
+template<class List> struct FeatureOrder;
+template<template<class...> class List,class... Feature> struct FeatureOrder<List<Feature...>>{using Bits=std::index_sequence_for<Feature...>;};
+template<class List,class Bits=typename FeatureOrder<List>::Bits> struct DispatchedFeatures;
+template<template<class...> class List,class... Feature,size_t... Bit> struct DispatchedFeatures<List<Feature...>,std::index_sequence<Bit...>>:List<Feature...>{
+    using All=List<Feature...>;
     static constexpr unsigned Everyone=((1u<<Bit)|...),Always=((FeaturePrograms<Feature>::known?0u:1u<<Bit)|...);
     // Direct mapped. A row holds for one frame at most: a pair no feature has met yet is asked again.
     struct Row{IDirect3DVertexShader9* vs=nullptr;IDirect3DPixelShader9* ps=nullptr;std::uint64_t epoch=0;unsigned mask=0;};
@@ -61,7 +63,6 @@ template<size_t... Bit,class... Feature> struct DispatchedFeatures<std::index_se
     struct Draw:When<Bit,Feature>...{explicit Draw(IDirect3DDevice9* d)noexcept:Draw(Mask(),d){}Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
     private:Draw(unsigned mask,IDirect3DDevice9* d)noexcept:When<Bit,Feature>(mask,d)...{}};
 };
-template<class... Feature> using FeatureList=DispatchedFeatures<std::index_sequence_for<Feature...>,Feature...>;
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=FeatureList<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,UiFeature>;
+using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,UiFeature>>;
 }
