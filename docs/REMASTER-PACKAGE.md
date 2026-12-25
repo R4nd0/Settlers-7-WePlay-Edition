@@ -1,7 +1,7 @@
 # Remaster data on the player's PC
 
-Status 2026-12-24: works in the lab copy. No qualified payload contains it, and
-the launcher setting (section 7) is off by default.
+Status 2026-12-25: works in the test copies of all three editions, started as the launcher
+starts it (section 5). No qualified payload contains it, and the launcher setting (section 7) is off by default.
 
 ## 1. What is made where
 
@@ -97,8 +97,8 @@ programs, 6.5 of 10 s under the profiler); reading the archive's directory takes
 The copies were only read. "Identical" means byte for byte. Repeated on 2026-12-25
 through `build_remaster` with each copy's own archive for all nine archive parts
 (materials, classes, water, foliage, roads, farground, effects, units, cloth).
-One build took 73 to 75 s on the PC while others used it, water last; the limit
-is 240 s (75 s were measured on a busy fast PC), and a slower PC then gets the missing parts at its next start.
+One build took 73 to 75 s while others used the PC, and 116 to 124 s in the first starts below, water last.
+The limit is 240 s; a slower PC gets the missing parts at a later start.
 
 Why Gold gives the same: of the 10,870 files of `Gfx.bba` only seven differ, all
 pictures of the interface. In `Shr.bba` only texts and key bindings differ, in
@@ -134,9 +134,35 @@ Gold draws fewer rocks because its copy had Midsummer selected: another sun. The
 are the same; the shadow map holds others. With the sun turned in Gold the same views gave
 520 / 821 / 420 / 467.
 
+### First start in the three editions
+
+2026-12-25, separate test copies, a payload assembled as for a release and admitted only in the lab process,
+started through `Desktop.on12_renderer` and `platform_standalone.launch`, On12, level Full, empty cache:
+
+| | Ubisoft | Steam | Gold |
+|---|---|---|---|
+| Data built (busy PC) | 120.6 s | 116.4 s | 123.7 s |
+| Progress text shown to the launcher | yes | yes | yes |
+| Parts active in this first start | 10 of 10 | 10 of 10 | 10 of 10 |
+| Later start, data from the cache | 0.4 to 0.5 s | 0.5 to 1.4 s | 0.6 to 2.7 s |
+| Tree cards ready in the first report with a map | yes | yes | yes |
+| Camera path, game running, frame generation on | 144 s in three runs | 124 s in two runs | 144 s in three runs |
+| `*_failed`, failed or late generated frames | 0 | 0 | 0 |
+| End | exit 0, DXVK back, saves and options unchanged | same | same |
+
+Moving, the limiter held the game at 45 frames/s; two Ubisoft runs reached 40.9 and 31.9 while other work ran on the
+PC. No run was repeated on an idle PC, so these are not speed measurements. With all switches off the
+picture was the original's. Two things differ from a player's PC: the cache lay in a folder of its own, and the
+adapters were the released ones, without the switches of `docs/REMASTER-LOD.md`.
+
+**Slow PC**, simulated on Ubisoft with a limit of 30 s: water and effects were not ready, the launcher warned with
+`on12_remaster_incomplete`, the game started with the other eight parts and ended normally. The next start with the
+usual limit built only the two missing parts (102 s) and had all ten. A part that is never ready within the
+limit is given up after three counted starts, until its key changes.
+
 ## 6. Not proven
 
-- Another PC: a slower processor, an older `d3dcompiler_47.dll`. Another compiler
+- Another PC: a really slower processor (above only the limit was shortened), an older `d3dcompiler_47.dll`. Another compiler
   version may give other bytes; every program is checked against the original's
   registers and inputs, not against a fixed hash.
 - A start through the launcher window (section 7 used its backend).
