@@ -38,7 +38,7 @@ strengths 0: the picture of the original (fixture: at most 1 of 255).
   (swamp map .72, night .23), so a covered or night sky keeps its cover.
 - **Rain:** two finer layers behind the first; lines and splashes take part of the light
   of the scene.
-- **Lightning:** cooler bolt and glow, a flash with a bright core. The mesh of a bolt has
+- **Lightning:** white at first, then blue, flaring up twice while it fades; a flash with a bright core. The mesh of a bolt has
   no coordinate across it, so its shape cannot change here.
 
 Left original: the two glow programs of particles, the small sky picture itself, the sky
