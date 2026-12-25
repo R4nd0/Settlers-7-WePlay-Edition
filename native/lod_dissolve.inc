@@ -597,36 +597,35 @@ void RecordFrame(uint32_t trees_listed) {
     ++record->frames;
 }
 // The engine ends a tree's shadow with the change from tree to card, at 180 m at most: every wood lost its shadows in a
-// ring. The shadow maps reach 512 m. The shadow gets a band of its own (share left over squared distance, +57010 and
-// +57014 of the renderer) that ends where the ready-made groups of cards begin. It gets thinner over its second half.
+// ring. The shadow maps reach 512 m. Its band (share gone over the squared distance along the ground, +57010 and +57014
+// of the renderer) thins only the leaves out, by their threshold; trunk and branches, so all of a dead tree, stay whole
+// to its end and went at once. So the whole shadow dissolves here, in eight steps (each step is a batch of its own).
 struct ShadowBand { float slope, start; };
 ShadowBand shadow_band{1 / (18000.f * 18000.f - 9000.f * 9000.f), -1.f / 3};      // as the engine at high quality, until the first frame
 const float* const shadow_slope = &shadow_band.slope;
 const float* const shadow_start = &shadow_band.start;
-ShadowBand WiderShadows(ShadowBand card) {
-    // Only where the card band is the longest one (high quality): lower settings keep their shorter and cheaper shadows.
-    if (!(card.slope > 0) || (1 - card.start) / card.slope < 17000.f * 17000.f) return card;
-    constexpr float from = 14000.f * 14000.f, to = BeforeGroups * BeforeGroups;
-    if ((1 - card.start) / card.slope >= to) return card;
-    return {1 / (to - from), -from / (to - from)};
+// Beyond 25000, measured in space to its middle, a map cell of 3200 becomes part of a ready-made group without shadows.
+constexpr float ShadowFrom = 17000, ShadowTo = 22700;
+uint32_t ShadowSteps(float left) { return left <= 0 ? 0 : (std::min)(static_cast<uint32_t>(left * 8), 7u) * (Levels / 8) + Levels / 16; }
+// Only where the engine's band is its longest one (high quality) the shadows last longer: lower settings keep theirs.
+bool LongShadows(const ShadowBand& card) { return card.slope > 0 && (1 - card.start) / card.slope > 17000.f * 17000.f; }
+uint32_t LongShadowLeft(float square) {
+    return square <= ShadowFrom * ShadowFrom ? Levels : ShadowSteps((ShadowTo - std::sqrt(square)) / (ShadowTo - ShadowFrom));
 }
-// How much of a tree's shadow is left at a squared distance. The engine thins only the leaves out, by their threshold;
-// trunk and branches, so all of a dead tree, stay whole to the end of the band and would go at once. So the whole shadow
-// dissolves over the last quarter, in eight steps (each step is a batch of its own).
-uint32_t TreeShadowLeft(const ShadowBand& band, float square) {
+// The engine's own band: the last quarter of it.
+uint32_t ShortShadowLeft(const ShadowBand& band, float square) {
     const float gone = square * band.slope + band.start;
-    if (gone < .75f) return Levels;
-    return gone >= 1 ? 0 : (std::min)(static_cast<uint32_t>((1 - gone) * 4 * 8), 7u) * (Levels / 8) + Levels / 16;
+    return gone < .75f ? Levels : ShadowSteps((1 - gone) * 4);
 }
 // `frame` is the stack frame of the engine's collection; 0x1c below it is the camera position it used.
 void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, Item* end) {
     auto* renderer = *Native<unsigned char**>(0x137a254);
     if (record) RecordFrame(static_cast<uint32_t>(end - begin));
     const ShadowBand band = shadow_band;                                        // of this frame's collection
-    const bool wide = band.slope > 0 && !(record && record->shadow);
+    const bool plain = record && record->shadow, wide = !band.slope;
     if (renderer) {                                                             // for the next frame
         shadow_band = *reinterpret_cast<const ShadowBand*>(renderer + 0x57010);
-        if (HostReady() && !(record && record->shadow)) shadow_band = WiderShadows(shadow_band);
+        if (HostReady() && !plain && LongShadows(shadow_band)) shadow_band = {0, 0};       // no end of its own
     }
     auto& t = *trees;
     if (HostReady() && renderer && *reinterpret_cast<Item**>(renderer + 8) == begin && *reinterpret_cast<Item**>(renderer + 0x10) == end) {
@@ -654,7 +653,8 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
             // The band used in this frame; for a tree above a size the engine counts the distance shorter.
             const float size = model[0] ? *reinterpret_cast<const float*>(model[0] + 0x248) * scale : 0;
             const float nearer = size > near_size ? near_size / size : 1;
-            if (wide) facts.shadow = TreeShadowLeft(band, square * nearer * nearer);
+            const float z = tree[2] - camera[2];
+            if (!plain) facts.shadow = wide ? LongShadowLeft(square + z * z) : ShortShadowLeft(band, square * nearer * nearer);
             return facts;
         });
         end = begin + count;
