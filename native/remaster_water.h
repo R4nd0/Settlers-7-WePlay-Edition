@@ -153,6 +153,8 @@ class Water {
     std::vector<ComPtr<IDirect3DPixelShader9>> made;
     std::vector<bool> tried;
     std::vector<char> image;
+    std::wstring picture;
+    bool no_detail = false;
     std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
     ComPtr<IDirect3DTexture9> detail, scene;
     ComPtr<IDirect3DPixelShader9> saved;
@@ -208,10 +210,22 @@ class Water {
         return true;
     }
 
+    // The own picture, checked. It is kept only until its texture exists: memory of a 32-bit process is short.
+    bool Picture() {
+        RemasterMaterial::TextureHeader h{};
+        if (!Load(picture, 8u << 20, image) || image.size() <= sizeof h) return false;
+        std::memcpy(&h, image.data(), sizeof h);
+        size_t total = sizeof h;
+        for (std::uint32_t n = 0; n < h.levels && n < 13; ++n) total += size_t(h.size >> n) * (h.size >> n) * 4;
+        return !std::memcmp(h.magic, "S7ROCK01", 8) && h.size >= 64 && h.size <= 1024 && !(h.size & (h.size - 1)) && h.levels && h.levels < 13 && (h.size >> (h.levels - 1)) == 1 && total == image.size();
+    }
+
     bool Detail(IDirect3DDevice9* device) {
         if (detail) return true;
+        if (no_detail) return false;  // failed before: hundreds of draws a frame must not try again. Release() allows a new try
+        no_detail = true;
         RemasterMaterial::TextureHeader h{};
-        if (image.size() < sizeof h) return false;
+        if (image.empty() && !Picture()) { std::vector<char>().swap(image); return false; }
         std::memcpy(&h, image.data(), sizeof h);
         ComPtr<IDirect3DTexture9> texture;  // managed: survives Reset, 1.3 MiB once
         if (FAILED(device->CreateTexture(h.size, h.size, h.levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr))) return false;
@@ -224,6 +238,8 @@ class Water {
             if (FAILED(texture->UnlockRect(n))) return false;
         }
         detail = texture;
+        no_detail = false;
+        std::vector<char>().swap(image);
         return true;
     }
 
@@ -325,14 +341,8 @@ public:
     bool Open(const std::wstring& programs, const std::wstring& texture, const Settings& wanted) {
         Close();
         std::vector<char> raw;
-        RemasterMaterial::TextureHeader h{};
-        bool good = Load(programs, 1u << 20, raw) && Table(raw) && Load(texture, 8u << 20, image) && image.size() > sizeof h;
-        if (good) {
-            std::memcpy(&h, image.data(), sizeof h);
-            size_t total = sizeof h;
-            for (std::uint32_t n = 0; n < h.levels && n < 13; ++n) total += size_t(h.size >> n) * (h.size >> n) * 4;
-            good = !std::memcmp(h.magic, "S7ROCK01", 8) && h.size >= 64 && h.size <= 1024 && !(h.size & (h.size - 1)) && h.levels && h.levels < 13 && (h.size >> (h.levels - 1)) == 1 && total == image.size();
-        }
+        picture = texture;
+        const bool good = Load(programs, 1u << 20, raw) && Table(raw) && Picture();
         if (!good) { Close(); return false; }
         made.resize(code.size()); tried.assign(code.size(), false);
         Set(wanted);
@@ -386,6 +396,7 @@ public:
     void Release(IDirect3DDevice9* device) {
         Lost(device);
         if (device && detail) device->SetTexture(DetailSampler, nullptr);
+        no_detail = false;
         seen.clear(); detail.Reset(); saved.Reset(); under.Reset(); feet.Clear(); counters.feet = 0;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);

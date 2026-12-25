@@ -201,6 +201,16 @@ int Run(Stage& g, const std::wstring& folder) {
         Check(t.Get() == g.noise.Get() && u == D3DTADDRESS_WRAP && f == D3DTEXF_LINEAR, "and sampler 0 put back"); w.Set(on);
     }
     Falls(g, w, more, on);
+    {   // The picture is read again after Release; a failed texture is tried once until then.
+        const std::wstring own = folder + L"\\again.bin"; const auto bytes = File(texture);
+        const auto put = [&](size_t size) { std::ofstream(own.c_str(), std::ios::binary).write(bytes.data(), size); };
+        put(bytes.size()); Water again; Check(again.Open(table, own, on) && g.Render(p, &again, a), "own copy of the picture used");
+        again.Lost(g.d.Get()); Check(g.Render(p, &again, b) && a == b, "lost scene copy: same picture");
+        put(bytes.size() / 2); again.Release(g.d.Get()); Check(!g.Render(p, &again, b), "picture damaged after Release: original");
+        put(bytes.size()); Check(!g.Render(p, &again, b), "no second try while drawing");
+        again.Release(g.d.Get()); Check(g.Render(p, &again, b) && a == b, "after the next Release: read again, same picture");
+        again.Release(g.d.Get());
+    }
     auto raw = File(table);
     const auto damaged = [&](size_t at, size_t keep, const char* what) {
         auto bytes = raw; if (at < bytes.size()) bytes[at] ^= 1; bytes.resize(std::min(bytes.size(), keep));
