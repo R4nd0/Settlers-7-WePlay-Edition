@@ -33,6 +33,8 @@ then adds to its colour:
   and normalised. So a green leaf stays green and an autumn leaf keeps its hue.
 - **Soft self shadow:** a small share of the sun comes back on the sun side.
 - **Warm and cool:** warm sun side, cooler far side.
+- **Night:** the first four follow the strength of the sun, down to 35 % under a moon; the
+  warm tint ends there. From a covered sky upward nothing changes.
 - **Bark:** light from the ground and deeper relief from the shipped normal map.
 - **Billboards:** the same formula, with facing and light from behind out of the baked
   light. The middle of the facing differs (0.07 against 0.44), so it is centred per
