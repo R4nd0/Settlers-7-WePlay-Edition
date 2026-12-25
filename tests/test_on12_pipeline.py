@@ -278,7 +278,7 @@ class RemasterTests(unittest.TestCase):
             return session.adapter_environment(), commands
         full = {**self.OLD, 'remaster': 'full'}
         self.assertEqual(begin(full, True), (
-            {'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1'},
+            {'S7_LOD_DISSOLVE': '1', 'S7_KEEP_PROPS': '1', 'S7_SHADOW_CASTERS': '1', 'S7_FINE_GROUND': '1', 'S7_ROCK_SHADING': '1'},
             {'on12-dissolve.private.command': (16, 1, 1, 1), 'on12-shadow.private.command': (16, 1, 1, 1)}))
         for settings, knows, files in ((full, False, None), (self.OLD, True, None), ({**self.OLD, 'remaster': 'subtle'}, True, None),
                                        (full, True, {'_pins': {}, '_limiter': True})):

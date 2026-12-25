@@ -188,6 +188,10 @@ everything and the game's cards stay. Memory: 27 MiB kept, about 9 MiB for drawi
 Test: `native/remaster_cards_fixture.cpp` (both sizes, place, area, colour, light, view from above,
 fitting, restored state, device reset).
 
+Send the command before a map opens, as the launcher does. Seen in the game (2026-12-25): with the command sent in the
+menu, save 69 and a second map had all 320 cards from the frame that opens the map. Sent later, every card changes at one moment after
+5 to 6 seconds: films must send it first or wait for `cards_ready` 1.
+
 Once all cards are there, a finished one is made again only one time in seven (`Rest`); its colour pass runs
 always, so that a new map is noticed with its first card.
 

@@ -19,6 +19,25 @@ float RemasterDay() { return smoothstep(.2f, .7f, dot(g_PSSunDiffuseColor.rgb, f
 float4 g_RemasterEye       : register(c3);
 float4 g_RemasterFeet[16]  : register(c160);  // as in the river: where falls land
 
+// Fine threads (x), fibres (y) and spray (z) of falling water, times finer than the sheet's own scale. Noise is drawn
+// out along the fall by the mean of several places on one line. a, d: what a pixel covers across and along.
+float3 Threads(float2 fast, float2 slow, float2 rush, float a, float d, float2 times, float low)
+{
+    fast *= times; slow *= times; rush *= times; a *= times.x; d *= times.y;
+    float pixel = log2(max(max(a * 4.3f, d) * 512, 1)), finer = log2(max(max(a * 9.1f, d) * 512, 1));
+    float sway = (tex2Dlod(g_RemasterDetail, float4(slow * float2(.6f, 1), 0, max(pixel - 1, 0))).x - .5f) * .035f;
+    float reach = times.y > 1.5f ? .046f : .078f;   // one wide sheet draws longer lines than many narrow ones over each other
+    float3 sum = 0;
+    [unroll] for (int s = 0; s < 4; ++s)
+    {
+        sum.x += tex2Dlod(g_RemasterDetail, float4(fast.x * 4.3f + sway, fast.y + s * reach, 0, pixel)).z / 4;
+        sum.y += tex2Dlod(g_RemasterDetail, float4(rush.x * 9.1f + .61f - sway, rush.y + s * reach * .82f, 0, finer)).z / 4;
+    }
+    [branch] if (low > 0)
+        sum.z = tex2Dlod(g_RemasterDetail, float4(slow * float2(2.3f, 2) + float2(sway * 2, 0), 0, pixel + 1.5f)).z * .6f + tex2Dlod(g_RemasterDetail, float4(fast * float2(3.1f, 3) + .4f, 0, pixel + 1.2f)).z * .4f;
+    return sum;
+}
+
 // The game scrolls the same coordinate at two speeds, each by a part of 1. Sums of whole multiples of
 // both stay free of a jump: 2 * fast - slow runs one and a half times as fast.
 float4 Falls(PSWaterfallIn i) : COLOR
@@ -43,28 +62,25 @@ float4 Falls(PSWaterfallIn i) : COLOR
     }
     float low = 1 - smoothstep(.05f, .5f, high);
 
-    // The width of a pixel in the own picture, once for all its samples.
-    float pixel = max(length(across) * 4.3f, length(along)) * 512, finer = max(length(across) * 9.1f, length(along)) * 512;
     // The game's own strands in three speeds. Edges and gaps of the sheet stay where its colour puts them.
-    float sway = (tex2Dlod(g_RemasterDetail, float4(slow * float2(.6f, 1), 0, log2(max(pixel * .5f, 1)))).x - .5f) * .035f;
-    float third = tex2Dlod(g_BaseMap, float4(rush.x * 1.7f + .37f + sway, rush.y, 0, log2(max(max(length(across) * 1.7f, length(along)) * 512, 1)))).r;
-    // Fine threads: noise drawn out along the fall by the mean of several places on one line.
-    float thread = 0, fibre = 0;
-    [unroll] for (int s = 0; s < 4; ++s)
-    {
-        thread += tex2Dlod(g_RemasterDetail, float4(fast.x * 4.3f + sway, fast.y + s * .078f, 0, log2(max(pixel, 1)))).z / 4;
-        fibre += tex2Dlod(g_RemasterDetail, float4(rush.x * 9.1f + .61f - sway, rush.y + s * .064f, 0, log2(max(finer, 1)))).z / 4;
-    }
-    thread = (thread - .5f) * 1.7f; fibre = (fibre - .5f) * 1.7f;
+    float third = tex2Dlod(g_BaseMap, float4(rush.x * 1.7f + .37f, rush.y, 0, log2(max(max(length(across) * 1.7f, length(along)) * 512, 1)))).r;
+    // A fall is built of several overlapping sheets, each with its own size. Where one is stretched the strands are taken
+    // finer, so length and width go on where two sheets meet. size: centimetres of fall per unit of the texture.
+    float3 px = ddx(i.m_View.xyz), py = ddy(i.m_View.xyz);
+    float size = length(py * across.x - px * across.y) / max(abs(across.x * along.y - across.y * along.x), 1e-9f);
+    float stretch = smoothstep(.3f, .7f, log2(max(size, 1) / 1250));
+    float a_ = length(across), d_ = length(along);
+    float3 threads = 0;
+    [branch] if (stretch < 1) threads = Threads(fast, slow, rush, a_, d_, float2(1, 1), low) * (1 - stretch);
+    [branch] if (stretch > 0) threads += Threads(fast, slow, rush, a_, d_, float2(1.35f, 3), low) * stretch;
+    float contrast = lerp(1.7f, 1.25f, stretch) / sqrt(1 - 2 * stretch * (1 - stretch));   // the mean of two pictures is flatter than one
+    float thread = (threads.x - .5f) * contrast, fibre = (threads.y - .5f) * contrast;
+    // and the game's strands once more in small, torn patches in place of combed lines.
+    float torn = tex2Dlod(g_BaseMap, float4(fast.x * 2.6f + .19f, fast.y * 2, 0, log2(max(max(a_ * 2.6f, d_ * 2) * 512, 1)))).r - .3f;
     float inside = saturate(shape * 2.6f + .1f);
     float dense = shape * .95f + ((third - .25f) * .35f + thread * .24f + fibre * (STRONG ? .2f : .13f) + .22f) * inside;
     // Lower down the threads tear and turn into spray: soft puffs that fall more slowly.
-    [branch] if (low > 0)
-    {
-        float broad = log2(max(pixel, 1));
-        float puff = tex2Dlod(g_RemasterDetail, float4(slow * float2(2.3f, 2) + float2(sway * 2, 0), 0, broad + 1.5f)).z * .6f + tex2Dlod(g_RemasterDetail, float4(fast * float2(3.1f, 3) + .4f, 0, broad + 1.2f)).z * .4f;
-        dense = lerp(dense, dense * .55f + puff * .5f * inside, low * .75f);
-    }
+    dense = lerp(dense, dense * .55f + threads.z * .5f * inside, low * .75f);
     float cover = smoothstep(-.08f, .84f, dense) * i.m_WaterParameter.x;
 
     // No hard line where the sheet meets rock or water.
@@ -91,11 +107,11 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float shade = 0;
     [unroll] for (int q = 0; q < 4; ++q) shade += tex2Dlod(g_ShadowMap, float4(uv + metre * (q < 2 ? float2(q * 2 - 1, .4f) : float2(.4f, q * 2 - 5)), 0, 0)).r / 4;
     float white = saturate(smoothstep(.1f, .9f, dense) + low * .15f);
-    float3 color = lerp(float3(.82f, .87f, .90f), float3(.97f, .98f, .98f), white) ;
+    float3 color = lerp(float3(.66f, .72f, .75f), float3(.95f, .96f, .96f), white);
     color = (color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.16f, RemasterDay());
     // Bright water bends softly toward white instead of being cut; the strands are drawn after that.
     color = min(color, .72f + .24f * (1 - exp(-max(color - .72f, 0) / .24f)));
-    float drawn = thread * .34f * (1 - low * .5f) + fibre * .26f + (white - .6f) * .14f;
+    float drawn = thread * .34f * (1 - low * .5f) + fibre * .26f + (white - .6f) * .14f + torn * .5f * stretch;
     color = saturate(color * (1 + drawn) * lerp(1, .84f, shade));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
@@ -107,11 +123,9 @@ float4 Falls(PSWaterfallIn i) : COLOR
     GetScattering(tex2D(g_DepthMap, uv).r, i.m_View.w, i.m_View.xyz, fog, g_PSSunFXDirection, scattering, extinction);
     color = lerp(scattering + extinction * color, color, fog);
 #endif
-    // Rock beside and behind the thin parts of the sheet is wet: darker, without an edge.
-    cover = saturate(cover * .94f);
-    float3 damp = float3(.035f, .03f, .025f) + ambient * .16f * smoothstep(.1f, .5f, fibre);  // it glistens where a trickle runs
-    float wet = soft * i.m_WaterParameter.x * smoothstep(.0f, .4f, shape + .2f) * (STRONG ? .24f : .16f) * (1 - cover) * saturate(1.5f - i.m_ScreenCoord.w / 14000);
-    return float4(lerp(ApplySimpleFog(i.m_FogValues, damp), ApplySimpleFog(i.m_FogValues, color), cover / max(cover + wet, .01f)), cover + wet);
+    // Nothing but white water: a dark tint for wet rock behind the thin parts also fell on the sheets behind this one,
+    // so a fall of many sheets turned grey and showed where a single one began.
+    return float4(ApplySimpleFog(i.m_FogValues, color), saturate(cover * .88f));
 }
 #endif
 
