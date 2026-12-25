@@ -250,7 +250,7 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         }
         for (auto& t : times) std::sort(t.begin(), t.end());
         std::printf("  %s: ms for a whole %ux%u picture %.3f -> %.3f\n", name.c_str(), W, H, times[0][3], times[1][3]);
-        for (const auto& view : {std::pair{L"near", 11.f}, {L"normal", 55.f}, {L"far", 300.f}}) {
+        for (const auto& view : {std::pair{L"near", 11.f}, {L"normal", 55.f}, {L"zoom", 130.f}, {L"far", 900.f}}) {
             const float across = view.second * scale;
             g.Render(p, nullptr, c, across); m.Set(off); g.Render(p, &m, a, across); m.Set(on); g.Render(p, &m, b, across);
             const Difference d = Compare(a, b);
@@ -258,7 +258,7 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
             double step[2]{};
             for (int k = 0; k < 2; ++k) { m.Set(k ? on : off); Picture x, y; g.Render(p, &m, x, across, .25f, .11f, .5f); g.Render(p, &m, y, across, .5f, .22f, .5f); for (size_t n = 0; n < x.size(); ++n) step[k] += std::abs(Light(x[n]) - Light(y[n])); step[k] /= x.size(); }
             std::printf("  %s %ls: max %d, mean %.2f, light %.3f; quarter pixel step %.2f -> %.2f\n", name.c_str(), view.first, d.most, d.mean, after / before, step[0], step[1]);
-            if (view.second < 100) Check(d.mean > .4 && after > before * .93 && after < before * 1.07, "drawn, brightness kept"); else Check(d.most == 0, "nothing from afar");
+            if (view.second < 200) Check(d.mean > .4 && after > before * .93 && after < before * 1.07, "drawn, brightness kept"); else Check(d.most == 0, "nothing from afar");
             const std::wstring tag = path.substr(folder.size() + 1) + L"-" + view.first;
             save(c, tag + L"-0"); save(a, tag + L"-1"); save(b, tag + L"-2");
         }

@@ -170,7 +170,7 @@ class Materials {
         return true;
     }
 
-    // One of the two pictures of the surfaces, strip by strip into the default pool: 14 and 21 MiB of video memory,
+    // One of the two pictures of the surfaces, strip by strip into the default pool: 14 and 16 MiB of video memory,
     // no lasting copy in the 32-bit address space. Release() runs before every Reset.
     static bool Picture(IDirect3DDevice9* device, const std::wstring& path, bool classes, ComPtr<IDirect3DTexture9>& out, float& row) {
         const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -186,7 +186,7 @@ class Materials {
             width = h.width; height = h.height; total = sizeof h + std::uint64_t(width) * height * 2;
         } else {
             DrawnHeader h{};
-            good = good && read(&h, sizeof h) && !std::memcmp(h.magic, "S7SURF01", 8) && h.width == 2048 && h.height == 2048 && h.levels && h.levels <= 8 && h.metres == 2;
+            good = good && read(&h, sizeof h) && !std::memcmp(h.magic, "S7SURF01", 8) && h.width == 2048 && h.height == 1536 && h.levels && h.levels <= 8 && h.metres == 2;
             width = h.width; height = h.height; levels = h.levels; total = sizeof h;
             for (UINT n = 0; good && n < levels; ++n) total += std::uint64_t(width >> n) * (height >> n) * 4;
         }
