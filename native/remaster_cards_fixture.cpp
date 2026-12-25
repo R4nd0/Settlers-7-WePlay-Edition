@@ -126,16 +126,21 @@ static void Above(IDirect3DDevice9* device, float behind, bool over) {
     const float misc[4]{}, object[4][4]{{1}, {0, 1}, {0, 0, 1}, {0, 0, 0, 1}}, clip[4][4]{{1}, {0, 1}, {0, 0, .1f}, {0, 0, .5f, 1}}, place[4]{0, 0, behind, 0}, half[4]{-1.f / 64, 1.f / 64, 0, 0};
     device->SetPixelShaderConstantF(80, misc, 1); device->BeginScene();
     const auto draw = [&] { const auto once = [&] { return device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, 4, 0, 2); }; REQUIRE(SUCCEEDED(once())); REQUIRE(cards.Target(device)); cards.Drew(device, once); };
-    for (UINT cell = 0; cell < 16; ++cell) {
+    const auto one = [&](UINT cell) {
         device->SetRenderTarget(0, from.Get()); device->SetVertexShader(vs.Get()); device->SetPixelShader(ps.Get()); device->SetTexture(0, leaf.Get()); device->SetVertexShaderConstantF(68, object[0], 4); device->SetVertexShaderConstantF(64, clip[0], 4); device->SetVertexShaderConstantF(0, place, 1); draw();
         float now[4][4]{}; device->GetVertexShaderConstantF(68, now[0], 4); REQUIRE(!std::memcmp(now, object, sizeof now)); device->GetVertexShaderConstantF(64, now[0], 4); REQUIRE(!std::memcmp(now, clip, sizeof now));
-        device->SetRenderTarget(0, to.Get()); const D3DVIEWPORT9 at{cell * 113, 2048 - 113, 113, 113, 0, 1}; device->SetViewport(&at); device->SetVertexShader(plain.Get()); device->SetVertexShaderConstantF(0, half, 1); device->SetPixelShader(post.Get()); device->SetTexture(0, scratch.Get()); draw(); device->SetTexture(0, nullptr); }
-    device->EndScene(); cards.Frame(); REQUIRE(cards.Ready() && cards.counters.failed == 0);
+        device->SetRenderTarget(0, to.Get()); const D3DVIEWPORT9 at{cell * 113, 2048 - 113, 113, 113, 0, 1}; device->SetViewport(&at); device->SetVertexShader(plain.Get()); device->SetVertexShaderConstantF(0, half, 1); device->SetPixelShader(post.Get()); device->SetTexture(0, scratch.Get()); draw(); device->SetTexture(0, nullptr); };
+    for (UINT cell = 0; cell < 16; ++cell) one(cell);
+    device->EndScene(); cards.Frame(); REQUIRE(cards.Ready() && cards.counters.failed == 0 && cards.counters.rested == 0 && cards.counters.kept == 16);
     const Picture own = Read(device, cards.Own(atlas.Get()), 0); std::vector<double> row(113), wanted(113); const double up = behind * std::tan(30 * 3.14159265 / 180) / 2;
     for (UINT y = 0; y < 113; ++y) for (UINT x = 0; x < 113; ++x) row[y] += own.At(x, 2048 - 113 + y)[3] / 255. / 113;
     for (UINT y = 0; y < 113; ++y) for (UINT x = 0; x < 1000; ++x) { const double u = (x + .5) / 1000, v = (y + .5) / 113 + up, r = std::hypot(u - .55, v - .4); if (v <= 1 && r <= .3 && r >= .08 - .03 * (u - .55)) wanted[y] += .001; }
     REQUIRE(row[0] < (over ? .2 : .001)); if (over) { REQUIRE(wanted[0] > .3); double top = 0; for (int y = 0; y < 8; ++y) top += row[y]; REQUIRE(top > .3); }  // cut off it would be flat; pressed it ends just below the edge
     for (UINT y = over ? 60 : 0; y < 113; ++y) REQUIRE(std::fabs(row[y] - wanted[y]) < .025);
+    // Afterwards one card a frame: one in seven is made again. A new atlas is taken up at once, whatever the turn.
+    device->BeginScene(); for (UINT n = 0; n < 15; ++n) { one(n); cards.Frame(); } REQUIRE(cards.Ready() && cards.counters.rested == 13 && cards.counters.kept == 18);
+    REQUIRE(SUCCEEDED(device->CreateTexture(2048, 2048, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, atlas.ReleaseAndGetAddressOf(), nullptr))); atlas->GetSurfaceLevel(0, to.ReleaseAndGetAddressOf());
+    one(0); REQUIRE(!cards.Ready() && cards.counters.kept == 19 && cards.counters.cells == 1); for (UINT n = 1; n < 16; ++n) one(n); cards.Frame(); device->EndScene(); REQUIRE(cards.Ready() && cards.counters.kept == 34);
     device->SetRenderTarget(0, back.Get()); device->SetDepthStencilSurface(z.Get()); device->SetPixelShader(nullptr); device->SetVertexShader(nullptr); device->SetTexture(0, nullptr); device->SetStreamSource(0, nullptr, 0, 0); device->SetIndices(nullptr);
 }
 

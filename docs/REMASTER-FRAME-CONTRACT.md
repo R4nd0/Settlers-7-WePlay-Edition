@@ -36,7 +36,7 @@ Other editions and quality levels were not observed.
 
 Per frame about 2,619 prepass draws, 2,904 opaque and 923 blended colour draws.
 
-1. Tree billboard atlas (64 and 1024).
+1. Tree billboard atlas (cards of 64 in 1024; with High quality 128 in 2048). All cards when a map opens, then one a frame.
 2. **Depth prepass** into R32F at render size: terrain, water bed, half-size
    copy, clutter, trees, entities, cliffs, mountains. 10 pixel and 26 vertex
    programs, plus a clear pass.

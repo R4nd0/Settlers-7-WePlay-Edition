@@ -57,7 +57,7 @@ struct CardsFeature:On12Graphics::HookFeature {
     static void Report(std::ostringstream& text){
         const auto& c=cards.counters;
         text<<",\"cards_sequence\":"<<cards_sequence<<",\"cards_active\":"<<cards_active<<",\"cards_ready\":"<<c.ready<<",\"cards_cells\":"<<c.cells<<",\"cards_atlases\":"<<c.atlases
-            <<",\"cards_drawn\":"<<c.drawn<<",\"cards_kept\":"<<c.kept<<",\"cards_exchanged\":"<<c.exchanged<<",\"cards_failed\":"<<c.failed<<",\"cards_last\":"<<c.last;
+            <<",\"cards_drawn\":"<<c.drawn<<",\"cards_kept\":"<<c.kept<<",\"cards_rested\":"<<c.rested<<",\"cards_exchanged\":"<<c.exchanged<<",\"cards_failed\":"<<c.failed<<",\"cards_last\":"<<c.last;
     }
 };
 }

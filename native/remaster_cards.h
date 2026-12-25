@@ -20,10 +20,11 @@ using Microsoft::WRL::ComPtr;
 constexpr UINT Drawn = 512, DrawnLevels = 7;                    // a card is drawn at this size and averaged down to 8
 constexpr UINT Size[2] = {2048, 1024}, Levels[2] = {5, 4};     // kept: colour with coverage, light; 27 MiB together
 constexpr float Room = .8f;                                    // of a drawing from above; the rest is for what reaches over the card
+constexpr unsigned Rest = 7;                                   // the game draws finished cards again and again: one in so many is enough here
 constexpr UINT MostCells = 32 * 32;
 
 struct Counters {
-    std::uint64_t drawn = 0, kept = 0, exchanged = 0; std::uint32_t cells = 0, ready = 0, failed = 0, atlases = 0; HRESULT last = S_OK;
+    std::uint64_t drawn = 0, kept = 0, rested = 0, exchanged = 0; std::uint32_t cells = 0, ready = 0, failed = 0, atlases = 0; HRESULT last = S_OK;
 };
 
 // Register of a named constant or sampler of a compiled program, or -1.
@@ -81,7 +82,7 @@ inline const char* Source() {
 class Cards {
 public:
     Counters counters;
-    float pitch = 30, sun = .75f;   // degrees down; strength of the light on a card
+    float pitch = 30, sun = .8f;   // degrees down; strength of the light on a card
     bool Ready() const { return counters.ready != 0; }
     IDirect3DBaseTexture9* Own(const void* game) const {
         if (!game || !Ready()) return nullptr;
@@ -103,6 +104,7 @@ public:
         const Known* program = Program(ps.Get()); if (!program || program->misc < 0) return;
         float mode[4]{}; device->GetPixelShaderConstantF(static_cast<UINT>(program->misc), mode, 1);
         const int kind = mode[0] <= 0 ? 0 : mode[0] <= 1 ? 2 : mode[0] <= 2 ? 1 : -1; if (kind < 0 || (kind == 2 && role_ != 1)) return;
+        if (kind && rest_) return;  // a finished card. Its colour is drawn all the same: only its place tells whether it is new.
         const HRESULT hr = role_ == 1 ? DrawCard(device, kind, kind == 1 ? program->shade : -1, again) : Keep(device, kind, again);
         if (FAILED(hr)) { counters.last = hr; if (++counters.failed >= 8) { Release(); failed_ = true; } }
     }
@@ -113,7 +115,7 @@ public:
     }
     void Release() {
         for (auto& t : own_) t.Reset(); for (auto& t : game_) t.Reset(); for (auto& t : card_) t.Reset(); shade_.Reset();
-        depth_.Reset(); keep_.Reset(); programs_.clear(); looked_.Reset(); lit_.Reset(); seen_.fill(false); open_ = {}; colour_cell_ = -1; frame_cells_ = 0; role_ = 0; counters.ready = counters.cells = 0;
+        depth_.Reset(); keep_.Reset(); programs_.clear(); looked_.Reset(); lit_.Reset(); seen_.fill(false); open_ = {}; rest_ = false; colour_cell_ = -1; frame_cells_ = 0; role_ = 0; counters.ready = counters.cells = 0;
     }
 private:
     struct Known { ComPtr<IDirect3DPixelShader9> shader; int misc = -1, shade = -1; unsigned stages = 0; };
@@ -121,7 +123,7 @@ private:
     std::array<ComPtr<IDirect3DTexture9>, 3> card_;         // and 2 the depth from the light, for the shade within a crown
     ComPtr<IDirect3DTexture9> shade_;                       // the game's own of that
     ComPtr<IDirect3DSurface9> depth_; ComPtr<IDirect3DPixelShader9> keep_; std::map<void*, Known> programs_;
-    std::array<bool, MostCells> seen_{}; std::array<bool, 3> open_{}; bool turned_ = false; UINT atlas_ = 0; int role_ = 0, colour_cell_ = -1; unsigned frame_cells_ = 0; bool failed_ = false;
+    std::array<bool, MostCells> seen_{}; std::array<bool, 3> open_{}; bool turned_ = false; UINT atlas_ = 0; int role_ = 0, colour_cell_ = -1; unsigned frame_cells_ = 0, turn_ = 0; bool rest_ = false, failed_ = false;
 
     const Known* Program(IDirect3DPixelShader9* shader) {
         auto found = programs_.find(shader); if (found != programs_.end()) return &found->second;
@@ -189,6 +191,7 @@ private:
         D3DVIEWPORT9 v{}; device->GetViewport(&v); const UINT cell_size = v.Width; if (v.Height != cell_size || cell_size < 32 || cell_size > 128 || v.X % cell_size || v.Y + cell_size > atlas_ || v.X + cell_size > atlas_ || (atlas_ - v.Y) % cell_size) return S_FALSE;
         const UINT across = atlas_ / cell_size; const int cell = static_cast<int>(((atlas_ - v.Y) / cell_size - 1) * across + v.X / cell_size); if (cell >= static_cast<int>(MostCells) || (kind && cell != colour_cell_)) return S_FALSE;
         Targets targets(device); ComPtr<IDirect3DTexture9> game; HRESULT hr = targets.colour[0]->GetContainer(IID_PPV_ARGS(&game)); if (FAILED(hr)) return hr;
+        if (!kind) { rest_ = Ready() && game_[0] == game && seen_[cell] && ++turn_ % Rest; if (rest_) { ++counters.rested; return S_OK; } }
         if (game_[kind] != game) {
             game_[kind] = game; if (!kind) { game_[1].Reset(); seen_.fill(false); counters.cells = counters.ready = 0; frame_cells_ = 0; }
             if (++counters.atlases > 256) { failed_ = true; return S_FALSE; }
