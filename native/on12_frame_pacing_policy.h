@@ -39,19 +39,20 @@ inline Choice Choose(double refresh_hz,unsigned mode,double preferred=PreferredF
 // later, and the desktop picks a window's frame up about PickupMs before the
 // refresh: a present that lands on that edge is shown one refresh early or
 // late by chance (17 % of the frames at 180 Hz with the release at .1).
-// Aim half a refresh away from the edge. Measured on one PC, therefore only
+// Aim a third of a refresh behind the edge: presents are rarely early, but often
+// late (graphics card busy, camera moving). Measured on one PC, therefore only
 // the start value of PhaseSearch.
-constexpr double GenerationMs=2.7,PickupMs=2.2;
-inline double GeneratedPhase(double refresh_hz){if(!(refresh_hz>0))return 0;const double p=.5-(GenerationMs+PickupMs)*refresh_hz/1000;return p-std::floor(p);}
+constexpr double GenerationMs=2.7,PickupMs=2.2,BehindPickup=.35;
+inline double GeneratedPhase(double refresh_hz){if(!(refresh_hz>0))return 0;const double p=BehindPickup-(GenerationMs+PickupMs)*refresh_hz/1000;return p-std::floor(p);}
 // Two 16-bit counters of the worker's swap chain (frames presented, refresh at
 // which the last of them was shown) in one word; 0: not known.
 inline std::uint32_t PackShown(std::uint32_t frames,std::uint32_t refreshes){return (frames&0xffffu)<<16|(refreshes&0xffffu);}
 // Keeps the release point where the display shows the frames evenly. Counts how
 // often the shown frames took another number of refreshes than planned; when
-// that stays high it tries the other quarters of the refresh and keeps the best.
+// that stays above Disturbed (an edge gives about .3) it tries the other quarters of the refresh and keeps the best.
 class PhaseSearch {
 public:
-    static constexpr unsigned Window=90,Skip=6,Positions=4;static constexpr double Limit=.1;
+    static constexpr unsigned Window=90,Skip=6,Positions=4;static constexpr double Limit=.1,Disturbed=.18;
     void Reset(){*this={};}
     double Offset()const{constexpr double order[Positions]={0,.5,.25,.75};return order[position_];}
     double Uneven()const{return score_;}unsigned Moves()const{return moves_;}
@@ -69,7 +70,7 @@ public:
         score_=static_cast<double>(uneven_)/samples_;samples_=uneven_=0;
         if(!tried_){ // holding a position
             if(rest_){--rest_;return false;}
-            if(score_<=Limit){high_=0;return false;}if(++high_<2)return false;
+            if(score_<=Disturbed){high_=0;return false;}if(++high_<2)return false;
             high_=0;for(auto& s:scores_)s=2;}
         scores_[position_]=score_;++tried_;
         if(score_<=Limit||tried_==Positions){
