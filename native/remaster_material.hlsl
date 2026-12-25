@@ -265,6 +265,7 @@ float3 CraftLight(float3 c, float3 view, float3 n, float3 a, float3 s, float sha
     return (iron * s_CraftIron + plank * wood + sail * s_CraftSail) * s_Craft;
 }
 
+// surfaces: begin (the programs of units.py take everything down to the end mark too)
 // Own drawn surfaces (docs/REMASTER-MATERIALS.md, "Surfaces"). A class map made on the player's PC says
 // what is painted where: stone, plaster, wood... The base picture itself tells which one it is: its smallest
 // level is the same whatever size the game has loaded. An unknown picture changes nothing.
@@ -312,6 +313,8 @@ float SurfaceAround(float2 uv, float w)
     return (SurfaceLuma(uv + float2(w, w * .4f), dx, dy) + SurfaceLuma(uv + float2(-w * .4f, w), dx, dy) + SurfaceLuma(uv - float2(w, w * .4f), dx, dy) + SurfaceLuma(uv + float2(w * .4f, -w), dx, dy)) * .25f;
 }
 
+// props: here (remaster_material_props.hlsl)
+
 // d: derivatives of the coordinates before any relief moved them. share: of the picture at this place.
 void RemasterSurfaces(float2 uv, float4 d, float share)
 {
@@ -358,9 +361,12 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float small = SurfaceAround(uv, max(pixel * 2.5f, .03f) / metres), large = SurfaceAround(uv, clamp(pixel * 8, .12f, .55f) / metres);
                     float fine = clamp(log((crisp + .05f) / (small + .05f)), -.6f, .45f), middle = clamp(log((small + .05f) / (large + .05f)), -.6f, .45f);
                     // Hollows and worn edges from the normal map, two pixels wide.
+                    float ridge = 0;
+#ifndef SURFACES_WITHOUT_NORMAL_MAP
                     float w = max(pixel * 1.6f, .025f) / metres; float2 wx = float2(w, 0), wy = float2(0, w);
-                    float ridge = tex2Dgrad(g_NormalMap, uv + wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv - wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv + wy, wx, wy).g + tex2Dgrad(g_NormalMap, uv - wy, wx, wy).g;
+                    ridge = tex2Dgrad(g_NormalMap, uv + wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv - wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv + wy, wx, wy).g + tex2Dgrad(g_NormalMap, uv - wy, wx, wy).g;
                     ridge = clamp(ridge * .9f, -.35f, .25f);
+#endif
                     float all = s_ClassKeep * g_Surface.x;
                     float tone = (fine * .42f + middle * .55f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .07f : .02f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
@@ -391,6 +397,14 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                         float2 s = one.xy + two.xy * .35f;
                         slope += float2(co * s.x + si * s.y, co * s.y - si * s.x) * (look.y * open * s_ClassAmount * g_Surface.y);
                         s_ClassGloss = max(0, s_ClassGloss + one.z * look.w * s_ClassAmount * g_Surface.z);
+                    }
+                    [branch] if (kind > 5.5f)  // small objects have more of their own
+                    {
+                        float3 own_tone = 1; float2 own_slope = 0; float own_gloss = 1;
+                        PropMiddle(kind, at * 2, dx * 2, dy * 2, piece, own_tone, own_slope, own_gloss);
+                        s_ClassTone *= lerp(1, own_tone, all);
+                        slope += float2(co * own_slope.x + si * own_slope.y, co * own_slope.y - si * own_slope.x) * (s_ClassKeep * g_Surface.y);
+                        s_ClassGloss *= lerp(1, own_gloss, s_ClassKeep);
                     }
                     s_ClassSlope = slope;
                     s_ClassTone *= exp(clamp(tone, -1, .6f) * all) * (1 + warm * all);
@@ -440,6 +454,8 @@ float3 SurfaceLight(float3 c, float3 view, float3 n, float3 a, float shadow)
     if (s_Class == 12) out_ = sun * (lit * .10f * pow(half_, 12));                     // leather
     return out_ * (s_ClassKeep * g_Surface.z);
 }
+
+// surfaces: end
 
 // Stronger relief from the shipped normal map: its slope grows, the surface itself stays.
 float3 RemasterNormal(float2 uv, float3 t, float3 b, float3 n)

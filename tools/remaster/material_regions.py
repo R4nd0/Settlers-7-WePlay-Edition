@@ -139,7 +139,7 @@ RULES = {B + name + '_d': rule for name, rule in {
     's_enchantedtower': (0, {WOOD: STONE}), 'd_wallsegments_01': (0, {WOOD: STONE}), 'd_wallsegments_basis': (0, {WOOD: STONE}), 'c_cultureobjects_01': (0, {WOOD: STONE}),
     'c_cultureobjects_02': (0, {WOOD: STONE}), 'c_graveyard_01': (0, {WOOD: STONE}), 'd_bridge_01': (0, {WOOD: STONE}), 'd_bridge_trade': (0, {WOOD: STONE}), 'd_bridgemilitary': (0, {WOOD: STONE}),
     'g_shingle_roof_01': (0, {KEEP: TILE, STONE: TILE, WOOD: TILE, PLASTER: TILE, METAL: TILE}), 'g_shingle_roof_02': (0, {KEEP: TILE, STONE: TILE, WOOD: TILE, PLASTER: TILE, METAL: TILE}),
-    'g_metal_roof_01': (0, {STONE: METAL, WOOD: TILE, PLASTER: METAL}), 'g_thatch_roof_01': (0, {STONE: STRAW, WOOD: STRAW, PLASTER: STRAW, METAL: STRAW}), 'g_wooden_roof_01': (0, {STONE: WOOD, PLASTER: WOOD}),
+    'g_metal_roof_01': (0, {STONE: TILE, WOOD: TILE, PLASTER: TILE}), 'g_thatch_roof_01': (0, {STONE: STRAW, WOOD: STRAW, PLASTER: STRAW, METAL: STRAW}), 'g_wooden_roof_01': (0, {STONE: WOOD, PLASTER: WOOD}),
 }.items()}
 # A place: letter of the class (or from>to), | grain along v, - along u, nothing: measured; left top right bottom in per cent.
 LETTER = dict(n=KEEP, t=STONE, p=PLASTER, w=WOOD, d=TILE, s=STRAW, i=METAL, c=CANVAS, l=LEATHER)
@@ -168,7 +168,7 @@ PLACES = {
     's_observatory': 'i0 42 28 100, i18 2 50 38, t7 30 32 42, d32 65 55 100',
     's_port': 'w|64 72 92 98',
     's_church': 'w>t0 15.5 100 30, w>t0 39 100 43, w>t0 61 22 74, w>t33 61 70 74, w>t83 61 100 74',
-    'g_metal_roof_01': 'i62 0 100 35',
+    'g_metal_roof_01': 'd0 0 100 60',
     'g_shingle_roof_01': 'w|44 0 98 16, w0 0 26 24, w|40 11 55 24, w-54 10 67 35, w73 36 98 60, t0 88 30 100',
     'g_shingle_roof_02': 't43 0 50 34',
     'g_wooden_roof_01': 'c43 36 60 57, c42 60 100 100, c63 42 75 65, i62 20 77 30',

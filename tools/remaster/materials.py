@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')]
-SOURCE = ROOT / 'native/remaster_material.hlsl'
+SOURCE, PROPS = ROOT / 'native/remaster_material.hlsl', ROOT / 'native/remaster_material_props.hlsl'
 MAGIC = b'S7MATRL1'
 HEADER, PAIR, PROGRAM = struct.Struct('<8s4I32s'), struct.Struct('<32s32s2I'), struct.Struct('<2I32s')
 FLAVORS = dict(ATI='ATI', NV='NVIDIA', ATIx='ATIx')
@@ -76,6 +76,11 @@ PROGRAMS = {
         'PSRoofMain': ('PSRoofIn', STONE, FLAT + ON_STONE + DRAWN), 'PSRoofAlphaMain': ('PSRoofIn', STONE, FLAT + ON_CUT + DRAWN),
         'PSFortificationMain': ('PSFortificationIn', STONE, FLAT_WALL + ON_WALL + DRAWN_WALL), 'PSConstructionSiteMain': ('PSConstructionSiteIn', STONE, FLAT + DRAWN),
         'PSWindowMain': ('PSWindowIn', STONE, 'RemasterGlass(i.m_TexCoord.xy, i.m_Tangent, i.m_Binormal, i.m_Normal, i.m_WSView);')}}
+
+
+def source_text():
+    """Our functions, those of the small objects at their mark."""
+    return re.sub(r'(?m)^// props: here.*$', lambda _: PROPS.read_text('ascii'), SOURCE.read_text('ascii'), count=1)
 
 
 class Compiler:
@@ -168,7 +173,7 @@ def build(archive, own=None, samples=None):
     """(materials.bin, report); samples collects one original pair and its input structure per program. Pairs and programs for the three vendor variants at high quality."""
     from tools.graphics_lab import on12_motion_assets as assets, on12_motion_scene as scene, on12_reactive_sources as sources
     import assets_inventory
-    own = SOURCE.read_text('ascii') if own is None else own
+    own = source_text() if own is None else own
     source, compiler = assets_inventory.Source(archive), Compiler()
     read = lambda name: source.read('Graphics/Shaders/' + name).decode('latin1')
     key = lambda code: hashlib.sha256(assets.executable(code)).digest()

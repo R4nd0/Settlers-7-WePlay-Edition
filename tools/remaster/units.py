@@ -36,7 +36,7 @@ def wanted():
 
 def program():
     """Own source: the surfaces of the houses, then the units. s_Craft belongs to the relief these programs do not have."""
-    block = re.search(r'(?s)// surfaces: begin.*?// surfaces: end', materials.SOURCE.read_text('ascii'))[0]
+    block = re.search(r'(?s)// surfaces: begin.*?// surfaces: end', materials.source_text())[0]
     return '#define SURFACES_WITHOUT_NORMAL_MAP\nstatic const float s_Craft = 0;\n' + block + '\n' + SOURCE.read_text('ascii')
 
 
