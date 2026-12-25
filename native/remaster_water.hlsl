@@ -397,11 +397,12 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float steep = saturate(1 - abs(tilt.z) / max(length(tilt), 1e-4f));
 #if MORE
     // Foam where a fall lands: threads that run outward, away from it, and thin out.
-    float splash = 0;
+    float splash = 0, drawn = 1;
     [branch] if (foot.x > .01f)
     {
         float out1 = tex2Dlod(g_Detail, float4(way.x / 240, (way.y - time * 130) / 700, 0, range / 2600)).z, out2 = tex2Dlod(g_Detail, float4(way.x / 105 + .3f, (way.y - time * 200) / 430, 0, range / 1500)).z;
         splash = smoothstep(.72f - foot.x * .5f, 1.3f - foot.x * .4f, out1 * .5f + out2 * .4f + lather * .3f) * saturate(foot.x * 2.5f) * (STRONG ? .95f : .7f);
+        drawn = lerp(1, .62f + .62f * (out1 * .45f + out2 * .55f), saturate(foot.x * 2.5f));  // threads stay visible inside the white
     }
 #endif
 #if OCEAN
@@ -445,7 +446,16 @@ float4 Water(float4 screen, float3 world, float3 deep, float reflectiveness, flo
     float cap = smoothstep(1.02f, 1.3f, a.z * .55f + c.z * .4f + s2.z * .35f) * smoothstep(.5f, .75f, gust) * near_ * sea * saturate(depth / 250 - .4f);
     foam = saturate(foam + cap * .5f * day * calm_ * calm_);
 #endif
-    color = lerp(color, lit * (.88f + .24f * lather), foam * .85f);
+    // White water in the shade, below a fall and where the river itself falls: the scene without water tells how much light the place has.
+    float churned = max(saturate(foot.x * 2.5f), fall);
+    [branch] if (churned > .01f)
+    {
+        float2 wide_ = float2(g_Camera.z / g_Camera.x, g_Camera.z / g_Camera.y) * 110 / max(range, 1);
+        float3 around = (SceneColor(uv + wide_ * float2(1, .4f)) + SceneColor(uv - wide_ * float2(1, .4f)) + SceneColor(uv + wide_ * float2(-.4f, 1)) + SceneColor(uv - wide_ * float2(-.4f, 1))) / 4;
+        float3 y = float3(.3f, .59f, .11f);
+        lit *= lerp(1, .77f, churned * (1 - smoothstep(.20f, .38f, dot(around, y) / max(dot(lit, y), .1f))));
+    }
+    color = lerp(color, lit * (.88f + .24f * lather) * drawn, foam * .85f);
     color *= 1 + drops * .3f;
     color += lit * max(0, drops) * lerp(.10f, .22f, day);  // the crest of a ring takes light from the sky
     // Spray that hangs over the place, in slow swaths.
