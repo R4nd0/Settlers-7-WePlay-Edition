@@ -123,6 +123,87 @@ SCALE = {
 
 B, D = 'textures/buildings/', 'textures/doodads/'
 RULES = {B + name + '_d': rule for name, rule in {
-    'b_residence': (120, {}), 'b_farm': (125, {}), 'b_lodge': (120, {}), 's_church': (125, {}), 's_storehouse_01': (125, {}), 'w_bakery': (110, {}),
+    'b_residence': (120, {}), 'b_farm': (125, {METAL: STONE}), 'b_lodge': (120, {METAL: STRAW}), 's_church': (125, {}), 's_storehouse_01': (125, {}), 'w_bakery': (110, {}),
+    'n_tavern': (110, {}), 'n_watermill': (110, {}), 's_constructionbuilding': (120, {}), 's_camp_01': (110, {WOOD: PLASTER}), 's_camp_03': (125, {}), 's_stronghold': (110, {WOOD: PLASTER}),
+    's_whitecastle_01': (125, {WOOD: STONE}), 'w_piggery': (110, {}), 'w_stable': (110, {METAL: STRAW}), 'w_shepherdshut': (115, {METAL: STRAW}), 'w_windmill': (110, {}), 'w_grainbarn': (125, {}),
+    'w_butchery': (105, {}), 'w_bookbindery': (100, {}), 'w_coinage': (110, {STONE: METAL}), 'n_cannonforge': (110, {}), 's_monastery_masshall': (105, {WOOD: STONE}), 's_monastery_conventbuilding': (115, {}),
+    's_monastery_belltower': (115, {WOOD: STONE}), 's_monastery_library': (110, {}), 's_observatory': (135, {}), 's_branchoffice': (105, {WOOD: STONE}), 'w_wheelmakersshop': (120, {STONE: WOOD}), 'w_toolmakersshop': (115, {}),
+    's_port': (110, {}), 'w_papermill': (125, {}), 'w_brewery': (110, {}), 'w_cokingplant': (110, {}),
+    'b_nobleresidence': (0, {WOOD: STONE}), 's_cathedral': (0, {WOOD: STONE}), 'd_wallsegments_church ': (0, {WOOD: STONE}), 'd_wallsegments_military': (0, {WOOD: STONE}), 'd_wallsegments_trade': (0, {WOOD: STONE}),
+    'b_castleforgeconstruction': (0, {WOOD: STONE}), 'b_castleforgeconstruction_02': (0, {WOOD: STONE}), 's_pilgrimageroute': (0, {WOOD: STONE}), 's_ancientlibrary': (0, {WOOD: STONE}),
+    's_camp_02': (0, {WOOD: STONE}), 's_camp_04': (0, {WOOD: STONE}), 'w_goldsmithsshop': (0, {WOOD: PLASTER}),
+    's_laboratory': (0, {WOOD: STONE}), 's_monastery_arcade': (0, {WOOD: STONE}), 's_monastery_gazebo': (0, {WOOD: STONE}), 's_monastery_gatebrickwall': (0, {WOOD: STONE}), 's_bonechurch': (0, {WOOD: STONE}),
+    's_enchantedtower': (0, {WOOD: STONE}), 'd_wallsegments_01': (0, {WOOD: STONE}), 'd_wallsegments_basis': (0, {WOOD: STONE}), 'd_bridge_church': (0, {WOOD: STONE}), 'c_cultureobjects_01': (0, {WOOD: STONE}),
+    'c_cultureobjects_02': (0, {WOOD: STONE}), 'c_graveyard_01': (0, {WOOD: STONE}), 'd_bridge_01': (0, {WOOD: STONE}), 'd_bridge_trade': (0, {WOOD: STONE}), 'd_bridgemilitary': (0, {WOOD: STONE}),
+    'g_shingle_roof_01': (0, {KEEP: TILE, STONE: TILE, WOOD: TILE, PLASTER: TILE, METAL: TILE}), 'g_shingle_roof_02': (0, {KEEP: TILE, STONE: TILE, WOOD: TILE, PLASTER: TILE, METAL: TILE}),
+    'g_metal_roof_01': (0, {STONE: METAL, WOOD: TILE, PLASTER: METAL}), 'g_thatch_roof_01': (0, {STONE: STRAW, WOOD: STRAW, PLASTER: STRAW, METAL: STRAW}), 'g_wooden_roof_01': (0, {STONE: WOOD, PLASTER: WOOD}),
 }.items()}
-REGIONS = {}
+# A place: letter of the class (or from>to), | grain along v, - along u, nothing: measured; left top right bottom in per cent.
+LETTER = dict(n=KEEP, t=STONE, p=PLASTER, w=WOOD, d=TILE, s=STRAW, i=METAL, c=CANVAS, l=LEATHER)
+PLACES = {
+    'b_nobleresidence': 'p33.5 2 62 16, p33.5 31 62 40, p33.5 64 62 75, w|22 30 31 40, w|15 62 23 75',
+    'b_castleforgeconstruction': 'w|23 13 31 27, w|29 34 38 54, w|43 26 56 47, w|78 7 98 17, w|62 4 70 13, w|33 73 39 79, p57 26 73 47',
+    'd_wallsegments_military': 'w|40 14 58 34, w|44 72 55 84, p0 38 51 60',
+    'd_wallsegments_trade': 'w|37 1 54 22, w|44 42 72 56, w|37 58 55 73',
+    'd_wallsegments_church ': 'w|49 13 57 30, w|76 30 92 46',
+    's_cathedral': 'w|52 2 100 24, w|61 22 80 42, w87 37 100 48, w|77 48 88 66, w|8 80 23 100',
+    's_stronghold': 'w24 0 43 8, w65 8 76 20, w52 37 70 46, w|49 47 62 61, w|23 86 31 100',
+    's_whitecastle_01': 'w|52 0 60 13, w-60 0 76 13, w|88 55 97 70, w|95 70 100 100, d0 0 18 20',
+    's_branchoffice': 'w|65 63 74 75',
+    's_camp_01': 't0 72 18 100',
+    's_camp_02': 'w|76 83 87 100',
+    's_camp_03': 'w|86 74 100 100, d72 0 100 30, w|5 19 17 42',
+    's_camp_04': 'd68 0 100 56, d0 21 17 32, d30 67 82 74, d0 93 100 100, w|18 21 35 33, w|70 0 80 12, w|88 55 100 67, w|50 85 62 100',
+    's_monastery_conventbuilding': 'w>p0 45 62 62, w>p0 75 100 100, w|66 78 76 95',
+    's_monastery_masshall': 'w-0 2 38 12, w|77 2 100 17',
+    's_monastery_belltower': 'i0 3 36 37, w|66 79 92 100, d37 0 60 6',
+    's_monastery_gatebrickwall': 'i0 17 30 33, w-71 6 88 21, p37 35 57 77',
+    's_monastery_gazebo': 'w-0 58 42 70, w-0 72 100 77, n60 58 74 71',
+    's_monastery_arcade': 'i10 41 21 66',
+    's_ancientlibrary': 'w-83 0 100 22',
+    's_pilgrimageroute': 'i14 0 32 25',
+    's_observatory': 'i0 42 28 100, i18 2 50 38, t7 30 32 42, d32 65 55 100',
+    's_port': 'w|64 72 92 98',
+    's_church': 'w>t0 15.5 100 30, w>t0 39 100 43, w>t0 61 22 74, w>t33 61 70 74, w>t83 61 100 74',
+    'g_metal_roof_01': 'i62 0 100 35',
+    'g_shingle_roof_01': 'w|44 0 98 16, w0 0 26 24, w|40 11 55 24, w-54 10 67 35, w73 36 98 60, t0 88 30 100',
+    'g_shingle_roof_02': 't43 0 50 34',
+    'g_wooden_roof_01': 'c43 36 60 57, c42 60 100 100, c63 42 75 65, i62 20 77 30',
+    'w_ironsmelt': 'i0 52 46 100',
+    'w_blacksmithsshop': 'd0 10 27 38, l70 0 100 33, i30 14 58 35',
+    'w_coalminershut': 'i0 0 62 30',
+    'w_goldminershut': 'l55 72 85 100',
+    'w_goldsmithsshop': 'w-72 0 100 30, w|36 17 48 40, w|57 6 72 30',
+    'w_ironminershut': 'i0 0 100 37, i66 36 100 56, i36 48 62 75',
+    'w_tailorsshop': 'c0 33 32 43, c32 29 46 43, c45 50 80 82, i17 55 35 80',
+    'w_weavingmill': 'c50 12 88 25, c10 27 48 65, c10 75 28 100',
+    'w_grainbarn': 's50 53 79 67',
+    'w_piggery': 's78 25 100 80, i74 84 87 100',
+    'w_stable': 's43 18 58 35',
+    'w_brewery': 'i30 20 88 82, t0 83 100 100, w|69 83 79 100',
+    'w_cokingplant': 't0 26 34 77',
+    'w_papermill': 'i0 67 22 92, i65 30 100 48, i47 75 72 100, i35 5 50 18, w70 84 100 100',
+    'w_sawmill': 'n0 0 40 34, i45 80 100 100',
+    'w_woodcuttershut': 'i36 56 62 78',
+    'w_huntershut': 'w|10 62 30 96, w|50 65 62 100, l58 0 100 64, l80 60 100 100',
+    'w_bookbindery': 't>p57 22 98 98, w>p57 22 98 98',
+    'w_coinage': 'i>p46 0 65 33, i>p15 45 100 100, w>p20 45 100 100, d85 0 100 10, d50 40 65 48',
+    'w_wheelmakersshop': 'i0 10 15 60, i25 25 70 50, i30 65 50 90',
+    'w_windmill': 'c0 40 12 100, c13 42 41 72',
+    'b_lodge': 'w|25 20 45 33, s36 43 55 52',
+}
+
+
+def places(text):
+    rows = []
+    for item in text.split(','):
+        what, top, right, bottom = item.split()
+        head = ''.join(c for c in what if not c.isdigit() and c != '.')
+        left, top = float(what[len(head):]), float(top)
+        kind = head.rstrip('|-')
+        kind = tuple(LETTER[c] for c in kind.split('>')) if '>' in kind else LETTER[kind]
+        rows.append((kind, left / 100, top / 100, float(right) / 100, float(bottom) / 100, 4 if head[-1] == '|' else 0 if head[-1] == '-' else None))
+    return rows
+
+
+REGIONS = {B + name + '_d': places(text) for name, text in PLACES.items()}

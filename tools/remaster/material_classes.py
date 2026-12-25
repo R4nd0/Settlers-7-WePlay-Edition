@@ -149,7 +149,8 @@ def classes(blocks, across, down, alpha, base, tables):
     if down < across:  # a picture half as high as wide: every row twice
         twice = lambda f: list(chain.from_iterable(f[n * across:(n + 1) * across] * (across // down) for n in range(down)))
         r, g, b, ex, ey, exy = map(twice, (r, g, b, ex, ey, exy))
-    ex, ey, exy = box(ex, side, 2), box(ey, side, 2), box(exy, side, 2)
+    # The direction of a board is clearer from a wider look; the near cells still decide.
+    ex, ey, exy = ([p + q / 8 for p, q in zip(box(f, side, 2), box(f, side, 6))] for f in (ex, ey, exy))
     r, g, b = (box(f, side, 1) for f in (r, g, b))
     pale, change = RULES.get(base, (0, {}))
     known, kind, turn = {}, [], []
@@ -157,7 +158,7 @@ def classes(blocks, across, down, alpha, base, tables):
         x *= .75  # three steps in a row of four, but also between the rows' halves
         total = x + y + 1e-3
         clear = math.sqrt((x - y) ** 2 + 4 * xy * xy) / total
-        key = int(red) // 45, int(green) // 45, int(blue) // 45, int(clear * 10), min(15, int(math.sqrt(total) / 14))
+        key = int(red) // 45, int(green) // 45, int(blue) // 45, int(clear * 10), min(15, int(math.sqrt(total) / 19))
         found = known.get(key)
         if found is None:
             found = general(*(5 * n + 2 for n in key[:3]), *key[3:])
@@ -184,7 +185,7 @@ def classes(blocks, across, down, alpha, base, tables):
                 kind[at + x0:at + x1] = [what if ours or props.rule(what, *map(NINTH.__getitem__, map(int, c))) else KEEP for c in zip(r[at + x0:at + x1], g[at + x0:at + x1], b[at + x0:at + x1])]
             if angle is not None:
                 turn[at + x0:at + x1] = [angle] * (x1 - x0)
-    grained = WOOD, STRAW, WEATHERED, ROPE, TILE, CANVAS
+    grained = WOOD, STRAW, WEATHERED, ROPE, CANVAS
     # Boards run straight: only a clear slant is one.
     straight = 0, 0, 2, 4, 4, 4, 6, 0
     value = [k * 16 + (straight[t] if k in grained else 0) if k else 0 for k, t in zip(kind, turn)]
