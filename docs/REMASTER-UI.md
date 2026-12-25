@@ -83,10 +83,18 @@ game thread for each frame) and `ui_worst_us`. To go back: value 0, or leave the
     python tools/remaster/test_ui.py
     python tools/remaster/lease.py run --holder U1 -- python tools/remaster/ui_fixture.py --archive <Gfx.bba> --runtime <payload> --output work/ui/fixture-01
 
-The fixture draws on the product's D3D9On12: sides covered and the picture
-unchanged at 2560x1080, 3440x1440 and 3840x1080; state restored; one changed byte
+Without the lease: add `--card "Radeon(TM) Graphics"` (the processor's graphics).
+
+The fixture draws every picture at each of its places, the twelve campaign pictures too, on the product's
+D3D9On12: sides covered and the picture unchanged at 2560x1080, 3440x1440, 3840x1080 and 2560x720; state restored; one changed byte
 in the texture, a closed board and a trade board without open sides leave the game's picture;
 byte-identical at 1920x1080, 2560x1440, 1920x1200 and 1280x1024.
+
+**In the game, wave 6** (2560x720 and 2560x1080, 2026-12-25). Credits, the campaign loading pictures (maps 7 and 3) and, at
+2560x1080, `ui2` (placed by a test script) filled, off and on in one start,
+nothing stretched, none failed or declined. A start before showed the campaign picture of map 3 with black sides half a second after
+it appeared: textures that were looked at once were forgotten only after 64 frames, which lasts for seconds on a loading screen. Now
+half a second is enough. That this was the cause is inferred from the code and the next start, not proven.
 
 **In the game, wave 5** (test copy, save 69, one start for each size, 2026-12-24).
 - 32:9 (2560x720): loading map, trade board (also dragged), tech board and the main menu's
@@ -121,8 +129,8 @@ parts get a wrong centre with the original program, none with the correction of
 ## Open
 
 - 3440x1440, 3840x1080 and 4K were drawn in the fixture, not in a game run.
-- Not seen in the game: credits, campaign loading pictures, `ui2` and the small trade board. Their
-  places come from the scripts; the credits were drawn in the fixture. If a place is wrong,
+- Not seen in the game: the small trade board. A test script put its picture into another template; it then lay at the left
+  and was declined, which says nothing about the real template. Its place comes from the scripts and was drawn in the fixture. The other campaign pictures share one place with the two seen. If a place is wrong,
   the picture stays the game's own.
 - Cutscenes and videos were not looked at on ultrawide.
 - Only the German archive of the test copy was checked. Another picture content in

@@ -17,7 +17,7 @@ import assets_fixture
 import fixture_card
 
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
-PICTURES = ('gui_techboard.dds', 'gui_trade_map_large.dds', 'splash.dds')
+PICTURES = ('gui_techboard.dds', 'gui_trade_map_large.dds', 'gui_trade_map.dds', 'ui2.dds', 'splash.dds', *(f'Campaign01/map{n:02}.dds' for n in range(1, 13)))
 
 
 def build(output):
@@ -45,8 +45,8 @@ def main(argv=None):
         import assets_inventory
         source = assets_inventory.Source(args.archive)
         for name in PICTURES:
-            (output / name).write_bytes(source.read('Graphics/Textures/GUI/' + name))
-        runs.append(['draw', str(args.runtime.resolve()) if args.runtime else '-', *(str(output / name) for name in PICTURES), str(output)])
+            (output / Path(name).name).write_bytes(source.read('Graphics/Textures/GUI/' + name))
+        runs.append(['draw', str(args.runtime.resolve()) if args.runtime else '-', str(output)])
     code = 0
     for run in runs:
         result = subprocess.run([str(program), *run], env=fixture_card.environment(args.card, program), capture_output=True, text=True, timeout=110)

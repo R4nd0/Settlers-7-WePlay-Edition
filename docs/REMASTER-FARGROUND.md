@@ -29,7 +29,18 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
   (roads, sand) is left out, snow and grey rock get no tint, bright ground 30 % of the tone.
 - **Map edge**: the land beyond mirrors the map, so its texture coordinate tells how far out a
   point lies. From 80 m on it fades by up to a quarter into the map's own fog colour (c22).
-- **With distance**: 30 % strength up to 110 m, full from 300 m. So nothing starts at a line.
+- **With distance**: 30 % strength up to 110 m, full from 300 m. The start moves by up to 35 m from place to
+  place, so no circle is seen while zooming. Between 100 and 340 m tufts and hummocks are up to 1.9 times as
+  strong: the game's near layers end at 150 to 192 m and take the grain of the ground with them.
+- **Dry and moist land** (full level only): forms of 80 to 800 m from a third read of the same texture, turned and bent by
+  the smaller forms. Moist land is darker and greener, dry land lighter.
+- **Seam at the map edge** (open, also in the original game): a line about two pixels wide, green in colour and wrong in its
+  normal, runs through snow where the map meets the land beyond. Observed on save 69 with debug programs: it lies between
+  `PSMainBase` and `PSBorderMain`, and there the place is more than 32 m away from the edge of the 2048 m textures. So the map fills
+  only a part of them; inferred: the filter mixes in texels beside that part, which were never painted. `FarInside` works at the
+  edge of the texture and therefore helps only maps that fill it (fixture; not seen in a game). Two tries at the wrong
+  edge failed in the game. A cure needs the real extent of the map: the host could take it from the vertex constants of the map
+  ground (`g_GlobalMapScale`, `g_RegionCountPerRowOfMap`). The last 160 m and `FarMist` measure from the same wrong edge.
 
 Switch: `on12-farground.private.command`, four 32-bit values 16, 1, sequence, level (0 off, 1 light,
 2 full). Light leaves out the wide reads. Live report: `farground_*`. Files beside the host:
@@ -53,6 +64,14 @@ runs and is taken back after it, so the hooked device never reports another pair
 - **Observed**, save 69 at 1080p, FSR quality, other remaster parts on: 796 draws far, 237 town. In every view, off,
   light and full, FSR rebuilt every frame, the sun mask was made every frame without a reject, and
   the count of mask draws was the same. `farground_failed` 0.
+- **Wave 6, game**, 2560x720, everything else at full: campaign maps 10 (snow), 3 and 7 (green), save 69, far to near;
+  no ring, no repeat, nothing like a road seen in stills; not tried while zooming. `farground_failed` 0.
+- **Wave 6, cost in the game**, save 69 far, still, 965 draws, four turns each: graphics 2.238 ms off, 2.261 before, 2.299 now;
+  so about 0.06 ms in all, 0.04 ms of it new. Processor time 12.5, 12.6 and 12.2 ms: spread 11 to 15 ms, no statement possible.
+- **Weave**: the patches of the 128 m picture came back as a weave on open land. Calculated from the texture: the part of the tone that
+  repeats after 128 m went from 0.67 and 0.81 (two directions) to 0, with about the same contrast (0.114 to 0.125).
+- **Memory**: a texture that cannot be made is tried once until the next reset; its picture leaves memory once the texture exists
+  and is read from the file again after a reset (fixture).
 - **Observed**, moving camera, one run with one pair per scene: graphics time 2.60 to 2.53 ms far and 2.74 to 2.62 ms town,
   no difference beyond noise (0.10 to 0.11 ms). Flicker far 0.302 to 0.303 %, town 0.005 to 0.004 %.
 - **Observed**, full level, still pictures on the skirmish maps Blazing Heat and Glacier Vale, near, mid and far: desert stays desert,
