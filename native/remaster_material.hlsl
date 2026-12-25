@@ -280,10 +280,10 @@ static float  s_ClassGloss = 1;
 
 // Tone, slope and broad patches per class; gloss: how much the drawn tone changes the highlight.
 static const float4 SurfaceLook[16] = {
-    float4(0, 0, 0, 0), float4(.20f, .42f, .13f, .8f), float4(.14f, .30f, .12f, .4f), float4(.25f, .42f, .14f, .7f),
-    float4(.20f, .38f, .16f, 1), float4(.27f, .55f, .15f, .3f), float4(.16f, .30f, .16f, 1.4f), float4(.15f, .35f, .08f, .2f),
-    float4(0, 0, 0, 0), float4(.22f, .45f, .10f, .2f), float4(.16f, .32f, .14f, .5f), float4(.27f, .48f, .16f, .3f),
-    float4(.16f, .30f, .12f, .8f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f)};
+    float4(0, 0, 0, 0), float4(.28f, .55f, .16f, .8f), float4(.27f, .55f, .15f, .4f), float4(.36f, .70f, .16f, .7f),
+    float4(.26f, .46f, .18f, 1), float4(.32f, .60f, .16f, .3f), float4(.18f, .32f, .16f, 1.4f), float4(.22f, .55f, .10f, .2f),
+    float4(0, 0, 0, 0), float4(.40f, .75f, .10f, .2f), float4(.22f, .45f, .14f, .5f), float4(.42f, .85f, .14f, .3f),
+    float4(.28f, .55f, .12f, .8f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f), float4(.15f, .3f, .1f, .5f)};
 
 float4 SurfaceEntry(float x, float y) { return tex2Dlod(g_SurfaceClass, float4((x + .5f) / 2048, (y + .5f) * g_Surface.w, 0, 0)) * 255; }
 
@@ -312,7 +312,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float turn = (id - kind * 16) * .3926991f, co, si;
                     sincos(turn, si, co);
                     s_Class = kind;
-                    s_ClassAmount = near * share * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
+                    s_ClassAmount = near * share * (1 - .7f * s_Craft) * tex2Dlod(g_SurfaceClass, float4(cell.x / 2048, cell.y * g_Surface.w, 0, 0)).a;
                     // Squares of 2 m; 448 of 512 texels repeat, the rest is their wrapped edge.
                     float2x2 way = float2x2(co, si, -si, co);
                     float scale = metres / 2;
@@ -390,7 +390,8 @@ float3 RemasterSpecular(float intensity, float exponent, float3 light, float3 vi
 float3 RemasterSpecular(float i, float e, float3 l, float3 v, float3 n, float3 c) { return GetSpecularLight(i, e, l, v, n, c); }
 float3 RemasterSpecular(float i, float e, float3 v, float3 n) { return RemasterSpecular(i, e, g_PSSunDirection.xyz, v, n); }
 
-float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { return GetColor(c * (s_CraftTone * s_ClassTone), o, a, d, s); }
+static float s_GlassShadow = 0;
+float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s) { s_GlassShadow = s.r; return GetColor(c * (s_CraftTone * s_ClassTone), o, a, d, s); }
 float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 shadow)
 {
     // The original keeps a third of the sun's highlight in full shadow.
@@ -400,8 +401,35 @@ float3 RemasterColor(float3 c, float3 o, float3 a, float3 d, float3 s, float3 sh
     float3 lit = (c * (s_CraftTone * s_ClassTone) + o) * (a + d * shadow) + craft;
     return saturate(lit + s * lerp(shadow + .333f, shadow, g_RemasterStone.y) + s_Sky * a);
 }
+// Window glass mirrors the sky; every pane lies a little differently. A lit window stays as it is.
+static float  s_Glass = 0;
+static float3 s_GlassNormal = 0, s_GlassView = 0;
+void RemasterGlass(float2 uv, float3 t, float3 b, float3 n, float3 view)
+{
+    [branch] if (g_Surface.x > 0)
+    {
+        float4 mask = tex2D(g_MaskMap, uv);
+        s_Glass = mask.g * saturate(1 - mask.r * g_WindowLight.x) * g_Surface.z;
+        s_GlassView = normalize(view);
+        float2 wave = float2(sin(uv.x * 61 + 2 * sin(uv.y * 47)), sin(uv.y * 53 + 2 * sin(uv.x * 67)));
+        s_GlassNormal = normalize(normalize(n) + (normalize(t) * wave.x + normalize(b) * wave.y) * .045f);
+    }
+}
+float3 RemasterGlassFog(float4 fog, float3 c)
+{
+    [branch] if (s_Glass > 0)
+    {
+        float3 r = reflect(-s_GlassView, s_GlassNormal);
+        float mirror = .10f + .75f * pow(1 - saturate(dot(s_GlassView, s_GlassNormal)), 3);
+        float3 sky = GetAmbientLight(r) * (.7f + .5f * saturate(r.z));
+        float3 sun = g_PSSunDiffuseColor.rgb * (.55f * pow(saturate(dot(r, g_PSSunDirection.xyz)), 90) * s_GlassShadow);
+        c = saturate(lerp(c, sky, s_Glass * mirror) + sun * s_Glass);
+    }
+    return ApplySimpleFog(fog, c);
+}
 #define GetWorldSpaceNormal RemasterNormal
 #define GetSpecularLight RemasterSpecular
+#define ApplySimpleFog RemasterGlassFog
 #define GetColor RemasterColor
 #endif
 #if defined(REMASTER_GROUND) || defined(REMASTER_TUFT)

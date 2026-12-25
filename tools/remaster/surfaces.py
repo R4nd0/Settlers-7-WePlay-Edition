@@ -168,7 +168,7 @@ def metal():
     dents = np.clip(facets(SIDE, 12, 501)[1] / .5, 0, 1) ** 1.5
     broad = octaves(3, 505, 4, .65)
     scratch, _ = strokes(260, 511, 34, .8, .3, .9, .7)
-    return dents * 1.0 + broad * .35 + scratch * .12, broad * 1.25 + dents * .35 + scratch * .75
+    return dents * .7 + broad * .35 + scratch * .12, broad * 1.25 + dents * .12 + scratch * .75
 
 
 OWN = {STONE: stone, PLASTER: plaster, WOOD: wood, TILE: tile, STRAW: straw, METAL: metal}

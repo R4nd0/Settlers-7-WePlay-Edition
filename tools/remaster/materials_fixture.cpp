@@ -228,7 +228,9 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
     Picture a, b, c;
     for (const Pair& p : g.pairs) if (p.group == Stone) {
         m.Set(off); g.Render(p, &m, a, 25); m.Set(on); g.Render(p, &m, b, 25);
-        Check(Compare(a, b).most == 0, ("unknown picture unchanged: " + p.name).c_str());
+        // Window glass needs no picture that is known: its mask says where it is.
+        if (p.name == "PSWindowMain") Check(Compare(a, b).most > 0, "glass mirrors the sky");
+        else Check(Compare(a, b).most == 0, ("unknown picture unchanged: " + p.name).c_str());
     }
     std::ifstream list((folder + L"\\dress.txt").c_str());
     std::string name, program; float metres = 0;
@@ -237,6 +239,17 @@ int RunSurfaces(Stage& g, const std::wstring& folder) {
         if (!Check(g.Load(path + L"-d.bin", g.dress[0]) && g.Load(path + L"-n.bin", g.dress[1]) && g.Load(path + L"-m.bin", g.dress[2]), name.c_str())) return 1;
         const Pair& p = *std::find_if(g.pairs.begin(), g.pairs.end(), [&](const Pair& x) { return x.name == program; });
         const float scale = 44 / metres;  // the wall repeats its picture every 44 units
+        std::array<std::vector<double>, 2> times;
+        for (int n = 0; n < 16; ++n) {
+            m.Set(n % 2 ? on : off); g.Bind(p, 55 * scale); g.d->BeginScene(); g.Wait();
+            const double t = Now();
+            for (int i = 0; i < 20; ++i) { Draw draw(&m, g.d.Get(), p.vertex.Get(), p.pixel.Get()); g.Mesh(); }
+            g.Wait();
+            if (n > 1) times[n % 2].push_back((Now() - t) / 20);
+            g.d->EndScene();
+        }
+        for (auto& t : times) std::sort(t.begin(), t.end());
+        std::printf("  %s: ms for a whole %ux%u picture %.3f -> %.3f\n", name.c_str(), W, H, times[0][3], times[1][3]);
         for (const auto& view : {std::pair{L"near", 11.f}, {L"normal", 55.f}, {L"far", 300.f}}) {
             const float across = view.second * scale;
             g.Render(p, nullptr, c, across); m.Set(off); g.Render(p, &m, a, across); m.Set(on); g.Render(p, &m, b, across);
