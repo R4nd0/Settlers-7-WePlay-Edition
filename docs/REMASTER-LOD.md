@@ -67,6 +67,8 @@ Rules:
   until the running change is done. What is on the screen never jumps.
 - At most 512 models and 512 trees change at the same time. Others keep their old version until there is room.
 - An object that was not in the list in the frame before (outside the picture, new) starts whole with its version.
+- Things end at 92 % of the distance at which the engine leaves out their map cell, each at its own place, or at the
+  end of their own range if that is nearer. The list of a model is chosen by the ring before, so no list ends early.
 - Models, rocks and cliffs beyond the end of their range are "gone", a version like the others: they leave and come
   back in time. Trees leave by distance, over the last fifth of their range.
 
@@ -90,6 +92,11 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 | Trees of far map cells | 0x94AAA0 (distance 25,000), groups built in 0x94C220 and 0x984A50 | one buffer of 1 MiB for the map, evenly divided over the blocks of 4 x 4 cells; the rest of a block's trees is left out | hard, the whole cell at once: the wave at 250 m | no |
 | Rocks of far map cells | 0x971670 (35,000), same builder | buffer of 2 MiB, 28 bytes each | the same | no |
 | Cliffs | choice at 0x96E90D | as models | hard | yes |
+| End of a kind of thing by map cells | limits read in 0x8B4770 (Display.ini, Culling), distances 0x1120A70 | rings: buildings 31 (1,784 m), props 29 (1,272 m), people and animals 19 (216 m), trees 28 (1,016 m), streets 20 (248 m), cliffs 25 (632 m) | hard, a whole cell at once, once its nearest point is beyond the distance | no |
+| Lists of the models | 0x8D4C70, passed over in 0x8D5820 | each object goes into one of four lists that end at about 4/9, 2/3 and all of the limit above | hard, a whole cell at once; ends up to one ring before the object's own range | no |
+| Display objects (props, piles, fences, people) in a pause | cells updated in 0x81C770, freed in 0x811D50 | freed after 2.5 to 5 s without a mark; marks come with the game turn only | things in view go in bunches as soon as new cells come into view, and stay away until the next turn | no |
+| Shadow casters per cascade | 0x8B68B0 | a cell wholly inside one cascade is left out of the later ones | straight line in the shadow ahead of the camera; cure `S7_SHADOW_CASTERS` | no |
+| Ground mesh | see `REMASTER-GROUND.md` | 32 distance classes | hard; cure `S7_FINE_GROUND` | no |
 | Clouds | shaders of Cloud | 50,000 to 100,000 | fade | no |
 
 A fade over the border of the alpha test is no even fade: thin leaves go first and full ones all at the end.
@@ -105,7 +112,11 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
 | Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
 | Cliffs, single rocks (Ubisoft History) | built, synthetic tests green; one start in the game without errors, effect not measured yet |
-| Vanishing models at 160 to 660 m | open. Leaving in time did not change them (film: 66 and 65 pixels a step). They stand in the model list or belong to another list; being traced |
+| Vanishing models at 160 to 660 m | two causes. The larger one is the pause (row "Display objects"): the untouched adapter lost 1,173 of 1,695 models in view after one zoom out and back in a paused game; in the running game none stay away (2,315 in view, at most 8 moved on). Cure `S7_KEEP_PROPS`. The other is the end by map cells; cured with the dissolve. Both built, tests green, effect in the game being filmed |
 | Steam History, Gold | not mapped: the switch leaves the game original there |
 
-Switch: `S7_LOD_DISSOLVE=1`; without it no site is changed.
+Switches: `S7_LOD_DISSOLVE=1`, `S7_KEEP_PROPS=1`; without them no site is changed. `S7_KEEP_PROPS` marks the objects
+of the cells in view every half second while the turn stands still, with the engine's own function. It reads and
+writes display objects only: no game state, no random number, nothing that is saved or sent.
+
+Films and picture pairs of a paused game need the same camera path, or pictures from before the first zoom out.
