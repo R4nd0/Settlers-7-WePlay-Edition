@@ -15,6 +15,9 @@ struct EffectSettings {
     float foliage=1,fade_start_metres=400,fade_end_metres=900;
     // bounce_light
     float bounce_metres=9,bounce_strength=3;
+    // indirect_light: reach of the light and of the occlusion, thickness of occluders
+    float indirect_metres=12,indirect_occlusion_metres=4,indirect_thickness_metres=1.2f,indirect_pixels=360;
+    float indirect_strength=12,indirect_occlusion=1.1f,indirect_power=2.8f,indirect_shaded=.15f,indirect_crowns=.5f,indirect_lit=.6f,indirect_saturation=1.35f,indirect_moon=.3f;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
     float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.2f,key_warmth=1,crown_light=.28f;
     // aerial_perspective: clear up to `start` times the viewing distance, then
@@ -28,13 +31,13 @@ struct EffectSettings {
     // bloom, local_contrast, grading (one composite, with dither in 1/255)
     float bloom_strength=.25f,bloom_threshold=.55f,local_contrast=.1f;
     float grade_contrast=.08f,grade_vibrance=.12f,grade_split=.5f,dither=0;
-    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog
+    std::uint32_t view=0;  // diagnostics: 1 occlusion, 2 contact shadow, 3 normals, 4 haze, 5 shafts, 6 bounce light, 7 tree crowns, 10 valley fog, 11 indirect light, 12 its occlusion
 };
 enum class Look {Subtle,Default,Strong};
 EffectSettings Preset(Look look);
 // Adds the switches "ambient_occlusion", "contact_shadow", "bounce_light",
 // "aerial_perspective", "light_shafts", "bloom", "local_contrast", "grading"
-// "sun_and_shade", "valley_fog" and their helpers. `settings` must outlive the graph and may change between frames.
+// "sun_and_shade", "valley_fog", "indirect_light" and their helpers. `settings` must outlive the graph and may change between frames.
 struct SurfaceResources {Id distance=0,normal=0;};  // for later passes that need "surface"
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* surface=nullptr);
 }
