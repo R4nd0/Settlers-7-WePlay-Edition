@@ -72,7 +72,7 @@ sandbar keeps its own warm colour.
 - **Moonlight.** The original's pale river is no mirror image of the moon, which stands behind the usual camera:
   it is the clouded sky at up to 22 %, plus glints where a wave leans toward the light. Both are
   rebuilt from the strength and colour of c7, the sheen in broad patches and fainter in the distance.
-- **Falls under a blue sun or moon** stay white: they take its strength and only a little of its colour.
+- **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour.
 - Seen in the game on campaign map 4 (night) and 8 (own weather and rainy), off, level 2 and level 6. Ocean, lava and
   basins at night follow the same rule but were not looked at there.
 

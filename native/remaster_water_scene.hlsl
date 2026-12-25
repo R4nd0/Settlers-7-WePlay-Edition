@@ -49,10 +49,12 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float sun = dot(g_PSSunDirection.xyz, m), through = saturate(dot(g_PSSunDirection.xyz, -v)) * .25f;
     float3 ambient = GetAmbientLight(m);
     float3 light = g_PSSunDiffuseColor.rgb * (saturate(sun * .7f + .3f) * .85f + through);
-    // White water stays white: of a blue sun or moon it takes the strength and only a breath of the colour.
-    float blue = saturate((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3);
+    // White water stays white: of a blue sun, moon or sky (a fall in the shade of a clear day) it takes
+    // the strength and only a breath of the colour.
     float3 all_ = ambient * 1.05f + light;
-    all_ = lerp(all_, dot(all_, float3(.3f, .59f, .11f)) * float3(.86f, .94f, 1.0f), blue);
+    float strength = dot(all_, float3(.3f, .59f, .11f));
+    float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
+    all_ = lerp(all_, strength * float3(.86f, .94f, 1.0f), blue);
     float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
     float3 color = lerp(float3(.44f, .58f, .64f), float3(.95f, .97f, .98f), white) * (.74f + .34f * strand);
     color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1, RemasterDay()));
