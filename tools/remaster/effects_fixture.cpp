@@ -35,7 +35,7 @@ struct Stage {
     ComPtr<IDirect3D9> api; ComPtr<IDirect3DDevice9> d; ComPtr<IDirect3DSurface9> target, copy; ComPtr<IDirect3DTexture9> noise; ComPtr<IDirect3DVertexDeclaration9> layout;
     ComPtr<IDirect3DQuery9> done; D3DPRESENT_PARAMETERS pp{};
     std::vector<Pair> pairs;
-    bool added = false;
+    bool added = false, dim = false;
 
     bool Create(const wchar_t* runtime, const std::wstring& folder) {
         FixtureCard::Runtime(runtime);
@@ -81,7 +81,10 @@ struct Stage {
         float c[81][4]{};
         for (auto& r : c) for (float& v : r) v = .5f;
         const float set[][5] = {{5, -.542f, -.542f, .643f, 0}, {6, .4f, .7f, .3f, 1}, {8, .15f, .2f, .3f, 0}, {10, -.5f, -.6f, .62f, 0}, {34, .8f, .9f, 0, 0}, {39, 8, .5f, 2, .4f}};
+        // A clear day (luminance 1.04, warm). dim: the blue light of a covered sky, where smoke and sky keep the mood of the map.
+        const float day[][5] = {{6, 1.15f, 1.03f, .8f, 1}, {8, .34f, .33f, .32f, 0}};
         for (const auto& s : set) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
+        if (!dim) for (const auto& s : day) std::memcpy(c[static_cast<int>(s[0])], s + 1, 16);
         d->SetPixelShaderConstantF(0, c[0], 81);
         // A camera that looks north and down, one picture per texture, blended or added.
         const float view[4][4] = {{1, 0, 0, 0}, {0, .6f, .8f, .8f}, {0, .8f, -.6f, -.6f}, {0, 0, 0, 100}}, frame[2][4] = {{1, 1, 0, 0}, {0, 0, 0, 0}};
@@ -123,6 +126,12 @@ int Run(Stage& g, const std::wstring& folder) {
         std::printf("  %s\n", p.name.c_str());
         g.Render(p, nullptr, a); const bool first = g.Render(p, &f, b), second = g.Render(p, &f, c);
         Check(first && second && (Difference(a, b)[0] > 8 || Difference(a, b)[1] > 8), "replaced, another picture"); if (Difference(a, b)[0] <= 8) std::printf("  differs by %d, alpha %d\n", Difference(a, b)[0], Difference(a, b)[1]); Check(b == c, "same input, same picture");
+        if (p.name.find("Particle") != std::string::npos || p.name == "PSCloudCoverMain") {
+            // Smoke and sky hold back on purpose under weak blue light (swamp haze, night): changed, but only a little.
+            g.dim = true; g.Render(p, nullptr, a); g.Render(p, &f, c); const auto less = Difference(a, c); g.dim = false;
+            std::printf("  weak blue light: differs by %d, alpha %d\n", less[0], less[1]); Check(a != c && less[0] <= 12 && less[1] <= 12, "weak blue light: the mood of the map stays");
+            g.Render(p, nullptr, a);
+        }
         ComPtr<IDirect3DPixelShader9> bound; g.d->GetPixelShader(&bound); Check(bound == p.pixel, "original program bound again");
         Settings none; none.smoke = none.fire = none.sky = none.lightning = none.rain = 0; none.enabled = true; f.Set(none); const bool drawn = g.Render(p, &f, c); const auto rest = Difference(a, c);
         std::printf("  strength 0: colour differs by at most %d of 255\n", rest[0]); Check(drawn && rest[0] <= 1 && rest[1] <= 1, "strength 0: the original picture");
@@ -136,7 +145,7 @@ int Run(Stage& g, const std::wstring& folder) {
     { Pair mixed = p; mixed.vertex = g.pairs.back().vertex; Check(mixed.vertex != p.vertex && !f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !g.Render(mixed, &f, b), "known pixel program with another vertex program: original");
       Check(f.Foreign(mixed.vertex.Get(), p.pixel.Get()) && !f.Foreign(p.vertex.Get(), p.pixel.Get()), "foreign pair remembered, effect pair not"); }
     { float slot[4]{}; ComPtr<IDirect3DBaseTexture9> t; ComPtr<IDirect3DSurface9> rt; g.Render(p, &f, b); g.d->GetTexture(4, &t); g.d->GetPixelShaderConstantF(6, slot, 1); g.d->GetRenderTarget(0, &rt);
-      Check(t.Get() == g.noise.Get() && slot[1] == .7f && rt == g.target, "the game's texture, constants and target untouched"); }
+      Check(t.Get() == g.noise.Get() && slot[1] == 1.03f && rt == g.target, "the game's texture, constants and target untouched"); }
     auto raw = File(table);
     const auto damaged = [&](size_t at, size_t keep, const char* what) {
         auto bytes = raw; if (at < bytes.size()) bytes[at] ^= 1; bytes.resize(std::min(bytes.size(), keep));

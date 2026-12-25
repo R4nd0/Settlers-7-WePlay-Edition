@@ -68,6 +68,10 @@ per particle draw.
 `effects.bin` and the fixture folder contain programs of the game: private, never commit
 or ship them.
 
+The fixture draws under a clear warm day, where the change must be plain (more than 8 of 255), and
+smoke and sky once more under weak blue light, where they must stay close to the map's own mood
+(at most 12): the correction for swamp haze and night of 2026-12-25 is meant to be weak there.
+
 ## 5. Measured (2026-12-24, 1920x1080, upscaling quality, one PC)
 
 | | Result |
