@@ -57,6 +57,7 @@ bool VisualFlag(const wchar_t* name, bool& enabled) {
 }
 
 #include "shadow_filter.inc"
+#include "lod_dissolve.inc"
 
 // Cascade caster pass: the two shadow-map functions push this global as
 // D3DRS_DEPTHBIAS (original 1e-5, slope scale stays 1.0). That is below one
@@ -117,5 +118,5 @@ bool AppendVisualPatches(std::vector<const Patch*>& selected) {
     if (shadows || ultra) selected.push_back(&ShadowFilterPatch);
     if (range) for (const auto& patch : ShadowRangeLevels[range-1]) selected.push_back(&patch);
     if (!original_bias) selected.push_back(&ShadowBiasPatch);
-    return true;
+    return lod_sites::Append(selected);
 }
