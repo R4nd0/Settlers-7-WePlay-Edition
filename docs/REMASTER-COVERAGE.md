@@ -170,7 +170,20 @@ so only two views (swamp by day, volcano light from above) can be compared direc
 |---|---|---|
 | Still swamp water gets surf: white foam sheets cover most of the dark water round the jetty, and bright lines run round every pool | day, near | water (O1) |
 | The same shore lines and bright pebbled ground from above; pools that were hidden in haze stand out as white outlines | rain and volcano light, far | water (O1) |
-| Swamp haze is thinner: the wooded slope behind it appears as flat pale patches with hard edges, where the game shows an even haze | day | light or terrain; which part was not separated |
+| Swamp haze is thinner, with pale patches with hard edges in it. **Separated 2026-12-25:** the haze is mist sprites, which the smoke part made white and thinner (corrected); the pale patches are the pools of the water part, brighter than the mist | day | effects (done), water (O1) |
 
-Not judged: night (the views differ, nothing obvious seen), rain on surfaces, dusk. No part
-reported a failure.
+Not judged: rain on surfaces, dusk. No part reported a failure.
+
+### Night (campaign map 4, made for night, 2026-12-25)
+
+One start per change, 1920x1080, opening scene ended by script, camera held, all parts on.
+The sun of this map has luminance .23 (clear day 1.07) and is blue.
+
+| What was wrong | State |
+|---|---|
+| Tree crowns stood out bright green: factors of the leaf programs and of the sun pass suited the day | corrected: they follow the strength of the sun, without warm tint under a moon |
+| Light shafts were scaled to full strength for any sun, the sun side of walls was always warm | corrected |
+| Rivers lose the path of moonlight and show blue streaks along the flow instead | open, water (O1) |
+
+The haze the game itself lays over far surfaces was looked for as a cause and is none: the
+passes on the finished picture alone leave the swamp haze as it is.

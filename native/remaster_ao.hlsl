@@ -254,12 +254,16 @@ float Sunlit(int2 p,float d){
     float facing=dot(n,sun),flat=sun.z,mask=r_mask?Sunlit(p,d):1,direct=lerp(.35,1,mask);
     float full=dot(Ambient(float3(0,0,1))+light*flat*direct,Grey),got=dot(Ambient(n)+light*saturate(facing)*direct,Grey);
     float relief=pow(max(got/full,.01),(got>full?r_relief.w:lerp(r_relief.x,r_relief.y,crown))*lerp(.1,1,stands));
+    // A moon lifts less: what it reaches stays as dark as the game made it. 1 from a covered sky upward.
+    float day=smoothstep(.15,.8,dot(g_sun_colour.rgb,Grey));if(relief>1)relief=lerp(1,relief,lerp(.4,1,day));
     // Open ground is in shade only where the game says so, not on every slope.
     float lit=lerp(1,smoothstep(-.05,.2,facing),stands)*mask;
     float3 key=lerp(1,lerp(float3(1.01,.996,.972),float3(1.15,1.055,.89),saturate((relief-1)*3)*stands),lit*r_relief.z);
+    // Only a warm sun warms: the moon and a covered sky keep the colour the map gives them.
+    key=lerp(dot(key,Grey),key,saturate((g_sun_colour.r/max(g_sun_colour.b,.01)-1)*5));
     // Crowns are the largest dark area of many maps: their sunward side carries the difference.
     // A curve instead of a factor: leaves and gaps rise alike, so the leaf edges flicker no more than before.
-    float tree=r_far.w*crown*stands*mask*smoothstep(.1,.75,facing),lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
+    float tree=r_far.w*crown*stands*mask*smoothstep(.1,.75,facing)*day,lift=pow(clamp(dot(colour.rgb,Grey),.07,1),-tree/(1+tree));
     key*=1+(lift-1)*float3(1.05,1,.8);
     // What is dark already lies in the game's own shade and gets no second one.
     float room=smoothstep(.06,.24,dot(colour.rgb,Grey));if(relief<1)relief=lerp(1,relief,room);
