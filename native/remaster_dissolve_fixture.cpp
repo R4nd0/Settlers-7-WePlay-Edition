@@ -16,6 +16,8 @@ static const char Source[] = R"(
 float4 g_Colour:register(c3);
 void VS(float4 p:POSITION,out float4 o:POSITION,out float2 uv:TEXCOORD0){o=float4(p.x*2-1,1-p.y*2,.5,1);uv=p.xy;}
 float4 Plain(float2 uv:TEXCOORD0):COLOR{return g_Colour;}
+float4 g_High:register(c156);
+float4 High(float2 uv:TEXCOORD0):COLOR{return g_High;}
 float4 Place(float2 uv:TEXCOORD0,float2 at:VPOS):COLOR{return float4(1,at.y/64,uv.x,1);}
 )";
 static std::vector<DWORD> Compile(const char* entry, const char* target) {
@@ -68,11 +70,13 @@ int main() {
             device->SetRenderState(D3DRS_COLORWRITEENABLE, kind == 2 ? 0 : 15); device->SetPixelShader(programs[kind].Get());
             static float constants[2][224 * 4]; device->GetPixelShaderConstantF(0, constants[0], 224);
             REQUIRE(dissolve.Begin(device.Get(), parts[part], shift)); REQUIRE(SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, 12))); dissolve.End(device.Get());
-            device->GetPixelShaderConstantF(0, constants[1], 224); REQUIRE(!std::memcmp(constants[0], constants[1], sizeof constants[0]));
+            device->GetPixelShaderConstantF(0, constants[1], 224);
+            std::memcpy(constants[1] + RemasterDissolve::OwnConstant * 4, constants[0] + RemasterDissolve::OwnConstant * 4, 32);  // its own pair is not put back
+            REQUIRE(!std::memcmp(constants[0], constants[1], sizeof constants[0]));
             ComPtr<IDirect3DPixelShader9> now; device->GetPixelShader(&now); REQUIRE(now == programs[kind]);
             if (kind == 2) {  // show what the depth holds
                 device->SetRenderState(D3DRS_COLORWRITEENABLE, 15); device->SetRenderState(D3DRS_ZFUNC, D3DCMP_EQUAL); device->SetPixelShader(programs[0].Get());
-                REQUIRE(!dissolve.Begin(device.Get(), parts[part], shift)); device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, 12); }
+                REQUIRE(dissolve.Equal(device.Get())); device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, 12); }
             REQUIRE(SUCCEEDED(device->GetRenderTargetData(surface.Get(), copy.Get())));
             D3DLOCKED_RECT lock{}; REQUIRE(SUCCEEDED(copy->LockRect(&lock, nullptr, D3DLOCK_READONLY)));
             for (UINT y = 0; y < Size; ++y) for (UINT x = 0; x < Size; ++x) seen[part].push_back(static_cast<const unsigned char*>(lock.pBits)[lock.Pitch * y + x * 4 + 2] != 0);
@@ -81,6 +85,21 @@ int main() {
         for (UINT k = 0; k < Size * Size; ++k) { const bool low = RemasterDissolve::Threshold(k % Size, k / Size, shift) < n; REQUIRE((seen[0][k] != 0) == low && (seen[1][k] != 0) == !low); }
     }
     REQUIRE(!dissolve.Begin(device.Get(), 64 << 8, 0) && !dissolve.counters.failed && !dissolve.counters.whole && dissolve.counters.programs == 3);
+    device->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL); REQUIRE(!dissolve.Equal(device.Get()));
+    device->SetRenderState(D3DRS_ZFUNC, D3DCMP_EQUAL); device->SetRenderState(D3DRS_ZENABLE, FALSE); REQUIRE(!dissolve.Equal(device.Get()));
+    // A program that uses the own pair itself gets another one, and that one is put back; Change moves the range in place.
+    const auto high = Compile("High", "ps_3_0"); ComPtr<IDirect3DPixelShader9> user; REQUIRE(SUCCEEDED(device->CreatePixelShader(high.data(), &user)));
+    REQUIRE(RemasterDissolve::Patch(plain).constant == RemasterDissolve::OwnConstant && RemasterDissolve::Patch(high).constant != RemasterDissolve::OwnConstant);
+    device->SetPixelShader(user.Get()); device->SetPixelShaderConstantF(RemasterDissolve::OwnConstant, one, 1);
+    static float before[224 * 4], after[224 * 4]; device->GetPixelShaderConstantF(0, before, 224);
+    device->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
+    REQUIRE(dissolve.Begin(device.Get(), 20 << 8, 3)); device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, 12);
+    REQUIRE(dissolve.Change(device.Get(), 20 | 64 << 8, 3)); device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, 12); dissolve.End(device.Get());
+    device->GetPixelShaderConstantF(0, after, 224); REQUIRE(!std::memcmp(before, after, sizeof before));
+    REQUIRE(SUCCEEDED(device->GetRenderTargetData(surface.Get(), copy.Get())));
+    { D3DLOCKED_RECT lock{}; REQUIRE(SUCCEEDED(copy->LockRect(&lock, nullptr, D3DLOCK_READONLY)));
+      for (UINT y = 0; y < Size; ++y) for (UINT x = 0; x < Size; ++x) REQUIRE(static_cast<const unsigned char*>(lock.pBits)[lock.Pitch * y + x * 4 + 2] == 1);
+      copy->UnlockRect(); }
     device->EndScene();
     std::printf("{\"passed\":true,\"checks\":%d}\n", checks);
 }
