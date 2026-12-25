@@ -52,7 +52,7 @@ inline void X87SetStatus(unsigned short flags)noexcept{unsigned char environment
 // The Guard of this translation unit; it hides WaterOn12Identity::Guard for the modules below. Every
 // function here is entered by an ordinary x86 call: the caller keeps nothing in x87 or SSE registers
 // across it, only the control words, the sticky exception flags and the last error. Saving just those
-// costs a tenth of FXSAVE and FXRSTOR, and a frame passes a Guard more than ten thousand times
+// costs a third of FXSAVE and FXRSTOR (20 ns, not 61), and a frame passes a Guard more than ten thousand times
 // (docs/ON12-HOOK-CPU.md). The exports below are entered from foreign code and keep the full Guard.
 struct Guard {
     unsigned short control=X87Control(),status=X87Status();unsigned simd=_mm_getcsr();DWORD error=GetLastError();
