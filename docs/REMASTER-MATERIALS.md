@@ -312,6 +312,9 @@ paving the game's own normal map, which the game drops beyond 32 m and the relie
 - The slopes are read as coarse as the steps are long. Read finer, neighbouring pixels meet
   different bumps between the same steps and near rock tears into a comb (campaign map 6 at
   the waterfall). Fixture mode `streaks` guards it: near, from the side, texture drawn out.
+- No height climbs faster than 0.7 of the ray's fall, so the ray meets the surface once and
+  the shift moves smoothly over the picture. Before, near rock had several meetings, and
+  neighbouring pixels jumped between them. The price: parts no longer hide others with a hard edge.
 - Where the texture is drawn out over the surface it has no true heights: relief whole up to
   2 : 1, gone at 4 : 1.
 - Cut-out textures (fences, holes in roofs) get the shadow only; their outline stays.

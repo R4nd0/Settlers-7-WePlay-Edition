@@ -31,7 +31,7 @@ Out Main(float2 at : POSITION)
     m = (at + float2(0, 0)) * c0.xy + c0.zw;
     float3 normal = normalize(float3(-.55 + .35 * sin(m.x * .21), -.6 + .3 * cos(m.y * .17), .45 + .25 * sin(m.x * .13 + m.y * .19)));
     float3 tangent = normalize(cross(float3(0, 0, 1), normal)), binormal = cross(normal, tangent);
-    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(lerp(float3(.4, -.8, .75), tangent + normal * .42, c1.y)) * 9000 - float3(at.x * c0.x * 70, -at.x * c0.x * 70, -at.y * c0.y * 100);
+    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(lerp(float3(.4, -.8, .75), float3(.489, -.946, .203), c1.y)) * 9000 - float3(at.x * c0.x * 70, -at.x * c0.x * 70, -at.y * c0.y * 100);
     float3 weight = max(0, pow(max(0, abs(normal) - .2) * 7, 3)); weight /= dot(weight, 1);
     float2 uv = m / 44 / float2(1 + c1.z, 1); float4 screen = float4(at.x * .5 + .5, at.y * .5 + .5, 0, 1), position = float4(at.x * w, -at.y * w, .5 * w, w);
     {body}

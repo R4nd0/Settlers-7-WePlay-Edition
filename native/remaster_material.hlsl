@@ -150,10 +150,13 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         // They are read as coarse as the steps are long. Finer, neighbouring pixels meet other bumps between
         // the same steps, stop at places that have nothing to do with each other and tear the rock into a comb.
         float height = 0, mean = 0, wide = max(step, length(along) * part);
+        // No height climbs faster than the ray falls. So the ray meets the surface once, and that place moves
+        // smoothly from pixel to pixel; a second meeting is where near rock tore and looked molten.
+        float most = .7f * f.range * part;
         [loop] for (k = 0; k < 32; ++k)
         {
             if (k >= g_RemasterSteps.x) break;
-            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise);
+            height += clamp(dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise), -most, most);
             mean += height / g_RemasterSteps.x;
         }
         // The first height above the ray is the one seen.
@@ -162,7 +165,7 @@ float2 RemasterRelief(sampler2D from, float2 uv, float own, float3 t, float3 b, 
         [loop] for (k = 0; k < 32; ++k)
         {
             if (k >= g_RemasterSteps.x) break;
-            height += dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise);
+            height += clamp(dot(RemasterRough(from, uv + along * (1 - (k + .5f) * part), wide, own), rise), -most, most);
             float ray = 1 - (k + 1) * part, over = height - f.range * ray;
             if (over >= 0) { place = ray + part * saturate(over / max(over - last, 1e-4f)); break; }
             last = over;
