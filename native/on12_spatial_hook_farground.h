@@ -33,7 +33,7 @@ struct FarGroundFeature:On12Graphics::HookFeature {
         const auto& c=farground.counters;
         text<<",\"farground_sequence\":"<<farground_sequence<<",\"farground_level\":"<<farground_level<<",\"farground_active\":"<<farground_active
             <<",\"farground_draws\":"<<c.draws<<",\"farground_pairs\":"<<c.pairs<<",\"farground_unknown_pairs\":"<<c.unknown<<",\"farground_programs\":"<<c.programs<<",\"farground_failed\":"<<c.failed
-            <<",\"farground_map_share\":"<<c.map.share<<",\"farground_map_metres\":"<<c.map.metres<<",\"farground_no_extent\":"<<c.no_extent
+            <<",\"farground_map_share\":"<<c.map.share<<",\"farground_map_metres\":"<<c.map.metres<<",\"farground_no_extent\":"<<c.no_extent<<",\"farground_whole_maps\":"<<c.whole_maps<<",\"farground_area_draws\":"<<c.area_draws<<",\"farground_area\":["<<c.area[0]<<","<<c.area[1]<<","<<c.area[2]<<","<<c.area[3]<<"]"
             <<",\"season_known\":"<<(RemasterSeason::wanted&&RemasterSeason::tint[0][3]>0)<<",\"season_grass\":["<<RemasterSeason::tint[1][0]<<","<<RemasterSeason::tint[1][1]<<","<<RemasterSeason::tint[1][2]<<"],\"season_bare\":["<<RemasterSeason::tint[0][0]<<","<<RemasterSeason::tint[0][1]<<","<<RemasterSeason::tint[0][2]<<"]";
     }
     // Replaces the pixel program of one ground draw and puts the game's back.

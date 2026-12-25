@@ -91,7 +91,7 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 | Attached parts of buildings (class 2 and 3) | 0x8D52A0 | simpler program from 3,000, again from 5,000 | hard, but the programs fade their extra detail out before (2,000-3,000 and 500-5,000) | no |
 | Extra list of near objects | 0x8D52A0 | up to 2,500 | used by another pass, not a version | no |
 | Grass, small things (picture and shadow) | shaders of Clutter | 7,000 to 12,000 | fade over the border of the alpha test | no |
-| Decals on the ground | shaders of Decal | 23,000 to 25,000 | blended fade | no |
+| Decals on the ground | shaders of Decal | 23,000 to 25,000 | blended fade into a road of another colour; cured for roads, see `REMASTER-ROADS.md`, "One colour near and far" | no |
 | Fine ground detail | shaders of Terrain | 2,000-3,200, 10,000-18,000, 15,000-19,200 | fade | no |
 | Trees of far map cells | 0x94AAA0 (distance 25,000), groups built in 0x94C220 and 0x984A50 | one buffer of 1 MiB for the map, evenly divided over the blocks of 4 x 4 cells; the rest of a block's trees is left out | hard, the whole cell at once: the wave at 250 m | no |
 | Rocks of far map cells | 0x971670 (35,000), same builder | buffer of 2 MiB, 28 bytes each | the same | no |

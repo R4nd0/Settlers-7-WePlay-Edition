@@ -15,6 +15,7 @@ border find these inputs, which the replacement uses too:
 | s0 | river normals, foam grain in alpha |
 | s1 | copy of the scene, half size, 16 bit |
 | s4 | distance of the scene, full render size |
+| s5 | the game's picture of the sky for the river (cube), read at night only |
 | s7 | water depth of the map; alpha: mask of the border water |
 | c0-c22, c32-c34, c75, c80 | camera, light, haze, border water, world size, time in ms |
 | interpolants | position, water colour, current, density, plane height, haze |
@@ -69,12 +70,18 @@ sandbar keeps its own warm colour.
   Rain setting (.32), 1 on a clear day (1.07) and in the haze of campaign map 8 (.73). At 1 every term below
   is neutral: a clear day is the same picture to the last bit (offline replay of two frames, strong additions).
 - Towards 0 the turquoise lift, light net, broad mirror patches, foam, white caps, falls and basins get weaker.
-- **Moonlight.** The original's pale river is no mirror image of the moon, which stands behind the usual camera:
-  it is the clouded sky at up to 22 %, plus glints where a wave leans toward the light. Both are
-  rebuilt from the strength and colour of c7, the sheen in broad patches and fainter in the distance.
-- **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour.
+- **Rain and covered sky by day.** The light of the rainy weather has luminance .73, so `day` is 1 there. A second value,
+  `grey` (0 from luminance 1 up, full at .74 and below, times `day`), takes the blue of the mirrored sky and the turquoise of
+  the water body down to a darker slate grey. In sunshine it is 0 and the picture stays the same to the last bit
+  (offline replay of four frames).
+- **Moonlight (additions, river and border).** `Moonlit()` works with the game's own river normals (s0, a little
+  blurred for longer glints), its direction of the light (c5), its view vector and its picture of the sky (s5). So the pale
+  lane and the glints lie where the original has them; its foam is silver. Beside them the water is dark blue: the bed
+  shows through less and the water body loses its light. It replaces the own path of moonlight. The ocean keeps
+  its sheen and glints, the levels without additions stay as they were. By day the branch is not entered.
+- **Falls under a blue sun, moon or sky** (also in the shade of a clear day, campaign map 6) stay white: they take its strength and only a little of its colour. At night they keep the blue.
 - Seen in the game on campaign map 4 (night), 6, 7 and 8 (rainy, and 8's own weather). `weather.set(weather.rainy, 1)` on the
-  night map also turns it into day: rain at night was not seen. No other way to set the time of day was tried. Ocean, lava and
+  night map also turns it into day; `weather.night` turns a day map into night (map 7 looked at), `weather.nightRainy` exists and was not looked at. Ocean, lava and
   basins at night follow the same rule but were not looked at there.
 
 ### The additions: ocean, falling water, shores, basins, lava
@@ -88,7 +95,7 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Rapids | river, where the surface falls or runs fast | Strands torn by the current, dark water between them |
 | Falling water | `WaterfallShader`, `WaterfallInstancingShader` | The game's own strands in three speeds plus fine threads drawn out along the fall (the mean of several places on one line); dense white with soft gaps, spray in the lower half, white also in the shade, a soft end at rock and water |
 | Basins | `WaterShader`, `WaterInstancingShader` (wells, fountains, ponds in models) | The calm river in small: clear at the rim, soft mirror, small ripples, two nets of light, a green shelf, a silver path at night |
-| Moonlight path | river, border, ocean | Broken silver light on the waves toward the moon's side, continuous when the camera turns. Only in weak light; it replaces the blue streaks along the current |
+| Moonlight | river, border | The game's own lane of light and glints over dark blue water, silver foam. Only in weak light |
 | Near water | river, border | Light net at the place where the light meets the bed, sharp in shallow and blurred in deep or distant water; green shelf in half-deep water; dark calm trail with torn foam behind rocks, piers and bridge pillars, rings round what stands in still-standing flow. None of it on water without a current |
 | Foot of falls | river, border, ocean | Threads of foam that run outward and fan out at the ends, faint rings and light mist where a fall lands, and paler, airy water round it |
 | Rain rings | river, border, ocean, basins | Rings of single drops while the game draws rain, near the camera, as strong as the rain; the light net fades. They swell and fade within about two seconds |
@@ -259,8 +266,7 @@ world (REMASTER-BENCH.md, "Objects that vanish"). **Bench `town water far`, neve
   is not part of this change.
 - Rain (campaign map 4): the flicker came from the two back layers of `FxRainCone` (`native/remaster_fx.hlsl`), read
   with half their footprint. With the whole footprint, as a trial: 27 -> 7.0 % of the pixels, all effects off 5.5 %.
-- The moon path was seen in the game on campaign map 4 only. It is a little darker there than the original river; at
-  rest it flickers less (0.3 against 1.2 % of the pixels).
+- Moonlight was seen on campaign map 4 and on map 7 with the weather set by script; border water at night was not looked at.
 - The wall of the river mesh behind a fall (`cliff`): seen in the game at one fall (map 8), another from a recorded frame.
 - The river colour after the depth picture: scale checked on two maps, looked at in the game on campaign map 7 and save 69.
 - The horizon haze as it is now: seen in recorded frames of Amber Coast and in the fixture, not in the game.

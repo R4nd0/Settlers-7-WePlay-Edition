@@ -12,6 +12,9 @@ namespace RemasterFarGround {
 using RemasterMaterial::ComPtr;
 using RemasterMaterial::Key;
 constexpr DWORD LandSampler = 11;
+constexpr DWORD GameColour = 1;  // the game's own: colour picture of the ground
+constexpr UINT GameLight = 34;  // pixel constant: factors of sky light, sunlight, shine
+constexpr UINT GameArea = 70;   // vertex constant: corner and size of what the colour picture shows (cm)
 constexpr UINT FirstConstant = 196, Constants = 4, MapConstant = 203;
 // Vertex constants of the game's terrain: regions per row, regions per row of the texture, size of a region (cm);
 // share of the texture one region takes; place of the region of this draw.
@@ -37,13 +40,13 @@ inline bool MapExtent(const float (&region)[4], const float (&scale)[4], const f
     out = found;
     return true;
 }
-struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; Extent map; std::uint64_t no_extent = 0; };
+struct Counters { std::uint64_t draws = 0; unsigned pairs = 0, unknown = 0, programs = 0, failed = 0; Extent map; std::uint64_t no_extent = 0, area_draws = 0, whole_maps = 0; float area[4]{}; };
 
 // Holds Direct3D objects: Release() before the device ends, never destroyed while Windows unloads the DLL.
 class FarGround {
-    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel; std::uint32_t program = 0; bool known = false; };
+    struct Entry { ComPtr<IDirect3DVertexShader9> vertex; ComPtr<IDirect3DPixelShader9> pixel; std::uint32_t program = 0; bool known = false, whole = false; };
     struct Address { size_t operator()(const std::pair<void*, void*>& p) const noexcept { return std::hash<void*>()(p.first) * 31 ^ std::hash<void*>()(p.second); } };
-    std::map<std::pair<Key, Key>, std::uint32_t> table;
+    std::map<std::pair<Key, Key>, std::pair<std::uint32_t, bool>> table;  // program; it reads the colour picture of the whole map
     std::vector<std::vector<DWORD>> code;  // first half: full, second half: light
     std::vector<ComPtr<IDirect3DPixelShader9>> made;
     std::vector<bool> tried;
@@ -51,6 +54,8 @@ class FarGround {
     std::vector<char> image;
     std::wstring picture_file;
     ComPtr<IDirect3DTexture9> land;
+    ComPtr<IDirect3DBaseTexture9> landscape;  // of the game, for the roads (RemasterSlots)
+    bool landscape_seen = false;              // this frame
     ComPtr<IDirect3DPixelShader9> saved, current;  // of the last Begin
     Settings settings;
     bool prepared = false, broken = false, no_land = false;
@@ -74,8 +79,8 @@ class FarGround {
         }
         for (std::uint32_t n = 0; n < h.pairs; ++n) {
             FilePair p{}; std::memcpy(&p, body + n * sizeof p, sizeof p);
-            if (p.program >= h.programs / 2 || p.group != 1) return false;
-            table[{p.vertex, p.pixel}] = p.program;
+            if (p.program >= h.programs / 2 || (p.group != 1 && p.group != 2)) return false;
+            table[{p.vertex, p.pixel}] = {p.program, p.group == 2};
         }
         return true;
     }
@@ -140,6 +145,22 @@ class FarGround {
         return prepared;
     }
 
+    // Roads hand over to this picture, in this light (remaster_roads.h).
+    void See(IDirect3DDevice9* device) {
+        float light[4]{}, area[4]{};
+        ComPtr<IDirect3DBaseTexture9> bound;
+        const float whole = counters.map.metres * 100, map = whole * counters.map.share;
+        if (FAILED(device->GetVertexShaderConstantF(GameArea, area, 1))) return;
+        ++counters.area_draws; std::memcpy(counters.area, area, 16);
+        // The game also draws with pictures of parts of the map: only one that shows all of it will do.
+        if (!(area[2] >= 100 && area[3] >= 100 && area[0] <= 1 && area[1] <= 1 && area[0] + area[2] >= map - 1 && area[1] + area[3] >= map - 1)) return;
+        landscape_seen = true; ++counters.whole_maps;
+        if (FAILED(device->GetTexture(GameColour, &bound)) || !bound || FAILED(device->GetPixelShaderConstantF(GameLight, light, 1)) || !(light[0] > .1f && light[0] < 10) || !(light[1] > .1f && light[1] < 10)) { Forget(); return; }
+        landscape = bound; RemasterSlots::landscape = bound.Get(); std::memcpy(RemasterSlots::ground_light, light, 8);
+        const float place[4] = {-area[0] / area[2], -area[1] / area[3], whole / area[2], whole / area[3]}; std::memcpy(RemasterSlots::landscape_place, place, 16);
+    }
+    void Forget() { if (landscape) RemasterSlots::landscape = nullptr; landscape.Reset(); }
+
     Entry& Find(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) {
         const auto address = std::make_pair(static_cast<void*>(vertex), static_cast<void*>(pixel));
         const auto known = seen.find(address);
@@ -149,7 +170,7 @@ class FarGround {
         Key v{}, p{};
         const auto row = RemasterMaterial::Identity(vertex, v) && RemasterMaterial::Identity(pixel, p) ? table.find({v, p}) : table.end();
         if (row == table.end()) ++counters.unknown;
-        else { entry.known = true; entry.program = row->second; ++counters.pairs; }
+        else { entry.known = true; entry.program = row->second.first; entry.whole = row->second.second; ++counters.pairs; }
         return seen.emplace(address, std::move(entry)).first->second;
     }
     IDirect3DPixelShader9* Program(IDirect3DDevice9* device, std::uint32_t n) {
@@ -171,9 +192,9 @@ public:
         return true;
     }
     bool Ready() const { return !table.empty() && !broken; }
-    void Set(const Settings& wanted) { settings = wanted; Frame(); }
+    void Set(const Settings& wanted) { settings = wanted; Frame(); if (settings.level == Off) Forget(); }
     // Each Present, and after a state block or Reset changed the device behind us.
-    void Frame() { prepared = false; saved.Reset(); current.Reset(); }
+    void Frame() { prepared = landscape_seen = false; saved.Reset(); current.Reset(); }
 
     // A pair seen before that is no far ground. Integer work only: needs no saved floating-point state.
     bool Foreign(IDirect3DVertexShader9* vertex, IDirect3DPixelShader9* pixel) const noexcept {
@@ -189,6 +210,7 @@ public:
         const ComPtr<IDirect3DPixelShader9> replacement = Program(device, entry.program);
         if (!replacement || !Prepare(device) || FAILED(device->GetPixelShader(&saved)) || !saved) return false;
         current = replacement;
+        if (entry.whole && !landscape_seen) See(device);
         return Again(device);
     }
     // The game has bound no other program since the last Begin that returned true, nor was there a Frame, Set or
@@ -205,7 +227,7 @@ public:
     // Before the device goes away. The bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
         if (device && land) device->SetTexture(LandSampler, nullptr);
-        land.Reset(); no_land = false; Frame(); seen.clear();
+        land.Reset(); no_land = false; Frame(); Forget(); seen.clear();
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }

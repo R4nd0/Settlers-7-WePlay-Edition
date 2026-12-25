@@ -7,7 +7,14 @@
 #include <d3d9.h>
 #include <cmath>
 #include <cstring>
-namespace RemasterSlots { inline const void* sampler11 = nullptr; }
+namespace RemasterSlots {
+inline const void* sampler11 = nullptr;
+inline const void* sampler15 = nullptr;  // the same for the colour map of the landscape: grass and roads
+// The game's colour picture of the whole map, as the distant ground has it. Held by the far ground until its Release.
+inline IDirect3DBaseTexture9* landscape = nullptr;
+inline float ground_light[2] = {1, 1};  // the terrain's own factors of sky light and sunlight, seen with it
+inline float landscape_place[4] = {0, 0, 1, 1};  // place in it = first two + last two * place in the map's normals
+}
 
 // The colour of the season (docs/REMASTER-FARGROUND.md, "One colour near and far"). The game tints only the layers of
 // grass, forest and ivy, which end between 150 and 192 m; the base ground never gets it. The remaster gives layers, base
