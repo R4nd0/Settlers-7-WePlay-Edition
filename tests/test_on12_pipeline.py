@@ -147,6 +147,38 @@ class VersionReportTests(unittest.TestCase):
             self.assertTrue({'on12_uses_none', *('on12_frame_generation_' + n for n in ('ml', '31', 'none'))} <= set(strings))
 
 
+class WindowSizeTests(unittest.TestCase):
+    """A new window size gets a worker of its own; the game never loses the upscaler until the next start."""
+    STATE = {'scene_width': 1056, 'scene_height': 594, 'output_width': 1600, 'output_height': 900,
+             'reconstruction_device_generation': 2, 'reconstruction_sequence': 1}
+
+    def test_extent(self):
+        self.assertEqual(on12.scene_extent(self.STATE), ((1056, 594), (1600, 900)))
+        self.assertEqual(on12.scene_extent({**self.STATE, 'scene_width': 1366, 'scene_height': 768, 'output_width': 1366, 'output_height': 768}),
+                         ((1366, 768), (1366, 768)))
+        for bad in ({'scene_width': 0}, {'scene_width': None}, {'scene_width': True}, {'scene_width': 1057}, {'output_width': 1000},
+                    {'scene_width': 2560, 'scene_height': 1440, 'output_width': 5120, 'output_height': 2880}):
+            self.assertIsNone(on12.scene_extent({**self.STATE, **bad}), bad)
+
+    def test_worker_follows_the_last_size(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            session = on12.Session(root, root / 'game.exe', {}, None, (1920, 1080), (None, None))
+            session.attempted.add(1)
+            begin = lambda generation: session._start(mock.Mock(_handle=1), {**self.STATE, 'reconstruction_device_generation': generation})
+            # A window that is being pulled: no process is started before the size rests.
+            with mock.patch.object(on12, '_kernel', side_effect=OSError('started')), mock.patch.object(on12.time, 'monotonic') as clock:
+                for clock.return_value, generation in ((10.0, 2), (10.2, 3), (10.4, 4), (10.6, 4)):
+                    begin(generation)
+                self.assertEqual((session.attempted, session.output), ({1}, (1920, 1080)))
+                clock.return_value = 10.8
+                with self.assertRaisesRegex(OSError, 'started'):
+                    begin(4)
+                self.assertEqual((session.attempted, session.render, session.output), ({1, 4}, (1056, 594), (1600, 900)))
+                begin(4)  # one worker for each device generation
+
+
 class RemasterTests(unittest.TestCase):
     """The host folder of one start: today's files without the remaster, its switches with it."""
     OLD = {'frame_generation': 'auto', 'upscale': 'quality'}

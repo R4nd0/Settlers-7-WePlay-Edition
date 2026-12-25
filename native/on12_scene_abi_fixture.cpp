@@ -21,7 +21,9 @@ int main(){
     if(!ResizeSceneExtent(basis,1600,900,out)||out.render_width!=1056||out.render_height!=594)return 2;
     if(!ResizeSceneExtent(basis,1280,720,out)||out.render_width!=864||out.render_height!=486)return 3;
     if(!ResizeSceneExtent(basis,800,600,out)||out.render_width!=640||out.render_height!=480)return 4;
-    if(ResizeSceneExtent(basis,0,1080,out)||ResizeSceneExtent(basis,8192,4320,out)||ResizeSceneExtent(basis,1921,1081,out))return 5;
+    if(ResizeSceneExtent(basis,0,1080,out)||ResizeSceneExtent(basis,8192,4320,out)||ResizeSceneExtent(basis,331,127,out))return 5;
+    for(const auto extent:{SceneExtent{0,0,1921,1081},SceneExtent{0,0,1366,768}})
+        if(!ResizeSceneExtent(basis,extent.output_width,extent.output_height,out)||out.render_width!=extent.output_width||out.render_height!=extent.output_height||out.output_width!=extent.output_width)return 17;
     if(!ResizeSceneExtent({16,16,32,32},64,64,out)||out.render_width!=32||out.render_height!=32)return 6;
     const SceneExtent native{1920,1080,1920,1080};
     for(const auto extent:{SceneExtent{1600,900,1600,900},SceneExtent{800,600,800,600},SceneExtent{1921,1081,1921,1081}}){
