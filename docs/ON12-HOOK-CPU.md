@@ -16,9 +16,9 @@ error of about 0.05 ms, and waits do not count as cycles.
 | far view | main | D3D9 worker | whole game process |
 |---|---:|---:|---:|
 | normal distance | 8.5 ms (8.2 to 9.6) | | 16.7 ms (15.7 to 18.7) |
-| distance step +400 % | 11.1 ms (9.9 to 12.1) | 9.5 ms (9.0 to 10.2) | 22.1 ms (20.1 to 23.9) |
+| distance step +50 % | 11.1 ms (9.9 to 12.1) | 9.5 ms (9.0 to 10.2) | 22.1 ms (20.1 to 23.9) |
 
-Main thread at +400 %, sampled: the game itself 3.8 ms, our host code 3.3 ms, calls
+Main thread at +50 %, sampled: the game itself 3.8 ms, our host code 3.3 ms, calls
 from the host into the wrapper and `d3d9.dll` 2.4 ms, into the kernel 1.1 ms. The largest
 single items of the host:
 
@@ -29,7 +29,7 @@ single items of the host:
 | exchange of programs and back | 0.5 to 1 | two `SetPixelShader` per feature and draw |
 | asking every feature for every draw | 0.3 | up to eight hash lookups per program change |
 
-Worker thread at +400 %: 2.1 ms are the locks of `msvcp140.dll`, taken five times per draw by our
+Worker thread at +50 %: 2.1 ms are the locks of `msvcp140.dll`, taken five times per draw by our
 own runtime patch (`Pending`, `Safe`, `Untracked`, `End` twice).
 
 ## Changed
@@ -54,7 +54,7 @@ own runtime patch (`Pending`, `Safe`, `Untracked`, `End` twice).
 Material, road, cloth, unit and far ground features exchange only the pixel program of a draw.
 `DispatchedFeatures::held` keeps it bound while the game draws on with the same programs to
 the same target. It needs two more device slots (59 `CreateStateBlock`, 108 `GetPixelShader`). At
-+400 % 1,817 draws of a frame need no exchange, in the town 1,284. A feature must say that it is `idle`
++50 % 1,817 draws of a frame need no exchange, in the town 1,284. A feature must say that it is `idle`
 or `possible` (`FeatureHold`); one that says nothing ends the hold after every draw. Without
 the draw cache (camera motion mode bit 64) nothing is held.
 
@@ -116,7 +116,7 @@ frame: a worker that ended is seen in that frame, and the 10 s limit runs from t
 No use: skipping a program the game binds twice. It never does (counter 0).
 
 ## Result
-One game start, distance step +400 %, a lab host that switches between old and new
+One game start, distance step +50 %, a lab host that switches between old and new
 while the picture stands still, 1.0 s per sample. New has everything above except the worker answer. Five pairs per view, each old sample taken directly after a new one:
 
 | old minus new | far view | town |
