@@ -12,6 +12,7 @@
 #include <bcrypt.h>
 #include <d3d9.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -26,20 +27,22 @@ namespace RemasterMaterial {
 using Microsoft::WRL::ComPtr;
 using Key = std::array<unsigned char, 32>;
 constexpr DWORD DetailSampler = 12;  // rock, then grass and soil
-// Materials and water share samplers 13, 14 and c218-c222: too few are free for both.
+// Materials and water share samplers 13, 14 and c218-c223: too few are free for both.
 // Who set them last; the other one sets its own again before it draws.
 inline const void* shared_owner = nullptr;
 constexpr unsigned Textures = 3;
 constexpr UINT FirstConstant = 216;
-enum Group : std::uint32_t { Rock = 1, Stone = 2, Ground = 4, Relief = 8, Few = 16 };  // Relief: a part of the other three; Few: the same with fewer samples
+enum Group : std::uint32_t { Rock = 1, Stone = 2, Ground = 4, Relief = 8, Few = 16, Surfaces = 32 };  // Relief: a part of the other three; Few: the same with fewer samples; Surfaces: a part of Stone
 
 #pragma pack(push, 1)
 struct FileHeader { char magic[8]; std::uint32_t version, pairs, programs, bytes; Key body; };
 struct FilePair { Key vertex, pixel; std::uint32_t program, group; };
 struct FileProgram { std::uint32_t offset, bytes; Key hash; };
 struct TextureHeader { char magic[8]; std::uint32_t size, levels; };
+struct ClassHeader { char magic[8]; std::uint32_t width, height, count; };            // then A8L8
+struct DrawnHeader { char magic[8]; std::uint32_t width, height, levels; float metres; };  // then every level, A8R8G8B8
 #pragma pack(pop)
-static_assert(sizeof(FileHeader) == 56 && sizeof(FilePair) == 72 && sizeof(FileProgram) == 40 && sizeof(TextureHeader) == 16, "file layout");
+static_assert(sizeof(FileHeader) == 56 && sizeof(FilePair) == 72 && sizeof(FileProgram) == 40 && sizeof(TextureHeader) == 16 && sizeof(ClassHeader) == 20 && sizeof(DrawnHeader) == 24, "file layout");
 
 inline bool Hash(const void* data, size_t bytes, Key& out) {
     static const BCRYPT_ALG_HANDLE provider = [] { BCRYPT_ALG_HANDLE h = nullptr; BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA256_ALGORITHM, nullptr, 0); return h; }();
@@ -80,6 +83,7 @@ struct Settings {
     // Relief (needs the switch bit Relief): height range in cm of rock, stone, ground; strength of its sun shadow.
     float relief[4] = {45, 16, 16, .9f};
     float steps[4] = {16, 12, 1.8f, 5};  // samples along the view and toward the sun (Few: 6 and 5), slope gain of rock and stone
+    float surface[3] = {1, 1, 1};  // own drawn surfaces (needs the switch bit Surfaces): tone, slope, light
     float mip_bias = 0;         // log2(render size / output size)
     float ground_bias = .4f;    // the same for grass and soil; with less they shimmer more than the ground of the game
     std::uint32_t groups = 0;   // off: no pair is ever replaced
@@ -105,6 +109,11 @@ class Materials {
     std::array<std::pair<const void*, const void*>, 512> unchanged{};
     static size_t Slot(const void* v, const void* p) { return ((reinterpret_cast<std::uintptr_t>(v) >> 4) * 31 + (reinterpret_cast<std::uintptr_t>(p) >> 4)) % 512; }
     Settings settings;
+    // Own drawn surfaces: class maps and drawings take samplers 13 and 14 while a house is drawn.
+    std::array<std::wstring, 2> surface_file;
+    std::array<ComPtr<IDirect3DTexture9>, 2> surface;
+    float surface_row = 0;     // 1 / height of the class picture
+    bool no_surface = false, surface_bound = false;
     bool prepared = false, broken = false, ground = false, no_detail = false;  // no_detail: failed once, not again before Release
 
     static bool Load(const std::wstring& path, size_t limit, std::vector<char>& out) {
@@ -161,6 +170,77 @@ class Materials {
         return true;
     }
 
+    // One of the two pictures of the surfaces, strip by strip into the default pool: 14 and 21 MiB of video memory,
+    // no lasting copy in the 32-bit address space. Release() runs before every Reset.
+    static bool Picture(IDirect3DDevice9* device, const std::wstring& path, bool classes, ComPtr<IDirect3DTexture9>& out, float& row) {
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+        const auto read = [file](void* to, size_t bytes) { DWORD got = 0; return ReadFile(file, to, static_cast<DWORD>(bytes), &got, nullptr) && got == bytes; };
+        LARGE_INTEGER size{};
+        UINT width = 0, height = 0, levels = 1;
+        std::uint64_t total = 0;
+        bool good = GetFileSizeEx(file, &size) != 0;
+        if (classes) {
+            ClassHeader h{};
+            good = good && read(&h, sizeof h) && !std::memcmp(h.magic, "S7CLAS01", 8) && h.width == 2048 && h.height > 1024 && h.height <= 4096 && h.count && h.count < 256;
+            width = h.width; height = h.height; total = sizeof h + std::uint64_t(width) * height * 2;
+        } else {
+            DrawnHeader h{};
+            good = good && read(&h, sizeof h) && !std::memcmp(h.magic, "S7SURF01", 8) && h.width == 2048 && h.height == 2048 && h.levels && h.levels <= 8 && h.metres == 2;
+            width = h.width; height = h.height; levels = h.levels; total = sizeof h;
+            for (UINT n = 0; good && n < levels; ++n) total += std::uint64_t(width >> n) * (height >> n) * 4;
+        }
+        good = good && total == static_cast<std::uint64_t>(size.QuadPart);
+        const D3DFORMAT format = classes ? D3DFMT_A8L8 : D3DFMT_A8R8G8B8;
+        const UINT texel = classes ? 2 : 4, strip = 256;
+        ComPtr<IDirect3DTexture9> texture;
+        good = good && SUCCEEDED(device->CreateTexture(width, height, levels, 0, format, D3DPOOL_DEFAULT, &texture, nullptr));
+        for (UINT n = 0; good && n < levels; ++n) {
+            const UINT w = width >> n, h = height >> n;
+            ComPtr<IDirect3DSurface9> to, from;
+            good = SUCCEEDED(texture->GetSurfaceLevel(n, &to)) && SUCCEEDED(device->CreateOffscreenPlainSurface(w, (std::min)(strip, h), format, D3DPOOL_SYSTEMMEM, &from, nullptr));
+            for (UINT y = 0; good && y < h; y += strip) {
+                const UINT rows = (std::min)(strip, h - y);
+                D3DLOCKED_RECT rect{};
+                good = SUCCEEDED(from->LockRect(&rect, nullptr, 0));
+                for (UINT k = 0; good && k < rows; ++k) good = read(static_cast<char*>(rect.pBits) + size_t(k) * rect.Pitch, size_t(w) * texel);
+                if (rect.pBits) good = SUCCEEDED(from->UnlockRect()) && good;
+                const RECT part{0, 0, static_cast<LONG>(w), static_cast<LONG>(rows)};
+                const POINT at{0, static_cast<LONG>(y)};
+                good = good && SUCCEEDED(device->UpdateSurface(from.Get(), &part, to.Get(), &at));
+            }
+        }
+        CloseHandle(file);
+        if (!good) return false;
+        out = texture;
+        if (classes) row = 1.f / height;
+        return true;
+    }
+
+    bool SurfacesOn() const { return (settings.groups & Surfaces) && surface[0] && surface[1]; }
+
+    // The states of samplers 13 and 14 for the ground or for the houses.
+    bool Sampler(IDirect3DDevice9* device, DWORD sampler, IDirect3DBaseTexture9* texture, float bias, bool plain) {
+        DWORD bits; std::memcpy(&bits, &bias, 4);
+        const DWORD wrap = plain ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP, least = !plain && settings.anisotropy > 1 ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR;
+        const std::pair<D3DSAMPLERSTATETYPE, DWORD> states[]{{D3DSAMP_ADDRESSU, wrap}, {D3DSAMP_ADDRESSV, wrap}, {D3DSAMP_MINFILTER, least}, {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR},
+            {D3DSAMP_MIPFILTER, plain ? D3DTEXF_NONE : D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.anisotropy}, {D3DSAMP_MIPMAPLODBIAS, bits}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
+        for (const auto& s : states) if (FAILED(device->SetSamplerState(sampler, s.first, s.second))) return false;
+        return SUCCEEDED(device->SetTexture(sampler, texture));
+    }
+
+    // Houses and ground take turns with samplers 13 and 14; the engine draws each kind in one run.
+    bool Turn(IDirect3DDevice9* device, std::uint32_t group) {
+        if (group == Ground && surface_bound) {
+            for (unsigned n = 1; n < Textures; ++n) if (!detail[n] || !Sampler(device, DetailSampler + n, detail[n].Get(), settings.ground_bias, false)) return false;
+            surface_bound = false;
+        } else if (group == Stone && !surface_bound && SurfacesOn()) {
+            if (!Sampler(device, DetailSampler + 1, surface[0].Get(), 0, true) || !Sampler(device, DetailSampler + 2, surface[1].Get(), settings.mip_bias, false)) return false;
+            surface_bound = true;
+        }
+        return true;
+    }
+
     // Sampler and constants no program of the game uses; set once per frame.
     bool Prepare(IDirect3DDevice9* device) {
         if (prepared) return true;
@@ -173,6 +253,12 @@ class Materials {
             image[n] = {};  // up to 5.3 MB each in a 32-bit process
         }
         no_detail = false;
+        if ((settings.groups & Surfaces) && !no_surface && !surface_file[0].empty() && !SurfacesOn()) {
+            // Without them the houses look as they do without this part.
+            for (unsigned n = 0; n < 2 && !no_surface; ++n) if (!surface[n] && !Picture(device, surface_file[n], !n, surface[n], surface_row)) { no_surface = true; ++counters.failed; }
+            if (no_surface) for (auto& s : surface) s.Reset();
+        }
+        surface_bound = false;
         DWORD bias, softer; std::memcpy(&bias, &settings.mip_bias, 4); std::memcpy(&softer, &settings.ground_bias, 4);
         const std::pair<D3DSAMPLERSTATETYPE, DWORD> states[]{{D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP}, {D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP}, {D3DSAMP_MINFILTER, settings.anisotropy > 1 ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR},
             {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAXANISOTROPY, settings.anisotropy}, {D3DSAMP_MIPMAPLODBIAS, bias}, {D3DSAMP_SRGBTEXTURE, FALSE}, {D3DSAMP_MAXMIPLEVEL, 0}};
@@ -182,10 +268,11 @@ class Materials {
             if (n && FAILED(device->SetSamplerState(DetailSampler + n, D3DSAMP_MIPMAPLODBIAS, softer))) return false;
             if (FAILED(device->SetTexture(DetailSampler + n, detail[n].Get()))) return false;
         }
-        float values[7][4]{}; std::memcpy(values[0], settings.rock, 16); std::memcpy(values[1], settings.stone, 16);
+        float values[8][4]{}; std::memcpy(values[0], settings.rock, 16); std::memcpy(values[1], settings.stone, 16);
         std::memcpy(values[2], settings.meadow, 16); std::memcpy(values[3], settings.earth, 16); std::memcpy(values[4], settings.ground, 16);
         if (settings.groups & Relief) { std::memcpy(values[5], settings.relief, 16); std::memcpy(values[6], settings.steps, 16); if (settings.groups & Few) { values[6][0] = 6; values[6][1] = 5; } }
-        prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], 7));
+        if (SurfacesOn()) { std::memcpy(values[7], settings.surface, 12); values[7][3] = surface_row; }
+        prepared = SUCCEEDED(device->SetPixelShaderConstantF(FirstConstant, values[0], 8));
         return prepared;
     }
 
@@ -235,6 +322,8 @@ public:
         Set(wanted);
         return true;
     }
+    // Own drawn surfaces of the houses: may be missing. Read when the switch bit Surfaces is first used.
+    void Drawn(const std::wstring& classes, const std::wstring& drawings) { surface_file = {classes, drawings}; }
     bool Ready() const { return !table.empty() && !broken; }
     void Set(const Settings& wanted) { settings = wanted; prepared = false; saved.Reset(); current.Reset(); }
     // Each Present, and after a state block or Reset changed the device behind us.
@@ -248,7 +337,7 @@ public:
         if (!entry.replacement) unchanged[Slot(vertex, pixel)] = {vertex, pixel};  // seen holds both programs
         if (!entry.replacement || !(settings.groups & entry.group) || (entry.group == Ground && !ground)) return false;
         if (shared_owner != this) { prepared = false; shared_owner = this; }
-        if (!Prepare(device) || FAILED(device->GetPixelShader(&saved))) return false;
+        if (!Prepare(device) || !Turn(device, entry.group) || FAILED(device->GetPixelShader(&saved))) return false;
         current = entry.replacement;
         return Again(device);
     }
@@ -269,11 +358,12 @@ public:
     void Release(IDirect3DDevice9* device) {
         shared_owner = nullptr;
         for (unsigned n = 0; n < Textures; ++n) { if (device && detail[n]) device->SetTexture(DetailSampler + n, nullptr); detail[n].Reset(); }
-        seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = no_detail = false;
+        for (auto& s : surface) s.Reset();
+        seen.clear(); unchanged.fill({}); saved.Reset(); current.Reset(); prepared = no_detail = no_surface = surface_bound = false;
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }
-    void Close() { Release(nullptr); table.clear(); code.clear(); made.clear(); tried.clear(); for (auto& i : image) i = {}; for (auto& f : file) f.clear(); broken = ground = false; }
+    void Close() { Release(nullptr); table.clear(); code.clear(); made.clear(); tried.clear(); for (auto& i : image) i = {}; for (auto& f : file) f.clear(); for (auto& f : surface_file) f.clear(); broken = ground = false; }
 };
 
 struct Draw {

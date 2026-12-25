@@ -120,8 +120,7 @@ def general(r, g, b, clear, rough):
     return STONE
 
 
-# {texture: [(class, u0, v0, u1, v1, angle or None)]}; later entries win. A first word 'only'
-# in RULES names the classes the general rule may give there; anything else becomes the last of them.
+# material_regions.py: SCALE, RULES and REGIONS of the houses; props.py: of the small objects.
 from material_regions import REGIONS as OWN, RULES, SCALE  # noqa: E402
 import props  # noqa: E402
 
@@ -152,7 +151,7 @@ def classes(blocks, across, down, alpha, base, tables):
         r, g, b, ex, ey, exy = map(twice, (r, g, b, ex, ey, exy))
     ex, ey, exy = box(ex, side, 2), box(ey, side, 2), box(exy, side, 2)
     r, g, b = (box(f, side, 1) for f in (r, g, b))
-    only = RULES.get(base)
+    pale, change = RULES.get(base, (0, {}))
     known, kind, turn = {}, [], []
     for x, y, xy, red, green, blue in zip(ex, ey, exy, r, g, b):
         x *= .75  # three steps in a row of four, but also between the rows' halves
@@ -162,8 +161,9 @@ def classes(blocks, across, down, alpha, base, tables):
         found = known.get(key)
         if found is None:
             found = general(*(5 * n + 2 for n in key[:3]), *key[3:])
-            if only and found not in only and found != KEEP:
-                found = only[-1]
+            if found == STONE and pale and max(key[:3]) * 5 >= pale and min(key[:3]) * 1.8 > max(key[:3]):
+                found = PLASTER
+            found = change.get(found, found)
             known[key] = found
         kind.append(found)
         # The grain runs across the steepest way.
@@ -196,24 +196,26 @@ def classes(blocks, across, down, alpha, base, tables):
     return side, bytes(value), strength
 
 
+def levels(data):
+    """(blocks, width, height, 16 bytes a block) of every level of a texture file."""
+    import assets_formats as formats
+    info = formats.dds(data)
+    if info['format'] not in ('DXT1', 'DXT5'):
+        raise ValueError(f'No block format: {info["format"]}.')
+    at, w, h, size = 128, info['width'], info['height'], 16 if info['format'] == 'DXT5' else 8
+    for _ in range(max(1, info['levels'])):
+        count = max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * size
+        yield data[at:at + count], w, h, size == 16
+        at, w, h = at + count, max(1, w // 2), max(1, h // 2)
+
+
 def read(source, base, files):
     """(blocks of the level that is read, blocks across, down, alpha, colours of PLACES)."""
-    import assets_formats as formats
-    def levels(name):
-        data = source.read(name)
-        info = formats.dds(data)
-        if info['format'] not in ('DXT1', 'DXT5'):
-            raise ValueError(f'{name}: {info["format"]}')
-        at, w, h, size = 128, info['width'], info['height'], 16 if info['format'] == 'DXT5' else 8
-        for _ in range(max(1, info['levels'])):
-            count = max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * size
-            yield data[at:at + count], w, h, size == 16
-            at, w, h = at + count, max(1, w // 2), max(1, h // 2)
-    small = list(levels(files[min(files)]))[-1]
+    small = list(levels(source.read(files[min(files)])))[-1]
     texels = decode(small[0], small[1], small[2], small[3])
     # A cell of the map is 4 texels, at most about a decimetre on the house.
     size = 1024 if SCALE[base] > 13 else 512
-    best = min((l for n in files for l in levels(files[n])), key=lambda l: (l[1] > size, abs(l[1] - size)))
+    best = min((l for n in files for l in levels(source.read(files[n]))), key=lambda l: (l[1] > size, abs(l[1] - size)))
     return best[0], max(1, (best[1] + 3) // 4), max(1, (best[2] + 3) // 4), best[3], places(texels, small[1], small[2])
 
 
@@ -225,8 +227,11 @@ def wanted(source):
         base, level = formats.family(name)
         if base in SCALE:
             found.setdefault(base, {})[level] = name
-    # The game shows the file without a number only where there are no others.
-    return {base: {n: name for n, name in files.items() if n is not None} or {0: files[None]} for base, files in found.items()}
+    # The smallest file has the number 0 or none.
+    for files in found.values():
+        files.setdefault(0, files.pop(None, None))
+        files.pop(None, None)
+    return found
 
 
 def part(archive, bases):
@@ -260,13 +265,14 @@ def pack(rows):
     if len(order) > 255 or height > LIMIT:
         raise ValueError('Too many textures.')
     first, second = bytearray(WIDTH * height), bytearray(WIDTH * height)
-    taken = {}
+    taken, alike = {}, set()
     for number, (base, (four, check), side, value, strength) in enumerate(order, 1):
         for a, b, c, d in product(*map(spread, four)):
             place = (c * 32 + d) * WIDTH + a * 32 + b
-            if taken.setdefault(place, number) != number:
-                raise ValueError(f'{base} and {order[taken[place] - 1][0]} look alike.')
-            first[place], second[place] = number, check
+            if taken.setdefault(place, number) == number:
+                first[place], second[place] = number, check
+            else:
+                alike.add(tuple(sorted((base, order[taken[place] - 1][0]))))
         px, py = at[base]
         scale = max(0, min(255, round(16 * (math.log2(SCALE[base]) + 4))))
         for row, pair in enumerate(((px // 32, py // 32), (side // 32, scale))):
@@ -276,7 +282,7 @@ def pack(rows):
             first[to:to + side], second[to:to + side] = value[n * side:(n + 1) * side], strength[n * side:(n + 1) * side]
     body = bytearray(2 * WIDTH * height)
     body[::2], body[1::2] = first, second
-    return struct.pack('<8s3I', MAGIC, WIDTH, height, len(order)) + bytes(body), [r[0] for r in order]
+    return struct.pack('<8s3I', MAGIC, WIDTH, height, len(order)) + bytes(body), [r[0] for r in order], sorted(alike)
 
 
 def build(archive, workers=None):
@@ -296,8 +302,8 @@ def build(archive, workers=None):
         if any(run.returncode for run in runs):
             raise ValueError('A class map could not be made.')
         rows = list(chain.from_iterable(pickle.loads(text) for text in texts))  # our own processes wrote it
-    raw, order = pack(rows)
-    return raw, dict(textures=len(order), bytes=len(raw), order=order)
+    raw, order, alike = pack(rows)
+    return raw, dict(textures=len(order), bytes=len(raw), order=order, alike=alike)
 
 
 def main():
@@ -320,7 +326,7 @@ def main():
     args.output.mkdir(parents=True)
     (args.output / 'classes.bin').write_bytes(raw)
     (args.output / 'order.private.txt').write_text('\n'.join(report['order']))
-    print(report['textures'], 'textures,', report['bytes'], 'bytes')
+    print(report['textures'], 'textures,', report['bytes'], 'bytes', report['alike'])
     return 0
 
 

@@ -1,6 +1,6 @@
 # Hand-made notes about the game's textures for material_classes.py: no game data.
 """SCALE: metres that one picture width covers on the models (median).
-RULES: the classes that the general rule may give; every other class becomes the last one.
+RULES: (brightness 0..255 from which grey or pale places are plaster instead of stone, or 0; {class: other class}).
 REGIONS: (class or (from, to), u0, v0, u1, v1, angle 0..7 or None); later entries win."""
 KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
 
@@ -121,5 +121,8 @@ SCALE = {
     'textures/units/t_merchant_cart_d': 5.2,
 }
 
-RULES = {}
+B, D = 'textures/buildings/', 'textures/doodads/'
+RULES = {B + name + '_d': rule for name, rule in {
+    'b_residence': (120, {}), 'b_farm': (125, {}), 'b_lodge': (120, {}), 's_church': (125, {}), 's_storehouse_01': (125, {}), 'w_bakery': (110, {}),
+}.items()}
 REGIONS = {}

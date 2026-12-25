@@ -36,7 +36,7 @@ Out Main(float2 at : POSITION)
     {body}
     return o;
 }}'''
-VALUES = dict(m_Position='position', m_Tangent='float4(tangent, 0)', m_Binormal='float4(binormal, 0)', m_Normal='float4(normal, 0)', m_View='float4(view, 0)',
+VALUES = dict(m_VisibilityThreshold='1', m_Position='position', m_Tangent='float4(tangent, 0)', m_Binormal='float4(binormal, 0)', m_Normal='float4(normal, 0)', m_View='float4(view, 0)',
               m_Weight='float4(weight, 0)', m_TexCoord0='float4(uv, uv * 12)', m_TexCoord='float4(uv, uv * 12)', m_TexCoord1='float4(world * .0002, 0)', m_TexCoord2='float4(uv * 4, 1, 1)',
               m_WSPosition='float4(world, 1)', m_PlayerColor='float4(.7, .2, .1, 1)', m_ScreenProjectionCoord='screen', m_ScreenCoord='screen',
               m_ShadowTexCoord='float4(screen.xy * 3, .4, 1)', m_ShadowCoord='float4(screen.xy * 3, .4, 1)', m_ColorMark='float4(.01, .02, 0, 0)', m_FogValues='float4(0, 0, 0, 1)',
@@ -78,6 +78,41 @@ def crafts(archive, output):
         source.close()
 
 
+DRESS = {'b_residence': 'PSDiffuseNormalSpecularStandardMain', 'b_lodge': 'PSDiffuseNormalSpecularStandardMain', 's_church': 'PSDiffuseNormalSpecularStandardMain', 's_storehouse_01': 'PSDiffuseNormalSpecularStandardMain',
+         'g_shingle_roof_01': 'PSRoofMain', 'b_castleforgeconstruction': 'PSDiffuseNormalSpecularStandardMain', 'w_ironminershut': 'PSConstructionSiteMain'}
+
+
+def dress(archive, output):
+    """Pictures of houses for the mode `surfaces`, down to the game's own smallest level."""
+    import io
+    import numpy as np
+    from PIL import Image
+    import assets_inventory
+    import material_classes
+    source = assets_inventory.Source(archive)
+    try:
+        names = {name.lower(): name for name in source.names('.dds')}
+        for name in DRESS:
+            for part in 'dnm':
+                files = [names[f'graphics/textures/buildings/{name}_{part}{end}.dds'] for end in ('_l3', '_l2', '_l1', '_l0', '') if f'graphics/textures/buildings/{name}_{part}{end}.dds' in names]
+                image = np.asarray(Image.open(io.BytesIO(source.read(files[0]))).convert('RGBA').resize((1024, 1024), Image.BOX))
+                chain = materials.chain(image)[:sum((1024 >> n) ** 2 * 4 for n in range(6))]
+                if part == 'd':
+                    *_, last = material_classes.levels(source.read(next(f for f in files if '_l0' in f.lower() or f == files[-1])))
+                    small = np.array(material_classes.decode(last[0], last[1], last[2], last[3]), np.uint8).reshape(last[2], last[1], 3)
+                    chain += np.dstack([small[..., ::-1], np.full(small.shape[:2], 255, np.uint8)]).tobytes()
+                    (output / f'{name}-{part}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 7) + chain)
+                else:
+                    (output / f'{name}-{part}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 6) + chain)
+    finally:
+        source.close()
+    raw, _ = material_classes.build(archive)
+    (output / 'classes.bin').write_bytes(raw)
+    import surfaces
+    (output / 'surfaces.bin').write_bytes(surfaces.texture())
+    (output / 'dress.txt').write_text(''.join(f'{name} {program} {material_classes.SCALE[f"textures/buildings/{name}_d"]}\n' for name, program in DRESS.items()))
+
+
 def prepare(archive, output):
     output.mkdir(parents=True)
     samples = {}
@@ -87,6 +122,7 @@ def prepare(archive, output):
         (output / f'{kind}.bin').write_bytes(struct.pack('<8s2I', b'S7ROCK01', 1024, 11) + materials.chain(image, keep))
     (output / 'noise.bin').write_bytes(picture())
     crafts(archive, output)
+    dress(archive, output)
     compiler = materials.Compiler()
     for n, (name, (vs, ps, fields, group)) in enumerate(samples.items()):
         for suffix, data in (('vs', vs), ('ps', ps), ('own', compiler(vertex(fields), 'Main', 'vs_3_0'))):
@@ -104,7 +140,7 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--runtime', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--mode', choices=('check', 'craft', 'shimmer', 'cost'), action='append')
+    parser.add_argument('--mode', choices=('check', 'craft', 'surfaces', 'shimmer', 'cost'), action='append')
     fixture_card.option(parser)
     args = parser.parse_args(argv)
     output = args.output.resolve()
@@ -113,7 +149,7 @@ def main(argv=None):
     if not (output / 'materials_fixture.exe').exists():
         prepare(args.archive, output)
     code = 0
-    for mode in args.mode or ('check', 'craft', 'shimmer', 'cost'):
+    for mode in args.mode or ('check', 'craft', 'surfaces', 'shimmer', 'cost'):
         result = subprocess.run([str(output / 'materials_fixture.exe'), str(args.runtime.resolve()) if args.runtime else '-', str(output), mode], env=fixture_card.environment(args.card, output / 'materials_fixture.exe'), capture_output=True, text=True, timeout=600)
         (output / f'{mode}.txt').write_text(result.stdout)
         print(f'[{mode}] exit {result.returncode}\n{result.stdout}{result.stderr}')

@@ -331,7 +331,7 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     // In a painted joint our own drawing steps back.
                     float open = saturate(1 + drawn * 2.5f);
                     float all = s_ClassAmount * g_Surface.x;
-                    s_ClassTone = max(.3f, 1 + (tone * open + drawn * .35f) * all) * (1 + float3(.10f, .02f, -.12f) * (two.z * all));
+                    s_ClassTone = max(.3f, 1 + (tone * open + drawn * .55f) * all) * (1 + float3(.07f, .02f, -.06f) * (two.z * all));
                     float2 slope = float2(co * one.x + si * one.y, co * one.y - si * one.x) + float2(co * two.x + si * two.y, co * two.y - si * two.x) * .35f;
                     s_ClassSlope = slope * (look.y * open * s_ClassAmount * g_Surface.y);
                     s_ClassGloss = max(0, 1 + one.z * look.w * s_ClassAmount * g_Surface.z);

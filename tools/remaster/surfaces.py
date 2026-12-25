@@ -18,7 +18,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster')]
 KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
 NAMES = 'keep', 'stone', 'plaster', 'wood', 'tile', 'straw', 'metal', 'canvas', 'glass', 'rope', 'clay', 'weathered', 'leather'
 SQUARE, EDGE, SIDE, ACROSS = 512, 32, 448, 4
-MAGIC = b'S7SURF01'  # magic, width, height, levels, 16 floats: metres per square; then the levels, A8R8G8B8
+METRES = 2.  # every square covers the same; the shader knows it
+MAGIC = b'S7SURF01'  # magic, width, height, levels, metres per square; then the levels, A8R8G8B8
 
 
 def noise(cells, seed, size=SIDE):
@@ -79,7 +80,7 @@ def cracks(cells, seed, thin):
     from materials import facets
     gap = facets(SIDE, cells, seed)[1]
     line = np.clip(1 - gap / thin, 0, 1)
-    return line * np.clip(noise(4, seed + 71) * 3 - .15, 0, 1)
+    return line * np.clip(noise(5, seed + 71) * 3 - .5, 0, 1)
 
 
 def octaves(first, seed, steps, fall=.6):
@@ -91,13 +92,13 @@ def stone():
     """Dressed stone: flat chisel marks, pits, a few cracks, broad patches of tone."""
     import numpy as np
     broad = octaves(3, 1, 3)
-    marks, body = strokes(1500, 5, 17, 3.2, lambda x, y: .6 + .5 * np.sin(x * 2 * np.pi / SIDE) + .4 * np.cos(y * 2 * np.pi / SIDE), .3)
+    marks, body = strokes(2000, 5, 14, 2.6, lambda x, y: .6 + .5 * np.sin(x * 2 * np.pi / SIDE) + .4 * np.cos(y * 2 * np.pi / SIDE), .3)
     grit = octaves(40, 9, 3, .8)
     pits = np.clip(octaves(26, 15, 2) - .38, 0, 1) * 3
     line = cracks(5, 31, .035)
     height = broad * 1.2 + marks * .30 + grit * .28 - pits * .8 - line * 1.4
     tone = broad * 1.0 + marks * .62 + grit * .35 - pits * 1.0 - line * 2.0
-    return height, tone, 1.6
+    return height, tone
 
 
 def plaster():
@@ -110,7 +111,7 @@ def plaster():
     chips = np.clip(octaves(9, 151, 3) - .55, 0, 1) * 4
     height = broad * 1.0 + arcs * .42 + grain * .18 - line * 1.3 - np.clip(chips, 0, .7)
     tone = broad * 1.25 + arcs * .55 + grain * .25 - line * 1.8 - chips * .6
-    return height, tone, 2.4
+    return height, tone
 
 
 def grained(seed, split, rough):
@@ -125,8 +126,8 @@ def grained(seed, split, rough):
         reach = np.exp(-(px / (r * 5)) ** 2 - (py / (r * 2.2)) ** 2)
         shift -= np.sign(py + 1e-6) * reach * r * 1.6
         knots = np.maximum(knots, np.clip(1.25 - np.hypot(px * .7, py) / r, 0, 1))
-    rings = octaves((2, 15), seed + 5, 3, .7)
-    fibre = octaves((6, 96), seed + 11, 2, .8)
+    rings = octaves((2, 21), seed + 5, 3, .7)
+    fibre = octaves((7, 110), seed + 11, 2, .8)
     rings, fibre = bend(rings, 0, shift), bend(fibre, 0, shift)
     lines, _ = strokes(split, seed + 21, 62, 1.3, 0, .015, .8)
     line = bend(np.clip(-lines, 0, 1), 0, shift)
@@ -137,7 +138,7 @@ def grained(seed, split, rough):
 
 
 def wood():
-    return *grained(201, 230, 1), 1.3
+    return grained(201, 300, 1)
 
 
 def tile():
@@ -149,15 +150,15 @@ def tile():
     flakes, _ = strokes(900, 321, 13, 4, 1.57, .5, 2)
     height = broad * .6 + speck * .35 + flakes * .4 + np.clip(spots, 0, 1) * .5
     tone = broad * .9 + streak * .8 + speck * .4 + flakes * .55 + spots * .9
-    return height, tone, 1.4
+    return height, tone
 
 
 def straw():
     """Thatch: stalks along x over each other."""
     import numpy as np
-    top, body = strokes(5200, 401, 40, 2.3, 0, .07, 1.2)
+    top, body = strokes(8000, 401, 30, 1.7, 0, .07, 1.2)
     broad = octaves((2, 5), 405, 3)
-    return body * .9 + top * .7 + broad * .5, top * 1.1 + body * .5 + broad * .7, 1.0
+    return body * .9 + top * .7 + broad * .5, top * 1.1 + body * .5 + broad * .7
 
 
 def metal():
@@ -167,7 +168,7 @@ def metal():
     dents = np.clip(facets(SIDE, 12, 501)[1] / .5, 0, 1) ** 1.5
     broad = octaves(3, 505, 4, .65)
     scratch, _ = strokes(260, 511, 34, .8, .3, .9, .7)
-    return dents * 1.0 + broad * .35 + scratch * .12, broad * 1.25 + dents * .35 + scratch * .75, 1.2
+    return dents * 1.0 + broad * .35 + scratch * .12, broad * 1.25 + dents * .35 + scratch * .75
 
 
 OWN = {STONE: stone, PLASTER: plaster, WOOD: wood, TILE: tile, STRAW: straw, METAL: metal}
@@ -175,12 +176,12 @@ CONTRAST = {PLASTER: .5, STONE: .55, WOOD: .6, TILE: .55, STRAW: .6, METAL: .5}
 
 
 def squares():
-    """{class: (HxWx4 bytes, metres)}; props.py adds the surfaces of small objects."""
+    """{class: HxWx4 bytes}; props.py adds the surfaces of small objects."""
     from materials import relief
     made = {}
     for kind, draw in OWN.items():
-        height, tone, metres = draw()
-        made[kind] = relief(height, tone, CONTRAST[kind], 1), metres
+        height, tone = draw()
+        made[kind] = relief(height, tone, CONTRAST[kind], 1)
     try:
         import props
     except ImportError:
@@ -188,9 +189,10 @@ def squares():
     import numpy as np
     for kind, (image, metres) in props.tiles().items():
         if image.shape[:2] != (SIDE, SIDE):
-            from PIL import Image
-            image = np.stack([np.asarray(Image.fromarray((np.tile(image[..., n], (3, 3)) * 255).astype(np.float32)).resize((SIDE * 3, SIDE * 3), Image.BOX))[SIDE:2 * SIDE, SIDE:2 * SIDE] / 255 for n in range(4)], -1)
-        made[kind] = np.clip(np.rint(image * 255), 0, 255).astype(np.uint8) if image.dtype != np.uint8 else image, metres
+            raise ValueError('A square has 448 texels.')
+        if metres != METRES:
+            raise ValueError('A square covers two metres.')
+        made[kind] = np.clip(np.rint(image * 255), 0, 255).astype(np.uint8)
     return made
 
 
@@ -198,10 +200,9 @@ def texture():
     """The file for the host."""
     import numpy as np
     made = squares()
-    metres = [made[n][1] if n in made else 1. for n in range(ACROSS * ACROSS)]
     whole = np.full((SQUARE * ACROSS, SQUARE * ACROSS, 4), 127.5, np.float32)
     around = np.arange(-EDGE, SIDE + EDGE) % SIDE
-    for kind, (image, _) in made.items():
+    for kind, image in made.items():
         y, x = kind // ACROSS * SQUARE, kind % ACROSS * SQUARE
         whole[y:y + SQUARE, x:x + SQUARE] = image[np.ix_(around, around)]
     levels, first = [], None
@@ -218,7 +219,7 @@ def texture():
                 out[s] = 127.5 + (whole[s] - 127.5) * gain[y, x]
         levels.append(np.clip(np.rint(out[..., [2, 1, 0, 3]]), 0, 255).astype(np.uint8).tobytes())
         whole = whole.reshape(whole.shape[0] // 2, 2, whole.shape[1] // 2, 2, 4).mean((1, 3))
-    return struct.pack('<8s3I16f', MAGIC, SQUARE * ACROSS, SQUARE * ACROSS, len(levels), *metres) + b''.join(levels)
+    return struct.pack('<8s3If', MAGIC, SQUARE * ACROSS, SQUARE * ACROSS, len(levels), METRES) + b''.join(levels)
 
 
 def main():
@@ -230,7 +231,7 @@ def main():
     from PIL import Image
     import numpy as np
     args.output.mkdir(parents=True)
-    for kind, (image, metres) in squares().items():
+    for kind, image in squares().items():
         light = np.clip((image[..., 2] / 127.5) * (1 + (image[..., 0] / 127.5 - 1) * -.5 + (image[..., 1] / 127.5 - 1) * .5) * 120, 0, 255)
         Image.fromarray(light.astype(np.uint8)).save(args.output / f'{NAMES[kind]}.png')
     (args.output / 'surfaces.bin').write_bytes(texture())
