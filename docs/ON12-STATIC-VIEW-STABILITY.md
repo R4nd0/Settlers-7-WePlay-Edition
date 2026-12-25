@@ -174,6 +174,12 @@ picture, so the frame generation and the host both get a calm one.
 - *Particles and pixels without a history* show the current frame. The worker blends them
   before the mean and marks its output with alpha 2, and the host leaves out its own blend.
 - A gap in the frame numbers (camera moved, phase repeated) drops the stored pictures.
+- *A slow pan out of a view that stood:* the camera counts as nearly still below a quarter of a render pixel per
+  frame, but that is measured at 200 m and beyond; nearer things move up to ten times as far. A settled pixel therefore went on
+  averaging up to a whole cycle of pictures that no longer lay on each other, and far trees smeared along the movement
+  for as long as the pan stayed slow. Such a pixel now goes back at once to the short mean
+  of the first cycle, whose length follows the camera. Fixture: a pattern that pans at .05 to .2 px after 1.5 to 5 cycles at rest is
+  off by at most .09 (its own jitter is .05), before .40.
 
 Host and worker agree on it with the contract field `StillView`. A worker that cannot run the
 pass (no memory, older build) declines, and the host holds one phase as before. Then, and in

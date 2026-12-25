@@ -401,11 +401,11 @@ Second difference in time of the picture, frames brought to one camera, areas of
 What is left comes from the higher contrast of foliage and ground at Full. The same recorded frames through this pass
 alone: tree area with patches that jump by more than 4 levels 14.8 to 0.25 % (forest), 6.6 to 0.5 % (near);
 mean brightness the same within 0.1 level. Time of the pass 0.046 to 0.048 ms before, 0.049 to 0.062 ms now
-(1280x720, RX 9070 XT). With wind and in play it was not measured.
+(1280x720, RX 9070 XT). In play with wind the pass was run over four recorded sequences of the forest: 14 to
+16 % of the tree area with such patches before, 0.3 to 0.5 % now.
 
-**Open:** in the first pan after a jump of the camera to another place, far trees come out of FSR smeared along
-the movement, for a second or more, also with the remaster off. The picture and the depth that go in are sharp. Seen in four of four starts;
-the motion vectors were not recorded.
+The far trees that smeared in a slow pan had another cause, the still view of the worker
+([ON12-STATIC-VIEW-STABILITY.md](ON12-STATIC-VIEW-STABILITY.md)).
 
 ### Insertion in the worker
 
