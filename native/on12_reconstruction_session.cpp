@@ -13,6 +13,9 @@ template<class T> bool Write(HANDLE pipe,const T& packet){DWORD bytes=0;return W
 // The worker creates its SDK objects before these answers; with a cold shader cache
 // that can take long on a slow computer. A worker that ended is noticed at once.
 constexpr DWORD CreationTimeout=60000;
+// Only the answer to a frame may carry the display counters.
+template<class T> bool Plain(const T& packet,W::Type){return !packet.reserved;}
+bool Plain(const W::Status& packet,W::Type type){return !packet.shown||type==W::Type::Complete;}
 template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Nonce& nonce,T& packet,DWORD timeout=10000){auto* target=reinterpret_cast<unsigned char*>(&packet);DWORD remaining=sizeof(packet);const auto deadline=GetTickCount64()+timeout;
     // The worker usually answers within well under a millisecond. Sleep(1)
     // costs one scheduler tick (1-15.6 ms) per frame on the render thread, so
@@ -23,7 +26,7 @@ template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Non
             LARGE_INTEGER now{};QueryPerformanceCounter(&now);if((now.QuadPart-start.QuadPart)*500<frequency.QuadPart){SwitchToThread();continue;}
             Sleep(1);continue;}
         DWORD bytes=0;if(!ReadFile(pipe,target,(std::min)(remaining,available),&bytes,nullptr)||!bytes)return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);target+=bytes;remaining-=bytes;}
-    return W::Valid(packet.header,type,sizeof(packet),nonce)&&!packet.result&&!packet.reserved?S_OK:E_FAIL;
+    return W::Valid(packet.header,type,sizeof(packet),nonce)&&!packet.result&&Plain(packet,type)?S_OK:E_FAIL;
 }
 void View(ID3D12Device* device,ID3D12Resource* resource,D3D12_CPU_DESCRIPTOR_HANDLE handle){D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=resource->GetDesc().Format;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;device->CreateShaderResourceView(resource,&v,handle);}
 bool Shape(ID3D12Resource* r,UINT width,UINT height){if(!r)return false;const auto d=r->GetDesc();return d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D&&d.Width==width&&d.Height==height&&d.DepthOrArraySize==1&&d.MipLevels==1&&d.SampleDesc.Count==1;}
@@ -112,7 +115,7 @@ HRESULT Session::Submit(ID3D12CommandQueue* queue,const SessionFrame& in){
     const bool send_light=lit.extras.fields&&X::Valid(lit.extras,s.agreed,s.config.nonce,f.sequence,f.epoch);if(send_light){lit.frame=f;++s.stats.lit;}
     if(!(send_light?Write(s.output.value,lit):Write(s.output.value,f)))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::Complete,s.config.nonce,status);if(FAILED(hr))return s.Fail(hr);
     if(status.sequence!=f.sequence||status.epoch!=f.epoch||status.provider!=s.stats.provider||!s.timeline.Commit(f,s.config.nonce))return s.Fail(E_UNEXPECTED);
-    s.current=f;s.source_frame=in.frame;s.source_epoch=in.epoch;s.acknowledged=true;s.stats.result=S_OK;return S_OK;
+    s.stats.shown=s.presenting?status.shown:0;s.current=f;s.source_frame=in.frame;s.source_epoch=in.epoch;s.acknowledged=true;s.stats.result=S_OK;return S_OK;
 }
 HRESULT Session::WaitOutput(ID3D12CommandQueue* queue){if(!Ready()||!queue||!impl_->acknowledged)return E_UNEXPECTED;if(GetCurrentThreadId()!=impl_->owner)return RPC_E_WRONG_THREAD;const auto hr=queue->Wait(impl_->shared.done.Get(),impl_->current.done_value);return FAILED(hr)?impl_->Fail(hr):hr;}
 HRESULT Session::Compose(ID3D12GraphicsCommandList* list,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing){

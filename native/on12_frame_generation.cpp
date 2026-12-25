@@ -1,4 +1,5 @@
 #include "on12_frame_generation.h"
+#include "on12_frame_pacing_policy.h"
 #include "on12_reconstruction_depth.h"
 #include <wrl/client.h>
 #include <limits>
@@ -115,6 +116,9 @@ HRESULT FramePresenter::Present(){
 HRESULT FramePresenter::WaitFrameLatency(DWORD timeout_ms){
     if(!impl_)return E_UNEXPECTED;auto& s=*impl_;if(!s.latency)return S_OK;++info_.latency_waits;
     const auto r=WaitForSingleObjectEx(s.latency,timeout_ms,TRUE);if(r==WAIT_OBJECT_0)return S_OK;if(r==WAIT_TIMEOUT){++info_.latency_timeouts;return S_FALSE;}return HRESULT_FROM_WIN32(GetLastError());
+}
+std::uint32_t FramePresenter::Shown(){
+    if(!impl_||!impl_->swap)return 0;DXGI_FRAME_STATISTICS x{};return SUCCEEDED(impl_->swap->GetFrameStatistics(&x))?On12Graphics::Pacing::PackShown(x.PresentCount,x.PresentRefreshCount):0;
 }
 void FramePresenter::Adopt(){if(impl_)impl_->owner=GetCurrentThreadId();}
 HRESULT FramePresenter::Shutdown(){

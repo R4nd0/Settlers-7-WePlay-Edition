@@ -46,6 +46,8 @@ public:
     // With max_frame_latency: blocks until the swap chain accepts another frame
     // (S_FALSE after timeout_ms). Call before Record. S_OK without a limit.
     HRESULT WaitFrameLatency(DWORD timeout_ms);
+    // Pacing::PackShown of the display's own counters, 0 when it reports none.
+    std::uint32_t Shown();
     // Waits for queued presents, then releases the swap chain and contexts.
     HRESULT Shutdown();
     // Hand the presenter to the calling thread (one owner thread at a time).
