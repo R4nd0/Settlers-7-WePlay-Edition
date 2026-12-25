@@ -93,16 +93,20 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         {STAGE(SpreadA),{distance,distance,distance,distance,normal,indirect2},{indirect}},{STAGE(SpreadB),{distance,distance,distance,distance,normal,indirect},{indirect2}},
         {STAGE(Indirect),{distance,distance,distance,Reactive,normal,Color,indirect2,distance,crowns},{ColorOut}}};add(p);
     // Sun and shade: the light of the game computed again and made clearer.
-    const Id form_a=texture(L"remaster form distance",Distance,4),form_b=texture(L"remaster form distance 2",Distance,4),form=texture(L"remaster form",DXGI_FORMAT_R16G16B16A16_FLOAT,4),form_raw=texture(L"remaster form raw",DXGI_FORMAT_R16G16B16A16_FLOAT,4),
-        form_c=texture(L"remaster wide distance",Distance,4);
+    const Id form_a=texture(L"remaster form distance",Distance,4),form_b=texture(L"remaster form distance 2",Distance,4),form=graph.Texture({L"remaster form",DXGI_FORMAT_R16G16B16A16_FLOAT,4,true}),form_raw=texture(L"remaster form raw",DXGI_FORMAT_R16G16B16A16_FLOAT,4),
+        form_c=texture(L"remaster wide distance",Distance,4),wide=texture(L"remaster wide form",DXGI_FORMAT_R16G16B16A16_FLOAT,4),form_far=graph.Texture({L"remaster kept distance",Distance,4,true});
     p={};p.name="sun_and_shade";p.inputs=NeedSun;p.needs={"surface","crowns"};
-    p.constants=[settings,ran](const Frame& f,void* data,size_t){
-        struct {float ambient[6][4],shade[4],relief[4],far_[4];std::uint32_t mask,view,unused[2];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
+    p.constants=[settings,ran,last=FrameConstants{}](const Frame& f,void* data,size_t)mutable{
+        struct {float ambient[6][4],shade[4],relief[4],far_[4];std::uint32_t mask,view,unused[2];float before[5][4];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
         for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)c.ambient[n][k]=f.ambient[n][k];
         const float shade[]{s.shade_tint[0],s.shade_tint[1],s.shade_tint[2],s.shade_strength},relief[]{s.relief,s.relief_crowns,s.key_warmth,s.relief_lit},far_[]{s.fade_start_metres*unit,s.fade_end_metres*3*unit,.6f,s.crown_light};
-        std::memcpy(c.shade,shade,16);std::memcpy(c.relief,relief,16);std::memcpy(c.far_,far_,16);c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
-    p.stages={{STAGE(FormA),{quarter},{form_a},4},{STAGE(FormB),{form_a},{form_b},4},{STAGE(FormC),{form_b},{form_c},4},{STAGE(FormD),{form_c},{form_a},4},{STAGE(Wide),{form_a},{form},4},
-        {STAGE(Form),{form_b,form_b,form_b,form_b,normal,form},{form_raw},4},{STAGE(FormSmooth),{form_b,form_b,form_b,form_b,form_raw},{form},4},
+        std::memcpy(c.shade,shade,16);std::memcpy(c.relief,relief,16);std::memcpy(c.far_,far_,16);c.mask=f.sun_mask;c.view=s.view;
+        // The camera of the frame before, for what is kept from it.
+        std::memcpy(c.before[0],last.ray,16);std::memcpy(c.before[1],last.right,16);std::memcpy(c.before[2],last.up,16);std::memcpy(c.before[3],last.forward,16);std::memcpy(c.before[4],last.eye,12);c.before[4][3]=last.size[0]==static_cast<float>(f.width)&&last.size[1]==static_cast<float>(f.height)?1.f:0.f;
+        static_assert(sizeof(c)<=Graph::MaxConstants,"KeptConstants of remaster_ao.hlsl");
+        if(!BuildFrameConstants(f,last))last={};std::memcpy(data,&c,sizeof(c));};
+    p.stages={{STAGE(FormStart),{distance},{form_b},4},{STAGE(FormA),{form_b},{form_a},4},{STAGE(FormB),{form_a},{form_b},4},{STAGE(FormC),{form_b},{form_c},4},{STAGE(FormD),{form_c},{form_a},4},{STAGE(Wide),{form_a},{wide},4},
+        {STAGE(Form),{form_b,form_b,form_b,form_b,normal,wide},{form_raw},4},{STAGE(FormSmooth),{form_b,form_b,form_b,form_b,form_raw},{wide},4},{STAGE(FormKeep),{form_b,form_far|Previous,form_b,form_b,wide,form|Previous},{form,form_far},4},
         {STAGE(Relight),{distance,form_b,distance,Reactive,normal,Color,form,half,crowns},{ColorOut}}};add(p);
     p={};p.name="aerial_perspective";p.needs={"surface"};p.constants=look;p.stages={{STAGE(Aerial),{distance,Color},{ColorOut}}};add(p);
     const auto air=[settings](const Frame& f,void* data,size_t){
