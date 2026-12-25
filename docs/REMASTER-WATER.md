@@ -117,11 +117,12 @@ Additions, 2026-12-24, RX 9070 XT. Pictures and figures at 1920x1080 output, ren
 |---|---|---|---|
 | GPU per frame, coast of Amber Coast | 2.23 / 2.15 ms | 2.50 / 2.40 ms | game, before the last shader changes |
 | Processor, all threads, same view | 23.2 / 20.3 ms | 23.2 / 21.9 ms | game, inside the noise; no proof for the game thread alone |
+| GPU per frame, same view, final build, all other parts on Full | 2.65 / 2.89 ms | 2.85 / 2.74 ms | game, difference inside the noise |
 | Coast at rest, flickering / 1 Hz | 18.1 / 6.8 % | 16.1 / 6.8 % | game |
 | Far zoom at rest, flickering / 1 Hz | 1.15 / 0.32 % | 1.27 / 0.20 % | game |
 | Waterfall at rest, flickering / 1 Hz | 24.6 / 18.6 % | 25.3 / 20.0 % | game |
 
-Between starts the coast figure moves by some points (level 6: 16.1 and 19.8 %; the original once 19.9 %).
+The far zoom, and one coast figure of level 6 (19.8 %), were taken after the last change of the waves; the other flicker figures before it. Between starts the coast figure moves by some points (level 6: 16.1 and 19.8 %; the original once 19.9 %).
 
 Full picture of one water at 1707x960 (render size of 1440p Quality), fixture, each with one scene copy:
 
