@@ -291,13 +291,14 @@ float4 SurfaceEntry(float x, float y) { return tex2Dlod(g_SurfaceClass, float4((
 static float  s_ClassKeep = 0;     // the middle scale: 0.1 to 3 m, stays at the normal playing distance and beyond
 static float  s_ClassPixel = 0;    // metres per pixel
 static float  s_ClassMetres = 1;   // metres per width of the picture
+static float  s_ClassHollow = 0;   // a joint or a hollow
 static float  s_ClassGrey = 0;     // wood the sun has bleached
 static const float3 Grey = float3(.299f, .587f, .114f);
 
 // Tone, warmth and tilt from piece to piece (stone, tile, plank); joints and worn edges.
 static const float4 SurfacePiece[8] = {
     float4(0, 0, 0, 0), float4(.19f, .10f, .11f, 1.3f), float4(0, 0, 0, 1.2f), float4(.18f, .09f, .07f, 1.05f),
-    float4(.17f, .10f, .12f, 1), float4(.13f, .08f, .07f, 1.5f), float4(.06f, .03f, .03f, .9f), float4(.12f, .07f, .05f, .9f)};
+    float4(.12f, .07f, .10f, 1), float4(.13f, .08f, .07f, 1.5f), float4(.06f, .03f, .03f, .9f), float4(.12f, .07f, .05f, .9f)};
 
 float4 SurfaceSquare(float kind, float2 at, float2 dx, float2 dy)  // 448 of 512 texels repeat, the rest is their wrapped edge
 {
@@ -368,7 +369,10 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     ridge = clamp(ridge * 1.15f, -.42f, .3f);
 #endif
                     float all = s_ClassKeep * g_Surface.x;
-                    float tone = (fine * .55f + middle * .80f + ridge) * own.w + piece * own.x - (kind > 2.5f && kind < 4.5f ? .15f : .045f);
+                    // Marble, white cornices, columns: stone without pieces. Grain and hollows, no patches.
+                    float smooth_ = kind < 1.5f ? 1 - saturate(dot(drawn, 1)) : 0;
+                    float tone = (fine * .55f + middle * .80f * (1 - .6f * smooth_) + ridge) * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.17f, .05f, saturate(plain * 1.6f)) : .045f * (1 - smooth_));
+                    s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
                     float2 slope = float2(dot(drawn, sin(pieces * 17)), dot(drawn, cos(pieces * 23))) * (own.z * s_ClassKeep * g_Surface.y);
@@ -382,8 +386,11 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     float4 look = SurfaceLook[kind];
                     // The same drawing larger: patches that are seen from farther away and hide the repeat.
                     float4 two = SurfaceSquare(kind, at * .29f + .37f, dx * .29f, dy * .29f);
-                    tone += two.z * look.z;
-                    warm += float3(.05f, .015f, -.04f) * two.z;
+                    float patch_ = two.z * (1 - .85f * smooth_);
+                    tone += patch_ * look.z;
+                    // Several tiles together are light or dark; the single one differs less.
+                    tone += piece * own.x * (kind > 3.5f && kind < 4.5f ? saturate(.8f + two.z) : 1);
+                    warm += float3(.05f, .015f, -.04f) * patch_;
                     s_ClassTone = clamp(crisp + .02f, .7f * (plain + .02f), 1.35f * (plain + .02f)) / (plain + .02f);
                     s_ClassTone = lerp(1, s_ClassTone, all);
                     // Straw in the sun is burnt out to white in the game; calmer and warmer its stalks can be seen.
@@ -425,9 +432,11 @@ void SurfaceAge(float2 uv, float3 t, float3 b, float3 n)
     float stripe = SurfaceSquare(3, lie * float2(.07f, .2f), float2(size * .2f, 0), float2(0, size * .2f)).z;
     float patch_ = SurfaceSquare(2, at * .11f + .2f, float2(size * .11f, 0), float2(0, size * .11f)).z;
     float stone = s_Class < 1.5f || (s_Class > 3.5f && s_Class < 4.5f), board = (s_Class > 2.5f && s_Class < 3.5f) || (s_Class > 10.5f && s_Class < 11.5f), soft = s_Class < 4.5f;
-    s_ClassTone *= 1 + float3(1, .97f, .85f) * (stripe * wall * soft * .20f * all);
-    float moss = saturate(patch_ * 1.8f + stripe * .6f - .1f) * top * (stone + board * .6f) * .5f * all;
-    s_ClassTone *= lerp(1, float3(.86f, 1.04f, .62f), moss);
+    s_ClassTone *= 1 + float3(1, .97f, .85f) * (stripe * wall * soft * .17f * all);
+    // Olive, in the joints of faces the sun does not reach.
+    float shade = 1 - smoothstep(.05f, .5f, dot(n, g_PSSunDirection.xyz));
+    float moss = saturate(patch_ * 1.5f + .4f) * smoothstep(-.1f, .5f, n.z) * s_ClassHollow * (.15f + .85f * shade) * (stone + board * .6f) * .5f * all;
+    s_ClassTone *= lerp(1, float3(.88f, .92f, .64f), moss);
     s_ClassGrey = board * top * (.28f + .2f * patch_) * all;
 }
 float3 SurfaceColour(float3 c)

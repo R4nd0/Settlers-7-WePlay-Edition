@@ -56,9 +56,11 @@ def water_detail():
 
 
 PARTS = {
-    'materials.bin': Part('on12-materials.private.bin', programs('materials'), ('native/remaster_material.hlsl',)),
+    'materials.bin': Part('on12-materials.private.bin', programs('materials'), ('native/remaster_material.hlsl', 'native/remaster_material_props.hlsl')),
+    'classes.bin': Part('on12-material-classes.private.bin', programs('material_classes'), ('tools/remaster/material_classes.py', 'tools/remaster/material_regions.py', 'tools/remaster/props.py')),
+    'surfaces.bin': Part('on12-material-surfaces.private.bin', lambda: __import__('surfaces').texture(), own=True),
     'water.bin': Part('on12-water-programs.private.bin', programs('water'), ('tools/remaster/water.py', 'native/remaster_water.hlsl', 'native/remaster_water_scene.hlsl')),
-    'foliage.bin': Part('on12-foliage-programs.private.bin', programs('foliage'), ('tools/remaster/foliage.py', 'native/remaster_foliage.hlsl', 'native/remaster_material.hlsl')),
+    'foliage.bin': Part('on12-foliage-programs.private.bin', programs('foliage'), ('tools/remaster/foliage.py', 'native/remaster_foliage.hlsl', 'native/remaster_material.hlsl', 'native/remaster_material_props.hlsl')),
     'roads.bin': Part('on12-roads-programs.private.bin', programs('roads'), ('tools/remaster/roads.py', 'native/remaster_roads.hlsl')),
     'farground.bin': Part('on12-farground-programs.private.bin', programs('farground'), ('tools/remaster/farground.py', 'native/remaster_farground.hlsl')),
     'farground-land.bin': Part('on12-farground-land.private.bin', lambda: __import__('farground').texture(), own=True),

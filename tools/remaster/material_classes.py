@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/remaster'), str(ROOT / 'tools/lan')]
 KEEP, STONE, PLASTER, WOOD, TILE, STRAW, METAL, CANVAS, GLASS, ROPE, CLAY, WEATHERED, LEATHER = range(13)
 BOARDS, WHOLE = (WOOD, WEATHERED), (PLASTER, CANVAS, GLASS, ROPE)  # long pieces; no pieces
+PALE = 150  # darkest channel of white stone
 MAGIC = b'S7CLAS01'
 WIDTH, LIMIT, TABLE = 2048, 4096, 1024
 # Places (sixteenths of the picture) and the channel that is read there; chosen so that no two of the
@@ -173,6 +174,7 @@ def classes(blocks, across, down, alpha, base, tables):
     first, step = (4, 8) if alpha else (0, 4)
     c0, c1, low, high = (words[first + n::step] for n in range(4))
     share = [(pair_sum[a] + pair_sum[b]) / 48 for a, b in zip(low, high)]
+    statue = 'statue' in base
     r, g, b, ex, ey, exy, light = [], [], [], [], [], [], []
     colour = {}
     for a, z, w, l, h in zip(c0, c1, share, low, high):
@@ -229,7 +231,13 @@ def classes(blocks, across, down, alpha, base, tables):
     # Boards run straight: only a clear slant is one.
     straight = 0, 0, 2, 4, 4, 4, 6, 0
     value = [k * 16 + (straight[t] if k in grained else 0) if k else 0 for k, t in zip(kind, turn)]
-    return side, bytes(value), pieces(light, side, kind, turn)
+    piece = bytearray(pieces(light, side, kind, turn))
+    # Marble, white cornices and columns are one piece: patches would look like camouflage.
+    mean = [box(c, side, 3) for c in (r, g, b)]
+    for n, (k, *c) in enumerate(zip(kind, *mean)):
+        if k == STONE and (statue or min(c) > PALE * 49 and min(c) > .7 * max(c)):
+            piece[n] = 128
+    return side, bytes(value), bytes(piece)
 
 
 def levels(data):
