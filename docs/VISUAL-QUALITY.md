@@ -24,17 +24,17 @@ A preset keeps your screen, resolution, graphics card and menu choice.
 
 | Mode | When |
 |---|---|
-| Standard, DXVK 3.1.1 | For almost everyone |
-| For older graphics drivers, DXVK-GPLAsync 2.6.2-1 | If Standard does not start (needs Vulkan 1.3) |
+| **D3D12 Remaster (recommended / empfohlen)** | The new look: Direct3D 12, new surfaces and light, AMD FSR, optional frame generation. Remaster: Off, Subtle or Full |
+| **DXVK (compatible graphics / kompatible Grafik)** | The original picture, DXVK 3.1.1. A new installation starts with it |
+| For older graphics drivers, DXVK-GPLAsync 2.6.2-1 | If DXVK does not start (needs Vulkan 1.3) |
 | For older graphics cards, DXVK-Async 1.10.3 | Next try (needs Vulkan 1.1) |
-| Without Vulkan, Direct3D 9 from Windows | Last try |
-| Experimental, On12 | Direct3D 12 with AMD FSR and frame generation. Development versions also offer the **Remaster**: Off, Subtle or Full ([guide](REMASTER-GUIDE.md)). |
+| **D3D9 (legacy)** | Direct3D 9 of Windows, without Vulkan. Last try |
 
-The three modes for older PCs pick the graphics card themselves and pause the ReShade effects.
+The last three modes pick the graphics card themselves and pause the ReShade effects.
 
-The remaster adds detail to ground, rock and houses, livelier water, light through the leaves, and richer light and shadow. Subtle
-keeps water calm and light closer to the original. On12 needs a fixed resolution and "Lighting" on High. If it cannot run on your
-PC, WePlay starts with the standard mode and keeps your choice.
+D3D12 Remaster belongs to the Development channel; older versions do not have the new look yet. It needs a fixed resolution and
+"Lighting" on High. If it cannot run on your PC, WePlay starts with DXVK and keeps your choice. Everything about it:
+[remaster guide](REMASTER-GUIDE.md#english).
 
 ## Single options
 
@@ -53,7 +53,7 @@ PC, WePlay starts with the standard mode and keeps your choice.
 | Depth of field (Tiefenunschärfe) | Blurs what is far away. Off gives the clearest view. | – |
 | Simple main menu + VSync | No 3D world behind the menu, much less work for the PC there | saves power |
 
-SMAA cannot remove every shimmer of distant leaves in motion. The FSR of On12 is better at that.
+SMAA cannot remove every shimmer of distant leaves in motion. The FSR of D3D12 Remaster is better at that.
 
 ## Midsummer: bright days without night
 

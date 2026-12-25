@@ -5,6 +5,7 @@ In use for LAN play and for the game's own lobby. The transport and the RPC fram
 which PCs may talk to the service is in [LAN-AND-INTERNET.md](LAN-AND-INTERNET.md).
 
 Addresses: Ubisoft `Settlers7R.exe` 1.12.1395, preferred base `0x400000`, hash in PROTOCOL.md.
+Look-up table: [PROTOCOL-ADDRESSES.md](PROTOCOL-ADDRESSES.md#sessions).
 
 Code: `Source/LocalSession*.cs`, `LocalStormRoute.cs`, `LocalJoinFailureDescription.cs`. Everything lives in memory, nothing
 is saved, and names, routes and IDs are never logged.

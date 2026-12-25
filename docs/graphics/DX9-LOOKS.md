@@ -8,11 +8,11 @@ remaster have their own documents (`ON12-*`, `REMASTER-*`). For players: [VISUAL
 
 | Launcher choice | File | Needs | SHA256 of `d3d9.dll` |
 |---|---|---|---|
-| Standard | DXVK 3.1.1 x86 | modern Vulkan driver | `265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa` |
+| DXVK (compatible graphics) | DXVK 3.1.1 x86 | modern Vulkan driver | `265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa` |
 | Older drivers | DXVK-GPLAsync 2.6.2-1 | Vulkan 1.3 | `69f9138500b6d2ecaa6fa8a00fcb6fed12a84cdaf0dd4135c6e17461223db289` |
 | Older cards | DXVK-Async 1.10.3 | Vulkan 1.1 | `6998849aaec530c2e4fdae4a7ae6416e5c1157ccb45f92a143f33443989850b8` |
-| Without Vulkan | Direct3D 9 of Windows | – | – |
-| On12 (experimental) | dxwrapper + D3D9On12 + FSR | see "DXWRAPPER" below | – |
+| D3D9 (legacy) | Direct3D 9 of Windows | – | – |
+| D3D12 Remaster (On12) | dxwrapper + D3D9On12 + FSR | see "DXWRAPPER" below | – |
 
 - The official DXVK 3.1.1 archive is `40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608` (zlib licence).
   Its profile is called `dxvk-3.1.1-d3d9-60-v1`.

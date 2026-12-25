@@ -109,6 +109,8 @@ network update:
 | `EC7632` | **each frame** asks for offline (`4C7CE0`) |
 | `EC763C` | offline: skips `52B360`, `ECA140`, `ED7950` (network update, `ED3BA0`, `CBC710`) |
 
+More addresses of this loop: [PROTOCOL-ADDRESSES.md](PROTOCOL-ADDRESSES.md#network-pump).
+
 WePlay ran the network from `UPLAY_Update` only. Without mouse or keys there are no messages, so no turns and no ACKs.
 Early in a match the player clicks all the time and hides it.
 

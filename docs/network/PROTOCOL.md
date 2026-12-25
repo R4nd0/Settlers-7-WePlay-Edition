@@ -12,6 +12,8 @@ little-endian.
 **Kind of evidence.** The layouts come from static reading. The path HTTP configuration, SYN, CONNECT, DATA, Login,
 Register, session calls was then seen with the real game. Points that were only read are marked "read only".
 
+Look-up table of all functions, fields and constants: [PROTOCOL-ADDRESSES.md](PROTOCOL-ADDRESSES.md).
+
 ## Overview
 
 | Step | Carrier | Client sends | Service answers |
