@@ -1,5 +1,7 @@
 # Remaster windows, cloth, building sites and ruins
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 One feature with three switch bits. Replacement pixel programs, built on the player's PC and
 guarded like the materials. Off by default. Alpha, clipping, movement and fog stay the
 game's: no vertex program is replaced, no draw or pass is added.

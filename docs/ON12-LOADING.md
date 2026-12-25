@@ -1,5 +1,7 @@
 # Loading aids of the On12 runtime
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md).
+
 A view change used to hold the game for 100 to 220 ms. Pipelines were the suspect; with a warm
 driver cache they are not the cause (0.1 to 7 ms per view change, up to 157 pipelines). What takes
 the time is memory: the game creates 60 to 480 small static buffers in that one frame, on its own

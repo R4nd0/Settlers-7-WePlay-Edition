@@ -1,8 +1,10 @@
 # Remaster frame contract and pass graph
 
+> **Status: current**, 2026-12-26: contract version 5 and the pass graph are in use. Part of the [remaster documentation](REMASTER.md). Figures marked "first version" or 2026-12-24 are older than the present passes.
+
 What native D3D12 passes in the x64 worker can use per frame, where each value
-comes from, what it costs, and how passes are added. Contract version 5,
-2026-12-24. Nothing here is switched on in the product.
+comes from, what it costs, and how passes are added. Contract version 5.
+The launcher switches the passes on with Subtle (511) and Full (32248).
 
 **How sure.** *Observed* = seen in the running game. *Source* = read in the
 game's own shader programs (High profile). *Fixture* = our test programs.
@@ -103,7 +105,7 @@ halved at .5. Until 2026-12-24 the
 product marked buildings, trees, grass and mountains with .502 in many views,
 because a ground decal triggered the particle snapshot before they were drawn.
 Now only water, smoke and mist are marked; cause, proof and figures are in
-`ON12-REACTIVE-GRADING-TAA-COST.md`.
+[ON12-REACTIVE-GRADING-TAA-COST.md](ON12-REACTIVE-GRADING-TAA-COST.md).
 
 **What it marks today** (30 recorded views, five maps): at most .502, on falls, foam, spray,
 smoke and fire; the plain surface of rivers and the sea is 0. The light passes therefore end between

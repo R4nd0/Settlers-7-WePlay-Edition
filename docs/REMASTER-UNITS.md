@@ -1,5 +1,7 @@
 # Remaster: people, soldiers, animals, carts and ships
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). In the levels Subtle and Full of the launcher setting; off until a player chooses one.
+
 New light for people and for what the game draws without a normal map. Off by default
 (`on12-units.private.command`: 0 off, 1 subtle, 2 full). Animation, geometry, silhouettes, alpha
 and game logic stay as they are.

@@ -1,8 +1,10 @@
 # Moving things and particles
 
-Result of quality plan P3 for moving things, smoke, dust and mist. One switch came out
-of it: motion vectors for the turning machines of buildings, off by default. All other
-classes stay as they are, with the reason below.
+> **Status: current**, 2026-12-26; the findings about leaves were revised, see section 1. Part of the [remaster documentation](REMASTER.md).
+
+What moves by itself, and smoke, dust and mist. One switch came out of it: motion vectors for the
+turning machines of buildings (Subtle and Full with frame generation). All other classes stay as they are, with the
+reason below, except leaves: Full gives them vectors since 2026-12-25 ([why](ON12-REACTIVE-GRADING-TAA-COST.md)).
 
 ## 1. Moving things, class by class
 
@@ -87,7 +89,7 @@ lit particles. It worked (190 draws per frame at most, no failure, 0.05 ms) and 
 
 By the rule "visible at normal zoom or no-go" it was taken out again in the next commit.
 
-**The dust rectangle** (`ON12-REACTIVE-GRADING-TAA-COST.md`, 2026-12-01) no longer
+**The dust rectangle** (seen on 2026-12-01) no longer
 occurs. The mask then redrew each particle draw (mode without bit 16). Switched back to
 that method, the ground patches under houses and yards write a solid 1 with straight
 edges, 6.9 % of the farm view. So it was most likely the ground of the building site and

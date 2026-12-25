@@ -1,5 +1,7 @@
 # CPU cost of the On12 hook per draw
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md).
+
 How the render thread spends its time with the remaster on, what was changed on
 2026-12-25, and what is still open. Test copy, save 69, turn 56440, paused still
 views, 1920x1080, frame limit 60, all effects "full".

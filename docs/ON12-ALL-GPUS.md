@@ -1,5 +1,7 @@
 # On12: FSR and frame generation on every DirectX 12 graphics card
 
+> **Status: current**, 2026-12-26. Part of the [remaster documentation](REMASTER.md). No released package offers the choice of the FSR version yet.
+
 FSR 4.1 (machine learning) runs only where AMD's driver offers it. The On12 mode
 therefore also runs FSR 3.1 and 2.3, which are ordinary shaders, and picks the
 best version by itself.

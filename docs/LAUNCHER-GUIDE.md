@@ -71,11 +71,30 @@ Einstellungen → Community und in der Hilfe.
 Öffentliche EasyTier-Knoten helfen beim Verbindungsaufbau und können
 nötigenfalls Daten weiterleiten. Du brauchst keinen eigenen Server.
 
-Unter **Grafik → Grafikpipeline** stehen in rc4.04 für alle Windows-Ausgaben
-DXVK 3.1.1 (Standard), DXVK-Async 1.10.3 (Vulkan 1.1), DXVK-GPLAsync 2.6.2-1
-(Vulkan 1.3) und natives D3D9 (Windows) zur Wahl. **Speichern** übernimmt die
-Auswahl für den nächsten Spielstart. Die optionale Grafikprüfung unter Hilfe
-prüft den Standardrenderer. Die alternativen Renderer wählen die GPU automatisch.
+## Grafikmodus
+
+Unter **Einstellungen → Grafik → Grafikmodus** stehen für alle Windows-Ausgaben zur Wahl:
+
+- **D3D12 Remaster (empfohlen)**: das neue Aussehen
+- **DXVK (kompatible Grafik)**: das Originalbild. Damit startet eine neue Installation, bis du etwas anderes wählst.
+- **DXVK-GPLAsync** (Vulkan 1.3) für ältere Grafiktreiber und **DXVK-Async** (Vulkan 1.1) für ältere Grafikkarten
+- **D3D9 (legacy)**: Direct3D 9 von Windows, ohne Vulkan, als letzter Versuch
+
+**Einstellungen speichern** übernimmt die Auswahl für den nächsten Spielstart. Die
+optionale Grafikprüfung unter Hilfe prüft „DXVK (kompatible Grafik)“. Die Modi für ältere
+PCs wählen die Grafikkarte automatisch.
+
+**D3D12 Remaster** zeigt das Spiel mit Direct3D 12, neuen Oberflächen, neuem Licht und AMD FSR,
+auf Wunsch mit Frame Generation. Dieser Modus braucht eine feste Auflösung. Vor jedem Start prüft der Launcher,
+ob er auf deinem PC läuft, und nimmt sonst „DXVK (kompatible Grafik)“. Getestet ist er bisher nur
+auf einer AMD Radeon RX 9070 XT.
+
+Wählst du diesen Modus zum ersten Mal, steht **Remaster** auf „Voll“; „Dezent“ und „Aus“ sind
+möglich. Eine früher gespeicherte Wahl bleibt. Das Remaster gehört zum Kanal Development;
+ältere Versionen haben es noch nicht. Alle Einstellungen, Voraussetzungen und Antworten bei Problemen:
+[Anleitung zum Remaster](REMASTER-GUIDE.md).
+
+## Bildqualität
 
 **Klare Landschaft** setzt hohe Textur-, Licht-, Schatten-, Wasser- und
 Bodendetails, lässt Objektdetails auf Mittel und schaltet Tiefenunschärfe aus.
@@ -88,6 +107,8 @@ noch CPU-Zuweisung, Bildratenlimit oder den einfachen Menümodus. Erst Speichern
 übernimmt die Vorlage. Bestehende Einstellungen werden nicht automatisch ersetzt.
 Prüfstand, Vergleich und Rückkehr zum bisherigen Bild:
 [DXVK-Bildqualität](DXVK-QUALITY.md).
+
+## Netzwerk und Support
 
 [Windows-Netzwerkfreigaben](WINDOWS-NETWORK-PERMISSIONS.md) beschreibt die
 Einrichtung für LAN, die Netzisolation und die Freigaben pro Partie.
