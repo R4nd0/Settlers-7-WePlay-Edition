@@ -128,7 +128,7 @@ Der Regler liegt unter **Einzelne Effekte und Schatten** und bestimmt, wie weit 
 | **+400 %** | Feinste Modelle in der Ferne, für schnelle PCs. |
 
 Gegen das Umspringen brauchst du den Regler nicht: Mit „Voll“ sind die Übergänge auf jeder Stufe weich. Mit „Dezent“ und „Aus“ schiebt ein höherer Wert das Umspringen nur weiter weg.
-Bei „Voll“ und +400 % kosteten die weichen Übergänge auf dem Test-PC bis zu 2 ms Prozessorzeit und 3 ms Grafikzeit pro Bild. Daneben liegen Schalter für Auflösung und Reichweite der Schatten.
+Bei „Voll“ und +400 % kosteten die weichen Übergänge auf dem Test-PC bis zu 2 ms Prozessorzeit und 3 ms Grafikzeit pro Bild, beim Zoomen über eine sehr große Stadt bis zu 2,7 ms Prozessorzeit. Dort fiel die Bildrate beim Zoomen knapp unter 60 Bilder pro Sekunde. Daneben liegen Schalter für Auflösung und Reichweite der Schatten.
 Auch sie kosten Leistung.
 
 ## Was dein PC braucht
@@ -358,7 +358,7 @@ The slider is under **Individual effects and shadows** and decides how far away 
 | **+400 %** | The finest distant models, for fast PCs. |
 
 You do not need the slider against popping: with "Full" the changes are soft at every step. With "Subtle" and "Off" a higher value only moves the popping further away.
-With "Full" and +400 %, the soft changes cost up to 2 ms of processor time and 3 ms of graphics time per frame on the test PC. Next to it are options for the resolution and range of shadows.
+With "Full" and +400 %, the soft changes cost up to 2 ms of processor time and 3 ms of graphics time per frame on the test PC, and up to 2.7 ms of processor time while zooming over a very large town. There the frame rate fell just below 60 frames per second while zooming. Next to it are options for the resolution and range of shadows.
 They cost performance too.
 
 ### What your PC needs
