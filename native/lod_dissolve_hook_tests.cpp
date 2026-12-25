@@ -123,6 +123,7 @@ void __fastcall FakeSort(void*, void*, Item* begin, Item* end) { sorted = static
 static unsigned char fake_rocks[0x100], fake_cliffs[0x200];
 static int fake_place[2][4];
 static uint32_t rock_calls = 0;
+static bool far_check = false;
 static uint32_t fake_meshes[3][2] = {{100, 0x21}, {101, 0x22}, {102, 0x23}};
 static const void* fake_levels[4];                       // count, then the lists of the levels
 static const void* fake_lists[2][2] = {{reinterpret_cast<void*>(1), fake_meshes[0]}, {reinterpret_cast<void*>(1), fake_meshes[1]}};
@@ -141,7 +142,7 @@ __declspec(naked) int __cdecl CallSelectRock(const void*, float, float) {
 }
 void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const float* place, const float* camera, float scale, float size, int flag, uint32_t passes) {
     ++rock_calls;
-    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == 0x1f);
+    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == (far_check ? 1u : 0x1fu));
     const int level = CallSelectRock(node, 100.f * 100.f, scale);
     if (level < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(self + 0x3c);
@@ -151,6 +152,27 @@ void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const 
 void __fastcall FakeCollectRocks(unsigned char* self, void*) {
     *reinterpret_cast<uint32_t*>(self + 0x3c) = 0;
     AddRockHook(self, nullptr, fake_node, reinterpret_cast<const float*>(fake_place[0]), reinterpret_cast<const float*>(fake_camera), 1.f, 2.f, 1, 0x1f);
+}
+// A far cell: the engine's stack with the two arguments on top and the camera's place at +34.
+static uint32_t far_entries = 0, far_passes = 0;
+void __fastcall FakeAddFar(unsigned char*, void*, const unsigned char*, uint32_t passes) { ++far_entries; far_passes = passes; }
+__declspec(naked) int __cdecl CallFarRocks(void*, const void*, uint32_t, const void*) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        sub esp, 38h
+        mov eax, [ebp+20]
+        mov [esp+34h], eax
+        push dword ptr [ebp+16]
+        push dword ptr [ebp+12]
+        mov ecx, [ebp+8]
+        call FarRocksHook
+        lea eax, [ebp-38h]
+        sub eax, esp
+        mov esp, ebp
+        pop ebp
+        ret
+    }
 }
 // The engine's stack at the level choice: +10 renderer, +14 passes, +1c owner, +24 levels.
 static uint32_t cliff_frame[12];
@@ -288,7 +310,7 @@ int main() {
     // Original bytes of all sites.
     for (const auto& guard : lod_sites::Guards) memcpy(Native<void*>(guard.va), guard.bytes, guard.size);
     const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
-    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable
+    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable *Native<uint32_t*>(0x115eafc) = 0x4ea58579;
     for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(image_base + draws[i] - PreferredBase);
     for (const auto& patch : Patches_) {
         auto* at = PatchAddress(patch);
@@ -316,7 +338,7 @@ int main() {
     for (const auto& guard : lod_sites::Guards) for (unsigned i = 0; i < guard.size; ++i)
         if (guard.va + i != 0x94f0cf) refuses(guard.va + i);
     for (int i = 0; i < 8; ++i) refuses(0x1120690 + i * 8);
-    refuses(0x115eaf0); refuses(0x115eaf4);
+    refuses(0x115eaf0); refuses(0x115eaf4); *Native<float*>(0x115eafc) = 1e9f; selected.clear(); CHECK(!Append(selected)); *Native<float*>(0x115eafc) = GroupRockSquare;
     refuses(0x8d7026 - 6); refuses(0x8f3e45 + 9);
     for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va + i);
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", L"400");
@@ -455,6 +477,42 @@ int main() {
     fake_level = -1; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_range(0) >> 8 == 64);
     fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 0);
     fake_level = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 100); fake_block.ready = 1;
+
+    // Rocks of far cells: what their group has no kind for is added singly.
+    {
+        static unsigned char big[0x8268 + 256 * GroupBytes], node[0x100], cell[0x20], versions[8 * 24], view[0x40], heads[8 * 80], stones_[3][0x40];
+        static uint32_t where[8] = {5, 0, 0, 0, 0, 6, 9, 0}, mesh_a[2] = {1, 0xa0}, mesh_b[2] = {1, 0xb0}, none[1] = {0};
+        static const void* levels[5] = {reinterpret_cast<void*>(3), nullptr, mesh_a, mesh_b, none};
+        static const void* models_[2] = {fake_node, node};
+        static const void* first_cell = heads;
+        auto word = [](unsigned char* at, size_t offset) -> uint32_t& { return *reinterpret_cast<uint32_t*>(at + offset); };
+        auto address = [](const void* at) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(at)); };
+        auto* group = big + 0x8268 + (2 * 16 + 1) * GroupBytes;
+        word(big, 0x38) = address(fake_list); word(cell, 0x10) = address(where);
+        *Native<const void**>(0x1379ef8) = &first_cell; *Native<const void**>(0x13799d0) = view; *Native<const void**>(0x13799d8) = view;
+        word(view, 0x2c) = address(versions); word(view, 0x28) = address(models_);
+        word(heads, 5 * 80 + 8) = address(stones_[0]); word(versions, 5 * 24 + 0x14) = 3;
+        const uint32_t old_levels = word(fake_node, 0x9c);
+        word(fake_node, 0x9c) = address(levels);
+        for (int i = 0; i < 3; ++i) {
+            *reinterpret_cast<float*>(stones_[i] + 0x1c) = 1.f; *reinterpret_cast<float*>(stones_[i] + 0x20) = 2.f;
+            stones_[i][0x30] = 1; word(stones_[i], 0x34) = i < 2 ? address(stones_[i + 1]) : 0;
+        }
+        Jump(0x984610, &FakeAddFar); fake_level = 0;
+        auto run = [&](uint32_t passes) { word(big, 0x3c) = 0; far_rocks = 0; far_entries = 0; return CallFarRocks(big + 0x8268, cell, passes, fake_camera); };
+        far_check = true;
+        CHECK(run(0) == 0 && far_entries == 1 && !far_rocks);                    // out of the picture
+        CHECK(run(1) == 0 && far_entries == 1 && far_passes == 1 && far_rocks == 3 && word(big, 0x3c) == 3);   // group not made yet
+        word(group, 0x5c) = 2; word(group, 0x14) = 0x77; word(group, 0x18) = 0xa0; word(group, 0x8) = 7u << 16;
+        CHECK(run(1) == 0 && far_entries == 1 && !far_rocks);                    // its kind is in the group
+        fake_level = 1; CHECK(run(1) == 0 && !far_rocks);                        // nothing new: not looked at again
+        word(versions, 5 * 24 + 0x14) = 4; CHECK(run(1) == 0 && far_rocks == 3); // the cell has changed: another kind
+        word(big, 0x3c) = FarRockLimit; far_rocks = 0; CallFarRocks(big + 0x8268, cell, 1, fake_camera); CHECK(!far_rocks);
+        word(group, 0x5c) = 40; word(group, 0x14 + 18 * 4) = 0xb0; CHECK(run(1) == 0 && far_rocks == 3);       // 18 at most
+        fake_level = 2; CHECK(run(1) == 0 && !far_rocks); fake_level = -1; CHECK(run(1) == 0 && !far_rocks);
+        where[0] = 5000; fake_level = 1; CHECK(run(1) == 0 && !far_rocks);
+        far_check = false; fake_level = 0; word(fake_node, 0x9c) = old_levels;
+    }
 
     // Cliffs.
     fake_levels[0] = reinterpret_cast<void*>(2); fake_levels[2] = fake_lists[0]; fake_levels[3] = fake_lists[1];

@@ -223,6 +223,7 @@ __declspec(naked) void InstancedBatchHook() {
 struct Statics : Chooser { Marks marks; Statics() : Chooser(1u << 12) { budget.limit = 256; } };
 Statics* rocks = nullptr;
 Statics* cliffs = nullptr;
+uint32_t far_rocks = 0;                                                          // single rocks added in far cells
 void Mark(Marks& marks, Item* from, Item* to, uint32_t lo, uint32_t hi) { for (; from < to; ++from) marks.Set(*from, lo, hi); }
 
 using AddRock = void(__thiscall*)(unsigned char*, const void*, const float*, const float*, float, float, int, uint32_t);
@@ -258,8 +259,64 @@ void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, co
     Mark(r.marks, items + middle, items + Count(renderer, 0x3c), r.draw.hi, Levels);
 }
 void __fastcall CollectRocksHook(void* renderer) {
-    rocks->Next(); rocks->marks.Reset();
+    rocks->Next(); rocks->marks.Reset(); far_rocks = 0;
     Native<Collect>(0x971670)(renderer);
+}
+// Beyond 35000 the rocks of a map cell come from a ready-made group for 4 x 4 cells. A group has room for 18 kinds of
+// mesh; the engine keeps the most frequent ones and leaves the rest out, and large rocks are the rare kinds: they
+// vanished with their whole cell. What the group leaves out is drawn as a single rock here, as it is nearer by.
+// A rock: +0 place, +1c scale, +20 size, +2c number of its model, +30 flag, +34 the next one of its cell.
+constexpr float GroupRockSquare = 1.38849e9f;                                   // distance for which the groups are made
+constexpr uint32_t GroupBytes = 0x520, GroupKinds = 18, FarRockLimit = 0x1800;    // the engine's list has 0x2000 places
+using AddFarRocks = void(__thiscall*)(unsigned char*, const unsigned char*, uint32_t);
+struct FarCell { uint32_t version, built; const void* first; bool missing; };
+FarCell far_cells[4096]{};
+bool GroupHas(const unsigned char* group, const void* mesh) {
+    const uint32_t kinds = (std::min)(*reinterpret_cast<const uint32_t*>(group + 0x5c), GroupKinds);
+    const auto* kind = reinterpret_cast<const void* const*>(group + 0x14);
+    return std::find(kind, kind + kinds, mesh) != kind + kinds;
+}
+void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint32_t passes, const float* camera) {
+    Native<AddFarRocks>(0x984610)(groups, cell, passes);
+    if (!(passes & 1)) return;
+    const auto* place = *reinterpret_cast<const uint32_t* const*>(cell + 0x10);   // number, +14 and +18 the cell's column and row
+    const uint32_t number = place[0], block = (place[6] >> 2) * 16 + (place[5] >> 2);
+    if (number >= std::size(far_cells) || block >= 256) return;
+    const auto* group = groups + block * GroupBytes;
+    const auto* const* cells = *Native<const unsigned char* const* const*>(0x1379ef8);
+    const auto* versions = *reinterpret_cast<const unsigned char* const*>(*Native<const unsigned char* const*>(0x13799d0) + 0x2c);
+    const auto* rock = *reinterpret_cast<const unsigned char* const*>(*cells + number * 80 + 8);
+    auto& known = far_cells[number];
+    const FarCell now{*reinterpret_cast<const uint32_t*>(versions + number * 24 + 0x14), *reinterpret_cast<const uint16_t*>(group + 0xa), rock, false};
+    if (known.version == now.version && known.built == now.built && known.first == now.first && !known.missing) return;
+    known = now;
+    auto* renderer = groups - 0x8268;
+    const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const*>(*Native<const unsigned char* const*>(0x13799d8) + 0x28);
+    for (; rock; rock = *reinterpret_cast<const unsigned char* const*>(rock + 0x34)) {
+        const auto* node = models_of[*reinterpret_cast<const uint32_t*>(rock + 0x2c)];
+        const float scale = *reinterpret_cast<const float*>(rock + 0x1c);
+        const int level = Native<SelectLod>(0x8c95f0)(node, GroupRockSquare, scale);
+        if (level < 0) continue;                                                // ends by itself about here
+        const auto* const* levels = *reinterpret_cast<const uint32_t* const* const*>(node + 0x9c);
+        const uint32_t* meshes = levels ? levels[2 + level] : nullptr;            // count, then the meshes
+        if (!meshes || !meshes[0] || GroupHas(group, reinterpret_cast<const void*>(meshes[1]))) continue;
+        known.missing = true;
+        if (Count(renderer, 0x3c) >= FarRockLimit) return;
+        AddRockHook(renderer, nullptr, node, reinterpret_cast<const float*>(rock), camera, scale,
+                    *reinterpret_cast<const float*>(rock + 0x20), rock[0x30], passes);
+        ++far_rocks;
+    }
+}
+// The engine's stack before the two arguments: +34 the camera's place.
+__declspec(naked) void FarRocksHook() {
+    __asm {
+        mov eax, [esp+40h]
+        mov edx, [esp+4]
+        push eax
+        push dword ptr [esp+0ch]
+        call FarRocks
+        ret 8
+    }
 }
 using RockBatch = void(__cdecl*)(Item**, int);
 void __cdecl DrawRockBatch(Item** items, int count, RockBatch draw) {
@@ -469,6 +526,7 @@ const Patch Patches_[] = {
     {0x971bf5, {0xe8,0x86,0xf7,0xff,0xff}, &AddRockHook},
     {0x971c5f, {0xe8,0x1c,0xf7,0xff,0xff}, &AddRockHook},
     {0x9713f1, {0xe8,0xfa,0x81,0xf5,0xff}, &SelectRockHook},
+    {0x971c7c, {0xe8,0x8f,0x29,0x01,0x00}, &FarRocksHook},                     // a far cell: into its group
     {0x97215e, {0xff,0xd0,0x83,0xc4,0x08}, &RockBatchHook},
     {0x9721f3, {0xff,0xd0,0x8b,0x46,0x04}, &LargeRockBatchHook},
     // Cliffs: collection, level, sort, start of a batch, end of the drawing.
@@ -488,7 +546,7 @@ const Patch Patches_[] = {
     {0x8d6fa9, {0xff,0xd0,0x8b,0x85,0xcc}, &InstancedBatchHook},                // colour and shadow map, 8 and more
     {0x8d72a9, {0xff,0xd0,0x8b,0x85,0xcc}, &InstancedBatchHook},
 };
-struct Guard { uintptr_t va; unsigned char size, bytes[12]; };
+struct Guard { uintptr_t va; unsigned char size, bytes[14]; };
 const Guard Guards[] = {
     {0x8c95f0, 9, {0x55,0x8b,0xec,0x51,0xf3,0x0f,0x10,0x55,0x0c}},          // level choice: distance squared, scale
     {0x8d52a0, 11, {0x55,0x8b,0xec,0x83,0xec,0x38,0x53,0x56,0x8b,0xf1,0x57}}, // one object into the lists
@@ -508,6 +566,11 @@ const Guard Guards[] = {
     {0x971380, 12, {0x55,0x8b,0xec,0x83,0xec,0x50,0x8b,0x45,0x10,0x53,0x8b,0x5d}}, // one rock into the list
     {0x971563, 7, {0x3d,0x00,0x20,0x00,0x00,0x73,0x5d}}, {0x971caf, 7, {0xc1,0xe0,0x04,0x03,0xc2,0x50,0x52}},
     {0x971670, 12, {0x55,0x8b,0xec,0x83,0xe4,0xf8,0x81,0xec,0x88,0x00,0x00,0x00}},
+    // Groups of rocks: how the collection reaches a rock, limit and list of the kinds of a group, its number.
+    {0x971ad7, 4, {0x89,0x44,0x24,0x34}}, {0x971c6e, 14, {0x80,0xe2,0x01,0x8d,0x8f,0x68,0x82,0x00,0x00,0x0f,0xb6,0xc2,0x50,0x56}},
+    {0x971c21, 4, {0x8b,0x74,0xce,0x08}}, {0x971c5a, 3, {0xff,0x34,0x88}}, {0x971b1d, 4, {0x8b,0x44,0xc2,0x14}},
+    {0x984610, 7, {0x55,0x8b,0xec,0x53,0x8a,0x5d,0x0c}}, {0x984640, 6, {0x69,0xd6,0x20,0x05,0x00,0x00}},
+    {0x984a91, 3, {0x83,0xfa,0x12}}, {0x984b2a, 7, {0x8b,0x4a,0x5c,0x89,0x44,0x8a,0x14}}, {0x984e96, 4, {0x66,0x89,0x41,0x0a}},
     {0x972157, 7, {0xb8,0x10,0x0e,0x4c,0x00,0x51,0x52}}, {0x972163, 5, {0x83,0xc6,0x08,0x3b,0xf7}},
     {0x9721ec, 7, {0xb8,0x10,0x0e,0x4c,0x00,0x51,0x52}}, {0x9721f8, 5, {0x83,0xc4,0x08,0x2b,0x06}},
     {0x96e540, 12, {0x55,0x8b,0xec,0x83,0xe4,0xf8,0x83,0xec,0x7c,0x53,0x56,0x57}}, // cliffs: stack, levels, one item
@@ -535,6 +598,7 @@ bool SitesMatch() {
         const unsigned char tail[] = {0x83,0xc4,0x08,0x3b,0xf7};
         if (at[-6] != 0x8b || at[-5] != 0x80 || at[-3] || at[-2] || at[-1] || memcmp(at + 5, tail, sizeof(tail))) return false;
     }
+    if (std::fabs(*Native<const float*>(0x115eafc) - GroupRockSquare) > 1e4f) return false;
     if (*Native<const float*>(0x115eaf0) != 6.25e8f || *Native<const float*>(0x115eaf4) != GroupEnd * GroupEnd) return false;
     const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
     const auto* table = Native<const uint32_t*>(0x1120690);
