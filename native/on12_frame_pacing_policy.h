@@ -39,10 +39,10 @@ inline Choice Choose(double refresh_hz,unsigned mode,double preferred=PreferredF
 // later, and the desktop picks a window's frame up about PickupMs before the
 // refresh: a present that lands on that edge is shown one refresh early or
 // late by chance (17 % of the frames at 180 Hz with the release at .1).
-// Aim a third of a refresh behind the edge: presents are rarely early, but often
-// late (graphics card busy, camera moving). Measured on one PC, therefore only
-// the start value of PhaseSearch.
-constexpr double GenerationMs=2.7,PickupMs=2.2,BehindPickup=.35;
+// Aim half a refresh away from the edge: shown as planned 97 to 98 % there, 84 %
+// a third behind it. Measured on one PC, therefore only the start value of
+// PhaseSearch.
+constexpr double GenerationMs=2.7,PickupMs=2.2,BehindPickup=.5;
 inline double GeneratedPhase(double refresh_hz){if(!(refresh_hz>0))return 0;const double p=BehindPickup-(GenerationMs+PickupMs)*refresh_hz/1000;return p-std::floor(p);}
 // Two 16-bit counters of the worker's swap chain (frames presented, refresh at
 // which the last of them was shown) in one word; 0: not known.
@@ -52,7 +52,7 @@ inline std::uint32_t PackShown(std::uint32_t frames,std::uint32_t refreshes){ret
 // that stays above Disturbed (an edge gives about .3) it tries the other quarters of the refresh and keeps the best.
 class PhaseSearch {
 public:
-    static constexpr unsigned Window=90,Skip=6,Positions=4;static constexpr double Limit=.1,Disturbed=.18;
+    static constexpr unsigned Window=90,Skip=6,Positions=4;static constexpr double Limit=.1,Disturbed=.18,Gain=.05;
     void Reset(){*this={};}
     double Offset()const{constexpr double order[Positions]={0,.5,.25,.75};return order[position_];}
     double Uneven()const{return score_;}unsigned Moves()const{return moves_;}
@@ -70,11 +70,12 @@ public:
         score_=static_cast<double>(uneven_)/samples_;samples_=uneven_=0;
         if(!tried_){ // holding a position
             if(rest_){--rest_;return false;}
-            if(score_<=Disturbed){high_=0;return false;}if(++high_<2)return false;
-            high_=0;for(auto& s:scores_)s=2;}
+            if(score_<=Disturbed){high_=0;return false;}if(++high_<3)return false;
+            high_=0;start_=position_;for(auto& s:scores_)s=2;}
         scores_[position_]=score_;++tried_;
         if(score_<=Limit||tried_==Positions){
-            unsigned best=position_;for(unsigned n=0;n<Positions;++n)if(scores_[n]<scores_[best])best=n;
+            // Move for good only where it helps clearly.
+            unsigned best=start_;for(unsigned n=0;n<Positions;++n)if(scores_[n]<scores_[start_]-Gain&&scores_[n]<scores_[best])best=n;
             // No position was even: something else disturbs, so ask less often.
             if(scores_[best]>Limit){wait_=wait_?(wait_<120?wait_*2:wait_):15;rest_=wait_;}else wait_=0;
             tried_=0;return Move(best);}
@@ -82,6 +83,6 @@ public:
         return false;}
 private:
     bool Move(unsigned to){if(to==position_)return false;position_=to;++moves_;skip_=Skip;return true;}
-    std::uint32_t last_=0;unsigned position_=0,skip_=0,samples_=0,uneven_=0,high_=0,tried_=0,rest_=0,wait_=0,moves_=0;double score_=0,scores_[Positions]{2,2,2,2};
+    std::uint32_t last_=0;unsigned position_=0,start_=0,skip_=0,samples_=0,uneven_=0,high_=0,tried_=0,rest_=0,wait_=0,moves_=0;double score_=0,scores_[Positions]{2,2,2,2};
 };
 }
