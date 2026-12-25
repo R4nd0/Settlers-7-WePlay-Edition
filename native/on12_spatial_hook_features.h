@@ -3,6 +3,7 @@
 // module above this file, and no other file of the hook needs a change.
 #pragma once
 #include "on12_hook_feature.h"
+#include "on12_spatial_hook_dissolve.h"
 #include "on12_spatial_hook_effects.h"
 #include "on12_spatial_hook_farground.h"
 #include "on12_spatial_hook_cloth.h"
@@ -11,6 +12,7 @@
 #include "on12_spatial_hook_materials.h"
 #include "on12_spatial_hook_remaster.h"
 #include "on12_spatial_hook_roads.h"
+#include "on12_spatial_hook_shadow.h"
 #include "on12_spatial_hook_sun_mask.h"
 #include "on12_spatial_hook_ui.h"
 #include "on12_spatial_hook_units.h"
@@ -32,6 +34,7 @@ S7_FEATURE_PROGRAMS(RoadFeature,roads_active,roads.Foreign);
 S7_FEATURE_PROGRAMS(ClothFeature,cloth_active,cloth.Foreign);
 S7_FEATURE_PROGRAMS(UnitsFeature,units_active,units.Foreign);
 S7_FEATURE_PROGRAMS(FarGroundFeature,farground_active,farground.Foreign);
+template<> struct FeaturePrograms<ShadowFeature>{static constexpr bool known=true;static bool Foreign(IDirect3DVertexShader9*,IDirect3DPixelShader9* ps)noexcept{return !cascades_active||cascades.Foreign(ps);}};
 #undef S7_FEATURE_PROGRAMS
 
 template<class List> struct FeatureOrder;
@@ -64,6 +67,7 @@ template<template<class...> class List,class... Feature,size_t... Bit> struct Di
     struct Draw:When<Bit,Feature>...{explicit Draw(IDirect3DDevice9* d)noexcept:Draw(Mask(),d){}Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
     private:Draw(unsigned mask,IDirect3DDevice9* d)noexcept:When<Bit,Feature>(mask,d)...{}};
 };
+// The dissolve comes last: it thins out whatever the others have bound.
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,UiFeature>>;
+using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,ShadowFeature,UiFeature,DissolveFeature>>;
 }

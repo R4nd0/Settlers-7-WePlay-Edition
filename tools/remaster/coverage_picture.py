@@ -41,8 +41,8 @@ def once(text, old, new):
     return text.replace(old, new)
 
 
-def host(folder):
-    """The current host with the marker as one more feature; also around the draws from memory."""
+def host(folder, edit=None):
+    """The current host with the marker as one more feature; also around the draws from memory. edit(folder): more lab changes."""
     shutil.copytree(ROOT / 'native', folder / 'native')
     shutil.copyfile(Path(__file__).with_name('coverage_marker.h'), folder / 'native/on12_spatial_hook_marker.h')
     path = folder / 'native/on12_spatial_hook_features.h'
@@ -54,6 +54,8 @@ def host(folder):
         start = text.rindex('const HRESULT hr=', 0, text.index(slot))
         text = text[:start] + 'const Features::Draw features(d);' + text[start:]
     path.write_text(text, 'utf-8')
+    if edit:
+        edit(folder)
     # A long PATH breaks the compiler's own batch files.
     system, tools = os.environ['SystemRoot'], Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer'
     short = {**os.environ, 'PATH': f'{system}\\System32;{system};{system}\\System32\\WindowsPowerShell\\v1.0;{tools}'}

@@ -77,6 +77,9 @@ struct Guard {
 #include "on12_spatial_hook_lifecycle.h"
 #include "on12_spatial_hook_install.h"
 
+// The adapter asks for this block (docs/REMASTER-LOD.md, section 2).
+extern "C" WePlayLodDissolve* __cdecl WePlayLodDissolveState() { return &dissolve_block; }
+
 extern "C" DWORD WINAPI WePlayOn12SpatialInitialize(void* opaque) {
     WaterOn12Identity::Guard guard;
     try {
