@@ -58,6 +58,23 @@ class FarGroundTests(unittest.TestCase):
             self.assertLess(np.abs(np.take(image, 0, axis) - np.take(image, -1, axis)).mean(), inside * 1.4)
         self.assertEqual(set(raw[-4:]) - {127, 128}, set())     # the last level is neutral: no tint far away
 
+    def test_the_map_edge_reads_no_colour_of_the_opposite_side(self):
+        """FarInside as the source has it: one filter width inside at the edge, unchanged further in, never backwards."""
+        import numpy as np
+        body = re.search(r'float2 FarInside.*?\n\}', OWN, re.S)[0]
+        self.assertIn('move = max(0, far - .5f + wide + .75f * (.5f - far));', body)
+        for wide in (.5 / 1024, .004, .02):
+            place = np.linspace(0, 1, 100001)
+            far = np.abs(place - .5)
+            moved = place + np.where(place < .5, 1, -1) * np.maximum(0, far - .5 + wide + .75 * (.5 - far))
+            self.assertAlmostEqual(moved[0], wide)
+            self.assertAlmostEqual(moved[-1], 1 - wide)
+            self.assertGreater(np.diff(moved).min(), 0)
+            inner = far < .5 - 4 * wide - 1e-9
+            self.assertLess(np.abs(moved - place)[inner].max(), 1e-12)
+        for name, moved in (('PSMainBase', False), ('PS_MainZero', True), ('PSBorderMain', True)):  # the near tiles have a picture of their own
+            self.assertEqual('FarInside(i.m_TexCoord.zw)' in farground.PROGRAMS[name][1], moved)
+
     def test_both_forms_are_built_and_the_parts_are_listed(self):
         one = materials.pack({(b'v' * 32, b'p' * 32): (0, farground.GROUP)}, [b'full', b'lite'])
         self.assertEqual(materials.unpack(one)[1], [b'full', b'lite'])

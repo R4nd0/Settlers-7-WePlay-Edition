@@ -8,46 +8,72 @@ sampler2D g_FarDetail : register(s11);   // xy slope (-dh/du, +dh/dv), z shrubs 
 float4 g_FarForm  : register(c196);      // relief of the land, own hummocks, hollows and ridges, steep slopes
 float4 g_FarTone  : register(c197);      // tufts, broad tone, dry and lush, share on snow and sand
 float4 g_FarRange : register(c198);      // starts at (m), 1 / length (m), share before it, metres of the map's texture coordinate
-float4 g_FarEdge  : register(c199);      // mist beyond the map edge; hummocks on slopes; grass in soil; -
+float4 g_FarEdge  : register(c199);      // mist beyond the map edge; hummocks on slopes; grass in soil; dry and moist land
 
 static float  s_Far = 0;                 // strength at this pixel
 static float2 s_Place = 0;               // place on the map, 0 to 1
 static float2 s_Slope = 0;               // own hummocks, world space
-static float  s_Tufts = 0, s_Broad = 0, s_Dry = 0, s_Ridge = 0, s_Steep = 0;
+static float  s_Tufts = 0, s_Broad = 0, s_Dry = 0, s_Ridge = 0, s_Steep = 0, s_Land = 0;
 
 float2 FarTurn(float2 v) { return float2(v.x * .8f - v.y * .6f, v.x * .6f + v.y * .8f); }
 float2 FarBack(float2 v) { return float2(v.x * .8f + v.y * .6f, v.y * .8f - v.x * .6f); }
+
+// The textures of the whole map repeat, so at its edge the filter mixes in the opposite side: a green or dark
+// line through the snow, wider with distance, on the map and on the land beyond. Next to the edge the place
+// moves inwards by the width of the filter; four widths further in nothing changes.
+float2 FarInside(float2 place)
+{
+    float2 wide = min(abs(ddx(place)) + abs(ddy(place)) + .5f / 1024, .02f);
+    float2 far = abs(place - .5f), move = max(0, far - .5f + wide + .75f * (.5f - far));
+    // Another picture that repeats on purpose is no map; without strength everything is the original.
+    return place + (place < .5f ? 1 : -1) * move * (far < .51f) * saturate(g_FarEdge.x * 1000);
+}
 
 // The land's own form over about `reach` metres: the map's normal, read with a wide footprint.
 float2 FarForm(float2 offset, float reach)
 {
     float2 dx = ddx(s_Place), dy = ddy(s_Place);
     float wide = reach / g_FarRange.w;
-    return tex2Dgrad(g_NormalMap, s_Place + offset * wide, max(abs(dx), float2(wide, 0)), max(abs(dy), float2(0, wide))).ag * 2 - 1;
+    return tex2Dgrad(g_NormalMap, clamp(s_Place + offset * wide, wide, 1 - wide), max(abs(dx), float2(wide, 0)), max(abs(dy), float2(0, wide))).ag * 2 - 1;
 }
 
 // place: position on the whole map. distance: along the view axis, in centimetres.
 void FarSurface(float2 place, float distance)
 {
     s_Place = place;
-    s_Far = lerp(g_FarRange.z, 1, smoothstep(0, 1, saturate((distance * .01f - g_FarRange.x) * g_FarRange.y)));
     float2 m = place * g_FarRange.w;
     // Hummocks and shrubs of 1 to 25 m; the same picture turned and larger for the 10 to 200 m forms.
     float4 a = tex2D(g_FarDetail, m / 128) * 2 - 1, b = tex2D(g_FarDetail, FarTurn(m) / 611 + .37f) * 2 - 1;
-    s_Slope = float2(a.x, -a.y) + FarBack(float2(b.x, -b.y));
-    s_Tufts = a.z;
+    // The start is moved by up to 35 m from place to place: a circle around the camera would be seen while zooming.
+    float metres = distance * .01f + (b.w * .7f + a.w * .3f) * 35;
+    s_Far = lerp(g_FarRange.z, 1, smoothstep(0, 1, saturate((metres - g_FarRange.x) * g_FarRange.y)));
+    // The game's near layers end between 150 and 192 m and take the grain of the ground with them. There the own
+    // tufts and hummocks are stronger; they calm down until 340 m, where they are too small to be seen singly.
+    float grain = smoothstep(100, 165, metres) * (1 - smoothstep(200, 340, metres));
+    // The land beyond the map edge has no distance and always the full strength. The last 160 m of the map
+    // go there as well, or the edge would show as a line.
+    float2 rim = min(frac(place), 1 - frac(place)) * g_FarRange.w;
+    float inside = smoothstep(0, 160, min(rim.x, rim.y));
+    s_Far = lerp(1, s_Far, inside);
+    grain = 1 + .9f * grain * inside;
+    s_Slope = float2(a.x, -a.y) * grain + FarBack(float2(b.x, -b.y));
+    s_Tufts = a.z * grain;
     s_Broad = b.z * .6f + a.w * .4f;
     s_Dry = b.w * .8f + a.w * .4f;
 #ifndef FAR_LIGHT
     // Where the slopes run apart is a ridge, where they meet a hollow. Two widths.
     float near = FarForm(float2(1, 0), 10).x - FarForm(float2(-1, 0), 10).x + FarForm(float2(0, 1), 10).y - FarForm(float2(0, -1), 10).y;
     s_Ridge = clamp(near * 1.6f, -1, 1);
+    // Dry and moist land in forms of 80 to 800 m. The place is bent by the smaller forms, so that no outline of
+    // one picture is found again where it repeats, after 2.3 km and turned.
+    s_Land = tex2D(g_FarDetail, float2(m.y, -m.x) / 2333 + float2(b.w, a.w) * .02f + .61f).w * 2 - 1;
+    s_Dry += s_Land * .5f;
 #endif
 }
 
 float3 FarNormal(float2 place)
 {
-    float3 n = GetWorldSpaceNormal(place);
+    float3 n = GetWorldSpaceNormal(FarInside(place));
 #ifndef FAR_LIGHT
     float2 wide = FarForm(0, 30);
 #else
@@ -66,7 +92,7 @@ float3 FarColour(float3 c)
     const float3 eye = float3(.299f, .587f, .114f);
     // Snow and sand are bright: the same step is far more visible there and looks like dirt.
     float share = s_Far * lerp(1, g_FarTone.w, smoothstep(.3f, .6f, dot(c, eye)));
-    float tone = max(.3f, 1 + (s_Tufts * g_FarTone.x + s_Broad * g_FarTone.y + s_Ridge * g_FarForm.z) * share);
+    float tone = max(.3f, 1 + (s_Tufts * g_FarTone.x + s_Broad * g_FarTone.y + s_Ridge * g_FarForm.z + (s_Land + s_Ridge * .3f) * g_FarEdge.w) * share);
     float dry = (s_Dry + s_Ridge * .5f) * share, before = dot(c, eye);
     // Snow and grey rock have no colour of their own to vary.
     float high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));

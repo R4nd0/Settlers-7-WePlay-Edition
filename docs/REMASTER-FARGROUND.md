@@ -29,7 +29,14 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
   (roads, sand) is left out, snow and grey rock get no tint, bright ground 30 % of the tone.
 - **Map edge**: the land beyond mirrors the map, so its texture coordinate tells how far out a
   point lies. From 80 m on it fades by up to a quarter into the map's own fog colour (c22).
-- **With distance**: 30 % strength up to 110 m, full from 300 m. So nothing starts at a line.
+- **With distance**: 30 % strength up to 110 m, full from 300 m. The start moves by up to 35 m from place to
+  place, so no circle is seen while zooming. Between 100 and 340 m tufts and hummocks are up to 1.9 times as
+  strong: the game's near layers end at 150 to 192 m and take the grain of the ground with them.
+- **Dry and moist land** (full level only): forms of 80 to 800 m from a third read of the same texture, turned and bent by
+  the smaller forms. Moist land is darker and greener, dry land lighter.
+- **Seam at the map edge**: the game's map textures repeat, so at the edge the filter mixes in the opposite side of the
+  map: a green or dark line through the snow, wider with distance. Both sides now read one filter width further inside;
+  four widths from the edge nothing changes. Within 160 m of the edge the map takes the strength of the land beyond.
 
 Switch: `on12-farground.private.command`, four 32-bit values 16, 1, sequence, level (0 off, 1 light,
 2 full). Light leaves out the wide reads. Live report: `farground_*`. Files beside the host:

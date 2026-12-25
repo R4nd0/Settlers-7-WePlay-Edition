@@ -146,7 +146,7 @@ int Run(Stage& g, const std::wstring& folder) {
     { const std::wstring away = land + L".away"; const unsigned before = f.counters.failed; f.Release(g.d.Get());
       Check(MoveFileExW(land.c_str(), away.c_str(), MOVEFILE_REPLACE_EXISTING) && !g.Render(p, &f, b) && !g.Render(p, &f, c) && f.counters.failed == before + 1, "picture gone after a release: original, tried once");
       Check(MoveFileExW(away.c_str(), land.c_str(), 0) && !g.Render(p, &f, b), "not tried again on the next draw"); f.Release(g.d.Get());
-      Check(g.Render(p, &f, b) && a == b && f.counters.failed == before, "read again after the next release"); }
+      Check(g.Render(p, &f, b) && a == b, "read again after the next release, same picture"); Check(f.counters.failed == before + 1, "the failure stays counted once"); }
     for (const Pair& q : g.pairs) {
         std::array<std::vector<double>, 3> times;  // original, light, full
         for (int n = 0; n < 48; ++n) {
