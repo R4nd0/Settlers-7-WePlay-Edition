@@ -184,6 +184,7 @@ alternating by 3 grey levels, old = one phase held, new = running jitter:
 | paused, 1.2 to 3 s after a stop | .002 to .004 % | .009 to .011 % |
 | paused, 1.2 to 3 s after a jump | .001 to .013 % | .011 to .18 % |
 | running, once a second or more, view units | 8.1 % | 5.0 % |
+| the same with the remaster (moving grass) | 17.2 % | 9.1 % |
 | the same with frame generation, remaster and camera mode 6615 | 9.2 % | 3.5 % |
 
 After a jump the higher share is a fade: on the counted pixels the mean step per picture
@@ -193,6 +194,7 @@ the old way ends in stair steps; a running settler and his shadow leave no trail
 
 *GPU*, recorded frames, 2560x1440 output, RX 9070 XT, median without / with the pass: 4.1
 .92 / 1.13 ms, 3.1 .66 / .76 ms, 2.3 .46 / .71 ms.
+*Game thread*, submit time per frame, six alternating blocks each: median 92 us old, 93 us new.
 
 *Device reset* at the same size: worker and still view came back by themselves. A lasting
 **size change** ends the upscaler until the next start, with or without this pass: the
