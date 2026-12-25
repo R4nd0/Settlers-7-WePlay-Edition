@@ -447,7 +447,7 @@ so the hook sends every level through the engine's branch for level 0. A mesh wi
 parameters keeps the program of its level. The sorting key is as before. The number of the level goes to the host in the
 unused fourth part of c33, because the denser meshes choose their edge length by it.
 
-**2. No shadow in far cells** (patch for `lod_dissolve.inc`). Beyond 350 m of distance (about 245 to 270 m of depth when
+**2. No shadow in far cells** (cured in `lod_dissolve.inc`). Beyond 350 m of distance (about 245 to 270 m of depth when
 looking down) a map cell goes into its group with the colour pass only (AND DL,1 at 0x971C6E). None of its rocks
 cast a shadow from there on, although the shadow maps reach 512 m: shaded cliff sides turned sunlit, whole cells at once.
 The patch puts those rocks into the shadow maps one by one, with the mesh of their group.
@@ -467,8 +467,8 @@ detail the film at +400 % serves as the reference (near mesh, near program). Mea
 within one start: 2000 to 3000 more rocks for the shadow maps, GPU +0.2 to +0.7 ms, main thread +0.2 to +0.8 ms at normal detail
 and 0 to +1.3 ms at +400 % (spread there up to 3 ms, so only an estimate). Shading, two starts at normal detail: GPU -0.3 to +0.7 ms, main thread not separable from the spread.
 
-**State.** `rock_shading.inc` is not wired into the adapter yet (`visual_detail.inc`, `build.ps1`), the shadow patch is with the
-owner of `lod_dissolve.inc`. The addresses are those of the Ubisoft History image; Gold and Steam are not mapped. Films on
+**State.** Both parts are in the adapter since 5410a502; final films and cost: docs/REMASTER-LOD.md, "Final state before the
+release". With the final adapter far shadows alone cost GPU +0.4 to +0.7 ms, main thread up to +0.3 ms at +400 %. The addresses are those of the Ubisoft History image; Gold and Steam are not mapped. Films on
 save 69 only; snow and other seasons were not looked at. That the level arrives in c33 was tested on synthetic memory, not read in the game.
 
 **What is left.** Some rocks of the game have another *shape* at level 1: an upright boulder becomes a flat one at about
