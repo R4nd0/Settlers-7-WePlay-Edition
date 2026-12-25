@@ -105,7 +105,7 @@ float4 FoliageBillboard(PSBillboardIn i) : COLOR
     float own = saturate(g_FoliageTone.z);
     c.rgb += albedo * g_PSSunDiffuseColor.rgb * (.45f * own * front * shadow);
     c.rgb = FoliageCrown(c.rgb, albedo, g_PSSunDiffuseColor.rgb, shadow, FoliageSideFar(facing), back, 0, g_FoliageTone.z * .9f, g_FoliageTone.w * .83f);
-    c.rgb *= 1 - .09f * own;
+    c.rgb *= 1 - .08f * own;
 #ifdef FOLIAGE_LAB
     if (g_FoliageLab.x == 1) c.rgb = facing * .5f + .5f;
     if (g_FoliageLab.x == 2) c.rgb = shadow;
