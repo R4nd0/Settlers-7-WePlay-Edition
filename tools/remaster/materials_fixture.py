@@ -29,7 +29,7 @@ Out Main(float2 at : POSITION)
     m = (at + float2(0, 0)) * c0.xy + c0.zw;
     float3 normal = normalize(float3(-.55 + .35 * sin(m.x * .21), -.6 + .3 * cos(m.y * .17), .45 + .25 * sin(m.x * .13 + m.y * .19)));
     float3 tangent = normalize(cross(float3(0, 0, 1), normal)), binormal = cross(normal, tangent);
-    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(float3(-.4, -.5, .75)) * 6000;
+    float3 world = float3(m.x * 70, -m.x * 70, -m.y * 100), view = normalize(float3(.4, -.8, .75)) * 9000 - float3(at.x * c0.x * 70, -at.x * c0.x * 70, -at.y * c0.y * 100);
     float3 weight = max(0, pow(max(0, abs(normal) - .2) * 7, 3)); weight /= dot(weight, 1);
     float2 uv = m / 44; float4 screen = float4(at.x * .5 + .5, at.y * .5 + .5, 0, 1), position = float4(at.x * w, -at.y * w, .5 * w, w);
     {body}
@@ -39,7 +39,7 @@ VALUES = dict(m_Position='position', m_Tangent='float4(tangent, 0)', m_Binormal=
               m_Weight='float4(weight, 0)', m_TexCoord0='float4(uv, uv * 12)', m_TexCoord='float4(uv, uv * 12)', m_TexCoord1='float4(world * .0002, 0)', m_TexCoord2='float4(uv * 4, 1, 1)',
               m_WSPosition='float4(world, 1)', m_PlayerColor='float4(.7, .2, .1, 1)', m_ScreenProjectionCoord='screen', m_ScreenCoord='screen',
               m_ShadowTexCoord='float4(screen.xy * 3, .4, 1)', m_ShadowCoord='float4(screen.xy * 3, .4, 1)', m_ColorMark='float4(.01, .02, 0, 0)', m_FogValues='float4(0, 0, 0, 1)',
-              m_ColorModifier='float3(.5, .5, .5)', m_TSLight='float3(.35, .3, .89)', m_TSView='float3(300, 200, 4000)', m_WSView='float4(view, 1)', m_WSTangent='tangent',
+              m_ColorModifier='float3(.5, .5, .5)', m_TSLight='float3(.35, .3, .89)', m_TSView='mul(float3x3(tangent, binormal, normal), view)', m_WSView='float4(view, 1)', m_WSTangent='tangent',
               m_WSBinormal='binormal', m_WSNormal='normal', m_SSAOCoord='screen.xyw', m_TerrainTexCoord='float4(uv * .05, uv * .02)')
 WIDTH = dict(float='x', float2='xy', float3='xyz', float4='xyzw')
 

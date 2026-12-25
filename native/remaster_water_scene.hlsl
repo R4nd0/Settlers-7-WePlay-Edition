@@ -8,7 +8,7 @@
 #endif
 sampler2D g_RemasterDetail : register(s13);   // own: xy slope, z foam, w light net
 float4 g_RemasterCamera    : register(c0);    // near plane size, near, far
-float4 g_RemasterMore      : register(c188);  // x: seconds, y: 1 = this frame has an ocean
+float4 g_RemasterMore      : register(c180);  // x: seconds, y: 1 = this frame has an ocean
 
 #ifdef FALLS
 // The game scrolls both coordinates by a part of 1: only whole multiples of y stay free of a jump.

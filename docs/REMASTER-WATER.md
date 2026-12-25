@@ -95,7 +95,7 @@ Switched apart (values 5 and 6 of the switch), so levels 1 and 2 stay without th
 | Switch | `on12-water.private.command`: 16, 1, sequence, 0 off, 1 calm, 2 strong, 5 calm and 6 strong with the additions; 3, 4 and more are refused. Live report: `water_*`, `water_more` |
 | Files | `water.bin` made on the PC, `water-detail.bin` own data (docs/REMASTER-PACKAGE.md), copied by `on12_pipeline.prepare` |
 | Samplers | s13 own texture, s14 scene copy (s12 belongs to the materials) |
-| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c188 (seconds, ocean seen), c189 and c190 (colour and level of the ocean) |
+| Constants | pixel c218-c221 view-projection columns (vertex c12-c15), c222 strengths, c223 mode. With the additions also c180 (seconds, ocean seen), c181 and c182 (colour and level of the ocean) |
 | Table | a pair has one row per group: 1 as before, 2 additions calm, 3 additions strong; flag 16 marks the ocean. At most 128 rows and 32 programs |
 | Scene copy | once per Present, before the first replaced draw. `Rebind` also runs for state blocks: it must not take a second copy, which would hold water already |
 | Reset | the copy lies in the default pool; `Release` gives it back |

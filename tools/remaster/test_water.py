@@ -1,4 +1,5 @@
 """python tools/remaster/test_water.py (no game data needed)"""
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -16,8 +17,19 @@ class WaterTests(unittest.TestCase):
             self.assertNotIn(12, used['samplers'])  # the materials' own
             self.assertFalse({216, 217} & set(used['constants']))
         for entry in ('River', 'Border'):  # the water without the additions knows nothing of them
-            self.assertFalse({188, 189, 190} & set(made[entry][1]['constants']))
+            self.assertFalse({180, 181, 182} & set(made[entry][1]['constants']))
         self.assertEqual(len({code for code, _ in made.values()}), len(made))
+
+    def test_the_additions_have_their_constants_alone(self):
+        native = Path(water.__file__).resolve().parents[2] / 'native'
+        others = [p for p in native.glob('remaster_*.h*') if not p.name.startswith('remaster_water')]
+        self.assertGreater(len(others), 4)
+        for path in others:
+            text = path.read_text('utf8')
+            taken = {int(n) for n in re.findall(r'register\(c(\d+)\)', text)}
+            for first, count in re.findall(r'First\w*Constant = (\d+), \w*Constants = (\d+)', text):
+                taken |= set(range(int(first), int(first) + int(count)))
+            self.assertFalse({180, 181, 182} & taken, path.name)
 
     def test_a_foreign_register_is_refused(self):
         text = water.SOURCE.read_text('ascii')

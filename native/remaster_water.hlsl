@@ -43,9 +43,9 @@ float4 g_ViewProjection[4] : register(c218);  // columns, from the host
 float4 g_Look        : register(c222);    // clearness, foam, reflection, waves
 float4 g_Mode        : register(c223);    // x: 1 = full size scene copy bound, y: 0 = calm, 1 = strong look
 #if MORE
-float4 g_More        : register(c188);    // x: seconds, y: 1 = this frame has an ocean
-float4 g_SeaFog      : register(c189);    // the ocean's colour, density (per metre)
-float4 g_SeaLevel    : register(c190);    // x: height
+float4 g_More        : register(c180);    // x: seconds, y: 1 = this frame has an ocean
+float4 g_SeaFog      : register(c181);    // the ocean's colour, density (per metre)
+float4 g_SeaLevel    : register(c182);    // x: height
 #endif
 
 struct RiverIn
