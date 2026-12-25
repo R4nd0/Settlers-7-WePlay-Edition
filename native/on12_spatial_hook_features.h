@@ -84,22 +84,32 @@ template<template<class...> class List,class... Feature,size_t... Bit> struct Di
     // Bases are built in list order and undone in reverse, as in HookFeatures::Draw.
     struct Exchange:When<Bit,Feature>...{Exchange(unsigned mask,IDirect3DDevice9* d)noexcept:When<Bit,Feature>(mask,d)...{}Exchange(const Exchange&)=delete;Exchange& operator=(const Exchange&)=delete;
         bool Holdable()const noexcept{return ((FeaturePrograms<Feature>::known||FeatureHold<Feature>::idle)&&...)&&(When<Bit,Feature>::Replaced()||...)&&((!When<Bit,Feature>::Replaced()||FeatureHold<Feature>::possible)&&...);}
+        bool Any()const noexcept{return (When<Bit,Feature>::Replaced()||...);}
         void Drop()noexcept{(When<Bit,Feature>::Drop(),...);}void Count()const noexcept{(When<Bit,Feature>::Count(),...);}};
     // The exchange of the last draw. It stays bound while the game draws on with the same programs to the
     // same target, and is taken back (Restore) before anything else can see it: another program, state
     // blocks, the draws from memory, Present, Reset and every switch.
     inline static std::optional<Exchange>& held=*new std::optional<Exchange>;  // never destroyed, as the features
     inline static std::uint64_t held_generation=0,held_target=0,held_epoch=0,reused=0;
-    static void Restore()noexcept{if(held&&GetCurrentThreadId()==owner)held.reset();}
+    static void Restore()noexcept{if((held||DissolveFeature::range)&&GetCurrentThreadId()==owner){DissolveFeature::End();held.reset();}}
     // The game binds another pixel program itself: nothing to put back.
-    static void Overwritten()noexcept{if(held&&GetCurrentThreadId()==owner){held->Drop();held.reset();}}
-    // A draw that keeps only a part of its pixels (docs/REMASTER-LOD.md) stands alone: one load and one test for every other.
+    static void Overwritten()noexcept{if((held||DissolveFeature::range)&&GetCurrentThreadId()==owner){DissolveFeature::Drop();if(held){held->Drop();held.reset();}}}
+    // The test for a draw that keeps only a part of its pixels (docs/REMASTER-LOD.md) lies on top of the exchange and is
+    // taken off first. It stays under the same rules, and also where no feature exchanges anything: in the depth
+    // pass and the shadow maps. A range that changes there costs one call.
     struct Draw{
-        const bool whole=!dissolve_block.draw;std::optional<DissolveFeature::Thinned> thinned;
         explicit Draw(IDirect3DDevice9* d)noexcept{
-            if(held){if(whole&&draw_cache_enabled&&held_generation==shader_generation&&held_target==target_generation&&held_epoch==epoch&&!SunMaskDue()&&SceneGeometryDraw(d)){++reused;held->Count();return;}Restore();}
-            held.emplace(Mask(),d);held_generation=shader_generation;held_target=target_generation;held_epoch=epoch;if(!whole)thinned.emplace(d);}
-        ~Draw(){thinned.reset();if(held&&!(whole&&draw_cache_enabled&&held->Holdable()))Restore();}
+            const DWORD part=DissolveFeature::Wanted(d);
+            if(held||DissolveFeature::range){
+                const bool same=draw_cache_enabled&&held_generation==shader_generation&&held_target==target_generation&&held_epoch==epoch&&!SunMaskDue();
+                if(same&&held&&SceneGeometryDraw(d)){++reused;held->Count();DissolveFeature::Set(part);return;}
+                if(same&&!held&&part&&ForeignTarget()){DissolveFeature::Set(part);return;}
+                Restore();}
+            held.emplace(Mask(),d);held_generation=shader_generation;held_target=target_generation;held_epoch=epoch;DissolveFeature::Set(part);}
+        ~Draw(){
+            if(held&&draw_cache_enabled&&held->Holdable())return;
+            if(!draw_cache_enabled||!ForeignTarget()||(held&&held->Any()))DissolveFeature::End();
+            held.reset();}
         Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;};
     static void Report(std::ostringstream& text){All::Report(text);text<<",\"feature_draws_held\":"<<reused;}
 };
