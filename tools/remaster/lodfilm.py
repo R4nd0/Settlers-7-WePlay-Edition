@@ -356,9 +356,10 @@ def load_file(file, stop):
     picture = data['picture']
     colours = np.array([colour for _, colour, _ in CLASSES], np.int32)
     small = data['marker'].astype(np.int32)
-    kind = np.stack([((small - q) ** 2).sum(-1) for q in colours]).argmin(0).astype(np.uint8)
+    away = np.stack([((small - q) ** 2).sum(-1) for q in colours])
+    kind = away.argmin(0).astype(np.uint8)
     return dict(meta=meta, distance=distance, picture=picture, near=around(distance, True), deep=around(distance, False), low=around(picture, True),
-                high=around(picture, False), kind=kind, far=meta['depth_scale'] * .98, stop=stop)
+                high=around(picture, False), kind=kind, painted=away.min(0) < 900, far=meta['depth_scale'] * .98, stop=stop)
 
 
 BINS = np.array([0, 20, 40, 60, 80, 100, 130, 160, 200, 250, 300, 370, 450, 550, 700, 900, 1200, 1600, 2500, 1e9]) * 100
@@ -451,6 +452,7 @@ def measure(args):
 
 
 THIN = 'roads and decals', 'grass'  # lie on the ground: the depth does not tell whether they are there
+GROUND = 'ground', 'water', 'roads and decals', 'sky', 'not painted'  # differ with the fineness of the ground; coarse tiles of the original carry no marker
 
 
 def missing(args):
@@ -480,7 +482,7 @@ def missing(args):
             if size[n] < args.least:
                 continue
             inside = marks[box] == n
-            kind = names[int(np.bincount(full['kind'][box][inside]).argmax())]
+            kind = names[int(np.bincount(full['kind'][box][inside]).argmax())] if full['painted'][box][inside].mean() > .5 else 'not painted'
             row = dict(stop=name, kind=kind, pixels=int(size[n]), metres=round(float(np.median(full['distance'][box][inside])) / 100), box=[box[1].start, box[0].start, box[1].stop, box[0].stop])
             report.append(row)
             k = totals.setdefault(kind, dict(patches=0, pixels=0, stops=set(), metres=[]))
@@ -491,6 +493,8 @@ def missing(args):
     print(args.film.name, 'against', args.original.name if args.original else 'everything drawn', len([s for s in facts['stops'] if s['stop']]), 'stops')
     for kind, k in sorted(totals.items(), key=lambda e: -e[1]['pixels']):
         print(f"   {kind:26} {k['patches']:5} patches {k['pixels']:8} pixels at {len(k['stops'])} stops, metres {np.percentile(k['metres'], (10, 50, 90)).round().tolist()}")
+    objects = sum(k['pixels'] for kind, k in totals.items() if kind not in GROUND)
+    print('   objects missing:', objects, 'pixels', '- passed' if not objects else '- LOOK')
     suffix = 'original' if args.original else 'all'
     (args.film / f'missing-{suffix}.json').write_text(json.dumps(report))
     for row in sorted((r for r in report if args.kinds in r['kind']), key=lambda r: -r['pixels'])[:args.count]:
