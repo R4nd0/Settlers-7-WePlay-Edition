@@ -120,7 +120,7 @@ static int sorted = 0;
 void __fastcall FakeSort(void*, void*, Item* begin, Item* end) { sorted = static_cast<int>(end - begin); }
 
 // Rocks and cliffs: small stand-ins for the engine's code around each site.
-static unsigned char fake_rocks[0x100], fake_cliffs[0x200];
+static unsigned char fake_rocks[0x5e2b0], fake_cliffs[0x200];
 static int fake_place[2][4];
 static uint32_t rock_calls = 0;
 static bool far_check = false;
@@ -146,7 +146,7 @@ void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const 
     const int level = CallSelectRock(node, 100.f * 100.f, scale);
     if (level < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(self + 0x3c);
-    fake_list[count] = {fake_meshes[level][0], 0x1f000000u | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
+    (*reinterpret_cast<Item**>(self + 0x38))[count] = {fake_meshes[level][0], 0x1f000000u | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
     ++count;
 }
 void __fastcall FakeCollectRocks(unsigned char* self, void*) {
@@ -462,22 +462,22 @@ int main() {
     Jump(0x971380, &FakeAddRock); Jump(0x971670, &FakeCollectRocks); Jump(0x96e540, &FakeCollectCliffs);
     *reinterpret_cast<Item**>(fake_rocks + 0x38) = fake_list;
     auto stones = [&] { return *reinterpret_cast<uint32_t*>(fake_rocks + 0x3c); };
-    auto rock_range = [&](int i) { return rocks->marks.Get(fake_list[i]); };
+    auto rock_range = [&](int i) { return rocks->marks.Get(rock_items[i]); };
     auto cliff_range = [&](int i) { return cliffs->marks.Get(fake_list[i]); };
-    CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 100 && rock_calls == 1 && !rock_range(0));
+    CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_items[0].key == 100 && rock_calls == 1 && !rock_range(0));
     CHECK(rock_shadow == WideRockShadow); fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(rock_shadow == RockShadow); fake_block.ready = 1; CollectRocksHook(fake_rocks); rock_calls = 1;
     fake_level = 1; CollectRocksHook(fake_rocks);
-    CHECK(stones() == 2 && rock_calls == 3 && fake_list[0].mesh == fake_meshes[1] && fake_list[1].mesh == fake_meshes[0]);
-    CHECK((fake_list[0].bits & 0xffffff) == 0x22 && (fake_list[1].bits & 0xffffff) == 0x121 && fake_list[0].key != fake_list[1].key);   // matrix number untouched
+    CHECK(stones() == 2 && rock_calls == 3 && rock_items[0].mesh == fake_meshes[1] && rock_items[1].mesh == fake_meshes[0]);
+    CHECK((rock_items[0].bits & 0xffffff) == 0x22 && (rock_items[1].bits & 0xffffff) == 0x121 && rock_items[0].key != rock_items[1].key);   // matrix number untouched
     CHECK((rock_range(0) & 255) == 0 && rock_range(0) >> 8 == (rock_range(1) & 255) && rock_range(1) >> 8 == 64);
-    Item foreign = fake_list[0]; foreign.mesh = fake_meshes[2]; CHECK(!rocks->marks.Get(foreign));
+    Item foreign = rock_items[0]; foreign.mesh = fake_meshes[2]; CHECK(!rocks->marks.Get(foreign));
     seen_states.clear();
-    Item* stone_batch[3] = {&fake_list[1], &fake_list[1], &fake_list[1]}; CallRockBatch(stone_batch); CallRockBatch(whole);
+    Item* stone_batch[3] = {&rock_items[1], &rock_items[1], &rock_items[1]}; CallRockBatch(stone_batch); CallRockBatch(whole);
     CHECK(seen_states.size() == 4 && seen_states[0] && seen_states[0] == seen_states[1] && !seen_states[2] && !seen_states[3] && !fake_block.draw);
-    Sleep(420); CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 101);
+    Sleep(420); CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_items[0].key == 101);
     fake_level = -1; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_range(0) >> 8 == 64);
     fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 0);
-    fake_level = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && fake_list[0].key == 100); fake_block.ready = 1;
+    fake_level = 0; CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_items[0].key == 100); fake_block.ready = 1;
 
     // Rocks of far cells: what their group has no kind for is added singly.
     {
@@ -521,7 +521,9 @@ int main() {
             *reinterpret_cast<float*>(stones_[1]) = place; CHECK(run(1) == 0 && far_rocks == 3);
             *reinterpret_cast<float*>(fake_node + 0xa0) = size;
         }
-        fake_level = 2; CHECK(run(1) == 0 && !far_rocks); fake_level = -1; CHECK(run(1) == 0 && !far_rocks);
+        fake_level = 2; word(group, 0x5c) = 2; ForgetFarCells(); CHECK(run(1) == 0 && !far_rocks); fake_level = -1; ForgetFarCells(); CHECK(run(1) == 0 && !far_rocks);
+        // A new map may have the same numbers: when the engine makes all groups anew, nothing of the old one is used.
+        fake_level = 1; ForgetFarCells(); CHECK(run(1) == 0 && far_rocks == 3); far_check = false; fake_rocks[0x5e2a4] = 1; CollectRocksHook(fake_rocks); fake_rocks[0x5e2a4] = 0; far_check = true; CHECK(far_cells[5].rocks.empty() && !far_cells[5].first);
         where[0] = 5000; fake_level = 1; CHECK(run(1) == 0 && !far_rocks);
         far_check = false; fake_level = 0; word(fake_node, 0x9c) = old_levels;
     }
