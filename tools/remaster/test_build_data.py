@@ -105,6 +105,39 @@ class CacheTests(Case):
         self.assertEqual(self.loaded(), self.targets(*build_data.PARTS))
 
 
+    def test_slow_pc_goes_on_at_the_next_start(self):
+        # One part per start before the time is up: more starts than REMASTER_TRIES, and nothing is given up.
+        for name in ARCHIVE:
+            with self.fake({name: b'done'}, 'timeout'):
+                self.build()
+        self.assertEqual(self.loaded(), self.targets(*build_data.PARTS))
+        self.assertEqual([len(run) for run in self.runs], list(range(len(ARCHIVE), 0, -1)))
+
+    def test_time_without_any_result_is_a_try(self):
+        with self.fake({}, 'timeout'):
+            for _ in range(5):
+                self.build()
+        self.assertEqual(len(self.runs), on12.REMASTER_TRIES)
+
+    def test_no_more_parts_at_once_than_processors(self):
+        import threading
+        lock, now, most = threading.Lock(), [0], [0]
+
+        def make(archive):
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            threading.Event().wait(.02)
+            with lock:
+                now[0] -= 1
+            return b'x'
+        parts = {f'{n}.bin': build_data.Part(str(n), make, ('x',)) for n in range(6)}
+        with patch.dict(build_data.PARTS, parts), patch.object(build_data, 'processors', return_value=2), patch('builtins.print') as told:
+            build_data.main(['', str(self.archive), str(self.root), *parts])
+        self.assertEqual((most[0], told.call_count), (2, 6))
+        self.assertGreaterEqual(build_data.processors(), 1)
+
+
 class FailureTests(Case):
     def test_final_failure_is_not_repeated(self):
         with self.fake({**{name: b'data' for name in OTHERS}, 'materials.bin': dict(failed='another shape', final=True)}):

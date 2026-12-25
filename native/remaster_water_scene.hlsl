@@ -54,10 +54,10 @@ float4 Falls(PSWaterfallIn i) : COLOR
     float3 all_ = ambient * 1.05f + light;
     float strength = dot(all_, float3(.3f, .59f, .11f));
     float blue = saturate(max((g_PSSunDiffuseColor.b - g_PSSunDiffuseColor.r) * 3, (all_.b - all_.r) * 3 / max(strength, .05f)));
-    all_ = lerp(all_, strength * float3(.86f, .94f, 1.0f), blue);
+    all_ = lerp(all_, strength * float3(.93f, .98f, 1.0f), max(blue, .75f));
     float white = smoothstep(.3f, .85f, torn * .75f + body * .3f);
-    float3 color = lerp(float3(.44f, .58f, .64f), float3(.95f, .97f, .98f), white) * (.74f + .34f * strand);
-    color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1, RemasterDay()));
+    float3 color = lerp(float3(.56f, .65f, .68f), float3(.96f, .98f, .98f), white) * (.86f + .34f * strand);
+    color = saturate((color + i.m_ColorMark.rgb) * all_ * lerp(.7f, 1.12f, RemasterDay()));
 #if STRONG
     float3 half_ = normalize(g_PSSunDirection.xyz + v);
     color += g_PSSunDiffuseColor.rgb * pow(saturate(dot(m, half_)), 24) * .22f * (1 - white * .5f) * (1 - .7f * blue);
@@ -68,7 +68,10 @@ float4 Falls(PSWaterfallIn i) : COLOR
     GetScattering(tex2D(g_DepthMap, uv).r, i.m_View.w, i.m_View.xyz, fog, g_PSSunFXDirection, scattering, extinction);
     color = lerp(scattering + extinction * color, color, fog);
 #endif
-    return float4(ApplySimpleFog(i.m_FogValues, color), saturate(cover * .94f));
+    // Rock beside and behind the thin parts of the sheet is wet: darker, without an edge.
+    cover = saturate(cover * .94f);
+    float wet = soft * i.m_WaterParameter.x * smoothstep(.02f, .4f, body) * (STRONG ? .24f : .16f) * (1 - cover) * saturate(1.5f - i.m_ScreenCoord.w / 14000);
+    return float4(lerp(ApplySimpleFog(i.m_FogValues, float3(.035f, .03f, .025f)), ApplySimpleFog(i.m_FogValues, color), cover / max(cover + wet, .01f)), cover + wet);
 }
 #endif
 

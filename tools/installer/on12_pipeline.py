@@ -110,6 +110,7 @@ FLAVOR = 'ATI_High'
 
 FG_MODES = {'off': 0, 'on': 1, 'auto': 2}
 UPSCALE = {'native': (1, 1), 'quality': (2, 3), 'performance': (1, 2)}
+SETTLE_SECONDS = 0.3  # a new window size must last this long before its worker starts
 SETTINGS = {'frame_generation': 'auto', 'upscale': 'quality'}
 # FSR version (docs/ON12-ALL-GPUS.md): auto takes the best one this PC can run; a
 # named one falls back the same way. The key is absent for auto, so older
@@ -129,7 +130,10 @@ REMASTER = {level: {
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',))}
     for level, material, water, plants, roads, far, effects, units, cloth in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15), ('full', 31, 6, 2, 1, 2, 2, 2, 7))}
-REMASTER_PASSES = 511                       # every pass but the fog over water (512)
+# Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
+# in place of the ambient occlusion (1) and the bounce light (4), and the finer contact
+# shadows (2048) in place of the first ones (2).
+REMASTER_PASSES = {'full': 3576, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
@@ -420,6 +424,7 @@ def build_remaster(root, files, *, python=None, timeout=120, progress=None):
                 results[value.pop('part')] = value
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue  # a line cut off by the end of the generator
+        progress_made = any('sha256' in value for value in results.values())
         for name in wanted:
             result = results.get(name, dict(failed=missing, final=False))
             if 'sha256' in result:
@@ -430,7 +435,8 @@ def build_remaster(root, files, *, python=None, timeout=120, progress=None):
                 except (OSError, ValueError) as error:
                     result = dict(failed='result not stored: ' + type(error).__name__, final=False)
             if 'sha256' not in result:
-                result['tries'] = state.get(name, {}).get('tries', 0) + 1
+                # A slow PC builds a few parts per start: one that was not reached is no failed try.
+                result['tries'] = state.get(name, {}).get('tries', 0) + (name in results or not progress_made)
             state[name] = dict(key=keys[name], **result)
         _atomic(cache / REMASTER_STATE, json.dumps(state, indent=1).encode('utf-8'))
     except Exception:  # noqa: BLE001 - optional data never stops On12; remaster_files() admits checked files only
@@ -484,6 +490,17 @@ def host_configuration(report, render, output):
     return struct.pack('<7I', 1052, 3, 3, sw, sh, ow, oh) + raw.ljust(1024, b'\0')
 
 
+def scene_extent(state):
+    """((render width, height), (output width, height)) of a live report, None when no worker accepts them."""
+    sizes = tuple(state.get(key) for key in ('scene_width', 'scene_height', 'output_width', 'output_height'))
+    if any(type(value) is not int for value in sizes):
+        return None
+    sw, sh, ow, oh = sizes
+    if not (0 < sw <= ow <= 4096 and 0 < sh <= oh <= 4096 and sw * oh == sh * ow):
+        return None
+    return (sw, sh), (ow, oh)
+
+
 def value_command(sequence, value):
     return struct.pack('<4I', 16, 1, sequence, value)
 
@@ -515,8 +532,15 @@ def connection_command(source, peer, handles, nonce, render, output, sequence, g
 
 def _atomic(path, data):
     temporary = path.with_name(path.name + '.' + secrets.token_hex(4) + '.tmp')
-    temporary.write_bytes(data)
-    os.replace(temporary, path)
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    except OSError:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def gold_screen_size(options, size):
@@ -667,6 +691,7 @@ class Session:
         self.sequence = 0
         self.generation = 0
         self.attempted = set()
+        self.pending = (0, 0.0)  # newest device generation and when it was first seen
         self.wanted = True
         self.reason = None
         self.level = None  # remaster level of this start
@@ -691,8 +716,14 @@ class Session:
         shutil.copyfile(reactive, self.directory / 'on12-reactive-sources.private.bin')
         # Optional remaster data (docs/REMASTER-PACKAGE.md). Without it the host's switches do nothing.
         found = remaster_files(self.root, self.files) if self.remaster_data else {}
-        for target, source in found.items():
-            shutil.copyfile(source, self.directory / target)
+        unusable = {}
+        for target, source in list(found.items()):
+            try:
+                shutil.copyfile(source, self.directory / target)
+            except OSError as error:  # a full disk: the game starts without this part
+                (self.directory / target).unlink(missing_ok=True)
+                del found[target]
+                unusable[target] = 'not copied: ' + type(error).__name__
         # A payload without the remaster has a host without its switches.
         level = self.level = self.settings.get('remaster') if REMASTER_TABLE in self.files else None
         if level or (REMASTER_TABLE in self.files and self.settings.get('ultrawide')):
@@ -701,8 +732,8 @@ class Session:
             for name, (value, needed) in REMASTER[level].items():
                 if set(needed) <= set(found):  # otherwise the game's own picture stays
                     _atomic(self.directory / name, value_command(1, value))
-            _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES, REMASTER_LOOK[level]))
-            missing = remaster_missing(self.root, self.files)
+            _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES[level], REMASTER_LOOK[level]))
+            missing = {**remaster_missing(self.root, self.files), **unusable}
             self._keep(remaster=dict(level=level, missing=missing))
             if missing:
                 self._tell('on12_remaster_incomplete')
@@ -766,8 +797,11 @@ class Session:
                          and state.get('projection_jitter_hr') == 0 and state.get('native_jitter_remaining', 0) == 0
                          and state.get('reconstruction_ready') is True)
                 if ready:
-                    _atomic(self.directory / 'on12-auto-motion.private.command',
-                            scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
+                    try:
+                        _atomic(self.directory / 'on12-auto-motion.private.command',
+                                scene_command(1, SCENE_SHA256['motion'], SCENE_SHA256['reactive']))
+                    except OSError:  # held for a moment by a virus scanner: next poll
+                        return
                     self.armed = True
             self._reconstruction(owned, state)
             self._machines(state)
@@ -806,7 +840,10 @@ class Session:
         sequence, mode = self.camera
         wanted = MACHINE_MODE if running else CAMERA_MODE
         if wanted != mode:
-            _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))
+            try:
+                _atomic(self.directory / 'on12-camera-motion.private.command', value_command(sequence + 1, wanted))
+            except OSError:  # the host reads the old command: next poll
+                return
             self.camera = (sequence + 1, wanted)
 
     def _report(self, state):
@@ -853,18 +890,22 @@ class Session:
     def _keep(self, **values):
         path = self.root / CACHE / LAST_START
         self.kept = {**getattr(self, 'kept', dict(format='s7-on12-last-start-v1')), **values}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic(path, json.dumps(self.kept, indent=1).encode('utf-8'))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic(path, json.dumps(self.kept, indent=1).encode('utf-8'))
+        except OSError:  # only for the support package: neither the start nor the supervision depends on it
+            pass
 
     def _start(self, owned, state):
         import msvcrt
         generation = state['reconstruction_device_generation']
         if generation in self.attempted:
             return
-        render = (state.get('scene_width'), state.get('scene_height'))
-        output = (state.get('output_width'), state.get('output_height'))
-        if render != self.render or output != self.output:
-            raise RuntimeError('on12_extent_changed')
+        # The host scales its scene to the window's present size after every device reset; the worker follows it.
+        extent = scene_extent(state)
+        if extent is None or not self._settled(generation):
+            return
+        self.render, self.output = extent
         self.attempted.add(generation)
         self.sequence = max(self.sequence, state.get('reconstruction_sequence', 0)) + 1
         self.generation = generation
@@ -903,6 +944,13 @@ class Session:
         finally:
             for fd in fds:
                 os.close(fd)
+
+    def _settled(self, generation):
+        """Pulling at the window's edge resets the device many times a second: only the last size gets a worker."""
+        now = time.monotonic()
+        if self.pending[0] != generation:
+            self.pending = (generation, now)
+        return not self.attempted or now - self.pending[1] >= SETTLE_SECONDS
 
     def _mode(self):
         chosen = self.settings.get('upscaler', 'auto')

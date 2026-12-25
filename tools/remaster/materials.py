@@ -88,6 +88,8 @@ class Compiler:
         code, errors, raw = ctypes.c_void_p(), ctypes.c_void_p(), text.encode('latin1')
         result = self.dll.D3DCompile(raw, ctypes.c_size_t(len(raw)), b'remaster', None, None, entry.encode(), profile.encode(), self.LEGACY | self.O3, 0, ctypes.byref(code), ctypes.byref(errors))
         data, message = self._take(code), self._take(errors).decode('latin1')
+        if result & 0xffffffff == 0x8007000E:  # may pass: build_data.py tries again
+            raise MemoryError(entry)
         if result < 0 or not data:
             raise ValueError(entry + ': ' + '; '.join(line.rsplit('\\', 1)[-1] for line in message.splitlines() if 'error' in line)[:600])
         return data

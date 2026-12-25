@@ -122,7 +122,8 @@ FSR: water writes no reactive mask, as before.
     python tools/remaster/test_water.py
     python tools/remaster/lease.py run --holder W1 -- python tools/remaster/water_fixture.py --archive <Gfx.bba> --runtime <payload> --output work/water/fixture-01
 
-The fixture takes the first adapter whose description contains `--adapter` (default `RX 9070 XT`) and prints all.
+All D3D9 fixtures get their card from `tools/remaster/fixture_card.h`: `--card` names it (default `RX 9070 XT`, only with the
+lease; `"Radeon(TM) Graphics"` and `warp` need none). Any doubt ends the program with exit code 8 before it draws.
 
 Additions, 2026-12-24, RX 9070 XT. Pictures and figures at 1920x1080 output, render size 1280x720:
 

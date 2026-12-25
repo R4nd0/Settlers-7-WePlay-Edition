@@ -105,6 +105,7 @@ private:
     unsigned char* mapped_=nullptr;UINT step_=0;double tick_ms_=0;
     std::vector<Transient> textures_;std::array<Transient,2> chain_;std::vector<Pass> passes_;std::vector<Slot> slots_;
     std::vector<Timing> timings_;std::vector<std::string> ran_names_;
-    std::uint64_t serial_=0,texture_bytes_=0;HRESULT error_=S_OK;
+    static constexpr std::uint64_t RetryFrames=120;
+    std::uint64_t serial_=0,texture_bytes_=0,failed_at_=0;std::array<std::uint32_t,3> failed_for_{};HRESULT error_=S_OK,failed_=S_OK;
 };
 }

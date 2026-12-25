@@ -147,6 +147,38 @@ class VersionReportTests(unittest.TestCase):
             self.assertTrue({'on12_uses_none', *('on12_frame_generation_' + n for n in ('ml', '31', 'none'))} <= set(strings))
 
 
+class WindowSizeTests(unittest.TestCase):
+    """A new window size gets a worker of its own; the game never loses the upscaler until the next start."""
+    STATE = {'scene_width': 1056, 'scene_height': 594, 'output_width': 1600, 'output_height': 900,
+             'reconstruction_device_generation': 2, 'reconstruction_sequence': 1}
+
+    def test_extent(self):
+        self.assertEqual(on12.scene_extent(self.STATE), ((1056, 594), (1600, 900)))
+        self.assertEqual(on12.scene_extent({**self.STATE, 'scene_width': 1366, 'scene_height': 768, 'output_width': 1366, 'output_height': 768}),
+                         ((1366, 768), (1366, 768)))
+        for bad in ({'scene_width': 0}, {'scene_width': None}, {'scene_width': True}, {'scene_width': 1057}, {'output_width': 1000},
+                    {'scene_width': 2560, 'scene_height': 1440, 'output_width': 5120, 'output_height': 2880}):
+            self.assertIsNone(on12.scene_extent({**self.STATE, **bad}), bad)
+
+    def test_worker_follows_the_last_size(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            session = on12.Session(root, root / 'game.exe', {}, None, (1920, 1080), (None, None))
+            session.attempted.add(1)
+            begin = lambda generation: session._start(mock.Mock(_handle=1), {**self.STATE, 'reconstruction_device_generation': generation})
+            # A window that is being pulled: no process is started before the size rests.
+            with mock.patch.object(on12, '_kernel', side_effect=OSError('started')), mock.patch.object(on12.time, 'monotonic') as clock:
+                for clock.return_value, generation in ((10.0, 2), (10.2, 3), (10.4, 4), (10.6, 4)):
+                    begin(generation)
+                self.assertEqual((session.attempted, session.output), ({1}, (1920, 1080)))
+                clock.return_value = 10.8
+                with self.assertRaisesRegex(OSError, 'started'):
+                    begin(4)
+                self.assertEqual((session.attempted, session.render, session.output), ({1, 4}, (1056, 594), (1600, 900)))
+                begin(4)  # one worker for each device generation
+
+
 class RemasterTests(unittest.TestCase):
     """The host folder of one start: today's files without the remaster, its switches with it."""
     OLD = {'frame_generation': 'auto', 'upscale': 'quality'}
@@ -230,7 +262,7 @@ class RemasterTests(unittest.TestCase):
 
     def test_levels(self):
         rest = {'ui': (16, 1, 1, 1)}
-        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'material': (16, 1, 1, 31), 'remaster': (24, 1, 1, 511, 0, 0)})
+        self.assertEqual(self.switches({**self.OLD, 'remaster': 'full'}), {**rest, 'water': (16, 1, 1, 6), 'foliage': (16, 1, 1, 2), 'roads': (16, 1, 1, 1), 'farground': (16, 1, 1, 2), 'effects': (16, 1, 1, 2), 'units': (16, 1, 1, 2), 'cloth': (16, 1, 1, 7), 'material': (16, 1, 1, 31), 'remaster': (24, 1, 1, 3576, 0, 0)})
         self.assertEqual(self.switches({**self.OLD, 'remaster': 'subtle'}), {**rest, 'water': (16, 1, 1, 5), 'foliage': (16, 1, 1, 3), 'roads': (16, 1, 1, 2), 'farground': (16, 1, 1, 1), 'effects': (16, 1, 1, 1), 'units': (16, 1, 1, 1), 'cloth': (16, 1, 1, 15), 'material': (16, 1, 1, 7), 'remaster': (24, 1, 1, 511, 0, 1)})
         self.assertEqual(self.switches({**self.OLD, 'ultrawide': True}), {'ui': (16, 1, 1, 1)})
         self.assertEqual(self.notes, [])
@@ -250,6 +282,52 @@ class RemasterTests(unittest.TestCase):
                          {'level': 'full', 'missing': {'water.bin': 'another shape'}})
         self.start(self.OLD)
         self.assertEqual(len(self.notes), 1)  # nothing to say without the remaster
+
+    def test_part_that_cannot_be_copied_is_left_out(self):
+        # A full disk while the game starts: On12 starts without the part, and nothing half written stays.
+        from unittest.mock import patch
+        real = on12.shutil.copyfile
+
+        def copy(source, target):
+            if Path(target).name == 'on12-material-rock.private.bin':
+                Path(target).write_bytes(b'half')
+                raise OSError(28, 'No space left on device')
+            return real(source, target)
+        with patch.object(on12.shutil, 'copyfile', copy):
+            _, written = self.start({**self.OLD, 'remaster': 'full'})
+        self.assertNotIn('on12-material-rock.private.bin', written)
+        self.assertNotIn('on12-material.private.command', written)
+        self.assertIn('on12-water.private.command', written)
+        self.assertEqual(self.notes, ['on12_remaster_incomplete'])
+        self.assertEqual(json.loads((self.cache / on12.LAST_START).read_text())['remaster']['missing'],
+                         {'on12-material-rock.private.bin': 'not copied: OSError'})
+
+    def test_file_in_use_does_not_end_the_supervision(self):
+        # A virus scanner holds a file for a moment. Giving up would leave the game without FSR after the next Reset.
+        from unittest.mock import patch
+        real, locked = on12.os.replace, {on12.LAST_START}
+
+        def replace(source, target):
+            if Path(target).name in locked:
+                raise PermissionError(13, 'in use')
+            return real(source, target)
+        with patch.object(on12.os, 'replace', side_effect=replace):
+            session, _ = self.start({**self.OLD, 'remaster': 'full'})
+            names = ('automatic_supported', 'reactive_supported', 'taa_supported', 'continuous_taa_supported',
+                     'initialized', 'scene_only', 'scene_extent_ready', 'limiter_generate')
+            session.report.write_text(json.dumps({'format': 's7-on12-spatial-live-v1', 'stopped': False, 'failure': 0, 'composite_draw_calls': 1,
+                                                  'projection_jitter_hr': 0, 'reconstruction_ready': True, 'fg_state': 2, **dict.fromkeys(names, True)}))
+            camera, motion = (session.directory / f'on12-{name}.private.command' for name in ('camera-motion', 'auto-motion'))
+            locked |= {camera.name, motion.name}
+            session.observe(None)
+            self.assertEqual((session.failed, session.armed, motion.exists()), (False, False, False))
+            locked.discard(motion.name)
+            session.observe(None)
+            self.assertEqual((session.failed, session.armed, session.camera), (False, True, (1, on12.CAMERA_MODE)))
+            locked.clear()
+            session.observe(None)
+        self.assertEqual(struct.unpack('<4I', camera.read_bytes())[2:], (2, on12.MACHINE_MODE))
+        self.assertFalse([p for p in (*session.directory.iterdir(), *self.cache.iterdir()) if p.suffix == '.tmp'])
 
     def test_machine_motion_follows_frame_generation(self):
         session, _ = self.start({**self.OLD, 'remaster': 'full'})
