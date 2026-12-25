@@ -120,12 +120,13 @@ void DrawHooks(IDirect3DDevice9* d)noexcept{
 HRESULT STDMETHODCALLTYPE SceneDraw(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count){draw_vertices=0;DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
-    HRESULT hr;{const Features::Draw features(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);}
+    HRESULT hr;{const CardsDraw card(d);const Features::Draw features(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,UINT,UINT)>(81)(d,t,first,count);}
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){Features::Restore();On12Graphics::MotionPoseKey key;key.kind=1;key.primitive=t;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawIndexed(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,INT base,UINT minimum,UINT vertices,UINT first,UINT count){const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
     if(count&&vertices){draw_vertices=vertices;DrawHooks(d);}
     NativeMailboxBeforeDraw(d);
-    HRESULT hr;{const GeometryDraw mesh(d,t,base,minimum,vertices,first,count);{const Features::Draw features(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,mesh.vertices,mesh.first,mesh.count);}}
+    HRESULT hr;{const CardsDraw card(d);const GeometryDraw mesh(d,t,base,minimum,vertices,first,count);{const Features::Draw features(d);hr=SceneOriginal<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT)>(82)(d,t,base,minimum,mesh.vertices,mesh.first,mesh.count);}}
+    if(SUCCEEDED(hr))CardsDrew(d,[&](IDirect3DDevice9* raw){return raw->DrawIndexedPrimitive(t,base,minimum,vertices,first,count);});
     if(SUCCEEDED(hr)&&motion_pose&&motion_pose->Enabled()&&SceneOwn(d)&&motion_pose->CanObserve()){Features::Restore();On12Graphics::MotionPoseKey key;key.kind=2;key.primitive=t;key.base_vertex=base;key.minimum=minimum;key.vertices=vertices;key.start=first;key.primitives=count;ObserveMotionPose(d,key);}
     if(SUCCEEDED(hr)&&SceneOwn(d)&&boundary->Current()==On12Graphics::SceneBoundary::Role::Composite)++composite_draw_calls;return hr;}
 HRESULT STDMETHODCALLTYPE SceneDrawUp(IDirect3DDevice9* d,D3DPRIMITIVETYPE t,UINT n,const void* data,UINT stride){Features::Restore();const HRESULT before=SceneBeforeDraw(d);if(FAILED(before))return before;
