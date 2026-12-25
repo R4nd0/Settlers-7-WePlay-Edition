@@ -333,7 +333,8 @@ and toward the sun, slope gain of rock and stone. The loops read the step count 
 constant: bit 16 sets 6 and 5 instead of 16 and 12, with the same programs.
 
 **Measured.** Fixture, one full 1707x960 picture: rock 0.06 ms without, 0.29 with bit 16, 0.50
-full; roof 0.06, 0.16, 0.25. Game (one start, 1920x1080, FSR Quality, everything else on, 7 against 15):
+full; roof 0.06, 0.16, 0.25. Since the cure against torn near rock:
+rock 0.07, 0.37, 0.76; roof 0.06, 0.21, 0.35. The game figures that follow are from before it. Game (one start, 1920x1080, FSR Quality, everything else on, 7 against 15):
 graphics card +0.52 ms town, +0.50 ms water, +0.19 ms far. By pixel count about 0.9 ms at 1440p,
 not measured there. Flicker at rest: same. Game thread: same within a noise of 1 to 2 ms, so a
 small cost would not show; no draw or pass is added. `materials.bin` grows from 44 to 81 KB.
