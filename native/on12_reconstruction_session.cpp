@@ -10,7 +10,10 @@ namespace On12Graphics::Reconstruction {
 namespace L=Link;namespace W=WorkerWire;namespace X=Remaster::Wire;using Microsoft::WRL::ComPtr;
 namespace {
 template<class T> bool Write(HANDLE pipe,const T& packet){DWORD bytes=0;return WriteFile(pipe,&packet,sizeof(packet),&bytes,nullptr)&&bytes==sizeof(packet);}
-template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Nonce& nonce,T& packet){auto* target=reinterpret_cast<unsigned char*>(&packet);DWORD remaining=sizeof(packet);const auto deadline=GetTickCount64()+10000;
+// The worker creates its SDK objects before these answers; with a cold shader cache
+// that can take long on a slow computer. A worker that ended is noticed at once.
+constexpr DWORD CreationTimeout=60000;
+template<class T> HRESULT Read(HANDLE pipe,HANDLE peer,W::Type type,const W::Nonce& nonce,T& packet,DWORD timeout=10000){auto* target=reinterpret_cast<unsigned char*>(&packet);DWORD remaining=sizeof(packet);const auto deadline=GetTickCount64()+timeout;
     // The worker usually answers within well under a millisecond. Sleep(1)
     // costs one scheduler tick (1-15.6 ms) per frame on the render thread, so
     // yield for about 2 ms first and only then fall back to sleeping.
@@ -67,7 +70,7 @@ HRESULT Session::Initialize(ID3D12Device* device,DXGI_FORMAT format,const Connec
         for(auto& s:p->slots){D3D12_DESCRIPTOR_HEAP_DESC d{};d.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;d.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;d.NumDescriptors=4;
             hr=device->CreateDescriptorHeap(&d,IID_PPV_ARGS(&s.prepare));if(FAILED(hr))return hr;d.NumDescriptors=3;hr=device->CreateDescriptorHeap(&d,IID_PPV_ARGS(&s.compose));if(FAILED(hr))return hr;
             d.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;d.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_NONE;d.NumDescriptors=6;hr=device->CreateDescriptorHeap(&d,IID_PPV_ARGS(&s.rtv));if(FAILED(hr))return hr;}
-        if(!Write(p->output.value,b))return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);W::Status status;hr=Read(p->input.value,p->worker.value,W::Type::Bound,c.nonce,status);if(FAILED(hr))return hr;
+        if(!Write(p->output.value,b))return HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE);W::Status status;hr=Read(p->input.value,p->worker.value,W::Type::Bound,c.nonce,status,CreationTimeout);if(FAILED(hr))return hr;
         if(status.sequence||status.epoch||!status.provider[0]||status.provider.back()!=0)return E_UNEXPECTED;
         // Host and worker ship as one pair. A worker without the frame contract
         // ends at the unknown packet: report that as a version mismatch instead
@@ -142,7 +145,7 @@ HRESULT Session::InitializePresent(HWND window,std::uint32_t generation,std::uin
         for(unsigned n=0;n<P::Slots;++n){b.color[n]=L::Duplicate(s.device.Get(),s.present_color[n].Get(),s.worker.value);if(hudless)b.hudless[n]=L::Duplicate(s.device.Get(),s.present_hudless[n].Get(),s.worker.value);}
         b.ready_fence=L::Duplicate(s.device.Get(),s.present_ready.Get(),s.worker.value);b.done_fence=L::Duplicate(s.device.Get(),s.present_done.Get(),s.worker.value);
         if(!P::Valid(b,s.config.nonce))return On12Invalid(200000+__LINE__);
-        if(!Write(s.output.value,b))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::PresentBound,s.config.nonce,status);
+        if(!Write(s.output.value,b))return s.Fail(HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));W::Status status;hr=Read(s.input.value,s.worker.value,W::Type::PresentBound,s.config.nonce,status,CreationTimeout);
         if(provider)*provider=status.provider;if(hr==E_FAIL&&WaitForSingleObject(s.worker.value,0)==WAIT_TIMEOUT)return status.result?static_cast<HRESULT>(status.result):hr; // worker declined; session stays usable
         if(FAILED(hr))return s.Fail(hr);
         s.presenting=true;s.hudless=hudless;s.presents=0;s.presented_frame=0;s.slot_sequence={};s.reserved=false;return S_OK;
