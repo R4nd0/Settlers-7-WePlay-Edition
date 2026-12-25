@@ -82,6 +82,9 @@ Addresses: History Edition (Ubisoft), private notes hold the disassembly. "+400 
 | Grass, small things (picture and shadow) | shaders of Clutter | 7,000 to 12,000 | fade over the border of the alpha test | no |
 | Decals on the ground | shaders of Decal | 23,000 to 25,000 | blended fade | no |
 | Fine ground detail | shaders of Terrain | 2,000-3,200, 10,000-18,000, 15,000-19,200 | fade | no |
+| Trees of far map cells | 0x94AAA0 (distance 25,000), groups built in 0x94C220 and 0x984A50 | one buffer of 1 MiB for the map, evenly divided over the blocks of 4 x 4 cells; the rest of a block's trees is left out | hard, the whole cell at once: the wave at 250 m | no |
+| Rocks of far map cells | 0x971670 (35,000), same builder | buffer of 2 MiB, 28 bytes each | the same | no |
+| Cliffs | choice at 0x96E90D | as models | hard | yes |
 | Clouds | shaders of Cloud | 50,000 to 100,000 | fade | no |
 
 A fade over the border of the alpha test is no even fade: thin leaves go first and full ones all at the end.
@@ -94,7 +97,9 @@ Not looked at yet: cliffs, mountains, ground mesh, particles, shadow cascades, l
 | Part | State |
 |---|---|
 | Interface | agreed with the picture side 2026-12-25 (module `native/on12_spatial_hook_dissolve.h`) |
-| Trees, models (Ubisoft History) | sites written, tests on synthetic memory pass; not run in the game yet |
+| Trees, models (Ubisoft History) | run in the game with the picture side; up to 431 objects in transition at once at +400 %, limit 512 never reached. The film paths hardly contain a version change of a model, so the effect on models is not measured yet |
+| Groups of far cells (Ubisoft History) | buffers of 4 and 8 MiB. Save 69: 11,476 of 44,346 trees were missing beyond 250 m; drawn there 82 % before, 98 % after; vanishing cards on the zoom path 1,873 pixels a step before, below 33 after |
+| Cliffs, single rocks | not built yet |
 | Steam History, Gold | not mapped: the switch leaves the game original there |
 
 Switch: `S7_LOD_DISSOLVE=1`; without it no site is changed.

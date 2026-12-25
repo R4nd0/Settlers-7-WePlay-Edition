@@ -89,6 +89,13 @@ struct ModelEntry {
     int8_t shown = 0, old = -1;
 };
 struct ModelChoice { int shown, old; uint32_t part; };   // old < 0: only `shown`
+constexpr int Gone = 7;                                  // beyond the end of the range: a version without a picture
+struct ModelDraw { int first, second; uint32_t lo, hi; };  // levels of the two passes or -1; the second has hi..64
+inline ModelDraw Draw(const ModelChoice& c) {
+    if (c.old < 0) return {c.shown == Gone ? -1 : c.shown, -1, 0, Levels};
+    if (c.shown == Gone) return {c.old, -1, c.part, Levels};
+    return {c.shown, c.old == Gone ? -1 : c.old, 0, c.part};
+}
 
 struct Budget { uint32_t limit = 512, used = 0, waiting = 0; void Reset() { used = waiting = 0; } };
 

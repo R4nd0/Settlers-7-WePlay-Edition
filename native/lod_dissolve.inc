@@ -7,7 +7,7 @@ namespace lod_sites {
 using namespace ::lod_dissolve;
 constexpr uint32_t ModelTag = 0xD1000000u;        // top byte of a tagged model item's sort key, with bit 7 behind it
 constexpr uint32_t InstancingFrom = 8;            // the engine's own call for larger model batches is not a site
-constexpr float ModelEnd = .08f, TreeEnd = .2f;     // share of the range in which things leave
+constexpr float TreeEnd = .2f;                     // share of the range in which trees leave
 // Beyond 25000 the engine draws ready-made groups of cards per map cell, without the trees that end before
 // 27262.5. Those have to be gone when their cell changes over; a cell measures its own distance.
 constexpr float GroupEnd = 27262.5f, BeforeGroups = 23500.f;
@@ -47,8 +47,7 @@ struct Models {
     const unsigned char* combo = nullptr;
     int phase = 0, forced = -1;
     bool chosen = false;
-    ModelChoice choice{};
-    uint32_t end = Levels;
+    ModelDraw draw{};
 };
 Models* models = nullptr;
 
@@ -58,19 +57,15 @@ int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, 
     auto& m = *models;
     if (!m.phase) return wanted;
     if (m.phase == 2) return m.forced;
-    if (wanted < 0) return wanted;
-    const auto value = [&](size_t offset) { return *reinterpret_cast<const float*>(node + offset); };
-    m.end = Levels;
-    if (value(0xa0) * scale * scale < value(0xa4)) {           // the only objects with an end
-        m.end = EndCoverage(std::sqrt(square), std::sqrt(value(0xa8)) * scale, ModelEnd);
-        if (!m.end) return -1;
-    }
+    // Beyond the end of its range an object is "gone". That is a version like the others, so it leaves and comes back
+    // in time, not over a distance: nothing stays half dissolved under a resting camera. Far beyond nobody has to know.
+    if (wanted < 0 && square > *reinterpret_cast<const float*>(node + 0xa8) * scale * scale * 2.25f) return wanted;
     bool fresh = false;
     auto* entry = m.table.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m.combo)), m.clock.frame, fresh);
     if (!entry) return wanted;
-    m.choice = Choose(*entry, fresh, node, wanted, m.clock, duration, m.budget);
+    m.draw = Draw(Choose(*entry, fresh, node, wanted < 0 ? Gone : wanted, m.clock, duration, m.budget));
     m.chosen = true;
-    return m.choice.shown;
+    return m.draw.first;
 }
 __declspec(naked) void SelectLodHook() {
     __asm {
@@ -101,19 +96,18 @@ void __fastcall AddComboHook(unsigned char* renderer, void*, unsigned char* comb
     m.phase = 0;
     const uint32_t middle = Count(renderer, 0x3fc);
     if (!m.chosen || middle == before) return;
-    const bool change = m.choice.old >= 0;
-    if (!change && m.end >= Levels) return;
-    TagModels(renderer, before, middle, 0, change && m.choice.part < m.end ? m.choice.part : m.end);
-    if (!change || m.choice.part >= m.end) return;
+    if (!m.draw.lo && m.draw.hi >= Levels) return;
+    TagModels(renderer, before, middle, m.draw.lo, m.draw.hi);
+    if (m.draw.second < 0) return;
     // Everything but the main list belongs to the object once, not to its version.
     constexpr size_t once[] = {0x10408,0x10410,0x10418,0x10420,0x10428,0x10430,0x10438,0x10448};
     uint32_t saved[std::size(once)];
     for (size_t i = 0; i < std::size(once); ++i) saved[i] = Count(renderer, once[i]);
-    m.forced = m.choice.old; m.phase = 2;
+    m.forced = m.draw.second; m.phase = 2;
     add(renderer, combo, camera, passes);
     m.phase = 0;
     for (size_t i = 0; i < std::size(once); ++i) Count(renderer, once[i]) = saved[i];
-    TagModels(renderer, middle, Count(renderer, 0x3fc), m.choice.part, m.end);
+    TagModels(renderer, middle, Count(renderer, 0x3fc), m.draw.hi, Levels);
 }
 void __fastcall CollectModelsHook(void* renderer) {
     auto& m = *models;

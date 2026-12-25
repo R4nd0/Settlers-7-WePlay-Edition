@@ -142,10 +142,17 @@ int main() {
     CallBatch(pair[0]); CHECK(fake_block.draw == 0); CallBatch(pair[1]); CallBatch(whole);
     CHECK(seen_states.size() == 3 && (seen_states[0] & 255) == 0 && seen_states[0] >> 8 == (seen_states[1] & 255) && seen_states[1] >> 8 == 64 && seen_states[2] == 0);
     Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
-    *reinterpret_cast<float*>(fake_node + 0xa0) = 1; *reinterpret_cast<float*>(fake_node + 0xa4) = 2; *reinterpret_cast<float*>(fake_node + 0xa8) = 104.f * 104.f;
-    CollectModelsHook(fake_renderer);                                             // 100 of 104: within the last 8 %
-    CHECK(number() == 1 && (fake_list[0].bits & 0x80) && (fake_list[0].bits >> 8 & 255) == 0 && (fake_list[0].bits >> 16 & 255) == 30);
-    *reinterpret_cast<float*>(fake_node + 0xa8) = 100.f * 100.f; CollectModelsHook(fake_renderer); CHECK(number() == 0);
+    // End of the range: the object leaves and comes back in time, alone.
+    auto bits = [&](int shift) { return fake_list[0].bits >> shift & 255; };
+    *reinterpret_cast<float*>(fake_node + 0xa8) = 90.f * 90.f;
+    fake_level = -1; CollectModelsHook(fake_renderer);
+    CHECK(number() == 1 && fake_list[0].mesh == &fake_mesh[1] && bits(8) >= 1 && bits(8) < 40 && bits(16) == 64);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 0);
+    fake_level = 1; CollectModelsHook(fake_renderer);
+    CHECK(number() == 1 && fake_list[0].mesh == &fake_mesh[1] && bits(8) == 0 && bits(16) >= 1 && bits(16) < 40);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1001);
+    fake_level = -1; *reinterpret_cast<float*>(fake_node + 0xa8) = 10.f * 10.f;   // far beyond: at once
+    CollectModelsHook(fake_renderer); CHECK(number() == 0);
     fake_block.ready = 0; fake_level = 0; CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); fake_block.ready = 1;
 
     // Trees.

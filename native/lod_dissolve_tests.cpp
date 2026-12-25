@@ -35,6 +35,15 @@ int main() {
         c = frame(5000, 2, &other); CHECK(c.shown == 2 && c.old < 0);          // after a long gap
         clock.Next(5010); c = frame(5020, 1, &other); CHECK(c.shown == 1 && c.old < 0);  // not seen for a frame
     }
+    {   // the two passes of a model: together every pixel once, or the part that is left of a single version
+        for (uint32_t part = 1; part < 64; ++part) {
+            auto d = Draw({1, 2, part}); CHECK(d.first == 1 && d.second == 2 && d.lo == 0 && d.hi == part);
+            d = Draw({Gone, 2, part}); CHECK(d.first == 2 && d.second < 0 && d.lo == part && d.hi == 64);
+            d = Draw({1, Gone, part}); CHECK(d.first == 1 && d.second < 0 && d.lo == 0 && d.hi == part);
+        }
+        auto d = Draw({Gone, -1, 64}); CHECK(d.first < 0 && d.second < 0);
+        d = Draw({3, -1, 64}); CHECK(d.first == 3 && d.lo == 0 && d.hi == 64);
+    }
     {   // table with many objects and reuse
         struct Small { uint32_t key = 0, frame = 0, value = 0; };
         Table<Small> table(16); bool fresh;
