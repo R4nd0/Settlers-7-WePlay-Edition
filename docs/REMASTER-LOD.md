@@ -122,9 +122,11 @@ Not looked at yet: mountains, particles, loading of textures and models.
 | Large rocks beyond 350 m (Ubisoft History) | what a group has no kind for is drawn as a single rock, from 3 pixels on. Picture pairs on save 69: the rocks stay. Each far cell keeps a short list of its rocks. Main thread at +400 %, map 7: +0.15 ms with 1,180 such rocks (one run); GPU at most +0.04 ms. A rock changes its brightness a little when it goes into its group, at about 250 m depth; cause not known |
 | Cliffs, single rocks (Ubisoft History) | run in the game without errors. Adapters before 2026-12-25, 16:00 ended cliffs at 582 m by mistake: do not use them |
 | Room in the lists | 32,768 places for models and for rocks. Save 69 and map 7 at +400 %: nothing left out |
-| Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. They still switch, they do not dissolve. Map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
+| Shadows of single rocks | end at 8.25 times the engine's distance, at about 4 pixels. Over the last fifth of the way they get thinner in four steps; by distance, not in time, because so few pixels are not worth a memory of each rock. Longer shadows on map 7, +400 %: main thread +0.3 ms, GPU +0.02 ms |
+| Shadows of trees | the engine ended them with the change from tree to card, at 180 m at most, so every wood lost its shadows in a ring. They dissolve now from 170 to 227 m, measured in space, before a cell of 32 m can become part of a ready-made group of cards (250 m to its middle), which casts none. Small plants lost theirs much earlier: the engine tests their end with 60 m added for the shadow (a shrub that stands to 83 m lost it at 58 m, at once). Now the shadow dissolves with its plant (0x94B103, 0x94BB77). Trunks and bare branches, so all of a dead tree, stayed whole to the end of the band and went at once, because the engine thins only leaves out; now the whole shadow dissolves. Only with the longest band of the engine (high quality). Map 7, zoom, +400 %: ground that changes 386 pixels a step before, 191 after |
 | Vanishing models at 160 to 660 m | two causes. The larger one is the pause (row "Display objects"): the untouched adapter lost 1,173 of 1,695 models in view after one zoom out and back in a paused game; in the running game none stay away (2,315 in view, at most 8 moved on). It was seen only when the game was paused right after loading (1,359 of 1,695 missing; back 0.14 s after resuming); a pause after a few seconds of play lost none for good (10 of 1,695, people and carts that had moved). Cure `S7_KEEP_PROPS`: on the same path 0 of 2,323 missing, in the pause after loading and in a later one (at most 10 there, things that had moved). The other is the end by map cells; cured with the dissolve. Both built, tests green |
-| Steam History, Gold | not mapped: the switch leaves the game original there |
+| Steam History | all parts built. Same path, switches off and on (dissolve, props, shadows of small things): map 7 at normal distance and at +400 %, map 12 at +400 %. No standing object lost; what differs is people and animals that moved. One small tree 170 m away is thinner than in the original, by the rule for the end of trees (section 2) |
+| Gold | all parts built. Same path on map 7: at normal distance and at +400 % no standing object lost, 102 and 93 pixels of people that moved; the same small tree is thinner. With `S7_FINE_GROUND` the outlines of ground and rock change, as they should |
 
 Switches: `S7_LOD_DISSOLVE=1`, `S7_KEEP_PROPS=1`; without them no site is changed. `S7_KEEP_PROPS` marks the objects
 of the cells in view every half second while the turn stands still, with the engine's own function. It reads and
@@ -146,7 +148,8 @@ Films and picture pairs of a paused game need the same camera path, or pictures 
 Counting changed pixels alone rewards missing things: the adapter without far cliffs looked best. So each film passes
 two gates (`tools/remaster/lodfilm.py`):
 
-1. `measure` and `pairs`: how much changes from step to step.
+1. `measure` and `pairs`: how much changes from step to step. `strips` shows the same places of the world over consecutive
+   stops, with `--other` of two films. Look at them: a road that changes its colour in a ring counts few pixels and is seen at once.
 2. `missing --film X --original Y`: the same stops with all switches off. A place counts when we show
    something farther away there (2 % and 0.6 m tolerance), or bare ground where the original shows an object. Without `--original` the film is
    compared with everything drawn (film with `--all`, laboratory switch in `WePlayLodRecord`: nearest version, no end).
@@ -192,25 +195,26 @@ programs), rocks and cliffs changing their shading at 235 to 276 m (190), roads 
 
 ## 7. Other editions
 
-**Steam History.** The adapter leaves the game original there. The engine is the same source, built again: in the known
-pairs of `native/steam_history.h` all 33 addresses from 0x770906 to 0x9A0CD0 are shifted by -0x230. 165 of the 181
-addresses of `lod_dissolve.inc`, `keep_props.inc`, `ground_level.inc` and `shadow_casters.inc` lie in that range. That is
-a strong expectation, not a proof; each address still needs its own look. To be found one by one:
+The parts are one source for all three editions; what differs stands in tables. An address without a place in the table of
+its edition is an error when the adapter is built, and a changed byte at any place leaves the game original.
 
-- code: 0x4EBF20 (and its end 0x4EBF42), 0x4FD100, 0x4C97D0 (written in the hook `ListRingHook`), 0x4C0E10 (only inside
-  guard bytes);
-- constants: 0x1120690, 0x1120A70, 0x115E8F8, 0x115EAF0, 0x115EAF4, 0x115EAFC, by value and by who reads them;
-- data: 0x13799C0, 0x13799D0, 0x13799D8, 0x1379E90, 0x1379EF8, 0x137A028, 0x137A254. The known pairs from 0x135DB88 to
-  0x138B950 are all shifted by -0x2F10.
+**Steam History.** The same engine source, built again: `native/steam_lod.h` holds 241 pairs of addresses and the bytes of
+the 71 places that contain an address or a call out of the shifted range. All offsets in objects and all other guard bytes
+are equal. Every address was found by its own bytes in the code of the Steam program, not by adding the shift; code
+between 0x770906 and 0x9A0CD0 is indeed shifted by -0x230. The tests `lod_dissolve_hook_tests`, `ground_level_tests`,
+`keep_props_tests` and `rock_shading_tests` run a second time on these addresses with the argument `steam`.
 
-Guard bytes and original bytes that contain an address or a relative call out of the shifted range need a Steam version
-(calls within the range keep their bytes). `Native()` stops the game at an address without a pair, so the table must be
-complete before the switch opens. Offsets in objects should be the same; the guards on the loads show it.
+**Gold.** An older build by another compiler that hands over arguments in registers, but the rules, lists, limits and
+constants are the same. `native/gold_lod.inc` translates the addresses and calls the engine's functions the way Gold does,
+`native/gold_lod_sites.inc` holds the places, the hooks and the guards; `gold_lod_tests` checks each of them with chosen
+registers. Differences:
 
-**Gold.** Another program with other code (`native/gold_visual.inc` finds even the level setter by other instructions), so
-nothing carries over by a shift. To be found: choice of a level, adding a model, collecting models, rocks, trees and
-cliffs, the lists and their limits, the reading of the culling rings, the batch calls, the cells and their display
-objects. First check whether the rule exists there at all; table 4 is the list to go through.
+- the level node lies 8 bytes further back: list of levels +a4, size +a8, end +b0; versions of the cells at +34;
+- the choice of the ground is called from three places, and part of its table is written from registers;
+- the room of the card groups is changed in the two numbers of the code instead of after the construction;
+- the band of the tree shadows lies at +57058; the parts of a rock's material at +70, +48 and +38 instead of +60, +40, +34;
+- the engine sorts the lists of models and rocks with aligned moves: own lists must begin at a multiple of 16 bytes;
+- 25 places that draw a batch of models instead of 13; the function comes in EAX, ECX or EDX, or from the mesh.
 
 **Proof for each edition:** (1) all guards match on the unchanged program; (2) switch off: same picture; (3) the second gate
 on map 7, save 69 or another town, and map 12; (4) `WePlayLodRecord` without a gap of one frame; (5) two copies in a match

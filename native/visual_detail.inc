@@ -88,6 +88,7 @@ bool ShadowBiasReaders() {
 
 #include "ground_level.inc"
 #include "keep_props.inc"
+#include "rock_shading.inc"
 
 bool AppendVisualPatches(std::vector<const Patch*>& selected) {
     bool shadows=false, ultra=false, original_bias=false;
@@ -122,5 +123,5 @@ bool AppendVisualPatches(std::vector<const Patch*>& selected) {
     if (shadows || ultra) selected.push_back(&ShadowFilterPatch);
     if (range) for (const auto& patch : ShadowRangeLevels[range-1]) selected.push_back(&patch);
     if (!original_bias) selected.push_back(&ShadowBiasPatch);
-    return AppendShadowCasters(selected) && ground_level::Append(selected) && keep_props::Append(selected) && lod_sites::Append(selected);
+    return AppendShadowCasters(selected) && ground_level::Append(selected) && keep_props::Append(selected) && rock_shading::Append(selected) && lod_sites::Append(selected);
 }

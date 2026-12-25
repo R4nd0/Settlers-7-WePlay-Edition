@@ -250,7 +250,8 @@ public:
 };
 
 // What the engine knows about the tree of an item: its model and how much of it is left at the end of the range.
-struct TreeFacts { const void* resource; uint32_t end; };
+// `shadow` is the same for its shadow, which may end before the tree does.
+struct TreeFacts { const void* resource; uint32_t end, shadow = Levels; };
 // Works on the engine's unsorted list of a frame. `facts(owner)` is asked once per tree.
 class Trees {
     Table<TreeEntry> table_{1u << 14};
@@ -297,10 +298,11 @@ public:
             const Item like = items[i];
             i = j;
             if (!fits) continue;
-            if (tree.end < Levels) {                         // going: one version, less and less of it
+            const uint32_t left = shadow && tree.shadow < tree.end ? tree.shadow : tree.end;
+            if (left < Levels) {                             // going: one version, less and less of it
                 for (uint32_t p = 0; p < parts; ++p) {
-                    if (!tree.end) { items[at[p]].bits &= 0x00ffffffu; continue; }
-                    const uint32_t code = TreeCode(tree.end, false);
+                    if (!left) { items[at[p]].bits &= 0x00ffffffu; continue; }
+                    const uint32_t code = TreeCode(left, false);
                     Part value = wanted[p];
                     if (Mesh(value.key >> 24)) value.key = (value.key & 0xff000000u) | keys_.Get(value.mesh, code, clock.frame, 0xffffffffu);
                     else value.mesh = items[at[p]].mesh;

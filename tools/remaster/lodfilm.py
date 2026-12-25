@@ -64,8 +64,11 @@ PATHS = {  # start and end pose, stops
     'far': ((62000, 58000, 22000, 62000, 84000, 4000), (62000, 68000, 22000, 62000, 94000, 4000), 13),
 }
 RECORD_ALL = 8 + 4096 * 16 + 52  # Record::all in native/lod_dissolve.inc
-LOD_MUL = 0x51178D  # operand of the native scale setter, see native/visual_detail.inc
-MODELS = 0x137a020  # the renderer of models; its lists: main (0x2000 places), then those of 0x800 and 0x400, then the animated ones
+# Per edition: operand of the native scale setter (native/visual_detail.inc, gold_visual.inc) and the renderer of models.
+# Its lists: main (0x2000 places), then those of 0x800 and 0x400, then the animated ones. The same offsets in all three.
+EDITIONS = {'4ef51632a8a193050ebe8ef3f3fe38a9b240b4aa57ff62a4f381bc0f539df64f': (0x51178D, 0x137a020),   # Ubisoft History
+            '8349ae6523dfb5c54feaaa61370ec65708d2cde6d1063c1c9cfbe030b2aab410': (0x510D2D, 0x1377110),   # Steam History
+            '76ae5c8a9f74d997a662d347803398cf39ea034e5344725c0ccb0a1ea94bf5ab': (0x5593CA, 0x10e6e2c)}   # Gold
 MODEL_LISTS = 0x3fc, 0x10408, 0x10410, 0x10418, 0x10420, 0x10428, 0x10430, 0x10438, 0x10448, 0x10404
 
 
@@ -89,8 +92,9 @@ class Scale:
         from tools.graphics_lab import on12_background_pacing as pacing
         self.k = pacing.k
         owned = json.loads((Path(case) / 'owned.private.json').read_text())
-        if owned['sha256'] != pacing.UBISOFT_HISTORY_SHA256:
-            raise ValueError('Only the Ubisoft History lab client is known here.')
+        if owned['sha256'] not in EDITIONS:
+            raise ValueError('This game is none of the three known editions.')
+        operand, models = EDITIONS[owned['sha256']]
         self.handle = self.k.OpenProcess(0x0410, False, owned['pid'])
         pacing._need(self.handle)
         path, size = c.create_unicode_buffer(32768), w.DWORD(32768)
@@ -102,12 +106,12 @@ class Scale:
         self.read = lambda address, count: pacing._read(self.handle, address, count)
         base = modules[0] or 0
         # mul xmm0,[scale operand]; ... ; movss [scale],xmm0: found by its opcodes, as native/graphics_observation.cpp does.
-        code = self.read(base + LOD_MUL - 0x400000 - 4, 48)
+        code = self.read(base + operand - 0x400000 - 4, 48)
         at = next((n for n in range(0, 40, 4) if code[n:n + 4] == b'\xf3\x0f\x11\x05'), None)
         if code[:4] != b'\xf3\x0f\x59\x05' or at is None:
             raise ValueError('The LOD setter differs from the verified image.')
         self.address = struct.unpack('<I', code[at + 4:at + 8])[0]
-        self.models = base + MODELS - 0x400000
+        self.models = base + models - 0x400000
         if not .3 < self.get() < 10:
             raise ValueError(f'Unexpected LOD scale {self.get()}')
 
@@ -178,7 +182,7 @@ def profile(root):
 @contextlib.contextmanager
 def options(root, quality):
     """The copy's own Options.ini with every quality level set; the file comes back byte for byte."""
-    file = root / 'LocalData/ProfileRoot/THE SETTLERS 7 - History Edition/Options.ini'
+    file = next((root / 'LocalData/ProfileRoot').glob('*/Options.ini'))
     before = file.read_bytes()
     names = ('ShaderQuality', 'TextureQuality', 'WaterQuality', 'ShadowQuality', 'ObjectQuality', 'ClutterQuality', 'DistanceCulling')
     lines = [line for line in before.decode('utf-8-sig').splitlines() if line.split('=')[0].strip() not in names]
@@ -235,6 +239,8 @@ def film(args):
             game.apply(config, {file: (file[5:-16] + '_sequence', value)})
         if level:  # clouds drift by the clock, not with the camera
             game.apply(config, {'on12-remaster.private.command': ('remaster_sequence', (args.passes or on12_pipeline.REMASTER_PASSES[args.remaster]) & ~4096)})
+        if 'cards_ready' in game.live() and any('cards' in file for file in level):  # new tree cards take over all at once, some 320 frames later
+            bench.wait_until(lambda: game.live()['cards_ready'] == 1, 25, 'tree cards', abort=game.ended)
         if args.shadow:
             bench.command(game.host, 'on12-shadow.private.command', 'shadow_sequence', 1)
         if game.call('return game.updateHoverInfo ~= nil'):  # the game lights up what lies under the mouse
@@ -563,6 +569,45 @@ def pairs(args):
     sheet.save(args.film / f'pairs-{args.path}.jpg', quality=92)
 
 
+def strips(args):
+    """Places of the world with the largest patches, each in a row over consecutive stops: how the change looks in motion.
+    With --other the same places of a second film stand below."""
+    from PIL import Image, ImageDraw
+    films = [args.film] + ([args.other] if args.other else [])
+    stops = [[s for s in json.loads((f / 'film.json').read_text())['stops'] if s['path'] == args.path and s['stop']] for f in films]
+    patches = [q for q in json.loads((args.film / f'patches-{args.path}.json').read_text()) if any(k in q['kind'] for k in args.kinds.split(','))]
+    keep, places, tile = {}, [], 190
+    frame = lambda f, n: keep.setdefault((f, n), dict(np.load(films[f] / f"{args.path}-{stops[f][n]['stop']:02}.npz")))
+    for q in sorted(patches, key=lambda q: -q['pixels']):
+        n, x, y = q['step'], (q['box'][0] + q['box'][2]) / 2, (q['box'][1] + q['box'][3]) / 2
+        if len(places) == args.count or n >= len(stops[0]):
+            break
+        depth = frame(0, n)['depth']
+        points, _ = world(stops[0][n]['meta'], depth.shape, depth * stops[0][n]['meta']['depth_scale'])
+        place = points[int(y), int(x)]
+        if all(np.linalg.norm(place - other[0]) > args.apart * 100 for other in places):
+            places.append((place, n, q))
+    sheet = Image.new('RGB', (tile * args.columns, (tile + 14) * len(places) * len(films)))
+    draw = ImageDraw.Draw(sheet)
+    for row, (place, n, q) in enumerate(places):
+        high, wide = frame(0, n)['depth'].shape
+        seen = [k for k in range(len(stops[0])) if (lambda x, y, d: d[0] > 0 and 0 < x[0] < wide and 0 < y[0] < high)(*project(stops[0][k]['meta'], (high, wide), place[None]))]
+        first = int(np.clip(max(n - args.columns // 2, min(seen, default=0)), 0, max(len(stops[0]) - args.columns, 0)))
+        for f in range(len(films)):
+            top = (row * len(films) + f) * (tile + 14)
+            draw.text((2, top + 1), f"{films[f].name}: {q['kind']} {q['what']}, change into stop {n + 1}, {q['metres']:.0f} m, {q['pixels']} pixels; stops {first + 1} to {first + args.columns}", fill=(255, 255, 0))
+            for k in range(min(args.columns, len(stops[f]) - first)):
+                picture = frame(f, first + k)['picture']
+                x, y, d = project(stops[f][first + k]['meta'], picture.shape[:2], place[None])
+                if d[0] <= 0:
+                    continue
+                half, x, y = args.size // 2, int(round(float(x[0]))), int(round(float(y[0])))
+                sheet.paste(Image.fromarray(picture).crop((x - half, y - half, x + half, y + half)).resize((tile - 2, tile)), (k * tile, top + 14))
+    out = args.film / f'strips-{args.path}{args.name}.png'
+    sheet.save(out)
+    print(out, len(places), 'places')
+
+
 def main(argv=None):
     import lease
     work = lease.folder().parent
@@ -594,6 +639,16 @@ def main(argv=None):
     p = sub.add_parser('measure')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--least', type=int, default=24, help='pixels of the smallest patch')
+    p = sub.add_parser('strips', help='the largest changes in motion order; needs measure first')
+    p.add_argument('--film', type=Path, required=True)
+    p.add_argument('--other', type=Path)
+    p.add_argument('--path', default='zoom')
+    p.add_argument('--kinds', default='')
+    p.add_argument('--count', type=int, default=6)
+    p.add_argument('--columns', type=int, default=10)
+    p.add_argument('--size', type=int, default=96)
+    p.add_argument('--apart', type=float, default=15, help='metres between two places')
+    p.add_argument('--name', default='')
     p = sub.add_parser('missing', help='what the original shows and the film does not')
     p.add_argument('--film', type=Path, required=True)
     p.add_argument('--original', type=Path)
@@ -611,7 +666,7 @@ def main(argv=None):
             setattr(args, name, getattr(args, name).resolve())
     if getattr(args, 'output', None) and (ROOT / 'work').resolve() not in args.output.parents:
         parser.error('The output holds game data; use a folder below work/.')
-    return dict(payload=make_payload, film=film, measure=measure, missing=missing, pairs=pairs)[args.command](args)
+    return dict(payload=make_payload, film=film, measure=measure, missing=missing, pairs=pairs, strips=strips)[args.command](args)
 
 
 if __name__ == '__main__':

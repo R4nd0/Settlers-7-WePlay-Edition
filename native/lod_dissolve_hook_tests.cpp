@@ -16,7 +16,7 @@ static void Jump(uintptr_t va, const void* to) {
 static int fake_level = 0, fake_true_level = -2, added = 0;
 static HostBlock fake_block{sizeof(HostBlock), 1, 1, 0, 0, 0, 0, {}};
 static Item fake_list[256];
-static unsigned char fake_renderer[0x10500], fake_node[0x100], fake_combo[0x24], fake_camera[12];
+static unsigned char fake_renderer[0x57020], fake_node[0x100], fake_combo[0x24], fake_camera[12];
 static int fake_mesh[4];
 static std::vector<uint32_t> seen_states;
 static uint32_t select_ecx = 0;
@@ -146,11 +146,11 @@ __declspec(naked) int __cdecl CallSelectRock(const void*, float, float) {
 }
 void __fastcall FakeAddRock(unsigned char* self, void*, const void* node, const float* place, const float* camera, float scale, float size, int flag, uint32_t passes) {
     ++rock_calls;
-    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == (far_check ? 1u : 0x1fu));
+    CHECK(node == fake_node && camera == reinterpret_cast<const float*>(fake_camera) && scale == 1.f && size == 2.f && flag == 1 && passes == (!far_check ? 0x1fu : passes & 1 ? 1u : 0x3eu));
     const int level = CallSelectRock(node, 100.f * 100.f, scale);
     if (level < 0) return;
     auto& count = *reinterpret_cast<uint32_t*>(self + 0x3c);
-    (*reinterpret_cast<Item**>(self + 0x38))[count] = {fake_meshes[level][0], 0x1f000000u | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
+    (*reinterpret_cast<Item**>(self + 0x38))[count] = {fake_meshes[level][0], (passes & 1 ? 0x1fu : passes) << 24 | count << 8 | fake_meshes[level][1], fake_meshes[level], place};
     ++count;
 }
 void __fastcall FakeCollectRocks(unsigned char* self, void*) {
@@ -158,7 +158,7 @@ void __fastcall FakeCollectRocks(unsigned char* self, void*) {
     AddRockHook(self, nullptr, fake_node, reinterpret_cast<const float*>(fake_place[0]), reinterpret_cast<const float*>(fake_camera), 1.f, 2.f, 1, 0x1f);
 }
 // A far cell: the engine's stack with the two arguments on top and the camera's place at +34.
-static uint32_t far_entries = 0, far_passes = 0;
+static uint32_t far_entries = 0, far_passes = 0, far_mask = 0xcdcdcd01;
 void __fastcall FakeAddFar(unsigned char*, void*, const unsigned char*, uint32_t passes) { ++far_entries; far_passes = passes; }
 __declspec(naked) int __cdecl CallFarRocks(void*, const void*, uint32_t, const void*) {
     __asm {
@@ -167,6 +167,8 @@ __declspec(naked) int __cdecl CallFarRocks(void*, const void*, uint32_t, const v
         sub esp, 38h
         mov eax, [ebp+20]
         mov [esp+34h], eax
+        mov eax, far_mask
+        mov [esp+0ch], eax
         push dword ptr [ebp+16]
         push dword ptr [ebp+12]
         mov ecx, [ebp+8]
@@ -307,19 +309,23 @@ __declspec(naked) int __cdecl CallCliffsDone() {
     }
 }
 
-int main() {
+// With an argument: the same on the Steam addresses and original bytes.
+int main(int arguments, char**) {
     auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1106000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     if (!memory) return 2;
-    image_base = reinterpret_cast<uintptr_t>(memory);
+    image_base = reinterpret_cast<uintptr_t>(memory); steam_history = arguments > 1;
     // Original bytes of all sites.
     for (const auto& guard : lod_sites::Guards) memcpy(Native<void*>(guard.va), guard.bytes, guard.size);
-    const uint32_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
-    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable *Native<uint32_t*>(0x115eafc) = 0x4ea58579; *Native<uint32_t*>(0x115e8f8) = 0x41e49249;
-    for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(image_base + draws[i] - PreferredBase);
+    const auto profile = static_cast<uint32_t>(NativeVA(0x4c0e10));
+    for (const uintptr_t va : {0x972157, 0x9721ec}) memcpy(Native<unsigned char*>(va) + 1, &profile, 4);
+    const uintptr_t draws[] = {0x4fd100,0x94def0,0x94e1e0,0x94e4a0,0x94e0a0,0x94e360,0x94e710,0x94e640};
+    *Native<uint32_t*>(0x115eaf0) = 0x4e1502f9; *Native<uint32_t*>(0x115eaf4) = 0x4e313402;   // as in the executable
+    *Native<uint32_t*>(0x115eafc) = 0x4ea58579; *Native<uint32_t*>(0x115e8f8) = 0x41e49249;
+    for (int i = 0; i < 8; ++i) Native<uint32_t*>(0x1120690)[i * 2] = static_cast<uint32_t>(NativeVA(draws[i]));
     for (const auto& patch : Patches_) {
         auto* at = PatchAddress(patch);
         if (patch.pointer_slot) { const uint32_t value = OriginalPointer(patch); memcpy(at, &value, 4); }
-        else memcpy(at, patch.original, 5);
+        else memcpy(at, OriginalBytes(patch), patch.raw_length ? patch.raw_length : 5);
         if (patch.replacement == static_cast<const void*>(&ModelBatchHook)) {
             const unsigned char before[] = {0x8b,0x80,0x90,0,0,0}, after[] = {0x83,0xc4,0x08,0x3b,0xf7};
             memcpy(at - 6, before, 6); memcpy(at + 5, after, 5);
@@ -334,22 +340,21 @@ int main() {
     CHECK(Append(selected) && selected.empty());
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE", L"2"); CHECK(!Append(selected) && selected.empty());
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE", L"1");
-    steam_history = true; CHECK(Append(selected) && selected.empty()); steam_history = false;
-    auto refuses = [&](uintptr_t va) {
-        auto* at = Native<unsigned char*>(va); *at ^= 1; selected.clear();
+    auto refuses = [&](uintptr_t va, int offset = 0) {
+        auto* at = Native<unsigned char*>(va) + offset; *at ^= 1; selected.clear();
         CHECK(!Append(selected) && selected.empty()); *at ^= 1;
     };
     for (const auto& guard : lod_sites::Guards) for (unsigned i = 0; i < guard.size; ++i)
-        if (guard.va + i != 0x94f0cf) refuses(guard.va + i);
-    for (int i = 0; i < 8; ++i) refuses(0x1120690 + i * 8);
+        if (guard.va + i != 0x94f0cf) refuses(guard.va, i);
+    for (int i = 0; i < 8; ++i) refuses(0x1120690, i * 8);
     refuses(0x115eaf0); refuses(0x115eaf4); *Native<float*>(0x115e8f8) = 30.f; selected.clear(); CHECK(!Append(selected)); *Native<uint32_t*>(0x115e8f8) = 0x41e49249; *Native<float*>(0x115eafc) = 1e9f; selected.clear(); CHECK(!Append(selected)); *Native<float*>(0x115eafc) = GroupRockSquare;
-    refuses(0x8d7026 - 6); refuses(0x8f3e45 + 9);
-    for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va + i);
+    refuses(0x8d7026, -6); refuses(0x8f3e45, 9); refuses(0x972157, 1); refuses(0x9721ec, 4);
+    for (const uintptr_t va : {0x8d6fa9, 0x8d72a9}) for (int i : {-6, -5, -4, -3, -2, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13}) refuses(va, i);
     SetEnvironmentVariableW(L"S7_LOD_DISSOLVE_MS", L"400");
     CHECK(Append(selected) && selected.size() == std::size(Patches_));
     for (const auto* patch : selected) CHECK(WritePatch(*patch, false));
     for (const auto* patch : selected) { CHECK(WritePatch(*patch, true));
-        if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), patch->original, 5)); }
+        if (!patch->pointer_slot) CHECK(!memcmp(PatchAddress(*patch), OriginalBytes(*patch), patch->raw_length ? patch->raw_length : 5)); }
 
     CHECK(models->clock.period == Period && trees->clock.period == Period && rocks->clock.period == Period && cliffs->clock.period == Period);
     for (Clock* clock : {&models->clock, &trees->clock, &rocks->clock, &cliffs->clock}) clock->period = 0;    // the cases below change at once
@@ -479,6 +484,34 @@ int main() {
     auto cliff_range = [&](int i) { return cliffs->marks.Get(fake_list[i]); };
     CollectRocksHook(fake_rocks); CHECK(stones() == 1 && rock_items[0].key == 100 && rock_calls == 1 && !rock_range(0));
     CHECK(rock_shadow == WideRockShadow); fake_block.ready = 0; CollectRocksHook(fake_rocks); CHECK(rock_shadow == RockShadow); fake_block.ready = 1; CollectRocksHook(fake_rocks); rock_calls = 1;
+    {   // the shadow of a tree ends later than its model, but only with the longest band of the engine
+        auto band = [](float from, float to) { return ShadowBand{1 / (to * to - from * from), -from * from / (to * to - from * from)}; };
+        CHECK(LongShadows(band(9000, 18000)) && !LongShadows(band(9000, 13500)) && !LongShadows(band(6000, 9000)) && !LongShadows({}));
+        uint32_t last = Levels, end = Levels;
+        for (float d = 9000; d < 24000; d += 20) {                               // never more than an eighth at once, none at the end
+            const uint32_t now = LongShadowLeft(d * d), own = ShortShadowLeft(shadow_band, d * d);
+            CHECK(now <= last && last - now <= 8 && (now == 0) == (d >= ShadowTo));
+            CHECK(own <= end && end - own <= 8 && (own == 0) == (d >= 18000)); last = now; end = own;
+        }
+        CHECK(LongShadowLeft(16900.f * 16900.f) == Levels && ShortShadowLeft(shadow_band, 15000.f * 15000.f) == Levels);
+    }
+    {   // the shadow of a rock gets thinner in four steps before it ends
+        const float end = 2.f * rock_shadow; uint32_t last = Levels;
+        for (int n = 0; n <= 100; ++n) {
+            const float d = end * (.75f + n * .0024f); const uint32_t left = ShadowLeft(d * d, 2.f);
+            CHECK(left <= last && left && (d >= end * .8f || left == Levels)); last = left;
+        }
+        CHECK(last == Levels / 5 && ShadowLeft(end * end * 1.01f, 2.f) == Levels);
+        const Item saved[3] = {rock_items[0], rock_items[1], rock_items[2]}; auto& count = *reinterpret_cast<uint32_t*>(fake_rocks + 0x3c); const uint32_t had = count;
+        const float here[3] = {}; float there[3] = {end * .99f, 0, 0};
+        auto thin = [&](uint32_t bits) { rock_items[0] = {5, bits, fake_meshes[0], nullptr}; count = 1; ThinShadow(fake_rocks, 0, here, there, 2.f); };
+        thin(0x3f000712u);
+        CHECK(count == 2 && rock_items[0].bits == 0x01000712u && rock_items[0].key == 5 && rock_items[1].bits == 0x3e000712u);
+        CHECK(rocks->marks.Get(rock_items[1]) == Range(0, Levels / 5) && rocks->marks.Get(rock_items[0]) == Whole && rock_items[1].mesh == fake_meshes[0]);
+        thin(0x41000712u); CHECK(count == 1 && rock_items[0].bits == 0x41000712u);
+        there[0] = end * .5f; thin(0x3f000712u); CHECK(count == 1 && rock_items[0].bits == 0x3f000712u);
+        std::copy(saved, saved + 3, rock_items); count = had; rocks->marks.Reset();
+    }
     fake_level = 1; CollectRocksHook(fake_rocks);
     CHECK(stones() == 2 && rock_calls == 3 && rock_items[0].mesh == fake_meshes[1] && rock_items[1].mesh == fake_meshes[0]);
     CHECK((rock_items[0].bits & 0xffffff) == 0x22 && (rock_items[1].bits & 0xffffff) == 0x121 && rock_items[0].key != rock_items[1].key);   // matrix number untouched
@@ -537,6 +570,21 @@ int main() {
         fake_level = 2; word(group, 0x5c) = 2; ForgetFarCells(); CHECK(run(1) == 0 && !far_rocks); fake_level = -1; ForgetFarCells(); CHECK(run(1) == 0 && !far_rocks);
         // A new map may have the same numbers: when the engine makes all groups anew, nothing of the old one is used.
         fake_level = 1; ForgetFarCells(); CHECK(run(1) == 0 && far_rocks == 3); far_check = false; fake_rocks[0x5e2a4] = 1; CollectRocksHook(fake_rocks); fake_rocks[0x5e2a4] = 0; far_check = true; CHECK(far_cells[5].rocks.empty() && !far_cells[5].first);
+        {   // the shadows of a far cell: single items for the shadow maps only, also out of the picture
+            fake_level = 1; word(group, 0x5c) = 2; far_mask = 0xcdcdcd3f;
+            ForgetFarCells(); CHECK(run(0) == 0 && word(big, 0x3c) == 0 && far_cells[5].shadows.empty());    // too small for a shadow that far away
+            const float near_by = far_cell_near; far_cell_near = 0; ForgetFarCells();
+            const bool active = rocks->active; rocks->active = true;
+            CHECK(run(0) == 0 && word(big, 0x3c) == 3 && !far_rocks && far_entries == 1 && !rocks->phase);
+            for (int i = 0; i < 3; ++i) CHECK(!(fake_list[i].bits & 0xc1000000u) && (fake_list[i].bits & ShadowPasses));
+            CHECK(run(1) == 0 && word(big, 0x3c) == 3u + far_rocks);
+            fake_level = -1; ForgetFarCells(); CHECK(run(0) == 0 && word(big, 0x3c) == 0); fake_level = 1; ForgetFarCells();
+            const float saved = rock_shadow; rock_shadow = 1.f;                 // the first stone beyond the end of its shadow
+            float& x = *reinterpret_cast<float*>(stones_[0]); const float was = x; x += 100.f;
+            CHECK(run(0) == 0 && word(big, 0x3c) == 2); x = was; rock_shadow = saved;
+            word(big, 0x3c) = FarRockLimit; CallFarRocks(big + 0x8268, cell, 0, fake_camera); CHECK(word(big, 0x3c) == FarRockLimit);
+            far_mask = 0xcdcdcd01; CHECK(run(0) == 0 && word(big, 0x3c) == 0); far_cell_near = near_by; ForgetFarCells(); rocks->active = active;
+        }
         where[0] = 5000; fake_level = 1; CHECK(run(1) == 0 && !far_rocks);
         far_check = false; fake_level = 0; word(fake_node, 0x9c) = old_levels;
     }

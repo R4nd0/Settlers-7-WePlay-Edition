@@ -88,8 +88,8 @@ int main() {
     }
     {   // trees
         Trees trees; int resource = 0, mesh_a = 0, mesh_b = 0; alignas(16) char owner[4][16];
-        uint32_t left = 64;
-        auto model = [&](const void*) { return TreeFacts{&resource, left}; };
+        uint32_t left = 64, shade = 64;
+        auto model = [&](const void*) { return TreeFacts{&resource, left, shade}; };
         std::vector<Item> list(64); uint32_t count = 0;
         auto frame = [&](uint32_t time, std::vector<Item> wanted) {
             trees.clock.Next(time); std::copy(wanted.begin(), wanted.end(), list.begin());
@@ -122,6 +122,10 @@ int main() {
         frame(1552, near_); CHECK(count == 6 + 2 + 1);
         frame(1652, far_); CHECK(count == 5 + 3 + 1);                              // way back
         frame(9000, near_); CHECK(count == 6);
+        shade = 12; frame(9008, near_);                                           // its shadow alone gets thinner, then ends
+        for (uint32_t i = 0; i < 5; ++i) CHECK((list[i].bits & 0xff) == (Shadow(near_[i]) ? TreeCode(12, false) : 0u) && Passes(list[i]) == Passes(near_[i]));
+        shade = 0; frame(9012, near_); for (uint32_t i = 0; i < 5; ++i) CHECK((Passes(list[i]) == 0) == Shadow(near_[i]));
+        shade = 64;
         left = 20; frame(9016, near_); CHECK(count == 6);
         for (uint32_t i = 0; i < 6; ++i) CHECK((list[i].bits & 0xff) == TreeCode(20, false) && Passes(list[i]) == Passes(near_[i]));
         CHECK(list[5].mesh == &mesh_a && Kind(list[5]) == 4);

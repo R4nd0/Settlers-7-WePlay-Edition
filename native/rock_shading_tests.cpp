@@ -47,11 +47,11 @@ uint32_t CallLevel(void* material, uint32_t number, uint32_t level) {
 }
 }
 
-int main() {
+int main(int arguments, char**) {
     using namespace rock_shading;
     auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr, 0x1106000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     if (!memory) return 2;
-    image_base = reinterpret_cast<uintptr_t>(memory);
+    image_base = reinterpret_cast<uintptr_t>(memory); steam_history = arguments > 1;
     std::vector<const Patch*> selected;
     SetEnvironmentVariableW(L"S7_ROCK_SHADING", nullptr);
     check(Append(selected) && selected.empty(), "off without the variable, on foreign bytes");
@@ -59,17 +59,16 @@ int main() {
     SetEnvironmentVariableW(L"S7_ROCK_SHADING", L"2"); check(!Append(selected) && selected.empty(), "bad value");
     SetEnvironmentVariableW(L"S7_ROCK_SHADING", L"1"); check(!Append(selected) && selected.empty(), "changed sites are refused");
     for (const auto& guard : Guards) memcpy(At(guard.va), guard.bytes, guard.size);
-    for (const auto& site : Sites) memcpy(PatchAddress(site), site.original, 5);
+    for (const auto& site : Sites) memcpy(PatchAddress(site), OriginalBytes(site), 5);
     check(Append(selected) && selected.size() == 4, "selected");
     for (const auto& guard : Guards) for (unsigned n = 0; n < guard.size; ++n) {
         At(guard.va)[n] ^= 1; selected.clear(); check(!Append(selected) && selected.empty(), "each guard counts"); At(guard.va)[n] ^= 1;
     }
-    steam_history = true; selected.clear(); check(Append(selected) && selected.empty(), "Steam stays original"); steam_history = false;
     for (const auto& site : Sites) {
         auto* at = PatchAddress(site); int32_t to = 0;
         check(WritePatch(site, false), "patch"); memcpy(&to, at + 1, 4);
         check(at[0] == 0xe8 && at + 5 + to == static_cast<const unsigned char*>(site.replacement), "call target");
-        check(WritePatch(site, true) && !memcmp(at, site.original, 5), "restored");
+        check(WritePatch(site, true) && !memcmp(at, OriginalBytes(site), 5), "restored");
     }
 
     // A material with everything, then with one part missing at a time.

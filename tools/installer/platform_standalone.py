@@ -100,7 +100,8 @@ HISTORY_OPEN_ROOM = 'f0aaeb222e7934fc379ee9d118ff1207296b75614be9f241625bfab2ecf
 # -MaximumPhysicalCores 4 -CrossplayRoom -GameDirectory -NeoLogistics (two builds, same hash). One-PC lab r16 with all
 # three editions. Owner approved in chat 2026-12-24.
 HISTORY_SAVED_ROOM = '989a0965246cfec5ff09789336603b567ed03fa39c148aa0aa0908518c79f16a'
-# Adapters with the switches of on12_pipeline.SMOOTH_LOD (docs/REMASTER-LOD.md). None is approved yet.
+# Adapters with the switches of on12_pipeline.SMOOTH_LOD (docs/REMASTER-LOD.md): one History adapter for Ubisoft and Steam,
+# one for Gold. None is approved yet.
 SMOOTH_LOD_ADAPTERS = frozenset()
 HISTORY_PINS = {(False,False):HISTORY,
                 (True,False):'6386ddfbb3e91fccd19d858b39c21fb31dee9bb5a7dfb07efc1fcd9ca35c16b4',
@@ -467,8 +468,7 @@ def launch(root, *, environment=None, arguments=(),lan=None,on_initialized=None,
             # Only the current Gold adapter knows the on12 renderer mode.
             if value['edition']=='gold' and value['files'][adapter.relative_to(root).as_posix()]!=GOLD:
                 raise ValueError('update_required')
-            on12_session.smooth_lod=(value['edition']!='gold' and
-                                     value['files'][adapter.relative_to(root).as_posix()] in SMOOTH_LOD_ADAPTERS)
+            on12_session.smooth_lod=value['files'][adapter.relative_to(root).as_posix()] in SMOOTH_LOD_ADAPTERS
             on12_session.prepare()
             if value['edition']=='gold':on12_pipeline.gold_screen_size(options_path(root),on12_session.output)
             on12_pipeline.apply_renderer(root,executable,on12_session.files)
