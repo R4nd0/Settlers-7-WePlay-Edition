@@ -72,7 +72,7 @@ private:
     friend DWORD Register(const Registration&);
     DWORD ConsumeLocked(const Geometry*,Message*,std::shared_ptr<On12NativeMotion::Work>*);
     std::uint64_t key_=0;std::atomic<DWORD> owner_{0};std::atomic<bool> enabled_{false};
-    Message pending_{};bool pending_valid_=false;DWORD pending_receiver_=0;
+    Message pending_{};std::atomic<bool> pending_valid_{false};DWORD pending_receiver_=0;
     std::shared_ptr<On12NativeMotion::Work> pending_motion_;
 };
 DWORD Register(const Registration&);

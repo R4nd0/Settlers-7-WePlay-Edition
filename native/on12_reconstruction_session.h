@@ -38,7 +38,11 @@ public:
     HRESULT Prepare(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* depth,ID3D12Resource* motion,ID3D12Resource* reactive,const DepthParameters&,const CameraMotionParameters* camera=nullptr,ID3D12Resource* sun_mask=nullptr);
     // Source preparation must already be submitted to this queue. No queue wait
     // on the worker fence is issued unless its completion ACK was received.
+    // Submit hands the frame to the worker and returns; Acknowledge reads the ACK. Between the two the
+    // caller may Compose into a list it does not execute yet: the worker records meanwhile. The time
+    // limit runs from Submit, and a worker that ended is noticed at once, in the same frame.
     HRESULT Submit(ID3D12CommandQueue*,const SessionFrame&);
+    HRESULT Acknowledge();
     HRESULT WaitOutput(ID3D12CommandQueue*);
     HRESULT Compose(ID3D12GraphicsCommandList*,UINT slot,ID3D12Resource* color,ID3D12Resource* target,float fallback_antialiasing=0);
     // Worker presentation (frame generation, on12_frame_generation_wire.h): the
