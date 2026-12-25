@@ -131,8 +131,7 @@ draw is not measured.
 - Several hours, map changes and device loss in the game. The fixture covers one Reset.
 - The compiler version of Windows may give other words on another PC. Inputs are
   therefore checked, not the output: allowed registers, inputs and shader model.
-- Cliff programs of different distance use the same mapping, but the change
-  between them while zooming was not watched.
+- Rocks at different distances: section "One look at every distance". Ubisoft History only.
 
 ## 5. Hook
 
@@ -428,6 +427,53 @@ Measured in the game, surfaces on against off, contrast between 3 and 30 pixels:
 35 m brightness 1.04 to 1.06, contrast +25 to +44 %; at 15 m the lit wall 0.97 and +29 %, a wall in the shade 1.03 and
 +92 %; pixels at white in the whole picture 2.6 to 1.7 % (15 m) and 0.8 to 0.5 % (23 m). Gable of the trade office 1.04.
 In the dissolve between the near and coarse house model brightness moves by about 1 %, contrast by about 2 %.
+
+## One look at every distance
+
+Rocks and cliffs changed in brightness and sharpness while zooming. Two separate causes, both in the
+engine itself, so the original does it too. Neither lies in "single rock or group": both use the same programs.
+
+**1. Fewer pictures with each level** (`S7_ROCK_SHADING=1`, `native/rock_shading.inc`). When the engine sets up a mesh of
+a rock (0x970960), it picks one of three branches by the level of detail:
+
+| Level | Lost against the level before |
+|---|---|
+| 1 | detail picture (it darkens and sharpens) |
+| 2 and more | cover of grass or snow, shine, light at the edge, direction of the view; so our relief too |
+
+A shader alone cannot cure that: a program only gets what it declares, so at level 2 cover, detail and their constants
+are left over from the draw before (seen in a probe of the draws). The levels do carry the same pictures and parameters,
+so the hook sends every level through the engine's branch for level 0. A mesh without all four pictures and its
+parameters keeps the program of its level. The sorting key is as before. The number of the level goes to the host in the
+unused fourth part of c33, because the denser meshes choose their edge length by it.
+
+**2. No shadow in far cells** (patch for `lod_dissolve.inc`). Beyond 350 m of distance (about 245 to 270 m of depth when
+looking down) a map cell goes into its group with the colour pass only (AND DL,1 at 0x971C6E). None of its rocks
+cast a shadow from there on, although the shadow maps reach 512 m: shaded cliff sides turned sunlit, whole cells at once.
+The patch puts those rocks into the shadow maps one by one, with the mesh of their group.
+
+**Measured** (films of `lodfilm.py`, save 69, zoom, 1920x1080 native; rock pixels that change by themselves):
+
+| | Cures off | Cures on |
+|---|---|---|
+| +400 % detail, steps 4, 5, 6 (the jump) | 697, 1047, 1872 | 0, 0, 0 |
+| Normal detail, sum of 19 steps | 7641 (plain original: 29528, other look) | 2487 |
+
+At +400 % only cause 2 counts: rocks keep their near mesh there, and the shading alone changed nothing. At normal
+detail the film at +400 % serves as the reference (near mesh, near program). Mean light of the rocks from 120 to 180 m:
+117.4 there, 111.1 without the cures, 118.8 with them; 180 to 240 m: 95.6, 88.4, 96.7. Sharpness 180 to 240 m: 16.6, 14.7, 15.9.
+
+**Cost** (map 7, 1920x1080 native, three stops of the zoom, card shared with other work). Far shadows, switched eight times
+within one start: 2000 to 3000 more rocks for the shadow maps, GPU +0.2 to +0.7 ms, main thread +0.2 to +0.8 ms at normal detail
+and 0 to +1.3 ms at +400 % (spread there up to 3 ms, so only an estimate). Shading, two starts at normal detail: GPU -0.1 to +0.7 ms.
+
+**State.** `rock_shading.inc` is not wired into the adapter yet (`visual_detail.inc`, `build.ps1`), the shadow patch is with the
+owner of `lod_dissolve.inc`. The addresses are those of the Ubisoft History image; Gold and Steam are not mapped. Films on
+save 69 only; snow and other seasons were not looked at. That the level arrives in c33 was tested on synthetic memory, not read in the game.
+
+**What is left.** Some rocks of the game have another *shape* at level 1: an upright boulder becomes a flat one at about
+126 m on save 69. The plain original does the same, it is the mesh itself. It dissolves, and with more detail it moves
+further away. Mountains need nothing: their renderer holds one program for all levels (0x96D64B and the three after it).
 
 ## Rock geometry
 
