@@ -20,6 +20,7 @@ public:
     virtual bool Bound()=0;                                // worker presentation bound
     virtual bool MarkExternal(HWND,bool external)=0;       // runtime mark; false: runtime lacks it
     virtual std::uint32_t RuntimeReleases()=0;             // runtime swap-chain releases so far
+    virtual std::uint32_t RuntimeSuppressed()=0;           // Presents the runtime turned into a flush so far
     // flags: PresentWire::BindFlags.
     virtual HRESULT Bind(HWND,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider)=0;
     virtual HRESULT Control(std::uint32_t generation)=0;
@@ -35,8 +36,8 @@ public:
     enum Reason:std::uint32_t {None=0,NoWindow=1,RuntimeUnsupported=3,RuntimeKeptSwapChain=4,Fullscreen=5,NotTopLevel=6,ClearFailed=7,BindFailed=8,PresentFailed=9,Unresponsive=10};
     struct Stats {std::uint64_t presents=0,hudless_presents=0,timeouts=0,failures=0,binds=0,releases=0;HRESULT result=S_FALSE;std::uint32_t reason=None;};
     static constexpr unsigned TimeoutLimit=8;
-    // A runtime that has not created its swap chain yet (first frames after the
-    // host attached at startup) keeps nothing to release: retry a few times.
+    // The game's Present did not reach the runtime for this window (or the
+    // runtime kept its swap chain): retry a few times.
     static constexpr unsigned RetryFrames=120,RetryLimit=4;
     // generation: 0 off, 1 on, 2 automatic; bind_flags (PresentWire::BindFlags
     // other than HudlessSlots) apply from the next binding. A new setting also
@@ -57,7 +58,7 @@ private:
     std::uint32_t Wire()const{return generation_&&resolved_>=0?static_cast<std::uint32_t>(resolved_):generation_;}
     void Clear(WorkerPresentationTarget&);
     void Fail(WorkerPresentationTarget& t,std::uint32_t reason,HRESULT hr){stats_.reason=reason;stats_.result=hr;++stats_.failures;failed_=true;Release(t);}
-    State state_=State::Native;HWND window_=nullptr;std::uint32_t generation_=0,active_generation_=0,releases_before_=0;bool hudless_=true,failed_=false;int resolved_=-1;std::uint32_t flags_=0;unsigned timeouts_=0,retries_=0,retry_wait_=0;
+    State state_=State::Native;HWND window_=nullptr;std::uint32_t generation_=0,active_generation_=0,releases_before_=0,suppressed_before_=0;bool hudless_=true,failed_=false;int resolved_=-1;std::uint32_t flags_=0;unsigned timeouts_=0,retries_=0,retry_wait_=0;
     Stats stats_;std::array<char,64> provider_{};
 };
 inline void WorkerPresentation::Clear(WorkerPresentationTarget& t){
@@ -78,12 +79,14 @@ inline void WorkerPresentation::Frame(WorkerPresentationTarget& t,HWND window,st
         if(!want||failed_)return;
         if(!window){stats_.reason=window_reason?window_reason:NoWindow;failed_=true;return;}
         // This frame's D3D9 Present releases the runtime's own swap chain.
-        releases_before_=t.RuntimeReleases();
+        releases_before_=t.RuntimeReleases();suppressed_before_=t.RuntimeSuppressed();
         if(!t.MarkExternal(window,true)){stats_.reason=RuntimeUnsupported;failed_=true;return;}
         window_=window;state_=State::Arming;return;}
     if(!want||(state_==State::Worker&&!t.Bound())){Release(t);return;}
     if(state_==State::Arming){
-        if(t.RuntimeReleases()==releases_before_){Fail(t,RuntimeKeptSwapChain,E_UNEXPECTED);return;}
+        // A Present that was turned into a flush without a release found no swap
+        // chain: right after the start the runtime has not made one yet.
+        if(t.RuntimeReleases()==releases_before_&&t.RuntimeSuppressed()==suppressed_before_){Fail(t,RuntimeKeptSwapChain,E_UNEXPECTED);return;}
         const HRESULT hr=t.Bind(window_,Wire(),flags_|(hudless_?1u:0u),&provider_);if(FAILED(hr)){Fail(t,BindFailed,hr);return;}
         state_=State::Worker;active_generation_=Wire();timeouts_=0;++stats_.binds;stats_.result=hr;}
     if(active_generation_!=Wire()){const HRESULT hr=t.Control(Wire());if(FAILED(hr)){Fail(t,BindFailed,hr);return;}active_generation_=Wire();}

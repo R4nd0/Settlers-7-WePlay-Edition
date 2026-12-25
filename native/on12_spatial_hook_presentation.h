@@ -71,6 +71,7 @@ public:
     bool Bound()override{return context&&context->FramePresentReady();}
     bool MarkExternal(HWND window,bool external)override{return PresentationQuery(window,external?1:0).size!=0;}
     std::uint32_t RuntimeReleases()override{return PresentationQuery().releases;}
+    std::uint32_t RuntimeSuppressed()override{return PresentationQuery().suppressed;}
     HRESULT Bind(HWND window,std::uint32_t generation,std::uint32_t flags,std::array<char,64>* provider)override{fg_last_present={};return context->InitializeFramePresent(window,generation,flags,fg_queue,provider);}
     HRESULT Control(std::uint32_t generation)override{return context->ControlFramePresent(generation);}
     HRESULT Present(float frame_ms,bool hudless)override{
