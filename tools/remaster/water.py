@@ -26,12 +26,12 @@ QUALITIES = ('High', 'Medium')
 SAMPLERS, CONSTANTS = {0, 1, 4, 7, 13, 14}, {*range(218, 224)}
 # The additions, switched apart: {record: (library, qualities, entry)}. Group 1 is the water as it was; group
 # CALM and STRONG replace it, one row per pair each, while the additions are on. The ocean of medium quality
-# has another interface without scene depth and stays original.
-CALM, STRONG, SEA = 2, 3, 16  # SEA: a flag, the host reads the level and colour of the ocean at this draw
-MORE = {**{record: ('Water', QUALITIES, entry) for record, (entry, _) in RECORDS.items()}, 'OceanWater': ('Water', ('High',), 'Ocean')}
+# draws a flat plane without scene depth: the same program, the host lends it the distance.
+CALM, STRONG, SEA, DEPTH, FALL = 2, 3, 16, 32, 64  # DEPTH: the host lends the scene distance at s0; FALL: the host reads where the water lands; SEA: a flag, the host reads the level and colour of the ocean at this draw
+MORE = {**{record: ('Water', QUALITIES, entry) for record, (entry, _) in RECORDS.items()}, 'OceanWater': ('Water', QUALITIES, 'Ocean')}
 SCENES = {'WaterfallShader': ('Entity', QUALITIES, 'Falls'), 'WaterfallInstancingShader': ('Entity', QUALITIES, 'Falls'),
           'WaterShader': ('Entity', QUALITIES, 'Basin'), 'WaterInstancingShader': ('Entity', QUALITIES, 'Basin'), 'Lava': ('Water', QUALITIES, 'Lava')}
-MORE_CONSTANTS = CONSTANTS | {180, 181, 182}
+MORE_CONSTANTS = CONSTANTS | {180, 181, 182, *range(160, 176)}
 LIMITS = 128, 32  # pairs and programs the host accepts
 
 
@@ -74,7 +74,7 @@ def pack(rows, codes):
     """The layout of materials.bin; a pair may have one row per group."""
     rows = sorted(rows)
     if (not rows or len(rows) > LIMITS[0] or not 0 < len(codes) <= LIMITS[1] or len({(v, p, g) for v, p, g, _ in rows}) != len(rows)
-            or any(not 0 <= n < len(codes) or g & ~SEA not in (1, CALM, STRONG) for _, _, g, n in rows)):
+            or any(not 0 <= n < len(codes) or g & ~(SEA | DEPTH | FALL) not in (1, CALM, STRONG) for _, _, g, n in rows)):
         raise ValueError('Invalid water table.')
     body, at, table = b''.join(materials.PAIR.pack(v, p, n, g) for v, p, g, n in rows), 0, b''
     for code in codes:
@@ -122,7 +122,7 @@ def build(archive, text=None, samples=None, own=None):
                         name = f'{entry}-{level}'
                         if record not in MORE and (vendor, quality, name) not in more:
                             more[vendor, quality, name] = made[name] = composed(source, vendor, quality, entry, level, original, compiler, own)
-                        row(vertex, original, level | SEA * (entry == 'Ocean'), (made[name] if record in MORE else more[vendor, quality, name])[0])
+                        row(vertex, original, level | SEA * (entry == 'Ocean') | DEPTH * (entry == 'Ocean' and quality == 'Medium') | FALL * (entry == 'Falls'), (made[name] if record in MORE else more[vendor, quality, name])[0])
                     if samples is not None:
                         samples[f'{record}-{vendor}_{quality}'] = vertex, original
     finally:
