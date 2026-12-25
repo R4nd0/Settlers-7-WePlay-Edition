@@ -7,14 +7,13 @@ r"""What changes in the picture although only the camera moves (docs/REMASTER-LO
 
 film: one start of the test copy, one save, simulation paused. The camera goes along fixed
 paths and stops at every step until the picture has settled; each stop keeps the picture,
-the depth, the shadow result of the game and the class of the program that drew each pixel
+the depth and the class of the program that drew each pixel
 (lab host of coverage_marker.h). A stop has no jitter and no history, so what differs
 between two stops is a change of what is drawn and not noise.
 measure: every pixel of a stop is carried by its depth into the stop before and after it.
 A pop is a connected patch that this does not explain:
   vanish/appear   the surface is gone and what lies behind it is seen, or the reverse
   look            the surface is there but its colour differs by more than its surroundings allow
-  shadow          the same with a changed shadow result of the game
 Pops per metre of camera path by class, and changed share of the visible area by distance: a
 front that runs with the camera is a peak in that profile.
 Pictures and depth are game data: keep them below work/.
@@ -222,7 +221,6 @@ def film(args):
                 time.sleep(args.settle / 60)
                 meta, plane, files = burst()
                 keep = dict(picture=plane('scene-output')[..., 2::-1], depth=plane('scene-depth')[..., 0].astype(np.float32))
-                keep['sun'] = plane('scene-current-source')[..., 3]  # alpha: the game's shadow result
                 drop(files)
                 marked(1)
                 time.sleep(.03)
@@ -300,7 +298,7 @@ def load(film, stop):
     small = data['marker'].astype(np.int32)
     kind = np.stack([((small - q) ** 2).sum(-1) for q in colours]).argmin(0).astype(np.uint8)
     return dict(meta=meta, distance=distance, picture=picture, near=around(distance, True), deep=around(distance, False), low=around(picture, True),
-                high=around(picture, False), kind=kind, sun=data['sun'] if 'sun' in data else None, far=meta['depth_scale'] * .98, stop=stop)
+                high=around(picture, False), kind=kind, far=meta['depth_scale'] * .98, stop=stop)
 
 
 BINS = np.array([0, 20, 40, 60, 80, 100, 130, 160, 200, 250, 300, 370, 450, 550, 700, 900, 1200, 1600, 2500, 1e9]) * 100
@@ -408,7 +406,7 @@ def main(argv=None):
     p.add_argument('--data', type=Path, required=True, help='folder with the data files of the remaster parts')
     p.add_argument('--detail', type=int, default=0, help='S7_EXTENDED_DETAIL, 0 to 5: 5 is +400 %%')
     p.add_argument('--shadow-range', type=int, default=0, help='S7_EXTENDED_SHADOW_RANGE, 0 to 5')
-    p.add_argument('--shadow', action='store_true', help='with the blended cascades')
+    p.add_argument('--shadow', action='store_true', help='with the cascades that meet softly')
     p.add_argument('--quality', type=int, default=2, choices=(0, 1, 2, 3), help='level of every quality option of the game; 3 is high with ultra shadows')
     p.add_argument('--paths', default='pan,zoom,turn,far')
     p.add_argument('--remaster', default='full')
