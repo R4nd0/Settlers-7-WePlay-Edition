@@ -101,7 +101,7 @@ struct Feet {
             if (SUCCEEDED(device->GetVertexShaderConstantF(World, world, 4))) Add(mesh, world);
             return;
         }
-        const UINT copies = (std::min<UINT>)(often & 0x3fffffff, 256);
+        const UINT copies = std::min<UINT>(often & 0x3fffffff, 256);
         D3DVERTEXBUFFER_DESC d{};
         void* data = nullptr;
         if (!(other & D3DSTREAMSOURCE_INSTANCEDATA) || FAILED(device->GetStreamSource(1, &places, &at, &step)) || !places || step != Instance || FAILED(places->GetDesc(&d)) || d.Pool != D3DPOOL_MANAGED
@@ -130,7 +130,7 @@ struct Feet {
         }
         const auto far_ = [&](const Line& l) { return std::hypot((l.ax + l.bx) * .5f - eye[0], (l.ay + l.by) * .5f - eye[1]); };
         std::stable_sort(kept.begin(), kept.end(), [&](const Line& p, const Line& q) { return far_(p) < far_(q); });
-        count = static_cast<unsigned>((std::min<size_t>)(kept.size(), Count));
+        count = static_cast<unsigned>(std::min<size_t>(kept.size(), Count));
         constants.fill(0);
         for (unsigned n = 0; n < count; ++n) { const Line& l = kept[n]; const float row[8] = {l.ax, l.ay, l.bx, l.by, l.low, l.high, 1, 0}; std::memcpy(&constants[size_t(n) * 8], row, sizeof row); }
         found.clear();
