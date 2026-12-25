@@ -231,6 +231,11 @@ cbuffer RelightConstants:register(b1){
     float4 r_relief;          // exponent on surfaces, in crowns, warm key, exponent of lit surfaces
     float4 r_far;             // fade start, end, rest at the end, light on crowns
     uint r_mask,r_view,r_unused0,r_unused1;
+    // indirect_light only
+    float4 i_reach;           // reach of light, of occlusion, thickness of what occludes (units), most pixels
+    float4 i_strength;        // light, occlusion, exponent of the occlusion, clearance (units)
+    float4 i_share;           // fade start, fade end (units), light of what lies in shade, rest in crowns
+    float4 i_receive;         // light on sunlit surfaces, saturation of the light, rest under a moon, unused
 };
 float3 Ambient(float3 n){float3 s=n*n;return s.x*r_ambient[n.x>0?0:1].rgb+s.y*r_ambient[n.y>0?2:3].rgb+s.z*r_ambient[n.z>0?4:5].rgb;}
 static const float3 Grey=float3(.2126,.7152,.0722);
@@ -277,4 +282,88 @@ float Sunlit(int2 p,float d){
     // The sun warms and lifts what it reaches, shade turns cool: the mean of a picture stays.
     // Brighter without clipping, darker as a plain product.
     c=k>1?c*k/(1+c*(k-1)):c*k;c0[p]=float4(c,colour.a);
+}
+
+// ---- indirect light ----
+// Occlusion and the light of nearby surfaces from one trace: every slice of the hemisphere has
+// 32 sectors, a sample covers those between its front and a back of fixed thickness, and what
+// it newly covers brings its light. Own implementation of the published method: Therrien,
+// Levesque, Gilet, "Screen Space Indirect Lighting with Visibility Bitmask" (2023).
+// The noise is a fixed 4x4 tile that the filter takes out again: nothing is remembered
+// from frame to frame, so nothing can trail behind a moving unit or shimmer at rest.
+// t0 distance, t4 normals, t5 colour -> n0 light leaving the surfaces, half size
+[numthreads(8,8,1)] void Emit(uint3 id:SV_DispatchThreadID){
+    int2 limit=int2(g_size.xy)-1;float3 sum=0;
+    [unroll]for(uint n=0;n<4;++n){int2 p=min(int2(id.xy)*2+int2(n&1,n>>1),limit);if(Sky(t0[p]))continue;float4 c=t5[p];
+        float lit=(r_mask?saturate(c.a):1)*(g_sun.w>0?smoothstep(-.3,0,dot(t4[p].xyz*2-1,g_sun.xyz)):1);sum+=ToLinear(c.rgb)*lerp(i_share.z,1,lit);}
+    n0[id.xy]=float4(sum*.25,1);
+}
+// t5 finer light -> n0
+[numthreads(8,8,1)] void EmitHalf(uint3 id:SV_DispatchThreadID){uint2 size;t5.GetDimensions(size.x,size.y);n0[id.xy]=t5.SampleLevel(g_linear,(id.xy*2+1)/float2(size),0);}
+uint Sectors(float from,float to){uint a=uint(saturate(from)*32+.5),b=uint(saturate(to)*32+.5);return b<=a?0:b-a>=32?0xffffffffu:((1u<<(b-a))-1)<<a;}
+// t0..t3 distance full to 1/8, t4 normals, t5 t6 t9 light 1/2 to 1/8 -> n0 light, visibility
+[numthreads(8,8,1)] void Trace(uint3 id:SV_DispatchThreadID){
+    const uint Slices=2,Steps=7;uint2 p=id.xy;float d=t0[p];n0[p]=float4(0,0,0,1);if(Sky(d)||d>=i_share.y)return;
+    float3 centre=ViewPosition(p,d*.9995),view=-normalize(centre),normal=ToView(t4[p].xyz*2-1),upward=ToView(float3(0,0,1));
+    float reach=min(i_reach.x*g_right.w/d,i_reach.w);if(reach<2)return;
+    float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4,hidden=0,whole=0;float3 light=0;
+    [loop]for(uint s=0;s<Slices;++s){
+        float phi=(s+turn)*Pi/Slices;float2 axis2;sincos(phi,axis2.y,axis2.x);float3 direction=float3(axis2,0);
+        float3 ortho=direction-dot(direction,view)*view,axis=normalize(cross(ortho,view)),projected=normal-axis*dot(normal,axis);
+        float size=max(length(projected),1e-4),n=(dot(ortho,projected)<0?-1:1)*acos(saturate(dot(projected,view)/size));uint covered=0;whole+=size;
+        [loop]for(uint k=0;k<Steps*2;++k){
+            float side=k&1?-1:1,t=((k>>1)+along)/Steps;t=t*t*reach+1.3;float2 q=float2(p)+round(float2(axis2.x,-axis2.y)*(t*side));
+            if(any(q<0)||any(q>=g_size.xy))continue;float z=DistanceAt(q,t);if(Sky(z))continue;
+            float3 delta=ViewPosition(q,z)-centre;float far_=length(delta);if(far_>=i_reach.x)continue;
+            // Grass cards and ripples of the ground neither shade nor shine (see Horizon).
+            float rise=smoothstep(i_strength.w,i_strength.w*2.5,dot(delta,normal))*smoothstep(i_strength.w*.1,i_strength.w*.35,abs(dot(delta,upward)));if(rise<=0)continue;
+            float3 way=delta/max(far_,1e-3);float front=side*acos(clamp(dot(way,view),-1,1))-n,back=side*acos(clamp(dot(normalize(delta-view*i_reach.z),view),-1,1))-n;
+            float a=.5+.5*sin(clamp(front,-Pi/2,Pi/2)),b=.5+.5*sin(clamp(back,-Pi/2,Pi/2));uint own=Sectors(min(a,b),max(a,b)),fresh=own&~covered;if(!fresh)continue;
+            covered|=own;float part=countbits(fresh)*(size/32)*rise,near=far_/i_reach.x;
+            hidden+=part*saturate(2-2*far_/i_reach.y);float2 uv=(q+.5)*g_size.zw;float3 shine;
+            [branch]if(t<16)shine=t5.SampleLevel(g_linear,uv,0).rgb;else [branch]if(t<56)shine=t6.SampleLevel(g_linear,uv,0).rgb;else shine=t9.SampleLevel(g_linear,uv,0).rgb;
+            light+=shine*(part*(1-near*near)*saturate(.25-dot(ToView(t4[uint2(q)].xyz*2-1),way)));
+        }
+    }
+    float seen=1-smoothstep(i_share.x,i_share.y,d);n0[p]=float4(light/whole*seen,1-saturate(hidden/whole)*seen);
+}
+// Neighbours on the plane of this pixel, as Denoise. t0 distance, t5 signal -> n0
+float2 Slope(int2 p,float inverse,int2 limit){
+    float2 slope=float2(1/t0[min(p+int2(1,0),limit)]-inverse,1/t0[min(p+int2(0,1),limit)]-inverse),other=float2(inverse-1/t0[max(p-int2(1,0),0)],inverse-1/t0[max(p-int2(0,1),0)]);
+    return float2(abs(slope.x)<abs(other.x)?slope.x:other.x,abs(slope.y)<abs(other.y)?slope.y:other.y);
+}
+// Every 4x4 window holds each value of the noise tile once.
+[numthreads(8,8,1)] void Untile(uint3 id:SV_DispatchThreadID){
+    int2 p=id.xy,limit=int2(g_size.xy)-1;float d=t0[p];if(Sky(d)){n0[p]=float4(0,0,0,1);return;}
+    float inverse=1/d,weight=1e-3;float2 slope=Slope(p,inverse,limit);float4 sum=t5[p]*1e-3;
+    [unroll]for(int y=-2;y<2;++y)[unroll]for(int x=-2;x<2;++x){int2 q=clamp(p+int2(x,y),0,limit);
+        float w=saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(x,y)))*d*100);sum+=t5[q]*w;weight+=w;}
+    n0[p]=sum/weight;
+}
+// Light is smooth over much more than the tile; the occlusion stays as it is.
+void Spread(int2 p,int spread){
+    int2 limit=int2(g_size.xy)-1;float d=t0[p];float4 own=t5[p];if(Sky(d)){n0[p]=own;return;}
+    float inverse=1/d,weight=4;float2 slope=clamp(Slope(p,inverse,limit),-inverse*.02,inverse*.02);float3 sum=own.rgb*4;
+    [unroll]for(int y=-1;y<=1;++y)[unroll]for(int x=-1;x<=1;++x)if(x||y){int2 o=int2(x,y)*spread,q=clamp(p+o,0,limit);
+        float w=(x&&y?1:2)*saturate(1.2-abs(1/t0[q]-inverse-dot(slope,float2(o)))*d*40);sum+=t5[q].rgb*w;weight+=w;}
+    n0[p]=float4(sum/weight,own.a);
+}
+[numthreads(8,8,1)] void SpreadA(uint3 id:SV_DispatchThreadID){Spread(id.xy,4);}
+[numthreads(8,8,1)] void SpreadB(uint3 id:SV_DispatchThreadID){Spread(id.xy,9);}
+// t0 distance, t3 reactive, t4 normals, t5 colour, t6 light and visibility, t8 crowns -> c0
+[numthreads(8,8,1)] void Indirect(uint3 id:SV_DispatchThreadID){
+    uint2 p=id.xy;float4 colour=t5[p],found=t6[p];float d=t0[p];if(Sky(d)){c0[p]=r_view==11?0:colour;return;}
+    float crown=t8.SampleLevel(g_linear,(p+.5)*g_size.zw,0),solid=1-smoothstep(.55,1,t3[p]);
+    // What the game lit this surface with, in its own display space: that gives the surface
+    // colour, and how much of the light is ambient.
+    float3 n=t4[p].xyz*2-1,sun=max(g_sun_colour.rgb,.05)*(g_sun.w>0),ambient=max(Ambient(n),.1);float lit=(r_mask?Sunlit(p,d):1)*(g_sun.w>0?saturate(dot(n,g_sun.xyz)):0);
+    float3 given=ambient+sun*lit,surface=min(ToLinear(colour.rgb/given),.75);float share=dot(ambient,Grey)/dot(given,Grey);
+    float3 light=ToLinear(colour.rgb);float bright=dot(light,Grey);
+    // Dark already: more occlusion would only bury the painted detail.
+    float visible=lerp(1,pow(saturate(found.a),i_strength.z),i_strength.y*solid*(1-crown)*lerp(.35,1,share)*lerp(.4,1,smoothstep(.01,.10,bright)));
+    float3 albedo=saturate(light*1.5),a=2.0404*albedo-.3324,b=-4.7951*albedo+.6417,c=2.7552*albedo+.6903;light*=max(visible.xxx,((visible*a+b)*visible+c)*visible);
+    float day=smoothstep(.15,.8,dot(g_sun_colour.rgb,Grey));
+    float3 glow=max(lerp(dot(found.rgb,Grey),found.rgb,i_receive.y),0)*(i_strength.x*solid*lerp(1,i_share.w,crown)*lerp(i_receive.x,1,smoothstep(.35,.95,share))*lerp(i_receive.z,1,day));
+    if(r_view==11){c0[p]=float4(ToDisplay(glow),colour.a);return;}if(r_view==12){c0[p]=float4(visible.xxx,colour.a);return;}
+    c0[p]=float4(saturate(ToDisplay(light+glow*surface)),colour.a);
 }
