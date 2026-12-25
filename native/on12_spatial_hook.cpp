@@ -41,6 +41,26 @@
 namespace {
 using namespace WaterOn12Identity;
 using Microsoft::WRL::ComPtr;
+#pragma warning(push)
+#pragma warning(disable:4793)
+inline unsigned short X87Control()noexcept{unsigned short value;__asm{fnstcw value} return value;}
+inline unsigned short X87Status()noexcept{unsigned short value;__asm{fnstsw value} return value;}
+inline void X87SetControl(unsigned short value)noexcept{__asm{fldcw value}}
+inline void X87SetStatus(unsigned short flags)noexcept{unsigned char environment[28];__asm{fnstenv environment}
+    unsigned short now;std::memcpy(&now,environment+4,2);now=static_cast<unsigned short>((now&~0x00ffu)|flags);std::memcpy(environment+4,&now,2);__asm{fldenv environment}}
+#pragma warning(pop)
+// The Guard of this translation unit; it hides WaterOn12Identity::Guard for the modules below. Every
+// function here is entered by an ordinary x86 call: the caller keeps nothing in x87 or SSE registers
+// across it, only the control words, the sticky exception flags and the last error. Saving just those
+// costs a third of FXSAVE and FXRSTOR (20 ns, not 61), and a frame passes a Guard more than ten thousand times
+// (docs/ON12-HOOK-CPU.md). The exports below are entered from foreign code and keep the full Guard.
+struct Guard {
+    unsigned short control=X87Control(),status=X87Status();unsigned simd=_mm_getcsr();DWORD error=GetLastError();
+    Guard()noexcept{if((control&0x0c3f)!=0x003f||(simd&0x7f80)!=0x1f80){unsigned ignored=0;_controlfp_s(&ignored,_MCW_EM|_RC_NEAR,_MCW_EM|_MCW_RC);}}
+    ~Guard(){const unsigned short now=X87Status();if((now^status)&0x00ff)X87SetStatus(static_cast<unsigned short>(status&0x00ff));
+        if(X87Control()!=control)X87SetControl(control);if(_mm_getcsr()!=simd)_mm_setcsr(simd);if(GetLastError()!=error)SetLastError(error);}
+    Guard(const Guard&)=delete;Guard& operator=(const Guard&)=delete;
+};
 }
 #include "on12_spatial_hook_host.h"
 #include "on12_spatial_hook_scene.h"
@@ -58,7 +78,7 @@ using Microsoft::WRL::ComPtr;
 #include "on12_spatial_hook_install.h"
 
 extern "C" DWORD WINAPI WePlayOn12SpatialInitialize(void* opaque) {
-    Guard guard;
+    WaterOn12Identity::Guard guard;
     try {
         Config c{}; SIZE_T read = 0;
         if (!opaque || !ReadProcessMemory(GetCurrentProcess(), opaque, &c, sizeof(c), &read) || read != sizeof(c)
@@ -101,7 +121,7 @@ extern "C" DWORD WINAPI WePlayOn12SpatialInitialize(void* opaque) {
 }
 
 extern "C" DWORD WINAPI WePlayOn12UpscaleInitialize(void* opaque) {
-    Guard guard; UpscaleConfig c{}; SIZE_T read = 0;
+    WaterOn12Identity::Guard guard; UpscaleConfig c{}; SIZE_T read = 0;
     if (original_getter || !opaque || !ReadProcessMemory(GetCurrentProcess(), opaque, &c, sizeof(c), &read) || read != sizeof(c)
         || c.size != sizeof(c) || c.version != 2 || c.flags != 2 || c.sw < 640 || c.sh < 360 || c.ow <= c.sw || c.oh <= c.sh
         || c.ow > 4096 || c.oh > 4096 || c.ow > c.sw * 2 || c.oh > c.sh * 2
@@ -112,7 +132,7 @@ extern "C" DWORD WINAPI WePlayOn12UpscaleInitialize(void* opaque) {
 }
 
 extern "C" DWORD WINAPI WePlayOn12SceneInitialize(void* opaque) {
-    Guard guard; UpscaleConfig c{}; SIZE_T read=0;
+    WaterOn12Identity::Guard guard; UpscaleConfig c{}; SIZE_T read=0;
     if(original_getter||!opaque||!ReadProcessMemory(GetCurrentProcess(),opaque,&c,sizeof(c),&read)||read!=sizeof(c)
         ||c.size!=sizeof(c)||c.version!=3||c.flags!=3||c.sw<640||c.sh<360||c.ow<c.sw||c.oh<c.sh
         ||c.ow>4096||c.oh>4096||c.ow>c.sw*2||c.oh>c.sh*2||static_cast<UINT64>(c.sw)*c.oh!=static_cast<UINT64>(c.sh)*c.ow)return 0;
@@ -122,12 +142,12 @@ extern "C" DWORD WINAPI WePlayOn12SceneInitialize(void* opaque) {
 
 #ifdef S7_ON12_SPATIAL_GPU_FIXTURE
 extern "C" HRESULT On12SpatialFixtureAttach(IDirect3DDevice9* device) {
-    Guard guard; wrapper = GetModuleHandleW(L"dxwrapper.dll");
+    WaterOn12Identity::Guard guard; wrapper = GetModuleHandleW(L"dxwrapper.dll");
     if (!Module(wrapper, Wrapper)) return E_NOINTERFACE;
     apphelp = GetModuleHandleW(L"apphelp.dll"); return Attach(device);
 }
 extern "C" bool On12SpatialFixtureClose() {
-    Guard guard; const UINT64 expected_presents=scene_mode?4u:1u,expected_resets=scene_mode?4u:1u,expected_applied=scene_mode?3u:1u;
+    WaterOn12Identity::Guard guard; const UINT64 expected_presents=scene_mode?4u:1u,expected_resets=scene_mode?4u:1u,expected_applied=scene_mode?3u:1u;
     const UINT64 expected_errors=scene_mode?1u:0u; // The scene test provokes one refused Reset; HookReset counts it.
     if(scene_mode)std::fprintf(stderr,"scene close: presents=%llu original=%llu output=%llu resets=%llu failure=%lu errors=%llu applied=%llu ui_calls=%llu upscaled=%llu ui_width=%u scene_hr=%08lx\n",
         presents,original_calls,output_calls,resets,failure,errors,Stats().applied,ui_draw_calls,scene?scene->Stats().upscaled:0,scene?scene->Stats().ui_width:0,scene?scene->Stats().failure:E_FAIL);
@@ -156,16 +176,16 @@ extern "C" bool On12SpatialFixtureClose() {
     pacing_camera={};pacing_camera_frame=pacing_camera_changes=pacing_camera_invalid_frames=0;pacing_camera_seen=pacing_camera_valid=false;return true;
 }
 extern "C" HRESULT On12SpatialFixtureUpscaleAttach(IDirect3DDevice9* device, bool (*validate)(IDirect3DDevice9*, IDirect3DSurface9*)) {
-    Guard guard; render_width = render_height = 32; output_width = output_height = 64; validate_output = validate;
+    WaterOn12Identity::Guard guard; render_width = render_height = 32; output_width = output_height = 64; validate_output = validate;
     return Attach(device);
 }
 extern "C" HRESULT On12SpatialFixtureSceneAttach(IDirect3DDevice9* device,IDirect3DVertexShader9* v,IDirect3DPixelShader9* p){
-    Guard guard;scene_mode=true;render_width=render_height=16;output_width=output_height=32;scene_extent_basis={16,16,32,32};
+    WaterOn12Identity::Guard guard;scene_mode=true;render_width=render_height=16;output_width=output_height=32;scene_extent_basis={16,16,32,32};
     const HRESULT hr=Attach(device);if(SUCCEEDED(hr))boundary->FixtureUi(v,p);return hr;
 }
 extern "C" bool On12SpatialFixtureTemporalRead(bool ui){
     if(!scene||!context||!SceneOwn(admitted)||scene->Ui()!=ui)return false;
-    Guard guard;
+    WaterOn12Identity::Guard guard;
     const auto logical=On12Graphics::ReadTemporalDeviceInputs(admitted);
     const auto physical=On12Graphics::ReadTemporalDeviceInputs(context->NativeDevice());
     const UINT expected=ui?output_width:render_width;

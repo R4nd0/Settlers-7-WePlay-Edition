@@ -16,7 +16,54 @@
 #include "on12_spatial_hook_units.h"
 #include "on12_spatial_hook_water.h"
 
+#include <utility>
+
 namespace {
+// Which features may replace a program pair. Most features already know a pair that is not theirs
+// (Foreign: integers only); asking each of them for every draw is what this table saves. A feature
+// that is not named here is asked for every draw.
+template<class Feature> struct FeaturePrograms{static constexpr bool known=false;static bool Foreign(IDirect3DVertexShader9*,IDirect3DPixelShader9*)noexcept{return false;}};
+#define S7_FEATURE_PROGRAMS(Feature,active,test) template<> struct FeaturePrograms<Feature>{static constexpr bool known=true;static bool Foreign(IDirect3DVertexShader9* vs,IDirect3DPixelShader9* ps)noexcept{return !active||test(vs,ps);}}
+S7_FEATURE_PROGRAMS(MaterialFeature,material_active,materials.Unchanged);
+S7_FEATURE_PROGRAMS(WaterFeature,water_active,water.Foreign);
+S7_FEATURE_PROGRAMS(FoliageFeature,foliage_active,foliage.Foreign);
+S7_FEATURE_PROGRAMS(EffectsFeature,effects_active,effects.Foreign);
+S7_FEATURE_PROGRAMS(RoadFeature,roads_active,roads.Foreign);
+S7_FEATURE_PROGRAMS(ClothFeature,cloth_active,cloth.Foreign);
+S7_FEATURE_PROGRAMS(UnitsFeature,units_active,units.Foreign);
+S7_FEATURE_PROGRAMS(FarGroundFeature,farground_active,farground.Foreign);
+#undef S7_FEATURE_PROGRAMS
+
+template<class List> struct FeatureOrder;
+template<template<class...> class List,class... Feature> struct FeatureOrder<List<Feature...>>{using Bits=std::index_sequence_for<Feature...>;};
+template<class List,class Bits=typename FeatureOrder<List>::Bits> struct DispatchedFeatures;
+template<template<class...> class List,class... Feature,size_t... Bit> struct DispatchedFeatures<List<Feature...>,std::index_sequence<Bit...>>:List<Feature...>{
+    using All=List<Feature...>;
+    static constexpr unsigned Everyone=((1u<<Bit)|...),Always=((FeaturePrograms<Feature>::known?0u:1u<<Bit)|...);
+    // Direct mapped. A row holds for one frame at most: a pair no feature has met yet is asked again.
+    struct Row{IDirect3DVertexShader9* vs=nullptr;IDirect3DPixelShader9* ps=nullptr;std::uint64_t epoch=0;unsigned mask=0;};
+    inline static std::array<Row,512> rows{};
+    inline static std::uint64_t epoch=1,frame=0,last_epoch=0,last_generation=0;inline static unsigned last_mask=0;
+    static unsigned Mask()noexcept{
+        if(!draw_cache_enabled)return Everyone;
+        if(ForeignTarget())return Always;  // depth pass, shadow map: no feature that knows its programs draws there
+        if(draw_state.shader_generation!=shader_generation||FAILED(draw_state.shader_hr))return Everyone;
+        if(last_epoch==epoch&&last_generation==shader_generation)return last_mask;
+        auto* const vs=draw_state.vs;auto* const ps=draw_state.ps;
+        auto& row=rows[((reinterpret_cast<std::uintptr_t>(vs)>>4)*31^(reinterpret_cast<std::uintptr_t>(ps)>>4))%rows.size()];
+        if(row.epoch!=epoch||row.vs!=vs||row.ps!=ps)row={vs,ps,epoch,((FeaturePrograms<Feature>::Foreign(vs,ps)?0u:1u<<Bit)|...)};
+        last_epoch=epoch;last_generation=shader_generation;return last_mask=row.mask;
+    }
+    // A switch, a new frame or released objects: every pair is asked anew.
+    static void Command()noexcept{All::Command();++epoch;}
+    static void Rebind()noexcept{All::Rebind();if(frame!=presents){frame=presents;++epoch;}}
+    static void Release(IDirect3DDevice9* device)noexcept{All::Release(device);++epoch;}
+    static void Stop(IDirect3DDevice9* device)noexcept{All::Stop(device);++epoch;}
+    template<size_t N,class T> struct When{std::optional<typename T::Draw> draw;When(unsigned mask,IDirect3DDevice9* d)noexcept{if(mask&(1u<<N))draw.emplace(d);}};
+    // Bases are built in list order and undone in reverse, as in HookFeatures::Draw.
+    struct Draw:When<Bit,Feature>...{explicit Draw(IDirect3DDevice9* d)noexcept:Draw(Mask(),d){}Draw(const Draw&)=delete;Draw& operator=(const Draw&)=delete;
+    private:Draw(unsigned mask,IDirect3DDevice9* d)noexcept:When<Bit,Feature>(mask,d)...{}};
+};
 // The sun mask comes first: it reads what the game has bound, before another feature changes it.
-using Features=On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,UiFeature>;
+using Features=DispatchedFeatures<On12Graphics::HookFeatures<SunMaskFeature,MaterialFeature,RemasterFeature,WaterFeature,FoliageFeature,EffectsFeature,RoadFeature,ClothFeature,UnitsFeature,FarGroundFeature,GeometryFeature,UiFeature>>;
 }
