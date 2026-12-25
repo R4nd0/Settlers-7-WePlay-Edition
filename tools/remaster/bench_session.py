@@ -28,6 +28,7 @@ from tools.graphics_lab.s7_measure import live, wait_until, warm  # noqa: E402
 from tools.graphics_lab.s7_play import command, publish  # noqa: E402
 
 BRIDGE_BUILD = 'lua-bridge-build-20261201-claude-05'
+GOLD_BRIDGE_BUILD = 'lua-bridge-build-20261225-claude-06'  # ticks on Gold's frame clock
 DXVK_SHA256 = '265888c31ca78dffa290c39cb7e50bfb02762590e41927906e46fb32f01497fa'
 
 # Installed once per loaded world. camera.update is the only place where the
@@ -88,16 +89,27 @@ class Start(cadence.Game):
             import display_settings
             threading.Thread.__init__(self, daemon=True)
             self.limiter, self.restore = False, lambda: None
+            self.edition, self.executable = cadence.layout(root)
             self.case, self.root, self.code, self.error, self.pid, self.session = case, root, None, None, None, None
             displays = display_settings.enumerate_displays()
             device = next(d for d in displays if d['primary'])['device']
             display_settings.prepare_windowed(root)
             self.arguments = ('-vSynch',) + tuple(display_settings.game_arguments(
                 dict(device=device, width=size[0], height=size[1], mode='windowed'), displays))
+            if self.edition == 'gold':  # Gold takes its window size only from Options.ini
+                import on12_pipeline
+                import platform_standalone
+                on12_pipeline.gold_screen_size(platform_standalone.options_path(root), size)
 
     def run(self):
         if self.session:
             return super().run()
+        if self.edition == 'gold':
+            try:
+                self.code = cadence.start_gold(self.root, self.arguments, None, self.started)
+            except Exception as error:
+                self.error = f'{type(error).__name__}: {error}'
+            return
         import graphics_profile
         import launch_local
         spawn = launch_local.spawn_game
@@ -118,12 +130,14 @@ def verify_copy(root):
     """Refuse a copy that would need elevation or that still carries another renderer."""
     import launch_local
     import platform_standalone
-    launch_local.verify_bundle(root)
-    _, executable, _ = platform_standalone.load(root)
+    edition, executable = cadence.layout(root)
+    if edition != 'gold':  # Gold has no local-bundle.json; load() above checked every pinned file
+        launch_local.verify_bundle(root)
     if subprocess.run([str(root / platform_standalone.POLICY_FILE), 'check', str(executable)], capture_output=True, timeout=15).returncode:
         raise ValueError('The copy has no network filter; the bench never asks for elevation.')
-    if digest(root / 'Base/Bin/d3d9.dll') != DXVK_SHA256:
+    if digest(executable.with_name('d3d9.dll')) != DXVK_SHA256:
         raise ValueError('The copy does not hold the DXVK d3d9.dll.')
+    return edition, executable
 
 
 def window_of(pid):
@@ -166,7 +180,8 @@ class Session:
         self.save, self.generation = None, (config['frame_generation'], 60)
 
     def __enter__(self):
-        verify_copy(self.root)
+        self.edition, self.executable = verify_copy(self.root)
+        self.report['edition'] = self.edition
         self.case.mkdir(parents=True)
         shutil.copytree(self.root / 'LocalData/ProfileRoot', self.case / 'profile-backup')
         self.profile = cadence.profile_state(self.root)
@@ -178,15 +193,31 @@ class Session:
         self.start.start()
         try:
             wait_until(lambda: (self.case / 'owned.private.json').exists(), 90, 'game process', abort=self.ended)
-            wait_until(lambda: self.bridge.inject(self.work / BRIDGE_BUILD), 90, 'bridge injection', poll=1, abort=self.ended)
+            if self.edition == 'gold':
+                # Gold sets the pointer the bridge hooks while it starts; an earlier hook is lost.
+                wait_until(self.drawing, 90, 'first pictures', poll=1, abort=self.ended)
+            wait_until(lambda: self.bridge.inject(self.work / (GOLD_BRIDGE_BUILD if self.edition == 'gold' else BRIDGE_BUILD)), 90, 'bridge injection', poll=1, abort=self.ended)
             wait_until(lambda: (self.bridge.live() or {}).get('state_present'), 90, 'UI Lua state', abort=self.ended)
             on12_background_pacing.set_background_pacing(self.case, True)
-            self._wait(lambda: self.call('return state.currentMode == 1 and focalizer.created == true'), 90, 'main menu')
+            # A Gold copy without a confirmed profile stops at its profile page, which has no map behind it.
+            menu = 'return state.currentMode == 1' + ('' if self.edition == 'gold' else ' and focalizer.created == true')
+            self._wait(lambda: self.call(menu), 90, 'main menu')
             self.report['start_seconds'] = round(time.monotonic() - started, 1)
         except BaseException as error:
             self.__exit__(type(error), error, None)
             raise
         return self
+
+    def drawing(self):
+        """The game has a window and its frame loop runs."""
+        try:
+            window_of(self.start.pid)
+        except RuntimeError:
+            return False
+        if self.host:
+            return live(self.host).get('presents', 0) > 120
+        self.window_since = getattr(self, 'window_since', None) or time.monotonic()
+        return time.monotonic() - self.window_since > 12
 
     def __exit__(self, kind, error, _):
         if error is not None:
@@ -198,14 +229,25 @@ class Session:
                 self.bridge.quit()
             except Exception as failure:
                 self.report['quit_error'] = f'{type(failure).__name__}: {failure}'
+                try:  # without the bridge: close the window, so that the start still restores the copy
+                    c.WinDLL('user32').PostMessageW(c.c_void_p(window_of(self.start.pid)), 0x10, None, None)
+                except (OSError, RuntimeError):
+                    pass
         self.start.join(60)
         self.start.restore()
         for name in self.config.get('environment', {}):
             os.environ.pop(name, None)
         self.report.update(exit_code=self.start.code, launch_error=self.start.error, still_running=self.start.is_alive(),
                            on12_reason=self.start.session.reason if self.start.session else None,
-                           dxvk_restored=digest(self.root / 'Base/Bin/d3d9.dll') == DXVK_SHA256)
+                           dxvk_restored=digest(self.executable.with_name('d3d9.dll')) == DXVK_SHA256)
         if not self.start.is_alive():
+            if self.edition == 'gold':  # the window size of the bench is not the copy's own setting
+                own = 'LocalData/ProfileRoot/Profiles/Options.ini'
+                backup = self.case / 'profile-backup/Profiles/Options.ini'
+                if backup.exists():
+                    (self.root / own).write_bytes(backup.read_bytes())
+                else:
+                    (self.root / own).unlink(missing_ok=True)
             after = cadence.profile_state(self.root)
             self.report['profile_changes'] = sorted(k for k in {*self.profile, *after} if self.profile.get(k) != after.get(k))
         (self.case / 'session.json').write_text(json.dumps(self.report, indent=2))
