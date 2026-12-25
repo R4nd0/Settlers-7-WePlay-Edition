@@ -235,7 +235,7 @@ cbuffer RelightConstants:register(b1){
     float4 i_reach;           // reach of light, of occlusion, thickness of what occludes (units), most pixels
     float4 i_strength;        // light, occlusion, exponent of the occlusion, clearance (units)
     float4 i_share;           // fade start, fade end (units), light of what lies in shade, rest in crowns
-    float4 i_receive;         // light on sunlit surfaces, saturation of the light, rest under a moon, unused
+    float4 i_receive;         // light on sunlit surfaces, saturation of the light, rest under a moon, share of a contact shadow that remains in the shade
     // sun_contact only
     float4 k_reach;           // length, thickness of large occluders, clearance (units), radius of the sun's disc
     float4 k_strength;        // of large occluders, of small ones, most pixels, colour step that tells a thing from grass
@@ -380,7 +380,7 @@ void Spread(int2 p,int spread){
 float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
 [numthreads(8,8,1)] void SunRay(uint3 id:SV_DispatchThreadID){
     const uint Steps=14;uint2 p=id.xy;float d=t0[p];u0[p]=0;if(Sky(d)||d>=i_share.y)return;
-    float3 normal=ToView(t4[p].xyz*2-1),sun=ToView(g_sun.xyz);float facing=dot(normal,sun);if(facing<=0||(r_mask&&t5[p].a<=0))return;
+    float3 normal=ToView(t4[p].xyz*2-1),sun=ToView(g_sun.xyz);float facing=dot(normal,sun);if(facing<=0)return;
     float turn=((((p.x+p.y)&3)<<2)+(p.x&3)+.5)/16,along=(((p.y-p.x)&3)+.5)/4;float2 disc;sincos(turn*2*Pi,disc.y,disc.x);
     float3 side=normalize(cross(sun,abs(sun.y)<.9?float3(0,1,0):float3(1,0,0))),up=cross(side,sun);sun=normalize(sun+(side*disc.x+up*disc.y)*(k_reach.w*sqrt(along)));
     float reach=min(k_reach.x,k_strength.z*d/g_right.w),taken=0;float3 start=ViewPosition(p,d)+normal*d*(.0005+.001*(1-facing)),upward=ToView(float3(0,0,1)),own=t5[p].rgb;
@@ -407,6 +407,8 @@ float2 Hue(float3 c){return (c.rg-c.b)/(max(c.r,max(c.g,c.b))+.08);}
 // game gave, so the shadow has the tone of the game's own and ends where those begin.
 [numthreads(8,8,1)] void SunApply(uint3 id:SV_DispatchThreadID){
     uint2 p=id.xy;float4 colour=t5[p];float d=t0[p],taken=t1[p];if(r_view==13){c0[p]=float4(1-taken.xxx,colour.a);return;}if(Sky(d)||taken<=0){c0[p]=colour;return;}
-    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*((r_mask?Sunlit(p,d):1)*saturate(dot(n,g_sun.xyz)));
-    float solid=1-smoothstep(.55,1,t3[p]);c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken*solid),colour.a);
+    float3 n=t4[p].xyz*2-1,ambient=max(Ambient(n),.1),sun=max(g_sun_colour.rgb,0)*saturate(dot(n,g_sun.xyz));float lit=r_mask?Sunlit(p,d):1;sun*=lit;
+    float solid=1-smoothstep(.55,1,t3[p]);taken*=solid;
+    // In the shade there is no sun to take, but the foot of a wall still sees less of the sky.
+    c0[p]=float4(colour.rgb*lerp(1,ambient/(ambient+sun),taken)*(1-taken*i_receive.w*(1-lit)),colour.a);
 }

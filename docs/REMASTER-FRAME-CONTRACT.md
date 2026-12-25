@@ -241,6 +241,7 @@ the upscaler.
 | `contact_shadow` | switch, needs sun | 12 steps, 2.4 m, one filter | .7 (.45 / .85) |
 | `bounce_light` | switch | one bounce within 9 m from the 1/8 picture | 3 (1.6 / 5) |
 | `shade` | helper | one composite for the three above | - |
+| `sun_contact` | switch, needs sun; replaces `contact_shadow` | 14 steps, 2.4 m, sun disc of .06, one filter, own composite | large .85, small .7 (.55, .4 / 1, .9) |
 | `indirect_light` | switch; replaces `ambient_occlusion` and `bounce_light` | light and occlusion from nearby surfaces in one trace (visibility bitmask, 2 directions, 2x7 samples, 12 m, occlusion 4 m), own composite | light 12, occlusion 1.1, power 2.8 (6, .7, 2 / 16, 1.25, 3.2) |
 | `sun_and_shade` | switch, needs sun | light of the game computed again from the form (normals at 1/4 size): sunward faces brighter and warmer, shade cooler | relief .12 / 1.2 on lit faces, shade .82 .88 .99 (half / one and a half); lit crowns .28 (.14 / .45) |
 | `aerial_perspective` | switch | distance and height haze, sun tint | .35, reach 1300 m (.22, 1500 / .55, 950) |
@@ -283,7 +284,13 @@ change between frames.
   - The strength of 12 is a matter of look, not physics: the game lights in display space, so its shade is
     much brighter than real shade and a physical bounce disappears in it. Under a moon 30 % of it remains.
   - With this switch on, `shade` leaves out the two older passes even when their bits are set, but they still cost
-    time: use 1530 (511 without 1 and 4, with 1024) instead of 511.
+    time: use 3576 (511 without 1, 2 and 4, with 1024 and 2048) instead of 511.
+- **Sun contact** (wave 6). The clearance rule of `contact_shadow` keeps meadows clean, but takes the
+  shadow from everything low. Here low and thin things count within the first part of the ray when they
+  differ in colour from what they shade and neither side lies in leaves or grass: a tuft has the colour
+  of its meadow, a foot, a post or a wall base has not. The ray is dense near the surface and aims
+  at a point of an enlarged sun disc, so a shadow is sharp at the foot and soft further out. The composite takes the sun out of the light the game
+  gave: the shadow has the tone of the game's own and takes no sun where those lie already; there 35 % of it stays, because the foot of a wall sees less sky. Fixed noise tile, no memory.
 - **Haze** starts at 1.8 times the viewing distance, taken from the camera alone:
   foreground and middle distance stay clear at every zoom and nothing pumps. Its
   colour is `Frame.haze`, half way to a warm neutral of the same brightness; the
@@ -353,8 +360,8 @@ before the graph frees its textures. The other order loses the device. Textures
 and pipelines are made at the first switch-on, which may cost one hitch.
 
 - Switch: `on12-remaster.private.command`, six 32-bit values: 24, 1, sequence,
-  passes (0 off, 2047 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
-  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light), view (0 to 3), look
+  passes (0 off, 4095 all: 1 ambient occlusion, 2 contact shadow, 4 bounce, 8 haze, 16 shafts,
+  32 bloom, 64 local contrast, 128 grading, 256 sun and shade, 512 valley fog, 1024 indirect light, 2048 sun contact), view (0 to 3), look
   (0 default, 1 subtle, 2 strong). A change restarts the rest hold.
 - Live report: `remaster_*` (look: `remaster_look`) and `remaster_ms` with one time per pass. A new pass
   or helper in `AddEffects` also needs its name in `TimerNames`, in graph order.

@@ -60,7 +60,7 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         struct {float ambient[6][4],unused[3][4];std::uint32_t mask,view,none[2];float values[24];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
         for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)c.ambient[n][k]=f.ambient[n][k];
         const float values[]{s.indirect_metres*unit,s.indirect_occlusion_metres*unit,s.indirect_thickness_metres*unit,s.indirect_pixels*f.height/954,s.indirect_strength,s.indirect_occlusion,s.indirect_power,s.clearance_metres*unit,
-            s.fade_start_metres*unit,s.fade_end_metres*unit,s.indirect_shaded,s.indirect_crowns,s.indirect_lit,s.indirect_saturation,s.indirect_moon,0,
+            s.fade_start_metres*unit,s.fade_end_metres*unit,s.indirect_shaded,s.indirect_crowns,s.indirect_lit,s.indirect_saturation,s.indirect_moon,s.sun_contact_shaded,
             s.sun_contact_metres*unit,s.sun_contact_thickness_metres*unit,s.clearance_metres*unit,s.sun_contact_disc,s.sun_contact_large,s.sun_contact_small,s.sun_contact_pixels*f.height/954,s.sun_contact_colour};
         static_assert(sizeof(c)==Graph::MaxConstants,"RelightConstants of remaster_ao.hlsl");
         std::memcpy(c.values,values,sizeof(values));c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};

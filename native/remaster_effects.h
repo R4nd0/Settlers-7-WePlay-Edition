@@ -19,7 +19,7 @@ struct EffectSettings {
     float indirect_metres=12,indirect_occlusion_metres=4,indirect_thickness_metres=1.2f,indirect_pixels=360;
     float indirect_strength=12,indirect_occlusion=1.1f,indirect_power=2.8f,indirect_shaded=.15f,indirect_crowns=.5f,indirect_lit=.6f,indirect_saturation=1.35f,indirect_moon=.3f;
     // sun_contact: length of the ray, thickness of large occluders, radius of the sun's disc; strength of large and small occluders
-    float sun_contact_metres=2.4f,sun_contact_thickness_metres=.9f,sun_contact_disc=.06f,sun_contact_large=.85f,sun_contact_small=.7f,sun_contact_pixels=220,sun_contact_colour=.12f;
+    float sun_contact_metres=2.4f,sun_contact_thickness_metres=.9f,sun_contact_disc=.06f,sun_contact_large=.85f,sun_contact_small=.7f,sun_contact_pixels=220,sun_contact_colour=.2f,sun_contact_shaded=.35f;
     // sun_and_shade: colour of shade against sunlit ground, exponent of the form light
     float shade_tint[3]{.82f,.88f,.99f},shade_strength=1,relief=.12f,relief_crowns=.2f,relief_lit=1.2f,key_warmth=1,crown_light=.28f;
     // aerial_perspective: clear up to `start` times the viewing distance, then
