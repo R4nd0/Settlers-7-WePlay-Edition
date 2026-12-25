@@ -91,13 +91,20 @@ int main(){
     game.Fill(.5f);frame+=Phases;noise=step();Need(close(out[20][20],.6f+noise,.002f),"a gap in the frames starts anew");
     // The camera starts to pan slowly out of a view that stood: far things move less than the limit for objects, and
     // must neither smear nor lag. Afterwards it stops, and the picture becomes constant again.
-    {const auto pattern=[&](float at){for(UINT y=0;y<H;++y)for(UINT x=0;x<W;++x)for(float& c:game.value[y][x])c=.4f+.2f*std::sin(1.5f*(x-at));};
-        float worst=0;for(unsigned stood:{Phases+Phases/2,2*Phases,5*Phases})for(const float speed:{.05f,.12f,.2f}){
+    {const auto pattern=[&](float at){for(UINT y=0;y<H;++y)for(UINT x=0;x<W;++x)for(float& c:game.value[y][x])c=.4f+.3f*std::sin(1.5f*(x-at));};
+        float worst=0;for(unsigned stood:{Phases+Phases/2,2*Phases,5*Phases})for(const float speed:{.05f,.12f,.2f,.5f}){
             float at=0;still.Restart();drift=0;motion.Fill(0);pattern(at);for(unsigned n=0;n<stood;++n)step();
-            drift=speed*.6f;for(auto& row:motion.value)for(auto& p:row)p[0]=-speed;
+            drift=speed>.4f?.1f:speed*.6f;  // the last one is near ground: five times the camera's figure
+            for(auto& row:motion.value)for(auto& p:row)p[0]=-speed;
             for(unsigned n=0;n<3*Phases;++n){at+=speed;pattern(at);noise=step();for(UINT y=8;y<H-8;++y)for(UINT x=8;x<W-8;++x)worst=(std::max)(worst,std::fabs(out[y][x]-game.value[y][x][0]-.1f));}
             drift=0;motion.Fill(0);for(unsigned n=0;n<5*Phases;++n)step();Need(range(2*Phases,20,20)<.0015f&&close(out[20][20],game.value[20][20][0]+.1f,.004f),"constant after a pan");}
-        std::printf("slow pan: largest error %.4f\n",worst);Need(worst<.11f,"a slow pan out of a view that stood smears");game.Fill(.5f);}
+        std::printf("slow pan: largest error %.4f\n",worst);Need(worst<.06f,"a slow pan out of a view that stood smears");
+        // The game's camera eases out, a tenth less every frame. While it creeps, the picture must not start to flicker again.
+        worst=0;for(const float ratio:{1.f,.2f}){float at=0,speed=.6f;still.Restart();motion.Fill(0);unsigned n=0;
+            for(;speed>1e-6f;++n,speed*=.9f){at+=speed;drift=speed*ratio;for(auto& row:motion.value)for(auto& p:row)p[0]=-speed;pattern(at);step();
+                if(speed*ratio<.002f)for(UINT y=8;y<H-8;++y)for(UINT x=8;x<W-8;++x)worst=(std::max)(worst,std::fabs(out[y][x]-game.value[y][x][0]-.1f));}
+            drift=0;motion.Fill(0);for(n=0;n<5*Phases;++n)step();Need(range(2*Phases,20,20)<.0015f,"constant after easing out");}
+        std::printf("easing out: largest error %.4f\n",worst);Need(worst<.02f,"the picture flickers while the camera eases out");game.Fill(.5f);}
     const float raster=Raster(g);std::printf("fire: steps at the borders of the render pixels %.3f times those inside\n",raster);Need(raster<1.1f,"no raster of the render pixels in fire");
     std::puts("{\"fixture\":\"fsr-still\",\"passed\":true}");return 0;
 }

@@ -44,7 +44,7 @@ public:
         // A gap: the camera moved in between, or the host repeated a phase.
         if(sequence!=sequence_+1){collected_=false;for(auto& r:ring_)r.sequence=0;}sequence_=sequence;drift_+=camera_pixels;
         Phase* phase=&ring_[0];for(auto& r:ring_){if(r.sequence&&r.jitter[0]==jitter_x&&r.jitter[1]==jitter_y){phase=&r;break;}if(r.sequence<phase->sequence)phase=&r;}
-        const bool compared=phase->sequence&&phase->jitter[0]==jitter_x&&phase->jitter[1]==jitter_y&&phase->sequence+phases_==sequence&&drift_-phase->drift<.03;
+        const bool compared=phase->sequence&&phase->jitter[0]==jitter_x&&phase->jitter[1]==jitter_y&&phase->sequence+phases_==sequence&&drift_-phase->drift<.005;
         phase->sequence=sequence;phase->drift=drift_;phase->jitter[0]=jitter_x;phase->jitter[1]=jitter_y;
         const unsigned before=next_,now=1-next_;next_=now;auto *old_mean=mean_[before].Get(),*old_shown=shown_[before].Get(),*mean=mean_[now].Get(),*shown=shown_[now].Get(),*old_drift=drift_seen_[before].Get(),*new_drift=drift_seen_[now].Get();
         const auto step=device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);auto cpu=views_->GetCPUDescriptorHandleForHeapStart();cpu.ptr+=static_cast<SIZE_T>(now)*(Reads+Writes)*step;auto gpu=views_->GetGPUDescriptorHandleForHeapStart();gpu.ptr+=static_cast<UINT64>(now)*(Reads+Writes)*step;
