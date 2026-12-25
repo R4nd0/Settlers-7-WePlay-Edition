@@ -374,7 +374,8 @@ The picture itself stays: no enlarged and no exchanged textures.
   width, corrections per texture and rectangles for places the rule gets wrong. Ornament, leaves,
   blue and violet things: "keep", nothing is added. The second byte of a cell names the drawn stone, tile or
   plank it belongs to: every cell climbs to the brightest one near it, so the dark painted joints part
-  the pieces (planks are taken long along the grain); 1 to 255 at random per piece, 128 for none. File `S7CLAS01`, layout in the head of the module.
+  the pieces (planks are taken long along the grain); 1 to 255 at random per piece, 128 for none.
+  Statues and white stone have none: grain and hollows only, no patches. File `S7CLAS01`, layout in the head of the module.
 - **Drawings** (`surfaces.py`, `props.py`, own part, numpy): one 2048 x 1536 picture with 12 squares of
   2 m each: slope, tone, height. Smaller levels get part of their lost contrast back.
 - **Recognition:** in the pixel program, by four places of the last level of the bound file. The game binds each
@@ -383,8 +384,8 @@ The picture itself stays: no enlarged and no exchanged textures.
 - **Middle scale** (`RemasterSurfaces`, 0.1 to 3 m, what the normal zoom shows): tone, warmth and a small tilt
   per stone, tile and plank; the painted forms of 3 to 30 pixels clearer (two rings of reads around the place);
   hollows darker and edges lighter, from the curvature of the normal map; the picture read
-  crisper than the sampler does. `SurfaceAge`: streaks of rain down walls, moss on stone, tile and
-  board that look up, bleached boards. Whole up to 16 cm per pixel, gone at 45 cm.
+  crisper than the sampler does. `SurfaceAge`: streaks of rain down walls, olive moss in the
+  joints of stone, tile and board the sun does not reach, bleached boards. Whole up to 16 cm per pixel, gone at 45 cm.
   Small objects have `PropMiddle` (`remaster_material_props.hlsl`) on top.
 - **Fine drawing**: two sizes (2 m and 6.9 m) turned along the grain; steps back in painted joints.
   Whole up to 5 cm per pixel, gone at 13 cm.
@@ -398,8 +399,10 @@ The picture itself stays: no enlarged and no exchanged textures.
   `on12-material-surfaces.private.bin` (16 MiB, own part), read strip by strip into video memory
   when the bit is first used. Samplers 13 and 14 are shared with the ground: the two take turns.
 - **Fixture:** `materials_fixture.py --mode surfaces`; tests `test_surfaces.py`, `test_props.py`.
-- **Figures:** contrast of the forms of 3 to 30 pixels on roofs and walls +30 to +71 % (fixture, normal zoom),
-  mean brightness 0.97 to 1.01. Bit off: bit-identical picture.
+- **Figures:** contrast of the forms of 3 to 30 pixels at normal zoom, fixture: +31 to +56 % on houses, mean
+  brightness 0.98 to 1.02. RX 9070 XT, a whole 1707 x 960 picture (1440p with FSR quality) of one house: +0.16 to
+  +0.20 ms, 15 m and 55 m across. The processor sets two samplers when houses and ground take turns, nothing per draw.
+  Bit off: bit-identical picture.
 
 ## Rock geometry
 

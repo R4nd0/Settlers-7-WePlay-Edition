@@ -297,7 +297,7 @@ static const float3 Grey = float3(.299f, .587f, .114f);
 
 // Tone, warmth and tilt from piece to piece (stone, tile, plank); joints and worn edges.
 static const float4 SurfacePiece[8] = {
-    float4(0, 0, 0, 0), float4(.19f, .10f, .11f, 1.3f), float4(0, 0, 0, 1.2f), float4(.18f, .09f, .07f, 1.05f),
+    float4(0, 0, 0, 0), float4(.18f, .09f, .10f, 1.2f), float4(0, 0, 0, 1.2f), float4(.18f, .09f, .07f, 1.05f),
     float4(.12f, .07f, .10f, 1), float4(.13f, .08f, .07f, 1.5f), float4(.06f, .03f, .03f, .9f), float4(.12f, .07f, .05f, .9f)};
 
 float4 SurfaceSquare(float kind, float2 at, float2 dx, float2 dy)  // 448 of 512 texels repeat, the rest is their wrapped edge
@@ -360,18 +360,18 @@ void RemasterSurfaces(float2 uv, float4 d, float share)
                     // The game's picture as crisp as the pixel allows, and its forms of 3 to 30 pixels clearer.
                     float plain = SurfaceLuma(uv, d.xy, d.zw), crisp = SurfaceLuma(uv, d.xy * .6f, d.zw * .6f);
                     float small = SurfaceAround(uv, max(pixel * 2.5f, .03f) / metres), large = SurfaceAround(uv, clamp(pixel * 8, .12f, .55f) / metres);
-                    float fine = clamp(log((crisp + .05f) / (small + .05f)), -.6f, .45f), middle = clamp(log((small + .05f) / (large + .05f)), -.6f, .45f);
+                    float fine = clamp(log((crisp + .05f) / (small + .05f)), -.6f, .3f), middle = clamp(log((small + .05f) / (large + .05f)), -.6f, .3f);
                     // Hollows and worn edges from the normal map, two pixels wide.
                     float ridge = 0;
 #ifndef SURFACES_WITHOUT_NORMAL_MAP
                     float w = max(pixel * 1.6f, .025f) / metres; float2 wx = float2(w, 0), wy = float2(0, w);
                     ridge = tex2Dgrad(g_NormalMap, uv + wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv - wx, wx, wy).a - tex2Dgrad(g_NormalMap, uv + wy, wx, wy).g + tex2Dgrad(g_NormalMap, uv - wy, wx, wy).g;
-                    ridge = clamp(ridge * 1.15f, -.42f, .3f);
+                    ridge = clamp(ridge * 1.15f, -.42f, .22f);
 #endif
                     float all = s_ClassKeep * g_Surface.x;
                     // Marble, white cornices, columns: stone without pieces. Grain and hollows, no patches.
                     float smooth_ = kind < 1.5f ? 1 - saturate(dot(drawn, 1)) : 0;
-                    float tone = (fine * .55f + middle * .80f * (1 - .6f * smooth_) + ridge) * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.17f, .05f, saturate(plain * 1.6f)) : .045f * (1 - smooth_));
+                    float tone = (fine * .55f + middle * .80f * (1 - .6f * smooth_) + ridge) * own.w - (kind > 2.5f && kind < 4.5f ? lerp(.19f, .03f, saturate(plain * 1.6f)) : kind < 1.5f ? .09f - .06f * smooth_ : .03f);
                     s_ClassHollow = saturate(-(fine + middle * .5f + ridge) * 3 - .25f);
                     float3 warm = float3(1, .15f, -.9f) * (dot(drawn, cos(pieces * 9.4f)) * own.y);
                     // Every stone and tile lies a little differently and takes the light its own way.
