@@ -12,7 +12,7 @@ EffectSettings Preset(Look look){
     s.haze_strength=strong?.55f:.22f;s.haze_reach_metres=strong?950.f:1500.f;s.shaft_strength=strong?.6f:.15f;s.bloom_strength=strong?.5f:.14f;
     s.local_contrast=strong?.24f:.05f;s.grade_contrast=strong?.18f:.04f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;
     s.shade_strength=strong?1.5f:.5f;s.relief=strong?.22f:.06f;s.relief_crowns=strong?.35f:.1f;s.relief_lit=strong?1.9f:.6f;s.key_warmth=strong?1.5f:.5f;s.crown_light=strong?.45f:.14f;
-    s.cloud_strength=strong?.25f:.15f;s.fog_limit=strong?.36f:.15f;s.sun_contact_large=strong?1.f:.55f;s.sun_contact_small=strong?.9f:.4f;s.indirect_strength=strong?16.f:6.f;s.indirect_occlusion=strong?1.25f:.7f;s.indirect_power=strong?3.2f:2.f;return s;
+    s.cloud_strength=strong?.25f:.15f;s.fog_limit=strong?.36f:.15f;s.sun_contact_large=strong?1.f:.55f;s.sun_contact_small=strong?.9f:.4f;s.foot_strength=strong?.65f:.3f;s.indirect_strength=strong?16.f:6.f;s.indirect_occlusion=strong?1.25f:.7f;s.indirect_power=strong?3.2f:2.f;return s;
 }
 float CloudLight(const Frame& f)noexcept {
     // Brightness of the sun: 1.07 on sunny maps, .72 on the map of fogs, .23 for the moon. Weak against the sky counts as covered too.
@@ -79,6 +79,14 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
     p={};p.name="sun_contact";p.inputs=NeedSun;p.needs={"surface","crowns"};p.constants=near_light;
     p.stages={{STAGE(SunRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{sun_raw}},{STAGE(SunSoft),{distance,sun_raw},{sun_soft}},
         {STAGE(SunApply),{distance,sun_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
+    // The foot of low things: takes some of the sky from the ground around them.
+    const Id foot_raw=texture(L"remaster foot raw",Share),foot_soft=texture(L"remaster foot",Share);
+    p={};p.name="foot_shade";p.needs={"surface","crowns"};
+    p.constants=[near_light,settings](const Frame& f,void* data,size_t size){
+        near_light(f,data,size);const auto& s=*settings;const float unit=1/f.units_to_meters;const float foot[]{s.foot_metres*unit,s.foot_least_metres*unit,s.foot_most_metres*unit,s.foot_strength};
+        std::memcpy(reinterpret_cast<float(*)[4]>(data)[6],foot,16);};
+    p.stages={{STAGE(FootRay),{distance,distance,distance,distance,normal,Color,distance,distance,crowns},{foot_raw}},{STAGE(SunSoft),{distance,foot_raw},{foot_soft}},
+        {STAGE(FootApply),{distance,foot_soft,distance,Reactive,normal,Color},{ColorOut}}};add(p);
     const Id far_raw=texture(L"remaster far shadow raw",Share),far_soft=texture(L"remaster far shadow",Share);
     p={};p.name="far_shadows";p.inputs=NeedSun;p.needs={"surface","crowns"};
     p.constants=[near_light,settings](const Frame& f,void* data,size_t size){

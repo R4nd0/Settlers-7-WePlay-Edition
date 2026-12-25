@@ -24,7 +24,7 @@ $flags=@('/nologo','/std:c++17','/EHsc','/MT','/W4','/WX','/O2','/fp:strict');$l
 Push-Location $output
 try{
     Use-Compiler 'amd64'
-    foreach($set in @(@('remaster_ao.hlsl','remaster_shaders.h',@('Linearize','Halve','Normals','Broken','Crowns','Occlusion','Contact','DenoiseNear','DenoiseFar','Apply','FormA','FormB','FormC','FormD','Wide','Form','FormSmooth','Relight','Emit','EmitHalf','Trace','Untile','SpreadA','SpreadB','Indirect','SunRay','SunSoft','SunApply','FarRay','CloudMap','CloudShadow')),
+    foreach($set in @(@('remaster_ao.hlsl','remaster_shaders.h',@('Linearize','Halve','Normals','Broken','Crowns','Occlusion','Contact','DenoiseNear','DenoiseFar','Apply','FormA','FormB','FormC','FormD','Wide','Form','FormSmooth','Relight','Emit','EmitHalf','Trace','Untile','SpreadA','SpreadB','Indirect','SunRay','SunSoft','SunApply','FarRay','FootRay','FootApply','CloudMap','CloudShadow')),
         @('remaster_look.hlsl','remaster_shaders.h',@('Light','Shrink','Bounce','SmoothA','SmoothB','SmoothC','Aerial','Open','ShaftNear','ShaftFar','Shafts','Land','ClearMarks','MarkLand','KeepLand','WetLand','Mist','SoftMist','ValleyFog','Highlights','BloomDown','BloomUp','ToneMap','BaseA','BaseB','BaseC','Finish')),@('remaster_test.hlsl','remaster_test_shaders.h',@('Accumulate','Show','Invert')))){
         # Windows headers must precede the BYTE arrays; every user includes d3d12.h first.
         if(!(Test-Path -LiteralPath $set[1])){Set-Content -LiteralPath $set[1] -Value '#pragma once' -Encoding ascii}
