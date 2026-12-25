@@ -10,7 +10,7 @@ EffectSettings Preset(Look look){
     s.haze_strength=strong?.55f:.22f;s.haze_reach_metres=strong?950.f:1500.f;s.shaft_strength=strong?.6f:.15f;s.bloom_strength=strong?.5f:.14f;
     s.local_contrast=strong?.24f:.05f;s.grade_contrast=strong?.18f:.04f;s.grade_vibrance=strong?.16f:.06f;s.grade_split=strong?.6f:.25f;
     s.shade_strength=strong?1.5f:.5f;s.relief=strong?.22f:.06f;s.relief_crowns=strong?.35f:.1f;s.relief_lit=strong?1.9f:.6f;s.key_warmth=strong?1.5f:.5f;s.crown_light=strong?.45f:.14f;
-    s.fog_limit=strong?.36f:.15f;return s;
+    s.fog_limit=strong?.36f:.15f;s.indirect_strength=strong?16.f:6.f;s.indirect_occlusion=strong?1.25f:.7f;s.indirect_power=strong?3.2f:2.f;return s;
 }
 HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources* out){
     if(!settings)return E_POINTER;
@@ -22,10 +22,10 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         raw=texture(L"remaster occlusion raw",Share),occlusion=texture(L"remaster occlusion",Share),contact_raw=texture(L"remaster contact raw",Share),contact=texture(L"remaster contact",Share);
     if(out)*out={distance,normal};
     // Composites follow what runs, which the graph only knows per frame.
-    const auto ambient=[settings,ran](const Frame& f,void* data,size_t){
+    const auto ambient=[settings,ran,&graph](const Frame& f,void* data,size_t){
         struct {float values[12];std::uint32_t occlusion,contact,bounce,view;} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
         const float values[]{s.occlusion_metres*unit,s.occlusion_pixels,s.occlusion_strength,s.fade_start_metres*unit,s.fade_end_metres*unit,s.contact_metres*unit,s.contact_thickness_metres*unit,s.contact_strength,s.occlusion_power,s.bounce_strength,s.foliage,s.clearance_metres*unit};
-        std::memcpy(c.values,values,sizeof(values));c.occlusion=ran("ambient_occlusion");c.contact=ran("contact_shadow");c.bounce=ran("bounce_light");c.view=s.view;std::memcpy(data,&c,sizeof(c));
+        std::memcpy(c.values,values,sizeof(values));c.occlusion=ran("ambient_occlusion")&&!graph.Enabled("indirect_light");c.contact=ran("contact_shadow");c.bounce=ran("bounce_light")&&!graph.Enabled("indirect_light");c.view=s.view;std::memcpy(data,&c,sizeof(c));
     };
     const auto look=[settings,ran](const Frame& f,void* data,size_t){
         struct {float values[24];std::uint32_t bloom,contrast,grade,view;} c{};const float unit=1/f.units_to_meters;const auto& s=*settings;
@@ -54,6 +54,19 @@ HRESULT AddEffects(Graph& graph,const EffectSettings* settings,SurfaceResources*
         {STAGE(SmoothA),{half,bounce},{bounce2},2},{STAGE(SmoothB),{half,bounce2},{bounce},2},{STAGE(SmoothC),{half,bounce},{bounce2},2}};add(p);
     p={};p.name="shade";p.helper=true;p.needs={"surface","crowns"};p.follows={"ambient_occlusion","contact_shadow","bounce_light"};p.constants=ambient;
     p.stages={{STAGE(Apply),{distance,raw,contact,Reactive,normal,Color,bounce2,half,crowns},{ColorOut}}};add(p);
+    // Indirect light replaces ambient_occlusion and bounce_light: with it on, "shade" leaves them out.
+    const Id emit2=texture(L"remaster emitted 1/2",Light,2),emit4=texture(L"remaster emitted 1/4",Light,4),emit8=texture(L"remaster emitted 1/8",Light,8),indirect=texture(L"remaster indirect",DXGI_FORMAT_R16G16B16A16_FLOAT),indirect2=texture(L"remaster indirect 2",DXGI_FORMAT_R16G16B16A16_FLOAT);
+    p={};p.name="indirect_light";p.needs={"surface","crowns"};
+    p.constants=[settings](const Frame& f,void* data,size_t){
+        struct {float ambient[6][4],unused[3][4];std::uint32_t mask,view,none[2];float values[16];} c{};const auto& s=*settings;const float unit=1/f.units_to_meters;
+        for(unsigned n=0;n<6;++n)for(unsigned k=0;k<3;++k)c.ambient[n][k]=f.ambient[n][k];
+        const float values[]{s.indirect_metres*unit,s.indirect_occlusion_metres*unit,s.indirect_thickness_metres*unit,s.indirect_pixels*f.height/954,s.indirect_strength,s.indirect_occlusion,s.indirect_power,s.clearance_metres*unit,
+            s.fade_start_metres*unit,s.fade_end_metres*unit,s.indirect_shaded,s.indirect_crowns,s.indirect_lit,s.indirect_saturation,s.indirect_moon,0};
+        std::memcpy(c.values,values,sizeof(values));c.mask=f.sun_mask;c.view=s.view;std::memcpy(data,&c,sizeof(c));};
+    p.stages={{STAGE(Emit),{distance,distance,distance,distance,normal,Color},{emit2},2},{STAGE(EmitHalf),{distance,distance,distance,distance,normal,emit2},{emit4},4},{STAGE(EmitHalf),{distance,distance,distance,distance,normal,emit4},{emit8},8},
+        {STAGE(Trace),{distance,half,quarter,eighth,normal,emit2,emit4,distance,distance,emit8},{indirect}},{STAGE(Untile),{distance,distance,distance,distance,normal,indirect},{indirect2}},
+        {STAGE(SpreadA),{distance,distance,distance,distance,normal,indirect2},{indirect}},{STAGE(SpreadB),{distance,distance,distance,distance,normal,indirect},{indirect2}},
+        {STAGE(Indirect),{distance,distance,distance,Reactive,normal,Color,indirect2,distance,crowns},{ColorOut}}};add(p);
     // Sun and shade: the light of the game computed again and made clearer.
     const Id form_a=texture(L"remaster form distance",Distance,4),form_b=texture(L"remaster form distance 2",Distance,4),form=texture(L"remaster form",DXGI_FORMAT_R16G16B16A16_FLOAT,4),form_raw=texture(L"remaster form raw",DXGI_FORMAT_R16G16B16A16_FLOAT,4),
         form_c=texture(L"remaster wide distance",Distance,4);

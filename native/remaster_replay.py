@@ -82,9 +82,9 @@ def picture(path):
     return Image.fromarray(np.frombuffer(raw, np.uint8, offset=8).reshape(height, width, 3))
 
 
-PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading', 'sun_and_shade', 'valley_fog')
+PASSES = ('ambient_occlusion', 'contact_shadow', 'bounce_light', 'aerial_perspective', 'light_shafts', 'bloom', 'local_contrast', 'grading', 'sun_and_shade', 'valley_fog', 'indirect_light')
 VIEWS = dict(occlusion=('ambient_occlusion', 1), contact=('contact_shadow', 2), normals=('ambient_occlusion', 3), haze=('aerial_perspective', 4),
-             shafts=('light_shafts', 5), bounce=('bounce_light', 6), crowns=('ambient_occlusion', 7))
+             shafts=('light_shafts', 5), bounce=('bounce_light', 6), crowns=('ambient_occlusion', 7), indirect=('indirect_light', 11), indirect_occlusion=('indirect_light', 12))
 
 
 def configurations(text):
@@ -107,15 +107,16 @@ def with_mask(source, mask, target):
     return target
 
 
-def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False):
-    """frames: (case folder, capture sequence, frame number, image prefix). Writes PNGs, or raw RGB8 with keep_raw."""
+def batch(executable, frames, configs, output, sun, mode='batch', keep_raw=False, light=None):
+    """frames: (case folder, capture sequence, frame number, image prefix). Writes PNGs, or raw RGB8 with keep_raw.
+    light: the live report of the capture (sun_diffuse, ambient_0..5) instead of the values of save 69."""
     output.mkdir(parents=True, exist_ok=True)
     lines = []
     for case, sequence, frame, prefix in frames:
         name = lambda kind, end='bin': case / f'on12-{kind}-{sequence}-{frame}.private.{end}'
         meta, text = json.loads(name('scene-frame', 'json').read_text()), output / f'{prefix}.txt'
         text.write_text(' '.join(map(repr, [meta['depth_scale'], *meta['jitter'], *meta['camera']])) + (' 1 ' + ' '.join(map(repr, sun)) if sun else ' 0')
-                        + (' 1' if name('sun-mask').exists() else ''))
+                        + ((' 1' if name('sun-mask').exists() else ' 0' if light else '') + (''.join(f' {v!r}' for k in ('sun_diffuse', *(f'ambient_{n}' for n in range(6))) for v in light[k][:3]) if light and sun else '')))
         reactive = name('reactive-mask')
         lines.append('\t'.join(map(str, (text, with_mask(name('scene-current-source'), name('sun-mask'), output / f'{prefix}-colour.bin'), name('scene-depth'), reactive if reactive.exists() else '-', output / prefix, frame))))
     (output / 'list.txt').write_text('\n'.join(lines) + '\n')

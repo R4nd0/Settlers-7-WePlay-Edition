@@ -16,6 +16,7 @@ import concurrent.futures
 import functools
 import hashlib
 import json
+import os
 import struct
 import sys
 import time
@@ -100,9 +101,16 @@ def build(archive, output, name):
     return dict(part=name, seconds=round(time.perf_counter() - started, 2), **result)
 
 
+def processors():
+    # The count this process may use where Python knows it (3.13).
+    return max(1, getattr(os, 'process_cpu_count', os.cpu_count)() or 1)
+
+
 def main(argv):
     # Threads: nearly all the time is spent in the Windows compiler, outside Python's lock.
-    with concurrent.futures.ThreadPoolExecutor() as pool:
+    # No more parts at once than processors: on a slow PC some parts are then complete when
+    # the launcher's time is up, and the next start goes on with the rest.
+    with concurrent.futures.ThreadPoolExecutor(processors()) as pool:
         for done in concurrent.futures.as_completed([pool.submit(build, Path(argv[1]), Path(argv[2]), name) for name in argv[3:]]):
             print(json.dumps(done.result()), flush=True)
     return 0

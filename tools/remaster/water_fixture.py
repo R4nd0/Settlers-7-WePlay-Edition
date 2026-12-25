@@ -21,7 +21,7 @@ import water
 HERE, ROOT = Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]
 SAMPLES = ('RiverColor-NV_High', 'BorderColor-NV_High', 'RiverColor-NV_Medium')
 # Replaced only while the additions are on.
-MORE = ('OceanWater-NV_High', 'WaterfallShader-NV_High', 'WaterShader-NV_High', 'Lava-NV_High')
+MORE = ('OceanWater-NV_High', 'WaterfallShader-NV_High', 'WaterShader-NV_High', 'Lava-NV_High', 'OceanWater-NV_Medium')
 
 # Own vertex program: a plane of water at height 0. c12-c15 view-projection columns, c16 eye.
 VERTEX = '''float4 m[4] : register(c12); float4 eye : register(c16);
