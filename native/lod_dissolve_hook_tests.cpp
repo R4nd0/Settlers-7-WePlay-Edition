@@ -366,6 +366,43 @@ int main() {
     CollectModelsHook(fake_renderer); CHECK(number() == 0);
     fake_block.ready = 0; fake_level = 0; CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); fake_block.ready = 1;
 
+    // End of the cells of a kind: gone before the engine leaves out the cell, whatever the object's own range is.
+    static unsigned char fake_view[0x300];
+    auto limit = [&](size_t kind) -> uint32_t& { return *reinterpret_cast<uint32_t*>(fake_view + 0x228 + kind * 4); };
+    auto* rings = Native<float*>(0x1120a70);
+    rings[2] = 50.f; rings[3] = 105.f; rings[4] = 200.f; rings[31] = 1000.f;
+    CHECK(CellEnd(Characters) == (std::numeric_limits<float>::max)());
+    *Native<unsigned char**>(0x13799c0) = fake_view;
+    CHECK(CellEnd(Characters) == (std::numeric_limits<float>::max)());
+    limit(Characters) = 33; CHECK(CellEnd(Characters) == (std::numeric_limits<float>::max)());
+    limit(Characters) = 32; CHECK(CellEnd(Characters) == 1000.f * BeforeCells);
+    limit(Buildings) = 5; limit(Doodads) = 5; limit(Characters) = 4; limit(CliffCells) = 5;
+    fake_level = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f;
+    for (int group : {0, 2, 3}) { fake_combo[0x18] = static_cast<unsigned char>(group); Sleep(420); CollectModelsHook(fake_renderer); Sleep(420);
+        CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000); }
+    fake_combo[0x18] = 1; CollectModelsHook(fake_renderer);                          // 100 away, characters end at 96.6
+    CHECK(number() == 1 && fake_list[0].mesh == &fake_mesh[0] && bits(8) >= 1 && bits(8) < 40 && bits(16) == 64);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 0);
+    limit(Characters) = 3; CollectModelsHook(fake_renderer); CHECK(number() == 0);    // far beyond
+    limit(Characters) = 5; CollectModelsHook(fake_renderer); CollectModelsHook(fake_renderer); CHECK(number() == 1);
+    Sleep(420); CollectModelsHook(fake_renderer); CHECK(number() == 1 && fake_list[0].key == 1000);
+    // The four lists: the distance of the ring before, EDX (the counter of the loop) stays.
+    unsigned char* ring_distance = Native<unsigned char*>(0x8c97d0); const auto table = reinterpret_cast<uint32_t>(rings);
+    ring_distance[0] = 0xd9; ring_distance[1] = 0x04; ring_distance[2] = 0x8d; memcpy(ring_distance + 3, &table, 4); ring_distance[7] = 0xc3;
+    rings[0] = 7.f; rings[1] = 9.f;
+    for (uint32_t ring : {0u, 1u, 2u, 3u, 5u}) {
+        float distance = 0; uint32_t kept = 0;
+        __asm {
+            mov ecx, ring
+            mov edx, 1234h
+            call ListRingHook
+            fstp distance
+            mov kept, edx
+        }
+        CHECK(distance == rings[ring ? ring - 1 : 0] && kept == 0x1234);
+    }
+    *Native<unsigned char**>(0x13799c0) = nullptr; fake_combo[0x18] = 0;
+
     // Single rocks.
     fake_level = 0; *reinterpret_cast<float*>(fake_node + 0xa8) = 1e12f;
     Jump(0x971380, &FakeAddRock); Jump(0x971670, &FakeCollectRocks); Jump(0x96e540, &FakeCollectCliffs);

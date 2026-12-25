@@ -51,17 +51,30 @@ struct Chooser {
     explicit Chooser(uint32_t size) : table(size) {}
     void Next() { active = HostReady(); clock.Next(Now()); budget.Reset(); }
 };
-struct Models : Chooser { Keys keys; Models() : Chooser(1u << 14) {} };
+struct Models : Chooser { Keys keys; float cells[4]{}; Models() : Chooser(1u << 14) {} };
 Models* models = nullptr;
 
+// Every kind of thing ends at a ring of map cells (Display.ini, Culling): the engine leaves out a cell as a whole
+// when its nearest point lies beyond the ring before. Things have to be gone a little earlier, each at its own distance.
+constexpr float BeforeCells = .92f;
+enum CellKind : size_t { Buildings, Doodads, Characters, TreeCells, Streets, CliffCells };
+float CellEnd(CellKind kind) {
+    const auto* view = *Native<const unsigned char* const*>(0x13799c0);
+    const uint32_t limit = view ? *reinterpret_cast<const uint32_t*>(view + 0x228 + kind * 4) : 0;
+    if (!limit || limit > 32) return (std::numeric_limits<float>::max)();
+    return Native<const float*>(0x1120a70)[limit - 1] * BeforeCells;
+}
+float Square(float value) { return value < 1e18f ? value * value : (std::numeric_limits<float>::max)(); }
+
 // Level for the object in work. ECX is the engine's level node and stays the same.
-int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale) {
-    const int wanted = Native<SelectLod>(0x8c95f0)(node, square, scale);
+int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale, float cells = (std::numeric_limits<float>::max)()) {
+    int wanted = Native<SelectLod>(0x8c95f0)(node, square, scale);
     if (!m.phase) return wanted;
     if (m.phase == 2) return m.forced;
     // Beyond the end of its range an object is "gone". That is a version like the others, so it leaves and comes back
     // in time, not over a distance: nothing stays half dissolved under a resting camera. Far beyond nobody has to know.
-    if (wanted < 0 && square > *reinterpret_cast<const float*>(node + 0xa8) * scale * scale * 2.25f) return wanted;
+    if (square > cells) wanted = -1;
+    if (wanted < 0 && square > (std::min)(*reinterpret_cast<const float*>(node + 0xa8) * scale * scale, cells) * 2.25f) return wanted;
     bool fresh = false;
     auto* entry = m.table.Get(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m.combo)), m.clock.frame, fresh);
     if (!entry) return wanted;
@@ -69,7 +82,10 @@ int ChooseLevel(Chooser& m, const unsigned char* node, float square, float scale
     m.chosen = true;
     return m.draw.first;
 }
-int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, float scale) { return ChooseLevel(*models, node, square, scale); }
+int __fastcall ChooseModelLevel(const unsigned char* node, void*, float square, float scale) { 
+    // Behind the object in the record: its group of cells (0 buildings, 1 characters, 2 and 3 other things).
+    return ChooseLevel(*models, node, square, scale, models->cells[models->combo ? models->combo[0x18] & 3 : 0]);
+}
 __declspec(naked) void SelectLodHook() {
     __asm {
         push ecx
@@ -112,9 +128,24 @@ void __fastcall AddComboHook(unsigned char* renderer, void*, unsigned char* comb
     for (size_t i = 0; i < std::size(once); ++i) Count(renderer, once[i]) = saved[i];
     TagModels(renderer, middle, Count(renderer, 0x3fc), m.draw.hi, Levels);
 }
+// The engine sorts each object once into one of four lists that end at different rings: the first ring where the object
+// is gone. The cells of a list are drawn up to the ring before, so objects between the two ended early, a cell at once.
+__declspec(naked) void ListRingHook() {                                          // ring in ECX, distance on the FPU stack
+    __asm {
+        test ecx, ecx
+        jz first
+        dec ecx
+    first:
+        mov eax, image_base
+        add eax, 4c97d0h
+        jmp eax
+    }
+}
 void __fastcall CollectModelsHook(void* renderer) {
     auto& m = *models;
     m.Next(); m.keys.Reset();
+    m.cells[0] = Square(CellEnd(Buildings)); m.cells[1] = Square(CellEnd(Characters));
+    m.cells[2] = m.cells[3] = Square(CellEnd(Doodads));
     Native<Collect>(0x8d5990)(renderer);
 }
 
@@ -240,7 +271,7 @@ int __fastcall ChooseCliffLevel(const unsigned char* node, const unsigned char* 
     auto& c = *cliffs;
     auto at = [frame](size_t offset) { return *reinterpret_cast<unsigned char* const*>(frame + offset); };
     c.combo = at(0x1c); c.chosen = false; c.phase = c.active ? 1 : 0;
-    const int level = ChooseLevel(c, node, square, scale);
+    const int level = ChooseLevel(c, node, square, scale, Square(CellEnd(CliffCells)));
     c.phase = 0;
     if (c.chosen && level >= 0 && Range(c.draw.lo, c.draw.hi) != Whole && cliff_change_count < std::size(cliff_changes))
         cliff_changes[cliff_change_count++] = {c.combo, reinterpret_cast<const uint32_t* const*>(at(0x24) + 8),
@@ -348,6 +379,7 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
         const auto* const* models_of = *reinterpret_cast<const unsigned char* const* const**>(renderer + 0x804);
         const auto* camera = *reinterpret_cast<const float* const*>(frame - 0x1c);
         const auto room = static_cast<uint32_t>(*reinterpret_cast<Item**>(renderer + 0xc) - begin);
+        const float cells = CellEnd(TreeCells);
         const uint32_t count = t.Frame(begin, static_cast<uint32_t>(end - begin), room, duration, [&](const void* owner) {
             const auto* tree = static_cast<const float*>(owner);
             const auto* const* model = models_of[reinterpret_cast<const uint32_t*>(tree)[8]];
@@ -357,8 +389,9 @@ void __fastcall SortTrees(void* self, const unsigned char* frame, Item* begin, I
             const auto* limits = reinterpret_cast<const float*>(range);
             const float scale = tree[10], x = tree[0] - camera[0], y = tree[1] - camera[1], square = x * x + y * y;
             TreeFacts facts{model, Levels};
-            if (limits[0] * scale * scale < limits[1]) {
-                float last = std::sqrt(limits[2]) * scale;
+            const bool ends = limits[0] * scale * scale < limits[1];
+            if (ends || square > cells * cells * (1 - TreeEnd) * (1 - TreeEnd)) {
+                float last = ends ? (std::min)(std::sqrt(limits[2]) * scale, cells) : cells;
                 if (last > BeforeGroups && last < GroupEnd) last = BeforeGroups;
                 const float full = last * (1 - TreeEnd);
                 if (square > full * full) facts.end = EndCoverage(std::sqrt(square), last, TreeEnd);
@@ -385,6 +418,7 @@ template<uint32_t KindIndex> void __fastcall TreeBatchHook(void* self, void*, co
 const Patch Patches_[] = {
     {0x8bdb88, {0xe8,0x03,0x7e,0x01,0x00}, &CollectModelsHook},
     {0x8d5894, {0xe8,0x07,0xfa,0xff,0xff}, &AddComboHook},
+    {0x8d4ee6, {0xe8,0xe5,0x48,0xff,0xff}, &ListRingHook},
     {0x8d53e3, {0xe8,0x08,0x42,0xff,0xff}, &SelectLodHook},
     {0x94c20e, {0xe8,0x0d,0x18,0xf7,0xff}, &SortTreesHook},
     {0x941f65, {0xe8,0x66,0x00,0x00,0x00}, &CreateTreesHook},
@@ -418,6 +452,7 @@ struct Guard { uintptr_t va; unsigned char size, bytes[12]; };
 const Guard Guards[] = {
     {0x8c95f0, 9, {0x55,0x8b,0xec,0x51,0xf3,0x0f,0x10,0x55,0x0c}},          // level choice: distance squared, scale
     {0x8d52a0, 11, {0x55,0x8b,0xec,0x83,0xec,0x38,0x53,0x56,0x8b,0xf1,0x57}}, // one object into the lists
+    {0x8d4ee3, 3, {0x8b,0x0c,0x97}}, {0x8c97d0, 3, {0xd9,0x04,0x8d}}, {0x8d4e1a, 3, {0x88,0x46,0x18}}, // list and group of an object
     {0x8d5450, 10, {0x81,0xbe,0xfc,0x03,0x00,0x00,0x00,0x20,0x00,0x00}},     // main list and its limit
     {0x8d5990, 11, {0x55,0x8b,0xec,0x83,0xec,0x24,0x53,0x56,0x57,0x8b,0xf9}},
     {0x8bda20, 9, {0x55,0x8b,0xec,0x83,0xec,0x0c,0x89,0x4d,0xf4}},
