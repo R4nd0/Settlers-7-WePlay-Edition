@@ -156,3 +156,6 @@ worker process, which is the same program, cost twice as much far), and an old s
 New host, also seen: a new window size 1920x1080 to 1600x900 at +400 % brings the upscaler back after 13.1 s (the pause is explained
 in `ON12-FRAME-GENERATION.md`; not timed with the old host). With the worker process ended from outside, the game
 went on without it: one fallback, longest time between two reported frames 0.34 s, 120 frames in 2 s. Failure 0 in every start.
+
+Frame generation on (merged state, normal distance, town and far, then 1600x900): 9 effects active, no failure, timeout or
+fallback, the worker bound again after the new size (17.4 s). Its cost was not compared with the old host.
