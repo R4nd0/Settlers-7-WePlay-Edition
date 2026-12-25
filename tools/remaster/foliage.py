@@ -22,6 +22,7 @@ SOURCE = ROOT / 'native/remaster_foliage.hlsl'
 GROUP, PLANTS, VERTEX, CONSTANTS = 1, 2, 4, range(208, 216)
 WITH_GROUND, NO_PIXEL = b'\xff' * 32, bytes(32)  # in place of a program: pair on top of the ground materials; vertex program
 GROUND_MAP = 15
+SEASON = {186, 187}  # remaster_slots.h: the season's tint of the ground, for grass
 # program of the game: replacement
 PROGRAMS = {'PSLeafMain': 'FoliageLeaf', 'PSBBLeafMain': 'FoliageLeafModel', 'PSBillboardCombinedMain': 'FoliageBillboard',
             'PSBranchMain': 'FoliageBranch', 'PSBBBranchMain': 'FoliageBranchModel', 'PSFrondMain': 'FoliageFrond', 'PSBBFrondMain': 'FoliageFrondModel'}
@@ -92,7 +93,7 @@ def plants(source, compiler, own, lab, vendor, define, pairs, programs, report, 
             new = materials.inspect(compiler.listing(code))
             extra = {12, 13, 14}, {*range(216, 221)}
             if (not set(new['samplers']) <= {*old['samplers'], GROUND_MAP, *(extra[0] if whole is detailed else ())}
-                    or not set(new['constants']) <= {*old['constants'], 2, 6, 8, *CONSTANTS, *(extra[1] if whole is detailed else ())} or max(old['constants']) >= CONSTANTS[0]):
+                    or not set(new['constants']) <= {*old['constants'], 2, 6, 8, *CONSTANTS, *SEASON, *(extra[1] if whole is detailed else ())} or max(old['constants']) >= CONSTANTS[0]):
                 raise ValueError(f'{name} needs more than the original offers.')
             if not scene.compatible(patched, code):
                 raise ValueError(f'{name}: shader pair does not fit.')

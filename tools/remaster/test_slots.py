@@ -16,6 +16,14 @@ class SlotTests(unittest.TestCase):
             self.assertLess(claim, text.index('if (prepared) return true;'), name)
             self.assertRegex(text, r'!prepared \|\| RemasterSlots::sampler11 != this', name)  # the short way of Again()
 
+    def test_ground_layers_far_ground_and_grass_have_one_season(self):
+        text = [(NATIVE / f'remaster_{name}.hlsl').read_text('utf-8') for name in ('material', 'farground', 'foliage')]
+        lines = [re.search(r'(float4 g_SeasonBare .*?\n}\n)', t, re.S)[1] for t in text]
+        self.assertEqual(len(set(lines)), 1)
+        first = int(re.search(r'namespace RemasterSeason \{\s*constexpr UINT FirstConstant = (\d+)', (NATIVE / 'remaster_slots.h').read_text('utf-8'))[1])
+        self.assertIn(f'register(c{first})', lines[0])
+        self.assertIn(f'register(c{first + 1})', lines[0])
+
 
 if __name__ == '__main__':
     unittest.main()

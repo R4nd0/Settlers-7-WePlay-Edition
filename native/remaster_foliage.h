@@ -124,7 +124,7 @@ class Foliage {
             v[4][3] = settings.dense ? 1.f : 0.f;
             for (const auto& s : {std::pair{D3DSAMP_ADDRESSU, DWORD(D3DTADDRESS_CLAMP)}, {D3DSAMP_ADDRESSV, DWORD(D3DTADDRESS_CLAMP)}, {D3DSAMP_MINFILTER, DWORD(D3DTEXF_LINEAR)}, {D3DSAMP_MAGFILTER, DWORD(D3DTEXF_LINEAR)},
                 {D3DSAMP_MIPFILTER, DWORD(D3DTEXF_NONE)}, {D3DSAMP_MIPMAPLODBIAS, DWORD(0)}, {D3DSAMP_SRGBTEXTURE, DWORD(FALSE)}, {D3DSAMP_MAXMIPLEVEL, DWORD(0)}}) if (FAILED(device->SetSamplerState(GroundSampler, s.first, s.second))) return false;
-            if (FAILED(device->SetTexture(GroundSampler, landscape.Get())) || !Upload(device)) return false;
+            if (FAILED(device->SetTexture(GroundSampler, landscape.Get())) || !Upload(device) || !RemasterSeason::Bind(device)) return false;
             plant_prepared = true;
         }
         if (grass && !light_seen) {
