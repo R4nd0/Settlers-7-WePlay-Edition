@@ -46,7 +46,40 @@ History pairs cover High and Medium (5 of 5 records per vendor form); Low has no
 Switch: `on12-farground.private.command`, four 32-bit values 16, 1, sequence, level (0 off, 1 light,
 2 full). Light leaves out the wide reads. Live report: `farground_*`. Files beside the host:
 `on12-farground-programs.private.bin` (made on the player's PC, contains game programs: never commit)
-and `on12-farground-land.private.bin`. Sampler s11 and constants c196 to c199 and c203 belong to it alone.
+and `on12-farground-land.private.bin`. Sampler s11 and constants c196 to c199 and c203 belong to it alone; c186 and c187 (season) are shared with ground and grass.
+
+## One colour near and far
+
+The game ends its near ground layers between 150 and 192 m. In autumn a ring travelled with the camera there: brown
+meadow inside, green outside. A second, dark ring at 60 to 105 m was the remaster's own.
+
+- **Cause of the outer ring:** the season. Layers of grass, forest and ivy get a tint (season colour minus 0.5, halved);
+  the base ground below never does. The mean colour of the detail pictures, the first guess, is nearly neutral.
+- **Cure:** `SeasonTint` gives layers, base ground and the last grass the same tint at the same place. How much of the
+  grass tint a place gets follows from the hue of the ground colour map. The host reads the season at the first
+  layer draw of a frame (`RemasterSeason` in `remaster_slots.h`) and binds c186 (bare ground) and c187 (grass).
+  The mean of the detail picture and the highlight leave the layers between 40 and 150 m, so only fine detail fades.
+- **Cause of the dark ring:** the grass ends between 70 and 120 m, thin parts first. The dense middle stays longest, and
+  the remaster's shade inside a tuft made just that dark.
+- **Cure:** that shade fades between 30 and 75 m; between 60 and 100 m the grass takes the colour of the ground below it.
+- **Switch:** level bit 4 of the far ground (`farground_level` 2 + 4) is the game's way. It is also used while the
+  season is not known yet. With the materials off, layers keep the game's tint.
+
+Measured in the game (2026-12-25) by the same ground places seen from neighbouring camera heights of a zoom, original /
+Full before / Full now. The first figure is the largest change of colour (Lab) per 10 m of distance, target below 1:
+
+| Map | Largest per 10 m | Lightness, range 50 to 120 m | a and b, sum 130 to 200 m |
+|---|---|---|---|
+| save 69, autumn | 1.30 / 1.94 / 0.83 | 0.9 / 2.1 / 0.4 | -3.8 -3.3 / -4.4 -3.8 / -1.3 -0.2 |
+| campaign 7, green | - / 1.31 / 0.31 (now: first setting of the grass) | - / 2.6 / 0.4 | - / 0.3 -0.2 / -0.4 0.3 |
+| Glacier Vale, snow and autumn colours | - / 2.64 / 0.92 | - / 2.5 / 0.4 | - / -0.4 -0.8 / -0.9 0.1 |
+| Blazing Heat, desert | - / 0.70 / 0.62 (first setting) | - / 2.3 / 1.4 | - / 0.2 0.8 / 0.0 1.2 |
+
+The two skirmish maps and campaign 7 had a neutral season at their start: only save 69 shows the tint.
+In a pan the angle of view changes too and the figures scatter more (beyond 200 m to 2.2 in the original, 1.2 before, 1.9 now). No ring seen
+in either. Strength 0 stays the original in the fixtures of materials, far ground and foliage.
+Cost in the fixtures, one full 1707 x 960 picture, RX 9070 XT, before to now: a layer +0.004 to +0.007 ms, grass +0.005 ms, far ground
++0.001 ms. Processor time per replaced draw 0.33 to 0.36 us, no difference; not measured in the game.
 
 ## The main pass anchor
 
