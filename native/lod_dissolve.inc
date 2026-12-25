@@ -20,7 +20,7 @@ float tiny = 0;
 float TinySquare(int height) { const float part = TinyPixels * PictureHeight / static_cast<float>((std::max)(height, 1080)); return part * part; }
 // Laboratory: what the render thread is about to draw, frame by frame, for a reader outside.
 struct Count4 { uint32_t frame, models, seen, trees; };
-struct Record { uint32_t size, frames; Count4 ring[4096]; };
+struct Record { uint32_t size, frames; Count4 ring[4096]; volatile uint32_t rocks_off, rocks; };     // last: rare rocks of far cells
 Record* record = nullptr;
 // Counted in the job that has filled the list: the trees are sorted at the same time, on another thread.
 volatile uint32_t models_listed = 0, models_seen = 0, models_collected = 0;
@@ -261,6 +261,7 @@ void __fastcall AddRockHook(unsigned char* renderer, void*, const void* node, co
 void __fastcall CollectRocksHook(void* renderer) {
     rocks->Next(); rocks->marks.Reset(); far_rocks = 0;
     Native<Collect>(0x971670)(renderer);
+    if (record) record->rocks = far_rocks;
 }
 // Beyond 35000 the rocks of a map cell come from a ready-made group for 4 x 4 cells. A group has room for 18 kinds of
 // mesh; the engine keeps the most frequent ones and leaves the rest out, and large rocks are the rare kinds: they
@@ -278,7 +279,7 @@ bool GroupHas(const unsigned char* group, const void* mesh) {
 }
 void __fastcall FarRocks(unsigned char* groups, const unsigned char* cell, uint32_t passes, const float* camera) {
     Native<AddFarRocks>(0x984610)(groups, cell, passes);
-    if (!(passes & 1)) return;
+    if (!(passes & 1) || record && record->rocks_off) return;
     const auto* place = *reinterpret_cast<const uint32_t* const*>(cell + 0x10);   // number, +14 and +18 the cell's column and row
     const uint32_t number = place[0], block = (place[6] >> 2) * 16 + (place[5] >> 2);
     if (number >= std::size(far_cells) || block >= 256) return;
