@@ -129,7 +129,9 @@ REMASTER = {level: {
     'on12-units.private.command': (units, ('on12-units-programs.private.bin',)),
     'on12-cloth.private.command': (cloth, ('on12-cloth-programs.private.bin',))}
     for level, material, water, plants, roads, far, effects, units, cloth in (('subtle', 7, 5, 3, 2, 1, 1, 1, 15), ('full', 31, 6, 2, 1, 2, 2, 2, 7))}
-REMASTER_PASSES = 511                       # every pass but the fog over water (512)
+# Every pass but the fog over water (512). Full takes the coloured indirect light (1024)
+# in place of the ambient occlusion (1) and the bounce light (4).
+REMASTER_PASSES = {'full': 1530, 'subtle': 511}
 REMASTER_LOOK = {'full': 0, 'subtle': 1}    # the host's default and subtle look
 FILL = 'on12-ui.private.command'
 # Lab-qualified scene settings (ON12-FRAME-GENERATION.md, s7_play defaults).
@@ -716,7 +718,7 @@ class Session:
             for name, (value, needed) in REMASTER[level].items():
                 if set(needed) <= set(found):  # otherwise the game's own picture stays
                     _atomic(self.directory / name, value_command(1, value))
-            _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES, REMASTER_LOOK[level]))
+            _atomic(self.directory / 'on12-remaster.private.command', remaster_command(1, REMASTER_PASSES[level], REMASTER_LOOK[level]))
             missing = {**remaster_missing(self.root, self.files), **unusable}
             self._keep(remaster=dict(level=level, missing=missing))
             if missing:
