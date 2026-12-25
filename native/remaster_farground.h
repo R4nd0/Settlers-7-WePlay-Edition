@@ -33,10 +33,11 @@ class FarGround {
     std::vector<bool> tried;
     std::unordered_map<std::pair<void*, void*>, Entry, Address> seen;
     std::vector<char> image;
+    std::wstring picture_file;
     ComPtr<IDirect3DTexture9> land;
     ComPtr<IDirect3DPixelShader9> saved, current;  // of the last Begin
     Settings settings;
-    bool prepared = false, broken = false;
+    bool prepared = false, broken = false, no_land = false;
 
     bool Table(const std::vector<char>& raw) {
         using namespace RemasterMaterial;
@@ -83,6 +84,12 @@ class FarGround {
 
     bool Texture(IDirect3DDevice9* device) {
         if (land) return true;
+        if (no_land) return false;
+        // The file's copy is kept only until the texture exists: address space is short in this process. After a Release it is
+        // read again. A failure is remembered, or every draw would try again just when memory is short.
+        no_land = true;
+        ++counters.failed;
+        if (image.empty() && (!Load(picture_file, 8 << 20, image) || !Picture(image))) { std::vector<char>().swap(image); return false; }
         RemasterMaterial::TextureHeader h{}; std::memcpy(&h, image.data(), sizeof h);
         ComPtr<IDirect3DTexture9> texture;  // managed: survives Reset. 1.3 MiB once.
         if (FAILED(device->CreateTexture(h.size, h.size, h.levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr))) return false;
@@ -94,7 +101,8 @@ class FarGround {
             for (UINT y = 0; y < side; ++y, source += side * 4) std::memcpy(static_cast<char*>(rect.pBits) + size_t(y) * rect.Pitch, source, side * 4);
             if (FAILED(texture->UnlockRect(n))) return false;
         }
-        land = texture;
+        land = texture; no_land = false; --counters.failed;
+        std::vector<char>().swap(image);
         return true;
     }
     // Sampler and constants no program of the game uses; set once per frame.
@@ -136,6 +144,7 @@ public:
         Close();
         std::vector<char> raw;
         if (!Load(programs, 1 << 20, raw) || !Table(raw) || !Load(picture, 8 << 20, image) || !Picture(image)) { Close(); return false; }
+        picture_file = picture;
         made.resize(code.size()); tried.assign(code.size(), false);
         Set(wanted);
         return true;
@@ -175,7 +184,7 @@ public:
     // Before the device goes away. The bound texture is taken back first.
     void Release(IDirect3DDevice9* device) {
         if (device && land) device->SetTexture(LandSampler, nullptr);
-        land.Reset(); Frame(); seen.clear();
+        land.Reset(); no_land = false; Frame(); seen.clear();
         for (auto& shader : made) shader.Reset();
         tried.assign(code.size(), false);
     }
