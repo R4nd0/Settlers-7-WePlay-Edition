@@ -28,7 +28,7 @@ void PropMiddle(float kind, float2 at, float2 dx, float2 dy, float piece, inout 
         // Seams every 1.2 m: a dark line as wide as a pixel, weaker where it would be thinner.
         float far_ = abs(frac(at.x / 1.2) - .5) * 1.2, width = max(pixel, .03);
         float seam = saturate(1.5 - far_ / width) * min(1, .05 / width);
-        tone *= 1.0f + fold * .17 * fade - seam * .35;
+        tone *= 1.03f + fold * .17 * fade - seam * .35;
         // Bleached by the sun, browned by rain.
         tone *= 1 + patch * float3(.15, .15, .17) - saturate(stain - .25) * float3(.10, .17, .28);
         gloss *= 1 + fold * .3 * fade;
