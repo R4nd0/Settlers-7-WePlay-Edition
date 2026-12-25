@@ -324,6 +324,20 @@ pictures have been reviewed. Then follows the package for a development build.
 It is finished when every visible class in `REMASTER-COVERAGE.md` is remastered or is
 left original for a stated reason. The next waves follow the ranked list there.
 
+### Wave 5 result (2026-12-25)
+All six parts are merged, and with them cloth, roads and yards, and the distant land from the
+coverage list. Eleven of the twelve campaign maps were opened with the effects off and on.
+One fault was found and fixed: falls in blue daylight shade were violet (map 6).
+
+- Joint cost at 1080p: about +.45 ms on the game thread, 60 fps held.
+- Level of detail: the launcher step +50 % works with On12 and all effects; far view +3 ms
+  process CPU per frame (one run each). +400 % sets the same operand, not run with On12 yet.
+- 2026-12-25 01:43, bugcheck 0x133 in the AMD kernel driver during a lab run (On12, frame
+  generation off). Trigger not proven. More than a dozen starts since then without a fault.
+- Open: ruins and burning houses, lightning, 1440p in the game, frame generation in a joint
+  run, units with frame generation, window resize with the upscaler, NVIDIA and Intel,
+  the two-client match.
+
 ## 9. Wave 1 briefs
 
 **F1 pacing** – quality plan P0.1–2, P1.1–P1.3. Owns `on12_frame_generation*`,
