@@ -152,7 +152,8 @@ started through `Desktop.on12_renderer` and `platform_standalone.launch`, On12, 
 
 Moving, the limiter held the game at 45 frames/s; two Ubisoft runs reached 40.9 and 31.9 while other work ran on the
 PC. No run was repeated on an idle PC, so these are not speed measurements. With all switches off the
-picture was the original's. Two things differ from a player's PC: the cache lay in a folder of its own, and the
+town view differed by 1.5 of 255 on average from an earlier picture without the remaster (Ubisoft; the game is not
+frame-identical between starts). Two things differ from a player's PC: the cache lay in a folder of its own, and the
 adapters were the released ones, without the switches of `docs/REMASTER-LOD.md`.
 
 **Slow PC**, simulated on Ubisoft with a limit of 30 s: water and effects were not ready, the launcher warned with
