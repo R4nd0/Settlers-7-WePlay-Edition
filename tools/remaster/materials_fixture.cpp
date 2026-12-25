@@ -105,7 +105,7 @@ struct Stage {
         copy->UnlockRect();
         return replaced;
     }
-    void Wait() { done->Issue(D3DISSUE_END); while (done->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE) {} }
+    void Wait() { FixtureCard::Wait(done.Get()); }
 };
 
 struct Difference { int most = 0; double mean = 0, over = 0; };

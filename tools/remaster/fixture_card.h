@@ -130,4 +130,15 @@ inline HRESULT Create(IDirect3D9* api, HWND window, D3DPRESENT_PARAMETERS* pp, I
     if (!Same(device->GetAdapterLuid(), Card().luid)) Refuse("the device is on another card");
     return hr;
 }
+
+// For the cost figures. A slow card can lose the device there (Windows ends work that takes too long);
+// every later figure would then be 0.000 ms and the fixture would still say it passed. Exit code 9.
+inline void Wait(IDirect3DQuery9* done) {
+    HRESULT hr = done->Issue(D3DISSUE_END);
+    if (SUCCEEDED(hr)) while ((hr = done->GetData(nullptr, 0, D3DGETDATA_FLUSH)) == S_FALSE) {}
+    if (hr == S_OK) return;
+    const HRESULT reason = Card().device->GetDeviceRemovedReason();
+    std::printf("DEVICE LOST: %08lx, reason %08lx; no figure after this one counts\n", static_cast<unsigned long>(hr), static_cast<unsigned long>(reason)); std::fflush(stdout);
+    ExitProcess(9);
+}
 }

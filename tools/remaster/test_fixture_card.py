@@ -39,6 +39,7 @@ class SourceTests(unittest.TestCase):
                 self.assertIn('#include "fixture_card.h"', text)
                 self.assertNotRegex(text, r'->\s*CreateDevice(Ex)?\s*\(')
                 self.assertNotIn('d3d9on12.dll', text)
+                self.assertNotIn('GetData(', text)  # FixtureCard::Wait notices a lost device
                 self.assertLess(text.index('FixtureCard::Runtime(runtime);'), text.index('create(D3D_SDK_VERSION'))
                 self.assertEqual(text.count('FixtureCard::Create('), text.count('create(D3D_SDK_VERSION'))
                 script = source.with_suffix('.py').read_text(encoding='utf-8')
@@ -66,7 +67,7 @@ class ScriptTests(unittest.TestCase):
                 fixture_card.environment('warp', program)
 
     def test_only_a_holder_passes_the_lease_on(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'S7_REMASTER_LEASE': folder}), patch.object(lease, 'games', list):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'S7_REMASTER_LEASE': folder}), patch.object(lease.wait, '__defaults__', (list,)):
             os.environ.pop(lease.HOLDER, None)
             with lease.hold('K6', ['x'], 5):
                 self.assertEqual(os.environ[lease.HOLDER], 'K6')
